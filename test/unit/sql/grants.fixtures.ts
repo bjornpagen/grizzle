@@ -36,7 +36,8 @@ export const catalog: ReadCatalog = {
 			: undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["s"])
+	installed: new Set(["s"]),
+	namedBase: () => undefined
 }
 
 /** What a role holds of one privilege on T: nothing, the column it names, or the table. */

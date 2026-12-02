@@ -1,12 +1,14 @@
 /**
  * What the equality forms' property reads (bind-equalities.test.ts): each form an emitter may write of an equality of
  * T's a and b with two driving values, built by hand, each where a read of T stands (a level's item after S, a level's
- * one item at literals, a DELETE's target using S), and the statement of each.
+ * one item at literals, a DELETE's target using S), and the statement of each. Two forms equate a set's value, a cast of
+ * a to the set domain (bind.fixtures.ts `sBits`) in a union with a constant set, which no index holds.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type FiniteSpace, element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Delete, Expr, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -28,6 +30,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
+import { sBits } from "#test/unit/sql/bind.fixtures.ts"
 
 /** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
 export const equalityForms = [
@@ -43,7 +46,9 @@ export const equalityForms = [
 	"a row equality of a column's float zero sum",
 	"an equality of T's columns with each other",
 	"a held comparison of a column with a parameter",
-	"a computed column's membership in a list"
+	"a computed column's membership in a list",
+	"an equality of a computed set",
+	"an equality of a computed set beside a column's"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
@@ -85,11 +90,15 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver(
 /**
  * The conjunct of `form` over the a and b of T read as `alias` and the values `x` and `y`. A held comparison of a column
  * with a parameter is metis UserEmailStored's search (R40's held boolean), `(strpos(email, $1) > 0) = true`: its side
- * reads T beside a parameter, no key an index holds, so a filter.
+ * reads T beside a parameter, no key an index holds, so a filter. An equality of a computed set is the null suite's
+ * positions aggregate's (test/pg/null/positions.test.ts), a set of a code's union with a constant set equal to a value's
+ * set, `(a::app.s_bits | '01'::app.s_bits) = x::app.s_bits`: a computed key of a bit string, which no hash class serves
+ * and no bound sizes, so a filter too.
  */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
 	const b = col(alias, "b")
+	const setEquality = eq(binary("|", cast(a, sBits), lit.bits("01", sBits)), cast(x, sBits))
 	switch (form) {
 		case "two column equalities":
 			return and([eq(a, x), eq(b, y)])
@@ -134,6 +143,10 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 				),
 				lit.bool(true)
 			)
+		case "an equality of a computed set":
+			return setEquality
+		case "an equality of a computed set beside a column's":
+			return and([setEquality, eq(b, y)])
 	}
 }
 
@@ -289,13 +302,30 @@ const comparedSide = (e: Expr): Expr => {
 	return e.op !== "-" && isNumberLiteral(e.left, zero) ? comparedSide(e.right) : e
 }
 
+/**
+ * Whether `e`'s value is a set's: a cast to the set domain (bind.fixtures.ts `sBits`) or a literal of it, or a bit
+ * string's `|` or `&` of one. No hash class serves a bit string, so no index holds a key of one.
+ */
+const setValued = (e: Expr): boolean =>
+	((e.kind === "cast" || e.kind === "literal") && sameNamed(e.type, sBits)) ||
+	(e.kind === "binary" &&
+		(e.op === "|" || e.op === "&") &&
+		(setValued(e.left) || setValued(e.right)))
+
+/** Whether two types are one named type, by schema and name. */
+const sameNamed = (left: TypeRef, right: TypeRef): boolean =>
+	left.kind === "named" &&
+	right.kind === "named" &&
+	left.schema === right.schema &&
+	left.name === right.name
+
 /** The key of T a side is: a bare column of T, through its identities of arithmetic (comparedSide), or a computed
- * key of T (computedOfT); none for any other side. */
+ * key of T (computedOfT) of no set's value (setValued); none for any other side. */
 const keyOf = (side: Expr): string | undefined => {
 	const s = comparedSide(side)
 	return s.kind === "column" && s.table === "t"
 		? s.column
-		: computedOfT(s)
+		: computedOfT(s) && !setValued(s)
 			? computedText(s)
 			: undefined
 }
@@ -315,7 +345,8 @@ const boundKey = ([left, right]: readonly [Expr, Expr]): string | undefined => {
  * it is a key of T's membership in a list of constants, at that key (a membership in a list of an earlier item's
  * columns, which no seek reads, is refused), or a conjunction of equalities, each binding a key of
  * T to a value (boundKey), at those keys; whole where no
- * equality's side is a key of T beside a value; refused otherwise.
+ * equality's side is a key of T beside a value; refused otherwise. An equality of a set's value (setValued) is a filter
+ * set aside first: it binds nothing and is no missed index, the read keyed at the others' keys or whole.
  */
 const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 	if (conjunct.kind === "inList" && !conjunct.not) {
@@ -329,12 +360,19 @@ const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 		}
 	}
 	const equalities = equalitiesOf(conjunct)
-	const bound = equalities === undefined ? undefined : Arr.map(equalities, boundKey)
+	const binding =
+		equalities === undefined
+			? undefined
+			: Arr.filter(equalities, ([l, r]) => !setValued(l) && !setValued(r))
+	const bound =
+		binding === undefined || !Arr.isReadonlyArrayNonEmpty(binding)
+			? undefined
+			: Arr.map(binding, boundKey)
 	if (bound !== undefined && Arr.every(bound, (key) => key !== undefined)) {
 		return { kind: "keyed", keys: Arr.dedupe(Arr.sort(bound, Order.String)) }
 	}
 	const keyed = Arr.some(
-		equalities ?? [],
+		binding ?? [],
 		([l, r]) =>
 			(keyOf(l) !== undefined && readsValue(r)) || (keyOf(r) !== undefined && readsValue(l))
 	)

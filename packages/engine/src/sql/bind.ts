@@ -50,7 +50,7 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
-import type { LiteralValue, TypeRef } from "#compiler/core/literal.ts"
+import type { LiteralValue, TypeName, TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass, type IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import {
@@ -392,6 +392,14 @@ export interface ReadCatalog {
 	 * a type of the installation's names one index in every installation, whatever its schemas are named.
 	 */
 	readonly installed: ReadonlySet<string>
+	/**
+	 * The type a named type of the installation holds its values as (core/literal.ts TypeName): a roster's domain's
+	 * smallint, a set's bits domain's bit(n) at its roster's width, the digest domain's bytea, the base a session holds a
+	 * declared domain's or a text refinement's value as, each a stored field's own; the vector extension's vector itself,
+	 * which is no domain; none for any other, a variant's composite and its domain among them. What a computed key's type
+	 * is judged by (`unhashedType`), a key no index holds a filter.
+	 */
+	readonly namedBase: (type: TypeName) => TypeRef | undefined
 }
 
 declare const boundBrand: unique symbol
@@ -817,25 +825,147 @@ const computedSideOf = (e: Expr, alias: string): ComputedSide | undefined =>
 const computedName = (side: ComputedSide): string => `(${side.text})`
 
 /**
+ * The builtin types no hash class serves, PostgreSQL 19.0's pg_opclass of no hash entry for them: a bit string's, fixed
+ * or varying, a set's among them; money; a search document; and pg_dependencies, which no class serves. A computed key's
+ * value no bound sizes is read through a hash index on it (physical/indexes/coverage.ts coveredOf, computedDatum, which
+ * bounds none of these), which CREATE INDEX refuses over one of them (42704: no default operator class for access
+ * method hash), so a computed key of one is no key (`unhashedValue`). An array is judged by its element's, as
+ * hash_array hashes each element by its element's class.
+ */
+const unhashedTypes: ReadonlySet<string> = new Set([
+	"bit",
+	"bit varying",
+	"money",
+	"tsvector",
+	"pg_dependencies"
+])
+
+/**
+ * Whether no hash class serves a value of `type` (`unhashedTypes`): a builtin's by its name, a named type's by the type
+ * the installation holds it as (ReadCatalog `namedBase`), the vector extension's vector one, which pgvector serves by no
+ * hash class; a named type the installation holds no base of is judged held, as every key was.
+ */
+const unhashedType = (type: TypeRef, namedBase: ReadCatalog["namedBase"]): boolean => {
+	if (type.kind === "builtin") {
+		return unhashedTypes.has(type.name)
+	}
+	const base = namedBase(type)
+	return base !== undefined && (base.kind === "named" || unhashedType(base, namedBase))
+}
+
+/** The operators whose value is a bit string's or money's where either operand is: a bit string's `&` and `|`, money's
+ * sum, difference and product, and a concatenation (`unhashedValue`). */
+const eitherOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
+	"&",
+	"|",
+	"+",
+	"-",
+	"*",
+	"||"
+])
+
+/** The operators whose value is their left operand's type: a bit string's shifts (`unhashedValue`). */
+const leftOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["<<", ">>"])
+
+/**
+ * Whether no hash class serves the value of `e`, a computed key's expression over `table`'s columns, unqualified
+ * (ComputedSide `expr`), by the type each node's value takes (`unhashedType`): a literal's, a cast's, a parameter's and
+ * a clock's type; a column's base (ColumnPgTypes), none for a column of no types; a collation's, a negation's, a
+ * complement's, a NULLIF's and an access tag's operand's; a subscript's array's, an array judged by its element; a bit
+ * string's and money's arithmetic's (`eitherOperand`, `leftOperand`, a quotient of money by a number), money divided by
+ * money a double; a CASE's, a COALESCE's, a GREATEST's and a LEAST's of any of its values; substring's and set_bit's of
+ * the string they read. Every other value is judged held: a predicate's boolean, a builtin function's of any other, a
+ * function of the installation's, as every key was.
+ */
+const unhashedValue = (e: Expr, table: BindTable, namedBase: ReadCatalog["namedBase"]): boolean => {
+	const of = (x: Expr): boolean => unhashedValue(x, table, namedBase)
+	switch (e.kind) {
+		case "literal":
+		case "cast":
+		case "param":
+		case "clock":
+			return unhashedType(e.type, namedBase)
+		case "column": {
+			const pg = table.types.get(e.column)
+			return pg !== undefined && unhashedType(pg.base, namedBase)
+		}
+		case "collate":
+		case "negate":
+		case "complement":
+		case "nullif":
+		case "access":
+			return of(e.expr)
+		case "subscript":
+			return of(e.array)
+		case "binary":
+			return eitherOperand.has(e.op)
+				? of(e.left) || of(e.right)
+				: leftOperand.has(e.op)
+					? of(e.left)
+					: e.op === "/" && of(e.left) && !of(e.right)
+		case "case":
+			return e.whens.some((w) => of(w.result)) || of(e.else)
+		case "coalesce":
+		case "greatest":
+		case "least":
+			return e.args.some(of)
+		case "call": {
+			const [first] = e.args
+			return (
+				e.fn.kind === "builtin" &&
+				(e.fn.name === "substring" || e.fn.name === "set_bit") &&
+				first !== undefined &&
+				of(first)
+			)
+		}
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+		case "exists":
+		case "subquery":
+		case "array":
+		case "row":
+		case "attribute":
+		case "lowerAscii":
+		case "domainValue":
+		case "excluded":
+		case "returning":
+		case "field":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "user":
+			return false
+	}
+}
+
+/**
  * `table` with a column for each computed key `conjuncts` equate with a value reading none of `alias` (BindColumn, a
  * scalar's of many values), named as its bindings bind it (`computedName`), so a read binds it as it binds a column, its
  * request a key of the computed key's expression (requests.ts ComputedKey), whose text, the key's identity, is the
- * expression read in no schema of `installed`, the installation's (sql/type-schemas.ts digestedHooks): so the index of
- * a key over a function or a type of the installation, a cast to one of its domains among them, is named alike in every
- * installation, a fresh install of a migrated history under another name naming it as the history did. `table` itself
- * where none does, or where a column the key reads is a law column's or none a B-tree holds.
+ * expression read in no schema of the catalog's `installed`, the installation's (sql/type-schemas.ts digestedHooks): so
+ * the index of a key over a function or a type of the installation, a cast to one of its domains among them, is named
+ * alike in every installation, a fresh install of a migrated history under another name naming it as the history did.
+ * `table` itself where none does, where a column the key reads is a law column's or none a B-tree holds, or where the
+ * key's value is of a type no index holds (`unhashedValue`, by the catalog's `namedBase`): a set's union of a code's bit
+ * with a constant set, which no bound sizes and no hash class serves, so its equality is a filter, never a binding, and
+ * the read whole beside it as before any computed key was bound (docs/limits.md "Keys and indexes").
  */
 const withComputedKeys = (
 	table: BindTable,
 	alias: string,
 	conjuncts: ReadonlyArray<Expr>,
-	installed: ReadonlySet<string>
+	catalog: Pick<ReadCatalog, "installed" | "namedBase">
 ): BindTable => {
-	const digested = new Transform(digestedHooks(installed))
+	const digested = new Transform(digestedHooks(catalog.installed))
 	const added = conjuncts.flatMap((c): ReadonlyArray<readonly [string, BindColumn]> => {
 		const binding = bindingOf(c, alias, table)
 		const side = binding === undefined ? undefined : boundSideOf(binding, alias)
-		if (side === undefined) {
+		if (side === undefined || unhashedValue(side.expr, table, catalog.namedBase)) {
 			return []
 		}
 		const reads = side.names.map((n) => btreeColumn(table, n)?.column)
@@ -1273,19 +1403,30 @@ const boundSideOf = (b: Binding, alias: string): ComputedSide | undefined => {
 }
 
 /**
- * Whether an index of `alias` holds `e`: a column of it (`columnOf`), a computed key of it (`computedSideOf`), or a row
- * of such items, which an index holds item by item.
+ * Whether an index of `alias`, read in `table`, holds `e`: a column of it (`columnOf`), a computed key of it
+ * (`computedSideOf`) of a type an index holds (`unhashedValue`, by `namedBase`), which a binding of the read states
+ * (`withComputedKeys`), or a row of such items, which an index holds item by item. A computed key of a type no index
+ * holds, a set's union among them, is a filter, never a missed index.
  */
-const indexHeld = (e: Expr, alias: string): boolean =>
-	columnOf(e)?.table === alias ||
-	computedSideOf(e, alias) !== undefined ||
-	(e.kind === "row" && e.items.every((item) => indexHeld(item, alias)))
+const indexHeld = (
+	e: Expr,
+	alias: string,
+	table: BindTable,
+	namedBase: ReadCatalog["namedBase"]
+): boolean => {
+	const side = computedSideOf(e, alias)
+	return (
+		columnOf(e)?.table === alias ||
+		(side !== undefined && !unhashedValue(side.expr, table, namedBase)) ||
+		(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table, namedBase)))
+	)
+}
 
 /**
  * The first of `conjuncts` that equates a key of `alias` with a value `driving` says its level drives (an earlier
  * item's column, an enclosing level's, a parameter, a constant), which no binding of the read states (`bindingOf`), its
- * conjunct normalization (`decomposed`) leaving it whole: an `=` of a side an index of `alias` holds (`indexHeld`) and a
- * side reading none of it, or such a side's membership in a list
+ * conjunct normalization (`decomposed`) leaving it whole: an `=` of a side an index of `alias` holds (`indexHeld`, by
+ * `namedBase`) and a side reading none of it, or such a side's membership in a list
  * or an array of such values; none where the value is VOLATILE, which no index condition reads. A side that reads
  * `alias` beside a parameter, a clock or an outer value is no key an index holds: its comparison is a filter. A keyed read of the table whole beside one asks no index of the read (Binder
  * `#keyedWhole`).
@@ -1294,6 +1435,7 @@ const undecomposedEquality = (
 	conjuncts: ReadonlyArray<Expr>,
 	alias: string,
 	table: BindTable,
+	namedBase: ReadCatalog["namedBase"],
 	driving: (value: Expr) => boolean
 ): Expr | undefined =>
 	conjuncts.find((c) => {
@@ -1313,7 +1455,7 @@ const undecomposedEquality = (
 						: []
 		return sides.some(([own, value]) => {
 			return (
-				indexHeld(own, alias) &&
+				indexHeld(own, alias, table, namedBase) &&
 				!qualifiersOf(value).has(alias) &&
 				!volatile(value) &&
 				driving(value)
@@ -4127,7 +4269,7 @@ class Binder {
 		if (this.#whole) {
 			return
 		}
-		const missed = undecomposedEquality(conjuncts, alias, table, (value) =>
+		const missed = undecomposedEquality(conjuncts, alias, table, this.#catalog.namedBase, (value) =>
 			[...freeQualifiersOf(value)].every(driving)
 		)
 		if (missed !== undefined) {
@@ -5107,7 +5249,7 @@ class Binder {
 		const table =
 			stored === undefined
 				? undefined
-				: withComputedKeys(stored.table, written, pools.flat(), this.#catalog.installed)
+				: withComputedKeys(stored.table, written, pools.flat(), this.#catalog)
 		if (table !== undefined) {
 			for (const pool of pools) {
 				owedDigests(table, written, pool)
@@ -5970,9 +6112,7 @@ class Binder {
 		/** The target's stored table, with a column for each computed key its condition equates (`withComputedKeys`). */
 		const stored = this.#catalog.table(nameKey(table))
 		const catalogTable =
-			stored === undefined
-				? undefined
-				: withComputedKeys(stored, written, where, this.#catalog.installed)
+			stored === undefined ? undefined : withComputedKeys(stored, written, where, this.#catalog)
 		const earlier = earlierIn(here, place)
 		/**
 		 * The target's tuple id its condition states equal to a value: one its level fixes (a PL variable, a parameter, an

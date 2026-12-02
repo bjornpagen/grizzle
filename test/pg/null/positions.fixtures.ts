@@ -381,11 +381,12 @@ const schemaOf = (nc: NullCase) => {
 				"before",
 				"after"
 			),
-			on(Owner, "id", "total")
+			on(Owner, "owner", "total")
 		),
 		mutable(Owner),
 		mutable(Member),
-		unit("Holder", { id: int4 })
+		unit("Holder", { id: int4 }),
+		unit("Owner", { owner: int4 })
 	] as const
 	return {
 		c,
@@ -862,12 +863,12 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 				})
 				yield* judge(
 					"Owner",
-					[{ id: 0, members: Arr.map(nc.items, (item, id) => itemFact(c, item, id)) }],
+					[{ owner: 0, members: Arr.map(nc.items, (item, id) => itemFact(c, item, id)) }],
 					"insert",
 					[],
 					where("Owner", 0)
 				)
-				yield* judge("Owner", [{ id: 1, members: [] }], "insert", [], where("Owner", 1))
+				yield* judge("Owner", [{ owner: 1, members: [] }], "insert", [], where("Owner", 1))
 				for (const [i, item] of nc.items.entries()) {
 					yield* judge(
 						"Member",
@@ -1010,7 +1011,7 @@ export const nullCase = (nc: NullCase, notes: Case<Feature>) =>
 			)
 		}
 		const totals = yield* owner.values(
-			`SELECT ${names.column(built.Owner, "id")}::text, ${names.column(built.Owner, "total")}::text FROM ${names.table(built.Owner)} ORDER BY ${names.column(built.Owner, "id")}`,
+			`SELECT ${names.column(built.Owner, "owner")}::text, ${names.column(built.Owner, "total")}::text FROM ${names.table(built.Owner)} ORDER BY ${names.column(built.Owner, "owner")}`,
 			[]
 		)
 		const sumOf = (rows: ReadonlyArray<readonly [number, Item]>): string =>

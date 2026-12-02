@@ -52,7 +52,8 @@ export const catalog: ReadCatalog = {
 	view: () => undefined,
 	fired: () => undefined,
 	domainContains: () => false,
-	installed: new Set(["app"])
+	installed: new Set(["app"]),
+	namedBase: () => undefined
 }
 
 /**

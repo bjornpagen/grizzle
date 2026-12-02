@@ -24,14 +24,15 @@ import {
 	identity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-import type { TypeRef } from "#compiler/core/literal.ts"
+import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
 	fieldColumnType,
 	lawColumnType,
-	type PhysicalNames
+	type PhysicalNames,
+	sessionTypeRef
 } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
@@ -61,7 +62,7 @@ import type {
 	ReadCatalog,
 	WorldBinding
 } from "#compiler/sql/bind.ts"
-import { namedType } from "#compiler/sql/build.ts"
+import { namedType, types as pgTypes } from "#compiler/sql/build.ts"
 import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
 import type { IndexColumn } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
@@ -178,13 +179,22 @@ export interface LawCatalog {
 	/** The installation's schemas (ir/physical.ts PhysicalNames installed), as every catalog over the model reads them
 	 * (sql/bind.ts ReadCatalog `installed`). */
 	readonly installed: ReadonlySet<string>
+	/**
+	 * The type each named type of the installation holds its values as, by the type's key (`typeNameKey`), what every
+	 * catalog over the model reads (sql/bind.ts ReadCatalog `namedBase`): each roster's domain's smallint and its bits
+	 * domain's bit(n) at the roster's width in the installation's codes, a set of a code's roster whatever field holds
+	 * it; the digest domain's bytea; the domain a stored field is declared by, a declared domain's, a text refinement's,
+	 * the type a session holds its values as (ir/physical.ts sessionTypeRef); the vector extension's vector itself.
+	 */
+	readonly bases: ReadonlyMap<string, TypeRef>
 }
+
+/** A named type's key (core/literal.ts TypeName), its schema's and its name's. */
+const typeNameKey = (type: TypeName): string => `${type.schema}\u0000${type.name}`
 
 /** A domain's key, of a named type of no array (`domainContains`); none for any other type. */
 const domainKey = (type: TypeRef): string | undefined =>
-	type.kind === "named" && !type.array && type.typmod.length === 0
-		? `${type.schema}\u0000${type.name}`
-		: undefined
+	type.kind === "named" && !type.array && type.typmod.length === 0 ? typeNameKey(type) : undefined
 
 /**
  * A field's column's PostgreSQL types (sql/bind.ts ColumnPgTypes): the type the installer declares it by, a domain's, a
@@ -219,6 +229,20 @@ const lawCatalogOf = (
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
 	const domains = new Map<string, ScalarType>()
+	const bases = new Map<string, TypeRef>([
+		...Array.from(names.codes.rosters).flatMap(
+			([roster, codec]) =>
+				[
+					[typeNameKey(names.rosterDomain(roster)), pgTypes.smallint],
+					[typeNameKey(names.bitsDomain(roster)), pgTypes.bit(codec.width)]
+				] as const
+		),
+		[typeNameKey(names.digestDomain), pgTypes.bytea],
+		[
+			typeNameKey({ schema: names.vectorSchema, name: "vector" }),
+			namedType(names.vectorSchema, "vector", [])
+		]
+	])
 	const aliases = wholeViewAliases(model)
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
@@ -307,9 +331,15 @@ const lawCatalogOf = (
 			)
 		])
 		for (const f of r.fields) {
-			const key = domainKey(fieldTypes(names, f.type).own)
+			const own = fieldTypes(names, f.type).own
+			const key = domainKey(own)
 			if (key !== undefined) {
 				domains.set(key, f.type)
+			}
+			/** A variant's domain is held as its composite, which a hash class serves as it serves its arms, so it has no
+			 * base here (ReadCatalog `namedBase`). */
+			if (own.kind === "named" && baseOf(f.type).carrier !== "variant") {
+				bases.set(typeNameKey(own), sessionTypeRef(names, f.type))
 			}
 		}
 		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
@@ -326,7 +356,14 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	return { tables, views, domains, patterns: model.checked.patterns, installed: names.installed }
+	return {
+		tables,
+		views,
+		domains,
+		patterns: model.checked.patterns,
+		installed: names.installed,
+		bases
+	}
 }
 
 /**
@@ -362,7 +399,8 @@ const catalogOver = (
 				(subsumes(supType, subType) || guarantees(subType, supType, law.patterns))
 			)
 		},
-		installed: law.installed
+		installed: law.installed,
+		namedBase: (type) => law.bases.get(typeNameKey(type))
 	}
 }
 

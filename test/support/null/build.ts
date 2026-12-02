@@ -154,10 +154,15 @@ export const itemFields = (c: Closed) => ({
 export const itemRelation = <const N extends string>(c: Closed, name: RelationName<N>) =>
 	relation(name, itemFields(c), ["id"])
 
-/** The family a fold's step reads: owners counting their members, each member a row with its owner and slot. */
+/**
+ * The family a fold's step reads: owners counting their members, each member a row with its owner and slot. An owner
+ * is keyed by `owner`, the field its members name it by, so a schema states it in a unit of its own at that field,
+ * apart from its members' unit at their id, as a READ COMMITTED application keys a family whose members move: a put
+ * moving a member learns its old owner's key under the owner's unit, never under the members' own.
+ */
 export const foldRelations = (c: Closed) => ({
-	Owner: relation("Owner", { id: int4, members: drawn(natural), total: accumulated(int4, 0) }, [
-		"id"
+	Owner: relation("Owner", { owner: int4, members: drawn(natural), total: accumulated(int4, 0) }, [
+		"owner"
 	]),
 	Member: relation(
 		"Member",

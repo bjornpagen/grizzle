@@ -789,7 +789,9 @@ export interface Covered extends Stated {
  * A stated request as coverage reads it (Covered): its entry's keys judged where its own index is a B-tree; a lookup of a
  * stored derived relation's table by equalities of one column no B-tree entry holds, or of any table by the equality of
  * one computed key alone (requests.ts ComputedKey), whose value no bound sizes, reads a hash index on it, its entry the
- * value's 4-byte hash code, a computed key beside other equalities a filter beside the B-tree over them; and the
+ * value's 4-byte hash code, a computed key beside other equalities a filter beside the B-tree over them, the binder
+ * asking no computed key of a type no hash class serves (sql/bind.ts unhashedValue), a bit string's of a set's union
+ * among them, which `computedDatum` bounds none of; and the
  * binding states a lookup of several such columns as one equality of their row (AccessUse `row equality`), which a hash
  * index over the row serves, so no lookup of several reaches here: one is an internal compiler error. The one derivation
  * of what serves a request, planning's and resolution's (`resolverOf`).

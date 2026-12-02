@@ -8,7 +8,10 @@
  *
  * A computed key, a function of T's columns alone (`t.a * 2`), binds as a column does, the plan asking an index of its
  * expression; a side reading T beside a parameter is no key an index holds, so its comparison is a filter, never the
- * missed-index error (metis UserEmailStored's held `(strpos(email, $1) > 0) = true`, G-ICE-HELDBOOL).
+ * missed-index error (metis UserEmailStored's held `(strpos(email, $1) > 0) = true`, G-ICE-HELDBOOL). Nor is a computed
+ * key of a type no hash class serves, a set's union of a code's bit with a constant set (the null suite's positions
+ * aggregate, `Set.of(item@handle1.flag) ∪ Set.of(row.flag) == {}`): its equality is a filter, the read whole beside it
+ * or keyed at the other equalities' keys, where the binder's request at it was a hash index PostgreSQL refuses (42704).
  *
  * Property: over T(a, b, f, v, d) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
@@ -85,7 +88,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "thirteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "fifteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -152,9 +155,23 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t(e.kind === "row" && e.items.every((item) => indexHeld(item, alias)))',
-				replacement: "\tfalse",
+				original:
+					'\t\t(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table, namedBase)))',
+				replacement: "\t\tfalse",
 				why: "A row of T's columns is no side an index holds: a row's membership in a list of rows reads T whole at each row of S, silently, where it is a missed index."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\tif (side === undefined || unhashedValue(side.expr, table, catalog.namedBase)) {\n",
+				replacement: "\t\tif (side === undefined) {\n",
+				why: "A set's union is read as a computed key: the read of T is keyed at the union of a's set with '01', which coverage plans as a hash index, no bound sizing a bit string, and PostgreSQL refuses the index (42704: no default operator class for access method hash), as the positions aggregate's install did."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t(side !== undefined && !unhashedValue(side.expr, table, namedBase)) ||\n",
+				replacement: "\t\tside !== undefined ||\n",
+				why: "A set's union is read as a side an index holds: the read of T whole beside its equality, a filter, is the missed-index error, where no index of a bit string serves it."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

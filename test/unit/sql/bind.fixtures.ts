@@ -143,6 +143,19 @@ export const eDomain: TypeRef = namedType(installedTypes("app"), "e_domain", [])
 /** Another domain over integer, `app.e_other`, which e is not declared by. */
 export const eOther: TypeRef = namedType(installedTypes("app"), "e_other", [])
 
+/** A roster's set domain, `app.s_bits`, over bit(8): a set of a roster's codes, which no hash class serves. */
+export const sBits: TypeRef = namedType(installedTypes("app"), "s_bits", [])
+
+/**
+ * The type each domain of the catalog holds its values as (sql/bind.ts ReadCatalog `namedBase`): e's domains integer,
+ * the set domain bit(8); none for any other.
+ */
+const namedBase: ReadCatalog["namedBase"] = (type) => {
+	const is = (ref: TypeRef): boolean =>
+		ref.kind === "named" && ref.schema === type.schema && ref.name === type.name
+	return is(sBits) ? types.bit(8) : is(eDomain) || is(eOther) ? types.integer : undefined
+}
+
 /**
  * T(a, b, f, v, d, e) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
  * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), and e of many, of the
@@ -291,7 +304,8 @@ const tablesOnly: ReadCatalog = {
 	fired: () => undefined,
 	domainContains: (sup, sub) =>
 		(sameTypeRef(sub, eDomain) || sameTypeRef(sub, eOther)) && sameTypeRef(sup, sub),
-	installed: new Set(["app"])
+	installed: new Set(["app"]),
+	namedBase
 }
 
 /** A world view's definition over T, every row's a and b, and its body bound under its view scope, the first. */
@@ -338,7 +352,8 @@ export const catalog: ReadCatalog = {
 					: undefined,
 	fired: () => undefined,
 	domainContains: tablesOnly.domainContains,
-	installed: tablesOnly.installed
+	installed: tablesOnly.installed,
+	namedBase
 }
 
 /** A session's context, one claim `sub` delivered as `c1`, read as `x`, its claims document's row written `m`. */

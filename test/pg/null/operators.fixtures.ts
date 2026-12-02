@@ -583,10 +583,11 @@ const roundingSchemas = (
 					members,
 					Monoid.sum,
 					on(selectBuilder(Member, pred), "owner", "n", "before", "after"),
-					on(Owner, "id", "total")
+					on(Owner, "owner", "total")
 				),
 				mutable(Owner),
-				unit("Holder", { id: int4 })
+				unit("Holder", { id: int4 }),
+				unit("Owner", { owner: int4 })
 			] as const)
 		],
 		[
@@ -597,10 +598,11 @@ const roundingSchemas = (
 					stepped,
 					Monoid.sum,
 					on(Stepped, "owner", "g", "before", "after"),
-					on(Owner, "id", "total")
+					on(Owner, "owner", "total")
 				),
 				mutable(Owner),
-				unit("Holder", { id: int4 })
+				unit("Holder", { id: int4 }),
+				unit("Owner", { owner: int4 })
 			] as const)
 		]
 	]

@@ -112,7 +112,9 @@ export type KeyTerm =
  * every installation, a cast to its own schema's domain as well; and `reads` the columns it reads, in their first
  * occurrence's order, whose objects the index stands after. No B-tree entry is proved to hold its value, whose
  * width nothing bounds, so a lookup binding it alone reads a hash index on it, and one beside other equalities a B-tree
- * over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf).
+ * over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf). The binder asks no computed
+ * key of a type no hash class serves, a set's bit string, money or a search document (sql/bind.ts unhashedValue), none
+ * of which a bound sizes, so every one coverage reads alone has a hash index PostgreSQL creates.
  */
 export interface ComputedKey {
 	readonly kind: "computed"
