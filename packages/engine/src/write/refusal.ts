@@ -147,11 +147,19 @@ export type ArmRefusal =
 			readonly key: ReadonlyArray<RefusedValue>
 	  }
 	| {
-			readonly kind: "change"
-			readonly reason: ConcurrentChangeTag
+			/** A put's target a concurrent write changed (write/insert/protocol.ts): PutTargetConflict at the target's
+			 * primary key, under that key's constraint name. */
+			readonly kind: "putTargetConflict"
 			readonly relation: string
 			readonly constraint: ConstraintName
 			readonly key: ReadonlyArray<RefusedValue>
+	  }
+	| {
+			/** A held lookup whose row moved under a borrow statement (write/borrow/statement.ts buildGuard): LookupMoved
+			 * at no key, naming the relation the lookup reads, stored or derived. A derived relation has no primary key,
+			 * so the relation's own name is the constraint field. */
+			readonly kind: "lookupMoved"
+			readonly relation: string
 	  }
 	| {
 			readonly kind: "breach"
@@ -245,12 +253,13 @@ export const lawKeyDetail = (relation: string, key: ReadonlyArray<RefusedValue>)
 /** The delivered type a breach arm raises as its constraint field: no constraint name, a type the attachment delivers. */
 type BreachDelivered = Extract<ArmRefusal, { readonly kind: "breach" }>["delivered"]
 
-/** What an arm raises as its constraint field: a law's or a change's constraint name, a breach's delivered type, or the
- * query entry a fact is outside of. */
+/** What an arm raises as its constraint field: a law's or a put target's constraint name, a breach's delivered type,
+ * the query entry a fact is outside of, or the relation a moved lookup reads. */
 export type RaisedConstraint =
 	| { readonly kind: "constraint"; readonly name: ConstraintName }
 	| { readonly kind: "breach"; readonly delivered: BreachDelivered }
 	| { readonly kind: "entry"; readonly entry: EntryName }
+	| { readonly kind: "relation"; readonly relation: string }
 
 /** The constraint field's text. */
 const constraintText = (raised: RaisedConstraint): string => {
@@ -261,8 +270,14 @@ const constraintText = (raised: RaisedConstraint): string => {
 			return raised.delivered
 		case "entry":
 			return raised.entry
+		case "relation":
+			return raised.relation
 	}
 }
+
+/** The reasons of the concurrent changes a write statement's arms raise, each its TransientFailure's tag. */
+const putTargetConflict: ConcurrentChangeTag = "PutTargetConflict"
+const lookupMoved: ConcurrentChangeTag = "LookupMoved"
 
 /** The SQLSTATE, constraint field and DETAIL one arm raises. */
 export const raised = (
@@ -275,11 +290,17 @@ export const raised = (
 				constraint: { kind: "constraint", name: refusal.law },
 				detail: lawKeyDetail(refusal.relation, refusal.key)
 			}
-		case "change":
+		case "putTargetConflict":
 			return {
 				state: sqlstates.grizzleConcurrentChange,
 				constraint: { kind: "constraint", name: refusal.constraint },
-				detail: detailExpr(changeTag, [refusal.reason, refusal.relation], refusal.key)
+				detail: detailExpr(changeTag, [putTargetConflict, refusal.relation], refusal.key)
+			}
+		case "lookupMoved":
+			return {
+				state: sqlstates.grizzleConcurrentChange,
+				constraint: { kind: "relation", relation: refusal.relation },
+				detail: detailExpr(changeTag, [lookupMoved, refusal.relation], [])
 			}
 		case "breach":
 			return {
@@ -351,11 +372,13 @@ interface RefusalGuardInput {
  *   values, so a DETAIL decodes without knowing which object of the law refused, and the `k` tag keeps it apart from
  *   any DETAIL grizzle did not raise;
  * - a concurrent change the statement met: SQLSTATE 40Z01, of class 40 (transaction rollback) and outside every code
- *   PostgreSQL defines, the relation's primary key constraint as the constraint name, where the change was met, and the
- *   DETAIL `a["<reason>","<relation>",["<field>",...],["<text>",...]]`: the TransientFailure reason, the relation and
- *   the key the change was met at. The key is no part of the reason, which carries names only; it orders the arm's
- *   rows and tells a reader of the server log where the change was met. A borrow statement's guard
- *   (write/borrow/statement.ts buildGuard) raises LookupMoved at no key, naming the relation whose row moved.
+ *   PostgreSQL defines, and the DETAIL `a["<reason>","<relation>",["<field>",...],["<text>",...]]`: the
+ *   TransientFailure reason, the relation and the key the change was met at. The key is no part of the reason, which
+ *   carries names only; it orders the arm's rows and tells a reader of the server log where the change was met. A put
+ *   (PutTargetConflict) raises its target relation's primary key constraint as the constraint name, where the change
+ *   was met; a borrow statement's guard (write/borrow/statement.ts buildGuard) raises LookupMoved at no key, the
+ *   relation whose row moved as both the DETAIL's relation and the constraint name, as the relation may be derived and
+ *   have no primary key.
  *
  * - a breach of an attachment's delivered type a read-back statement met: SQLSTATE 21Z01, of class 21 (cardinality
  *   violation) and outside every code PostgreSQL defines, the delivered type, `one` or `option`, as the constraint

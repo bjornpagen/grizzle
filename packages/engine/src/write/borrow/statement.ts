@@ -39,7 +39,7 @@
  * not take, or took shared where the site's borrow is exclusive (`buildGuard`, write/refusal.ts sourcedRefusalGuard):
  *
  *   WITH "r3"("c5", "c6", "c7", "c8") AS (
- *     SELECT 4, '40Z01', '<relation's primary key>', 'a["LookupMoved","<relation>",[],[]]'
+ *     SELECT 4, '40Z01', '<relation>', 'a["LookupMoved","<relation>",[],[]]'
  *     FROM (SELECT <lockId> AS "c1" FROM <its keys' source> [WHERE …]) AS "r1"
  *     WHERE NOT ("r1"."c1" = ANY (pg_catalog.current_setting('grizzle.__borrowed')::bigint[]))
  *     UNION ALL … ORDER BY "c5", "c8" LIMIT 1)
@@ -366,13 +366,7 @@ export const buildGuard = (
 							])
 						)
 					: not({ kind: "equalsAny", expr: read, array: ids, schema: undefined }),
-				refusal: {
-					kind: "change",
-					reason: "LookupMoved",
-					relation: a.relation,
-					constraint: w.names.primaryKey(a.relation),
-					key: []
-				}
+				refusal: { kind: "lookupMoved", relation: a.relation }
 			}
 		}
 		const guarded = sourcedRefusalGuard(supply, w.names.schema, mapNonEmpty(arms(), arm))

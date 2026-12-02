@@ -97,8 +97,6 @@ import {
 	unseenAt
 } from "#compiler/write/insert/unique.ts"
 import { atFields, atObject, type ProbeAccess, probeKey, storedAt } from "#compiler/write/probe.ts"
-
-import type { ConcurrentChangeTag } from "#compiler/runtime/write/refusal.ts"
 import {
 	type ArmRefusal,
 	type RefusedValue,
@@ -414,8 +412,7 @@ export const buildInsert = <T extends StatementText>(
 	 * exclusion constraint, a 23P01 `unseen` reads as a concurrent commit; the probe refuses it by the key's law, an
 	 * insertion's naming the request no stored row repeats. */
 	const arbiterChecks: ReadonlyArray<Probed> =
-		arbiter.kind === "range" &&
-		(input.kind !== "relation" || arbiterPairs(arbiter) === "statement")
+		arbiter.kind === "range" && (input.kind !== "relation" || arbiterPairs(arbiter) === "statement")
 			? [
 					{
 						object: arbiter,
@@ -757,9 +754,8 @@ export const buildInsert = <T extends StatementText>(
 			relation: relation.name,
 			key: keyOf(keyFields, valueOf)
 		})
-		const change = (reason: ConcurrentChangeTag, valueOf: (f: LawField) => Expr): ArmRefusal => ({
-			kind: "change",
-			reason,
+		const putConflict = (valueOf: (f: LawField) => Expr): ArmRefusal => ({
+			kind: "putTargetConflict",
 			relation: relation.name,
 			constraint: w.names.primaryKey(relation.name),
 			key: keyOf(pk, valueOf)
@@ -791,7 +787,6 @@ export const buildInsert = <T extends StatementText>(
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
-		const changeReason: ConcurrentChangeTag = "PutTargetConflict"
 		const conflict: SourcedArm = {
 			from: fromVerdicts,
 			rank: refusalRank.conflict,
@@ -804,7 +799,7 @@ export const buildInsert = <T extends StatementText>(
 				from: fromVerdicts,
 				rank: refusalRank.change,
 				when: classIs(verdictClass.change),
-				refusal: change(changeReason, verdictAt)
+				refusal: putConflict(verdictAt)
 			})
 		}
 		/** The arms the statement refuses by after its INSERT, its arbiter key's conflict among them. */
