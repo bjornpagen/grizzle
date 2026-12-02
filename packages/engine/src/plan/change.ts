@@ -61,8 +61,16 @@ export {
 	regroupedChanges
 } from "#compiler/program/isolation/borrows.ts"
 export { derivedUnitRelations } from "#compiler/program/isolation/input.ts"
-export { installationOrder, type BorrowInstallation } from "#compiler/analysis/isolation/borrows.ts"
-export { borrowRefused, rankedRoles } from "#compiler/program/isolation/certification.ts"
+export {
+	installationOrder,
+	sweepKeyFault,
+	type BorrowInstallation
+} from "#compiler/analysis/isolation/borrows.ts"
+export {
+	borrowRefused,
+	rankedRoles,
+	refusedMembers
+} from "#compiler/program/isolation/certification.ts"
 export { lockRanks } from "#compiler/write/borrow/plan.ts"
 export type { LockOrder, MemberAt, RefusedMember } from "#compiler/core/certificate.ts"
 export { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"

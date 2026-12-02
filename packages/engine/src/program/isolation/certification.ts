@@ -9,7 +9,7 @@
  */
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
+import { installationOrder, sweepFaults } from "#compiler/analysis/isolation/borrows.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import type {
 	Borrow,
@@ -31,6 +31,7 @@ import {
 	variantsEntries
 } from "#compiler/program/workload/change.ts"
 import { lockRanks } from "#compiler/write/borrow/plan.ts"
+import type { LockProof } from "#compiler/write/program/compile.ts"
 
 /**
  * The served writes of every login, by login and then role, as certified: every write ranked under the installation's
@@ -49,6 +50,22 @@ export interface Certification<S extends ParamSource = ParamSource> {
 export const servedWrites = "the installation's served writes"
 
 /**
+ * Every member of `entries`, in their order, with a site no borrow proves, each with every such site of it: a fault of
+ * its proof, or a read of a sealed unit at no key where a member of `entries` that founds the unit reads a relation it
+ * writes (analysis/isolation/borrows.ts sweepFaults, judged once over them all). What certification refuses over every
+ * served member and a login's compile over its own (borrowRefused).
+ */
+export const refusedMembers = (
+	entries: ReadonlyArray<{ readonly at: MemberAt; readonly facts: LockProof }>
+): Array<RefusedMember> => {
+	const sweeps = sweepFaults(entries)
+	return entries.flatMap(({ at, facts }, i) => {
+		const faults = [...facts.faults, ...(sweeps[i] ?? [])]
+		return isNonEmpty(faults) ? [{ member: at, faults }] : []
+	})
+}
+
+/**
  * The certification of `changes`, every login's roles with their change members compiled (program/workload/change.ts
  * servableChanges), by login then role, over the law model `laws`: every member, in login, role and member order, with
  * a site no borrow proves, each with every such site of it (Certification `refused`); the lock order of every member's
@@ -60,22 +77,18 @@ export const certification = <S extends ParamSource>(
 	laws: LawModel,
 	changes: ReadonlyMap<string, ReadonlyMap<string, ServableRole<S>>>
 ): Result.Result<Certification<S>, CompileError> => {
-	const members: Array<BorrowsAt> = []
-	const refused: Array<RefusedMember> = []
-	for (const [login, roles] of changes) {
-		for (const [role, served] of roles) {
-			for (const [member, variants] of served.members) {
-				const at: MemberAt = { login, role, member }
-				for (const entry of variantsEntries(variants)) {
-					const faults = entry.compiled.locks.faults
-					if (isNonEmpty(faults)) {
-						refused.push({ member: at, faults })
-					}
-					members.push({ at, borrows: entry.compiled.locks.borrows })
-				}
-			}
-		}
-	}
+	const entries = [...changes].flatMap(([login, roles]) =>
+		[...roles].flatMap(([role, served]) =>
+			[...served.members].flatMap(([member, variants]) =>
+				variantsEntries(variants).map((entry) => ({
+					at: { login, role, member } satisfies MemberAt,
+					facts: entry.compiled.locks
+				}))
+			)
+		)
+	)
+	const refused = refusedMembers(entries)
+	const members = entries.map(({ at, facts }): BorrowsAt => ({ at, borrows: facts.borrows }))
 	return Result.mapError(
 		Result.flatMap(installationOrder(laws, members, derivedUnitRelations(laws)), (order) =>
 			catchRefusal((): Certification<S> => ({ ...certified(changes, members, order), refused }))

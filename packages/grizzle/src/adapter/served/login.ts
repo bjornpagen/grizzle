@@ -10,6 +10,7 @@ import type { LawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
 	borrowRefused,
+	refusedMembers,
 	type ChangeEntry,
 	type ChangeRefused,
 	derivedUnitRelations,
@@ -25,7 +26,6 @@ import {
 	programsOn,
 	rankedRoles,
 	readCalled,
-	type RefusedMember,
 	type RoleChanges,
 	type ServableRole,
 	servableRoles,
@@ -582,23 +582,22 @@ export const loginChangesOver = <S extends ParamSource>(
 
 /**
  * `changes`, refused at every member, in role and member order, a site of which no borrow proves, each with every such
- * site of it, as one refusal (BorrowRefused).
+ * site of it, as one refusal (BorrowRefused; refusedMembers, whose founders judge its sealed sweeps).
  */
 const proved = <S extends ParamSource>(
 	login: string,
 	changes: ReadonlyMap<string, RoleChanges<S>>
 ): Engine.Result<ReadonlyMap<string, RoleChanges<S>>, CompileError> => {
-	const refused: Array<RefusedMember> = []
-	for (const [role, compiled] of changes) {
-		for (const [member, variants] of compiled.members) {
-			for (const entry of variantsEntries(variants)) {
-				const faults = entry.compiled.locks.faults
-				if (Arr.isReadonlyArrayNonEmpty(faults)) {
-					refused.push({ member: { login, role, member }, faults })
-				}
-			}
-		}
-	}
+	const refused = refusedMembers(
+		Arr.flatMap([...changes], ([role, compiled]) =>
+			Arr.flatMap([...compiled.members], ([member, variants]) =>
+				Arr.map(variantsEntries(variants), (entry) => ({
+					at: { login, role, member },
+					facts: entry.compiled.locks
+				}))
+			)
+		)
+	)
 	return Arr.isReadonlyArrayNonEmpty(refused)
 		? Engine.err(borrowRefused(refused, "the login's served writes"))
 		: Engine.ok(changes)

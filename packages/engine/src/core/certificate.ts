@@ -204,6 +204,8 @@ export interface FaultSite {
  * - `law`: a law a trigger holds over a relation it writes reads another occurrence some role can make true, joined to
  *   the written row at `joined` (JoinedField), none where no field of the two is of one class;
  * - `check`: its foreign key check reads a unit's row some role changes at no key it borrows;
+ * - `sweep`: it reads a sealed unit's rows at no key of it (SealedSweep), and a member that founds the unit, `founder`,
+ *   reads a relation it writes, `edge`: the founding it misses then can follow it in no serial order;
  * - `facts`: it reads or writes a relation the installation states no fact of, which no rule can judge.
  */
 export type BorrowFault = FaultSite &
@@ -226,7 +228,39 @@ export type BorrowFault = FaultSite &
 				readonly joined: ReadonlyArray<JoinedField>
 		  }
 		| { readonly kind: "check"; readonly unit: string }
+		| {
+				readonly kind: "sweep"
+				readonly unit: string
+				readonly founder: MemberAt
+				readonly edge: string
+		  }
 	)
+
+/**
+ * A read of a sealed unit's rows at no key of it, which no borrow holds (BorrowFault `sweep`): every package of a
+ * lesson, say. Each unit at a key is founded whole by one transaction and never changes after (schema/api.ts sealed),
+ * so one statement sees each founding whole or not at all, and a founding it misses follows its call in a serial order
+ * unless the founder reads a relation the call writes. Certification admits it where no member that founds the unit
+ * reads one (analysis/isolation/borrows.ts sweepFaults), else refuses it naming the edge; `missing` and `binds` are its
+ * `key` fault's (BorrowFault `key`), the fault it is where no certification sees the unit's founders.
+ */
+export interface SealedSweep extends FaultSite {
+	readonly unit: string
+	readonly missing: NonEmptyReadonlyArray<string>
+	readonly binds: ReadonlyArray<string>
+}
+
+/**
+ * What certification judges a member's sealed sweeps by (SealedSweep), as its proof records it: its sweeps; the sealed
+ * units it founds, writing their rows; and the relations its flight reads and those it writes (`written`), each once,
+ * in code point order.
+ */
+export interface SweepFacts {
+	readonly sweeps: ReadonlyArray<SealedSweep>
+	readonly founds: ReadonlyArray<string>
+	readonly reads: ReadonlyArray<string>
+	readonly written: ReadonlyArray<string>
+}
 
 /**
  * A field of a law fault's written row (BorrowFault `law`) of one class with a field of the occurrence another call can

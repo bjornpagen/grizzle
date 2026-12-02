@@ -30,6 +30,7 @@ import {
 	type ParsedChangeSet,
 	type ServableEntry,
 	servableEntry,
+	sweepKeyFault,
 	type WriteNames,
 	writeAdvice,
 	type LockOrder,
@@ -288,7 +289,8 @@ export interface CompiledProgram {
 const changeMember = "(a ChangeSet compiled now)"
 
 /**
- * `entry`, compiled now through a role, refused where a site of it no borrow proves (BorrowRefused), else ranked under
+ * `entry`, compiled now through a role, refused where a site of it no borrow proves (BorrowRefused), a read of a sealed
+ * unit at no key among them, which no certification judged beside the unit's founders (sweepKeyFault), else ranked under
  * `order`, its installation's lock order (write/borrow/plan.ts lockRanks), refused where a lock it takes the order does
  * not rank (UnrankedLock).
  */
@@ -297,7 +299,10 @@ const provedEntry = <S extends ParamSource>(
 	order: LockOrder,
 	at: MemberAt
 ): Engine.Result<ChangeEntry<S>, CompileError> => {
-	const faults = entry.compiled.locks.faults
+	const faults = [
+		...entry.compiled.locks.faults,
+		...Arr.map(entry.compiled.locks.sweeps, sweepKeyFault)
+	]
 	if (Arr.isReadonlyArrayNonEmpty(faults)) {
 		return Engine.err(borrowRefused([{ member: at, faults }], "db.apply"))
 	}

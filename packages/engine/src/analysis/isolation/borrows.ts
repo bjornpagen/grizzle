@@ -1,9 +1,10 @@
 /**
  * The borrow rules a change member is proven by at READ COMMITTED, one member at a time (memberBorrows), and the one
- * order every call takes its locks in, over every member of an installation (lockOrder). No member's verdict reads
+ * order every call takes its locks in, over every member of an installation (lockOrder). No member's proof reads
  * another's: an installation's facts (BorrowInstallation, built once from the IR) say which unit each relation's rows
  * sit under and what any role may do to each relation, and a member's own facts (analysis/isolation/facts.ts) say what
- * it reads and writes.
+ * it reads and writes. One verdict reads them all, once: a read of a sealed unit's rows at no key (a sweep) is admitted
+ * where no member founding the unit reads a relation the reader writes (sweepFaults).
  *
  * The rules:
  *
@@ -143,7 +144,9 @@ import type {
 	BorrowsAt,
 	MemberAt,
 	OrderEdge,
+	SealedSweep,
 	ServedDeletion,
+	SweepFacts,
 	WrittenBy
 } from "#compiler/core/certificate.ts"
 import { sameLock } from "#compiler/core/certificate.ts"
@@ -331,6 +334,12 @@ export interface BorrowInstallation {
 	 */
 	readonly sealed: ReadonlySet<string>
 	/**
+	 * The sealed units a role founds by direct SQL: a relation under one, no stored relation its founding's upkeep writes,
+	 * that a role writes as `by` says, by direct SQL (WrittenBy `direct`, as for one `by` names no write of), so no
+	 * member's facts say what its founding reads.
+	 */
+	readonly foundedDirectly: ReadonlySet<string>
+	/**
 	 * The relations a series is declared over (docs/schema.md "The series"), by name: every ChangeSet that writes one
 	 * holds the series' one lock exclusively from before its first statement, so each read of it there is exact.
 	 */
@@ -389,12 +398,23 @@ export const borrowInstallation = (
 		}
 	}
 	const direct: WrittenBy = { kind: "direct" }
+	const foundedDirectly = new Set(
+		[...units].flatMap(([relation, place]) =>
+			sealed.has(place.unit) &&
+			!stored.has(relation) &&
+			made.has(relation) &&
+			(by.get(relation) ?? direct).kind === "direct"
+				? [place.unit]
+				: []
+		)
+	)
 	return {
 		relations,
 		units,
 		made,
 		changed,
 		sealed,
+		foundedDirectly,
 		series,
 		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct))
 	}
@@ -410,8 +430,11 @@ const sealView = (at: BorrowInstallation): SealView => ({
 	}
 })
 
-/** A member's proof: the borrows every site it proves takes, and every site it does not prove. */
-export interface MemberBorrows {
+/**
+ * A member's proof: the borrows every site it proves takes, every site it does not prove, its groups, and what
+ * certification judges its reads of sealed units at no key by (SweepFacts, but `written`, its compile's).
+ */
+export interface MemberBorrows extends Omit<SweepFacts, "written"> {
 	readonly borrows: ReadonlyArray<Borrow>
 	readonly faults: ReadonlyArray<BorrowFault>
 	/**
@@ -422,6 +445,86 @@ export interface MemberBorrows {
 	 */
 	readonly groups: ReadonlyArray<GroupRead>
 }
+
+/** Each relation of `names` once, in code point order. */
+const relationSet = (names: Iterable<string>): ReadonlyArray<string> =>
+	[...new Set(names)].toSorted(compareStrings)
+
+/**
+ * A member's facts as certification judges its sweeps by (SweepFacts) beside `sweeps`: the sealed units it founds, each a
+ * unit some relation it writes sits in, and every relation its statements read and write.
+ */
+const sweepFactsOf = (
+	member: MemberFacts,
+	at: BorrowInstallation,
+	sweeps: ReadonlyArray<SealedSweep>
+): Omit<SweepFacts, "written"> => {
+	const writes = relationSet(member.statements.flatMap((s) => s.writes.map((w) => w.relation)))
+	return {
+		sweeps,
+		founds: relationSet(
+			writes.flatMap((w) => {
+				const unit = at.units.get(w)?.unit
+				return unit !== undefined && at.sealed.has(unit) ? [unit] : []
+			})
+		),
+		reads: relationSet(member.statements.flatMap((s) => s.reads.map((r) => r.relation)))
+	}
+}
+
+/**
+ * The faults of each member's sealed sweeps (SweepFacts), by its place in `members`: a sweep of unit U is refused where a
+ * member founding U reads a relation the sweep's member writes (BorrowFault `sweep`, the first such relation in code
+ * point order, by the first founder in `members` order that reads it), and admitted where none does. A founding the
+ * sweep's statement misses commits after its snapshot and never changes, and the call wrote nothing the founding read,
+ * so the founding follows the call in a serial order; a founder that reads what the call writes may precede it as well,
+ * a cycle no serial order holds. Linear in the members' facts: each founder's reads are entered once, by unit, and each
+ * sweep looks up its member's writes there.
+ */
+export const sweepFaults = (
+	members: ReadonlyArray<{ readonly at: MemberAt; readonly facts: SweepFacts }>
+): ReadonlyArray<ReadonlyArray<BorrowFault>> => {
+	const foundersRead = new Map<string, Map<string, MemberAt>>()
+	for (const m of members) {
+		for (const unit of m.facts.founds) {
+			const read = foundersRead.getOrInsertComputed(unit, () => new Map())
+			for (const relation of m.facts.reads) {
+				if (!read.has(relation)) {
+					read.set(relation, m.at)
+				}
+			}
+		}
+	}
+	return members.map((m) =>
+		m.facts.sweeps.flatMap((sweep): ReadonlyArray<BorrowFault> => {
+			const read = foundersRead.get(sweep.unit)
+			const edge = read === undefined ? undefined : m.facts.written.find((w) => read.has(w))
+			const founder = edge === undefined ? undefined : read?.get(edge)
+			return edge === undefined || founder === undefined
+				? []
+				: [
+						{
+							kind: "sweep",
+							statement: sweep.statement,
+							relation: sweep.relation,
+							unit: sweep.unit,
+							founder,
+							edge
+						}
+					]
+		})
+	)
+}
+
+/** A sweep as the `key` fault it is where no certification sees its unit's founders (SealedSweep `missing`). */
+export const sweepKeyFault = (sweep: SealedSweep): BorrowFault => ({
+	kind: "key",
+	statement: sweep.statement,
+	relation: sweep.relation,
+	unit: sweep.unit,
+	missing: sweep.missing,
+	binds: sweep.binds
+})
 
 /**
  * A unit key as a read binds it: a place the call holds whole keys of the unit (KeySite), or the fields it leaves
@@ -898,13 +1001,20 @@ const determinedSite = (
 		[...place.fields.map((f) => f.field), ...values.keys()].map((f) => [f, f])
 	)
 	const seen = new Set<string>()
-	let level: ReadonlyArray<{ readonly relation: string; readonly carried: ReadonlyMap<string, string> }> = [
-		{ relation, carried: start }
-	]
+	let level: ReadonlyArray<{
+		readonly relation: string
+		readonly carried: ReadonlyMap<string, string>
+	}> = [{ relation, carried: start }]
 	while (isNonEmpty(level)) {
-		const next: Array<{ readonly relation: string; readonly carried: ReadonlyMap<string, string> }> = []
+		const next: Array<{
+			readonly relation: string
+			readonly carried: ReadonlyMap<string, string>
+		}> = []
 		for (const one of level) {
-			const state = JSON.stringify([one.relation, [...one.carried].toSorted(([a], [b]) => compareStrings(a, b))])
+			const state = JSON.stringify([
+				one.relation,
+				[...one.carried].toSorted(([a], [b]) => compareStrings(a, b))
+			])
 			if (seen.has(state)) {
 				continue
 			}
@@ -1320,7 +1430,7 @@ const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes
  */
 export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): MemberBorrows => {
 	if (!member.statements.some(decides)) {
-		return { borrows: [], faults: [], groups: [] }
+		return { borrows: [], faults: [], groups: [], ...sweepFactsOf(member, at, []) }
 	}
 	const view = sealView(at)
 	const reach = reachOf(member)
@@ -1352,6 +1462,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		return s !== undefined && decides(s)
 	})
 	const faults: Array<BorrowFault> = []
+	const sweeps: Array<SealedSweep> = []
 	const gathered = new Map<string, Gathered>()
 	/** The bound sites each write of a unit's relation keys its written rows at, by the write. */
 	const writeSites = new Map<WriteFact, NonEmptyReadonlyArray<KeySite>>()
@@ -1538,14 +1649,14 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					take(owner.lock, "shared", site)
 				}
 			} else if (!sealed(p.seal)) {
-				faults.push({
-					kind: "key",
-					statement: p.statement,
-					relation: p.read.relation,
-					unit: place.unit,
-					missing: key.fields,
-					binds: key.binds
-				})
+				const site = { statement: p.statement, relation: p.read.relation, unit: place.unit }
+				if (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {
+					faults.push({ ...site, kind: "key", missing: key.fields, binds: key.binds })
+				} else if (
+					!sweeps.some((x) => x.statement === site.statement && x.relation === site.relation)
+				) {
+					sweeps.push({ ...site, missing: key.fields, binds: key.binds })
+				}
 			}
 			continue
 		}
@@ -1763,7 +1874,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			at: "flight",
 			keys: [...g.keys].toSorted(([a], [b]) => compareStrings(a, b)).map(([, site]) => site)
 		}))
-	return { borrows, faults: distinctFaults(faults), groups: [...groups.values()] }
+	return {
+		borrows,
+		faults: distinctFaults(faults),
+		groups: [...groups.values()],
+		...sweepFactsOf(member, at, sweeps)
+	}
 }
 
 /** A group read's text (GroupRead): its relation, its referencing fields, the referenced relation and its columns. */

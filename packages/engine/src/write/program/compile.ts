@@ -15,7 +15,7 @@ import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { CheckedSchema } from "#compiler/analysis/schema.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
-import type { Borrow, BorrowFault, GroupRead } from "#compiler/core/certificate.ts"
+import type { Borrow, BorrowFault, GroupRead, SweepFacts } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
@@ -311,10 +311,11 @@ export interface CompileWriteOptions extends PrepareWriteOptions {
 
 /**
  * What a write was proved by at READ COMMITTED: the borrows the borrow rules proved its flight needs over its facts
- * (analysis/isolation/borrows.ts memberBorrows), which its borrow statements take and its judge's, and every site they
- * did not prove, which generate refuses (program/isolation/certification.ts).
+ * (analysis/isolation/borrows.ts memberBorrows), which its borrow statements take and its judge's, every site they
+ * did not prove, which generate refuses (program/isolation/certification.ts), and its reads of sealed units at no key
+ * with what certification judges them by (core/certificate.ts SweepFacts, `written` among them).
  */
-export interface LockProof {
+export interface LockProof extends SweepFacts {
 	readonly borrows: ReadonlyArray<Borrow>
 	readonly faults: ReadonlyArray<BorrowFault>
 	/** The groups its reads read that nothing else holds (analysis/isolation/borrows.ts MemberBorrows `groups`), which the
@@ -1191,6 +1192,9 @@ const optimizedArtifact = (
 		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
 		faults: Object.freeze(proofs.flatMap((p) => p.faults)),
 		groups: Object.freeze(proofs.flatMap((p) => p.groups)),
+		sweeps: Object.freeze(proofs.flatMap((p) => p.sweeps)),
+		founds: Object.freeze([...new Set(proofs.flatMap((p) => p.founds))].toSorted(compareStrings)),
+		reads: Object.freeze([...new Set(proofs.flatMap((p) => p.reads))].toSorted(compareStrings)),
 		written: Object.freeze(
 			[
 				...new Set(

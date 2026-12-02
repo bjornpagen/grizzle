@@ -1125,6 +1125,8 @@ const borrowFaultText = (fault: BorrowFault): string => {
 				: `${at}: the law ${fault.law} reads ${fault.occurrence}, which another call can make true unseen at no field of the written row: hold it in the unit that holds the law's rows, or key it to the written row`
 		case "check":
 			return `${at}: a foreign key check of a row of ${fault.relation}, in unit ${fault.unit}, which a role changes, at referencing fields the call binds to none of its values, so no borrow of the unit holds the row the check reads: bind the referencing fields to the call's parameters, input or context`
+		case "sweep":
+			return `${at}: a read of sealed unit ${fault.unit}'s rows at no key of it, which change member ${fault.founder.member} of login ${fault.founder.login}, role ${fault.founder.role}, founds while it reads ${fault.edge}, which this member writes, so a founding the read misses follows the call in no serial order: bind the unit's key, or found the unit with no read of ${fault.edge}`
 	}
 }
 
