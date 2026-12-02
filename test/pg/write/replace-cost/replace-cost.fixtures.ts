@@ -38,14 +38,14 @@ import { deletesPerRelation, writeAuditViolations } from "#test/support/write-au
 const Doc = relation(
 	"Doc",
 	{
-		id: int8,
+		doc: int8,
 		note: int8,
 		nodes: drawn(natural),
 		lines: drawn(natural),
 		tags: drawn(natural),
 		places: drawn(natural)
 	},
-	["id"]
+	["doc"]
 )
 
 const Node = relation(
@@ -74,8 +74,8 @@ const Place = relation("Place", { doc: int8, a: int8 }, ["doc", "a"])
 /**
  * The box's schema: a Doc owning its tree of nodes, its lines and its tags, and its placements of assemblies, each also
  * a member of its assembly's counted family, so the two families cross (write/delete/unit.ts wholeAcross); every
- * relation mutable, since a replace deletes the unit whole: a Doc's row inside the unit of its id, its members inside
- * the unit of their doc, an assembly inside the unit of its own.
+ * relation mutable, since a replace deletes the unit whole: a Doc's row and its members inside one unit, Body at their
+ * doc, so the replace binds it at the Doc it names, an assembly inside the unit of its own.
  */
 const build = (name: string) =>
 	schema(
@@ -94,7 +94,6 @@ const build = (name: string) =>
 			mutable(Tag),
 			mutable(Asm),
 			mutable(Place),
-			unit("Document", { id: int8 }),
 			unit("Body", { doc: int8 }),
 			unit("Assembly", { a: int8 })
 		]
@@ -179,7 +178,7 @@ const unitFacts = (doc: bigint, rows: number, changed: Situation, tree: TreeShap
 	})
 	return {
 		doc: {
-			id: doc,
+			doc,
 			note: 0n,
 			lines: Arr.map(indices(rows), (i) => ({
 				words: BigInt(i) + bump("its first line changed", i)
@@ -212,7 +211,7 @@ const insertOf = (
 	placing: boolean
 ) => {
 	const facts = Arr.map(units, (u) => unitFacts(u.doc, u.rows, u.changed, u.tree))
-	const placer = placing ? [{ id: 3n, note: 0n, lines: [] }] : []
+	const placer = placing ? [{ doc: 3n, note: 0n, lines: [] }] : []
 	const placed = placing ? [{ doc: 3n, a: assemblyOf(1n, 0) }] : []
 	return ChangeSet.empty(s)
 		.insert(Doc, [...Arr.map(facts, (f) => f.doc), ...placer])
@@ -272,7 +271,7 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				programs: {},
 				writes: programWrites(declared, {
 					write: insertOf(declared, [{ doc: 1n, rows, changed: situation, tree }], false)
-						.delete(Doc, [{ id: 1n, note: 0n }])
+						.delete(Doc, [{ doc: 1n, note: 0n }])
 						.delete(Asm, [])
 				}),
 				logins: () => []
@@ -308,7 +307,7 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				[{ doc: 1n, rows, changed: situation, tree }],
 				situation === "replaced unchanged beside a new doc placing one of its assemblies"
 			)
-				.delete(Doc, [{ id: 1n, note: 0n }])
+				.delete(Doc, [{ doc: 1n, note: 0n }])
 				.delete(Asm, assembliesOf([{ doc: 1n, rows }]))
 				.insert(Asm, assembliesOf([{ doc: 1n, rows }]))
 			const analyzed = yield* substrate.admin.queryValues(
