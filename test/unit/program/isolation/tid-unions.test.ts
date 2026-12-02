@@ -1,30 +1,43 @@
 /**
  * A read at `ctid = <a UNION's column>`, every arm of which carries the ctid of a read of the same table, reads one of
- * those arms' rows or none, so it binds each field every arm's read holds a binding of to a UNION of theirs, one arm's
- * binding where they hold one (program/isolation/extract.ts identifiedBy, identifiedFields), and a read at its ctid
- * binds the same (termOf). A family's re-place (write/family/keyset.ts) deletes, by ctid, the rows a GROUP BY over a
- * UNION ALL of its deleted and its inserted groups' reads keeps, and reads its later levels at such rows' ctids: before,
- * a ctid only named one read's row, so generated-pk's stratum, which re-places Doc, TreeNode, Line and Note so, bound
- * none of their keys, and its every call was refused BorrowRefused at the unit Bundle, its package unbound (census B1).
+ * those arms' rows or none, so it binds each field an arm's read binds to a UNION of each arm's binding of it, the
+ * least the call holds of it at that read, else that field of the row the read finds (ReadBinding `stored`, at the
+ * read's place), one arm's binding where they hold one (program/isolation/extract.ts identifiedBy, identifiedFields); a
+ * field its own column binds too, to the least of the two, which it equals both (fields); and a read at its ctid binds
+ * each field of its row to what the call holds of it, by that row's own columns and the row its ctid names alike, else
+ * to that row's field (termOf, identifiedFields). A family's re-place (write/family/keyset.ts) deletes, by ctid, the
+ * rows a GROUP BY over a UNION ALL of its deleted and its inserted groups' reads keeps, and reads its later levels at
+ * such rows' ctids: before, a ctid only named one read's row, so generated-pk's stratum, which re-places Doc, TreeNode,
+ * Line and Note so, bound none of their keys, and its every call was refused BorrowRefused at the unit Bundle, its
+ * package unbound (census B1); and a field one arm's read held no binding of bound nothing, the read's own column's
+ * binding standing alone, so replace-cost's re-place of Place, whose inserted groups' arm reads the Places of the
+ * assembly's other bodies, read its closure's Places at none of the Body's `doc` and was refused BorrowRefused at Body
+ * (census, lane RED-A2).
  *
  * The box: WITH u AS (<arms> | SELECT y.t FROM (<arms>) AS y GROUP BY y.t), the arms SELECT a.ctid AS t FROM app.w AS a
  * WHERE a.c_id = $1 [AND a.c_a = $2] [UNION ALL SELECT b.ctid AS t FROM app.w | app.r AS b [WHERE b.c_id = $2 | b.c_id
- * = $1 | b.c_a = $2]], then DELETE FROM app.w AS d USING u AS x WHERE d.ctid = x.t, or a CTE v AS (SELECT d.ctid AS t
- * FROM app.w AS d, u AS x WHERE d.ctid = x.t) and DELETE FROM app.w AS e USING v AS x WHERE e.ctid = x.t: 2 x 6 x 2 x 2
- * = 48 cases.
+ * = $1 | b.c_a = $2]], then DELETE FROM app.w AS d USING u AS x [, app.r AS q] WHERE d.ctid = x.t [AND d.c_id =
+ * q.c_id], or a CTE v AS (SELECT d.ctid AS t FROM app.w AS d, u AS x [, app.r AS q] WHERE d.ctid = x.t [AND d.c_id =
+ * q.c_id]) and DELETE FROM app.w AS e USING v AS x WHERE e.ctid = x.t: 2 x 6 x 2 x 2 x 2 = 96 cases.
  *
- * Oracle: a model: the DELETE's read binds each field both a's and b's reads bind, a's alone where there is no b, to
- * the UNION of their parameters, the one parameter where both are it; nothing where b reads app.r, whose ctid names no
- * row of W.
+ * Oracle: a model: d binds each field a's or b's read of app.w binds to the UNION of each one's binding of it, its
+ * parameter where it binds it, else the field of its row at its place in u (`read use 0 <arm>.<field>`), and, joined to
+ * R, its `id` to that UNION, the call's or the arms' rows', before R's row's (`read 1.id`), which it equals too; none
+ * of the arms' where b reads app.r, whose ctid names no row of W. e binds each field d binds to d's binding where that
+ * is the call's, a parameter or a UNION of parameters, else to d's row's field (`read use 0 0.<field>`).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
-import { bindingText, type ReadBinding } from "#compiler/analysis/isolation/facts.ts"
+import {
+	bindingText,
+	type FieldBinding,
+	type ReadBinding
+} from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { CteBody, Delete, Expr, OperandCore } from "#compiler/sql/ast.ts"
+import type { CteBody, Delete, Expr, FromItem, OperandCore } from "#compiler/sql/ast.ts"
 import {
 	and,
 	col,
@@ -55,12 +68,14 @@ type Second =
 	| "R at c_id = $2"
 type Shape = "the arms" | "a GROUP BY over the arms"
 type Reader = "directly" | "through a read at its ctid"
+type Joined = "alone" | "joined to R at c_id"
 
 interface Case {
 	readonly first: First
 	readonly second: Second
 	readonly shape: Shape
 	readonly reader: Reader
+	readonly joined: Joined
 }
 
 const at = (alias: string, column: string, slot: number): Expr =>
@@ -99,22 +114,29 @@ const unionOf = (c: Case): CteBody => {
 			)
 }
 
-/** DELETE FROM app.w AS <alias> USING <source> AS x WHERE <alias>.ctid = x.t */
-const deleting = (alias: string, source: string): Delete => ({
-	kind: "delete",
-	with: undefined,
-	table: objectName("app", "w"),
-	alias,
-	using: [cteRefAs(source, "x")],
-	where: eq(col(alias, "ctid"), col("x", "t")),
-	returning: []
-})
+/** <alias>.ctid = x.t, and, joined to R, <alias>.c_id = q.c_id */
+const atTheRow = (c: Case, alias: string): Expr =>
+	c.joined === "alone"
+		? eq(col(alias, "ctid"), col("x", "t"))
+		: and([eq(col(alias, "ctid"), col("x", "t")), eq(col(alias, "c_id"), col("q", "c_id"))])
+
+/** The sources a read at u's ctid joins beside u: app.r AS q, joined to R. */
+const joinedTo = (c: Case): ReadonlyArray<FromItem> =>
+	c.joined === "alone" ? [] : [table("app", "r", "q")]
 
 const statementOf = (c: Case): Delete =>
 	c.reader === "directly"
-		? { ...deleting("d", "u"), with: { recursive: false, ctes: [cte("u", unionOf(c))] } }
+		? {
+				kind: "delete",
+				with: { recursive: false, ctes: [cte("u", unionOf(c))] },
+				table: objectName("app", "w"),
+				alias: "d",
+				using: [cteRefAs("u", "x"), ...joinedTo(c)],
+				where: atTheRow(c, "d"),
+				returning: []
+			}
 		: {
-				...deleting("e", "v"),
+				kind: "delete",
 				with: {
 					recursive: false,
 					ctes: [
@@ -124,13 +146,18 @@ const statementOf = (c: Case): Delete =>
 							operandSelect(
 								core(
 									[targetAs(col("d", "ctid"), "t")],
-									[table("app", "w", "d"), cteRefAs("u", "x")],
-									eq(col("d", "ctid"), col("x", "t"))
+									[table("app", "w", "d"), cteRefAs("u", "x"), ...joinedTo(c)],
+									atTheRow(c, "d")
 								)
 							)
 						)
 					]
-				}
+				},
+				table: objectName("app", "w"),
+				alias: "e",
+				using: [cteRefAs("v", "x")],
+				where: eq(col("e", "ctid"), col("x", "t")),
+				returning: []
 			}
 
 const p = (n: number): ReadBinding => ({ kind: "param", name: `p${n}` })
@@ -156,24 +183,63 @@ const armBindings = (c: Case): ReadonlyArray<ReadonlyMap<string, number>> => {
 	}
 }
 
-/** The model's bindings of the DELETE's read, by field and text, sorted by field. */
-const expected = (c: Case): ReadonlyArray<string> => {
-	const arms = armBindings(c)
-	return Arr.flatMap(["a", "id"], (field) => {
-		const slots = Arr.flatMap(arms, (m) => {
-			const slot = m.get(field)
-			return slot === undefined ? [] : [slot]
-		})
-		const [lo, hi] = Arr.sort([...new Set(slots)], Order.Number)
-		const by: ReadBinding | undefined =
-			arms.length === 0 || slots.length < arms.length || lo === undefined
-				? undefined
-				: hi === undefined
-					? p(lo)
-					: { kind: "union", members: [p(lo), p(hi)] }
-		return by === undefined ? [] : [`${field} ${bindingText(by)}`]
-	})
+/** The field `field` of the row the read at `read` finds, in the body its reader reaches through its uses `uses`. */
+const rowField = (uses: ReadonlyArray<number>, read: number, field: string): ReadBinding => ({
+	kind: "stored",
+	at: [{ uses, read, field }]
+})
+
+/** Bindings of one value: each once, in their texts' order, the one itself where there is one (ReadBinding `union`). */
+const anyOf = (each: Arr.NonEmptyReadonlyArray<ReadBinding>): ReadBinding => {
+	const [only, ...more] = Arr.sort(
+		Arr.dedupeWith(each, (x, y) => bindingText(x) === bindingText(y)),
+		Order.mapInput(Order.String, bindingText)
+	)
+	return Arr.isReadonlyArrayNonEmpty(more) ? { kind: "union", members: [only, ...more] } : only
 }
+
+/** The model's bindings of d, at u's ctid, by field: each arm's, a UNION of theirs, joined to R its `id` R's row's else. */
+const dBindings = (c: Case): ReadonlyMap<string, ReadBinding> => {
+	const arms = armBindings(c)
+	const ofArms = Arr.isReadonlyArrayNonEmpty(arms)
+		? Arr.map(
+				Arr.sort(Arr.dedupe(Arr.flatMap(arms, (m) => [...m.keys()])), Order.String),
+				(field) =>
+					[
+						field,
+						anyOf(
+							Arr.map(arms, (m, i) => {
+								const slot = m.get(field)
+								return slot === undefined ? rowField([0], i, field) : p(slot)
+							})
+						)
+					] as const
+			)
+		: []
+	return new Map(
+		c.joined === "alone" || Arr.some(ofArms, ([field]) => field === "id")
+			? ofArms
+			: [...ofArms, ["id", rowField([], 1, "id")] as const]
+	)
+}
+
+/** Whether the call holds a binding: a parameter, or a UNION of them. */
+const held = (b: ReadBinding): boolean =>
+	b.kind === "param" || (b.kind === "union" && Arr.every(b.members, (m) => m.kind === "param"))
+
+/** The model's bindings of the DELETE's read, by field and text, sorted by field. */
+const expected = (c: Case): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.sort(
+			Arr.map([...dBindings(c)], ([field, by]) =>
+				c.reader === "directly" || held(by)
+					? ([field, by] as const)
+					: ([field, rowField([0], 0, field)] as const)
+			),
+			Order.mapInput(Order.String, ([field]: readonly [string, ReadBinding]) => field)
+		),
+		([field, by]) => `${field} ${bindingText(by)}`
+	)
 
 export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 	finite((g) => ({
@@ -189,10 +255,11 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 			] as const)
 		),
 		shape: g.draw(element(["the arms", "a GROUP BY over the arms"] as const)),
-		reader: g.draw(element(["directly", "through a read at its ctid"] as const))
+		reader: g.draw(element(["directly", "through a read at its ctid"] as const)),
+		joined: g.draw(element(["alone", "joined to R at c_id"] as const))
 	})),
 	{
-		box: "WITH u AS (SELECT a.ctid FROM app.w a [UNION ALL SELECT b.ctid FROM app.w | app.r b], as is | grouped) DELETE FROM app.w at u's ctid, directly | through a read of app.w at u's ctid",
+		box: "WITH u AS (SELECT a.ctid FROM app.w a [UNION ALL SELECT b.ctid FROM app.w | app.r b], as is | grouped) DELETE FROM app.w at u's ctid, directly | through a read of app.w at u's ctid, alone | joined to app.r at c_id",
 		needs: {},
 		situations: [],
 		check: () => (c: Case) =>
@@ -207,16 +274,19 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 				)
 				assert.deepEqual<ReadonlyArray<string>>(
 					Arr.map(
-						Option.match(deleted, { onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
+						Arr.sort(
+							Option.match(deleted, { onNone: () => [], onSome: (r) => r.group?.bound ?? [] }),
+							Order.mapInput(Order.String, (b: FieldBinding) => b.field)
+						),
 						(b) => `${b.field} ${bindingText(b.by)}`
 					),
 					expected(c),
-					`a ${c.first}, b ${c.second}, ${c.shape}, read ${c.reader}: the DELETE's read binds`
+					`a ${c.first}, b ${c.second}, ${c.shape}, read ${c.reader}, ${c.joined}: the DELETE's read binds`
 				)
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "a model: each field every arm's read binds, to the UNION of their placeholders; nothing where an arm reads another table"
+			name: "a model: each field an arm's read binds, to the UNION of its placeholder or its row's field at each arm, before R's row's; through a read, the call's or that read's row's"
 		},
 		kept: [],
 		kills: [
@@ -236,17 +306,37 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\t\tconst by = each.length === reads.length ? unionBinding(each) : undefined\n",
-				replacement: "\t\t\t\tconst by = unionBinding(each)\n",
-				why: "A field one arm's read binds binds the DELETE, the other arm's rows unbound at it: a's c_id binds it where b reads every row or at c_a; the property fails there."
+				original: "\t\t\t\tconst by = unionBinding(each)\n",
+				replacement:
+					'\t\t\t\tconst by = each.some((b) => b.kind === "stored") ? undefined : unionBinding(each)\n',
+				why: "A field one arm's read holds no binding of binds nothing, as before: d binds no `id` where b reads every row or at c_a, R's row's where joined to it; the property fails there."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\t\t\t\t\t\tat: [{ uses: r.place.uses, read: r.place.read, field }]\n",
+				replacement: "\t\t\t\t\t\t\tat: [{ uses: r.place.uses, read: 0, field }]\n",
+				why: "A field one arm's read holds no binding of stands at the first read's row, whichever arm's it is: b's row's `id` is a's; the property fails where b reads every row or at c_a."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\t\t\t\treturn [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]\n',
-				replacement: "\t\t\t\treturn [only]\n",
+					"\t\t\t\t\t\t\t\t\t...identified.filter((i) => i.field === field).map((i) => i.by)\n",
+				replacement: "",
+				why: "A field a read's own column binds stands at that column's binding alone, the row its ctid names dropped: d, joined to R, binds `id` at R's row where b reads every row or at c_a, where the call holds a's; the property fails there, read directly."
+			},
+
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					'\t\t\treturn [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]\n',
+				replacement: "\t\t\treturn [only]\n",
 				why: "A read at a UNION's ctid holds its first arm's binding alone: e, at the ctid of d's row, binds p1 where b's read binds p2; the property fails there, read through d."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: '\t\treturn { kind: "any", terms: [...own, ...named] }\n',
+				replacement: '\t\treturn { kind: "any", terms: isNonEmpty(own) ? own : named }\n',
+				why: "What the call holds of a field a read's own column binds is that column's alone, the row its ctid names dropped: d, joined to R, holds nothing of `id`, R's row's equal to its own, so e binds d's row's where the call holds a's p1; the property fails there, read through d."
 			}
 		]
 	}

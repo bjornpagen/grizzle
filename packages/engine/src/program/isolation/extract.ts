@@ -285,10 +285,14 @@ interface HeldNode {
 	term: HeldTerm | undefined
 }
 
-/** A read another read's `ctid = <its ctid>` names (statementFacts identifiedBy): the body that found it, and what. */
+/**
+ * A read another read's `ctid = <its ctid>` names (statementFacts identifiedBy): the body that found it, and what; and
+ * its place from the naming read's body (storedPlace), where a field of the row it finds stands as a stored row's.
+ */
 interface IdentifiedRead {
 	readonly body: Body
 	readonly found: TableFound<Arrival>
+	readonly place: { readonly uses: ReadonlyArray<number>; readonly read: number }
 }
 
 /**
@@ -3430,9 +3434,13 @@ const statementFacts = (
 			return undefined
 		}
 		const at = foundAt(body, by.of.at, by.via)
-		return at === undefined || at.found.kind === "opaque" || relation(at.found.table) !== rel
+		const place = storedPlace(body, by.of.at, by.via)
+		return at === undefined ||
+			place === undefined ||
+			at.found.kind === "opaque" ||
+			relation(at.found.table) !== rel
 			? undefined
-			: { body: at.body, found: at.found }
+			: { body: at.body, found: at.found, place }
 	}
 	/**
 	 * The reads of the same relation a read's `ctid = <another read's ctid>` names (identifiedFields), if `b` is that:
@@ -3480,11 +3488,10 @@ const statementFacts = (
 	 * The bindings the call holds by itself (heldByCall) that each field of each read is equal to, a field of a read
 	 * being a node (HeldNode): the least fixpoint of the statement's equalities, so that what a field is bound to depends
 	 * on the statement alone, never on the path a resolution takes to it. A field is equal to what each of its read's
-	 * columns of that field is bound to (Bound), every member of a class each, every arm of a UNION together; where no
-	 * column of the read binds the field, to what a read of the same relation whose row its `ctid` names binds there
-	 * (identifiedFields). The nodes a field depends on are made as it is asked for, each once, and a node is evaluated
-	 * again only when one it reads grows, so the fixpoint costs O(nodes + edges) evaluations for each value a node can
-	 * hold.
+	 * columns of that field is bound to (Bound), every member of a class each, every arm of a UNION together; and to what
+	 * a read of the same relation whose row its `ctid` names binds there (identifiedFields), whose row is its own. The
+	 * nodes a field depends on are made as it is asked for, each once, and a node is evaluated again only when one it
+	 * reads grows, so the fixpoint costs O(nodes + edges) evaluations for each value a node can hold.
 	 */
 	const nodes = new Map<Found, Map<string, HeldNode>>()
 	const fresh: Array<HeldNode> = []
@@ -3521,32 +3528,29 @@ const statementFacts = (
 		}
 	}
 	/**
-	 * A node's term: its read's columns of its field, or, where none resolves, the reads its `ctid` names', a UNION of
-	 * one of each arm's where it names a UNION's arms' reads (identifiedBy).
+	 * A node's term: its read's columns of its field, and the reads its `ctid` names', a UNION of one of each arm's where
+	 * it names a UNION's arms' reads (identifiedBy), whose row is the read's, so the field equals both.
 	 */
 	const termOf = (n: HeldNode): HeldTerm => {
 		const rel = relation(n.read.table)
 		const bound = boundAt(n.read)
-		const own = bound.filter(
-			(b) => names.fieldOf(rel, b.column) === n.field && resolves(n.body, b.by)
+		const own = bound.flatMap((b): ReadonlyArray<HeldTerm> =>
+			names.fieldOf(rel, b.column) === n.field && resolves(n.body, b.by)
+				? [heldTerm(n.body, b.by)]
+				: []
 		)
-		if (isNonEmpty(own)) {
-			return { kind: "any", terms: own.map((b) => heldTerm(n.body, b.by)) }
-		}
-		return {
-			kind: "any",
-			terms: bound.flatMap((b): ReadonlyArray<HeldTerm> => {
-				const reads = identifiedBy(n.body, rel, b)
-				if (reads === undefined) {
-					return []
-				}
-				const [only, ...more] = mapNonEmpty(reads, (r): HeldTerm => ({
-					kind: "node",
-					node: nodeAt(r.body, r.found, n.field)
-				}))
-				return [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]
-			})
-		}
+		const named = bound.flatMap((b): ReadonlyArray<HeldTerm> => {
+			const reads = identifiedBy(n.body, rel, b)
+			if (reads === undefined) {
+				return []
+			}
+			const [only, ...more] = mapNonEmpty(reads, (r): HeldTerm => ({
+				kind: "node",
+				node: nodeAt(r.body, r.found, n.field)
+			}))
+			return [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]
+		})
+		return { kind: "any", terms: [...own, ...named] }
 	}
 	/** The nodes a term reads. */
 	const readsOfTerm = (t: HeldTerm): ReadonlyArray<HeldNode> => {
@@ -3650,7 +3654,10 @@ const statementFacts = (
 	 * binding its body cannot state. A column of no field is none, but where the read is an arbitration (`arbiter`): there
 	 * a law column, which a native key over law columns names by its installed identifier (program/isolation/input.ts
 	 * nativeKeys, ir/law.ts columnKey), binds under that identifier, so an arbitration of a selected side's key, a UNIQUE
-	 * over the law column the selection fills, binds that key whole.
+	 * over the law column the selection fills, binds that key whole. A read at `ctid = <another read's ctid>` binds the
+	 * fields of the row it names too (identifiedFields): a field its own column binds is bound to the least (leastBinding)
+	 * of that column's binding and the named row's, which it equals both, so a field of a row a query CTE's own rows
+	 * reach again stands at what the call holds of the row that started them.
 	 */
 	const fields = (
 		body: Body,
@@ -3658,25 +3665,36 @@ const statementFacts = (
 		bound: ReadonlyArray<Bound>,
 		arbiter: boolean
 	): ReadonlyArray<FieldBinding> => {
+		const identified = bound.flatMap((b) => {
+			const reads = identifiedBy(body, rel, b)
+			return reads === undefined ? [] : identifiedFields(reads)
+		})
 		const own = bound.flatMap((b): ReadonlyArray<FieldBinding> => {
 			const field =
 				names.fieldOf(rel, b.column) ?? (arbiter && b.column !== rowIdentity ? b.column : undefined)
 			const by = resolved(body, b.by)
-			return field === undefined || by === undefined ? [] : [{ field, by }]
-		})
-		const identified = bound.flatMap((b) => {
-			const reads = identifiedBy(body, rel, b)
-			return reads === undefined ? [] : identifiedFields(reads)
+			return field === undefined || by === undefined
+				? []
+				: [
+						{
+							field,
+							by:
+								leastBinding([
+									by,
+									...identified.filter((i) => i.field === field).map((i) => i.by)
+								]) ?? by
+						}
+					]
 		})
 		return [...own, ...identified.filter((i) => !own.some((o) => o.field === i.field))]
 	}
 	/**
 	 * A read's fields at `ctid = <the ctid of a row of the same table another read finds>`, or of one of several such
-	 * reads, `reads` (identifiedBy): each field they bind, by its name, bound to the least binding the call holds of it
-	 * at each read (held), a parameter's, a context's, an input's or a constant, a UNION of theirs (unionBinding) where
-	 * the reads hold different ones. The ctid names exactly the row a read found (PostgreSQL 19 nodeTidscan.c
-	 * TidListEval, one tuple per TID), so the read reads one such row or none, at that read's key; none for a field one
-	 * of them holds no binding of.
+	 * reads, `reads` (identifiedBy): each field they bind, by its name, bound at each read to the least binding the call
+	 * holds of it there (held), a parameter's, a context's, an input's or a constant, else to that field of the row the
+	 * read finds (ReadBinding `stored`, at the read's place); a UNION of each read's (unionBinding) where they differ.
+	 * The ctid names exactly the row a read found (PostgreSQL 19 nodeTidscan.c TidListEval, one tuple per TID), so the
+	 * read reads one such row or none, at that read's key, its every field that row's.
 	 */
 	const identifiedFields = (
 		reads: NonEmptyReadonlyArray<IdentifiedRead>
@@ -3684,8 +3702,14 @@ const statementFacts = (
 		[...new Set(reads.flatMap((r) => [...namedFields(r.body, r.found)]))]
 			.toSorted(compareStrings)
 			.flatMap((field) => {
-				const each = reads.flatMap((r) => leastBinding(held(r.body, r.found, field).values()) ?? [])
-				const by = each.length === reads.length ? unionBinding(each) : undefined
+				const each = reads.map(
+					(r): ReadBinding =>
+						leastBinding(held(r.body, r.found, field).values()) ?? {
+							kind: "stored",
+							at: [{ uses: r.place.uses, read: r.place.read, field }]
+						}
+				)
+				const by = unionBinding(each)
 				return by === undefined ? [] : [{ field, by }]
 			})
 	/** The fields a read binds: its columns' fields, and those of every read its `ctid` names, each so. */
