@@ -25,22 +25,28 @@ import { readCost } from "#test/pg/fin/append-cost.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A counted family's owner, whose `v` its members copy. */
-const Owner = relation("Owner", { id: int8, v: int8, size: drawn(natural) }, ["id"])
+const Owner = relation("Owner", { owner: int8, v: int8, size: drawn(natural) }, ["owner"])
 
-/** A counted family's member, a row of its own naming its owner, holding a copy of its owner's `v`. */
-const Item = relation("Item", { id: int8, owner: int8, pv: accumulated(int8, 0n) }, ["id"])
+/**
+ * A counted family's member, a row of its own keyed by its owner first, holding a copy of its owner's `v`: a put of the
+ * owner and the copy write of its members lie in the owner's unit, at the key the put binds.
+ */
+const Item = relation("Item", { owner: int8, id: int8, pv: accumulated(int8, 0n) }, ["owner", "id"])
 
-/** The box's schema: a counted family of a mutable owner whose owner axis carries the owner's `v` into `pv`. */
+/**
+ * The box's schema: a counted family of a mutable owner whose owner axis carries the owner's `v` into `pv`, each owner
+ * and its members one unit.
+ */
 const build = (name: string) =>
 	schema(
 		name,
 		[Owner, Item],
 		[
 			counted(on(Item, "owner"), fin(Owner, "size")),
-			contained(on(Item, "owner", "pv"), on(Owner, "id", "v")),
+			contained(on(Item, "owner", "pv"), on(Owner, "owner", "v")),
 			mutable(Owner),
 			mutable(Item),
-			unit("Id", { id: int8 })
+			unit("Family", { owner: int8 })
 		]
 	)
 
@@ -97,8 +103,8 @@ export const copyCostOf = (n: number) =>
 					const db = yield* openFull(fx, S)
 					const family = ChangeSet.empty(S)
 						.insert(Owner, [
-							{ id: 1n, v: 0n },
-							{ id: 2n, v: 0n }
+							{ owner: 1n, v: 0n },
+							{ owner: 2n, v: 0n }
 						])
 						.insert(
 							Item,
@@ -115,7 +121,7 @@ export const copyCostOf = (n: number) =>
 					const db = yield* openFull(fx, S)
 					const observed = yield* observedChange(
 						db,
-						ChangeSet.empty(S).put(Owner, [{ id: 1n, v: 1n }]),
+						ChangeSet.empty(S).put(Owner, [{ owner: 1n, v: 1n }]),
 						attemptLabel,
 						{
 							kind: "probe",
