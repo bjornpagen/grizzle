@@ -87,9 +87,23 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 				reason:
 					"a closed end's instant changed by a data step, Standing's fact of it at one key of Standing's withdrawn and given again at another instant: its gain, run before its removal in a part of its own, met the withdrawn fact at the key and inserted nothing, and the removal then deleted that fact, Standing left empty (LOCKS-P3's first split of the upkeep's calls into parts apart)",
 				since: "2026-11-26"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/derived/delta-upkeep.test.ts#aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCommit:-:2.0.2.1.0.0.1.1.0.1.0.0.0.0.2.1.1.1.0.0.0.0"
+				),
+				reason:
+					"a delta's row type of a hashed name of 63 bytes, whose array type PostgreSQL names `_` and the name clipped to 63 bytes, the digest's last character dropped (pg_type.c makeArrayTypeName): the installation's abstraction mapped the row type's name, not its array type's, so the migrated catalog and the fresh install's differed in that spelling alone (lane GEN-VACUOUS' case 624, DEPLOY-DRAFT2)",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/pg/migrate/support.ts",
+				original: "\t\t\tif (utf8Length(i.identifier) === maxIdentifierBytes) {\n",
+				replacement: "\t\t\tif (utf8Length(i.identifier) > maxIdentifierBytes) {\n",
+				why: "An installation's abstraction maps a hashed name of the longest length and not its array type's name, which PostgreSQL clips by the digest's last character: two installations' catalogs differ in that spelling though they are one catalog (the second kept case)."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original: "\tconst rules = heldBy(arms, u.holder).flatMap((r) =>",
