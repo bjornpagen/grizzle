@@ -77,7 +77,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import { expanded } from "#test/support/expanded.ts"
@@ -284,8 +284,23 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				kind: "specification",
 				name: "the extractor's specification restated over the drawn statements: each read's mode from its place, its group and binding from its conditions, each write's positive reads"
 			},
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.0.0.1.2.1.0.0.0.0.0.0.0.0.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
+					),
+					reason:
+						"INSERT INTO W from a UNION of a plain core over W, whose column is the constant 1, and a GROUP BY core over three W reads, whose column is the first's c_a: the arbitration binds id to the union of the constant and that row's field, which the model bound to the proposed c_id where an arm is a stored row's (rotating seed 0xf02a9ded, case 37, at 0a6e28ed)",
+					since: "2026-12-01"
+				}
+			],
 			kills: [
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\tadd(arm)\n\t\t\t\tbreak\n',
+					replacement: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n',
+					why: "A UNION names only bindings the call holds, as before GREEN6: the arbitration of a UNION of the constant 1 and a stored row's field binds the proposed c_id (the kept case)."
+				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:

@@ -15,6 +15,7 @@ import { Array as Arr, Option, Order, String as Str } from "effect"
 import {
 	bindingText,
 	type BodyFacts,
+	type ReadBinding,
 	type ReadFact,
 	type SiteCore,
 	type StatementFacts
@@ -966,8 +967,9 @@ type Side =
 
 /**
  * What a drawn query's OWN_COLUMN carries in every row it yields (the extractor's Statement.columnBindings restated over
- * the shape): a value the call holds once (`call`), by its text; or a column of a table source its cores read
- * (`stored`), the field of the row that source's read finds, by its text, none where that column is no field.
+ * the shape): a value the call holds once (`call`), by its text; a UNION's arms' values (`union`); or a column of a
+ * table source its cores read (`stored`), the field of the row that source's read finds, by its text, none where that
+ * column is no field.
  */
 type Fixed =
 	| {
@@ -979,9 +981,10 @@ type Fixed =
 			readonly rows: "one" | "many"
 	  }
 	| {
-			/** A UNION's arms' values the call holds by itself, each once, by text (facts.ts Binding `union`). */
+			/** A UNION's arms' values, each a value the call holds by itself or a stored row's field, each once, by text
+			 * (facts.ts Binding `union`, extract.ts unionOf). */
 			readonly kind: "union"
-			readonly members: Arr.NonEmptyReadonlyArray<string>
+			readonly members: Arr.NonEmptyReadonlyArray<UnionMember>
 	  }
 	| { readonly kind: "stored"; readonly text: string }
 
@@ -989,8 +992,24 @@ type Fixed =
 const held = (text: string | undefined): Fixed | undefined =>
 	text === undefined ? undefined : { kind: "call", text, source: true, rows: "one" }
 
-/** A union's text, as bindingText spells it. */
-const unionText = (members: ReadonlyArray<string>): string => `union [${Arr.join(members, ", ")}]`
+/** One member of a UNION's value (Fixed `union`): a value the call holds by itself, or a stored row's field
+ * (`stored`), by its text. */
+interface UnionMember {
+	readonly text: string
+	readonly stored: boolean
+}
+
+/** A union's text, as the comparison spells it (expectedOf): its members' texts, each once, sorted. */
+const unionText = (members: ReadonlyArray<UnionMember>): string =>
+	`union [${Arr.join(
+		Arr.map(members, (m) => m.text),
+		", "
+	)}]`
+
+/** Whether a carried value is one the call or its own rows hold (extract.ts callOf): a call's value, or a UNION's of
+ * such alone; a stored row's field, and a UNION's with one among its members, are none. */
+const callish = (f: Fixed | undefined): boolean =>
+	f?.kind === "call" || (f?.kind === "union" && Arr.every(f.members, (m) => !m.stored))
 
 /** The field of a table's row a column of a table source of relation `rel` in form `form` holds, as a stored row's
  * field; none where that column is no field or its relation none. */
@@ -1020,7 +1039,8 @@ const noOuter: Outer = () => undefined
  * each placeholder or constant anchoring before a column does, a value the call holds before a table's column; an
  * EXCEPT what its first core carries, each row being one of its; an INTERSECT what any core carries, each row being one
  * of every core's, a value the call holds before a table's column; a UNION only where every core carries the same value
- * the call holds, or each one the call holds by itself, since no two cores read one table source.
+ * the call holds, or each a value the call holds by itself or a table source's column, since no two cores read one
+ * table source.
  */
 const fixedOfQuery = (
 	q: QuerySpec,
@@ -1041,26 +1061,36 @@ const fixedOfQuery = (
 		)
 	}
 	if (
-		q.op === "UNION" &&
 		first?.kind === "call" &&
 		Arr.every(rest, (t) => t?.kind === "call" && t.text === first.text)
 	) {
 		return first
 	}
-	/** Every arm a value the call holds by itself: each row holds one of them (extract.ts unionOf). */
-	const members = Arr.flatMap(fixed, (t): ReadonlyArray<string | undefined> =>
-		t?.kind === "call" && t.source ? [t.text] : t?.kind === "union" ? t.members : [undefined]
+	/** Every arm a value the call holds by itself or a stored row's field: each row holds one of them (extract.ts
+	 * unionOf). */
+	const members = Arr.flatMap(fixed, (t): ReadonlyArray<UnionMember | undefined> =>
+		t?.kind === "call" && t.source
+			? [{ text: t.text, stored: false }]
+			: t?.kind === "stored"
+				? [{ text: t.text, stored: true }]
+				: t?.kind === "union"
+					? t.members
+					: [undefined]
 	)
 	if (Arr.some(members, (m) => m === undefined)) {
 		return undefined
 	}
 	const sorted = Arr.sort(
-		Arr.dedupe(Arr.filter(members, (m): m is string => m !== undefined)),
-		Order.String
+		Arr.dedupeWith(
+			Arr.filter(members, (m): m is UnionMember => m !== undefined),
+			(a: UnionMember, b: UnionMember) => a.text === b.text
+		),
+		Order.mapInput(Order.String, (m: UnionMember) => m.text)
 	)
+	const [only] = sorted
 	return Arr.isReadonlyArrayNonEmpty(sorted)
-		? sorted.length === 1
-			? held(sorted[0])
+		? sorted.length === 1 && only !== undefined && !only.stored
+			? held(only.text)
 			: { kind: "union", members: sorted }
 		: undefined
 }
@@ -1158,7 +1188,7 @@ const fixedOfCore = (
 		const f = fixedOf(side)
 		return f?.kind === "call" && f.rows === "one"
 	})
-	const carried = equalityClosure(equalities, nameOf, (side) => fixedOf(side)?.kind === "call")
+	const carried = equalityClosure(equalities, nameOf, (side) => callish(fixedOf(side)))
 	const learned = equalityClosure(equalities, nameOf, (side) => fixedOf(side) !== undefined)
 	const [first] = sources
 	const target: Side = {
@@ -1171,8 +1201,8 @@ const fixedOfCore = (
 	const direct = fixedOf(target)
 	const anchored = anchor === undefined ? undefined : fixedOf(anchor)
 	return (
-		(direct?.kind === "call" ? direct : undefined) ??
-		(anchored?.kind === "call" ? anchored : undefined) ??
+		(callish(direct) ? direct : undefined) ??
+		(callish(anchored) ? anchored : undefined) ??
 		direct ??
 		anchored
 	)
@@ -1790,15 +1820,41 @@ export const expectedOf = (
 		r.group === undefined
 			? undefined
 			: Arr.join(
-					Arr.map(r.group.bound, ({ by }) =>
-						by.kind === "stored"
-							? `stored ${Arr.getUnsafe(storedBody(body, by.at[0].uses, statement).reads, by.at[0].read).relation}.${by.at[0].field}`
-							: bindingText(by)
-					),
+					Arr.map(r.group.bound, ({ by }) => boundText(by, body, statement)),
 					","
 				),
 	rows: callGroup(r)?.rows
 })
+
+/** A binding's text as the comparison reads it: a stored row's field by the relation of the read that finds it, a
+ * UNION's members each so, each once, sorted; any other as bindingText spells it. */
+const boundText = (
+	by: ReadBinding,
+	body: Pick<BodyFacts<SiteCore>, "reads" | "uses">,
+	statement: StatementFacts
+): string => {
+	switch (by.kind) {
+		case "stored":
+			return `stored ${Arr.getUnsafe(storedBody(body, by.at[0].uses, statement).reads, by.at[0].read).relation}.${by.at[0].field}`
+		case "union":
+			return `union [${Arr.join(
+				Arr.sort(
+					Arr.dedupe(Arr.map(by.members, (m) => boundText(m, body, statement))),
+					Order.String
+				),
+				", "
+			)}]`
+		case "param":
+		case "context":
+		case "input":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "computed":
+		case "placed":
+			return bindingText(by)
+	}
+}
 
 /** The body a stored binding's uses reach from `body` (Binding `stored`). */
 const storedBody = (
@@ -2023,7 +2079,7 @@ class Expect {
 	enclosing(alias: string): Fixed | undefined {
 		const carried = this.fixedOwn.get(alias)
 		if (carried !== undefined) {
-			return carried.kind === "stored" ? undefined : carried
+			return callish(carried) ? carried : undefined
 		}
 		if (this.contexts.has(alias)) {
 			return held(CONTEXT_TEXT)
@@ -2081,13 +2137,9 @@ class Expect {
 			return { kind: "stored", text: carried.text, rows: "stored" }
 		}
 		if (carried?.kind === "union") {
-			return {
-				kind: "call",
-				text: unionText(carried.members),
-				rows: "many",
-				held: true,
-				names: true
-			}
+			return callish(carried)
+				? { kind: "call", text: unionText(carried.members), rows: "many", held: true, names: true }
+				: undefined
 		}
 		const fixed =
 			o.kind === "own"
@@ -2850,10 +2902,14 @@ class Expect {
 								: d.params
 									? undefined
 									: held(constantText(ONE))
-					/** The value the source carries c_id at: one the call holds, or a stored row's field, which binds the
-					 * proposed row's c_id to that row's (extract.ts insertValues). */
+					/** The value the source carries c_id at: one the call holds, a stored row's field, which binds the
+					 * proposed row's c_id to that row's (extract.ts insertValues), or a UNION's of such, its arms' each. */
 					const sourced =
-						carried?.kind === "call" || carried?.kind === "stored" ? carried : undefined
+						carried?.kind === "union"
+							? { kind: "union" as const, text: unionText(carried.members) }
+							: carried?.kind === "call" || carried?.kind === "stored"
+								? carried
+								: undefined
 					/** An ON CONFLICT's conflict columns, none for a constraint's; an INSERT of no ON CONFLICT every column it
 					 * writes, each row judged by every unique index of its table. */
 					const arbitrated: ReadonlyArray<ReadonlyArray<Column>> =
@@ -2901,7 +2957,9 @@ class Expect {
 											? ("many" as const)
 											: column === "c_id" && !stated && sourced?.kind === "stored"
 												? ("stored" as const)
-												: ("one" as const)
+												: column === "c_id" && !stated && sourced?.kind === "union"
+													? ("many" as const)
+													: ("one" as const)
 								}
 							]
 						})
