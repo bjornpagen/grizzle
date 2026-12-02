@@ -64,6 +64,7 @@ import {
 	type StoredAt
 } from "#compiler/analysis/theory/query.ts"
 import {
+	type HolderSide,
 	holderReads,
 	type RegionFacts,
 	type RegionRead,
@@ -101,33 +102,6 @@ export interface DeltaForm {
 	readonly kind: "delta"
 	readonly gained: InferredQuery
 	readonly lost: CheckedLoss | UnitForm | ClosedLoss
-}
-
-/**
- * How the judge's upkeep of a stored relation writes its rows at COMMIT (`storedWrites`): `gains`, inserts alone, so a
- * row of it, once committed, stands at its key in every later committed state; or `replaces`, deleting rows too, or
- * moving a count in place.
- */
-export type StoredWrites = "gains" | "replaces"
-
-/**
- * How `upkeep` writes its stored relation's rows (StoredWrites): `gains` for a founded form, which inserts at the
- * founding write alone, and for a delta form whose loss is closed (ClosedLoss), its definition monotone over closed
- * holders, no row of which a served write removes, and negating none a row it gains could withdraw a fact by, so no
- * write withdraws a fact; `replaces` for every other form, a unit form's restatement of a unit, a counted form's moved
- * count, and a delta form's withdrawn facts. A migration's data step, which refills the table in its own transaction
- * (physical/ddl/recheck.ts), is no served write.
- */
-export const storedWrites = (upkeep: StoredUpkeep): StoredWrites => {
-	switch (upkeep.form.kind) {
-		case "founded":
-			return "gains"
-		case "delta":
-			return upkeep.form.lost.kind === "closed" ? "gains" : "replaces"
-		case "unit":
-		case "counted":
-			return "replaces"
-	}
 }
 
 /**
@@ -328,6 +302,7 @@ const deltaUpkeep = (
 		relation: u.name,
 		stored: u.stored,
 		reads,
+		withdrawing: lossSides(lostSides),
 		sides,
 		form: Object.freeze({ kind: "delta", gained: gained.query, lost }),
 		loc: u.loc
@@ -335,14 +310,33 @@ const deltaUpkeep = (
 }
 
 /**
- * The reads of a stored relation's holders at both polarities (unit.ts holderReads) and the sides `touched` of them its
- * upkeep's rules read, each once, with the columns every read of its holder binds (StoredUpkeep `sides`).
+ * The sides of its holders' writes a delta form withdraws facts by (StoredUpkeep `withdrawing`), each once: its loss's
+ * own, a checked form's lost rules' sides (`lostRules`, each where its lost facts are some), a monotone form's removed
+ * rows of its mutable holders (unit.ts unitForm, its region's sides), none for a closed loss (ClosedLoss), whose
+ * definition no served write makes lose a fact.
+ */
+const lossSides = (lost: ReadonlyArray<RegionSide>): ReadonlyArray<HolderSide> => {
+	const seen = new TupleSet<readonly [string, ProbeSide]>()
+	return lost.flatMap((s): ReadonlyArray<HolderSide> => {
+		if (seen.has([s.relation, s.side])) {
+			return []
+		}
+		seen.add([s.relation, s.side])
+		return [{ relation: s.relation, side: s.side }]
+	})
+}
+
+/**
+ * The reads of a stored relation's holders at both polarities (unit.ts holderReads), the sides of its holders' writes
+ * that can withdraw a row of it at each read's own polarity (unit.ts withdrawingOf), what a counted form's moved count
+ * withdraws by, and the sides `touched` of them its upkeep's rules read, each once, with the columns every read of its
+ * holder binds (StoredUpkeep `sides`).
  */
 const capturedSides = (
 	u: UpkeepInput,
 	touched: ReadonlyArray<RegionSide>
-): Pick<StoredUpkeep, "reads" | "sides"> => {
-	const reads = holderReads(u.typed, u.stored, u.known)
+): Pick<StoredUpkeep, "reads" | "withdrawing" | "sides"> => {
+	const { reads, withdrawing } = holderReads(u.typed, u.stored, u.known)
 	const columnsOf = (relation: string): ReadonlyArray<string> =>
 		[...new Set(reads.flatMap((r) => (r.relation === relation ? r.columns : [])))].toSorted(
 			compareStrings
@@ -361,7 +355,7 @@ const capturedSides = (
 			columns: first === undefined ? t.columns : [first, ...rest]
 		})
 	}
-	return { reads, sides }
+	return { reads, withdrawing, sides }
 }
 
 /**
@@ -983,7 +977,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 			? [{ relation, side: "removed", columns: fieldsOf(relation) } as const]
 			: [])
 	]
-	const { reads, sides } = capturedSides(u, [
+	const { reads, withdrawing, sides } = capturedSides(u, [
 		...writtenSides(holder),
 		...(zero === undefined ? [] : writtenSides(zero.relation))
 	])
@@ -1000,5 +994,13 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 				: queryOf([{ ...over(zero.rule, zero.relation, "added"), where: [] }], u.loc),
 		emptied: e0 === undefined ? undefined : queryOf([e0, ...es], u.loc)
 	})
-	return Object.freeze({ relation: u.name, stored: u.stored, reads, sides, form, loc: u.loc })
+	return Object.freeze({
+		relation: u.name,
+		stored: u.stored,
+		reads,
+		withdrawing,
+		sides,
+		form,
+		loc: u.loc
+	})
 }

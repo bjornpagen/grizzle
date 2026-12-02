@@ -133,7 +133,7 @@ import {
 	sealOf
 } from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
-import type { StoredWrites } from "#compiler/analysis/theory/upkeep.ts"
+import type { HolderSide } from "#compiler/analysis/theory/unit.ts"
 import type {
 	Borrow,
 	BorrowFault,
@@ -380,8 +380,10 @@ const rowsPlace = (at: BorrowInstallation, relation: string): KeyPlace | undefin
  * unit each relation that sits in one sits under, a stored relation's by its theory's unit as a stored one's (D11), one
  * map every reader reads membership from; and what roles may make of each relation (Made), by their grants, a role's
  * grant of the copies its owner's writes carry into a family's members among them (physical/ddl/roles.ts copyHolds),
- * and a stored relation's rows as its upkeep makes them (analysis/theory/upkeep.ts StoredWrites), none for a relation
- * no role writes: present, and absent too where the upkeep removes rows.
+ * and a stored relation's rows as its holders' writers make them: present, and absent too where some role writes a side
+ * of a holder that can withdraw one of its rows (StoredUpkeep `withdrawing`), a stored holder's as its own holders'
+ * writers make it, but never under a sealed unit, whose holders' rows at a key never change once its founding commits,
+ * so the upkeep there only ever inserts.
  */
 export interface BorrowInstallation {
 	readonly relations: ReadonlyMap<string, RelationFacts>
@@ -416,18 +418,21 @@ export interface BorrowInstallation {
 
 /**
  * The installation's borrow facts (BorrowInstallation) from each relation's facts, every role's privileges, the units
- * the IR declares by relation, and the stored relations (D11), each with how the judge's upkeep writes its rows
- * (analysis/theory/upkeep.ts StoredWrites), whatever the grants say: made present by its writers, and absent and
- * changed too where the upkeep removes rows, but not where it only inserts, a founded form's or a delta form's whose
- * loss is closed, whose rows at a key, once committed, stand in every later committed state; the units sealed at
- * founding (`sealed`); the relations a series is declared over (`series`); and how the installation's calls write each
- * relation (`by`), every one it names no fact of `direct`.
+ * the IR declares by relation, and the stored relations (D11) with the sides of their holders' writes that can withdraw
+ * a row of each (`stored`, StoredUpkeep `withdrawing`), whose rows the judge's upkeep inserts and deletes as its holders
+ * change, whatever the grants say: each is made present, and absent and changed where a role writes such a side (a
+ * holder's removed rows where it makes a row of it absent, its added rows where present), to a fixpoint over the stored
+ * holders, but one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts. The
+ * upkeep deletes only the stored rows its definition no longer derives (physical/ddl/rules.ts), so a stored relation no
+ * such side reaches keeps every row it commits, and a witness's need of one absent no other call can meet. Then the
+ * relations a series is declared over (`series`); and how the installation's calls write each relation (`by`), every
+ * one it names no fact of `direct`.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
 	privileges: ReadonlyArray<ReadonlyMap<string, ReadonlySet<TablePrivilege>>>,
 	units: ReadonlyMap<string, UnitPlace>,
-	stored: ReadonlyMap<string, StoredWrites>,
+	stored: ReadonlyMap<string, ReadonlyArray<HolderSide>>,
 	sealed: ReadonlySet<string>,
 	series: ReadonlySet<string>,
 	by: ReadonlyMap<string, WrittenBy>
@@ -453,10 +458,23 @@ export const borrowInstallation = (
 			}
 		}
 	}
-	for (const [relation, writes] of stored) {
+	for (const relation of stored.keys()) {
 		note(relation, "insert")
-		if (writes === "replaces") {
-			note(relation, "delete")
+	}
+	const withdrawn = (side: HolderSide): boolean =>
+		made.get(side.relation)?.has(side.side === "removed" ? "absent" : "present") ?? false
+	for (let grew = true; grew;) {
+		grew = false
+		for (const [relation, withdrawing] of stored) {
+			const unit = units.get(relation)?.unit
+			if (
+				!(made.get(relation)?.has("absent") ?? false) &&
+				(unit === undefined || !sealed.has(unit)) &&
+				withdrawing.some(withdrawn)
+			) {
+				note(relation, "delete")
+				grew = true
+			}
 		}
 	}
 	const direct: WrittenBy = { kind: "direct" }
@@ -1752,8 +1770,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				const reads = writtenKeys(statement, w.relation, w.keyedBy)
 				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
-				atGroup ||=
-					isNonEmpty(stated) && !w.sets.some((set) => heldBy(grouped).includes(set.field))
+				atGroup ||= isNonEmpty(stated) && !w.sets.some((set) => heldBy(grouped).includes(set.field))
 				const sites = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {

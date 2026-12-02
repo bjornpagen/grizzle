@@ -55,6 +55,7 @@ import {
 	flippedYields,
 	isClosedRelation,
 	type LawSide,
+	type ProbeSide,
 	queryOf,
 	type RelationRead,
 	type RegionSide,
@@ -108,7 +109,6 @@ import {
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { RelationInfo, TheoryRelation } from "#compiler/ir/law.ts"
-import type { DeltaSide } from "#compiler/ir/rel.ts"
 import { rosterOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
 import type { FrozenUnit, StoredUnit, Unit } from "#compiler/ir/unit.ts"
 import { integerHostOf } from "#compiler/scalar/compute/literal.ts"
@@ -1314,7 +1314,7 @@ const rowVar = (field: string): string => `row.${field}`
 
 /** The sides of a relation's writes an occurrence read at `polarity` needs: what it gains where it is read positively,
  * what it loses where negatively, both where either changes it. */
-const sidesAt = (polarity: Yields): ReadonlyArray<DeltaSide> => {
+const sidesAt = (polarity: Yields): ReadonlyArray<ProbeSide> => {
 	switch (polarity) {
 		case "positive":
 			return ["added"]
@@ -3597,12 +3597,52 @@ export interface StoredUpkeep {
 	 * bind: what the judge captures for it, so a closed holder's rows removed, which no served write removes, and a
 	 * holder's rows no rule of its form reads are captured for no upkeep (analysis/theory/upkeep.ts). */
 	readonly sides: ReadonlyArray<RegionSide>
+	/** Each side of a holder a write of which can withdraw a stored row, as its form's own proof gives them: a unit
+	 * form's and a counted form's at each holder read's polarity (`withdrawingOf`), a delta form's its loss's sides
+	 * (analysis/theory/upkeep.ts lossSides), none for a founded form, which inserts at the founding write alone. What the
+	 * borrow rules read as the writes that make a row of it absent (analysis/isolation/borrows.ts borrowInstallation). */
+	readonly withdrawing: ReadonlyArray<HolderSide>
 	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, read
 	 * and inserted at the units a founding write founded, each group's count moved by the rows a write added and removed
 	 * there, or its delta program. */
 	readonly form: UnitForm | FoundedForm | CountedForm | DeltaForm
 	/** The stored relation's declaration, which a refusal of its upkeep names. */
 	readonly loc: SourceLoc
+}
+
+/** A side of a holder's writes (StoredUpkeep `withdrawing`): the rows a write of `relation` adds or removes. */
+export interface HolderSide {
+	readonly relation: string
+	readonly side: ProbeSide
+}
+
+/**
+ * The sides of its holders' writes that can withdraw a row of a stored relation whose definition reads them as `reads`
+ * (UnitFound `reads`, each at its own polarity, composed through every negation and aggregate it stands under): the
+ * rows a holder read positively loses, the rows one read negatively gains, both of one read both ways (an aggregate's
+ * body), each side of a holder once. A closed holder's lost rows are none (query.ts isClosedRelation), no served write
+ * removing a row of it, and a relation read by reference is no holder, the containment each read of one stands on
+ * keeping a founding's rows from every committed stored row (StoredUpkeep). The stored rows that stay are never touched
+ * (physical/ddl/rules.ts, the unit form's set difference), so a write of no side here removes no stored row: the
+ * relation's rows, once committed, stay.
+ */
+const withdrawingOf = (
+	reads: ReadonlyArray<RelationRead>,
+	relations: ReadonlyMap<string, TheoryRelation>
+): ReadonlyArray<HolderSide> => {
+	const seen = new TupleSet<readonly [string, ProbeSide]>()
+	return reads.flatMap((r) =>
+		sidesAt(flippedYields(r.polarity)).flatMap((side): ReadonlyArray<HolderSide> => {
+			if (
+				(side === "removed" && isClosedRelation(relations.get(r.relation))) ||
+				seen.has([r.relation, side])
+			) {
+				return []
+			}
+			seen.add([r.relation, side])
+			return [{ relation: r.relation, side }]
+		})
+	)
 }
 
 /**
@@ -3646,12 +3686,20 @@ export const storedUpkeep = (
 	loc: SourceLoc,
 	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
-	const { reads, form, sides } = unitForm(definition, stored, relations, facts, loc, "both")
+	const { reads, form, sides, withdrawing } = unitForm(
+		definition,
+		stored,
+		relations,
+		facts,
+		loc,
+		"both"
+	)
 	return Object.freeze({
 		relation,
 		stored,
 		reads,
 		sides,
+		withdrawing: kind === "unit" ? withdrawing : [],
 		form:
 			kind === "unit"
 				? form
@@ -3673,12 +3721,11 @@ export const unitForm = (
 	facts: RegionFacts,
 	loc: SourceLoc,
 	polarity: "both" | "negative"
-): {
-	readonly reads: NonEmptyReadonlyArray<RelationRead>
+): HolderReads & {
 	readonly form: UnitForm
 	readonly sides: ReadonlyArray<RegionSide>
 } => {
-	const { found, reads } = upkeepFound(definition, stored, relations)
+	const { found, reads, withdrawing } = upkeepFound(definition, stored, relations)
 	const { judged, definitionOf, region, sides } = restrictToUnits(
 		definition,
 		found.unit,
@@ -3688,26 +3735,43 @@ export const unitForm = (
 		loc,
 		{ kind: "upkeep", polarity }
 	)
-	return { reads, sides, form: Object.freeze({ kind: "unit", region, judged, definitionOf }) }
+	return {
+		reads,
+		withdrawing,
+		sides,
+		form: Object.freeze({ kind: "unit", region, judged, definitionOf })
+	}
+}
+
+/** Each read of a holder of a stored relation at both polarities (StoredUpkeep `reads`), and the sides of its holders'
+ * writes that can withdraw a row of it (StoredUpkeep `withdrawing`). */
+interface HolderReads {
+	readonly reads: NonEmptyReadonlyArray<RelationRead>
+	readonly withdrawing: ReadonlyArray<HolderSide>
 }
 
 /**
  * Each read of a holder of a stored relation admitted at `stored` over `definition`, read live (StoredUpkeep `reads`), at
- * both polarities: what a delta form's every statement reads of the deltas (analysis/theory/upkeep.ts).
+ * both polarities: what a delta form's every statement reads of the deltas (analysis/theory/upkeep.ts); and the sides
+ * of its holders' writes that can withdraw a row of it (`withdrawingOf`).
  */
 export const holderReads = (
 	definition: InferredQuery,
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>
-): NonEmptyReadonlyArray<RelationRead> => upkeepFound(definition, stored, relations).reads
+): HolderReads => {
+	const { reads, withdrawing } = upkeepFound(definition, stored, relations)
+	return { reads, withdrawing }
+}
 
-/** The definition of a stored relation admitted at `stored` unit-local there, and each read of a holder of its unit at
- * both polarities (`unitForm`, `holderReads`). */
+/** The definition of a stored relation admitted at `stored` unit-local there, each read of a holder of its unit at
+ * both polarities, and the sides of its holders' writes that can withdraw a row of it, read at each read's own
+ * (`unitForm`, `holderReads`, `withdrawingOf`). */
 const upkeepFound = (
 	definition: InferredQuery,
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>
-): { readonly found: UnitFound; readonly reads: NonEmptyReadonlyArray<RelationRead> } => {
+): HolderReads & { readonly found: UnitFound } => {
 	const { found, read } = admittedFound(definition, stored, relations)
 	const holders = new Set<string>(read.map((h) => h.name))
 	const [held, ...more] = found.reads.filter((r) => holders.has(r.relation))
@@ -3716,7 +3780,8 @@ const upkeepFound = (
 	}
 	return {
 		found,
-		reads: mapNonEmpty([held, ...more], (r): RelationRead => ({ ...r, polarity: "both" }))
+		reads: mapNonEmpty([held, ...more], (r): RelationRead => ({ ...r, polarity: "both" })),
+		withdrawing: withdrawingOf([held, ...more], relations)
 	}
 }
 

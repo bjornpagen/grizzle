@@ -1,7 +1,8 @@
 /**
- * A stored derived relation whose upkeep only inserts is changed by no call (analysis/theory/upkeep.ts storedWrites,
- * program/isolation/borrows.ts installedBorrows): its upkeep a delta form whose loss is closed, its definition monotone
- * (no negation, no fold) over closed holders, which no role updates or deletes, so no write withdraws a fact of it and a
+ * A stored derived relation whose upkeep only inserts is changed by no call (analysis/theory/unit.ts StoredUpkeep
+ * `withdrawing`, none for it; program/isolation/borrows.ts installedBorrows): its upkeep a delta form whose loss is
+ * closed, its definition monotone (no negation, no fold) over closed holders, which no role updates or deletes, so no
+ * write withdraws a fact of it and a
  * row of it at a key, once committed, stands there in every later committed state, as a closed relation's does; or a
  * founded form, which inserts at the founding write alone. Such a relation is an insert-only lookup target, so a read
  * of a unit's rows contained in it learns the unit's key from its row at the key the read binds (analysis/isolation/
@@ -80,13 +81,11 @@ const schemaOf = (c: Case) => {
 				"S",
 				query(base).rule((r) => {
 					const { child, number } = v(Form, "form")
-					return r
-						.match(Form, { child, number })
-						.find({
-							child,
-							number,
-							stage: Type.cast(Type.base(number), Session.fields.stage, stageKey)
-						})
+					return r.match(Form, { child, number }).find({
+						child,
+						number,
+						stage: Type.cast(Type.base(number), Session.fields.stage, stageKey)
+					})
 				})
 			)
 			return schema.extend(
@@ -230,21 +229,21 @@ export const aStoredRelationThatOnlyGainsRowsIsChangedByNoCall = property.exhaus
 	kills: [
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",
-			original: '\t\t\treturn upkeep.form.lost.kind === "closed" ? "gains" : "replaces"\n',
-			replacement: '\t\t\treturn "replaces"\n',
-			why: "Every delta form replaces rows, as before MAT-NODE-3: the join over a closed Form is changed, its read faults, and the property fails."
+			original: "\t\twithdrawing: lossSides(lostSides),\n",
+			replacement: "\t\twithdrawing: lossSides([...gained.touched, ...lostSides]),\n",
+			why: "A delta form read as withdrawing by the sides it gains facts by, as every delta form replaced rows before MAT-NODE-3: the join over a closed Form, whose inserts only add facts, is changed, its read faults, and the property fails."
 		},
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",
-			original: '\t\t\treturn upkeep.form.lost.kind === "closed" ? "gains" : "replaces"\n',
-			replacement: '\t\t\treturn "gains"\n',
-			why: "A delta form gains rows whatever its loss: the negation, whose facts a row Withdrawn gains withdraws, and the join over an updated Form, whose facts an update moves, are unchanged and held; the property fails."
+			original: "\t\twithdrawing: lossSides(lostSides),\n",
+			replacement: "\t\twithdrawing: [],\n",
+			why: "A delta form withdraws by no side whatever its loss: the negation, whose facts a row Withdrawn gains withdraws, and the join over an updated Form, whose facts an update moves, are unchanged and held; the property fails."
 		},
 		{
-			file: "packages/engine/src/analysis/theory/upkeep.ts",
-			original: '\t\tcase "unit":\n\t\tcase "counted":\n\t\t\treturn "replaces"\n',
-			replacement: '\t\tcase "unit":\n\t\tcase "counted":\n\t\t\treturn "gains"\n',
-			why: "A unit or counted form gains rows: the fold, whose counts a Note moves, is unchanged and held; the property fails."
+			file: "packages/engine/src/analysis/theory/unit.ts",
+			original: '\t\twithdrawing: kind === "unit" ? withdrawing : [],\n',
+			replacement: "\t\twithdrawing: [],\n",
+			why: "A unit form withdraws by no side: the fold, whose counts a Note moves, is unchanged and held; the property fails."
 		},
 		{
 			file: "packages/engine/src/analysis/theory/upkeep.ts",
