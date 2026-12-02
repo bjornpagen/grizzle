@@ -127,6 +127,7 @@ import {
 	operandSelect,
 	operandUnionAll,
 	qualifiedCall,
+	sameTypeRef,
 	target,
 	targetAs,
 	types
@@ -217,6 +218,16 @@ export type BindColumn =
 	  }
 	| { readonly kind: "search"; readonly column: IndexColumn }
 
+/**
+ * The PostgreSQL types of a stored column (BindTable `types`), what a cast of it is read against (`relabeled`): its own,
+ * the type its table declares it by, a domain among them; and its base, a domain's base type, its own for a column of
+ * no domain.
+ */
+export interface ColumnPgTypes {
+	readonly own: TypeRef
+	readonly base: TypeRef
+}
+
 /** A column a B-tree holds (BindColumn). */
 type BTreeColumn = Extract<BindColumn, { readonly holds: Holds }>
 
@@ -229,8 +240,9 @@ const btreeColumn = (table: BindTable, column: string): BTreeColumn | undefined 
 /**
  * A stored table as the binding reads it: its relation, as the installation plans its indexes; each installed column an
  * index can serve, with its kind (BindColumn); every unique key, each its installed columns, a read binding one
- * whole reaching one row; and each text column whose digest column holds its SHA-256 (DigestColumn), by the text's
- * installed name.
+ * whole reaching one row; each text column whose digest column holds its SHA-256 (DigestColumn), by the text's
+ * installed name; and each stored column's PostgreSQL types (ColumnPgTypes), by its installed name, which a cast of it
+ * is read against (`relabeled`), none for a column whose casts the binding reads as no column (a bookkeeping table's).
  */
 export interface BindTable {
 	readonly relation: string
@@ -238,6 +250,7 @@ export interface BindTable {
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	readonly hashRow: HashRow
 	readonly digests: ReadonlyMap<string, DigestColumn>
+	readonly types: ReadonlyMap<string, ColumnPgTypes>
 }
 
 /**
@@ -624,6 +637,42 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
  */
 const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> => distinctConjuncts(conjunctsIn(e))
 
+/**
+ * A column of `alias`, read in `table`, a side of a comparison is as PostgreSQL reads it: through a collation, which
+ * keeps the column's order, and through each cast PostgreSQL makes no conversion of, its own type at each (`at`): a
+ * cast to the type the value already has, of which its parser makes no node (parse_coerce.c coerce_type returns its
+ * input as it is), and a domain's cast to its base type, a binary-compatible relabel (a RelabelType) its index matching
+ * strips (indxpath.c match_index_to_operand), so a B-tree of the column serves the comparison as it serves the bare
+ * column. A cast of the base back up to the domain is a conversion (a CoerceToDomain, which judges the domain's CHECK
+ * and which no index matching strips), as is any other cast: the comparison is of a computed value, which no index of
+ * the column serves (PostgreSQL 19.0's EXPLAIN: `c::d1 = $1` and `c::text = $1` read d1's c by its B-tree, `c::d2 = $1`
+ * and `(c::text)::d1 = $1` whole). None for any other expression.
+ */
+const relabeled = (
+	e: Expr,
+	alias: string,
+	table: BindTable | undefined
+): { readonly ref: ColumnRef; readonly at: "own" | "base" } | undefined => {
+	if (e.kind === "collate") {
+		return relabeled(e.expr, alias, table)
+	}
+	if (e.kind === "column") {
+		return e.table === alias ? { ref: { table: alias, column: e.column }, at: "own" } : undefined
+	}
+	if (e.kind !== "cast" || table === undefined) {
+		return undefined
+	}
+	const inner = relabeled(e.expr, alias, table)
+	const pg = inner === undefined ? undefined : table.types.get(inner.ref.column)
+	if (inner === undefined || pg === undefined) {
+		return undefined
+	}
+	if (sameTypeRef(e.type, inner.at === "own" ? pg.own : pg.base)) {
+		return inner
+	}
+	return sameTypeRef(e.type, pg.base) ? { ref: inner.ref, at: "base" } : undefined
+}
+
 /** A column reference a side of an equality is, through a collation, which keeps the column's order. */
 const columnOf = (e: Expr): { readonly table: string; readonly column: string } | undefined => {
 	if (e.kind === "collate") {
@@ -741,7 +790,7 @@ const withComputedKeys = (
 	conjuncts: ReadonlyArray<Expr>
 ): BindTable => {
 	const added = conjuncts.flatMap((c): ReadonlyArray<readonly [string, BindColumn]> => {
-		const binding = bindingOf(c, alias)
+		const binding = bindingOf(c, alias, table)
 		const side = binding === undefined ? undefined : boundSideOf(binding, alias)
 		if (side === undefined) {
 			return []
@@ -1078,20 +1127,25 @@ interface Binding {
 }
 
 /**
- * The name a binding binds a side of a conjunct over `alias` by: its column's name where the side is a column of `alias`
- * (`columnOf`, through a collation); a computed key's (`computedName`) where it is a computed key of `alias`
+ * The name a binding binds a side of a conjunct over `alias`, read in `table`, by: its column's name where the side is a
+ * column of `alias` as PostgreSQL reads it (`relabeled`, through a collation and the casts it makes no conversion of); a
+ * computed key's (`computedName`) where it is a computed key of `alias`
  * (`computedSideOf`) and the comparison is the builtin one (`schema` none), which a computed key's expression index reads;
  * none for any other side. `columns` alone reads no computed key.
  */
 const keyNameOf = (
 	e: Expr,
 	alias: string,
+	table: BindTable | undefined,
 	schema: string | undefined,
 	keys: "columns" | "keys"
 ): string | undefined => {
-	const ref = columnOf(e)
+	const ref = relabeled(e, alias, table)?.ref
 	if (ref !== undefined) {
-		return ref.table === alias ? ref.column : undefined
+		return ref.column
+	}
+	if (columnOf(e) !== undefined) {
+		return undefined
 	}
 	const side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined
 	return side === undefined ? undefined : computedName(side)
@@ -1103,9 +1157,14 @@ const keyNameOf = (
  * whose value its level fixes where the sublink reads nothing of the level (`freeQualifiersOf`), so a seek reads the
  * rows at the array's values; none for a conjunct holding any other sublink or a VOLATILE call (`opaque`).
  */
-const bindingBy = (c: Expr, alias: string, keys: "columns" | "keys"): Binding | undefined => {
+const bindingBy = (
+	c: Expr,
+	alias: string,
+	table: BindTable | undefined,
+	keys: "columns" | "keys"
+): Binding | undefined => {
 	if (c.kind === "equalsAny") {
-		const key = opaque(c.expr) ? undefined : keyNameOf(c.expr, alias, c.schema, keys)
+		const key = opaque(c.expr) ? undefined : keyNameOf(c.expr, alias, table, c.schema, keys)
 		return key !== undefined &&
 			(c.array.kind === "array" || !opaque(c.array)) &&
 			!freeQualifiersOf(c.array).has(alias)
@@ -1116,18 +1175,18 @@ const bindingBy = (c: Expr, alias: string, keys: "columns" | "keys"): Binding | 
 		return undefined
 	}
 	if (c.kind === "binary" && c.op === "=") {
-		const left = keyNameOf(c.left, alias, c.schema, keys)
+		const left = keyNameOf(c.left, alias, table, c.schema, keys)
 		if (left !== undefined && !qualifiersOf(c.right).has(alias)) {
 			return { conjunct: c, column: left, value: c.right, schema: c.schema, op: "=" }
 		}
-		const right = keyNameOf(c.right, alias, c.schema, keys)
+		const right = keyNameOf(c.right, alias, table, c.schema, keys)
 		if (right !== undefined && !qualifiersOf(c.left).has(alias)) {
 			return { conjunct: c, column: right, value: c.left, schema: c.schema, op: "=" }
 		}
 		return undefined
 	}
 	if (c.kind === "inList" && !c.not) {
-		const key = keyNameOf(c.expr, alias, undefined, keys)
+		const key = keyNameOf(c.expr, alias, table, undefined, keys)
 		return key !== undefined && !c.list.some((x) => qualifiersOf(x).has(alias))
 			? {
 					conjunct: c,
@@ -1142,15 +1201,19 @@ const bindingBy = (c: Expr, alias: string, keys: "columns" | "keys"): Binding | 
 }
 
 /** A conjunct as a binding of a column of `alias` (`bindingBy`). */
-const columnBindingOf = (c: Expr, alias: string): Binding | undefined =>
-	bindingBy(c, alias, "columns")
+const columnBindingOf = (
+	c: Expr,
+	alias: string,
+	table: BindTable | undefined
+): Binding | undefined => bindingBy(c, alias, table, "columns")
 
 /**
  * A conjunct as a binding of the read of `alias` (Binding): of a column or of a computed key (`bindingBy`), a computed
  * key bound by its name (`computedName`), which only a table that holds the key as a column of its own binds
  * (`withComputedKeys`).
  */
-const bindingOf = (c: Expr, alias: string): Binding | undefined => bindingBy(c, alias, "keys")
+const bindingOf = (c: Expr, alias: string, table: BindTable | undefined): Binding | undefined =>
+	bindingBy(c, alias, table, "keys")
 
 /** The computed key a binding of `alias` binds (`computedSideOf`), none for a column's. */
 const boundSideOf = (b: Binding, alias: string): ComputedSide | undefined => {
@@ -1187,10 +1250,11 @@ const indexHeld = (e: Expr, alias: string): boolean =>
 const undecomposedEquality = (
 	conjuncts: ReadonlyArray<Expr>,
 	alias: string,
+	table: BindTable,
 	driving: (value: Expr) => boolean
 ): Expr | undefined =>
 	conjuncts.find((c) => {
-		if (columnBindingOf(c, alias) !== undefined) {
+		if (columnBindingOf(c, alias, table) !== undefined) {
 			return false
 		}
 		const sides: ReadonlyArray<readonly [Expr, Expr]> =
@@ -1229,12 +1293,12 @@ const owedDigests = (table: BindTable, written: string, pool: Array<Expr>): void
 	}
 	const bound = new Set(
 		pool.flatMap((c) => {
-			const b = bindingOf(c, written)
+			const b = bindingOf(c, written, table)
 			return b === undefined ? [] : [b.column]
 		})
 	)
 	const owed = pool.flatMap((c): ReadonlyArray<Expr> => {
-		const b = bindingOf(c, written)
+		const b = bindingOf(c, written, table)
 		const digest = b?.op === "=" ? table.digests.get(b.column) : undefined
 		if (b === undefined || digest === undefined || bound.has(digest.column)) {
 			return []
@@ -3923,7 +3987,7 @@ class Binder {
 		if (this.#whole) {
 			return
 		}
-		const missed = undecomposedEquality(conjuncts, alias, (value) =>
+		const missed = undecomposedEquality(conjuncts, alias, table, (value) =>
 			[...freeQualifiersOf(value)].every(driving)
 		)
 		if (missed !== undefined) {
@@ -4098,7 +4162,7 @@ class Binder {
 		): ReadonlySet<string> =>
 			new Set(
 				where.flatMap((c) => {
-					const b = bindingOf(c, written)
+					const b = bindingOf(c, written, table)
 					return b?.op === "=" &&
 						btreeColumn(table, b.column) !== undefined &&
 						[...freeQualifiersOf(b.value)].every((a) => from(a) || enclosing(a))
@@ -4872,7 +4936,7 @@ class Binder {
 				? []
 				: pools.flatMap((pool) =>
 						pool.flatMap((c): ReadonlyArray<Binding & { readonly driven: boolean }> => {
-							const b = bindingOf(c, written)
+							const b = bindingOf(c, written, table)
 							if (b === undefined || btreeColumn(table, b.column) === undefined) {
 								return []
 							}
@@ -4903,7 +4967,7 @@ class Binder {
 				? undefined
 				: pools
 						.flat()
-						.map((c) => bindingOf(c, written))
+						.map((c) => bindingOf(c, written, stored.table))
 						.find(
 							(b) =>
 								b?.op === "=" &&
@@ -5719,7 +5783,9 @@ class Binder {
 		const atTid =
 			catalogTable === undefined
 				? undefined
-				: where.map((c) => bindingOf(c, written)).find((b) => b?.op === "=" && b.column === tupleId)
+				: where
+						.map((c) => bindingOf(c, written, catalogTable))
+						.find((b) => b?.op === "=" && b.column === tupleId)
 		if (atTid !== undefined) {
 			const tidRead: BoundEntry = {
 				source: { kind: "read", table, alias, access: { kind: "whole" } },
@@ -5746,7 +5812,7 @@ class Binder {
 			catalogTable === undefined
 				? []
 				: where.flatMap((c) => {
-						const b = bindingOf(c, written)
+						const b = bindingOf(c, written, catalogTable)
 						return b !== undefined && btreeColumn(catalogTable, b.column) !== undefined ? [b] : []
 					})
 		const driven = bindings.filter(

@@ -23,7 +23,8 @@ const bound: BindTable = {
 	columns: new Map(),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
-	digests: new Map()
+	digests: new Map(),
+	types: new Map()
 }
 
 /** The catalog a served statement is bound over: T a table, V a view (ReadCatalog). */

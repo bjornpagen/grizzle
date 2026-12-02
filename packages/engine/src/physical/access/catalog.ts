@@ -25,7 +25,12 @@ import {
 } from "#compiler/core/identity.ts"
 import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
-import type { PhysicalNames } from "#compiler/ir/physical.ts"
+import {
+	baseTypeRef,
+	fieldColumnType,
+	lawColumnType,
+	type PhysicalNames
+} from "#compiler/ir/physical.ts"
 import {
 	baseOf,
 	fewValued,
@@ -47,6 +52,7 @@ import type {
 	BindColumn,
 	BindTable,
 	BindView,
+	ColumnPgTypes,
 	HashRow,
 	ReadCatalog,
 	WorldBinding
@@ -134,9 +140,10 @@ const apartView: BindView = { kind: "apart" }
 
 /**
  * The installed names the binding's catalog reads (`lawCatalogOf`): a table's and its columns', a whole view's, and the
- * level each relation is installed in, which holds the row type of a hash index over its byte strings.
+ * level each relation is installed in, which holds the row type of a hash index over its byte strings; and the types
+ * its columns are declared by (`fieldTypes`, `lawTypes`).
  */
-type CatalogNames = Pick<PhysicalNames, "relation" | "column" | "vectorSchema" | "library"> & {
+type CatalogNames = PhysicalNames & {
 	readonly wholeView: (relation: string) => ObjectName
 	readonly levelOf: (relation: string) => Identity<"schema">
 }
@@ -151,6 +158,24 @@ type CatalogNames = Pick<PhysicalNames, "relation" | "column" | "vectorSchema" |
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
 	readonly views: ReadonlyMap<NameKey, BindView>
+}
+
+/**
+ * A field's column's PostgreSQL types (sql/bind.ts ColumnPgTypes): the type the installer declares it by, a domain's, a
+ * text refinement's or a roster's among them (ir/physical.ts fieldColumnType), over the field's base type.
+ */
+const fieldTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => ({
+	own: fieldColumnType(names, type).type,
+	base: baseTypeRef(names, type)
+})
+
+/**
+ * A law column's PostgreSQL types (sql/bind.ts ColumnPgTypes): its held field's base type, which the installer declares
+ * it by, a domain's never (ir/physical.ts lawColumnType).
+ */
+const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
+	const own = lawColumnType(names, type).type
+	return { own, base: own }
 }
 
 /**
@@ -248,7 +273,13 @@ const lawCatalogOf = (
 					] as const
 			)
 		)
-		const table: BindTable = { relation, columns, keys, hashRow, digests }
+		const types = new Map<string, ColumnPgTypes>([
+			...r.fields.map((f) => [names.column(relation, f.name), fieldTypes(names, f.type)] as const),
+			...(lawColumns.get(r.name) ?? []).map(
+				(c) => [c.column, lawTypes(names, c.field.type)] as const
+			)
+		])
+		const table: BindTable = { relation, columns, keys, hashRow, digests, types }
 		tables.set(nameKey(names.relation(relation)), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
 		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
@@ -309,7 +340,8 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
 				]),
 				keys: [["head"]],
 				hashRow: { kind: "none" },
-				digests: new Map()
+				digests: new Map(),
+				types: new Map()
 			}
 		]
 	])
@@ -349,7 +381,8 @@ const judgeLogTable = (
 		]),
 		keys: [],
 		hashRow: { kind: "none" },
-		digests: new Map()
+		digests: new Map(),
+		types: new Map()
 	}
 }
 

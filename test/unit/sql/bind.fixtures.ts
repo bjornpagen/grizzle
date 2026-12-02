@@ -7,6 +7,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, boolean, element } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Order } from "effect"
 import { exactParts } from "#compiler/core/decimal.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
 import type {
 	Expr,
@@ -134,16 +135,44 @@ export const bindFeatures = [
 	"a probe in an order no B-tree holds, an internal compiler error"
 ] as const
 
+/** The domain T's e is declared by, `app.e_domain`, over integer. */
+export const eDomain: TypeRef = namedType(installedTypes("app"), "e_domain", [])
+
+/** Another domain over integer, `app.e_other`, which e is not declared by. */
+export const eOther: TypeRef = namedType(installedTypes("app"), "e_other", [])
+
 /**
- * T(a, b, f, v, d) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
- * pgvector's B-tree class keys by its own `=`, and d none a B-tree holds (a text of no byte bound); S(k, w) keyed by k.
+ * T(a, b, f, v, d, e) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
+ * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), and e of many, of the
+ * domain `app.e_domain` over integer (`eDomain`); S(k, w) keyed by k.
  */
 const tTable: BindTable = {
 	relation: "T",
 	columns: new Map([
-		["a", { kind: "scalar", column: { kind: "field", field: "a" }, holds: "many" }],
-		["b", { kind: "scalar", column: { kind: "field", field: "b" }, holds: "many" }],
-		["f", { kind: "scalar", column: { kind: "field", field: "f" }, holds: "few" }],
+		[
+			"a",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "a" },
+				holds: "many"
+			}
+		],
+		[
+			"b",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "b" },
+				holds: "many"
+			}
+		],
+		[
+			"f",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "f" },
+				holds: "few"
+			}
+		],
 		[
 			"v",
 			{
@@ -152,22 +181,46 @@ const tTable: BindTable = {
 				holds: "many",
 				cosine: defaultOpclass
 			}
+		],
+		[
+			"e",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "e" },
+				holds: "many"
+			}
 		]
 	]),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
-	digests: new Map()
+	digests: new Map(),
+	types: new Map([["e", { own: eDomain, base: types.integer }]])
 }
 
 const sTable: BindTable = {
 	relation: "S",
 	columns: new Map([
-		["k", { kind: "scalar", column: { kind: "field", field: "k" }, holds: "many" }],
-		["w", { kind: "scalar", column: { kind: "field", field: "w" }, holds: "many" }]
+		[
+			"k",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "k" },
+				holds: "many"
+			}
+		],
+		[
+			"w",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "w" },
+				holds: "many"
+			}
+		]
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
-	digests: new Map()
+	digests: new Map(),
+	types: new Map()
 }
 
 /**
@@ -177,16 +230,38 @@ const sTable: BindTable = {
 const uTable: BindTable = {
 	relation: "U",
 	columns: new Map([
-		["p", { kind: "bytes", column: { kind: "field", field: "p" }, holds: "many" }],
-		["q", { kind: "bytes", column: { kind: "field", field: "q" }, holds: "many" }],
-		["x", { kind: "scalar", column: { kind: "field", field: "x" }, holds: "many" }]
+		[
+			"p",
+			{
+				kind: "bytes",
+				column: { kind: "field", field: "p" },
+				holds: "many"
+			}
+		],
+		[
+			"q",
+			{
+				kind: "bytes",
+				column: { kind: "field", field: "q" },
+				holds: "many"
+			}
+		],
+		[
+			"x",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "x" },
+				holds: "many"
+			}
+		]
 	]),
 	keys: [],
 	hashRow: {
 		kind: "typed",
 		type: (columns) => namedType(installedTypes("app"), `u_${Arr.join(columns, "_")}`, [])
 	},
-	digests: new Map()
+	digests: new Map(),
+	types: new Map()
 }
 
 /** The alias T's whole view's body names T by, which PostgreSQL plans T under where it flattens the view. */
@@ -598,7 +673,9 @@ export const statementOf = (c: BindCase): Select => {
 				inner: "q",
 				by: {
 					kind: c.place.how,
-					columns: [{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined }],
+					columns: [
+						{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined }
+					],
 					order: [c.place.order]
 				},
 				filter: [],
@@ -1513,4 +1590,53 @@ export const fencedTagsStatement = (): Select => {
 			"a reader of a union of fenced tagged reads"
 		)
 	)
+}
+
+/**
+ * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the
+ * base, or to a wider integer.
+ */
+export type CastStep = "own" | "base" | "other" | "widened"
+
+export const castSteps: Arr.NonEmptyReadonlyArray<CastStep> = ["own", "base", "other", "widened"]
+
+const castStepType: Readonly<Record<CastStep, TypeRef>> = {
+	own: eDomain,
+	base: types.integer,
+	other: eOther,
+	widened: types.bigint
+}
+
+/** A level of T at T's e under the casts `steps`, innermost first, equal to the literal 7. */
+export const castChainStatement = (steps: ReadonlyArray<CastStep>): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			eq(
+				Arr.reduce(steps, col("t", "e"), (e, step) => cast(e, castStepType[step])),
+				lit.int(7, types.integer)
+			),
+			"a level of T at a cast of e"
+		)
+	)
+
+/**
+ * Whether PostgreSQL reads T's e under the casts `steps` as e itself, so its B-tree serves the equality: each a cast to
+ * the type the value has, of which its parser makes no node, e's own domain while no cast has relabeled it, or a
+ * domain's relabel to its base, and its base after; never a cast of the base back up to a domain, to another domain or
+ * to a wider integer, each a conversion (PostgreSQL 19.0's EXPLAIN over a B-tree of a domain-typed column: `c::d1 = $1`
+ * and `c::text = $1` an index scan, `c::d2 = $1`, `(c::text)::d1 = $1` and `n::int8 = $1` of an int4 n a sequential
+ * one).
+ */
+export const readsAsColumn = (steps: ReadonlyArray<CastStep>): boolean => {
+	let based = false
+	for (const step of steps) {
+		if (step === "base") {
+			based = true
+		} else if (step !== "own" || based) {
+			return false
+		}
+	}
+	return true
 }

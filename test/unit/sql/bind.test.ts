@@ -32,7 +32,7 @@
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
-import { boolean, element, finite } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, int } from "@bjornpagen/testing/gen"
 import { aimed } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -58,6 +58,8 @@ import {
 	bindCaseGen,
 	bindFeatures,
 	boundAccess,
+	castChainStatement,
+	castSteps,
 	catalog,
 	contextLevel,
 	evaluated,
@@ -82,6 +84,7 @@ import {
 	placeholdersRead,
 	printedTwiceOf,
 	rangeAlone,
+	readsAsColumn,
 	readsNoRow,
 	seekConditionsOf,
 	seeksOf,
@@ -1079,6 +1082,100 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 		]
 	}
 )
+
+/**
+ * An equality of a column under casts binds the column exactly where PostgreSQL reads it as the column (sql/bind.ts
+ * relabeled): T's e, of the domain app.e_domain over integer, under every chain of up to three casts, each to e's
+ * domain, to integer, to another domain over integer or to bigint, equal to a literal, is a seek of T at e where each
+ * cast is one PostgreSQL makes no node of or relabels, no expression of e asked beside it, and otherwise no binding of
+ * e, since PostgreSQL reads the converted value whole (its read asks an index of the cast's expression, a computed key).
+ */
+export const anEqualityOfAColumnUnderCastsBindsItExactlyWherePostgreSQLReadsItAsTheColumn =
+	property.exhaust(
+		finite((source) =>
+			Array.from({ length: source.draw(int(0, 3)) }, () => source.draw(element(castSteps)))
+		),
+		{
+			needs: {},
+			situations: [
+				"the bare column",
+				"a cast to the column's own domain",
+				"a domain's relabel to its base",
+				"a relabel's base cast back to the domain",
+				"a cast to another domain",
+				"a widening"
+			],
+			check:
+				(
+					_,
+					c: Case<
+						| "the bare column"
+						| "a cast to the column's own domain"
+						| "a domain's relabel to its base"
+						| "a relabel's base cast back to the domain"
+						| "a cast to another domain"
+						| "a widening"
+					>
+				) =>
+				(steps) =>
+					Effect.sync(() => {
+						const statement = castChainStatement(steps)
+						const text = printStatement(statement)
+						const bound = bindSelect(statement, new AdviceScope(), catalog)
+						const sought = Arr.map(
+							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+							(r) => Arr.map(r.keys, (k) => keyTermText(k.column))
+						)
+						if (readsAsColumn(steps)) {
+							assert.deepEqual(sought, [["e"]], `T sought at e alone, no expression of it\n${text}`)
+						} else {
+							assert.ok(
+								!Arr.some(sought, (keys) => Arr.contains(keys, "e")),
+								`a converted e is no binding of e, which PostgreSQL reads whole\n${text}`
+							)
+						}
+						const at = steps.indexOf("base")
+						c.noteAll([
+							...(steps.length === 0 ? (["the bare column"] as const) : []),
+							...(steps.includes("own") ? (["a cast to the column's own domain"] as const) : []),
+							...(at >= 0 ? (["a domain's relabel to its base"] as const) : []),
+							...(at >= 0 && steps.slice(at).includes("own")
+								? (["a relabel's base cast back to the domain"] as const)
+								: []),
+							...(steps.includes("other") ? (["a cast to another domain"] as const) : []),
+							...(steps.includes("widened") ? (["a widening"] as const) : [])
+						])
+					}),
+			oracle: {
+				kind: "specification",
+				name: "PostgreSQL 19.0's casts of a domain-typed column, each no node, a relabel or a conversion, as its EXPLAIN reads them"
+			},
+			box: "every chain of up to three casts of a domain-typed column over integer: to its domain, its base, another domain over its base, bigint",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\tif (sameTypeRef(e.type, inner.at === "own" ? pg.own : pg.base)) {\n',
+					replacement: "\tif (sameTypeRef(e.type, pg.own)) {\n",
+					why: "A domain's relabel to its base cast back up to the domain is read as the column, where PostgreSQL judges the domain's CHECK on the value, a CoerceToDomain no index matching strips: the binder seeks a read PostgreSQL scans whole."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\treturn sameTypeRef(e.type, pg.base) ? { ref: inner.ref, at: "base" } : undefined\n',
+					replacement: "\treturn undefined\n",
+					why: "A domain's relabel to its base is no binding of the column, where PostgreSQL strips the RelabelType and seeks the column's B-tree: a keyed read is the missed-index internal compiler error (world-model's Share, metis's TestMember)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\tconst ref = relabeled(e, alias, table)?.ref\n",
+					replacement:
+						'\tconst ref = e.kind === "column" && e.table === alias ? { column: e.column } : undefined\n',
+					why: "A cast to the column's own type, of which PostgreSQL's parser makes no node, is no binding: the world-model's Share read at `user::<its own text domain> = $1` is the missed-index internal compiler error."
+				}
+			]
+		}
+	)
 
 /**
  * An arm proven empty is pruned only where it reads no placeholder (sql/bind.ts pruned): a reader at `tag = 1` of a
