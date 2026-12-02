@@ -1,8 +1,8 @@
 /** What the property of copy-race.test.ts reads: its shape, its box of races, and a race's run through the serial reference. */
 
-import { defined } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { accumulated, drawn, int8, natural } from "#compiler/public/fields.ts"
 import {
@@ -95,8 +95,7 @@ export const copyRaces: Gen<CopyRace> = (s) => ({
 
 export type CopyFeature =
 	| "a join beside a put of its Owner's copied value"
-	| "a call refused by a serialization failure"
-	| "a call refused by the containment"
+	| "a call waiting on a lock the other holds"
 
 /** What a race reaches by its calls alone: a member's insert beside a change of the copied source at one key. */
 export const copyRaceFeatures = (race: CopyRace): ReadonlyArray<CopyFeature> =>
@@ -104,24 +103,12 @@ export const copyRaceFeatures = (race: CopyRace): ReadonlyArray<CopyFeature> =>
 		? ["a join beside a put of its Owner's copied value"]
 		: []
 
-/** What a run the serial reference explained reached: a call refused by 40001, or by the containment, an integrity violation of class 23. */
-const runFeatures = <A>(explained: Explained<A>): ReadonlyArray<CopyFeature> => [
-	...(Arr.some(
-		[...explained.ends.values()],
-		(end) => end.kind === "aborted" && end.code === "40001"
-	)
-		? (["a call refused by a serialization failure"] as const)
-		: []),
-	...(Arr.some(
-		[...explained.ends.values()],
-		(end) =>
-			end.kind === "failed" &&
-			end.failure._tag === "PgError" &&
-			Str.startsWith("23")(end.failure.fields.code)
-	)
-		? (["a call refused by the containment"] as const)
-		: [])
-]
+/** What a run the serial reference explained reached: a call's step seen waiting on a lock the other call holds, its
+ * borrow of the unit P among them. */
+const runFeatures = <A>(explained: Explained<A>): ReadonlyArray<CopyFeature> =>
+	Arr.some(explained.run.waits, (w) => w.holders.length > 0)
+		? ["a call waiting on a lock the other holds"]
+		: []
 
 /** A call as its session sends it: its role, its member and its facts, the joining Item's key its session's and the put's `v` its session's. */
 const sentOf = (
@@ -152,8 +139,9 @@ const sentOf = (
  * begins (race.ts writeBegin), its statements as its served write's one flight sends them (race.ts
  * callStatements), then committed; every interleaving of the two from Owners 1 and 2 stored at v = 0 with no Item,
  * judged by the calls run alone in an order that respects real time, which must show each call's every answer
- * and leave Owner's and Item's rows, each Item's copy among them, as the run did. `note` sees what each explained run
- * reached.
+ * and leave Owner's and Item's rows, each Item's copy among them, as the run did; and every call of every run commits,
+ * the later of two calls at one Owner waiting on the other's locks, so no law refuses either. `note` sees
+ * what each explained run reached.
  */
 export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFeature) => void) =>
 	Effect.scoped(
@@ -166,6 +154,8 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 				s1: { kind: "raw", as: worldOf(sent[1].role) }
 			})
 			const env = yield* exploreEnv(substrate)
+			/** Each call a run ended otherwise than committed, with how it ended. */
+			const refused: Array<string> = []
 			const txnOf = (call: Call, session: "s0" | "s1", i: 0 | 1) =>
 				Effect.gen(function* () {
 					const statements = yield* callStatements(s, {
@@ -213,7 +203,15 @@ export const runCopyRace = (s: InstalledShape, race: CopyRace, note: (f: CopyFea
 					for (const f of runFeatures(explained)) {
 						note(f)
 					}
+					for (const [session, end] of explained.ends) {
+						if (end.kind !== "committed") {
+							refused.push(
+								`${session} ${end.kind} in the run ${Arr.join(explained.run.order, ", ")}`
+							)
+						}
+					}
 				}
 			)
+			assert.deepEqual(refused, [], "every call of every run commits")
 		})
 	)

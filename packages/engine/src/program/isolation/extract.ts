@@ -1087,43 +1087,95 @@ const ownColumns = (
 			)
 }
 
-/** A binding a query CTE's column carries, as the source `source` that reads the CTE carries it up: a stored table's
- * column through `source` too (BoundTo `column` `via`), a union's each member so. */
+/**
+ * An UPDATE's or a DELETE's target as its walk reads it, one source per statement, so a reader of its RETURNING names
+ * the read that found each row it wrote (returnedColumns). A data-modifying CTE stands only in its statement's own
+ * WITH, which the statement's body walks, so that read is the statement body's, wherever its RETURNING rows are read
+ * (`written`).
+ */
+const writeTargets = new WeakMap<Update | Delete, FromSource>()
+const written = new WeakSet<StoredAt>()
+const writeTarget = (s: Update | Delete): FromSource =>
+	writeTargets.getOrInsertComputed(s, () => {
+		const target: FromSource = { kind: "table", table: s.table, alias: s.alias }
+		written.add(target)
+		return target
+	})
+
+/**
+ * A binding a query CTE's column carries, as the source `source` that reads the CTE carries it up: a stored table's
+ * column through `source` too (BoundTo `column` `via`), but a column of a write's target (`written`), whose read is the
+ * statement body's however many query CTEs carry it; a union's each member so.
+ */
 const carriedThrough = (by: BoundTo, source: FromSource): BoundTo =>
 	by.kind === "column"
-		? { ...by, via: [source, ...by.via] }
+		? written.has(by.of.at)
+			? by
+			: { ...by, via: [source, ...by.via] }
 		: by.kind === "union"
 			? { kind: "union", members: mapNonEmpty(by.members, (m) => carriedThrough(m, source)) }
 			: by
 
-/** A DELETE's target as its walk reads it, one source per DELETE, so a reader of its RETURNING names the read that
- * found each deleted row (returnedColumns). */
-const deleteTargets = new WeakMap<Delete, FromSource>()
-const deleteTarget = (s: Delete): FromSource =>
-	deleteTargets.getOrInsertComputed(s, () => ({ kind: "table", table: s.table, alias: s.alias }))
+/**
+ * The columns of an UPDATE's target whose value its write leaves as its target's read found it: every column but one
+ * it assigns another value (keeps) and a stored generated column over one of those (ExtractNames `generatedOf`), which
+ * PostgreSQL computes again from the row it writes.
+ */
+const unchangedBy = (s: Update, names: ExtractNames): ((column: string) => boolean) => {
+	const assigned = new Set(s.set.flatMap((a) => (keeps(a, s.alias) ? [] : [a.column])))
+	const relation = names.relationOf(s.table)
+	const regenerated = (relation === undefined ? [] : names.generatedOf(relation)).filter((g) =>
+		levelPreorder(g.expr).some(
+			(x) => x.kind === "column" && x.table === undefined && assigned.has(x.column)
+		)
+	)
+	const changed = new Set([...assigned, ...regenerated.map((g) => g.column)])
+	return (column) => !changed.has(column)
+}
 
 /**
- * The binding each column of a data-modifying CTE's rows carries (OwnRows `bound`): of a DELETE, each RETURNING target
- * that is a column of its target, the field of the row its target's read found (BoundTo `column`), which the DELETE
- * removes as it found it, so the column holds what that read binds the field to; none of any other target or any other
- * data-modifying statement, whose RETURNING holds the row as it wrote it.
+ * The column of a data-modifying statement's target a RETURNING target reads that holds the value its target's read
+ * found: of a DELETE, the row's own column or its old one, the row it removes as it found it; of an UPDATE, its old
+ * column, or the row's own or its new one where the update leaves it (unchangedBy). None of any other target: a
+ * DELETE's new row is NULL, an UPDATE's changed column holds the value it assigns.
+ */
+const foundColumn = (body: Update | Delete, e: Expr, names: ExtractNames): string | undefined => {
+	if (e.kind === "returning" && e.side === "old") {
+		return e.column
+	}
+	const own =
+		e.kind === "column" && e.table === body.alias
+			? e.column
+			: e.kind === "returning" && body.kind === "update"
+				? e.column
+				: undefined
+	return own === undefined || (body.kind === "update" && !unchangedBy(body, names)(own))
+		? undefined
+		: own
+}
+
+/**
+ * The binding each column of a data-modifying CTE's rows carries (OwnRows `bound`): of a DELETE or an UPDATE, each
+ * RETURNING target that is a column of its target holding the value its target's read found (foundColumn), the field
+ * of the row that read found (BoundTo `column`), so the column holds what that read binds the field to: a copy write's
+ * UPDATE of an owner's members at the keys its owner's UPDATE returns is bound at the owner's key that UPDATE is
+ * (write/family/copies.ts). None of any other target, and none of an INSERT's or a MERGE's, whose RETURNING holds the
+ * row as it wrote it.
  */
 const returnedColumns = (
 	ref: Extract<CteRef, { readonly kind: "write" }>,
 	statement: Statement
 ): ReadonlyMap<string, BoundTo> => {
 	const body = ref.body
-	if (body.kind !== "delete") {
+	if (body.kind !== "delete" && body.kind !== "update") {
 		return new Map()
 	}
-	const target = deleteTarget(body)
-	const stored = storedAt(target, body.table, undefined, statement.names)
+	const stored = storedAt(writeTarget(body), body.table, undefined, statement.names)
 	return new Map(
 		body.returning.flatMap((t, i): ReadonlyArray<readonly [string, BoundTo]> => {
 			const column = ref.columns[i]
-			const e = uncast(t.expr)
-			const field =
-				e.kind === "column" && e.table === body.alias ? storedField(stored, e.column) : undefined
+			const own = foundColumn(body, uncast(t.expr), statement.names)
+			const field = own === undefined ? undefined : storedField(stored, own)
 			return column === undefined || field === undefined
 				? []
 				: [[column, { kind: "column", of: stored, field, via: [] }]]
@@ -1971,10 +2023,7 @@ export class Walk<Top extends Arrival> {
 	#update(s: Update, c: Context<Top>): void {
 		const inner = this.#with(s.with, c)
 		const at = this.#writeOf(s.table, "update", "reads")
-		const from: ReadonlyArray<FromItem> = [
-			{ kind: "table", table: s.table, alias: s.alias },
-			...s.from
-		]
+		const from: ReadonlyArray<FromItem> = [writeTarget(s), ...s.from]
 		this.#assigns(
 			at[0],
 			s.set,
@@ -2007,7 +2056,7 @@ export class Walk<Top extends Arrival> {
 		this.#feedingWrites(this.#writeOf(s.table, "delete", "reads"), () =>
 			this.#core(
 				{
-					from: [deleteTarget(s), ...s.using],
+					from: [writeTarget(s), ...s.using],
 					where: s.where,
 					having: undefined,
 					values: s.returning.map((t) => t.expr),

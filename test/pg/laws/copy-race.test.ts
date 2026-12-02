@@ -3,22 +3,20 @@
  * the Owner it reads, raced against a put of that Owner's `v`, whose statement writes its stored Items' copies
  * (write/family/copies.ts), in every interleaving of their statements and COMMITs, each call a direct transaction of a
  * session of its own begun at the level generate certifies its role at (race.ts writeBegin), never leaves an Item whose
- * copy is not its Owner's `v`. The owner axis is the containment of each Item's (owner, pv) in its Owner's (owner, v), held
- * by its row probes (laws/model/plan.ts `#ownerCopies`), a judged law, so generate certifies both roles SERIALIZABLE
- * (analysis/isolation/certify.ts lawReasons): the join's probe reads the Owner the put writes and the put's probe reads
- * the Items the join writes, each a read of its transaction's one snapshot under a predicate lock, so of two calls that
- * each read what the other writes, one is refused with 40001 where no serial order explains both, or with 23503 where
- * they run serially.
+ * copy is not its Owner's `v`. Both roles run READ COMMITTED under borrows of the unit P at the Owner's key: the put's
+ * copy write updates the Items at the keys its UPDATE of the Owner returns, so it is bound at the Owner's key the put
+ * binds (program/isolation/extract.ts returnedColumns) and borrows P there exclusively, and the join's read of the
+ * Owner whose `v` it copies borrows P there shared, so of two calls at one Owner the later waits on the other's locks,
+ * its borrow of P there among them, and runs after it, and every call commits: no law refuses either.
  *
  * Oracle: specification, serializability (schedules/serial.ts runSerialRace): the calls a run placed, each run alone
  * on the same installation from the stored state in an order that respects real time, show each statement's answer
- * and leave every relation's rows as the run did; a call refused with 40001 overlapped the other.
+ * and leave every relation's rows as the run did; and every call commits.
  *
- * The kill certifies the judged law's writers READ COMMITTED by mistake, where each probe reads at its own statement's
- * snapshot under no lock: a join and a put of its Owner at once both commit, an Item holding its Owner's old `v`.
+ * The kill writes no copy in a put of an Owner: a put after a join of an Item of that Owner leaves the Item's old copy,
+ * and the containment refuses the put at its COMMIT.
  *
- * Features: a join beside a put of its Owner's copied value, a call refused by a serialization failure, a call refused
- * by the containment.
+ * Features: a join beside a put of its Owner's copied value, a call waiting on a lock the other holds.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -41,8 +39,7 @@ export const aJoinOfAnItemAndAPutOfItsOwnersCopiedValueRacedInEveryInterleavingR
 		needs: { copy: Substrate.fresh(copyTemplate) },
 		situations: [
 			"a join beside a put of its Owner's copied value",
-			"a call refused by a serialization failure",
-			"a call refused by the containment"
+			"a call waiting on a lock the other holds"
 		] satisfies ReadonlyArray<Reached<CopyFeature>>,
 		check:
 			({ copy }, c: Case<CopyFeature>) =>
@@ -65,11 +62,11 @@ export const aJoinOfAnItemAndAPutOfItsOwnersCopiedValueRacedInEveryInterleavingR
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				file: "packages/engine/src/write/family/copies.ts",
 				original:
-					'\t\t\t\tfor (const site of key.sites) {\n\t\t\t\t\ttake(unitKey(place).lock, "shared", site)\n\t\t\t\t}\n',
-				replacement: "",
-				why: "A read of a unit's rows at its key site borrows nothing: the joiner's probe of the Owner whose value it copies holds no shared borrow of the Owner's unit, so a put of the Owner commits between the probe and the join, an Item holding its Owner's old value, which no serial order of the two leaves."
+					"\t\tconst copies = hop.copies.filter((c) => freshAt(columnKey(c.to)) !== undefined)\n",
+				replacement: "\t\tconst copies = hop.copies.filter(() => false)\n",
+				why: "A put of an Owner writes no copy of its stored Items: after a join of an Item of that Owner, the put leaves the Item holding the Owner's old `v`, and the containment refuses it at its COMMIT, where every call is due to commit."
 			}
 		]
 	})
