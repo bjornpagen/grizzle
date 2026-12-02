@@ -166,7 +166,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 								}
 								const served = memberCalls(flight.context, member(loaded.success, "step"))
 								const applied = yield* Effect.result(
-									flight.judged(label, writeAnswerOf(writeOnce(served)({ params, facts })))
+									flight.judged(label, writeAnswerOf(writeOnce(served)({ params, facts })), "any")
 								)
 								if (Result.isFailure(applied)) {
 									return assert.fail(
@@ -488,7 +488,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.0.0.0.1.1.1.0.0.1.1.1.0.1.1.0.0.1.0.1.1.1.1.1.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.1.3.1.0.1.0.0.0.1.1.0.0.1.2.0.0.0.2.0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.1.1.0.3.3.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"CO-PG's case at grizzle 9653f3d5c: R1 owns counted, ordered and counted families of R2 and the owner-into-members law of the first, and a plain insert of one R1 row with no member is refused at COMMIT by that law's deferred foreign key, so the shell sends the diagnosis flight (adapter/apply/run.ts unmatchedWitness) and the call takes two round trips, which the one-flight judge refused as `round trips on the wire 2 !== 1` until it admitted a diagnosis after a refusal at COMMIT by a deferred foreign key",
+					"CO-PG's case at grizzle 9653f3d5c: R1 owns counted, ordered and counted families of R2 and the owner-into-members law of the first, and a plain insert of one R1 row with no member is refused at COMMIT by that law's deferred foreign key, so the shell sends the diagnosis flight (adapter/apply/run.ts unmatchedWitness) and the call takes two round trips, which the one-flight judge refused as `round trips on the wire 2 !== 1` until it admitted a diagnosis after a refusal at COMMIT by a deferred foreign key. Since a write sets the deferrable keys its rows touch IMMEDIATE before its COMMIT (engine runtime/write/flight.ts WriteImmediate), the key refuses it at that SET CONSTRAINTS instead, its COMMIT answered with no error, which the judge read as no deferred refusal, `round trips on the wire 2 !== 1` again at grizzle 01719b22, until it read a refusal at the SET CONSTRAINTS IMMEDIATE as a deferred check's too (test/support/wire-tap.ts flightRefusal)",
 				since: "2026-11-23"
 			}
 		],
@@ -507,6 +507,13 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					'runFramed(session, { ...frame, immediate: nothingImmediate, end: "ROLLBACK" }, [',
 				replacement: "runFramed(session, frame, [",
 				why: "The diagnosis of a refusal at COMMIT ends as the write's own flight does, with COMMIT, where it ends ROLLBACK: an unlawful write a deferred foreign key refuses at COMMIT, such as an owner the owner-into-members law leaves with no member, sends a second flight that tries to commit the write's statements again, which the one-flight judge refuses as a diagnosis not ending ROLLBACK, if the shell has not already died on the COMMIT the diagnosis met."
+			},
+			{
+				file: "test/support/wire-tap.ts",
+				original:
+					'\t\t\t\t\t(words[0] === "SET" && words[1] === "CONSTRAINTS" && words.at(-1) === "IMMEDIATE")\n',
+				replacement: "\t\t\t\t\tfalse\n",
+				why: "The judge reads a refusal at the SET CONSTRAINTS IMMEDIATE before a write's COMMIT, where PostgreSQL runs the deferred checks of the keys the write's rows touch (adapter/wire/batch.ts Immediate), as its own statement's, where it is a deferred key's: an owner the owner-into-members law leaves with no member is refused there and diagnosed in a second flight, which the judge refuses as `round trips on the wire 2 !== 1`."
 			}
 		]
 	})

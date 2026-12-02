@@ -974,7 +974,8 @@ export const checkCase = (
 				)
 			const outcome = yield* flight.judged(
 				"the instance's first insert",
-				applied("first", firstFacts)
+				applied("first", firstFacts),
+				"any"
 			)
 			assert.equal(
 				outcome._tag,
@@ -1049,7 +1050,8 @@ export const checkCase = (
 			const { followUp: f, members, slots } = followed.value
 			const second = yield* flight.judged(
 				"the follow-up",
-				applied("next", nextFacts(members, slots))
+				applied("next", nextFacts(members, slots)),
+				"any"
 			)
 			assert.equal(
 				second._tag,

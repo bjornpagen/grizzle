@@ -133,7 +133,11 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 								)({ params: {}, facts: callFacts })
 							const applied = calledWith("insert")
 							const replaced = calledWith("replace")
-							const first = yield* flight.judged("the first insert", applied(factsOf(rows, false)))
+							const first = yield* flight.judged(
+								"the first insert",
+								applied(factsOf(rows, false)),
+								"any"
+							)
 							assert.equal(
 								first.kind,
 								rows.length === 0 ? "no-change" : "accepted",
@@ -153,6 +157,16 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 									verdict.kind === "written" &&
 									sameWritten(spec, stored, verdict.rows)
 								const physicalBefore = identical ? yield* physicalRows(done, spec) : []
+								/**
+								 * A new counted member joining a stored closed owner's family, its owner stated again, meets a
+								 * stored member at its slot, and the member's own statement refuses it, its probe's refusal, in
+								 * the call's one flight (write/family/additions.ts; docs/schema.md "Families"), never a deferred
+								 * key at the transaction's end.
+								 */
+								const refusedBy =
+									verdict.kind === "refused" && Arr.isReadonlyArrayNonEmpty(verdict.joined)
+										? "statement"
+										: "any"
 								const outcome = yield* flight.judged(
 									label,
 									Arr.isReadonlyArrayNonEmpty(step.units)
@@ -160,7 +174,8 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 												...factsOf(restated, step.twice),
 												delete: unitFacts(stored, deleted.units)
 											})
-										: applied(factsOf(restated, step.twice))
+										: applied(factsOf(restated, step.twice)),
+									refusedBy
 								)
 								if (verdict.kind === "refused") {
 									judgeRefused(label, spec, restated, outcome, verdict, laws)
@@ -248,7 +263,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:8.0.0.0.1.1.0.0.0.3.0.0.1.0.0.3.0.1.0.1.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0.0.1.0.1.1.1.0"
 				),
 				reason:
-					"a counted member of a closed owner renamed: R1 a member of three counted families of the closed R0, member 2 stored at slot 0 of owner 1's groups, inserted again as member 3 beside owner 1 restated, which the host draws at slot 0 with the stored count. The oracle accepted it, adding member 3, where the README refuses a member joining a stored closed owner's family on the family's rule alone, witnessed by the member's key; the slot key refused it with no witness, the host's facts naming no drawn slot",
+					"a counted member of a closed owner renamed: R1 a member of three counted families of the closed R0, member 2 stored at slot 0 of owner 1's groups, inserted again as member 3 beside owner 1 restated, which the host draws at slot 0 with the stored count. The oracle accepted it, adding member 3, where the README refuses a member joining a stored closed owner's family on the family's rule alone, witnessed by the member's key; the slot key refused it with no witness, the host's facts naming no drawn slot. At grizzle 01719b22 it is refused, witnessed by member 3's key, but by the deferred foreign key __r_1_fk_o_0_predecessor_n_0_index_n_0 at the SET CONSTRAINTS IMMEDIATE before COMMIT, and diagnosed in a second flight, where member 3's own statement refuses it in the call's one flight, which the one-flight judge asserts (test/support/one-flight.ts RefusedBy `statement`): write/family/additions.ts draws member 3 past stored member 2 at the closed owner's kept count, where member 3's probe at slot 0 is to meet member 2. Red until that fix, WRITE-FAMILY's",
 				since: "2026-11-26"
 			}
 		],

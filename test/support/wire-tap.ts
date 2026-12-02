@@ -168,20 +168,6 @@ export const flightsOf = (window: WireWindow): ReadonlyArray<WireWindow> => {
 	return Arr.map(flights, windowOf)
 }
 
-/**
- * The SQLSTATE PostgreSQL refused a flight's last query with, its end where it is a framed transaction's COMMIT: the
- * ErrorResponse among the answers after the last ReadyForQuery but one; none where that query was answered otherwise.
- */
-export const lastQueryRefusal = (flight: WireWindow): string | undefined => {
-	const ready = Arr.flatMap(flight.backend, (message, i) => (message.type === "Z" ? [i] : []))
-	const from = ready.at(-2) ?? -1
-	const to = ready.at(-1) ?? flight.backend.length
-	return Arr.findFirst(flight.backend.slice(from + 1, to), (message) => message.type === "E").pipe(
-		Option.map((message) => message.sqlstate),
-		Option.getOrUndefined
-	)
-}
-
 const sslRequest = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])
 
 /** The C string at `offset` of `body`. */
@@ -366,6 +352,69 @@ export const frameOf = (window: WireWindow): TransactionFrame => {
 		deferrable: holds(begin, "DEFERRABLE") && !holds(begin, "NOT DEFERRABLE"),
 		end
 	}
+}
+
+/**
+ * A query PostgreSQL refused: the SQLSTATE of its ErrorResponse, its SQL text, and whether the refusal is a deferred
+ * constraint's, the query a transaction's COMMIT (or END) or a SET CONSTRAINTS ... IMMEDIATE, at either of which
+ * PostgreSQL runs the deferred checks the transaction holds, the latter those of the constraints it names
+ * (adapter/wire/batch.ts Immediate), where every other query's refusal is its own statement's.
+ */
+export interface QueryRefusal {
+	readonly sqlstate: string
+	readonly text: string
+	readonly deferred: boolean
+}
+
+/**
+ * The first query PostgreSQL refused in `flight`, a window of a session whose traffic before it is `before`; none where
+ * it refused none. The flight's queries are its Syncs' extended queries and its simple Queries, in order (queriesSent),
+ * each answered by one ReadyForQuery, so an ErrorResponse is the answer of the query whose ReadyForQuery is the first
+ * after it. A simple Query's text is its own; an extended query's is its Bind's statement's, the text of the Parse that
+ * named the statement last, in the flight before the Bind or in `before`, a named statement being parsed once in a
+ * session and bound by its name after; else its own Parse's.
+ */
+export const flightRefusal = (flight: WireWindow, before: WireWindow): QueryRefusal | undefined => {
+	const parsed = new Map<string, string>()
+	for (const message of before.frontend) {
+		if (message.type === "P") {
+			parsed.set(message.name, message.text)
+		}
+	}
+	const texts: Array<string> = []
+	let text = ""
+	for (const message of flight.frontend) {
+		if (message.type === "P") {
+			parsed.set(message.name, message.text)
+			text = message.text
+		} else if (message.type === "B") {
+			text = parsed.get(message.name) ?? ""
+		} else if (message.type === "S") {
+			texts.push(text)
+			text = ""
+		} else if (message.type === "Q") {
+			texts.push(message.text)
+			text = ""
+		}
+	}
+	let answered = 0
+	for (const message of flight.backend) {
+		if (message.type === "Z") {
+			answered++
+		} else if (message.type === "E") {
+			const refused = texts[answered] ?? ""
+			const words = wordsOf(refused)
+			return {
+				sqlstate: message.sqlstate,
+				text: refused,
+				deferred:
+					words[0] === "COMMIT" ||
+					words[0] === "END" ||
+					(words[0] === "SET" && words[1] === "CONSTRAINTS" && words.at(-1) === "IMMEDIATE")
+			}
+		}
+	}
+	return undefined
 }
 
 /**

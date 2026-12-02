@@ -6,9 +6,9 @@ import { defaultPool, poolFor, rowsOn } from "#test/support/pg/adapter/support.t
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import {
+	flightRefusal,
 	flightsOf,
 	frameOf,
-	lastQueryRefusal,
 	makeTap,
 	type WireWindow
 } from "#test/support/wire-tap.ts"
@@ -16,12 +16,11 @@ import {
 /**
  * The one-round-trip property of a write, judged on the wire: a call's BEGIN, every statement and its end go in one
  * pipelined flight, so the session writes once and reads every answer after (docs/errors-and-concurrency.md "Transactions and concurrency").
- * A write whose COMMIT PostgreSQL refused by a deferred foreign key, 23503 at COMMIT, takes one more: its diagnosis
- * (packages/grizzle/src/adapter/apply/run.ts unmatchedWitness), the write's statements again and the key's witness
- * query in a transaction of the same frame that ends ROLLBACK, sent whole as the first was (docs/errors-and-concurrency.md "Errors and
- * outcomes", Witness). A session's first call of a write stands the write up first, in a transaction of its own
- * (adapter/apply/stand-up.ts): one more round trip, before the call's, binding the stand-ups the session records by
- * name, and never again. No other call takes more.
+ * A write a deferred foreign key refused, 23503 at its COMMIT or at the SET CONSTRAINTS ... IMMEDIATE before it, where
+ * PostgreSQL runs the deferred checks of the keys its rows touch (adapter/wire/batch.ts Immediate), takes one more: its
+ * diagnosis (packages/grizzle/src/adapter/apply/run.ts unmatchedWitness), the write's statements again and the key's
+ * witness query in a transaction of the same frame that ends ROLLBACK, sent whole as the first was
+ * (docs/errors-and-concurrency.md "Errors and outcomes", Witness). No other call takes more.
  *
  * The context's pool is one session through a protocol tap (test/support/wire-tap.ts makeTap), warmed outside every
  * window, so a window holds one call's traffic alone. A call refused before any SQL, when its ChangeSet compiles or its
@@ -30,13 +29,21 @@ import {
 export interface OneFlight<C extends ServedDbContext> {
 	readonly context: C
 	/** `effect`'s outcome, after asserting its traffic was one round trip, BEGIN and the transaction's end its only simple
-	 * queries, after the session's stand-up of the write at its first call and before its diagnosis after a refusal at
-	 * COMMIT by a deferred foreign key, or no traffic at all. */
+	 * queries, before its diagnosis after a refusal by a deferred foreign key, or no traffic at all; and that a refusal
+	 * came from where `refusedBy` lets it. */
 	readonly judged: <A, E, R>(
 		label: string,
-		effect: Effect.Effect<A, E, R>
+		effect: Effect.Effect<A, E, R>,
+		refusedBy: RefusedBy
 	) => Effect.Effect<A, E, R>
 }
+
+/**
+ * What may refuse a judged call: `any` query, a statement or a deferred check at its end, the latter diagnosed in a
+ * second flight; or a `statement` alone, a call whose refusal is its own statement's, a probe's or a check's, in its
+ * one flight, so a deferred key that refuses it instead fails the judge, however the call's outcome reads.
+ */
+export type RefusedBy = "any" | "statement"
 
 /**
  * Asserts `flight`'s BEGIN and its end are its only simple queries, a READ COMMITTED write's, a diagnosis's ending
@@ -68,6 +75,7 @@ export const oneFlight = <C extends ServedDbContext>(
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const tap = makeTap(substrate.cluster)
+		const origin = tap.mark()
 		const pool = yield* poolFor(credentials, {
 			...defaultPool,
 			transport: { kind: "given", transport: tap.transport },
@@ -78,16 +86,26 @@ export const oneFlight = <C extends ServedDbContext>(
 		)
 		const judged = <A, E, R>(
 			label: string,
-			effect: Effect.Effect<A, E, R>
+			effect: Effect.Effect<A, E, R>,
+			refusedBy: RefusedBy
 		): Effect.Effect<A, E, R> =>
 			Effect.gen(function* () {
 				const mark = tap.mark()
+				const before = tap.since(origin)
 				const value = yield* Effect.result(effect)
 				const window = tap.since(mark)
 				const [write, diagnosis] = flightsOf(window)
 				if (write !== undefined) {
+					const refusal = flightRefusal(write, before)
+					assert.ok(
+						refusedBy === "any" || refusal === undefined || !refusal.deferred,
+						`${label}: refused ${refusal?.sqlstate ?? ""} by a deferred check at ${refusal?.text ?? ""}${diagnosis === undefined ? "" : ", diagnosed in a second flight"}, where its refusal is its own statement's, in the call's one flight`
+					)
 					const diagnosed =
-						diagnosis !== undefined && lastQueryRefusal(write) === sqlstates.foreignKeyViolation
+						diagnosis !== undefined &&
+						refusal !== undefined &&
+						refusal.deferred &&
+						refusal.sqlstate === sqlstates.foreignKeyViolation
 					assert.equal(
 						window.roundTrips,
 						diagnosed ? 2 : 1,
