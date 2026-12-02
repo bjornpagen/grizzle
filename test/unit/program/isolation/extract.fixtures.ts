@@ -1540,8 +1540,7 @@ const mergeWhen = (w: WhenSpec): MergeWhen => {
 					w.action === "update"
 						? {
 								kind: "update",
-								set: assignments(ungenerated, "t", [{ column: "c_b", value: ONE }]),
-								region: { kind: "rows", of: "a merge's matched rows" }
+								set: assignments(ungenerated, "t", [{ column: "c_b", value: ONE }])
 							}
 						: w.action === "delete"
 							? { kind: "delete" }
@@ -1665,7 +1664,8 @@ const buildDml = (
 				using: derived(buildOperand(d.using, `${path}m`, [], env), `${path}m`, false),
 				on: eq(col("t", "c_id"), col(`${path}m`, OWN_COLUMN)),
 				whens: Arr.map(d.whens, mergeWhen),
-				returning: []
+				returning: [],
+				region: { kind: "rows", of: "a merge's matched rows" }
 			}
 	}
 }

@@ -483,7 +483,8 @@ const mergeTag = (returning: ReadonlyArray<Target>): Merge => ({
 	using: kernelTable("tag", "r2"),
 	on: eq(at("r1", "label"), at("r2", "label")),
 	whens: [{ match: "MATCHED", condition: undefined, action: { kind: "delete" } }],
-	returning
+	returning,
+	region: { kind: "rows", of: "every tag" }
 })
 
 /** A query of tag's labels under a WITH of the one CTE `r9` (`recursive` as stated), the CTE read as r8. */

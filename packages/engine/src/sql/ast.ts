@@ -1454,10 +1454,10 @@ export interface Delete {
 	readonly returning: ReadonlyArray<Target>
 }
 
+/** A WHEN clause's UPDATE: the rows it may change are its MERGE's (Merge `region`). */
 export interface MergeUpdate {
 	readonly kind: "update"
 	readonly set: Assignments
-	readonly region: UpdateRegion
 }
 
 /**
@@ -1490,6 +1490,12 @@ export type MergeWhen =
 			readonly action: MergeInsert | DoNothing
 	  }
 
+/**
+ * A MERGE, whose `region` states the rows of its table it may change. A MERGE changes each target row once whatever
+ * its WHEN clauses: each pair of a target and a source row takes the first clause whose condition holds, and a target
+ * row two source rows would change is refused (21000, "MERGE command cannot affect row a second time"), so its WHEN
+ * ... UPDATEs are one update of `region`'s rows (sql/regions.ts disjointUpdates), never two.
+ */
 export interface Merge {
 	readonly kind: "merge"
 	readonly with: With | undefined
@@ -1499,6 +1505,7 @@ export interface Merge {
 	readonly on: Expr
 	readonly whens: NonEmptyReadonlyArray<MergeWhen>
 	readonly returning: ReadonlyArray<Target>
+	readonly region: UpdateRegion
 }
 
 /**

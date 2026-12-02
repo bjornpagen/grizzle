@@ -72,6 +72,8 @@ import {
 } from "#compiler/sql/build.ts"
 
 import { assignments, ungenerated } from "#compiler/sql/generation.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
+import { ownUpdates } from "#compiler/sql/regions.ts"
 import {
 	identityHooks,
 	inertVisitor,
@@ -241,8 +243,8 @@ export interface SqlTable {
 	readonly columns: Arr.NonEmptyReadonlyArray<SqlColumn>
 }
 
-/** The tables a generated query reads. */
-export type SqlCatalog = Arr.NonEmptyReadonlyArray<SqlTable>
+/** The tables a generated query reads: two at least, so a write may target one its statement's CTE does not update. */
+export type SqlCatalog = readonly [SqlTable, SqlTable, ...ReadonlyArray<SqlTable>]
 
 /** The items as a non-empty list, or undefined when there are none. */
 const nonEmpty = <A>(items: ReadonlyArray<A>): Arr.NonEmptyReadonlyArray<A> | undefined => {
@@ -1485,9 +1487,15 @@ const armOf = (
 	return { body: { ...select(body), orderBy: order, limit: bound(d) }, types: c.types }
 }
 
+/**
+ * A statement's own WITH, its CTEs, and the tables, by printed name, its data-modifying CTE updates, which the
+ * statement's own write never targets: no statement updates one row twice, and its emission refuses two updates of one
+ * table no region proves apart (sql/regions.ts disjointUpdates), as two drawn writes' are.
+ */
 interface Scoped {
 	readonly with: With
 	readonly ctes: ReadonlyArray<CteDef>
+	readonly updated: ReadonlyArray<string>
 }
 
 /**
@@ -1521,7 +1529,8 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 		}
 		return {
 			with: { recursive: true, ctes: [counting] },
-			ctes: [...env.ctes, { name, columns: [{ name: "c1", type: "bigint" }] }]
+			ctes: [...env.ctes, { name, columns: [{ name: "c1", type: "bigint" }] }],
+			updated: []
 		}
 	}
 	const ctes: Array<CteDef> = [...env.ctes]
@@ -1550,7 +1559,8 @@ const ctesOf = (d: Draw, env: Env, recursive: boolean): Scoped | undefined => {
 	const first = defined()
 	return {
 		with: { ctes: [first, ...Array.from({ length: extra }, defined)], recursive: false },
-		ctes
+		ctes,
+		updated: []
 	}
 }
 
@@ -1665,8 +1675,22 @@ interface Write {
 }
 
 /** The stored table a write targets, under a fresh alias. */
-const targetOf = (d: Draw): { readonly table: SqlTable; readonly rel: Rel } => {
-	const t = d.from(d.catalog)
+/** The table a write targets, any of the catalog's but one its statement's data-modifying CTE updates. */
+const targetOf = (
+	d: Draw,
+	scoped: Scoped | undefined
+): { readonly table: SqlTable; readonly rel: Rel } => {
+	const updated = scoped?.updated ?? []
+	const targets = nonEmpty(
+		Arr.filter(
+			d.catalog,
+			(t) => !updated.includes(printObjectName({ schema: t.schema, name: t.name }))
+		)
+	)
+	if (targets === undefined) {
+		throw new Error("a catalog of no table besides the one a data-modifying CTE updates")
+	}
+	const t = d.from(targets)
 	return { table: t, rel: { alias: d.relation(), columns: t.columns } }
 }
 
@@ -1698,7 +1722,7 @@ const insertOf = (
 	top: boolean,
 	scoped: Scoped | undefined
 ): Write => {
-	const { table: t, rel } = targetOf(d)
+	const { table: t, rel } = targetOf(d, scoped)
 	const [key, ...others] = t.columns
 	const columnTypes: Arr.NonEmptyReadonlyArray<SqlColumnType> = [
 		key.type,
@@ -1786,7 +1810,7 @@ const updateOf = (
 	top: boolean,
 	scoped: Scoped | undefined
 ): Write => {
-	const { table: t, rel } = targetOf(d)
+	const { table: t, rel } = targetOf(d, scoped)
 	const inScope: Env = scoped === undefined ? env : { ...env, ctes: scoped.ctes }
 	const from = writeItems(d, inScope, "update from")
 	const rels = [rel, ...(from?.rels ?? [])]
@@ -1826,7 +1850,7 @@ const deleteOf = (
 	top: boolean,
 	scoped: Scoped | undefined
 ): Write => {
-	const { table: t, rel } = targetOf(d)
+	const { table: t, rel } = targetOf(d, scoped)
 	const inScope: Env = scoped === undefined ? env : { ...env, ctes: scoped.ctes }
 	const using = writeItems(d, inScope, "delete using")
 	const scope: Env = { ...inScope, visible: [rel, ...(using?.rels ?? [])] }
@@ -1866,7 +1890,7 @@ const mergeOf = (
 	top: boolean,
 	scoped: Scoped | undefined
 ): Write => {
-	const { table: t, rel } = targetOf(d)
+	const { table: t, rel } = targetOf(d, scoped)
 	const inScope: Env = scoped === undefined ? env : { ...env, ctes: scoped.ctes }
 	const source = entryOf(d, { ...inScope, visible: [] }, [])
 	const [using] = source.items
@@ -1917,8 +1941,7 @@ const mergeOf = (
 				action === "update"
 					? {
 							kind: "update",
-							set: assignments(ungenerated, rel.alias, assignmentsOf(d, sees, t)),
-							region: { kind: "rows", of: "a drawn statement's rows" }
+							set: assignments(ungenerated, rel.alias, assignmentsOf(d, sees, t))
 						}
 					: action === "delete"
 						? { kind: "delete" }
@@ -1956,7 +1979,8 @@ const mergeOf = (
 			using,
 			on,
 			whens,
-			returning: returned === undefined ? [] : returned.returning
+			returning: returned === undefined ? [] : returned.returning,
+			region: { kind: "rows", of: "a drawn statement's rows" }
 		},
 		returned
 	}
@@ -2020,7 +2044,8 @@ const statementWith = (d: Draw, env: Env, kind: "select" | WriteKind): Scoped | 
 			recursive: queries?.with.recursive === true,
 			ctes: Arr.append(queries === undefined ? [] : queries.with.ctes, cte)
 		},
-		ctes: [...(queries?.ctes ?? []), { name, columns }]
+		ctes: [...(queries?.ctes ?? []), { name, columns }],
+		updated: Arr.map(ownUpdates(write.statement), (u) => u.table)
 	}
 }
 

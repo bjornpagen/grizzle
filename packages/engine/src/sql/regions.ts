@@ -12,14 +12,14 @@ import type { CteBody, SqlStatement, UpdateRegion } from "#compiler/sql/ast.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 
 /** One update a statement makes: the table it updates, by its printed name, and the rows it may change. */
-interface Updating {
+export interface Updating {
 	readonly table: string
 	readonly region: UpdateRegion
 }
 
-/** The updates of a data-modifying statement or WITH part: an UPDATE's, an INSERT's ON CONFLICT DO UPDATE's, and each
- * of a MERGE's WHEN ... UPDATEs. */
-const ownUpdates = (statement: SqlStatement | CteBody): ReadonlyArray<Updating> => {
+/** The updates of a data-modifying statement or WITH part: an UPDATE's, an INSERT's ON CONFLICT DO UPDATE's, and a
+ * MERGE's, one however many of its WHEN clauses update, since a MERGE changes each target row once (sql/ast.ts Merge). */
+export const ownUpdates = (statement: SqlStatement | CteBody): ReadonlyArray<Updating> => {
 	if (statement.kind === "update") {
 		return [{ table: printObjectName(statement.table), region: statement.region }]
 	}
@@ -30,11 +30,9 @@ const ownUpdates = (statement: SqlStatement | CteBody): ReadonlyArray<Updating> 
 			: []
 	}
 	if (statement.kind === "merge") {
-		return statement.whens.flatMap((w) =>
-			w.action.kind === "update"
-				? [{ table: printObjectName(statement.table), region: w.action.region }]
-				: []
-		)
+		return statement.whens.some((w) => w.action.kind === "update")
+			? [{ table: printObjectName(statement.table), region: statement.region }]
+			: []
 	}
 	return []
 }
