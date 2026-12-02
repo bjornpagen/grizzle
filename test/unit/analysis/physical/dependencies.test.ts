@@ -49,9 +49,9 @@ import {
 	scanColumns,
 	scanProps,
 	specGen,
-	subsetsOf,
-	tableOf
+	subsetsOf
 } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import { tableOf } from "#test/unit/analysis/physical/dependency-table.fixtures.ts"
 
 /**
  * A fragment's dependency table closes, identifies and keys exactly as the brute-force oracle does, and proves every

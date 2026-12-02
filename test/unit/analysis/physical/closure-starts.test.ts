@@ -21,7 +21,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { evidenceContexts } from "#compiler/ir/evidence.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
-import { specGen, subsetsOf, tableOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import { specGen, subsetsOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import { tableOf } from "#test/unit/analysis/physical/dependency-table.fixtures.ts"
 
 type Situation =
 	| "a table of one stage"

@@ -23,7 +23,8 @@ import { Array as Arr, Effect } from "effect"
 import { DependencyDraft, justify } from "#compiler/analysis/physical/fds.ts"
 import { type EvidenceContext, evidenceContexts, lessDemanding } from "#compiler/ir/evidence.ts"
 import { inHeadingOrder } from "#compiler/logical/closure.ts"
-import { specGen, subsetsOf, tableOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import { specGen, subsetsOf } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+import { tableOf } from "#test/unit/analysis/physical/dependency-table.fixtures.ts"
 import { referenceKeyAmong } from "#test/unit/analysis/physical/key-reduction.fixtures.ts"
 
 type Situation =

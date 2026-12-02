@@ -3,13 +3,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { array, element, type Gen, int, oneOf, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
-import {
-	type Dependencies,
-	DependencyDraft,
-	hiddenIn,
-	justify,
-	rowAttribute
-} from "#compiler/analysis/physical/fds.ts"
+import { hiddenIn, rowAttribute } from "#compiler/analysis/physical/fds.ts"
 import type { PhysicalProps } from "#compiler/analysis/physical/props.ts"
 import { type EvidenceContext, lessDemanding } from "#compiler/ir/evidence.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
@@ -18,39 +12,22 @@ import { ownedFixture } from "#test/support/evidence.ts"
 import { Ir, SchemaModel } from "#test/support/fixtures/ir/build.ts"
 import { f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { physical, propsOf, snapshotOver } from "#test/support/unit/analysis/physical/support.ts"
+import {
+	type Dep,
+	type Identity,
+	type Pin,
+	requirementAttr,
+	type Spec,
+	type SpecContext
+} from "#test/unit/analysis/physical/dependency-table.fixtures.ts"
 
 const columnsPool = ["a", "b", "c", "d", "e", "f"] as const
 
 const hiddenPool = Object.freeze([hiddenIn("t", "h1"), hiddenIn("t", "h2")])
 
-type Context = Extract<EvidenceContext, "queryLocal" | "immediate">
-
-const contexts: readonly [Context, Context] = ["queryLocal", "immediate"]
+const contexts: readonly [SpecContext, SpecContext] = ["queryLocal", "immediate"]
 
 export const rank = (c: EvidenceContext): number => (lessDemanding(c, "immediate") ? 0 : 1)
-
-interface Dep {
-	readonly from: ReadonlyArray<string>
-	readonly at: ReadonlyArray<string>
-	readonly to: ReadonlyArray<string>
-	readonly context: Context
-}
-
-interface Pin {
-	readonly from: ReadonlyArray<string>
-	readonly range: string
-	readonly context: Context
-}
-
-/** Alternatives, each a conjunction of requirements, each a disjunction of key options over the heading. */
-type Identity = ReadonlyArray<ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>>>
-
-interface Spec {
-	readonly heading: Arr.NonEmptyReadonlyArray<string>
-	readonly deps: ReadonlyArray<Dep>
-	readonly pins: ReadonlyArray<Pin>
-	readonly identity: Identity
-}
 
 /** A spec drawn freely over a heading of at least `least` columns of the pool. */
 const freeSpecGen =
@@ -133,32 +110,6 @@ export const dependencyAim = (
 		case "not identified":
 			return (source) => ({ ...source.draw(specGen), identity: [] })
 	}
-}
-
-/** A requirement's hidden attribute, as a rule region names an occurrence's row. */
-const requirementAttr = (alternative: number, requirement: number): string =>
-	hiddenIn(`alternative${alternative}`, `requirement${requirement}`)
-
-export const tableOf = (s: Spec): Dependencies => {
-	const draft = new DependencyDraft(s.heading)
-	for (const d of s.deps) {
-		draft.implyAt(d.from, d.at, d.to, justify({ context: d.context }))
-	}
-	for (const p of s.pins) {
-		draft.pin(p.from, p.range, justify({ context: p.context }))
-	}
-	for (const [a, alternative] of s.identity.entries()) {
-		for (const [r, requirement] of alternative.entries()) {
-			for (const o of requirement) {
-				draft.imply(o, [requirementAttr(a, r)], justify({}))
-			}
-		}
-		draft.identify(
-			Arr.map(alternative, (_, r) => requirementAttr(a, r)),
-			justify({})
-		)
-	}
-	return draft.freeze(s.heading)
 }
 
 /** One dependency as the oracle fires it: as the draft normalizes it, admitted at the context's rank. */

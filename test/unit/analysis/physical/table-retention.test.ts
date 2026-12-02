@@ -10,22 +10,22 @@
  *
  * Oracle: a bound, read off the heap: the Int32Arrays left alive (node:v8 queryObjects, after a full collection) once
  * every table of a batch kept alive has been asked its keys are no more than before it was asked, whatever the batch's
- * size; and identity: every empty list of every table's dependencies is the one frozen list.
+ * size; and identity: every empty list of every table's dependencies is the one frozen list. Both are read in an
+ * isolate of the case's own (table-retention.isolate.fixtures.ts), whose heap holds the table code and the batch alone.
  *
  * Features: a table whose dependencies hold an empty list; a batch of tables each asked a key.
  */
 
-import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Gen, type GenValue, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Effect } from "effect"
+import { shortcutSpecGen, specGen } from "#test/unit/analysis/physical/dependencies.fixtures.ts"
 import {
-	shortcutSpecGen,
-	specGen,
-	tableOf
-} from "#test/unit/analysis/physical/dependencies.fixtures.ts"
+	askedBatch,
+	tableRetention
+} from "#test/unit/analysis/physical/table-retention.isolate.fixtures.ts"
 
 type Situation =
 	| "a table whose dependencies hold an empty list"
@@ -49,12 +49,6 @@ const situationAim = (situation: Situation): Gen<GenValue<typeof specGen>> => {
 	}
 }
 
-/** How many copies of a drawn table the batch holds. */
-const batch = 64
-
-/** The Int32Arrays alive after a full collection. */
-const liveCounts = (): number => queryObjects(Int32Array, { format: "count" })
-
 /**
  * A table keeps no question's closure state once asked, and every empty list of its dependencies is the one frozen
  * list.
@@ -76,35 +70,27 @@ export const aDependencyTableKeepsNoQuestionsClosureStateAndItsEmptyListsAreOne 
 		"a batch of tables each asked a key": situationAim("a batch of tables each asked a key")
 	}),
 	{
-		needs: {},
+		needs: { isolate: tableRetention.need },
 		budget: { floor: 5, steered: situations.length },
 		situations,
-		check: (_, c: Case<Situation>) => (s) =>
-			Effect.sync(() => {
-				const tables = Array.from({ length: batch }, () => tableOf(s))
-				const empties = Arr.flatMap(tables, (t) =>
-					Arr.flatMap(t.implications, (i) =>
-						Arr.filter([i.from, i.at, i.join], (list) => list.length === 0)
+		check:
+			({ isolate }, c: Case<Situation>) =>
+			(s) =>
+				Effect.gen(function* () {
+					const asked = yield* (yield* isolate).run(askedBatch, s)
+					assert.ok(
+						asked.oneFrozen,
+						`the ${asked.empties} empty lists of the tables' dependencies are one frozen list`
 					)
-				)
-				assert.ok(
-					new Set(empties).size <= 1 && Arr.every(empties, (list) => Object.isFrozen(list)),
-					`the ${empties.length} empty lists of the tables' dependencies are one frozen list`
-				)
-				if (empties.length > 0) {
-					c.note("a table whose dependencies hold an empty list")
-				}
-				const before = liveCounts()
-				for (const t of tables) {
-					t.keyAmong(t.columns)
-				}
-				const after = liveCounts()
-				assert.ok(
-					after - before < tables.length,
-					`asking ${tables.length} tables kept alive their keys leaves ${after - before} more Int32Arrays alive, fewer than one a table`
-				)
-				c.note("a batch of tables each asked a key")
-			}),
+					if (asked.empties > 0) {
+						c.note("a table whose dependencies hold an empty list")
+					}
+					assert.ok(
+						asked.after - asked.before < asked.tables,
+						`asking ${asked.tables} tables kept alive their keys leaves ${asked.after - asked.before} more Int32Arrays alive, fewer than one a table`
+					)
+					c.note("a batch of tables each asked a key")
+				}),
 		oracle: {
 			kind: "universal",
 			name: "a bound and identity: no Int32Array a question built outlives it on the tables it asked, and the tables' empty lists are one frozen list"
