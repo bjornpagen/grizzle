@@ -448,9 +448,16 @@ const fixedBuiltins: ReadonlySet<string> = new Set([
  * hold a TOAST table, each view's and function's names, each table's triggers' functions and the tables its foreign
  * keys join, each domain's base and the tables whose columns it types, each table's constraints, policies and
  * defaults, each publication's tables. Built once from every statement the previous and the target installation
- * hold (lockCatalog), and grown by the statements of the transaction as they are counted. */
+ * hold (lockCatalog), and grown by the statements of the transaction as they are counted (learn), what each removes
+ * taken once it is (settle). */
 export interface LockCatalog {
-	readonly indexes: Map<string, Set<string>>
+	/**
+	 * Each table's indexes standing, by name, each with the columns it reads: its key columns, its key expressions' and
+	 * its predicate's columns and its INCLUDE columns, on each of which PostgreSQL records it dependent (index.c
+	 * index_create), so a drop of any of them drops it (dependency.c findDependentObjects) and a drop of another leaves
+	 * it untouched. An index renamed stands under its new name alone, and one dropped under none.
+	 */
+	readonly indexes: Map<string, Map<string, ReadonlySet<string>>>
 	readonly toasted: Set<string>
 	readonly views: Map<string, Names>
 	readonly bodies: Map<string, Names>
@@ -512,6 +519,36 @@ const member = <K, V>(map: Map<K, Set<V>>, key: K): Set<V> => {
 	const made = new Set<V>()
 	map.set(key, made)
 	return made
+}
+
+/** The indexes of table `key` the catalog holds, by name (LockCatalog indexes), made empty where it holds none. */
+const indexesOf = (catalogOf: LockCatalog, key: string): Map<string, ReadonlySet<string>> => {
+	const known = catalogOf.indexes.get(key)
+	if (known !== undefined) {
+		return known
+	}
+	const made = new Map<string, ReadonlySet<string>>()
+	catalogOf.indexes.set(key, made)
+	return made
+}
+
+/** The columns of a table an expression reads, each by its bare name, as an index's key expression or predicate names
+ * them. */
+const exprColumns = (exprs: ReadonlyArray<Expr>): ReadonlyArray<string> => {
+	const into: Array<string> = []
+	const walk = new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (e.kind === "column") {
+				into.push(e.column)
+			}
+			return e
+		}
+	})
+	for (const e of exprs) {
+		walk.expr(e)
+	}
+	return into
 }
 
 /** Whether a column of `type` may be stored out of line, so its table holds a TOAST table. */
@@ -583,8 +620,10 @@ const addConstraint = (catalogOf: LockCatalog, table: ObjectName, c: TableConstr
 	switch (c.kind) {
 		case "primaryKey":
 		case "unique":
+			indexesOf(catalogOf, key).set(c.name, new Set(c.columns.map((k) => k.column)))
+			return
 		case "exclude":
-			member(catalogOf.indexes, key).add(c.name)
+			indexesOf(catalogOf, key).set(c.name, new Set(c.elements.map((e) => e.column)))
 			return
 		case "foreignKey": {
 			const to = relationKey(catalogOf, c.references)
@@ -628,9 +667,11 @@ const addAlteration = (
 			case "addConstraint":
 				addConstraint(catalogOf, table, a.constraint)
 				break
-			case "addConstraintUsingIndex":
-				member(catalogOf.indexes, relationKey(catalogOf, table)).add(a.name)
+			case "addConstraintUsingIndex": {
+				const indexes = indexesOf(catalogOf, relationKey(catalogOf, table))
+				indexes.set(a.name, indexes.get(a.index) ?? new Set())
 				break
+			}
 			case "dropColumn":
 			case "dropDefault":
 			case "validateConstraint":
@@ -674,7 +715,16 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			addAlteration(catalogOf, s.table, s.actions)
 			return
 		case "createIndex":
-			member(catalogOf.indexes, relationKey(catalogOf, s.table)).add(s.name)
+			indexesOf(catalogOf, relationKey(catalogOf, s.table)).set(
+				s.name,
+				new Set([
+					...s.keys.flatMap((k) =>
+						k.key.kind === "column" ? [k.key.column] : exprColumns([k.key.expr])
+					),
+					...s.include,
+					...exprColumns(s.where === undefined ? [] : [s.where])
+				])
+			)
 			return
 		case "createStoredTable": {
 			const key = relationKey(catalogOf, s.name)
@@ -748,8 +798,9 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 				}
 			} else if (s.object === "INDEX") {
 				for (const held of catalogOf.indexes.values()) {
-					if (held.has(s.name.name)) {
-						held.add(s.to)
+					const columns = held.get(s.name.name)
+					if (columns !== undefined) {
+						held.set(s.to, columns)
 					}
 				}
 			} else if (s.object === "DOMAIN") {
@@ -761,8 +812,10 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			const kind = owned?.get(s.from)
 			if (owned !== undefined && kind !== undefined) {
 				owned.set(s.to, kind)
-				if (ownsIndex[kind]) {
-					member(catalogOf.indexes, named(s.table)).add(s.to)
+				const indexes = indexesOf(catalogOf, named(s.table))
+				const columns = indexes.get(s.from)
+				if (ownsIndex[kind] && columns !== undefined) {
+					indexes.set(s.to, columns)
 				}
 			}
 			return
@@ -776,6 +829,12 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			const notNull = catalogOf.notNull.get(named(s.table))
 			if (notNull?.has(s.from) === true) {
 				notNull.add(s.to)
+			}
+			const indexes = catalogOf.indexes.get(named(s.table))
+			for (const [index, columns] of indexes ?? []) {
+				if (columns.has(s.from)) {
+					indexes?.set(index, new Set([...columns, s.to]))
+				}
 			}
 			return
 		}
@@ -824,6 +883,66 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 }
 
 /**
+ * What one statement removes, taken from `catalogOf` once its own locks are counted (transactionLocks), as `learn` adds
+ * what it makes before: an index or a key constraint renamed stands under its new name alone, an index a key takes
+ * (ADD CONSTRAINT ... USING INDEX, which renames it to the key's name) under the key's, a column renamed is read
+ * by its indexes under its new name alone, and an index dropped, by its own statement, its constraint's or its column's
+ * drop, stands under none. An ALTER TABLE's actions are taken in their order, each one that makes a fact made again
+ * after the removals before it, so a key dropped and added again under its name in one statement stands. So a later
+ * statement, of this transaction or of a later file, counts each index that stands once, by the name it stands under.
+ */
+const settle = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): void => {
+	if (s.kind === "rename" && s.object === "INDEX") {
+		for (const held of catalogOf.indexes.values()) {
+			if (held.has(s.to)) {
+				held.delete(s.name.name)
+			}
+		}
+	} else if (s.kind === "renameConstraint") {
+		const owned = catalogOf.constraints.get(named(s.table))
+		if (owned?.has(s.to) === true) {
+			owned.delete(s.from)
+			catalogOf.indexes.get(named(s.table))?.delete(s.from)
+		}
+	} else if (s.kind === "renameColumn") {
+		const indexes = catalogOf.indexes.get(named(s.table))
+		for (const [index, columns] of indexes ?? []) {
+			if (columns.has(s.from)) {
+				indexes?.set(index, new Set([...columns].filter((c) => c !== s.from)))
+			}
+		}
+	} else if (s.kind === "dropIndex") {
+		for (const [key, held] of catalogOf.indexes) {
+			if (catalogOf.names.get(key)?.schema === s.name.schema) {
+				held.delete(s.name.name)
+			}
+		}
+	} else if (s.kind === "alterTable") {
+		const key = named(s.table)
+		const indexes = catalogOf.indexes.get(key)
+		const owned = catalogOf.constraints.get(key)
+		for (const a of s.actions) {
+			if (a.kind === "dropConstraint") {
+				indexes?.delete(a.name)
+				owned?.delete(a.name)
+			} else if (a.kind === "dropColumn") {
+				for (const [index, columns] of indexes ?? []) {
+					if (columns.has(a.column)) {
+						indexes?.delete(index)
+						owned?.delete(index)
+					}
+				}
+			} else {
+				addAlteration(catalogOf, s.table, [a])
+				if (a.kind === "addConstraintUsingIndex" && a.index !== a.name) {
+					indexes?.delete(a.index)
+				}
+			}
+		}
+	}
+}
+
+/**
  * The facts of a relation renamed `to` learned under its new name as well, which PostgreSQL keeps under the relation's
  * OID whatever it is called: a later statement that names it so reads them. Its old name keeps them, so a statement
  * counted under either reads it whole.
@@ -837,7 +956,7 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 			map.set(now, fresh(known))
 		}
 	}
-	copy(catalogOf.indexes, (v) => new Set(v))
+	copy(catalogOf.indexes, (v) => new Map(v))
 	copy(catalogOf.views, (v) => v)
 	copy(catalogOf.triggers, (v) => new Set(v))
 	copy(catalogOf.triggerNames, (v) => new Set(v))
@@ -1006,7 +1125,7 @@ class Locks {
 	/** Every index of a table, each dropped and built again under its name, of a new OID (tablecmds.c ATPostAlterTypeParse). */
 	rebuilt(table: ObjectName): void {
 		const key = named(table)
-		for (const index of this.#catalog.indexes.get(key) ?? []) {
+		for (const index of this.#catalog.indexes.get(key)?.keys() ?? []) {
 			this.dropped([indexOf(table, index)])
 			this.add([indexOf(table, index)])
 		}
@@ -1071,7 +1190,7 @@ class Locks {
 
 	/** Every index the catalog knows of a table, created before or by this transaction. */
 	indexes(table: ObjectName): void {
-		for (const index of this.#catalog.indexes.get(named(table)) ?? []) {
+		for (const index of this.#catalog.indexes.get(named(table))?.keys() ?? []) {
 			this.add([indexOf(table, index)])
 		}
 	}
@@ -1216,7 +1335,7 @@ class Locks {
 		if ((this.#catalog.policies.get(key)?.size ?? 0) > 0) {
 			this.add(deletedDatum("pg_policy"))
 		}
-		for (const index of this.#catalog.indexes.get(key) ?? []) {
+		for (const index of this.#catalog.indexes.get(key)?.keys() ?? []) {
 			this.dropped([indexOf(table, index)])
 		}
 		for (const [c, kind] of this.#catalog.constraints.get(key) ?? []) {
@@ -1328,6 +1447,30 @@ class Locks {
 	droppedDefault(table: ObjectName, column: string): void {
 		if (this.#catalog.defaults.get(named(table))?.has(column) === true) {
 			this.add(deletedDatum("pg_attrdef"))
+		}
+	}
+
+	/**
+	 * Column `column` of `table` dropped (tablecmds.c ATExecDropColumn, a deletion of the column alone): what depends on
+	 * it goes with it (dependency.c findDependentObjects), its default where it has one, its NOT NULL constraint, and
+	 * each index that reads it (LockCatalog indexes) with the constraint it backs. No other index is rebuilt or locked.
+	 */
+	droppedColumn(table: ObjectName, column: string): void {
+		const key = named(table)
+		if (this.#catalog.defaults.get(key)?.has(column) === true) {
+			this.dropped([target("columnDefault", key, column)])
+		}
+		this.droppedDefault(table, column)
+		this.dropped(this.notNullOf(table, column))
+		for (const [index, columns] of this.#catalog.indexes.get(key) ?? []) {
+			if (!columns.has(column)) {
+				continue
+			}
+			this.dropped([indexOf(table, index)])
+			const kind = this.constraintKind(table, index)
+			if (kind !== undefined && ownsIndex[kind]) {
+				this.droppedConstraint(table, index, kind)
+			}
 		}
 	}
 
@@ -1474,6 +1617,10 @@ class Locks {
 	learn(s: SqlStatement | RecordedStatement): void {
 		learn(this.#catalog, s)
 	}
+
+	settle(s: SqlStatement | RecordedStatement): void {
+		settle(this.#catalog, s)
+	}
 }
 
 /** An ALTER TABLE subcommand's locks beyond its table's (lockStatement's alterTable). */
@@ -1521,9 +1668,7 @@ const alterationLocks = (
 		case "replicaIdentity":
 			return "keeps"
 		case "dropColumn":
-			locks.rebuilt(table)
-			locks.dropped([target("columnDefault", key, a.column), ...locks.notNullOf(table, a.column)])
-			locks.droppedDefault(table, a.column)
+			locks.droppedColumn(table, a.column)
 			return "keeps"
 		case "dropDefault":
 			locks.dropped([target("columnDefault", key, a.column)])
@@ -2117,6 +2262,7 @@ const transactionLocks = (
 			case "statement":
 				locks.learn(step.statement)
 				lockStatement(locks, step.statement)
+				locks.settle(step.statement)
 				break
 			case "fill":
 				locks.write(step.table)

@@ -135,6 +135,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 							})
 							let most = 0
 							let held = 0
+							let spare: ReadonlyArray<string> = []
 							for (const file of step.files) {
 								const stated = statedLocks(meta, file)
 								assert.ok(stated !== undefined, `${file.name} states its locks`)
@@ -147,6 +148,9 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 										t.before,
 										set._tag === "Some" ? Arr.map([...set.value.locks], lockTargetText) : []
 									)
+									if (stated === most) {
+										spare = diff.spare
+									}
 									assert.ok(
 										t.peak <= stated,
 										`${step.generated.folder.name}/${file.name} held ${t.peak} locks, past the ${stated} its meta states; the count missed ${Arr.join(diff.missed, ", ")}`
@@ -155,7 +159,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 							}
 							assert.ok(
 								most <= tightness * held,
-								`${step.generated.folder.name} states ${most} locks of a file, past ${tightness} times the ${held} a transaction of it held`
+								`${step.generated.folder.name} states ${most} locks of a file, past ${tightness} times the ${held} a transaction of it held; that file's count states, past what it held, ${Arr.join(spare, ", ")}`
 							)
 						}
 					})
@@ -231,9 +235,45 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"B aliases R0 as R0_, which keeps R0's table and names its key anew, beside an added field: Structure checks R1's containment in R0_ through the new key, which the draft built under a temporary and attached under its name only in Publish, an internal compiler error of the draft (TC18, rotating seed 0xe4c6cd46)",
 			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:3.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.1.d.0.1.4.0.0.0.0.0.0.1.1.1.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.c.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.cn4.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"step 3 retypes R0's b, c and d to ranges by aside columns and drops the three originals in one ALTER TABLE: each DROP COLUMN counted every index of R0 dropped and built again, though PostgreSQL drops only an index that reads the column and touches no other, and each a default it never had, so the structure stated 50 locks past twice the 24 it held (census X35, GREEN2's suite at 0ac7bde7, seed 0x1a4f6fa7)",
+			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.0.0.0.2.0.2.0.1.2.0.1.i.0.0.1.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"step 2 renames R0 to Q0, its key's index and constraint with it, in its setup, then retypes a in its structure: the catalog kept the key under each name it had stood under, R0's, the aside one and Q0's, so the structure counted three keys where Q0 holds one, each dropped and built again by the DROP COLUMN, and stated 39 locks past twice the 18 it held (lane MIGRATE, seed 0x92fee2ee)",
+			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:p.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.2.1.0.2.0.0.0.0.0.1.0.0.0.0.0.1.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.pa8.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"step 3's publish drops R0's and R1's keys and adds each again under its name USING INDEX in one ALTER TABLE each: the catalog took the drop after the add, so it held neither key, and the validate after it, whose foreign key's check reads R0 and R1 with every index, held 9 locks past the 8 its meta stated (lane MIGRATE, seed 0xad307150, once dropped columns stopped rebuilding every index)",
+			since: "2026-12-01"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: "\t\t\t\taddAlteration(catalogOf, s.table, [a])\n",
+			replacement: "",
+			why: "An ALTER TABLE's removals are taken after every action it makes, so a key dropped and added again under its name in one statement stands in the catalog under none: the kept case's validate, reading R0 and R1 with their keys, holds past its count."
+		},
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: "\t\t\t\t\tindexes.set(s.to, columns)\n",
+			replacement: "",
+			why: "A key renamed leaves its index under no name the catalog holds once its old one is taken, so a later statement reading the table counts none of it: a file after the rename holds past its count."
+		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original: "\t\t\tlocks.add(bracketReads[s.side])\n",
@@ -243,9 +283,9 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original:
-				"\t\tfor (const index of this.#catalog.indexes.get(named(table)) ?? []) {\n\t\t\tthis.add([indexOf(table, index)])\n\t\t}",
+				"\t\tfor (const index of this.#catalog.indexes.get(named(table))?.keys() ?? []) {\n\t\t\tthis.add([indexOf(table, index)])\n\t\t}",
 			replacement:
-				"\t\tfor (const index of this.#catalog.indexes.get(named(table)) ?? []) {\n\t\t\tvoid index\n\t\t}",
+				"\t\tfor (const index of this.#catalog.indexes.get(named(table))?.keys() ?? []) {\n\t\t\tvoid index\n\t\t}",
 			why: "A query or write counts no index of the tables it names, as if the planner and the executor opened none."
 		},
 		{
