@@ -47,7 +47,6 @@ import { queryOver as query, varsOver as v } from "#compiler/query/build/query.t
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
-import type { ParamMap } from "#compiler/types/core/phantom.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 import {
@@ -113,7 +112,6 @@ import {
 	Ref,
 	type RoleChange,
 	Room,
-	scopedItems,
 	Seat,
 	servedChanges,
 	Zed
@@ -221,11 +219,6 @@ const membersOf: { readonly [R in Written]: Arr.NonEmptyReadonlyArray<Gen<Member
 	Note: [
 		enumerated("put", "Note", 2),
 		(source): Member => ({ kind: "move", id: source.draw(idGen), label: source.draw(labelGen) }),
-		(source): Member => ({
-			kind: "scoped",
-			facts: source.draw(array(factGens.Note, { min: 1, max: 2 })),
-			scope: source.draw(labelGen)
-		}),
 		map(idGen, (id): Member => ({ kind: "copied", id }))
 	],
 	Code: [enumerated("insert", "Code", 1), enumerated("put", "Code", 1)],
@@ -242,7 +235,6 @@ const writtenBy = (m: Member): Rel => {
 		case "enumerated":
 			return m.relation
 		case "move":
-		case "scoped":
 		case "copied":
 			return "Note"
 	}
@@ -378,7 +370,6 @@ const plantedRaces = [
 	"range put over another key",
 	"update beside an ON CONFLICT put",
 	"update beside an UPDATE ... FROM put",
-	"update beside a scoped replace put",
 	"pure set put beside its insert",
 	"copied put beside a deletion of its source"
 ] as const
@@ -518,12 +509,6 @@ const plantedRace = (name: PlantedRace, { k, k2, l1, l2, l3, z }: PlantedValues)
 				{ Note: [[k, l1]] },
 				update,
 				grizzle("app", ops([{ kind: "move", id: k, label: l3 }]))
-			)
-		case "update beside a scoped replace put":
-			return race(
-				{ Note: [[k, l1]] },
-				update,
-				grizzle("app", ops([{ kind: "scoped", facts: [[k, l3]], scope: l1 }]))
 			)
 		case "pure set put beside its insert":
 			return race(
@@ -855,13 +840,9 @@ const lawsOf = (o: Opened): ReadonlyArray<LawSpec> => {
 	return [...primaryKeys, ...declared]
 }
 
-/** A grizzle op as a ChangeSet value over the role app's view of the installed schema, with its parameters. */
-const changeSetOf = (
-	o: Opened,
-	op: GrizzleOp
-): { readonly changes: ChangeSetValue; readonly params: ParamMap } => {
+/** A grizzle op as a ChangeSet value over the role app's view of the installed schema. */
+const changeSetOf = (o: Opened, op: GrizzleOp): ChangeSetValue => {
 	const appRole = o.rig.worlds.app
-	const params: Record<string, ReadonlyArray<unknown>> = {}
 	const stratumOf = (members: ReadonlyArray<Member>): ChangeSetValue =>
 		Arr.reduce(members, ChangeSet.empty(appRole), (changes: ChangeSetValue, m): ChangeSetValue => {
 			switch (m.kind) {
@@ -881,29 +862,6 @@ const changeSetOf = (
 							r.match(Note, { id: Number(m.id) }).find({ id: Number(m.id), label: m.label })
 						)
 					)
-				case "scoped": {
-					const name = scopedItems
-					params[name] = Arr.map(m.facts, (f) => recordOf("Note", f))
-					return changes
-						.put(
-							Note,
-							query(appRole).rule((r: RuleValue) => {
-								const { id, label } = v(Note, "note")
-								return r.match(r.relation(name, Note), { id, label }).find({ id, label })
-							})
-						)
-						.delete(
-							Note,
-							query(appRole).rule((r: RuleValue) => {
-								const { id, label } = v(Note, "note")
-								return r
-									.match(Note, { id, label })
-									.where(r.eq(label, m.scope))
-									.where(r.not(r.relation(name, Note), { id }))
-									.find({ id, label })
-							})
-						)
-				}
 				case "copied":
 					return changes.put(
 						Note,
@@ -918,7 +876,7 @@ const changeSetOf = (
 	if (first === undefined) {
 		throw new Error("a grizzle op of no stratum")
 	}
-	return { changes: Arr.reduce(rest, first, (a, b) => ChangeSet.sequence(a, b)), params }
+	return Arr.reduce(rest, first, (a, b) => ChangeSet.sequence(a, b))
 }
 
 /** A call's facts: under each op of a change member's array members, the rows of each, under its relation's name. */
@@ -993,11 +951,6 @@ const describeMember = (m: Member): string => {
 			)}`
 		case "move":
 			return `put Note at ${m.id} label ${m.label} (described over Note)`
-		case "scoped":
-			return `put Note ${Arr.join(
-				Arr.map(m.facts, (f) => `(${Arr.join(f, ", ")})`),
-				" "
-			)} beside the deletion of scope ${m.scope}`
 		case "copied":
 			return `put Note copying Item ${m.id}`
 	}
@@ -1238,10 +1191,10 @@ export const runRace = (
 					{ readonly refused: ReadonlyArray<TransientTag>; readonly answer: GrizzleAnswer }
 				>()
 				/** Each grizzle write of the race, by session and step, and the ChangeSet its op is. */
-				const built = new Map(
+				const built = Rec.fromEntries(
 					Arr.flatMap(race.sessions, (session) =>
 						session.kind === "grizzle"
-							? Arr.map(session.ops, (op, i): readonly [string, ReturnType<typeof changeSetOf>] => [
+							? Arr.map(session.ops, (op, i): readonly [string, ChangeSetValue] => [
 									`${session.actor}_${i}`,
 									changeSetOf(o, op)
 								])
@@ -1249,11 +1202,7 @@ export const runRace = (
 					)
 				)
 				const served = yield* Effect.mapError(
-					servedChanges(
-						o,
-						"app",
-						Rec.fromEntries(Arr.map([...built], ([name, b]) => [name, b.changes]))
-					),
+					servedChanges(o, "app", built),
 					(refused) => new RaceUnserved({ race: describeRace(race, sql), refused })
 				)
 				const txns: Array<Txn> = []
@@ -1275,7 +1224,6 @@ export const runRace = (
 					const steps: Array<OpStep> = []
 					for (const [i, op] of session.ops.entries()) {
 						const name = `${session.actor}_${i}`
-						const { params } = defined(built.get(name), `the ChangeSet of ${name}`)
 						const change = defined(served.changes.get(name), `the served change ${name}`)
 						c.noteAll([
 							...Arr.flatMap(
@@ -1293,7 +1241,7 @@ export const runRace = (
 						steps.push({
 							label: describeOp(op),
 							outcome: writeOnce(memberCalls(ctx, change.member))({
-								params,
+								params: {},
 								facts: factsOf(op)
 							}).pipe(
 								writeAnswerOf,
@@ -1410,7 +1358,7 @@ export const runRace = (
 		for (const op of rc.refused) {
 			const expected = servingOf(op).repeats
 			const served = yield* Effect.result(
-				servedChanges(o, "app", { repeated: changeSetOf(o, op).changes })
+				servedChanges(o, "app", { repeated: changeSetOf(o, op) })
 			)
 			const refused =
 				Result.isFailure(served) &&

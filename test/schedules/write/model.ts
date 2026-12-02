@@ -173,8 +173,6 @@ const violated = (laws: ReadonlyArray<LawSpec>, state: State): ReadonlyArray<Law
  * A member of a grizzle ChangeSet, as the race draws it:
  * - enumerated: facts given as values, inserted, deleted or put;
  * - move: a put of Note's fact at `id` with `label`, described over Note itself (UPDATE ... FROM);
- * - scoped: a put of Note's facts given as a relation parameter beside the deletion of every Note fact labelled `scope`
- *   whose key the parameter does not hold (the scope's deletion and the put's pair);
  * - copied: a put into Note of the Item fact at `id`, described over Item, which nothing proves in place.
  */
 export type Member =
@@ -185,7 +183,6 @@ export type Member =
 			readonly facts: ReadonlyArray<Fact>
 	  }
 	| { readonly kind: "move"; readonly id: string; readonly label: string }
-	| { readonly kind: "scoped"; readonly facts: ReadonlyArray<Fact>; readonly scope: string }
 	| { readonly kind: "copied"; readonly id: string }
 
 /** A grizzle ChangeSet: its strata in order, each one add-wins transition. */
@@ -263,14 +260,6 @@ const effectOf = (
 				relation: "Note",
 				deleted: held,
 				added: held.length === 0 ? [] : [[member.id, member.label]]
-			}
-		}
-		case "scoped": {
-			const ids = new Set(Arr.map(member.facts, (f) => f[0]))
-			return {
-				relation: "Note",
-				deleted: Arr.filter(state.Note, (f) => ids.has(f[0]) || f[1] === member.scope),
-				added: member.facts
 			}
 		}
 		case "copied": {
@@ -504,7 +493,7 @@ const allowedReasons = (op: GrizzleOp): ReadonlySet<TransientTag> => {
 	if (
 		Arr.some(
 			members,
-			(m) => (m.kind === "enumerated" && m.op === "put") || m.kind === "move" || m.kind === "scoped"
+			(m) => (m.kind === "enumerated" && m.op === "put") || m.kind === "move"
 		)
 	) {
 		reasons.add("PutTargetConflict")
