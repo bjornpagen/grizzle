@@ -922,6 +922,13 @@ const constantText = (literal: ReturnType<typeof integerOf>): string =>
 		type: literal.type
 	})
 
+/**
+ * The text a plain own source's column carries in every row, none where it carries none: the context's claim, and a
+ * VALUES list's one row's constant 1 (extract.ts rowBindings), as the derived `(SELECT 1)` carries it.
+ */
+const plainText = (own: "arrays" | "values" | "function" | "context"): string | undefined =>
+	own === "context" ? CONTEXT_TEXT : own === "values" ? constantText(ONE) : undefined
+
 /** The text a binding names a resolved other side by, none for one that binds nothing. */
 const otherText = (o: ResolvedOther): string | undefined => {
 	switch (o.kind) {
@@ -1140,7 +1147,7 @@ const fixedOfCore = (
 					? fixedOfQuery(source.query, source.path, [], [], noOuter)
 					: undefined
 			case "plain":
-				return source.own === "context" && column === OWN_COLUMN ? held(CONTEXT_TEXT) : undefined
+				return column !== OWN_COLUMN ? undefined : held(plainText(source.own))
 			case "probe":
 			case "returning":
 				return undefined
@@ -2060,7 +2067,8 @@ class Expect {
 	readonly written: ReadonlySet<string>
 	/** Every own source placed so far that is one row of values the call holds once (oneRow), by its alias. */
 	readonly oneRows = new Set<string>()
-	/** Every own source placed so far whose query carries something in its column (fixedOfQuery), by its alias. */
+	/** Every own source placed so far whose query carries something in its column (fixedOfQuery), and every VALUES
+	 * list, whose one row's constant its column carries (plainText), by its alias. */
 	readonly fixedOwn = new Map<string, Fixed>()
 	/** Every query CTE's source placed so far, by its alias. */
 	readonly cteSources = new Set<string>()
@@ -2522,7 +2530,9 @@ class Expect {
 					? fixedOfQuery(s.query, `${s.alias}q`, place.scope, env, (a) => this.enclosing(a))
 					: s.kind === "cte"
 						? fixedOfQuery(s.query, s.path, [], [], noOuter)
-						: undefined
+						: s.kind === "plain" && s.own === "values"
+							? held(plainText(s.own))
+							: undefined
 			if (fixed !== undefined) {
 				this.fixedOwn.set(s.alias, fixed)
 			}

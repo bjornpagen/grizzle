@@ -1043,9 +1043,9 @@ const namedIn = (
 
 /**
  * The binding each column of an own source carries (OwnRows `bound`), none where it carries none: a context's its
- * claim, a relation input's its field, a derived table's what its query carries, and a query CTE's what its query
- * carries, a stored table's column through the CTE's source (BoundTo `via`), whose read stands in the CTE's own body,
- * which the reader reaches through its use of the CTE.
+ * claim, a relation input's its field, a VALUES list's what its one row's items carry (rowBindings), a derived table's
+ * what its query carries, and a query CTE's what its query carries, a stored table's column through the CTE's source
+ * (BoundTo `via`), whose read stands in the CTE's own body, which the reader reaches through its use of the CTE.
  */
 const ownColumns = (
 	source: FromSource,
@@ -1082,6 +1082,9 @@ const ownColumns = (
 			case "carried":
 				return new Map()
 		}
+	}
+	if (source.kind === "values") {
+		return rowBindings(source.rows, source.columns, scope, statement.slotOf)
 	}
 	const ref = source.kind === "cte" ? ctes.get(source.name) : undefined
 	if (ref?.kind === "write") {
@@ -1349,7 +1352,8 @@ const enclosingBinding = (e: Expr, named: Scope, scope: Scope): CallBinding | un
 /**
  * The names a core's sources add to `scope`, each source named where it stands (namedIn): seeing the names around the
  * core and those of the sources before it, as a LATERAL source sees them, so a lateral read joined to an input carries
- * the input's binding in the columns it delivers.
+ * the input's binding in the columns it delivers; a VALUES list, never LATERAL, the names around the core alone, which
+ * its items are walked in (Walk #source).
  */
 const namedAfter = (
 	sources: ReadonlyArray<JoinedSource>,
@@ -1359,7 +1363,12 @@ const namedAfter = (
 ): Map<string, Named> => {
 	const named = new Map<string, Named>()
 	for (const { source } of sources) {
-		const [alias, n] = namedIn(source, ctes, statement, new Map([...scope, ...named]))
+		const [alias, n] = namedIn(
+			source,
+			ctes,
+			statement,
+			source.kind === "values" ? scope : new Map([...scope, ...named])
+		)
 		named.set(alias, n)
 	}
 	return named
@@ -1808,34 +1817,46 @@ const nullFolded = (e: Expr, ctes: Ctes): Expr => {
 
 /**
  * The binding each column an INSERT writes carries, where the call holds it, its own rows carry it or a stored row the
- * statement reads holds it: each item of its one VALUES row that carries one (carriedBinding, over no source), or each
- * column its source query carries one in (Statement.columnBindings), a stored table's column among them, the row its
- * source's read finds (BoundTo `column`), so the row proposed there holds that row's field, and a key the borrow rules
- * prove of that row's read is the proposed row's (metis claimSession: PlayerSession's child, the child of the
- * Assignment the session's ClerkAccount keys).
+ * statement reads holds it: what its VALUES list's columns carry (rowBindings, over no source), or each column its
+ * source query carries one in (Statement.columnBindings), a stored table's column among them, the row its source's read
+ * finds (BoundTo `column`), so the row proposed there holds that row's field, and a key the borrow rules prove of that
+ * row's read is the proposed row's (metis claimSession: PlayerSession's child, the child of the Assignment the
+ * session's ClerkAccount keys).
  */
 const insertValues = (
 	s: Insert,
 	ctes: Ctes,
 	statement: Statement
+): ReadonlyMap<string, BoundTo> =>
+	s.source.kind === "query"
+		? statement.columnBindings(s.source.query, s.columns, ctes, new Map())
+		: rowBindings(s.source.rows, s.columns, new Map(), statement.slotOf)
+
+/**
+ * The binding each column of a VALUES list carries in every row, an INSERT's source or a FROM item: of a list of one
+ * row, each item's that carries one, seeing the names `scope` holds (carriedBinding), so a FROM item's column over an
+ * enclosing row carries what that row's column does and a read equated to it binds what a read equated to the item
+ * itself would, a stored row's field among them (BoundTo `column`), which a derived table's query, whose enclosing
+ * names carry only what the call holds (enclosingBinding), does not carry; none of a list of more rows, whose rows
+ * hold different values.
+ */
+const rowBindings = (
+	rows: NonEmptyReadonlyArray<ReadonlyArray<Expr>>,
+	columns: ReadonlyArray<string>,
+	scope: Scope,
+	slotOf: (n: number) => SlotFill
 ): ReadonlyMap<string, BoundTo> => {
-	if (s.source.kind === "query") {
-		return statement.columnBindings(s.source.query, s.columns, ctes, new Map())
-	}
-	const [only, ...rest] = s.source.rows
-	const out = new Map<string, CallBinding>()
+	const [only, ...rest] = rows
 	if (rest.length > 0) {
-		return out
+		return new Map()
 	}
-	for (const [i, column] of s.columns.entries()) {
-		const item = only[i]
-		const value =
-			item === undefined ? undefined : callOf(carriedBinding(item, new Map(), statement.slotOf))
-		if (value !== undefined) {
-			out.set(column, value)
-		}
-	}
-	return out
+	return new Map(
+		columns.flatMap((column, i): ReadonlyArray<readonly [string, BoundTo]> => {
+			const item = only[i]
+			const by = item === undefined ? undefined : carriedBinding(item, scope, slotOf)
+			return by === undefined ? [] : [[column, by]]
+		})
+	)
 }
 
 /** The write a MERGE's WHEN clause makes, none for DO NOTHING. */

@@ -90,8 +90,8 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\tconst [alias, n] = namedIn(source, ctes, statement, new Map([...scope, ...named]))\n",
-				replacement: "\t\tconst [alias, n] = namedIn(source, ctes, statement, scope)\n",
+					'\t\t\tsource.kind === "values" ? scope : new Map([...scope, ...named])\n',
+				replacement: "\t\t\tscope\n",
 				why: "A LATERAL source sees none of the sources before it: the arm's lateral read of R cannot name q, the derived table carrying $2 to its left, so it carries nothing and t's id is bound to d.v, one per row."
 			},
 			{
