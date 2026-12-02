@@ -1354,11 +1354,11 @@ export const refusedAcrossUnits =
  */
 const installedWithinUnits = (
 	shape: Shape,
-	install: (schema: AnySchema) => ReturnType<typeof installMigrated>
+	install: (declared: Built) => ReturnType<typeof installMigrated>
 ) =>
 	Effect.gen(function* () {
 		const declared = builtOf(shape, declaredName)
-		const installing = install(declared.schema)
+		const installing = install(declared)
 		const across = acrossUnitsOf(shape)
 		if (Option.isNone(across)) {
 			const installed = yield* installing
@@ -1435,8 +1435,11 @@ const modelRows = (shape: Shape, state: State) =>
 export const runHistory = (c: AggregateCase, note: Case<Feature>["note"]) =>
 	Effect.gen(function* () {
 		const shape = c.shape
-		const installed = yield* installedWithinUnits(shape, (schema) =>
-			installFullWorld(schema, {}, [], { ambient: ordinarySession, label: "rule_aggregate" })
+		const installed = yield* installedWithinUnits(shape, (declared) =>
+			installFullWorld(declared.schema, { write: changeSetOf(shape, declared) }, [], {
+				ambient: ordinarySession,
+				label: "rule_aggregate"
+			})
 		)
 		if (Option.isNone(installed)) {
 			note(refusedAcrossUnits)
@@ -1444,7 +1447,7 @@ export const runHistory = (c: AggregateCase, note: Case<Feature>["note"]) =>
 		}
 		const done = installed.value
 		const built = builtOf(shape, done.schema)
-		const world = fullWorld(built.schema, {}, [])
+		const world = fullWorld(built.schema, { write: changeSetOf(shape, built) }, [])
 		const state = yield* withServedDb(done, world.server.roles.app, {}, ({ serve }) =>
 			Effect.gen(function* () {
 				const calls = yield* serve({ write: changeSetOf(shape, built) })
@@ -1706,8 +1709,8 @@ export type LocalityFeature = "measured" | typeof refusedAcrossUnits | typeof un
 export const runLocality = (d: LocalityCase, note: Case<LocalityFeature>["note"]) =>
 	Effect.gen(function* () {
 		const shape = d.shape
-		const installed = yield* installedWithinUnits(shape, (schema) =>
-			installMigrated(schema, {
+		const installed = yield* installedWithinUnits(shape, (declared) =>
+			installMigrated(declared.schema, {
 				ambient: ordinarySession,
 				extensions: [],
 				label: "rule_aggregate_locality"

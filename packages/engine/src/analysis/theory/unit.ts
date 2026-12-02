@@ -160,8 +160,8 @@ interface Walk {
 	readonly ruleUnits: Map<InferredRule, NonEmptyReadonlyArray<string>>
 	/** Each rule body the walk meets, with its own occurrences and the queries it imports (`RuleRegion`). */
 	readonly bodies: Array<RuleRegion>
-	/** How many rules of the walked query's top it has met (Rooted `root`), the place the next one takes. */
-	readonly roots: { next: number }
+	/** The rules of the walked query's top it has met, in the order it met them, each at its place (Rooted `root`). */
+	readonly roots: Array<InferredRule>
 }
 
 /**
@@ -262,7 +262,9 @@ const ruleRooted = (
 		return undefined
 	}
 	if (rooted === "root") {
-		return { root: w.roots.next++, of: (v) => v, required: !aggregates }
+		const root = w.roots.length
+		w.roots.push(r)
+		return { root, of: (v) => v, required: !aggregates }
 	}
 	return {
 		root: rooted.root,
@@ -2148,7 +2150,7 @@ const restrictToUnits = (
 		calls,
 		ruleUnits: new Map(),
 		bodies: [],
-		roots: { next: 0 }
+		roots: []
 	})
 	if (read instanceof NotLocal) {
 		defect("a whole rule's violation query is unit-local at its unit")
@@ -2175,6 +2177,8 @@ interface UnitFound {
 	readonly ruleUnits: ReadonlyMap<InferredRule, NonEmptyReadonlyArray<string>>
 	/** Each rule body it walked (Walk `bodies`). */
 	readonly bodies: ReadonlyArray<RuleRegion>
+	/** The rules of its top, each at its place (Walk `roots`), the root a region's `rooted` names. */
+	readonly roots: ReadonlyArray<InferredRule>
 }
 
 /**
@@ -2223,6 +2227,7 @@ const unitAt = (
 	const regions: Array<RegionRead> = []
 	const ruleUnits = new Map<InferredRule, NonEmptyReadonlyArray<string>>()
 	const bodies: Array<RuleRegion> = []
+	const roots: Array<InferredRule> = []
 	const read = walked(query, top, {
 		holders: holdersOf(unit),
 		relations,
@@ -2234,7 +2239,7 @@ const unitAt = (
 		calls,
 		ruleUnits,
 		bodies,
-		roots: { next: 0 }
+		roots
 	})
 	if (read instanceof NotLocal) {
 		return read
@@ -2242,7 +2247,7 @@ const unitAt = (
 	const [r0, ...rs] = reads
 	return r0 === undefined
 		? lacking("noUnit", "it reads no stored relation")
-		: { unit, reads: [r0, ...rs], regions, delivered: read.delivered, ruleUnits, bodies }
+		: { unit, reads: [r0, ...rs], regions, delivered: read.delivered, ruleUnits, bodies, roots }
 }
 
 /**
@@ -3602,6 +3607,10 @@ export interface StoredUpkeep {
 	 * (analysis/theory/upkeep.ts lossSides), none for a founded form, which inserts at the founding write alone. What the
 	 * borrow rules read as the writes that make a row of it absent (analysis/isolation/borrows.ts borrowInstallation). */
 	readonly withdrawing: ReadonlyArray<HolderSide>
+	/** Each holder its definition reads, with the field of it that holds each field of the stored relation in every
+	 * derivation through each of its occurrences (`lineageOf`): what a served write of the holder borrows a law's unit at
+	 * (analysis/isolation/borrows.ts upkeptPlaces). */
+	readonly lineage: Lineage
 	/** How its block keeps it (analysis/theory/upkeep.ts): its definition re-derived at the units a write touched, read
 	 * and inserted at the units a founding write founded, each group's count moved by the rows a write added and removed
 	 * there, or its delta program. */
@@ -3686,7 +3695,7 @@ export const storedUpkeep = (
 	loc: SourceLoc,
 	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
-	const { reads, form, sides, withdrawing } = unitForm(
+	const { reads, form, sides, withdrawing, lineage } = unitForm(
 		definition,
 		stored,
 		relations,
@@ -3700,6 +3709,7 @@ export const storedUpkeep = (
 		reads,
 		sides,
 		withdrawing: kind === "unit" ? withdrawing : [],
+		lineage,
 		form:
 			kind === "unit"
 				? form
@@ -3725,7 +3735,7 @@ export const unitForm = (
 	readonly form: UnitForm
 	readonly sides: ReadonlyArray<RegionSide>
 } => {
-	const { found, reads, withdrawing } = upkeepFound(definition, stored, relations)
+	const { found, reads, withdrawing, lineage } = upkeepFound(definition, stored, relations)
 	const { judged, definitionOf, region, sides } = restrictToUnits(
 		definition,
 		found.unit,
@@ -3738,17 +3748,26 @@ export const unitForm = (
 	return {
 		reads,
 		withdrawing,
+		lineage,
 		sides,
 		form: Object.freeze({ kind: "unit", region, judged, definitionOf })
 	}
 }
 
-/** Each read of a holder of a stored relation at both polarities (StoredUpkeep `reads`), and the sides of its holders'
- * writes that can withdraw a row of it (StoredUpkeep `withdrawing`). */
+/** Each read of a holder of a stored relation at both polarities (StoredUpkeep `reads`), the sides of its holders'
+ * writes that can withdraw a row of it (StoredUpkeep `withdrawing`), and the holders' fields that hold its own
+ * (StoredUpkeep `lineage`). */
 interface HolderReads {
 	readonly reads: NonEmptyReadonlyArray<RelationRead>
 	readonly withdrawing: ReadonlyArray<HolderSide>
+	readonly lineage: Lineage
 }
+
+/**
+ * Each holder a stored relation's definition reads, by name, with each field of the stored relation, by name, that one
+ * field of the holder holds in every derivation through every occurrence of it, with that field (`lineageOf`).
+ */
+export type Lineage = ReadonlyMap<string, ReadonlyMap<string, string>>
 
 /**
  * Each read of a holder of a stored relation admitted at `stored` over `definition`, read live (StoredUpkeep `reads`), at
@@ -3760,8 +3779,8 @@ export const holderReads = (
 	stored: StoredUnit,
 	relations: ReadonlyMap<string, TheoryRelation>
 ): HolderReads => {
-	const { reads, withdrawing } = upkeepFound(definition, stored, relations)
-	return { reads, withdrawing }
+	const { reads, withdrawing, lineage } = upkeepFound(definition, stored, relations)
+	return { reads, withdrawing, lineage }
 }
 
 /** The definition of a stored relation admitted at `stored` unit-local there, each read of a holder of its unit at
@@ -3781,9 +3800,53 @@ const upkeepFound = (
 	return {
 		found,
 		reads: mapNonEmpty([held, ...more], (r): RelationRead => ({ ...r, polarity: "both" })),
-		withdrawing: withdrawingOf([held, ...more], relations)
+		withdrawing: withdrawingOf([held, ...more], relations),
+		lineage:
+			stored.references.length > 0
+				? new Map<string, ReadonlyMap<string, string>>()
+				: lineageOf(found, read)
 	}
 }
+
+/**
+ * The lineage of a stored relation whose definition reads its holders `read` as `found` walked it (Lineage): for each
+ * holder, each field `f` of the stored relation with a field `g` of the holder, the first in name order, where every
+ * occurrence of the holder stands against its root (RegionRead `rooted`) with `g` at the variable the root's head
+ * delivers at `f`. A row the holder gains or loses changes then only the stored rows whose `f` is its `g`: a match finds
+ * it only there, a negation or an aggregate's body reads it only at the binding whose `f` that is. None of a holder one
+ * of whose occurrences stands inside a recursion, which holds no root, and none for a definition that reads a relation
+ * by reference (StoredUnit `references`), which its upkeep stands on beside its holders.
+ */
+const lineageOf = (found: UnitFound, read: ReadonlyArray<HolderRelation>): Lineage =>
+	new Map(
+		read.map((h) => {
+			const pairs = found.regions
+				.filter((r) => r.relation === h.name)
+				.map((r) => {
+					const held = new TupleSet<readonly [string, string]>()
+					const rooted = r.rooted
+					const root = rooted === undefined ? undefined : found.roots[rooted.root]
+					for (const [g, v] of Object.entries(rooted?.fields ?? {})) {
+						for (const [f, e] of Object.entries(root?.head ?? {})) {
+							if (e.kind === "var" && e.var === v) {
+								held.add([f, g])
+							}
+						}
+					}
+					return held
+				})
+			const [first, ...rest] = pairs
+			const lineage = new Map<string, string>()
+			for (const [f, g] of [...(first ?? [])]
+				.filter((pair) => rest.every((p) => p.has(pair)))
+				.toSorted(([f, g], [f2, g2]) => compareStrings(f, f2) || compareStrings(g, g2))) {
+				if (!lineage.has(f)) {
+					lineage.set(f, g)
+				}
+			}
+			return [h.name, lineage] as const
+		})
+	)
 
 /**
  * The definition of a stored relation admitted at `stored`, unit-local there (`unitAt`), and the stored relations it

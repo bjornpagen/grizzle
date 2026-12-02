@@ -129,7 +129,7 @@ import {
 	sealOf
 } from "#compiler/analysis/isolation/seals.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
-import type { HolderSide } from "#compiler/analysis/theory/unit.ts"
+import type { HolderSide, Lineage } from "#compiler/analysis/theory/unit.ts"
 import type {
 	Borrow,
 	BorrowFault,
@@ -445,6 +445,12 @@ export interface BorrowInstallation {
 	 * of. What a law's occurrence is judged by where no borrow holds it (lawFaults' exposed).
 	 */
 	readonly by: (relation: string) => WrittenBy
+	/**
+	 * Each stored relation's holders, by the stored relation's name, each with the field of it that holds each of the
+	 * stored relation's fields in every derivation (analysis/theory/unit.ts StoredUpkeep `lineage`): the field a served
+	 * write of the holder binds a law's unit at (upkeptPlaces).
+	 */
+	readonly lineage: ReadonlyMap<string, Lineage>
 }
 
 /**
@@ -456,8 +462,9 @@ export interface BorrowInstallation {
  * holders, but one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts. The
  * upkeep deletes only the stored rows its definition no longer derives (physical/ddl/rules.ts), so a stored relation no
  * such side reaches keeps every row it commits, and a witness's need of one absent no other call can meet. Then the
- * relations a series is declared over (`series`); and how the installation's calls write each relation (`by`), every
- * one it names no fact of `direct`.
+ * relations a series is declared over (`series`); how the installation's calls write each relation (`by`), every one it
+ * names no fact of `direct`; and each stored relation's lineage (`lineage`, StoredUpkeep `lineage`), none where it
+ * names none.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
@@ -466,7 +473,8 @@ export const borrowInstallation = (
 	stored: ReadonlyMap<string, ReadonlyArray<HolderSide>>,
 	sealed: ReadonlySet<string>,
 	series: ReadonlySet<string>,
-	by: ReadonlyMap<string, WrittenBy>
+	by: ReadonlyMap<string, WrittenBy>,
+	lineage: ReadonlyMap<string, Lineage> = new Map()
 ): BorrowInstallation => {
 	const made = new Map<string, Set<Made>>()
 	const changed = new Set<string>()
@@ -527,7 +535,8 @@ export const borrowInstallation = (
 		sealed,
 		foundedDirectly,
 		series,
-		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct))
+		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct)),
+		lineage
 	}
 }
 
@@ -2324,6 +2333,25 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		)
 	)
 	/**
+	 * The keys write `w` of statement `statement` binds at `through`, a place as the row it makes `makes` holds it in its
+	 * own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields bind
+	 * there (keyOf), but at a read of a CTE where it makes its row present, which finds no row it inserts.
+	 */
+	const rowSites = (
+		statement: number,
+		w: WriteFact,
+		makes: Made,
+		through: KeyPlace
+	): ReadonlyArray<KeySite> =>
+		writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
+			if (makes === "present" && p.at.cte !== undefined) {
+				return []
+			}
+			const row = writtenRow(at, w, makes, siteOf(member, p), heldBy(through))
+			const key = keyOf(at, reach, row, through)
+			return key.kind === "site" ? key.sites : []
+		})
+	/**
 	 * Whether the call holds the unit `o` sits in at `o`'s key from the row `written` of write `w`, borrowing it shared
 	 * there (WitnessAt `borrowed`), as a foreign key check of a changed unit's row borrows its unit: each of the unit's
 	 * key fields of one class with a field of the written row, at each key that field binds at a read that finds the
@@ -2359,14 +2387,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		/** The keys the write binds at `through`, a place as the written row's fields hold it. */
 		const sitesAt = (through: KeyPlace): ReadonlyArray<KeySite> =>
-			writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-				if (written.makes === "present" && p.at.cte !== undefined) {
-					return []
-				}
-				const row = writtenRow(at, w, written.makes, siteOf(member, p), heldBy(through))
-				const key = keyOf(at, reach, row, through)
-				return key.kind === "site" ? key.sites : []
-			})
+			rowSites(statement, w, written.makes, through)
 		const own = at.units.get(o.relation)
 		const through = own === undefined ? undefined : tied(unitKey(own))
 		const sites = through === undefined ? [] : sitesAt(through)
@@ -2420,7 +2441,73 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 		}
 	}
-	appendAll(faults, lawFaults(member, at, borrowedAt))
+	/**
+	 * Each write of a holder of a relation that holds a law's row for a write of a unit's row (upkeptPlaces), a stored
+	 * relation's holder or a served relation itself (upheldBy): of each witness of a law of the held relation, each
+	 * occurrence of it some write makes as the witness needs and its writers may expose, and each other occurrence of a
+	 * relation in a declared unit some write makes so, exposed where it needs it absent, that a write of it holds by no
+	 * rule but its holders' borrows (upkeepRelied), the write borrows that unit shared at the key of each row it makes or
+	 * removes, as the holder's fields hold it (rowSites), of its own relation each row it makes as the occurrence needs; a
+	 * fault where it binds none there.
+	 */
+	for (const [statement, s] of member.statements.entries()) {
+		for (const w of s.writes) {
+			for (const stored of upheldBy(at, w.relation)) {
+				for (const law of at.relations.get(stored)?.triggerLaws ?? []) {
+					for (const witness of law.witnesses) {
+						const needs = needsOf(witness)
+						for (const [mine, n] of needs.entries()) {
+							if (n.occurrence.relation !== stored) {
+								continue
+							}
+							for (const [i, other] of needs.entries()) {
+								const place = at.units.get(other.occurrence.relation)
+								const through =
+									i === mine || place === undefined || !upkeepRelied(at, law, needs, i, mine)
+										? undefined
+										: upkeptPlaces(at, other.occurrence, n.occurrence)?.get(w.relation)
+								if (place === undefined || through === undefined) {
+									continue
+								}
+								for (const makes of madeBy(w.op).filter(
+									(m) => stored !== w.relation || m === n.makes
+								)) {
+									const sites = rowSites(statement, w, makes, through)
+									if (isNonEmpty(sites)) {
+										for (const site of sites) {
+											take(through.lock, "shared", site)
+										}
+									} else {
+										faults.push({
+											kind: "law",
+											statement,
+											relation: w.relation,
+											law: law.law,
+											occurrence: other.occurrence.relation,
+											joined: through.fields
+												.map((f, k): JoinedField => ({
+													field: f.field,
+													occurrence: defined(place.fields[k], "a key field of the unit").field
+												}))
+												.toSorted(
+													(a, b) =>
+														compareStrings(a.field, b.field) ||
+														compareStrings(a.occurrence, b.occurrence)
+												)
+										})
+									}
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	appendAll(
+		faults,
+		lawFaults(member, at, borrowedAt, (w) => writeSites.has(w))
+	)
 	const series = [...serieses].map((relation): Gathered => ({
 		lock: { kind: "series", relation },
 		mode: "exclusive",
@@ -2691,7 +2778,8 @@ const gateFaults = (
 const lawFaults = (
 	member: MemberFacts,
 	at: BorrowInstallation,
-	borrowedAt: (w: WriteFact, written: Need, o: WitnessOccurrence) => boolean
+	borrowedAt: (w: WriteFact, written: Need, o: WitnessOccurrence) => boolean,
+	unitBorrowed: (w: WriteFact) => boolean
 ): ReadonlyArray<BorrowFault> => {
 	const writes = member.statements.flatMap((s) => s.writes)
 	/** Whether every insert of `q`'s relation the member writes borrows the unit `o` sits in at `o`'s key from `q`'s fields, one at least. */
@@ -2732,7 +2820,8 @@ const lawFaults = (
 									view.held(i) ||
 									[...own].some((j) =>
 										ownBorrowed(defined(occurrences[j], "an own row").occurrence, n.occurrence)
-									)
+									) ||
+									(unitBorrowed(w) && upkeptPlaces(at, o.occurrence, n.occurrence) !== undefined)
 								)
 							}
 							for (const [i, other] of occurrences.entries()) {
@@ -3014,6 +3103,103 @@ const witnessAt = (
 				(n, i) => i !== mine && n.makes === "present" && refersTo(at, n.occurrence, written)
 			)
 	}
+}
+
+/**
+ * The holders of occurrence `o`'s relation, each with the field of it that holds each of `o`'s fields (Lineage): a
+ * stored relation's (BorrowInstallation `lineage`); or, of a relation every call writes served, which no stored one is
+ * (BorrowInstallation `by`), the relation itself, each field held by itself, as its own served writes make its rows.
+ * None of a relation a call writes by direct SQL.
+ */
+const lineageAt = (at: BorrowInstallation, o: WitnessOccurrence): Lineage | undefined =>
+	at.lineage.get(o.relation) ??
+	(at.by(o.relation).kind === "direct"
+		? undefined
+		: new Map([[o.relation, new Map([...o.fields.keys()].map((f) => [f, f] as const))]]))
+
+/**
+ * The relations whose rows a served write of `relation` holds as upkeptPlaces reads them (lineageAt): each stored
+ * relation it is a holder of, and the relation itself where every call writes it served.
+ */
+const upheldBy = (at: BorrowInstallation, relation: string): ReadonlyArray<string> => [
+	...[...at.lineage].flatMap(([stored, lineage]) => (lineage.has(relation) ? [stored] : [])),
+	...(at.lineage.has(relation) || at.by(relation).kind === "direct" ? [] : [relation])
+]
+
+/**
+ * Whether a write of occurrence `written` of a witness of `law`, some write making it as the witness needs and its
+ * writers exposing it where it needs it absent, may hold occurrence `held` by its holders' borrows alone (lawFaults'
+ * upkept arm): some write makes `held` as the witness needs, its writers may expose it (exposed), and no rule of the
+ * witness as the installation reads it holds it at the write of `written` (WitnessAt `held`, every borrow of the
+ * write's own call aside, which reads no op of it). A superset of the writes whose verdict reads the holders' borrows,
+ * so each holder's served write borrows wherever one might.
+ */
+const upkeepRelied = (
+	at: BorrowInstallation,
+	law: TriggerLaw,
+	needs: ReadonlyArray<Need>,
+	written: number,
+	held: number
+): boolean => {
+	const w = defined(needs[written], "the written row's occurrence")
+	const h = defined(needs[held], "the held occurrence")
+	return (
+		(at.made.get(w.occurrence.relation)?.has(w.makes) ?? false) &&
+		(w.makes !== "absent" || exposed(at, needs, written)) &&
+		(at.made.get(h.occurrence.relation)?.has(h.makes) ?? false) &&
+		exposed(at, needs, held) &&
+		!witnessAt(at, law, needs, written, "update", () => false).held(held)
+	)
+}
+
+/**
+ * Where the served writes of the holders of the relation `o` reads (lineageAt) borrow the unit of the witness's written
+ * row `written` (memberBorrows' upkept writes), where they hold `o` for a write of `written` that borrows that unit
+ * exclusively at its key (MemberBorrows writeSites): for each holder, by name, the unit's place as the holder's fields
+ * hold it, each key field at the holder's field that holds, in every derivation of `o`'s rows, the field of `o` of one
+ * class with `written`'s field there. None where `written`'s relation sits in no declared unit, where `o`'s relation has
+ * no lineage, where a call writes a holder by direct SQL, none of whose writes the borrow rules see, or where a key
+ * field is of no class with a field of `o` every holder holds. A row of `o` the witness reads there, at `written`'s key,
+ * then changes only by a served write of a holder at a row whose fields hold that key, which borrows the unit shared
+ * there: while the write of `written` holds it, no other call changes that row, and the judge's read at COMMIT sees
+ * every change of it that committed before.
+ */
+const upkeptPlaces = (
+	at: BorrowInstallation,
+	written: WitnessOccurrence,
+	o: WitnessOccurrence
+): ReadonlyMap<string, KeyPlace> | undefined => {
+	const place = at.units.get(written.relation)
+	const lineage = lineageAt(at, o)
+	if (
+		place === undefined ||
+		lineage === undefined ||
+		lineage.size === 0 ||
+		![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h).kind !== "direct")
+	) {
+		return undefined
+	}
+	const stored = place.fields.map((f) => {
+		const c = written.fields.get(f.field)
+		return c === undefined
+			? undefined
+			: [...o.fields].find(
+					([field, d]) => d === c && [...lineage.values()].every((held) => held.has(field))
+				)?.[0]
+	})
+	const places = new Map<string, KeyPlace>()
+	for (const [holder, held] of lineage) {
+		const fields = place.fields.flatMap((f, i): ReadonlyArray<UnitField> => {
+			const field = stored[i]
+			const by = field === undefined ? undefined : held.get(field)
+			return by === undefined ? [] : [{ key: f.key, field: by }]
+		})
+		if (!isNonEmpty(fields) || fields.length !== place.fields.length) {
+			return undefined
+		}
+		places.set(holder, { lock: unitKey(place).lock, fields })
+	}
+	return places
 }
 
 /**

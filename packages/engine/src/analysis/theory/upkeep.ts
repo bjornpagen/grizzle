@@ -297,12 +297,13 @@ const deltaUpkeep = (
 	lost: CheckedLoss | UnitForm | ClosedLoss,
 	lostSides: ReadonlyArray<RegionSide>
 ): StoredUpkeep => {
-	const { reads, sides } = capturedSides(u, [...gained.touched, ...lostSides])
+	const { reads, sides, lineage } = capturedSides(u, [...gained.touched, ...lostSides])
 	return Object.freeze({
 		relation: u.name,
 		stored: u.stored,
 		reads,
 		withdrawing: lossSides(lostSides),
+		lineage,
 		sides,
 		form: Object.freeze({ kind: "delta", gained: gained.query, lost }),
 		loc: u.loc
@@ -329,14 +330,14 @@ const lossSides = (lost: ReadonlyArray<RegionSide>): ReadonlyArray<HolderSide> =
 /**
  * The reads of a stored relation's holders at both polarities (unit.ts holderReads), the sides of its holders' writes
  * that can withdraw a row of it at each read's own polarity (unit.ts withdrawingOf), what a counted form's moved count
- * withdraws by, and the sides `touched` of them its upkeep's rules read, each once, with the columns every read of its
- * holder binds (StoredUpkeep `sides`).
+ * withdraws by, the sides `touched` of them its upkeep's rules read, each once, with the columns every read of its
+ * holder binds (StoredUpkeep `sides`), and its holders' fields that hold its own (StoredUpkeep `lineage`).
  */
 const capturedSides = (
 	u: UpkeepInput,
 	touched: ReadonlyArray<RegionSide>
-): Pick<StoredUpkeep, "reads" | "withdrawing" | "sides"> => {
-	const { reads, withdrawing } = holderReads(u.typed, u.stored, u.known)
+): Pick<StoredUpkeep, "reads" | "withdrawing" | "lineage" | "sides"> => {
+	const { reads, withdrawing, lineage } = holderReads(u.typed, u.stored, u.known)
 	const columnsOf = (relation: string): ReadonlyArray<string> =>
 		[...new Set(reads.flatMap((r) => (r.relation === relation ? r.columns : [])))].toSorted(
 			compareStrings
@@ -355,7 +356,7 @@ const capturedSides = (
 			columns: first === undefined ? t.columns : [first, ...rest]
 		})
 	}
-	return { reads, withdrawing, sides }
+	return { reads, withdrawing, lineage, sides }
 }
 
 /**
@@ -977,7 +978,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 			? [{ relation, side: "removed", columns: fieldsOf(relation) } as const]
 			: [])
 	]
-	const { reads, withdrawing, sides } = capturedSides(u, [
+	const { reads, withdrawing, lineage, sides } = capturedSides(u, [
 		...writtenSides(holder),
 		...(zero === undefined ? [] : writtenSides(zero.relation))
 	])
@@ -999,6 +1000,7 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 		stored: u.stored,
 		reads,
 		withdrawing,
+		lineage,
 		sides,
 		form,
 		loc: u.loc

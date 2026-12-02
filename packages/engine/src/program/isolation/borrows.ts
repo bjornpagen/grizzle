@@ -350,8 +350,8 @@ export const regroupedChanges = <
  * may write (installationWrites): each relation's facts from its law model (input.ts relationFacts); the writes; each
  * relation under a declared unit at its place there, a stored relation (D11) at the unit its holders sit in, its
  * theory's (Theory.stored `declared`), one map every reader reads membership from; the stored relations, each with the
- * sides of its holders' writes that can withdraw a row of it (StoredUpkeep `withdrawing`); and the relations a series is
- * declared over. What
+ * sides of its holders' writes that can withdraw a row of it (StoredUpkeep `withdrawing`); the relations a series is
+ * declared over; and each stored relation's holders' fields that hold its own (StoredUpkeep `lineage`). What
  * certification and each login's change compile build once and both read, so no member's verdict or lock plan reads
  * another member's compile.
  */
@@ -371,7 +371,8 @@ export const installedBorrows = (
 	const kept = artifacts.laws.theory.upkeeps.map((u) => ({
 		name: u.relation,
 		declared: u.stored.declared,
-		withdrawing: u.withdrawing
+		withdrawing: u.withdrawing,
+		lineage: u.lineage
 	}))
 	for (const r of kept) {
 		units.set(r.name, placeIn(owned.units, r.declared.unit, r.declared.fields))
@@ -383,7 +384,8 @@ export const installedBorrows = (
 		new Map(kept.map((r) => [r.name, r.withdrawing] as const)),
 		new Set([...owned.units.values()].flatMap((u) => (u.sealed ? [u.name] : []))),
 		new Set(owned.statements.flatMap((s) => (s.kind === "series" ? [s.relation] : []))),
-		new Map(writes.map((w) => [w.relation, w.by] as const))
+		new Map(writes.map((w) => [w.relation, w.by] as const)),
+		new Map(kept.map((r) => [r.name, r.lineage] as const))
 	)
 }
 

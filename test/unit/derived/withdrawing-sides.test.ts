@@ -9,14 +9,18 @@
  *
  * The box, after metis's SittingEnd (qti-pie ledger part-ends.ts: a part's end, beside its session, at the test's last
  * part): a learner's visits, Visit(child, n), and their blocks, Block(child, n), each closed or open (mutable), and the
- * stored relation Held in the learner's unit: each visit (`positive`); each visit no block is of, at the visit
- * (`negated`) or anywhere of the learner (`negated at the learner`); each learner's count of visits (`counted`); or
- * each visit and each block, a query of two rules kept as a stored relation of its own (`either`): 5 × 2 × 2 = 20 cases.
+ * stored relation Held in the learner's unit: each visit (`positive`); each visit of a learner whose first visit,
+ * numbered 0, is there (`joined`); each visit no block is of, at the visit (`negated`) or anywhere of the learner
+ * (`negated at the learner`); each learner's count of visits (`counted`); or each visit and each block, a query of two
+ * rules kept as a stored relation of its own (`either`): 6 × 2 × 2 = 24 cases.
  *
  * Oracle: the specification. Held's upkeep withdraws by Visit's removed rows exactly where Visit is open, by its added
  * rows too where Held counts them, and by Block's added rows exactly where the shape negates it, whether Block is closed
  * or not; `either`'s Held by its stored rules' removed rows alone, and those rules by Visit's and Block's removed rows
- * where each is open; by no other side.
+ * where each is open; by no other side. Its lineage (StoredUpkeep `lineage`) pairs each of Held's fields with the field
+ * of a holder that holds it at every occurrence of the holder: Visit's child and n, and Block's where the shape reads
+ * Block at them; Visit's child alone where Held reads Visit again at its first visit or counts the visits; and the
+ * stored rules' child and n in `either`, whose rules hold them at Visit's and Block's.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -25,7 +29,7 @@ import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import type { HolderSide, StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
+import type { HolderSide, Lineage, StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { domain, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, mutable, relation, schema, unit } from "#compiler/public/schema.ts"
@@ -35,7 +39,13 @@ import { compiledOf } from "#test/support/unit/analysis/theory/rule-query.fixtur
 type Holding = "closed" | "open"
 
 interface Case {
-	readonly shape: "positive" | "negated" | "negated at the learner" | "counted" | "either"
+	readonly shape:
+		| "positive"
+		| "joined"
+		| "negated"
+		| "negated at the learner"
+		| "counted"
+		| "either"
 	readonly visit: Holding
 	readonly block: Holding
 }
@@ -50,7 +60,14 @@ type Feature =
 
 const caseGen: Gen<Case> = (s) => ({
 	shape: s.draw(
-		element(["positive", "negated", "negated at the learner", "counted", "either"] as const)
+		element([
+			"positive",
+			"joined",
+			"negated",
+			"negated at the learner",
+			"counted",
+			"either"
+		] as const)
 	),
 	visit: s.draw(element<Holding>(["closed", "open"])),
 	block: s.draw(element<Holding>(["closed", "open"]))
@@ -100,6 +117,18 @@ const heldOf = (c: Case, base: ReturnType<typeof baseOf>) => {
 				query(base).rule((r) => {
 					const { child, n } = v(Visit, "visit")
 					return r.match(Visit, { child, n }).where(r.ge(n, 0)).find({ child, n })
+				})
+			)
+		case "joined":
+			return derived(
+				"Held",
+				query(base).rule((r) => {
+					const { child, n } = v(Visit, "visit")
+					return r
+						.match(Visit, { child, n })
+						.match(Visit, { child, n: 0 })
+						.where(r.ge(n, 0))
+						.find({ child, n })
 				})
 			)
 		case "negated":
@@ -163,6 +192,33 @@ const expected = (c: Case): ReadonlyArray<HolderSide> => [
 const sidesOf = (sides: ReadonlyArray<HolderSide>): ReadonlyArray<string> =>
 	Arr.map(sides, (s) => `${s.relation} ${s.side}`)
 
+const lineageText = (lineage: Lineage): ReadonlyArray<string> =>
+	Arr.flatMap([...lineage], ([holder, fields]) =>
+		Arr.map([...fields], ([field, at]) => `${holder}.${at} holds ${field}`)
+	)
+
+/** The holders' fields the oracle expects to hold each of Held's in every derivation, `seen` the stored rules of either. */
+const lineageExpected = (c: Case, seen: ReadonlyArray<string>): ReadonlyArray<string> => {
+	switch (c.shape) {
+		case "positive":
+			return ["Visit.child holds child", "Visit.n holds n"]
+		case "joined":
+		case "counted":
+			return ["Visit.child holds child"]
+		case "negated":
+			return [
+				"Visit.child holds child",
+				"Visit.n holds n",
+				"Block.child holds child",
+				"Block.n holds n"
+			]
+		case "negated at the learner":
+			return ["Visit.child holds child", "Visit.n holds n", "Block.child holds child"]
+		case "either":
+			return Arr.flatMap(seen, (s) => [`${s}.child holds child`, `${s}.n holds n`])
+	}
+}
+
 /** A stored relation's upkeep withdraws by exactly the sides that can remove a row of it. */
 export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOfIt =
 	property.exhaust(finite(caseGen), {
@@ -170,6 +226,7 @@ export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOf
 		needs: {},
 		situations: [
 			"positive",
+			"joined",
 			"negated",
 			"negated at the learner",
 			"counted",
@@ -220,7 +277,27 @@ export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOf
 						multisetOf(sidesOf(expected(c))),
 						`${Formatter.format(c)}: the sides the stored rules of either withdraw by`
 					)
+					assertThat(
+						lineageText(u.lineage),
+						multisetOf([
+							"Visit.child holds child",
+							"Visit.n holds n",
+							"Block.child holds child",
+							"Block.n holds n"
+						]),
+						`${Formatter.format(c)}: the lineage of the stored rules of either`
+					)
 				}
+				assertThat(
+					lineageText(upkeep.lineage),
+					multisetOf(
+						lineageExpected(
+							c,
+							Arr.map(seen, (u) => u.relation)
+						)
+					),
+					`${Formatter.format(c)}: the lineage of Held's upkeep`
+				)
 			}),
 		oracle: {
 			kind: "specification",
@@ -240,6 +317,25 @@ export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOf
 				original: "\t\twithdrawing: lossSides(lostSides),\n",
 				replacement: "\t\twithdrawing: [],\n",
 				why: "A delta form read as withdrawing by no side: a visit an open Visit loses, or a block Block gains, leaves its stored row unwithdrawn in the borrow rules' eyes, so a law needing it absent goes unfaulted."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: '\t\t\t\t\t\t\tif (e.kind === "var" && e.var === v) {\n',
+				replacement: '\t\t\t\t\t\t\tif (e.kind === "var") {\n',
+				why: "Any field of a holder read as holding any of the stored relation's: Visit's child read as holding Held's n, so a law over Held at n borrowed at a visit's child would read every visit's withdrawal as its own row's."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original:
+					"\t\t\t\t\tconst root = rooted === undefined ? undefined : found.roots[rooted.root]\n",
+				replacement: "\t\t\t\t\tconst root = rooted === undefined ? undefined : found.roots[0]\n",
+				why: "Each occurrence read against the first rule's head: either's Block rule read against its Visit rule, whose head holds none of Block's variables, so Block's lineage in the stored rules is lost and a law over them at a block borrows none of its rows."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/unit.ts",
+				original: "\t\t\t\t.filter((pair) => rest.every((p) => p.has(pair)))\n",
+				replacement: "\t\t\t\t.filter(() => true)\n",
+				why: "One occurrence of a holder read for all: joined's Held, which reads Visit again at the learner's first visit, read as holding n at Visit's n, though a write of the first visit withdraws Held's every n of the learner."
 			}
 		]
 	})
