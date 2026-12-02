@@ -53,6 +53,7 @@ import type { Unit } from "#compiler/ir/unit.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, RuleTable, RuleTrigger } from "#compiler/laws/model/model.ts"
 import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { needsOf } from "#compiler/logical/needs.ts"
 import type { DeltaRelation } from "#compiler/lower/conservative/types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import type { InstallBuilder } from "#compiler/physical/ddl/context.ts"
@@ -157,6 +158,10 @@ import { borrowQuery } from "#compiler/write/borrow/statement.ts"
 interface Compiled {
 	readonly statement: OperandSelect
 	readonly heading: ReadonlyArray<string>
+	/** Whether its rows are provably none, its rewritten query's root needing what never holds (logical/needs.ts
+	 * needsOf `never`): a closed relation of no row it joins, by the rows a migration installs, which no served write
+	 * changes. A statement of the judge over such rows does nothing at every write, so it is never emitted. */
+	readonly empty: boolean
 }
 
 /** The n of a generated relation name r<n>, none for any other name. */
@@ -378,7 +383,8 @@ const loweredJudged = (
 	const statement = main.ast
 	return {
 		statement: { ...statement, body: unaliased(statement.body) },
-		heading: main.heading.map((c) => c.name)
+		heading: main.heading.map((c) => c.name),
+		empty: needsOf(program.query.dag.roots[0]).length === 0
 	}
 }
 
@@ -581,6 +587,14 @@ interface JudgedCall extends Asked {
 interface Asked {
 	readonly by: Requester
 	readonly body: PlBlock
+}
+
+/** An upkeep part's statements (`upkeepBlock`), their requester and declarations: none where each of them is over rows
+ * provably none, which makes the part no call (`partCall`). */
+interface PartStatements {
+	readonly by: Requester
+	readonly declare: ReadonlyArray<PlDeclaration>
+	readonly statements: ReadonlyArray<PlStatement>
 }
 
 /** The deltas a block's calls read (`Judged`), each once, in their order (deltas.ts Delta `order`). */
@@ -1304,8 +1318,12 @@ export const addRules = (
 	 * A stored relation that reads relations of sealed units by reference reads them at the keys its units' rows name,
 	 * closed: a data step that removes or rewrites one of their rows is followed by its bracket's re-check, which makes S
 	 * its definition's rows again (physical/ddl/recheck.ts), so no call reads a reference's removed rows.
+	 *
+	 * A statement over rows provably none (Compiled `empty`: a definition that joins a closed relation of no row, as a
+	 * roster of no rubric use leaves qti-pie's rubric operands) is never emitted, a part left with no statement is no
+	 * call, and an upkeep left with no call is no block: what a write changes of it is nothing, at every write.
 	 */
-	const upkeepBlock = (u: StoredUpkeep): Judged => {
+	const upkeepBlock = (u: StoredUpkeep): ReadonlyArray<Judged> => {
 		const label = `stored relation ${u.relation} over the rows a transaction wrote`
 		const justification = {
 			kind: "enforcement",
@@ -1368,6 +1386,10 @@ export const addRules = (
 			}
 			return heading
 		}
+		/** The INSERT of `rows`, read from the arrays of the selections of the deltas it reads (deltas.ts headed), none
+		 * where its rows are provably none (Compiled `empty`). */
+		const insertingRows = (rows: Compiled): ReadonlyArray<PlStatement> =>
+			rows.empty ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]
 		/**
 		 * The removal of S's rows at the tuple ids `tids` selects, its query read as every judged statement reads a delta
 		 * (`headed`), each id once (`unitBody`, `checkedBody`), under `ids`: one DELETE of S at each id,
@@ -1428,17 +1450,12 @@ export const addRules = (
 		 * founding write wrote, inserted, and nothing removed, since no stored row stands at a unit before the
 		 * transaction that founds it.
 		 */
-		const foundedBody = (form: FoundedForm): Asked => {
-			const rows = unitRows(form)
-			return {
-				by: unitRequester,
-				body: {
-					declare: [],
-					body: [inserting(headed(rows.statement, selections), headingOf(rows))]
-				}
-			}
-		}
-		const unitBody = (form: UnitForm): Asked => {
+		const foundedBody = (form: FoundedForm): PartStatements => ({
+			by: unitRequester,
+			declare: [],
+			statements: insertingRows(unitRows(form))
+		})
+		const unitBody = (form: UnitForm): PartStatements => {
 			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
 			const rows = unitRows(form)
 			const heading = headingOf(rows)
@@ -1494,10 +1511,8 @@ export const addRules = (
 			const removed = removal(stale, idsAlias)
 			return {
 				by: unitRequester,
-				body: {
-					declare: removed.declare,
-					body: [...removed.body, inserting(headed(rows.statement, selections), heading)]
-				}
+				declare: removed.declare,
+				statements: [...removed.body, ...insertingRows(rows)]
 			}
 		}
 		/** A delta form's requester: its reads are a probe's, led by no unit, each a lookup by the columns bound before it. */
@@ -1519,7 +1534,7 @@ export const addRules = (
 		 *
 		 * So S is read once per lost fact by its key, which leads the fields, whatever PostgreSQL estimates of the facts.
 		 */
-		const checkedBody = (form: CheckedLoss): Asked => {
+		const checkedBody = (form: CheckedLoss): PartStatements => {
 			const lost = loweredJudged(b, catalog, form.query, b.columns, label, u.loc, deltas, "units")
 			const fact = headingOf(lost)
 			const names = lastNumbered(lost.statement)
@@ -1547,26 +1562,41 @@ export const addRules = (
 					)
 				)
 			)
-			return { by: deltaRequester, body: removal(rows, idsAlias) }
+			const removed = removal(rows, idsAlias)
+			return {
+				by: deltaRequester,
+				declare: removed.declare,
+				statements: lost.empty ? [] : removed.body
+			}
 		}
 		/**
 		 * The call of the upkeep's `part` (identity.storedUpkeep) over `asked`'s statements, in their order, its reads the
 		 * deltas of the selections they read (`callOf`): run where one of those holds a row, so a write that touches none
-		 * of them runs, compiles and plans none of the part.
+		 * of them runs, compiles and plans none of the part. A part of no statement, each of its statements over rows
+		 * provably none (Compiled `empty`), does nothing at every write: it is no call.
 		 */
-		const partCall = (part: UpkeepPart, asked: Asked): JudgedCall => {
+		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> => {
+			if (!isNonEmpty(statements.statements)) {
+				return []
+			}
+			const asked: Asked = {
+				by: statements.by,
+				body: { declare: statements.declare, body: statements.statements }
+			}
 			const what = `the ${part} part of the upkeep of stored relation ${u.relation}`
 			const [first, ...rest] = [
 				...new Map(
 					selections.readBy(asked.body.body).map((s) => [s.delta.name, s.delta] as const)
 				).values()
 			]
-			return callOf(
-				(params) => identity.storedUpkeep(u.relation, part, params),
-				[defined(first, `${what}, at least one statement over a delta`), ...rest],
-				asked,
-				what
-			)
+			return [
+				callOf(
+					(params) => identity.storedUpkeep(u.relation, part, params),
+					[defined(first, `${what}, at least one statement over a delta`), ...rest],
+					asked,
+					what
+				)
+			]
 		}
 		/**
 		 * A delta form's calls, the gain's alone where its loss is closed (ClosedLoss): the facts a write withdraws, read from the sides it removed (and a negated holder's it
@@ -1575,7 +1605,7 @@ export const addRules = (
 		 * The gain follows the removal: a fact the write changed at one key of S is one removed and another inserted
 		 * there, the insert a conflict on S's key while the removed fact stands.
 		 */
-		const deltaCalls = (form: DeltaForm): NonEmptyReadonlyArray<JudgedCall> => {
+		const deltaCalls = (form: DeltaForm): ReadonlyArray<JudgedCall> => {
 			const gained = judgedStatement(
 				b,
 				catalog,
@@ -1591,20 +1621,21 @@ export const addRules = (
 			const lost = ((loss): ReadonlyArray<JudgedCall> => {
 				switch (loss.kind) {
 					case "checked":
-						return [partCall("lost", checkedBody(loss))]
+						return partCall("lost", checkedBody(loss))
 					case "unit":
-						return [partCall("lost", unitBody(loss))]
+						return partCall("lost", unitBody(loss))
 					case "closed":
 						return []
 				}
 			})(form.lost)
-			return appendNonEmpty(
-				lost,
-				partCall("gained", {
+			return [
+				...lost,
+				...partCall("gained", {
 					by: deltaRequester,
-					body: { declare: [], body: [inserting(gained.statement, headingOf(gained))] }
+					declare: [],
+					statements: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]
 				})
-			)
+			]
 		}
 		/**
 		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
@@ -1634,7 +1665,7 @@ export const addRules = (
 		 * relation, which no served write removes a row of, the change is the added rows' alone, above zero, and no group
 		 * is deleted.
 		 */
-		const countedCalls = (form: CountedForm): NonEmptyReadonlyArray<JudgedCall> => {
+		const countedCalls = (form: CountedForm): ReadonlyArray<JudgedCall> => {
 			const count = columnOf(form.count)
 			const lowered = (query: InferredQuery): Compiled =>
 				loweredJudged(b, catalog, query, b.columns, label, u.loc, deltas, "units")
@@ -1739,6 +1770,9 @@ export const addRules = (
 			 * where its count is zero: S read at each by its key. */
 			const emptied = (query: InferredQuery): ReadonlyArray<PlStatement> => {
 				const groupsLeft = lowered(query)
+				if (groupsLeft.empty) {
+					return []
+				}
 				const heading = headingOf(groupsLeft)
 				const names = lastNumbered(groupsLeft.statement)
 				const leftAlias = `r${names + 2}`
@@ -1782,42 +1816,41 @@ export const addRules = (
 				heading
 			)
 			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
-			return [
-				partCall("units", {
-					by: deltaRequester,
-					body: {
-						declare: [],
-						body: [
-							moved,
-							inserted,
-							...(zeros === undefined
-								? []
-								: [inserting(headed(zeros.statement, selections), headingOf(zeros))]),
-							...(form.emptied === undefined ? [] : emptied(form.emptied))
-						]
-					}
-				})
-			]
+			/** The change is provably none where the rows added are and the rows removed are, or none are read. */
+			const unchanged = added.empty && (removed === undefined || removed.empty)
+			return partCall("units", {
+				by: deltaRequester,
+				declare: [],
+				statements: [
+					...(unchanged ? [] : [moved, inserted]),
+					...(zeros === undefined ? [] : insertingRows(zeros)),
+					...(form.emptied === undefined ? [] : emptied(form.emptied))
+				]
+			})
 		}
-		const calls = ((form): NonEmptyReadonlyArray<JudgedCall> => {
+		const calls = ((form): ReadonlyArray<JudgedCall> => {
 			switch (form.kind) {
 				case "unit":
-					return [partCall("units", unitBody(form))]
+					return partCall("units", unitBody(form))
 				case "founded":
-					return [partCall("units", foundedBody(form))]
+					return partCall("units", foundedBody(form))
 				case "counted":
 					return countedCalls(form)
 				case "delta":
 					return deltaCalls(form)
 			}
 		})(u.form)
-		return {
-			reasons: [enforcement(`derived relation ${u.relation}`)],
-			relations: [...new Set([...u.reads.map((r) => r.relation), ...u.stored.references])],
-			order: u.relation,
-			writes: tableOf(u.relation)?.sides.map((s) => s.delta) ?? [],
-			calls
-		}
+		return isNonEmpty(calls)
+			? [
+					{
+						reasons: [enforcement(`derived relation ${u.relation}`)],
+						relations: [...new Set([...u.reads.map((r) => r.relation), ...u.stored.references])],
+						order: u.relation,
+						writes: tableOf(u.relation)?.sides.map((s) => s.delta) ?? [],
+						calls
+					}
+				]
+			: []
 	}
 	/**
 	 * The table of `name`, an ordinary or a stored derived relation `rule`'s law reads, none for any other: whether its
@@ -1927,7 +1960,7 @@ export const addRules = (
 	 * changed. A definition reads only the levels below its own, so no stratum waits on itself.
 	 */
 	const stratumOf = new Map<string, number>()
-	const upkept = b.model.theory.upkeeps.map((u) => {
+	const upkept = b.model.theory.upkeeps.flatMap((u) => {
 		const below = [...u.reads.map((r) => r.relation), ...u.stored.references].flatMap(
 			(relation) => {
 				const at = stratumOf.get(relation)
@@ -1936,7 +1969,7 @@ export const addRules = (
 		)
 		const stratum = below.reduce((most, at) => Math.max(most, at), 0)
 		stratumOf.set(u.relation, stratum)
-		return { stratum, block: upkeepBlock(u) }
+		return upkeepBlock(u).map((block) => ({ stratum, block }))
 	})
 	/**
 	 * The judge's borrows (core/certificate.ts Borrow `judge`): each unit a stored relation is kept under (ir/unit.ts
