@@ -237,7 +237,12 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		)
 		/** Each draft of the diff's plan bound once (render/advise.ts boundSteps), which both the index rule and the
 		 * files' advice read. */
-		const bound = boundSteps(diffed, stepReading(installation, diffed.swaps))
+		const installing = state.manifest.objects.flatMap((o) => o.ddl)
+		const bound = boundSteps(
+			diffed,
+			stepReading(installation, diffed.swaps),
+			new StandingIndexes(previous, installing)
+		)
 		/** The diff's plan, each index a data step reads through created before it (render/advise.ts
 		 * indexesBeforeReaders): the plan every file and the snapshot are drafted from. */
 		const plan = indexesBeforeReaders(diffed, installation, bound)
@@ -260,10 +265,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 					? advisedFiles(
 							planFiles(plan),
 							stepReading(installation, plan.swaps),
-							new StandingIndexes(
-								previous,
-								state.manifest.objects.flatMap((o) => o.ddl)
-							),
+							new StandingIndexes(previous, installing),
 							bound
 						)
 					: [],

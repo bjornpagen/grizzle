@@ -269,9 +269,23 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 3's publish drops R0's and R1's keys and adds each again under its name USING INDEX in one ALTER TABLE each: the catalog took the drop after the add, so it held neither key, and the validate after it, whose foreign key's check reads R0 and R1 with every index, held 9 locks past the 8 its meta stated (lane MIGRATE, seed 0xad307150, once dropped columns stopped rebuilding every index)",
 			since: "2026-12-01"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:5.0.0.0.1.0.1.0.1.1.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.0.1.0.1.0.0.2.2.0.1.0.0.1.j.0.0.0.2.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.7.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"step 2 renames K0 to Q0K and widens R0's key from a to (a, b) beside R1's new containment in R0: the structure drops R0's key, sets b aside and fills it, checks the containment, then adds the key under its old name over (a, b); the check was bound to read R0 through that key, which stands nowhere between its drop and its ADD CONSTRAINT, an internal compiler error of the draft once the standing indexes forgot a dropped one (lane MIGRATE's replay, DEPLOY-DRAFT2)",
+			since: "2026-12-02"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/render/advise.ts",
+			original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
+			replacement: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
+			why: "A data step seeks through an index of the target whether or not it stands where the step runs: the kept case's containment check reads R0 through the key the structure dropped and adds again only after it, and the draft dies an internal compiler error."
+		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original: "\t\t\t\taddAlteration(catalogOf, s.table, [a])\n",

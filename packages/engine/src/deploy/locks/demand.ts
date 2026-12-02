@@ -2390,6 +2390,7 @@ export class StandingIndexes {
 	ran(draft: Draft): void {
 		for (const statement of draftedStatements(draft)) {
 			learn(this.#catalog, statement)
+			settle(this.#catalog, statement)
 		}
 	}
 }

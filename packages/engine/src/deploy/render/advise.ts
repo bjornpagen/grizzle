@@ -6,9 +6,12 @@
  * sought where an index of the installation serves it (physical/indexes/coverage.ts servingOf), since index planning plans
  * a data step no index, else read whole beside its filter; the file's advice the join of its steps' plans (sql/advice.ts
  * transactionAdvice), which meta.json records beside the file's lock demand and the runner sets as its transaction's
- * first statement. Each index a step reads through stands where the step runs, the previous installation's or one a
- * statement of the migration before the step creates (deploy/locks/demand.ts StandingIndexes), or the draft is an
- * internal compiler error: advice naming an index the database does not hold yet plans by none of it. No step reads
+ * first statement. A step seeks only through an index that stands where it runs, the previous installation's not yet
+ * dropped or one a statement of the migration before the step creates (deploy/locks/demand.ts StandingIndexes), or one
+ * a later CREATE INDEX builds, which the drafter moves before it (indexesBeforeReaders); one a later statement of
+ * another kind makes, a key's ADD CONSTRAINT, it reads whole (boundSteps). So each index a step reads through stands
+ * where the step runs, or the draft is an internal compiler error: advice naming an index the database does not hold
+ * yet plans by none of it. No step reads
  * through an index a swap builds under a temporary (diff/plan.ts Swap, `stepReads`): its name names the previous
  * installation's index, of the previous definition, until Publish swaps the target's in, so such a read is read whole,
  * and a read that names one is an internal compiler error too. A statement that
@@ -95,14 +98,17 @@ export const stepReading = (
 
 /**
  * The reads of a data step bound over `reading` (see the header): sought where an index of the target serves them
- * whose name holds the target's definition throughout the migration, every one but a swapped one; read whole beside
- * their filters otherwise, as a step reads every row it reads.
+ * whose name holds the target's definition throughout the migration, every one but a swapped one, and which `readable`
+ * holds where the step runs; read whole beside their filters otherwise, as a step reads every row it reads.
  */
-const stepReads = ({ installation, swapped }: StepReading): BoundReads => ({
+const stepReads = (
+	{ installation, swapped }: StepReading,
+	readable: (index: ObjectName) => boolean
+): BoundReads => ({
 	kind: "whole",
 	serves: (request) => {
 		const index = installation.serving(request)
-		return index !== undefined && !swapped.has(nameKey(index.name))
+		return index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)
 	}
 })
 
@@ -128,15 +134,43 @@ export type BoundSteps = ReadonlyMap<Draft, BoundStep>
  * under a scope of the step's own. A move of the rule takes an index's build alone, never a data step, and no draft but
  * a data step mints from its file's scope, so each data step stands in the file of the same slots, after the same data
  * steps, in the plan the rule returns.
+ *
+ * A step reads through an index only where the index will stand when it runs: one `standing` holds as the drafts before
+ * the step have run, the previous installation's not yet dropped and every one a statement before it creates, or one a
+ * CREATE INDEX after it builds, which the rule moves before it. An index nothing creates before the step but a later
+ * statement of another kind, a key's ADD CONSTRAINT whose columns the steps between them set, the step reads whole, as a
+ * migration reads every row it reads (see the header).
  */
-export const boundSteps = (plan: MigrationPlan, reading: StepReading): BoundSteps => {
+export const boundSteps = (
+	plan: MigrationPlan,
+	reading: StepReading,
+	standing: StandingIndexes
+): BoundSteps => {
+	const files = planFiles(plan)
+	/** Each index a CREATE INDEX of the plan builds, by schema and name, with how many of its builds are yet to run. */
+	const pending = new Map<NameKey, number>()
+	for (const file of files) {
+		for (const draft of file.drafts) {
+			const index = createdIndex(draft)
+			if (index !== undefined) {
+				pending.set(nameKey(index), (pending.get(nameKey(index)) ?? 0) + 1)
+			}
+		}
+	}
+	const readable = (index: ObjectName): boolean =>
+		standing.stands(index) || (pending.get(nameKey(index)) ?? 0) > 0
 	const out = new Map<Draft, BoundStep>()
-	for (const file of planFiles(plan)) {
+	for (const file of files) {
 		const scope = new AdviceScope()
 		for (const draft of file.drafts) {
 			const plans: Array<ReadPlan<AccessIndexRequest>> = []
-			const bound = boundDraft(draft, scope, reading, (p) => plans.push(p))
+			const bound = boundDraft(draft, scope, reading, readable, (p) => plans.push(p))
 			out.set(draft, { bound, plans })
+			standing.ran(draft)
+			const index = createdIndex(draft)
+			if (index !== undefined) {
+				pending.set(nameKey(index), defined(pending.get(nameKey(index)), "a build counted") - 1)
+			}
 		}
 	}
 	return out
@@ -285,7 +319,10 @@ export const advisedFiles = (
 		}
 		const drafts = file.drafts.map((draft): BoundDraft => {
 			const step = bound.get(draft)
-			const written = step === undefined ? boundDraft(draft, scope, reading, planned) : step.bound
+			/** A draft `bound` lacks is a build the rule rewrote (indexesBeforeReaders), which reads no stored row, so it
+			 * seeks no index. */
+			const written =
+				step === undefined ? boundDraft(draft, scope, reading, () => false, planned) : step.bound
 			for (const plan of step?.plans ?? []) {
 				planned(plan)
 			}
@@ -428,6 +465,7 @@ const boundDraft = (
 	draft: Draft,
 	scope: AdviceScope,
 	reading: StepReading,
+	readable: (index: ObjectName) => boolean,
 	planned: (plan: ReadPlan<AccessIndexRequest>) => void
 ): BoundDraft => {
 	if (validatesByAntiJoin(alterationActions(draft))) {
@@ -442,7 +480,7 @@ const boundDraft = (
 				draft.statement,
 				scope,
 				reading.installation.catalog,
-				stepReads(reading)
+				stepReads(reading, readable)
 			)
 			planned(bound.plan)
 			return { kind: "step", statement: bound.statement, plan: bound.plan }
@@ -452,7 +490,7 @@ const boundDraft = (
 				violationCheck(draft.law, draft.query),
 				scope,
 				reading.installation.catalog,
-				stepReads(reading)
+				stepReads(reading, readable)
 			)
 			planned(bound.plan)
 			return { kind: "violation", law: draft.law, block: bound.block, plan: bound.plan }
