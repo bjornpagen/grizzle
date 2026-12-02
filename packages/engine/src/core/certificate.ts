@@ -130,7 +130,7 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
  *   the binding or the found column it is looked up at (`key`, FoundKey), each unit key field the lookup's column at
  *   its place in `columns`: the
  *   borrow rules admit one only over
- *   an immutable fact (an insert-only relation outside every unit) or a relation no role writes, so the lookup and the
+ *   an immutable fact (an insert-only relation, in a unit or outside every one) or a relation no role writes, so the lookup and the
  *   member's own read of it see one row;
  * - `held`: a lookup of `relation` over a relation every writer of which borrows `under` exclusively, at a key (`key`)
  *   that covers `under`'s whole key, the call holding `under` there: the lookup reads, after the call's own borrow of

@@ -36,8 +36,8 @@
  *   row's field bound to one among them; or by the fields of the row one other read finds, in its body or a query CTE's
  *   its body reads (facts.ts Binding `stored` `uses`), a positive point lookup at a whole declared key bound so, or by
  *   the columns of rows such lookups find in turn (a chain, core/certificate.ts FoundKey): of an immutable fact or a
- *   relation no role writes (`learned`), or of a unit's rows at that unit's whole key (`held`), the call borrowing that
- *   unit shared there too, before the unit the lookup keys; or, where its bindings bind none, as the fields it binds
+ *   relation no role writes, in a unit or outside every one (`learned`), or of a unit's rows at that unit's whole key
+ *   (`held`), the call borrowing that unit shared there too, before the unit the lookup keys; or, where its bindings bind none, as the fields it binds
  *   determine it, a whole declared key of an insert-only relation, its own or one its declared containments reach,
  *   holding the unit's key of every row it reads (determinedSite, `learned`). A read of a family's members at its group, binding the
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
@@ -1252,8 +1252,8 @@ const fieldBinding = (
  * holds it: one row at a whole declared key that covers the unit's
  * key, else the set of rows its fixed fields read there, each value found a key of its own, as an input's rows are;
  * `learned`
- * of an immutable fact or a relation no role writes, read positively where every probe above it is neutral (its base
- * mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
+ * of an immutable fact or a relation no role writes, in a unit or outside every one where it is held at no unit key,
+ * read positively where every probe above it is neutral (its base mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
  * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
  * of their own, a chain of lookups, each row fixed once the borrows before it are taken, a `held` site's none read
  * under the unit it is held under), or its row may change while
@@ -1376,7 +1376,9 @@ const siteOfLookup = (
 				? [{ kind: "held", relation, key, columns, under: { kind: "unit", unit: place.unit } }]
 				: []
 		})
-		return held[0]
+		if (held[0] !== undefined) {
+			return held[0]
+		}
 	}
 	const { point } = keyed(undefined)
 	return point === undefined ||
