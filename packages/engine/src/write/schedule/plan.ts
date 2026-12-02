@@ -131,8 +131,10 @@ export type PlannedWrite = {
  * - `bound`, a relation parameter the ChangeSet binds to a query that a reader in another state reads (ir/write.ts
  *   BoundInput): its carrier, filled from its query first among its stratum's steps, every reader's InputSet of it
  *   reading that carrier;
- * - `fill`, one statement filling carriers of the stratum from the state it is in: its `lead` (CarrierFill) and the
- *   member carriers `riders` filled beside it, none of which reads a carrier the statement fills (`sequentialSteps`);
+ * - `fill`, one statement filling carriers of the stratum from the state it is in, `fills` (CarrierFill), none of which
+ *   reads a carrier the statement fills: each share a later fill of it reads a copy of is `held`, evaluated once as a
+ *   MATERIALIZED CTE of the statement, which its own fill and every later one read in its carrier's place
+ *   (`sequentialSteps`);
  * - a write action's statement;
  * - `single`, a stratum's write actions as one statement over one snapshot (see `planWrite`): each sub-query several of
  *   them read, a CTE of the statement, and each action's write, in action order, its member read inline or as a
@@ -148,8 +150,9 @@ export type PlanStep =
 	| {
 			readonly kind: "fill"
 			readonly stratum: StratumAt
-			readonly lead: CarrierFill
-			readonly riders: ReadonlyArray<MemberFill>
+			/** The shares of `fills` a later fill reads a copy of, in fill order, each a CTE of the statement. */
+			readonly held: ReadonlyArray<CarriedShare>
+			readonly fills: NonEmptyReadonlyArray<CarrierFill>
 	  }
 	| PlannedWrite
 	| {
@@ -193,7 +196,8 @@ export interface MemberFill {
 }
 
 /** A carrier a fill statement fills: a member's (MemberFill), or the carrier of a sub-query several statements of the
- * stratum read, filled from the share's copy. */
+ * stratum read, filled from the share's copy, or from the statement's CTE of it where the share is held (PlanStep
+ * `fill`). */
 export type CarrierFill =
 	| MemberFill
 	| { readonly kind: "share"; readonly carrier: WriteCarrier; readonly share: CarriedShare }
@@ -594,8 +598,8 @@ const familyStepsOf = (
 			{
 				kind: "fill",
 				stratum,
-				lead: { kind: "member", carrier, node, relation: c.relation.name },
-				riders: []
+				held: [],
+				fills: [{ kind: "member", carrier, node, relation: c.relation.name }]
 			},
 			{ kind: "check", stratum, input, check }
 		]
@@ -631,16 +635,36 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
 	return false
 }
 
+/** The node a fill evaluates: a member's, or the copy of a share its carrier holds. */
+export const fillNode = (fill: CarrierFill): RelNode => (fill.kind === "member" ? fill.node : fill.share.node)
+
+/**
+ * The shares a fill statement of `fills`, in their order, holds as MATERIALIZED CTEs of its own (PlanStep `fill`): each a
+ * fill after its own reads a copy of, which that fill could not read from the carrier the statement fills.
+ */
+const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedShare> =>
+	fills.flatMap((fill, i) => {
+		if (fill.kind !== "share") {
+			return []
+		}
+		const copies = new Set(fill.share.copies)
+		return fills.slice(i + 1).some((later) => readsCarried(fillNode(later), copies))
+			? [fill.share]
+			: []
+	})
+
 /**
  * The steps of stratum `stratum` realized one statement after another: each shared sub-query carried from the start
  * of the stratum; each described member carried from the start of the stratum too, but one read inline by the one
  * statement that reads it, which no earlier statement of the stratum writes a relation it reads directly, where the
  * stratum fills no carrier, or where the member reads a share's carrier; then each action's statements. Every carrier
- * filled from the stratum's start is filled by its first statement, the first share's or the first member's fill, but
- * a member's that reads a share's carrier, which follows the shares' fills: so the stratum reads its members once, in
- * one statement, and a member that reads a fact outside every unit reads it there, where the gate decides the call
- * once (analysis/isolation/borrows.ts gateFaults), a later statement never reading it again after another call may
- * have made it true. Carrying a member read inline adds no statement: it rides the statement that fills the rest.
+ * filled from the stratum's start is filled by its first statement, the shares' fills first, in fill order, then the
+ * members': a share a later fill reads a copy of is held there, evaluated once as a MATERIALIZED CTE that its own fill
+ * and every later one read in its carrier's place (`heldShares`), so a member that reads a share's carrier is filled
+ * beside it, no statement of its own: the stratum reads its members once, in one statement, and a member that reads a
+ * fact outside every unit reads it there, where the gate decides the call once (analysis/isolation/borrows.ts
+ * gateFaults), a later statement never reading it again after another call may have made it true. Carrying a member
+ * read inline adds no statement: the one statement filling the rest fills its carrier too.
  */
 const sequentialSteps = (
 	stratum: StratumAt,
@@ -723,14 +747,9 @@ const sequentialSteps = (
 	}
 	const placed = drafted.map((draft, i) => placeAction(draft, inlineAt[i]))
 	const steps: Array<PlanStep> = []
-	const [lead, ...after] = [...shareFills, ...memberFills]
-	if (lead !== undefined) {
-		const rides = (f: CarrierFill): f is MemberFill =>
-			f.kind === "member" && !readsCarried(f.node, carried)
-		steps.push({ kind: "fill", stratum, lead, riders: after.filter(rides) })
-		for (const f of after.filter((f) => !rides(f))) {
-			steps.push({ kind: "fill", stratum, lead: f, riders: [] })
-		}
+	const fills = [...shareFills, ...memberFills]
+	if (isNonEmpty(fills)) {
+		steps.push({ kind: "fill", stratum, held: heldShares(fills), fills })
 	}
 	const familyPlaced = new Set<FamilyAt>()
 	const familySteps = (upTo: number): ReadonlyArray<PlanStep> =>

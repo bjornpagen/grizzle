@@ -12,12 +12,18 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { CarrierDecl } from "#compiler/ir/products.ts"
 import type { Heading, HeadingColumn, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { columnIn, emptyEnv } from "#compiler/lower/conservative/context.ts"
+import {
+	columnIn,
+	emptyEnv,
+	type NodeDispatch,
+	withLeading
+} from "#compiler/lower/conservative/context.ts"
 import type { BoundCarrier } from "#compiler/lower/conservative/types.ts"
 import { loosestRank, type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import {
 	type ColumnDef,
+	type Cte,
 	type EmittedSql,
 	type Expr,
 	type FromItem,
@@ -350,15 +356,19 @@ export const carrierColumnDef = (column: string, type: TypeRef): ColumnDef =>
 		: { name: column, type, collation: undefined, generated: undefined }
 
 /**
- * What fills a carrier: a described member's rows; or, for a carrier of a relation's facts (`relationCarrier`), the
- * relation's stored facts, or their difference with a snapshot carrier of the same relation, `added` the stored facts
- * the snapshot lacks and `removed` the reverse. A stored relation is read under `names`: reality's table, a role's view
- * of a whole entry, or, for a relation the role writes through a query entry, its table under the role's row security,
- * which shows exactly the entry's rows. A relation's carriers hold its fields in heading order, so every operand's
- * columns follow the filled carrier's position by position.
+ * What fills a carrier: a described member's rows, its node lowered through its statement's dispatch; a shared
+ * sub-query's copy, lowered through `dispatch`, the dispatch of a statement filling the share's carrier
+ * (lower/shapes/share/statements.ts StatementSharing filling), so its own copies are lowered, not read from the carrier
+ * it fills; or, for a carrier of a relation's facts (`relationCarrier`), the relation's stored facts, or their
+ * difference with a snapshot carrier of the same relation, `added` the stored facts the snapshot lacks and `removed` the
+ * reverse. A stored relation is read under `names`: reality's table, a role's view of a whole entry, or, for a relation
+ * the role writes through a query entry, its table under the role's row security, which shows exactly the entry's rows.
+ * A relation's carriers hold its fields in heading order, so every operand's columns follow the filled carrier's
+ * position by position.
  */
 export type CarrierSource =
 	| { readonly kind: "member"; readonly node: RelNode }
+	| { readonly kind: "share"; readonly node: RelNode; readonly dispatch: NodeDispatch }
 	| { readonly kind: "relation"; readonly relation: RelationInfo; readonly names: PhysicalNames }
 	| {
 			readonly kind: "difference"
@@ -482,6 +492,8 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 	switch (source.kind) {
 		case "member":
 			return memberRows(w, carrier.heading, source.node)
+		case "share":
+			return memberRows({ ...w, cx: w.cx.withDispatch(source.dispatch) }, carrier.heading, source.node)
 		case "relation":
 			return select(keyedFacts(storedFacts(w, source.relation, source.names)))
 		case "difference": {
@@ -504,13 +516,17 @@ export interface CarrierFilling {
  * The statement filling each of `fills` from its source (`carrierStash`), a statement of its own in the write's flight,
  * first among the statements that read them, none of its sources reading a carrier it fills: one carrier's stash, or
  * several stashes each a derived table of the one row it aggregates into, crossed, so the statement's one row is every
- * stash's and each is evaluated, whatever rows its source holds. Its one row carries nothing to decode.
+ * stash's and each is evaluated, whatever rows its source holds. `leading` gives the CTEs its WITH leads with, built in
+ * the statement first, before any source is lowered, which a source may read in place of a carrier the statement fills
+ * (write/program/compile.ts, a fill step's held shares). Its one row carries nothing to decode.
  */
 export const buildFillCarriers = (
 	w: StatementWriting<EmittedSql>,
-	fills: NonEmptyReadonlyArray<CarrierFilling>
+	fills: NonEmptyReadonlyArray<CarrierFilling>,
+	leading: () => ReadonlyArray<Cte>
 ): WriteStatement<CarrierResult> =>
 	buildStatement(w, ownBuild, (supply) => {
+		const held = leading()
 		const origin = { kind: "internal", purpose: "carrier fill" } as const
 		const stash = ({ carrier, source }: CarrierFilling): Select => {
 			const rows = fillQuery(w, carrier, source)
@@ -539,7 +555,7 @@ export const buildFillCarriers = (
 			)
 		}
 		return {
-			ast: isNonEmpty(rest) ? crossed() : stash(only),
+			ast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),
 			role: "carrier",
 			result: { kind: "carrier", carriers: mapNonEmpty(fills, (f) => f.carrier.name) },
 			needs: always

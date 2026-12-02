@@ -96,18 +96,20 @@ import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
-import type { Dml, EmittedSql, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
+import type { Cte, Dml, EmittedSql, Select, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
 import {
 	AdviceScope,
 	freshNames as startNames,
 	type NameMap,
 	NameSupply,
 	type NameSupplyStart,
+	namedQuery,
 	namesPast,
 	emptyNameMap
 } from "#compiler/sql/naming.ts"
 import {
 	buildFillCarriers,
+	type CarrierFilling,
 	type CarrierTyping,
 	type WriteCarrier,
 	carrierColumns,
@@ -257,6 +259,7 @@ import {
 } from "#compiler/write/readback/lower.ts"
 import {
 	type CarriedSide,
+	fillNode,
 	type PlanAction,
 	type PlannedWrite,
 	type PlanStep,
@@ -1578,7 +1581,12 @@ const optimizedPlacement = (
 				 * BoundInput). */
 				const { input, carrier } = step
 				placed(
-					() => buildFillCarriers(w, [{ carrier, source: { kind: "member", node: input.node } }]),
+					() =>
+						buildFillCarriers(
+							w,
+							[{ carrier, source: { kind: "member", node: input.node } }],
+							() => []
+						),
 					tracker.add(
 						[...input.node.meta.reads.map(relationAccess), ...boundReads(plan.bound, [input.node])],
 						[carrierAccess(carrier.name)]
@@ -1616,35 +1624,58 @@ const optimizedPlacement = (
 				)
 				break
 			case "fill": {
-				const { lead, riders } = step
-				const fills = [lead, ...riders] as const
-				const nodes = fills.map((f) => (f.kind === "member" ? f.node : f.share.node))
+				const { fills, held } = step
 				const reads = [
-					...nodes.flatMap((node) => node.meta.reads.map(relationAccess)),
-					...(lead.kind === "share" ? boundReads(plan.bound, [lead.share.node]) : []),
-					...fills.flatMap((f) => (f.kind === "member" ? sharedReads(f.node) : []))
+					...fills.flatMap((f) => fillNode(f).meta.reads.map(relationAccess)),
+					...fills.flatMap((f) =>
+						f.kind === "share" ? boundReads(plan.bound, [f.share.node]) : sharedReads(f.node)
+					)
 				]
 				const deps = tracker.add(
 					reads,
 					fills.map((f) => carrierAccess(f.carrier.name))
 				)
-				/** A shared sub-query's fill lowers its own copies rather than reading the carrier it fills; no rider reads
-				 * them (plan.ts sequentialSteps). */
-				const fill =
-					lead.kind === "share" ? { ...w, cx: w.cx.withDispatch(sharing.filling(lead.share)) } : w
 				/** The relations whose types the members' fills cast into, each once. */
 				const relations = [
 					...new Set(fills.flatMap((f) => (f.kind === "member" ? [f.relation] : [])))
 				]
+				const holds = new Set(held)
+				/**
+				 * Each held share evaluated once, a MATERIALIZED CTE of the statement, lowering its own copies rather than
+				 * reading itself, which its own fill and every fill after it read in its carrier's place from now on (plan.ts
+				 * heldShares): its columns in its copy's heading order.
+				 */
+				const leading = (): ReadonlyArray<Cte> =>
+					held.map((share): Cte => {
+						const heading = share.node.heading.map((c) => ({ name: c.name, type: c.type }))
+						const rows = memberRows(
+							{ ...w, cx: w.cx.withDispatch(sharing.filling(share)) },
+							heading,
+							share.node
+						)
+						const origin = { kind: "node", node: share.node.id } as const
+						const name = w.cx.relationAlias(origin)
+						const columns = w.cx.supply.columns(heading.map(() => origin))
+						sharing.carry(share, { kind: "enclosing", name, columns })
+						return { name, materialized: "MATERIALIZED", query: namedQuery(rows, columns) }
+					})
+				/**
+				 * What fills each carrier: a member's node, or a share's copy, which a share no fill after it reads lowers
+				 * itself rather than reading the carrier it fills, and a held share reads from its CTE.
+				 */
+				const sources = mapNonEmpty(fills, (f): CarrierFilling => {
+					if (f.kind === "member") {
+						return { carrier: f.carrier, source: { kind: "member", node: f.node } }
+					}
+					return {
+						carrier: f.carrier,
+						source: holds.has(f.share)
+							? { kind: "member", node: f.share.node }
+							: { kind: "share", node: f.share.node, dispatch: sharing.filling(f.share) }
+					}
+				})
 				placed(
-					() =>
-						buildFillCarriers(
-							fill,
-							mapNonEmpty(fills, (f) => ({
-								carrier: f.carrier,
-								source: { kind: "member", node: f.kind === "member" ? f.node : f.share.node }
-							}))
-						),
+					() => buildFillCarriers(w, sources, leading),
 					deps,
 					() => ({
 						kind: "carrier",
@@ -1655,13 +1686,15 @@ const optimizedPlacement = (
 							: castsNothing
 					})
 				)
-				if (lead.kind === "share") {
-					sharing.carry(lead.share, {
-						kind: "carrier",
-						carrier: lead.carrier.name,
-						table: lead.carrier.declaration.columns,
-						columns: carrierColumns(lead.carrier)
-					})
+				for (const f of fills) {
+					if (f.kind === "share") {
+						sharing.carry(f.share, {
+							kind: "carrier",
+							carrier: f.carrier.name,
+							table: f.carrier.declaration.columns,
+							columns: carrierColumns(f.carrier)
+						})
+					}
 				}
 				break
 			}

@@ -189,7 +189,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		steps.push(
 			Object.freeze({
 				kind: "carrier",
-				statement: buildFillCarriers(w, [{ carrier, source }]),
+				statement: buildFillCarriers(w, [{ carrier, source }], () => []),
 				stratum,
 				casts
 			})

@@ -1,8 +1,8 @@
 /**
  * A stratum realized one statement after another reads its described members once, in its first statement, wherever
  * it fills any carrier from its start (write/schedule/plan.ts sequentialSteps): every member a later write would have
- * read inline is carried, and its fill rides the statement that fills the rest (write/carriers/carriers.ts
- * buildFillCarriers), so the stratum sends no more statements than before. A member read inline by a later statement
+ * read inline is carried, filled by the one statement that fills every carrier of the stratum's start
+ * (write/carriers/carriers.ts buildFillCarriers), so the stratum sends no more statements than before. A member read inline by a later statement
  * read the stratum's facts outside every unit again after its first statement had read them, so another call's commit
  * in between could make them true for it alone: metis's admitStudent, whose Person insert read the admitting service
  * account inline after the statement that filled its puts' carrier from it, was refused `gate unowned` (main's ruling:
@@ -88,16 +88,17 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					"\t\tsteps.push({ kind: \"fill\", stratum, lead, riders: after.filter(rides) })\n\t\tfor (const f of after.filter((f) => !rides(f))) {\n",
+					"\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: heldShares(fills), fills })\n",
 				replacement:
-					"\t\tsteps.push({ kind: \"fill\", stratum, lead, riders: [] })\n\t\tfor (const f of after) {\n",
+					"\tfor (const fill of fills) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: [], fills: [fill] })\n",
 				why: "Each carrier filled from the stratum's start is a statement of its own: a member carried beside a put's adds a statement, past the stratum's budget."
 			},
 			{
 				file: "packages/engine/src/write/carriers/carriers.ts",
-				original: "\t\t\tast: isNonEmpty(rest) ? crossed() : stash(only),\n",
-				replacement: "\t\t\tast: stash(only),\n",
-				why: "A fill statement fills its lead's carrier alone: a rider's carrier is never filled, so the write reading it reads no row the call's gate held, and the gate refuses it."
+				original:
+					"\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
+				replacement: "\t\t\tast: withLeading(stash(only), held),\n",
+				why: "A fill statement fills its first carrier alone: every other carrier it fills is never filled, so the write reading it reads no row the call's gate held, and the gate refuses it."
 			}
 		]
 	})
