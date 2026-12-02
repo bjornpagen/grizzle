@@ -5,8 +5,9 @@ import { aimed, codePoint, element, type Gen, oneOf, string } from "@bjornpagen/
 import { Array as Arr, Option, String as Str } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 
+import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { Id, toId } from "#test/support/ids.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
@@ -15,11 +16,18 @@ import { upTo } from "#test/support/up-to.ts"
 /** A pattern a stored field declares. */
 const Code = str.regex("^[a-z]{1,4}$", "u")
 
-const Item = relation("Item", { id: Id, code: Code }, ["id"])
+/**
+ * An item, on its shelf, the unit Shelf: `picked` reads every item of the shelf, which only the shelf's unit holds
+ * against another call's insert onto it under READ COMMITTED.
+ */
+const Item = relation("Item", { shelf: int4, id: Id, code: Code }, ["shelf", "id"])
+
+/** The shelf every item stands on. */
+const shelf = 1
 
 const Pick = relation("Pick", { item: Id, code: Code }, ["item"])
 
-export const Admit = schema("Admit", [Item, Pick], [])
+export const Admit = schema("Admit", [Item, Pick], [unit("Shelf", { shelf: int4 })])
 
 /** The first stratum of each staged write: the items of the relation parameter `fresh`. */
 const freshItems = ChangeSet.empty(Admit).insert(
@@ -27,18 +35,18 @@ const freshItems = ChangeSet.empty(Admit).insert(
 	query(Admit).rule((r) => {
 		const fresh = r.relation("fresh", { id: Item.fields.id, code: Code })
 		const { id, code } = v(fresh, "fresh")
-		return r.match(fresh, { id, code }).find({ id, code })
+		return r.match(fresh, { id, code }).find({ shelf, id, code })
 	})
 )
 
-/** Each stored item picked with the code `p`. */
+/** Each stored item of the shelf picked with the code `p`. */
 const picked = ChangeSet.sequence(
 	freshItems,
 	ChangeSet.empty(Admit).insert(
 		Pick,
 		query(Admit).rule((r) => {
 			const { id } = v(Item, "item")
-			return r.match(Item, { id }).find({ item: id, code: r.param("p", Code) })
+			return r.match(Item, { shelf, id }).find({ item: id, code: r.param("p", Code) })
 		})
 	)
 )
@@ -89,8 +97,8 @@ const scanned = ChangeSet.empty(Admit).read("coded", () =>
 )
 
 export const stored = [
-	{ id: toId("00000000-0000-4000-8000-000000000001"), code: "abc" },
-	{ id: toId("00000000-0000-4000-8000-000000000002"), code: "de" }
+	{ shelf, id: toId("00000000-0000-4000-8000-000000000001"), code: "abc" },
+	{ shelf, id: toId("00000000-0000-4000-8000-000000000002"), code: "de" }
 ] as const
 
 export const freshId = toId("00000000-0000-4000-8000-000000000003")

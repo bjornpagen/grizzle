@@ -7,7 +7,7 @@ import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { context, login, relation, role, schema } from "#compiler/public/schema.ts"
+import { context, login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -53,12 +53,16 @@ const Admin = relation("Admin", { user: int4 }, ["user"])
 /** The operator a token names. */
 const OperatorToken = context("OperatorToken", { sub: int4 })
 
-/** Delivery, and Installed over it, of a case under `name`. */
+/**
+ * Delivery, and Installed over it, of a case under `name`. Every relation but Admin is keyed by its child first, the
+ * unit Learner, as metis's are: a program reads a child's visits, suspensions, ends and stages whole, which only the
+ * child's unit holds against another call's write of them under READ COMMITTED.
+ */
 const levelsOf = (name: string) => {
 	const delivery = schema(
 		name,
 		[TestVisit, TestSuspension, TestEnd, TestMoment, Awaiting, Scored, Graded],
-		[]
+		[unit("Learner", { child: int4 })]
 	)
 	const installed = schema.extend([delivery], `${name}_app`, [Stage, Admin], [])
 	return { delivery, installed }

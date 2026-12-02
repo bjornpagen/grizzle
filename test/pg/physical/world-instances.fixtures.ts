@@ -2,7 +2,9 @@
  * What world-instances.test.ts reads: its schema, its reader's query entry and the programs that read it more than once
  * in one statement, its template, its space and its model.
  *
- * The base holds Note(doc, k) and Pin(doc, k), each keyed by the document then the place. The role `reader` holds Note,
+ * The base holds Note(doc, k) and Pin(doc, k), each keyed by the document then the place, so both sit under the unit
+ * Doc: `copy` reads every place of one document and writes at another, which only the document's unit holds against
+ * another call's note there under READ COMMITTED. The role `reader` holds Note,
  * which it inserts into, and the query entry Seen, the places of a document a note or a pin holds: a union of two rules,
  * whose view's body holds levels of its own, one for each rule, which PostgreSQL plans apart and names by their aliases
  * (planner.c choose_plan_name). Its login's workload reads Seen at a document twice in one statement (`pairs`, each two
@@ -17,7 +19,7 @@ import { Array as Arr, Order } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { login, relation, role, schema } from "#compiler/public/schema.ts"
+import { login, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -35,7 +37,7 @@ const longEntry = "SegmentSegmentSegmentSegmentSegmentSegmentSegmentCharlie"
 
 /** The schema under `name`, its reader whose one entry is Seen, the programs reading Seen and the login serving them. */
 export const builtOf = (name: string) => {
-	const base = schema(name, [Note, Pin], [])
+	const base = schema(name, [Note, Pin], [unit("Doc", { doc: int4 })])
 	/** The places of a document a note or a pin holds: Seen's definition, a union of two rules. */
 	const seen = query(base)
 		.rule((r) => {

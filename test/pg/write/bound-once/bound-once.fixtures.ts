@@ -3,19 +3,29 @@
 import { element, type Gen, subset } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { int4 } from "#compiler/public/fields.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 
-/** The items, the marks the call adds to them, and the log it keeps of them, each keyed by its id. */
-export const Item = relation("Item", { id: int4 }, ["id"])
-export const Mark = relation("Mark", { id: int4 }, ["id"])
-export const Log = relation("Log", { id: int4 }, ["id"])
+/**
+ * The items, the marks the call adds to them, and the log it keeps of them, each keyed by its box, the unit Box, then
+ * its id: `target` reads every item and mark of the box, which only the box's unit holds against another call's mark
+ * under READ COMMITTED.
+ */
+export const Item = relation("Item", { box: int4, id: int4 }, ["box", "id"])
+export const Mark = relation("Mark", { box: int4, id: int4 }, ["box", "id"])
+export const Log = relation("Log", { box: int4, id: int4 }, ["box", "id"])
 
-export const Once = schema("BoundOnce", [Item, Mark, Log], [])
+export const Once = schema("BoundOnce", [Item, Mark, Log], [unit("Box", { box: int4 })])
+
+/** The box every case's rows stand in. */
+export const box = 1
+
+/** The row of the box at `id`, as each of Item, Mark and Log holds it. */
+export const boxed = (id: number) => ({ box, id })
 
 /** What every case installs: the schema, its login's workload empty, each case loading the ChangeSet it draws. */
 export const onceInstall = { label: "boundonce", programs: {} } as const
@@ -122,16 +132,16 @@ export type Situation = (typeof situations)[number]
 const targetOf = (over: Over): QueryValue =>
 	queryOver(Once).rule((r: RuleValue) => {
 		const { id } = varsOver(Item, "item")
-		const items = r.match(Item, { id })
-		return (over === "the items" ? items : items.where(r.not(Mark, { id }))).find({ id })
+		const items = r.match(Item, { box, id })
+		return (over === "the items" ? items : items.where(r.not(Mark, { box, id }))).find({ id })
 	})
 
-/** The facts of the relation parameter `target`, of Item's heading. */
+/** The facts of the relation parameter `target`, Item's ids, each in the box. */
 const fromTarget = (): QueryValue =>
 	queryOver(Once).rule((r: RuleValue) => {
 		const target = r.relation("target", { id: Item.fields.id })
 		const { id } = varsOver(target, "target")
-		return r.match(target, { id }).find({ id })
+		return r.match(target, { id }).find({ box, id })
 	})
 
 /** The target's items the change marked: delta.added(Mark) joined to `target`, which rides the statement making it. */
@@ -168,7 +178,7 @@ const firstReads = (c: OnceCase): boolean =>
 export const changeOf = (c: OnceCase): ChangeSetValue => {
 	const marks = ChangeSet.empty(Once).insert(
 		Mark,
-		c.marked === "the target" ? fromTarget() : Arr.map(c.drawn, (id) => ({ id }))
+		c.marked === "the target" ? fromTarget() : Arr.map(c.drawn, boxed)
 	)
 	const logged = c.logged === "in the first stratum" ? marks.insert(Log, fromTarget()) : marks
 	const reading = (change: ChangeSetValue): ChangeSetValue =>
@@ -197,7 +207,7 @@ export const changeOf = (c: OnceCase): ChangeSetValue => {
 /** The facts a call of the case's served ChangeSet gives its array member, the drawn ids' marks: a served change's
  * array members are its call's (runtime/write/members.ts memberFactsOf). */
 export const callFactsOf = (c: OnceCase): Readonly<Record<string, unknown>> =>
-	c.marked === "the drawn ids" ? { insert: { Mark: Arr.map(c.drawn, (id) => ({ id })) } } : {}
+	c.marked === "the drawn ids" ? { insert: { Mark: Arr.map(c.drawn, boxed) } } : {}
 
 /** The strata a case's bindings of `target` are evaluated before, in order: one on the whole, at 0; on each part, the
  * first part's at 0 where it reads it, and the second part's at 1, after the first's one stratum. */
@@ -353,8 +363,8 @@ const unskippedTargetOf = (): QueryValue =>
 	queryOver(Once).rule((r: RuleValue) => {
 		const { id } = varsOver(Item, "item")
 		return r
-			.match(Item, { id })
-			.where(r.not(Mark, { id }), r.not(r.relation("skip", skipped), { id }))
+			.match(Item, { box, id })
+			.where(r.not(Mark, { box, id }), r.not(r.relation("skip", skipped), { id }))
 			.find({ id })
 	})
 

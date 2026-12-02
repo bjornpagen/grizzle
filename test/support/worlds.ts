@@ -87,6 +87,23 @@ export const fullWorld = <
 	base: B,
 	programs: P,
 	contexts: C
+) => writingWorld(base, programs, contexts, wholeWritesOf(base))
+
+/**
+ * The world of `base` fullWorld is, but its role writing only `writes`, the relations it inserts into (`insert`) and
+ * changes (`write`): a world whose programs read a relation no role writes, which its test loads as the owner, so
+ * that read changes under no call (seals.ts ReadSeal `unwritten`) where a role writing it would race the read under
+ * READ COMMITTED.
+ */
+export const writingWorld = <
+	B extends Reality,
+	const P extends Readonly<Record<string, unknown>>,
+	const C extends ReadonlyArray<AnyContext>
+>(
+	base: B,
+	programs: P,
+	contexts: C,
+	writes: { readonly insert?: ReadonlyArray<string>; readonly write?: ReadonlyArray<string> }
 ) => {
 	/** Built over any relations, which the role builder checks; the role is then typed by B's own relations (HeldOf). */
 	const reality: Reality = base
@@ -96,7 +113,7 @@ export const fullWorld = <
 	const declared: ReadonlyArray<AnyContext> = contexts
 	const app = trusted<
 		Role<B, "app", RoleRelations<HeldOf<B>>, string, string, DeclaredContexts<C>, C[number]>
-	>(role(reality, "app", relations, { ...wholeWritesOf(reality), contexts: declared }))
+	>(role(reality, "app", relations, { ...writes, contexts: declared }))
 	return { app, server: login(base, "server", [app], [{ workload: [workload(app, programs)] }]) }
 }
 /** The full world of a schema of B's relations whose login's workload holds P, as fullWorld types it. */

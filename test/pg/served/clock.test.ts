@@ -13,7 +13,8 @@ import {
 	clockTemplates,
 	type Feature,
 	onlyReading,
-	perHour
+	perHour,
+	wantedBatch
 } from "#test/pg/served/clock.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
@@ -88,6 +89,7 @@ export const aMemberBoundToTheDatabasesClockReadsTheInstantItsCallsTransactionBe
 							notes.note("a reading past half its millisecond")
 
 							const wanted = Arr.map(c.wants, (w, i) => ({
+								batch: wantedBatch,
 								key: i + 1,
 								due: w.past ? first - w.offset : first + perHour[c.unit] + w.offset
 							}))

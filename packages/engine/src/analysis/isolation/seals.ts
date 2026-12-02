@@ -30,12 +30,13 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  * What a read of a change member is, as the borrow rules read it (analysis/isolation/borrows.ts memberBorrows):
  *
  * - `arbiter`: grizzle's own key arbitration of a relation the statement writes, binding every field of a declared key,
- *   which PostgreSQL's unique check decides whatever the call read: the index checks a proposed row against every
- *   committed and in-progress row at its key, waiting for an in-progress writer and raising 23505 once that writer
- *   commits the key (PostgreSQL 19 nbtinsert.c _bt_check_unique), a refusal on the key's law; an occupant a probe saw
- *   refuses the whole call, which commits nothing, so a writer that replaces that occupant afterwards follows it in a
- *   serial order; and a met row the arbitration reads back stands at the primary key, which leads with its unit's
- *   heading where the relation sits in a unit, so the call's exclusive borrow holds it. An arbitration that binds no
+ *   by whatever binds it, a stored row's field another read finds among them, which PostgreSQL's unique check decides
+ *   whatever the call read: the index checks a proposed row against every committed and in-progress row at its key,
+ *   waiting for an in-progress writer and raising 23505 once that writer commits the key (PostgreSQL 19 nbtinsert.c
+ *   _bt_check_unique), a refusal on the key's law; an occupant a probe saw refuses the whole call, which commits
+ *   nothing, so a writer that replaces that occupant afterwards follows it in a serial order; and a met row the
+ *   arbitration reads back stands at the primary key, which leads with its unit's heading where the relation sits in a
+ *   unit, so the call's exclusive borrow holds it. An arbitration that binds no
  *   whole declared key is unsealed, since no unique check decides it, and so is one of a relation a role updates or
  *   deletes outside every unit, where the occupant it met may be replaced;
  * - `own`: it reads only rows the call itself wrote;
@@ -145,16 +146,16 @@ export const sealOf = (at: SealView, read: ReadFact): ReadSeal => {
 	if (at.writers.unwritten(read.relation)) {
 		return { kind: "unwritten" }
 	}
-	const group = callGroup(read)
 	if (read.mode === "arbiter") {
 		return at.writers.insertOnly(read.relation) || at.writers.inUnit(read.relation)
-			? arbiterSeal(facts, group === undefined ? undefined : groupFields(group))
+			? arbiterSeal(facts, read.group === undefined ? undefined : groupFields(read.group))
 			: {
 					kind: "unsealed",
 					detail:
 						"a role updates or deletes the relation outside every unit, so an occupant its arbitration met may be replaced"
 				}
 	}
+	const group = callGroup(read)
 	if (group === undefined) {
 		return { kind: "unsealed", detail: "it reads rows of no one group" }
 	}

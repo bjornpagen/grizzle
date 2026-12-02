@@ -6,7 +6,7 @@
  *   child it acts for, the operator its token names and a score. The open visits read through the import's bind of the
  *   app's guard (`openBound`) are the ledger's `openVisit` fed the rows the guard returns (`openFed`). The ChangeSet-level
  *   bind of the ledger's `suspendTest` to the guard (`suspendBound`, the program's one parameter `child`) explains as
- *   one statement, both members and the guard they share in it (one node of the write's DAG: test/unit/write/
+ *   one statement after the borrow of the child's unit every write here sends first, both members and the guard they share in it (one node of the write's DAG: test/unit/write/
  *   bound-rows); applied, it writes a
  *   moment and a suspension of each open visit of the child's own sittings, exactly what the fed form writes. The
  *   scorers' write bound to the admitted operator, a context's read, across its sequence (`evaluate`), whose first
@@ -42,6 +42,10 @@ import { readOnce, writeOnce } from "#test/support/calls.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+
+/** The statement each write here sends before its first read: its borrow of the child's unit, Learner, which every
+ * relation it reads and writes sits under (write/borrow/statement.ts). */
+const borrowStatements = 1
 
 const features = [
 	"a child with open visits",
@@ -175,7 +179,11 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 											return assert.fail("a ChangeSet explains as a change")
 										}
 										const plans = yield* explains.explain(input)
-										assert.equal(plans.length, 1, "the bound ChangeSet is one statement")
+										assert.equal(
+											plans.length,
+											borrowStatements + 1,
+											"the bound ChangeSet is one statement after its borrow"
+										)
 										const suspended = yield* Effect.result(writeOnce(call("suspendBound"))(input))
 										if (Result.isFailure(suspended)) {
 											return assert.fail(
@@ -194,8 +202,8 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 										const strata = yield* evaluates.explain(evaluation)
 										assert.equal(
 											strata.length,
-											2,
-											"the bound sequence is its two strata's statements, no read before"
+											borrowStatements + 2,
+											"the bound sequence is its two strata's statements after its borrow, no read before"
 										)
 										const evaluated = yield* Effect.result(writeOnce(call("evaluate"))(evaluation))
 										if (Result.isFailure(evaluated)) {
@@ -213,8 +221,8 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 										const took = yield* takes.explain(decision)
 										assert.equal(
 											took.length,
-											2,
-											"the decision and the bound take are two statements, no read between"
+											borrowStatements + 2,
+											"the decision and the bound take are two statements after their borrow, no read between"
 										)
 										const decided = yield* Effect.result(writeOnce(call("decideTake"))(decision))
 										if (Result.isFailure(decided)) {

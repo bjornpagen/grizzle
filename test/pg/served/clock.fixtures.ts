@@ -9,7 +9,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Logic } from "#compiler/public/compute.ts"
 import { domain, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { relation, schema } from "#compiler/public/schema.ts"
+import { relation, schema, unit } from "#compiler/public/schema.ts"
 import type { Generated } from "#test/support/install-migrate.ts"
 import { fixtureTemplate } from "#test/support/pg/reads/support.ts"
 import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
@@ -45,7 +45,14 @@ const Before2100 = domain<typeof before2100Key>()("Before2100", int8, (x) => Log
 const after2100Key = Symbol("After2100")
 const After2100 = domain<typeof after2100Key>()("After2100", int8, (x) => Logic.ge(x, year2100))
 
-const Wanted = relation("Wanted", { key: int4, due: Instant }, ["key"])
+/**
+ * The rows a stamp wants, each under the batch it was wanted in, the unit Batch: `stamp` reads every row of one batch,
+ * which only the batch's unit holds against another call's insert into it under READ COMMITTED.
+ */
+const Wanted = relation("Wanted", { batch: int4, key: int4, due: Instant }, ["batch", "key"])
+
+/** The batch every case wants its rows in and stamps. */
+export const wantedBatch = 1
 
 const Stamp = relation("Stamp", { key: int4, at: Instant }, ["key"])
 
@@ -53,7 +60,11 @@ const Mark = relation("Mark", { key: int4, at: Instant }, ["key"])
 
 const Bounds = relation("Bounds", { key: int4, before: Before2100, after: After2100 }, ["key"])
 
-export const Clock = schema("Clock", [Wanted, Stamp, Mark, Bounds], [])
+export const Clock = schema(
+	"Clock",
+	[Wanted, Stamp, Mark, Bounds],
+	[unit("Batch", { batch: int4 })]
+)
 
 type Unit = "micros" | "millis"
 
@@ -135,13 +146,15 @@ export const bigintOf = (row: unknown, name: string): bigint => {
 /** A reading of the clock, `now`, in the case's unit. */
 const instant = () => query(Clock).rule((r) => r.find({ now: r.param("now", Instant) }))
 
-/** Every wanted key stamped into `target` at the call's reading. */
+/** Every wanted key of the batch stamped into `target` at the call's reading. */
 const stampsOf = (target: typeof Stamp | typeof Mark) =>
 	ChangeSet.empty(Clock).insert(
 		target,
 		query(Clock).rule((r) => {
 			const { key, due } = v(Wanted, "wanted")
-			return r.match(Wanted, { key, due }).find({ key, at: r.param("now", Instant) })
+			return r
+				.match(Wanted, { batch: wantedBatch, key, due })
+				.find({ key, at: r.param("now", Instant) })
 		})
 	)
 

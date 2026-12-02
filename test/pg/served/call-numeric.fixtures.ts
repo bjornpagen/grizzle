@@ -14,7 +14,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
 import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
-import { fullWorld } from "#test/support/worlds.ts"
+import { writingWorld } from "#test/support/worlds.ts"
 
 /**
  * A declared function of PostgreSQL's numeric of no typmod, `numeric`, passes its value as it is, through a query's
@@ -95,6 +95,14 @@ export const programsOf = (name: string) => {
 	}
 }
 
+/**
+ * The served world of the schema `s` under `name`: its role inserts into Held and Written, which its programs write,
+ * and reads Source, which a case loads as the owner and no role writes, so `record`'s read of every Source row changes
+ * under no call (a role inserting Source would race that read under READ COMMITTED, refused as unsealed).
+ */
+const numericWorld = (s: ReturnType<typeof numericSchema>, name: string) =>
+	writingWorld(s, programsOf(name), [], { insert: ["Held", "Written"] })
+
 /** The installation of the case's schema as a template, which every case clones. */
 export const numericTemplate: SubstrateTemplate<Generated> = generatedTemplate({
 	declaredIn: import.meta,
@@ -102,14 +110,13 @@ export const numericTemplate: SubstrateTemplate<Generated> = generatedTemplate({
 	content: { programs: ["hold", "record", "fromText", "held", "written", "doubled"] },
 	build: (name) => {
 		const s = numericSchema(name)
-		return { schema: s, logins: [fullWorld(s, programsOf(name), []).server] }
+		return { schema: s, logins: [numericWorld(s, name).server] }
 	},
 	ambient: ordinarySession
 })
 
 /** The served world of a case over its installation's declared name. */
-export const worldOf = (declared: string) =>
-	fullWorld(numericSchema(declared), programsOf(declared), [])
+export const worldOf = (declared: string) => numericWorld(numericSchema(declared), declared)
 
 /** What a drawn decimal is, by its feature. */
 export type NumericFeature =

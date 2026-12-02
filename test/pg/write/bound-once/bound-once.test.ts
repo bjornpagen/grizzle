@@ -6,8 +6,8 @@
  * the change, never the query evaluated again over the state they run in; bound on a part sequenced after another, its
  * rows are the query's after the earlier part's writes.
  *
- * Schema: Item(id), Mark(id), Log(id), each keyed by its id. `target` is bound to the items no mark holds, so a mark the
- * call adds takes its item out of the target.
+ * Schema: Item(box, id), Mark(box, id), Log(box, id), each keyed by its box, the unit Box, then its id, every row in
+ * one box. `target` is bound to the items no mark holds, so a mark the call adds takes its item out of the target.
  *
  * The space, drawn: the stored items, a nonempty subset of 1..4, and marks, a subset; the first stratum marks the
  * target's items or drawn ids; the target logged in the first stratum, in a second one sequenced after it, in a second part that marks its own target first, or nowhere;
@@ -47,6 +47,7 @@ import { hasProperties } from "#compiler/core/record.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import {
 	boundStrata,
+	boxed,
 	callFactsOf,
 	carriedBindings,
 	carriedPastBinding,
@@ -119,8 +120,8 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 						const opened = yield* openedIn(
 							Once,
 							{
-								Item: Arr.map(c.items, (id) => ({ id })),
-								Mark: Arr.map(c.marks, (id) => ({ id })),
+								Item: Arr.map(c.items, boxed),
+								Mark: Arr.map(c.marks, boxed),
 								Log: []
 							},
 							onceInstall,
@@ -273,8 +274,8 @@ export const aBindingsQueryReadsTheCallsOwnRelationParameterThroughEveryComposit
 						const opened = yield* openedIn(
 							Once,
 							{
-								Item: Arr.map(c.items, (id) => ({ id })),
-								Mark: Arr.map(c.marks, (id) => ({ id })),
+								Item: Arr.map(c.items, boxed),
+								Mark: Arr.map(c.marks, boxed),
 								Log: []
 							},
 							onceInstall,
