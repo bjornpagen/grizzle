@@ -3,11 +3,15 @@
  * B's own regular expression splits each reference into its components, §5.2.4's rules A to E rewrite the path by
  * their own patterns over its input buffer, and §5.2.2 and §5.3 transform and recompose the components. The second
  * implementation the uri property holds the host's resolver to, and the reference evaluator's Text.resolveReference
- * (catalog.ts), which the library function's SQL is held to.
+ * (catalog.ts), which the library function's SQL is held to. Beside it, the path a percent-encoded path spells
+ * (decodedPathOf), read by patterns over the whole text and the strict UTF-8 reader over every octet it writes, where
+ * uri.ts reads its pieces between `%`s and decodes each run of escapes: the second implementation the host's
+ * decodedPath is held to, and the reference evaluator's r.decodedPath.
  *
  * @see {@link https://www.rfc-editor.org/rfc/rfc3986#section-5.2 | RFC 3986, §5.2 Relative Resolution}
  */
 
+import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
 import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 
@@ -144,4 +148,41 @@ export const climbsOf = (base: string, reference: string): number => {
 					: { depth: depth - 1, climbs }
 				: { depth: depth + 1, climbs }
 	).climbs
+}
+
+/** A `%` that begins no `%HH`, which RFC 3986 §2.1 gives no octet. */
+const strayPercent = regex("%(?![0-9A-Fa-f]{2})", "u")
+
+/** An escape of `/`, which would join two segments of the path it decodes. */
+const escapedSlash = regex("%2[Ff]", "u")
+
+/** A segment of dots alone, one of them written `%2E`, which would decode to a dot segment. */
+const writtenDots = regex("^(?:\\.|%2[Ee])*%2[Ee](?:\\.|%2[Ee])*$", "u")
+
+/** Each escape and each other character of a path, in order. */
+const pathTokens = regex("%[0-9A-Fa-f]{2}|.", "gsu")
+
+/**
+ * The path a percent-encoded URI path spells (ir/rel.ts TextSplit `decodedPath`), by grizzle-text's strict UTF-8 reader
+ * over the octets the text writes, each `%HH` its octet and every other character its UTF-8: none where a `%` begins no
+ * `%HH`, an escape spells `/`, a segment of dots alone holds a `%2E`, the octets are no UTF-8, or the path holds
+ * U+0000.
+ */
+export const decodedPathOf = (text: string): Option.Option<string> => {
+	if (
+		strayPercent.test(text) ||
+		escapedSlash.test(text) ||
+		Arr.some(Str.split(text, "/"), (segment) => writtenDots.test(segment))
+	) {
+		return Option.none()
+	}
+	const octets = Arr.flatMap(Arr.fromIterable(Str.matchAll(pathTokens)(text)), ([token]) =>
+		Str.startsWith("%")(token)
+			? [Number.parseInt(Str.slice(1)(token), 16)]
+			: Arr.fromIterable(new TextEncoder().encode(token))
+	)
+	return Option.filter(
+		Option.fromUndefinedOr(utf8Text(Uint8Array.from(octets))),
+		(path) => !Str.includes("\u0000")(path)
+	)
 }

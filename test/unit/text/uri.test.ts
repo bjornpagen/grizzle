@@ -14,18 +14,31 @@
  *   root, its target then resolveReference's and the oracle's, and AboveBase otherwise, by the count of such climbs.
  *   Oracle: a depth over the walked path's segments, read apart from §5.2.4's rules (oracle/evaluate/uri.ts climbsOf).
  *
+ * - Property: over drawn percent-encoded paths (literals, escapes of one- to four-octet UTF-8 in either case, and, half
+ *   the time, one refused token: ill-formed octets, an escape run broken by a literal, an escaped `/` or U+0000, a
+ *   segment of dots written `%2E`, a stray `%`), decodedPath gives the oracle's decoded path, undefined where it gives
+ *   none. Oracle: a second implementation, patterns over the whole text for the refusals and the strict UTF-8 reader
+ *   over every octet the text writes (oracle/evaluate/uri.ts decodedPathOf).
+ *
  * Features: a reference with a scheme, with an authority, with an empty path, with an absolute path, a relative path,
  * a dot segment, a `..` past the root, an undefined query against a base's, the RFC's example base, a percent-encoded
  * dot.
  */
 
-import { resolveReference, resolveWithin } from "@bjornpagen/grizzle-text/uri"
+import { decodedPath, resolveReference, resolveWithin } from "@bjornpagen/grizzle-text/uri"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
-import { climbsOf, resolvedReference } from "#test/support/oracle/evaluate/uri.ts"
-import { referenceCaseGen, type UriFeature } from "#test/support/unit/text/uri.fixtures.ts"
+import { Effect, Option } from "effect"
+import { climbsOf, decodedPathOf, resolvedReference } from "#test/support/oracle/evaluate/uri.ts"
+import {
+	drawnPathFeatures,
+	type PathFeature,
+	encodedPathGen,
+	pathTextOf,
+	referenceCaseGen,
+	type UriFeature
+} from "#test/support/unit/text/uri.fixtures.ts"
 
 /** resolveReference gives every drawn reference's target against every drawn base as RFC 3986 §5.2 defines it. */
 export const resolveReferenceGivesEveryDrawnReferencesTargetAsRFC3986Defines = property.explore(
@@ -114,3 +127,61 @@ export const resolveWithinIsWithinExactlyWhenNoDotDotOfTheWalkClimbsPastTheBaseA
 			}
 		]
 	})
+
+/** decodedPath gives every drawn path's decoded path, undefined where RFC 3986 gives it none, as the oracle reads it. */
+export const decodedPathGivesEveryDrawnPathsDecodedPathAsTheOracleReadsIt = property.explore(
+	encodedPathGen,
+	{
+		needs: {},
+		situations: [
+			"the empty path",
+			"a path decoded",
+			"an escape beyond the BMP decoded",
+			"an escape run broken by a literal",
+			"ill-formed UTF-8 refused",
+			"an escaped slash refused",
+			"an escaped NUL refused",
+			"a written dot segment refused",
+			"a stray percent refused"
+		] satisfies ReadonlyArray<Reached<PathFeature>>,
+		check: (_, c: Case<PathFeature>) => (path) =>
+			Effect.sync(() => {
+				for (const feature of drawnPathFeatures(path)) {
+					c.note(feature)
+				}
+				const text = pathTextOf(path)
+				assert.equal(decodedPath(text), Option.getOrUndefined(decodedPathOf(text)), text)
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "patterns over the whole text for a stray %, an escaped / and a written dot segment, and the strict UTF-8 reader over every octet the text writes, none where it holds U+0000 (RFC 3986 §2.1, §2.2, §2.5)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/text/src/uri.ts",
+				original: "\t\tif (octet === 0x00 || octet === 0x2f) {",
+				replacement: "\t\tif (octet === 0x00) {",
+				why: "An escaped slash stands, so `a%2Fb` decodes to `a/b`, two segments, where the oracle refuses it."
+			},
+			{
+				file: "packages/text/src/uri.ts",
+				original: '\treturn literal.length < segment.length && literal.replaceAll(".", "") === ""',
+				replacement: '\treturn literal.length < segment.length && literal === ""',
+				why: "A segment of a literal dot and a `%2E`, `.%2E`, decodes to the dot segment `..`, where the oracle refuses it."
+			},
+			{
+				file: "packages/text/src/uri.ts",
+				original: "\tdigits.length === 2 &&\n\thexDigits.includes(digits.charAt(0)) &&",
+				replacement: "\thexDigits.includes(digits.charAt(0)) &&",
+				why: "A `%` before one hex digit at the text's end, `%4`, decodes to its octet, where §2.1 gives it none."
+			},
+			{
+				file: "packages/text/src/uri.ts",
+				original: "\t\t\tpath += decoded + piece.slice(2)\n\t\t\trun = []\n",
+				replacement: "\t\t\tpath += decoded + piece.slice(2)\n",
+				why: "A run is not ended by the literal after it, so its escapes are written again with the next run's, the decoded path doubling them."
+			}
+		]
+	}
+)

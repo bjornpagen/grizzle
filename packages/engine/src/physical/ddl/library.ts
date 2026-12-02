@@ -707,7 +707,8 @@ const lagged = (name: "lag" | "lead", b: Expr, offset: number, run: Expr, order:
  * literal character, whose own octets are UTF-8, ending a run), an escape of U+0000, which no text holds, or of `/`,
  * which would join two segments (§2.2: an encoded reserved character is data), and a segment made of dots alone of
  * which one is written `%2E`, which would decode to a dot segment the written path does not hold. Every other
- * character stands as written, a literal `/`, `.` or `..` among them.
+ * character stands as written, a literal `/`, `.` or `..` among them: exactly what @bjornpagen/grizzle-text's uri.ts
+ * decodedPath computes on the host, by the same reading of the text's pieces and runs, which this body is held to.
  *
  * The text is read once as its pieces between its `%`s, `string_to_table('x' || text, '%') WITH ORDINALITY`, each `p`
  * numbered `n` from 1: the first all literal, every other an escape's two hex digits then a literal. Each escape's octet

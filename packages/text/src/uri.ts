@@ -5,10 +5,14 @@
  * scheme's, even the base's own. Every step is the RFC's pseudocode, by its names, over a string read by its own scan
  * of the components Appendix B's expression splits a reference into, so it constructs no RegExp and runs wherever
  * JavaScript does, a browser included. Beside it, resolution within a base (resolveWithin): the same resolution, which
- * answers a reference whose `..` segments climb past its path's root, where the RFC clamps them at it, as above the base.
+ * answers a reference whose `..` segments climb past its path's root, where the RFC clamps them at it, as above the base;
+ * and the path a percent-encoded path spells (decodedPath, §2.1 and §2.5), the host's twin of the library function the
+ * engine installs for r.decodedPath, which is held to it.
  *
  * @see {@link https://www.rfc-editor.org/rfc/rfc3986#section-5.2 | RFC 3986, §5.2 Relative Resolution}
  */
+
+import { utf8Text } from "#text/utf8.ts"
 
 /**
  * A reference's five components (§3, as Appendix B splits them): a component the reference does not state is
@@ -205,4 +209,63 @@ export type WithinBase =
 export const resolveWithin = (base: string, reference: string): WithinBase => {
 	const { target, climbed } = resolution(base, reference)
 	return climbed === 0 ? { _tag: "Within", target } : { _tag: "AboveBase", climbed }
+}
+
+/** The hex digits, either case. */
+const hexDigits = "0123456789abcdefABCDEF"
+
+/** Whether `digits` are two hex digits, either case: the two after a `%` that begins a `%HH` (§2.1). */
+const isHexPair = (digits: string): boolean =>
+	digits.length === 2 &&
+	hexDigits.includes(digits.charAt(0)) &&
+	hexDigits.includes(digits.charAt(1))
+
+/** Whether a written segment is made of dots alone, one of them written `%2E`: a dot segment once decoded. */
+const isWrittenDots = (segment: string): boolean => {
+	const literal = segment.replaceAll("%2E", "").replaceAll("%2e", "")
+	return literal.length < segment.length && literal.replaceAll(".", "") === ""
+}
+
+/**
+ * The path a percent-encoded URI path spells (RFC 3986 §2.1, §2.5), or undefined where it spells none: a `%` that
+ * begins no `%HH` (§2.1 gives it no octet), escaped octets that are no UTF-8 (each maximal run of escapes must be
+ * well-formed UTF-8 on its own, The Unicode Standard Table 3-7, a literal character, whose own octets are UTF-8, ending
+ * a run), an escape of U+0000, which no text holds, or of `/`, which would join two segments (§2.2: an encoded reserved
+ * character is data), and a segment made of dots alone of which one is written `%2E`, which would decode to a dot
+ * segment the written path does not hold. Every other character stands as written, a literal `/`, `.` or `..` among
+ * them. The definition the engine's library function decodedPath (physical/ddl/library.ts) computes in SQL, by the same
+ * reading: the text's pieces between its `%`s, the first all literal, every other an escape's two hex digits then a
+ * literal, each run of escapes read by the strict UTF-8 reader (utf8.ts utf8Text).
+ */
+export const decodedPath = (text: string): string | undefined => {
+	if (text.split("/").some(isWrittenDots)) {
+		return undefined
+	}
+	const [first = "", ...escapes] = text.split("%")
+	let path = first
+	let run: number[] = []
+	for (const piece of escapes) {
+		const digits = piece.slice(0, 2)
+		if (!isHexPair(digits)) {
+			return undefined
+		}
+		const octet = Number.parseInt(digits, 16)
+		if (octet === 0x00 || octet === 0x2f) {
+			return undefined
+		}
+		run.push(octet)
+		if (piece.length > 2) {
+			const decoded = utf8Text(Uint8Array.from(run))
+			if (decoded === undefined) {
+				return undefined
+			}
+			path += decoded + piece.slice(2)
+			run = []
+		}
+	}
+	if (run.length === 0) {
+		return path
+	}
+	const decoded = utf8Text(Uint8Array.from(run))
+	return decoded === undefined ? undefined : path + decoded
 }

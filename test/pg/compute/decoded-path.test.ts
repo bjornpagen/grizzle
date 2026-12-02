@@ -1,15 +1,16 @@
 /**
  * A text's decoded path, r.decodedPath (ir/rel.ts TextSplit `decodedPath`, the library's decodedPath,
- * physical/ddl/library.ts), served reads on PostgreSQL 19 against the host's strict UTF-8 decoder
- * (decoded-path.fixtures.ts): over one transaction's written paths of literal characters (a slash, a dot, é and a
+ * physical/ddl/library.ts), served reads on PostgreSQL 19 against the host's decodedPath (@bjornpagen/grizzle-text
+ * uri.ts, decoded-path.fixtures.ts): over one transaction's written paths of literal characters (a slash, a dot, é and a
  * character beyond the BMP among them), escapes of one- to four-octet UTF-8 in either case, ill-formed octets (lone
  * continuations, truncated leads, overlong forms, a surrogate, past U+10FFFF), escapes of `/` and of U+0000, segments of
  * dots written `%2E`, and stray `%`s, each path's decoded path is the host's, none where RFC 3986 gives it none, and
  * the paths that spell none are a negation of it. The read casting a decoded path into its text's own 256-byte type
  * compiles only where the checker types it within its text's byte bound.
  *
- * Oracle: the host's strict UTF-8 decoder over the octets each path writes, its refusals as RFC 3986 §2.1, §2.2 and
- * §2.5 state them (test/support/oracle/reference/evaluate.ts decodedPathOf).
+ * Oracle: the host's decodedPath, the one definition of a decoded path the SQL computes, itself held to the strict UTF-8
+ * decoder over the octets each path writes, its refusals as RFC 3986 §2.1, §2.2 and §2.5 state them
+ * (test/unit/text/uri.test.ts, test/support/oracle/evaluate/uri.ts decodedPathOf).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -23,7 +24,6 @@ import {
 	decodedText,
 	factsOf,
 	idsOf,
-	type PathFeature,
 	type PathsCase,
 	pathFeatures,
 	Paths,
@@ -33,6 +33,7 @@ import {
 } from "#test/pg/compute/decoded-path.fixtures.ts"
 import { openedIn } from "#test/support/pg/reads/support.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+import type { PathFeature } from "#test/support/unit/text/uri.fixtures.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 
 /**
@@ -92,7 +93,7 @@ export const aTextsDecodedPathIsThePathItsEscapesSpellAsUTF8NoneWhereRFC3986Give
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the host's strict UTF-8 decoder over the octets each path writes, each %HH its octet, none where a % begins no escape, an escape spells / or U+0000, or a segment of dots holds a %2E (RFC 3986 §2.1, §2.2, §2.5)"
+			name: "the host's decodedPath (grizzle-text uri.ts): each %HH its octet, each run of escapes strict UTF-8, none where a % begins no escape, an escape spells / or U+0000, or a segment of dots holds a %2E (RFC 3986 §2.1, §2.2, §2.5)"
 		},
 		kept: [],
 		kills: [
