@@ -33,7 +33,6 @@ import {
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId } from "#compiler/core/ids.ts"
-import { always } from "#compiler/ir/needs.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
 import type {
 	MemberParamSlot,
@@ -51,7 +50,6 @@ import {
 	select,
 	target
 } from "#compiler/sql/build.ts"
-import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import {
 	type CarrierDeclaration,
 	carrierName,
@@ -69,13 +67,13 @@ import {
 	carrierStash,
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
-import type { CarrierResult, WriteStatement } from "#compiler/write/insert/statement.ts"
 import {
 	castsNothing,
-	emittedForm,
-	type PlacedStatement,
-	wholeText,
-	writeStatementSpec
+	dependingOn,
+	type FlightStatement,
+	resultHeading,
+	rewritten,
+	type UnboundStatement
 } from "#compiler/write/program/artifact.ts"
 
 /**
@@ -88,9 +86,10 @@ interface StagedSlot {
 	readonly carrier: WriteCarrier
 }
 
-/** A program's statements with its slots staged (see the header), and every carrier the program names. */
+/** A program's statements with its slots staged (see the header), each reader of a staged slot rewritten, unbound till
+ * the flight settles (artifact.ts UnboundStatement), and every carrier the program names. */
 export interface StagedSlots {
-	readonly statements: ReadonlyArray<PlacedStatement>
+	readonly statements: ReadonlyArray<FlightStatement>
 	readonly carriers: ReadonlyArray<WriteCarrier>
 }
 
@@ -122,14 +121,14 @@ const sameHeading = (a: MemberParamSlot, b: MemberParamSlot): boolean =>
  * slot's heading alike (`sameHeading`), so one carrier holds what each reads.
  */
 const slotReaders = (
-	placed: ReadonlyArray<PlacedStatement>
+	placed: ReadonlyArray<FlightStatement>
 ): ReadonlyArray<{ readonly first: MemberParamSlot; readonly readers: ReadonlySet<number> }> => {
 	const found = new Map<
 		ParamId,
 		{ readonly first: MemberParamSlot; readonly readers: Set<number> }
 	>()
 	for (const [position, p] of placed.entries()) {
-		if (p.kind !== "own" || p.step.kind === "borrow") {
+		if (p.kind === "readBack" || p.step.kind === "borrow") {
 			continue
 		}
 		for (const slot of p.spec.paramSlots) {
@@ -152,7 +151,7 @@ const slotReaders = (
 /** The slots the program stages, those of a column at least that two statements or more read, each with its carrier,
  * numbered after the program's `known` carriers. */
 const stagedSlots = (
-	placed: ReadonlyArray<PlacedStatement>,
+	placed: ReadonlyArray<FlightStatement>,
 	known: number,
 	declaring: CarrierDeclaring
 ): ReadonlyArray<StagedSlot> => {
@@ -191,10 +190,11 @@ const stagedSlots = (
 }
 
 /**
- * The fill of a staged slot's carrier (write/carriers/carriers.ts carrierStash): the slot's arrays, one placeholder per
- * carrier column from $1 in the carrier's order, each declared and checked as every reader declares it, read whole.
+ * The fill of a staged slot's carrier (write/carriers/carriers.ts carrierStash), unbound till its flight settles
+ * (artifact.ts UnboundStatement): the slot's arrays, one placeholder per carrier column from $1 in the carrier's order,
+ * each declared and checked as every reader declares it, read whole.
  */
-const fillOf = (staged: StagedSlot, binding: Emitting): WriteStatement<CarrierResult> => {
+const fillOf = (staged: StagedSlot): UnboundStatement => {
 	const { first, carrier } = staged
 	const supply = new NameSupply(freshNames)
 	const origin = { kind: "param", param: first.slot } as const
@@ -225,24 +225,35 @@ const fillOf = (staged: StagedSlot, binding: Emitting): WriteStatement<CarrierRe
 		alias: supply.relation(stash),
 		columns: carrier.heading.map(() => supply.column(stash))
 	})
-	return Object.freeze({
-		role: "carrier" as const,
+	return {
+		kind: "unbound",
+		step: Object.freeze({
+			kind: "carrier",
+			carrier: carrier.name,
+			stratum: undefined,
+			casts: castsNothing
+		}),
+		spec: Object.freeze({
+			paramSlots: Object.freeze(
+				columns.map((_, index): MemberParamSlot => ({
+					kind: "member",
+					placeholder: "value",
+					number: index + 1,
+					slot: first.slot,
+					relation: first.relation,
+					columns,
+					part: { kind: "column", index }
+				}))
+			),
+			heading: resultHeading({ kind: "carrier", carrier: carrier.name }),
+			role: "carrier",
+			dependsOn: []
+		}),
 		ast,
-		sql: emitText(ast, supply.map(), binding),
-		params: Object.freeze(
-			columns.map((_, index): MemberParamSlot => ({
-				kind: "member",
-				placeholder: "value",
-				number: index + 1,
-				slot: first.slot,
-				relation: first.relation,
-				columns,
-				part: { kind: "column", index }
-			}))
-		),
-		result: Object.freeze({ kind: "carrier" as const, carrier: carrier.name }),
-		needs: always
-	})
+		text: Object.freeze({ kind: "whole" }),
+		names: supply.map(),
+		riders: []
+	}
 }
 
 /** The relation names a FROM source defines. */
@@ -464,10 +475,9 @@ const restaged = (
  * past them, and every reader depending on the fills of the slots it reads.
  */
 export const withStagedSlots = (
-	placed: ReadonlyArray<PlacedStatement>,
+	placed: ReadonlyArray<FlightStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
-	declaring: CarrierDeclaring,
-	binding: Emitting
+	declaring: CarrierDeclaring
 ): StagedSlots => {
 	const staged = stagedSlots(placed, carriers.length, declaring)
 	if (!isNonEmpty(staged)) {
@@ -477,55 +487,27 @@ export const withStagedSlots = (
 	const inserted = staged.length
 	const move = (position: number): number => position + inserted
 	const fillAt = new Map(staged.map((s, i) => [s.first.slot, i] as const))
-	const carrierSteps = staged.map((s): PlacedStatement => {
-		const fill = fillOf(s, binding)
-		return {
-			kind: "own",
-			step: Object.freeze({
-				kind: "carrier",
-				carrier: s.carrier.name,
-				stratum: undefined,
-				casts: castsNothing
-			}),
-			spec: writeStatementSpec(fill, []),
-			ast: fill.ast,
-			text: wholeText(fill.sql),
-			names: fill.sql.nameMap,
-			riders: []
-		}
-	})
-	const moved = placed.map((p): PlacedStatement => {
-		if (p.kind !== "own") {
-			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map(move) }) }
+	const carrierSteps = staged.map((s) => fillOf(s))
+	const moved = placed.map((p): FlightStatement => {
+		if (p.kind === "readBack") {
+			return dependingOn(p, p.spec.dependsOn.map(move))
 		}
 		if (p.step.kind === "borrow") {
-			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map(move) }) }
+			return dependingOn(p, p.spec.dependsOn.map(move))
 		}
 		const own = restaged({ ast: p.ast, params: p.spec.paramSlots }, bySlot)
-		const names: NameMap = [...p.names, ...own.names]
 		const fills = own.reads.map((slot) =>
 			defined(fillAt.get(slot), `the fill of member slot ${slot}`)
 		)
 		const dependsOn = Object.freeze(
 			[...new Set([...p.spec.dependsOn.map(move), ...fills])].toSorted((x, y) => x - y)
 		)
-		const sent =
+		return dependingOn(
 			own.reads.length === 0
-				? { sql: p.spec.sql, plan: p.spec.plan, text: p.text }
-				: emittedForm(own.form.ast, names, p.text, binding)
-		return {
-			...p,
-			ast: own.form.ast,
-			names,
-			text: sent.text,
-			spec: Object.freeze({
-				...p.spec,
-				sql: sent.sql,
-				plan: sent.plan,
-				paramSlots: own.form.params,
-				dependsOn
-			})
-		}
+				? p
+				: rewritten(p, own.form.ast, [...p.names, ...own.names], own.form.params, p.text),
+			dependsOn
+		)
 	})
 	return {
 		statements: [...carrierSteps, ...moved],

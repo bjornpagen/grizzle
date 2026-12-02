@@ -198,9 +198,13 @@ import {
 	carrierAccess,
 	castsNothing,
 	DependencyTracker,
+	dependingOn,
+	type FlightStatement,
 	type FormText,
+	flightOf,
 	type PlacedStatement,
 	type RidingReadBack,
+	type SentFlight,
 	relationAccess,
 	resultHeading,
 	settledArtifact,
@@ -297,7 +301,7 @@ export interface PrepareWriteOptions {
  */
 export interface LockPlan {
 	readonly installation: BorrowInstallation
-	readonly facts: (artifact: WriteArtifact) => ReadonlyArray<MemberFacts>
+	readonly facts: (artifact: SentFlight) => ReadonlyArray<MemberFacts>
 }
 
 export interface CompileWriteOptions extends PrepareWriteOptions {
@@ -493,7 +497,7 @@ const heldParts = (
 export interface ArtifactBuilder {
 	/** Each statement placed so far, a read-back's naming its read-back, with its audited AST for the carriers'
 	 * analysis; its length is the position the next statement placed takes. */
-	readonly statements: Array<PlacedStatement>
+	readonly statements: Array<FlightStatement>
 	/** The installation's codes, which a read-back's placeholders' encoders write a closed id's and a set's values by. */
 	readonly codes: Codebook
 }
@@ -1066,10 +1070,6 @@ export const placeStatement = (
 		[]
 	)
 
-/** A single statement's text, sent by its units. */
-const partedText = (single: SingleStatement): FormText =>
-	Object.freeze({ kind: "parted", units: single.units, bound: single.sql.bound })
-
 /**
  * Which statement admits the caller parameters of a read-back's write, lowered after the statements `b` places so far
  * (lower/conservative/types.ts ReadBackAdmission): the read-back itself where it is the first statement of the flight,
@@ -1130,7 +1130,7 @@ export const finish = (
 	params: ReadonlyArray<CallerParamDecl>,
 	binding: Emitting
 ): WriteArtifact =>
-	settledArtifact(admittedFlight(b.statements, cx, params, binding), Object.freeze([...carriers]))
+	settledArtifact(admittedFlight(b.statements, cx, params), Object.freeze([...carriers]), binding)
 
 /** How the optimized artifact's described members lower: its shape state, whose log holds the CTEs of the statement
  * being lowered, the sharing of sub-queries across its statements, and the context its statements are built in. */
@@ -1167,20 +1167,25 @@ const optimizedArtifact = (
 	readonly locks: LockProof
 } => {
 	const placed = optimizedPlacement(frontend, plan, lowering, options)
-	const settled = (statements: ReadonlyArray<PlacedStatement>): WriteArtifact => {
-		const staged = withStagedSlots(statements, plan.carriers, plan.declaring, lowering.w.binding)
-		return settledArtifact(
-			admittedFlight(
+	/** The flight of `statements`, staged and admitted, and its carriers, none of its statements bound since. */
+	const flight = (statements: ReadonlyArray<FlightStatement>) => {
+		const staged = withStagedSlots(statements, plan.carriers, plan.declaring)
+		return {
+			statements: admittedFlight(
 				borrowsLead(staged.statements),
 				lowering.w.cx,
-				callerParams(frontend.params),
-				lowering.w.binding
+				callerParams(frontend.params)
 			),
-			staged.carriers
-		)
+			carriers: staged.carriers
+		}
 	}
-	const candidate = settled(placed.builder.statements)
-	const facts = options.locks.facts(candidate)
+	/** The artifact of a flight, each statement bound once (artifact.ts settledArtifact). */
+	const settled = (f: ReturnType<typeof flight>): WriteArtifact =>
+		settledArtifact(f.statements, f.carriers, lowering.w.binding)
+	/** The flight with no borrow, whose facts the borrows are proved from: its statements are bound only where it is the
+	 * artifact, so a flight that borrows binds each statement once, in the flight its borrows lead. */
+	const candidate = flight(placed.builder.statements)
+	const facts = options.locks.facts(flightOf(candidate.statements))
 	const proofs = facts.map((f) => memberBorrows(f, options.locks.installation))
 	const locks: LockProof = Object.freeze({
 		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
@@ -1200,9 +1205,9 @@ const optimizedArtifact = (
 		locks.borrows
 	)
 	return {
-		artifact: isNonEmpty(borrows)
-			? settled(withBorrows(placed.builder.statements, borrows))
-			: candidate,
+		artifact: settled(
+			isNonEmpty(borrows) ? flight(withBorrows(placed.builder.statements, borrows)) : candidate
+		),
 		families: placed.families,
 		locks
 	}
@@ -1216,20 +1221,15 @@ const optimizedArtifact = (
  * borrow statement reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
  */
 const withBorrows = (
-	placed: ReadonlyArray<PlacedStatement>,
+	placed: ReadonlyArray<FlightStatement>,
 	borrows: NonEmptyReadonlyArray<WriteStatement<BorrowResult>>
-): ReadonlyArray<PlacedStatement> => {
+): ReadonlyArray<FlightStatement> => {
 	const ahead = borrows.length
-	const moved = placed.map((p): PlacedStatement =>
-		p.kind === "own"
-			? {
-					...p,
-					spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map((d) => d + ahead) })
-				}
-			: {
-					...p,
-					spec: Object.freeze({ ...p.spec, dependsOn: p.spec.dependsOn.map((d) => d + ahead) })
-				}
+	const moved = placed.map((p) =>
+		dependingOn(
+			p,
+			p.spec.dependsOn.map((d) => d + ahead)
+		)
 	)
 	const own = borrows.map((statement, at): PlacedStatement => ({
 		kind: "own",
@@ -1250,13 +1250,13 @@ const withBorrows = (
  * rows before the borrow that holds the unit is taken, rows another call may change under READ COMMITTED before this
  * call's lock is held: an internal compiler error, never a program.
  */
-const borrowsLead = (statements: ReadonlyArray<PlacedStatement>): ReadonlyArray<PlacedStatement> => {
-	const last = statements.findLastIndex((p) => p.kind === "own" && p.step.kind === "borrow")
+const borrowsLead = (statements: ReadonlyArray<FlightStatement>): ReadonlyArray<FlightStatement> => {
+	const last = statements.findLastIndex((p) => p.kind !== "readBack" && p.step.kind === "borrow")
 	const early = statements
 		.slice(0, Math.max(last, 0))
 		.findIndex(
 			(p) =>
-				p.kind !== "own" ||
+				p.kind === "readBack" ||
 				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.stratum === undefined))
 		)
 	if (early >= 0) {
@@ -1706,7 +1706,7 @@ const optimizedPlacement = (
 						: (() => {
 								const parts = built(buildParts)
 								return {
-									single: singleOf(parts, noRiding, w.binding),
+									single: singleOf(parts, noRiding),
 									writes: parts.writes,
 									riders: []
 								}
@@ -1719,22 +1719,23 @@ const optimizedPlacement = (
 					[...accesses.flatMap((x) => x[1]), ...step.carries.map(carriedAccess)],
 					step.writes.flatMap((x) => actionDeps(x.action))
 				)
-				placeSpec(
-					b,
-					{
+				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
+				b.statements.push({
+					kind: "unbound",
+					step: Object.freeze({
 						kind: "single",
 						stratum: step.stratum,
 						parts: mapNonEmpty(writes, (x) => ({
 							step: x.step,
 							width: resultHeading(x.step.result).length
 						}))
-					},
-					singleStatementSpec(single, deps),
-					single.ast,
-					single.sql.nameMap,
-					partedText(single),
+					}),
+					spec: singleStatementSpec(single, deps),
+					ast: single.ast,
+					names: single.names,
+					text: Object.freeze({ kind: "parted", units: single.units }),
 					riders
-				)
+				})
 				for (const x of step.writes) {
 					record(x.action, position)
 				}
@@ -1793,8 +1794,8 @@ interface BuiltParts {
 	readonly start: NameSupplyStart
 }
 
-/** The single statement of `built`'s parts, `riding` riding it, bound under `binding`. */
-const singleOf = (built: BuiltParts, riding: Riding, binding: Emitting): SingleStatement =>
+/** The single statement of `built`'s parts, `riding` riding it, unbound (single.ts SingleStatement). */
+const singleOf = (built: BuiltParts, riding: Riding): SingleStatement =>
 	singleStatement(
 		built.shares,
 		mapNonEmpty(built.writes, (x) => ({
@@ -1802,8 +1803,7 @@ const singleOf = (built: BuiltParts, riding: Riding, binding: Emitting): SingleS
 			width: resultHeading(x.step.result).length
 		})),
 		riding,
-		built.start,
-		binding
+		built.start
 	)
 
 /** Where the names of the single statement of `built`'s parts end: past its parts' names and each write part's own CTE
@@ -2013,7 +2013,7 @@ const ridingSingle = (
 		}
 	}
 	return {
-		single: singleOf(built, riding(), context.binding),
+		single: singleOf(built, riding()),
 		writes: built.writes,
 		riders: placed.map((p) => p.rider)
 	}

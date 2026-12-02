@@ -58,11 +58,11 @@ import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import { filterReadsOther, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { probeParams } from "#compiler/write/insert/unique.ts"
-import type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
+import type { SentFlight } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
 
 /** A statement as a flight sends it (SentStatement). */
-const sentStatement = (statement: ArtifactStatement): SentStatement => ({
+const sentStatement = (statement: SentFlight["statements"][number]): SentStatement => ({
 	ast: statement.ast,
 	slots: statement.spec.paramSlots
 })
@@ -76,15 +76,13 @@ interface SentStatement {
 /**
  * Every statement a compiled write's flight may send, in the order it sends them (adapter/apply/run.ts):
  * its write statements (write/program/served.ts projectWrite), then its read-backs', which run in the change's own
- * transaction: a read-back riding a write statement is parts of that statement (write/program/artifact.ts
- * ReadBackCarried), and sends nothing of its own. The admission
+ * transaction, each a statement of the flight's whose step is its read-back's: a read-back riding a write statement is
+ * parts of that statement (write/program/artifact.ts ReadBackCarried), and sends nothing of its own. The admission
  * an own statement carries (write/program/admission.ts) reads the call's parameters alone, no relation.
  */
-const flightStatements = (artifact: WriteArtifact): ReadonlyArray<SentStatement> => [
-	...artifact.statements.filter((s) => s.step.kind !== "readBack").map(sentStatement),
-	...artifact.readBacks.flatMap((r) =>
-		r.carried.kind === "sent" ? [sentStatement(r.carried.statement)] : []
-	)
+const flightStatements = (flight: SentFlight): ReadonlyArray<SentStatement> => [
+	...flight.statements.filter((s) => s.step.kind !== "readBack").map(sentStatement),
+	...flight.statements.filter((s) => s.step.kind === "readBack").map(sentStatement)
 ]
 
 /** What fills a declared parameter's placeholder (slotFill): a scalar's parameter, by its name, or a relation
@@ -465,15 +463,16 @@ const roleWorld = (
 }
 
 /**
- * The facts of `artifact`, a compiled write's of change member `name` (extract.ts memberFacts), read back by `names`:
- * one set, or none where its flight sends no statement.
+ * The facts of `flight`, a compiled write's of change member `name` (extract.ts memberFacts), its artifact's or its
+ * unsettled flight's (write/program/artifact.ts SentFlight), read back by `names`: one set, or none where its flight
+ * sends no statement.
  */
 export const compiledFacts = (
 	name: string,
-	artifact: WriteArtifact,
+	flight: SentFlight,
 	names: ExtractNames
 ): ReadonlyArray<MemberFacts> => {
-	const sent = flightStatements(artifact)
+	const sent = flightStatements(flight)
 	return isNonEmpty(sent)
 		? [
 				memberFacts(

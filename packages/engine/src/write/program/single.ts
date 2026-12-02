@@ -33,7 +33,7 @@ import {
 	types,
 	unionAll
 } from "#compiler/sql/build.ts"
-import { emitSelect, emitText, type Emitting } from "#compiler/sql/emit.ts"
+import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
 import {
 	internal,
@@ -117,8 +117,9 @@ export type UnitShape =
 
 export interface SingleStatement {
 	readonly ast: Select
-	/** Its emission, whose bound query (EmittedSql `bound`) its units are cut from (`partedOf`). */
-	readonly sql: EmittedSql<Select>
+	/** The generated names its text holds, which the flight binds it under once, as it settles (artifact.ts
+	 * UnboundStatement), its units cut from the bound query (`partedOf`). */
+	readonly names: NameMap
 	readonly params: ReadonlyArray<WriteParamSlot>
 	/** The widest part's columns, which every row carries after its tag. */
 	readonly width: number
@@ -183,8 +184,7 @@ export const singleStatement = (
 	shares: ReadonlyArray<SharedPart>,
 	writes: NonEmptyReadonlyArray<WritePart>,
 	riding: Riding,
-	start: NameSupplyStart,
-	binding: Emitting
+	start: NameSupplyStart
 ): SingleStatement => {
 	const shareCtes: Array<Cte> = []
 	const params: Array<WriteParamSlot> = []
@@ -270,7 +270,7 @@ export const singleStatement = (
 				: []
 		)
 	)
-	return { ast, sql: emitSelect(ast, nameMap, binding), params, width, units }
+	return { ast, names: nameMap, params, width, units }
 }
 
 /**

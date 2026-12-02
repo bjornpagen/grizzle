@@ -111,22 +111,35 @@ export const wholeText = (sql: EmittedSql): FormText =>
 	Object.freeze({ kind: "whole", bound: sql.bound })
 
 /**
- * The form `ast` emitted under `binding` (sql/emit.ts), sent as `text` says: its text and the plan it was bound with,
- * and the statement as bound (FormText `bound`), a parted text's units cut from it, a single statement's, a SELECT.
- * What a rewrite of a placed statement's AST emits again, so its text, plan, bound statement and units are one
- * binding's.
+ * How a form of a statement's text is sent before it is bound (FormText without its bound statement): `whole`, or
+ * `parted` by its units, cut from the statement once it is bound (`boundForm`).
  */
-export const emittedForm = (
+export type FormShape =
+	| { readonly kind: "whole" }
+	| { readonly kind: "parted"; readonly units: NonEmptyReadonlyArray<UnitShape> }
+
+/** How `text` is sent, its bound statement let go: what a rewrite of its AST keeps of it. */
+const shapeOf = (text: FormText | FormShape): FormShape =>
+	text.kind === "whole"
+		? Object.freeze({ kind: "whole" })
+		: Object.freeze({ kind: "parted", units: text.units })
+
+/**
+ * The form `ast` bound under `binding` (sql/emit.ts), sent as `shape` says: its text and the plan it was bound with, and
+ * the statement as bound (FormText `bound`), a parted text's units cut from it, a single statement's, a SELECT. So its
+ * text, plan, bound statement and units are one binding's.
+ */
+const boundForm = (
 	ast: Dml,
 	nameMap: NameMap,
-	text: FormText,
+	shape: FormShape,
 	binding: Emitting
 ): {
 	readonly sql: EmittedText
 	readonly plan: ReadPlan<AccessIndexRequest>
 	readonly text: FormText
 } => {
-	if (text.kind === "whole") {
+	if (shape.kind === "whole") {
 		const emitted = emitText(ast, nameMap, binding)
 		return { sql: emitted.text, plan: emitted.plan, text: wholeText(emitted) }
 	}
@@ -137,7 +150,7 @@ export const emittedForm = (
 	return {
 		sql: emitted.text,
 		plan: emitted.plan,
-		text: Object.freeze({ ...text, bound: emitted.bound })
+		text: Object.freeze({ ...shape, bound: emitted.bound })
 	}
 }
 
@@ -208,16 +221,125 @@ export type PlacedStatement = {
 	  }
 )
 
+/** A placed statement of the program's own, as it was bound where it was placed. */
+export type OwnPlaced = Extract<PlacedStatement, { readonly kind: "own" }>
+
+/**
+ * A statement of the program's own not yet bound: a single statement, placed so (single.ts singleStatement), or one a
+ * pass over the flight rewrote after it was placed (slot-carriers.ts withStagedSlots, admission.ts admittedFlight).
+ * It holds what a placed statement does but its text and plan, which binding its AST makes, and how its text is sent,
+ * unbound (FormShape). The passes rewrite it again as they find it, and the flight binds it once, as it settles
+ * (`settledArtifact`): a statement is bound where it is placed or as its flight settles, never twice, and never
+ * before a rewrite of it.
+ */
+export type UnboundStatement = Omit<OwnPlaced, "kind" | "spec" | "text"> & {
+	readonly kind: "unbound"
+	readonly spec: UnboundSpec
+	readonly text: FormShape
+}
+
+/** A statement's spec but its text and the plan it was bound with (UnboundStatement). */
+export type UnboundSpec = Omit<StatementSpec<WriteParamSlot>, "sql" | "plan">
+
+/** A statement of a flight being settled: as placed and bound, a read-back's or one of the program's own, or of the
+ * program's own and unbound (UnboundStatement). */
+export type FlightStatement = PlacedStatement | UnboundStatement
+
+/** A flight's statement of the program's own, bound or not. */
+export type OwnFlight = Exclude<FlightStatement, { readonly kind: "readBack" }>
+
+/**
+ * `p` with its AST `ast`, under the names `names`, its placeholders `params`, sent as `text` says: unbound till the
+ * flight settles (UnboundStatement).
+ */
+export const rewritten = (
+	p: OwnFlight,
+	ast: Dml,
+	names: NameMap,
+	params: ReadonlyArray<WriteParamSlot>,
+	text: FormText | FormShape
+): UnboundStatement => ({
+	kind: "unbound",
+	step: p.step,
+	riders: p.riders,
+	ast,
+	names,
+	text: shapeOf(text),
+	spec: Object.freeze({
+		paramSlots: params,
+		heading: p.spec.heading,
+		role: p.spec.role,
+		dependsOn: p.spec.dependsOn
+	})
+})
+
+/** `p` depending on the statements at `dependsOn` (StatementSpec `dependsOn`), as a pass that moves positions makes it. */
+export const dependingOn = (
+	p: FlightStatement,
+	dependsOn: ReadonlyArray<number>
+): FlightStatement => {
+	switch (p.kind) {
+		case "own":
+			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
+		case "unbound":
+			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
+		case "readBack":
+			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
+	}
+}
+
+/** A flight's statement as placed, an unbound one bound once under `binding` (`boundForm`). */
+const boundStatement = (p: FlightStatement, binding: Emitting): PlacedStatement => {
+	if (p.kind !== "unbound") {
+		return p
+	}
+	const sent = boundForm(p.ast, p.names, p.text, binding)
+	return {
+		kind: "own",
+		step: p.step,
+		riders: p.riders,
+		ast: p.ast,
+		names: p.names,
+		text: sent.text,
+		spec: Object.freeze({ ...p.spec, sql: sent.sql, plan: sent.plan })
+	}
+}
+
+/**
+ * The statements of a flight in position order as its facts read them (program/isolation/member-facts.ts
+ * compiledFacts): each one's step's kind, its AST and its placeholders, what a settled artifact's statements hold
+ * (WriteArtifact) and an unsettled flight's (`flightOf`) alike, which no binding changes.
+ */
+export interface SentFlight {
+	readonly statements: ReadonlyArray<{
+		readonly step: { readonly kind: WriteStep["kind"] }
+		readonly ast: Dml
+		readonly spec: { readonly paramSlots: ReadonlyArray<WriteParamSlot> }
+	}>
+}
+
+/** The flight `flight` as its facts read it (SentFlight), none of its statements bound. */
+export const flightOf = (flight: ReadonlyArray<FlightStatement>): SentFlight => ({
+	statements: flight.map((p) => ({
+		step: p.kind === "readBack" ? { kind: "readBack" as const } : p.step,
+		ast: p.ast,
+		spec: p.spec
+	}))
+})
+
 /** A placed statement's step: its own, or its read-back's. */
 const placedStep = (placed: PlacedStatement): WriteStep =>
 	placed.kind === "own" ? placed.step : Object.freeze({ kind: "readBack", name: placed.of.name })
 
-/** The artifact of the statements `placed`, in position order, and its carriers: its strata, deltas, read-backs and
- * name map are the placed statements' (WriteArtifact), each read-back's statements those that name it, in order. */
+/** The artifact of the statements `flight`, in position order, each unbound one bound once under `binding`
+ * (UnboundStatement), and its carriers: its strata, deltas, read-backs and name map are the placed statements'
+ * (WriteArtifact), each read-back's statements those that name it, in order. */
 export const settledArtifact = (
-	placed: ReadonlyArray<PlacedStatement>,
-	carriers: ReadonlyArray<WriteCarrier>
+	flight: ReadonlyArray<FlightStatement>,
+	carriers: ReadonlyArray<WriteCarrier>,
+	binding: Emitting
 ): WriteArtifact => {
+	const placed = flight.map((p) => boundStatement(p, binding))
 	const settled = placed.map((p, index) => {
 		const statement: ArtifactStatement = Object.freeze({
 			index,
@@ -305,15 +427,13 @@ export const writeStatementSpec = (
 		dependsOn: Object.freeze([...dependsOn])
 	})
 
-/** The StatementSpec of a single statement: its rows are a tag, the part's index, then its part's
+/** The spec of a single statement, unbound (UnboundSpec): its rows are a tag, the part's index, then its part's
  * columns, padded with empty texts to the widest part, every column a text but the tag. */
 export const singleStatementSpec = (
 	statement: SingleStatement,
 	dependsOn: ReadonlyArray<number>
-): StatementSpec<WriteParamSlot> =>
+): UnboundSpec =>
 	Object.freeze({
-		sql: statement.sql.text,
-		plan: statement.sql.plan,
 		paramSlots: statement.params,
 		heading: [
 			{ name: "tag", type: plainType("int4") },
