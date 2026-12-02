@@ -63,6 +63,12 @@ const loginRules = {
 		extra: "moduleExtra",
 		parting: () => Effect.succeed(Option.none<string>())
 	},
+	declaration: {
+		missing: "declarationMissing",
+		stale: "declarationStale",
+		extra: "declarationExtra",
+		parting: () => Effect.succeed(Option.none<string>())
+	},
 	openapi: {
 		missing: "documentMissing",
 		stale: "documentStale",
@@ -247,7 +253,12 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 					const of = (kind: LoginFileKind) =>
 						loginFinding(schema, kind, entry, committed.logins[kind], where(kind))
 					return Effect.map(
-						Effect.all({ served: of("served"), module: of("module"), openapi: of("openapi") }),
+						Effect.all({
+							served: of("served"),
+							module: of("module"),
+							declaration: of("declaration"),
+							openapi: of("openapi")
+						}),
 						(found) => ({
 							login: entry.login,
 							found

@@ -19,10 +19,11 @@ import type { AnyLogin } from "#compiler/plan/common.ts"
  * Public barrel: servedLogin, DbLayer and DbConfig, a login's served workload and the connection of it with its driver,
  * transport, credentials, pool and verify, and the Token verify is handed.
  *
- * A login's served workload is its generated served module's default export, `migrations/<schema>/served/<login>.ts`,
+ * A login's served workload is its generated served module's default export, `migrations/<schema>/served/<login>.js`,
  * which `grizzle generate` writes beside the login's served file and `grizzle check` holds to the compile: the module
- * serves the file as the configuration's login of its name (servedLogin), the configuration's type imported with
- * `import type`, so no schema module is evaluated. DbLayer.make(config) is the one
+ * serves the file under the login's name (servedLogin), and its declaration, `served/<login>.d.ts`, types it as the
+ * configuration's login of that name, the configuration's type imported with `import type`, so no schema module is
+ * evaluated and no program parses the served file's JSON. DbLayer.make(config) is the one
  * integration input: the served login, the driver the caller imports, the transport and its verify-full TLS, the
  * credentials, the pool's bounds, and the verify that turns a Db's token into its claims. grizzle states no number of
  * its own: every bound is the caller's, and none it does not name exists (no retry, no connect, statement or

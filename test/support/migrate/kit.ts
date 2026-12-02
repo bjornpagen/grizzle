@@ -239,12 +239,13 @@ export type LoginFilesState = "missing" | "stale"
 
 /**
  * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
- * leaves as it is: a login's served module, whose text is its login's name and its configuration's path alone, is never
- * stale.
+ * leaves as it is: a login's served module and its declaration, whose texts are its login's name and its
+ * configuration's path alone, are never stale.
  */
 const loginFileFinding = {
 	served: { missing: "servedMissing", stale: "servedStale" },
 	module: { missing: "moduleMissing", stale: undefined },
+	declaration: { missing: "declarationMissing", stale: undefined },
 	openapi: { missing: "documentMissing", stale: "documentStale" }
 } as const satisfies {
 	readonly [K in LoginFileKind]: {

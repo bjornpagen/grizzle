@@ -223,8 +223,8 @@ pnpm exec grizzle migrate grizzle.config.ts
 ```
 
 `generate` writes `migrations/blog/19700101000000_init/`, a few numbered SQL files and their `meta.json`, beside
-`snapshot.json`, `manifest.json`, `served/web.json`, the web login's compiled programs, and `served/web.ts`, the module
-the app imports them by. Read the SQL, edit it if you
+`snapshot.json`, `manifest.json`, `served/web.json`, the web login's compiled programs, `served/web.js`, the module
+the app imports them by, and `served/web.d.ts`, its type. Read the SQL, edit it if you
 need to, and commit it all. Here is the start of `02-structure.sql`:
 
 ```sql
@@ -258,7 +258,7 @@ import { verifyToken } from "@clerk/backend"
 import { Config, Effect, ManagedRuntime } from "effect"
 import pgDriver from "pg"
 import { caPem, clerkJwtKey } from "../../certs.ts"
-import WebServed from "../../migrations/blog/served/web.ts"
+import WebServed from "../../migrations/blog/served/web.js"
 
 const connection = {
 	driver: pgDriver,
@@ -311,7 +311,8 @@ export const GET = (request: Request) =>
 
 The app imports the web login's served module, which `grizzle generate` writes beside its served file: it serves the
 file as the configuration's login of its name, the configuration imported as a type alone, so no schema code runs in
-production. `Db.open`
+production. The module is JavaScript and its declaration states its type, which TypeScript reads in its place, so no
+program that imports it parses the served file's JSON. `Db.open`
 verifies the token and opens a handle for one role; `db.workload` holds the programs the login serves that role.
 
 ## Cookbook
@@ -360,7 +361,7 @@ organization, and a write of another organization's rows is refused as `outsideW
 The scope holds what the role's programs mean; the login's password is the boundary, so it stays on your server.
 
 ```ts
-import TrackerServed from "./migrations/tracker/served/tracker.ts"
+import TrackerServed from "./migrations/tracker/served/tracker.js"
 
 /** The caller's token names their organization; every read and write is held to it. */
 export const projectTasks = (token: string, project: string) =>
@@ -834,7 +835,7 @@ CREATE INDEX "__call_ix_workspace_at_id_txjpwdbrfr" ON "usage"."call" USING btre
 Paging by key, so each page is one index range:
 
 ```ts
-import UsageServed from "./migrations/usage/served/usage_api.ts"
+import UsageServed from "./migrations/usage/served/usage_api.js"
 
 /** The first 50 calls, then the 50 after the last one shown. */
 export const calls = (workspace: string) =>
@@ -921,7 +922,7 @@ serves every login of an installation and its decoder login. A password the same
 argument:
 
 ```ts
-import IndexerServed from "./migrations/blog/served/indexer.ts"
+import IndexerServed from "./migrations/blog/served/indexer.js"
 
 /** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({

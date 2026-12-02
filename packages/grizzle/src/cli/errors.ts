@@ -666,7 +666,7 @@ export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
 /** The served files of `schema` could not be written or removed, for `cause`. */
 export class ServedUnwritten extends Data.TaggedError("ServedUnwritten")<{
 	readonly schema: string
-	readonly kind: "served" | "module" | "openapi"
+	readonly kind: "served" | "module" | "declaration" | "openapi"
 	readonly cause: Error
 }> {
 	override get message(): string {

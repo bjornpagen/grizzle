@@ -43,7 +43,7 @@ import {
 	mutatedText,
 	plantSpace,
 	schemaDir,
-	servedModulePath,
+	moduleFilePath,
 	servedSituations,
 	type Situation,
 	situationsOf
@@ -69,8 +69,12 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					const ws = yield* workspace("served-planted")
 					yield* fs.copy(base, ws, { overwrite: true })
 					const planted = `${ws}/${schemaDir}/${servedPath(login)}`
-					const plantedModule = `${ws}/${schemaDir}/${servedModulePath(login)}`
-					const moduleText = yield* fs.readFileString(plantedModule)
+					const moduleFiles = ["module", "declaration"] as const
+					const modulePaths = Arr.map(
+						moduleFiles,
+						(file) => `${ws}/${schemaDir}/${moduleFilePath(file, login)}`
+					)
+					const moduleTexts = yield* Effect.forEach(modulePaths, (path) => fs.readFileString(path))
 					const written = ((): string => {
 						switch (plant.kind) {
 							case "edited":
@@ -94,11 +98,15 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 						case "stray":
 							yield* fs.writeFileString(`${ws}/${schemaDir}/${servedPath(plant.login)}`, text)
 							break
-						case "module":
+						case "module": {
+							const plantedModule = `${ws}/${schemaDir}/${moduleFilePath(plant.file, login)}`
 							yield* plant.edit === "edited"
-								? fs.writeFileString(plantedModule, editedModule(moduleText, plant))
+								? Effect.flatMap(fs.readFileString(plantedModule), (moduleText) =>
+										fs.writeFileString(plantedModule, editedModule(moduleText, plant))
+									)
 								: fs.remove(plantedModule)
 							break
+						}
 					}
 					const expected = expectedOf(plant, programs, written, text)
 					const refused = yield* cliOver(ws, config, ["check", configName])
@@ -132,13 +140,17 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					const served = yield* fs.readDirectory(`${ws}/${schemaDir}/${servedDirectory}`)
 					unorderedEqual(
 						served,
-						[`${login}.json`, `${login}.ts`],
-						"the served directory holds the login's file and its served module alone"
+						[`${login}.json`, `${login}.js`, `${login}.d.ts`],
+						"the served directory holds the login's file, its served module and the module's declaration alone"
 					)
 					const rewritten = yield* fs.readFileString(planted)
 					assert.equal(rewritten, text, "the served file is the first draft's again")
-					const rewrittenModule = yield* fs.readFileString(plantedModule)
-					assert.equal(rewrittenModule, moduleText, "the served module is the first draft's again")
+					const rewrittenModules = yield* Effect.forEach(modulePaths, (path) => fs.readFileString(path))
+					assert.deepEqual(
+						rewrittenModules,
+						moduleTexts,
+						"the served module and its declaration are the first draft's again"
+					)
 					const again = yield* cliOver(ws, config, ["check", configName])
 					assert.equal(again.code, 0, again.stdout)
 				}),
@@ -159,11 +171,15 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 			},
 			{
 				file: "packages/grizzle/src/cli/check.ts",
-				original:
-					'\t\t\t\t\t\tEffect.all({ served: of("served"), module: of("module"), openapi: of("openapi") }),',
-				replacement:
-					'\t\t\t\t\t\tEffect.all({ served: of("served"), module: Effect.succeed([]), openapi: of("openapi") }),',
-				why: "check holds no login's served module to the one generate writes, so an edited or deleted module, which types a file as another login's, passes."
+				original: '\t\t\t\t\t\t\tmodule: of("module"),',
+				replacement: "\t\t\t\t\t\t\tmodule: Effect.succeed([]),",
+				why: "check holds no login's served module to the one generate writes, so an edited or deleted module, which serves a file under another login's name, passes."
+			},
+			{
+				file: "packages/grizzle/src/cli/check.ts",
+				original: '\t\t\t\t\t\t\tdeclaration: of("declaration"),',
+				replacement: "\t\t\t\t\t\t\tdeclaration: Effect.succeed([]),",
+				why: "check holds no login's declaration to the one generate writes, so an edited or deleted declaration, which types the module as another login's, passes."
 			},
 			{
 				file: "packages/engine/src/served/json.ts",

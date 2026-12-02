@@ -11,8 +11,8 @@ import type { Indexer, TrackerApp, UsageApi } from "#test/types/examples/fixture
 /**
  * The README's application: every ```ts block of README.md that runs in the application, reading a login's served
  * module, is below, in order, with one mechanical substitution: each served module the README imports from
- * migrations/<schema>/served/<login>.ts is bound here, since this directory holds no migrations: the web login's, a
- * login of readme.ts's configuration, as its module's own line, over its served file, a declared value; each other
+ * migrations/<schema>/served/<login>.js is bound here, since this directory holds no migrations: the web login's, a
+ * login of readme.ts's configuration, as its module's declaration states it (served/<login>.d.ts); each other
  * login's, which no configuration lists, as a declared value of the type its module exports. The logins are
  * readme.ts's, imported as types alone, as the README's application imports them. Typechecked, never executed.
  */
@@ -28,8 +28,8 @@ type Equals<A, B> =
 	(<X>(x: X) => X extends A ? 1 : 2) extends <X>(x: X) => X extends B ? 1 : 2 ? true : false
 type Expect<T extends true> = T
 
-/** The web login's served module's line, as `grizzle generate` wrote it: the app runs no schema code. */
-const WebServed = gRuntime.servedLogin<typeof config, "web">(webFile, "web")
+/** The web login's served module, as its declaration `grizzle generate` wrote states it: the app runs no schema code. */
+declare const WebServed: gRuntime.ServedLogin<gRuntime.LoginNamed<typeof config, "web">>
 
 // @ts-expect-error -- refusal: a served module serves a login its configuration lists, by its declared name
 gRuntime.servedLogin<typeof config, "tracker">(webFile, "tracker")

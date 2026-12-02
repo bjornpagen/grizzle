@@ -82,15 +82,23 @@ export interface SchemaTree {
 }
 
 /** The extension of a login's served module, after its login's declared name, in its served file's directory. */
-const servedModuleExtension = ".ts"
+const servedModuleExtension = ".js"
 
-/** The served module of a login, `served/<login>.ts`, within its schema's migrations directory. */
+/** The served module of a login, `served/<login>.js`, within its schema's migrations directory. */
 const servedModulePath = (login: string): string =>
 	`${servedDirectory}/${login}${servedModuleExtension}`
 
+/** The extension of a login's served module's declaration, after its login's declared name, beside the module. */
+const servedDeclarationExtension = ".d.ts"
+
+/** The declaration of a login's served module, `served/<login>.d.ts`, within its schema's migrations directory. */
+const servedDeclarationPath = (login: string): string =>
+	`${servedDirectory}/${login}${servedDeclarationExtension}`
+
 /**
  * The files generate writes beside the snapshot, one per login, by kind: a login's served file (served/forms.ts
- * servedPath), its served module beside it (`served/<login>.ts`, which an application imports), and its OpenAPI document
+ * servedPath), its served module beside it (`served/<login>.js`, which an application imports), the module's
+ * declaration (`served/<login>.d.ts`, its type, which a TypeScript program reads in its place), and its OpenAPI document
  * (packages/openapi/src/openapi.ts openApiPath), each a file `<login><extension>` in its kind's directory, each refused
  * there as the fault its kind names when that directory holds anything no kind of it names.
  */
@@ -107,6 +115,12 @@ export const loginFiles = {
 		path: servedModulePath,
 		stray: "strayServed"
 	},
+	declaration: {
+		directory: servedDirectory,
+		extension: servedDeclarationExtension,
+		path: servedDeclarationPath,
+		stray: "strayServed"
+	},
 	openapi: {
 		directory: openApiDirectory,
 		extension: ".json",
@@ -119,13 +133,23 @@ export const loginFiles = {
 export type LoginFileKind = keyof typeof loginFiles
 
 /** The kinds of file generate writes per login, in the order it writes them. */
-export const loginFileKinds: ReadonlyArray<LoginFileKind> = ["served", "module", "openapi"]
+export const loginFileKinds: ReadonlyArray<LoginFileKind> = [
+	"served",
+	"module",
+	"declaration",
+	"openapi"
+]
 
 /** Each kind's files' paths, by login (SchemaTree logins). */
 export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, string> }
 
 /** A schema directory's per-login files before generate wrote any. */
-export const noLoginPaths: LoginPaths = { served: new Map(), module: new Map(), openapi: new Map() }
+export const noLoginPaths: LoginPaths = {
+	served: new Map(),
+	module: new Map(),
+	declaration: new Map(),
+	openapi: new Map()
+}
 
 /** The refusal of a schema's migrations directory that holds what no generator writes. */
 const strayIn = (schema: string, fault: TreeRefused["fault"]): CliError =>

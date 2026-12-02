@@ -230,7 +230,7 @@ export type ServedRoles<L> = L extends { readonly roles: infer Rs }
 
 /**
  * A login's served workload, the file `grizzle generate` committed as `migrations/<schema>/served/<login>.json`, read
- * once by the login's generated served module, `served/<login>.ts`, under the login type L it serves: its name, L's, its base's, its roles, the tokens
+ * once by the login's generated served module, `served/<login>.js`, typed by its declaration as the login type L it serves: its name, L's, its base's, its roles, the tokens
  * Db.open takes, and the installation's decoder login its file
  * names. Nothing of it is loaded until DbLayer.make builds the layer over it, and no schema module is evaluated: L is a
  * type alone. Only a served module (servedLogin) and compileServed build one.
@@ -408,8 +408,9 @@ export type LoginNamed<C, N extends string> = Extract<ConfiguredLoginOf<C>, { re
 
 /**
  * servedLogin<C, N>(file, name), building the ServedLogin of the login C lists under the name N from its committed
- * file: the call each login's generated served module makes (`migrations/<schema>/served/<login>.ts`), its login's type
- * looked up by its name in the configuration's, never asserted.
+ * file: the call each login's generated served module makes (`migrations/<schema>/served/<login>.js`), whose
+ * declaration (`served/<login>.d.ts`) states the type it gives, the login looked up by its name in the configuration's
+ * type (LoginNamed), never asserted.
  */
 export type ServedLoginConstructor = <C, const N extends string>(
 	file: unknown,
