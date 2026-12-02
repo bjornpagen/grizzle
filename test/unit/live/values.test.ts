@@ -17,14 +17,17 @@
  *   batch, and an error voiding any value; a write's outcome is its value. Oracle: the specification.
  * - Keys compare by value: two dictionary values are one key exactly when they are of one key class, PostgreSQL's
  *   equality, ±0 one key; and deliver as one exactly when they are of one delivery, Object.is on primitives.
+ * - A bytes value's form holds its bytes apart from its shape, in base64: one shape for every value of its length, and
+ *   texts beside it that read back, in order, as its bytes. Oracle: RFC 4648 §4, read by grizzle-text's base64 reader.
  *
  * Features: removes of present and absent keys, upserts new, in place and moving, re-sent upserts, whole-row keys,
- * unchanged rows moved, and every lifecycle path.
+ * unchanged rows moved, every lifecycle path, and bytes values of every length past a whole base64 group.
  */
+import { base64Bytes } from "@bjornpagen/grizzle-text/base64"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { word } from "@bjornpagen/testing/dictionary"
 import type { Reached } from "@bjornpagen/testing/features"
-import { array, boolean, finite, int, subset } from "@bjornpagen/testing/gen"
+import { array, boolean, bytes, finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { TextsMap } from "#compiler/core/text.ts"
@@ -425,6 +428,90 @@ export const theLiveModelsValuesKeysCompareByValueAndRowsByWhatTheyDeliver = pro
 				original: "\t\t\tinto.shape.push(formWords.bigint, value.toString(), formEnd)",
 				replacement: "\t\t\tinto.shape.push(formWords.number, value.toString(), formEnd)",
 				why: "A bigint's form is spelled as a number's: 1 and 1n, two keys, are one form; the property fails."
+			},
+			{
+				file: "packages/engine/src/live/key.ts",
+				original:
+					'\t\tinto.shape.push(formWords.bytes)\n\t\tpushNumber(value.length, into, "one")\n\t\tfor (let from = 0;',
+				replacement: "\t\tinto.shape.push(formWords.bytes)\n\t\tfor (let from = 0;",
+				why: "A bytes value's form leaves its length out of the shape, so nothing counts its texts: a list of the empty value then one byte and a list of that byte then the empty value, two keys, are one form; the property fails."
+			}
+		]
+	}
+)
+
+/** What a case of the bytes-form property shows: how many bytes its value holds past its last whole base64 group. */
+type BytesFormed =
+	| "the empty value"
+	| "whole groups"
+	| "one byte past a group"
+	| "two bytes past a group"
+
+/**
+ * A bytes value's form holds its bytes apart from its shape, in base64 (live/key.ts pushForm), so a key of a long value
+ * costs what its base64 text does, which V8 writes natively, and its shape, which formOf joins into one string, holds
+ * its word and its length alone: spelled one by one in the shape, its bytes cost some 80 nanoseconds each, measured,
+ * over two seconds a row of a read keyed by a 16 MiB value, and a value of some 110 MiB built a shape longer than the
+ * longest string V8 builds. The form of a key of one drawn bytes value has the shape of a key of as many zero bytes,
+ * and its texts beside the shape are each a base64 text, RFC 4648 §4's one spelling of its bytes, which grizzle-text's
+ * reader reads back, in order the value's bytes.
+ *
+ * Budget: 40 independent cases and 0 steered, each a value of at most 48 bytes.
+ */
+export const aBytesValuesFormHoldsItsBytesApartFromItsShapeInBase64 = property.explore(
+	(s) => s.draw(bytes({ min: 0, max: 48 })),
+	{
+		needs: {},
+		situations: [
+			"the empty value",
+			"whole groups",
+			"one byte past a group",
+			"two bytes past a group"
+		] satisfies ReadonlyArray<Reached<BytesFormed>>,
+		check: (_, c: Case<BytesFormed>) => (value) =>
+			Effect.sync(() => {
+				const past = value.length % 3
+				c.note(
+					value.length === 0
+						? "the empty value"
+						: past === 0
+							? "whole groups"
+							: past === 1
+								? "one byte past a group"
+								: "two bytes past a group"
+				)
+				const [shape, ...texts] = formOf(RowKey([value])).texts
+				const [zeros] = formOf(RowKey([new Uint8Array(value.length)])).texts
+				assert.equal(shape, zeros, "one shape for every value of its length")
+				const read = Arr.map(texts, (text) =>
+					defined(base64Bytes(text), "a text beside the shape is a base64 text")
+				)
+				assert.deepEqual(
+					Arr.flatMap(read, (chunk) => [...chunk]),
+					[...value],
+					"the texts beside the shape read back, in order, as the value's bytes"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "RFC 4648 §4's one base64 spelling, read by grizzle-text's base64 reader"
+		},
+		budget: { floor: 40, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/live/key.ts",
+				original:
+					"\t\tfor (let from = 0; from < value.length; from += formBytesText) {\n\t\t\tinto.texts.push(value.subarray(from, from + formBytesText).toBase64())\n\t\t}",
+				replacement:
+					'\t\tfor (const element of value) {\n\t\t\tpushNumber(element, into, "one")\n\t\t}',
+				why: "A bytes value's bytes are spelled one by one in the shape, as they were: two values of one length have two shapes, and no text holds the bytes; the property fails."
+			},
+			{
+				file: "packages/engine/src/live/key.ts",
+				original: "\t\t\tinto.texts.push(value.subarray(from, from + formBytesText).toBase64())",
+				replacement: "\t\t\tinto.shape.push(value.subarray(from, from + formBytesText).toBase64())",
+				why: "A bytes value's base64 is spelled in the shape, which formOf joins into one string: two values of one length have two shapes; the property fails."
 			}
 		]
 	}

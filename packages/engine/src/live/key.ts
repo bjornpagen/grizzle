@@ -1,5 +1,6 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { nominal } from "#compiler/core/brand.ts"
+import { maxStringLength } from "#compiler/core/canonical.ts"
 import { type TextsId, textsId } from "#compiler/core/text.ts"
 
 /**
@@ -54,6 +55,20 @@ const formWords = {
 /** What ends a number's or a bigint's spelling in a form's shape: no number's text holds it. */
 const formEnd = ";"
 
+/**
+ * The base64 characters that encode one group of bytes, and the bytes of one group.
+ *
+ * @formatConstant RFC 4648 §4's base64: 3 bytes to a group of 4 characters, the last group padded
+ */
+const base64Group = { characters: 4, bytes: 3 } as const
+
+/**
+ * The bytes one text of a bytes value's form spells: the most whole groups whose base64 text is still a string V8
+ * builds (maxStringLength), so a value of any length is spelled in texts V8 builds: one for a value of at most this
+ * many bytes, more for a longer one, as a bytea up to PostgreSQL's longest value is.
+ */
+const formBytesText = Math.floor(maxStringLength / base64Group.characters) * base64Group.bytes
+
 /** A form as it is built: its shape's words, and its texts in order. */
 interface FormParts {
 	readonly shape: Array<string>
@@ -75,10 +90,12 @@ const pushNumber = (value: number, into: FormParts, zeros: "one" | "apart"): voi
 
 /**
  * Appends `value`'s form to `into`: a text as itself, apart, and its word in the shape; any other primitive as its
- * word and its spelling there; a composite as its tag, its size, then its members' forms, in their own order (a list's
- * and a typed array's by index, a set's by iteration, which its decoder builds in code order, a record's by its own
- * keys, each key before its value). A decoded value is built of these alone, so equal values have equal forms and a
- * form is never read back.
+ * word and its spelling there; a bytes value as its tag and its length there, its bytes apart in base64 (RFC 4648 §4),
+ * formBytesText bytes a text, in order, so its form costs what its base64 text does, which V8 writes natively, and
+ * grows no shape; a composite as its tag, its size, then its members' forms, in their own order (a list's and a float
+ * array's by index, a set's by iteration, which its decoder builds in code order, a record's by its own keys, each key
+ * before its value). A decoded value is built of these alone, so equal values have equal forms and a form is never
+ * read back.
  */
 const pushForm = (value: unknown, into: FormParts): void => {
 	switch (typeof value) {
@@ -116,8 +133,16 @@ const pushForm = (value: unknown, into: FormParts): void => {
 		}
 		return
 	}
-	if (value instanceof Uint8Array || value instanceof Float32Array) {
-		into.shape.push(value instanceof Uint8Array ? formWords.bytes : formWords.floats)
+	if (value instanceof Uint8Array) {
+		into.shape.push(formWords.bytes)
+		pushNumber(value.length, into, "one")
+		for (let from = 0; from < value.length; from += formBytesText) {
+			into.texts.push(value.subarray(from, from + formBytesText).toBase64())
+		}
+		return
+	}
+	if (value instanceof Float32Array) {
+		into.shape.push(formWords.floats)
 		pushNumber(value.length, into, "one")
 		for (const element of value) {
 			pushNumber(element, into, "one")
@@ -149,11 +174,12 @@ const pushForm = (value: unknown, into: FormParts): void => {
 
 /**
  * The form of `key`, each of its values' forms in key order (pushForm): an identity of texts (core/text.ts TextsId),
- * its shape, the words of its values' members in order and every non-text member spelled, then each text member as it
- * is, equal exactly for keys of equal values. A word opens with a unit no other does and a spelling ends where formEnd
- * stands, so a shape and its texts spell one key alone; no text is joined, and a map of forms is a TextsMap, which
- * hashes them by their digest: a key's texts are a row's, of any length, and V8 hashes a text past 16,383 units by its
- * length alone.
+ * its shape, the words of its values' members in order and every other primitive member and every size spelled, then
+ * each text member as it is and each bytes value's bytes in base64. A word opens with a unit no other does, a spelling
+ * ends where formEnd stands, and a bytes value's length in the shape counts its texts, each its bytes' one base64
+ * spelling, so a shape and its texts spell one key alone, equal exactly for keys of equal values; no text is joined,
+ * and a map of forms is a TextsMap, which hashes them by their digest: a key's texts are a row's, of any length, and
+ * V8 hashes a text past 16,383 units by its length alone.
  */
 export const formOf = (key: RowKey): TextsId => {
 	const into: FormParts = { shape: [], texts: [] }

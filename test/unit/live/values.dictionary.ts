@@ -5,7 +5,9 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 
 /**
  * Values of every form a key takes, each a maker with its key class, PostgreSQL's equality, and its delivery,
- * Object.is on primitives: ±0 one key of two deliveries, a Numeric one value however written.
+ * Object.is on primitives: ±0 one key of two deliveries, a Numeric one value however written; bytes values of each
+ * length a base64 text's last group takes (none, one, two and three bytes), a text that is one of them in base64, and
+ * two lists of the same bytes in two places, the empty value first or last.
  */
 export const forms = dictionary<{
 	readonly key: number
@@ -32,5 +34,11 @@ export const forms = dictionary<{
 	{ key: 14, delivery: 15, make: () => [1, 2] },
 	{ key: 15, delivery: 16, make: () => [[1], 2] },
 	{ key: 16, delivery: 17, make: () => ({ a: 1 }) },
-	{ key: 17, delivery: 18, make: () => ["a", 1] }
+	{ key: 17, delivery: 18, make: () => ["a", 1] },
+	{ key: 18, delivery: 19, make: () => Uint8Array.of() },
+	{ key: 19, delivery: 20, make: () => Uint8Array.of(1) },
+	{ key: 20, delivery: 21, make: () => Uint8Array.of(1, 2, 3) },
+	{ key: 21, delivery: 22, make: () => "AQID" },
+	{ key: 22, delivery: 23, make: () => [Uint8Array.of(), Uint8Array.of(1)] },
+	{ key: 23, delivery: 24, make: () => [Uint8Array.of(1), Uint8Array.of()] }
 ])
