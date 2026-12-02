@@ -103,8 +103,8 @@ export const aProbeOfTheContentRunsOnlyWhereALearnersRowStandsAtItsUnit = proper
 
 /**
  * A publish whose guard sees no learner's row at its unit, racing a learner's write there, never commits beside it into a
- * broken state: the learner's own probe refuses its session, or PostgreSQL's SSI refuses one of the two, the guard's read
- * of Sess at the unit and the learner's probe's read of Doc at the item each written into by the other. A session
+ * broken state: at READ COMMITTED the judge of the later commit reads the earlier one's row, the publish's guard the
+ * learner's session at the unit or the learner's probe the publish's part at the item, and refuses it. A session
  * standing before the publish, or written by the publish after its part, runs the publish's probe, which refuses it.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
@@ -115,7 +115,7 @@ export const aGuardedPublishRacingALearnersWriteAtItsUnitNeverCommitsBesideItInt
 		situations: [
 			"the publish refused beside a standing session",
 			"the publish refused by its own later session",
-			"a race refused by a serialization failure"
+			"the later commit refused by the earlier one's row"
 		] satisfies ReadonlyArray<Reached<RaceFeature>>,
 		check:
 			({ fresh }, c) =>
@@ -126,7 +126,7 @@ export const aGuardedPublishRacingALearnersWriteAtItsUnitNeverCommitsBesideItInt
 				}).pipe(Effect.scoped),
 		oracle: {
 			kind: "postgresql",
-			name: "Sess in Ready's whole violation query, read after both transactions end: it finds nothing, whichever PostgreSQL refused, and each refusal is the rule's (23503) or a serialization failure (40001)"
+			name: "Sess in Ready's whole violation query, read after both transactions end: it finds nothing, whichever PostgreSQL refused, each refusal is the rule's (23503), and of a race with no session standing or the publish's own, the later commit's"
 		},
 		kept: [],
 		kills: [

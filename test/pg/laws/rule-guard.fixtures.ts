@@ -681,22 +681,19 @@ export const raceGen: Gen<Race> = (s) => ({
 export type RaceFeature =
 	| "the publish refused beside a standing session"
 	| "the publish refused by its own later session"
-	| "a race refused by a serialization failure"
-
-/** The SQLSTATE of a serialization failure. */
-const serializationFailure = "40001"
+	| "the later commit refused by the earlier one's row"
 
 /**
  * One race on a fresh database of guardSchema's installation (Substrate.fresh guardTemplate), its tables empty: item 2
- * of package 1, and a standing session where the case has one, committed; then the publish and the learner's write on two sessions at SERIALIZABLE, each taking its
- * snapshot before either writes, each writing, then each committing, `first` first, a writer meeting the other's row lock
- * giving up at once. Whichever PostgreSQL refuses, by the rule at COMMIT (23503) or by a serialization failure (40001),
- * the state committed keeps Sess in Ready: its whole check, read after both end, finds nothing. The publish's guard reads
- * Sess at the written part's package and item as it stands at COMMIT, so a standing session or its own later one runs
- * the probe, which refuses the publish; where the learner's session is the other transaction's, uncommitted at the
- * publish's guard, the guard finds none and skips the probe, and the guard's read of Sess at that unit, which the
- * learner's insert writes into, and the learner's probe's read of Doc at that item, which the publish writes into, are
- * the two read-write dependencies PostgreSQL's SSI refuses one transaction of.
+ * of package 1, and a standing session where the case has one, committed; then the publish and the learner's write on
+ * two sessions at READ COMMITTED, as every transaction grizzle sends, each beginning before either writes, each
+ * writing, then each committing, `first` first, a writer meeting the other's row lock giving up at once. Every
+ * refusal is the rule's at COMMIT (23503), and the state committed keeps Sess in Ready: its whole check, read after
+ * both end, finds nothing. The publish's guard reads Sess at the written part's package and item as it
+ * stands at COMMIT, so a standing session or its own later one runs the probe, which refuses the publish. Where the
+ * learner's session is the other transaction's, the judge of whichever commits later reads the earlier one's row at
+ * its COMMIT, each statement of it reading what is committed when it starts: the publish's guard finds the learner's
+ * session and runs the probe, or the learner's probe finds the publish's part, and the later commit is refused.
  */
 export const runRace = (
 	installed: Installed,
@@ -778,8 +775,8 @@ export const runRace = (
 		)
 		const refusals = Arr.getSomes([endedP, endedL])
 		assert.ok(
-			Arr.every(refusals, (f) => f.code === "23503" || f.code === serializationFailure),
-			`${Formatter.format(race)}: each refusal is the rule's or a serialization failure: ${Formatter.format(Arr.map(refusals, (f) => f.code))}`
+			Arr.every(refusals, (f) => f.code === "23503"),
+			`${Formatter.format(race)}: each refusal is the rule's: ${Formatter.format(Arr.map(refusals, (f) => f.code))}`
 		)
 		if (race.standing && Option.isSome(endedP) && endedP.value.code === "23503") {
 			note("the publish refused beside a standing session")
@@ -787,7 +784,12 @@ export const runRace = (
 		if (race.own && Option.isSome(endedP) && endedP.value.code === "23503") {
 			note("the publish refused by its own later session")
 		}
-		if (!race.standing && !race.own && Arr.some(refusals, (f) => f.code === serializationFailure)) {
-			note("a race refused by a serialization failure")
+		if (!race.standing && !race.own) {
+			const later = race.first === "publish" ? endedL : endedP
+			assert.ok(
+				Option.isNone(race.first === "publish" ? endedP : endedL) && Option.isSome(later),
+				`${Formatter.format(race)}: the earlier commit stands and the later one is refused by its row`
+			)
+			note("the later commit refused by the earlier one's row")
 		}
 	})
