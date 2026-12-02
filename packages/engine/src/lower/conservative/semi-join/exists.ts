@@ -103,13 +103,14 @@ export const existenceTest = (
 			perRow.map((p) => ({ column: p.right, value: columnIn(left.map, p.left) }))
 		)
 		const right = cx.inSublink().source(node.right, placed.env)
+		const heading = cx.narrowing.heading(node.right)
 		return withLeading(
 			simpleSelect(
 				one,
 				[
 					cx.wrap(
-						headingRead(node.right.heading, right.map, right.item, conjunction(onOf(right.map))),
-						node.right.heading,
+						headingRead(heading, right.map, right.item, conjunction(onOf(right.map))),
+						heading,
 						{ kind: "node", node: node.id }
 					).item
 				],

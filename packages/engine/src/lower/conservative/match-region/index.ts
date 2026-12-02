@@ -348,24 +348,27 @@ const regionEvaluations = (
  */
 const lowerMatchRegion: NodeLowerer<"MatchRegion"> = (node, cx, env) => {
 	const parts = regionParts(node, cx, env, noRowSites)
-	return bindsEveryColumn(node)
+	return bindsEveryColumn(cx, node)
 		? wholeSelect(cx, node, parts.from, parts.targets, parts.conditions)
 		: select(cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)))
 }
 
 /**
- * Whether a region witnesses nothing: every column of each occurrence's source is bound to a variable of its heading or
- * fixed by a constant, so two distinct bindings of its sources' rows are two distinct bindings of its variables, and
- * over sets the region's bindings are a set with no deduplication (wholeSelect).
+ * Whether a region witnesses nothing: every column its statement reads of each occurrence's source (LowerContext
+ * narrowing) is bound to a variable of its heading or fixed by a constant, so two distinct bindings of its sources' rows
+ * are two distinct bindings of its variables, and over sets the region's bindings are a set with no deduplication
+ * (wholeSelect).
  */
-const bindsEveryColumn = (node: Region): boolean => {
+const bindsEveryColumn = (cx: LowerContext, node: Region): boolean => {
 	const heading = new Set(node.heading.map((c) => c.name))
 	return node.occurrences.every((o) =>
-		o.source.heading.every(
-			(c) =>
-				o.bindings.some((b) => b.column === c.name && heading.has(b.var.name)) ||
-				o.constants.some((k) => k.column === c.name)
-		)
+		cx.narrowing
+			.heading(o.source)
+			.every(
+				(c) =>
+					o.bindings.some((b) => b.column === c.name && heading.has(b.var.name)) ||
+					o.constants.some((k) => k.column === c.name)
+			)
 	)
 }
 

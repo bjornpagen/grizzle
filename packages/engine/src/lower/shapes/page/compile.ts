@@ -11,6 +11,7 @@ import { type CompileError, malformedDescription, reportedAt } from "#compiler/c
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
+import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LogicalQuery, PageFill, SizeFill } from "#compiler/ir/products.ts"
 import {
@@ -202,11 +203,13 @@ export interface PageCompileInput {
 	 */
 	readonly stated: StatedOrder
 	/**
-	 * The template's optimized lowering: the rewritten query, its duplicate-elimination placement, its CTE plan and its
-	 * key sets (lower/optimize/pipeline.ts OptimizedProgram).
+	 * The template's optimized lowering: the rewritten query, the narrowing of its sources the last prune left beside
+	 * it, its duplicate-elimination placement, its CTE plan and its key sets (lower/optimize/pipeline.ts
+	 * OptimizedProgram).
 	 */
 	readonly optimized: {
 		readonly query: LogicalQuery
+		readonly narrowing: Narrowing
 		readonly plan: DedupPlan
 		readonly cte: CtePlan
 		readonly keys: StatementKeys
@@ -316,6 +319,7 @@ const conservativeKit = <F extends PageFill>(
 	}
 	const cx = new LowerContext(
 		input.checked.dag,
+		unnarrowed,
 		options,
 		dispatchNode,
 		evaluatedAsItStands,
@@ -362,6 +366,7 @@ const optimizedKit = <F extends PageFill>(
 	const dispatching = optimizedDispatch(facts, state)
 	const cx = new LowerContext(
 		query.dag,
+		input.optimized.narrowing,
 		options,
 		dispatching.dispatch,
 		state.evaluationHolding,
@@ -546,7 +551,7 @@ const driverHeading = (driver: WindowDriver): Heading =>
  * D's, which the part's take reads (rows.ts drivenRows).
  */
 const driverRows = (cx: LowerContext, driver: WindowDriver, values: ColumnMap): Select => {
-	const base = cx.wrap(cx.lower(driver.base, emptyEnv), driver.base.heading, {
+	const base = cx.wrap(cx.lower(driver.base, emptyEnv), cx.narrowing.heading(driver.base), {
 		kind: "node",
 		node: driver.base.id
 	})

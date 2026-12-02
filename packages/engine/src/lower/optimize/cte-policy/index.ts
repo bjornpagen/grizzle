@@ -22,6 +22,7 @@ import {
 } from "#compiler/ir/dag.ts"
 import { exprClosure, readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -1873,10 +1874,12 @@ const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<string> =>
 /**
  * The policy's decision for every node of a DAG it computes as a CTE, in topological order: a node read more than
  * once, and, in a workload's read (`reads`), a node read once per row of another (readPerRow); and the evaluation of
- * each call whose evaluation's query holds one of them (CtePlan `evaluations`).
+ * each call whose evaluation's query holds one of them (CtePlan `evaluations`). Its sources are read through
+ * `narrowing` (ir/narrowing.ts Narrowing), so two copies are one where their statements print them alike.
  */
 const ctePlan = (
 	dag: ValidDag,
+	narrowing: Narrowing,
 	reads: CteSubject,
 	realization: (node: RelNode) => Realization,
 	rows: (node: RelNode) => string
@@ -1891,7 +1894,7 @@ const ctePlan = (
 	const perRow = reads === "query" ? readPerRow(d.order) : new Set<RelNode>()
 	const evaluations = evaluationsOf(d.order)
 	const holder = holderOf(d.order, evaluations, new Set(dag.roots), (node) => scopes.of(node).outer)
-	const classes = copyClasses(d, labels, scopes, feedback, realization, rows)
+	const classes = copyClasses(d, labels, narrowing, scopes, feedback, realization, rows)
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
 		const references = classes.references(node)
@@ -1985,12 +1988,13 @@ interface CopyClasses {
 const copyClasses = (
 	d: ReturnType<typeof analyzeDemand>,
 	labels: ReadonlyMap<NodeId, RelNode>,
+	narrowing: Narrowing,
 	scopes: Fold<RelNode, NodeScope>,
 	feedback: ReadonlySet<RelNode>,
 	realization: (node: RelNode) => Realization,
 	rows: (node: RelNode) => string
 ): CopyClasses => {
-	const outline = shareOutlines()
+	const outline = shareOutlines(narrowing)
 	const candidates = d.order.filter(
 		(node) =>
 			node.kind !== "Recursive" &&
@@ -2008,6 +2012,7 @@ const copyClasses = (
 	}
 	const keys = new ShareKeys(
 		() => labels,
+		narrowing,
 		maxStringLength,
 		(n) => scopes.of(n).outer.size === 0 && !feedback.has(n),
 		new DagTemplates("derivation")
@@ -2043,27 +2048,30 @@ const copyClasses = (
 const behindItsBoundary = (): Realization => "distinct"
 const everyRowsASet = (): string => "set"
 
-/** Each DAG's classes' first nodes behind their set boundaries (copyClassesOf), for as long as the DAG lives. */
-const firstsOf = new WeakMap<ValidDag, (node: RelNode) => RelNode>()
+/** Each DAG's classes' first nodes behind their set boundaries by its narrowing (copyClassesOf), while both live. */
+const firstsOf = new WeakMap<Narrowing, WeakMap<ValidDag, (node: RelNode) => RelNode>>()
 
 /**
- * Each node's class of copies' first node (copyClasses, rule 3d), over `dag` whole, every node standing behind its set
- * boundary, so every copy of a share key delivers its one set: the classes a lowering that shares no node by the policy
- * reads (lower/conservative dispatch), so a copy is one shared node under one definition of the classes wherever a
- * statement is printed.
+ * Each node's class of copies' first node (copyClasses, rule 3d), over `dag` whole, its sources read through `narrowing`
+ * (ir/narrowing.ts Narrowing), every node standing behind its set boundary, so every copy of a share key delivers its
+ * one set: the classes a lowering that shares no node by the policy reads (lower/conservative dispatch), so a copy is
+ * one shared node under one definition of the classes wherever a statement is printed.
  */
-export const copyClassesOf = (dag: ValidDag): ((node: RelNode) => RelNode) =>
-	firstsOf.getOrInsertComputed(dag, () => {
-		const d = analyzeDemand(dag, noPins)
-		return copyClasses(
-			d,
-			nodesByLabel(dag),
-			nodeScopes(),
-			feedbackReadsOf(nodeGraph, d.order),
-			behindItsBoundary,
-			everyRowsASet
-		).first
-	})
+export const copyClassesOf = (dag: ValidDag, narrowing: Narrowing): ((node: RelNode) => RelNode) =>
+	firstsOf
+		.getOrInsertComputed(narrowing, () => new WeakMap())
+		.getOrInsertComputed(dag, () => {
+			const d = analyzeDemand(dag, noPins)
+			return copyClasses(
+				d,
+				nodesByLabel(dag),
+				narrowing,
+				nodeScopes(),
+				feedbackReadsOf(nodeGraph, d.order),
+				behindItsBoundary,
+				everyRowsASet
+			).first
+		})
 
 const cteRule = (strategy: Exclude<CteStrategy, "inline">): CertificateRule => `cte.${strategy}`
 
@@ -2378,17 +2386,19 @@ const holderOf = (
  *
  * NOT MATERIALIZED never erases a DISTINCT, aggregate or other semantic boundary, and MATERIALIZED blocks parent
  * restrictions from entering the stage. Distinct imports with different parameter bindings are different nodes, so they are never shared.
- * CTE rows belong to one execution and are never a result cache.
+ * CTE rows belong to one execution and are never a result cache. The DAG's sources are read through `narrowing`
+ * (ir/narrowing.ts Narrowing), the headings its statements print of them.
  */
 export const ctePolicyPass = (
 	reads: CteSubject,
+	narrowing: Narrowing,
 	realization: (node: RelNode) => Realization,
 	rows: (node: RelNode) => string
 ): Pass<LogicalQuery, CtePlannedQuery> => ({
 	name: "ctePolicy",
 	run: (query, ctx) =>
 		catchRefusal(() => {
-			const { decided, evaluations } = ctePlan(query.dag, reads, realization, rows)
+			const { decided, evaluations } = ctePlan(query.dag, narrowing, reads, realization, rows)
 			const decisions: Record<NodeId, CteDecision> = {}
 			for (const { node, decision } of decided) {
 				decisions[node.id] = decision
@@ -2404,7 +2414,7 @@ export const ctePolicyPass = (
 							[decision.node],
 							[decision.node],
 							[decision.node],
-							node.heading.map((c) => c.name)
+							narrowing.heading(node).map((c) => c.name)
 						)
 					)
 				)

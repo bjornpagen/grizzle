@@ -13,6 +13,7 @@ import {
 import { builtExpr, type LiveArgs, mapArgs, type ScalarExpr, sameArgs } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import type { ViewRead } from "#compiler/ir/keys.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	conservativeMeta,
@@ -192,7 +193,7 @@ export const noForms: CanonicalForms = Object.freeze({
  * (ir/dag.ts CanonicalDigests), held by it alone, so they go with the walk that reads them and no served DAG holds them.
  */
 const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefined) => {
-	const shapes = nodeShapes()
+	const shapes = nodeShapes(unnarrowed)
 	const scopes = nodeScopes()
 	const forms = new CanonicalDigests()
 	return (node) => {

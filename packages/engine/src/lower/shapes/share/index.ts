@@ -3,6 +3,7 @@ import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { DagDigests, type DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
 
 /**
@@ -26,15 +27,16 @@ import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
  *   is a form R25 permits, never one it requires. A page and a `get` are separate calls, which no program sees
  *   together, and the fixed rule selects sharing, so no window count is built.
  *
- * The share key of the sub-query rooted at `node`, a node of `dag`, whose enclosing nodes it may read, every template
- * read from `templates`.
+ * The share key of the sub-query rooted at `node`, a node of `dag`, whose enclosing nodes it may read, each source read
+ * as its statement reads it (`narrowing`), every template read from `templates`.
  */
 export const shareKey = (
 	dag: RelDag,
+	narrowing: Narrowing,
 	node: RelNode,
 	templates: DagTemplates
 ): Result.Result<string, CompileError> =>
-	new DagDigests(() => nodesByLabel(dag), maxStringLength, templates).digest(
+	new DagDigests(() => nodesByLabel(dag), narrowing, maxStringLength, templates).digest(
 		[node],
 		"share",
 		"followed"

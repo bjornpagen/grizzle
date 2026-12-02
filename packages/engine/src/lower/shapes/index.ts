@@ -559,8 +559,9 @@ export const withBoundary = (cx: LowerContext, node: RelNode, query: OperandSele
 	if ((exactBody(query.body) || query.with?.recursive === true) && isSetQuery(query)) {
 		return query
 	}
-	const source = cx.wrap(query, node.heading, { kind: "node", node: node.id })
-	return select(cx.setOf(node, headingTargets(node.heading, source.map), [source.item], undefined))
+	const heading = cx.narrowing.heading(node)
+	const source = cx.wrap(query, heading, { kind: "node", node: node.id })
+	return select(cx.setOf(node, headingTargets(heading, source.map), [source.item], undefined))
 }
 
 /**
@@ -1417,7 +1418,7 @@ export class OptimizedDelivery<
 
 	/** The share key of `child` within the delivery's DAG; a DAG it cannot key is refused. */
 	#shareKey(child: RelNode): string {
-		return unwrap(shareKey(this.cx.dag, child, this.cx.templates))
+		return unwrap(shareKey(this.cx.dag, this.cx.narrowing, child, this.cx.templates))
 	}
 
 	/**

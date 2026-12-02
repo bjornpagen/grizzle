@@ -10,28 +10,29 @@ import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts
 import { type TheoryViolations, theoryViolations } from "#compiler/laws/model/violations.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { type ConservativeInput, conservativeInput } from "#compiler/lower/conservative/types.ts"
-import { sourcePrunePass } from "#compiler/lower/optimize/prune/index.ts"
+import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
 import type { EveryRowCheck } from "#compiler/physical/ddl/rules.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { nameKey, type Select, type StoredColumnKey, storedColumnKey } from "#compiler/sql/ast.ts"
 
 /**
- * The violation query of one law, its Forbid node `violation`, as it reads its relations: its own DAG pruned by the prune
- * that narrows the sources too (lower/optimize/prune sourcePrunePass), so it reads of each stored relation the columns
- * it binds and the relation's primary key, and a column it does not read, dropped or renamed, leaves its reads, and so
- * its check's identity, as they were. Each law's is pruned alone: one law's reads never widen another's.
+ * The violation query of one law, its Forbid node `violation`, as it reads its relations: its own DAG pruned by the last
+ * prune, which narrows the sources too, beside the DAG (lower/optimize/prune lastPrune), so it reads of each stored
+ * relation the columns it binds and the relation's primary key, and a column it does not read, dropped or renamed,
+ * leaves its reads, and so its check's identity, as they were. Each law's is pruned alone: one law's reads never widen
+ * another's.
  */
 const readsOf = (installation: Installation, violation: RelNode): ConservativeInput => {
 	const pruned = unwrap(
-		sourcePrunePass.run(
-			{ dag: rooted([violation]), params: [] },
+		lastPrune(
+			{ query: { dag: rooted([violation]), params: [] }, held: undefined },
 			makePassContext({
 				evidenceContext: "transaction",
 				catalog: evidenceCatalog({ laws: installation.laws, views: noViewEvidence })
 			})
 		)
 	)
-	return conservativeInput(pruned)
+	return { ...conservativeInput(pruned.query), narrowing: pruned.narrowing }
 }
 
 /**
@@ -83,9 +84,9 @@ export interface MigrationCheck {
 
 /**
  * The stored columns a law's violation DAG `reads` reads, each as `installation` installs it: of each stored relation
- * a Base of it reads, the columns of its heading, which the source prune narrowed to those the law binds and the
- * relation's primary key (readsOf). A derived relation is read by its definition, never its view, and a closed relation
- * by its facts, so these are every stored value the law's verdict depends on.
+ * a Base of it reads, the columns of its heading as its statement reads it, which the last prune narrowed to those the
+ * law binds and the relation's primary key (readsOf). A derived relation is read by its definition, never its view,
+ * and a closed relation by its facts, so these are every stored value the law's verdict depends on.
  */
 const storedColumnsRead = (
 	installation: Installation,
@@ -97,9 +98,11 @@ const storedColumnsRead = (
 				return []
 			}
 			const table = nameKey(installation.names.relation(node.relation))
-			return node.heading.map((column) =>
-				storedColumnKey(table, installation.names.column(node.relation, column.name))
-			)
+			return reads.narrowing
+				.heading(node)
+				.map((column) =>
+					storedColumnKey(table, installation.names.column(node.relation, column.name))
+				)
 		})
 	)
 
@@ -122,7 +125,9 @@ const readsAndIdentity = (
 		defect(`the violation queries hold the law ${law} of the theory`)
 	}
 	const reads = readsOf(installation, violation)
-	const identity = unwrap(meaningDigestWithin(reads.dag, [reads.root], "law-check", stated))
+	const identity = unwrap(
+		meaningDigestWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)
+	)
 	return { reads, columns: storedColumnsRead(installation, reads), digest: identity }
 }
 

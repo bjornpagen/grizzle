@@ -14,6 +14,7 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	type DagTable,
 	exprsOf,
@@ -104,6 +105,6 @@ export const toTable = (dag: RelDag): Result.Result<DagTable, CompileError> =>
 		return { roots: Arr.map(dag.roots, (root) => root.id), nodes, exprs }
 	})
 
-/** The normal form of a whole DAG (ir/dag.ts normalizeWithin from its own roots). */
+/** The normal form of a whole DAG (ir/dag.ts normalizeWithin from its own roots), its sources read as they stand. */
 export const normalizeDag = (dag: RelDag): Result.Result<DagTable, CompileError> =>
-	normalizeWithin(dag, dag.roots)
+	normalizeWithin(dag, unnarrowed, dag.roots)

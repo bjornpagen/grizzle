@@ -20,6 +20,7 @@ import { maxStringLength } from "#compiler/core/canonical.ts"
 import { DagDigests, DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { exprsOf } from "#compiler/ir/rel.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
@@ -43,7 +44,12 @@ export const everySubQuerysDigestFromItsDAGsTemplatesIsItsNormalFormsTablesDiges
 		check: (_, c: Case<DigestFeature>) => (k) =>
 			Effect.sync(() => {
 				const templates = new DagTemplates("derivation")
-				const digests = new DagDigests(() => nodesByLabel(k.dag), maxStringLength, templates)
+				const digests = new DagDigests(
+					() => nodesByLabel(k.dag),
+					unnarrowed,
+					maxStringLength,
+					templates
+				)
 				const nodes = topoOrder(k.dag)
 				for (const node of nodes) {
 					assert.equal(
@@ -111,6 +117,7 @@ export const aKeyWhoseTablesTextPassesItsLimitIsRefusedItsLengthStatedAsATrueLow
 				const atLeast = (limit: number): number => {
 					const under = new DagDigests(
 						() => nodesByLabel(k.dag),
+						unnarrowed,
 						limit,
 						new DagTemplates("derivation")
 					).digest(roots, "bound", k.outer)
@@ -137,11 +144,12 @@ export const aKeyWhoseTablesTextPassesItsLimitIsRefusedItsLengthStatedAsATrueLow
 				)
 				c.note("refused")
 				succeeded(
-					new DagDigests(() => nodesByLabel(k.dag), length, new DagTemplates("derivation")).digest(
-						roots,
-						"bound",
-						k.outer
-					)
+					new DagDigests(
+						() => nodesByLabel(k.dag),
+						unnarrowed,
+						length,
+						new DagTemplates("derivation")
+					).digest(roots, "bound", k.outer)
 				)
 				c.note("at its limit")
 			}),

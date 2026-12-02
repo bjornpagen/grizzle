@@ -30,6 +30,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { sameScalarType, type ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
@@ -100,7 +101,10 @@ export const theKindTableLowersEveryNodeOfTheEveryKindFixtureAuditedUnlessItRead
 				([[key, root], subject]) =>
 					Effect.sync(() => {
 						const expected = kindOutcome(readsOf(root), subject)
-						const r = lowerConservative({ dag, root }, optionsFor(params, subject))
+						const r = lowerConservative(
+							{ dag, narrowing: unnarrowed, root },
+							optionsFor(params, subject)
+						)
 						c.note(`${expected} ${subject}`)
 						if (expected !== "lowered") {
 							refused(r, expected, key)

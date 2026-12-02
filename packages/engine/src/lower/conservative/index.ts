@@ -48,6 +48,7 @@ export const lowerConservative = (
 	catchRefusal(() => {
 		const cx = new LowerContext(
 			input.dag,
+			input.narrowing,
 			options,
 			dispatchNode,
 			evaluatedAsItStands,

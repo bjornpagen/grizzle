@@ -12,6 +12,7 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	carriesNothing,
 	emptyEnv,
@@ -63,6 +64,7 @@ export const theFormARecursionLowersToPackagesEngineSrcLowerShapesRecursionIndex
 				})
 				const cx = new LowerContext(
 					q.dag,
+					unnarrowed,
 					{
 						names,
 						params: q.params,

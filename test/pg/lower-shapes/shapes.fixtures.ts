@@ -8,6 +8,7 @@ import { resultTextCasts } from "#compiler/codec/scalar.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { codecOf, codeOf } from "#compiler/ir/codes.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { Heading, HeadingColumn, RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import { baseOf, rosterOf } from "#compiler/ir/scalar.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
@@ -226,7 +227,7 @@ export const conservative = (
 	query: { readonly dag: ValidDag; readonly root: RelNode },
 	schema: string
 ) => {
-	const r = lowerConservative(query, testOptions(schema))
+	const r = lowerConservative({ ...query, narrowing: unnarrowed }, testOptions(schema))
 	if (!r.ok) {
 		throw new Error(r.error.message)
 	}

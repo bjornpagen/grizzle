@@ -3,6 +3,7 @@ import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { FilledRows, LogicalQuery, PageFill, ParamDecl } from "#compiler/ir/products.ts"
 import type {
@@ -233,18 +234,21 @@ export interface ConservativeOptions {
 }
 
 /**
- * The DAG the conservative lowering reads and the root whose result it delivers: a query's root, or one read-back of a
- * write's DAG, which roots every read-back beside its sources.
+ * The DAG the conservative lowering reads, the headings it reads of its sources and the root whose result it delivers:
+ * a query's root, or one read-back of a write's DAG, which roots every read-back beside its sources.
  */
 export interface ConservativeInput {
 	/** Valid by construction, so every column reference it holds names a node in scope. */
 	readonly dag: ValidDag
+	/** The headings its statements read of the sources a prune narrowed beside the DAG (ir/narrowing.ts Narrowing). */
+	readonly narrowing: Narrowing
 	readonly root: RelNode
 }
 
-/** The conservative input of a query: its DAG, delivering its root. */
+/** The conservative input of a query: its DAG, each source read whole (ir/narrowing.ts unnarrowed), and its root. */
 export const conservativeInput = (query: Pick<LogicalQuery, "dag">): ConservativeInput => ({
 	dag: query.dag,
+	narrowing: unnarrowed,
 	root: query.dag.roots[0]
 })
 

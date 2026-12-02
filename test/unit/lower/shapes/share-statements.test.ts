@@ -27,6 +27,7 @@ import { agree, exact, set, structuralHash } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import {
 	type CarriedShare,
@@ -64,7 +65,7 @@ export const subQueriesCarriedAcrossAStratumsStatementsCarryPickOnceEveryCopyThr
 		check: (_, c: Case<"carried" | "inline">) => (statements) =>
 			Effect.sync(() => {
 				const p = program(statements)
-				const index = new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
 				const shares = succeeded(planStatementShares(index, p.roots, noneHeld, { kind: "never" }))
 				if (statements < 2) {
 					assert.deepEqual(shares, [])
@@ -113,7 +114,12 @@ export const subQueriesRepeatedInsideOneStatementComputeAnUnboundedSubQueryAClos
 			([subject, reads]) =>
 				Effect.gen(function* () {
 					const { built, copies } = repeated(subject, reads)
-					const index = new ShareIndex(built.dag, new DagTemplates("derivation"), placedPlain)
+					const index = new ShareIndex(
+						built.dag,
+						unnarrowed,
+						new DagTemplates("derivation"),
+						placedPlain
+					)
 					const ctes = statementCtes(index, built.dag.roots[0], () => false)
 					const expected =
 						reads > 1 ? [present(index.cteKey(present(copies[0], "a copy")), "its key")] : []
@@ -248,7 +254,7 @@ export const twoCallsOfAVolatileFunctionAreNeverOneCarrierOrOneCteWhereOneCallRe
 					const p = drawnCalls(volatility, twice)
 					const shares = succeeded(
 						planStatementShares(
-							new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+							new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 							p.roots,
 							noneHeld,
 							{
@@ -257,7 +263,7 @@ export const twoCallsOfAVolatileFunctionAreNeverOneCarrierOrOneCteWhereOneCallRe
 						)
 					)
 					const ctes = statementCtes(
-						new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 						p.root,
 						() => false
 					)
@@ -432,11 +438,21 @@ export const theCarriedSharesPlanningReadsAStatementAgainOnlyInARoundWhoseKeyItR
 			(reads) =>
 				Effect.sync(() => {
 					const p = chained(reads)
-					const counting = new CountingIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+					const counting = new CountingIndex(
+						p.dag,
+						unnarrowed,
+						new DagTemplates("derivation"),
+						placedPlain
+					)
 					const shares = succeeded(
 						planStatementShares(counting, p.roots, noneHeld, { kind: "never" })
 					)
-					const reference = new CountingIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+					const reference = new CountingIndex(
+						p.dag,
+						unnarrowed,
+						new DagTemplates("derivation"),
+						placedPlain
+					)
 					const byRounds = plannedByRounds(reference, p.roots)
 					const view = (all: ReadonlyArray<CarriedShare>) =>
 						Arr.map(all, (s) => ({

@@ -7,6 +7,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { floatLiteral } from "#compiler/ir/carriers.ts"
 import type { Certificate, CertificateRule } from "#compiler/ir/certificate.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import {
@@ -250,6 +251,7 @@ export const catalogLowering = (
 							new ConservativeDelivery(
 								new LowerContext(
 									rewritten.dag,
+									unnarrowed,
 									{
 										names,
 										params: genParamDecls(c.query),

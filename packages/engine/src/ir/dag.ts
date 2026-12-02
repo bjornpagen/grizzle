@@ -55,6 +55,7 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
+import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	type Cell,
 	closedCell,
@@ -899,12 +900,14 @@ export class LabelSupply {
  * node); parameter ids are declared names and are kept. A name a node holds (a column reference's node, a SelfRef's
  * Recursive, a premise's node) that the walk has not met yet is read through `context`'s labels (nodesByLabel, built
  * when first needed), so a sub-query's digest numbers the enclosing nodes it reads; a name `context` does not hold is
- * MalformedDescription. Each expression's dependencies are renamed with it.
+ * MalformedDescription. Each expression's dependencies are renamed with it, and each source a prune narrowed beside the
+ * DAG is read as its statement reads it (`narrowing`, ir/narrowing.ts Narrowing node).
  */
 export const normalizeWithin = (
 	context: RelDag,
+	narrowing: Narrowing,
 	roots: Roots
-): Result.Result<DagTable, CompileError> => normalizeReach(context, roots, "followed")
+): Result.Result<DagTable, CompileError> => normalizeReach(context, narrowing, roots, "followed")
 
 /**
  * normalizeWithin, every name of a node outside the roots' reach read as `outer` says (ir/dag-digest.ts
@@ -913,6 +916,7 @@ export const normalizeWithin = (
  */
 export const normalizeReach = (
 	context: RelDag,
+	narrowing: Narrowing,
 	roots: Roots,
 	outer: TableOuterNames
 ): Result.Result<DagTable, CompileError> =>
@@ -943,7 +947,7 @@ export const normalizeReach = (
 		const tableRoots = numberReach(numbering, roots, (met) => {
 			if (met.kind === "node") {
 				const id = numbering.nodes.name(met.node.id)
-				const entry = drive(mapNode<LiveRefs, TableRefs>(met.node, named), (node) =>
+				const entry = drive(mapNode<LiveRefs, TableRefs>(narrowing.node(met.node), named), (node) =>
 					numbering.nodes.nameOf(numbering.edge(node))
 				)
 				nodes[id] = { ...entry, id }
@@ -994,7 +998,12 @@ export class CanonicalDigests {
 	readonly #scopes = nodeScopes()
 	/** Every node walked, by its label, which a form's names read (DagDigests labels): the labels of one label space. */
 	readonly #labels = new Map<NodeId, RelNode>()
-	readonly #digests = new DagDigests(() => this.#labels, maxStringLength, new DagTemplates("rows"))
+	readonly #digests = new DagDigests(
+		() => this.#labels,
+		unnarrowed,
+		maxStringLength,
+		new DagTemplates("rows")
+	)
 	/** Each closed node's form, every node below it walked. */
 	readonly #forms = new Map<RelNode, Result.Result<DagDigest, CompileError>>()
 	readonly #walked = new Set<RelNode>()
@@ -1039,18 +1048,20 @@ export class CanonicalDigests {
 }
 
 /**
- * Each node's shape, a fold over the DAG: SHA-256 of its kind, its heading's columns and their types, and, per input
- * edge in order, that input's shape. A shape is a function of exactly what a node's share or evaluation key encodes
- * (ir/dag-digest.ts DagDigests): two nodes whose normalized reaches are one are of one kind and heading, their
- * edges in one order to inputs whose reaches are one, so equal keys have equal shapes, and a node whose shape no other
- * node has has a key no other node has, which no comparison need digest (lower/shapes/share/statements.ts ShareIndex,
- * lower/conservative/call/index.ts EvaluationKeys). The converse fails, a shape reading no expression, label or
- * claim, and two nodes of one shape are told apart by their keys alone. Each node's shape is computed once, from its
- * inputs': linear in the DAG, where a key normalizes and encodes the whole reach of its node.
+ * Each node's shape, a fold over the DAG: SHA-256 of its kind, its heading's columns and their types, a source's those
+ * its statement reads of it (`narrowing`), and, per input edge in order, that input's shape. A shape is a function of
+ * exactly what a node's share or evaluation key encodes (ir/dag-digest.ts DagDigests): two nodes whose normalized
+ * reaches are one are of one kind and heading, their edges in one order to inputs whose reaches are one, so equal keys
+ * have equal shapes, and a node whose shape no other node has has a key no other node has, which no comparison need
+ * digest (lower/shapes/share/statements.ts ShareIndex, lower/conservative/call/index.ts EvaluationKeys). The converse
+ * fails, a shape reading no expression, label or claim, and two nodes of one shape are told apart by their keys alone.
+ * Each node's shape is computed once, from its inputs': linear in the DAG, where a key normalizes and encodes the whole
+ * reach of its node.
  */
-export const nodeShapes = (): Fold<RelNode, string> =>
+export const nodeShapes = (narrowing: Narrowing): Fold<RelNode, string> =>
 	new Fold<RelNode, string>(function* (node) {
-		let text = `${node.kind}\u0000${node.heading.map((c) => `${c.name}:${typeLabel(c.type)}`).join(",")}`
+		const heading = narrowing.heading(node)
+		let text = `${node.kind}\u0000${heading.map((c) => `${c.name}:${typeLabel(c.type)}`).join(",")}`
 		for (const input of edgesOf(node)) {
 			const shape: string = yield input
 			text += `\u0000${shape}`
@@ -1058,14 +1069,17 @@ export const nodeShapes = (): Fold<RelNode, string> =>
 		return sha256Hex(wellFormed(text))
 	})
 
-/** The digest of a whole DAG (normalizeWithin), every template read from `templates`. */
+/**
+ * The digest of a whole DAG (normalizeWithin) no prune narrowed, its sources read as they stand (ir/narrowing.ts
+ * unnarrowed), every template read from `templates`.
+ */
 export const dagDigest = (
 	dag: RelDag,
 	domain: string,
 	templates: DagTemplates
 ): Result.Result<DagDigest, CompileError> =>
 	Result.map(
-		new DagDigests(() => nodesByLabel(dag), maxStringLength, templates).digest(
+		new DagDigests(() => nodesByLabel(dag), unnarrowed, maxStringLength, templates).digest(
 			dag.roots,
 			domain,
 			"followed"
@@ -1233,18 +1247,19 @@ const rowsFields = (node: TableNode): object => {
 }
 
 /**
- * The digest of what the DAG `roots` reach within `context` asks of the rows it reads (statedForm), the closed facts its
- * closed reads read among them, each read once for the caller (`stated`), allocation, source locations and derived
- * metadata excluded: one query's whatever lowers, rewrites or analyzes it, the identity of a law's check
- * (deploy/snapshot/violation.ts checkOf).
+ * The digest of what the DAG `roots` reach within `context` asks of the rows it reads (statedForm), each source as its
+ * statement reads it (`narrowing`), the closed facts its closed reads read among them, each read once for the caller
+ * (`stated`), allocation, source locations and derived metadata excluded: one query's whatever lowers, rewrites or
+ * analyzes it, the identity of a law's check (deploy/snapshot/violation.ts checkOf).
  */
 export const meaningDigestWithin = (
 	context: RelDag,
+	narrowing: Narrowing,
 	roots: Roots,
 	domain: string,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
-	statedDigestWithin(context, roots, domain, stated, digestedFields)
+	statedDigestWithin(context, narrowing, roots, domain, stated, digestedFields)
 
 /**
  * The digest of the rows the DAG `roots` reach within `context` yields (meaningDigestWithin, every scan's keys erased,
@@ -1254,11 +1269,12 @@ export const meaningDigestWithin = (
  */
 export const rowsDigestWithin = (
 	context: RelDag,
+	narrowing: Narrowing,
 	roots: Roots,
 	domain: string,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
-	statedDigestWithin(context, roots, domain, stated, rowsFields)
+	statedDigestWithin(context, narrowing, roots, domain, stated, rowsFields)
 
 /**
  * The digest of what the DAG `roots` reach within `context` states (statedForm), each node read by `fields`, under
@@ -1266,12 +1282,13 @@ export const rowsDigestWithin = (
  */
 const statedDigestWithin = (
 	context: RelDag,
+	narrowing: Narrowing,
 	roots: Roots,
 	domain: string,
 	stated: StatedFacts,
 	fields: (node: TableNode) => object
 ): Result.Result<DagDigest, CompileError> =>
-	Result.flatMap(normalizeWithin(context, roots), (normal) =>
+	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) =>
 		Result.map(
 			digestCarrying(domain, statedForm(normal, fields, stated), withoutSourceLocs, stated.texts),
 			DagDigest

@@ -9,6 +9,7 @@ import {
 import type { FixedFacts, Realization } from "#compiler/analysis/physical/props.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { Certificate } from "#compiler/ir/certificate.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { RelDag, RelNode, ValidDag } from "#compiler/ir/rel.ts"
 import {
 	carriesNothing,
@@ -225,7 +226,14 @@ export const context = (
 	facts: ShapeFacts,
 	options: ConservativeOptions
 ): LowerContext =>
-	new LowerContext(dag, options, shapeDispatch(facts), evaluatedAsItStands, carriesNothing)
+	new LowerContext(
+		dag,
+		unnarrowed,
+		options,
+		shapeDispatch(facts),
+		evaluatedAsItStands,
+		carriesNothing
+	)
 
 /** A whole program delivered by the conservative scheduler over the shape dispatch. */
 export const shapedProgram = (
@@ -235,6 +243,7 @@ export const shapedProgram = (
 ): ConservativeProgram => {
 	const cx = new LowerContext(
 		query.dag,
+		unnarrowed,
 		options,
 		shapeDispatch(facts),
 		evaluatedAsItStands,

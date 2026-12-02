@@ -15,6 +15,7 @@ import { Array as Arr, Option, Order, Ordering, pipe, String as Str } from "effe
 import { type Direction, directions } from "#compiler/core/order.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { conservativeMeta, type NodeOf, type RelDag } from "#compiler/ir/rel.ts"
 import { LowerContext } from "#compiler/lower/conservative/context.ts"
@@ -81,6 +82,7 @@ export const optimized = (built: LogicalQuery): number => {
 	const dispatching = optimizedDispatch(facts, state)
 	const cx = new LowerContext(
 		built.dag,
+		unnarrowed,
 		testOptions("Ledger"),
 		dispatching.dispatch,
 		state.evaluationHolding,

@@ -18,15 +18,15 @@ import { carrierReading } from "#compiler/sql/carriers.ts"
  *   SELECT DISTINCT r12.c4, r12.c5 FROM r9 AS r12
  *
  * A delta is the write program's: the write compiler hands the lowering the relation that holds it, each field of the
- * delta's heading with its column (DeltaRelation), and the node reads the column of each field it delivers, every field
- * of its relation's heading as the checker builds it or those pruning leaves it (lower/optimize/prune). A read-back
- * that rides the statement making its delta reads a CTE of it over the rows its RETURNING returns; one after the last
- * stratum reads the carrier that statement filled from them, as every carrier is read; the conservative
- * realization's, computed by comparing the states before and after the change, is a carrier too. A side of a delta
- * no statement makes is the empty relation, as an empty closed relation lowers. A rule probe over its region reads its
- * relation's side: a CTE named by the session's delta, each read of which the judge reads through the reader of its
- * selection (physical/ddl/deltas.ts headed), or the relation's own table in its check over every row
- * (physical/ddl/rules.ts everyRow).
+ * delta's heading with its column (DeltaRelation), and the node reads the column of each field its statement reads of
+ * it, every field of its relation's heading as the checker builds it or those the last prune narrows it to beside the
+ * DAG (LowerContext narrowing, lower/optimize/prune lastPrune). A read-back that rides the statement making its delta
+ * reads a CTE of it over the rows its RETURNING returns; one after the last stratum reads the carrier that statement
+ * filled from them, as every carrier is read; the conservative realization's, computed by comparing the states before
+ * and after the change, is a carrier too. A side of a delta no statement makes is the empty relation, as an empty
+ * closed relation lowers. A rule probe over its region reads its relation's side: a CTE named by the session's delta,
+ * each read of which the judge reads through the reader of its selection (physical/ddl/deltas.ts headed), or the
+ * relation's own table in its check over every row (physical/ddl/rules.ts everyRow).
  * Anywhere else there is no delta, and the node is UnsupportedOperation.
  */
 const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
@@ -43,15 +43,16 @@ const lowerDelta: NodeLowerer<"Delta"> = (node, cx) => {
 			`delta.${node.side}(${node.relation}) outside a write program that supplies its delta relation`
 		)
 	}
+	const heading = cx.narrowing.heading(node)
 	if (source.kind === "empty") {
-		return emptyRelation(cx, node.heading, node.id)
+		return emptyRelation(cx, heading, node.id)
 	}
 	const alias = cx.relationAlias({ kind: "node", node: node.id })
 	const columnOf = (field: string): string =>
 		source.columns.find((c) => c.field === field)?.column ??
 		refuseStep("MalformedDescription", at, `a delta relation that holds the field ${field}`)
-	const targets = isNonEmpty(node.heading)
-		? mapNonEmpty(node.heading, (c) => target(col(alias, columnOf(c.name))))
+	const targets = isNonEmpty(heading)
+		? mapNonEmpty(heading, (c) => target(col(alias, columnOf(c.name))))
 		: unitTargets
 	const from: FromSource = deltaFrom(source, alias)
 	return distinctSelect(targets, [from], [])

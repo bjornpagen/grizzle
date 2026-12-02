@@ -7,6 +7,7 @@ import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import { maxStringLength, unwrap } from "#compiler/core/canonical.ts"
 import { DagDigests, DagTemplates, type OuterRead } from "#compiler/ir/dag-digest.ts"
 import { nodesByLabel } from "#compiler/ir/dag.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import { edgesOf, inputsOf, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { equalityIsIdentity } from "#compiler/ir/scalar.ts"
 import {
@@ -96,17 +97,23 @@ interface CopyCandidate {
 }
 
 /**
- * Each node's shape, numbered by first occurrence: its kind, its heading's column names and its data edges' shapes in
- * structural order (rel.ts edgesOf), each node's read once for the whole statement. A node's form (ir/dag-digest.ts
- * positional) holds its kind and its heading and names each data edge by its place, and two forms are one only where
- * every node of one reach is a node of the other's of one form, so two copies whose forms are one have one shape. A
- * candidate whose shape no other candidate holds is a class of one, which no plan takes, so its form, whose cost is its
- * whole reach, is never written: only candidates that share a shape write theirs, and the shapes cost one read of each
- * node, so a statement whose correlated sub-queries nest, no two alike, writes no form at all.
+ * Each node's shape, numbered by first occurrence: its kind, its heading's column names as the statement reads them (a
+ * narrowed source's, ir/narrowing.ts Narrowing) and its data edges' shapes in structural order (rel.ts edgesOf), each
+ * node's read once for the whole statement. A node's form (ir/dag-digest.ts positional) holds its kind and that heading
+ * and names each data edge by its place, and two forms are one only where every node of one reach is a node of the
+ * other's of one form, so two copies whose forms are one have one shape. A candidate whose shape no other candidate
+ * holds is a class of one, which no plan takes, so its form, whose cost is its whole reach, is never written: only
+ * candidates that share a shape write theirs, and the shapes cost one read of each node, so a statement whose
+ * correlated sub-queries nest, no two alike, writes no form at all.
  */
 class Shapes {
+	readonly #narrowing: Narrowing
 	readonly #numbers = new Map<string, number>()
 	readonly #of = new Map<RelNode, number>()
+
+	constructor(narrowing: Narrowing) {
+		this.#narrowing = narrowing
+	}
 
 	/** The shape of `root`, each node under it numbered on its first read, children before the node that reads them. */
 	of(root: RelNode): number {
@@ -125,7 +132,7 @@ class Shapes {
 			pending.pop()
 			const key = [
 				at.kind,
-				...at.heading.map((c) => c.name),
+				...this.#narrowing.heading(at).map((c) => c.name),
 				...edges.map((e) => this.#of.get(e))
 			].join("\u0000")
 			this.#of.set(
@@ -183,20 +190,20 @@ const drivenBy = (
 }
 
 /**
- * The copies a statement over `dag` computes beside their drivers (the module header): each node, in `order`, read once
- * where it stands (no CTE policy decision), correlated, of one column at least, more than a scan of one source, off
- * every recursion's feedback, read laterally by no expression and holding no node a holder outside it holds, whose
- * every outer column is an exact key read off one row of one driver, a node `once` holds or the statement's values
- * restrict, through steps, filters and projections; grouped by their positional forms, their realizations and the
- * rows they deliver as realized (`facts`), their drivers' forms, realizations and rows and the driver's column each
- * place reads, each class of two
- * sites at least; classes highest first, none with a site under a site of a class taken before it, which that class's
- * one evaluation reads once. A node of no column is an existence test's right side, which its test reads where it
- * stands, per left row through the index its join columns request (lower/optimize/cte-policy rightPerLeftRow), and
- * carries nothing.
+ * The copies a statement over `dag`, its sources read through `narrowing` (ir/narrowing.ts Narrowing), computes beside
+ * their drivers (the module header): each node, in `order`, read once where it stands (no CTE policy decision),
+ * correlated, of one column at least, more than a scan of one source, off every recursion's feedback, read laterally by
+ * no expression and holding no node a holder outside it holds, whose every outer column is an exact key read off one
+ * row of one driver, a node `once` holds or the statement's values restrict, through steps, filters and projections;
+ * grouped by their positional forms, their realizations and the rows they deliver as realized (`facts`), their drivers'
+ * forms, realizations and rows and the driver's column each place reads, each class of two sites at least; classes
+ * highest first, none with a site under a site of a class taken before it, which that class's one evaluation reads
+ * once. A node of no column is an existence test's right side, which its test reads where it stands, per left row
+ * through the index its join columns request (lower/optimize/cte-policy rightPerLeftRow), and carries nothing.
  */
 export const copyPlan = (
 	dag: ValidDag,
+	narrowing: Narrowing,
 	order: ReadonlyArray<RelNode>,
 	cte: CtePlan,
 	once: ReadonlySet<RelNode>,
@@ -205,7 +212,12 @@ export const copyPlan = (
 	const demand = analyzeDemand(dag, noPins)
 	const feedback = feedbackReadsOf(nodeGraph, demand.order)
 	const labels = nodesByLabel(dag)
-	const digests = new DagDigests(() => labels, maxStringLength, new DagTemplates("derivation"))
+	const digests = new DagDigests(
+		() => labels,
+		narrowing,
+		maxStringLength,
+		new DagTemplates("derivation")
+	)
 	/**
 	 * Whether a node under `node` is held in the query of a holder outside it (cte-policy `sharedCorrelated`): its CTE is
 	 * entered in that holder's WITH, which a statement's CTE of the copy's evaluation cannot read.
@@ -246,7 +258,7 @@ export const copyPlan = (
 			!feedback.has(node) &&
 			!demand.lateral(node)
 	)
-	const shapes = new Shapes()
+	const shapes = new Shapes(narrowing)
 	const shared = new Set(
 		[...Map.groupBy(candidates, (node) => shapes.of(node)).values()].flatMap((nodes) =>
 			nodes.length > 1 ? nodes : []
@@ -286,7 +298,10 @@ export const copyPlan = (
 			unwrap(digests.positional([driver], "copy drivers")).digest,
 			facts.realization(driver),
 			facts.rows(driver),
-			driver.heading.map((c) => c.name).join(",")
+			narrowing
+				.heading(driver)
+				.map((c) => c.name)
+				.join(",")
 		].join(" ")
 		groups
 			.getOrInsertComputed(

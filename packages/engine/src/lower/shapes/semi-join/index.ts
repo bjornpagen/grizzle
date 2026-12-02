@@ -86,17 +86,18 @@ export const readPerDrivingRow = (
 	const inside = holdsInside(node, restriction)
 	const placed = atRowWalk(node, env, restriction)
 	const source = cx.source(node, placed.env)
+	const heading = cx.narrowing.heading(node)
 	return cx.wrapAs(
 		withLeading(
 			headingRead(
-				node.heading,
+				heading,
 				source.map,
 				source.item,
-				conjunction(inside ? [] : equalitiesOver(cx, node.heading, source.map, restriction))
+				conjunction(inside ? [] : equalitiesOver(cx, heading, source.map, restriction))
 			),
 			placed.ctes
 		),
-		node.heading,
+		heading,
 		origin,
 		true
 	)

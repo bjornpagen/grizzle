@@ -7,6 +7,7 @@ import { VarId } from "#compiler/core/ids.ts"
 import { type Direction, directions } from "#compiler/core/order.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Rooted, RootedDag, VarDecl } from "#compiler/ir/rel.ts"
 import {
@@ -56,6 +57,7 @@ export const sql = (q: LogicalQuery, r: CatalogResult<Rooted>): ReadonlyArray<st
 					new ConservativeDelivery(
 						new LowerContext(
 							r.dag,
+							unnarrowed,
 							{
 								names: productionNames(
 									"lab",

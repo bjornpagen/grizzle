@@ -1,5 +1,6 @@
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
+import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { RelDag } from "#compiler/ir/rel.ts"
 import {
@@ -18,13 +19,14 @@ import { core, operandSelect, sameTypeRef, unitTargets } from "#compiler/sql/bui
 import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
 
 /**
- * The PostgreSQL type of every installed column the nodes of `dag` read: each column of an ordinary relation's table,
- * and of a lower derived relation's stored table, at its field's column type (ir/physical.ts fieldColumnType). A table
- * column is created at that type, and a stored table's column is closed to it by its own definition
- * (physical/derived/definition.ts withColumnTypes).
+ * The PostgreSQL type of every installed column the nodes of `dag` read, each source through `narrowing`: each column
+ * of an ordinary relation's table, and of a lower derived relation's stored table, at its field's column type
+ * (ir/physical.ts fieldColumnType). A table column is created at that type, and a stored table's column is closed to it
+ * by its own definition (physical/derived/definition.ts withColumnTypes).
  */
 export const installedColumns = (
 	dag: RelDag,
+	narrowing: Narrowing,
 	names: PhysicalNames
 ): ReadonlyMap<StoredColumnKey, TypeRef> => {
 	const out = new Map<StoredColumnKey, TypeRef>()
@@ -33,7 +35,7 @@ export const installedColumns = (
 			continue
 		}
 		const table = names.relation(node.relation)
-		for (const c of node.heading) {
+		for (const c of narrowing.heading(node)) {
 			out.set(
 				storedColumnKey(nameKey(table), names.column(node.relation, c.name)),
 				fieldColumnType(names, c.type).type
@@ -221,14 +223,14 @@ class Delivered {
 
 /**
  * The PostgreSQL type the query `query`, lowered from `dag`, delivers at an output position, undefined where the
- * statement does not fix it (Delivered).
+ * statement does not fix it (Delivered), each column of a relation `dag` reads at the type it is installed at.
  */
 export const deliveredTypes = (
 	query: Select,
 	dag: RelDag,
 	names: PhysicalNames
 ): ((position: number) => TypeRef | undefined) => {
-	const delivered = new Delivered(query, installedColumns(dag, names))
+	const delivered = new Delivered(query, installedColumns(dag, unnarrowed, names))
 	return (position) => delivered.body(query.body, position, new Set())
 }
 

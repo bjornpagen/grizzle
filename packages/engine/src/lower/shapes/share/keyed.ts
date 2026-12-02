@@ -2,7 +2,15 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import { inputsOf, type NodeOf, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
+import {
+	type Heading,
+	type HeadingColumn,
+	inputsOf,
+	type NodeOf,
+	type RelNode,
+	type ValidDag
+} from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	type CarriedRead,
@@ -113,14 +121,16 @@ export const noKeys: StatementKeys = {
 }
 
 /**
- * The key sets of a query's DAG (keyPlan over its nodes, its roots whole): each node the CTE policy shares in the
- * statement's WITH (cte-policy CteDecision, statement scope) at its key set, each union or fold the statement lowers in
- * place at its own, and each class of copies it reads at several sites beside the rows that drive it (copies.ts
- * copyPlan), the physical analysis's fixings (`facts` fixed) equating a correlated read's columns, its realizations and
- * delivered rows (`facts` realization and rows) telling copies apart, and the rows a page's windows read per window row `paged` read at no key set (keys.ts PagedRead).
+ * The key sets of a query's DAG, its sources read through `narrowing` (ir/narrowing.ts Narrowing), keyPlan over its
+ * nodes, its roots whole: each node the CTE policy shares in the statement's WITH (cte-policy CteDecision, statement
+ * scope) at its key set, each union or fold the statement lowers in place at its own, and each class of copies it reads
+ * at several sites beside the rows that drive it (copies.ts copyPlan), the physical analysis's fixings (`facts` fixed)
+ * equating a correlated read's columns, its realizations and delivered rows (`facts` realization and rows) telling
+ * copies apart, and the rows a page's windows read per window row `paged` read at no key set (keys.ts PagedRead).
  */
 export const queryKeys = (
 	dag: ValidDag,
+	narrowing: Narrowing,
 	cte: CtePlan,
 	facts: Pick<ShapeFacts, "fixed" | "realization" | "rows">,
 	paged: ReadonlyArray<PagedRead>
@@ -160,7 +170,7 @@ export const queryKeys = (
 			once.flatMap((copies, i) => (plan.atValues[i] === true ? copies.map((node) => node.id) : []))
 		),
 		inPlace: plan.inPlace,
-		copies: copyPlan(dag, order, cte, new Set(once.flat()), facts)
+		copies: copyPlan(dag, narrowing, order, cte, new Set(once.flat()), facts)
 	}
 }
 
@@ -225,12 +235,12 @@ export type KeyedRead = (
 	restriction: ColumnEqualities
 ) => OperandSelect
 
-/** The targets of every column of a node's heading, each read through `columns`; one at least, a set's row. */
+/** The targets of every column of a held node's heading, each read through `columns`; one at least, a set's row. */
 const headingTargetsOf = (
-	node: RelNode,
+	heading: Heading,
 	columns: ColumnMap
 ): NonEmptyReadonlyArray<ReturnType<typeof target>> => {
-	const [first, ...rest] = node.heading.map((c) => target(columnIn(columns, c.name)))
+	const [first, ...rest] = heading.map((c) => target(columnIn(columns, c.name)))
 	if (first === undefined) {
 		defect("a held node's heading, of at least one column")
 	}
@@ -319,26 +329,27 @@ export class KeyedLowering {
 		}
 		const origin = { kind: "node", node: node.id } as const
 		const keyRows = this.#keyRows(node, keys, scope)
-		const rows = cx.wrap(inner(cx), node.heading, origin)
+		const heading = cx.narrowing.heading(node)
+		const rows = cx.wrap(inner(cx), heading, origin)
 		const atKey = cx.wrapAs(
 			fencedRead(
-				headingTargetsOf(node, rows.map),
+				headingTargetsOf(heading, rows.map),
 				rows.item,
 				conjunction(
 					equalitiesOver(
 						cx,
-						node.heading,
+						heading,
 						rows.map,
 						keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
 					)
 				)
 			),
-			node.heading,
+			heading,
 			origin,
 			true
 		)
 		return select(
-			distinctCore(headingTargetsOf(node, atKey.map), [keyRows.item, atKey.item], undefined)
+			distinctCore(headingTargetsOf(heading, atKey.map), [keyRows.item, atKey.item], undefined)
 		)
 	}
 
@@ -364,9 +375,10 @@ export class KeyedLowering {
 		}))
 		const placed = pushedInto(node, equalities, "once", freshCtes())
 		const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
-		const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), node.heading, origin, true)
+		const heading = cx.narrowing.heading(node)
+		const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
 		return select(
-			distinctCore(headingTargetsOf(node, rows.map), [keyRows.item, rows.item], undefined)
+			distinctCore(headingTargetsOf(heading, rows.map), [keyRows.item, rows.item], undefined)
 		)
 	}
 
@@ -392,15 +404,18 @@ export class KeyedLowering {
 		return {
 			query: cteRead(cx.relationAlias({ kind: "node", node: driving.driver.id }), cte),
 			carried: [
-				...this.#carriedNames(first),
-				...rest.flatMap((c) => this.#carriedNames(c))
+				...this.#carriedNames(first, cx),
+				...rest.flatMap((c) => this.#carriedNames(c, cx))
 			] as const
 		}
 	}
 
-	/** The carried names of a class's arrays, one for each column of its copy's heading, in heading order. */
-	#carriedNames(copied: CopyClass): NonEmptyReadonlyArray<string> {
-		const [head, ...tail] = copied.representative.heading
+	/**
+	 * The carried names of a class's arrays, one for each column of its copy's heading as its statement reads it
+	 * (LowerContext narrowing), in heading order.
+	 */
+	#carriedNames(copied: CopyClass, cx: LowerContext): NonEmptyReadonlyArray<string> {
+		const [head, ...tail] = cx.narrowing.heading(copied.representative)
 		if (head === undefined) {
 			defect("a carried copy's heading, of at least one column")
 		}
@@ -416,12 +431,12 @@ export class KeyedLowering {
 	 */
 	copied(node: RelNode, site: CopySite, cx: LowerContext, env: Env): OperandSelect | undefined {
 		const row = env.columns.get(site.driver.id)
-		const [head, ...tail] = node.heading
+		const [head, ...tail] = cx.narrowing.heading(node)
 		if (row === undefined || head === undefined || !row.has(carriedName(site.copied.index, 0))) {
 			return undefined
 		}
 		const origin = { kind: "node", node: node.id } as const
-		const column = (c: (typeof node.heading)[number], j: number) => ({
+		const column = (c: HeadingColumn, j: number) => ({
 			definition: columnDefinition(cx.supply.column(origin), cx.baseTypeRef(c.type)),
 			array: defined(row.get(carriedName(site.copied.index, j)), "a carried class's every column")
 		})
@@ -454,7 +469,7 @@ export class KeyedLowering {
 		const rows = cx.source(driver, emptyEnv)
 		const carried = driving.classes.map((c) => this.#arrays(c, rows, cx))
 		const targets = [
-			...outputNames(driver.heading).map((name) => target(columnIn(rows.map, name))),
+			...outputNames(cx.narrowing.heading(driver)).map((name) => target(columnIn(rows.map, name))),
 			...carried.flatMap((a) => a.targets)
 		]
 		const query = operandSelect(
@@ -489,18 +504,19 @@ export class KeyedLowering {
 				.set(o.read.column, columnIn(rows.map, o.driver))
 		}
 		const query = cx.lower(node, envOf(outer))
+		const heading = cx.narrowing.heading(node)
 		const distinct = isSetQuery(query)
 			? query
 			: ((): OperandSelect => {
-					const repeated = cx.wrap(query, node.heading, origin)
+					const repeated = cx.wrap(query, heading, origin)
 					return select(
-						distinctCore(headingTargetsOf(node, repeated.map), [repeated.item], undefined)
+						distinctCore(headingTargetsOf(heading, repeated.map), [repeated.item], undefined)
 					)
 				})()
-		const copy = cx.wrap(distinct, node.heading, origin)
+		const copy = cx.wrap(distinct, heading, origin)
 		const alias = cx.relationAlias(origin)
-		const columns = node.heading.map(() => cx.supply.column(origin))
-		const aggregates = node.heading.map((c) =>
+		const columns = heading.map(() => cx.supply.column(origin))
+		const aggregates = heading.map((c) =>
 			target(
 				firstNonNull([
 					call("array_agg", [columnIn(copy.map, c.name)]),
@@ -730,7 +746,8 @@ export class KeyedLowering {
 			const r = cx.source(node, emptyEnv)
 			const origin = { kind: "node", node: node.id } as const
 			const alias = cx.relationAlias(origin)
-			const names = outputNames(node.heading)
+			const heading = cx.narrowing.heading(node)
+			const names = outputNames(heading)
 			const named = cx.freshColumns(names, origin)
 			from.push(
 				derived(
@@ -738,7 +755,7 @@ export class KeyedLowering {
 						fencedRead(
 							mapNonEmpty(names, (c) => target(columnIn(r.map, c))),
 							r.item,
-							conjunction(equalitiesOver(cx, node.heading, r.map, at))
+							conjunction(equalitiesOver(cx, heading, r.map, at))
 						),
 						named.map((n) => n.column)
 					),

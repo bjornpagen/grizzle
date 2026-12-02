@@ -6,6 +6,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta, type Heading, type NodeOf, type RelNode } from "#compiler/ir/rel.ts"
 import {
 	carriesNothing,
@@ -306,6 +307,7 @@ export const optimized = (b: Built): Result.Result<unknown, CompileError> => {
 	const facts = conservativeShapeFacts({ realization: () => "distinct" })
 	const cx = new LowerContext(
 		b.dag,
+		unnarrowed,
 		{
 			names,
 			params: [],

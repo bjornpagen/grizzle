@@ -191,7 +191,8 @@ const lowerWindowNative: NodeLowerer<"Window"> = (node, cx, env) => {
 		below = inner.input
 	}
 	const base = below
-	if (base.heading.length === 0) {
+	const heading = cx.narrowing.heading(base)
+	if (heading.length === 0) {
 		return refuseStep("MalformedDescription", at, "a window over a relation with columns")
 	}
 	const source = cx.source(base, env)
@@ -202,7 +203,7 @@ const lowerWindowNative: NodeLowerer<"Window"> = (node, cx, env) => {
 		scopeIds.map((id) => [id, source.map] as const)
 	)
 	const targets = [
-		...headingTargets(base.heading, source.map),
+		...headingTargets(heading, source.map),
 		...chain.map((w) => target(windowCall(cx, w, source.map, scope)))
 	]
 	return operandSelect(keyedRead(targets, [source.item], undefined))
@@ -219,10 +220,11 @@ const lowerOrderedSetAggregateNative: NodeLowerer<"OrderedSetAggregate"> = (node
 	if (ungrouped) {
 		/** The constant private group key every input row carries. */
 		const origin = { kind: "node", node: node.id } as const
-		const names = inputNode.heading.map((c) => c.name)
+		const heading = cx.narrowing.heading(inputNode)
+		const names = heading.map((c) => c.name)
 		const carried = operandSelect(
 			keyedRead(
-				[...headingTargets(inputNode.heading, input.map), target(lit.bool(true))],
+				[...headingTargets(heading, input.map), target(lit.bool(true))],
 				[input.item],
 				undefined
 			)

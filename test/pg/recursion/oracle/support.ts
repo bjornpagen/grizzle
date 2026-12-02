@@ -5,6 +5,7 @@ import { property } from "@bjornpagen/testing/property"
 import type { Budget, Case, Kill, Oracle } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { type ConservativeProgram, conservativeInput } from "#compiler/lower/conservative/types.ts"
@@ -128,7 +129,7 @@ const atRoot = (name: string, root: (c: QueryCase) => RelNode): Lowering => ({
 	lower: ({ case: c, names }) =>
 		Result.flatMap(
 			lowerConservative(
-				{ dag: c.query.dag, root: root(c) },
+				{ dag: c.query.dag, narrowing: unnarrowed, root: root(c) },
 				{
 					names,
 					params: genParamDecls(c.query),

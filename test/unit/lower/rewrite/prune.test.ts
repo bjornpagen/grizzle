@@ -8,15 +8,20 @@
  * Oracle: the rule's statement as a checker over exhaustive planted spaces (a specification), the reference evaluator's
  * delivery (a second implementation).
  *
- * And the last prune, which narrows the sources too (sourcePrunePass), narrows a stored relation's scan to a heading its
- * keys and generations name alone: a generated field whose generation reads a column the scan drops is no generation
- * of the narrowed scan, whose logical analysis reads each one's reads as the determinants of its field
- * (logical/closure.ts determinantsAt). Oracle: the narrowed scan's statement, every key and generation over its heading,
- * and the logical analysis of the narrowed query, which refuses one that names a column the scan lacks (a
- * specification). Kill: the generations kept whole.
+ * And the last prune, which narrows the sources too (lastPrune), narrows a stored relation's scan to a heading its keys
+ * and generations name alone: a generated field whose generation reads a column the scan drops is no generation of the
+ * narrowed scan, which names each one's reads as the determinants of its field (logical/closure.ts determinantsAt).
+ * Oracle: the narrowed scan's statement, every key and generation over its heading (a specification). Kill: the
+ * generations kept whole.
+ *
+ * And it narrows a source beside the DAG (ir/narrowing.ts Narrowing), which keeps the source as it was built: a DAG
+ * whose sources alone narrow, a scan's or a delta's, is delivered as it was given, the very DAG, no node of it built
+ * again and none analyzed again, each narrowed source at the heading its statement reads of it, its key and the columns
+ * its reader binds. Oracle: the budget's statement, no node built where only the sources narrow (a specification).
+ * Kill: each source narrowed in the DAG, which builds every node above it again.
  *
  * Features: an aggregate dropped and every aggregate delivered; each reader over each stage; a generation dropped, one
- * kept.
+ * kept; a scan and a delta, each narrowed and each read whole.
  */
 
 import { assert, contains, defined, lacks } from "@bjornpagen/testing/assert"
@@ -26,16 +31,10 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
-import { analyzeLogical, everyNode, queryEvidence } from "#compiler/logical/annotate.ts"
-import { sourcePrunePass } from "#compiler/lower/optimize/prune/index.ts"
+import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { Edge, Posting, Q } from "#test/support/unit/lower/conservative/fixtures.ts"
-import {
-	ledgerCatalog,
-	passContext,
-	rulesOf,
-	runPasses
-} from "#test/support/unit/lower/rewrite/support.ts"
+import { ledgerCatalog, passContext, rulesOf } from "#test/support/unit/lower/rewrite/support.ts"
 import {
 	aggregateNames,
 	aggregates,
@@ -210,15 +209,15 @@ export const theLastPruneNarrowsAStoredRelationsScanToAHeadingItsKeysAndGenerati
 					}
 				])
 				const ran = succeeded(
-					runPasses(
-						q.build(region),
-						[sourcePrunePass],
+					lastPrune(
+						{ query: q.build(region), held: undefined },
 						passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
 					)
 				)
-				const [narrowed] = Arr.flatMap(topoOrder(ran.query.dag), (node) =>
-					node.kind === "Base" && node.relationKind === "relation" ? [node] : []
-				)
+				const [narrowed] = Arr.flatMap(topoOrder(ran.query.dag), (node) => {
+					const read = ran.narrowing.node(node)
+					return read.kind === "Base" && read.relationKind === "relation" ? [read] : []
+				})
 				if (narrowed === undefined) {
 					throw new Error("the narrowed scan")
 				}
@@ -240,24 +239,112 @@ export const theLastPruneNarrowsAStoredRelationsScanToAHeadingItsKeysAndGenerati
 						? "a generation dropped"
 						: "a generation kept"
 				)
-				succeeded(
-					analyzeLogical(ran.query.dag, queryEvidence, everyNode),
-					"the narrowed query's analysis"
-				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a narrowed scan's keys and generations name its heading's columns, and its analysis reads them"
+			name: "a narrowed scan's keys and generations name its heading's columns"
 		},
 		box: "a scan of a relation with two generated fields, one reading one column and one two, read at its key and every subset of its other columns",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/lower/optimize/prune/index.ts",
+				file: "packages/engine/src/ir/narrowing.ts",
 				original:
-					"\t\t\t\tgenerated: node.generated.filter((g) => keep(g.field) && g.reads.every(keep))\n",
+					"\t\tgenerated: node.generated.filter((g) => keep(g.field) && g.reads.every(keep))\n",
 				replacement: "",
-				why: "A narrowed scan keeps every generation whole, one reading a column it dropped among them, which its analysis refuses."
+				why: "A narrowed scan keeps every generation whole, one reading a column it dropped among them, which names a determinant the scan does not deliver; the generation search fails."
 			}
 		]
 	})
+
+/** A source of Posting the last prune narrows beside the DAG: a scan of it, or a delta of it. */
+type SourceKind = "scan" | "delta"
+
+/** The last prune builds no node where only sources narrow: it delivers the DAG given it, a source narrowed beside it. */
+export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGItWasGivenEachSourceNarrowedBesideIt =
+	property.exhaust(
+		finite(
+			(source) =>
+				[
+					source.draw(element<SourceKind>(["scan", "delta"])),
+					source.draw(subarray(["account", "amount"]))
+				] as const
+		),
+		{
+			needs: {},
+			situations: [
+				"a narrowed scan",
+				"a whole scan",
+				"a narrowed delta",
+				"a whole delta"
+			] satisfies ReadonlyArray<Reached<`a ${"narrowed" | "whole"} ${SourceKind}`>>,
+			check:
+				(_, c: Case<`a ${"narrowed" | "whole"} ${SourceKind}`>) =>
+				([kind, read]) =>
+					Effect.sync(() => {
+						const q = new Q()
+						const scanned =
+							kind === "scan"
+								? q.base(Posting, conservativeMeta)
+								: q.node({
+										kind: "Delta",
+										relation: Posting.name,
+										side: "added",
+										keys: [["id"]],
+										heading: Posting.heading,
+										loc: undefined,
+										meta: conservativeMeta
+									})
+						const bound = ["id", ...read]
+						const query = q.build(
+							q.region([
+								{
+									source: scanned,
+									bind: Rec.fromEntries(Arr.map(bound, (column) => [column, column] as const)),
+									constants: {}
+								}
+							])
+						)
+						const ran = succeeded(
+							lastPrune(
+								{ query, held: undefined },
+								passContext({ catalog: ledgerCatalog, evidence: "snapshot" })
+							)
+						)
+						const narrowed = bound.length < Posting.heading.length
+						c.note(`a ${narrowed ? "narrowed" : "whole"} ${kind}`)
+						assert.ok(
+							ran.query.dag === query.dag,
+							"the last prune delivers the DAG it was given, no node of it built again"
+						)
+						assert.equal(
+							ran.narrowing.sources().size,
+							narrowed ? 1 : 0,
+							"the sources narrowed beside the DAG: the region's, where its reader leaves a column of it"
+						)
+						assert.deepEqual(
+							Arr.map(ran.narrowing.heading(scanned), (h) => h.name),
+							Arr.filter(
+								Arr.map(Posting.heading, (h) => h.name),
+								(column) => bound.includes(column)
+							),
+							"the heading the statement reads of the source: its key and the columns its reader binds"
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "a DAG whose sources alone narrow is delivered as it was given, each source narrowed beside it"
+			},
+			box: "a region over a scan or a delta of Posting, binding its key and every subset of its other columns",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/prune/index.ts",
+					original: "\t\t\t\t\tbeside.set(cell.id, heading)\n",
+					replacement:
+						"\t\t\t\t\ted.set(cell, { ...node, heading, meta: restrictMeta(node.meta, heading) })\n",
+					why: "The last prune narrows each source in the DAG, as the pass it replaces did: the DAG is built again, every node above a narrowed source with it, and the budget search fails."
+				}
+			]
+		}
+	)

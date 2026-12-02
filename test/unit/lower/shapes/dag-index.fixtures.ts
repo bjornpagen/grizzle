@@ -5,6 +5,7 @@ import { Array as Arr } from "effect"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	conservativeMeta,
@@ -97,6 +98,7 @@ export const lowered = (
 	const dispatching = optimizedDispatch(facts, state)
 	const cx = new LowerContext(
 		query.dag,
+		unnarrowed,
 		{ ...testOptions("Ledger"), params: query.params },
 		dispatching.dispatch,
 		state.evaluationHolding,

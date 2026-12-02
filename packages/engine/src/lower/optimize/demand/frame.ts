@@ -444,16 +444,26 @@ const fireNext = (
 	return undefined
 }
 
+/**
+ * One traversal of `input`'s DAG through the editor its frame holds (Framed): `step` edits the DAG once, and what it
+ * finds beside its edits, `A`, is delivered with the frame it leaves.
+ */
+export const traversed = <A>(
+	input: Framed,
+	ctx: PassContext,
+	step: (cx: RewriteCx) => A
+): Result.Result<{ readonly framed: Framed; readonly found: A }, CompileError> =>
+	catchRefusal(() => {
+		const editor = editorOf(input)
+		const found = step(rewriteCx(editor, ctx, editor.cellState()))
+		return { framed: settle(input.query, editor), found }
+	})
+
 /** A pass of one traversal: `step` edits the DAG once, so the pass terminates with it. */
 export const traversalPass = (spec: {
 	readonly name: string
 	readonly step: (cx: RewriteCx) => void
 }): FramePass =>
 	framePass(spec.name, (input, ctx) =>
-		catchRefusal(() => {
-			const editor = editorOf(input)
-			const cx = rewriteCx(editor, ctx, editor.cellState())
-			spec.step(cx)
-			return settle(input.query, editor)
-		})
+		Result.map(traversed(input, ctx, spec.step), (out) => out.framed)
 	)

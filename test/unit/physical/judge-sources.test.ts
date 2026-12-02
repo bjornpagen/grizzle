@@ -1,6 +1,6 @@
 /**
- * The judge's statements read of each relation only the columns their rule reads (lower/optimize/prune
- * sourcePrunePass): a scan of a stored relation delivers the columns the statement reads of it and its primary key, and
+ * The judge's statements read of each relation only the columns their rule reads (lower/optimize/prune lastPrune): a
+ * scan of a stored relation delivers the columns the statement reads of it and its primary key, and
  * a scan of a delta's array the columns the statement reads, never a relation's whole heading. Each case is a rule over D, T's
  * facts by document and place, selected by a literal of T's `a` or not: S's containment in it, a check over its `b` or
  * a key over its `b` by document; whole, T and S immutable, or probed, both mutable. T and S each declare a field no

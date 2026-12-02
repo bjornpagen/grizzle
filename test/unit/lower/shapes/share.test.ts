@@ -13,6 +13,7 @@ import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
 import { shareKey } from "#compiler/lower/shapes/share/index.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -38,8 +39,8 @@ export const theShareKeyIsEqualForTwoCopiesAtAnyAllocationExactlyWhenTheyReadThe
 						const b = tasksOf(q, second)
 						const built = q.build(q.union([a, b], []))
 						const same =
-							succeeded(shareKey(built.dag, a, new DagTemplates("derivation"))) ===
-							succeeded(shareKey(built.dag, b, new DagTemplates("derivation")))
+							succeeded(shareKey(built.dag, unnarrowed, a, new DagTemplates("derivation"))) ===
+							succeeded(shareKey(built.dag, unnarrowed, b, new DagTemplates("derivation")))
 						assert.equal(same, first === second)
 						c.note(same ? "shared" : "apart")
 					}),

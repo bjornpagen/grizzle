@@ -201,6 +201,7 @@ const copiesApart = (program: DifferentialOutcome["optimizedProgram"]): boolean 
 	const scopes = nodeScopes()
 	const keys = new ShareKeys(
 		() => labels,
+		program.narrowing,
 		maxStringLength,
 		(node) => scopes.of(node).outer.size === 0,
 		new DagTemplates("derivation")

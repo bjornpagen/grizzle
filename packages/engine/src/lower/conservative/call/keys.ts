@@ -4,6 +4,8 @@ import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { DagDigests, type DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { nodeShapes, nodesByLabel, relNode, topoOrder } from "#compiler/ir/dag.ts"
+import type { Fold } from "#compiler/ir/fold.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta, type NodeOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 
 /**
@@ -45,7 +47,7 @@ const evaluationDigest = (digests: DagDigests, node: NodeOf<"Call">): string => 
 export class EvaluationKeys {
 	/** The DAG's digests, each node's template read from the lowering's store (LowerContext templates). */
 	readonly #digests: DagDigests
-	readonly #shapes = nodeShapes()
+	readonly #shapes: Fold<RelNode, string>
 	/** How many reads of the DAG are of each evaluation shape, to the second. */
 	readonly #reads = new Map<string, 1 | 2>()
 	readonly #keys = new Map<RelNode, string>()
@@ -59,9 +61,13 @@ export class EvaluationKeys {
 	readonly #numbers = new Map<object, number>()
 	#digested = 0
 
-	/** The keys of `dag`'s reads, every template read from `templates`. */
-	constructor(dag: RelDag, templates: DagTemplates) {
-		this.#digests = new DagDigests(() => nodesByLabel(dag), maxStringLength, templates)
+	/**
+	 * The keys of `dag`'s reads, each source an argument passes read as its statement reads it (`narrowing`), every
+	 * template read from `templates`.
+	 */
+	constructor(dag: RelDag, narrowing: Narrowing, templates: DagTemplates) {
+		this.#digests = new DagDigests(() => nodesByLabel(dag), narrowing, maxStringLength, templates)
+		this.#shapes = nodeShapes(narrowing)
 		for (const node of topoOrder(dag)) {
 			if (node.kind === "Call" && node.function.kind === "field") {
 				const shape = this.#shapeOf(node)

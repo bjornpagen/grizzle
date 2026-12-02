@@ -105,7 +105,7 @@ export const armsColumns = (
 	heading: Heading,
 	arms: NonEmptyReadonlyArray<ArmSource>
 ): ((arm: ArmSource) => ArmColumns) => {
-	const installed = installedColumns({ roots: arms.map((a) => a.node) }, cx.names)
+	const installed = installedColumns({ roots: arms.map((a) => a.node) }, cx.narrowing, cx.names)
 	const typed = arms.map((a) => ({ map: a.source.map, at: deliveredOver(a.source.item, installed) }))
 	/** Whether every arm delivers the column at its own type. */
 	const own = (c: HeadingColumn): boolean => {

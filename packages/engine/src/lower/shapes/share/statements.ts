@@ -10,6 +10,7 @@ import type { NodeId } from "#compiler/core/ids.ts"
 import { type DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
 import { freeVars, type NodeScope, nodeScopes, nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import { Fold } from "#compiler/ir/fold.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import { edgesOf, inputsOf, type NodeOf, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { evaluationQuery, statementEvaluations } from "#compiler/lower/conservative/call/index.ts"
 import {
@@ -123,11 +124,12 @@ export class ShareIndex {
 	readonly #rows: (node: RelNode) => string
 
 	/**
-	 * The index of `dag`, its share keys' templates read from `templates`, each node realized as `facts` places it and
-	 * delivering the rows `facts` names.
+	 * The index of `dag`, each source read as its statements read it (`narrowing`), its share keys' templates read from
+	 * `templates`, each node realized as `facts` places it and delivering the rows `facts` names.
 	 */
 	constructor(
 		dag: ValidDag,
+		narrowing: Narrowing,
 		templates: DagTemplates,
 		facts: Pick<ShapeFacts, "realization" | "rows">
 	) {
@@ -140,6 +142,7 @@ export class ShareIndex {
 		this.#labels = nodesByLabel(dag)
 		this.#shareKeys = new ShareKeys(
 			() => this.#labels,
+			narrowing,
 			maxStringLength,
 			(node) => this.#scopes.of(node).outer.size === 0 && !this.#feedback.has(node),
 			templates

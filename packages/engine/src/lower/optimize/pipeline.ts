@@ -7,6 +7,7 @@ import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.
 import type { CompileError } from "#compiler/core/errors.ts"
 import { type Certificate, makeCertificate } from "#compiler/ir/certificate.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import { makePassContext, type Pass, type PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
@@ -24,6 +25,7 @@ import { dedupPlacement } from "#compiler/lower/optimize/dedup/pass.ts"
 import type { DedupPlan } from "#compiler/lower/optimize/dedup/plan.ts"
 import {
 	type FramePass,
+	type Framed,
 	framePass,
 	sequence,
 	unframed
@@ -34,7 +36,7 @@ import {
 } from "#compiler/lower/optimize/demand/phases.ts"
 import { graphPass } from "#compiler/lower/optimize/graph/index.ts"
 import { propagatePass } from "#compiler/lower/optimize/propagate/index.ts"
-import { sourcePrunePass } from "#compiler/lower/optimize/prune/index.ts"
+import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
 import { catalogPass } from "#compiler/lower/shapes/catalog/rewrite.ts"
 import {
 	OptimizedDelivery,
@@ -98,6 +100,8 @@ export interface OptimizedProgram<
 > extends OptimizedDeliveryProgram<DeclaredParamSlot, T> {
 	/** The query the rewrites left, whose DAG the statements lower. */
 	readonly query: LogicalQuery
+	/** The headings its statements read of the sources the last prune narrowed beside its DAG (prune/ lastPrune). */
+	readonly narrowing: Narrowing
 	readonly plan: DedupPlan
 	readonly cte: CtePlan
 	/** The key sets its statements compute their nodes at (lower/shapes/share/keyed.ts queryKeys). */
@@ -132,8 +136,8 @@ export interface OptimizedProgram<
  * 3. relational rewrites: prune, R03, R07, R02, simplify, prune, R06;
  * 4. specialized lowering: the compile-target catalog (shapes/catalog) and bounded traversal specialization (graph/),
  *    then the constant columns (propagate/), each key a parameter fixes bound where its stored relation is read and
- *    each reference to a column held at a parameter reading it, then the last prune, which narrows the sources too
- *    (prune/ sourcePrunePass);
+ *    each reference to a column held at a parameter reading it, then the last prune, which narrows the sources too,
+ *    each beside the DAG, the narrowing every statement is printed through (prune/ lastPrune);
  * 5. deduplication placement (dedup/): every node's realization and every fold's input, with certificates;
  * 6. program scheduling and SQL emission: the CTE policy (cte-policy/), the shape kind table and the optimized
  *    delivery (shapes/index.ts), each statement printed through sql/emit, but a rule's judged query, which the
@@ -178,10 +182,10 @@ export const annotatedInput = (
 
 /**
  * The rewrite passes up to and including specialized lowering, in normative order, under the compilation's catalog
- * (PassContext), then the constant columns over the DAG they leave, and last the prune that narrows the sources, once no
- * rewrite reads two scans of one relation by their whole headings, nor any reference a column the constant columns
- * read as its value. Its catalog pass decides each correlated take(1)'s form by whether keys bound its parents
- * (lower/shapes/catalog/neighbor.ts), whatever the subject.
+ * (PassContext), then the constant columns over the DAG they leave, after which the last prune narrows the sources
+ * (planned), once no rewrite reads two scans of one relation by their whole headings, nor any reference a column the
+ * constant columns read as its value. Its catalog pass decides each correlated take(1)'s form by whether keys bound its
+ * parents (lower/shapes/catalog/neighbor.ts), whatever the subject.
  */
 export const rewritePipeline = (analyses: SharedAnalyses): FramePass =>
 	sequence("rewrite pipeline", rewritePasses(analyses))
@@ -199,8 +203,7 @@ export const rewritePasses = (analyses: SharedAnalyses): ReadonlyArray<FramePass
 		...relationalRewritePasses,
 		unframed(catalogPass(analyses)),
 		graphPass,
-		propagatePass,
-		sourcePrunePass
+		propagatePass
 	].map((pass) => claimed(pass, analyses))
 
 /**
@@ -215,6 +218,25 @@ const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
 				? Result.ok(out)
 				: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: undefined }))
 		)
+	)
+
+/**
+ * The last prune of the frame the rewrite passes leave (prune/ lastPrune), its DAG annotated through the compile's
+ * analyses where the prune built a node, as each rewrite pass's is (claimed): a DAG whose sources alone narrow is
+ * delivered as it was given, its claims as they were.
+ */
+const lastPruned = (
+	framed: Framed,
+	ctx: PassContext,
+	analyses: SharedAnalyses
+): Result.Result<{ readonly query: LogicalQuery; readonly narrowing: Narrowing }, CompileError> =>
+	Result.flatMap(lastPrune(framed, ctx), (out) =>
+		out.query.dag === framed.query.dag
+			? Result.ok(out)
+			: Result.map(annotateQuery(out.query, analyses), (query) => ({
+					query,
+					narrowing: out.narrowing
+				}))
 	)
 
 /** The shape facts of a placement, their certificates recorded once each in the context's log. */
@@ -269,12 +291,13 @@ const pageWindow = (
 }
 
 /**
- * What the optimized delivery lowers: the query the rewrites left, its deduplication placement, its CTE plan, the
- * shape facts of its placement, the key sets its statements compute their nodes at, and how its pages' windows read
- * its rows.
+ * What the optimized delivery lowers: the query the rewrites left, the narrowing of its sources the last prune left
+ * beside it, its deduplication placement, its CTE plan, the shape facts of its placement, the key sets its statements
+ * compute their nodes at, and how its pages' windows read its rows.
  */
 interface Planned {
 	readonly query: LogicalQuery
+	readonly narrowing: Narrowing
 	readonly plan: DedupPlan
 	readonly cte: CtePlan
 	readonly facts: ShapeFacts
@@ -288,11 +311,14 @@ const planned = (
 	ctx: PassContext,
 	options: OptimizedOptions
 ): Result.Result<Planned, CompileError> => {
-	const rewritten = rewritePipeline(input.analyses).run(input.query, ctx)
-	if (!rewritten.ok) {
-		return rewritten
+	const pruned = Result.flatMap(
+		rewritePipeline(input.analyses).framed({ query: input.query, held: undefined }, ctx),
+		(framed) => lastPruned(framed, ctx, input.analyses)
+	)
+	if (!pruned.ok) {
+		return pruned
 	}
-	const query = rewritten.value
+	const { query, narrowing } = pruned.value
 	const placed = dedupPlacement.run({ dag: query.dag }, ctx)
 	if (!placed.ok) {
 		return placed
@@ -300,6 +326,7 @@ const planned = (
 	const plan = placed.value
 	const policy = ctePolicyPass(
 		queryRead(options.subject) ? "query" : "other",
+		narrowing,
 		(node) => defined(plan.realization[node.id], "every node's realization, the placement's"),
 		deliveredRows(plan.analysis)
 	).run(query, ctx)
@@ -313,8 +340,8 @@ const planned = (
 	const keys =
 		options.subject.kind === "derivedDefinition"
 			? noKeys
-			: queryKeys(query.dag, cte, facts, pagedReads(window))
-	return Result.ok({ query, plan, cte, facts, keys, window })
+			: queryKeys(query.dag, narrowing, cte, facts, pagedReads(window))
+	return Result.ok({ query, narrowing, plan, cte, facts, keys, window })
 }
 
 /** The optimized delivery of the planned query, in a lowering context of its own, its statements' texts `text`'s. */
@@ -340,6 +367,7 @@ const delivery = <T extends StatementText>(
 	 */
 	const cx = new LowerContext(
 		p.query.dag,
+		p.narrowing,
 		lowering,
 		dispatching.dispatch,
 		state.evaluationHolding,
@@ -369,6 +397,7 @@ const optimizedLowering = <T extends StatementText>(
 				(delivered) => ({
 					...delivered,
 					query: p.query,
+					narrowing: p.narrowing,
 					plan: p.plan,
 					cte: p.cte,
 					keys: p.keys,

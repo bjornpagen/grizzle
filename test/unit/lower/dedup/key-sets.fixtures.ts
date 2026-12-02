@@ -136,6 +136,7 @@ export const judge = (j: Judged, note: (feature: KeySetFeature) => void): number
 	})
 	const cx = new LowerContext(
 		dag,
+		j.optimized.narrowing,
 		{ names: j.names, params: j.optimized.query.params, subject: { kind: "query" } },
 		dispatchNode,
 		evaluatedAsItStands,

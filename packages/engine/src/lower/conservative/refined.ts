@@ -425,7 +425,10 @@ export class Tracer {
 	}
 }
 
-/** The declared type of every stored column of a non-derived relation the DAG reads, by its installed table and column. */
+/**
+ * The declared type of every stored column of a non-derived relation the DAG's statements read (LowerContext
+ * narrowing), by its installed table and column.
+ */
 export const storedColumns = (cx: LowerContext): ReadonlyMap<StoredColumnKey, ScalarType> => {
 	const out = new Map<StoredColumnKey, ScalarType>()
 	for (const node of topoOrder(cx.dag)) {
@@ -433,7 +436,7 @@ export const storedColumns = (cx: LowerContext): ReadonlyMap<StoredColumnKey, Sc
 			continue
 		}
 		const table = cx.names.relation(node.relation)
-		for (const c of node.heading) {
+		for (const c of cx.narrowing.heading(node)) {
 			out.set(storedColumnKey(nameKey(table), cx.names.column(node.relation, c.name)), c.type)
 		}
 	}

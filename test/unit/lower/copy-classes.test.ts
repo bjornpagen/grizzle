@@ -18,6 +18,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { copyClassesOf } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { type Box, boxGen, built } from "#test/unit/lower/copy-classes.fixtures.ts"
@@ -35,7 +36,7 @@ const classed = (box: Box) =>
 	Effect.gen(function* () {
 		const b = built(box)
 		const [first, counts] = yield* callCounts(
-			Effect.sync(() => copyClassesOf(b.dag)),
+			Effect.sync(() => copyClassesOf(b.dag, unnarrowed)),
 			templateSites
 		)
 		return { built: b, first, templates: counts.nodes + counts.exprs }

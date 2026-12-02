@@ -5,6 +5,7 @@ import { catchRefusal, Refusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
@@ -426,7 +427,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	for (const read of ir.reads) {
 		const admission: ReadBackAdmission = steps.length === 0 ? "own" : "write"
 		const program = lowerConservative(
-			{ dag: ir.dag, root: read.node },
+			{ dag: ir.dag, narrowing: unnarrowed, root: read.node },
 			{
 				names: options.reads,
 				params: frontend.params,

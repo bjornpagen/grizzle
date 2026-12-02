@@ -30,6 +30,7 @@ import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
 import { isSequence, isTreeOf } from "#compiler/ir/family.ts"
 import { groupStartOf, familyDrawn } from "#compiler/ir/fill.ts"
 import { type ColumnKey, columnKeyOf, familyKey, type RelationInfo } from "#compiler/ir/law.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { type PhysicalNames, sessionTypeRef } from "#compiler/ir/physical.ts"
 import {
 	type CallerParamDecl,
@@ -2355,7 +2356,7 @@ const compileAt = (
 	 */
 	const bound = new Map<ParamId, BoundCarrier>()
 	const sharing = new StatementSharing(
-		new ShareIndex(restated.ir.dag, templates, placed.facts),
+		new ShareIndex(restated.ir.dag, unnarrowed, templates, placed.facts),
 		optimizedDispatch(placed.facts, state).dispatch,
 		(node, cx, env, restriction) =>
 			node.kind === "Union"

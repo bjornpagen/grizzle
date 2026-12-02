@@ -8,6 +8,7 @@ import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
 import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ParamDecl, StatementRole } from "#compiler/ir/products.ts"
@@ -332,7 +333,7 @@ interface WriteContextOptions {
 	readonly params: ReadonlyArray<ParamDecl>
 	/** How a described member's query lowers: the conservative baseline (`dispatchNode`) or an optimized
 	 * dispatch. */
-	readonly dispatch: ConstructorParameters<typeof LowerContext>[2]
+	readonly dispatch: ConstructorParameters<typeof LowerContext>[3]
 	readonly share: StatementShare<EmittedSql>
 	readonly generation: (relation: string) => TableGeneration
 	/** The schema's copy hops (WriteContext `copies`). */
@@ -352,6 +353,7 @@ export const writeContext = (
 ): StatementWriting<EmittedSql> => {
 	const cx = new LowerContext(
 		dag,
+		unnarrowed,
 		{
 			names: options.reads,
 			params: options.params,

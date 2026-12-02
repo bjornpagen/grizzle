@@ -49,6 +49,7 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
 	conservativeMeta,
 	inputsOf,
@@ -812,6 +813,8 @@ const writeEntry = (
 export class DagDigests {
 	readonly #templates: DagTemplates
 	readonly #labels: LabelIndex
+	/** The headings its statements read of its sources (ir/narrowing.ts), a source's template its narrowed node's. */
+	readonly #narrowing: Narrowing
 	readonly #messages = new Sha256Messages(messageChunk)
 	/**
 	 * The longest table text a digest writes, past which it is refused: V8's longest string in production. The table text
@@ -821,10 +824,16 @@ export class DagDigests {
 	 */
 	readonly #limit: number
 
-	/** The digests of the DAG labelled `labels`, every template read from `templates`. */
-	constructor(labels: () => ReadonlyMap<NodeId, RelNode>, limit: number, templates: DagTemplates) {
+	/** The digests of the DAG labelled `labels`, its sources read through `narrowing`, its templates `templates`. */
+	constructor(
+		labels: () => ReadonlyMap<NodeId, RelNode>,
+		narrowing: Narrowing,
+		limit: number,
+		templates: DagTemplates
+	) {
 		this.#templates = templates
 		this.#labels = new LabelIndex(labels)
+		this.#narrowing = narrowing
 		this.#limit = limit
 	}
 
@@ -846,13 +855,14 @@ export class DagDigests {
 		const templates = this.#templates
 		const template = (node: RelNode): Template => {
 			const digest = node === root ? undefined : closed(node)
-			return digest === undefined ? templates.node(node) : templates.closed(node, digest)
+			return digest === undefined ? this.#nodeTemplate(node) : templates.closed(node, digest)
 		}
 		return Result.map(this.#framed([root], domain, "followed", template), (d) => d.digest)
 	}
 
-	/** A node's own template, its form written whole. */
-	readonly #nodeTemplate = (node: RelNode): Template => this.#templates.node(node)
+	/** A node's own template, its form written whole, a source's as its statement reads it (#narrowing). */
+	readonly #nodeTemplate = (node: RelNode): Template =>
+		this.#templates.node(this.#narrowing.node(node))
 
 	/**
 	 * The digest under `domain` of what `roots` reach, each node outside it and each column read of one by its place
@@ -1091,13 +1101,14 @@ interface Place {
 
 /**
  * Each node's outline, numbered by the fold (its memo, the fold's state): its kind, a scan's relation, its heading's
- * names and its inputs' outlines in their order. Each is a field of its derivation form (derivationForm; rel.ts mapNode
- * keeps every kind's own fields), and each input is an entry of the node's block, met by the same data edge, or a
- * sealed node of its own key (ShareKeys): so two nodes of one share key are of one outline, by induction on their
- * height, and a node whose outline no other node of a population has is of a key no other has, its key never worked
- * out.
+ * names, a source's those its statement reads of it (`narrowing`), and its inputs' outlines in their order. Each is a
+ * field of its derivation form (derivationForm; rel.ts mapNode keeps every kind's own fields), a source's of its
+ * narrowed node's, which its share key digests (ShareKeys), and each input is an entry of the node's block, met by the
+ * same data edge, or a sealed node of its own key: so two nodes of one share key are of one outline, by induction on
+ * their height, and a node whose outline no other node of a population has is of a key no other has, its key never
+ * worked out.
  */
-export const shareOutlines = (): Fold<RelNode, number> => {
+export const shareOutlines = (narrowing: Narrowing): Fold<RelNode, number> => {
 	const numbers = new Map<string, number>()
 	return new Fold<RelNode, number>(function* (node) {
 		const inputs: Array<number> = []
@@ -1108,7 +1119,7 @@ export const shareOutlines = (): Fold<RelNode, number> => {
 		const text = JSON.stringify([
 			node.kind,
 			node.kind === "Base" ? node.relation : "",
-			node.heading.map((c) => c.name),
+			narrowing.heading(node).map((c) => c.name),
 			inputs
 		])
 		return numbers.getOrInsertComputed(text, () => numbers.size)
@@ -1138,6 +1149,8 @@ export const shareOutlines = (): Fold<RelNode, number> => {
 export class ShareKeys {
 	readonly #templates: DagTemplates
 	readonly #labels: LabelIndex
+	/** The headings its statements read of its sources (ir/narrowing.ts), a source's template its narrowed node's. */
+	readonly #narrowing: Narrowing
 	readonly #sealed: (node: RelNode) => boolean
 	readonly #messages = new Sha256Messages(messageChunk)
 	/** The share domain's frame line. */
@@ -1159,15 +1172,22 @@ export class ShareKeys {
 
 	constructor(
 		labels: () => ReadonlyMap<NodeId, RelNode>,
+		narrowing: Narrowing,
 		limit: number,
 		sealed: (node: RelNode) => boolean,
 		templates: DagTemplates
 	) {
 		this.#templates = templates
 		this.#labels = new LabelIndex(labels)
+		this.#narrowing = narrowing
 		this.#limit = limit
 		this.#sealed = sealed
 		this.#line = unwrap(fingerprintDomain("share"))
+	}
+
+	/** A node's template, a source's as its statement reads it (#narrowing). */
+	#nodeTemplate(node: RelNode): Template {
+		return this.#templates.node(this.#narrowing.node(node))
 	}
 
 	/** How many blocks are digested: one for each node keyed, its own or a sealed node's under it. */
@@ -1221,7 +1241,7 @@ export class ShareKeys {
 		const labels = this.#labels
 		const block = new BlockNumbering(root, () => labels.of(), this.#sealed)
 		for (const met of block.met) {
-			const template = met.kind === "node" ? templates.node(met.node) : templates.expr(met.expr)
+			const template = met.kind === "node" ? this.#nodeTemplate(met.node) : templates.expr(met.expr)
 			for (const naming of template.namings) {
 				numbered(block, naming)
 			}
@@ -1359,7 +1379,7 @@ export class ShareKeys {
 			)
 		)
 		for (const node of read) {
-			for (const naming of this.#templates.node(node).namings) {
+			for (const naming of this.#nodeTemplate(node).namings) {
 				if (
 					naming.kind !== "occurrence" ||
 					block.occurrenceTexts.has(naming.id) ||
@@ -1410,7 +1430,7 @@ export class ShareKeys {
 				out.ascii(defined(this.#keys.get(entry.node), "a sealed node's key, worked out first"))
 				out.ascii('"')
 			} else {
-				writeEntry(out, block, "n", index, at, templates.node(entry.node), [])
+				writeEntry(out, block, "n", index, at, this.#nodeTemplate(entry.node), [])
 			}
 			boundCanonicalText(out.units - start, this.#limit)
 		}

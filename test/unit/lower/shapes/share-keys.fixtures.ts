@@ -5,6 +5,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { array, boolean, finite, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { conservativeMeta, type RelNode, type ValidDag } from "#compiler/ir/rel.ts"
 import { shareKey } from "#compiler/lower/shapes/share/index.ts"
 import type { ShareIndex } from "#compiler/lower/shapes/share/statements.ts"
@@ -108,7 +109,7 @@ export const referenceShares = (
 }> => {
 	const keyOf = (node: RelNode): string | undefined =>
 		index.eligible(node)
-			? succeeded(shareKey(dag, node, new DagTemplates("derivation")))
+			? succeeded(shareKey(dag, unnarrowed, node, new DagTemplates("derivation")))
 			: undefined
 	const chosen: Array<{ readonly key: string; readonly node: RelNode }> = []
 	const carriedKeys = new Set<string>()

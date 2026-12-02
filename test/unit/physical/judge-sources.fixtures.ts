@@ -669,7 +669,7 @@ const deltasRead = (
 /**
  * Judges each guard of `g`'s installation: each read of Value it makes whose derived table no reference of the guard
  * reads a column of, its existence read, is advised an index-only scan in its routine. Its table delivers Value's key,
- * as every scan of a stored relation does (lower/optimize/prune narrowedBase), which PostgreSQL never reads, no
+ * as every scan of a stored relation does (ir/narrowing.ts narrowedSource), which PostgreSQL never reads, no
  * reference reading it (allpaths.c remove_unused_subquery_outputs): what the read reads of Value is its conditions'
  * columns, the package, which an index holds (sql/bind.ts Needs `read`), never a column of its table's targets, nor
  * one another statement of its routine reads under the same alias (sql/bind.ts `planned`, each query PL/pgSQL hands

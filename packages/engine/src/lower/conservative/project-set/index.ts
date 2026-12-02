@@ -4,6 +4,7 @@ import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { NodeOf } from "#compiler/ir/rel.ts"
 import {
 	extendEnv,
+	type LowerContext,
 	type Lowerers,
 	type NodeLowerer,
 	wholeSelect
@@ -22,10 +23,13 @@ const keptColumn = (e: ScalarExpr, input: NodeId): string | undefined =>
 			? keptColumn(e.args[0], input)
 			: undefined
 
-/** Whether a projection delivers every column of its input with every value kept: its rows are its input's, renamed. */
-const keepsEveryColumn = (node: NodeOf<"ProjectSet">): boolean => {
+/**
+ * Whether a projection delivers every column its statement reads of its input (LowerContext narrowing) with every value
+ * kept: its rows are its input's, renamed.
+ */
+const keepsEveryColumn = (cx: LowerContext, node: NodeOf<"ProjectSet">): boolean => {
 	const kept = new Set(node.out.map((o) => keptColumn(o.expr, node.input.id)))
-	return node.input.heading.every((c) => kept.has(c.name))
+	return cx.narrowing.heading(node.input).every((c) => kept.has(c.name))
 }
 
 /**
@@ -47,7 +51,7 @@ const lowerProjectSet: NodeLowerer<"ProjectSet"> = (node, cx, env) => {
 	const targets = isNonEmpty(node.out)
 		? mapNonEmpty(node.out, (o) => target(lowerExpr(cx, o.expr, scope)))
 		: unitTargets
-	return keepsEveryColumn(node)
+	return keepsEveryColumn(cx, node)
 		? wholeSelect(cx, node, [input.item], targets, [])
 		: select(cx.setOf(node, targets, [input.item], undefined))
 }

@@ -1,14 +1,21 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { analyzeDemand } from "#compiler/analysis/demand/demand.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { localCertificate } from "#compiler/ir/certificate.ts"
-import type { Cell, EditNode, EditRefs, Heading, KindOver } from "#compiler/ir/rel.ts"
+import { Narrowing, narrowedSource, sourceKeeps } from "#compiler/ir/narrowing.ts"
+import type { PassContext } from "#compiler/ir/pass.ts"
+import type { LogicalQuery } from "#compiler/ir/products.ts"
+import type { Cell, EditNode, Heading } from "#compiler/ir/rel.ts"
 import { restrictMeta } from "#compiler/lower/optimize/demand/editor.ts"
 import {
 	type CellDemand,
 	cellDemand,
+	type Framed,
 	type RewriteCx,
-	traversalPass
+	traversalPass,
+	traversed
 } from "#compiler/lower/optimize/demand/frame.ts"
 
 const pruneRule = "prune.heading"
@@ -52,67 +59,43 @@ const restrict = (heading: Heading, keep: (name: string) => boolean): Heading =>
  * Which nodes a prune narrows: every node but the sources, while a rewrite that reads two scans of one relation by
  * their whole headings is still to run (R03's key join folds two scans of a key into the first, which then binds what
  * both bind; the catalog's shapes take two scans for one source where their headings agree, catalog/context.ts
- * sameSource); and, once none is (`sourcePrunePass`), every node, the sources too.
+ * sameSource); and, once none is (`lastPrune`), every node, the sources too, each beside the DAG.
  */
 type Reach = "aboveSources" | "withSources"
 
 /**
- * A scan of a stored relation narrowed to the columns its readers demand and its primary key, so each row it delivers
- * is still one stored row, keyed as it was, and no reader's multiplicity or deduplication changes; it keeps each other
- * declared key whose columns it keeps, and each generated field whose generation reads only columns it keeps, the
- * field among them (ir/rel.ts StoredBase generated), so every key and generation it states names its heading's columns
- * alone, where a generation reading a column it dropped named a determinant the scan does not deliver, which the logical
- * analysis of the narrowed DAG refuses (logical/closure.ts determinantsAt). A view's scan, a derived relation's or a
- * world relation's, delivers its whole heading: the keys it carries (ir/rel.ts ViewBase) are proved over the view's
- * columns and their classes together.
- */
-const narrowedBase = (
-	node: KindOver<"Base", EditRefs>,
-	demanded: ReadonlySet<string>
-): EditNode | undefined => {
-	if (node.relationKind !== "relation") {
-		return undefined
-	}
-	const keep = (n: string) => demanded.has(n) || node.primaryKey.includes(n)
-	const heading = restrict(node.heading, keep)
-	return heading.length === node.heading.length
-		? undefined
-		: {
-				...node,
-				heading,
-				keys: node.keys.filter((k) => k.every(keep)),
-				generated: node.generated.filter((g) => keep(g.field) && g.reads.every(keep))
-			}
-}
-
-/**
- * A delta narrowed to the columns its readers demand and its relation's primary key, the first of its keys, so a delta
- * keyed by its relation stays keyed and one its relation does not key (a rule's region, a world relation's) delivers a
- * row for each it delivered before; it keeps each other key whose columns it keeps. The relation it reads names each
- * field's column (lower/conservative/types.ts DeltaRelation), so it reads the fields it keeps.
- */
-const narrowedDelta = (
-	node: KindOver<"Delta", EditRefs>,
-	demanded: ReadonlySet<string>
-): EditNode | undefined => {
-	const [primary] = node.keys
-	const keep = (n: string) => demanded.has(n) || primary?.includes(n) === true
-	const heading = restrict(node.heading, keep)
-	return heading.length === node.heading.length
-		? undefined
-		: { ...node, heading, keys: node.keys.filter((k) => k.every(keep)) }
-}
-
-/**
  * A root delivers its heading; a node on a recursive step, or read by one, is the recursion's. Such a node keeps
  * its form: a pinned region's source loses only columns the region leaves unbound, its witnesses.
+ *
+ * What it delivers: the sources it narrows beside the DAG, by label, each at the heading it narrows it to
+ * (ir/narrowing.ts Narrowing), none before the last prune (Reach). A source is a leaf every reader reads by name, so a
+ * reader above it keeps its form and the source keeps its node; where a reader takes its input's heading for its own
+ * (a filter, a navigation's step, a semi-join or an anti-join) or a union narrows its arms, the source it narrows is
+ * narrowed in the DAG first (`settled`), so the reader reads of it the heading it holds.
  */
-const step = (cx: RewriteCx, reach: Reach): void => {
+const step = (cx: RewriteCx, reach: Reach): ReadonlyMap<NodeId, Heading> => {
 	const ed = cx.editor
 	const pinnedNodes = prunePinned(cx)
 	const d = pruneDemand(cx, pinnedNodes)
 	const order = cx.cells.order
 	const changed: Array<NodeId> = []
+	const beside = new Map<NodeId, Heading>()
+	/** The heading `input` delivers its readers: its narrowed one, where it is narrowed beside the DAG, else its own. */
+	const delivered = (input: Cell): Heading => beside.get(input.id) ?? input.current.heading
+	/** `input`, where it is narrowed beside the DAG, narrowed in it instead, its metadata restricted to its heading. */
+	const settled = (input: Cell): void => {
+		const heading = beside.get(input.id)
+		const node = input.current
+		if (heading === undefined || (node.kind !== "Base" && node.kind !== "Delta")) {
+			return
+		}
+		const names = new Set(heading.map((c) => c.name))
+		beside.delete(input.id)
+		ed.set(input, {
+			...narrowedSource(node, (n) => names.has(n)),
+			meta: restrictMeta(node.meta, heading)
+		})
+	}
 	/** A node narrowed to its demanded columns, or undefined when it keeps its form. */
 	const pruned = (
 		cell: Cell,
@@ -157,11 +140,12 @@ const step = (cx: RewriteCx, reach: Reach): void => {
 			case "Step":
 			case "SemiJoin":
 			case "AntiJoin": {
-				const below = (node.kind === "Filter" || node.kind === "Step" ? node.input : node.left)
-					.current.heading
+				const input = node.kind === "Filter" || node.kind === "Step" ? node.input : node.left
+				const below = delivered(input)
 				if (below.length === node.heading.length) {
 					return undefined
 				}
+				settled(input)
 				const names = new Set(below.map((c) => c.name))
 				return { ...node, heading: restrict(node.heading, (n) => names.has(n)) }
 			}
@@ -174,6 +158,9 @@ const step = (cx: RewriteCx, reach: Reach): void => {
 				const heading = restrict(node.heading, keep)
 				if (heading.length === node.heading.length) {
 					return undefined
+				}
+				for (const arm of group.arms) {
+					settled(arm)
 				}
 				const arms = mapNonEmpty(group.arms, (arm) => {
 					const armNode = arm.current
@@ -201,9 +188,15 @@ const step = (cx: RewriteCx, reach: Reach): void => {
 				}
 			}
 			case "Base":
-				return reach === "withSources" ? narrowedBase(node, demanded) : undefined
-			case "Delta":
-				return reach === "withSources" ? narrowedDelta(node, demanded) : undefined
+			case "Delta": {
+				const keep = reach === "withSources" ? sourceKeeps(node, demanded) : undefined
+				const heading = keep === undefined ? node.heading : restrict(node.heading, keep)
+				if (heading.length < node.heading.length) {
+					beside.set(cell.id, heading)
+					changed.push(cell.id)
+				}
+				return undefined
+			}
 			case "Closed":
 			case "Context":
 			case "InputSet":
@@ -245,6 +238,7 @@ const step = (cx: RewriteCx, reach: Reach): void => {
 			)
 		)
 	}
+	return beside
 }
 
 /**
@@ -266,9 +260,10 @@ const step = (cx: RewriteCx, reach: Reach): void => {
  *   rows being its input's, unchanged;
  * - a single-heading union's arms are narrowed to its demanded columns and its literal discriminant; an arm that keeps
  *   wider columns for another reader is read through a projection onto exactly those;
- * - in the last prune (`sourcePrunePass`), a scan of a stored relation and a delta are narrowed to the columns their
- *   readers demand and their primary key (`narrowedBase`, `narrowedDelta`), so no statement reads a relation's
- *   columns that nothing reads: a rule's probe reads a qti node's columns its matches bind, never all forty.
+ * - in the last prune (`lastPrune`), a scan of a stored relation and a delta are narrowed to the columns their
+ *   readers demand and their primary key (ir/narrowing.ts narrowedSource), beside the DAG, which keeps the source as
+ *   it was built, so no statement reads a relation's columns that nothing reads: a rule's probe reads a qti node's
+ *   columns its matches bind, never all forty.
  *
  * A node's readers depend only on its demanded columns, so each reader's set is unchanged; where a projection now
  * collapses rows the dedup placement decides again, on the narrower heading. Nothing on a recursive step, and no root,
@@ -280,10 +275,27 @@ const step = (cx: RewriteCx, reach: Reach): void => {
  *
  * The pass is one traversal, so it terminates.
  */
-export const prunePass = traversalPass({ name: "prune", step: (cx) => step(cx, "aboveSources") })
-
-/** The last prune, after every rewrite that reads two scans of one relation by their whole headings (Reach). */
-export const sourcePrunePass = traversalPass({
-	name: "prune.sources",
-	step: (cx) => step(cx, "withSources")
+export const prunePass = traversalPass({
+	name: "prune",
+	step: (cx) => {
+		step(cx, "aboveSources")
+	}
 })
+
+/**
+ * The last prune, after every rewrite that reads two scans of one relation by their whole headings (Reach): the frame
+ * `input`'s DAG pruned, every node the sources too, each source it narrows narrowed beside the DAG, with the narrowing
+ * its statement is printed through (ir/narrowing.ts Narrowing). A DAG whose sources alone narrow is delivered as it
+ * was given, and no node of it is built again, nor analyzed again.
+ */
+export const lastPrune = (
+	input: Framed,
+	ctx: PassContext
+): Result.Result<{ readonly query: LogicalQuery; readonly narrowing: Narrowing }, CompileError> =>
+	Result.map(
+		traversed(input, ctx, (cx) => step(cx, "withSources")),
+		(out) => ({
+			query: out.framed.query,
+			narrowing: new Narrowing(out.found)
+		})
+	)

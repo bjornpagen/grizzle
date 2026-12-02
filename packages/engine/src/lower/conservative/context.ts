@@ -21,6 +21,7 @@ import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type NodeScope, nodeScopes, type OuterRefs } from "#compiler/ir/dag.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
+import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
 	baseTypeRef as physicalBaseType,
 	type PhysicalNames,
@@ -735,7 +736,7 @@ export const cteAtFirstUse = <K>(
 	if (cte === undefined) {
 		const query = body()
 		const name = cx.relationAlias(origin)
-		const columns = cx.supply.columns(outputNames(node.heading).map(() => origin))
+		const columns = cx.supply.columns(outputNames(cx.narrowing.heading(node)).map(() => origin))
 		table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
 		cte = { name, columns, set: isSetQuery(query) }
 		table.defined.set(key, cte)
@@ -938,6 +939,11 @@ const firstStart = (options: ConservativeOptions): NameSupplyStart =>
  */
 export class LowerContext {
 	readonly dag: ValidDag
+	/**
+	 * The headings its statements read of the DAG's sources the last prune narrowed beside it (ir/narrowing.ts): every
+	 * read of a source's columns, a scan's targets and a reader's names for them, reads them through it.
+	 */
+	readonly narrowing: Narrowing
 	readonly options: ConservativeOptions
 	readonly names: PhysicalNames
 	#shared: Shared
@@ -945,12 +951,14 @@ export class LowerContext {
 
 	constructor(
 		dag: ValidDag,
+		narrowing: Narrowing,
 		options: ConservativeOptions,
 		dispatch: NodeDispatch,
 		holding: EvaluationHolding,
 		carrying: Carrying
 	) {
 		this.dag = dag
+		this.narrowing = narrowing
 		this.options = options
 		this.names = options.names
 		this.#shared = {
@@ -984,6 +992,7 @@ export class LowerContext {
 	#within(scope: Scope): LowerContext {
 		const cx = new LowerContext(
 			this.dag,
+			this.narrowing,
 			this.options,
 			scope.dispatch,
 			scope.holding,
@@ -1115,7 +1124,9 @@ export class LowerContext {
 
 	/** The evaluation key of `read`, a read of a field of a call (call/keys.ts EvaluationKeys). */
 	evaluationKey(read: NodeOf<"Call">): string {
-		const keys = this.#shared.evaluationKeys ?? new EvaluationKeys(this.dag, this.#shared.templates)
+		const keys =
+			this.#shared.evaluationKeys ??
+			new EvaluationKeys(this.dag, this.narrowing, this.#shared.templates)
 		this.#shared.evaluationKeys = keys
 		return keys.of(read)
 	}
@@ -1305,7 +1316,7 @@ export class LowerContext {
 		if (!this.#onFactSpine(node)) {
 			return distinctCore(targets, from, where)
 		}
-		const columns = node.heading.flatMap((c, at) => {
+		const columns = this.narrowing.heading(node).flatMap((c, at) => {
 			const read = targets[at]
 			return read === undefined ? [] : [{ target: read, type: c.type }]
 		})
@@ -1362,12 +1373,13 @@ export class LowerContext {
 		if (restriction === undefined || restriction.length === 0 || restrictsInside(node)) {
 			return query
 		}
-		const rows = this.wrap(query, node.heading, { kind: "node", node: node.id })
+		const heading = this.narrowing.heading(node)
+		const rows = this.wrap(query, heading, { kind: "node", node: node.id })
 		return operandSelect(
 			keyedRead(
-				headingTargets(node.heading, rows.map),
+				headingTargets(heading, rows.map),
 				[rows.item],
-				conjunction(equalitiesOver(this, node.heading, rows.map, restriction))
+				conjunction(equalitiesOver(this, heading, rows.map, restriction))
 			)
 		)
 	}
@@ -1461,11 +1473,12 @@ export class LowerContext {
 	sourceAs(node: RelNode, env: Env, lateral: boolean): InputSource {
 		const origin = { kind: "node", node: node.id } as const
 		const carried = env.restricted.has(node) ? undefined : this.#scope.carrying(node, this, env)
+		const heading = this.narrowing.heading(node)
 		return carried === undefined
-			? this.wrapAs(this.lower(node, env), node.heading, origin, lateral)
+			? this.wrapAs(this.lower(node, env), heading, origin, lateral)
 			: this.#wrapNamed(
 					carried.query,
-					[...outputNames(node.heading), ...carried.carried],
+					[...outputNames(heading), ...carried.carried],
 					origin,
 					lateral
 				)

@@ -178,7 +178,7 @@ const sharedOf = (
 	 * Copies of one sub-query (cte-policy copyClassesOf), each lowered once, are one node lowered as often as all of them
 	 * are: shared here where every copy may be, one CTE of the class (sharedRead), the first copy's lowering its body.
 	 */
-	const firstOf = copyClassesOf(cx.dag)
+	const firstOf = copyClassesOf(cx.dag, cx.narrowing)
 	const copies = new Map<RelNode, Array<RelNode>>()
 	for (const node of order) {
 		copies.getOrInsertComputed(firstOf(node), () => []).push(node)
@@ -229,8 +229,13 @@ const owned = (node: RelNode, cx: LowerContext, env: Env, frame: ShareFrame): Op
  * use, its body lowered where `home`'s root was.
  */
 const sharedRead = (node: RelNode, cx: LowerContext, home: ShareFrame): OperandSelect =>
-	cteAtFirstUse(cx, node, home.table, copyClassesOf(cx.dag)(node), "MATERIALIZED", () =>
-		owned(node, home.cx.withSharing(home), home.env, home)
+	cteAtFirstUse(
+		cx,
+		node,
+		home.table,
+		copyClassesOf(cx.dag, cx.narrowing)(node),
+		"MATERIALIZED",
+		() => owned(node, home.cx.withSharing(home), home.env, home)
 	)
 
 /**

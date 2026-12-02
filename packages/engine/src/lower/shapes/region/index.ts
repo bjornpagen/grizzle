@@ -977,15 +977,16 @@ const chainKeySets = (
 						source.kind === "Base"
 							? fencedAt(cx, scope, source, equalities)
 							: readAt(cx, scope, source, equalities)
+					const heading = cx.narrowing.heading(source)
 					return cx.wrapAs(
 						select(
 							distinctCore(
-								mapNonEmpty(outputNames(source.heading), (n) => target(columnIn(rows.map, n))),
+								mapNonEmpty(outputNames(heading), (n) => target(columnIn(rows.map, n))),
 								[cteRefAs(name, alias), rows.item],
 								undefined
 							)
 						),
-						source.heading,
+						heading,
 						origin,
 						false
 					)
@@ -1049,14 +1050,15 @@ const fencedAt = (
 	equalities: ColumnEqualities
 ): InputSource => {
 	const rows = cx.sourceAs(source, scope, true)
+	const heading = cx.narrowing.heading(source)
 	return cx.wrapAs(
 		headingRead(
-			source.heading,
+			heading,
 			rows.map,
 			rows.item,
-			conjunction(equalitiesOver(cx, source.heading, rows.map, equalities))
+			conjunction(equalitiesOver(cx, heading, rows.map, equalities))
 		),
-		source.heading,
+		heading,
 		{ kind: "node", node: source.id },
 		true
 	)

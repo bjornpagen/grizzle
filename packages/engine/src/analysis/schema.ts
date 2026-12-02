@@ -100,6 +100,7 @@ import {
 	type RelationInfo,
 	type TheoryRelation
 } from "#compiler/ir/law.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { closedCell, closedValues, type DeclaredKey } from "#compiler/ir/rel.ts"
 import {
 	enteredType,
@@ -1057,7 +1058,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 			/** The canonical forms of the definitions and their closed imports (ir/dag.ts CanonicalDigests), each closed
 			 * sub-query digested once for the schema however many forms read it. */
 			const digests = new CanonicalDigests()
-			const shapes = nodeShapes()
+			const shapes = nodeShapes(unnarrowed)
 			/** The analyses of the canonical relations' definitions (logical/annotate.ts SharedAnalyses), under the evidence a
 			 * view's keys give: each closed import of the session annotated once, however many definitions read it. */
 			const analyses = new SharedAnalyses(queryEvidence, session.closedRoots())

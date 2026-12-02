@@ -28,6 +28,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { edgesOf } from "#compiler/ir/rel.ts"
 import { shareKey } from "#compiler/lower/shapes/share/index.ts"
 import {
@@ -70,7 +71,7 @@ export const theSharePlanningKeyedByBlocksCarriesWhatThePlanningKeyedByEachNodes
 				const p = programOf(sketch)
 				const shares = succeeded(
 					planStatementShares(
-						new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 						p.roots,
 						noneHeld,
 						{
@@ -79,7 +80,7 @@ export const theSharePlanningKeyedByBlocksCarriesWhatThePlanningKeyedByEachNodes
 					)
 				)
 				const reference = referenceShares(
-					new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+					new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 					p.dag,
 					p.roots
 				)
@@ -135,7 +136,7 @@ export const theCarriedSharesDoNotDependOnTheOrderTheMembersStandIn = property.e
 					}))
 				const inOrder = succeeded(
 					planStatementShares(
-						new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 						p.roots,
 						noneHeld,
 						{
@@ -145,7 +146,7 @@ export const theCarriedSharesDoNotDependOnTheOrderTheMembersStandIn = property.e
 				)
 				const permuted = succeeded(
 					planStatementShares(
-						new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain),
+						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 						Arr.map(order, (i) => present(p.roots[i], "a statement")),
 						noneHeld,
 						{ kind: "never" }
@@ -199,10 +200,10 @@ export const aSealedNodeReadTwiceAndTwoBuiltAlikeAreOfOneKeyTheOneWayAKeyIsCoars
 		check: (_, c: Case<Coarsened>) => (same) =>
 			Effect.sync(() => {
 				const p = twiceAndCopies(same)
-				const index = new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
 				assert.notEqual(
-					succeeded(shareKey(p.dag, p.twice, new DagTemplates("derivation"))),
-					succeeded(shareKey(p.dag, p.copies, new DagTemplates("derivation"))),
+					succeeded(shareKey(p.dag, unnarrowed, p.twice, new DagTemplates("derivation"))),
+					succeeded(shareKey(p.dag, unnarrowed, p.copies, new DagTemplates("derivation"))),
 					"one node read twice and two copies are of two whole-reach digests"
 				)
 				assert.equal(
@@ -242,7 +243,7 @@ export const anAttachmentsChildReadingBelowItsSealedParentNamesItsPlaceSoCopiesB
 		check: (_, c: Case<Attached>) => (same) =>
 			Effect.sync(() => {
 				const p = attachedBelowItsParent(same)
-				const index = new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
 				const shares = succeeded(planStatementShares(index, p.roots, noneHeld, { kind: "never" }))
 				const [first, second] = p.copies
 				assert.equal(
@@ -283,10 +284,15 @@ export const twoFoldsOfOneRegionAreOfOneKeyExactlyWhenTheyReadByOneOccurrence = 
 				Effect.sync(() => {
 					const p = foldsByOccurrence(first, second)
 					const [a, b] = p.folds
-					const index = new ShareIndex(p.dag, new DagTemplates("derivation"), placedPlain)
+					const index = new ShareIndex(
+						p.dag,
+						unnarrowed,
+						new DagTemplates("derivation"),
+						placedPlain
+					)
 					assert.equal(
-						succeeded(shareKey(p.dag, a, new DagTemplates("derivation"))) ===
-							succeeded(shareKey(p.dag, b, new DagTemplates("derivation"))),
+						succeeded(shareKey(p.dag, unnarrowed, a, new DagTemplates("derivation"))) ===
+							succeeded(shareKey(p.dag, unnarrowed, b, new DagTemplates("derivation"))),
 						first === second,
 						"the whole-reach digests"
 					)
@@ -328,7 +334,7 @@ export const keyingEveryNodeOfADagDigestsEachBlockOnceInUnitsLinearInItsDistinct
 				const dag = levels(depth)
 				const nodes = topoOrder(dag)
 				const edges = Arr.reduce(nodes, 0, (n, node) => n + edgesOf(node).length)
-				const index = new ShareIndex(dag, new DagTemplates("derivation"), placedPlain)
+				const index = new ShareIndex(dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
 				for (const node of nodes) {
 					index.key(node)
 				}

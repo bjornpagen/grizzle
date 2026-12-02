@@ -11,6 +11,7 @@ import { servedQuery } from "#compiler/ir/derived.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { LawField } from "#compiler/ir/law.ts"
+import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
@@ -235,6 +236,7 @@ export const renderProbes = (
 	 * names. A guard reads its row alone, so it takes no parameter. */
 	const guardCx = new LowerContext(
 		options.dag,
+		unnarrowed,
 		{ names: options.names, params: [], subject: { kind: "query" } },
 		dispatchNode,
 		evaluatedAsItStands,

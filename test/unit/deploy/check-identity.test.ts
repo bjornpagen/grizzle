@@ -108,7 +108,7 @@ export const oneSchemaInstalledInTwoPostgreSQLSchemasChecksEachLawUnderOneIdenti
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",
 				original:
-					'\tconst identity = unwrap(meaningDigestWithin(reads.dag, [reads.root], "law-check", stated))',
+					'\tconst identity = unwrap(\n\t\tmeaningDigestWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)\n\t)',
 				replacement:
 					"\tconst identity = JSON.stringify(violationQuery(installation, law, reads), (_, x) => (typeof x === 'bigint' ? String(x) : x))",
 				why: "A check is keyed by its SQL again, which names its installation's tables, so one law holds two identities, and every change of the lowering checks every law again."
