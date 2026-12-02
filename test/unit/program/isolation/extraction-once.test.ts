@@ -94,9 +94,10 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\t\tfacts: (artifact) => compiledFacts(program.name, artifact, names.value)\n",
+				original:
+					"\t\t\t\tfacts: (artifact) => compiledFacts(program.name, artifact, base.names)\n",
 				replacement:
-					"\t\t\tfacts: (artifact) => [...compiledFacts(program.name, artifact, names.value), ...compiledFacts(program.name, artifact, names.value)].slice(0, 1)\n",
+					"\t\t\t\tfacts: (artifact) => [...compiledFacts(program.name, artifact, base.names), ...compiledFacts(program.name, artifact, base.names)].slice(0, 1)\n",
 				why: "Each member's facts are extracted twice, as two readers each extracted them at 74dc1011f: every compiled write counts two extractions, and the property fails."
 			}
 		]

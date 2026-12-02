@@ -26,8 +26,9 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import type { CarrierFill } from "#compiler/write/schedule/plan.ts"
 import {
 	compiledOf,
@@ -77,9 +78,9 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 						...(drawn.post === "none" ? [] : ["member Post"]),
 						...(drawn.insert ? ["member Person"] : [])
 					]
-					assert.deepEqual<ReadonlyArray<string>>(
-						Arr.sort(Arr.map(fill.fills, filled), Order.String),
-						Arr.sort(expected, Order.String),
+					assertThat(
+						Arr.map(fill.fills, filled),
+						multisetOf(expected),
 						`${name}: the carriers the stratum's fill statement fills`
 					)
 					const shares = Arr.flatMap(fill.fills, (f) => (f.kind === "share" ? [f.share] : []))
@@ -119,21 +120,20 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original:
-					"\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: heldShares(fills), fills })\n",
+					'\tif (isNonEmpty(fills)) {\n\t\tsteps.push({ kind: "fill", stratum, held: heldShares(fills), fills })\n',
 				replacement:
-					"\tfor (const fill of fills) {\n\t\tsteps.push({ kind: \"fill\", stratum, held: [], fills: [fill] })\n",
+					'\tfor (const fill of fills) {\n\t\tsteps.push({ kind: "fill", stratum, held: [], fills: [fill] })\n',
 				why: "Each carrier filled from the stratum's start is a statement of its own: the puts' members, copies of one share, are each re-cast from the share's carrier by a statement of their own, admitStudent's statements 3 and 4, two round trips past the stratum's one fill statement."
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\t\t\t\t\t\tsharing.carry(share, { kind: \"enclosing\", name, columns })\n",
+				original: '\t\t\t\t\t\tsharing.carry(share, { kind: "enclosing", name, columns })\n',
 				replacement: "",
 				why: "A held share's CTE is built but never read: the share's fill and each member's copy of it lower the share again, so the fill statement reads Account more often than the once its one query asks."
 			},
 			{
 				file: "packages/engine/src/write/carriers/carriers.ts",
-				original:
-					"\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
+				original: "\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
 				replacement: "\t\t\tast: isNonEmpty(rest) ? crossed() : stash(only),\n",
 				why: "The fill statement's WITH leaves out its held shares' CTEs, which its fills read in their carriers' place: the statement reads the share from a name it never defines, and Account in none of its CTEs."
 			}

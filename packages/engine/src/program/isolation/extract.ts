@@ -1105,25 +1105,25 @@ const ownColumns = (
  * An UPDATE's or a DELETE's target as its walk reads it, one source per statement, so a reader of its RETURNING names
  * the read that found each row it wrote (returnedColumns). A data-modifying CTE stands only in its statement's own
  * WITH, which the statement's body walks, so that read is the statement body's, wherever its RETURNING rows are read
- * (`written`).
+ * (`writtenTargets`).
  */
 const writeTargets = new WeakMap<Update | Delete, FromSource>()
-const written = new WeakSet<StoredAt>()
+const writtenTargets = new WeakSet<StoredAt>()
 const writeTarget = (s: Update | Delete): FromSource =>
 	writeTargets.getOrInsertComputed(s, () => {
 		const target: FromSource = { kind: "table", table: s.table, alias: s.alias }
-		written.add(target)
+		writtenTargets.add(target)
 		return target
 	})
 
 /**
  * A binding a query CTE's column carries, as the source `source` that reads the CTE carries it up: a stored table's
- * column through `source` too (BoundTo `column` `via`), but a column of a write's target (`written`), whose read is the
- * statement body's however many query CTEs carry it; a union's each member so.
+ * column through `source` too (BoundTo `column` `via`), but a column of a write's target (`writtenTargets`), whose
+ * read is the statement body's however many query CTEs carry it; a union's each member so.
  */
 const carriedThrough = (by: BoundTo, source: FromSource): BoundTo =>
 	by.kind === "column"
-		? written.has(by.of.at)
+		? writtenTargets.has(by.of.at)
 			? by
 			: { ...by, via: [source, ...by.via] }
 		: by.kind === "union"
@@ -3337,7 +3337,58 @@ const statementColumns = (
 		case "merge":
 			visitDml(sent, visitor)
 			break
-		default:
+		case "adoptRole":
+		case "alterDefaultPrivileges":
+		case "alterDomain":
+		case "alterRole":
+		case "alterRowType":
+		case "alterTable":
+		case "begin":
+		case "comment":
+		case "commit":
+		case "createConstant":
+		case "createConstraintTrigger":
+		case "createDeclaredFunction":
+		case "createDomain":
+		case "createExtension":
+		case "createFunction":
+		case "createImmutableGuardTrigger":
+		case "createIndex":
+		case "createJudgeLog":
+		case "createLiveSecret":
+		case "createPolicy":
+		case "createPublication":
+		case "createRole":
+		case "createRowType":
+		case "createSchema":
+		case "createStoredTable":
+		case "createTable":
+		case "createTransitionTrigger":
+		case "createView":
+		case "drop":
+		case "dropFunction":
+		case "dropIndex":
+		case "dropPolicy":
+		case "dropPublication":
+		case "dropTrigger":
+		case "endHolders":
+		case "fillStored":
+		case "grant":
+		case "grantColumns":
+		case "grantRole":
+		case "guardBracket":
+		case "handOverFunction":
+		case "lockTable":
+		case "packConstant":
+		case "rename":
+		case "renameColumn":
+		case "renameConstraint":
+		case "replaceConstant":
+		case "revoke":
+		case "revokeRole":
+		case "rollback":
+		case "setConstraintsImmediate":
+		case "stubConstant":
 			break
 	}
 	return { of, bare }
@@ -3489,10 +3540,10 @@ const statementFacts = (
 				if (reads === undefined) {
 					return []
 				}
-				const [only, ...more] = mapNonEmpty(
-					reads,
-					(r): HeldTerm => ({ kind: "node", node: nodeAt(r.body, r.found, n.field) })
-				)
+				const [only, ...more] = mapNonEmpty(reads, (r): HeldTerm => ({
+					kind: "node",
+					node: nodeAt(r.body, r.found, n.field)
+				}))
 				return [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]
 			})
 		}

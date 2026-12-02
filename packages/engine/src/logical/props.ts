@@ -2432,8 +2432,11 @@ const liveTable = (
 	attributes: Attributes,
 	dependencies: ReadonlyArray<Dependency>
 ): { readonly attributes: Attributes; readonly dependencies: ReadonlyArray<Dependency> } => {
-	if (attributes.hidden.length === 0) {
-		/** Every attribute is a column of the heading, so the heading determines every dependency and leaves none out. */
+	/**
+	 * Whether every attribute is a column of the heading, so the heading determines every dependency and leaves none out.
+	 */
+	const allInHeading = attributes.hidden.length === 0
+	if (allInHeading) {
 		return { attributes, dependencies }
 	}
 	const size = attributes.names.length
@@ -2452,11 +2455,12 @@ const liveTable = (
 		let count = 0
 		for (const c of d.from) {
 			const p = at(c)
-			if (counted[p] !== i + 1) {
-				counted[p] = i + 1
-				count += 1
-				;(readers[p] ??= []).push(i)
+			if (counted[p] === i + 1) {
+				continue
 			}
+			counted[p] = i + 1
+			count += 1
+			;(readers[p] ??= []).push(i)
 		}
 		missing[i] = count
 		if (count === 0) {
@@ -2513,11 +2517,13 @@ const liveTable = (
 	live.forEach((d, i) => {
 		for (const c of d.to) {
 			const p = attributes.at.get(c)
-			if (p !== undefined && unread[p] === 1) {
-				const by = (reaching[p] ??= [])
-				if (by[by.length - 1] !== i) {
-					by.push(i)
-				}
+			if (p === undefined || unread[p] !== 1) {
+				continue
+			}
+			const by = reaching[p] ?? []
+			reaching[p] = by
+			if (by[by.length - 1] !== i) {
+				by.push(i)
 			}
 		}
 	})
@@ -2701,7 +2707,7 @@ const keptRest = (
 	)
 	/** Whether `c` is a column of the node's heading: one of its attributes below the heading's length. */
 	const kept = (c: string): boolean =>
-		(attributes.at.get(c) ?? Infinity) < attributes.headingAt.length
+		(attributes.at.get(c) ?? Number.POSITIVE_INFINITY) < attributes.headingAt.length
 	return {
 		exactlyOne: false,
 		provenance: (c) => (kept(c) && input.columns.includes(c) ? provenanceOf(input, c) : []),

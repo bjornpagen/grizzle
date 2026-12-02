@@ -7,7 +7,7 @@
  * definitions, 5,211 annotations of their nodes).
  *
  * The box, exhausted: an installation of a schema whose Item is keyed by a sealed unit's session and a number, and of
- * one or two derived relations W0 and W1, each every row of the top of a chain of 1, 4 or 8 queries over Item, each
+ * one or two derived relations W0 and W1, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item, each
  * level two rules reading the level below, one as it stands and one with its k and v swapped, so every rule reads every
  * column of the level below and each W every column of the top: no rewrite of a definition's lowering narrows or
  * rebuilds the chain, which would make its levels nodes of that definition's own. Each W filters the top's v at a bound
@@ -24,7 +24,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -62,10 +62,8 @@ const up = (below: unknown) => {
 	return queryOver(Base).rule(rule("first", false)).rule(rule("second", true))
 }
 
-/** The depths of the chain's box. */
-type Depth = 1 | 4 | 8
-
-const depthGen: Gen<Depth> = element([1, 4, 8] as const)
+/** The depths of the chain's box: 1, 2, 4 and 8 levels, each twice the one before. */
+const depthGen: Gen<number> = map(int(0, 3), (doublings) => 2 ** doublings)
 
 /** The top of a chain of `depth` levels over the items. */
 const chainOf = (depth: number) => {
@@ -133,7 +131,7 @@ export const anInstallationsSecondDefinitionAnnotatesItsOwnNodesAloneTheChainItR
 			kind: "specification",
 			name: "a definition annotates its own nodes, never the sub-DAG an earlier definition of its installation annotated"
 		},
-		box: "an installation of one or two derived relations, each every row of the top of a chain of 1, 4 or 8 queries over Item at a bound of its own, each level two rules reading every column of the level below",
+		box: "an installation of one or two derived relations, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item at a bound of its own, each level two rules reading every column of the level below",
 		kept: [],
 		kills: [
 			{

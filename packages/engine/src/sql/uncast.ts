@@ -151,7 +151,39 @@ const uncastHooks = (
 					? first
 					: undefined
 			}
-			default:
+			case "excluded":
+			case "returning":
+			case "clock":
+			case "access":
+			case "binary":
+			case "negate":
+			case "and":
+			case "or":
+			case "not":
+			case "isTrue":
+			case "between":
+			case "inList":
+			case "equalsAny":
+			case "exists":
+			case "subquery":
+			case "array":
+			case "row":
+			case "case":
+			case "greatest":
+			case "least":
+			case "coalesce":
+			case "call":
+			case "domainValue":
+			case "user":
+			case "plVar":
+			case "plSpecial":
+			case "field":
+			case "regclass":
+			case "complement":
+			case "lowerAscii":
+			case "nullif":
+			case "subscript":
+			case "attribute":
 				return undefined
 		}
 	}
@@ -185,10 +217,7 @@ const uncastHooks = (
 			return e
 		}
 		const typed = others?.map(typedAt)
-		const compared =
-			typed?.every((t) => t !== undefined) === true
-				? typed.filter((t) => t !== undefined)
-				: undefined
+		const compared = typed?.every((t) => t !== undefined) === true ? typed : undefined
 		return columnUnder(e, compared)?.column ?? e
 	}
 	return {

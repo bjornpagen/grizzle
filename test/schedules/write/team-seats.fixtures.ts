@@ -1,19 +1,11 @@
 /** What the property of team-seats.test.ts reads: its schemas, its space and its helpers. */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import {
-	contained,
-	login,
-	on,
-	relation,
-	role,
-	schema,
-	unit
-} from "#compiler/public/schema.ts"
+import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { rigTemplate } from "#test/support/schedules/rig.ts"
 
@@ -148,14 +140,15 @@ export const wSeat = 10
 export const aSeat = 20
 
 /** The seats seeded at W's team, ids 1 and 2 as `before` asks. */
-export const seededSeats = (before: number): ReadonlyArray<number> =>
-	Arr.take([1, 2], before)
+export const seededSeats = (before: number): ReadonlyArray<number> => Arr.take([1, 2], before)
 
 /**
  * The serial order W, then A, over the seats seeded: the seats each team holds after it, as `id,team` texts, and
  * whether A's seat is inserted.
  */
-export const serialWThenA = (c: Race): { readonly seats: ReadonlyArray<string>; readonly aSeated: boolean } => {
+export const serialWThenA = (
+	c: Race
+): { readonly seats: ReadonlyArray<string>; readonly aSeated: boolean } => {
 	const seeded = Arr.map(seededSeats(c.before), (id) => ({ id, team: wTeam }))
 	const afterW =
 		c.w === "team"
@@ -166,7 +159,7 @@ export const serialWThenA = (c: Race): { readonly seats: ReadonlyArray<string>; 
 	const aTeam = c.sameTeam ? wTeam : otherTeam
 	const aSeated = Arr.filter(afterW, (s) => s.team === aTeam).length < seatsPerTeam
 	const final = aSeated ? [...afterW, { id: aSeat, team: aTeam }] : afterW
-	return { seats: Arr.sort(Arr.map(final, (s) => `${s.id},${s.team}`), Order.String), aSeated }
+	return { seats: Arr.map(final, (s) => `${s.id},${s.team}`), aSeated }
 }
 
 /** A case of an insert at a team no row holds: the member that inserts, and where Team sits. */

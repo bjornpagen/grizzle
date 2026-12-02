@@ -738,9 +738,11 @@ export const buildProbe = (
 						: undefined
 			})
 		}
-		/** The arbiter's stored occupants are its own to settle, its DO SELECT's or the probe of the rows it withholds a
-		 * request from, so a range arbiter the statement probes for its pairs (`arbiterPairs`) has no stored branch. */
-		if (requested.kind === "complete" && check === requested.arbiter) {
+		/** Whether the arbiter's stored occupants are its own to settle, its DO SELECT's or the probe of the rows it
+		 * withholds a request from, so a range arbiter the statement probes for its pairs (`arbiterPairs`) has no stored
+		 * branch. */
+		const settledByArbiter = requested.kind === "complete" && check === requested.arbiter
+		if (settledByArbiter) {
 			continue
 		}
 		branches.push({

@@ -192,8 +192,9 @@ export const renamedPaths = property.explore(
 			},
 			{
 				file: "packages/engine/src/deploy/render/advise.ts",
-				original: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
-				replacement: "\t\treturn index !== undefined\n",
+				original:
+					"\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
+				replacement: "\t\treturn index !== undefined && readable(index.name)\n",
 				why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
 			},
 			{

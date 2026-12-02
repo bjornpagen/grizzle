@@ -24,8 +24,9 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order } from "effect"
+import { Array as Arr, Effect } from "effect"
 import {
 	acyclic,
 	byInput,
@@ -52,11 +53,7 @@ export const aPutMovingAFamilysMemberBorrowsItsOldOwnerAtTheOwnerItsStoredRowHol
 				const proofs = proofsOf(c)
 				assert.ok(proofs.length > 0, "the put's flight sends a statement")
 				for (const proof of proofs) {
-					assert.deepEqual(
-						Arr.sort(Arr.map(proof.faults, faultText), Order.String),
-						Arr.sort(faultsOf(c), Order.String),
-						"the put's faults"
-					)
+					assertThat(Arr.map(proof.faults, faultText), multisetOf(faultsOf(c)), "the put's faults")
 					if (c.units === "one unit") {
 						continue
 					}
@@ -64,9 +61,9 @@ export const aPutMovingAFamilysMemberBorrowsItsOldOwnerAtTheOwnerItsStoredRowHol
 						b.lock.kind === "unit" ? `${b.lock.unit} ${b.mode}` : b.lock.kind
 					)
 					const reads = c.program === "read the slot"
-					assert.deepEqual(
-						Arr.sort(locks, Order.String),
-						[`${MEMBER} exclusive`, `${OWNER} ${reads ? "shared" : "exclusive"}`],
+					assertThat(
+						locks,
+						multisetOf([`${MEMBER} exclusive`, `${OWNER} ${reads ? "shared" : "exclusive"}`]),
 						"the member borrows the member's unit exclusively and the owner's"
 					)
 					for (const b of proof.borrows) {

@@ -194,7 +194,7 @@ export const aWritesReturnedColumnOfAFoundValueBindsItsReaderToTheReadThatFoundI
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
 					original:
-						"\t\t? written.has(by.of.at)\n\t\t\t? by\n\t\t\t: { ...by, via: [source, ...by.via] }\n",
+						"\t\t? writtenTargets.has(by.of.at)\n\t\t\t? by\n\t\t\t: { ...by, via: [source, ...by.via] }\n",
 					replacement: "\t\t? { ...by, via: [source, ...by.via] }\n",
 					why: "A write's returned column carried up through a query CTE names a read of the CTE's instance, which holds none: the copy write, which reads its owners through the CTE of the changed ones, binds nothing; the property fails at every found column read through a query CTE."
 				},

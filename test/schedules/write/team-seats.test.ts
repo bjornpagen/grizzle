@@ -38,17 +38,10 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Fiber, Formatter, Order, Result } from "effect"
+import { Array as Arr, Effect, Fiber, Formatter, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
-import { writeAnswerOf } from "#test/support/calls.ts"
-import { refusedLaws } from "#test/support/refused.ts"
-import { namesOf } from "#test/support/kernel/naming.ts"
-import { openActors } from "#test/support/schedules/actors.ts"
-import { untilAnswered } from "#test/support/schedules/grizzle.ts"
-import { rigIn } from "#test/support/schedules/rig.ts"
-import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
-import { Substrate } from "#test/support/substrate/substrate.ts"
 import {
 	absentGen,
 	type AbsentFeature,
@@ -69,6 +62,14 @@ import {
 	wSeat,
 	wTeam
 } from "#test/schedules/write/team-seats.fixtures.ts"
+import { writeAnswerOf } from "#test/support/calls.ts"
+import { namesOf } from "#test/support/kernel/naming.ts"
+import { refusedLaws } from "#test/support/refused.ts"
+import { openActors } from "#test/support/schedules/actors.ts"
+import { untilAnswered } from "#test/support/schedules/grizzle.ts"
+import { rigIn } from "#test/support/schedules/rig.ts"
+import { waitedOrEnded } from "#test/support/substrate/barrier.ts"
+import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /** A count of a group at a foreign key and a write of the group's rows serialize at the referenced row's place. */
 export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferencedRowsPlace =
@@ -100,7 +101,9 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								openServed(rig.served.roles.writer, {}).pipe(Effect.provideContext(context))
 							const writer = (who: string) =>
 								rig.servedWriter(who, open, (db) =>
-									writeAnswerOf(db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } }))
+									writeAnswerOf(
+										db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } })
+									)
 								)
 							const w = yield* writer("w")
 							const a = yield* writer("a")
@@ -116,7 +119,10 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								)
 							])
 							yield* owner.perform({ _tag: "Begin" })
-							yield* owner.perform({ _tag: "Sql", sql: `LOCK TABLE ${names.table(Gate)} IN SHARE MODE` })
+							yield* owner.perform({
+								_tag: "Sql",
+								sql: `LOCK TABLE ${names.table(Gate)} IN SHARE MODE`
+							})
 							const held =
 								c.w === "seat"
 									? w.db.workload.heldSeat.once({
@@ -135,7 +141,9 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 												})
 											: w.db.workload.heldEnrol.once({
 													params: {},
-													facts: { insert: { Seat: [{ id: wSeat, crew: wTeam }], Gate: [{ n: 0 }] } }
+													facts: {
+														insert: { Seat: [{ id: wSeat, crew: wTeam }], Gate: [{ n: 0 }] }
+													}
 												})
 							const fiberW = yield* Effect.forkChild(Effect.result(writeAnswerOf(held)), {
 								startImmediately: true
@@ -167,17 +175,18 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								`SELECT ${names.column(Seat, "id")}::text, ${names.column(Seat, "crew")}::text FROM ${seats}`,
 								[]
 							)
-							const final = Arr.sort(
-								Arr.map(rows, (row) => Arr.join(Arr.map(row, String), ",")),
-								Order.String
-							)
+							const final = Arr.map(rows, (row) => Arr.join(Arr.map(row, String), ","))
 							const serial = serialWThenA(c)
 							assert.ok(Result.isSuccess(ranW), `W commits: ${Formatter.format(ranW)}`)
 							assert.ok(
 								ranW.success._tag === "accepted" || ranW.success._tag === "unchanged",
 								`W answers: ${Formatter.format(ranW.success)}`
 							)
-							assert.equal(waited === "waited", c.sameTeam, "A waits for W exactly where it counts W's team")
+							assert.equal(
+								waited === "waited",
+								c.sameTeam,
+								"A waits for W exactly where it counts W's team"
+							)
 							assert.ok(Result.isSuccess(ranA), `A answers, never fails: ${Formatter.format(ranA)}`)
 							const { refused, answered } = ranA.success
 							assert.deepEqual(refused, [], "A answers on its first call")
@@ -186,7 +195,11 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								serial.aSeated ? "accepted" : "unchanged",
 								`A answers the serial order W, then A: ${Formatter.format(answered)}`
 							)
-							assert.deepEqual(final, [...serial.seats], "the table ends as the serial order W, then A, leaves it")
+							assertThat(
+								final,
+								multisetOf(serial.seats),
+								"the table ends as the serial order W, then A, leaves it"
+							)
 							k.note(
 								c.w === "seat"
 									? "W counts and inserts"
@@ -253,77 +266,92 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
  *
  * Oracle: specification, the containment of Seat's crew in Team's team.
  */
-export const anInsertAtATeamNoRowHoldsIsRefusedOnItsContainment = property.exhaust(finite(absentGen), {
-	needs: { squad: Substrate.fresh(squadRig), loose: Substrate.fresh(looseRig) },
-	situations: [
-		"a counted insert at an absent team: unchanged",
-		"an insert at an absent team: refused on Seat's containment",
-		"Team under Squad",
-		"Team in no unit"
-	] satisfies ReadonlyArray<Reached<AbsentFeature>>,
-	check:
-		({ squad, loose }, k: Case<AbsentFeature>) =>
-		(c) =>
-			Effect.flatMap(c.squad ? squad : loose, (taken) =>
-				Effect.provideService(
-					Effect.gen(function* () {
-						const s = yield* Substrate
-						const rig = yield* rigIn(taken, c.squad ? squadSeats : looseSeats)
-						const names = namesOf(rig.installed)
-						const open = (context: Parameters<Parameters<typeof rig.servedWriter>[1]>[0]) =>
-							openServed(rig.served.roles.writer, {}).pipe(Effect.provideContext(context))
-						const a = yield* rig.servedWriter("a", open, (db) =>
-							writeAnswerOf(db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } }))
-						)
-						yield* rig.replace([
-							`INSERT INTO ${names.table(Team)} (${names.column(Team, "team")}) VALUES (${wTeam})`
-						])
-						const ran = yield* Effect.result(
-							writeAnswerOf(
-								c.member === "seat"
-									? a.db.workload.seat.once({ params: { id: aSeat, team: absentTeam }, facts: {} })
-									: a.db.workload.enrol.once({
-											params: {},
-											facts: { insert: { Seat: [{ id: aSeat, crew: absentTeam }] } }
-										})
+export const anInsertAtATeamNoRowHoldsIsRefusedOnItsContainment = property.exhaust(
+	finite(absentGen),
+	{
+		needs: { squad: Substrate.fresh(squadRig), loose: Substrate.fresh(looseRig) },
+		situations: [
+			"a counted insert at an absent team: unchanged",
+			"an insert at an absent team: refused on Seat's containment",
+			"Team under Squad",
+			"Team in no unit"
+		] satisfies ReadonlyArray<Reached<AbsentFeature>>,
+		check:
+			({ squad, loose }, k: Case<AbsentFeature>) =>
+			(c) =>
+				Effect.flatMap(c.squad ? squad : loose, (taken) =>
+					Effect.provideService(
+						Effect.gen(function* () {
+							const s = yield* Substrate
+							const rig = yield* rigIn(taken, c.squad ? squadSeats : looseSeats)
+							const names = namesOf(rig.installed)
+							const open = (context: Parameters<Parameters<typeof rig.servedWriter>[1]>[0]) =>
+								openServed(rig.served.roles.writer, {}).pipe(Effect.provideContext(context))
+							const a = yield* rig.servedWriter("a", open, (db) =>
+								writeAnswerOf(
+									db.workload.enrol.once({ params: {}, facts: { insert: { Seat: [] } } })
+								)
 							)
-						)
-						const rows = yield* s.admin.queryValues(`SELECT count(*)::text FROM ${names.table(Seat)}`, [])
-						assert.deepEqual(rows, [["0"]], "no seat is inserted")
-						assert.ok(Result.isSuccess(ran), `A answers, never fails: ${Formatter.format(ran)}`)
-						const answer = ran.success
-						if (c.member === "seat") {
-							assert.equal(answer._tag, "unchanged", `seat finds no team: ${Formatter.format(answer)}`)
-							k.note("a counted insert at an absent team: unchanged")
-						} else {
-							assert.ok(
-								answer._tag === "refused" &&
-									Arr.some(
-										refusedLaws(answer.refused),
-										(law) =>
-											law.kind === "contained" &&
-											law.from.relation === "Seat" &&
-											law.to.relation === "Team"
-									),
-								`enrol is refused on Seat's containment in Team: ${Formatter.format(answer)}`
+							yield* rig.replace([
+								`INSERT INTO ${names.table(Team)} (${names.column(Team, "team")}) VALUES (${wTeam})`
+							])
+							const ran = yield* Effect.result(
+								writeAnswerOf(
+									c.member === "seat"
+										? a.db.workload.seat.once({
+												params: { id: aSeat, team: absentTeam },
+												facts: {}
+											})
+										: a.db.workload.enrol.once({
+												params: {},
+												facts: { insert: { Seat: [{ id: aSeat, crew: absentTeam }] } }
+											})
+								)
 							)
-							k.note("an insert at an absent team: refused on Seat's containment")
-						}
-						k.note(c.squad ? "Team under Squad" : "Team in no unit")
-					}),
-					Substrate,
-					taken.substrate
-				)
-			),
-	oracle: { kind: "specification", name: "the containment of Seat's crew in Team's team" },
-	box: "the member, seat or enrol, and Team under Squad or in no unit",
-	kept: [],
-	kills: [
-		{
-			file: "packages/grizzle/src/adapter/witness/classify.ts",
-			original: "\t\tif (owner === undefined) {\n",
-			replacement: '\t\tif (owner === undefined || failure.sqlstate === "23503") {\n',
-			why: "A foreign key's 23503 read as no law: enrol at a team no row holds fails with the server's report, an execution failure, where the containment it breaks names the refusal."
-		}
-	]
-})
+							const rows = yield* s.admin.queryValues(
+								`SELECT count(*)::text FROM ${names.table(Seat)}`,
+								[]
+							)
+							assert.deepEqual(rows, [["0"]], "no seat is inserted")
+							assert.ok(Result.isSuccess(ran), `A answers, never fails: ${Formatter.format(ran)}`)
+							const answer = ran.success
+							if (c.member === "seat") {
+								assert.equal(
+									answer._tag,
+									"unchanged",
+									`seat finds no team: ${Formatter.format(answer)}`
+								)
+								k.note("a counted insert at an absent team: unchanged")
+							} else {
+								assert.ok(
+									answer._tag === "refused" &&
+										Arr.some(
+											refusedLaws(answer.refused),
+											(law) =>
+												law.kind === "contained" &&
+												law.from.relation === "Seat" &&
+												law.to.relation === "Team"
+										),
+									`enrol is refused on Seat's containment in Team: ${Formatter.format(answer)}`
+								)
+								k.note("an insert at an absent team: refused on Seat's containment")
+							}
+							k.note(c.squad ? "Team under Squad" : "Team in no unit")
+						}),
+						Substrate,
+						taken.substrate
+					)
+				),
+		oracle: { kind: "specification", name: "the containment of Seat's crew in Team's team" },
+		box: "the member, seat or enrol, and Team under Squad or in no unit",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/witness/classify.ts",
+				original: "\t\tif (owner === undefined) {\n",
+				replacement: '\t\tif (owner === undefined || failure.sqlstate === "23503") {\n',
+				why: "A foreign key's 23503 read as no law: enrol at a team no row holds fails with the server's report, an execution failure, where the containment it breaks names the refusal."
+			}
+		]
+	}
+)

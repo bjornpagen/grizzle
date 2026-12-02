@@ -259,8 +259,8 @@ export const aLawsFullViolationQueryRunsEachRulesCheckInValidateAfterEveryPrimar
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/plan.ts",
-				original: '\t"indexes.concurrent",\n\t"validate",',
-				replacement: '\t"validate",\n\t"indexes.concurrent",',
+				original: '\t"indexes.concurrent",\n\t"indexes.concurrent.comments",\n\t"validate",',
+				replacement: '\t"validate",\n\t"indexes.concurrent",\n\t"indexes.concurrent.comments",',
 				why: "Validate's checks run before the unique indexes of the keys they read are built; it fails the second box."
 			},
 			{

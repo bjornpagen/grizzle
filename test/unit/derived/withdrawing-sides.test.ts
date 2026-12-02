@@ -22,8 +22,9 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import type { HolderSide, StoredUpkeep } from "#compiler/analysis/theory/unit.ts"
 import { domain, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
@@ -159,11 +160,8 @@ const expected = (c: Case): ReadonlyArray<HolderSide> => [
 		: [])
 ]
 
-const ordered = (sides: ReadonlyArray<HolderSide>): ReadonlyArray<string> =>
-	Arr.sort(
-		Arr.map(sides, (s) => `${s.relation} ${s.side}`),
-		Str.Order
-	)
+const sidesOf = (sides: ReadonlyArray<HolderSide>): ReadonlyArray<string> =>
+	Arr.map(sides, (s) => `${s.relation} ${s.side}`)
 
 /** A stored relation's upkeep withdraws by exactly the sides that can remove a row of it. */
 export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOfIt =
@@ -200,20 +198,29 @@ export const aStoredRelationsUpkeepWithdrawsByExactlyTheSidesThatCanRemoveARowOf
 				const seen = Arr.flatMap(artifacts.laws.theory.upkeeps, (u) =>
 					u.relation === "Held" ? [] : [u]
 				)
-				assert.deepEqual(
-					ordered(upkeep.withdrawing),
-					ordered(
-						c.shape === "either"
-							? Arr.map(seen, (u) => ({ relation: u.relation, side: "removed" as const }))
-							: expected(c)
+				assertThat(
+					sidesOf(upkeep.withdrawing),
+					multisetOf(
+						sidesOf(
+							c.shape === "either"
+								? Arr.map(seen, (u) => ({ relation: u.relation, side: "removed" as const }))
+								: expected(c)
+						)
 					),
 					`${Formatter.format(c)}: the sides Held's upkeep withdraws by`
 				)
-				assert.deepEqual(
-					Arr.map(seen, (u) => ordered(u.withdrawing)),
-					c.shape === "either" ? [ordered(expected(c))] : [],
-					`${Formatter.format(c)}: the sides the stored rules of either withdraw by`
+				assert.equal(
+					seen.length,
+					c.shape === "either" ? 1 : 0,
+					`${Formatter.format(c)}: the stored rules of either`
 				)
+				for (const u of seen) {
+					assertThat(
+						sidesOf(u.withdrawing),
+						multisetOf(sidesOf(expected(c))),
+						`${Formatter.format(c)}: the sides the stored rules of either withdraw by`
+					)
+				}
 			}),
 		oracle: {
 			kind: "specification",

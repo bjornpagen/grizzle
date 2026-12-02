@@ -226,9 +226,8 @@ export const anExistenceTestReadsARightSideOfSeveralSourcesOrAFoldByItsKeysPerLe
 				},
 				{
 					file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-					original:
-						"headingRead(node.right.heading, right.map, right.item, conjunction(onOf(right.map))),",
-					replacement: "headingRead(node.right.heading, right.map, right.item, undefined),",
+					original: "headingRead(heading, right.map, right.item, conjunction(onOf(right.map))),",
+					replacement: "headingRead(heading, right.map, right.item, undefined),",
 					why: "The step reads the right side at no left row: its equalities dropped, the test asks whether the right side holds any row at all, and the property fails."
 				},
 				{

@@ -6,7 +6,7 @@
  * its read-backs' nodes).
  *
  * The box, exhausted: a write inserting one session's items into Out, and one or two read-backs of the rows it added,
- * each joined on its key to the top of a chain of 1, 4 or 8 queries over Item (closed imports, each one node of the
+ * each joined on its key to the top of a chain of 1, 2, 4 or 8 queries over Item (closed imports, each one node of the
  * write's DAG whatever reads it), each level two rules reading the level below, one as it stands and one with its k and
  * v swapped, so every rule reads every column of the level below and each read-back every column of the top: no
  * rewrite of a read-back's lowering narrows or rebuilds the chain, which would make its levels nodes of that read-back's
@@ -23,7 +23,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { element, finite, type Gen } from "@bjornpagen/testing/gen"
+import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { int4, int8 } from "#compiler/public/fields.ts"
@@ -64,10 +64,8 @@ const up = (below: unknown) => {
 	return queryOver(Analyses).rule(rule("first", false)).rule(rule("second", true))
 }
 
-/** The depths of the chain's box. */
-type Depth = 1 | 4 | 8
-
-const depthGen: Gen<Depth> = element([1, 4, 8] as const)
+/** The depths of the chain's box: 1, 2, 4 and 8 levels, each twice the one before. */
+const depthGen: Gen<number> = map(int(0, 3), (doublings) => 2 ** doublings)
 
 /** The top of a chain of `depth` levels over the items. */
 const chainOf = (depth: number) => {
@@ -145,7 +143,7 @@ export const aWritesSecondReadBackAnnotatesItsOwnNodesAloneTheChainItReadsBeside
 			kind: "specification",
 			name: "a read-back annotates its own nodes, never the sub-DAG an earlier read-back of its compile annotated"
 		},
-		box: "a write inserting a session's items into Out, and one or two read-backs of its added rows, each joined to every column of the top of a chain of 1, 4 or 8 queries over Item, each level two rules reading every column of the level below",
+		box: "a write inserting a session's items into Out, and one or two read-backs of its added rows, each joined to every column of the top of a chain of 1, 2, 4 or 8 queries over Item, each level two rules reading every column of the level below",
 		kept: [],
 		kills: [
 			{

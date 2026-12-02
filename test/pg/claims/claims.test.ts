@@ -612,8 +612,8 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 			{
 				file: "packages/engine/src/physical/derived/definition.ts",
 				original:
-					"\t\trows: {\n\t\t\t...options.role.world.base.rows(options.role.writable),\n\t\t\tworld: options.role.worldRows()\n\t\t}\n",
-				replacement: "\t\trows: options.role.world.base.rows(options.role.writable)\n",
+					"\t\trows: {\n\t\t\t...options.role.world.base.rows(options.role.writable),\n\t\t\tworld: options.role.worldRows()\n\t\t},\n",
+				replacement: "\t\trows: options.role.world.base.rows(options.role.writable),\n",
 				why: "A query entry's view reads its member in reality's world, every child's rows: a student's Firsts holds another child's first mark."
 			}
 		]

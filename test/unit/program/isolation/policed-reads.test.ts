@@ -198,8 +198,8 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 			{
 				file: "packages/engine/src/physical/derived/definition.ts",
 				original:
-					"\t\trows: {\n\t\t\t...options.role.world.base.rows(options.role.writable),\n\t\t\tworld: options.role.worldRows()\n\t\t}\n",
-				replacement: "\t\trows: options.role.world.base.rows(options.role.writable)\n",
+					"\t\trows: {\n\t\t\t...options.role.world.base.rows(options.role.writable),\n\t\t\tworld: options.role.worldRows()\n\t\t},\n",
+				replacement: "\t\trows: options.role.world.base.rows(options.role.writable),\n",
 				why: "A scoped writer's view, the one the installation creates and the certifier reads, read in reality's world, as at 3a53e9d9: the read of the view's numbers reads T alone, Holder only by its absence in the insert's precheck, never the scope owner's rows the installed view reads; the property fails."
 			}
 		]

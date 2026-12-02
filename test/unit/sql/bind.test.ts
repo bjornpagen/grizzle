@@ -35,6 +35,7 @@ import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, element, finite, int, steeredAt } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
 import { nameKey } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
@@ -1159,10 +1160,10 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 						if (keepsValue(steps, value)) {
 							assert.ok(
 								(value === "integer"
-									? /"e" = 7/
+									? regex('"e" = 7')
 									: value === "other"
-										? /"e" = \$1/
-										: /"e" = "r\d+"\."v"/
+										? regex('"e" = \\$1')
+										: regex('"e" = "r\\d+"\\."v"')
 								).test(printed),
 								`e compared bare\n${text}\n${printed}`
 							)
@@ -1252,7 +1253,7 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\treturn { statement: new Transform(hooks).statement(statement), hooks }\n",
 					replacement: "\treturn { statement, hooks }\n",
-					why: "Only a level's WHERE is compared bare: a LEFT JOIN's ON, which the binding reads as its right side's own conditions and never hoists into a level, keeps `\"t\".\"e\"::<its own domain> = 7`, a CoerceToDomain PostgreSQL reads whole, and T is read whole beside it where it is sought at e."
+					why: 'Only a level\'s WHERE is compared bare: a LEFT JOIN\'s ON, which the binding reads as its right side\'s own conditions and never hoists into a level, keeps `"t"."e"::<its own domain> = 7`, a CoerceToDomain PostgreSQL reads whole, and T is read whole beside it where it is sought at e.'
 				}
 			]
 		}
