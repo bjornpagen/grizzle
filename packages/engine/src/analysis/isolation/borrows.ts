@@ -594,7 +594,8 @@ const groupText = (
  * another point lookup finds at a key site of its own (FoundKey), in turn (lookupSite), the lookups `seen` on the way
  * to it apart, which closes a cycle of stored bindings, and, for a field of its unit's key, none read under `unit`
  * (foundUnder), the unit the lookup is held under, which the call would take at a key it learns only under the unit at
- * another; none for a constant, which keys no lock, or any other.
+ * another; of several such, the one read under the fewest held lookups (leastHeld); none for a constant, which keys no
+ * lock, or any other.
  */
 const keyValue = (
 	at: BorrowInstallation,
@@ -604,17 +605,34 @@ const keyValue = (
 	seen: ReadonlySet<ReadFact>,
 	unit: string | undefined
 ): KeySource | FoundKey | undefined => {
+	const found: Array<FoundKey> = []
 	for (const field of fieldAts(at, reach, reads, by, seen)) {
 		if (field.kind === "source") {
 			return field.source
 		}
 		const site = lookupSite(at, reach, field.lookup, [field.field], seen)
 		if (site !== undefined && (unit === undefined || !foundUnder(site, unit))) {
-			return { kind: "found", site, column: field.field }
+			found.push({ kind: "found", site, column: field.field })
 		}
 	}
-	return undefined
+	return leastHeld(found, (f) => f.site)
 }
+
+/**
+ * Of the sites of one value, the one read under the fewest held lookups (heldWithin), the first of those: every field of
+ * one class holds the class's one value, so any of its sites finds it, and the one the fewest borrows stand under
+ * keys it with no lock it need not take. A site found through another of the same value (metis's read-aloud stamp:
+ * ReadAloudNeed's person, found at the person the session's ClerkAccount holds, beside that ClerkAccount itself) needs
+ * every borrow the other does and its own, so it is never chosen over it, and no two reads of the value key it under
+ * locks each of which another key holds under the other (unit Learner at a child found under Person, unit Person at a
+ * person found under Learner), a cycle no order of the call's locks meets. None where there is none.
+ */
+const leastHeld = <T>(sites: ReadonlyArray<T>, site: (t: T) => KeySite): T | undefined =>
+	sites.reduce<T | undefined>(
+		(best, t) =>
+			best === undefined || heldWithin(site(t)).length < heldWithin(site(best)).length ? t : best,
+		undefined
+	)
 
 /** A read of a stored relation, and the reads of the body it stands in. */
 interface SiteRead {
@@ -636,8 +654,8 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * The unit key a read binds at its relation's place in a unit (KeySite): each key field bound to a binding the call
  * holds (`bound`); or each bound to the field of the row one other read finds (storedRead) at a whole declared key it
  * binds to such bindings alone, a point lookup, `learned` where that row is an immutable fact or of a relation no role
- * writes, `held` where it is a unit's row the lookup binds the unit's whole key of, which the call so borrows; else the
- * key fields it leaves. A lookup read under the very unit it keys, its own or one its key is found by (heldWithin), is
+ * writes, `held` where it is a unit's row the lookup binds the unit's whole key of, which the call so borrows, of
+ * several such the one read under the fewest held lookups (leastHeld); else the key fields it leaves. A lookup read under the very unit it keys, its own or one its key is found by (heldWithin), is
  * no site: the call would take that unit at a key it learns only under the unit at another, an order no call can keep
  * (lockOrder's cycle of one), so the read leaves its key. A field bound to a UNION's column (facts.ts ReadBinding
  * `union`) is bound at each of its members' keys, every choice of a member for each such field one key the read's rows
@@ -692,23 +710,26 @@ const keyAt = (
 		return { kind: "site", sites: [{ kind: "bound", fields: sources }] }
 	}
 	const [first, ...rest] = fields
-	for (const one of first.ats) {
-		if (one.kind !== "lookup") {
-			continue
-		}
-		const others = rest.map((f) =>
-			f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
-		)
-		const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
-		const learned =
-			found.length === rest.length
-				? lookupSite(at, reach, one.lookup, [one.field, ...found], new Set())
-				: undefined
-		if (learned !== undefined && !foundUnder(learned, place.unit)) {
-			return { kind: "site", sites: [learned] }
-		}
-	}
-	return { kind: "missing", fields: heldBy(place) }
+	const learned = leastHeld(
+		first.ats.flatMap((one): ReadonlyArray<LookupSite> => {
+			if (one.kind !== "lookup") {
+				return []
+			}
+			const others = rest.map((f) =>
+				f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
+			)
+			const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
+			const site =
+				found.length === rest.length
+					? lookupSite(at, reach, one.lookup, [one.field, ...found], new Set())
+					: undefined
+			return site !== undefined && !foundUnder(site, place.unit) ? [site] : []
+		}),
+		(site) => site
+	)
+	return learned === undefined
+		? { kind: "missing", fields: heldBy(place) }
+		: { kind: "site", sites: [learned] }
 }
 
 /**

@@ -3,14 +3,18 @@
  * (program/isolation/extract.ts pushedInto, filtersThrough): the condition holds of each row the table yields, and each
  * row is one core's, through a DISTINCT, an OFFSET of 0 and a UNION's arms, so a core's column the table's column
  * delivers is at the condition's value in every row of its that the reader keeps; not through a LIMIT, a GROUP BY or an
- * INTERSECT, which keep or drop a row by others. edullm decideStage: ItemSessionOpen's UNION, read at `child = :child`
- * outside it, its arms' reads binding no key of unit Learner (lane GREEN2, landed by GREEN7).
+ * INTERSECT, which keep or drop a row by others. A core's column delivers the table's through its casts and
+ * collations, which keep its value. edullm decideStage: ItemSessionOpen's UNION, read at `child = :child` outside it,
+ * its arms' reads binding no key of unit Learner (lane GREEN2, landed by GREEN7); metis's read-aloud stamp: ReadAloud's
+ * UNION, each arm's child cast to text and number to bigint, read at the sitting the stamp is for, its arms' reads of
+ * Test, TestReadAloud and ReadAloudNeed binding no key of units Test and Person (lane READALOUD).
  *
- * The box: SELECT 1 FROM (<q>) AS d WHERE d.x = $1, q SELECT r.c_a AS x FROM app.r AS r, or that core UNION or
+ * The box: SELECT 1 FROM (<q>) AS d WHERE d.x = $1, q SELECT <t> AS x FROM app.r AS r, or that core UNION or
  * INTERSECT the same core over app.s, each core plain, DISTINCT or GROUP BY its column, q under no OFFSET or LIMIT,
- * OFFSET 0 or LIMIT 1: 27 cases.
+ * OFFSET 0 or LIMIT 1, t the column r.c_a, it cast to bigint, or it cast to text collated pg_c_utf8: 81 cases.
  *
- * Oracle: a model: each read's a is bound to :p1 exactly where q has no INTERSECT, no GROUP BY and no LIMIT.
+ * Oracle: a model: each read's a is bound to :p1 exactly where q has no INTERSECT, no GROUP BY and no LIMIT, whatever
+ * its target.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -19,10 +23,12 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import type { ReadBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { OperandBody, OperandSelect } from "#compiler/sql/ast.ts"
+import type { Expr, OperandBody, OperandSelect } from "#compiler/sql/ast.ts"
 import {
+	cast,
 	col,
 	core,
+	cUtf8Collation,
 	derived,
 	distinctCore,
 	eq,
@@ -41,26 +47,39 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 /**
  * One query of the box: its body a core over app.r, or that core UNION or INTERSECT the same core over app.s (`setOp`
  * 0, 1, 2); each core plain, DISTINCT or GROUP BY its column (`core` 0, 1, 2); the query under no OFFSET or LIMIT, OFFSET
- * 0 or LIMIT 1 (`rows` 0, 1, 2).
+ * 0 or LIMIT 1 (`rows` 0, 1, 2); each core's target its column, the column cast to bigint, or the column cast to text
+ * collated pg_c_utf8 (`target` 0, 1, 2).
  */
 interface Form {
 	readonly setOp: number
 	readonly core: number
 	readonly rows: number
+	readonly target: number
 }
 
 const formGen: Gen<Form> = (source) => ({
 	setOp: int(0, 2)(source),
 	core: int(0, 2)(source),
-	rows: int(0, 2)(source)
+	rows: int(0, 2)(source),
+	target: int(0, 2)(source)
 })
 
 const one = (n: bigint) =>
 	({ kind: "literal", value: { kind: "int", value: n }, type: types.integer }) as const
 
-/** SELECT <rel>.c_a AS x FROM app.<rel>, plain, DISTINCT or grouped by its column. */
+/** The target of a core over <rel>: its column, the column cast to bigint, or the column cast to text collated pg_c_utf8. */
+const targetOver = (rel: "r" | "s", form: Form): Expr => {
+	const column = col(rel, "c_a")
+	return form.target === 0
+		? column
+		: form.target === 1
+			? cast(column, types.bigint)
+			: { kind: "collate", expr: cast(column, types.text), collation: cUtf8Collation }
+}
+
+/** SELECT <t> AS x FROM app.<rel>, plain, DISTINCT or grouped by its column. */
 const coreOver = (rel: "r" | "s", form: Form) => {
-	const targets = [targetAs(col(rel, "c_a"), "x")] as const
+	const targets = [targetAs(targetOver(rel, form), "x")] as const
 	const from = [table("app", rel, rel)]
 	return form.core === 1
 		? distinctCore(targets, from, undefined)
@@ -100,14 +119,14 @@ const pushes = (form: Form): boolean => form.setOp !== 2 && form.core !== 2 && f
 
 /** A form's text. */
 const formText = (form: Form): string =>
-	`${["a core", "a UNION", "an INTERSECT"][form.setOp]} of ${["plain", "DISTINCT", "grouped"][form.core]} cores${["", " under OFFSET 0", " under LIMIT 1"][form.rows]}`
+	`${["a core", "a UNION", "an INTERSECT"][form.setOp]} of ${["plain", "DISTINCT", "grouped"][form.core]} cores${["", " under OFFSET 0", " under LIMIT 1"][form.rows]} of ${["the column", "the column cast", "the column cast and collated"][form.target]}`
 
 const P1: ReadBinding = { kind: "param", name: "p1" }
 
 export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows = property.exhaust(
 	finite(formGen),
 	{
-		box: "SELECT 1 FROM (q) AS d WHERE d.x = $1, q a core over app.r or it UNION or INTERSECT one over app.s, each core plain, DISTINCT or grouped, q under no OFFSET or LIMIT, OFFSET 0 or LIMIT 1",
+		box: "SELECT 1 FROM (q) AS d WHERE d.x = $1, q a core over app.r or it UNION or INTERSECT one over app.s, each core plain, DISTINCT or grouped, q under no OFFSET or LIMIT, OFFSET 0 or LIMIT 1, each core's target its column, the column cast to bigint or the column cast to text collated",
 		needs: {},
 		situations: [],
 		check: () => (form: Form) =>
@@ -130,10 +149,16 @@ export const aConditionOverADerivedTablesColumnKeysEveryCoreWhoseRowsAreItsRows 
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "a model: the condition keys q's cores exactly where q has no INTERSECT, no GROUP BY and no LIMIT"
+			name: "a model: the condition keys q's cores exactly where q has no INTERSECT, no GROUP BY and no LIMIT, whatever their target"
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\t\tconst value = target === undefined ? undefined : uncast(target.expr)\n",
+				replacement: "\t\t\tconst value = target?.expr\n",
+				why: "A condition keys no core whose target casts its column, as before READALOUD: metis's ReadAloud arms cast child to text, and their reads of Test, TestReadAloud and ReadAloudNeed bind nothing."
+			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: "\t\tconst armPushed = union ? pushed : noPush\n",

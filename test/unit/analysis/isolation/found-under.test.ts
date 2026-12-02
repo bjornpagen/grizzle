@@ -197,9 +197,11 @@ export const aHeldLookupsKeyIsNeverFoundUnderTheUnitItIsHeldUnder = property.exh
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "(unit === undefined || !foundUnder(site, unit))",
-				replacement: "true",
-				why: "A held lookup's key may be found under its own unit, as before GREEN5: person last, Assignment is held under Learner at the child Valid, held under Learner, finds; the property fails."
+				original:
+					'\t\tif (site !== undefined && (unit === undefined || !foundUnder(site, unit))) {\n\t\t\tfound.push({ kind: "found", site, column: field.field })\n\t\t}\n\t}\n\treturn leastHeld(found, (f) => f.site)\n',
+				replacement:
+					'\t\tif (site !== undefined) {\n\t\t\treturn { kind: "found", site, column: field.field }\n\t\t}\n\t}\n\treturn undefined\n',
+				why: "A held lookup's key is the first site of its class, found under its own unit or not, as before GREEN5: person last, Assignment is held under Learner at the child Valid, held under Learner, finds; the property fails. (Its key read at the class's least-held site alone, READALOUD's rule, never chooses Valid in this box, whose every class reaches the Account itself.)"
 			}
 		]
 	}

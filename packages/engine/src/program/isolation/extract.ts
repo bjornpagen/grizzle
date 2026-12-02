@@ -833,7 +833,9 @@ const coreFiltered = (body: BodyCore): boolean =>
 /**
  * The equalities of the core a derived table stands in that bind its columns, carried into each core its rows come
  * through (filtersThrough, coreFiltered): each column that core's target at the column's place is a column of the
- * core's sources, named as that column, the other side seeing the names it saw. A UNION's every arm so reads the
+ * core's sources, through its casts and collations (uncast), named as that column, the other side seeing the names it
+ * saw: a UNION's arms cast each column to the type the union's rows take, a value the column holds (metis's ReadAloud,
+ * each arm's child to text and number to bigint, read at the sitting a stamp is read for). A UNION's every arm so reads the
  * key the derived table is read at, as a DISTINCT's or an `OFFSET 0`'s core does: a filter above it is a filter of each
  * arm, which reads no row the filter drops. None into a query or a core that keeps a row by others, so a group binds
  * through it only where it filters its rows.
@@ -852,7 +854,8 @@ const pushedInto = (source: DerivedSource, conditions: ReadonlyArray<Scoped>): P
 				return undefined
 			}
 			const target = body.targets[names.indexOf(e.column)]
-			return target?.expr.kind === "column" ? target.expr : undefined
+			const value = target === undefined ? undefined : uncast(target.expr)
+			return value?.kind === "column" ? value : undefined
 		}
 		return conditions.flatMap(({ expr, scope }): ReadonlyArray<Scoped> => {
 			if (expr.kind !== "binary" || expr.op !== "=") {
