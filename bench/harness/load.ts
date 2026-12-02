@@ -115,7 +115,7 @@ export const sqlAttempted = (outcome: Outcome, options: RetryOptions): Attempted
  * What a retried operation did: the attempt that ended it (the last one the policy allows when every attempt was
  * transient), how many attempts it made, and the ones it discarded, in order.
  */
-interface Retried<A> {
+export interface Retried<A> {
 	readonly last: A
 	readonly attempts: number
 	readonly retries: ReadonlyArray<DiscardedAttempt>

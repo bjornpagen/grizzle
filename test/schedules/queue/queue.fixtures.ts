@@ -4,13 +4,15 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { bigint } from "@bjornpagen/testing/values"
-import { Array as Arr, Effect, Layer, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Layer, Option, type Scope, String as Str } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { ServedRefusal } from "#adapter/public/compile.ts"
 import type { CompileError, TransientTag } from "#compiler/core/errors.ts"
-import type { WriteOutcome } from "#compiler/live/index.ts"
-import { writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
+import type { LawId } from "#compiler/core/ids.ts"
+import type { CallError, CallErrorOf, WriteOutcome } from "#compiler/live/index.ts"
+import { defect } from "#compiler/plan/runtime.ts"
+import { oneOf, writeAnswerOf, type WriteAnswer } from "#test/support/calls.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import * as Q from "#test/support/fixtures/api/queue.ts"
 import { kA, kB, kG, queueFacts } from "#test/support/fixtures/golden/queue.ts"
@@ -47,10 +49,26 @@ const timeGen: Gen<Time> = (source) => ({
 	lease: source.draw(bigint(1n, 10_000n))
 })
 
-/** A worker's write: a claim from a digest and a seat, or the settlement of kB's expired epoch-1 lease. */
-type QueueWrite =
-	| { readonly kind: "claim"; readonly from: "1" | "3" | "5"; readonly fromSeat: 1 | 3 }
-	| { readonly kind: "settle" }
+/**
+ * A worker's write: a claim from a digest and a seat (pick from them, then claim the row it returned), or the settlement
+ * of kB's expired epoch-1 lease.
+ */
+type QueueWrite = Claim | { readonly kind: "settle" }
+
+type Claim = { readonly kind: "claim"; readonly from: "1" | "3" | "5"; readonly fromSeat: 1 | 3 }
+
+/**
+ * What a worker's write answered: its claim's or its settlement's answer, or, for a claim, that pick found nothing
+ * claimable.
+ */
+type WorkerAnswer = WriteAnswer<WriteOutcome<unknown>> | { readonly _tag: "nothing claimable" }
+
+/**
+ * A race a claim lost to the other write's commit, after which its holder picks again: the item it picked stopped
+ * being claimable, so the claim changed nothing, or another lease took the seat it picked, so Leased's candidate key
+ * (Q.leaseSeat) refused it.
+ */
+type LostRace = "item" | "seat"
 
 /**
  * The session holding what the writes contend for, until its ROLLBACK: the enqueuer `e` holding an item's Work row FOR
@@ -68,7 +86,7 @@ interface QueueRace {
 	readonly h: QueueWrite
 }
 
-const claimGen: Gen<QueueWrite> = (source) => ({
+const claimGen: Gen<Claim> = (source) => ({
 	kind: "claim",
 	from: source.draw(element(["1", "3", "5"] as const)),
 	fromSeat: source.draw(element([1, 3] as const))
@@ -99,18 +117,25 @@ export const raceGen: Gen<QueueRace> = (source) => ({
 
 const items: Readonly<Record<"kA" | "kB" | "kG", string>> = { kA, kB, kG }
 
-/** What a race reached: a write waited, the two in flight together, a refusal and each reason, each write's answer. */
+/**
+ * What a race reached: a write waited, the two in flight together, a transient refusal and each reason, each race a
+ * claim lost, each write's answer.
+ */
 export type QueueFeature =
 	| "a write waited"
 	| "two writes in flight together"
 	| "a write refused"
 	| `refused: ${TransientTag}`
-	| `${QueueWrite["kind"]} ${WriteAnswer<WriteOutcome<unknown>>["_tag"]}`
+	| `a claim lost its ${LostRace}`
+	| `${QueueWrite["kind"]} ${WorkerAnswer["_tag"]}`
 
-/** The features one explained run reached (see QueueFeature). */
+/**
+ * The features one explained run reached, beside the races its claims lost and the transient refusals its claims were
+ * run again once after (see QueueFeature).
+ */
 const featuresOf =
-	(race: QueueRace) =>
-	(e: Explained<WriteAnswer<WriteOutcome<unknown>>>): ReadonlyArray<QueueFeature> => {
+	(race: QueueRace, lost: ReadonlyArray<LostRace>, refused: ReadonlyArray<TransientTag>) =>
+	(e: Explained<WorkerAnswer>): ReadonlyArray<QueueFeature> => {
 		const waited = Arr.some(
 			e.run.moves,
 			(m) => (m.session === "g" || m.session === "h") && m.observed._tag === "Waited"
@@ -120,6 +145,9 @@ const featuresOf =
 		return [
 			...(waited ? ["a write waited" as const] : []),
 			...(together ? ["two writes in flight together" as const] : []),
+			...Arr.map(lost, (lostRace): QueueFeature => `a claim lost its ${lostRace}`),
+			...(refused.length > 0 ? ["a write refused" as const] : []),
+			...Arr.map(refused, (reason): QueueFeature => `refused: ${reason}`),
 			...Arr.flatMap(["g", "h"] as const, (session): ReadonlyArray<QueueFeature> => {
 				const end = e.ends.get(session)
 				if (end?.kind !== "answered") {
@@ -133,6 +161,32 @@ const featuresOf =
 			})
 		]
 	}
+
+/** Whether a call's failure is a transient refusal, which a claim is run again once after (runRace's `claimed`). */
+const isTransient = (error: CallError): error is CallErrorOf<"transient"> =>
+	error._tag === "transient"
+
+/**
+ * The race a claim's answer shows it lost (LostRace): an unchanged claim lost its item, and one the Db's own laws refused
+ * by Leased's candidate key on (resource, seat) alone, the law `seatLaw`, lost its seat; any other answer lost none.
+ */
+const lostRaceOf = (
+	answer: WriteAnswer<WriteOutcome<unknown>>,
+	seatLaw: LawId
+): Option.Option<LostRace> => {
+	switch (answer._tag) {
+		case "unchanged":
+			return Option.some("item")
+		case "refused":
+			return answer.refused.kind !== "above" &&
+				Arr.every(answer.refused.laws, (refused) => refused.id === seatLaw)
+				? Option.some("seat")
+				: Option.none()
+		case "accepted":
+		case "outsideWorld":
+			return Option.none()
+	}
+}
 
 /**
  * Opens the queue at its golden state, two worker Dbs (each pool keeps one session of the login, whose backend the
@@ -188,7 +242,18 @@ export const runRace = (
 		const leasedColumn = (field: "key" | "resource" | "seat" | "epoch" | "expires") =>
 			names.column(Q.Leased, field)
 		const gpu = names.code(Q.Resource, "gpu")
-		const blocker: RaceTxn<WriteAnswer<WriteOutcome<unknown>>> =
+		const seatLaw = names.lawOf(Q.leaseSeat)
+		/**
+		 * The races the claims of the run being explored lost, in the order they lost them: the run's claims add them, and
+		 * noting the run reads and clears them. Run alone, as the serial reference runs it, a claim loses none.
+		 */
+		const lost: Array<LostRace> = []
+		/**
+		 * The transient refusals the claims of the run being explored were run again once after, each its reason, kept
+		 * and cleared as `lost` is: a claim alone meets none, a refusal proving a concurrent transaction's work.
+		 */
+		const refused: Array<TransientTag> = []
+		const blocker: RaceTxn<WorkerAnswer> =
 			race.blocker.kind === "locks"
 				? {
 						kind: "direct",
@@ -233,10 +298,81 @@ export const runRace = (
 							e: { kind: "psql", as: f.installed.world(worlds.enqueuer) },
 							w: { kind: "psql", as: f.installed.world(worlds.worker) }
 						})
-						const writeOf = (
-							session: "g" | "h",
-							db: typeof first.db
-						): RaceTxn<WriteAnswer<WriteOutcome<unknown>>> => {
+						/**
+						 * A worker's claim as a holder runs it: pick the item it claims next and its seat, then claim that row; a
+						 * claim that lost a race to the other write's commit (LostRace) picks again, and that pick sees the commit.
+						 * The other write commits once, so a claim loses at most once and picks at most twice: a claim that loses
+						 * after its second pick is a defect of the claim's guard against pick. A claim a transient refusal ended is
+						 * run again exactly once, the same call with the row it picked, and answers as it would after the commit
+						 * that refused it: a lease meeting the other's at the seat after its statement's snapshot is an
+						 * UnseenOccupant (adapter/outcomes unseenOccupantRefusal), and run again it reads that lease, refused by
+						 * the seat key, so the claim lost its seat. One rerun is the bound by construction: the refusal proves the
+						 * other write's commit (an UnseenOccupant is its committed lease), that write commits once and the blocker
+						 * commits nothing, ending in ROLLBACK, so the rerun runs alone, and a rerun refused again is a defect of
+						 * that construction, never a cause to run the claim a third time.
+						 */
+						const claimed = (
+							db: typeof first.db,
+							write: Claim
+						): Effect.Effect<WorkerAnswer, CallError> => {
+							const pickedThenClaimed = (picks: 1 | 2): Effect.Effect<WorkerAnswer, CallError> =>
+								Effect.gen(function* () {
+									const picked = yield* oneOf(
+										db.workload.pick.once({
+											params: {
+												kind: "render" as const,
+												slot: Q.toSlot(0),
+												resource: "gpu" as const,
+												from: digest(write.from),
+												fromSeat: Q.toSeatNo(write.fromSeat),
+												now: toInstant(race.time.now)
+											},
+											facts: {}
+										})
+									)
+									if (Option.isNone(picked)) {
+										return { _tag: "nothing claimable" } as const
+									}
+									const claim = db.workload.claim.once({
+										params: {
+											key: picked.value.key,
+											epoch: picked.value.epoch,
+											seat: picked.value.seat,
+											resource: "gpu" as const,
+											now: toInstant(race.time.now),
+											expires: toInstant(race.time.now + race.time.lease)
+										},
+										facts: {}
+									})
+									const answer = yield* writeAnswerOf(
+										Effect.catchIf(claim, isTransient, (transient) =>
+											Effect.suspend(() => {
+												refused.push(transient.reason)
+												return Effect.catchIf(claim, isTransient, (again) =>
+													Effect.sync(() =>
+														defect(
+															`a claim refused by ${transient.reason} was refused again by ${again.reason} when run alone`
+														)
+													)
+												)
+											})
+										)
+									)
+									const lostRace = lostRaceOf(answer, seatLaw)
+									if (Option.isNone(lostRace)) {
+										return answer
+									}
+									if (picks === 2) {
+										return yield* Effect.sync(() =>
+											defect(`a claim lost its ${lostRace.value} after its second pick`)
+										)
+									}
+									lost.push(lostRace.value)
+									return yield* pickedThenClaimed(2)
+								})
+							return pickedThenClaimed(1)
+						}
+						const writeOf = (session: "g" | "h", db: typeof first.db): RaceTxn<WorkerAnswer> => {
 							const write = race[session]
 							return {
 								kind: "grizzle",
@@ -247,20 +383,7 @@ export const runRace = (
 										: "settle kB epoch 1",
 								call:
 									write.kind === "claim"
-										? writeAnswerOf(
-												db.workload.claim.once({
-													params: {
-														kind: "render" as const,
-														slot: Q.toSlot(0),
-														resource: "gpu" as const,
-														from: digest(write.from),
-														fromSeat: Q.toSeatNo(write.fromSeat),
-														now: toInstant(race.time.now),
-														expires: toInstant(race.time.now + race.time.lease)
-													},
-													facts: {}
-												})
-											)
+										? claimed(db, write)
 										: writeAnswerOf(
 												db.workload.settle.once({
 													params: {
@@ -290,7 +413,9 @@ export const runRace = (
 								)
 							},
 							every,
-							(e) => c.noteAll(featuresOf(race)(e))
+							(e) => {
+								c.noteAll(featuresOf(race, lost.splice(0), refused.splice(0))(e))
+							}
 						)
 					})
 				)
@@ -313,24 +438,37 @@ const raceCases: ReadonlyArray<{
 	readonly reaches: ReadonlyArray<QueueFeature>
 }> = [
 	{
-		why: "two claimers of one item: from 55...5 both pick kG, wanted and due, with gpu's free seat 3, while the enqueuer holds kG's row; one leases it and the other's retry leases nothing twice",
+		why: "two claimers of one item: from 55...5 both pick kG, wanted and due, with gpu's free seat 3, while the enqueuer holds kG's row; one leases it with gpu's one free seat, and the other's claim of kG changes nothing, so it picks again and finds nothing claimable",
 		value: {
 			time,
 			blocker: { kind: "locks", item: "kG" },
 			g: { kind: "claim", from: "5", fromSeat: 1 },
 			h: { kind: "claim", from: "5", fromSeat: 1 }
 		},
-		reaches: ["two writes in flight together", "a write refused", "claim accepted"]
+		reaches: [
+			"two writes in flight together",
+			"a write waited",
+			"a claim lost its item",
+			"claim accepted",
+			"claim nothing claimable"
+		]
 	},
 	{
-		why: "two claimers of one seat: g picks kG and h picks kA, both with gpu's one free seat 3, which a worker holds; one takes it and the other's retry finds no free seat, so its item stays wanted",
+		why: "two claimers of one seat: g picks kG and h picks kA, both with gpu's one free seat 3, which a worker holds; one takes it, the other's lease meets it unseen by its statement's snapshot, an UnseenOccupant, and run again is refused by Leased's candidate key, so its pick again finds no free seat and its item stays wanted",
 		value: {
 			time,
 			blocker: { kind: "seat 3" },
 			g: { kind: "claim", from: "5", fromSeat: 3 },
 			h: { kind: "claim", from: "1", fromSeat: 3 }
 		},
-		reaches: ["two writes in flight together", "a write refused", "claim unchanged"]
+		reaches: [
+			"two writes in flight together",
+			"a write waited",
+			"a write refused",
+			"refused: UnseenOccupant",
+			"a claim lost its seat",
+			"claim nothing claimable"
+		]
 	},
 	{
 		why: "a late settlement racing a reclaim: the worker of kB's expired epoch-1 lease settles it while a claimer from 33...3 reclaims kB, and the enqueuer holds kB's row; exactly one of them lands",
@@ -340,7 +478,13 @@ const raceCases: ReadonlyArray<{
 			g: { kind: "settle" },
 			h: { kind: "claim", from: "3", fromSeat: 3 }
 		},
-		reaches: ["two writes in flight together", "a write refused"]
+		reaches: [
+			"two writes in flight together",
+			"a write waited",
+			"a claim lost its item",
+			"settle accepted",
+			"settle unchanged"
+		]
 	}
 ]
 

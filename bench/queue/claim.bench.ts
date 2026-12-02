@@ -28,6 +28,7 @@ import {
 	type LoadOptions,
 	type OperationResult,
 	backoffOf,
+	type Retried,
 	type RetryPolicy,
 	retried,
 	runLoad,
@@ -46,6 +47,8 @@ import {
 	claimLabel,
 	claimOf,
 	digestOf,
+	leaseSeat,
+	pickOf,
 	queueSchema,
 	queueBenchWorlds,
 	randomDigest,
@@ -78,12 +81,14 @@ import {
 	writesOf,
 	writtenInPlace
 } from "#bench/write/support/writes.ts"
+import type { LawId } from "#compiler/core/ids.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { CallError } from "#compiler/live/index.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import type { ParamMap } from "#compiler/types/core/phantom.ts"
-import { writeAnswerOf, writeOnce } from "#test/support/calls.ts"
+import { oneOf, readOnce, writeAnswerOf, writeOnce } from "#test/support/calls.ts"
 import { toInstant } from "#test/support/fixtures/api/domains.ts"
+import { lawIdOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member } from "#test/support/served-db.ts"
 import { connectionsPerWorker } from "#test/support/substrate/connections.ts"
@@ -112,22 +117,27 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  * bench's own connections (holderCount below), at both scales. The reference's 256 holders at a width of 16 are what a record is read
  * against, not a load this machine reproduces.
  *
- * Each holder operation is a claim through the runtime's own application (the claim's served member, observed per
- * statement: bench/write/support/writes.ts observedChange) and, when it leased an item, the settlement of that lease.
+ * Each holder operation is a claim as the queue's holder runs it: pick, the item it claims next and its seat, a read its
+ * Db serves, then the claim of the row pick returned through the runtime's own application (the claim's served member,
+ * observed per statement: bench/write/support/writes.ts observedChange); a claim that changed nothing lost its item, and
+ * one Leased's candidate key refused lost its seat, so the holder picks again (pickedClaim). When it leased an item, the
+ * operation settles that lease.
  * grizzle makes one attempt per call, and the holder retries a TransientFailure on its own side, as an application does
- * (bench/harness/load.ts retried). A retry's reason is the TransientFailure's (SerializationFailure for 40001, Deadlock
- * for 40P01) and its label the program statement that raised it, by its step: a write of Work or of the item's Wanted
- * fact is an item collision, the write of the lease a seat collision, COMMIT a commit-time serialization failure.
+ * (bench/harness/load.ts retried). A retry's reason is the TransientFailure's (Deadlock for 40P01, the one transient
+ * failure a READ COMMITTED transaction meets) and its label the program statement that raised it, by its step: a write
+ * of Work or of the item's Wanted fact is an item collision, the write of the lease a seat collision, COMMIT a
+ * commit-time failure.
  *
  * Throughput, availability under the Dbs' acquisition budgets and the enqueuer's contention are recorded, never
- * checked: they depend on the machine. The checks are the claim's specification: its put of Work by its steps, its reads
- * and SSI locks by key, no law refusal, the reclaim, and no two accepted claims leasing the same (key, epoch).
+ * checked: they depend on the machine. The checks are the claim's specification: its put of Work by its steps, its
+ * reads by key, its one borrow and no SSI read lock, no law refusal, the reclaim, and no two accepted claims leasing
+ * the same (key, epoch).
  *
- * The hand-written baseline claims with SELECT ... FOR UPDATE SKIP LOCKED on the same installed schema, SERIALIZABLE as
- * every transaction, as the owner (FOR UPDATE needs UPDATE privilege, which the worker identity has on no Seat), and
- * retries a serialization failure or deadlock as the holders do: the first unlocked wanted item at or after the
- * holder's start key (then below it), the first unlocked free seat from the holder's seat, the same three writes, and
- * COMMIT, which fires the same standing arms' laws. SKIP LOCKED is excluded from the language and exists only here.
+ * The hand-written baseline claims with SELECT ... FOR UPDATE SKIP LOCKED on the same installed schema, READ COMMITTED
+ * as every grizzle write runs, as the owner (FOR UPDATE needs UPDATE privilege, which the worker identity has on no
+ * Seat), and retries a deadlock as the holders do: the first unlocked wanted item at or after the holder's start key
+ * (then below it), the first unlocked free seat from the holder's seat, the same three writes, and COMMIT, which fires
+ * the same standing arms' laws. SKIP LOCKED is excluded from the language and exists only here.
  */
 interface Options extends Readonly<Record<string, unknown>> {
 	/** Pending items of the claimed lane. */
@@ -144,7 +154,7 @@ interface Options extends Readonly<Record<string, unknown>> {
 	readonly enqueueRetry: RetryPolicy
 	/** How often the role sampler reads the claimers' backends, in milliseconds. */
 	readonly roleSampleMs: number
-	/** How often the predicate-lock sampler reads the claimers' locks, in milliseconds. */
+	/** How often the lock sampler reads the claimers' borrows and SSI read locks, in milliseconds. */
 	readonly lockSampleMs: number
 }
 
@@ -159,7 +169,7 @@ const benchConnections = 5
  * The connections one holder holds at its peak, each drawn from the bench's budget: its pool's session, and the session
  * that replaces one it retired while the retired one ends. A retired session goes back to pg's Pool with an error, which
  * ends it with a Terminate and opens the next ask's client at once (packages/grizzle/src/adapter/wire/session.ts), so for
- * one round trip the holder holds both backends. The bench retries serialization failures, which retire sessions, so
+ * one round trip the holder holds both backends. The bench retries transient failures, which retire sessions, so
  * every holder may be there at once.
  */
 const holderConnections = ["its session", "the session replacing one it retired"].length
@@ -170,7 +180,16 @@ const holderConnections = ["its session", "the session replacing one it retired"
  */
 const holderCount = Math.floor((connectionsPerWorker - benchConnections) / holderConnections)
 
-const lane = { kind: "render", slot: 0, resource: "gpu" } as const
+/** A lane a holder claims on: its work's kind and slot, and the resource its leases take seats of. */
+interface Lane {
+	readonly kind: "render" | "transcode"
+	readonly slot: number
+	readonly resource: "gpu" | "cpu"
+}
+
+const lane: Lane = { kind: "render", slot: 0, resource: "gpu" }
+/** The lane of the dead workers' leases, which the reclaim case reclaims. */
+const deadLane: Lane = { kind: "transcode", slot: 0, resource: "cpu" }
 const now = 1_000_000n
 /** A lease that does not expire during a load. */
 const forever = 1_000_000_000_000n
@@ -183,6 +202,35 @@ class EnqueueFailed extends Data.TaggedError("EnqueueFailed")<{ readonly error: 
 	override get message(): string {
 		return `${this.error._tag}: ${this.error.message}`
 	}
+}
+
+/**
+ * A pick that ended in a CallError: the holder's operation records it as unavailable under this error's tag, as it records
+ * an ApplyError under its own, and its message leads with the CallError's tag.
+ */
+class PickFailed extends Data.TaggedError("PickFailed")<{ readonly error: CallError }> {
+	override get message(): string {
+		return `${this.error._tag}: ${this.error.message}`
+	}
+}
+
+/** The row pick returned: the item a holder claims next, at the epoch pick read it at, and its seat. */
+interface Picked {
+	readonly key: string
+	readonly epoch: bigint
+	readonly seat: number
+}
+
+/** A race a holder's claim lost, after which it picks again: its item stopped being claimable, or its seat was taken. */
+type LostRace = "item" | "seat"
+
+/**
+ * What a holder's claim ended as (pickedClaim): the races its claims lost, in order, and the last claim it applied,
+ * retried while transient by the gate's policy; none where pick found nothing claimable.
+ */
+interface HolderClaim {
+	readonly lost: ReadonlyArray<LostRace>
+	readonly claimed: Option.Option<Retried<ObservedApply>>
 }
 
 /** A claimed row of a claim's read-back. */
@@ -198,17 +246,43 @@ const leasedRows = (o: ObservedApply): ReadonlyArray<Claimed> =>
 		? trusted<ReadonlyArray<Claimed>>(readBackRows(o.value.reads, "claimed"))
 		: []
 
+/** The leases a holder's claim made: its last claim's (leasedRows), none where it claimed nothing. */
+const leasesOf = (c: HolderClaim): ReadonlyArray<Claimed> =>
+	Option.match(c.claimed, { onNone: () => [], onSome: (r) => leasedRows(r.last) })
+
+/**
+ * The race an observed claim lost (LostRace): an unchanged claim lost its item, and one the Db's own laws refused by
+ * Leased's candidate key on (resource, seat) alone, the law `seatLaw`, lost its seat; any other lost none.
+ */
+const lostRaceOf = (o: ObservedApply, seatLaw: LawId): Option.Option<LostRace> => {
+	switch (o.value.kind) {
+		case "no-change":
+			return Option.some("item")
+		case "invariant-rejected":
+			return o.value.refused.kind !== "above" &&
+				Arr.every(o.value.refused.laws, (refused) => refused.id === seatLaw)
+				? Option.some("seat")
+				: Option.none()
+		case "accepted":
+		case "outside-world":
+		case "transient":
+			return Option.none()
+	}
+}
+
 type TextRow = readonly [text: string]
 type ItemRow = readonly [key: string, epoch: string]
-type SettingsRow = readonly [perTransaction: string, perRelation: string, perPage: string]
 type JsonRow = readonly [json: unknown]
 
 interface HolderStats {
 	claims: Array<number>
 	settles: Array<number>
 	leased: number
+	/** Claims whose pick found nothing claimable. */
 	empty: number
 	rejected: number
+	/** Claims that lost a race, by the race, each followed by a pick again (pickedClaim). */
+	lost: Map<LostRace, number>
 	/** Claims whose every attempt the holder's retries allow ended in a TransientFailure. */
 	transient: number
 	/**
@@ -230,6 +304,7 @@ const newStats = (): HolderStats => ({
 	leased: 0,
 	empty: 0,
 	rejected: 0,
+	lost: new Map(),
 	transient: 0,
 	unavailable: new Map(),
 	settled: new Map(),
@@ -254,42 +329,48 @@ const p95Of = (name: string, ms: ReadonlyArray<number>): Readonly<Record<string,
 	ms.length === 0 ? {} : { [name]: summarize(ms).p95 }
 
 /**
- * The SSI read locks (SIReadLock) of the backends `who` selects, counted by the locked relation and granularity
- * (relation, page, tuple), each with the table it belongs to: the relation itself, or an index's table by
- * pg_index.indrelid. PostgreSQL takes them at the granularity the scan reads: a sequential scan locks the relation, a
- * B-tree scan the leaf pages it visits, a heap fetch the tuple, and it promotes a transaction's tuple locks to their
- * page past max_pred_locks_per_page and its page locks to the relation past max_pred_locks_per_relation.
+ * The locks of the backends `who` selects that a write's isolation rests on, counted by kind and mode: each borrow, a
+ * transaction-scoped advisory lock, exclusive or shared (write/borrow/lock.ts), and each SSI read lock (SIReadLock),
+ * which no transaction takes at READ COMMITTED, where every grizzle write runs.
  */
-const predicateLocksSql = (who: string): string =>
-	"SELECT t.relname::text, c.relname::text, l.locktype::text, pg_catalog.count(*)::text FROM pg_catalog.pg_locks AS l " +
-	"JOIN pg_catalog.pg_class AS c ON c.oid = l.relation " +
-	"JOIN pg_catalog.pg_class AS t ON t.oid = COALESCE((SELECT i.indrelid FROM pg_catalog.pg_index AS i WHERE i.indexrelid = l.relation), l.relation) " +
-	`WHERE l.mode = 'SIReadLock'::text AND l.database = (SELECT d.oid FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()) AND ${who} ` +
-	"GROUP BY 1, 2, 3 ORDER BY 1, 2, 3"
+const isolationLocksSql = (who: string): string =>
+	"SELECT l.locktype::text, l.mode::text, pg_catalog.count(*)::text FROM pg_catalog.pg_locks AS l " +
+	`WHERE (l.locktype = 'advisory'::text OR l.mode = 'SIReadLock'::text) AND l.database = (SELECT d.oid FROM pg_catalog.pg_database AS d WHERE d.datname = pg_catalog.current_database()) AND ${who} ` +
+	"GROUP BY 1, 2 ORDER BY 1, 2"
 
-type LockRow = readonly [table: string, relation: string, locktype: string, count: string]
+type LockRow = readonly [locktype: string, mode: string, count: string]
 
-interface PredicateLocks {
-	/** The table the locked relation belongs to: itself, or an index's table. */
-	readonly table: string
-	readonly relation: string
+/** Locks of one kind and mode a set of backends holds (isolationLocksSql). */
+interface IsolationLocks {
 	readonly locktype: string
+	readonly mode: string
 	readonly count: number
 }
 
-const predicateLocks = (
+const isolationLocks = (
 	rows: ReadonlyArray<ReadonlyArray<unknown>>
-): ReadonlyArray<PredicateLocks> =>
-	Arr.map(trusted<ReadonlyArray<LockRow>>(rows), ([table, relation, locktype, count]) => ({
-		table,
-		relation,
+): ReadonlyArray<IsolationLocks> =>
+	Arr.map(trusted<ReadonlyArray<LockRow>>(rows), ([locktype, mode, count]) => ({
 		locktype,
+		mode,
 		count: Number(count)
 	}))
 
-/** The locks as `<relation> <locktype>` -> count, for the record. */
-const lockCounts = (locks: ReadonlyArray<PredicateLocks>): Readonly<Record<string, number>> =>
-	Rec.fromEntries(Arr.map(locks, (l) => [`${l.relation} ${l.locktype}`, l.count]))
+/** The locks as `<locktype> <mode>` -> count, for the record. */
+const lockCounts = (locks: ReadonlyArray<IsolationLocks>): Readonly<Record<string, number>> =>
+	Rec.fromEntries(Arr.map(locks, (l) => [`${l.locktype} ${l.mode}`, l.count]))
+
+/** Whether a claim's locks are its one borrow: one exclusive advisory lock, its item's unit, and no SSI read lock. */
+const oneBorrow = (locks: ReadonlyArray<IsolationLocks>): boolean => {
+	const [only, ...more] = locks
+	return (
+		only !== undefined &&
+		more.length === 0 &&
+		only.locktype === "advisory" &&
+		only.mode === "ExclusiveLock" &&
+		only.count === 1
+	)
+}
 
 /**
  * One read of a stored relation in a plan: the node, the relation, and whether an index condition bounds it (an Index
@@ -459,16 +540,78 @@ export default defineGate({
 			const observer = yield* s.session({ ...ownerSession(), label: "m15c queue observer" })
 			const lockObserver = yield* s.session({
 				...ownerSession(),
-				label: "m15c queue predicate-lock observer"
+				label: "m15c queue isolation-lock observer"
 			})
 
+			/** Leased's candidate key on (resource, seat), the law a claim of a taken seat is refused by. */
+			const seatLaw = lawIdOf(Q, leaseSeat)
 			interface Holder {
+				readonly pick: (params: ParamMap) => Effect.Effect<Option.Option<Picked>, PickFailed>
 				readonly claim: (params: ParamMap) => Effect.Effect<ObservedApply, ApplyError>
 				readonly settle: (key: string, epoch: bigint) => Effect.Effect<ObservedApply, ApplyError>
 			}
+			/** pick served on `d`, its row read as a Picked (pick returns at most one). */
+			const pickerOf = (d: OpenedDb) =>
+				Effect.map(
+					Effect.orDie(d.serve({ pick: pickOf(Q) })),
+					(served) =>
+						(params: ParamMap): Effect.Effect<Option.Option<Picked>, PickFailed> =>
+							Effect.mapBoth(oneOf(readOnce(member(served, "pick"))({ params, facts: {} })), {
+								onFailure: (error) => new PickFailed({ error }),
+								onSuccess: (row) => Option.map(row, (r) => trusted<Picked>(r))
+							})
+				)
 			/**
-			 * The holders of one installation, each its own Db on the substrate's route with the claim and the settlement
-			 * compiled on it, and the claim program's statements, which every holder's program holds alike.
+			 * Holder `h`'s claim on `on` from the start key `from` and seat `fromSeat` at `at`, leasing until `expires`, as the
+			 * queue's holder runs it: pick the item it claims next and its seat, then claim that row, retried while transient
+			 * by the gate's policy; a claim that lost a race to a commit the next pick sees (lostRaceOf) picks again.
+			 */
+			const pickedClaim = (
+				h: Holder,
+				on: Lane,
+				from: string,
+				fromSeat: number,
+				at: bigint,
+				expires: bigint
+			): Effect.Effect<HolderClaim, ApplyError | PickFailed> => {
+				const after = (
+					lost: ReadonlyArray<LostRace>
+				): Effect.Effect<HolderClaim, ApplyError | PickFailed> =>
+					Effect.gen(function* () {
+						const picked = yield* h.pick({
+							kind: on.kind,
+							slot: toSlot(on.slot),
+							resource: on.resource,
+							from: toDigest(from),
+							fromSeat: toSeatNo(fromSeat),
+							now: toInstant(at)
+						})
+						if (Option.isNone(picked)) {
+							return { lost, claimed: Option.none() }
+						}
+						const claimed = yield* retried(
+							() =>
+								h.claim({
+									key: toDigest(picked.value.key),
+									epoch: picked.value.epoch,
+									seat: toSeatNo(picked.value.seat),
+									resource: on.resource,
+									now: toInstant(at),
+									expires: toInstant(expires)
+								}),
+							(o) => o.attempted.transient,
+							options.retry
+						)
+						return yield* Option.match(lostRaceOf(claimed.last, seatLaw), {
+							onNone: () => Effect.succeed<HolderClaim>({ lost, claimed: Option.some(claimed) }),
+							onSome: (race) => after([...lost, race])
+						})
+					})
+				return after([])
+			}
+			/**
+			 * The holders of one installation, each its own Db on the substrate's route with pick served and the claim and the
+			 * settlement compiled on it, and the claim program's statements, which every holder's program holds alike.
 			 */
 			const holdersOf = (
 				open: () => Effect.Effect<OpenedDb, OpenError, Substrate | Scope.Scope>,
@@ -481,9 +624,11 @@ export default defineGate({
 						() =>
 							Effect.gen(function* () {
 								const d = yield* open()
+								const pick = yield* pickerOf(d)
 								const c = yield* observedChange(d, claim, claimLabel, { kind: "none" })
 								const st = yield* observedChange(d, settlement, claimLabel, { kind: "none" })
 								const holder: Holder = {
+									pick,
 									claim: (p) => c.apply(p),
 									settle: (key, epoch) => st.apply({ key, epoch, outcome: "succeeded" })
 								}
@@ -497,7 +642,10 @@ export default defineGate({
 					return { holders: Arr.map(built, (b) => b.holder), claimStatements: first.statements }
 				})
 			type Start = "fresh" | "fixed"
-			/** A claim loop: claim, and settle what was leased. The operation's result is the claim's. */
+			/**
+			 * A claim loop: claim (pickedClaim), and settle what was leased. The operation's result is the last claim's, and
+			 * where pick found nothing claimable, its read's, which committed its one statement.
+			 */
 			const claimLoad = (holders: ReadonlyArray<Holder>, start: Start, stats: HolderStats) => {
 				const fixed = Arr.map(holders, () => randomDigest())
 				/** The start key of holder `w`'s next claim: a fresh random one per claim, or the holder's own fixed one. */
@@ -518,20 +666,7 @@ export default defineGate({
 							const from = startKey(w)
 							const t0 = performance.now()
 							const attempt = yield* Effect.result(
-								retried(
-									() =>
-										h.claim({
-											kind: lane.kind,
-											slot: toSlot(lane.slot),
-											resource: lane.resource,
-											from: toDigest(from),
-											fromSeat: toSeatNo(w % seats),
-											now: toInstant(now),
-											expires: toInstant(forever)
-										}),
-									(o) => o.attempted.transient,
-									options.retry
-								)
+								pickedClaim(h, lane, from, w % seats, now, forever)
 							)
 							stats.claims.push(performance.now() - t0)
 							if (Result.isFailure(attempt)) {
@@ -543,7 +678,20 @@ export default defineGate({
 								}
 								return unavailable
 							}
-							const claimed = attempt.success.last
+							for (const race of attempt.success.lost) {
+								bump(stats.lost, race)
+							}
+							if (Option.isNone(attempt.success.claimed)) {
+								stats.empty += 1
+								const empty: OperationResult = {
+									outcome: { kind: "committed" },
+									attempts: 1,
+									retries: []
+								}
+								return empty
+							}
+							const retriedClaim = attempt.success.claimed.value
+							const claimed = retriedClaim.last
 							if (claimed.value.kind === "invariant-rejected") {
 								stats.rejected += 1
 							}
@@ -570,13 +718,11 @@ export default defineGate({
 										bump(stats.settleUnavailable, settled.failure._tag)
 									}
 								}
-							} else if (claimed.value.kind !== "transient") {
-								stats.empty += 1
 							}
 							const result: OperationResult = {
 								outcome: claimed.attempted.outcome,
-								attempts: attempt.success.attempts,
-								retries: attempt.success.retries
+								attempts: retriedClaim.attempts,
+								retries: retriedClaim.retries
 							}
 							return result
 						}),
@@ -584,8 +730,8 @@ export default defineGate({
 				)
 			}
 			/**
-			 * The workers' SSI read locks sampled every lockSampleMs during a run: the most of each relation and granularity,
-			 * and the most in all, seen in one sample. Only the fresh mutable run samples them.
+			 * The workers' borrows and SSI read locks sampled every lockSampleMs during a run (isolationLocksSql): the most of
+			 * each kind and mode, and the most in all, seen in one sample. Only the fresh run samples them.
 			 */
 			type LockSamples =
 				| { readonly kind: "notSampled" }
@@ -600,7 +746,7 @@ export default defineGate({
 				readonly stats: HolderStats
 				readonly role: RoleSamples
 				readonly claimsPerSecond: number
-				readonly predicateLocks: LockSamples
+				readonly isolationLocks: LockSamples
 			}
 			/** What runs alongside the claimers: nothing, or the enqueue loop, told when they are done by `claimersDone`. */
 			type Beside =
@@ -624,20 +770,20 @@ export default defineGate({
 				let lockMaxTotal = 0
 				const lockSample = Effect.map(
 					lockObserver.values(
-						predicateLocksSql(
+						isolationLocksSql(
 							`l.pid IN (SELECT a.pid FROM pg_catalog.pg_stat_activity AS a WHERE a.usename = '${role}'::name)`
 						),
 						[]
 					),
 					(rows) => {
-						const locks = predicateLocks(rows)
+						const locks = isolationLocks(rows)
 						lockSamples += 1
 						lockMaxTotal = Math.max(
 							lockMaxTotal,
 							Arr.reduce(locks, 0, (sum, l) => sum + l.count)
 						)
 						for (const l of locks) {
-							const key = `${l.relation} ${l.locktype}`
+							const key = `${l.locktype} ${l.mode}`
 							const prior = lockMax.get(key)
 							lockMax.set(key, prior === undefined ? l.count : Math.max(prior, l.count))
 						}
@@ -676,7 +822,7 @@ export default defineGate({
 					stats,
 					role: sampled.role,
 					claimsPerSecond: round2((stats.leased / load.wallMs) * 1000),
-					predicateLocks: sampleLocks
+					isolationLocks: sampleLocks
 						? {
 								kind: "sampled",
 								samples: lockSamples,
@@ -780,13 +926,15 @@ export default defineGate({
 					bump(enqueueOutcomes, (yield* enqueueBatch)._tag)
 
 					/**
-					 * One claim's footprint under SSI. With `live` leases held and not settled (as `live` holders would hold them
-					 * mid-load), one more claim on a Db of its own reads, just before its COMMIT and inside its transaction, the
-					 * predicate locks it holds, and the generic plan of every statement it ran (EXPLAIN GENERIC_PLAN, each under a
+					 * One claim's footprint at READ COMMITTED. With `live` leases held and not settled (as `live` holders would hold
+					 * them mid-load), one more claim on a Db of its own reads, just before its COMMIT and inside its transaction, the
+					 * locks its isolation rests on (isolationLocksSql: its borrows, and any SSI read lock), and the generic plan of
+					 * every statement it ran (EXPLAIN GENERIC_PLAN, each under a
 					 * savepoint, after the lock reading; a statement executed with its values may plan otherwise for its first five
 					 * executions, plan_cache_mode auto); then every lease is settled.
 					 */
 					const probeDb = yield* openDb(fx, worlds.workers.roles.worker)
+					const probePick = yield* pickerOf(probeDb)
 					const plainClaim = yield* observedChange(probeDb, claimOf(Q), claimLabel, {
 						kind: "none"
 					})
@@ -800,7 +948,7 @@ export default defineGate({
 						statement.label.kind === "carrier" ? [] : [{ number: i + 1, sql: statement.sql }]
 					)
 					const footprint: {
-						locks: ReadonlyArray<PredicateLocks>
+						locks: ReadonlyArray<IsolationLocks>
 						plans: Array<string>
 						reads: Array<StoredRead>
 					} = { locks: [], plans: [], reads: [] }
@@ -809,10 +957,10 @@ export default defineGate({
 						run: (session) =>
 							Effect.gen(function* () {
 								const rows = yield* session.rows(
-									predicateLocksSql("l.pid = pg_catalog.pg_backend_pid()"),
+									isolationLocksSql("l.pid = pg_catalog.pg_backend_pid()"),
 									[]
 								)
-								footprint.locks = predicateLocks(rows)
+								footprint.locks = isolationLocks(rows)
 								footprint.plans = []
 								footprint.reads = []
 								yield* session.rows(
@@ -859,39 +1007,52 @@ export default defineGate({
 					}
 					const probedClaim = yield* observedChange(probeDb, claimOf(Q), claimLabel, probe)
 					const live = Math.max(1, Math.floor(seats / 2))
-					const claimParams = (w: number) => ({
-						kind: lane.kind,
-						slot: toSlot(lane.slot),
-						resource: lane.resource,
-						from: toDigest(randomDigest()),
-						fromSeat: toSeatNo(w % seats),
-						now: toInstant(now),
-						expires: toInstant(forever)
-					})
+					const settleProbed = (key: string, epoch: bigint) =>
+						probeSettle.apply({ key, epoch, outcome: "succeeded" })
+					const plainHolder: Holder = {
+						pick: probePick,
+						claim: (p) => plainClaim.apply(p),
+						settle: settleProbed
+					}
+					const probedHolder: Holder = { ...plainHolder, claim: (p) => probedClaim.apply(p) }
 					const held: Array<{ readonly key: string; readonly epoch: bigint }> = []
 					for (let i = 0; i < live; i++) {
-						const claimed = yield* plainClaim.apply(claimParams(i))
-						appendAll(held, leasedRows(claimed))
+						const claimed = yield* pickedClaim(
+							plainHolder,
+							lane,
+							randomDigest(),
+							i % seats,
+							now,
+							forever
+						)
+						appendAll(held, leasesOf(claimed))
 					}
-					const probed = yield* probedClaim.apply(claimParams(live))
-					appendAll(held, leasedRows(probed))
-					for (const h of held) {
-						yield* probeSettle.apply({ key: h.key, epoch: h.epoch, outcome: "succeeded" })
-					}
-					const rows = yield* observer.values(
-						"SELECT pg_catalog.current_setting('max_pred_locks_per_transaction'), pg_catalog.current_setting('max_pred_locks_per_relation'), pg_catalog.current_setting('max_pred_locks_per_page')",
-						[]
+					const probed = yield* pickedClaim(
+						probedHolder,
+						lane,
+						randomDigest(),
+						live % seats,
+						now,
+						forever
 					)
-					const lockSettings = trusted<SettingsRow>(oneRow(rows))
+					appendAll(held, leasesOf(probed))
+					for (const h of held) {
+						yield* settleProbed(h.key, h.epoch)
+					}
 					const claimFootprint = {
 						live,
 						held: held.length,
-						probeOutcome: probed.value.kind,
-						probeTransient: probed.attempted.transient,
+						probeOutcome: Option.match(probed.claimed, {
+							onNone: () => "nothing claimable",
+							onSome: (r) => r.last.value.kind
+						}),
+						probeTransient: Option.match(probed.claimed, {
+							onNone: () => undefined,
+							onSome: (r) => r.last.attempted.transient
+						}),
 						locks: footprint.locks,
 						plans: footprint.plans,
 						reads: footprint.reads,
-						settings: Arr.join(lockSettings, " / "),
 						settleStatements: probeSettle.statements
 					}
 
@@ -909,16 +1070,8 @@ export default defineGate({
 						readonly seat: number
 					}> = []
 					for (let i = 0; i < options.dead; i++) {
-						const reclaimed = yield* reclaimer.claim({
-							kind: "transcode",
-							slot: toSlot(0),
-							resource: "cpu",
-							from: toDigest(Str.repeat(64)("0")),
-							fromSeat: toSeatNo(0),
-							now: toInstant(now),
-							expires: toInstant(now)
-						})
-						appendAll(deadLeases, leasedRows(reclaimed))
+						const leased = yield* pickedClaim(reclaimer, deadLane, Str.repeat(64)("0"), 0, now, now)
+						appendAll(deadLeases, leasesOf(leased))
 					}
 					const reclaimMs: Array<number> = []
 					const reclaimed: Array<{
@@ -929,17 +1082,9 @@ export default defineGate({
 					const lateSettles: Array<string> = []
 					for (const lease of deadLeases) {
 						const t = performance.now()
-						const o = yield* reclaimer.claim({
-							kind: "transcode",
-							slot: toSlot(0),
-							resource: "cpu",
-							from: toDigest(lease.key),
-							fromSeat: toSeatNo(0),
-							now: toInstant(now + 10n),
-							expires: toInstant(forever)
-						})
+						const o = yield* pickedClaim(reclaimer, deadLane, lease.key, 0, now + 10n, forever)
 						reclaimMs.push(performance.now() - t)
-						appendAll(reclaimed, leasedRows(o))
+						appendAll(reclaimed, leasesOf(o))
 						lateSettles.push((yield* reclaimer.settle(lease.key, lease.epoch)).value.kind)
 					}
 					const reclaimOk =
@@ -1127,6 +1272,7 @@ export default defineGate({
 					leasedPerHolder: round2(run.stats.leased / holderCount),
 					empty: run.stats.empty,
 					rejected: run.stats.rejected,
+					lostRaces: tally(run.stats.lost),
 					transient: run.stats.transient,
 					unavailableByReason: tally(run.stats.unavailable),
 					settlements: tally(run.stats.settled),
@@ -1134,12 +1280,12 @@ export default defineGate({
 					serverWidthMax: run.role.backends.max,
 					activeBackends: run.role.active,
 					lockWaitSessionMs: run.role.lockWaitSessionMs,
-					...(run.predicateLocks.kind === "notSampled"
+					...(run.isolationLocks.kind === "notSampled"
 						? {}
 						: {
-								predicateLockSamples: run.predicateLocks.samples,
-								predicateLocksMaxTotal: run.predicateLocks.maxTotal,
-								predicateLocksMax: Formatter.format(run.predicateLocks.max)
+								isolationLockSamples: run.isolationLocks.samples,
+								isolationLocksMaxTotal: run.isolationLocks.maxTotal,
+								isolationLocksMax: Formatter.format(run.isolationLocks.max)
 							})
 				}
 			})
@@ -1192,15 +1338,15 @@ export default defineGate({
 					}
 				},
 				{
-					name: "one claim's statements and predicate locks",
+					name: "one claim's statements and isolation locks",
 					gates: ["queue"],
 					conditions: {
-						workload: `with ${claimFootprint.live} leases held and not settled, one more claim on a Db of its own reads its own SSI read locks just before its COMMIT, and EXPLAIN (GENERIC_PLAN) of each statement it ran; then every lease is settled`,
+						workload: `with ${claimFootprint.live} leases held and not settled, one more claim on a Db of its own reads its own borrows and SSI read locks just before its COMMIT, and EXPLAIN (GENERIC_PLAN) of each statement it ran; then every lease is settled`,
 						schemaState: loadedByOwner,
 						dataDistribution: `the mutable installation after its loads; ${seats} gpu seats`,
 						parameters: {},
 						resultSemantics:
-							"information for the transient failure analysis: the claim's SQL, its plans, and the predicate locks one claim holds",
+							"information for the transient failure analysis: the claim's SQL, its plans, and the locks its isolation rests on",
 						cacheState: "warm: the probing Db compiled its claim before the probe"
 					},
 					phases: {},
@@ -1215,8 +1361,7 @@ export default defineGate({
 							? {}
 							: { probeTransient: claimFootprint.probeTransient.reason }),
 						indexes: Arr.join(installedIndexes, "\n"),
-						predicateLocks: Formatter.format(lockCounts(claimFootprint.locks)),
-						predicateLockSettings: `max_pred_locks_per_transaction / per_relation / per_page: ${claimFootprint.settings}`,
+						isolationLocks: Formatter.format(lockCounts(claimFootprint.locks)),
 						claimPlans: Arr.join(claimFootprint.plans, "\n"),
 						claimSql: Arr.join(
 							Arr.map(claimStatements, (x, i) => `-- statement ${i + 1}\n${x.sql}`),
@@ -1285,7 +1430,7 @@ export default defineGate({
 						Arr.join(Arr.map(writesOf(claimStatements, QueueWork.name), labelText), ", ")
 					),
 					mechanism(
-						"every claim ends accepted or no-change: none is refused by a law",
+						"every claim ends accepted or with nothing claimable: none is refused by a law but a lost seat, which its holder picks again after",
 						Arr.every(runs, (r) => r.stats.rejected === 0),
 						Arr.join(
 							Arr.map(runs, (r) => String(r.stats.rejected)),
@@ -1321,15 +1466,8 @@ export default defineGate({
 						Arr.join(Arr.map(deletionReads, showRead), "; ")
 					),
 					mechanism(
-						"one claim's SSI read locks on Work, Wanted and their indexes are tuple or page locks, never the relation",
-						Arr.some(locks, (l) => l.relation === workRelation) &&
-							Arr.some(locks, (l) => l.relation === wantedRelation) &&
-							!Arr.some(
-								locks,
-								(l) =>
-									(l.table === workRelation || l.table === wantedRelation) &&
-									l.locktype === "relation"
-							),
+						"one claim borrows its item's unit and takes no SSI read lock: before its COMMIT it holds one exclusive advisory lock and no SIReadLock",
+						oneBorrow(locks),
 						Formatter.format(lockCounts(locks))
 					),
 					equivalence(

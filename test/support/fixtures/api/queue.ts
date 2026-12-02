@@ -21,7 +21,7 @@ import {
 	wholeEntriesOf
 } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { workload } from "#compiler/public/workload.ts"
+import { answered, workload } from "#compiler/public/workload.ts"
 import { Instant } from "#test/support/fixtures/api/domains.ts"
 
 export const QueueKind = closed.ordered("Kind", ["render", "transcode"])
@@ -73,6 +73,9 @@ export const Seat = relation("Seat", { resource: closedId(Resource), seat: SeatN
 	"seat"
 ])
 
+/** One lease a seat: Leased's candidate key on (resource, seat), which refuses a claim of a seat another lease holds. */
+export const leaseSeat = candidateKey(on(Leased, "resource", "seat"))
+
 /**
  * The work queue as facts, in public-API form: the Queue schema built by the real schema constructors, and the claim's
  * and the settlement's queries built by the real query builder through the typed facade, over Queue or any schema of
@@ -84,10 +87,9 @@ export const Seat = relation("Seat", { resource: closedId(Resource), seat: SeatN
  * that order, and carries a literal `wrap`.
  *
  * claimable and freeSeat have parameters, and so has pick, which reads them; an import of a query with parameters takes
- * a complete `.bind(...)` map, so pick and the claim's members import through bind with the claim's own parameters of
- * the same names, rather than a bare `match(claimable, ...)` and `v(pick, "pick")`. The put of Leased binds only key, epoch and
- * seat, the fields it reads, as its IR states; `r.match(pick, p)` with `p = v(pick, "pick")` binds every field of pick, which
- * is the same set of facts.
+ * a complete `.bind(...)` map, so pick imports them through bind with its own parameters of the same names. pick is a
+ * read the holder runs first; the claim is a ChangeSet of the row it returned, whose every member reads an item's
+ * relations only at that row's key (claimableAt), so a claim borrows the one unit it names.
  *
  * An item's rows, keyed by it, sit in its unit, and those a claim or a settlement changes are open: Work, whose standing
  * and epoch move, Wanted, deleted at its claim, and Leased, put at its claim and deleted at its settlement.
@@ -111,7 +113,7 @@ export const Queue = schema(
 		mirrors(on(Leased, "key"), standing("leased")),
 		mirrors(on(Done, "key"), standing("done")),
 		mirrors(on(Denied, "key"), standing("denied")),
-		candidateKey(on(Leased, "resource", "seat")),
+		leaseSeat,
 		contained(on(Leased, "resource", "seat"), on(Seat, "resource", "seat"))
 	]
 )
@@ -125,9 +127,10 @@ export type QueueNamed<N extends string> = Schema<
 
 /**
  * Queue's worlds over the schema they are given: the worker claims and settles, the enqueuer adds work, the operator
- * keeps the seats; full roles all, in one login. The login's workload holds the worker's writes: the empty ChangeSet a
- * worker's first call applies, the claim and the settlement, each reading its parameters through the installed
- * queries (installedQueueQueries).
+ * keeps the seats; full roles all, in one login. The login's workload holds the worker's calls: the empty ChangeSet a
+ * worker's first call applies; pick, the item a holder claims next and its seat, a read answered at its call's instant;
+ * the claim of the row pick returned and the settlement, each reading its parameters through the installed queries
+ * (installedQueueQueries).
  */
 export const queueWorlds = (installed: QueueNamed<string>) => {
 	const worker = role(installed, "worker", wholeEntriesOf(installed), {
@@ -147,6 +150,7 @@ export const queueWorlds = (installed: QueueNamed<string>) => {
 			workload: [
 				workload(worker, {
 					noop: ChangeSet.empty(installed),
+					pick: answered(m.pick),
 					claim: ChangeSet.empty(installed)
 						.put(QueueWork, m.claimWorkPut)
 						.delete(Wanted, m.claimWantedDelete)
@@ -353,67 +357,134 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 				.find({ key, kind, slot, epoch, enqueued, seat })
 		})
 
-	/** The claim's members, each over pick bound with the claim's parameters of the same names. */
-	const claimWorkPut = query(s).rule((r) => {
-		const picked = pick.bind({
-			kind: r.param("kind", QueueWork.fields.kind),
-			slot: r.param("slot", Slot),
-			now: r.param("now", Instant),
-			from: r.param("from", Digest),
-			resource: r.param("resource", Leased.fields.resource),
-			fromSeat: r.param("fromSeat", SeatNo)
-		})
-		const p = v(picked, "picked")
-		return r.match(picked, p).find({
-			key: p.key,
-			kind: p.kind,
-			slot: p.slot,
-			standing: "leased",
-			epoch: Logic.when(
-				Num.within(p.epoch, 0n, epochBound),
-				(epoch) => Type.cast(Num.add(epoch, 1n), int8),
-				p.epoch
-			),
-			enqueued: p.enqueued
-		})
-	})
-
-	const claimWantedDelete = query(s).rule((r) => {
-		const picked = pick.bind({
-			kind: r.param("kind", QueueWork.fields.kind),
-			slot: r.param("slot", Slot),
-			now: r.param("now", Instant),
-			from: r.param("from", Digest),
-			resource: r.param("resource", Leased.fields.resource),
-			fromSeat: r.param("fromSeat", SeatNo)
-		})
-		const { key } = v(picked, "picked")
+	/**
+	 * The item at `key` while it is wanted at `epoch`, the epoch pick read it at, and due by `now`: its Work fields and its
+	 * Wanted payload. Every read is at `key`.
+	 */
+	const dueAt = query(s).rule((r) => {
+		const key = r.param("key", Digest)
+		const { kind, slot, enqueued } = v(QueueWork, "queueWork")
 		const { due, attempts } = v(Wanted, "wanted")
 		return r
-			.match(picked, { key })
+			.match(QueueWork, {
+				key,
+				kind,
+				slot,
+				standing: "wanted",
+				epoch: r.param("epoch", int8),
+				enqueued
+			})
 			.match(Wanted, { key, due, attempts })
-			.find({ key, due, attempts })
+			.where(r.le(due, r.param("now", Instant)))
+			.find({ key, kind, slot, enqueued, due, attempts })
 	})
 
-	const claimLeasedPut = query(s).rule((r) => {
-		const picked = pick.bind({
-			kind: r.param("kind", QueueWork.fields.kind),
-			slot: r.param("slot", Slot),
-			now: r.param("now", Instant),
-			from: r.param("from", Digest),
-			resource: r.param("resource", Leased.fields.resource),
-			fromSeat: r.param("fromSeat", SeatNo)
+	/**
+	 * The item at `key` while it is leased on `resource` at `epoch`, the epoch pick read it at, and expired before `now`:
+	 * its Work fields. Every read is at `key`.
+	 */
+	const expiredAt = query(s).rule((r) => {
+		const key = r.param("key", Digest)
+		const { kind, slot, enqueued } = v(QueueWork, "queueWork")
+		const { seat, expires } = v(Leased, "leased")
+		return r
+			.match(QueueWork, {
+				key,
+				kind,
+				slot,
+				standing: "leased",
+				epoch: r.param("epoch", int8),
+				enqueued
+			})
+			.match(Leased, {
+				key,
+				resource: r.param("resource", Leased.fields.resource),
+				seat,
+				expires
+			})
+			.where(r.lt(expires, r.param("now", Instant)))
+			.find({ key, kind, slot, enqueued })
+	})
+
+	/**
+	 * The item at `key` while it is still claimable at `epoch`: due (dueAt) or expired (expiredAt), with the fields its
+	 * claim keeps. A claim reads and writes only the unit of the item it names; an item a concurrent claim or settlement
+	 * moved past `epoch`, or out of its claimable standing, matches no rule.
+	 */
+	const claimableAt = query(s)
+		.rule((r) => {
+			const due = dueAt.bind({
+				key: r.param("key", Digest),
+				epoch: r.param("epoch", int8),
+				now: r.param("now", Instant)
+			})
+			const { key, kind, slot, enqueued } = v(due, "due")
+			return r.match(due, { key, kind, slot, enqueued }).find({ key, kind, slot, enqueued })
 		})
-		const { key, epoch, seat } = v(picked, "picked")
-		return r.match(picked, { key, epoch, seat }).find({
+		.rule((r) => {
+			const expired = expiredAt.bind({
+				key: r.param("key", Digest),
+				epoch: r.param("epoch", int8),
+				now: r.param("now", Instant),
+				resource: r.param("resource", Leased.fields.resource)
+			})
+			const { key, kind, slot, enqueued } = v(expired, "expired")
+			return r.match(expired, { key, kind, slot, enqueued }).find({ key, kind, slot, enqueued })
+		})
+
+	/**
+	 * The claim's members, parameters { key, epoch, seat, resource, now, expires }: the row pick returned, claimed. The
+	 * put of Work is the item claimableAt holds, leased at the epoch after `epoch`; the deletion of Wanted is the payload
+	 * of the item dueAt holds; the put of Leased is the lease of the Work row the claim puts, at `seat`. An item that
+	 * stopped being claimable matches none of them, so the claim changes nothing and its holder picks again; the seat's
+	 * exclusivity is Leased's candidate key on (resource, seat).
+	 */
+	const claimWorkPut = query(s).rule((r) => {
+		const epoch = r.param("epoch", int8)
+		const item = claimableAt.bind({
+			key: r.param("key", Digest),
+			epoch,
+			now: r.param("now", Instant),
+			resource: r.param("resource", Leased.fields.resource)
+		})
+		const { key, kind, slot, enqueued } = v(item, "item")
+		return r.match(item, { key, kind, slot, enqueued }).find({
 			key,
-			resource: r.param("resource", Leased.fields.resource),
-			seat,
+			kind,
+			slot,
+			standing: "leased",
 			epoch: Logic.when(
 				Num.within(epoch, 0n, epochBound),
 				(current) => Type.cast(Num.add(current, 1n), int8),
 				epoch
 			),
+			enqueued
+		})
+	})
+
+	const claimWantedDelete = query(s).rule((r) => {
+		const item = dueAt.bind({
+			key: r.param("key", Digest),
+			epoch: r.param("epoch", int8),
+			now: r.param("now", Instant)
+		})
+		const { key, due, attempts } = v(item, "item")
+		return r.match(item, { key, due, attempts }).find({ key, due, attempts })
+	})
+
+	const claimLeasedPut = query(s).rule((r) => {
+		const claimed = claimWorkPut.bind({
+			key: r.param("key", Digest),
+			epoch: r.param("epoch", int8),
+			now: r.param("now", Instant),
+			resource: r.param("resource", Leased.fields.resource)
+		})
+		const { key, epoch } = v(claimed, "claimed")
+		return r.match(claimed, { key, epoch }).find({
+			key,
+			resource: r.param("resource", Leased.fields.resource),
+			seat: r.param("seat", SeatNo),
+			epoch,
 			/** The host computes the expiry and passes it as one Instant. */
 			expires: r.param("expires", Leased.fields.expires)
 		})
@@ -441,6 +512,9 @@ export const queueQueries = <St extends ReadonlyArray<Statement>>(s: QueueShaped
 		claimable,
 		freeSeat,
 		pick,
+		dueAt,
+		expiredAt,
+		claimableAt,
 		claimWorkPut,
 		claimWantedDelete,
 		claimLeasedPut,
@@ -453,6 +527,9 @@ export const {
 	claimable,
 	freeSeat,
 	pick,
+	dueAt,
+	expiredAt,
+	claimableAt,
 	claimWorkPut,
 	claimWantedDelete,
 	claimLeasedPut,

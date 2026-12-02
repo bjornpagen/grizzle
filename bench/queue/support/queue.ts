@@ -5,7 +5,6 @@ import { int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import {
 	contained,
-	key as keyOn,
 	login,
 	mirrors,
 	mutable,
@@ -20,6 +19,7 @@ import {
 	Done,
 	Queue,
 	Leased,
+	leaseSeat,
 	queueQueries,
 	Denied,
 	Seat,
@@ -31,7 +31,7 @@ import {
 } from "#test/support/fixtures/api/queue.ts"
 import { type fullWorld, heldRelations } from "#test/support/worlds.ts"
 
-export { toDigest, toSeatNo, toSlot, Wanted, QueueWork }
+export { leaseSeat, toDigest, toSeatNo, toSlot, Wanted, QueueWork }
 
 /**
  * The work queue for the queue gate and the law gates that reuse its standings' arms.
@@ -40,8 +40,8 @@ export { toDigest, toSeatNo, toSlot, Wanted, QueueWork }
  * it logs in as the installed roles: Work, Wanted and Leased open, mutable inside the unit of an item's key, so a
  * transition is an `UPDATE ... FROM` of Work.
  *
- * The claim and the settlement are the fixture's, built over the schema (queueQueries): a ChangeSet's member queries
- * must be written over a level of its schema.
+ * pick, the claim and the settlement are the fixture's, built over the schema (queueQueries): a ChangeSet's member
+ * queries must be written over a level of its schema. A holder picks, then claims the row pick returned.
  *
  * A work item's standing and its four arms, each mirrored with the work of its standing: the queue schema declares
  * them.
@@ -66,7 +66,7 @@ export const queueSchema = (name: string) =>
 		mutable(Wanted),
 		mutable(Leased),
 		...workStanding,
-		keyOn(on(Leased, "resource", "seat")),
+		leaseSeat,
 		contained(on(Leased, "resource", "seat"), on(Seat, "resource", "seat"))
 	])
 
@@ -95,7 +95,17 @@ export const queueBenchWorlds = (s: Parameters<typeof fullWorld>[0]) => {
 	}
 }
 
-/** The claim, with the read-back of the lease it created and the Wanted payload it left. */
+/**
+ * pick over a queue schema: the item a holder claims next and its seat, from its start key and seat, a read the holder's
+ * Db serves answered; parameters { kind, slot, now, from, resource, fromSeat }.
+ */
+export const pickOf = (s: MutableQueue) => queueQueries(s).pick
+
+/**
+ * The claim of the row pick returned, parameters { key, epoch, seat, resource, now, expires }, with the read-back of the
+ * lease it created. A claim of an item that stopped being claimable changes nothing, and one of a seat another lease
+ * took is refused by Leased's candidate key: either way its holder picks again.
+ */
 export const claimOf = (s: MutableQueue) => {
 	const m = queueQueries(s)
 	return ChangeSet.empty(s)
