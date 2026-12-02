@@ -1042,10 +1042,11 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 /**
  * The served module of the login `login`, `served/<login>.ts` beside its served file, of a schema whose configuration's
  * file its modules import as `configModule` (installations.ts ConfiguredSchema): the module an application imports for
- * the login, its default export the served login, typed as the configuration's login of its name (servedLogin), the
+ * the login, its default export the served login, typed as the configuration's login of its name (servedLogin): grizzle's
+ * runtime entry imported whole under its one name, as every module imports a grizzle entry (gRuntime), and the
  * configuration's type imported alone, so no schema module is evaluated.
  */
-const servedModuleText = (login: string, configModule: string): TextChunks =>
+export const servedModuleText = (login: string, configModule: string): TextChunks =>
 	chunksOf(
 		wellFormed(
 			Arr.join(
@@ -1054,11 +1055,11 @@ const servedModuleText = (login: string, configModule: string): TextChunks =>
 					` * The served workload of login ${login}, its served file ${login}.json, typed as the configuration's login of its`,
 					" * name: an application imports it whole. Written by grizzle generate; grizzle check holds it to the compile.",
 					" */",
-					'import { servedLogin } from "@bjornpagen/grizzle/runtime"',
+					'import * as gRuntime from "@bjornpagen/grizzle/runtime"',
 					`import type config from ${jsonText(configModule)}`,
 					`import file from ${jsonText(`./${login}.json`)} with { type: "json" }`,
 					"",
-					`export default servedLogin<typeof config, ${jsonText(login)}>(file, ${jsonText(login)})`,
+					`export default gRuntime.servedLogin<typeof config, ${jsonText(login)}>(file, ${jsonText(login)})`,
 					""
 				],
 				"\n"
