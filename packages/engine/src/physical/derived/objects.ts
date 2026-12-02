@@ -21,12 +21,13 @@ import type { Premise } from "#compiler/ir/evidence.ts"
 import { fieldNames, type StoredDerivedRelation } from "#compiler/ir/law.ts"
 import { fieldColumnType } from "#compiler/ir/physical.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
+import type { SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { storedKeyPremise } from "#compiler/logical/props.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { columnDomains, emptyUse, usedNodes } from "#compiler/physical/ddl/domains.ts"
 import { lowerRow } from "#compiler/physical/ddl/expr.ts"
-import { lowerDefinition } from "#compiler/physical/derived/definition.ts"
+import { definitionAnalyses, lowerDefinition } from "#compiler/physical/derived/definition.ts"
 import {
 	type InstallContribution,
 	type InstallExtension,
@@ -141,7 +142,8 @@ const viewObjects = (
 	b: InstallBuilder,
 	proofs: ProofLaws,
 	a: DerivedRelationAnalysis,
-	lowerKeys: ReadonlyArray<CatalogKey>
+	lowerKeys: ReadonlyArray<CatalogKey>,
+	analyses: SharedAnalyses
 ): ReadonlyArray<CatalogKey> => {
 	const name = a.name
 	b.name(b.names.relationNamed(name))
@@ -164,7 +166,8 @@ const viewObjects = (
 			catalog,
 			/** Its upkeep runs in level order at COMMIT, so a lower level's table is current when it reads it, and it reads
 			 * no canonical relation in place of its form (analysis/schema.ts CheckedSchema definitionRows). */
-			rows: b.checked.definitionRows()
+			rows: b.checked.definitionRows(),
+			analyses
 		})
 	)
 	const create: CreateStoredTable = {
@@ -420,8 +423,10 @@ export const storedTablesExtension: InstallExtension = {
 			const analysis = derivedAnalysis(b.checked)
 			const proofs = proofLaws(b.model.theory, analysis)
 			const keys: Array<CatalogKey> = []
+			/** The one store every definition is annotated through (definition.ts DefinitionOptions `analyses`). */
+			const analyses = definitionAnalyses()
 			for (const a of analysis.order) {
-				appendAll(keys, viewObjects(b, proofs, a, keys))
+				appendAll(keys, viewObjects(b, proofs, a, keys, analyses))
 			}
 			return noContribution
 		}),

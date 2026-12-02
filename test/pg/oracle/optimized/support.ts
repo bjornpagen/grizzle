@@ -14,7 +14,7 @@ import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LogicalQuery, ParamDecl } from "#compiler/ir/products.ts"
 import type { Heading, NodeOf, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
-import { checkerEvidence } from "#compiler/logical/annotate.ts"
+import { checkerEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import {
 	conservativeInput,
@@ -879,7 +879,9 @@ const runDifferential = (
 		 */
 		const optimizedProgram = yield* lowerSide("optimized", () =>
 			Engine.flatMap(
-				Engine.flatMap(admitGenerated(query), (q) => optimizedInput(q, checkerEvidence)),
+				Engine.flatMap(admitGenerated(query), (q) =>
+					optimizedInput(q, new SharedAnalyses(checkerEvidence, () => true))
+				),
 				(caseInput) =>
 					lowerOptimized(caseInput, {
 						binding: costChosen,
@@ -1078,7 +1080,9 @@ export const typedPlants = (
 		const catalog = installedCatalog(installation.plan.installation)
 		const program = yield* lowerSide("optimized", () =>
 			Engine.flatMap(
-				Engine.flatMap(admitGenerated(query), (q) => optimizedInput(q, checkerEvidence)),
+				Engine.flatMap(admitGenerated(query), (q) =>
+					optimizedInput(q, new SharedAnalyses(checkerEvidence, () => true))
+				),
 				(caseInput) =>
 					lowerOptimized(caseInput, {
 						binding: costChosen,

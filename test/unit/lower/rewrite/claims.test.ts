@@ -36,7 +36,12 @@ import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { inputsOf, type RelNode } from "#compiler/ir/rel.ts"
-import { analyzeLogical, everyNode, queryEvidence } from "#compiler/logical/annotate.ts"
+import {
+	analyzeLogical,
+	everyNode,
+	queryEvidence,
+	SharedAnalyses
+} from "#compiler/logical/annotate.ts"
 import { optimizedInput, rewritePasses } from "#compiler/lower/optimize/pipeline.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -91,7 +96,9 @@ const passesKeepClaims = (inst: Installed, plan: Plan, c: Case<Feature>): void =
 			evidenceContext: context,
 			catalog: inst.physical(context).catalog
 		})
-		const input = succeeded(optimizedInput(checked.value, queryEvidence))
+		const input = succeeded(
+			optimizedInput(checked.value, new SharedAnalyses(queryEvidence, () => true))
+		)
 		let current: LogicalQuery = input.query
 		for (const [i, pass] of rewritePasses(input.analyses).entries()) {
 			const out = succeeded(pass.run(current, ctx), `${where} (${context}): pass ${i} ${pass.name}`)
@@ -226,7 +233,9 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 						})
 						const [forms, counts] = yield* callCounts(
 							Effect.sync(() => {
-								const input = succeeded(optimizedInput(checked, queryEvidence))
+								const input = succeeded(
+									optimizedInput(checked, new SharedAnalyses(queryEvidence, () => true))
+								)
 								const made: Array<LogicalQuery> = []
 								let current: LogicalQuery = input.query
 								for (const pass of rewritePasses(input.analyses)) {

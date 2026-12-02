@@ -13,7 +13,7 @@ import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelNode, RootedDag } from "#compiler/ir/rel.ts"
-import { checkerEvidence } from "#compiler/logical/annotate.ts"
+import { checkerEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import {
 	carriesNothing,
 	evaluatedAsItStands,
@@ -190,7 +190,9 @@ const optimizedOf = (
 	catalog: EvidenceCatalog
 ): Engine.Result<OptimizedProgram, CompileError> =>
 	Engine.flatMap(
-		Engine.flatMap(admitGenerated(query), (q) => optimizedInput(q, checkerEvidence)),
+		Engine.flatMap(admitGenerated(query), (q) =>
+			optimizedInput(q, new SharedAnalyses(checkerEvidence, () => true))
+		),
 		(input) =>
 			lowerOptimized(input, {
 				binding: costChosen,

@@ -10,7 +10,7 @@ import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import { makePassContext, type Pass, type PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { CompletedOrder } from "#compiler/ir/rel.ts"
-import { annotateQuery, type LogicalEnv, SharedAnalyses } from "#compiler/logical/annotate.ts"
+import { annotateQuery, type SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { LowerContext } from "#compiler/lower/conservative/context.ts"
 import type {
 	ConservativeOptions,
@@ -114,9 +114,12 @@ export interface OptimizedProgram<
 /**
  * The query the optimized lowering takes, from a checked one: every take correlated through bind restated with its
  * correlation explicit, so it is the probe of its parent, partitioned at the parent's columns, as an attachment child's
- * take is (lower/shapes/take/decorrelate.ts), and the restated DAG annotated under `evidence`
- * (logical/annotate.ts): its logical keys, cardinalities and contexts derived, never stated. The conservative artifact
- * keeps the checked DAG.
+ * take is (lower/shapes/take/decorrelate.ts), and the restated DAG annotated through `analyses`, under its evidence
+ * (logical/annotate.ts): its logical keys, cardinalities and contexts derived, never stated. A compile of one query
+ * passes a store of its own; a compile of several whose DAGs share nodes, the definitions of an installation's stored
+ * tables or a role's world views (physical/derived/definition.ts DefinitionOptions `analyses`), one store for them
+ * all, so a sub-DAG two of them read, a closed import, is annotated once. The conservative artifact keeps the checked
+ * DAG.
  *
  * The optimized pipeline: the optimized lowering of a checked query, its passes in a fixed order.
  *
@@ -145,11 +148,9 @@ export interface OptimizedProgram<
  */
 export const optimizedInput = (
 	query: AdmittedQuery,
-	evidence: LogicalEnv
+	analyses: SharedAnalyses
 ): Result.Result<OptimizedInput, CompileError> =>
-	Result.flatMap(everyParentTakes(query), (restated) =>
-		annotatedInput(restated.query, new SharedAnalyses(evidence, () => true))
-	)
+	Result.flatMap(everyParentTakes(query), (restated) => annotatedInput(restated.query, analyses))
 
 /**
  * What the optimized lowering takes: the query annotated, and the store of the compile's analyses it was annotated

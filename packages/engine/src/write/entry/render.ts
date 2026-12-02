@@ -13,7 +13,7 @@ import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { ValidDag } from "#compiler/ir/rel.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import {
 	columnIn,
 	carriesNothing,
@@ -149,7 +149,7 @@ export const renderFilter = (
 	 * its COMMIT's upkeep has yet to replace: every derived relation is read through its definition (ir/derived.ts). */
 	const annotated = optimizedInput(
 		servedQuery(query.value, options.schema.expanded()),
-		queryEvidence
+		new SharedAnalyses(queryEvidence, () => true)
 	)
 	if (!annotated.ok) {
 		return annotated

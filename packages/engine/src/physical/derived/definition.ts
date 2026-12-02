@@ -12,7 +12,7 @@ import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import { baseOf, numericTypmodOf, type ScalarType, vectorTypmodOf } from "#compiler/ir/scalar.ts"
-import { queryEvidence } from "#compiler/logical/annotate.ts"
+import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { deliveredTypes } from "#compiler/lower/conservative/delivered-types.ts"
 import { lowerComposed, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import { structuralRegex } from "#compiler/physical/ddl/domains.ts"
@@ -53,7 +53,22 @@ interface DefinitionOptions {
 	/** How the definition reads the derived relations it reads: from a table, or through a definition (ir/derived.ts
 	 * servedQuery). */
 	readonly rows: DerivedRows
+	/**
+	 * The store the definition is annotated through (definitionAnalyses), one for every definition of the compile that
+	 * lowers it: an installation's stored tables (objects.ts storedTablesExtension) or a role's world views
+	 * (physical/access/world-views.ts roleWorldViews). Their definitions are checked in one session, which checks an
+	 * import they share once (analysis/schema.ts CheckedSchema), so a closed import two of them read is one node of both
+	 * and is annotated once for the compile, where a store for each definition annotated it again for each.
+	 */
+	readonly analyses: SharedAnalyses
 }
+
+/**
+ * The store the definitions of one compile are annotated through (DefinitionOptions `analyses`), under the evidence a
+ * view's keys give (logical/annotate.ts queryEvidence), every definition's: made by the compile and dropped with it.
+ */
+export const definitionAnalyses = (): SharedAnalyses =>
+	new SharedAnalyses(queryEvidence, () => true)
 
 export interface LoweredDefinition {
 	/** The view's defining SELECT: its output columns, position by position, are `heading`. */
@@ -278,6 +293,7 @@ export const lowerWorldView = (
 		readonly names: PhysicalNames
 		readonly catalog: EvidenceCatalog
 		readonly role: CheckedSchema<RoleWorld>
+		readonly analyses: SharedAnalyses
 	}
 ): Result.Result<LoweredDefinition, CompileError> =>
 	loweredDefinition(relation, query, {
@@ -286,7 +302,8 @@ export const lowerWorldView = (
 		rows: {
 			...options.role.world.base.rows(options.role.writable),
 			world: options.role.worldRows()
-		}
+		},
+		analyses: options.analyses
 	})
 
 /** The lowering of a definition, a query entry's or another's, under the rows it is given (lowerDefinition). */
@@ -299,8 +316,8 @@ const loweredDefinition = (
 	if (query.params.length > 0) {
 		return Result.err(malformedDescription(at, "a parameterless definition"))
 	}
-	/** The definition as the optimized lowering takes it (optimizedInput), annotated again under the same key evidence. */
-	const annotated = optimizedInput(servedQuery(query, options.rows), queryEvidence)
+	/** The definition as the optimized lowering takes it (optimizedInput), annotated through its compile's store. */
+	const annotated = optimizedInput(servedQuery(query, options.rows), options.analyses)
 	if (!annotated.ok) {
 		return annotated
 	}

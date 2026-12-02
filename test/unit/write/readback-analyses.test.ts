@@ -26,10 +26,12 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { ChangeSet, type DeltaSource } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
-import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
+import { queryOver, varsOver } from "#compiler/query/build/query.ts"
+import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { changeSetOver } from "#compiler/write/changeset/value.ts"
+import type { DeltaValue } from "#compiler/write/delta/source.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { testArtifacts, testCompile, writeOver } from "#test/support/compile.ts"
@@ -44,22 +46,23 @@ const Out = relation("Out", { session: int4, k: int8, v: int8 }, ["session", "k"
 const Analyses = schema("ReadBackAnalyses", [Item, Out], [])
 
 /** Every item: the chain's bottom. */
-const items = query(Analyses).rule((r) => {
-	const { session: s, k, v: x } = v(Item, "item")
-	return r.match(Item, { session: s, k, v: x }).find({ session: s, k, v: x })
+const items = queryOver(Analyses).rule((r: RuleValue) => {
+	const item = varsOver(Item, "item")
+	return r
+		.match(Item, { session: item["session"], k: item["k"], v: item["v"] })
+		.find({ session: item["session"], k: item["k"], v: item["v"] })
 })
 
 /** A level of the chain: two rules, each reading every column of the level below, the second with its k and v swapped. */
-const up = (below: typeof items): typeof items =>
-	query(Analyses)
-		.rule((r) => {
-			const { session: s, k, v: x } = v(below, "first")
-			return r.match(below, { session: s, k, v: x }).find({ session: s, k, v: x })
-		})
-		.rule((r) => {
-			const { session: s, k, v: x } = v(below, "second")
-			return r.match(below, { session: s, k, v: x }).find({ session: s, k: x, v: k })
-		})
+const up = (below: unknown) => {
+	const rule = (scope: string, swapped: boolean) => (r: RuleValue) => {
+		const t = varsOver(below, scope)
+		return r
+			.match(below, { session: t["session"], k: t["k"], v: t["v"] })
+			.find({ session: t["session"], k: swapped ? t["v"] : t["k"], v: swapped ? t["k"] : t["v"] })
+	}
+	return queryOver(Analyses).rule(rule("first", false)).rule(rule("second", true))
+}
 
 /** The depths of the chain's box. */
 type Depth = 1 | 4 | 8
@@ -67,7 +70,7 @@ type Depth = 1 | 4 | 8
 const depthGen: Gen<Depth> = element([1, 4, 8] as const)
 
 /** The top of a chain of `depth` levels over the items. */
-const chainOf = (depth: number): typeof items => {
+const chainOf = (depth: number) => {
 	let level = up(items)
 	for (let i = 1; i < depth; i++) {
 		level = up(level)
@@ -76,32 +79,33 @@ const chainOf = (depth: number): typeof items => {
 }
 
 /**
- * The case's write: the session's items inserted into Out, and `reads` read-backs, the `j`-th the rows it added whose v
- * is at least `j`, each beside every row of the top of a chain of `depth` levels at its key.
+ * The case's write, built through the untyped core, whose chain of levels no type follows: the session's items inserted
+ * into Out, and `reads` read-backs, the `j`-th the rows it added whose v is at least `j`, each beside every row of the
+ * top of a chain of `depth` levels at its key.
  */
 const writeOf = (depth: number, reads: 1 | 2) => {
 	const chain = chainOf(depth)
-	const inserted = ChangeSet.empty(Analyses).insert(
+	const inserted = changeSetOver.empty(Analyses).insert(
 		Out,
-		query(Analyses).rule((r) => {
-			const { k, v: x } = v(Item, "item")
+		queryOver(Analyses).rule((r: RuleValue) => {
+			const item = varsOver(Item, "item")
 			return r
-				.match(Item, { session: r.param("session", int4), k, v: x })
-				.find({ session: r.param("session", int4), k, v: x })
+				.match(Item, { session: r.param("session", int4), k: item["k"], v: item["v"] })
+				.find({ session: r.param("session", int4), k: item["k"], v: item["v"] })
 		})
 	)
-	const readBack = (added: DeltaSource<typeof Out>, j: bigint) =>
-		query(Analyses).rule((r) => {
-			const { k, v: x } = v(Out, "added")
-			const { session: t, v: y } = v(chain, "top")
+	const readBack = (added: unknown, j: bigint) =>
+		queryOver(Analyses).rule((r: RuleValue) => {
+			const a = varsOver(Out, "added")
+			const t = varsOver(chain, "top")
 			return r
-				.match(added, { session: r.param("session", int4), k, v: x })
-				.match(chain, { session: t, k, v: y })
-				.where(r.ge(x, j))
-				.find({ k, x, y, t })
+				.match(added, { session: r.param("session", int4), k: a["k"], v: a["v"] })
+				.match(chain, { session: t["session"], k: a["k"], v: t["v"] })
+				.where(r.ge(a["v"], j))
+				.find({ k: a["k"], x: a["v"], y: t["v"], t: t["session"] })
 		})
-	const first = inserted.read("first", (d) => readBack(d.added(Out), 0n))
-	return reads === 1 ? first : first.read("second", (d) => readBack(d.added(Out), 1n))
+	const first = inserted.read("first", (d: DeltaValue) => readBack(d.added(Out), 0n))
+	return reads === 1 ? first : first.read("second", (d: DeltaValue) => readBack(d.added(Out), 1n))
 }
 
 /** The annotations (logical/props.ts logicalPropsOf) while the case's write compiles, over a subject of its own. */

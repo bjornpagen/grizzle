@@ -21,7 +21,12 @@ import {
 } from "#compiler/ir/products.ts"
 import type { Heading, RootedDag } from "#compiler/ir/rel.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
-import { analyzeLogical, keptNodes, queryEvidence } from "#compiler/logical/annotate.ts"
+import {
+	analyzeLogical,
+	keptNodes,
+	queryEvidence,
+	SharedAnalyses
+} from "#compiler/logical/annotate.ts"
 import type { ProgramDelivery } from "#compiler/lower/conservative/types.ts"
 import {
 	lowerOptimized,
@@ -284,8 +289,8 @@ export const compileQuery = (
 		member: "a served read"
 	})
 	/** The query as the optimized lowering takes it (optimizedInput), annotated under the query's evidence, the checker's
-	 * with the keys of the views it reads (logical/annotate.ts queryEvidence). */
-	const rewritten = optimizedInput(served, queryEvidence)
+	 * with the keys of the views it reads (logical/annotate.ts queryEvidence), through a store of its own. */
+	const rewritten = optimizedInput(served, new SharedAnalyses(queryEvidence, () => true))
 	if (!rewritten.ok) {
 		return rewritten
 	}

@@ -33,7 +33,11 @@ import { baseOf } from "#compiler/ir/scalar.ts"
 import { leakyEquality } from "#compiler/physical/access/catalog.ts"
 import { dagObjects, noServedTypes, type ServedTypes } from "#compiler/physical/ddl/domains.ts"
 import type { InstallNames, NamedRole } from "#compiler/physical/ddl/names.ts"
-import { derivedReading, lowerWorldView } from "#compiler/physical/derived/definition.ts"
+import {
+	definitionAnalyses,
+	derivedReading,
+	lowerWorldView
+} from "#compiler/physical/derived/definition.ts"
 import type { Expr, ObjectName, Select } from "#compiler/sql/ast.ts"
 import { bindView, type ReadCatalog, type WorldBinding } from "#compiler/sql/bind.ts"
 import { provedSelect, target } from "#compiler/sql/build.ts"
@@ -161,6 +165,8 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 	const { names, evidence, checked } = input
 	const role = checked.world.role
 	const entries = worldEntries(checked)
+	/** The one store every view's definition is annotated through (definition.ts DefinitionOptions `analyses`). */
+	const analyses = definitionAnalyses()
 	return entries.map(({ entry, analysis }, at): WorldView => {
 		const viewName = input.views.get(entry.name)
 		if (viewName?.kind !== "query") {
@@ -172,7 +178,7 @@ export const roleWorldViews = (input: WorldViewsInput): ReadonlyArray<WorldView>
 		}
 		const label = `${role.name}.${entry.name}`
 		const lowered = unwrap(
-			lowerWorldView(label, analysis.query, { names, catalog: evidence, role: checked })
+			lowerWorldView(label, analysis.query, { names, catalog: evidence, role: checked, analyses })
 		)
 		const decodes = analysis.heading.some((c) => baseOf(c.type).carrier === "code")
 		const reading = decodes

@@ -13,7 +13,7 @@ import { identity } from "#compiler/core/identity.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
-import { checkerEvidence } from "#compiler/logical/annotate.ts"
+import { checkerEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerOptimized, optimizedInput } from "#compiler/lower/optimize/pipeline.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
 import type { OptimizedFeature } from "#test/pg/oracle/optimized/suite.ts"
@@ -81,7 +81,7 @@ const certifiedRules = (c: QueryCase): ReadonlyArray<CertificateRule> => {
 	}
 	const lowered = Engine.flatMap(
 		Engine.flatMap(admitGenerated({ dag: c.query.dag, params }), (q) =>
-			optimizedInput(q, checkerEvidence)
+			optimizedInput(q, new SharedAnalyses(checkerEvidence, () => true))
 		),
 		(input) =>
 			lowerOptimized(input, {
