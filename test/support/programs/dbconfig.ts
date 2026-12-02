@@ -6,8 +6,9 @@
 export { Effect, Redacted } from "effect"
 export type {
 	DbConfigShape,
+	ClosingPool,
 	PoolBounds,
-	SslRequestTransport,
+	DirectTlsTransport,
 	UnixSocketTransport,
 	Verify
 } from "#adapter/types/layer.ts"

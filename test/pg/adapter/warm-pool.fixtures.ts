@@ -8,7 +8,7 @@ import { liveSleep } from "@bjornpagen/testing/live"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Clock, Duration, Effect, Formatter, Layer, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
-import type { SslRequestTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -129,9 +129,9 @@ interface Sockets {
 
 /** `transport` counting each socket it opens, and each one's close, into `sockets`. */
 const countedTransport = (
-	transport: SslRequestTransport,
+	transport: DirectTlsTransport,
 	sockets: { opened: number; closed: number }
-): SslRequestTransport => ({
+): DirectTlsTransport => ({
 	...transport,
 	open: () => {
 		const socket = transport.open()

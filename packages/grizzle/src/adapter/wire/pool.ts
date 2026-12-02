@@ -2,10 +2,12 @@
  * A login's session pool: the driver's Pool over the sessions of wire/session.ts, with the lease that hands a Db's
  * transaction one session at a time.
  *
- * The driver's own Pool, its most sessions the caller's (DbConfig.pool), which keeps every session it opened
+ * The driver's own Pool, its most sessions the caller's (DbConfig.pool). A kept pool keeps every session it opened
  * for its life: it is built with an idle timeout of 0, pg's "never" (types/driver.ts PgPoolConfig), so no session is
  * closed for being idle, and a session's cold cost, its connection and its first plan of each statement, is paid once
- * in the pool's life, never again after a pause between requests. It opens no session before a lease asks for one,
+ * in the pool's life, never again after a pause between requests. A closing pool (types/layer.ts ClosingPool) is
+ * built with its closeAfterMs, so pg's Pool ends a session idle that long, and each release hands the caller's `hold`
+ * the wait for no idle session to be left (idleDrains), for a platform that freezes its process between requests. It opens no session before a lease asks for one,
  * and hands a lease the idle session released last (pg-pool's idle list is a stack), so one request at a time runs on
  * one session. A session leaves the pool only once it is not open or the pool ends (Release). The
  * wait for a session is the lease's own: its ask takes one of the pool's `max`
@@ -292,6 +294,48 @@ export interface SessionPool {
  * grizzle's: interrupting the release, or the fiber whose scope it closes, your own timeout among the ways, ends it and
  * destroys every connection still open (closedAll), as the end of a session leased then is destroyed at once.
  */
+/** A closing pool's waits for its idle sessions to be gone (idleDrains). */
+interface IdleDrains {
+	/** At a release: hands the caller's hold a wait for no idle session to be left. */
+	readonly held: () => void
+	/** At a session's end or lease: settles every wait if no idle session is left. */
+	readonly check: () => void
+	/** At the pool's end: settles every wait. */
+	readonly settleAll: () => void
+}
+
+/**
+ * The waits a closing pool hands its `hold` (types/layer.ts IdleClose): at each release of a client to pg's Pool, an
+ * Effect that succeeds once the pool holds no idle client, each closed past closeAfterMs, which pg's Pool does on its
+ * own timer, or leased again, and at the latest when the pool ends. A kept pool hands none.
+ */
+const idleDrains = (native: PgPool, bounds: PoolBounds): IdleDrains => {
+	const waiting = new Set<Deferred.Deferred<void>>()
+	const settleAll = (): void => {
+		for (const drained of waiting) {
+			Deferred.doneUnsafe(drained, Exit.void)
+		}
+		waiting.clear()
+	}
+	if (!("idle" in bounds)) {
+		return { held: () => undefined, check: () => undefined, settleAll }
+	}
+	const hold = bounds.idle.hold
+	return {
+		held: () => {
+			const wait = Deferred.makeUnsafe<void>()
+			waiting.add(wait)
+			hold(Deferred.await(wait))
+		},
+		check: () => {
+			if (native.idleCount === 0) {
+				settleAll()
+			}
+		},
+		settleAll
+	}
+}
+
 export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, Scope.Scope> =>
 	Effect.gen(function* () {
 		const { bounds } = config
@@ -319,6 +363,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					wires.set(client, socket)
 					client.once("end", () => {
 						wires.delete(client)
+						drains.check()
 					})
 				},
 				ready: (client, session) => {
@@ -329,9 +374,10 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				}
 			}),
 			max: bounds.max,
-			idleTimeoutMillis: 0
+			idleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0
 		})
 		native.on("error", () => undefined)
+		const drains = idleDrains(native, bounds)
 		/**
 		 * The permits. An ask takes a permit before pg's Pool is asked for a client for it, and the permit comes back
 		 * once pg has that client back or the attempt has failed; an attempt abandoned while pg connects or hands over
@@ -493,7 +539,12 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				}
 				settle(ask, layerReleased())
 			}
-			return closedAll(closing)
+			return Effect.ensuring(
+				closedAll(closing),
+				Effect.sync(() => {
+					drains.settleAll()
+				})
+			)
 		}
 		yield* Effect.addFinalizer(() => Effect.suspend(end))
 
@@ -521,6 +572,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 			Effect.sync(() => {
 				leased.delete(client)
 				giveBack(client, session.state() !== "open")
+				drains.held()
 			})
 
 		/**
@@ -585,6 +637,7 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 					}
 					handed.delete(asked)
 					leased.add(client)
+					drains.check()
 					yield* Effect.addFinalizer(() => release(client, session))
 					return session
 				})

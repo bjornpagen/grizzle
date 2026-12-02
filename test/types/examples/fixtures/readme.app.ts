@@ -37,7 +37,7 @@ gRuntime.servedLogin<typeof config, "tracker">(webFile, "tracker")
 const connection = {
 	driver: pgDriver,
 	transport: {
-		kind: "sslRequest",
+		kind: "directTls",
 		host: "db.internal",
 		port: 5432,
 		open: () => new net.Socket(),

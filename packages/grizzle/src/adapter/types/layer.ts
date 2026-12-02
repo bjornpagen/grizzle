@@ -41,21 +41,24 @@ export type DbLayerOf<L> =
 	RolesOf<L> extends infer R ? (R extends unknown ? DbLayerService<R> : never) : never
 
 /**
- * How a connection reaches the server: over the network, an SSLRequest and then verify-full TLS (SslRequestTransport),
- * or over the server's own Unix-domain socket, from a program on the server's machine (UnixSocketTransport). Nothing
- * ever crosses a network in plaintext.
+ * How a connection reaches the server: over the network, verify-full TLS under grizzle's one TLS policy
+ * (DirectTlsTransport), or over the server's own Unix-domain socket, from a program on the server's machine
+ * (UnixSocketTransport). Nothing ever crosses a network in plaintext, and no network connection negotiates less than
+ * the policy.
  */
-export type Transport = SslRequestTransport | UnixSocketTransport
+export type Transport = DirectTlsTransport | UnixSocketTransport
 
 /**
  * A connection over the network: the transport's socket, which `open` makes unconnected and the driver connects to
- * `host` and `port`, then the SSLRequest, and verify-full TLS over the socket, the server certificate chained to `ca`
- * and naming `servername`. A plain Node caller opens `() => new net.Socket()`; a tunnel connects to its local end and
- * names the server it reaches. A server that answers the SSLRequest with no is refused: nothing is ever sent in
- * plaintext.
+ * `host` and `port`, then TLS from its first byte, no SSLRequest, under grizzle's one TLS policy, which no setting
+ * weakens: the ALPN protocol `postgresql`, which PostgreSQL requires of a direct connection; TLS 1.3 alone; the key
+ * exchange X25519MLKEM768 alone, the hybrid of X25519 and ML-KEM-768; the ciphersuites TLS_AES_256_GCM_SHA384 and
+ * TLS_CHACHA20_POLY1305_SHA256 alone; and verify-full, the server certificate chained to `ca` and naming `servername`.
+ * A server that cannot meet it is refused, the refusal naming what it lacks (TlsRefused). A plain Node caller opens
+ * `() => new net.Socket()`; a tunnel connects to its local end and names the server it reaches.
  */
-export interface SslRequestTransport {
-	readonly kind: "sslRequest"
+export interface DirectTlsTransport {
+	readonly kind: "directTls"
 	/**
 	 * The host the socket connects to, nonempty: a name or an IP address, never a path (a host starting with /), which
 	 * node-postgres reads as a Unix socket's directory, over which PostgreSQL offers no TLS.
@@ -110,7 +113,7 @@ export type ConnectionPassword = (role: string) => Effect.Effect<Redacted.Redact
  * its code) and as PostgreSQL ends a startup it does not finish (its authentication_timeout). A caller that answers by
  * a deadline states it on its own call (`Effect.timeout`), its own decision, never grizzle's.
  */
-export type DbConnection = SslRequestConnection | UnixSocketConnection
+export type DbConnection = PasswordConnection | BearerConnection | UnixSocketConnection
 
 /** What every connection states, whatever its transport: the driver, the database and the installation's role prefix. */
 interface ConnectionTarget {
@@ -127,10 +130,29 @@ interface ConnectionTarget {
 	readonly rolePrefix?: string
 }
 
-/** A connection over the network: verify-full TLS, then the password, which the server asks for once TLS is up. */
-export interface SslRequestConnection extends ConnectionTarget {
-	readonly transport: SslRequestTransport
+/**
+ * A connection over the network that signs in with a password, by whatever method the server asks for, once its TLS is
+ * up and verified.
+ */
+export interface PasswordConnection extends ConnectionTarget {
+	readonly transport: DirectTlsTransport
 	readonly password: ConnectionPassword
+	/** No bearer token beside the password. */
+	readonly bearer?: never
+}
+
+/**
+ * A connection over the network that signs in with an OAuth bearer token, by SASL OAUTHBEARER (RFC 7628) and nothing
+ * else: `bearer` gives the token for the role, called for each connection attempt as a password is, so a short-lived
+ * token is fresh at every sign-in. The token is sent only over a connection that met the TLS policy, only in the
+ * OAUTHBEARER exchange: a server that asks for a password, offers SASL without OAUTHBEARER or answers the exchange out of
+ * turn is refused, and nothing falls back to another mechanism.
+ */
+export interface BearerConnection extends ConnectionTarget {
+	readonly transport: DirectTlsTransport
+	readonly bearer: ConnectionPassword
+	/** No password beside the token. */
+	readonly password?: never
 }
 
 /**
@@ -142,6 +164,8 @@ export interface UnixSocketConnection extends ConnectionTarget {
 	readonly transport: UnixSocketTransport
 	/** No password: a socket connection that states one does not compile, and the parse refuses it. */
 	readonly password?: never
+	/** No bearer token: the server authenticates the operating-system account. */
+	readonly bearer?: never
 }
 
 /**
@@ -149,15 +173,37 @@ export interface UnixSocketConnection extends ConnectionTarget {
  * session as long as its caller lets it: no deadline of grizzle's bounds the wait, which is interruptible and holds
  * nothing, so the caller's own timeout ends it.
  *
- * It states no idle timeout and no floor: a session, once opened, is kept for the pool's life, the layer's, and closed
- * only when it fails or the layer's scope closes. A session's cold cost, its connection and the planning of each
- * statement it runs first, is paid once per session, never again after a pause between requests: PostgreSQL holds an
- * idle session open for as long as its client does (idle_session_timeout is off by default), so nothing forces a
- * close, and one that closed for idleness would make the next request that leases in its place cold again.
+ * It states no floor. Without `idle` (KeptPool) a session, once opened, is kept for the pool's life, the layer's, and
+ * closed only when it fails or the layer's scope closes: a session's cold cost, its connection and the planning of each
+ * statement it runs first, is paid once per session, never again after a pause between requests. With `idle`
+ * (ClosingPool), for a process its platform may freeze between requests (a serverless function's), a session idle for
+ * `closeAfterMs` is closed, and every release hands `hold` the wait for the pool's idle sessions to have closed, so the
+ * platform can keep the process up until none is left open on the server.
  */
-export interface PoolBounds {
+export type PoolBounds = KeptPool | ClosingPool
+
+/** A pool that keeps its sessions for its life. */
+export interface KeptPool {
 	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
 	readonly max: number
+}
+
+/** A pool that closes a session idle for `idle.closeAfterMs`, and hands `idle.hold` the wait for its idle ones. */
+export interface ClosingPool {
+	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
+	readonly max: number
+	readonly idle: IdleClose
+}
+
+/**
+ * How a closing pool lets its idle sessions go: each closed once idle for `closeAfterMs`, a timer's delay; and, at each
+ * release of a session, `hold` handed an Effect that succeeds once no idle session of the pool is left open (each closed
+ * or leased again, or the pool ended), which the caller hands a serverless platform's waitUntil (run as a promise), so
+ * the process is not frozen with a session open.
+ */
+export interface IdleClose {
+	readonly closeAfterMs: number
+	readonly hold: (drained: Effect.Effect<void>) => void
 }
 
 /**

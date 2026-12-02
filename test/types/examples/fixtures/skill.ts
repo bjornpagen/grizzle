@@ -21,7 +21,7 @@ export default g.defineConfig({
 	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
-			kind: "sslRequest",
+			kind: "directTls",
 			host: "db.internal",
 			port: 5432,
 			open: () => new net.Socket(),

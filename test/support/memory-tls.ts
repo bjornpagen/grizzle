@@ -4,7 +4,7 @@ import { Duplex, type DuplexOptions } from "node:stream"
 import { createSecureContext, type SecureContext, TLSSocket } from "node:tls"
 import { Array as Arr, String as Str } from "effect"
 import type { PgSocket } from "#adapter/types/driver.ts"
-import type { SslRequestTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 
 /**
  * TLS that a test terminates itself, in memory, on grizzle's public transport: a test's own certificate authority and a
@@ -121,6 +121,30 @@ export interface TlsMaterial {
 	readonly ca: string
 	readonly servername: string
 	readonly context: SecureContext
+	/** The server's context under `profile`'s TLS options, beside its key and certificate (ServerProfile). */
+	readonly contextUnder: (profile: ServerProfile) => SecureContext
+}
+
+/**
+ * The TLS a test's server offers: its versions, key exchange groups and ciphersuites as Node's TLS options name them,
+ * and its ALPN protocols, none where it selects no protocol. The policy's own (policyServer) meets grizzle's TLS policy;
+ * a weaker one lacks some part of it.
+ */
+export interface ServerProfile {
+	readonly minVersion: "TLSv1.2" | "TLSv1.3"
+	readonly maxVersion: "TLSv1.2" | "TLSv1.3"
+	readonly ecdhCurve: string
+	readonly ciphers: string
+	readonly alpn: ReadonlyArray<string>
+}
+
+/** A server that meets grizzle's TLS policy: TLS 1.3, X25519MLKEM768, both policy ciphersuites, ALPN postgresql. */
+export const policyServer: ServerProfile = {
+	minVersion: "TLSv1.3",
+	maxVersion: "TLSv1.3",
+	ecdhCurve: "X25519MLKEM768",
+	ciphers: "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256",
+	alpn: ["postgresql"]
 }
 
 /**
@@ -147,10 +171,21 @@ export const tlsMaterial = (servername: string): TlsMaterial => {
 		extensions: [extension(subjectAltName, false, sequence([der(0x82, ascii(servername))]))],
 		signer: authority.privateKey
 	})
+	const cert = pem(serverDer)
+	const contextUnder = (profile: ServerProfile): SecureContext =>
+		createSecureContext({
+			key: server.privateKey,
+			cert,
+			minVersion: profile.minVersion,
+			maxVersion: profile.maxVersion,
+			ecdhCurve: profile.ecdhCurve,
+			ciphers: profile.ciphers
+		})
 	return {
 		ca: pem(caDer),
 		servername,
-		context: createSecureContext({ key: server.privateKey, cert: pem(serverDer) })
+		context: contextUnder(policyServer),
+		contextUnder
 	}
 }
 
@@ -191,13 +226,19 @@ class MemorySocket extends Duplex implements PgSocket {
 	}
 }
 
+/** When a connection's client end reports its close once destroyed (memoryConnection). */
+export type Closing = "at once" | "a turn later"
+
 /**
  * A connection in memory: the client's end, and the server's, which `accept` is handed when the client connects. A
  * write to either end reaches the other in the same call; ending either ends the other's reading, and an end whose
  * reading ends ends its own writing, as Node's TCP socket does (allowHalfOpen false), so a connection either side ends
- * closes on both, the TLS over each end with it; destroying either destroys both.
+ * closes on both, the TLS over each end with it; destroying either destroys both. Under `closing` "a turn later", the
+ * client's end reports its close a turn after it is destroyed, as a TCP socket under TLS does: the TLS over it destroys
+ * it on a fatal alert and reports the alert first, so pg, which hears the socket's close as the end of the connection,
+ * hears the alert before it. Under "at once" it reports its close as it is destroyed.
  */
-const memoryConnection = (accept: (server: Duplex) => void): MemorySocket => {
+const memoryConnection = (accept: (server: Duplex) => void, closing: Closing): MemorySocket => {
 	const server: Duplex = new Duplex({
 		allowHalfOpen: false,
 		read() {},
@@ -228,7 +269,13 @@ const memoryConnection = (accept: (server: Duplex) => void): MemorySocket => {
 			},
 			destroy(error, callback) {
 				server.destroy()
-				callback(error)
+				if (closing === "at once") {
+					callback(error)
+					return
+				}
+				setImmediate(() => {
+					callback(error)
+				})
 			}
 		},
 		() => {
@@ -238,45 +285,47 @@ const memoryConnection = (accept: (server: Duplex) => void): MemorySocket => {
 	return client
 }
 
-/** The SSLRequest message: its length, 8, and the request code 80877103. */
-const sslRequest = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])
-
-/** The server's yes to an SSLRequest. */
-const sslAccepted = Buffer.from("S", "latin1")
-
 /**
- * A TLS endpoint in memory: `open` makes the client's end of a new connection, whose server's end answers the
- * SSLRequest with S, then terminates TLS with `material` and hands `serve` the TLS socket, whose plaintext is the
- * client's. A first message that is no SSLRequest ends the connection: nothing is ever served in plaintext.
+ * A TLS endpoint in memory: `open` makes the client's end of a new connection, whose server's end terminates TLS from
+ * the first byte, as PostgreSQL does a direct connection, with `material` under `profile` (ServerProfile), selecting
+ * the profile's ALPN protocol, and hands `serve` the TLS socket, whose plaintext is the client's. Nothing is ever served
+ * in plaintext.
  */
+export const memoryEndpointUnder = (
+	material: TlsMaterial,
+	profile: ServerProfile,
+	closing: Closing,
+	serve: (secure: TLSSocket) => void
+): (() => PgSocket) => {
+	const context = material.contextUnder(profile)
+	const accept = (server: Duplex): void => {
+		const secure = new TLSSocket(server, {
+			isServer: true,
+			secureContext: context,
+			...(profile.alpn.length > 0 ? { ALPNProtocols: [...profile.alpn] } : {})
+		})
+		secure.on("error", () => undefined)
+		serve(secure)
+	}
+	return () => memoryConnection(accept, closing)
+}
+
+/** A TLS endpoint in memory under grizzle's TLS policy (memoryEndpointUnder, policyServer). */
 export const memoryEndpoint = (
 	material: TlsMaterial,
 	serve: (secure: TLSSocket) => void
-): (() => PgSocket) => {
-	const accept = (server: Duplex): void => {
-		server.once("data", (first: Buffer) => {
-			if (!first.equals(sslRequest)) {
-				server.destroy()
-				return
-			}
-			const secure = new TLSSocket(server, { isServer: true, secureContext: material.context })
-			server.write(sslAccepted)
-			serve(secure)
-		})
-	}
-	return () => memoryConnection(accept)
-}
+): (() => PgSocket) => memoryEndpointUnder(material, policyServer, "at once", serve)
 
 /**
- * A connection to a server the network no longer reaches: it ends as its SSLRequest arrives, unanswered, as a
- * connection whose host the operating system reports unreachable fails before any answer.
+ * A connection to a server the network no longer reaches: it ends as its first bytes, the TLS ClientHello, arrive,
+ * unanswered, as a connection whose host the operating system reports unreachable fails before any answer.
  */
 export const unreachableConnection = (): PgSocket =>
 	memoryConnection((server) => {
 		server.once("data", () => {
 			server.destroy()
 		})
-	})
+	}, "at once")
 
 /**
  * The transport that reaches a memory endpoint: its sockets, and its CA and servername, verified as any server's. Its
@@ -285,8 +334,8 @@ export const unreachableConnection = (): PgSocket =>
 export const memoryTransport = (
 	material: TlsMaterial,
 	open: () => PgSocket
-): SslRequestTransport => ({
-	kind: "sslRequest",
+): DirectTlsTransport => ({
+	kind: "directTls",
 	host: material.servername,
 	port: 5432,
 	open,

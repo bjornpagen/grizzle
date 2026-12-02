@@ -32,7 +32,7 @@ export default g.defineConfig({
 		return {
 			driver: pg,
 			transport: {
-				kind: "sslRequest",
+				kind: "directTls",
 				host: serverName,
 				port,
 				open: () => new net.Socket(),

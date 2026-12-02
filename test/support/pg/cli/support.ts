@@ -27,7 +27,7 @@ import type {
 	Installations,
 	MigrationConnectionConfig
 } from "#adapter/types/config.ts"
-import type { ConnectionPassword, ServedLogin, SslRequestConnection } from "#adapter/types/layer.ts"
+import type { ConnectionPassword, ServedLogin, PasswordConnection } from "#adapter/types/layer.ts"
 import { type ConfigFile, resolveConfig } from "#cli/config.ts"
 import { type CliError, ConfigMissing, cliError } from "#cli/errors.ts"
 import { type LoadedConfig, loadedConfig } from "#cli/installations.ts"
@@ -159,10 +159,10 @@ export const offlinePassword = "offline-password"
  *
  * @internal
  */
-export const offlineConnection: SslRequestConnection = {
+export const offlineConnection: PasswordConnection = {
 	driver: pgDriver,
 	transport: {
-		kind: "sslRequest",
+		kind: "directTls",
 		host: pgPin.host,
 		port: clusterPort,
 		open: () => new net.Socket(),
@@ -174,7 +174,7 @@ export const offlineConnection: SslRequestConnection = {
 }
 
 /** The migration identity's connection to no cluster, for a configuration no test migrates with. */
-export const offlineOwner: SslRequestConnection & { readonly role: string } = {
+export const offlineOwner: PasswordConnection & { readonly role: string } = {
 	...offlineConnection,
 	role: pgCluster.owner
 }

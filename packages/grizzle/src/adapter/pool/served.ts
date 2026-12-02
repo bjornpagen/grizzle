@@ -3,6 +3,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
@@ -11,6 +12,7 @@ import {
 	faultAt,
 	type ParsedConnection,
 	parseConnection,
+	poolBounds,
 	type SettingPath,
 	servedLoginSettings
 } from "#adapter/connection/config.ts"
@@ -31,6 +33,7 @@ import type {
 	DbConnection,
 	DbLayerOf,
 	DbLayerService,
+	IdleClose,
 	LiveOf,
 	PoolBounds,
 	ServedLogin,
@@ -296,10 +299,18 @@ export const readServedLogin = <L>(
  */
 const ownSettings = <L extends AnyLogin>(
 	config: DbConfigShape<L>
-): Result.Result<Pick<ParsedDbConfig, "login" | "token">, SettingFault> =>
+): Result.Result<
+	Pick<ParsedDbConfig, "login" | "token"> & { readonly hold: IdleClose["hold"] | undefined },
+	SettingFault
+> =>
 	readHost({ setting: dbConfig, rule: { kind: "data" } }, () => {
 		const login = config.login
 		const verify = config.verify
+		const bounds: unknown = config.pool
+		const hold =
+			Predicate.isObject(bounds) && Predicate.hasProperty(bounds, "idle") && "idle" in config.pool
+				? config.pool.idle.hold
+				: undefined
 		/** The same value as plain JavaScript passes it: a block written in JavaScript is checked all the same. */
 		const passedVerify: unknown = verify
 		const read = readServedLogin(login, loginRefused)
@@ -311,7 +322,8 @@ const ownSettings = <L extends AnyLogin>(
 		}
 		return Result.succeed({
 			login: read.success,
-			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify }
+			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify },
+			hold
 		})
 	})
 
@@ -319,7 +331,10 @@ const ownSettings = <L extends AnyLogin>(
 export const parseServedConfig = <L extends AnyLogin>(
 	config: DbConfigShape<L>
 ): Result.Result<ParsedDbConfig, OpenError> =>
-	parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config))
+	Result.map(
+		parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config)),
+		({ pool, hold, ...parsed }) => ({ ...parsed, pool: poolBounds(pool, hold) })
+	)
 
 /**
  * `login` as the config's installation installs it: its PostgreSQL role, which every session of its pool logs in as,

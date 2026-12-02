@@ -6,14 +6,16 @@ import * as Predicate from "effect/Predicate"
 import * as Rec from "effect/Record"
 import * as Result from "effect/Result"
 import * as Str from "effect/String"
+import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { readHost } from "#adapter/engine.ts"
 import type { SettingFault, SettingRule } from "#adapter/errors/failures.ts"
 import type { PgDriver, PgSocket } from "#adapter/types/driver.ts"
 import type {
 	ConnectionPassword,
 	DbConnection,
+	DirectTlsTransport,
+	IdleClose,
 	PoolBounds,
-	SslRequestTransport,
 	Transport
 } from "#adapter/types/layer.ts"
 import {
@@ -115,7 +117,7 @@ export const roleSettings: BlockSettings<{ readonly role: string }> = {
  * with the connection's (parsePool); the served login and verify are read off the typed config by the layer
  * (pool/served.ts).
  */
-export const servedLoginSettings: BlockSettings<{ readonly pool: PoolBounds }> = {
+export const servedLoginSettings: BlockSettings<{ readonly pool: PoolShape }> = {
 	settings: ["login", "pool", "verify"],
 	parse: (plain, where) => {
 		const { pool } = plain
@@ -139,6 +141,7 @@ export const liveSourceSettings: BlockSettings<Readonly<Record<string, never>>> 
 const typedSettings: ReadonlySet<string> = new Set([
 	"driver",
 	"password",
+	"bearer",
 	"transport",
 	"login",
 	"verify",
@@ -157,7 +160,8 @@ export const connectionSettings = [
 	"transport",
 	"database",
 	"rolePrefix",
-	"password"
+	"password",
+	"bearer"
 ] as const
 
 /**
@@ -166,19 +170,22 @@ export const connectionSettings = [
  * type.
  */
 export const transportSettings = {
-	sslRequest: ["kind", "host", "port", "open", "ca", "servername"],
+	directTls: ["kind", "host", "port", "open", "ca", "servername"],
 	unixSocket: ["kind", "directory", "port"]
 } as const satisfies {
 	readonly [K in Transport["kind"]]: ReadonlyArray<keyof Extract<Transport, { readonly kind: K }>>
 }
 
-/** A pool's settings: its most sessions, the one bound a pool takes (types/layer.ts PoolBounds). */
-export const poolSettings = ["max"] as const
+/** A pool's settings: its most sessions, and a closing pool's idle close (types/layer.ts PoolBounds). */
+export const poolSettings = ["max", "idle"] as const
+
+/** A closing pool's idle close's settings (types/layer.ts IdleClose). */
+export const idleSettings = ["closeAfterMs", "hold"] as const
 
 /**
  * A host a socket reaches over the network, as the parse admits it (parseTransport): a name or an IP address, nonempty,
  * and never a path. node-postgres reads a host that starts with / as the directory of a Unix socket, which it connects
- * by path alone, and PostgreSQL offers TLS over no Unix socket, so an SSLRequest transport never has one: a Unix socket
+ * by path alone, and PostgreSQL offers TLS over no Unix socket, so a directTls transport never has one: a Unix socket
  * is the unixSocket transport's.
  */
 type NetworkHost = string & Brand.Brand<"NetworkHost">
@@ -198,20 +205,29 @@ const pemText = Brand.nominal<PemText>()
 
 /**
  * A transport as the parse admits it (parseTransport), the one a connection reaches its server through, with the
- * credential the connection signs in with over it: a network connection's TLS and password (ParsedSslRequest), or a
- * Unix socket, over which the server authenticates the operating-system account the kernel names, with none
- * (ParsedUnixSocket). So no parsed connection holds a password beside a Unix socket. Only the parse makes one.
+ * credential the connection signs in with over it: a network connection's TLS and its password or bearer token
+ * (ParsedDirectTls), or a Unix socket, over which the server authenticates the operating-system account the kernel
+ * names, with none (ParsedUnixSocket). So no parsed connection holds a credential beside a Unix socket. Only the parse
+ * makes one.
  */
-export type ParsedTransport = ParsedSslRequest | ParsedUnixSocket
+export type ParsedTransport = ParsedDirectTls | ParsedUnixSocket
+
+/**
+ * How a network connection signs in once its TLS is up: with a password, by whatever method the server asks for; or
+ * with a bearer token, by SASL OAUTHBEARER alone (types/layer.ts BearerConnection).
+ */
+export type NetworkCredential =
+	| { readonly kind: "password"; readonly password: ConnectionPassword }
+	| { readonly kind: "bearer"; readonly token: ConnectionPassword }
 
 /**
  * A network transport as the parse admits it: its host a network host, its port from 1 to 65535, the caller's `open`,
  * its CA bundle a nonempty list of PEM texts, so a certificate always has an authority to chain to, the bundle parsed
  * once into the trust store every connection's TLS verifies against (`authority`), its servername nonempty, and the
- * password the server asks for once TLS is up.
+ * credential it signs in with once TLS is up.
  */
-export interface ParsedSslRequest {
-	readonly kind: "sslRequest"
+export interface ParsedDirectTls {
+	readonly kind: "directTls"
 	readonly host: NetworkHost
 	readonly port: number
 	readonly open: () => PgSocket
@@ -223,7 +239,7 @@ export interface ParsedSslRequest {
 	 */
 	readonly authority: SecureContext
 	readonly servername: string
-	readonly password: ConnectionPassword
+	readonly credential: NetworkCredential
 }
 
 /**
@@ -277,7 +293,9 @@ const unknownKey = (
  * The password a block gives, read off its typed value so the function keeps the channels its type states: a function,
  * which the credential stage calls with the role it signs in as; none for anything else a JavaScript caller passes.
  */
-const givenPassword = (given: DbConnection["password"]): Option.Option<ConnectionPassword> =>
+const givenPassword = (
+	given: DbConnection["password"] | DbConnection["bearer"]
+): Option.Option<ConnectionPassword> =>
 	Predicate.isFunction(given) ? Option.some(given) : Option.none()
 
 /** `text` as PEM certificate text: a text of more than whitespace; none for anything else. */
@@ -326,7 +344,7 @@ const driverOf = (given: PgDriver): Option.Option<PgDriver> => {
  */
 interface TransportRead {
 	readonly setting: CallerObject
-	readonly open: SslRequestTransport["open"] | undefined
+	readonly open: DirectTlsTransport["open"] | undefined
 }
 
 /**
@@ -350,7 +368,7 @@ const readTransport = (
 }
 
 /** A transport's own settings as the parse admits them, before its kind's credential joins them (credentialed). */
-type AdmittedTransport = Omit<ParsedSslRequest, "password"> | ParsedUnixSocket
+type AdmittedTransport = Omit<ParsedDirectTls, "credential"> | ParsedUnixSocket
 
 /** The port of a transport at `where`: an integer from 1 to 65535, or refused. */
 const parsePort = (port: unknown, where: SettingPath): Result.Result<number, SettingFault> =>
@@ -371,8 +389,8 @@ const parseTransport = (
 ): Result.Result<AdmittedTransport, SettingFault> => {
 	const { kind } = read.setting.data
 	switch (kind) {
-		case "sslRequest":
-			return parseSslRequest(read, where)
+		case "directTls":
+			return parseNetwork(read, where)
 		case "unixSocket":
 			return parseUnixSocket(read, where)
 		default:
@@ -382,11 +400,11 @@ const parseTransport = (
 
 /** A network transport's settings as its read left them: its host minted a network host and its CA a bundle of PEM
  * texts, or the setting it refuses. */
-const parseSslRequest = (
+const parseNetwork = (
 	read: TransportRead,
 	where: SettingPath
 ): Result.Result<AdmittedTransport, SettingFault> => {
-	const extra = unknownKey(read.setting.keys, transportSettings.sslRequest, where)
+	const extra = unknownKey(read.setting.keys, transportSettings.directTls, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
 	}
@@ -415,10 +433,10 @@ const parseSslRequest = (
 	const bundle = ca.value
 	return Result.map(
 		readHost(faultAt(where, "ca", { kind: "readableCertificates" }), () =>
-			Result.succeed(createSecureContext({ ca: [...bundle] }))
+			Result.succeed(createSecureContext({ ...tlsPolicy, ca: [...bundle] }))
 		),
 		(authority): AdmittedTransport => ({
-			kind: "sslRequest",
+			kind: "directTls",
 			host: networkHost(host),
 			port: port.success,
 			open,
@@ -462,17 +480,30 @@ const parseUnixSocket = (
 const credentialed = (
 	transport: AdmittedTransport,
 	password: Option.Option<ConnectionPassword>,
+	bearer: Option.Option<ConnectionPassword>,
 	keys: ReadonlyArray<string>,
 	where: SettingPath
 ): Result.Result<ParsedTransport, SettingFault> => {
 	switch (transport.kind) {
-		case "sslRequest":
+		case "directTls":
+			if (keys.includes("password") && keys.includes("bearer")) {
+				return Result.fail(faultAt(where, "bearer", { kind: "credentialBeside" }))
+			}
+			if (Option.isSome(bearer)) {
+				return Result.succeed({ ...transport, credential: { kind: "bearer", token: bearer.value } })
+			}
 			return Option.isSome(password)
-				? Result.succeed({ ...transport, password: password.value })
+				? Result.succeed({
+						...transport,
+						credential: { kind: "password", password: password.value }
+					})
 				: Result.fail(faultAt(where, "password", { kind: "password" }))
 		case "unixSocket":
-			return keys.includes("password")
-				? Result.fail(faultAt(where, "password", { kind: "socketPassword" }))
+			if (keys.includes("password")) {
+				return Result.fail(faultAt(where, "password", { kind: "socketPassword" }))
+			}
+			return keys.includes("bearer")
+				? Result.fail(faultAt(where, "bearer", { kind: "socketPassword" }))
 				: Result.succeed(transport)
 	}
 }
@@ -508,6 +539,7 @@ export const parseConnection = <E>(
 			return Result.fail(unreadable)
 		}
 		const password = givenPassword(block.password)
+		const bearer = givenPassword(block.bearer)
 		const driver = driverOf(block.driver)
 		const transport = readTransport(block.transport)
 		if (Result.isFailure(transport)) {
@@ -517,6 +549,7 @@ export const parseConnection = <E>(
 			keys: own.value.keys,
 			plain: own.value.data,
 			password,
+			bearer,
 			driver,
 			transport: transport.success
 		})
@@ -524,7 +557,7 @@ export const parseConnection = <E>(
 	if (Result.isFailure(read)) {
 		return Result.fail(read.failure)
 	}
-	const { keys, plain, password, driver, transport: transportRead } = read.success
+	const { keys, plain, password, bearer, driver, transport: transportRead } = read.success
 	const extra = unknownKey(keys, settings, where)
 	if (Option.isSome(extra)) {
 		return Result.fail(extra.value)
@@ -551,7 +584,7 @@ export const parseConnection = <E>(
 	if (Result.isFailure(parsedExtras)) {
 		return Result.fail(parsedExtras.failure)
 	}
-	const transport = credentialed(admitted.success, password, keys, where)
+	const transport = credentialed(admitted.success, password, bearer, keys, where)
 	if (Result.isFailure(transport)) {
 		return Result.fail(transport.failure)
 	}
@@ -610,7 +643,7 @@ export const connectionRole = (
 const parsePool = (
 	setting: unknown,
 	where: SettingPath
-): Result.Result<PoolBounds, SettingFault> => {
+): Result.Result<PoolShape, SettingFault> => {
 	if (!Predicate.isObject(setting)) {
 		return Result.fail({ setting: where, rule: { kind: "object", settings: poolSettings } })
 	}
@@ -622,5 +655,39 @@ const parsePool = (
 	if (typeof max !== "number" || !Number.isSafeInteger(max) || max < 1) {
 		return Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
 	}
-	return Result.succeed({ max })
+	if (!Predicate.hasProperty(setting, "idle")) {
+		return Result.succeed({ kind: "kept", max })
+	}
+	const at: SettingPath = [...where, "idle"]
+	const idle = setting.idle
+	if (!Predicate.isObject(idle)) {
+		return Result.fail({ setting: at, rule: { kind: "object", settings: idleSettings } })
+	}
+	const idleExtra = unknownKey(Rec.keys(idle), idleSettings, at)
+	if (Option.isSome(idleExtra)) {
+		return Result.fail(idleExtra.value)
+	}
+	const { closeAfterMs, hold } = idle
+	if (typeof closeAfterMs !== "number" || !timerDelay(closeAfterMs)) {
+		return Result.fail(faultAt(at, "closeAfterMs", timerRule))
+	}
+	if (!Predicate.isFunction(hold)) {
+		return Result.fail(faultAt(at, "hold", { kind: "function" }))
+	}
+	return Result.succeed({ kind: "closing", max, closeAfterMs })
 }
+
+/**
+ * A DbConfig's pool bounds as its plain data holds them (parsePool): a kept pool's most sessions, or a closing pool's
+ * and its idle close's delay. A closing pool's `hold` is read off the typed config (pool/served.ts), so the function
+ * keeps the type it was given with; the parse has checked only that it is a function.
+ */
+export type PoolShape =
+	| { readonly kind: "kept"; readonly max: number }
+	| { readonly kind: "closing"; readonly max: number; readonly closeAfterMs: number }
+
+/** A pool shape with the hold its typed config gives, as a layer's pool takes it (PoolBounds). */
+export const poolBounds = (shape: PoolShape, hold: IdleClose["hold"] | undefined): PoolBounds =>
+	shape.kind === "closing" && hold !== undefined
+		? { max: shape.max, idle: { closeAfterMs: shape.closeAfterMs, hold } }
+		: { max: shape.max }

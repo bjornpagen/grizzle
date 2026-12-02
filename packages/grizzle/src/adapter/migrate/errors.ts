@@ -19,7 +19,7 @@ import {
 	maxConnectionsFor,
 	maxLocksPerTransactionFor
 } from "#adapter/migrate/locks.ts"
-import type { SslRequestTransport, UnixSocketTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport, UnixSocketTransport } from "#adapter/types/layer.ts"
 import type { CompileError, LawId } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
@@ -333,13 +333,13 @@ const fileOf = (first: { readonly folder: string; readonly file: string }): Migr
  * socket, in its directory and named by its port.
  */
 export type ConnectTarget =
-	| Pick<SslRequestTransport, "kind" | "host" | "port">
+	| Pick<DirectTlsTransport, "kind" | "host" | "port">
 	| Pick<UnixSocketTransport, "kind" | "directory" | "port">
 
 /** A connect target as a sentence names it: `host:port`, or the Unix socket's file. */
 const targetText = (target: ConnectTarget): string => {
 	switch (target.kind) {
-		case "sslRequest":
+		case "directTls":
 			return `${target.host}:${target.port}`
 		case "unixSocket":
 			return `the Unix socket ${target.directory}/.s.PGSQL.${target.port}`

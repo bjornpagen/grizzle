@@ -31,7 +31,7 @@ import pgDriver from "pg"
 import { type StartupVariable, startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { ClaimRefused, type SettingRule } from "#adapter/errors/failures.ts"
-import type { DbConfigShape, SslRequestConnection, Transport } from "#adapter/types/layer.ts"
+import type { DbConfigShape, PasswordConnection, Transport } from "#adapter/types/layer.ts"
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { query, v } from "#compiler/public/query.ts"
@@ -159,9 +159,7 @@ interface Drawn<C extends DbConfigShape<typeof Plain> = DbConfigShape<typeof Pla
 }
 
 /** A valid config over the network. */
-const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Plain>>> = (
-	source
-) => {
+const networkDrawnGen: Gen<Drawn<PasswordConnection & DbConfigShape<typeof Plain>>> = (source) => {
 	const host = source.draw(hostGen)
 	const port = source.draw(int(1, 65535))
 	const database = source.draw(textGen)
@@ -184,7 +182,7 @@ const networkDrawnGen: Gen<Drawn<SslRequestConnection & DbConfigShape<typeof Pla
 		config: {
 			driver: pgDriver,
 			transport: {
-				kind: "sslRequest",
+				kind: "directTls",
 				host,
 				port,
 				open: () => new net.Socket(),
@@ -339,13 +337,16 @@ const networkOnly: Arr.NonEmptyReadonlyArray<readonly [string, unknown]> = [
 	["servername", "localhost"]
 ]
 
+/** The transports this agreement draws: every kind. */
+type DrawnKind = Transport["kind"]
+
 /** A fault's arm: the feature its refusal reaches, and the faults it draws. */
 type FaultArm = readonly [LayerFeature, Gen<Fault>]
 
 /** The faults of a transport's own settings, by its kind, and those of the other kind's settings beside it. */
-const transportFaults = (kind: Transport["kind"]): ReadonlyArray<FaultArm> => {
+const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 	switch (kind) {
-		case "sslRequest":
+		case "directTls":
 			return [
 				[
 					"refused DbConfig.transport.host",
@@ -421,7 +422,7 @@ const transportFaults = (kind: Transport["kind"]): ReadonlyArray<FaultArm> => {
  * Each fault a JavaScript caller can pass to a config over a transport of `kind`, by the feature its refusal reaches.
  * The last: a login one of whose roles reads a context, without a verify, so no Db of it could turn a token into claims.
  */
-const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm> => [
+const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 	[
 		"refused an unknown setting",
 		map(
@@ -449,7 +450,7 @@ const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm>
 	],
 	[
 		"refused DbConfig.transport",
-		map(element<unknown>([undefined, null, "sslRequest", []]), (transport) =>
+		map(element<unknown>([undefined, null, "directTls", []]), (transport) =>
 			fault(setting("transport"), "top", { transport })
 		)
 	],
@@ -489,7 +490,7 @@ const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm>
 			return fault(setting("database"), "top", { database: value })
 		}
 	],
-	...(kind === "sslRequest"
+	...(kind === "directTls"
 		? [
 				[
 					"refused DbConfig.password",
@@ -545,7 +546,7 @@ const faultArms = (kind: Transport["kind"]): Arr.NonEmptyReadonlyArray<FaultArm>
 ]
 
 /** Each fault a JavaScript caller can pass to a config over a transport of `kind` (faultArms). */
-const faultGen = (kind: Transport["kind"]): Gen<Fault> =>
+const faultGen = (kind: DrawnKind): Gen<Fault> =>
 	oneOf<Fault>(Arr.map(faultArms(kind), ([, arm]) => arm))
 
 /** A valid config and a fault of it. */
@@ -557,8 +558,8 @@ const configCaseGen: Gen<ConfigCase> = (source) => {
 }
 
 /** A valid config of each transport kind. */
-const drawnOf = (kind: Transport["kind"]): Gen<Drawn> =>
-	kind === "sslRequest" ? networkDrawnGen : socketDrawnGen
+const drawnOf = (kind: DrawnKind): Gen<Drawn> =>
+	kind === "directTls" ? networkDrawnGen : socketDrawnGen
 
 /**
  * The case that reaches `feature` on every draw: a config over a Unix socket for its built feature; for a refusal, a
@@ -575,7 +576,7 @@ const configAt = (feature: LayerFeature): Gen<ConfigCase> => {
 		return configCaseGen
 	}
 	const kinds = nonEmpty(
-		Arr.filter(["sslRequest", "unixSocket"] as const, (kind) =>
+		Arr.filter(["directTls", "unixSocket"] as const, (kind) =>
 			Arr.some(faultArms(kind), ([f]) => f === feature)
 		),
 		`a transport whose faults reach ${feature}`

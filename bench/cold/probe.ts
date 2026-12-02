@@ -135,7 +135,7 @@ const main = Effect.gen(function* () {
 		const connection = {
 			driver: pg.default,
 			transport: {
-				kind: "sslRequest",
+				kind: "directTls",
 				host: target.host,
 				port: target.port,
 				open: () => new net.Socket(),

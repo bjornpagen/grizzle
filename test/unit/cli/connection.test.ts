@@ -234,7 +234,7 @@ export const theConfigurationsConnectionReadsItsCaThroughTheCommandLinesFileSyst
 					})
 					const resolved = yield* connect.pipe(runConnection, withFiles({ [path]: ca }))
 					assert.deepEqual(
-						resolved.transport.kind === "sslRequest" ? resolved.transport.ca : [ca],
+						resolved.transport.kind === "directTls" ? resolved.transport.ca : [ca],
 						[ca],
 						"the CA the connection read through the FileSystem"
 					)

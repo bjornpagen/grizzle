@@ -66,8 +66,10 @@ export const access = agreement(
 			},
 			{
 				file: "packages/grizzle/src/adapter/types/layer.ts",
-				original: "\treadonly password?: never\n",
-				replacement: "\treadonly password: ConnectionPassword\n",
+				original:
+					"\t/** No password: a socket connection that states one does not compile, and the parse refuses it. */\n\treadonly password?: never\n",
+				replacement:
+					"\t/** No password: a socket connection that states one does not compile, and the parse refuses it. */\n\treadonly password: ConnectionPassword\n",
 				why: "a connection over the server's Unix socket needs a password (adapter/types/layer.ts UnixSocketConnection): a layer over the socket, which signs in with none, does not compile."
 			}
 		]

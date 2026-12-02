@@ -286,7 +286,7 @@ type BaseKind = (typeof baseKinds)[number]
  * The transports a login's layer connects over (adapter/types/layer.ts DbConnection): the network's verify-full TLS,
  * signing in with a password, or the server's Unix socket, with none, as the kernel names the account.
  */
-const transports = ["sslRequest", "unixSocket"] as const
+const transports = ["directTls", "unixSocket"] as const
 type TransportKind = (typeof transports)[number]
 
 /**
@@ -979,7 +979,7 @@ const openerSource = (spec: AccessSpec, i: number): string => {
  * over the server's Unix socket alone, beside which a password does not compile.
  */
 const connectionSource: { readonly [T in TransportKind]: string } = {
-	sslRequest: "...overTls, password",
+	directTls: "...overTls, password",
 	unixSocket: "...overSocket"
 }
 
@@ -1100,7 +1100,7 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/access.
 const accessHeader: ReadonlyArray<string> = [
 	"type Equals<A, B> = (<X>() => X extends A ? 1 : 2) extends <X>() => X extends B ? 1 : 2 ? true : false",
 	"type Expect<T extends true> = T",
-	'declare const overTls: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "sslRequest" } }>, "login" | "password" | "verify">',
+	'declare const overTls: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "directTls" }; readonly bearer?: never }>, "login" | "password" | "verify">',
 	'declare const overSocket: Omit<Extract<DbConfigShape<typeof L0>, { readonly transport: { readonly kind: "unixSocket" } }>, "login" | "password" | "verify">',
 	"declare const password: ConnectionPassword",
 	"declare const verify: Verify",

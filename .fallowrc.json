@@ -115,6 +115,7 @@
 					"packages/grizzle/src/adapter/apply/stand-up.ts",
 					"packages/grizzle/src/adapter/connection/config.ts",
 					"packages/grizzle/src/adapter/connection/environment.ts",
+					"packages/grizzle/src/adapter/connection/tls-policy.ts",
 					"packages/grizzle/src/adapter/db/claims.ts",
 					"packages/grizzle/src/adapter/db/context.ts",
 					"packages/grizzle/src/adapter/db/handles.ts",

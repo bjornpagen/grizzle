@@ -127,24 +127,42 @@ export class StartupRefused extends Data.TaggedError("StartupRefused")<{
 }
 
 /**
- * Why TLS failed: the handshake failed with Node's code (a certificate that does not verify, such as CERT_HAS_EXPIRED or
- * ERR_TLS_CERT_ALTNAME_INVALID, or a failed negotiation, ERR_SSL_*); the server answered the SSLRequest with N, so it
- * offers no TLS; or it answered with neither S nor N. A CA bundle is never empty: the parse of the connection refuses
- * one (connection/config.ts ParsedTransport).
+ * What a network connection's TLS policy found the server lacks (types/layer.ts DirectTlsTransport): TLS 1.3
+ * (`tls13`); the key exchange X25519MLKEM768 or both policy ciphersuites, which a server's handshake_failure alert does
+ * not tell apart (`keyExchangeOrCiphersuite`), or either alone where the handshake shows which (`keyExchange`,
+ * `ciphersuite`); or the ALPN protocol `postgresql` (`alpn`).
+ */
+export type PolicyLack =
+	| "tls13"
+	| "keyExchangeOrCiphersuite"
+	| "keyExchange"
+	| "ciphersuite"
+	| "alpn"
+
+const lackText: { readonly [L in PolicyLack]: string } = {
+	tls13: "TLS 1.3",
+	keyExchangeOrCiphersuite:
+		"the key exchange X25519MLKEM768 or a ciphersuite of TLS_AES_256_GCM_SHA384 and TLS_CHACHA20_POLY1305_SHA256",
+	keyExchange: "the key exchange X25519MLKEM768",
+	ciphersuite: "a ciphersuite of TLS_AES_256_GCM_SHA384 and TLS_CHACHA20_POLY1305_SHA256",
+	alpn: "the ALPN protocol postgresql"
+}
+
+/**
+ * Why TLS did not come up: the server cannot meet the TLS policy, naming what it lacks (`policy`); or the handshake
+ * failed otherwise, by its code, a certificate the CA bundle does not verify or a name it does not carry among them
+ * (`handshake`).
  */
 export type TlsFault =
+	| { readonly kind: "policy"; readonly lacks: PolicyLack }
 	| { readonly kind: "handshake"; readonly code: string }
-	| { readonly kind: "notOffered" }
-	| { readonly kind: "unanswered" }
 
 const tlsFaultText = (fault: TlsFault): string => {
 	switch (fault.kind) {
+		case "policy":
+			return `the server does not meet the TLS policy: it lacks ${lackText[fault.lacks]}`
 		case "handshake":
 			return `TLS did not verify (${fault.code})`
-		case "notOffered":
-			return "the server offers no TLS"
-		case "unanswered":
-			return "the server answered the TLS request with neither yes nor no"
 	}
 }
 
@@ -185,6 +203,50 @@ export class PasswordAsked extends Data.TaggedError("PasswordAsked") {
 	}
 }
 
+/**
+ * A bearer connection's server asked for a sign-in other than SASL OAUTHBEARER (`asked`: the password method it named,
+ * or the SASL mechanisms it offered without OAUTHBEARER), or answered the exchange out of turn: grizzle sent no token
+ * and fell back to nothing.
+ */
+export class BearerUnoffered extends Data.TaggedError("BearerUnoffered")<{
+	readonly asked: ReadonlyArray<string>
+}> {
+	override get message(): string {
+		return `the server asked for ${Arr.join(this.asked, ", ")} where the connection signs in by SASL OAUTHBEARER alone: no token was sent`
+	}
+}
+
+/**
+ * A bearer connection reached its sign-in over a connection whose TLS was not up and verified (verify-full), so its
+ * token was withheld.
+ */
+export class BearerChannelUnverified extends Data.TaggedError("BearerChannelUnverified") {
+	override get message(): string {
+		return "the connection had not met the TLS policy, verified, when the server asked for its token, so no token was sent"
+	}
+}
+
+/**
+ * A bearer connection's token function gave a token that is no RFC 6750 b64token (letters, digits, `-._~+/`, then any
+ * `=`), which the OAUTHBEARER exchange could not carry: it was withheld.
+ */
+export class BearerMalformed extends Data.TaggedError("BearerMalformed") {
+	override get message(): string {
+		return "the bearer token is no RFC 6750 b64token, so it was not sent"
+	}
+}
+
+/**
+ * The server refused a bearer connection's token: `status`, the error the server answered the OAUTHBEARER exchange with
+ * (RFC 7628 section 3.2.2), its JSON as the server sent it, which carries no token. grizzle answered it with the
+ * exchange's one dummy byte and ended the attempt.
+ */
+export class BearerRefused extends Data.TaggedError("BearerRefused")<{ readonly status: string }> {
+	override get message(): string {
+		return `the server refused the bearer token: ${this.status}`
+	}
+}
+
 /** The server reached ReadyForQuery without the BackendKeyData every session cancels with, so grizzle refused it. */
 export class NoCancelKey extends Data.TaggedError("NoCancelKey") {
 	override get message(): string {
@@ -206,6 +268,10 @@ export type ConnectRefusal =
 	| ConnectionClosed
 	| DriverRefused
 	| PasswordAsked
+	| BearerUnoffered
+	| BearerChannelUnverified
+	| BearerMalformed
+	| BearerRefused
 	| NoCancelKey
 
 /**
@@ -233,6 +299,10 @@ const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
 	ConnectionClosed: "ConnectionClosed",
 	DriverRefused: "DriverRefused",
 	PasswordAsked: "PasswordAsked",
+	BearerUnoffered: "BearerUnoffered",
+	BearerChannelUnverified: "BearerChannelUnverified",
+	BearerMalformed: "BearerMalformed",
+	BearerRefused: "BearerRefused",
 	NoCancelKey: "NoCancelKey",
 	LayerReleased: "LayerReleased"
 }
@@ -251,7 +321,7 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `object`: an object holding `settings`; `data`: an object whose settings read as data, with no getter, setter or
  *   refusing proxy; `known`: a setting of its block, one of `settings`;
  * - `driver`: node-postgres as imported, its Client, Pool and DatabaseError classes; `transportKind`: a transport kind,
- *   "sslRequest" or "unixSocket"; `socketOpener`: a function returning a new, unconnected socket;
+ *   "directTls" or "unixSocket"; `socketOpener`: a function returning a new, unconnected socket;
  * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
  *   directory, over which PostgreSQL offers no TLS; `socketDirectory`: an absolute path, holding no NUL;
  * - `socketPassword`: absent, beside a Unix socket, over which the server authenticates the operating-system account;
@@ -260,6 +330,8 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
  *   certificates;
  * - `password`: a function of the role a connection signs in as, returning an Effect yielding a Redacted;
+ * - `credentialBeside`: absent beside the other credential, a network connection signing in with a password or a bearer
+ *   token, never both;
  * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
  *   snapshot.json, as an import of it yields;
  * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `attester`: a function, since
@@ -288,6 +360,7 @@ export type SettingRule =
 	| { readonly kind: "certificates" }
 	| { readonly kind: "readableCertificates" }
 	| { readonly kind: "password" }
+	| { readonly kind: "credentialBeside" }
 	| { readonly kind: "servedLogin" }
 	| { readonly kind: "builtLogin" }
 	| { readonly kind: "snapshot" }
@@ -319,7 +392,7 @@ const ruleText = (rule: SettingRule): string => {
 		case "driver":
 			return 'must be node-postgres as imported (import pg from "pg"): its Client, Pool and DatabaseError classes'
 		case "transportKind":
-			return 'must be "sslRequest", an SSLRequest then verify-full TLS over a socket of the network, or "unixSocket", the server\'s Unix-domain socket on this machine'
+			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, or "unixSocket", the server\'s Unix-domain socket on this machine'
 		case "socketOpener":
 			return "must be a function returning a new, unconnected socket"
 		case "nonemptyText":
@@ -340,6 +413,8 @@ const ruleText = (rule: SettingRule): string => {
 			return "must be PEM certificate text TLS reads as certificates"
 		case "password":
 			return "must be a function of the role a connection signs in as, returning an Effect yielding a Redacted, called for each connection attempt"
+		case "credentialBeside":
+			return "must be left out beside a password: a network connection signs in with a password or a bearer token, never both"
 		case "servedLogin":
 			return "must be a served login, its served module's or compileServed's"
 		case "builtLogin":

@@ -348,8 +348,8 @@ type Ended =
 	| "pg ended the startup"
 	| "a password asked over a Unix socket"
 	| "no cancellation key"
-	| "no TLS offered"
-	| "TLS answered neither"
+	| "no TLS 1.3 offered"
+	| "no ALPN postgresql selected"
 
 /** What each other end reads as, by docs/errors-and-concurrency.md "Errors and outcomes". */
 const endedOracle: { readonly [E in Ended]: Expected } = {
@@ -358,8 +358,8 @@ const endedOracle: { readonly [E in Ended]: Expected } = {
 	"pg ended the startup": credential("driverRefused"),
 	"a password asked over a Unix socket": credential("driverRefused"),
 	"no cancellation key": { kind: "failed" },
-	"no TLS offered": credential("tlsUnverified"),
-	"TLS answered neither": credential("tlsUnverified")
+	"no TLS 1.3 offered": credential("tlsUnverified"),
+	"no ALPN postgresql selected": credential("tlsUnverified")
 }
 
 /**
@@ -454,8 +454,8 @@ const endings: Arr.NonEmptyReadonlyArray<Ended> = [
 	"pg ended the startup",
 	"a password asked over a Unix socket",
 	"no cancellation key",
-	"no TLS offered",
-	"TLS answered neither"
+	"no TLS 1.3 offered",
+	"no ALPN postgresql selected"
 ]
 
 /** A drawn driver failure. */
@@ -545,10 +545,10 @@ const endedRefusal = (ended: Ended): ConnectRefusal => {
 			return new PasswordAsked()
 		case "no cancellation key":
 			return new NoCancelKey()
-		case "no TLS offered":
-			return new TlsRefused({ fault: { kind: "notOffered" } })
-		case "TLS answered neither":
-			return new TlsRefused({ fault: { kind: "unanswered" } })
+		case "no TLS 1.3 offered":
+			return new TlsRefused({ fault: { kind: "policy", lacks: "tls13" } })
+		case "no ALPN postgresql selected":
+			return new TlsRefused({ fault: { kind: "policy", lacks: "alpn" } })
 	}
 }
 

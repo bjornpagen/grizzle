@@ -349,6 +349,10 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 			return unavailable("connectionClosed", message)
 		case "DriverRefused":
 		case "PasswordAsked":
+		case "BearerUnoffered":
+		case "BearerChannelUnverified":
+		case "BearerMalformed":
+		case "BearerRefused":
 			return credentialRefused("driverRefused", message)
 		case "NoCancelKey":
 			return messageErrors.failed(message)

@@ -176,7 +176,7 @@ const build = Effect.fn("build")(function* (scale: Scale) {
 const offline: DbConnection = {
 	driver: pgDriver,
 	transport: {
-		kind: "sslRequest",
+		kind: "directTls",
 		host: "localhost",
 		port: 5432,
 		open: () => new net.Socket(),

@@ -202,8 +202,8 @@ export const connectionInstallation = (connection: MigrationConnection): Install
 /** The server a parsed transport reaches for, as a refusal names it (errors.ts ConnectTarget). */
 const targetOf = (transport: ParsedTransport): ConnectTarget => {
 	switch (transport.kind) {
-		case "sslRequest":
-			return { kind: "sslRequest", host: transport.host, port: transport.port }
+		case "directTls":
+			return { kind: "directTls", host: transport.host, port: transport.port }
 		case "unixSocket":
 			return { kind: "unixSocket", directory: transport.directory, port: transport.port }
 	}

@@ -102,7 +102,7 @@ type Block = "top" | "transport" | "pool"
 /** The kinds of transport, each a roster of its own (transportSettings). */
 type Kind = Transport["kind"]
 
-const kinds: Arr.NonEmptyReadonlyArray<Kind> = ["sslRequest", "unixSocket"]
+const kinds: Arr.NonEmptyReadonlyArray<Kind> = ["directTls", "unixSocket"]
 
 const rosterOf = (block: Block, kind: Kind): Arr.NonEmptyReadonlyArray<string> => {
 	switch (block) {
@@ -118,7 +118,7 @@ const rosterOf = (block: Block, kind: Kind): Arr.NonEmptyReadonlyArray<string> =
 const blocks: Arr.NonEmptyReadonlyArray<Block> = ["top", "transport", "pool"]
 
 /** The other kind of transport than `kind`. */
-const otherKind = (kind: Kind): Kind => (kind === "sslRequest" ? "unixSocket" : "sslRequest")
+const otherKind = (kind: Kind): Kind => (kind === "directTls" ? "unixSocket" : "directTls")
 
 /** The settings of the other kind's transport that `kind`'s holds none of. */
 const foreignSettings = (kind: Kind): ReadonlyArray<string> =>
@@ -174,9 +174,9 @@ interface ChannelCase {
 
 /** A valid transport of each kind, and the program's text of each of its settings, in its roster's order. */
 const transportOf = {
-	sslRequest: {
+	directTls: {
 		value: {
-			kind: "sslRequest",
+			kind: "directTls",
 			host: "localhost",
 			port: 5433,
 			open: () => new net.Socket(),
@@ -184,7 +184,7 @@ const transportOf = {
 			servername: "localhost"
 		},
 		text: [
-			["kind", '"sslRequest"'],
+			["kind", '"directTls"'],
 			["host", '"localhost"'],
 			["port", "5433"],
 			["open", "() => new net.Socket()"],
@@ -231,10 +231,10 @@ class Unverified extends Data.TaggedError("Unverified")<{ readonly token: string
  */
 const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 	const connection =
-		kind === "sslRequest"
+		kind === "directTls"
 			? {
 					driver: pgDriver,
-					transport: transportOf.sslRequest.value,
+					transport: transportOf.directTls.value,
 					database: "work",
 					password: () => Effect.succeed(Redacted.make("secret")),
 					pool
@@ -379,7 +379,7 @@ const settingLines = (
 		...line("top", "driver", "\tdriver: pgDriver,"),
 		...nested("transport", transportOf[kind].text),
 		...line("top", "database", '\tdatabase: "work",'),
-		...(kind === "sslRequest"
+		...(kind === "directTls"
 			? line("top", "password", '\tpassword: () => Effect.succeed(Redacted.make("secret")),')
 			: []),
 		...nested("pool", [["max", "1"]]),
@@ -443,7 +443,7 @@ const channelOf = (c: ChannelCase, i: number): Stated => {
 	const refused = !admitted || Arr.isReadonlyArrayNonEmpty(broken)
 	return {
 		lines: [
-			`const k${i} = { ...${c.kind === "sslRequest" ? "base" : "socketBase"}, login: ${c.login}Served${password}${verify}${driver} } as const`,
+			`const k${i} = { ...${c.kind === "directTls" ? "base" : "socketBase"}, login: ${c.login}Served${password}${verify}${driver} } as const`,
 			...(refused
 				? [
 						`// @ts-expect-error -- refused: ${Arr.isReadonlyArrayNonEmpty(broken) ? broken[0][0] : "the reader refuses the config"}`
@@ -530,10 +530,10 @@ const cellOf = (cell: ConfigCell, index: number): Stated => {
 					`export type k_${cell.transport}_${cell.block} = Expect<Equals<keyof ${
 						{
 							top: "DbConfigShape<typeof PlainLogin>",
-							transport: { sslRequest: "SslRequestTransport", unixSocket: "UnixSocketTransport" }[
+							transport: { directTls: "DirectTlsTransport", unixSocket: "UnixSocketTransport" }[
 								cell.transport
 							],
-							pool: "PoolBounds"
+							pool: "ClosingPool"
 						}[cell.block]
 					}, ${union(rosterOf(cell.block, cell.transport))}>>`
 				]
@@ -609,7 +609,7 @@ const configHeader: ReadonlyArray<string> = [
 	"export declare const failingPassword: (role: string) => Effect.Effect<Redacted.Redacted, Error>",
 	'export declare const servicedPassword: (role: string) => Effect.Effect<Redacted.Redacted, CredentialError, "Vault">',
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
-	'export const base = { driver: pgDriver, transport: { kind: "sslRequest", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
+	'export const base = { driver: pgDriver, transport: { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
 	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", pool: { max: 1 } } as const',
 	"export const v_PlainLogin = { ...base, login: PlainLoginServed, password: credentialPassword } as const",
 	"export const v_WebLogin = { ...base, login: WebLoginServed, password: credentialPassword, verify: verifyToken } as const",

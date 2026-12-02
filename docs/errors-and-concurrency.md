@@ -355,10 +355,12 @@ fails with its `CallError`, by its `_tag`:
   - `loginRefused`: the server refused the login with any other SQLSTATE of class 28, 28000 among them: no
     `pg_hba.conf` entry admits it, or its role does not exist or may not log in;
   - `tlsUnverified`: TLS did not come up verified: the server's certificate does not chain to `ca` or does not name
-    the host, the handshake failed with a code no system error has, or the server offers no TLS or answered the
-    SSLRequest with neither yes nor no;
+    the host, the handshake failed with a code no system error has, or the server does not meet grizzle's TLS policy
+    (TLS 1.3, the key exchange X25519MLKEM768, the ciphersuites TLS_AES_256_GCM_SHA384 and
+    TLS_CHACHA20_POLY1305_SHA256, the ALPN protocol `postgresql`), the refusal naming what it lacks;
   - `driverRefused`: pg ended the startup itself, with no SQLSTATE and no code: a SCRAM exchange whose server proof
-    does not verify, a mechanism it does not support, a server that asks a password of a role given none; or the
+    does not verify, a mechanism it does not support, a server that asks a password of a role given none; a bearer token the server refused (its error as the
+    server sent it), a server that offered no OAUTHBEARER, or a token that is no b64token; or the
     server asked for a password over its Unix socket, where grizzle sends none (`PasswordAsked`).
 - **`unavailable`**: no session could be had for now, for a cause that may pass. Its `reason` is `{ _tag }`, a cause
   of a closed set read off the SQLSTATE or the socket's code, never off the message:

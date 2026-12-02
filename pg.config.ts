@@ -158,7 +158,7 @@ const predicateRoomPerWorker = 60
 /**
  * The first port a family's members claim from (@bjornpagen/testing/pg family.ts): each member's, the lowest from it
  * that no family claims and nothing listens at, where grizzle's network transport connects (verify-full TLS at
- * localhost, packages/grizzle/src/adapter/types/layer.ts SslRequestTransport; its Unix socket transport reaches the
+ * localhost, packages/grizzle/src/adapter/types/layer.ts DirectTlsTransport; its Unix socket transport reaches the
  * member's socket). Above every fixed port of the clusters made before
  * families (5432 to 5999 on cassowary, 2026-11-22) and below the kernel's ephemeral range (from 32768). A module that
  * names the cluster's port with no member at hand, for a connection no test opens, reads it here (test/support/env.ts

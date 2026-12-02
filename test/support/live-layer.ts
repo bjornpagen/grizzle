@@ -52,10 +52,11 @@ const sourced = <const L extends AnyLogin>(
 		database: config.database,
 		...(config.rolePrefix === undefined ? {} : { rolePrefix: config.rolePrefix })
 	}
+	const transport = config.transport
 	const connection: DbConnection =
-		config.transport.kind === "sslRequest"
-			? { ...target, transport: config.transport, password: decoder }
-			: { ...target, transport: config.transport }
+		transport.kind === "directTls"
+			? { ...target, transport, password: decoder }
+			: { ...target, transport }
 	return Layer.provide(
 		DbLayer.make(config),
 		LiveSource.layer({ ...connection, login: config.login })

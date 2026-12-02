@@ -40,10 +40,10 @@ export const connectionTo = (
 	cluster: Cluster,
 	database: string,
 	password: gRuntime.ConnectionPassword
-): gRuntime.SslRequestConnection => ({
+): gRuntime.PasswordConnection => ({
 	driver: pg,
 	transport: {
-		kind: "sslRequest",
+		kind: "directTls",
 		host: serverName,
 		port: cluster.port,
 		open: () => new net.Socket(),

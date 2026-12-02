@@ -14,7 +14,7 @@ import {
 } from "effect"
 import pgDriver from "pg"
 import type { ConnectRefusal } from "#adapter/errors/failures.ts"
-import type { SslRequestTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { pgPin } from "#test/support/env.ts"
@@ -167,8 +167,6 @@ export const flightsOf = (window: WireWindow): ReadonlyArray<WireWindow> => {
 	}
 	return Arr.map(flights, windowOf)
 }
-
-const sslRequest = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])
 
 /** The C string at `offset` of `body`. */
 const cString = (body: Buffer, offset: number): string => {
@@ -781,8 +779,8 @@ interface Upstream {
 }
 
 /**
- * The plaintext of one verified TLS connection to the cluster member on `port`: SSLRequest, then verify-full against
- * the cluster's CA naming the pin's host. Writes made before TLS is up wait for it; `onData` sees every chunk the server sends, `onEnd`
+ * The plaintext of one verified TLS connection to the cluster member on `port`: direct TLS under grizzle's TLS policy,
+ * verify-full against the cluster's CA naming the pin's host. Writes made before TLS is up wait for it; `onData` sees every chunk the server sends, `onEnd`
  * its end, and `onClose` the connection's close or failure, after which nothing more arrives.
  */
 const upstream = (
@@ -799,13 +797,18 @@ const upstream = (
 	const raw = netConnect({ host: pgPin.host, port, noDelay: true })
 	raw.on("error", onClose)
 	raw.once("close", onClose)
-	raw.once("connect", () => raw.write(sslRequest))
-	raw.once("data", (answer: Buffer) => {
-		if (answer.length !== 1 || answer[0] !== 0x53) {
-			raw.destroy()
-			return
-		}
-		const socket = tlsConnect({ socket: raw, ca, servername: pgPin.host, rejectUnauthorized: true })
+	raw.once("connect", () => {
+		const socket = tlsConnect({
+			socket: raw,
+			ca,
+			servername: pgPin.host,
+			rejectUnauthorized: true,
+			ALPNProtocols: ["postgresql"],
+			minVersion: "TLSv1.3",
+			maxVersion: "TLSv1.3",
+			ecdhCurve: "X25519MLKEM768",
+			ciphers: "TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256"
+		})
 		socket.on("data", onData)
 		socket.once("end", onEnd)
 		socket.once("close", onClose)
@@ -856,7 +859,7 @@ export interface Tap {
 	 * session through it is recorded and gated; every CancelRequest through it is counted. Each socket draws one of the
 	 * cluster's budget's permits while it lives, as the tap's connection to the cluster lives as long.
 	 */
-	readonly transport: SslRequestTransport
+	readonly transport: DirectTlsTransport
 	/** A mark at the end of the traffic so far. */
 	readonly mark: () => number
 	/** The traffic since `mark`. */

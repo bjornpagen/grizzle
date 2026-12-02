@@ -36,6 +36,20 @@ mkdir -p "$GRIZZLE_PG_SRC"
 tar --extract --bzip2 --file "$GRIZZLE_PG_TARBALL" --directory "$GRIZZLE_PG_SRC" --strip-components 1
 echo "PostgreSQL $PG_PIN_VERSION at $GRIZZLE_PG_SRC: $PG_PIN_TARBALL, SHA-256 $PG_PIN_SHA256 ($PG_PIN_TAG, $PG_PIN_COMMIT)"
 
+# The OpenSSL the build links is the system's, which meson finds by pkg-config. Every network connection grizzle makes
+# negotiates TLS 1.3 with the key exchange X25519MLKEM768 alone (packages/grizzle/src/adapter/connection/tls-policy.ts),
+# which OpenSSL has from 3.5, so a server linked against an older one refuses every connection the tests make: the
+# build is refused before it starts, never made against a library the policy cannot run on.
+openssl_version="$(pkg-config --modversion openssl 2>/dev/null || true)"
+if [[ -z "$openssl_version" ]]; then
+	echo "pkg-config finds no OpenSSL: install its development package (3.5 or later) and run this again." >&2
+	exit 1
+fi
+if [[ "$(printf '%s\n' 3.5.0 "$openssl_version" | sort -V | head -n 1)" != 3.5.0 ]]; then
+	echo "PostgreSQL would link OpenSSL $openssl_version, older than 3.5, which has no X25519MLKEM768: grizzle's TLS policy needs it. Install OpenSSL 3.5 or later (Ubuntu 26.04's libssl-dev) and run this again." >&2
+	exit 1
+fi
+
 # The libraries go to the prefix's lib, where pgvector's run path names them, not to the multiarch directory meson picks
 # on Ubuntu. The regression suites run the build's temporary installation, whose programs and modules carry the
 # prefix's lib as their run path, and the prefix holds the previous build or none. meson's test environment puts the

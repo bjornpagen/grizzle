@@ -175,7 +175,7 @@ export default g.defineConfig({
 	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
-			kind: "sslRequest",
+			kind: "directTls",
 			host: "db.internal",
 			port: 5432,
 			open: () => new net.Socket(),
@@ -263,7 +263,7 @@ import WebServed from "../../migrations/blog/served/web.js"
 const connection = {
 	driver: pgDriver,
 	transport: {
-		kind: "sslRequest",
+		kind: "directTls",
 		host: "db.internal",
 		port: 5432,
 		open: () => new net.Socket(),
@@ -942,6 +942,20 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 		}).pipe(Effect.map(Redacted.make))
 })
 ```
+
+Every network connection, cancel requests included, negotiates TLS directly from its first byte under one policy no
+setting weakens: TLS 1.3 alone, the key exchange X25519MLKEM768 alone, the ciphersuites TLS_AES_256_GCM_SHA384 and
+TLS_CHACHA20_POLY1305_SHA256 alone, the ALPN protocol `postgresql`, and verify-full against `ca` and `servername`.
+The server must be PostgreSQL 18 or later built against OpenSSL 3.5 or later, with `ssl_min_protocol_version`,
+`ssl_groups` and `ssl_tls13_ciphers` set to match; a server that cannot meet the policy is refused (`TlsRefused`),
+naming what it lacks.
+
+A login that signs in with a short-lived token rather than a password takes `bearer` in place of `password`: a function
+of the role returning the token, run once per connection, sent only as a SASL OAUTHBEARER initial response (RFC 7628,
+PostgreSQL 18's `oauth` method) over a connection that passed the policy. A server that offers any other mechanism is
+refused (`BearerUnoffered`), and its refusal of the token surfaces as it sent it (`BearerRefused`). On a platform that
+freezes an idle function, give the pool `idle`: its idle sessions close after `closeAfterMs`, and `hold` is handed the
+wait for them, to keep the function alive until they have (Vercel's `waitUntil`, say).
 
 A program on the database's own machine can leave the network out: the `unixSocket` transport connects to the
 server's Unix-domain socket, the file `<directory>/.s.PGSQL.<port>` named by PostgreSQL's `unix_socket_directories`

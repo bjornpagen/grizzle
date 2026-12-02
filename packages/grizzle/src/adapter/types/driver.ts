@@ -69,8 +69,8 @@ type TlsUpgradable = NonNullable<ConnectionOptions["socket"]>
 
 /**
  * The socket a connection runs over, unconnected: a network transport's, as the caller's transport opens it, which pg
- * connects (`connect(port, host)`, pg 8.23 lib/connection.js), sets no-delay on, refs and unrefs, writes the SSLRequest
- * on and upgrades through `tls.connect({ socket })` (TlsUpgradable), a CancelRequest's connection opened, connected and
+ * connects (`connect(port, host)`, pg 8.23 lib/connection.js), sets no-delay on, refs and unrefs, and upgrades, from its
+ * first byte, through `tls.connect({ socket })` (TlsUpgradable), a CancelRequest's connection opened, connected and
  * upgraded the same way (wire/session.ts); or a Unix socket transport's, a `net.Socket` grizzle opens itself, which pg
  * connects by its socket file's path alone (lib/client.js) and never upgrades. A plain Node caller opens
  * `new net.Socket()`.
@@ -97,7 +97,8 @@ export type PgWireMode =
 /**
  * The configuration of every session's client, each setting stated, so pg reads none of them from the environment
  * (connection/environment.ts): the destination and login, the password as a function pg calls when the server asks for
- * one, verify-full TLS negotiated by SSLRequest over a network transport's socket, or `false` over a Unix socket, which
+ * one, verify-full TLS under the one policy, negotiated directly (`sslnegotiation: "direct"`), over a network transport's
+ * socket, or `false` over a Unix socket, which
  * has none and which pg would otherwise read PGSSLMODE for, no connect timeout, its wire mode, text results, and its
  * startup options: a login's pinned ones, an owner's own, and none for a replication connection.
  *
@@ -112,7 +113,7 @@ export type PgClientConfig = PgWireMode & {
 	readonly user: string
 	readonly password: () => Promise<string>
 	readonly client_encoding: string
-	readonly sslnegotiation: "postgres"
+	readonly sslnegotiation: "postgres" | "direct"
 	readonly options?: string
 	readonly types: { readonly getTypeParser: () => (text: string) => string }
 	readonly connectionTimeoutMillis: 0
@@ -144,6 +145,13 @@ interface PgConnection {
 	readonly stream: PgStream
 	on(event: "error", listener: () => void): unknown
 	once(event: "readyForQuery" | "sslconnect", listener: () => void): unknown
+	/** Fails the startup with `error`, as pg fails one it cannot answer: the client ends the attempt with it. */
+	emit(event: "error", error: unknown): boolean
+	/**
+	 * Hears the server's ErrorResponse, or the connection's end, before the client does: a bearer client refused in its
+	 * exchange surfaces the server's error (wire/session.ts bearerClient) ahead of pg's reading of the FATAL after it.
+	 */
+	prependOnceListener(event: "errorMessage" | "end", listener: () => void): unknown
 }
 
 /**
@@ -164,16 +172,16 @@ interface PgStream {
 }
 
 /**
- * What grizzle builds pg's Pool with: its client class, its most sessions (DbConfig.pool), and an idle timeout of 0,
- * pg's own "never": pg's Pool sets an idle client's timer only when its idleTimeoutMillis is truthy (pg-pool 3.14.0
- * index.js 409, `if (this.options.idleTimeoutMillis && this._isAboveMin())`), and reads one left out as 10,000 (index.js
- * 98), so the 0 is stated, and its type admits no other: a session is kept for the pool's life (types/layer.ts
- * PoolBounds).
+ * What grizzle builds pg's Pool with: its client class, its most sessions (DbConfig.pool), and its idle timeout: 0, pg's
+ * own "never", for a pool that keeps its sessions, since pg's Pool sets an idle client's timer only when its
+ * idleTimeoutMillis is truthy (pg-pool 3.14.0 index.js 409, `if (this.options.idleTimeoutMillis && this._isAboveMin())`)
+ * and reads one left out as 10,000 (index.js 98), so the 0 is stated; or a closing pool's closeAfterMs, after which pg's
+ * Pool ends an idle client (types/layer.ts PoolBounds).
  */
 export interface PgPoolConfig {
 	readonly Client: new () => PgClient
 	readonly max: number
-	readonly idleTimeoutMillis: 0
+	readonly idleTimeoutMillis: number
 }
 
 /**

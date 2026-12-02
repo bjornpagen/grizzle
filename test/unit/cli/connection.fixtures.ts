@@ -108,7 +108,7 @@ const hostGen: Gen<string> = oneOf<string>([
  */
 type DrawnTransport =
 	| {
-			readonly kind: "sslRequest"
+			readonly kind: "directTls"
 			readonly host: string
 			readonly port: number
 			readonly servername: string
@@ -132,7 +132,7 @@ const directoryGen: Gen<string> = (source) =>
 
 const transportGen: Gen<DrawnTransport> = oneOf<DrawnTransport>([
 	(source) => ({
-		kind: "sslRequest",
+		kind: "directTls",
 		host: source.draw(hostGen),
 		port: source.draw(portGen),
 		servername: source.draw(oneOf([hostGen, textPart])),
@@ -162,7 +162,7 @@ const open = (): net.Socket => new net.Socket()
 export const typedOf = (d: Drawn): MigrationConnectionConfig =>
 	typedReading(
 		d,
-		d.transport.kind === "sslRequest" && d.transport.ca === "list" ? [caText, caText] : caText
+		d.transport.kind === "directTls" && d.transport.ca === "list" ? [caText, caText] : caText
 	)
 
 /** The configuration's connection of a drawn one, over the network verifying against `ca`. */
@@ -173,11 +173,11 @@ export const typedReading = (
 	const target = { driver: pgDriver, database: d.database, role: d.role }
 	const t = d.transport
 	switch (t.kind) {
-		case "sslRequest":
+		case "directTls":
 			return {
 				...target,
 				transport: {
-					kind: "sslRequest",
+					kind: "directTls",
 					host: t.host,
 					port: t.port,
 					open,
@@ -200,7 +200,7 @@ export const typedReading = (
  */
 type TransportFields =
 	| {
-			readonly kind: "sslRequest"
+			readonly kind: "directTls"
 			readonly host: string
 			readonly port: number
 			readonly ca: ReadonlyArray<string>
@@ -236,15 +236,18 @@ const resolvedTransport = (
 ): TransportFields => {
 	const t = c.transport
 	switch (t.kind) {
-		case "sslRequest":
+		case "directTls":
 			return {
-				kind: "sslRequest",
+				kind: "directTls",
 				host: t.host,
 				port: t.port,
 				ca: t.ca,
 				servername: t.servername,
-				open: given.transport.kind === "sslRequest" && t.open === given.transport.open,
-				password: t.password === given.password
+				open: given.transport.kind === "directTls" && t.open === given.transport.open,
+				password:
+					t.credential.kind === "password" &&
+					given.password !== undefined &&
+					t.credential.password === given.password
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
@@ -261,9 +264,9 @@ export const givenFields = (given: MigrationConnectionConfig): Fields => ({
 
 const givenTransport = (t: MigrationConnectionConfig["transport"]): TransportFields => {
 	switch (t.kind) {
-		case "sslRequest":
+		case "directTls":
 			return {
-				kind: "sslRequest",
+				kind: "directTls",
 				host: t.host,
 				port: t.port,
 				ca: typeof t.ca === "string" ? [t.ca] : t.ca,
@@ -292,9 +295,9 @@ export const notes = (d: Drawn): ReadonlyArray<ConnectionFeature> => {
 	const t = d.transport
 	return Arr.flatMap(
 		[
-			["an IPv6 host", t.kind === "sslRequest" && Arr.some(ipv6Hosts, (h) => h === t.host)],
+			["an IPv6 host", t.kind === "directTls" && Arr.some(ipv6Hosts, (h) => h === t.host)],
 			["a role outside ASCII", Arr.some(Str.split(d.role, ""), (unit) => unit > "\u007f")],
-			["a CA list", t.kind === "sslRequest" && t.ca === "list"],
+			["a CA list", t.kind === "directTls" && t.ca === "list"],
 			["the highest port", t.port === 65535],
 			["a Unix socket", t.kind === "unixSocket"]
 		] satisfies ReadonlyArray<readonly [ConnectionFeature, boolean]>,

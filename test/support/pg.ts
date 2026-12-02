@@ -25,8 +25,8 @@ import type {
 	ConnectionPassword,
 	DbConnection,
 	PoolBounds,
-	SslRequestConnection,
-	SslRequestTransport,
+	PasswordConnection,
+	DirectTlsTransport,
 	UnixSocketConnection
 } from "#adapter/types/layer.ts"
 import {
@@ -713,9 +713,9 @@ export const clusterPool: PoolBounds = { max: testPoolMax }
  * budget's permits while it lives (substrate/budget.ts ConnectionBudget transport): a DbLayer's pool stays lazy, and each
  * session it opens draws as it opens.
  */
-const clusterTransport = (cluster: BudgetedCluster): SslRequestTransport =>
+const clusterTransport = (cluster: BudgetedCluster): DirectTlsTransport =>
 	cluster.budget.transport({
-		kind: "sslRequest",
+		kind: "directTls",
 		host: pgPin.host,
 		port: cluster.port,
 		open: () => new net.Socket(),
@@ -732,7 +732,7 @@ export const clusterConnection = (
 	cluster: BudgetedCluster,
 	database: string,
 	password: Redacted.Redacted | ConnectionPassword
-): SslRequestConnection => ({
+): PasswordConnection => ({
 	driver: pgDriver,
 	transport: clusterTransport(cluster),
 	database,

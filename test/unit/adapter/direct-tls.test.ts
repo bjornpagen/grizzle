@@ -1,0 +1,364 @@
+/**
+ * A network connection (types/layer.ts DirectTlsTransport) negotiates TLS directly under grizzle's one TLS policy, signs
+ * in by SASL OAUTHBEARER byte for byte when its credential is a bearer token, and a closing pool lets its idle sessions
+ * go (packages/grizzle/src/adapter/wire/session.ts, wire/pool.ts).
+ *
+ * The server is a PostgreSQL of the test's own in memory behind direct TLS (direct-tls.fixtures.ts DirectServer), its
+ * TLS profile and its authentication the case's.
+ *
+ * - Policy: a server that meets the policy connects; one that offers TLS 1.2 alone, the key exchange X25519 alone, a
+ *   ciphersuite outside the policy alone, no ALPN protocol or another one is refused with TlsRefused, its fault the
+ *   policy's, naming exactly what it lacks, and no startup reaches it but where TLS came up.
+ * - Bearer: a token from the bearer function is sent as the OAUTHBEARER initial response exactly as RFC 7628 and the
+ *   protocol spell it, built apart by the fixture; a refusal is answered with the one dummy byte and surfaces the
+ *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
+ *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere.
+ * - Idle: a closing pool's released session closes once idle past closeAfterMs, and the wait handed its hold succeeds
+ *   once it has closed, the server seeing it close; a kept pool hands no hold and keeps its session.
+ *
+ * Oracle: the TLS policy, RFC 7628 section 3, and the protocol's SASLInitialResponse and SASLResponse, restated in the
+ * fixture; the server's own record of what each connection carried and when it closed.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite, int, string, characterOf } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Cause, Effect, Exit, Option, Redacted, Result, type Scope } from "effect"
+import pgDriver from "pg"
+import {
+	type AcquireRefusal,
+	BearerMalformed,
+	BearerRefused,
+	BearerUnoffered,
+	TlsRefused
+} from "#adapter/errors/failures.ts"
+import type { DbConnection } from "#adapter/types/layer.ts"
+import { makePool } from "#adapter/wire/pool.ts"
+import { connectSession, type Session } from "#adapter/wire/session.ts"
+import { servedSession } from "#compiler/program/session.ts"
+import { policyServer } from "#test/support/memory-tls.ts"
+import { parsedConnection } from "#test/support/pg.ts"
+import {
+	type Authentication,
+	b64Alphabet,
+	bearerAuthentications,
+	DirectServer,
+	expectedDummy,
+	expectedInitialResponse,
+	type ProfileName,
+	profileNames,
+	profiles,
+	refusalStatus
+} from "#test/unit/adapter/direct-tls.fixtures.ts"
+import { wallClock } from "#test/unit/adapter/pool.fixtures.ts"
+
+const role = "direct_role"
+const database = "direct_db"
+
+/** What a case signs in with: a password the server never asks for, or a bearer token. */
+type Credential =
+	| { readonly kind: "password" }
+	| { readonly kind: "bearer"; readonly token: string }
+
+/** An owner's session over `server`'s transport, signing in with `credential`, for the scope, or its refusal. */
+const sessionOver = (
+	server: DirectServer,
+	credential: Credential
+): Effect.Effect<Session, AcquireRefusal, Scope.Scope> => {
+	const base = { driver: pgDriver, transport: server.transport, database }
+	const connection: DbConnection =
+		credential.kind === "bearer"
+			? { ...base, bearer: () => Effect.succeed(Redacted.make(credential.token)) }
+			: { ...base, password: () => Effect.succeed(Redacted.make("unused")) }
+	return connectSession({ ...parsedConnection(connection, role), controls: servedSession })
+}
+
+/** The typed failure an exit ended with, or none. */
+const failureOf = <A, E>(exit: Exit.Exit<A, E>): Option.Option<E> => {
+	if (Exit.isSuccess(exit)) {
+		return Option.none()
+	}
+	const found = Exit.findError(exit)
+	return Result.isSuccess(found) ? Option.some(found.success) : Option.none()
+}
+
+type PolicyFeature = "met the policy" | "refused for the policy"
+
+/** A server that meets the TLS policy connects; one that lacks any part of it is refused, naming what it lacks. */
+export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLacks =
+	property.exhaust(
+		finite((source) => source.draw(element<ProfileName>(profileNames))),
+		{
+			needs: {},
+			situations: ["met the policy", "refused for the policy"] satisfies ReadonlyArray<
+				Reached<PolicyFeature>
+			>,
+			check: (_, c: Case<PolicyFeature>) => (name) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const { profile, lacks } = profiles[name]
+						const server = new DirectServer(profile, "trust")
+						const exit = yield* Effect.exit(
+							Effect.scoped(sessionOver(server, { kind: "password" }))
+						)
+						yield* server.allClosed
+						if (Option.isNone(lacks)) {
+							assert.ok(
+								Exit.isSuccess(exit),
+								`${name}: connects: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""}`
+							)
+							c.note("met the policy")
+							return
+						}
+						const failure = failureOf(exit)
+						assert.ok(
+							Option.isSome(failure) && failure.value instanceof TlsRefused,
+							`${name}: refused as TlsRefused: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it connected"}`
+						)
+						assert.deepEqual(
+							failure.value.fault,
+							{ kind: "policy", lacks: lacks.value },
+							`${name}: the refusal names what the server lacks`
+						)
+						c.note("refused for the policy")
+					})
+				),
+			oracle: {
+				kind: "specification",
+				name: "grizzle's TLS policy, each part of it lacked in turn"
+			},
+			box: "a server meeting the policy, and one lacking each of TLS 1.3, the key exchange, the ciphersuites and ALPN",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/session.ts",
+					original: '\t\tcase "70":\n\t\t\treturn "tls13"',
+					replacement: '\t\tcase "70":\n\t\t\treturn "keyExchangeOrCiphersuite"',
+					why: "A protocol_version alert is read as a want of the key exchange: the TLS 1.2 refusal names the wrong lack."
+				},
+				{
+					file: "packages/grizzle/src/adapter/connection/tls-policy.ts",
+					original: '\tecdhCurve: "X25519MLKEM768",',
+					replacement: '\tecdhCurve: "X25519MLKEM768:X25519",',
+					why: "Classic X25519 is offered beside the hybrid: the X25519 server connects."
+				},
+				{
+					file: "packages/grizzle/src/adapter/wire/session.ts",
+					original:
+						"\tif (!(secure instanceof TLSSocket) || secure.alpnProtocol !== postgresAlpn) {",
+					replacement: "\tif (!(secure instanceof TLSSocket)) {",
+					why: "A server that selects no ALPN protocol is accepted: the no-ALPN server connects."
+				}
+			]
+		}
+	)
+
+/** What a bearer case is: the server's authentication, and the token the bearer function gives. */
+interface BearerCase {
+	readonly authentication: Authentication
+	readonly token: string
+	readonly malformed: boolean
+}
+
+type BearerFeature =
+	| "accepted"
+	| "refused by the server"
+	| "refused a SCRAM-only server"
+	| "refused a password request"
+	| "withheld a malformed token"
+
+const bearerCaseGen = (source: Parameters<Parameters<typeof finite>[0]>[0]): BearerCase => ({
+	authentication: source.draw(element<Authentication>(bearerAuthentications)),
+	token: source.draw(string(characterOf(b64Alphabet), { min: 1, max: 48 })),
+	malformed: source.draw(int(0, 3)) === 0
+})
+
+/** A bearer connection signs in by OAUTHBEARER byte for byte, surfaces a refusal, and falls back to nothing. */
+export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothingElse =
+	property.explore(bearerCaseGen, {
+		needs: {},
+		situations: [
+			"accepted",
+			"refused by the server",
+			"refused a SCRAM-only server",
+			"refused a password request",
+			"withheld a malformed token"
+		] satisfies ReadonlyArray<Reached<BearerFeature>>,
+		check: (_, c: Case<BearerFeature>) => (bearer) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const token = bearer.malformed ? `${bearer.token}\u0001x` : bearer.token
+					const server = new DirectServer(policyServer, bearer.authentication)
+					const exit = yield* Effect.exit(
+						Effect.scoped(sessionOver(server, { kind: "bearer", token }))
+					)
+					yield* server.allClosed
+					const [connection] = server.accepted
+					assert.ok(connection !== undefined, "a connection reaches the server")
+					const failure = failureOf(exit)
+					if (bearer.malformed) {
+						assert.ok(
+							Option.isSome(failure) &&
+								(failure.value instanceof BearerMalformed ||
+									failure.value instanceof BearerUnoffered),
+							`a malformed token is refused: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it connected"}`
+						)
+						assert.equal(connection.passwords.length, 0, "a malformed token is sent nowhere")
+						c.note("withheld a malformed token")
+						return
+					}
+					switch (bearer.authentication) {
+						case "oauth accepts":
+							assert.ok(Exit.isSuccess(exit), "a token the server accepts signs in")
+							assert.equal(connection.passwords.length, 1, "one initial response")
+							assert.deepEqual(
+								connection.passwords[0],
+								expectedInitialResponse(token),
+								"the initial response, byte for byte"
+							)
+							c.note("accepted")
+							return
+						case "oauth refuses":
+							assert.ok(
+								Option.isSome(failure) && failure.value instanceof BearerRefused,
+								`a refused token surfaces BearerRefused: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it connected"}`
+							)
+							assert.equal(failure.value.status, refusalStatus, "the server's error, as it sent it")
+							assert.equal(connection.passwords.length, 2, "the initial response, then the dummy")
+							assert.deepEqual(
+								connection.passwords[0],
+								expectedInitialResponse(token),
+								"the initial response, byte for byte"
+							)
+							assert.deepEqual(connection.passwords[1], expectedDummy, "the one dummy byte")
+							c.note("refused by the server")
+							return
+						case "scram only":
+						case "cleartext":
+							assert.ok(
+								Option.isSome(failure) && failure.value instanceof BearerUnoffered,
+								`another mechanism is refused: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : "it connected"}`
+							)
+							assert.equal(connection.passwords.length, 0, "nothing is sent to another mechanism")
+							c.note(
+								bearer.authentication === "scram only"
+									? "refused a SCRAM-only server"
+									: "refused a password request"
+							)
+							return
+						case "trust":
+							return
+					}
+				})
+			),
+		oracle: { kind: "specification", name: "RFC 7628 section 3 and the protocol's SASL messages" },
+		budget: { floor: 64, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: '\tArr.join(["n,,", kvsep, "auth=Bearer ", token, kvsep, kvsep], "")',
+				replacement: '\tArr.join(["n,,", kvsep, "auth=Bearer ", token, kvsep], "")',
+				why: "The initial response ends with one 0x01, not two: it differs from the fixture's bytes."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: '\t\t\tif (this.#state !== "waiting" || !offered.includes(oauthBearer)) {',
+				replacement: '\t\t\tif (this.#state !== "waiting") {',
+				why: "A SCRAM-only server is sent the token: a p message reaches it."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: "\t\t\tthis.connection.stream.write(saslResponse(kvsep), () => undefined)",
+				replacement: '\t\t\tthis.connection.stream.write(saslResponse(""), () => undefined)',
+				why: "The refusal is answered with no dummy byte: the second p message differs."
+			}
+		]
+	})
+
+/** Whether the server has seen its `index`th connection close, read fresh at each call. */
+const closedAt = (server: DirectServer, index: number): boolean =>
+	server.accepted[index]?.closed ?? false
+
+type IdleFeature = "closed when idle" | "kept when idle"
+
+/** The idle close a closing pool is given, short enough to wait out. */
+const closeAfterMs = 20
+
+/** A closing pool closes its idle session and its hold's wait succeeds only after; a kept pool keeps it. */
+export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.exhaust(
+	finite((source) => source.draw(element(["closing", "kept"] as const))),
+	{
+		needs: {},
+		situations: ["closed when idle", "kept when idle"] satisfies ReadonlyArray<
+			Reached<IdleFeature>
+		>,
+		check: (_, c: Case<IdleFeature>) => (kind) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const server = new DirectServer(policyServer, "trust")
+					const holds: Array<Effect.Effect<void>> = []
+					const connection = parsedConnection(
+						{
+							driver: pgDriver,
+							transport: server.transport,
+							database,
+							password: () => Effect.succeed(Redacted.make("unused"))
+						},
+						role
+					)
+					const bounds =
+						kind === "closing"
+							? {
+									max: 2,
+									idle: {
+										closeAfterMs,
+										hold: (drained: Effect.Effect<void>) => {
+											holds.push(drained)
+										}
+									}
+								}
+							: { max: 2 }
+					const pool = yield* makePool({ connection, session: servedSession, bounds })
+					yield* Effect.scoped(pool.lease)
+					if (kind === "kept") {
+						yield* wallClock(closeAfterMs * 4)
+						assert.equal(holds.length, 0, "a kept pool hands no hold")
+						assert.ok(
+							server.accepted.length === 1 && !closedAt(server, 0),
+							"a kept pool keeps its idle session"
+						)
+						c.note("kept when idle")
+						return
+					}
+					assert.equal(holds.length, 1, "the release hands the hold one wait")
+					const [drained] = holds
+					assert.ok(drained !== undefined, "a wait was handed")
+					assert.ok(!closedAt(server, 0), "the session is open as it is released")
+					const settled = yield* Effect.timeoutOption(drained, "2 seconds")
+					assert.ok(Option.isSome(settled), "the wait succeeds once the idle session has closed")
+					const seen = yield* Effect.timeoutOption(server.allClosed, "2 seconds")
+					assert.ok(Option.isSome(seen), "the server sees the idle session close")
+					c.note("closed when idle")
+				})
+			),
+		oracle: { kind: "specification", name: "a closing pool's idle close and its hold" },
+		box: "a closing pool and a kept one",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: '\t\t\tidleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0',
+				replacement: "\t\t\tidleTimeoutMillis: 0",
+				why: "A closing pool never closes its idle session: the wait does not succeed in its two seconds."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/pool.ts",
+				original: '\t\t\t\tgiveBack(client, session.state() !== "open")\n\t\t\t\tdrains.held()',
+				replacement: '\t\t\t\tgiveBack(client, session.state() !== "open")',
+				why: "No hold is handed at a release: the closing pool hands none."
+			}
+		]
+	}
+)

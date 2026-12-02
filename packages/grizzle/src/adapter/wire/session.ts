@@ -13,13 +13,15 @@
  *
  * - Transport. Every connection, a session's and a CancelRequest's, reaches its server as its transport's kind says
  *   (connection/config.ts ParsedTransport), on a socket opened for it alone (openSocket).
- *   - Over the network (`sslRequest`), the socket is the transport's own (Transport.open), connected to its host and
- *     port, then an SSLRequest, then verify-full TLS over it: the certificate must chain to the CA bundle and name
- *     `servername`. The parse admitted the transport, so its bundle is a nonempty list of PEM texts and its host a
- *     network host, never the path of a Unix socket, which pg would connect by path alone. pg replaces the `servername`
- *     it gives TLS with the host whenever the host is a name, so the name is verified by the identity check itself,
- *     and the SNI a server sees is the host; a CancelRequest's connection is upgraded the same way (sessionTls). A
- *     server that answers the SSLRequest with N is refused: pg has no fallback to plaintext.
+ *   - Over the network (`directTls`), the socket is the transport's own (Transport.open), connected to its host and
+ *     port, then TLS from its first byte under the one TLS policy (connection/tls-policy.ts): no SSLRequest (pg's sslnegotiation
+ *     `direct`), the ALPN protocol `postgresql`, TLS 1.3 alone, the key exchange X25519MLKEM768 alone, the two policy
+ *     ciphersuites alone, and verify-full: the certificate must chain to the CA bundle and name `servername`. The parse
+ *     admitted the transport, so its bundle is a nonempty list of PEM texts and its host a network host, never the path
+ *     of a Unix socket, which pg would connect by path alone. pg replaces the `servername` it gives TLS with the host
+ *     whenever the host is a name, so the name is verified by the identity check itself, and the SNI a server sees is
+ *     the host; a CancelRequest's connection is made the same way (sessionTls). A server that cannot meet the policy
+ *     is refused, naming what it lacks (policyLackOf, policyChecked); nothing negotiates less.
  *   - Over the server's Unix socket (`unixSocket`), the socket is a `net.Socket` grizzle opens, connected to the socket
  *     file `<directory>/.s.PGSQL.<port>`, and it carries no SSLRequest and no TLS, which is right: PostgreSQL offers
  *     TLS over no Unix socket; nothing the connection carries leaves the machine, so there is no network to protect it
@@ -27,6 +29,9 @@
  *     account from the socket itself (peer authentication), and the client reaches whatever listens at the socket
  *     file, which only an account that may write its directory can put there. pg is told `ssl: false`, so PGSSLMODE
  *     never turns TLS on for it.
+ * - Bearer. A network connection whose credential is a bearer token signs in by SASL OAUTHBEARER alone (bearerClient):
+ *   its token, from its function as a password's is, is sent only in that exchange, only over verified TLS, and
+ *   a server that asks for anything else is refused.
  * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
@@ -76,7 +81,12 @@
  */
 import { Buffer } from "node:buffer"
 import { isIP, Socket } from "node:net"
-import { type ConnectionOptions, checkServerIdentity, connect as tlsConnect } from "node:tls"
+import {
+	type ConnectionOptions,
+	checkServerIdentity,
+	connect as tlsConnect,
+	TLSSocket
+} from "node:tls"
 import * as Arr from "effect/Array"
 import * as Cause from "effect/Cause"
 import type * as Context from "effect/Context"
@@ -98,12 +108,18 @@ import {
 
 import type {
 	ParsedConnection,
-	ParsedSslRequest,
+	ParsedDirectTls,
 	ParsedTransport,
 	ParsedUnixSocket
 } from "#adapter/connection/config.ts"
+import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { CredentialError } from "#adapter/errors/credential.ts"
 import {
+	type PolicyLack,
+	BearerChannelUnverified,
+	BearerMalformed,
+	BearerRefused,
+	BearerUnoffered,
 	ConnectionClosed,
 	type ConnectRefusal,
 	DriverFailure,
@@ -126,6 +142,7 @@ import type {
 	PgSocket,
 	PgWireMode
 } from "#adapter/types/driver.ts"
+import type { ConnectionPassword } from "#adapter/types/layer.ts"
 import type {
 	BatchOutcome,
 	OneShotStatement,
@@ -295,15 +312,28 @@ const errorAnswer = (driver: PgDriver, error: unknown): Answer =>
 /** The identity of every type: each cell stays the text the server sent. */
 const rawText = { getTypeParser: () => (text: string) => text } as const
 
+/** The key exchange group and the ciphersuites the policy admits, as a TLS socket names them once connected. */
+const policyGroup = "X25519MLKEM768"
+const policyCiphers: ReadonlySet<string> = new Set([
+	"TLS_AES_256_GCM_SHA384",
+	"TLS_CHACHA20_POLY1305_SHA256"
+])
+
+/** The ALPN protocol PostgreSQL requires of a direct TLS connection. */
+const postgresAlpn = "postgresql"
+
 /**
- * verify-full against the CA bundle and `servername`. The identity check names the server explicitly, so it holds
- * whatever pg sets as the SNI; the SNI is never an IP address. The bundle is the transport's authority, parsed once
- * from its nonempty list of PEM texts (connection/config.ts ParsedTransport): a context built from a list trusts that
- * list alone, never Node's own root certificates, so no bundle ever lets a public authority's certificate verify.
+ * verify-full against the CA bundle and `servername`, under the TLS policy (tlsPolicy). The identity check names the
+ * server explicitly, so it holds whatever pg sets as the SNI; the SNI is never an IP address. The bundle is the
+ * transport's authority, parsed once from its nonempty list of PEM texts (connection/config.ts ParsedTransport): a
+ * context built from a list trusts that list alone, never Node's own root certificates, so no bundle ever lets a public
+ * authority's certificate verify. pg 8.23 offers the ALPN protocol itself on a session's socket (lib/connection.js
+ * upgradeToSSL, sslnegotiation `direct`).
  */
-const verifyFull = (transport: ParsedSslRequest): ConnectionOptions => {
+const verifyFull = (transport: ParsedDirectTls): ConnectionOptions => {
 	const servername = transport.servername
 	return {
+		...tlsPolicy,
 		secureContext: transport.authority,
 		rejectUnauthorized: true,
 		...(isIP(servername) === 0 ? { servername } : {}),
@@ -312,16 +342,78 @@ const verifyFull = (transport: ParsedSslRequest): ConnectionOptions => {
 }
 
 /**
- * The TLS a connection's socket is upgraded with, as pg 8.23 upgrades a session's (lib/connection.js upgradeToSSL):
- * verify-full's options, the host, and the host as the SNI whenever it is a name. A CancelRequest's connection is
- * upgraded with exactly these, so it verifies as the session it cancels did.
+ * The TLS a connection's socket is wrapped in, as pg 8.23 wraps a session's (lib/connection.js upgradeToSSL):
+ * verify-full under the policy, the host, the host as the SNI whenever it is a name, and the ALPN protocol. A
+ * CancelRequest's connection is made with exactly these, so it verifies as the session it cancels did.
  */
-const sessionTls = (transport: ParsedSslRequest, socket: PgSocket): ConnectionOptions => ({
+const sessionTls = (transport: ParsedDirectTls, socket: PgSocket): ConnectionOptions => ({
 	socket,
 	host: transport.host,
 	...verifyFull(transport),
-	...(isIP(transport.host) === 0 ? { servername: transport.host } : {})
+	...(isIP(transport.host) === 0 ? { servername: transport.host } : {}),
+	ALPNProtocols: [postgresAlpn]
 })
+
+/** What a fatal TLS alert, by its number, says the server lacks of the policy (policyLackOf); none for another. */
+const alertLack = (alert: string | undefined): PolicyLack | undefined => {
+	switch (alert) {
+		case "70":
+			return "tls13"
+		case "40":
+			return "keyExchangeOrCiphersuite"
+		case "120":
+			return "alpn"
+		default:
+			return undefined
+	}
+}
+
+/**
+ * What the policy finds a server lacks from the error its handshake failed with, by OpenSSL's code as Node reports it,
+ * or, where Node reports the alert as the failed write it ended (code EPROTO, as a socket over TCP does), by the alert's
+ * number in its message (RFC 8446 section 6): an alert that the protocol version is unsupported (70), TLS 1.3; a
+ * handshake_failure alert (40), which a server sends for want of a shared group or a shared ciphersuite alike, the key
+ * exchange or a ciphersuite; an alert that no application protocol is shared (120), the ALPN protocol. None for any
+ * other code or alert, a certificate's among them.
+ */
+const policyLackOf = (code: string, message: string): PolicyLack | undefined => {
+	if (code === "EPROTO") {
+		return alertLack(/SSL alert number (\d+)/.exec(message)?.[1])
+	}
+	switch (code) {
+		case "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION":
+		case "ERR_SSL_UNSUPPORTED_PROTOCOL":
+			return "tls13"
+		case "ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE":
+		case "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE":
+			return "keyExchangeOrCiphersuite"
+		case "ERR_SSL_NO_SHARED_CIPHER":
+			return "ciphersuite"
+		case "ERR_SSL_TLSV1_ALERT_NO_APPLICATION_PROTOCOL":
+			return "alpn"
+		default:
+			return undefined
+	}
+}
+
+/**
+ * What a connected TLS socket shows it lacks of the policy, read once its handshake is done: the ALPN protocol, which a
+ * server may simply not select, then the group and the ciphersuite, which the policy's options already require and
+ * which are read again so nothing but the policy is ever used. None where it meets the policy.
+ */
+export const policyChecked = (secure: unknown): PolicyLack | undefined => {
+	if (!(secure instanceof TLSSocket) || secure.alpnProtocol !== postgresAlpn) {
+		return "alpn"
+	}
+	if (secure.getProtocol() !== "TLSv1.3") {
+		return "tls13"
+	}
+	const group = secure.getEphemeralKeyInfo()
+	if (!Predicate.hasProperty(group, "name") || group.name !== policyGroup) {
+		return "keyExchange"
+	}
+	return policyCiphers.has(secure.getCipher().standardName) ? undefined : "ciphersuite"
+}
 
 /**
  * The socket file of a Unix socket transport, `<directory>/.s.PGSQL.<port>`: the name PostgreSQL gives the socket it
@@ -336,27 +428,17 @@ const socketFile = (transport: ParsedUnixSocket): string =>
  * `net.Socket` of grizzle's for a Unix socket, which no caller's code needs to open.
  */
 const openSocket = (transport: ParsedTransport): PgSocket =>
-	transport.kind === "sslRequest" ? transport.open() : new Socket()
+	transport.kind === "unixSocket" ? new Socket() : transport.open()
 
 /**
- * The failures pg reports only by their message, as the pinned pg spells them: the server's answer to the SSLRequest (N,
- * or neither S nor N), and a connection that ended before ReadyForQuery with no ErrorResponse. pg's own connect timeout
+ * The failures pg reports only by their message, as the pinned pg spells them: a connection that ended before
+ * ReadyForQuery with no ErrorResponse. pg's own connect timeout
  * ("timeout expired") is never set (clientConfig), so pg never reports one.
  */
 const messageRefusals: ReadonlyMap<string, () => ConnectRefusal> = new Map<
 	string,
 	() => ConnectRefusal
->([
-	[
-		"The server does not support SSL connections",
-		() => new TlsRefused({ fault: { kind: "notOffered" } })
-	],
-	[
-		"There was an error establishing an SSL connection",
-		() => new TlsRefused({ fault: { kind: "unanswered" } })
-	],
-	["Connection terminated unexpectedly", () => new ConnectionClosed()]
-])
+>([["Connection terminated unexpectedly", () => new ConnectionClosed()]])
 
 /**
  * The password function of an attempt threw, or its Effect died or was interrupted: a defect of the operation that opened the session, never
@@ -390,7 +472,15 @@ const connectRefusalOf = (
 	handshakes: Handshakes,
 	error: unknown
 ): ConnectRefusal => {
-	if (error instanceof CredentialError || error instanceof PasswordAsked) {
+	if (
+		error instanceof CredentialError ||
+		error instanceof PasswordAsked ||
+		error instanceof BearerUnoffered ||
+		error instanceof BearerChannelUnverified ||
+		error instanceof BearerMalformed ||
+		error instanceof BearerRefused ||
+		error instanceof TlsRefused
+	) {
 		return error
 	}
 	if (
@@ -399,7 +489,16 @@ const connectRefusalOf = (
 		Predicate.hasProperty(error, "code") &&
 		Predicate.isString(error.code)
 	) {
-		return new TlsRefused({ fault: { kind: "handshake", code: error.code } })
+		const lacks = policyLackOf(
+			error.code,
+			Predicate.hasProperty(error, "message") && Predicate.isString(error.message)
+				? error.message
+				: ""
+		)
+		return new TlsRefused({
+			fault:
+				lacks === undefined ? { kind: "handshake", code: error.code } : { kind: "policy", lacks }
+		})
 	}
 	if (error instanceof spec.driver.DatabaseError) {
 		const answer = serverFailure(error)
@@ -451,10 +550,20 @@ export interface AttemptServices {
 const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promise<string>) => {
 	const transport = spec.transport
 	switch (transport.kind) {
-		case "sslRequest":
-			return networkPassword(transport.password, spec.role, services)
+		case "directTls":
+			return networkPassword(credentialSecret(transport.credential), spec.role, services)
 		case "unixSocket":
 			return () => Promise.reject(new PasswordAsked())
+	}
+}
+
+/** The function a network connection's credential calls: its password's, or its bearer token's. */
+const credentialSecret = (credential: ParsedDirectTls["credential"]): ConnectionPassword => {
+	switch (credential.kind) {
+		case "password":
+			return credential.password
+		case "bearer":
+			return credential.token
 	}
 }
 
@@ -465,7 +574,7 @@ const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promis
  * defect or an interruption of the Effect rejects with a PasswordDefect, the operation's defect.
  */
 const networkPassword = (
-	configured: ParsedSslRequest["password"],
+	configured: ConnectionPassword,
 	role: string,
 	services: AttemptServices
 ): (() => Promise<string>) => {
@@ -503,7 +612,7 @@ const clientConfig = (
 	user: spec.role,
 	password,
 	client_encoding: "utf8",
-	sslnegotiation: "postgres",
+	sslnegotiation: spec.transport.kind === "directTls" ? "direct" : "postgres",
 	...startupOptionsOf(spec.startup, spec.controls),
 	...wireModeOf(spec.startup),
 	types: rawText,
@@ -520,7 +629,7 @@ const destinationOf = (
 	transport: ParsedTransport
 ): Pick<PgClientConfig, "host" | "port" | "ssl"> => {
 	switch (transport.kind) {
-		case "sslRequest":
+		case "directTls":
 			return { host: transport.host, port: transport.port, ssl: verifyFull(transport) }
 		case "unixSocket":
 			return { host: transport.directory, port: transport.port, ssl: false }
@@ -532,9 +641,6 @@ export const destroyWire = (client: PgClient, socket: PgSocket): void => {
 	client.connection.stream.destroy()
 	socket.destroy()
 }
-
-/** The SSLRequest message: its length, 8, and the request code 80877103. */
-const sslRequest = (): Uint8Array => Uint8Array.of(0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f)
 
 /**
  * The bytes of a CancelRequest in protocol 3.0, the version the driver speaks: four Int32 fields, its length, the
@@ -560,7 +666,7 @@ const cancelFrame = (key: BackendKey): Uint8Array => {
  * How a CancelRequest ended: `sent`, written over its connection, over the network once its TLS was up, which the
  * server closes once it has read it and signalled the backend; or `unreached`, its connection failed or ended before
  * the request was written, as the operating system reports an unreachable host or socket file (refused, timed out,
- * reset, not there), or as the server refused the SSLRequest or the TLS handshake failed. An unreached request is the
+ * reset, not there), or as the TLS handshake failed or the server did not meet the TLS policy. An unreached request is the
  * server's own verdict that the client cannot reach it now.
  */
 export type CancelEnd = "sent" | "unreached"
@@ -576,8 +682,8 @@ export type CancelEnd = "sent" | "unreached"
 const cancelRequest = (spec: SessionSpec, key: BackendKey): Effect.Effect<CancelEnd> => {
 	const transport = spec.transport
 	switch (transport.kind) {
-		case "sslRequest":
-			return cancelOverTls(transport, key)
+		case "directTls":
+			return cancelOverDirectTls(transport, key)
 		case "unixSocket":
 			return cancelOverSocket(transport, key)
 	}
@@ -628,22 +734,25 @@ const cancelOver = (start: (connection: CancelConnection) => void): Effect.Effec
 	})
 
 /**
- * A CancelRequest over the network: a socket the transport opens, connected to its host and port, then the SSLRequest
- * and verify-full TLS exactly as a session's (sessionTls), and the request written once TLS is up.
+ * A CancelRequest over the network: a socket the transport opens, connected to its host and port, TLS over it from the
+ * first byte under the policy, exactly as a session's (sessionTls), and the request written once TLS is up and meets
+ * the policy (policyChecked); a server that does not leaves it unsent.
  */
-const cancelOverTls = (transport: ParsedSslRequest, key: BackendKey): Effect.Effect<CancelEnd> =>
+const cancelOverDirectTls = (
+	transport: ParsedDirectTls,
+	key: BackendKey
+): Effect.Effect<CancelEnd> =>
 	cancelOver(({ track, sent, finish }) => {
 		const raw = transport.open()
 		track(raw)
-		raw.once("connect", () => raw.write(sslRequest()))
-		raw.once("data", (answer: Uint8Array) => {
-			if (answer.length !== 1 || answer[0] !== 0x53) {
-				finish()
-				return
-			}
+		raw.once("connect", () => {
 			const secure = tlsConnect(sessionTls(transport, raw))
 			track(secure)
 			secure.once("secureConnect", () => {
+				if (policyChecked(secure) !== undefined) {
+					finish()
+					return
+				}
 				sent()
 				secure.write(cancelFrame(key))
 			})
@@ -1030,18 +1139,26 @@ export const sessionClient = (
 	attempt: AttemptServices,
 	handshakes: Handshakes,
 	hooks: ClientHooks
-): new () => PgClient =>
+): new () => PgClient => {
 	class SessionClient extends spec.driver.Client {
+		/** The attempt's credential function (passwordOf), which a bearer client calls itself (bearerClient). */
+		readonly credential: () => Promise<string>
 		constructor() {
 			const services: AttemptServices = { current: attempt.current, own: attempt.own }
 			const socket = openSocket(spec.transport)
-			super(clientConfig(spec, socket, passwordOf(spec, services)))
+			const credential = passwordOf(spec, services)
+			super(clientConfig(spec, socket, credential))
+			this.credential = credential
 			hooks.opened(this, socket)
 			this.connection.once("sslconnect", () => {
 				const secure = this.connection.stream
 				const handshake = { done: false }
 				secure.once("secureConnect", () => {
 					handshake.done = true
+					const lacks = policyChecked(secure)
+					if (lacks !== undefined) {
+						this.connection.emit("error", new TlsRefused({ fault: { kind: "policy", lacks } }))
+					}
 				})
 				secure.prependListener("error", (error: unknown) => {
 					if (!handshake.done && Predicate.isObject(error)) {
@@ -1057,6 +1174,198 @@ export const sessionClient = (
 			this.connection.on("error", () => {
 				destroyWire(this, socket)
 			})
+		}
+	}
+	const transport = spec.transport
+	return transport.kind === "directTls" && transport.credential.kind === "bearer"
+		? bearerClient(SessionClient)
+		: SessionClient
+}
+
+/** The SASL mechanism a bearer connection signs in by (RFC 7628), the one it accepts. */
+const oauthBearer = "OAUTHBEARER"
+
+/** The separator of an OAUTHBEARER message's key-value pairs, and its one dummy byte: 0x01 (RFC 7628 section 3.1). */
+const kvsep = "\x01"
+
+/**
+ * A SASLInitialResponse message (type p): the mechanism's name, NUL-terminated, then the initial response's length as
+ * an Int32 and its bytes.
+ */
+export const saslInitialResponse = (mechanism: string, response: string): Uint8Array => {
+	const name = Buffer.from(`${mechanism}\0`, "utf8")
+	const data = Buffer.from(response, "utf8")
+	const frame = Buffer.alloc(1 + 4 + name.length + 4 + data.length)
+	frame.writeUInt8(0x70, 0)
+	frame.writeInt32BE(4 + name.length + 4 + data.length, 1)
+	name.copy(frame, 5)
+	frame.writeInt32BE(data.length, 5 + name.length)
+	data.copy(frame, 9 + name.length)
+	return frame
+}
+
+/** A SASLResponse message (type p) carrying `data` as it is. */
+export const saslResponse = (data: string): Uint8Array => {
+	const bytes = Buffer.from(data, "utf8")
+	const frame = Buffer.alloc(1 + 4 + bytes.length)
+	frame.writeUInt8(0x70, 0)
+	frame.writeInt32BE(4 + bytes.length, 1)
+	bytes.copy(frame, 5)
+	return frame
+}
+
+/**
+ * The OAUTHBEARER initial client response for `token` (RFC 7628 section 3.1): the GS2 header `n,,` (no channel binding,
+ * no authorization identity), then `auth=Bearer <token>`, the pair and the message each ended by kvsep.
+ */
+export const bearerResponse = (token: string): string =>
+	Arr.join(["n,,", kvsep, "auth=Bearer ", token, kvsep, kvsep], "")
+
+/**
+ * Whether `token` is an RFC 6750 b64token, the one form OAUTHBEARER's `auth` value carries: one or more of letters,
+ * digits and `-._~+/`, then any number of `=`. Nothing else can stand between kvsep bytes.
+ */
+export const isB64Token = (token: string): boolean => {
+	let padded = false
+	for (let i = 0; i < token.length; i++) {
+		const c = token.charCodeAt(i)
+		if (c === 0x3d) {
+			padded = i > 0
+			if (!padded) {
+				return false
+			}
+			continue
+		}
+		const ordinary =
+			(c >= 0x30 && c <= 0x39) ||
+			(c >= 0x41 && c <= 0x5a) ||
+			(c >= 0x61 && c <= 0x7a) ||
+			c === 0x2d ||
+			c === 0x2e ||
+			c === 0x5f ||
+			c === 0x7e ||
+			c === 0x2b ||
+			c === 0x2f
+		if (!ordinary || padded) {
+			return false
+		}
+	}
+	return token.length > 0
+}
+
+/** The mechanisms an AuthenticationSASL offered, as pg 8.23 parses them; none where it holds no list of texts. */
+const mechanismsOf = (message: unknown): ReadonlyArray<string> => {
+	if (!Predicate.hasProperty(message, "mechanisms") || !Arr.isArray(message.mechanisms)) {
+		return []
+	}
+	return Arr.filter(message.mechanisms, Predicate.isString)
+}
+
+/** The data of an AuthenticationSASLContinue, as pg 8.23 parses it into text; empty where it holds none. */
+const continueData = (message: unknown): string =>
+	Predicate.hasProperty(message, "data") && Predicate.isString(message.data) ? message.data : ""
+
+/** Whether a client's stream is TLS whose handshake verified the server: encrypted, and authorized. */
+const verifiedTls = (stream: unknown): boolean =>
+	Predicate.hasProperty(stream, "encrypted") &&
+	stream.encrypted === true &&
+	Predicate.hasProperty(stream, "authorized") &&
+	stream.authorized === true
+
+/**
+ * Where a bearer client's exchange stands: `waiting` for the server's AuthenticationSASL, `sent` its initial response,
+ * or `ended`, refused or failed, so no later message of the server's is answered.
+ */
+type BearerState = "waiting" | "sent" | "ended"
+
+/**
+ * A client that signs in by SASL OAUTHBEARER alone (RFC 7628), over a network transport whose credential is a
+ * bearer token. pg 8.23 speaks only SCRAM, so the class answers the server's authentication requests itself, in place
+ * of pg's own handlers, which pg binds by these names when it connects (lib/client.js _attachListeners):
+ * - AuthenticationSASL: refused unless it offers OAUTHBEARER (BearerUnoffered) and the connection is TLS whose
+ *   certificate verified (BearerChannelUnverified); then the token is fetched, for this attempt, from the credential
+ *   function, refused unless it is a b64token (BearerMalformed), and sent as the initial response (bearerResponse).
+ *   The token is sent nowhere else and kept by nothing.
+ * - AuthenticationSASLContinue after the initial response: the server's error (RFC 7628 section 3.2.2). The client
+ *   answers it with the dummy byte the exchange requires, and the server's FATAL that follows, or the connection's end,
+ *   whichever comes first, ends the attempt with the error as the server sent it (BearerRefused).
+ * - Anything else, a password request by any method, a SASLContinue before the initial response or a SASLFinal, which
+ *   OAUTHBEARER never sends: refused (BearerUnoffered), nothing sent, and no fallback to another mechanism.
+ * Success is the server's AuthenticationOk, which pg handles.
+ */
+const bearerClient = (
+	Base: new () => PgClient & { readonly credential: () => Promise<string> }
+): new () => PgClient =>
+	class BearerClient extends Base {
+		#state: BearerState = "waiting"
+
+		/** Ends the attempt with `error`, once: pg fails the startup with it, and the connection is destroyed. */
+		#fail(error: unknown): void {
+			if (this.#state === "ended") {
+				return
+			}
+			this.#state = "ended"
+			this.connection.emit("error", error)
+		}
+
+		_handleAuthSASL(message: unknown): void {
+			const offered = mechanismsOf(message)
+			if (this.#state !== "waiting" || !offered.includes(oauthBearer)) {
+				this.#fail(new BearerUnoffered({ asked: ["SASL", ...offered] }))
+				return
+			}
+			if (
+				!verifiedTls(this.connection.stream) ||
+				policyChecked(this.connection.stream) !== undefined
+			) {
+				this.#fail(new BearerChannelUnverified())
+				return
+			}
+			this.credential().then(
+				(token) => {
+					if (this.#state !== "waiting") {
+						return
+					}
+					if (!isB64Token(token)) {
+						this.#fail(new BearerMalformed())
+						return
+					}
+					this.#state = "sent"
+					this.connection.stream.write(
+						saslInitialResponse(oauthBearer, bearerResponse(token)),
+						() => undefined
+					)
+				},
+				(error: unknown) => {
+					this.#fail(error)
+				}
+			)
+		}
+
+		_handleAuthSASLContinue(message: unknown): void {
+			if (this.#state !== "sent") {
+				this.#fail(new BearerUnoffered({ asked: ["AuthenticationSASLContinue"] }))
+				return
+			}
+			const status = continueData(message)
+			const refused = (): void => {
+				this.#fail(new BearerRefused({ status }))
+			}
+			this.connection.prependOnceListener("errorMessage", refused)
+			this.connection.prependOnceListener("end", refused)
+			this.connection.stream.write(saslResponse(kvsep), () => undefined)
+		}
+
+		_handleAuthSASLFinal(): void {
+			this.#fail(new BearerUnoffered({ asked: ["AuthenticationSASLFinal"] }))
+		}
+
+		_handleAuthCleartextPassword(): void {
+			this.#fail(new BearerUnoffered({ asked: ["AuthenticationCleartextPassword"] }))
+		}
+
+		_handleAuthMD5Password(): void {
+			this.#fail(new BearerUnoffered({ asked: ["AuthenticationMD5Password"] }))
 		}
 	}
 

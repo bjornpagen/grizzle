@@ -19,7 +19,7 @@ import {
 import { Array as Arr, Cause, Effect, Exit, Option, Result, type Scope } from "effect"
 import pgDriver from "pg"
 import type { BatchFailure, ConnectRefusal, InputTooLarge } from "#adapter/errors/failures.ts"
-import type { SslRequestTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import {
 	type ApartFailure,
 	type BatchStatement,
@@ -110,12 +110,6 @@ const messageName = (type: string, body: Buffer): string => {
 	return body.toString("latin1", portal + 1, body.indexOf(0, portal + 1))
 }
 
-/** The SSLRequest message: its length, 8, and the request code 80877103. */
-const sslRequest = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f])
-
-/** The server's yes to an SSLRequest. */
-const sslAccepted = Buffer.from("S", "latin1")
-
 /**
  * When the server resets the connection from its end: never, or once it has read a COMMIT whole, which it then runs and
  * never answers.
@@ -154,7 +148,7 @@ class WireServer {
 	committed = 0
 	resetAt: ResetAt = "never"
 	/** The transport that reaches the server: a TCP socket to its port, verified against its CA as `servername`. */
-	readonly transport: SslRequestTransport
+	readonly transport: DirectTlsTransport
 	readonly #material = tlsMaterial("flight-bound.test")
 	readonly #connections: Array<Socket> = []
 	readonly #opened: Array<Socket> = []
@@ -163,7 +157,7 @@ class WireServer {
 	constructor(tcp: Server, port: number) {
 		this.#tcp = tcp
 		this.transport = {
-			kind: "sslRequest",
+			kind: "directTls",
 			host: "127.0.0.1",
 			port,
 			open: () => {
@@ -221,17 +215,14 @@ class WireServer {
 	#accept(raw: Socket): void {
 		this.#connections.push(raw)
 		raw.on("error", () => undefined)
-		raw.once("data", (first: Buffer) => {
-			if (!first.equals(sslRequest)) {
-				raw.destroy()
-				return
-			}
-			raw.write(sslAccepted)
-			this.#serve(
-				raw,
-				new TLSSocket(raw, { isServer: true, secureContext: this.#material.context })
-			)
-		})
+		this.#serve(
+			raw,
+			new TLSSocket(raw, {
+				isServer: true,
+				secureContext: this.#material.context,
+				ALPNProtocols: ["postgresql"]
+			})
+		)
 	}
 
 	#answer(raw: Socket, secure: TLSSocket, type: string, body: Buffer): void {

@@ -35,7 +35,7 @@ export default g.defineConfig({
 	connection: Effect.sync(() => ({
 		driver: pgDriver,
 		transport: {
-			kind: "sslRequest",
+			kind: "directTls",
 			host: "db.internal",
 			port: 5432,
 			open: () => new net.Socket(),
@@ -201,7 +201,7 @@ export default g.defineConfig({
   one insertAll. The role's write list names every
   relation the delete reaches, every one open: a role deletes nothing its insert list names. Delete a family's other members through their owner, never one by one
   when the owner is closed.
-- `connection` is the migration role's: `driver` (the pg module), `transport` (`kind: "sslRequest"`, `host`, `port`,
+- `connection` is the migration role's: `driver` (the pg module), `transport` (`kind: "directTls"`, `host`, `port`,
   `open`, which returns a new socket, `ca` and `servername`; TLS is always verify-full, the server certificate chaining
   to `ca` and naming `servername`), `database`, `role`, `password` (a function of the role grizzle signs in as,
   returning an Effect yielding a Redacted, called for each connection attempt: an RDS IAM token signed for that role, a
@@ -763,7 +763,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
 
   `connection` is the config's connection without its `role`, which is the migration role's (`DbLayer.make` refuses
   a `role` as an unknown setting): `driver: pgDriver` (`import pgDriver from "pg"`), the
-  `transport` (`{ kind: "sslRequest", host, port, open: () => new net.Socket(), ca, servername }`, always
+  `transport` (`{ kind: "directTls", host, port, open: () => new net.Socket(), ca, servername }`, always
   verify-full, or `{ kind: "unixSocket", directory, port }` on the database's machine) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role
   (`roleNameOf(WebServed, connection)`), none over a Unix socket, so every login of the installation spreads the same

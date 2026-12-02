@@ -128,8 +128,8 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 			{
 				file: "packages/grizzle/src/adapter/connection/config.ts",
 				original:
-					'\t\t\treturn keys.includes("password")\n\t\t\t\t? Result.fail(faultAt(where, "password", { kind: "socketPassword" }))\n\t\t\t\t: Result.succeed(transport)',
-				replacement: "\t\t\treturn Result.succeed(transport)",
+					'\t\t\tif (keys.includes("password")) {\n\t\t\t\treturn Result.fail(faultAt(where, "password", { kind: "socketPassword" }))\n\t\t\t}\n',
+				replacement: "",
 				why: "A password beside a Unix socket is admitted, so a JavaScript caller's password sits unused where the server authenticates the account."
 			},
 			{

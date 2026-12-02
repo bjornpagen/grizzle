@@ -159,6 +159,10 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 		case "ConnectionClosed":
 		case "DriverRefused":
 		case "PasswordAsked":
+		case "BearerUnoffered":
+		case "BearerChannelUnverified":
+		case "BearerMalformed":
+		case "BearerRefused":
 		case "NoCancelKey":
 		case "LayerReleased":
 		case "ConnectionLost":

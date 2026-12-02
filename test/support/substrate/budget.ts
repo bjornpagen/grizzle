@@ -1,7 +1,7 @@
 import * as net from "node:net"
 import { Array as Arr, Data, Effect, Exit, Option, Scope } from "effect"
 import type { PgSocket } from "#adapter/types/driver.ts"
-import type { SslRequestTransport } from "#adapter/types/layer.ts"
+import type { DirectTlsTransport } from "#adapter/types/layer.ts"
 import type { TlsMember } from "#test/support/cluster.ts"
 
 /**
@@ -59,7 +59,7 @@ export interface ConnectionBudget {
 	 * the moment it lives. A Unix socket transport opens no socket of the caller's, so a session over one draws through
 	 * `opened` instead.
 	 */
-	readonly transport: (transport: SslRequestTransport) => SslRequestTransport
+	readonly transport: (transport: DirectTlsTransport) => DirectTlsTransport
 	/**
 	 * The connections the budget's openers hold open now (HeldConnection): every socket of `transport` that connected and
 	 * is not destroyed, by its ports, and every backend `hold` holds.
