@@ -202,15 +202,43 @@ export const artifactsOver = <S extends ParamSource>(
 ): Engine.Result<SchemaArtifacts<S>, CompileError> => baseArtifacts(basis, params)
 
 /**
- * The artifacts of a login's base, its law model compiled under the installation's codes `codes` and the facts
- * `derived` the installation records (physical/install/plan.ts planBasis): the closed relations' constant names, so no
- * closed relation's cells are packed, the foreign key graph's cycles, and its whole set of text domains, library
- * functions and served parameter types, so the base collects none of its own artifacts' objects again; its checked
- * schema read as `reading` says, within the installation where generate holds the installation's reading (engine
- * analysis/schema.ts RealityReading), so each level holds the installation's analysis by reference. What every program
- * of the login compiles against, read through its role's views: a Db's from its snapshot's facts (compile.ts
- * snapshotCompiled), and generate's, for a login over a level below the configured schema, from the facts the
- * installation's plan records (plannedArtifacts), the same facts its snapshot records, so both compile it alike.
+ * The plan's basis of a login's base (physical/install/plan.ts PlanBasis), its law model compiled under the
+ * installation's codes `codes` and the facts `derived` the installation records (physical/install/plan.ts planBasis):
+ * the closed relations' constant names, so no closed relation's cells are packed, the foreign key graph's cycles, and
+ * its whole set of text domains and library functions, so the base collects none of its own artifacts' objects again;
+ * its checked schema read as `reading` says, within the installation where generate holds the installation's reading
+ * (engine analysis/schema.ts RealityReading), so each level holds the installation's analysis by reference. What the
+ * artifacts of a login's base are read over (artifactsUnder), and generate's, for a level below the configured schema,
+ * built once before the workload's plan, which plans the level's logins over it as their served files compile them
+ * (cli/generate.ts plannedLogins).
+ */
+export const basisUnder = (
+	base: Owned,
+	codes: Codebook,
+	derived: CompileFacts,
+	reading: RealityReading,
+	served: ReadonlySet<QueryDesc>
+): Engine.Result<PlanBasis, CompileError> =>
+	planBasis(
+		base,
+		codes,
+		derived.closed,
+		derived.textDomains,
+		derived.library,
+		{
+			kind: "recorded",
+			cycles: derived.fkCycles,
+			references: derived.references
+		},
+		reading,
+		served
+	)
+
+/**
+ * The artifacts of a login's base over its basis under the installation's facts (basisUnder), its programs' parameters
+ * cast to the types the installation records: what every program of the login compiles against, read through its
+ * role's views, a Db's from its snapshot's facts (compile.ts snapshotCompiled), the same facts generate's plan records
+ * (plannedArtifacts) and compiles a login over a level below the configured schema under, so both compile it alike.
  */
 export const artifactsUnder = (
 	base: Owned,
@@ -220,20 +248,7 @@ export const artifactsUnder = (
 	served: ReadonlySet<QueryDesc>
 ): Engine.Result<InstalledArtifacts, CompileError> =>
 	Engine.flatMap(
-		planBasis(
-			base,
-			codes,
-			derived.closed,
-			derived.textDomains,
-			derived.library,
-			{
-				kind: "recorded",
-				cycles: derived.fkCycles,
-				references: derived.references
-			},
-			reading,
-			served
-		),
+		basisUnder(base, codes, derived, reading, served),
 		(basis): Engine.Result<InstalledArtifacts, CompileError> =>
 			artifactsOver(basis, { kind: "recorded", installed: derived.params })
 	)

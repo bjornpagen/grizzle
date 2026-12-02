@@ -12,7 +12,7 @@ import {
 import { matchesFile } from "#adapter/boundary/files.ts"
 import { fromEngine } from "#adapter/engine.ts"
 import { atRole, type ServedEntry, servedEntry } from "#adapter/served/compile.ts"
-import { artifactsOver, artifactsUnder, workloadReach } from "#adapter/served/login.ts"
+import { artifactsOver, basisUnder, workloadReach } from "#adapter/served/login.ts"
 import type { GenerateMode } from "#cli/args.ts"
 import { committedSnapshot, continuedChain } from "#cli/committed.ts"
 import {
@@ -57,6 +57,7 @@ import {
 	type CompileError,
 	defect,
 	draftCodebook,
+	Engine,
 	isCompileError,
 	type PreviousRoster,
 	type RosterRenames,
@@ -72,6 +73,7 @@ import {
 	unrepresentableKeys,
 	type InstalledArtifacts,
 	type QueryDesc,
+	type SchemaArtifacts,
 	type SchemaContent,
 	servedTogether,
 	jsonText,
@@ -120,7 +122,9 @@ import {
 	snapshotFileName,
 	type SnapshotFiles,
 	spellingsOf,
-	type InstallBasis
+	type InstallBasis,
+	type PlanBasis,
+	type RealityReading
 } from "#compiler/plan/serve.ts"
 
 interface GenerateOptions {
@@ -348,14 +352,16 @@ interface ServedLevel {
 /**
  * The logins' workloads and their roles' write filters, planned under the configured schema's artifacts and the names
  * the installation drafted gives it, so the index requests name its vector schema (program/workload/compile.ts
- * planWorkload), then each login's ChangeSets compiled once over the artifacts its served file compiles over
- * (servedWorkload), each over the front end the plan compiled of it where that is the one its compile builds, the
- * variant of a ChangeSet over a role in which every fill context holds a fact, over the plan's basis, with the
- * transaction's clock (program/workload/planned.ts PlannedFrontends), so its front end is compiled once: the configured
- * schema's for a login over its level, and for a login over a level below, that
- * level's, compiled under the facts the installation's plan records, as its snapshot records them (program/schema.ts
- * plannedArtifacts, deploy/snapshot/build.ts derivedFacts, adapter/served/login.ts artifactsUnder), so no level
- * collects its own artifacts' objects, under the draft's codes `codes`, each casting the programs' parameters to
+ * planWorkload), each login's programs over the law model its served file compiles over: the configured schema's for a
+ * login over its level, and for a login over a level below, that level's, built once before the plan; then each
+ * login's ChangeSets compiled once over the artifacts its served file compiles over (servedWorkload), each over the
+ * front end the plan compiled of it where that is the one its compile builds, the variant of a ChangeSet over a role in
+ * which every fill context holds a fact, over the plan's basis, with the transaction's clock
+ * (program/workload/planned.ts PlannedFrontends), so its front end is compiled once, a login's over a level below as a
+ * login's over the configured level: that level's artifacts are compiled over the basis the plan read, under the facts
+ * the installation's plan records, as its snapshot records them (program/schema.ts plannedArtifacts,
+ * deploy/snapshot/build.ts derivedFacts, adapter/served/login.ts basisUnder), so no level collects its own artifacts'
+ * objects, under the draft's codes `codes`, each casting the programs' parameters to
  * the types the workload's plan declares (WorkloadPhysical.params), its programs' and those each login states beside
  * them (adapter/served/login.ts LoginInput `stated`), which the installation drafted installs and its snapshot records. The plan, with what each login's served file compiles over (ServedBasis): each role's change
  * members servable (program/workload/change.ts servableChanges), every write ranked under the installation's lock order, and
@@ -376,20 +382,98 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 ) {
 	const { logins } = schema
 	const refusedAt = (step: DraftRefused["step"]) => draftRefused(schema.declared, step)
-	const configuredArtifacts = yield* Effect.mapError(
-		fromEngine(artifactsOver(basis, unserved)),
+	/**
+	 * The configured schema's artifacts its logins are planned over, its programs' parameters unserved, and what their plan
+	 * records of the domains and functions the installation installs before any workload is planned (program/schema.ts
+	 * PlannedFacts): its own artifacts' text domains and library functions, and no served parameter type.
+	 */
+	const { artifacts: configuredArtifacts, facts: unservedFacts } = yield* Effect.mapError(
+		fromEngine(plannedArtifacts(basis, unserved)),
 		refusedAt("workload")
 	)
 	const options = { artifacts: configuredArtifacts }
+	/**
+	 * How every level below reads its relations: within the installation (engine analysis/schema.ts RealityReading
+	 * `within`), the configured schema's checked schema, the one its plan's artifacts and its served artifacts read, its
+	 * info, holding, canonical relation, definition and analysis of each relation, by reference, where each level
+	 * analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
+	 */
+	const within: RealityReading = {
+		kind: "within",
+		installation: configuredArtifacts.derived.schema
+	}
+	/**
+	 * Each distinct level below the configured schema's a login stands on, its basis built once from the first such
+	 * login's owned base, before the plan, and read by every login over the same level (sameLevel, the levels' content,
+	 * never their objects), where each login built its own, its law model and law-violation DAG among them, though logins
+	 * share levels (metis's measure-full at changes start: 21 logins' artifacts, 40 to 63 MB each, 807 MB, none shared),
+	 * and where the plan planned every login over the configured schema's artifacts and the served compile built the
+	 * level's law model after it, so no front end the plan kept of a login below was the one its served compile took
+	 * (program/workload/planned.ts PlannedFrontends: 187 of metis's 208 missed) and every ChangeSet of one was compiled
+	 * over both. The basis is under the installation's codes and its facts as the plan knows them before it plans
+	 * (`unservedFacts`): the closed relations' constants, the foreign key graph's cycles and its references
+	 * (deploy/snapshot/build.ts derivedFacts), which no workload moves, and the configured schema's own text domains and
+	 * library functions; `planning`, the artifacts the level's logins are planned over (planWorkload), read under those
+	 * facts as a Db over the level reads its snapshot's (ParamSource `recorded`), so no level collects its own artifacts'
+	 * objects (physical/install/plan.ts artifactObjects). The plan reads of them the level's law model, checked schema,
+	 * derived analysis, codes and level names, no installed name.
+	 */
+	const levels: Array<{
+		readonly content: SchemaContent
+		readonly basis: PlanBasis
+		readonly planning: SchemaArtifacts
+	}> = []
+	const planningOf = (l: (typeof logins)[number]): Effect.Effect<SchemaArtifacts, CliError> => {
+		if (sameLevel(l.login.base.content, schema.schema.content)) {
+			return Effect.succeed(configuredArtifacts)
+		}
+		const known = Arr.findFirst(levels, (level) => sameLevel(level.content, l.login.base.content))
+		if (Option.isSome(known)) {
+			return Effect.succeed(known.value.planning)
+		}
+		const levelBasis = basisUnder(
+			l.owned.base,
+			codes,
+			derivedFacts(basis.closed, basis.model, unservedFacts.textDomains, unservedFacts.library),
+			within,
+			new Set(
+				Arr.flatMap(served, (level) =>
+					sameLevel(level.content, l.login.base.content) ? [...level.served] : []
+				)
+			)
+		)
+		return Effect.mapBoth(
+			fromEngine(
+				Engine.flatMap(levelBasis, (b) =>
+					Engine.map(
+						artifactsOver(b, { kind: "recorded", installed: unservedFacts.params }),
+						(planning): { readonly basis: PlanBasis; readonly planning: SchemaArtifacts } => ({
+							basis: b,
+							planning
+						})
+					)
+				)
+			),
+			{
+				onFailure: refusedAt("workload"),
+				onSuccess: (level) => {
+					levels.push({ content: l.login.base.content, ...level })
+					return level.planning
+				}
+			}
+		)
+	}
+	const planning = yield* Effect.forEach(logins, (l) =>
+		Effect.map(planningOf(l), (artifacts) => ({
+			login: l.owned,
+			workloads: l.login.workload,
+			artifacts
+		}))
+	)
 	const { plan: programs, frontends } = yield* Effect.mapError(
 		fromEngine(
 			phased(phases, { name: "workload", of: [] }, () =>
-				planWorkload(
-					Arr.map(logins, (l) => ({ login: l.owned, workloads: l.login.workload })),
-					schema.schema,
-					options,
-					phases
-				)
+				planWorkload(planning, schema.schema, options, phases)
 			)
 		),
 		(refused) =>
@@ -414,63 +498,43 @@ const plannedLogins = Effect.fn("plannedLogins")(function* (
 		fromEngine(plannedArtifacts(basis, params)),
 		refusedAt("workload")
 	)
-	/** What the installation's plan records of the domains and functions it installs, as its snapshot records them
-	 * (plannedArtifacts): every level below compiles under them, as a Db over that level does from the snapshot. */
-	const derived = {
-		...derivedFacts(basis.closed, basis.model, facts.textDomains, facts.library),
-		params: facts.params
-	}
 	/**
-	 * The artifacts of each distinct level below the configured schema's a login stands on, built once from the first
-	 * such login's owned base and read by every login over the same level (sameLevel, the levels' content, never their
-	 * objects), where each login built its own, its law model and law-violation DAG among them, though logins share
-	 * levels (metis's measure-full at changes start: 21 logins' artifacts, 40 to 63 MB each, 807 MB, none shared). Each
-	 * reads every relation within the installation (engine analysis/schema.ts RealityReading `within`): the installation's
-	 * checked schema's info, holding, canonical relation, definition and analysis of it, by reference, where each level
-	 * analyzed its whole chain again (metis at PIN 2: nine levels, about 60 MB of analysis each, the shared base's).
+	 * The artifacts each level below serves its logins over: its basis, the one its logins were planned over, so its law
+	 * model is the plan's, under the text domains and library functions the installation's plan records, the
+	 * installation's whole set, its programs' parameters cast to the types it records (plannedArtifacts), as its snapshot
+	 * records them: every level below compiles under them, as a Db over that level does from the snapshot.
 	 */
-	const below: Array<{
-		readonly content: SchemaContent
-		readonly artifacts: InstalledArtifacts
-	}> = []
-	const artifactsOf = (l: (typeof logins)[number]): Effect.Effect<InstalledArtifacts, CliError> => {
-		if (sameLevel(l.login.base.content, schema.schema.content)) {
-			return Effect.succeed(servedArtifacts)
-		}
-		const known = Arr.findFirst(below, (b) => sameLevel(b.content, l.login.base.content))
-		return Option.isSome(known)
-			? Effect.succeed(known.value.artifacts)
-			: Effect.mapBoth(
-					fromEngine(
-						artifactsUnder(
-							l.owned.base,
-							codes,
-							derived,
-							{ kind: "within", installation: servedArtifacts.derived.schema },
-							new Set(
-								Arr.flatMap(served, (level) =>
-									sameLevel(level.content, l.login.base.content) ? [...level.served] : []
-								)
-							)
-						)
-					),
-					{
-						onFailure: refusedAt("workload"),
-						onSuccess: (artifacts) => {
-							below.push({ content: l.login.base.content, artifacts })
-							return artifacts
-						}
-					}
+	const below = yield* Effect.forEach(levels, (level) =>
+		Effect.mapBoth(
+			fromEngine(
+				artifactsOver(
+					{ ...level.basis, textDomains: facts.textDomains, library: facts.library },
+					{ kind: "recorded", installed: facts.params }
 				)
-	}
-	const loginsNamed = yield* Effect.forEach(logins, (l) =>
-		Effect.flatMap(artifactsOf(l), (artifacts) =>
-			Effect.mapBoth(fromEngine(namedLogin(l.owned, artifacts.names.levels)), {
+			),
+			{
 				onFailure: refusedAt("workload"),
-				onSuccess: (named) => ({ login: l, named, artifacts })
-			})
+				onSuccess: (artifacts) => ({ content: level.content, artifacts })
+			}
 		)
 	)
+	const artifactsOf = (l: (typeof logins)[number]): InstalledArtifacts => {
+		if (sameLevel(l.login.base.content, schema.schema.content)) {
+			return servedArtifacts
+		}
+		const level = Arr.findFirst(below, (b) => sameLevel(b.content, l.login.base.content))
+		if (Option.isNone(level)) {
+			return defect(`the artifacts of login ${l.owned.name}'s level, a level its plan planned it over`)
+		}
+		return level.value.artifacts
+	}
+	const loginsNamed = yield* Effect.forEach(logins, (l) => {
+		const artifacts = artifactsOf(l)
+		return Effect.mapBoth(fromEngine(namedLogin(l.owned, artifacts.names.levels)), {
+			onFailure: refusedAt("workload"),
+			onSuccess: (named) => ({ login: l, named, artifacts })
+		})
+	})
 	const plan = yield* Effect.mapError(
 		fromEngine(
 			phased(phases, { name: "changes", of: [] }, () =>

@@ -6,6 +6,9 @@
  * derivedFacts), before any snapshot is written. An application's test compiles a login from the committed snapshot
  * alone (adapter/served/compile.ts snapshotServedEntry), its level's artifacts compiled under the codes and the derived
  * facts snapshot.json records. Both compiles read the same facts, so each login's two texts are the same, byte for byte.
+ * The plan plans each login over the law model its served file compiles over, a level's built once before it, so each
+ * ChangeSet's front end is compiled once, the plan's, which the served compile takes, over a level below as over the
+ * configured level.
  *
  * The box: the ChangeSet agreement's schemas (test/support/agreement/changeset-schema.ts), Reports configured over Work,
  * its level below. A login over Work runs, on Work's writer, a drawn nonempty set of ChangeSets from a menu that writes
@@ -165,9 +168,10 @@ const compiledOver = (config: Parameters<typeof resolveConfig>[0]) =>
 
 /**
  * A draft collects its installation's artifact objects once, however many levels below the configured schema its
- * logins stand on: a level's artifacts compile under the facts the installation's plan records, its whole set of text
- * domains, library functions and served parameter types (program/schema.ts plannedArtifacts, adapter/served/login.ts
- * artifactsUnder), as a Db over that level compiles from its snapshot, and collect none of their own (physical/install/
+ * logins stand on: a level's artifacts, those its logins are planned over and those they are served over, compile
+ * under the facts the installation's plan records, the text domains and library functions it knows, and the parameter
+ * types it records (program/schema.ts plannedArtifacts, cli/generate.ts plannedLogins over adapter/served/login.ts
+ * basisUnder), as a Db over that level compiles from its snapshot, and collect none of their own (physical/install/
  * plan.ts artifactObjects), where each level wrote its law model's violation queries to collect them (metis's suite:
  * ~60 s of its generate over its levels). The draft with a login over Work beside the one over Reports writes its
  * violation queries (laws/model/violations.ts theoryViolations) as often as the draft with the Reports login alone.
@@ -242,16 +246,105 @@ export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsB
 		kept: [],
 		kills: [
 			{
-				file: "packages/grizzle/src/adapter/served/login.ts",
-				original: '\t\t\tartifactsOver(basis, { kind: "recorded", installed: derived.params })\n',
-				replacement: '\t\t\tartifactsOver(basis, { kind: "planned", types: noServedTypes })\n',
-				why: "A level's artifacts are planned from its own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
+				file: "packages/grizzle/src/cli/generate.ts",
+				original:
+					'\t\t\t\t\t\tartifactsOver(b, { kind: "recorded", installed: unservedFacts.params }),\n',
+				replacement: "\t\t\t\t\t\tartifactsOver(b, unserved),\n",
+				why: "The artifacts a level's logins are planned over are planned from the level's own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
+			},
+			{
+				file: "packages/grizzle/src/cli/generate.ts",
+				original: '\t\t\t\t\t{ kind: "recorded", installed: facts.params }\n',
+				replacement: "\t\t\t\t\tparams\n",
+				why: "The artifacts a level's logins are served over are planned from the level's own law model's objects, as generate planned each level below the configured schema: each level writes its violation queries again to collect them."
 			},
 			{
 				file: "packages/engine/src/laws/model/catalog.ts",
 				original: "\tconst known = viewsOfModel.get(model)\n",
 				replacement: "\tconst known: ViewEvidence | undefined = undefined\n",
 				why: "Each reader of a law model's view evidence derives it again: generate's configured artifacts, its served ones and the draft's installation over one basis."
+			}
+		]
+	})
+
+/** The calls a ChangeSet's front end is compiled by (write/frontend/compile.ts compileChangeSet). */
+const frontEndWork = Object.freeze({
+	frontEnds: { file: "packages/engine/src/write/frontend/compile.ts", name: "compileChangeSet" }
+})
+
+/**
+ * A login's ChangeSets' front ends are compiled once across the draft's workload plan and its served compile over a
+ * level below the configured schema as over the configured level: the plan plans each login over the law model its
+ * served file compiles over, the level's built once before the plan (cli/generate.ts plannedLogins), so the served
+ * compile takes the front end the plan compiled of each ChangeSet (program/workload/planned.ts PlannedFrontends), where
+ * the plan planned every login over the configured schema's law model and a login's over a level below missed every
+ * front end its plan kept, compiling each again over the level's (metis: 187 of 208 front ends missed). The fixtures'
+ * roles fill no context, so each ChangeSet is one variant, its front end compiled once: as many front ends as the two
+ * logins' ChangeSets.
+ */
+export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsServedCompileOverALevelBelowAsOverTheConfiguredLevel =
+	property.explore(caseGen, {
+		needs: {},
+		situations: [
+			"a ChangeSet over the level below",
+			"a ChangeSet over the configured level"
+		] satisfies ReadonlyArray<Reached<Feature>>,
+		check: (_, notes: CaseOf<Feature>) => (c) =>
+			Effect.gen(function* () {
+				notes.note("a ChangeSet over the level below")
+				if (c.above.length > 0) {
+					notes.note("a ChangeSet over the configured level")
+				}
+				const writer = workWriter()
+				const reporter = reportsWriter()
+				const below = login(Work, "app", [writer], {
+					workload: [workload(writer, programsOf(c.below, writer))]
+				})
+				const above = login(Reports, "reports", [reporter], {
+					workload: [workload(reporter, { ...programsOf(c.above, reporter), counts })]
+				})
+				const { configured, compiled } = yield* compiledOver(
+					defineConfig({
+						installations: () => Promise.resolve({ schemas: [Reports], logins: [below, above] }),
+						migrations: "migrations",
+						rolePrefixBytes: 0,
+						connection: Effect.succeed(offlineOwner)
+					})
+				)
+				const [entries, work] = yield* callCounts(
+					Effect.flatMap(
+						draftSchema(
+							compiled,
+							emptySnapshot({ schemaName: configured.declared, schema: configured.ident }),
+							[],
+							noDeclarations,
+							silentPhases
+						),
+						(draft) => eachServedFile(compiled, draft, draft.served, silentPhases, Effect.succeed)
+					),
+					frontEndWork
+				)
+				assert.equal(entries.length, 2, "a served file for each login")
+				assert.equal(
+					work.frontEnds,
+					c.below.length + c.above.length,
+					"each ChangeSet's front end compiled once, the plan's, which the served compile takes"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a draft's compiles of its logins' ChangeSets' front ends, counted (kernel/calls.ts callCounts): one for each ChangeSet of either login"
+		},
+		budget: { floor: 4, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/cli/generate.ts",
+				original:
+					"\t\t\t\t\tlevels.push({ content: l.login.base.content, ...level })\n\t\t\t\t\treturn level.planning\n",
+				replacement:
+					"\t\t\t\t\tlevels.push({ content: l.login.base.content, ...level })\n\t\t\t\t\treturn configuredArtifacts\n",
+				why: "A login over the level below is planned over the configured schema's law model, as generate planned it, and served over its level's: the served compile takes none of its front ends and compiles each of its ChangeSets again."
 			}
 		]
 	})

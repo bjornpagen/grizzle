@@ -47,7 +47,7 @@ export const changeLogin = (value: unknown): ChangeLogin => {
 	const ownedLogin = succeeded(ownLoginOver(built, owned), "the login over its base")
 	const planned = succeeded(
 		planWorkload(
-			[{ login: ownedLogin, workloads: built.workload }],
+			[{ login: ownedLogin, workloads: built.workload, artifacts: checking }],
 			built.base,
 			{ artifacts: checking },
 			silentPhases

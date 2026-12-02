@@ -40,8 +40,10 @@ export class PlannedFrontends {
 
 	/**
 	 * The front end of `key` under every context's claims, taken: the plan's, where it planned the program of that login
-	 * and role over the same law model with the same clock binding and source; none otherwise, so a login over another
-	 * basis, a moved clock or a program its plan read over a level compiles its own. Whatever it held at the key's place
+	 * and role over the same law model with the same clock binding and source; none otherwise, so a moved clock or a
+	 * program its plan read over a level compiles its own. A login over a level below the configured schema's is planned
+	 * over its level's law model, the one its served compile reads (cli/generate.ts plannedLogins), so its front ends are
+	 * taken as a login's over the configured level are. Whatever it held at the key's place
 	 * is gone once taken, so the served compile that takes it holds the one reference to it, and the front end dies with
 	 * the compiles that read it, a role's ChangeSet compiled at READ COMMITTED under its borrows (program/workload/change.ts
 	 * ChangeEntry), where every front end the plan compiled lived through the whole served round (metis's full

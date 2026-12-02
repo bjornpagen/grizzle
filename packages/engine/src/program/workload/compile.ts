@@ -104,12 +104,21 @@ export interface LoginWorkloads {
 
 /**
  * One login's workloads as generate plans them before its roles' change compile (planWorkload): the login owned over
- * its base, whose roles' world views its plan serves beside its programs (loginViewTypes), and its workloads, as
- * LoginWorkloads holds them.
+ * its base, whose roles' world views its plan serves beside its programs (loginViewTypes), its workloads, as
+ * LoginWorkloads holds them, and the artifacts its programs are planned over, over the law model its served file
+ * compiles over: the configured schema's for a login over its level, its level's for a login over a level below
+ * (cli/generate.ts plannedLogins), so the plan reads each program as its served compile reads it and the front end it
+ * keeps of a ChangeSet is the one that compile takes (planned.ts PlannedFrontends).
  */
 export interface ServedLoginWorkloads {
 	readonly login: OwnedLogin
 	readonly workloads: ReadonlyArray<unknown>
+	readonly artifacts: SchemaArtifacts
+}
+
+/** One login's workloads as the plan reads them (workloadPlanned): by the login's name, each over its artifacts. */
+interface PlannedLoginWorkloads extends LoginWorkloads {
+	readonly artifacts: SchemaArtifacts
 }
 
 export interface WorkloadPlan extends WorkloadPhysical {
@@ -767,23 +776,32 @@ const livePlanOf = (footprints: WorkloadFootprints): LivePlan => {
  * CompileError, naming the program and its workload (WorkloadPlanRefused), so a broken workload never drafts a
  * migration.
  *
- * The plan of `logins` over `schema`, parsed (program/schema.ts parseSchemaInput), under the options' artifacts.
+ * The plan of `logins` over `schema`, parsed (program/schema.ts parseSchemaInput), every login's programs under the
+ * options' artifacts.
  */
 export const compileWorkload = (
 	logins: ReadonlyArray<LoginWorkloads>,
 	schema: SchemaInput,
 	options: WorkloadOptions
 ): Result.Result<WorkloadPlan, WorkloadPlanRefused> =>
-	workloadPlanned(logins, schema, options, () => undefined, silentPhases)
+	workloadPlanned(
+		logins.map((login) => ({ ...login, artifacts: options.artifacts })),
+		schema,
+		options,
+		() => undefined,
+		silentPhases
+	)
 
 /**
- * The plan of `logins` over `schema` (compileWorkload), with the front end it compiled of each ChangeSet of a workload
- * over a role (planned.ts PlannedFrontends): what the served compile of the logins over the same basis reads where it
- * would compile that front end again (servedWorkload), so a generate compiles each such ChangeSet's front end once.
- * compileWorkload keeps none, so a plan no served compile follows holds no front end past its program's plan. Each
- * login's programs are a phase reported to `phases` (`workloadLogin`). The plan serves every role's world views beside
- * the programs (loginViewTypes), since the roles' change compile lowers each view under the artifacts planned from it;
- * compileWorkload's, which no change compile follows, serves its programs alone.
+ * The plan of `logins` over `schema` (compileWorkload), each login's programs over its own artifacts
+ * (ServedLoginWorkloads `artifacts`), with the front end it compiled of each ChangeSet of a workload over a role
+ * (planned.ts PlannedFrontends): what the served compile of the logins over the same artifacts reads where it would
+ * compile that front end again (servedWorkload), so a generate compiles each such ChangeSet's front end once, a login's
+ * over a level below the configured schema's alike. compileWorkload keeps none, so a plan no served compile follows
+ * holds no front end past its program's plan. Each login's programs are a phase reported to `phases`
+ * (`workloadLogin`). The plan serves every role's world views beside the programs (loginViewTypes), since the roles'
+ * change compile lowers each view under the artifacts planned from it; compileWorkload's, which no change compile
+ * follows, serves its programs alone. The plan's schema is the options' artifacts', the configured schema's.
  */
 export const planWorkload = (
 	logins: ReadonlyArray<ServedLoginWorkloads>,
@@ -795,8 +813,8 @@ export const planWorkload = (
 	WorkloadPlanRefused
 > => {
 	const views: Array<ServedTypes> = []
-	for (const { login } of logins) {
-		const types = loginViewTypes(login, options.artifacts)
+	for (const { login, artifacts } of logins) {
+		const types = loginViewTypes(login, artifacts)
 		if (!types.ok) {
 			return types
 		}
@@ -805,7 +823,7 @@ export const planWorkload = (
 	const frontends: Array<PlannedFrontend> = []
 	return Result.map(
 		workloadPlanned(
-			logins.map(({ login, workloads }) => ({ login: login.name, workloads })),
+			logins.map(({ login, workloads, artifacts }) => ({ login: login.name, workloads, artifacts })),
 			schema,
 			options,
 			(planned) => {
@@ -820,21 +838,20 @@ export const planWorkload = (
 	)
 }
 
-/** The plan of `logins` over `schema`, each ChangeSet's front end over a role handed to `keep` with its key, each login's
- * programs reported to `phases`. */
+/** The plan of `logins` over `schema`, each login's programs over its artifacts, each ChangeSet's front end over a role
+ * handed to `keep` with its key, each login's programs reported to `phases`; its schema the options' artifacts'. */
 const workloadPlanned = (
-	logins: ReadonlyArray<LoginWorkloads>,
+	logins: ReadonlyArray<PlannedLoginWorkloads>,
 	schema: SchemaInput,
 	options: WorkloadOptions,
 	keep: (planned: PlannedFrontend) => void,
 	phases: Phases
 ): Result.Result<WorkloadPlan, WorkloadPlanRefused> => {
-	const { artifacts } = options
 	const footprints = new Map<string, ReadonlyMap<string, Footprint>>()
 	const served: Array<ServedTypes> = []
 	for (const login of [...logins].toSorted((a, b) => compareStrings(a.login, b.login))) {
 		const programs = phased(phases, { name: "workloadLogin", of: [login.login] }, () =>
-			loginPlans(login.login, login.workloads, schema, artifacts, keep)
+			loginPlans(login.login, login.workloads, schema, login.artifacts, keep)
 		)
 		if (!programs.ok) {
 			return programs
@@ -853,7 +870,7 @@ const workloadPlanned = (
 		)
 	}
 	return Result.ok({
-		schema: artifacts.fingerprint,
+		schema: options.artifacts.fingerprint,
 		params: servedTogether(served),
 		schemaName: baseName(schema),
 		footprints,
@@ -863,9 +880,9 @@ const workloadPlanned = (
 
 /**
  * What the world views of each role of `login` need of the installation (worldViewTypes), its roles read over the
- * workload schema's checked schema as its change compile reads them (program/schema.ts roleArtifacts), in its roles'
- * order: the types its plan serves beside its programs', since the role's compile lowers each view under the artifacts
- * planned from them. A role the checker refuses is refused at the role, as its change compile would refuse it.
+ * checked schema of its artifacts `artifacts` as its change compile reads them (program/schema.ts roleArtifacts), in its
+ * roles' order: the types its plan serves beside its programs', since the role's compile lowers each view under the
+ * artifacts planned from them. A role the checker refuses is refused at the role, as its change compile would refuse it.
  */
 const loginViewTypes = (
 	login: OwnedLogin,
@@ -1029,14 +1046,14 @@ const servedRefusals = <A>(
 }
 
 /**
- * The plan of `logins` as generate compiles it (ServedWorkloadPlan): `planned`, their workloads' plan under the options'
- * artifacts (compileWorkload), then each login's change members, in the logins' order, each over the artifacts the
- * login's served file compiles over, which serve the plan's parameter types (WorkloadPhysical.params), each flight proved
- * and borrowed over what every role of every login may write (installationWrites, installedBorrows), then their
- * certification (program/isolation/certification.ts), then each login's reads compiled on every role they run on
- * (loginReads), each read compiled once for every role that reads alike over its login's artifacts
- * (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every compiled read (`reads`)
- * what the login's served file projects. Each login's change compile, the
+ * The plan of `logins` as generate compiles it (ServedWorkloadPlan): `planned`, their workloads' plan, each login's
+ * programs over its artifacts (planWorkload), then each login's change members, in the logins' order, each over the
+ * artifacts the login's served file compiles over, which serve the plan's parameter types (WorkloadPhysical.params),
+ * each flight proved and borrowed over what every role of every login may write (installationWrites,
+ * installedBorrows), then their certification (program/isolation/certification.ts), then each login's reads compiled on
+ * every role they run on (loginReads), each read compiled once for every role that reads alike over its login's
+ * artifacts (reads.ts ReadCompiles), every program's plans (`programs`) what the installation indexes and every
+ * compiled read (`reads`) what the login's served file projects. Each login's change compile, the
  * certification and each login's reads are phases reported to `phases` (`loginChanges`, `certification`,
  * `loginReads`). Every member the certification refuses is refused at once (BorrowRefused) once every login's reads
  * compiled over the rest, and every defect a login's compile dies of is kept at its login and every login compiled

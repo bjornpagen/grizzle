@@ -65,7 +65,7 @@ const servedPlan = (
 		const { plan: workload, frontends } = yield* Effect.mapError(
 			fromEngine(
 				planWorkload(
-					[{ login: ownedLogin, workloads: login.workload }],
+					[{ login: ownedLogin, workloads: login.workload, artifacts: checking }],
 					login.base,
 					options,
 					silentPhases
