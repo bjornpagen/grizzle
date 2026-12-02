@@ -195,8 +195,8 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
  * failure: grizzle's proofs there are partial (reds/worlds-keys-model-gaps.txt).
  *
  * Every situation is aimed (host.fixtures.ts keysAt): an installation holding Doc whole, whose id is a key and whose
- * words is none; a view of shares beside one organization it matches and negates, which has no row, so its doc is a
- * key grizzle does not prove; a union of two arms one of which negates what the other matches at the same id, keyed by
+ * words is none; a view of a share beside one organization that negates the two together at the terms it matches
+ * them at, which has no row, so each of its field sets is a key; a union of two arms one of which negates what the other matches at the same id, keyed by
  * the id, a proof beyond the committed class; and a view of one arm twice, keyed by its id by derivation (under set
  * semantics one arm), which grizzle does not prove. Each reason a semantic key holds beyond the committed rules is a
  * situation (keyReason). The rotating stream found the split: unions of arms each negating its Doc (seed 0xc076db3f,

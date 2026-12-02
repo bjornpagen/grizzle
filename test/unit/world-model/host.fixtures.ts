@@ -1173,8 +1173,10 @@ const v = (name: string): Term => ({ kind: "var", name })
 const oneOrg: Term = { kind: "literal", value: Arr.headNonEmpty(pools.org) }
 
 /**
- * A view of shares beside one organization that does not stand: it matches the organization and negates it, so it has
- * no row, and its doc, which no key of Share lies within, is a key of it, one grizzle does not prove.
+ * A view of shares beside one organization that does not stand: it matches a share and the organization and negates
+ * the two together at the terms it matches them at, so it has no row, and each of its field sets is a key of it. The
+ * negation is a conjunction: a negation of one relation at a match's own terms is a vacuous arm grizzle refuses
+ * (check/checker.ts #vacuous), and a conjunction of such occurrences is no one negated relation, so it stands.
  */
 const selfNegated: InstallSpec = keeperOf({
 	View0: {
@@ -1188,9 +1190,14 @@ const selfNegated: InstallSpec = keeperOf({
 					},
 					{ source: { kind: "ordinary", name: "Org" }, fields: { id: oneOrg, plan: v("w_plan") } }
 				],
-				negations: [[{ source: { kind: "ordinary", name: "Org" }, fields: { id: oneOrg } }]],
+				negations: [
+					[
+						{ source: { kind: "ordinary", name: "Share" }, fields: { doc: v("v_doc") } },
+						{ source: { kind: "ordinary", name: "Org" }, fields: { id: oneOrg } }
+					]
+				],
 				comparisons: [],
-				head: { doc: v("v_doc"), user: v("v_user") }
+				head: { doc: v("v_doc"), plan: v("w_plan") }
 			}
 		]
 	}
