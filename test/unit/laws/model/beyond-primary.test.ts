@@ -7,8 +7,10 @@
  * Each case draws a relation T's keys, each over its fields a and b, plain or over a selection of T by a conjunction of
  * `kind = j` and `flag = v` atoms, so keys share fields and guards in every arrangement: one subsuming another, two over
  * one selection and set of fields in two orders, none; and relations S whose `t` is contained, from every row or the
- * live ones, in K's key (K holds its key alone, so the reference is immediate), in T's or in an S's (each with a field
- * it does not reference, so deferred). A key over every fact is a candidate key, and no two of those share a set of
+ * live ones, in K's key (K holds its key alone, so the reference is immediate), in T's, in one of T's drawn keys of
+ * one field, at its selection, or in an S's (each with a field it does not reference, so deferred). A reference into a
+ * key another key implies places that key's UNIQUE, the only way one key's object subsumes another's: an implied key
+ * plans none of its own (laws/model/plan.ts impliedKeysOf). A key over every fact is a candidate key, and no two of those share a set of
  * fields, which the schema refuses (schema/own.ts distinctKeys). The oracles: every relation's objects beyond its
  * primary key are those the decision restated here keeps, comparing two guards by encoding both, as it did before a
  * guard carried its canonical text; no two of a relation's unique objects hold each other, since two that would are
@@ -107,6 +109,13 @@ export const theObjectsBeyondAPrimaryKeyAndTheImmediateLawsAreDecidedAsBeforeOnc
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/laws/model/uniques.ts",
+				original:
+					"\t\t\t!uniques.others.some((w, j) => j !== i && subsumes(w, u) && (j < i || !subsumes(u, w)))\n",
+				replacement: "\t\t\ttrue\n",
+				why: "laws/model/uniques.ts beyondPrimary keeps a guarded key another of its relation's unique objects subsumes, the UNIQUE a reference into an implied key places, so a write probes an object its key already holds."
+			},
 			{
 				file: "packages/engine/src/laws/model/uniques.ts",
 				original: "\ta.relation === b.relation && a.predicate.id === b.predicate.id",

@@ -40,12 +40,16 @@ interface KeyDraw {
 	readonly guard: ReadonlyArray<Atom>
 }
 
-/** A containment of an S's `t` in a key: K's, T's or an S's `id`, from every row of the S or its live ones. */
+/**
+ * A containment of an S's `t` in a key, K's, T's or an S's `id`, or of its `t` or (t, u) in one of T's drawn keys, at
+ * its selection and fields, from every row of the S or its live ones.
+ */
 interface ContainmentDraw {
 	readonly from: number
 	readonly to:
 		| { readonly kind: "K" }
 		| { readonly kind: "T" }
+		| { readonly kind: "TKey"; readonly at: number }
 		| { readonly kind: "S"; readonly at: number }
 	readonly selected: boolean
 }
@@ -87,15 +91,16 @@ export const sameKeyInTwoOrders = (x: KeyDraw, y: KeyDraw): boolean =>
 	Arr.join(Arr.sort(x.fields, Order.String), ",") ===
 		Arr.join(Arr.sort(y.fields, Order.String), ",")
 
-/** Whether two containments reference one key: K's, T's, or one S's. */
+/** Whether two containments reference one key: K's, T's, one of T's drawn keys, or one S's. */
 const sameTarget = (x: ContainmentDraw["to"], y: ContainmentDraw["to"]): boolean =>
-	x.kind === "S" ? y.kind === "S" && x.at === y.at : x.kind === y.kind
+	x.kind === "S" || x.kind === "TKey" ? y.kind === x.kind && x.at === y.at : x.kind === y.kind
 
 const caseGen: Gen<BeyondCase> = (source) => {
 	const [first, ...rest] = Arr.dedupeWith(
 		source.draw(array(keyGen, { min: 1, max: 7 })),
 		(x, y) => keyText(x) === keyText(y)
 	)
+	const keys: Arr.NonEmptyReadonlyArray<KeyDraw> = [defined(first, "a drawn key"), ...rest]
 	const sources = source.draw(int(0, 3))
 	const containmentGen: Gen<ContainmentDraw> = (inner) => ({
 		from: inner.draw(int(0, Math.max(0, sources - 1))),
@@ -103,13 +108,14 @@ const caseGen: Gen<BeyondCase> = (source) => {
 			element<ContainmentDraw["to"]>([
 				{ kind: "K" },
 				{ kind: "T" },
+				...Arr.map(keys, (_, at) => ({ kind: "TKey" as const, at })),
 				...Arr.map(indices(sources), (at) => ({ kind: "S" as const, at }))
 			])
 		),
 		selected: inner.draw(boolean)
 	})
 	return {
-		keys: [defined(first, "a drawn key"), ...rest],
+		keys,
 		sources,
 		containments:
 			sources === 0
@@ -161,25 +167,34 @@ export const schemaOf = (c: BeyondCase) => {
 	)
 	const K = relation("K", { id: Id }, ["id"], [])
 	const sources = Arr.map(indices(c.sources), (i) =>
-		relation(`S${i}`, { id: Id, t: Id, live: bool }, ["id"], [])
+		relation(`S${i}`, { id: Id, t: Id, u: Id, live: bool }, ["id"], [])
 	)
 	const atom = (r: TRow, a: Atom) =>
-		a.kind === "kind" ? r.eq(r.kind, a.value) : r.eq(r.flag, a.value)
-	const keys: ReadonlyArray<Statement> = Arr.map(c.keys, (k) => {
+		a.kind === "kind" ? r.eq(r.kind, a.value) : a.value ? r.flag : r.not(r.flag)
+	/** T, or its selection by a key's conjuncts. */
+	const sideOf = (k: KeyDraw) => {
 		const [first, second] = k.guard
-		const side =
-			first === undefined
-				? T
-				: selectBuilder(T, (r: TRow) =>
-						second === undefined ? atom(r, first) : r.and([atom(r, first), atom(r, second)])
-					)
-		return keyBuilder(onBuilder(side, k.fields))
-	})
+		return first === undefined
+			? T
+			: selectBuilder(T, (r: TRow) =>
+					second === undefined ? atom(r, first) : r.and([atom(r, first), atom(r, second)])
+				)
+	}
+	const keys: ReadonlyArray<Statement> = Arr.map(c.keys, (k) =>
+		keyBuilder(onBuilder(sideOf(k), k.fields))
+	)
 	const containments: ReadonlyArray<Statement> = Arr.map(c.containments, (d) => {
 		const from = defined(sources[d.from], "a source relation")
 		const side = d.selected ? selectBuilder(from, (r: SRow) => r.live) : from
-		const target =
-			d.to.kind === "K" ? K : d.to.kind === "T" ? T : defined(sources[d.to.at], "a target")
+		const to = d.to
+		if (to.kind === "TKey") {
+			const k = defined(c.keys[to.at], "a key of T")
+			return containedBuilder(
+				onBuilder(side, k.fields.length === 1 ? ["t"] : ["t", "u"]),
+				onBuilder(sideOf(k), k.fields)
+			)
+		}
+		const target = to.kind === "K" ? K : to.kind === "T" ? T : defined(sources[to.at], "a target")
 		return containedBuilder(onBuilder(side, ["t"]), onBuilder(target, ["id"]))
 	})
 	return schema(
@@ -221,8 +236,11 @@ const containedIn = (to: ContainmentDraw["to"]): Gen<BeyondCase> =>
 
 /**
  * A case that reaches `feature` on every draw: a key by `a` beside one by `a` over the facts of kind 0, which it holds
- * (laws/model/uniques.ts subsumes, a key over every fact holding any selection's); one selection keyed by (a, b) and by
- * (b, a), one object; a key by `a`; or an S contained in K, which holds its key alone and references nothing (an
+ * (laws/model/uniques.ts subsumes, a key over every fact holding any selection's), with an S contained in the second,
+ * whose reference places that key's UNIQUE where the first implies it and plans none of its own (laws/model/plan.ts
+ * impliedKeysOf, #targetUnique); one selection keyed by (a, b) and by (b, a), one object, with an S contained in the
+ * second, whose reference places its UNIQUE, guarded at the selection's first term as the first's is (plan.ts
+ * guardTerm); a key by `a`; or an S contained in K, which holds its key alone and references nothing (an
  * immediate containment), or in T (a deferred one).
  */
 const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {
@@ -230,8 +248,8 @@ const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {
 		case "a guarded key subsumed":
 			return constant<BeyondCase>({
 				keys: [keyOnA, { fields: ["a"], guard: [{ kind: "kind", value: 0 }] }],
-				sources: 0,
-				containments: []
+				sources: 1,
+				containments: [{ from: 0, to: { kind: "TKey", at: 1 }, selected: false }]
 			})
 		case "two keys over one set in two orders, one object":
 			return constant<BeyondCase>({
@@ -239,8 +257,8 @@ const aimOf = (feature: BeyondFeature): Gen<BeyondCase> => {
 					{ fields: ["a", "b"], guard: [{ kind: "kind", value: 1 }] },
 					{ fields: ["b", "a"], guard: [{ kind: "kind", value: 1 }] }
 				],
-				sources: 0,
-				containments: []
+				sources: 1,
+				containments: [{ from: 0, to: { kind: "TKey", at: 1 }, selected: false }]
 			})
 		case "a key beyond the primary":
 			return constant<BeyondCase>({ keys: [keyOnA], sources: 0, containments: [] })
