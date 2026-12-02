@@ -13,9 +13,7 @@ import {
 	changeSetAimed,
 	changeSetProgram,
 	changeSetReached,
-	changeSetRefusals,
-	changeSetRequired,
-	changeSetServed
+	changeSetSituations
 } from "#test/support/agreement/changesets.ts"
 import { agreement } from "#test/support/types/batch/agreement.ts"
 
@@ -29,13 +27,7 @@ import { agreement } from "#test/support/types/batch/agreement.ts"
 export const changeSet = agreement(
 	changeSetAimed,
 	{
-		situations: [
-			"admitted",
-			"refused",
-			...changeSetRefusals,
-			...changeSetServed,
-			...changeSetRequired
-		],
+		situations: changeSetSituations,
 		notes: changeSetReached,
 		program: changeSetProgram,
 		oracle: {

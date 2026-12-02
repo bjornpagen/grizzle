@@ -1,5 +1,5 @@
 import { nonEmpty } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
+import { keyOf, type Reached } from "@bjornpagen/testing/features"
 import { aimed, element, type Gen } from "@bjornpagen/testing/gen"
 import type { Source } from "@bjornpagen/testing/source"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
@@ -505,7 +505,7 @@ const refusalNotes = {
 } as const
 type ChangeSetRefusal = keyof typeof refusalNotes
 type RefusalNote = (typeof refusalNotes)[ChangeSetRefusal]
-export const changeSetRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
+const changeSetRefusals: Arr.NonEmptyReadonlyArray<RefusalNote> = [
 	"refused: a read name",
 	"refused: a shared read name",
 	"refused: an ordinary relation",
@@ -547,7 +547,7 @@ const servedVariants = [
 ] as const
 type ServedVariant = (typeof servedVariants)[number]
 type ServedNote = `served: ${ServedVariant}`
-export const changeSetServed: Arr.NonEmptyReadonlyArray<ServedNote> = [
+const changeSetServed: Arr.NonEmptyReadonlyArray<ServedNote> = [
 	"served: as built",
 	"served: an op left out",
 	"served: an extra relation",
@@ -3345,7 +3345,7 @@ const insertAllFaults = [
  * removed; each fault an insert's member carries, at an insertAll key; a bind of a value that is no record, of a
  * ChangeSet with no parameters; and an admitted ChangeSet whose application's call the key law refuses.
  */
-export const changeSetRequired: ReadonlyArray<Reached<ChangeSetNote>> = [
+const changeSetRequired: ReadonlyArray<Reached<ChangeSetNote>> = [
 	...changeSetFeatures,
 	...Arr.map(
 		Arr.filter(
@@ -3383,20 +3383,42 @@ const caseGen =
  */
 const changeSetCases: Gen<ChangeSetCase> = caseGen(new Set())
 
-/** What a case reached: its notes, each construct with its verdict, and its fault with each of its constructs. */
+/**
+ * The situations a ChangeSet search requires, the vocabulary its cases note: the verdicts, the Refusals, the served
+ * variants and the constructs and pairs changeSetRequired names.
+ */
+export const changeSetSituations: Arr.NonEmptyReadonlyArray<Reached<ChangeSetNote>> = [
+	"admitted",
+	"refused",
+	...changeSetRefusals,
+	...changeSetServed,
+	...changeSetRequired
+]
+
+const situationKeys: ReadonlySet<string> = new Set(Arr.map(changeSetSituations, keyOf))
+
+/**
+ * What a case reached of changeSetSituations: its notes, each construct with its verdict, and its fault with each of its
+ * constructs, those the search requires alone. A pair the search requires nothing of, a fault beside a construct it
+ * neither needs nor refuses, is a joint tuple of two draws, one of some forty faults by a hundred constructs, whose long
+ * tail keeps a rotating stream meeting a new one long after every required situation has been seen.
+ */
 export const changeSetReached = (c: ChangeSetCase): ReadonlyArray<Reached<ChangeSetNote>> => {
 	const fault = c.spec.fault
-	return [
-		...c.notes,
-		...Arr.flatMap([...c.notes], (n): ReadonlyArray<Reached<ChangeSetNote>> =>
-			Arr.contains(changeSetFeatures, n)
-				? [
-						[n, c.verdict.kind],
-						...(fault === undefined || n === fault ? [] : [[fault, n] as const])
-					]
-				: []
-		)
-	]
+	return Arr.filter(
+		[
+			...c.notes,
+			...Arr.flatMap([...c.notes], (n): ReadonlyArray<Reached<ChangeSetNote>> =>
+				Arr.contains(changeSetFeatures, n)
+					? [
+							[n, c.verdict.kind],
+							...(fault === undefined || n === fault ? [] : [[fault, n] as const])
+						]
+					: []
+			)
+		],
+		(situation) => situationKeys.has(keyOf(situation))
+	)
 }
 
 /**

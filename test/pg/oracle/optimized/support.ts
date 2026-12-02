@@ -2,7 +2,7 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { exact, ordered } from "@bjornpagen/testing/oracle"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
-import { type PlanLabel, planEdges, planNodeTypes } from "#bench/harness/explain.ts"
+import { type PlanLabel, planLabels } from "#bench/harness/explain.ts"
 import { resultTextCasts } from "#compiler/codec/scalar.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { ParamId } from "#compiler/core/ids.ts"
@@ -306,7 +306,7 @@ const planNodeKinds = [
 ] as const
 
 /** A plan node's type, one of PostgreSQL's (planNodeKinds). */
-export type PlanNodeKind = (typeof planNodeKinds)[number]
+type PlanNodeKind = (typeof planNodeKinds)[number]
 
 /** The joins EXPLAIN refines by their join type, and those types. */
 const joinNodeKinds = ["Nested Loop", "Merge Join", "Hash Join"] as const
@@ -340,10 +340,6 @@ const planLabelTexts: ReadonlySet<string> = new Set<PlanLabelText>([
 	...Arr.map(setOpStrategies, (strategy) => `SetOp ${strategy}` as const)
 ])
 
-const planNodeKindSet: ReadonlySet<string> = new Set<PlanNodeKind>(planNodeKinds)
-
-const isPlanNodeKind = (text: string): text is PlanNodeKind => planNodeKindSet.has(text)
-
 const isPlanLabel = (text: string): text is PlanLabelText => planLabelTexts.has(text)
 
 /** A plan node's label text: its type, with the join type or aggregate strategy that refines it. */
@@ -353,17 +349,19 @@ const labelText = (label: PlanLabel): string =>
 		" "
 	)
 
-/** A statement's plan as a case notes it: its node types, and each node's label under its parent's. */
+/**
+ * A statement's plan as a case notes it: each node's label, in plan order, one of PlanLabelText's 72 (suite.ts
+ * outcomeFeatures).
+ */
 export interface PlanShape {
-	readonly nodes: ReadonlyArray<PlanNodeKind>
-	readonly edges: ReadonlyArray<{ readonly parent: PlanLabelText; readonly child: PlanLabelText }>
+	readonly labels: ReadonlyArray<PlanLabelText>
 }
 
 /**
  * The plan PostgreSQL chooses for each of `statements`, under the settings and with the parameter values the statements
  * run with, planned as a member's explain plans a statement: its own EXPLAIN statement (sql/emit.ts explainOf),
- * estimate-only, sent as a statement of its own, whose one cell the plan readers read as node types and edges
- * (bench/harness/explain.ts planNodeTypes and planEdges). A statement PostgreSQL refuses to plan fails the case.
+ * estimate-only, sent as a statement of its own, whose one cell the plan reader reads as its nodes' labels
+ * (bench/harness/explain.ts planLabels). A statement PostgreSQL refuses to plan fails the case.
  */
 const explainStatements = (
 	session: PgConnection,
@@ -391,31 +389,19 @@ const explainStatements = (
 				)
 			}
 			const [cell] = row
-			const nodes: Array<PlanNodeKind> = []
-			for (const node of planNodeTypes(cell)) {
-				if (!isPlanNodeKind(node)) {
+			const labels: Array<PlanLabelText> = []
+			for (const label of planLabels(cell)) {
+				const text = labelText(label)
+				if (!isPlanLabel(text)) {
 					return yield* failure(
 						"explain",
 						name,
-						`statement ${i}: a plan node outside the roster: ${node}`
+						`statement ${i}: a plan label outside the roster: ${text}`
 					)
 				}
-				nodes.push(node)
+				labels.push(text)
 			}
-			const edges: Array<{ readonly parent: PlanLabelText; readonly child: PlanLabelText }> = []
-			for (const e of planEdges(cell)) {
-				const parent = labelText(e.parent)
-				const child = labelText(e.child)
-				if (!isPlanLabel(parent) || !isPlanLabel(child)) {
-					return yield* failure(
-						"explain",
-						name,
-						`statement ${i}: a plan label outside the roster: ${parent} over ${child}`
-					)
-				}
-				edges.push({ parent, child })
-			}
-			plans.push({ nodes, edges })
+			plans.push({ labels })
 		}
 		return plans
 	})

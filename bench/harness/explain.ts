@@ -580,21 +580,14 @@ export interface PlanLabel {
 	readonly strategy: Option.Option<string>
 }
 
-const labelOf = (node: PlanLabel): PlanLabel => ({
-	nodeType: node.nodeType,
-	joinType: node.joinType,
-	strategy: node.strategy
-})
-
-/**
- * Every edge of a cell's plan, a node under its parent, labelled, in plan order (a parent's edges in its children's
- * order, before its children's own).
- */
-export const planEdges = (
-	cell: unknown
-): ReadonlyArray<{ readonly parent: PlanLabel; readonly child: PlanLabel }> =>
-	Arr.flatMap([...planNodes(planTreeOf(cell))], (parent) =>
-		Arr.map(parent.children, (child) => ({ parent: labelOf(parent), child: labelOf(child) }))
+/** Every node's label of a cell's plan, in plan order (a node before its children). */
+export const planLabels = (cell: unknown): ReadonlyArray<PlanLabel> =>
+	Arr.fromIterable(
+		planNodes(planTreeOf(cell)).map((node) => ({
+			nodeType: node.nodeType,
+			joinType: node.joinType,
+			strategy: node.strategy
+		}))
 	)
 
 const parseRows = (

@@ -33,7 +33,6 @@ import {
 	type DifferentialOutcome,
 	differentialCase,
 	type PlanLabelText,
-	type PlanNodeKind,
 	plainDifferential,
 	printDifferential
 } from "#test/pg/oracle/optimized/support.ts"
@@ -64,8 +63,8 @@ import { type AggregateSpec, Q } from "#test/support/unit/lower/conservative/fix
  * What an optimized differential's case reaches: the certificate rules its optimized artifact rests on, fused and
  * pipelined attachments, heading groups, computed terms, a conservative run that delivered a
  * row, a parent key set read without DISTINCT, the per-evaluation shapes, a fold attached by a key the attachment pairs
- * with two parent columns, a relation parameter named from the parameter-name dictionary, and the shapes of the plans
- * its statements were given.
+ * with two parent columns, a relation parameter named from the parameter-name dictionary, and the labels of the plan
+ * nodes its statements were given.
  */
 export type OptimizedFeature =
 	| CertificateRule
@@ -85,8 +84,7 @@ export type OptimizedFeature =
 	| "a fold key correlated with two parent columns"
 	| "copies of one set delivering different rows"
 	| "relation parameter named from the dictionary"
-	| `plan node ${PlanNodeKind}`
-	| `plan ${PlanLabelText} under ${PlanLabelText}`
+	| `plan ${PlanLabelText}`
 
 /**
  * The parameter-name dictionary (kernel/dict.ts): a page's own input names, reserved-looking spellings and the identifier
@@ -226,9 +224,11 @@ const copiesApart = (program: DifferentialOutcome["optimizedProgram"]): boolean 
  * fused and pipelined attachments, heading groups, computed terms, whether the baseline delivered any row, a fold the
  * DAG the optimized statements lower attaches by a key it pairs with two parent columns (foldsKeyTwice), a relation
  * parameter named from the dictionary, and the plans PostgreSQL chose for the statements the optimized forms sent:
- * each plan node by its type, and each node under its parent, labelled with its join type or aggregate strategy
- * (bench/harness/explain.ts planNodeTypes, planEdges). A plan feature names node types only, never a relation, an index, a cost
- * or a row estimate.
+ * each plan node by its type, labelled with its join type or aggregate strategy (bench/harness/explain.ts planLabels).
+ * A plan feature names one node's label only, never a relation, an index, a cost, a row estimate or the node beside its
+ * parent: every feature is a marginal fact of a case, so the vocabulary is the certificate rules, the forms above and
+ * PlanLabelText's 72 labels. A node under its parent would be a pair of labels, one of 5,184, whose long tail keeps a
+ * rotating stream meeting a new one long after every marginal fact has been seen.
  */
 const outcomeFeatures = (o: DifferentialOutcome): ReadonlyArray<OptimizedFeature> => {
 	const features = new Set<OptimizedFeature>()
@@ -295,11 +295,8 @@ const outcomeFeatures = (o: DifferentialOutcome): ReadonlyArray<OptimizedFeature
 		features.add("relation parameter named from the dictionary")
 	}
 	for (const plan of o.plans) {
-		for (const node of plan.nodes) {
-			features.add(`plan node ${node}`)
-		}
-		for (const edge of plan.edges) {
-			features.add(`plan ${edge.child} under ${edge.parent}`)
+		for (const label of plan.labels) {
+			features.add(`plan ${label}`)
 		}
 	}
 	return [...features]
