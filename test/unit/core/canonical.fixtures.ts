@@ -38,10 +38,12 @@ import {
 	writeCanonicalJson
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { ProjectSite } from "#compiler/core/loc.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { chunked } from "#test/support/chunked.ts"
 import { isList } from "#test/support/list.ts"
+import { projectSiteGen } from "#test/unit/core/loc.fixtures.ts"
 
 /** The spellings where a key order, a tagging scheme or the prototype accessor goes wrong. */
 const keyDictionary = [
@@ -571,7 +573,7 @@ export type OmittedFeature =
 type DrawnLoc = Readonly<{
 	path: ReadonlyArray<string | number>
 	label: string
-	site: Readonly<{ file: string; line: number; column: number }> | undefined
+	site: ProjectSite | undefined
 }>
 
 const sourceLocGen: Gen<DrawnLoc> = (source) => ({
@@ -582,16 +584,7 @@ const sourceLocGen: Gen<DrawnLoc> = (source) => ({
 		})
 	),
 	label: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
-	site: source.draw(
-		map(
-			option((source) => ({
-				file: source.draw(string(codePoint(0x20, 0x7e), { min: 0, max: 6 })),
-				line: source.draw(int(0, 2 ** 31 - 1)),
-				column: source.draw(int(0, 2 ** 31 - 1))
-			})),
-			Option.getOrUndefined
-		)
-	)
+	site: source.draw(map(option(projectSiteGen), Option.getOrUndefined))
 })
 
 /** The member a case places under loc: none, a SourceLoc, or another value. */
