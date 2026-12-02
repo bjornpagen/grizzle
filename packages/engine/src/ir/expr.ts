@@ -286,8 +286,12 @@ export const patternTableOf = (values: NonEmptyReadonlyArray<PatternValue>): Pat
 	return mintPatternTable(Object.freeze(sortNonEmpty([head, ...others.values()], byLanguage)))
 }
 
-/** How a parameter's placeholder is cast: compare binds the base type; write and emit cast to the domain. */
-export type ParamRole = "compare" | "write" | "emit"
+/**
+ * How a parameter's placeholder is cast: compare binds the base type; write and emit cast to the domain; held is a
+ * comparison's placeholder, bound as compare binds it, read at the refined text of the column an equality holds at it
+ * (lower/optimize/propagate heldAs), whose value it is in every row the equality keeps, and so a value of that text.
+ */
+export type ParamRole = "compare" | "write" | "emit" | "held"
 
 export type Volatility = "immutable" | "stable"
 

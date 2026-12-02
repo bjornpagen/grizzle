@@ -98,13 +98,16 @@ const sameValue = (a: ScalarExpr, b: ScalarExpr): boolean => {
  * type, since in every row the equality keeps it is the column's value, which the refinement holds. A refined text's
  * parameter is compared as text where it is spelled, so its value would otherwise stand at no column of its own type,
  * and no reader of the column would read it at the parameter (edullm's learner, a refined text: a write's navigation
- * read Visit at Session's column, and its insert took Mark's child from that column). None for any other value.
+ * read Visit at Session's column, and its insert took Mark's child from that column). None for any other value. The
+ * parameter read at the column's type is held (ir/expr.ts ParamRole), bound as the comparison binds it but read at the
+ * refinement, and an expression of its own, which `ed` builds under a fresh label: the filter that compares it still
+ * holds the parameter as it is spelled, and a DAG holds one expression under each label.
  */
-const heldAs = (column: ScalarType, value: ScalarExpr): ScalarExpr | undefined =>
+const heldAs = (ed: DagEditor, column: ScalarType, value: ScalarExpr): ScalarExpr | undefined =>
 	sameScalarType(column, value.type)
 		? value
 		: value.kind === "param" && sameScalarType(value.type, enteredType(column))
-			? { ...value, type: column }
+			? ed.expr({ ...value, role: "held", type: column })
 			: undefined
 
 /** Whether a value of `value`'s type may stand as a constant of a source column of `column`'s type (its base, or the exact family it widens into), compared at the column's type. */
@@ -329,20 +332,15 @@ const valuesOf = (
 	const out = new Map<string, ScalarExpr>()
 	const put = (column: string, value: ScalarExpr, byEquality: boolean): void => {
 		const h = node.heading.find((c) => c.name === column)
-		const held =
-			h === undefined
-				? undefined
-				: byEquality
-					? heldAs(h.type, value)
-					: sameScalarType(h.type, value.type)
-						? value
-						: undefined
-		if (
-			h !== undefined &&
-			held !== undefined &&
-			(!byEquality || equalityIsIdentity(h.type)) &&
-			!out.has(column)
-		) {
+		if (h === undefined || out.has(column) || (byEquality && !equalityIsIdentity(h.type))) {
+			return
+		}
+		const held = byEquality
+			? heldAs(ed, h.type, value)
+			: sameScalarType(h.type, value.type)
+				? value
+				: undefined
+		if (held !== undefined) {
 			out.set(column, held)
 		}
 	}

@@ -126,6 +126,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a match of Rel2x0, keyed by [Bool, field0] and by field1, beside Rel0x0 and Rel1x0 at Bool = 0, found {Bool, column0, column1, column2}, its take(2) by (column0, column1, column2) ordered again by (column2, Bool, column0), the order the key (Bool, column0, column2) completes: R06 fetched the vector Bool through Rel2x0's key field1 and bound no other column of the rescan, so field0, which column0 carries, was free there, the fetched rows were keyed by (column1, column2) alone, and the outer order was no total order of what the DAG proves (census 6, rotating 0xcb62c8ef, case 69). The fetch binds every column of the rescan the narrow stage carries (lower/optimize/late-fetch alsoCarried)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:2.0.1.0.0.1.0.1.0.1.2.1.0.1.2.0.1.0.1.2.1.2.1.0.1.0.1.0.0.1.0.0.1.0.0.1.0.1.0.1.2.1.0.1.0.1.2.1.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.mh4.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"a match of Rel0x0, keyed by Bool, a text of the pattern ^.{0,2}$, and by its handle field0, at Bool = $p0_0, finding {Bool, column0, column1} taken first by all three and paged by one: constant propagation read the found Bool as the parameter at Bool's refined text, a copy of the filter's parameter under its label e2, so the projection and the filter held two expressions labelled e2, and a comparison parameter stood at a refined text: the DAG broke its rules of one expression under each label and of a comparison parameter at its base type (rotating 0x89ec980f, case 82). A parameter read at a column's refined text is held (ir/expr.ts ParamRole), an expression of its own built under a fresh label (lower/optimize/propagate heldAs)",
+				since: "2026-12-02"
 			}
 		],
 		kills: [
@@ -171,6 +179,18 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				original: "\t\t\tif (!ref.scope.active) {",
 				replacement: "\t\t\tif (ref.scope.active) {",
 				why: "Operator mutant (negation) at packages/engine/src/query/build/rule.ts:311 in finishRule: `!ref.scope.active` becomes `ref.scope.active`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original: '\t\t\t? ed.expr({ ...value, role: "held", type: column })\n',
+				replacement: '\t\t\t? { ...value, role: "held", type: column }\n',
+				why: "A parameter read at a column's refined text is an expression under its own label: the last kept case's projection reads the found Bool as a copy of the filter's $p0_0, labelled e2 as the filter's is, and the DAG holds two expressions under one label."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original: '\t\t\t? ed.expr({ ...value, role: "held", type: column })\n',
+				replacement: "\t\t\t? ed.expr({ ...value, type: column })\n",
+				why: "A parameter read at a column's refined text is held, never a comparison's: the last kept case's projection reads the found Bool as a comparison parameter at Bool's text of the pattern ^.{0,2}$, and the DAG holds a comparison parameter at a refined text."
 			}
 		]
 	})

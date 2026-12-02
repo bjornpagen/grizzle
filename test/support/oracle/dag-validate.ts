@@ -104,6 +104,7 @@ import {
 } from "#compiler/ir/scalar-shape.ts"
 import {
 	baseOf,
+	enteredType,
 	isRefined,
 	type ScalarType,
 	sameScalarType,
@@ -1066,7 +1067,15 @@ class Checker {
 								message: "a comparison parameter bound as its base type, never a refined domain"
 							}
 						]
-					: []
+					: expr.role === "held" && sameScalarType(enteredType(expr.type), expr.type)
+						? [
+								{
+									rule: "a held parameter is read at a refined text",
+									message:
+										"a held parameter at a text's pattern or byte bound, never its base or a domain"
+								}
+							]
+						: []
 			case "literal": {
 				const problem = literalProblem(expr.value, expr.type)
 				return problem === undefined ? [] : [{ rule: "a literal fits its type", message: problem }]

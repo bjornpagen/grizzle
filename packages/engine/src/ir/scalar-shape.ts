@@ -813,7 +813,7 @@ export const tableExprShape: S.Shape<TableExpr> = S.tagged<TableExpr>()("kind", 
 	param: S.struct({
 		...common(leaf, S.literalsShape(["codec"])),
 		param: paramIdShape,
-		role: S.literalsShape(["compare", "write", "emit"])
+		role: S.literalsShape(["compare", "write", "emit", "held"])
 	}),
 	literal: S.struct({ ...common(leaf, S.literalsShape(["literal"])), value: literalShape }),
 	op: S.unionShape(
