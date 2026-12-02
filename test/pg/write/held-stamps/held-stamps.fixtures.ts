@@ -4,7 +4,7 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import { closedId, bool, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { closed, derived, relation, schema } from "#compiler/public/schema.ts"
+import { closed, derived, relation, schema, unit } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -16,7 +16,9 @@ const EventKind = closed.unordered("EventKind", ["start", "submit", "abandon", "
  * metis's hold gate, reduced (METISPERF's heldOnAssign repro): each child's assignments with the user that assigned
  * them, the test and when it expires; the sitting events, each of a kind, and the expiry holds that close one; the
  * invalidations of a sitting and the reinstatements that lift one; each test's subject and grade; each person's
- * read-aloud need; and the read-aloud stamp the write gives each due assignment.
+ * read-aloud need; and the read-aloud stamp the write gives each due assignment. A stamp is keyed by its user first, the
+ * unit User, as an application stamping under READ COMMITTED keys it: the write reads the absence of each due
+ * assignment's stamp, which only the user's unit holds against another call's insert of one.
  */
 export const Assignment = relation(
 	"Assignment",
@@ -52,8 +54,8 @@ export const Test = relation("Test", { test: int4, subject: int4, gradeRank: int
 export const ReadAloudNeed = relation("ReadAloudNeed", { person: int4, on: bool }, ["person"])
 export const AssignmentReadAloud = relation(
 	"AssignmentReadAloud",
-	{ child: int4, number: int4, on: bool },
-	["child", "number"]
+	{ user: int4, child: int4, number: int4, on: bool },
+	["user", "child", "number"]
 )
 
 const base = (name: string) =>
@@ -70,7 +72,7 @@ const base = (name: string) =>
 			ReadAloudNeed,
 			AssignmentReadAloud
 		],
-		[]
+		[unit("User", { user: int4 })]
 	)
 
 type Base = ReturnType<typeof base>
@@ -129,15 +131,18 @@ export type Built = ReturnType<typeof build>
 type Schema = Built["schema"]
 
 /**
- * Each assignment's read-aloud: its stamp; or, unstamped, on for a test of subject 7 at grade 2 or below; or, unstamped,
- * its child's need for a test of any other subject. A union of three rules, each a navigation's chain whose first step
- * reads every assignment or every test, as metis's AssignmentReadAloud view reads them.
+ * Each assignment's read-aloud: the call's user's stamp of it; or, unstamped, on for a test of subject 7 at grade 2 or
+ * below; or, unstamped, its child's need for a test of any other subject. A union of three rules, each a navigation's
+ * chain whose first step reads every assignment or every test, as metis's AssignmentReadAloud view reads them; each
+ * reads the stamps at the call's user, its parameter `user`.
  */
 const readAloudOf = (s: Schema): QueryValue =>
 	queryOver(s)
 		.rule((r: RuleValue) => {
 			const { child, number, on } = varsOver(AssignmentReadAloud, "stamp")
-			return r.match(AssignmentReadAloud, { child, number, on }).find({ child, number, on })
+			return r
+				.match(AssignmentReadAloud, { user: r.param("user", int4), child, number, on })
+				.find({ child, number, on })
 		})
 		.rule((r: RuleValue) => {
 			const { child, number, test } = varsOver(Assignment, "assignment")
@@ -145,7 +150,11 @@ const readAloudOf = (s: Schema): QueryValue =>
 			return r
 				.match(Assignment, { child, number, test })
 				.match(Test, { test, subject, gradeRank })
-				.where(r.not(AssignmentReadAloud, { child, number }), r.eq(subject, 7), r.le(gradeRank, 2))
+				.where(
+					r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }),
+					r.eq(subject, 7),
+					r.le(gradeRank, 2)
+				)
 				.find({ child, number, on: true })
 		})
 		.rule((r: RuleValue) => {
@@ -156,7 +165,10 @@ const readAloudOf = (s: Schema): QueryValue =>
 				.match(Assignment, { child, number, test })
 				.match(Test, { test, subject })
 				.match(ReadAloudNeed, { person: child, on })
-				.where(r.not(AssignmentReadAloud, { child, number }), r.ne(subject, 7))
+				.where(
+					r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }),
+					r.ne(subject, 7)
+				)
 				.find({ child, number, on })
 		})
 
@@ -225,8 +237,8 @@ const dueOf = (b: Built, due: Due): QueryValue => {
 }
 
 /**
- * The case's write: each due assignment unstamped gets its read-aloud stamp, beside the test the call names, as metis's
- * hold gate inserts it.
+ * The case's write: each due assignment unstamped gets the call's user's read-aloud stamp, beside the test the call
+ * names, as metis's hold gate inserts it.
  */
 export const changeOf = (b: Built, due: Due): ChangeSetValue => {
 	const s = b.schema
@@ -239,7 +251,7 @@ export const changeOf = (b: Built, due: Due): ChangeSetValue => {
 					now: r.param("now", int4)
 				})
 				const { child, number } = varsOver(d, "due")
-				const readAloud = readAloudOf(s)
+				const readAloud = readAloudOf(s).bind({ user: r.param("user", int4) })
 				const { on } = varsOver(readAloud, "read")
 				const target = r.relation("target", targetHeading)
 				const { test } = varsOver(target, "target")
@@ -247,8 +259,8 @@ export const changeOf = (b: Built, due: Due): ChangeSetValue => {
 					.match(target, { test })
 					.match(d, { child, number })
 					.match(readAloud, { child, number, on })
-					.where(r.not(AssignmentReadAloud, { child, number }))
-					.find({ child, number, on })
+					.where(r.not(AssignmentReadAloud, { user: r.param("user", int4), child, number }))
+					.find({ user: r.param("user", int4), child, number, on })
 			})
 		)
 		.bind({
