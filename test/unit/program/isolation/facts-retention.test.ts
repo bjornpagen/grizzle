@@ -17,7 +17,9 @@
  *   alive after the extraction beyond those alive just before it: both counts follow a full collection, and the
  *   extraction between them is synchronous (memberFacts returns its facts, awaiting nothing), so no other code runs
  *   between the two counts and the difference is exactly what this extraction left alive, where other work in the
- *   worker may hold its own (two Walks of other work in trunk's worker reddened it at 7adcb4b34 and c2e208938).
+ *   worker may hold its own (two Walks of other work in trunk's worker reddened it at 7adcb4b34 and c2e208938). Both
+ *   counts are read in an isolate of the case's own (facts-retention.isolate.fixtures.ts), whose heap holds the
+ *   extraction and its statements alone.
  *
  * The heap is read only over the finite box because each read is a full collection, about 240 ms of CPU on this
  * machine where the extraction it judges takes under one: over extract.test.ts's box, which the rotating stream runs
@@ -28,7 +30,6 @@
  * Features (the drawn property): a member whose statements read a query CTE; a member of several statements.
  */
 
-import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, finite } from "@bjornpagen/testing/gen"
@@ -43,6 +44,10 @@ import {
 	NAMES,
 	slotFill
 } from "#test/unit/program/isolation/extract.fixtures.ts"
+import {
+	extracted,
+	factsRetention
+} from "#test/unit/program/isolation/facts-retention.isolate.fixtures.ts"
 
 type Situation = "a member whose statements read a query CTE" | "a member of several statements"
 
@@ -144,21 +149,20 @@ export const noStatementOfAnExtractionAndSoNoWalkOutlivesIt = property.exhaust(
 	}),
 	{
 		box: "a member whose one statement reads a query CTE at each relation pair cteStoredGen draws, alone or sent twice",
-		needs: {},
+		needs: { isolate: factsRetention.need },
 		situations: [],
-		check: () => (drawn) =>
-			Effect.sync(() => {
-				const statements = Arr.map(drawn.statements, buildStatement)
-				const before = queryObjects(Statement, { format: "count" })
-				const facts = memberFacts("member", statements, NAMES, (_s, n) => slotFill(n))
-				const after = queryObjects(Statement, { format: "count" })
-				assert.equal(after - before, 0, "no statement's extraction state outlives it")
-				assert.equal(
-					facts.statements.length,
-					statements.length,
-					"the facts, alive at the count, of each statement"
-				)
-			}),
+		check:
+			({ isolate }) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const asked = yield* (yield* isolate).run(extracted, drawn)
+					assert.equal(asked.after - asked.before, 0, "no statement's extraction state outlives it")
+					assert.equal(
+						asked.facts,
+						asked.statements,
+						"the facts, alive at the count, of each statement"
+					)
+				}),
 		oracle: {
 			kind: "universal",
 			name: "no Statement alive after an extraction beyond those alive before it, so no Walk"

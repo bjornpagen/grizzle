@@ -58,7 +58,6 @@
  * 40 and 60 analyzed and held, and of 60 and 90.
  */
 
-import { queryObjects } from "node:v8"
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -134,15 +133,19 @@ import {
 	type ScratchPoint,
 	setSites,
 	type SetsPoint,
-	sharedChain,
 	annotatedVersion,
 	taskReading,
 	twoWordSets,
 	sizeOfMask,
 	visitSites
 } from "#test/unit/analysis/logical/closure-cost.fixtures.ts"
+import {
+	closureCost,
+	heldByChains
+} from "#test/unit/analysis/logical/closure-cost.isolate.fixtures.ts"
 import { productOf } from "#test/unit/analysis/logical/join-cost.fixtures.ts"
 import type { Table } from "#test/unit/analysis/logical/keys.fixtures.ts"
+import { sharedChain } from "#test/unit/analysis/logical/shared-chain.fixtures.ts"
 
 /**
  * A closure fires each row as passes over the table in table order would, and visits each at most once: each column by
@@ -1170,13 +1173,6 @@ export const aDagReachingARecordedNodeInsideItsRecordCountsItsReadersOnce = prop
 export type HeldFeature = "chains of 40 and 60" | "chains of 60 and 90"
 
 /**
- * The functions alive, counted by V8 after a full collection (node:v8 queryObjects): a node's logical properties hold
- * their key functions (logical/props.ts Props prove, whole) and the closures those read, so the functions an analysis
- * holds grow with the properties it holds.
- */
-const functionsAlive = (): number => queryObjects(Function, { format: "count" })
-
-/**
  * A first analysis of `dag`, uncounted, made in a frame of its own before a count of its twin: it reads its relation's
  * reading every later analysis shares (logical/props.ts leafProps), and it runs every function the count reads, which V8
  * counts the calls of only once the function has its feedback, which a warm worker's earlier properties may have left
@@ -1199,31 +1195,24 @@ const analyzedOnce = (dag: ValidDag): void => {
 export const anAnalysisHoldsThePropertiesOfTheNodesItsCallerKeepsAndOfNoOther = property.exhaust(
 	finite(int(2, 3)),
 	{
-		needs: {},
+		needs: { isolate: closureCost.need },
 		situations: ["chains of 40 and 60", "chains of 60 and 90"] satisfies ReadonlyArray<
 			Reached<HeldFeature>
 		>,
-		check: (_, c: Case<HeldFeature>) => (step) =>
-			Effect.sync(() => {
-				c.note(step === 2 ? "chains of 40 and 60" : "chains of 60 and 90")
-				const heldAt = (n: number): number => {
-					const dag = sharedChain(n).queries[0]
-					analyzedOnce(dag)
-					const before = functionsAlive()
-					const held = succeeded(
-						analyzeLogical(dag, checkerEvidence, keptNodes(dag.roots)),
-						"the analysis held"
+		check:
+			({ isolate }, c: Case<HeldFeature>) =>
+			(step) =>
+				Effect.gen(function* () {
+					c.note(step === 2 ? "chains of 40 and 60" : "chains of 60 and 90")
+					const { longer, shorter } = yield* (yield* isolate).run(heldByChains, step)
+					assert.equal(longer.props, 1, "the root's properties, kept")
+					assert.equal(shorter.props, 1, "the root's properties, kept")
+					assert.equal(
+						longer.functions,
+						shorter.functions,
+						`the functions an analysis holds of a chain of ${30 * step} as of ${20 * step}`
 					)
-					const alive = functionsAlive() - before
-					assert.equal(held.props.size, 1, "the root's properties, kept")
-					return alive
-				}
-				assert.equal(
-					heldAt(30 * step),
-					heldAt(20 * step),
-					`the functions an analysis holds of a chain of ${30 * step} as of ${20 * step}`
-				)
-			}),
+				}),
 		oracle: {
 			kind: "specification",
 			name: "an analysis holds the properties its caller keeps, counted live"

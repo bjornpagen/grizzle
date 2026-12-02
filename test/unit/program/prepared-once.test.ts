@@ -25,24 +25,22 @@
  * compiled, and once the login compiled, the physical analyses alive (analysis/physical/analyze.ts PropsUnder, one for
  * each) are those alive before the login compiled (edullm's qti: the learner role's decideStage placement alone ~1.1
  * GB). Every count is read in the one synchronous run of the compile (heapOverCompile), on code the call counter's
- * restart left cold, so no other code of the worker runs between two of them and each difference is this compile's own.
+ * restart left cold, in an isolate of the case's own (prepared-once.isolate.fixtures.ts) whose heap holds the compile and
+ * the case's login alone, so no other code runs between two of them and each difference is this compile's own.
  * Kills: a member keeping its prepared write past its compile; a servable entry keeping its prepared write. A prepared
  * write holding its placement for a next compile is no kill: it has no next one, compiled once and dropped with it.
  *
  * Features: one program of a role, several.
  */
 
-import { queryObjects } from "node:v8"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, finite, type Gen, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { PropsUnder } from "#compiler/analysis/physical/analyze.ts"
-import { type Phases, silentPhases } from "#compiler/core/phase.ts"
-import { loginChanges, noneKept, servableChanges } from "#compiler/program/workload/change.ts"
-import { PreparedWrite } from "#compiler/write/program/compile.ts"
+import { silentPhases } from "#compiler/core/phase.ts"
+import { loginChanges, noneKept } from "#compiler/program/workload/change.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
@@ -52,6 +50,7 @@ import {
 	type Program,
 	programNames
 } from "#test/unit/program/prepared-once.fixtures.ts"
+import { compiledHeap, preparedOnce } from "#test/unit/program/prepared-once.isolate.fixtures.ts"
 
 type Situation = "one program of a role" | "several programs of a role"
 
@@ -69,12 +68,6 @@ const oneRoleGen: Gen<NonEmptyReadonlyArray<ReadonlyArray<Program>>> = (source) 
 	source.draw(workloadGen)
 ]
 
-/** The physical analyses alive, counted by V8 after a full collection: one for each placement held. */
-const analysesAlive = (): number => queryObjects(PropsUnder, { format: "count" })
-
-/** The prepared writes alive, counted by V8 after a full collection. */
-const preparedAlive = (): number => queryObjects(PreparedWrite, { format: "count" })
-
 /**
  * The work a compile does, each call counted: a member's preparation over its plan's front end, a write's compile, its
  * placement, and a front end's compile.
@@ -85,50 +78,6 @@ const counted = {
 	placements: { file: "packages/engine/src/write/program/compile.ts", name: "placementOf" },
 	frontEnds: { file: "packages/engine/src/write/frontend/compile.ts", name: "compileChangeSet" }
 } as const
-
-/** Nothing counted: what callCounts runs a measured effect under, code the restart of its counting leaves cold. */
-const cold = {} as const
-
-/**
- * The login's compile as generate compiles it (servableChanges) and the heap around it, read in one synchronous run of the
- * compile, so no other code of the worker runs between two counts and each count's difference from the ones before it
- * is exactly what this compile left alive (both node:v8 queryObjects counts follow a full collection): the physical
- * analyses and the prepared writes alive before the compile; at each of its one role's ChangeSets' start, the prepared
- * writes alive (its member's own alone); at its last ChangeSet's start, where each earlier member has compiled, the
- * analyses alive (none past the compile that read it); and both once the login compiled, its compile held.
- */
-const heapOverCompile = (login: ReturnType<typeof changeLoginOf>, members: number) => {
-	const analysesBefore = analysesAlive()
-	const preparedBefore = preparedAlive()
-	let started = 0
-	const atEach: Array<number> = []
-	let atLast = -1
-	const phases: Phases = {
-		report: (phase, edge) => {
-			if (phase.name !== "changeSet" || edge !== "start") {
-				return
-			}
-			started += 1
-			atEach.push(preparedAlive())
-			if (started === members) {
-				atLast = analysesAlive()
-			}
-		}
-	}
-	const roles = succeeded(
-		servableChanges(login, installationOf(login), phases, noneKept),
-		"the login's compile"
-	)
-	return {
-		analysesBefore,
-		preparedBefore,
-		atEach,
-		atLast,
-		analysesAfter: analysesAlive(),
-		preparedAfter: preparedAlive(),
-		roles
-	}
-}
 
 /** A role's members are prepared once and compiled once. */
 export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(finite(loginsGen), {
@@ -181,39 +130,37 @@ export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(fini
 /** A one-role login's compile holds one member's prepared write at a time, from its preparation to its compile, and no prepared write or placement past it. */
 export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlacementPastTheCompileThatReadIt =
 	property.exhaust(finite(oneRoleGen), {
-		needs: {},
+		needs: { isolate: preparedOnce.need },
 		box: "every one-role login, its workload one or two of Room's insert, Hold's put and Plain's insert and put",
 		situations: [],
-		check: () => (drawn) =>
-			Effect.gen(function* () {
-				const held = drawn[0]
-				const login = changeLoginOf(drawn)
-				const [heap] = yield* callCounts(
-					Effect.sync(() => heapOverCompile(login, held.length)),
-					cold
-				)
-				assert.deepEqual(
-					heap.atEach,
-					Arr.map(held, () => heap.preparedBefore + 1),
-					"each of the role's compiles: one prepared write alive, its member's own"
-				)
-				assert.equal(
-					heap.atLast,
-					heap.analysesBefore,
-					"the role's last ChangeSet's start: no placement alive past the compile that read it"
-				)
-				assert.equal(
-					heap.analysesAfter,
-					heap.analysesBefore,
-					"no placement alive once the login compiled"
-				)
-				assert.equal(
-					heap.preparedAfter,
-					heap.preparedBefore,
-					"the login's compile held: no prepared write alive, each servable entry holding none"
-				)
-				assert.equal(heap.roles.size, 1, "the login's one role, held")
-			}),
+		check:
+			({ isolate }) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const held = drawn[0]
+					const heap = yield* (yield* isolate).run(compiledHeap, drawn)
+					assert.deepEqual(
+						heap.atEach,
+						Arr.map(held, () => heap.preparedBefore + 1),
+						"each of the role's compiles: one prepared write alive, its member's own"
+					)
+					assert.equal(
+						heap.atLast,
+						heap.analysesBefore,
+						"the role's last ChangeSet's start: no placement alive past the compile that read it"
+					)
+					assert.equal(
+						heap.analysesAfter,
+						heap.analysesBefore,
+						"no placement alive once the login compiled"
+					)
+					assert.equal(
+						heap.preparedAfter,
+						heap.preparedBefore,
+						"the login's compile held: no prepared write alive, each servable entry holding none"
+					)
+					assert.equal(heap.roles, 1, "the login's one role, held")
+				}),
 		oracle: {
 			kind: "specification",
 			name: "a prepared write lives from its preparation to its member's compile, a placement within the compile that read it"
@@ -222,8 +169,10 @@ export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlace
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/change.ts",
-				original: "\t\tmembers.set(program.name, variants.value)\n",
-				replacement: "\t\tmembers.set(program.name, { ...variants.value, prepared })\n",
+				original:
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => variantsMap(variants, keep))\n",
+				replacement:
+					"\t\t\t\tResult.map(prepared.value.compile(locks), (variants) => ({ ...variantsMap(variants, keep), prepared }))\n",
 				why: "A member keeps its prepared write past its compile, as a role's once-made variants kept each member's until the role compiled: at the role's second compile two prepared writes are alive, and once the login compiled the role holds one for each member, and the search fails."
 			},
 			{

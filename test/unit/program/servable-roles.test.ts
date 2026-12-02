@@ -18,8 +18,9 @@
  * Property, per case: every member's servable entry holds its servable write and nothing more, its front end's fields
  * the schema, written relations and codes alone; and the roles retain no prepared write: the prepared writes alive with
  * the servable roles held are those alive once they are released, each count V8's after a full collection (node:v8
- * queryObjects over write/program/compile.ts PreparedWrite), so the difference is the prepared writes only the roles
- * keep alive, their retained set, whatever else the worker holds. Two counts of one synchronous job, the roles released
+ * queryObjects over write/program/compile.ts PreparedWrite), each read in an isolate of the case's own
+ * (servable-roles.isolate.fixtures.ts), whose heap holds the compile and the case's roles alone, so the difference is
+ * the prepared writes only the roles keep alive, their retained set, whatever else the isolate holds. Two counts of one synchronous job, the roles released
  * between them by the frame that held them returning, so what another property left alive, or anything the worker
  * keeps beside the roles, is in both and cancels: the count is the roles' own, deterministic, where a count before the
  * compile against one after it read every holder in the worker and went red in a mixed run (REDS7, 187 properties,
@@ -30,38 +31,23 @@
  * Features: one program of a role, several.
  */
 
-import { queryObjects } from "node:v8"
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect, Record as Rec } from "effect"
-import { silentPhases } from "#compiler/core/phase.ts"
-import {
-	noneKept,
-	servableChanges,
-	type ServableEntry,
-	type ServableRole
-} from "#compiler/program/workload/change.ts"
-import { PreparedWrite } from "#compiler/write/program/compile.ts"
+import type { ServableEntry } from "#compiler/program/workload/change.ts"
 import type { ServableWrite } from "#compiler/write/program/served.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { rolesGen } from "#test/unit/program/prepared-once.fixtures.ts"
 import {
-	changeLoginOf,
-	entriesOf,
-	installationOf,
-	type Program,
-	rolesGen
-} from "#test/unit/program/prepared-once.fixtures.ts"
+	heldRoles,
+	servableRolesIsolate
+} from "#test/unit/program/servable-roles.isolate.fixtures.ts"
 
 type Situation = "one program of a role" | "several programs of a role"
 
 /** An object's own fields, by name in code point order. */
 const fieldsOf = (o: object): ReadonlyArray<string> => Rec.keys(o)
-
-/** The prepared writes alive, counted by V8 after a full collection. */
-const preparedAlive = (): number => queryObjects(PreparedWrite, { format: "count" })
 
 /**
  * The fields of a servable write (write/program/served.ts ServableWrite), named off a record of them as every slice's
@@ -102,68 +88,45 @@ const frontendFields = fieldsOf({
 	written: true
 } satisfies Record<keyof ServableWrite["frontend"], true>)
 
-/**
- * The servable roles of `drawn`'s login, compiled as generate compiles them (servableChanges), each whole role and the
- * login itself unreachable once this returns, by its program count.
- */
-const servableRoles = (
-	drawn: NonEmptyReadonlyArray<ReadonlyArray<Program>>
-): ReadonlyArray<ServableRole> => {
-	const login = changeLoginOf(drawn)
-	return [
-		...succeeded(
-			servableChanges(login, installationOf(login), silentPhases, noneKept),
-			"the login's compile"
-		).values()
-	]
-}
-
 /** A role's servable change members hold their writes' slices alone, and no prepared write. */
 export const aRolesServableChangeMembersHoldTheirWritesSlicesAloneAndNoPreparedWrite =
 	property.explore(rolesGen, {
-		needs: {},
+		needs: { isolate: servableRolesIsolate.need },
 		situations: ["one program of a role", "several programs of a role"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,
-		check: (_, c: Case<Situation>) => (drawn) =>
-			Effect.sync(() => {
-				/** The prepared writes alive with the servable roles held, counted in the frame that holds them, which returns
-				 * before the count with them released. */
-				const held = (): number => {
-					const roles = servableRoles(drawn)
-					for (const role of roles) {
-						c.note(role.members.size === 1 ? "one program of a role" : "several programs of a role")
-						for (const variants of role.members.values()) {
-							for (const entry of entriesOf(variants)) {
-								assertThat(
-									fieldsOf(entry),
-									setOf(servableEntryFields),
-									"the entry's fields, no prepared write"
-								)
-								assertThat(
-									fieldsOf(entry.compiled),
-									setOf(servableFields),
-									"the compiled write's servable fields alone"
-								)
-								assertThat(
-									fieldsOf(entry.compiled.frontend),
-									setOf(frontendFields),
-									"the front end's schema, written relations and codes alone"
-								)
-							}
-						}
+		check:
+			({ isolate }, c: Case<Situation>) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const held = yield* (yield* isolate).run(heldRoles, drawn)
+					for (const programs of held.programs) {
+						c.note(programs === 1 ? "one program of a role" : "several programs of a role")
 					}
-					const alive = preparedAlive()
-					assert.ok(roles.length > 0, "the roles are held while the prepared writes are counted")
-					return alive
-				}
-				const withRoles = held()
-				assert.equal(
-					withRoles,
-					preparedAlive(),
-					"no prepared write retained by the servable roles: as many alive with them held as once they are released"
-				)
-			}),
+					for (const entry of held.entries) {
+						assertThat(
+							entry.entry,
+							setOf(servableEntryFields),
+							"the entry's fields, no prepared write"
+						)
+						assertThat(
+							entry.compiled,
+							setOf(servableFields),
+							"the compiled write's servable fields alone"
+						)
+						assertThat(
+							entry.frontend,
+							setOf(frontendFields),
+							"the front end's schema, written relations and codes alone"
+						)
+					}
+					assert.ok(held.roles > 0, "the roles are held while the prepared writes are counted")
+					assert.equal(
+						held.withRoles,
+						held.released,
+						"no prepared write retained by the servable roles: as many alive with them held as once they are released"
+					)
+				}),
 		oracle: { kind: "specification", name: "a servable entry is its write's slice" },
 		kept: [],
 		kills: [

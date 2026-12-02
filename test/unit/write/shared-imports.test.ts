@@ -42,18 +42,18 @@
  *
  * And a compile's checks' session, which holds every closed import's record and every shared analysis of the compile, is
  * the compile's alone: once a write is compiled and held, the sessions alive are those alive before its compile, counted
- * by V8 after a full collection (node:v8 queryObjects over check/session.ts CheckSession). Oracle: specification. Kill:
+ * by V8 after a full collection (node:v8 queryObjects over check/session.ts CheckSession), in an isolate of the case's
+ * own (shared-imports.isolate.fixtures.ts), whose heap holds the compile and the case's write alone. Oracle:
+ * specification. Kill:
  * every session is held by a module.
  *
  * Features: one member and several; a chain of one level and of several; a float chain of two levels and of more.
  */
 
-import { queryObjects } from "node:v8"
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import { CheckSession } from "#compiler/check/session.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
@@ -72,6 +72,10 @@ import {
 	readersOf,
 	Shared
 } from "#test/support/unit/write/shared-imports.fixtures.ts"
+import {
+	sessionsOverCompile,
+	sharedImports
+} from "#test/unit/write/shared-imports.isolate.fixtures.ts"
 
 /** The scans of `relation` among `nodes`. */
 const scansOf = (nodes: ReadonlyArray<RelNode>, relation: string): number =>
@@ -305,21 +309,19 @@ export const aCompilesClosedImportRecordsTakeEachLevelsOwnNodesOnceHoweverDeepTh
 		]
 	})
 
-/** The checks' sessions alive, counted by V8 after a full collection. */
-const sessionsAlive = (): number => queryObjects(CheckSession, { format: "count" })
-
 /** A compiled write holds none of its checks' sessions, nor so the closed-import records and shared analyses they hold. */
 export const aCompiledWriteHoldsNoneOfItsChecksSessions = property.exhaust(finite(readersGen), {
-	needs: {},
+	needs: { isolate: sharedImports.need },
 	situations: ["one member", "several members"],
-	check: (_, k) => (members) =>
-		Effect.sync(() => {
-			k.note(members === 1 ? "one member" : "several members")
-			const before = sessionsAlive()
-			const frontend = compiled(Shared, readersOf(members))
-			assert.equal(sessionsAlive(), before, "the compiled write holds no session")
-			assert.ok(topoOrder(frontend.ir.dag).length > 0, "the write holds its DAG")
-		}),
+	check:
+		({ isolate }, k) =>
+		(members) =>
+			Effect.gen(function* () {
+				k.note(members === 1 ? "one member" : "several members")
+				const sessions = yield* (yield* isolate).run(sessionsOverCompile, members)
+				assert.equal(sessions.after, sessions.before, "the compiled write holds no session")
+				assert.ok(sessions.nodes > 0, "the write holds its DAG")
+			}),
 	oracle: { kind: "specification", name: "a compile's session is its own" },
 	box: "1, 2, 4 and 8 inserts, each reading one field of one call of eight rows arguments, each an import of one bound query",
 	kept: [],

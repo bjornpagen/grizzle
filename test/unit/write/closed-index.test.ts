@@ -10,61 +10,25 @@
  *
  * Property, per case: each closed relation's index, read through the base's table and through each role's, twice, is
  * one value; and the TupleMaps alive, counted by V8 after a full collection, with every front end held are those alive
- * with the first alone held (ir TupleMap: an index holds two). Oracle: specification, an index is a function of its
- * rows. Kills: the table built of fresh rows each time it is read; the index made at each read.
+ * with the first alone held (ir TupleMap: an index holds two), read in an isolate of the case's own
+ * (closed-index.isolate.fixtures.ts), whose heap holds the front end's compile and the case's front ends alone.
+ * Oracle: specification, an index is a function of its rows. Kills: the table built of fresh rows each time it is
+ * read; the index made at each read.
  *
  * Features: one front end, several front ends, a role over the base.
  */
 
-import { queryObjects } from "node:v8"
-import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
-import { type CheckedSchema, checkedRoleOver, closedTableOf } from "#compiler/analysis/schema.ts"
-import type { ChangeSetDesc } from "#compiler/ir/desc.ts"
-import { parseSchemaInput } from "#compiler/program/input.ts"
-import { closedIndexOf } from "#compiler/runtime/write/fill.ts"
-import { ownRole } from "#compiler/schema/own.ts"
 import {
-	compileChangeSet,
-	type FrontendOptions,
-	type WriteFrontend
-} from "#compiler/write/frontend/compile.ts"
-import { succeeded } from "#test/support/assert.ts"
-import { frontendOptions } from "#test/support/compile.ts"
-import { Plans, plansWorlds, Work } from "#test/support/fixtures/api/work.ts"
-import { checking } from "#test/support/policy.ts"
-import { descOf, switchToManual } from "#test/support/unit/write/changeset/fixtures.ts"
+	closedIndex,
+	indexedOnce,
+	type Shape
+} from "#test/unit/write/closed-index.isolate.fixtures.ts"
 
 type Feature = "one front end" | "several front ends" | "a role over the base"
-
-type Shape = "Work" | "Plans"
-
-/** The TupleMaps alive, counted by V8 after a full collection. */
-const tupleMapsAlive = (): number => queryObjects(TupleMap, { format: "count" })
-
-/** The roles a case reads over its base: Plans' reader, none of Work's. */
-const rolesOver = (shape: Shape, base: CheckedSchema): ReadonlyArray<CheckedSchema> => {
-	if (shape === "Work") {
-		return []
-	}
-	const input = succeeded(parseSchemaInput(plansWorlds(Plans).reader), "the reader parses")
-	if (input.kind !== "role") {
-		throw new Error("the reader is a role")
-	}
-	const role = succeeded(ownRole(input.desc), "the reader owns")
-	return [succeeded(checkedRoleOver(role, base), "the reader checks over the base")]
-}
-
-/** A write over Work compiled `count` times over one checked schema, its front ends held. */
-const frontendsOver =
-	(checked: CheckedSchema, options: FrontendOptions, desc: ChangeSetDesc) =>
-	(count: number): ReadonlyArray<WriteFrontend> =>
-		Array.from({ length: count }, () =>
-			succeeded(compileChangeSet(checked, desc, options), "the write's front end")
-		)
 
 /** A closed relation's index is made once for its rows, whatever reads them: every front end's and role's is one. */
 export const aClosedRelationsIndexIsMadeOnceForItsRowsEveryFrontEndAndRoleOverItsSchemaReadsTheSameOne =
@@ -74,40 +38,29 @@ export const aClosedRelationsIndexIsMadeOnceForItsRowsEveryFrontEndAndRoleOverIt
 			frontends: source.draw(element<1 | 8>([1, 8]))
 		})),
 		{
-			needs: {},
+			needs: { isolate: closedIndex.need },
 			situations: ["one front end", "several front ends", "a role over the base"],
 			check:
-				(_, k: Case<Feature>) =>
+				({ isolate }, k: Case<Feature>) =>
 				({ shape, frontends }) =>
-					Effect.sync(() => {
-						const base = checking(shape === "Work" ? Work : Plans)
-						const roles = rolesOver(shape, base)
-						if (roles.length > 0) {
+					Effect.gen(function* () {
+						const indexed = yield* (yield* isolate).run(indexedOnce, { shape, frontends })
+						if (indexed.roles > 0) {
 							k.note("a role over the base")
 						}
-						const first = closedIndexOf(closedTableOf(base))
-						assert.ok(first.size > 0, `${shape}: closed relations`)
-						for (const schema of [base, ...roles]) {
-							const again = closedIndexOf(closedTableOf(schema))
-							for (const [name, index] of first) {
-								assert.ok(again.get(name) === index, `${shape}: ${name} indexed once`)
-							}
-						}
-						k.note(frontends === 1 ? "one front end" : "several front ends")
-						const compiled = frontendsOver(
-							checking(Work),
-							frontendOptions(Work),
-							descOf(switchToManual())
+						assert.ok(indexed.closed > 0, `${shape}: closed relations`)
+						assert.deepEqual(
+							indexed.indexedAgain,
+							[],
+							`${shape}: each closed relation indexed once`
 						)
-						const one = compiled(1)
-						const alone = tupleMapsAlive()
-						const held = compiled(frontends)
+						k.note(frontends === 1 ? "one front end" : "several front ends")
 						assert.equal(
-							tupleMapsAlive() - alone,
+							indexed.extra,
 							0,
 							`${frontends} front end(s) held beside the first hold no index of their own`
 						)
-						assert.ok(one.length + held.length > frontends, "the front ends are held while counted")
+						assert.ok(indexed.held > frontends, "the front ends are held while counted")
 					}),
 			oracle: {
 				kind: "specification",
