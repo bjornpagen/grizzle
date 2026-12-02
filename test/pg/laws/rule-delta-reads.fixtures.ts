@@ -258,10 +258,13 @@ export const runWrites = (
 			pgCluster.owner,
 			"delta reads statistics reset"
 		)
-		yield* superuser.query(
-			"SELECT public.pg_stat_statements_reset(0, d.oid, 0) FROM pg_catalog.pg_database AS d WHERE d.datname = $1::text",
-			[substrate.database]
+		const reset = Effect.asVoid(
+			superuser.query(
+				"SELECT public.pg_stat_statements_reset(0, d.oid, 0) FROM pg_catalog.pg_database AS d WHERE d.datname = $1::text",
+				[substrate.database]
+			)
 		)
+		yield* Effect.acquireRelease(reset, () => Effect.orDie(reset))
 		const evictions = yield* deallocs(statistics)
 		yield* session.begin
 		if (Arr.isReadonlyArrayNonEmpty(values)) {
