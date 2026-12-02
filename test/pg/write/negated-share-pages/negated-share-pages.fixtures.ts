@@ -15,7 +15,7 @@ import {
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, relation, schema } from "#compiler/public/schema.ts"
+import { derived, relation, schema, unit } from "#compiler/public/schema.ts"
 
 const application = { child: int8, at: int8, op: int4 } as const
 
@@ -31,10 +31,17 @@ const Feedback = relation("Feedback", record, ["child", "at", "op"])
  * The box's schema, qti-pie's ledger's applications as its evaluator's write reads them: each demand of an operator's
  * application of an attempt, the attempts processed, an evaluation's two records of an application, and the pending
  * applications (qti-pie's PendingApplication), demanded, the attempt not processed, no evaluation, in the level above,
- * named as an installation allocates a level's name (`<name>_1`, test/support/installed.ts renamed).
+ * named as an installation allocates a level's name (`<name>_1`, test/support/installed.ts renamed). Every relation is
+ * keyed by its child first, the unit Learner, as qti-pie's ledger's are: the evaluator reads each application's
+ * demands, processing and evaluations at its child, which only the child's unit holds against another call's write of
+ * them under READ COMMITTED.
  */
 const build = (name: string) => {
-	const stored = schema(name, [Demand, Processed, Evaluation, Feedback], [])
+	const stored = schema(
+		name,
+		[Demand, Processed, Evaluation, Feedback],
+		[unit("Learner", { child: int8 })]
+	)
 	const Pending = derived(
 		"Pending",
 		query(stored).rule((r) => {
