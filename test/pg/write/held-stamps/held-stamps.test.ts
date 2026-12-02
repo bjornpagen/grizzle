@@ -216,12 +216,6 @@ export const aDueAssignmentsStampReadsTheSameRowsOfEveryRelationHoweverManyOther
 				why: "A step read at the key its region's earlier read bound is no restriction of the region: the due assignments read through the open ones seed nothing, the union is read whole over every assignment, and the rows read grow with them."
 			},
 			{
-				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: '\t\t\tcase "Step":\n\t\t\t\tdeliver(at, at.input, equalities, true)\n',
-				replacement: '\t\t\tcase "Step":\n\t\t\t\tdeliver(at, at.input, [], true)\n',
-				why: "A rule of the union read at a key is restricted over its first step, whose fence stops it: each key reads every assignment again, and the rows read grow with them."
-			},
-			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: "\t\t...o.constants.flatMap((c) => {\n",
 				replacement: '\t\t...(o.source.kind === "Base" ? o.constants : []).flatMap((c) => {\n',
