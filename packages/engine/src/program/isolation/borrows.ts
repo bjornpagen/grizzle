@@ -284,10 +284,11 @@ export const groupedWrites = (
  * Every login's change members compiled by `compile` over the installation of `writes` (installedBorrows), then, where
  * their reads read a group nothing else holds (MemberBorrows `groups`), over the installation of `writes` so regrouped
  * (groupedWrites), whose served writes of each such relation borrow the referenced row's unit at the group: each
- * member that reads such a group, or writes a relation the regrouping groups, compiled again, every other kept as it
- * first compiled, its proof one the regrouping leaves as it was (`kept`); and the writes the compile is proved over.
- * Every member's groups are its facts' alone, whatever the installation's, so one regrouping is the fixpoint: a member
- * compiles at most twice, and only one the groups name.
+ * member that reads such a group, writes a relation the regrouping groups, or reads an immutable fact of one
+ * (MemberBorrows `facts`), which the group's lock may now hold where the gate judged it, compiled again, every other
+ * kept as it first compiled, its proof one the regrouping leaves as it was (`kept`); and the writes the compile is
+ * proved over. Every member's groups are its facts' alone, whatever the installation's, so one regrouping is the
+ * fixpoint: a member compiles at most twice, and only one the groups name.
  */
 export const regroupedChanges = <
 	E extends { readonly compiled: { readonly locks: LockProof } },
@@ -332,7 +333,8 @@ export const regroupedChanges = <
 			variantsEntries(variants).some(
 				(e) =>
 					isNonEmpty(e.compiled.locks.groups) ||
-					e.compiled.locks.written.some((r) => grouped.has(r))
+					e.compiled.locks.written.some((r) => grouped.has(r)) ||
+					e.compiled.locks.facts.some((r) => grouped.has(r))
 			)
 		return Result.map(
 			compile(installation(regrouped), (login, role, program) => {

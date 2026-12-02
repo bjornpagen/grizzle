@@ -321,8 +321,12 @@ export interface LockProof extends SweepFacts {
 	/** The groups its reads read that nothing else holds (analysis/isolation/borrows.ts MemberBorrows `groups`), which the
 	 * installation's served writes borrow at (program/isolation/borrows.ts groupedWrites). */
 	readonly groups: ReadonlyArray<GroupRead>
+	/** Every relation whose immutable facts its reads read outside every unit (analysis/isolation/borrows.ts
+	 * MemberBorrows `facts`), each once in code point order: what a regrouping of the installation recompiles it for
+	 * besides its groups and `written` (program/isolation/borrows.ts regroupedChanges). */
+	readonly facts: ReadonlyArray<string>
 	/** Every relation its flight writes, by name, each once in code point order: what a regrouping of the installation
-	 * recompiles it for (program/workload/change.ts regrouped). */
+	 * recompiles it for (program/isolation/borrows.ts regroupedChanges). */
 	readonly written: ReadonlyArray<string>
 }
 
@@ -1192,6 +1196,7 @@ const optimizedArtifact = (
 		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
 		faults: Object.freeze(proofs.flatMap((p) => p.faults)),
 		groups: Object.freeze(proofs.flatMap((p) => p.groups)),
+		facts: Object.freeze([...new Set(proofs.flatMap((p) => p.facts))].toSorted(compareStrings)),
 		sweeps: Object.freeze(proofs.flatMap((p) => p.sweeps)),
 		founds: Object.freeze([...new Set(proofs.flatMap((p) => p.founds))].toSorted(compareStrings)),
 		reads: Object.freeze([...new Set(proofs.flatMap((p) => p.reads))].toSorted(compareStrings)),

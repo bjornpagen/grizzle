@@ -557,6 +557,13 @@ export interface MemberBorrows extends Omit<SweepFacts, "written"> {
 	 * (program/isolation/borrows.ts groupedWrites). Each once, in the order the reads are placed.
 	 */
 	readonly groups: ReadonlyArray<GroupRead>
+	/**
+	 * Each relation whose immutable facts its reads read outside every unit (immutableFact), each once in code point
+	 * order: where a group's lock holds such a fact the call borrows it there (groupPlaces), and where none does the gate
+	 * judges it (gateFaults), so a regrouping that groups the relation anew may hold it, and the member is compiled again
+	 * over it (program/isolation/borrows.ts regroupedChanges).
+	 */
+	readonly facts: ReadonlyArray<string>
 }
 
 /** Each relation of `names` once, in code point order. */
@@ -1823,7 +1830,7 @@ const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes
  */
 export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): MemberBorrows => {
 	if (!member.statements.some(decides)) {
-		return { borrows: [], faults: [], groups: [], ...sweepFactsOf(member, at, []) }
+		return { borrows: [], faults: [], groups: [], facts: [], ...sweepFactsOf(member, at, []) }
 	}
 	const view = sealView(at)
 	const reach = reachOf(member)
@@ -2092,6 +2099,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	const groups = new Map<string, GroupRead>()
 	/** The immutable facts the member reads that a group's lock holds, which the gate does not judge. */
 	const heldFacts = new Set<PlacedRead>()
+	/** The relations of the immutable facts it reads outside every unit (MemberBorrows `facts`). */
+	const facts = new Set<string>()
 	/**
 	 * An arbitration of a family member outside every unit, by an insert of its statement held under the owner's unit at
 	 * the group its row states (writeSites): an occupant it meets at that group is the call's to change alone, and one at
@@ -2254,6 +2263,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		 * every write of its rows there borrows exclusively since another read needs it (groupPlaces), the call borrows the
 		 * lock shared there and the fact is held: no row of it appears there while the call runs. */
 		if (immutableFact(p)) {
+			if (!p.read.own) {
+				facts.add(p.read.relation)
+			}
 			const held = p.read.own ? undefined : ownerHeld(p, groupPlaces(at, p.read.relation))
 			if (held !== undefined) {
 				for (const site of held.sites) {
@@ -2416,6 +2428,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		borrows,
 		faults: distinctFaults(faults),
 		groups: [...groups.values()],
+		facts: relationSet(facts),
 		...sweepFactsOf(member, at, sweeps)
 	}
 }
