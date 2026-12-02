@@ -209,8 +209,16 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 					"test/pg/laws/rule-aggregate.test.ts#aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroupsStandBesideThem:-:0.0.1.1.1.1.1.0.1.0.0.0.1.0.0"
 				),
 				reason:
-					"a count grouped by item over Attempt's rows whose item is not adaptive, read by both arms of a plain union beside 200 groups and then 800, its body computed once for each touched item beside it (share/keyed.ts carried, a LATERAL aggregate PostgreSQL never pulls up): with the body beside the key set unfenced, PostgreSQL joined them by a Materialize of every Attempt row under a join filter, 405 rows read, then 1,605 (DECIDE4's compute-once at 8f997ec92)",
+					"a count grouped by item over Attempt's rows whose item is not adaptive, read by both arms of a plain union, open, under a key at the item alone, Read's whole heading: kept for DECIDE4's compute-once at 8f997ec92 (its body computed once for each touched item, share/keyed.ts carried, a LATERAL aggregate PostgreSQL never pulls up, where with the body beside the key set unfenced PostgreSQL had joined them by a Materialize of every Attempt row under a join filter, 405 rows read, then 1,605), then refused while its key read the aggregate across the learner's unit; since 4b248d7e8b a key over a derived relation's whole heading is no law, so it installs and its judge holds no statement, where the model still took the key for a law and asserted the refusal (RED-D1 at 86ca8108). Its measured case is kept whole at :-:2",
 				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroupsStandBesideThem:-:2"
+				),
+				reason:
+					"DECIDE4's compute-once case of the token above, its key a law again (keptLocality's second value): a count grouped by item over Attempt's rows whose item is not adaptive, read by both arms of a plain union, closed, under a key at the item over Read's item and fold beside 200 groups and then 800: installed and measured, each judged statement doing the same work at both (RED-D1's replay at 976ee9887)",
+				since: "2026-12-02"
 			},
 			{
 				token: ReplayToken(

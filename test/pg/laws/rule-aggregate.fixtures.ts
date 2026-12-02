@@ -105,6 +105,17 @@ interface Shape {
 	readonly laws: Arr.NonEmptyReadonlyArray<LawSpec>
 }
 
+/** Read's heading: the group columns, and the fold where Read keeps it. */
+const headingOf = (shape: Shape): ReadonlyArray<HeadColumn> =>
+	shape.keepsFold ? [...shape.groups, "folded"] : shape.groups
+
+/**
+ * Whether `law` is a law of Read: every one but a key whose terms name Read's whole heading, which states only that
+ * Read's facts are a set, as every relation's are, so nothing judges it (schema/own.ts OwnedKeyLaw `heading`).
+ */
+const isLaw = (shape: Shape, law: LawSpec): boolean =>
+	law.kind !== "key" || !Arr.every(headingOf(shape), (c) => Arr.contains(law.terms, c))
+
 /** A stored value: an integer (a fold's value too, held as a number by the model) or a flag. */
 type Value = number | boolean
 
@@ -335,9 +346,7 @@ const builtOf = (shape: Shape, name: string): Built => {
 			folded
 		})
 	}
-	const heading: ReadonlyArray<HeadColumn> = shape.keepsFold
-		? [...shape.groups, "folded"]
-		: shape.groups
+	const heading = headingOf(shape)
 	/** Read's second rule over `over`: Extra's facts, the adaptive items' negated where drawn. */
 	const extraRule = (r: RuleValue): FinishedValue => {
 		const Extra = relation("Extra")
@@ -1276,8 +1285,9 @@ const unitsOf = (shape: Shape): ReadonlyArray<GroupColumn> =>
  * Why a shape's laws read its aggregate across its units, where its relations are open, each in the unit its key leads
  * with (support/open.ts opened): its groups leave a unit field free, Attempt's child first, else Topic's item where the
  * body joins Topic, the remedy to group within the unit; or its groups hold every unit and a key's terms leave one free,
- * the remedy to bind it in the law; none where every law binds every unit the body matches, or the relations are
- * closed, in no declared unit. A law over such an aggregate is refused when its schema compiles
+ * the remedy to bind it in the law; none where every law binds every unit the body matches, where the relations are
+ * closed, in no declared unit, or where no law reads the aggregate, its one key over Read's whole heading no law
+ * (`isLaw`). A law over such an aggregate is refused when its schema compiles
  * (analysis/theory/query.ts refuseAggregatesAcrossUnits): a probe at its binding would fold again every row of every
  * group there across the units.
  */
@@ -1287,7 +1297,7 @@ interface AcrossUnits {
 }
 
 const acrossUnitsOf = (shape: Shape): Option.Option<AcrossUnits> => {
-	if (!shape.mutable) {
+	if (!shape.mutable || !Arr.some(shape.laws, (law) => isLaw(shape, law))) {
 		return Option.none()
 	}
 	const units = unitsOf(shape)
@@ -1509,10 +1519,13 @@ export const localityGen: Gen<LocalityCase> = (s) => ({
 })
 
 /**
- * The kept locality case (gen.ts recorded): a count grouped by n and the topic Topic joins in, read directly under a
+ * The kept locality cases (gen.ts recorded): a count grouped by n and the topic Topic joins in, read directly under a
  * check, beside 200 groups and then 800, where PostgreSQL ordered the fold's join of Attempt and Topic one way at the
  * first count and the other at the second (14 rows, then 15: LOCALITY's and AGGRULE's runs at 95abc7176 with the
- * probes picked through their readers), while its body was read as written.
+ * probes picked through their readers), while its body was read as written; and a count grouped by item over the
+ * attempts whose item is not adaptive, read by both arms of a plain union, closed, under a key at the item over Read's
+ * item and fold, beside 200 groups and then 800: DECIDE4's compute-once case (rule-aggregate.test.ts), whose key at
+ * the item alone, Read's whole heading, is no law since 4b248d7e8b.
  */
 export const keptLocality: Arr.NonEmptyReadonlyArray<LocalityCase> = [
 	{
@@ -1526,6 +1539,22 @@ export const keptLocality: Arr.NonEmptyReadonlyArray<LocalityCase> = [
 			keepsFold: true,
 			union: "none",
 			laws: [{ kind: "check", bound: 9 }],
+			mutable: false
+		},
+		before: 200,
+		more: 600
+	},
+	{
+		shape: {
+			groups: ["item"],
+			fold: "count",
+			join: false,
+			negation: "body",
+			reading: "matched",
+			aggregate: "query",
+			keepsFold: true,
+			union: "plain",
+			laws: [{ kind: "key", terms: ["item"] }],
 			mutable: false
 		},
 		before: 200,
@@ -1652,8 +1681,17 @@ const touchedWork = (shape: Shape, installed: Installed, built: Built, session: 
  */
 const backgroundGroups = 2048
 
-/** What a locality case reaches: its touched group's work measured, or its schema refused (`refusedAcrossUnits`). */
-export type LocalityFeature = "measured" | typeof refusedAcrossUnits
+/**
+ * What a locality case notes where none of its laws is a law (`isLaw`): installed, its judge holding no statement.
+ */
+export const unjudged =
+	"installed and judged by nothing: its one key over Read's whole heading is no law"
+
+/**
+ * What a locality case reaches: its touched group's work measured, its schema refused (`refusedAcrossUnits`), or
+ * nothing to judge (`unjudged`).
+ */
+export type LocalityFeature = "measured" | typeof refusedAcrossUnits | typeof unjudged
 
 /**
  * One locality case: a shape whose laws read its groups across its units refused when its schema compiles
@@ -1663,6 +1701,7 @@ export type LocalityFeature = "measured" | typeof refusedAcrossUnits
  * and the touch's work measured again, each judged statement under its routine's own advice. Each one's work is the same
  * both times: a stored relation's upkeep at the touched group's unit, and a probe of the groups a
  * write touched, read those groups alone, however many groups stand beside them, each in a learner's unit of its own.
+ * A shape none of whose laws is a law (`isLaw`) is judged by nothing: its judge holds no statement.
  */
 export const runLocality = (d: LocalityCase, note: Case<LocalityFeature>["note"]) =>
 	Effect.gen(function* () {
@@ -1679,6 +1718,15 @@ export const runLocality = (d: LocalityCase, note: Case<LocalityFeature>["note"]
 			return
 		}
 		const done = installed.value
+		if (!Arr.some(shape.laws, (law) => isLaw(shape, law))) {
+			assert.deepEqual(
+				judgeStatementsOf(done.installation),
+				[],
+				`${Formatter.format(d)}: its one key, over Read's whole heading, is no law, so the judge holds no statement`
+			)
+			note(unjudged)
+			return
+		}
 		const built = builtOf(shape, done.schema)
 		const substrate = yield* Substrate
 		const session = yield* substrate.session({
