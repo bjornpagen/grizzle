@@ -519,7 +519,8 @@ export const evaluateRules = (
 /**
  * Why a rule set is no query grizzle builds: a source or field the base does not declare, a head or comparison variable
  * no positive match binds, a variable or term met in fields of two domains, a literal outside its field's domain, an
- * order comparison of ranges (ranges have no order), or rules whose heads name different fields.
+ * order comparison of ranges (ranges have no order), a negation a positive match implies (impliedNegation), a
+ * comparison of a term with itself (selfComparison), or rules whose heads name different fields.
  */
 export type RuleFault =
 	| { readonly kind: "unknown-source"; readonly source: Source }
@@ -534,6 +535,7 @@ export type RuleFault =
 	| { readonly kind: "range-order"; readonly op: ComparisonOp }
 	| { readonly kind: "heads-differ" }
 	| { readonly kind: "vacuous-arm"; readonly source: Source }
+	| { readonly kind: "self-comparison"; readonly term: Term }
 
 /**
  * The type a domain's column has: a variable's columns share one, as grizzle requires. An integer of one width is one
@@ -694,6 +696,18 @@ export const impliedNegation = (
 	)
 }
 
+/**
+ * Whether a comparison compares one term with itself, which its domain decides on every row, so grizzle refuses it
+ * (core/causes.ts Malformation selfComparison): one variable, one literal value, one roster member, or one context
+ * field, which a rule reads as one variable of its context's match.
+ */
+export const selfComparison = (c: Comparison): boolean =>
+	c.left.kind === "context"
+		? c.right.kind === "context" &&
+			c.left.context === c.right.context &&
+			c.left.field === c.right.field
+		: sameTerm(c.left, c.right)
+
 /** The variables a term reads. */
 const termVariables = (term: Term): ReadonlyArray<string> =>
 	term.kind === "var" ? [term.name] : []
@@ -731,10 +745,14 @@ const oneRuleFaults = (base: BaseSpec, rule: Rule): ReadonlyArray<RuleFault> => 
 	const vacuous = Arr.flatMap(rule.negations, (n): ReadonlyArray<RuleFault> =>
 		impliedNegation(rule.matches, n) ? [{ kind: "vacuous-arm", source: n[0].source }] : []
 	)
+	const selfCompared = Arr.flatMap(rule.comparisons, (c): ReadonlyArray<RuleFault> =>
+		selfComparison(c) ? [{ kind: "self-comparison", term: c.left }] : []
+	)
 	return [
 		...occurrenceFaults(base, typing, rule.matches),
 		...negated,
 		...vacuous,
+		...selfCompared,
 		...compared,
 		...Arr.flatMap(Rec.values(rule.head), (term) => termFaults(base, typing, term, undefined)),
 		...Arr.map([...new Set(unbound)], (variable): RuleFault => ({

@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { AllenRelation } from "#compiler/core/allen.ts"
 import type { EntryRole } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 
@@ -1193,7 +1194,10 @@ const literalOutsideText = (outside: LiteralOutside): string => {
  * - `fold`: a fold's fields that are not its monoid's (FoldRule);
  * - `vacuousArm`: a rule arm that matches `relation` (its match at `match`) and negates it (its where's conjunct at
  *   `negation`), every negated field of `fields` bound to the term the match binds it to, the same variable or a literal
- *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous).
+ *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous);
+ * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row
+ *   where the term is a value; `unheld`, the closed relations whose payload the term reads where it may be NULL, a C.at
+ *   at a key no fact holds, none where it is a value on every row (check/checker.ts RuleCheck #selfCompared).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }
@@ -1222,6 +1226,70 @@ export type Malformation =
 			readonly negation: number
 			readonly fields: ReadonlyArray<string>
 	  }
+	| {
+			readonly kind: "selfComparison"
+			readonly term: string
+			readonly comparison: SelfComparison
+			readonly unheld: ReadonlyArray<string>
+	  }
+
+/**
+ * A comparison of a term with itself (Malformation selfComparison), each with what its type decides of it:
+ * - `compare`: an eq, ne, lt, le, gt or ge, `op`, of the term with itself, which `holds` of every value or of none, every
+ *   value equal to itself;
+ * - `between`: a between whose argument is its `low` bound, its `high` bound or `both`, each of which the argument lies
+ *   at, so the between states the other bound alone, or holds of every value;
+ * - `allen`: an r.allen of a range with itself under the mask of `relations`, which `holds` of every row where they hold
+ *   equals and of none where they do not, since a nonempty range relates to itself as equals alone.
+ */
+export type SelfComparison =
+	| {
+			readonly kind: "compare"
+			readonly op: "eq" | "ne" | "lt" | "le" | "gt" | "ge"
+			readonly holds: boolean
+	  }
+	| { readonly kind: "between"; readonly bound: "low" | "high" | "both" }
+	| {
+			readonly kind: "allen"
+			readonly relations: ReadonlyArray<AllenRelation>
+			readonly holds: boolean
+	  }
+
+/**
+ * A self-comparison's sentence (Malformation selfComparison), at `term` which reads the payload of each closed relation
+ * of `unheld` where it may be NULL. Such a term is NULL at a key no fact holds, and a comparison NULL there and true of
+ * every value states that the key is held, which C.has(k…) states, grizzle's one test that a key is held; one false of
+ * every value holds of no row either way.
+ */
+const selfComparisonText = (
+	term: string,
+	c: SelfComparison,
+	unheld: ReadonlyArray<string>
+): string => {
+	const remedy = `compare ${term} with another term, or delete the comparison`
+	/** What a comparison true of every value of `term`, or false of every one, states of a row. */
+	const decided = (holds: boolean): string => {
+		const value = holds ? "true" : "false"
+		if (unheld.length === 0) {
+			return `${value} of every row: ${remedy}`
+		}
+		const read = `${value} of every row where ${term} is a value and NULL where it is NULL, at a key no fact of ${unheld.join(" or ")} holds (${unheld.map((r) => `${r}.at`).join(", ")})`
+		const held = unheld.map((r) => `${r}.has(k…)`).join(" and ")
+		return holds
+			? `${read}, so it states that the key is held: state ${held}, grizzle's one test that a key is held, or ${remedy}`
+			: `${read}, so it holds of no row: ${remedy}`
+	}
+	switch (c.kind) {
+		case "compare":
+			return `a comparison of two terms; ${c.op} compares ${term} with itself, each value equal to itself, so it is ${decided(c.holds)}`
+		case "between":
+			return c.bound === "both"
+				? `a between of a term and two other bounds; ${term} is its own low and high bound, which it lies at, so it is ${decided(true)}`
+				: `a between of a term and two other bounds; ${term} is its own ${c.bound} bound, which it lies at, so the between states its ${c.bound === "low" ? "high" : "low"} bound alone: state that bound alone, or ${remedy}`
+		case "allen":
+			return `an r.allen of two ranges; it relates ${term} to itself under ${c.relations.join(" | ")}, and a nonempty range relates to itself as equals alone, so it is ${decided(c.holds)}`
+	}
+}
 
 /** A malformation's sentence. */
 export const malformationText = (m: Malformation): string => {
@@ -1240,6 +1308,8 @@ export const malformationText = (m: Malformation): string => {
 			const fields = m.fields.length === 0 ? "no field" : m.fields.join(", ")
 			return `a rule arm that negates a fact it matches: match ${m.match} reads ${m.relation} and where ${m.negation} negates ${m.relation} at the terms the match binds (${fields}), so every row the match reads is a fact the negation refuses and the arm holds none; delete the arm, or bind a negated field to a term the match does not bind it to`
 		}
+		case "selfComparison":
+			return selfComparisonText(m.term, m.comparison, m.unheld)
 	}
 }
 

@@ -1422,7 +1422,7 @@ const drawRule = (d: Drawing, prefix: "h" | "g", rowsName: string, search: boole
 		d.fault === "refiningBinding" ? Arr.append(stranger, misboundMatch(d, stranger)) : stranger
 	const rule: RuleSpec = {
 		matches: misboundMatches,
-		filters: Arr.filter(filters, (p) => !impliedNegation(p, misboundMatches)),
+		filters: Arr.filter(filters, (p) => !impliedNegation(p, misboundMatches) && !selfAllen(p)),
 		flagged,
 		head,
 		rows: further.rows,
@@ -1645,7 +1645,10 @@ const maskOf = (d: Drawing): Mask => {
 	}
 }
 
-/** An Allen predicate relating a variable to itself, which allenTerm plants over a drawn variable of any kind. */
+/**
+ * An Allen predicate relating a variable to itself, which allenTerm plants over a drawn variable of any kind: over one
+ * of no range it is the refusal of its term, and over a range a self-comparison a rule drops (selfAllen).
+ */
 const allenOver = (v: Var): Pred => ({
 	kind: "allen",
 	left: varTerm(v),
@@ -2192,6 +2195,19 @@ const impliedNegation = (p: Pred, matches: ReadonlyArray<Match>): boolean => {
 			Arr.some(m.bindings, ([f, t]) => f === p.field && t.kind === "var" && sameVar(t.v, negated))
 	)
 }
+
+/**
+ * Whether `p` relates a range variable to itself by r.allen, a self-comparison its mask decides on every row, which the
+ * checker refuses (core/causes.ts Malformation selfComparison; test/unit/check/self-comparisons.test.ts holds the
+ * refusal). A rule draws its picks and drops it, so a case's draws stay its own; an r.allen of a variable of no range is
+ * allenTerm's, refused by its term first.
+ */
+const selfAllen = (p: Pred): boolean =>
+	p.kind === "allen" &&
+	p.left.kind === "var" &&
+	p.right.kind === "var" &&
+	sameVar(p.left.v, p.right.v) &&
+	isRange(p.left.v.field.kind)
 
 /** Whether a rule equates two variables of two kinds of one base carrier (carrierOf), Cents and natural. */
 const refiningEquality = (arm: RuleSpec): boolean =>

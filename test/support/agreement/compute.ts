@@ -867,14 +867,24 @@ class Drawing {
 	 * none of it: the features it reached and the parameters it named are the case's as they were before it.
 	 */
 	unkept<A>(draw: () => A): A {
+		return this.keptWhere(draw, () => false)
+	}
+
+	/**
+	 * `draw`'s value, drawn as ever, so no tape moves, the case keeping the features it reached and the parameters it
+	 * named exactly where `kept` holds of the value, and none of them where it does not (unkept).
+	 */
+	keptWhere<A>(draw: () => A, kept: (value: A) => boolean): A {
 		const reached = new Set(this.reached)
 		const params = this.#params
 		const value = draw()
-		this.reached.clear()
-		for (const feature of reached) {
-			this.reached.add(feature)
+		if (!kept(value)) {
+			this.reached.clear()
+			for (const feature of reached) {
+				this.reached.add(feature)
+			}
+			this.#params = params
 		}
-		this.#params = params
 		return value
 	}
 }
@@ -1064,6 +1074,75 @@ const otherOperandOf = (
 	return { operand: drawnOpposite(d, field, depth), field }
 }
 
+/**
+ * An operand a comparison reads opposite `first` (besideOperand), drawn as ever, so no tape moves; where the engine may
+ * read it and `first` as one term (oneOperand), a comparison it refuses as one the term's type decides, which no type
+ * states, a new parameter of the field it was drawn over instead, the case keeping none of the draw (Drawing keptWhere).
+ */
+const comparedOperand = (d: Drawing, first: Operand, depth: number): Operand => {
+	if (first.kind === "literal") {
+		return besideOperand(d, first, depth)
+	}
+	const { operand, field } = d.keptWhere(
+		() => otherOperandOf(d, first, depth),
+		(drawn) => !oneOperand(first, drawn.operand)
+	)
+	return oneOperand(first, operand) ? d.param(field) : operand
+}
+
+/** Whether an operand is a constant: a JavaScript value, a typed literal or a type's lexical form. */
+const constant = (o: Operand): boolean =>
+	o.kind === "literal" || o.kind === "typed" || o.kind === "lexical"
+
+/**
+ * Whether the engine may read `a` and `b` as one term, every row giving both one value (check/checker.ts oneTerm),
+ * whose comparison it refuses as one the term's type decides (Malformation selfComparison): the same field, parameter
+ * or heading column, any two constants, whose literals may be one text once typed alike, a branch's guarded subject
+ * beside any operand, and one operation, cast or endpoint over operands one pairwise, or two conditionals. It holds of
+ * every pair the engine reads as one term and of a few it does not, which are drawn otherwise all the same.
+ */
+const oneOperand = (a: Operand, b: Operand): boolean => {
+	if (b.kind === "guarded") {
+		return true
+	}
+	switch (a.kind) {
+		case "guarded":
+			return true
+		case "field":
+			return b.kind === "field" && a.field === b.field
+		case "param":
+			return b.kind === "param" && a.name === b.name
+		case "literal":
+		case "typed":
+		case "lexical":
+			return constant(b)
+		case "heading":
+			return b.kind === "heading" && a.column === b.column
+		case "term":
+			return b.kind === "term" && oneTermSpec(a.term, b.term)
+	}
+}
+
+/** Whether the engine may read two terms as one (oneOperand): one operation, cast or endpoint, or two conditionals. */
+const oneTermSpec = (a: TermSpec, b: TermSpec): boolean => {
+	switch (a.kind) {
+		case "apply":
+			return (
+				b.kind === "apply" &&
+				a.fn === b.fn &&
+				a.args.length === b.args.length &&
+				Arr.every(Arr.zip(a.args, b.args), ([x, y]) => oneOperand(x, y))
+			)
+		case "cast":
+			return b.kind === "cast" && a.to === b.to && oneOperand(a.x, b.x)
+		case "endpoint":
+			return b.kind === "endpoint" && a.fn === b.fn && oneOperand(a.s, b.s)
+		case "cond":
+		case "when":
+			return b.kind === a.kind
+	}
+}
+
 /** An operand of one of the kinds drawn opposite a first operand, over `field`. */
 const drawnOpposite = (d: Drawing, field: FieldName, depth: number): Operand => {
 	switch (d.choose(depth > 0 ? otherKinds : leafKinds)) {
@@ -1158,15 +1237,16 @@ const mapOperand = (d: Drawing): Operand => ({
 })
 
 /**
- * A conditional aimed at admission: a comparison of its first branch's own field with itself as its test, and that
- * field as its other branch, so the conditional's own typing is what the case checks.
+ * A conditional aimed at admission: a comparison of its first branch's own field with a parameter of it as its test,
+ * never with itself, which the engine refuses as true of every row (oneOperand), and that field as its other branch, so
+ * the conditional's own typing is what the case checks.
  */
-const alignedCond = (whenTrue: Operand): TermSpec => {
+const alignedCond = (d: Drawing, whenTrue: Operand): TermSpec => {
 	const field: FieldName = fieldOf(whenTrue) ?? "int"
 	const own: Operand = { kind: "field", field }
 	return {
 		kind: "cond",
-		p: { kind: "compare", op: "eq", a: own, b: own },
+		p: { kind: "compare", op: "eq", a: own, b: d.param(field) },
 		whenTrue,
 		otherwise: own
 	}
@@ -1357,7 +1437,9 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
 
 /**
  * A guard of one kind over a subject drawn from `subjects`, or a text's match; a parameter a third of the time where
- * `parameters` says, as a when's subject is.
+ * `parameters` says, as a when's subject is. A within's subject is no constant, its field read where one is drawn, the
+ * case keeping none of the draw: Num.within is a BETWEEN of its subject and two literals of its type, which the engine
+ * refuses where a bound is one term with a constant subject (oneOperand).
  */
 const guardOf = (
 	d: Drawing,
@@ -1369,8 +1451,12 @@ const guardOf = (
 		parameters && d.from([0, 1, 2]) === 0 ? d.param(homeField(d, home)) : firstOperand(d, home, 0)
 	switch (kind) {
 		case "within": {
-			const x = subject(subjects)
-			const field = fieldOf(x) ?? d.from(allFields)
+			const drawn = d.keptWhere(
+				() => subject(subjects),
+				(o) => !constant(o)
+			)
+			const field = fieldOf(drawn) ?? d.from(allFields)
+			const x: Operand = constant(drawn) ? { kind: "field", field } : drawn
 			const bound = (): Lit =>
 				d.from([0, 1, 2, 3]) < 3 ? d.from(languageLits(field)) : d.from(lits)
 			return { kind: "within", x, low: bound(), high: bound() }
@@ -1612,7 +1698,7 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 	switch (kind) {
 		case "between": {
 			const a = firstOperand(d, homes.least, 1)
-			return { kind: "between", a, low: besideOperand(d, a, 0), high: besideOperand(d, a, 0) }
+			return { kind: "between", a, low: comparedOperand(d, a, 0), high: comparedOperand(d, a, 0) }
 		}
 		case "in": {
 			const a = firstOperand(d, homes.least, 1)
@@ -1636,7 +1722,7 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 		case "gt":
 		case "ge": {
 			const a = firstOperand(d, homes.least, 1)
-			return { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }
+			return { kind: "compare", op: kind, a, b: comparedOperand(d, a, 1) }
 		}
 	}
 }
@@ -1795,7 +1881,7 @@ const termOf = (d: Drawing, root: TermRoot): TermSpec => {
 				const whenTrue = firstOperand(d, homes.least, 1)
 				switch (d.from([0, 1, 2])) {
 					case 0:
-						return alignedCond(whenTrue)
+						return alignedCond(d, whenTrue)
 					case 1: {
 						const [first, other] = exactBeside(d)
 						return {
@@ -4158,25 +4244,29 @@ const tested = (test: Test, x: Operand): GuardSpec => ({ kind: "test", test, x }
 /** The guarded subject, as a when's branch reads it. */
 const subjectRead: Operand = { kind: "guarded" }
 
-/** A comparison of a field with selfEquality, a condition every row meets, which types nothing. */
-const selfEquality = (field: FieldName): PredSpec => ({
+/**
+ * An equality of a field with the case's parameter of its type, a condition that types nothing: never of the field with
+ * itself, which the engine refuses as true of every row (oneOperand).
+ */
+const paramEquality = (field: FieldName): PredSpec => ({
 	kind: "compare",
 	op: "eq",
 	a: cellAt(field),
-	b: cellAt(field)
+	b: paramAt(field)
 })
 
-/** The exact integer a smallint's sum with selfEquality is, of 6 digits. */
+/** The exact integer a smallint's sum with itself is, of 6 digits. */
 const smallSum: Operand = termAt(appliedTo("add", cellAt("small"), cellAt("small")))
 
 /**
  * The case each construct is admitted in, by construction: an operation over operands of the family it is defined over
  * (a partial operation's precondition proved: a divisor that declares nonzero, a constant radicand or power's base, a
  * when's guard), a cast, an endpoint and a width read from a range into its endpoint's type, a CASE over one type, each
- * guard and comparison over a type it is defined over, each aggregate over an integer, each host value of its own
- * type, each member its holder has, and each operand's kind standing where its operation takes it, an other operand a
- * field of the first's family, itself among them, as kinOf draws one. A decided case, which the types admit and the
- * engine decides, is admitted as the agreement reads it.
+ * guard and comparison over a type it is defined over, a field compared with a parameter of its type, never with itself
+ * (oneOperand), each aggregate over an integer, each host value of its own type, each member its holder has, and each
+ * operand's kind standing where its operation takes it, an other operand a field of the first's family, itself among
+ * them, as kinOf draws one. A decided case, which the types admit and the engine decides, is admitted as the agreement
+ * reads it.
  */
 const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: Drawn } = {
 	neg: applyAim("neg", cellAt("int")),
@@ -4240,7 +4330,7 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 	cond: aimAt(
 		termCase({
 			kind: "cond",
-			p: selfEquality("epoch"),
+			p: paramEquality("epoch"),
 			whenTrue: cellAt("epoch"),
 			otherwise: cellAt("epoch")
 		}),
@@ -4271,12 +4361,12 @@ const admittedAims: { readonly [F in Exclude<ComputeFeature, "literal first">]: 
 		guardCase({ kind: "matches", x: cellAt("word"), pattern: { kind: "lexical", field: "int" } }),
 		"matches"
 	),
-	eq: compareAim("eq", cellAt("int"), cellAt("int")),
-	ne: compareAim("ne", cellAt("hue"), cellAt("hue")),
-	lt: compareAim("lt", cellAt("day"), cellAt("day")),
+	eq: compareAim("eq", cellAt("int"), paramAt("int")),
+	ne: compareAim("ne", cellAt("hue"), paramAt("hue")),
+	lt: compareAim("lt", cellAt("day"), paramAt("day")),
 	le: compareAim("le", cellAt("dbl"), literalAt("-1")),
-	gt: compareAim("gt", cellAt("rate"), cellAt("rate")),
-	ge: compareAim("ge", cellAt("dec"), cellAt("dec")),
+	gt: compareAim("gt", cellAt("rate"), paramAt("rate")),
+	ge: compareAim("ge", cellAt("dec"), paramAt("dec")),
 	between: aimAt(
 		predCase({ kind: "between", a: cellAt("real"), low: literalAt("0.5"), high: literalAt("7") }),
 		"between"
@@ -4405,7 +4495,7 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	cond: aimAt(
 		termCase({
 			kind: "cond",
-			p: selfEquality("int"),
+			p: paramEquality("int"),
 			whenTrue: cellAt("int"),
 			otherwise: cellAt("tones")
 		}),
@@ -4439,7 +4529,7 @@ const refusedAims: { readonly [F in Exclude<ComputeFeature, "byte guard" | "dige
 	gt: compareAim("gt", cellAt("big"), cellAt("wide")),
 	ge: compareAim("ge", cellAt("epoch"), cellAt("rate")),
 	between: aimAt(
-		predCase({ kind: "between", a: cellAt("money"), low: literalAt("1n"), high: cellAt("money") }),
+		predCase({ kind: "between", a: cellAt("money"), low: literalAt("1n"), high: paramAt("money") }),
 		"between"
 	),
 	in: aimAt(
@@ -4601,7 +4691,7 @@ const noteAims: { readonly [N in AimedNote]: Drawn } = {
 	"a literal beside an exact branch, which fits it": aimAt(
 		termCase({
 			kind: "cond",
-			p: selfEquality("int"),
+			p: paramEquality("int"),
 			whenTrue: smallSum,
 			otherwise: literalAt("1n")
 		}),
@@ -4610,7 +4700,7 @@ const noteAims: { readonly [N in AimedNote]: Drawn } = {
 	"a literal beside an exact branch, wider than it": aimAt(
 		termCase({
 			kind: "cond",
-			p: selfEquality("int"),
+			p: paramEquality("int"),
 			whenTrue: smallSum,
 			otherwise: literalAt("1000000000000000n")
 		}),

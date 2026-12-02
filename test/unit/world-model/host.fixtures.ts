@@ -54,7 +54,8 @@ import {
 	classifyEntry,
 	evaluateRules,
 	factKey,
-	impliedNegation
+	impliedNegation,
+	selfComparison
 } from "#test/support/worlds/model/host.ts"
 import type { SemanticKey } from "#test/support/worlds/model/session/keys.ts"
 import { installedRoles } from "#test/support/worlds/model/session/writes.ts"
@@ -253,10 +254,14 @@ const ruleGen =
 		return {
 			matches,
 			negations,
+			/** A comparison of a term with itself is a rule grizzle refuses (host.ts selfComparison): none is kept. */
 			comparisons:
 				variable === undefined
 					? []
-					: source.draw(array(comparisonOf(bound, [variable, ...variables]), { min: 0, max: 2 })),
+					: Arr.filter(
+							source.draw(array(comparisonOf(bound, [variable, ...variables]), { min: 0, max: 2 })),
+							(c) => !selfComparison(c)
+						),
 			head: Rec.fromEntries(
 				Arr.map(head, (kind, i) => [`h${i}`, source.draw(termOfKind(bound, kind))] as const)
 			)

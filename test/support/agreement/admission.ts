@@ -656,14 +656,14 @@ const statementOf = (
 	const col = c.column
 	const name = `m${i}`
 	const matched = `const { id, ${col}: x } = v(Cell, "cell"); return r.match(Cell, { id, ${col}: x })`
-	const rows = (head: (r: RuleValue, x: unknown) => unknown) =>
+	const rows = (head: (r: RuleValue, x: unknown, id: unknown) => unknown) =>
 		compiles(
 			() =>
 				queryOver(Agree).rule((r: RuleValue) => {
 					const vars = varsOver(Cell, "cell")
 					return r
 						.match(Cell, { id: vars["id"], [col]: vars[col] })
-						.find({ id: vars["id"], k: head(r, vars[col]) })
+						.find({ id: vars["id"], k: head(r, vars[col], vars["id"]) })
 				}),
 			"rows"
 		)
@@ -789,13 +789,17 @@ const statementOf = (
 			}
 		case "condThen":
 			return {
-				lines: [plain(`Logic.cond(r.eq(x, x), ${c.source}, x)`)],
-				verdict: rows((r, x) => computeCore.cond(r.eq(x, x), c.value(), x))
+				lines: [plain(`Logic.cond(r.eq(id, r.param("w", Cell.fields.id)), ${c.source}, x)`)],
+				verdict: rows((r, x, id) =>
+					computeCore.cond(r.eq(id, r.param("w", Cell.fields.id)), c.value(), x)
+				)
 			}
 		case "condElse":
 			return {
-				lines: [plain(`Logic.cond(r.eq(x, x), x, ${madeOf(c)})`)],
-				verdict: rows((r, x) => computeCore.cond(r.eq(x, x), x, c.value()))
+				lines: [plain(`Logic.cond(r.eq(id, r.param("w", Cell.fields.id)), x, ${madeOf(c)})`)],
+				verdict: rows((r, x, id) =>
+					computeCore.cond(r.eq(id, r.param("w", Cell.fields.id)), x, c.value())
+				)
 			}
 		case "head":
 			return {

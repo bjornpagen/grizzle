@@ -690,9 +690,11 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 }
 
 /**
- * A booking matched beside a booking whose range only its own overlap reads, `find({ room: a.room })` (X37, serving's
- * GiST kept case at main 3f4b1d38 in small): the overlap written in the rule, or in the query the second match reads,
- * which R01 fuses into the rule, its condition lifted above the fused region.
+ * A booking matched beside a booking whose range only its own overlap with a window parameter reads,
+ * `find({ room: a.room })` (X37, serving's GiST kept case at main 3f4b1d38 in small, whose overlap of the range with
+ * itself is refused since main's ruling of 2026-12-02, check/checker.ts selfComparison): the overlap written in the
+ * rule, or in the query the second match reads, bound to the rule's own window, which R01 fuses into the rule, its
+ * condition lifted above the fused region.
  */
 export const overlapReaders = {
 	"in the rule": () =>
@@ -702,7 +704,7 @@ export const overlapReaders = {
 			return r
 				.match(Booking, { room: a.room, during: a.during })
 				.match(Booking, { during: b.during })
-				.where(r.allen(b.during, ALLEN.intersects, b.during))
+				.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
 				.find({ room: a.room })
 		}),
 	"in the query it matches": () => {
@@ -710,7 +712,7 @@ export const overlapReaders = {
 			const b = v(Booking, "second")
 			return r
 				.match(Booking, { during: b.during })
-				.where(r.allen(b.during, ALLEN.intersects, b.during))
+				.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
 				.find({ during: b.during })
 		})
 		return query(Schedule).rule((r) => {
@@ -718,7 +720,9 @@ export const overlapReaders = {
 			const b = v(Booking, "second")
 			return r
 				.match(Booking, { room: a.room, during: a.during })
-				.match(overlapping, { during: b.during })
+				.match(overlapping.bind({ window: r.param("window", Booking.fields.during) }), {
+					during: b.during
+				})
 				.find({ room: a.room })
 		})
 	}

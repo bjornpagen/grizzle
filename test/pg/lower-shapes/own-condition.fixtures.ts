@@ -33,8 +33,9 @@ const Booking = relation("Booking", { room: int4, during: range(int8) }, ["room"
 const Stored = schema("OwnCondition", [Booking], [])
 
 /**
- * The rooms some booking holds where any booking's range overlaps itself: the second booking binds its range alone,
- * which only its own overlap reads (X37, serving's GiST kept case in small).
+ * The rooms some booking holds where any booking's range overlaps the window: the second booking binds its range alone,
+ * which only its own overlap reads (X37, serving's GiST kept case in small, whose overlap of the range with itself is
+ * refused since main's ruling of 2026-12-02, check/checker.ts selfComparison).
  */
 const rooms = query(Stored).rule((r) => {
 	const a = v(Booking, "first")
@@ -42,7 +43,7 @@ const rooms = query(Stored).rule((r) => {
 	return r
 		.match(Booking, { room: a.room, during: a.during })
 		.match(Booking, { during: b.during })
-		.where(r.allen(b.during, ALLEN.intersects, b.during))
+		.where(r.allen(b.during, ALLEN.intersects, r.param("window", Booking.fields.during)))
 		.find({ room: a.room })
 })
 
@@ -107,8 +108,9 @@ const touched = (plan: PlanNode): number =>
 /**
  * One case in its one transaction, which the case's end rolls back: the bookings stored, the table stood in the case's
  * pg_class state, then the rooms read as a served Db of the full world runs it, under its carried advice once the plan
- * laws hold over it. It answers every room, and its plan touches at most as many rows per node as the store holds: the
- * EXISTS over the second booking is read once, never once per booking of the first.
+ * laws hold over it, its window every booking's range overlaps. It answers every room, and its plan touches at most as
+ * many rows per node as the store holds: the EXISTS over the second booking is read once, never once per booking of
+ * the first.
  */
 export const runOwnCondition = (
 	clone: RolledBack<Generated>,
@@ -124,10 +126,11 @@ export const runOwnCondition = (
 			installed,
 			fullWorldRole(installed, Stored, []),
 			rooms,
-			"the rooms where a booking's range overlaps itself"
+			"the rooms where a booking's range overlaps the window"
 		)
-		const plan = yield* servedRun(session, read, {})
-		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
+		const window = { window: { start: 0n, end: BigInt(c.bookings) + 1n } }
+		const plan = yield* servedRun(session, read, window)
+		const rows = yield* connection.queryValues(read.statement.sql, read.params(window))
 		assertThat(
 			Arr.map(rows, ([room]) => String(room)),
 			multisetOf(Array.from({ length: Math.min(c.rooms, c.bookings) }, (_, room) => String(room))),

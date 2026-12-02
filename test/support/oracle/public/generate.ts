@@ -2008,17 +2008,35 @@ const ordered = (v: Var): boolean =>
 	v.field.type.carrier !== "code" &&
 	!isRange(v)
 
+/** How a comparison's operand is drawn: a literal, another variable of its type, or a parameter of its field. */
+const operandHows = ["compare literal", "compare var", "compare param"] as const
+
+type OperandHow = (typeof operandHows)[number]
+
 /**
- * The operand a variable of `type` is compared with: a literal (the floor), another variable of its type, or a
- * parameter of `field`, a comparison's left side.
+ * Whether the operand drawn `how` at `sketch` is the variable `left` itself, the term it is compared with: a comparison
+ * of a term with itself is a refusal (core/causes.ts Malformation selfComparison), never a program the oracle reads, so
+ * the rule draws its picks and drops the comparison, before it makes a parameter of it. Every other pick resolves as it
+ * did when it could fall on `left`, so a kept case resolves as it was drawn but for a comparison of a term with itself.
+ */
+const picksItself = <P>(
+	state: RuleState<P>,
+	left: Var,
+	how: OperandHow,
+	sketch: OperandSketch
+): boolean => how === "compare var" && pickAmong(state.same(left.field.type), sketch.pick) === left
+
+/**
+ * The operand the variable `left`, a comparison's left side, is compared with, drawn `how`: a literal (the floor),
+ * another variable of its type (never `left` itself, which picksItself drops first), or a parameter of its field.
  */
 const resolveOperand = <P>(
 	state: RuleState<P>,
-	field: ProgramField,
-	type: ScalarType,
+	left: Var,
+	how: OperandHow,
 	sketch: OperandSketch
 ): Operand<never> => {
-	const how = state.scope.choose(["compare literal", "compare var", "compare param"])
+	const type = left.field.type
 	const literal = (): Operand<never> => ({
 		kind: "literal",
 		literal: drawValue(type, sketch.value, state.scope.dense)
@@ -2032,7 +2050,7 @@ const resolveOperand = <P>(
 			return {
 				kind: "param",
 				param: state.scope.fieldParam(
-					field,
+					left.field,
 					drawValue(type, sketch.value, state.scope.dense),
 					"compare"
 				)
@@ -2054,21 +2072,30 @@ const resolveComparison = <P>(
 		return undefined
 	}
 	const op = pickFrom(ordered(left) ? orderedOps : equalityOps, sketch.op)
+	const how = state.scope.choose(operandHows)
+	if (picksItself(state, left, how, sketch)) {
+		return undefined
+	}
 	/** The compared operand; a boolean term is a predicate itself, never compared with a literal, which builders refuse. */
-	const right = resolveOperand(state, left.field, left.field.type, sketch)
+	const right = resolveOperand(state, left, how, sketch)
 	return left.field.kind === "bool" && right.kind === "literal" ? undefined : { op, left, right }
 }
 
+/** A between of an ordered variable, none where either bound is the variable itself (picksItself). */
 const resolveBetween = <P>(state: RuleState<P>, sketch: BetweenSketch): Between | undefined => {
 	const left = pickAmong(Arr.filter(state.vars, ordered), sketch.left)
 	if (left === undefined) {
 		return undefined
 	}
-	return {
-		left,
-		low: resolveOperand(state, left.field, left.field.type, sketch.low),
-		high: resolveOperand(state, left.field, left.field.type, sketch.high)
-	}
+	const low = state.scope.choose(operandHows)
+	const high = state.scope.choose(operandHows)
+	return picksItself(state, left, low, sketch.low) || picksItself(state, left, high, sketch.high)
+		? undefined
+		: {
+				left,
+				low: resolveOperand(state, left, low, sketch.low),
+				high: resolveOperand(state, left, high, sketch.high)
+			}
 }
 
 const resolveInSet = <P>(state: RuleState<P>, sketch: InSetSketch): InSet | undefined => {
@@ -2086,6 +2113,11 @@ const resolveInSet = <P>(state: RuleState<P>, sketch: InSetSketch): InSet | unde
 	}
 }
 
+/**
+ * An r.allen of a range variable and another of its type, none where its pick falls on the range itself: an r.allen of
+ * a range with itself is a refusal (core/causes.ts Malformation selfComparison), never a program the oracle reads, so
+ * the rule draws its picks and drops it, and every other pick resolves as it did, a kept case's as it was drawn.
+ */
 const resolveAllen = <P>(state: RuleState<P>, sketch: AllenSketch): AllenAtom | undefined => {
 	const left = pickAmong(Arr.filter(state.vars, isRange), sketch.left)
 	if (left === undefined) {
@@ -2095,7 +2127,9 @@ const resolveAllen = <P>(state: RuleState<P>, sketch: AllenSketch): AllenAtom | 
 		[left, ...Arr.filter(state.same(left.field.type), (v) => v !== left)],
 		sketch.right
 	)
-	return { left, mask: AllenMask((sketch.mask % fullAllenMask) + 1), right }
+	return right === left
+		? undefined
+		: { left, mask: AllenMask((sketch.mask % fullAllenMask) + 1), right }
 }
 
 const resolvePointIn = <P>(state: RuleState<P>, sketch: PointInSketch): PointIn | undefined => {

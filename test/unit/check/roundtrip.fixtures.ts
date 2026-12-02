@@ -1193,10 +1193,6 @@ interface Rewrite extends Edit {
 	readonly boundary: "description" | "builder"
 }
 
-/** The arms of every rules stage. */
-const ruleArms = (q: Json | undefined): ReadonlyArray<Site> =>
-	Arr.flatMap(stagesOf(q, "rules"), armSites)
-
 /** The index of a rule's first relational negation among its filters, if it has one. */
 const negationAt = (rule: JsonRecord): Option.Option<number> => {
 	const where = rule["where"]
@@ -1215,20 +1211,25 @@ export const rewrites: ReadonlyArray<Rewrite> = [
 	{
 		feature: "live negation conjoined with a comparison",
 		boundary: "description",
-		sites: (q) =>
-			Arr.filter(
-				ruleArms(q),
-				(arm) => Option.isSome(negationAt(arm.record)) && headVar(arm.record) !== undefined
-			),
-		edit: (arm) => {
-			const term = headVar(arm)
+		sites: (q, stored) =>
+			Arr.filter(comparableRootArms(q, stored), (arm) => Option.isSome(negationAt(arm.record))),
+		edit: (arm, stored) => {
+			const key = comparableVar(arm, stored)
 			const at = negationAt(arm)
-			if (term === undefined || Option.isNone(at)) {
-				throw new Error("a chosen arm negates and delivers a variable")
+			if (key === undefined || Option.isNone(at)) {
+				throw new Error("a chosen arm negates and binds a variable a comparison can read")
 			}
 			return rewriteAt(arm, ["where", at.value], (negation) => ({
 				kind: "and",
-				args: [negation, { kind: "compare", op: "eq", left: term.record, right: term.record }]
+				args: [
+					negation,
+					{
+						kind: "compare",
+						op: "eq",
+						left: { kind: "var", var: key.variable },
+						right: keyParam(key, "p9005")
+					}
+				]
 			}))
 		}
 	},
@@ -1508,7 +1509,8 @@ const brokenIn: { readonly [R in RuleName]: Gen<ProgramSketch> } = {
 
 /**
  * The live program each rewrite applies in: the planted case, whose literals include a text and whose roots compare
- * their key variables, and a negation's built program, whose arm negates and delivers a variable.
+ * their key variables, and a negation's built program, whose root arm negates and binds a key field's variable, which
+ * the rewrite compares with a parameter of the field's type (one term compared with itself is refused).
  */
 const rewrittenIn: { readonly [W in Rewritten]: Gen<ProgramSketch> } = {
 	"live literal holding U+0001": plantedSketchGen,

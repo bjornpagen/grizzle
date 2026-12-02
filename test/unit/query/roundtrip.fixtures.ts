@@ -327,7 +327,8 @@ export const chainRoundTrip =
 		})
 
 /**
- * Over the worked example's schema: matches, negations, parameter filters, between with variable bounds, Type.cast, cond and
+ * Over the worked example's schema: matches, negations, parameter filters, between with parameter bounds (a bound that
+ * is its argument is refused, check/checker.ts selfComparison), Type.cast, cond and
  * base, in, an interior stage, a bound import, and aggregate heads. A cond's first branch is a term, never a literal
  * or a parameter, since it types the conditional (scalar/compute/builders.ts cond): condLiteral states its literal
  * second.
@@ -404,7 +405,13 @@ export const work: Grammar<WorkArm> = {
 			rule = rule.where(r.eq(account, r.param("account", Task.fields.account)))
 		}
 		if (arm.between) {
-			rule = rule.where(r.between(budget, budget, budget))
+			rule = rule.where(
+				r.between(
+					budget,
+					r.param("least", AutomaticTask.fields.budget),
+					r.param("most", AutomaticTask.fields.budget)
+				)
+			)
 		}
 		if (arm.inList) {
 			rule = rule.where(r.in(id, ["a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11"]))

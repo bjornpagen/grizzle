@@ -190,9 +190,10 @@ export const derivedRelationRefusalsRefuseALevelParameterOrContextAnUncheckedDes
 						const parameterized = queryOver(gen.value).rule((r: RuleValue) => {
 							const vars = varsOver(base.value, "base")
 							const p = r.param(`p${mutation.parameter}`, Id)
+							const q = r.param(`q${mutation.parameter}`, Id)
 							return r
 								.match(base.value, { [column]: vars[column] })
-								.where(r.eq(p, p))
+								.where(r.eq(p, q))
 								.find({ [column]: vars[column] })
 						})
 						assert.throws(
