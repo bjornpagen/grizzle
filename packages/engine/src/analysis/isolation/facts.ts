@@ -194,13 +194,15 @@ export interface FieldAssigned {
 }
 
 /**
- * What an assigned value is bound to: `bound`, a binding the statement states (ReadBinding); or `unbound`, a value
- * bound to nothing it states, so the written row holds there no value any binding names, and none the row it updates
- * held.
+ * What an assigned value is bound to: `bound`, a binding the statement states (ReadBinding); `unbound`, a value bound
+ * to nothing it states, so the written row holds there no value any binding names, and none the row it updates held;
+ * or `keyed`, such a value set only in the rows whose fields hold what `at` binds them to, every other row keeping its
+ * own (program/isolation/extract.ts keyedSet: `COALESCE((SELECT … WHERE target.k = s.x …), target.c)`).
  */
 export type AssignedValue =
 	| { readonly kind: "bound"; readonly binding: ReadBinding }
 	| { readonly kind: "unbound" }
+	| { readonly kind: "keyed"; readonly at: NonEmptyReadonlyArray<FieldBinding> }
 
 /**
  * One carrier a statement fills (write/carriers/carriers.ts), by its name, and what every row it carries is joined with

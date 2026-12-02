@@ -223,9 +223,9 @@ export const aFieldBoundToAUnionsColumnIsBoundAtEachMembersKey = property.exhaus
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: '\tif (union?.kind === "union") {\n',
+			original: '\t\tunion?.kind === "union"\n\t\t\t? mapNonEmpty(union.members, (member) =>\n',
 			replacement:
-				'\tif (union?.kind === "union" && union.members.every((m) => m.by.kind !== "stored")) {\n',
+				'\t\tunion?.kind === "union" && union.members.every((m) => m.by.kind !== "stored")\n\t\t\t? mapNonEmpty(union.members, (member) =>\n',
 			why: "A union with a stored member is not split by member: Src's package at its key and :a bind no key together, a `key` fault (metis save, ResponseSnapshot at Learner)."
 		}
 	]

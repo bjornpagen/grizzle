@@ -2139,7 +2139,7 @@ class Expect {
 		if (carried?.kind === "union") {
 			return callish(carried)
 				? { kind: "call", text: unionText(carried.members), rows: "many", held: true, names: true }
-				: undefined
+				: { kind: "stored", text: unionText(carried.members), rows: "stored" }
 		}
 		const fixed =
 			o.kind === "own"

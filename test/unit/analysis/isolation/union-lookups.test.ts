@@ -228,9 +228,9 @@ export const aLookupAtAUnionKeysAtEveryMember = property.exhaust(cases, {
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				'\t\t\t\tall.kind === "missing"\n\t\t\t\t\t? all\n\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t? next\n',
+				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? all\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? next\n',
 			replacement:
-				'\t\t\t\tall.kind === "missing"\n\t\t\t\t\t? next\n\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t? all\n',
+				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? next\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? all\n',
 			why: "A UNION is keyed where any member is, not every one: Note's person reaches no site, yet the delete borrows Learner at :child's key alone and leaves the Note person's rows unlocked; the property fails."
 		}
 	]

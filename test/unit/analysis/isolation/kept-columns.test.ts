@@ -1,7 +1,7 @@
 /**
  * An UPDATE of a family member's rows that sets only columns the family keeps (facts.ts FamilyGroup `kept`: its
  * successor, a counted index, drawn running values) borrows the owner's unit exclusively at the group its rows lie in,
- * and no key of the member's own unit (analysis/isolation/borrows.ts keepingPlaces, findsKeptRows); and the extraction
+ * and no key of the member's own unit (analysis/isolation/borrows.ts keptWrites, findsKeptRows); and the extraction
  * reads a column an UPDATE assigns the row's own value, a generation anchor's `SET c = c`, as one it sets nothing in
  * (program/isolation/extract.ts keeps, WriteFact `sets`).
  *
@@ -60,6 +60,7 @@ const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
 	triggerLaws: [],
 	keys,
 	primary: keys[0] ?? [],
+	containments: [],
 	exclusions: [],
 	generated: [],
 	countedGroups: [],
@@ -228,9 +229,9 @@ export const anUpdateOfTheColumnsAFamilyKeepsBorrowsItsOwnersUnitAtTheGroupAndNo
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\tw.sets.every((set) => family.kept.includes(set.field)) ? ownerPlace(at, family) : []\n",
+					"\treturn w.sets.every((set) => kept.some((k) => k.sets.includes(set))) ? kept : []\n",
 				replacement:
-					"\t\tw.sets.some((set) => family.kept.includes(set.field)) ? ownerPlace(at, family) : []\n",
+					"\treturn w.sets.some((set) => kept.some((k) => k.sets.includes(set))) ? kept : []\n",
 				why: "An update changing a field beside a kept column borrows the owner's unit alone, so a reader holding the member's own unit at its id sees its field change."
 			},
 			{

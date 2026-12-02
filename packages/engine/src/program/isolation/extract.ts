@@ -250,18 +250,23 @@ interface Bound {
 }
 
 /**
- * A column whose equality class holds no binding the call holds or its own rows carry, but two or more columns of
- * stored tables' sources (BoundTo `column`), each in the order the class holds them (equalityMembers), its anchor first:
- * every one holds the column's value, so its facts name each (ReadBinding `stored` `at`) and a rule takes the first it
- * can prove.
+ * A column whose equality class holds no binding the call holds or its own rows carry, but two or more bindings of
+ * stored rows' values (StoredBound), each in the order the class holds them (equalityMembers), its anchor first: every
+ * one holds the column's value, so its facts name each (ReadBinding `stored` `at`) and a rule takes the first it can
+ * prove.
  */
 interface ClassBound {
 	readonly kind: "class"
-	readonly members: readonly [ColumnBound, ColumnBound, ...Array<ColumnBound>]
+	readonly members: readonly [StoredBound, StoredBound, ...Array<StoredBound>]
 }
 
-/** A column of a stored table's source in scope, as a column is bound to it (BoundTo `column`). */
-type ColumnBound = Extract<BoundTo, { readonly kind: "column" }>
+/**
+ * A binding of a column that names a stored row's value, which no call binding is (callOf): a column of a stored
+ * table's source (BoundTo `column`), or a UNION's column with one among its arms' bindings (BoundTo `union`, unionOf),
+ * each of whose rows holds one arm's value: a family re-index's UPDATE of the rows a UNION of its groups' reads finds,
+ * joined at their key.
+ */
+type StoredBound = Extract<BoundTo, { readonly kind: "column" | "union" }>
 
 /**
  * A field of a read, by the read and the field, as the statement's bindings bind it (statementFacts `held`): the
@@ -1759,6 +1764,85 @@ const mergeOp = (w: MergeWhen): WriteFact["op"] | undefined => {
 const keeps = (a: Assignment, target: string | undefined): boolean =>
 	a.value.kind === "column" && a.value.table === target && a.value.column === a.column
 
+/**
+ * What an assignment's value binds (Walk #assigns): a binding (BoundTo), or a change made only in rows a correlated
+ * read finds (KeyedSet).
+ */
+type SetBinding = BoundTo | KeyedSet
+
+/**
+ * An assignment that changes its column only in the rows whose columns `at` binds (analysis/isolation/facts.ts
+ * AssignedValue `keyed`), each to what the correlated read's conditions bind it to (bindingsOf), a binding the call
+ * holds or its own rows carry: `SET c = COALESCE((SELECT … FROM … WHERE … AND target.k = s.x …), target.c)`.
+ */
+interface KeyedSet {
+	readonly kind: "keyed"
+	readonly at: NonEmptyReadonlyArray<Bound>
+}
+
+/**
+ * The rows an assignment changes its column in where its value is `COALESCE(q, target.c)`, its own column's value of
+ * the row `target` names after a scalar subquery `q`, a core that neither aggregates nor groups (KeyedSet): `q` is NULL
+ * where its FROM holds no row its WHERE admits, so the row keeps its value there, and every row its WHERE admits equals
+ * each column of the target it binds by an equality conjunct of the WHERE or of an inner join's condition to the column
+ * of `q`'s source on its other side. So the column changes only in rows whose columns hold what those bind: the target's
+ * columns bound to a binding the call holds or its own rows carry (callOf), the target's own and a stored row's apart.
+ * An aggregate over no rows is a row (count(*) is 0, never NULL), so a core that aggregates or groups, and any other
+ * value, keys nothing, as does a subquery with a WITH of its own or binding no column of the target.
+ */
+const keyedSet = (
+	a: Assignment,
+	target: string | undefined,
+	scope: Scope,
+	ctes: Ctes,
+	statement: Statement
+): KeyedSet | undefined => {
+	const value = uncast(a.value)
+	if (target === undefined || value.kind !== "coalesce") {
+		return undefined
+	}
+	const [found, kept, ...more] = value.args
+	if (
+		kept === undefined ||
+		isNonEmpty(more) ||
+		!keeps({ column: a.column, value: uncast(kept) }, target)
+	) {
+		return undefined
+	}
+	const read = uncast(found)
+	if (
+		read.kind !== "subquery" ||
+		read.query.with !== undefined ||
+		read.query.body.kind !== "core"
+	) {
+		return undefined
+	}
+	const core = read.query.body
+	if (
+		isNonEmpty(core.groupBy) ||
+		core.having !== undefined ||
+		core.targets.some((t) => aggregating(t.expr))
+	) {
+		return undefined
+	}
+	const sources = sourcesOf(core.from)
+	const within: Scope = new Map([
+		...scope,
+		...sources.map(({ source }) => namedIn(source, ctes, statement, scope))
+	])
+	const at = bindingsOf(
+		target,
+		[...conjunctsOf(core.where), ...innerConditions(sources)].map((expr) => ({
+			expr,
+			scope: within
+		})),
+		undefined,
+		[],
+		statement.slotOf
+	).filter((b) => b.by.kind !== "class" && b.by.kind !== "own" && callOf(b.by) !== undefined)
+	return isNonEmpty(at) ? { kind: "keyed", at } : undefined
+}
+
 /** The values a MERGE's WHEN clause assigns. */
 const assignmentsOf = (w: MergeWhen): ReadonlyArray<Assignment> => {
 	switch (w.action.kind) {
@@ -1925,29 +2009,37 @@ export class Walk<Top extends Arrival> {
 
 	/**
 	 * The assignments of the update `at` writes of the row `target` names, each column with what its value binds under
-	 * `scope` (carriedBinding), none for a value it binds to nothing (WriteFact `sets`); a column assigned that row's own
-	 * value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it.
+	 * `scope` (carriedBinding), none for a value it binds to nothing (WriteFact `sets`), or, where it changes the column
+	 * only in rows a correlated read finds, the row's columns that read binds (keyedSet); a column assigned that row's
+	 * own value, as a generation anchor is (sql/generation.ts assignments), sets nothing, the row keeping it.
 	 */
 	#assigns(
 		at: number | undefined,
 		assignments: ReadonlyArray<Assignment>,
 		target: string | undefined,
-		scope: Scope
+		scope: Scope,
+		ctes: Ctes
 	): void {
 		this.#sets(
 			at,
 			new Map(
-				assignments.flatMap((a) =>
+				assignments.flatMap((a): ReadonlyArray<readonly [string, SetBinding | undefined]> =>
 					keeps(a, target)
 						? []
-						: [[a.column, carriedBinding(a.value, scope, this.#statement.slotOf)] as const]
+						: [
+								[
+									a.column,
+									keyedSet(a, target, scope, ctes, this.#statement) ??
+										carriedBinding(a.value, scope, this.#statement.slotOf)
+								]
+							]
 				)
 			)
 		)
 	}
 
 	/** The columns the write `at` sets in the rows it makes, each with what its value binds (WriteFact `sets`). */
-	#sets(at: number | undefined, sets: ReadonlyMap<string, BoundTo | undefined>): void {
+	#sets(at: number | undefined, sets: ReadonlyMap<string, SetBinding | undefined>): void {
 		const w = at === undefined ? undefined : this.#statement.sinks[at]
 		if (at === undefined || w?.kind !== "write") {
 			return
@@ -1978,7 +2070,7 @@ export class Walk<Top extends Arrival> {
 		const after: Context<Top> = { ...inner, scope }
 		const updated = conflict?.action
 		if (updated?.kind === "doUpdate") {
-			this.#assigns(at[1], updated.set, s.alias, scope)
+			this.#assigns(at[1], updated.set, s.alias, scope, inner.ctes)
 		}
 		this.#feedingWrites(at, () => {
 			if (s.source.kind === "query") {
@@ -2033,7 +2125,8 @@ export class Walk<Top extends Arrival> {
 				...sourcesOf(from).map(({ source }) =>
 					namedIn(source, inner.ctes, this.#statement, inner.scope)
 				)
-			])
+			]),
+			inner.ctes
 		)
 		this.#feedingWrites(at, () =>
 			this.#core(
@@ -2094,7 +2187,7 @@ export class Walk<Top extends Arrival> {
 		for (const [i, w] of s.whens.entries()) {
 			const write = written[i]
 			if (write !== undefined) {
-				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope)
+				this.#assigns(write.at[0], assignmentsOf(w), s.alias, scope, inner.ctes)
 			}
 		}
 		const on = [...conjunctsOf(s.on), ...innerConditions(using)]
@@ -2680,7 +2773,7 @@ export class Statement {
 				readonly table: ObjectName
 				readonly op: WriteFact["op"]
 				readonly keyedBy: WriteFact["keyedBy"]
-				readonly sets: ReadonlyMap<string, BoundTo | undefined>
+				readonly sets: ReadonlyMap<string, SetBinding | undefined>
 		  }
 		| { readonly kind: "fill"; readonly carrier: string }
 	> = []
@@ -3029,8 +3122,9 @@ const bindingsOf = (
 	const owned = equalityClosure(equalities, equatedName, (t) => callOf(bindingOf(t)) !== undefined)
 	const learned = equalityMembers(equalities, equatedName, (t) => bindingOf(t) !== undefined)
 	/**
-	 * The binding a column's class holds: a call binding that names its value where it holds one; else each stored
-	 * column it holds, each of which names it; else an own source's column that carries none, which names nothing a
+	 * The binding a column's class holds: a call binding that names its value where it holds one; else each binding of
+	 * a stored row's value it holds (StoredBound), a stored column or a UNION's column with one among its arms', each of
+	 * which names it; else an own source's column that carries none, which names nothing a
 	 * rule can key but holds one value per own row, so a class whose members are an own source's column and the column
 	 * of a stored row binds the stored row's (metis startAsStudent: Valid read beside a LATERAL union's child and
 	 * the assignment the session's clerk account names).
@@ -3040,9 +3134,9 @@ const bindingsOf = (
 		if (anchor !== undefined) {
 			return bindingOf(anchor)
 		}
-		const stored = learned(name).flatMap((t) => {
+		const stored = learned(name).flatMap((t): ReadonlyArray<StoredBound> => {
 			const by = bindingOf(t)
-			return by?.kind === "column" ? [by] : []
+			return by?.kind === "column" || by?.kind === "union" ? [by] : []
 		})
 		const [one, two, ...more] = stored
 		if (one === undefined) {
@@ -3555,18 +3649,21 @@ const statementFacts = (
 	/**
 	 * The fields an update assigns (WriteFact `sets`), each column a field of `rel` or a law column by its identifier,
 	 * as an arbitration's (`fields`), with its value's binding resolved in the statement's body, none where the value
-	 * binds nothing the body states.
+	 * binds nothing the body states; a change keyed at the target's columns (KeyedSet) at those columns' fields, as the
+	 * body states them, none where it states none.
 	 */
 	const assigned = (
 		rel: string,
-		sets: ReadonlyMap<string, BoundTo | undefined>
+		sets: ReadonlyMap<string, SetBinding | undefined>
 	): ReadonlyArray<FieldAssigned> =>
 		[...sets].map(([column, by]): FieldAssigned => {
-			const binding = by === undefined ? undefined : resolved(walk, by)
-			return {
-				field: names.fieldOf(rel, column) ?? column,
-				by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding }
+			const field = names.fieldOf(rel, column) ?? column
+			if (by?.kind === "keyed") {
+				const at = fields(walk, rel, by.at, false)
+				return { field, by: isNonEmpty(at) ? { kind: "keyed", at } : { kind: "unbound" } }
 			}
+			const binding = by === undefined ? undefined : resolved(walk, by)
+			return { field, by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding } }
 		})
 	/** The reads of a body arriving from a site feeding `arrival` that feed `write`, by their places (ReadAt). */
 	const feeding = (

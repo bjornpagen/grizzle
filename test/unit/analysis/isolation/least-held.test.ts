@@ -190,9 +190,8 @@ export const aKeyOfOneClassIsReadAtTheSiteUnderTheFewestHeldLookups = property.e
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					"\t\t\tbest === undefined || heldWithin(site(t)).length < heldWithin(site(best)).length ? t : best,\n",
-				replacement: "\t\t\tbest === undefined ? t : best,\n",
+				original: "\t\treturn best === undefined || held(each) < held(best) ? each : best\n",
+				replacement: "\t\treturn best === undefined ? each : best\n",
 				why: "A class's key is read at its first site, as before READALOUD: Need.person first, Assignment is held under Learner at the child Need, held under Person, finds, while Person is borrowed at the Role Event's person keys under Learner; no lock order meets both."
 			}
 		]
