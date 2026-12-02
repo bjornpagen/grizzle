@@ -114,19 +114,45 @@ const lastLeft = query(Budgets).rule((r) => {
 		.find({ child, stage, left })
 })
 
-/** The next visit of each of the call's sittings, its number its visits' count, with the budget its last one left. */
-const nextLeft = query(Budgets).rule((r) => {
-	const s = r.relation("sittings", sittings)
-	const leftOf = lastLeft.bind({ sittings: s })
-	const { child, stage } = v(s, "sitting")
-	const { left } = v(leftOf, "left")
-	const { k: visited, at } = v(Visit, "visited")
+/**
+ * The budget each of the call's sittings' last suspended visit left where that visit was signed: the fold of the share
+ * and the share beside it at the fold's key, as lastLeft reads them, and beside both the visit's last sign, a fold of
+ * every child's signs that the call's stage alone restricts and no index reads at a key.
+ */
+const lastSignedLeft = query(Budgets).rule((r) => {
+	const last = lastSuspended.bind({ sittings: r.relation("sittings", sittings) })
+	const { child, stage, k } = v(last, "last")
+	const { left } = v(budgetsLeft, "left")
 	return r
-		.match(s, { child, stage })
-		.match(Visit, { child, stage, k: visited, at })
-		.match(leftOf, { child, stage, left })
-		.find({ child, stage, k: r.count(), remaining: left })
+		.match(last, { child, stage, k })
+		.match(budgetsLeft, { child, stage, k, left })
+		.match(lastSigns, { child, stage, k })
+		.find({ child, stage, left })
 })
+
+/**
+ * The next visit of each of the call's sittings, its number its visits' count, with the budget its last suspended visit
+ * left as `leftAt` reads it.
+ */
+const nextAt = (leftAt: typeof lastLeft) =>
+	query(Budgets).rule((r) => {
+		const s = r.relation("sittings", sittings)
+		const leftOf = leftAt.bind({ sittings: s })
+		const { child, stage } = v(s, "sitting")
+		const { left } = v(leftOf, "left")
+		const { k: visited, at } = v(Visit, "visited")
+		return r
+			.match(s, { child, stage })
+			.match(Visit, { child, stage, k: visited, at })
+			.match(leftOf, { child, stage, left })
+			.find({ child, stage, k: r.count(), remaining: left })
+	})
+
+/** The next visit of each of the call's sittings, its number its visits' count, with the budget its last one left. */
+const nextLeft = nextAt(lastLeft)
+
+/** The next visit of each of the call's sittings whose last suspended visit was signed, with the budget that one left. */
+const nextSignedLeft = nextAt(lastSignedLeft)
 
 /**
  * The next visit of each of the call's sittings that holds a suspended visit, its number its last suspended visit's
@@ -171,13 +197,15 @@ const named = query(Budgets).rule((r) =>
 
 /**
  * What the write records and at which sitting: the budget the sitting's last suspended visit left, at the call's
- * clerk's person or at its session's child, the share read through its fold and beside it; the sitting's next visit, at
- * the clerk's person, the share read through its fold alone; or the budget left at the sitting the call names, which its
- * values bind whole.
+ * clerk's person or at its session's child, the share read through its fold and beside it; that budget where the visit
+ * was signed, at the clerk's person, the visit's last sign read beside the fold and the share; the sitting's next visit,
+ * at the clerk's person, the share read through its fold alone; or the budget left at the sitting the call names, which
+ * its values bind whole.
  */
 export type Written =
 	| "the budget left at the clerk's person"
 	| "the budget left at the session's child"
+	| "the signed budget left at the clerk's person"
 	| "the next visit at the clerk's person"
 	| "the budget left at the named sitting"
 
@@ -188,6 +216,7 @@ export interface Box {
 export const boxGen: Gen<Box> = element<Box>([
 	{ written: "the budget left at the clerk's person" },
 	{ written: "the budget left at the session's child" },
+	{ written: "the signed budget left at the clerk's person" },
 	{ written: "the next visit at the clerk's person" },
 	{ written: "the budget left at the named sitting" }
 ])
@@ -218,6 +247,10 @@ export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 		case "the budget left at the session's child":
 			return writeOf(
 				ChangeSet.empty(Budgets).insert(NextBudget, nextLeft).bind({ sittings: sessionsChild })
+			)
+		case "the signed budget left at the clerk's person":
+			return writeOf(
+				ChangeSet.empty(Budgets).insert(NextBudget, nextSignedLeft).bind({ sittings: clerksPerson })
 			)
 		case "the next visit at the clerk's person":
 			return writeOf(

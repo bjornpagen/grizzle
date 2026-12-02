@@ -5,17 +5,21 @@
  * budgets left, through the fold of the sitting's last one and beside it at the fold's key, and the crossing keyed the
  * share at that fold, which reads the share, and at the key set of the region above it, which reads it too: a cycle no
  * order computes first (keyedOrder), so the share was computed whole, every learner's visits, presence and suspensions
- * at the call's stage, and the borrow checker found the child unbound at those reads (program/isolation/extract.ts).
+ * at the call's stage, and the borrow checker found the child unbound at those reads (program/isolation/extract.ts). A
+ * fold over the share that the call's values bind to one row is over it all the same (keys.ts tighterOver): the share
+ * read beside it is keyed at the sittings, never at a loose seed beside them, a fold no index reads at a key, which the
+ * call's stage alone restricts.
  *
  * The box, exhausted: the budget the sitting's last suspended visit left at the call's clerk's person and at its
  * session's child, each a sitting the call's value binds through a key, the share read through its fold and beside it;
- * the sitting's next visit at the clerk's person, the share read through its fold alone; and the budget left at the
- * sitting the call names, which its values bind whole.
+ * that budget where the visit was signed, at the clerk's person, the visit's last sign, every child's signs at the
+ * call's stage, read beside the fold and the share; the sitting's next visit at the clerk's person, the share read
+ * through its fold alone; and the budget left at the sitting the call names, which its values bind whole.
  *
  * Oracle: specification, every read of a visit's table binds the child.
  *
- * Features: the share through its fold and beside it; through its fold alone; at a sitting a key binds; at a sitting the
- * values bind.
+ * Features: the share through its fold and beside it; beside a loose seed and a fold its values bind to one row; through
+ * its fold alone; at a sitting a key binds; at a sitting the values bind.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -36,6 +40,7 @@ export const aShareReadThroughItsFoldAndBesideItIsReadAtEachSittingsChildNeverAt
 		situations: [
 			"the budget left at the clerk's person",
 			"the budget left at the session's child",
+			"the signed budget left at the clerk's person",
 			"the next visit at the clerk's person",
 			"the budget left at the named sitting"
 		],
@@ -53,7 +58,7 @@ export const aShareReadThroughItsFoldAndBesideItIsReadAtEachSittingsChildNeverAt
 				)
 			}),
 		oracle: { kind: "specification", name: "every read of a visit's table binds the child" },
-		box: "the budget left at the clerk's person and at the session's child, the share through its fold and beside it; the next visit at the clerk's person, through its fold alone; the budget left at the named sitting",
+		box: "the budget left at the clerk's person and at the session's child, the share through its fold and beside it; the signed budget left at the clerk's person, beside the visit's last sign; the next visit at the clerk's person, through its fold alone; the budget left at the named sitting",
 		kept: [],
 		kills: [
 			{
@@ -61,6 +66,12 @@ export const aShareReadThroughItsFoldAndBesideItIsReadAtEachSittingsChildNeverAt
 				original: "\t\tconst over = this.#over(o.source)\n",
 				replacement: "\t\tconst over = new Set<RelNode>()\n",
 				why: "No node is computed over the share as before: the crossing keys the share at the fold over it and at the key set above that reads it, a cycle keyedOrder computes whole, the share's answers and marks read at the call's stage alone."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: "\t\tif (!done() && !tighterOver) {\n",
+				replacement: "\t\tif (!done()) {\n",
+				why: "The loose seeds seed past a fold over the share that the call's values bind to one row: the share is keyed at the visit's last sign's rows, a fold of every child's signs computed whole at the call's stage, its answers and marks read at the call's stage alone."
 			}
 		]
 	})
