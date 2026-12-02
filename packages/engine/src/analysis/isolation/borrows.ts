@@ -20,7 +20,9 @@
  *   statement's snapshot is an unseen occupant the call run again reads (write/insert/protocol.ts buildInsert).
  *   Outside every declared unit an update or a delete of a relation keyed by scalars locks the rows it changes at
  *   its derived unit's key (core/certificate.ts BorrowLock `rows`, rowsPlace), its primary key, exclusively, by their
- *   tuple locks, where its reads bind that key.
+ *   tuple locks, where its reads bind that key; one whose reads bind a group of its rows a served member reads, at a
+ *   foreign key into the whole key of the referenced row's place, and that sets none of the group's fields, is held by
+ *   that group's lock, which it borrows exclusively there as every write of the group's rows does (groupPlaces).
  * - A derived unit's tuple locks hold the rows that exist alone. A positive point read of a relation a role changes,
  *   outside every declared unit, at its derived unit's whole key, locks its row shared; a foreign key check of such a
  *   row locks it shared at the key the write's referencing fields bind; and an occurrence of a law the written row
@@ -1591,14 +1593,20 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			/**
 			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, its declared
-			 * unit or its own tuple lock, borrowed exclusively at the key its reads bind there, or the keys the rows its reads find hold, each such read a held lookup of the written
-			 * relation at a whole key (lookupSite), as a write of a unit's rows finds them below.
+			 * unit or its own tuple lock, borrowed exclusively at the key its reads bind there, or the keys the rows its
+			 * reads find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as a write
+			 * of a unit's rows finds them below. A write whose reads bind a group's key and that sets none of the group's
+			 * fields changes rows of that group alone (`atGroup`), every one of which every other write borrows the group
+			 * at exclusively.
 			 */
 			const readGroups = groupPlaces(at, w.relation)
+			let atGroup = false
 			for (const grouped of readGroups) {
 				const reads = writtenKeys(statement, w.relation, w.keyedBy)
 				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
+				atGroup ||=
+					isNonEmpty(stated) && !w.sets.some((set) => heldBy(grouped).includes(set.field))
 				const sites = isNonEmpty(stated)
 					? stated
 					: reads.flatMap((p) => {
@@ -1655,7 +1663,10 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					continue
 				}
 				/** An update or a delete outside every declared unit locks the rows it changes at the whole keys of the
-				 * relation's derived unit (rowsPlace) its reads bind, exclusively. */
+				 * relation's derived unit (rowsPlace) its reads bind, exclusively; one at no such key whose reads bind a
+				 * group its rows hold, setting none of its fields (`atGroup`), changes rows that group's lock, borrowed
+				 * exclusively above, holds: every other write of them borrows it there, and a read of one of them at its key
+				 * locks the row itself, which the write's own tuple lock waits on. */
 				const rows = rowsPlace(at, w.relation)
 				const sites =
 					rows === undefined
@@ -1664,6 +1675,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 								const key = keyOf(at, reach, siteOf(member, p), rows)
 								return key.kind === "site" ? key.sites : []
 							})
+				if ((rows === undefined || !isNonEmpty(sites)) && atGroup) {
+					continue
+				}
 				if (rows === undefined || !isNonEmpty(sites)) {
 					faults.push({
 						kind: w.op === "update" ? "update" : "delete",
