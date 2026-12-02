@@ -12,7 +12,8 @@
  * - Bearer: a token from the bearer function is sent as the OAUTHBEARER initial response exactly as RFC 7628 and the
  *   protocol spell it, built apart by the fixture; a refusal is answered with the one dummy byte and surfaces the
  *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
- *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere.
+ *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere;
+ *   no refusal carries the token, in its text or as Effect renders it.
  * - Idle: a closing pool's released session closes once idle past closeAfterMs, and the wait handed its hold succeeds
  *   once it has closed, the server seeing it close; a kept pool hands no hold and keeps its session.
  *
@@ -24,7 +25,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, int, string, characterOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Cause, Effect, Exit, Option, Redacted, Result, type Scope } from "effect"
+import { Cause, Effect, Exit, Option, Redacted, Result, type Scope, String as Str } from "effect"
 import pgDriver from "pg"
 import {
 	type AcquireRefusal,
@@ -161,6 +162,9 @@ interface BearerCase {
 	readonly malformed: boolean
 }
 
+/** A mark every drawn token begins with, so a token found in an error's text is the token, never a chance match. */
+const tokenMark = "tokMark7Q"
+
 type BearerFeature =
 	| "accepted"
 	| "refused by the server"
@@ -188,7 +192,8 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 		check: (_, c: Case<BearerFeature>) => (bearer) =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const token = bearer.malformed ? `${bearer.token}\u0001x` : bearer.token
+					const secret = `${tokenMark}${bearer.token}`
+					const token = bearer.malformed ? `${secret}\u0001x` : secret
 					const server = new DirectServer(policyServer, bearer.authentication)
 					const exit = yield* Effect.exit(
 						Effect.scoped(sessionOver(server, { kind: "bearer", token }))
@@ -197,6 +202,13 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 					const [connection] = server.accepted
 					assert.ok(connection !== undefined, "a connection reaches the server")
 					const failure = failureOf(exit)
+					if (Exit.isFailure(exit)) {
+						assert.ok(
+							!Str.includes(secret)(Cause.pretty(exit.cause)) &&
+								!Str.includes(secret)(String(Option.getOrUndefined(failure))),
+							"no refusal carries the token, in its text or its rendering"
+						)
+					}
 					if (bearer.malformed) {
 						assert.ok(
 							Option.isSome(failure) &&
@@ -273,6 +285,12 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 				original: "\t\t\tthis.connection.stream.write(saslResponse(kvsep), () => undefined)",
 				replacement: '\t\t\tthis.connection.stream.write(saslResponse(""), () => undefined)',
 				why: "The refusal is answered with no dummy byte: the second p message differs."
+			},
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: "\t\t\t\t\t\tthis.#fail(new BearerMalformed())",
+				replacement: "\t\t\t\t\t\tthis.#fail(new Error(\"malformed token \" + token))",
+				why: "A malformed token's refusal names the token: the token appears in the failure's rendering."
 			}
 		]
 	})
