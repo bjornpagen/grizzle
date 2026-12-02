@@ -1172,7 +1172,7 @@ const heldByCall = (by: ReadBinding): boolean => {
 		case "own":
 		case "proposed":
 		case "stored":
-		case "earlier":
+		case "placed":
 			return false
 	}
 }
@@ -1198,7 +1198,7 @@ const unionOf = (arms: ReadonlyArray<BoundTo | undefined>): BoundTo | undefined 
 			case "input":
 			case "constant":
 			case "column":
-			case "earlier":
+			case "placed":
 				add(arm)
 				break
 			case "union":
@@ -1281,7 +1281,7 @@ const stashedColumn = (value: Expr): Expr | undefined => {
 /**
  * A binding a carrier's rows carry to every later statement of the flight: one the call holds by itself, a declared
  * parameter's, a context's field's, a relation input's field's, a constant or a generation's over those alone; a stored
- * row's field, which its statement's facts state as the row its read finds (statementFacts, ReadBinding `earlier` to
+ * row's field, which its statement's facts state as the row its read finds (statementFacts, ReadBinding `placed` to
  * every later statement), or one an earlier statement's read found; none for one of a statement's own sources, which
  * names an alias of its statement alone, or a proposed row's.
  */
@@ -1293,7 +1293,7 @@ const settingBinding = (by: BoundTo | undefined): BoundTo | undefined => {
 		case "constant":
 		case "union":
 		case "column":
-		case "earlier":
+		case "placed":
 			return by
 		case "computed":
 			return heldByCall(by) ? by : undefined
@@ -2221,7 +2221,7 @@ export class Statement {
 	 */
 	readonly stashed = new Map<string, BoundTo | undefined>()
 	/** What each carrier setting the statement fills brings every later statement (`stashed` as its facts state it): a
-	 * stored row's field as the row an earlier statement's read finds (ReadBinding `earlier`), none where its rows carry
+	 * stored row's field as the row an earlier statement's read finds (ReadBinding `placed`), none where its rows carry
 	 * nothing; set by statementFacts once the statement is walked. */
 	readonly carried = new Map<string, CallBinding | undefined>()
 	readonly #keyed = new TupleMap<InstanceKey, number>()
@@ -2649,11 +2649,11 @@ const modeOf = (c: Context, arbiter: boolean): ReadFact["mode"] => {
 }
 
 /** A binding statement `position` resolved as a later statement holds it: a stored field as the row that statement's
- * read found (ReadBinding `earlier`), a union's members each so. */
+ * read found (ReadBinding `placed`), a union's members each so. */
 const laterOf = (by: ReadBinding, position: number): CallBinding => {
 	switch (by.kind) {
 		case "stored":
-			return { kind: "earlier", statement: position, at: by.at }
+			return { kind: "placed", statement: position, at: by.at }
 		case "union":
 			return { kind: "union", members: mapNonEmpty(by.members, (m) => laterOf(m, position)) }
 		case "param":
@@ -2663,7 +2663,7 @@ const laterOf = (by: ReadBinding, position: number): CallBinding => {
 		case "own":
 		case "proposed":
 		case "computed":
-		case "earlier":
+		case "placed":
 			return by
 	}
 }
@@ -2717,7 +2717,14 @@ const statementFacts = (
 		}
 		const place = storedPlace(body, by.of.at, by.via)
 		if (place === undefined) {
-			return undefined
+			const outer = enclosingPlace(walk, by.of.at, by.via)
+			return outer === undefined
+				? undefined
+				: {
+						kind: "placed",
+						statement: position,
+						at: [{ uses: outer.uses, read: outer.read, field: by.field }]
+					}
 		}
 		const held = foundField(body, by)
 		return held ?? { kind: "stored", at: [{ uses: place.uses, read: place.read, field: by.field }] }
@@ -2967,6 +2974,42 @@ const storedPlace = (
 	return hop === undefined || inner === undefined
 		? undefined
 		: { uses: [hop.use, ...inner.uses], read: inner.read }
+}
+
+/**
+ * The read of the stored table's source `at` a column carried up through `via` is, from the statement's own body
+ * `statementBody` (storedPlace), found in the first body, by its depth, of those its uses reach: where a query CTE's WITH stands in
+ * a body that has the source in scope, its query reads the source's column as an enclosing value (PostgreSQL: a CTE of
+ * a subquery may reference the outer query's columns), the column of the row the enclosing body's read finds, which no
+ * body the CTE reaches holds. None where no body holds that source's read.
+ */
+const enclosingPlace = (
+	statementBody: Body,
+	at: StoredAt,
+	via: ReadonlyArray<FromSource>
+): { readonly uses: ReadonlyArray<number>; readonly read: number } | undefined => {
+	const seen = new Set<Body>([statementBody])
+	let level: ReadonlyArray<{ readonly body: Body; readonly uses: ReadonlyArray<number> }> = [
+		{ body: statementBody, uses: [] }
+	]
+	while (isNonEmpty(level)) {
+		for (const { body, uses } of level) {
+			const place = storedPlace(body, at, via)
+			if (place !== undefined) {
+				return { uses: [...uses, ...place.uses], read: place.read }
+			}
+		}
+		level = level.flatMap(({ body, uses }) =>
+			[...body.through.values()].flatMap((hop) => {
+				if (seen.has(hop.walk)) {
+					return []
+				}
+				seen.add(hop.walk)
+				return [{ body: hop.walk, uses: [...uses, hop.use] }]
+			})
+		)
+	}
+	return undefined
 }
 
 /** The read of the stored table's source `at` that a column carried up through the query CTEs' sources `via` is, from

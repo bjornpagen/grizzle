@@ -279,7 +279,7 @@ type KeyBinding =
  */
 interface Reach {
 	readonly use: (reads: ReadonlyArray<ReadFact>, use: number) => ReadonlyArray<ReadFact> | undefined
-	/** The reads of the member's statement at `place` itself, the body an `earlier` binding's fields stand in. */
+	/** The reads of the member's statement at `place` itself, the body a `placed` binding's fields stand in. */
 	readonly statement: (place: number) => ReadonlyArray<ReadFact> | undefined
 }
 
@@ -374,7 +374,7 @@ const fieldAts = (
 			case "stored":
 				visitStored(body, one.at)
 				return
-			case "earlier": {
+			case "placed": {
 				const from = reach.statement(one.statement)
 				if (from !== undefined) {
 					visitStored(from, one.at)

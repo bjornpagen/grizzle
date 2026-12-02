@@ -1,6 +1,6 @@
 /**
  * A carrier's rows bring a later statement of the member the stored row's field its fill carries (program/isolation/
- * extract.ts settingBinding, Statement `carried`, analysis/isolation/facts.ts ReadBinding `earlier`): a read of the
+ * extract.ts settingBinding, Statement `carried`, analysis/isolation/facts.ts ReadBinding `placed`): a read of the
  * later statement equal to the carrier's column is bound to the field of the row the earlier statement's read finds,
  * so a key the borrow rules prove of that read holds there; a column the fill computes over the field carries nothing.
  * Before, a carrier carried only a value the call holds, and metis's student acts, whose sitting's child is the person
@@ -130,7 +130,7 @@ export const aCarriersRowsBringALaterStatementTheStoredFieldItsFillCarries = pro
 						? [
 								{
 									field: "a",
-									by: { kind: "earlier", statement: 0, at: [{ uses: [], read: 0, field: "a" }] }
+									by: { kind: "placed", statement: 0, at: [{ uses: [], read: 0, field: "a" }] }
 								}
 							]
 						: [{ field: "a", by: { kind: "own", alias: "k", column: "c", rows: "many" } }],
@@ -145,9 +145,9 @@ export const aCarriersRowsBringALaterStatementTheStoredFieldItsFillCarries = pro
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\tcase "column":\n\t\tcase "earlier":\n\t\t\treturn by\n',
+				original: '\t\tcase "column":\n\t\tcase "placed":\n\t\t\treturn by\n',
 				replacement:
-					'\t\tcase "earlier":\n\t\t\treturn by\n\t\tcase "column":\n\t\t\treturn undefined\n',
+					'\t\tcase "placed":\n\t\t\treturn by\n\t\tcase "column":\n\t\t\treturn undefined\n',
 				why: "A carrier carries no stored row's field, as before GREEN5: statement 1's W binds a to the carrier's own rows alone; the property fails."
 			}
 		]

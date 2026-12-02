@@ -162,8 +162,8 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 	kills: [
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
-			original: '\t\t\tcase "column":\n\t\t\tcase "earlier":\n\t\t\t\tadd(arm)\n\t\t\t\tbreak\n',
-			replacement: '\t\t\tcase "column":\n\t\t\tcase "earlier":\n\t\t\t\treturn undefined\n',
+			original: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\tadd(arm)\n\t\t\t\tbreak\n',
+			replacement: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n',
 			why: "A union names only bindings the call holds, as before GREEN6: the arbitration of a UNION of two stored columns binds the proposed c_id; the property fails."
 		},
 		{

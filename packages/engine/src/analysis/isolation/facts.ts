@@ -229,10 +229,12 @@ export type SiteCore = number | "site" | undefined
  *   reach (BodyFacts): a value no binding of the call holds, the row that read finds holds it. A query CTE's column
  *   carries such a field where it is that read's column itself, through the CTE's targets and the derived tables and
  *   CTEs beneath them, as a derived table's does; a set operation's or an aggregate's column carries none;
- * - `earlier`: a `stored` field of a row a read of an earlier statement of the member finds (`statement`, its place in
- *   the member's statements), each StoredField from that statement's own body, which a carrier setting brings to this
- *   one (program/isolation/extract.ts settingBinding): every row the carrier holds is a row that statement's read
- *   found, so a key the borrow rules prove of that read holds here, where the carrier's rows would key nothing.
+ * - `placed`: a `stored` field of a row a read of a statement of the member finds (`statement`, its place in the
+ *   member's statements), each StoredField from that statement's own body: of an earlier statement, which a carrier
+ *   setting brings to this one (program/isolation/extract.ts settingBinding), every row the carrier holds a row that
+ *   statement's read found; or of this one, in a body enclosing the binding's own, a query CTE's whose WITH stands
+ *   where the read's source is in scope, its query correlated to that source's column (Statement `enclosing`). Either
+ *   way a key the borrow rules prove of that read holds here, where the carrier's or the CTE's own rows key nothing.
  */
 export type ReadBinding =
 	| KeySource
@@ -259,7 +261,7 @@ export type ReadBinding =
 	  }
 	| { readonly kind: "stored"; readonly at: NonEmptyReadonlyArray<StoredField> }
 	| {
-			readonly kind: "earlier"
+			readonly kind: "placed"
 			readonly statement: number
 			readonly at: NonEmptyReadonlyArray<StoredField>
 	  }
@@ -317,7 +319,7 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
 		}
 		case "stored":
-		case "earlier":
+		case "placed":
 			return "stored"
 	}
 }
@@ -352,7 +354,7 @@ export const bindingText = (b: ReadBinding): string => {
 			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":
 			return `read ${storedText(b.at)}`
-		case "earlier":
+		case "placed":
 			return `statement ${b.statement} read ${storedText(b.at)}`
 	}
 }
