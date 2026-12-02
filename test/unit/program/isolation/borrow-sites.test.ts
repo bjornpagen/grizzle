@@ -98,6 +98,12 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\tconst unit = unitKey.has(b.field) ? place?.unit : undefined\n",
+				replacement: "\t\t\tconst unit = place?.unit\n",
+				why: "Every field of a held lookup's key, not its unit's key alone, is never found under the unit it is held under: the current stage's session, held under Learner at the child the call holds, is read at no stage the learner's Current row holds there, since Current is held under Learner too, so the package is read at the set of the learner's sessions, where the call holds Learner at the child before it reads either (948f1c07b's rule, which closed metis's cycle of held borrows at Assignment's child)."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
 					"\t\tconst key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined\n",
 				replacement: "\t\tconst key = point !== undefined && covers(point) ? point : undefined\n",

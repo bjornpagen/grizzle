@@ -8,10 +8,10 @@
  * counted (test/support/kernel/calls.ts): the calls of compiledFacts over the login's compile and its certification,
  * each one extraction of one compiled write.
  *
- * The box, drawn: G3's shape over one published relation, closed, its facts inserted and never changed or deleted, one
- * login of a writer, whose gate insert runs or not, a publisher of one or both of a post (inserting what the learner
- * references) and a publish gated on Gate's absence, and a learner inserting what it sees, compiled as generate
- * compiles it (servableChanges), then certified.
+ * The box, drawn: G3's shape over one published relation, closed, its facts inserted and never changed or deleted, each
+ * sighting under its reader's unit, one login of a writer, whose gate insert runs or not, a publisher of one or both of
+ * a post (inserting what the learner references) and a publish gated on Gate's absence, and a learner inserting what it
+ * sees under its reader's unit, compiled as generate compiles it (servableChanges), then certified.
  *
  * Oracle: a model of what the compile and certification extract: each compiled write once, whether certification
  * serves the login or refuses a member.

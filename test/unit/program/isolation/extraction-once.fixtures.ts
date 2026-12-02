@@ -7,7 +7,7 @@ import { Array as Arr, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
-import { contained, login, on, relation, role, schema } from "#compiler/public/schema.ts"
+import { contained, login, on, relation, role, schema, unit } from "#compiler/public/schema.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { changeLogin } from "#test/support/change-login.ts"
 
@@ -17,9 +17,13 @@ const Seen = relation("Seen", { k: int4, v: int4 }, ["k"])
 
 const stored = { Gate, Pub, Seen } as const
 
-/** G3's fenced shape, one published relation: what a learner sees is published. */
+/** A reader's unit: each row of Seen is a reader's, at its k, so the learner's insert borrows Reader at its k. */
+const Reader = unit("Reader", { k: int4 })
+
+/** G3's fenced shape, one published relation: what a learner sees is published, each sighting under its reader. */
 const Fenced = schema("ExtractionOnce", Rec.values(stored), [
-	contained(on(Seen, "v"), on(Pub, "v"))
+	contained(on(Seen, "v"), on(Pub, "v")),
+	Reader
 ])
 
 /** The publisher's members, each an insert of what the learner references, Pub closed: a post of the proposed facts,

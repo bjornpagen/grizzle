@@ -492,9 +492,9 @@ const groupText = (
  * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`): a binding it holds
  * before its first snapshot (KeySource), a stored row's field bound to one included (fieldAts); or the column of the row
  * another point lookup finds at a key site of its own (FoundKey), in turn (lookupSite), the lookups `seen` on the way
- * to it apart, which closes a cycle of stored bindings, and none read under `unit` (foundUnder), the unit the lookup is
- * held under, which the call would take at a key it learns only under the unit at another; none for a constant, which
- * keys no lock, or any other.
+ * to it apart, which closes a cycle of stored bindings, and, for a field of its unit's key, none read under `unit`
+ * (foundUnder), the unit the lookup is held under, which the call would take at a key it learns only under the unit at
+ * another; none for a constant, which keys no lock, or any other.
  */
 const keyValue = (
 	at: BorrowInstallation,
@@ -737,10 +737,15 @@ const siteOfLookup = (
 	const within = new Set([...seen, lookup.read])
 	const relation = lookup.read.relation
 	const facts = at.relations.get(relation)
-	/** The fields the lookup binds to what the call holds, none found under `unit` (keyValue), and its declared key
-	 * among them, each field's bindings in the key's order. */
-	const keyed = (unit: string | undefined) => {
+	/** The fields the lookup binds to what the call holds, the fields of `place` (the unit's key there) none found
+	 * under its unit (keyValue), and its declared key among them, each field's bindings in the key's order. Only the
+	 * unit's key is so restricted: a call that holds the unit at a key it knows before its first snapshot keeps it
+	 * held while it reads the lookup's other fields under the unit at that key or any other it so knows, the lookups
+	 * finding those fields each a site of its own, whose unit keys are found in turn under no unit they key. */
+	const keyed = (place: UnitPlace | undefined) => {
+		const unitKey = new Set(place?.fields.map((f) => f.field))
 		const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyField> => {
+			const unit = unitKey.has(b.field) ? place?.unit : undefined
 			const source = keyValue(at, reach, lookup.reads, b.by, within, unit)
 			return source === undefined ? [] : [{ field: b.field, source }]
 		})
@@ -756,7 +761,7 @@ const siteOfLookup = (
 	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
 	if (isNonEmpty(places)) {
 		const held = places.flatMap((place): ReadonlyArray<LookupSite> => {
-			const { bound, point } = keyed(place.unit)
+			const { bound, point } = keyed(place)
 			const covers = (key: ReadonlyArray<KeyField>): boolean =>
 				place.fields.every((f) => key.some((k) => k.field === f.field))
 			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined

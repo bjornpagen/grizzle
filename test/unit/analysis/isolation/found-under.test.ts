@@ -1,6 +1,6 @@
 /**
- * A held lookup's key is never found under the unit the lookup is held under (analysis/isolation/borrows.ts keyValue's
- * `unit`, lookupSite): a call would take that unit at a key it learns only under the unit at another, a cycle the borrow
+ * A held lookup's unit key is never found under the unit the lookup is held under (analysis/isolation/borrows.ts
+ * keyValue's `unit`, lookupSite): a call would take that unit at a key it learns only under the unit at another, a cycle the borrow
  * plan refuses as a defect (write/borrow/plan.ts borrowStages). Where the first column of a field's class is so found,
  * the key is read at another column of the class that is not. metis G2: with a LATERAL's conditions keying the reads
  * beside it, delivery's Assignment was a lookup held under Learner at a child found by Valid, itself held under
