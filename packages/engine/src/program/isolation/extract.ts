@@ -26,7 +26,7 @@ import {
 	sameBinding,
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
-import type { ParamId } from "#compiler/core/ids.ts"
+import type { InputField } from "#compiler/core/certificate.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import {
 	type Assignment,
@@ -219,13 +219,13 @@ interface CallUnion {
 
 /**
  * What fills a placeholder $n of a statement, as its bindings read it: a declared scalar parameter, by its name
- * (`param`); one array of a relation input, a relation parameter's or a member slot's, by its ParamId, the array of its
- * heading's `field` (`input`); or any other array (`rows`), a stratum's nested rows' or an input's count, which binds no
- * read by itself.
+ * (`param`); one array of a relation input, a relation parameter's, a member slot's or a stratum's filled rows', by its
+ * ParamId and whose rows they are (core/certificate.ts InputRows), the array of its heading's `field` (`input`); or any
+ * other array (`rows`), an input's count, which binds no read by itself.
  */
 export type SlotFill =
 	| { readonly kind: "param"; readonly name: string }
-	| { readonly kind: "input"; readonly parameter: ParamId; readonly field: string }
+	| InputField
 	| { readonly kind: "rows" }
 
 type Scope = ReadonlyMap<string, Named>
@@ -1034,14 +1034,7 @@ const ownColumns = (
 				return new Map(
 					source.source.columns.flatMap((c): ReadonlyArray<readonly [string, CallBinding]> => {
 						const fill = statement.slotOf(c.array.number)
-						return fill.kind === "input"
-							? [
-									[
-										c.definition.name,
-										{ kind: "input", parameter: fill.parameter, field: fill.field }
-									]
-								]
-							: []
+						return fill.kind === "input" ? [[c.definition.name, fill]] : []
 					})
 				)
 			case "setting":

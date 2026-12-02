@@ -15,6 +15,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
+import { inputField, type InputRows } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
 import type { ParamId } from "#compiler/core/ids.ts"
@@ -93,7 +94,7 @@ const declaredFill = (value: DeclaredValue): SlotFill => {
 		case "scalar":
 			return { kind: "param", name: value.param }
 		case "relation":
-			return inputFill(value.param, value.columns, value.part)
+			return inputFill(value.param, { kind: "parameter" }, value.columns, value.part)
 	}
 }
 
@@ -113,7 +114,12 @@ const slotFill = (slot: WriteParamSlot | undefined): SlotFill => {
 		case "admission":
 			return declaredFill(slot.admits)
 		case "member":
-			return inputFill(slot.slot, slot.columns, slot.part)
+			return inputFill(
+				slot.slot,
+				{ kind: "relation", relation: slot.relation },
+				slot.columns,
+				slot.part
+			)
 		case "nestedRows":
 			return nestedFill(slot)
 		case "rank":
@@ -136,16 +142,17 @@ const nestedFill = (slot: NestedRowsParamSlot): SlotFill => {
 	if (column === undefined) {
 		defect("a nested rows' array of a column their layout holds")
 	}
-	return {
-		kind: "input",
-		parameter: filledRowsParam(slot.stratum, slot.relation, slot.rows),
-		field: column.name
-	}
+	return inputField(
+		filledRowsParam(slot.stratum, slot.relation, slot.rows),
+		{ kind: "relation", relation: slot.relation },
+		column.name
+	)
 }
 
 /** The fill of one array of a relation input: its column's field, or, for its count, none. */
 const inputFill = (
 	parameter: ParamId,
+	rows: InputRows,
 	columns: ReadonlyArray<RelationColumn>,
 	part: ArrayPart
 ): SlotFill => {
@@ -156,7 +163,7 @@ const inputFill = (
 	if (column === undefined) {
 		defect("an input's array of a column its input holds")
 	}
-	return { kind: "input", parameter, field: column.name }
+	return inputField(parameter, rows, column.name)
 }
 
 /**

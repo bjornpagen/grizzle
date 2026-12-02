@@ -9,7 +9,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { derived, fn, relation, rows, schema } from "#compiler/public/schema.ts"
+import { derived, fn, relation, rows, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import { type Generated, generatedTemplate } from "#test/support/install-migrate.ts"
@@ -23,7 +23,9 @@ import { fullWorld } from "#test/support/worlds.ts"
  * session is open.
  *
  * The base holds Session(session, shift), each session's program Line(session, pos, txt), and what a grading writes,
- * Attempt(session) and Value(session, pos, out). Over it, Open is the derived relation of the sessions no Attempt
+ * Attempt(session) and Value(session, pos, out), each in the session's unit, Sitting, as GRADING-SQL's are in the
+ * learner's: `answer` reads the session's lines and its Attempt's absence, which another call's writes of the session
+ * could change, under the session it borrows. Over it, Open is the derived relation of the sessions no Attempt
  * holds, Program the derived relation of the lines, which the query that builds a call's program reads, as
  * GRADING-SQL's QtiViews are read, and `grade` the function of a session's lines and its shift, each line's pos plus
  * the shift and its text upper-cased. The ChangeSet `answer` of a session inserts, in one stratum, its Attempt and its Values from `graded`,
@@ -58,7 +60,7 @@ const grade = fn("grade", {
 
 /** The schema of a case under `name`: the base, and the level of Open and grade over it. */
 const gradingSchema = (name: string) => {
-	const base = schema(name, [Session, Line, Attempt, Value], [])
+	const base = schema(name, [Session, Line, Attempt, Value], [unit("Sitting", { session: int4 })])
 	const Open = derived(
 		"Open",
 		query(base).rule((r) => {

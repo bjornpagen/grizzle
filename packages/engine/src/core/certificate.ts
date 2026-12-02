@@ -35,24 +35,50 @@ export type BorrowMode = "shared" | "exclusive"
 export type BorrowAt = "flight" | "judge"
 
 /**
+ * Whose rows an input of the call is (KeySource `input`): a declared relation parameter's (`parameter`), or the rows the
+ * call states of the stored relation `relation` (`relation`), a member slot's or a stratum's filled rows
+ * (ir/products.ts filledRowsParam), each a row of `relation` itself, its fields that relation's.
+ */
+export type InputRows =
+	| { readonly kind: "parameter" }
+	| { readonly kind: "relation"; readonly relation: string }
+
+/**
  * One field of a unit key as a call holds it before its first snapshot, by a binding alone: a declared scalar
  * parameter, by its name; a field of a context the session's claims hold, by the context's name and the field's; a
  * field of the call's own rows (`input`), a relation parameter's or a member slot's, by its ParamId (a relation
  * parameter's its name, a member slot's its reserved slot id, ir/slots.ts reservedSlot, one space, inReservedSpace
- * telling them apart) and a field of its heading by name, one key per distinct value among its rows; or a constant the
+ * telling them apart), whose rows they are (InputRows), and a field of its heading by name, one key per distinct value
+ * among its rows; or a constant the
  * statement spells, by its typed value and its type as core holds them (core/literal.ts), one value, `spelled` its text
  * as the statement prints it, which the borrow statement prints again (write/borrow/plan.ts).
  */
 export type KeySource =
 	| { readonly kind: "param"; readonly name: string }
 	| { readonly kind: "context"; readonly context: string; readonly field: string }
-	| { readonly kind: "input"; readonly parameter: ParamId; readonly field: string }
+	| {
+			readonly kind: "input"
+			readonly parameter: ParamId
+			readonly rows: InputRows
+			readonly field: string
+	  }
 	| {
 			readonly kind: "constant"
 			readonly spelled: string
 			readonly value: LiteralValue
 			readonly type: TypeRef
 	  }
+
+/** A field of the call's own rows (KeySource `input`). */
+export type InputField = Extract<KeySource, { readonly kind: "input" }>
+
+/** The field `field` of the rows `rows` of the call's input `parameter` (InputField): the one spelling of the variant. */
+export const inputField = (parameter: ParamId, rows: InputRows, field: string): InputField => ({
+	kind: "input",
+	parameter,
+	rows,
+	field
+})
 
 /**
  * One field of a key with what the call holds it by: the field by its name, and its source, a binding (KeySource) or a

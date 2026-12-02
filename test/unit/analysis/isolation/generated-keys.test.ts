@@ -29,7 +29,7 @@ import {
 	type MemberFacts,
 	type RelationFacts
 } from "#compiler/analysis/isolation/facts.ts"
-import type { Borrow } from "#compiler/core/certificate.ts"
+import { type Borrow, inputField } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 
 /** What binds the generated column: a parameter, an input's field, a proposed row's column or an own column. */
@@ -60,7 +60,7 @@ const bindingOf = (by: By): ReadBinding => {
 		case "a parameter":
 			return { kind: "param", name: "package" }
 		case "an input's field":
-			return { kind: "input", parameter: ParamId("slot"), field: "package" }
+			return inputField(ParamId("slot"), { kind: "parameter" }, "package")
 		case "a proposed row's column":
 			return { kind: "proposed", column: "__package_sel" }
 		case "an own column":

@@ -24,7 +24,7 @@ import { Array as Arr, Effect, String as Str } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts, RelationFacts, TriggerLaw } from "#compiler/analysis/isolation/facts.ts"
 import type { WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
-import type { JoinedField } from "#compiler/core/certificate.ts"
+import { inputField, type JoinedField } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -142,7 +142,10 @@ const memberOf = (c: Case): MemberFacts => {
 						own: false,
 						group: {
 							bound: [
-								{ field: key, by: { kind: "input", parameter: ParamId(c.judged), field: key } }
+								{
+									field: key,
+									by: inputField(ParamId(c.judged), { kind: "relation", relation: c.judged }, key)
+								}
 							]
 						}
 					}

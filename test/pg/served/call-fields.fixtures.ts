@@ -12,7 +12,7 @@ import { ChangeSet } from "#compiler/public/changeset.ts"
 import { Fn } from "#compiler/public/compute.ts"
 import { float8, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
+import { fn, relation, row, rows, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
@@ -90,8 +90,12 @@ const Item = relation("Item", { session: int4, slot: int4, k: int8, v: Text, mar
 /** The sessions `each` reads, each with its seed. */
 const Session = relation("Session", { session: int4, seed: int8 }, ["session"])
 
-/** The schema of a case under `name`: the items and sessions, the relations `land` writes, and machine. */
-const fieldsSchema = (name: string) => schema(name, [Item, Session, OutA, OutB, OutC, machine], [])
+/**
+ * The schema of a case under `name`: the items and sessions, each in the session's unit, Sitting, under which `land` reads
+ * a session's items, the relations `land` writes, and machine.
+ */
+const fieldsSchema = (name: string) =>
+	schema(name, [Item, Session, OutA, OutB, OutC, machine], [unit("Sitting", { session: int4 })])
 
 /** The programs over a schema of `name`. */
 export const programsOf = (name: string) => {

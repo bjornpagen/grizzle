@@ -41,6 +41,7 @@ import type {
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import type { WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
+import { inputField } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -257,11 +258,8 @@ const installationOf = (c: Case) => {
 }
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
-const input = (slot: string, field: string): ReadBinding => ({
-	kind: "input",
-	parameter: ParamId(slot),
-	field
-})
+const input = (slot: string, field: string): ReadBinding =>
+	inputField(ParamId(slot), { kind: "parameter" }, field)
 
 const read = (
 	relation: string,

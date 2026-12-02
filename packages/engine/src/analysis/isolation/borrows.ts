@@ -30,9 +30,11 @@
  *   or counted, and a positive read of a family's counted members are immutable facts, gated (below), their keys bound
  *   to values the call holds once before its first snapshot: parameters, context fields, constants, or the fields of a
  *   learned lookup's row (factSeal). A count at a whole key counts one row at most, which is there or not and never
- *   changes once it is: it tells only the fact's presence. A negated read, a count of no whole key, or an arbitration
- *   of no whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another
- *   call can write reads them without a borrow.
+ *   changes once it is: it tells only the fact's presence. A read of a closed owner's family members, or of the owner,
+ *   at the group of each member row its statement appends or owner the call inserts, reads what the owner's founding
+ *   call wrote whole, in any mode (foundedGroups). A negated read, a count of no whole key, or an arbitration of no
+ *   whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call
+ *   can write reads them without a borrow.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
  *   flight, at no key, before its first statement (docs/schema.md "The series"), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
@@ -67,7 +69,7 @@
  * of each held lookup a site reads, its own and each its key is found by in turn, before the lock it keys
  * (lockOrder); an installation whose members need a cycle has none.
  */
-import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { appendAll, sameMembers } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	flatMapNonEmpty,
@@ -923,6 +925,94 @@ const immutableFact = (p: PlacedRead): boolean =>
 		: p.mode === "positive" && p.seal.kind === "counted"
 
 /**
+ * Whether a read outside every unit reads only what a family append's founding fixes: in a statement that inserts a
+ * member of a family whose owner is closed (RelationFacts `countedGroups`), a read of those members at a group, or of
+ * the owner at its key, where each field the family's group carries is bound to the field holding it of rows the call
+ * states (core/certificate.ts InputRows `relation`) of the member relation or of the owner, one at least, each other to
+ * a value the call holds once: the family append's reads of the stored group, and of the owner, at the group of each
+ * row it appends or each owner it inserts (write/family). Only that lowering reads by the rows a member states, each
+ * read at that row's own group. Such a group is founded whole: a closed owner's members are inserted beside the owner
+ * alone, and its count law refuses a call that commits a member at a group whose owner it did not insert, or an owner
+ * restated with members other than the stored ones (docs/schema.md, "A closed owner's family is fixed when the owner is
+ * inserted"), so the founding call commits the owner and every member there at once and none changes after. Whatever
+ * mode the read takes, whatever else its statement writes and whichever statement of the call inserts the owner, the
+ * read sees exactly what a serial history gives the call where the call commits, since the call commits a member at
+ * each group read, or an owner there: at a group the call founds, no other call's member or owner there commits before
+ * it, and the read sees the call's own rows alone; at a group committed before the read's snapshot, the whole group,
+ * fixed, which the statement's own insert of the members meets at that snapshot too; and at a group whose founder
+ * commits after that snapshot the call commits nothing there, every member it states met by that founder's at the
+ * member's key and every owner by that founder's at the owner's, or refused by the count law, so the call is refused,
+ * as a racing insertion is by the unique check that decides its arbitration.
+ */
+const foundedGroups = (member: MemberFacts, p: PlacedRead, at: BorrowInstallation): boolean => {
+	const bound = p.read.group?.bound ?? []
+	return (member.statements[p.statement]?.writes ?? []).some((w) => {
+		const facts = w.op === "insert" ? at.relations.get(w.relation) : undefined
+		return (facts?.families ?? []).some((family) => {
+			const reads =
+				p.read.relation === w.relation
+					? "members"
+					: p.read.relation === family.owner
+						? "owner"
+						: undefined
+			if (
+				reads === undefined ||
+				!(facts?.countedGroups ?? []).some((k) =>
+					sameMembers(
+						k,
+						family.group.map((g) => g.field)
+					)
+				)
+			) {
+				return false
+			}
+			const fields = family.group.map((g) => {
+				const by = bound.find((b) => b.field === (reads === "members" ? g.field : g.owner))?.by
+				return by === undefined
+					? "unbound"
+					: statedAt(by, [
+								{ relation: w.relation, field: g.field },
+								{ relation: family.owner, field: g.owner }
+						  ])
+						? "stated"
+						: by.kind === "param" || by.kind === "context" || by.kind === "constant"
+							? "once"
+							: "unbound"
+			})
+			return !fields.includes("unbound") && fields.includes("stated")
+		})
+	})
+}
+
+/** Whether a binding is a field of rows the call states (InputRows `relation`) of one of `at`'s relations, its field
+ * there, a union's every member so. */
+const statedAt = (
+	by: FieldBinding["by"],
+	at: ReadonlyArray<{ readonly relation: string; readonly field: string }>
+): boolean => {
+	switch (by.kind) {
+		case "input": {
+			const { rows, field } = by
+			return (
+				rows.kind === "relation" &&
+				at.some((a) => a.relation === rows.relation && a.field === field)
+			)
+		}
+		case "union":
+			return by.members.every((m) => statedAt(m, at))
+		case "param":
+		case "context":
+		case "constant":
+		case "own":
+		case "proposed":
+		case "computed":
+		case "stored":
+		case "placed":
+			return false
+	}
+}
+
+/**
  * Whether a statement decides anything of its call, an observation where it does not: it writes, its laws judging
  * what it writes, or it sets a setting a later statement may read (StatementFacts `stashes`). An observation feeds no
  * write, no law and no later statement: its rows leave the call as one statement read them, at one snapshot with the
@@ -1154,14 +1244,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				kind: "borrow",
 				detail: "a role updates or deletes it outside every unit"
 			})
-		} else if (p.mode === "negated" || p.mode === "counted" || p.mode === "arbiter") {
-			faults.push({ ...site, kind: "absence", mode: p.mode })
-		} else {
-			faults.push({
-				...site,
-				kind: "borrow",
-				detail: p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
-			})
+		} else if (!foundedGroups(member, p, at)) {
+			faults.push(
+				p.mode === "negated" || p.mode === "counted" || p.mode === "arbiter"
+					? { ...site, kind: "absence", mode: p.mode }
+					: {
+							...site,
+							kind: "borrow",
+							detail: p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
+						}
+			)
 		}
 	}
 	appendAll(faults, gateFaults(member, reach, placed, read, at))
