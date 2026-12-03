@@ -117,8 +117,8 @@ export type KeyTerm =
  * no B-tree entry is proved to hold it, so a lookup binding it alone reads a hash index on it, and one beside other
  * equalities a B-tree over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf), and a
  * read binds one such key at most (`boundComputedKeys`). The binder asks no computed key no index holds
- * (`holdsEquality`), of a type no hash class serves that no bound sizes, a set's bit string, money or a search document
- * (`unhashedValue`), so every one coverage reads alone has a hash index PostgreSQL creates.
+ * (`holdsEquality`), of a type no hash class serves that no bound sizes, a set's bit string, money's arithmetic or a
+ * search document (`unhashedValue`), so every one coverage reads alone has a hash index PostgreSQL creates.
  */
 export interface ComputedKey {
 	readonly kind: "computed"
@@ -129,7 +129,15 @@ export interface ComputedKey {
 
 /** The fixed-width builtin types a computed key's value is of where its expression states one (`computedKeyType`), by
  * their PostgreSQL names: each a datum a bound sizes (schema/representability.ts pgDatumBound). */
-export type ComputedKeyType = "int2" | "int4" | "int8" | "float4" | "float8" | "bool" | "date"
+export type ComputedKeyType =
+	| "int2"
+	| "int4"
+	| "int8"
+	| "float4"
+	| "float8"
+	| "bool"
+	| "date"
+	| "money"
 
 /** The fixed-width scalar types a cast or a literal states, by their SQL names (`computedKeyType`). */
 const fixedTypes: Readonly<Partial<Record<string, ComputedKeyType>>> = {
@@ -139,7 +147,8 @@ const fixedTypes: Readonly<Partial<Record<string, ComputedKeyType>>> = {
 	real: "float4",
 	"double precision": "float8",
 	boolean: "bool",
-	date: "date"
+	date: "date",
+	money: "money"
 }
 
 /** The builtin functions of one fixed-width result type, whatever their arguments' (PostgreSQL 19's pg_proc). */

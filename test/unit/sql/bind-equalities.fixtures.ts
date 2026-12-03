@@ -3,9 +3,9 @@
  * T's a and b with two driving values, built by hand, each where a read of T stands (a level's item after S, a level's
  * one item at literals, a DELETE's target using S), and the statement of each. Two forms equate a set's value, a cast of
  * a to the set domain (bind.fixtures.ts `sBits`) in a union with a constant set, which no index holds; two equate a's
- * text and b's, each a computed key whose value no bound sizes, in either order; one equates a's money, a cast of a to
- * the money domain T's m is declared by (bind.fixtures.ts `mMoney`), which no hash class serves and a B-tree entry
- * holds.
+ * text and b's, each a computed key whose value no bound sizes, in either order; two equate a's money, a cast of a to
+ * the money domain T's m is declared by (bind.fixtures.ts `mMoney`) or to money itself, which no hash class serves and
+ * a B-tree entry holds.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -56,7 +56,8 @@ export const equalityForms = [
 	"an equality of a computed set beside a column's",
 	"equalities of two computed texts",
 	"equalities of two computed texts, the greater first",
-	"an equality of a computed money"
+	"an equality of a computed money",
+	"an equality of a computed builtin money"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
@@ -106,7 +107,8 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver(
  * `b::text = y::text`, two computed keys whose values no bound sizes, which no B-tree entry is proved to hold and a hash
  * index holds one alone, written with a's first or b's. An equality of a computed money is a's value cast to the money
  * domain T's m is declared by, `a::app.m_money = x::app.m_money`: no hash class serves money, but its 8 bytes are a
- * width a bound sizes (T's `namedFamilies`), which a B-tree entry holds, so a key, as m itself is.
+ * width a bound sizes (T's `namedFamilies`), which a B-tree entry holds, so a key, as m itself is; and an equality of a
+ * computed builtin money is a's value cast to money itself, `a::money = x::money`, of the same 8 bytes, so a key alike.
  */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
@@ -168,6 +170,8 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 			return and([bText, aText])
 		case "an equality of a computed money":
 			return eq(cast(a, mMoney), cast(x, mMoney))
+		case "an equality of a computed builtin money":
+			return eq(cast(a, types.money), cast(x, types.money))
 	}
 }
 
@@ -338,7 +342,8 @@ const comparedSide = (e: Expr): Expr => {
  * Whether `e`'s value is a set's: a cast to the set domain (bind.fixtures.ts `sBits`) or a literal of it, or a bit
  * string's `|` or `&` of one. No hash class serves a bit string, and no field of T is declared by the set domain, so
  * no bound sizes its value either: no index holds a key of one. Money is no set's: no hash class serves it either, but
- * T's m is declared by its domain (bind.fixtures.ts `mMoney`), whose 8 bytes a B-tree entry holds, so a key.
+ * its 8 bytes, money's own or its domain's T's m is declared by (bind.fixtures.ts `mMoney`), a B-tree entry holds, so a
+ * key.
  */
 const setValued = (e: Expr): boolean =>
 	((e.kind === "cast" || e.kind === "literal") && sameNamed(e.type, sBits)) ||

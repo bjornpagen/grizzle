@@ -16,9 +16,9 @@
  * subscript's membership beside a numeric's equality), the read binds the least by its text, in whichever order the
  * equalities state them, the other a filter: no B-tree entry is proved to hold either and a hash index holds one alone,
  * where the binder's request at both was a B-tree coverage refused (UnrepresentableKey, unboundedText). A computed key
- * of money, a cast of a to the money domain T's m is declared by, which no hash class serves, binds as m does: its 8
- * bytes are a width a bound sizes, which a B-tree entry holds (requests.ts holdsEquality), where the binder read every
- * key no hash class serves as a filter.
+ * of money, a cast of a to money or to the money domain T's m is declared by, which no hash class serves, binds as m
+ * does: its 8 bytes are a width a bound sizes (requests.ts computedKeyType), which a B-tree entry holds (requests.ts
+ * holdsEquality), where the binder read each as a filter.
  *
  * Property: over T(a, b, f, v, d, e, m) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
@@ -95,7 +95,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "eighteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "nineteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -179,6 +179,12 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				original: "\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n",
 				replacement: "\t\t\t\tentry: false,\n",
 				why: "A computed key binds only where a hash class serves its value: a's cast to the money domain, of 8 bytes a B-tree entry holds, is a filter and T read whole, where a B-tree of the expression serves the read, as it serves m's own equality."
+			},
+			{
+				file: "packages/engine/src/sql/requests.ts",
+				original: '\tdate: "date",\n\tmoney: "money"\n',
+				replacement: '\tdate: "date"\n',
+				why: "A cast to money is of no width a bound sizes, as a numeric's: a's cast to money is a filter and T read whole, where a B-tree of the expression serves the read, as it serves a's cast to the money domain over it."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
