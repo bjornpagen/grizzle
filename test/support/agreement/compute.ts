@@ -3280,8 +3280,8 @@ const engineVerdict = (
 /**
  * The verdict the types are held to. The engine builds a whole case before it judges any value or precondition, so it
  * names a case's first refusal; the types judge each call, a when's branch (branchedVerdict), a constant
- * (refutesConstant) and a range's bound (refutesBound) among them, whose refusals are the case's where the engine names
- * another first.
+ * (refutesConstant) and a call over a JavaScript value (refutesValue) among them, whose refusals are the case's where
+ * the engine names another first.
  */
 const verdictOf = (
 	spec: CaseSpec,
@@ -3289,7 +3289,7 @@ const verdictOf = (
 	uses: Set<Imported>
 ): Verdict => {
 	const judged = branchedVerdict(spec, fields, uses)
-	return (refutesConstant(spec) || refutesBound(spec, fields)) &&
+	return (refutesConstant(spec) || refutesValue(spec, fields)) &&
 		!(
 			judged.kind === "refused" &&
 			judged.claim.kind === "refusal" &&
@@ -3317,22 +3317,16 @@ const refutesConstant = (spec: CaseSpec): boolean =>
 	)
 
 /**
- * Whether a case holds a range guard whose bound its subject's domain refuses where the types decide it
- * (DomainAdmits): the guard, judged as a case of its own, is refused for that alone. Num.within refuses the bound
- * as its own call, and every call over it, a when's branch reading its subject among them, takes a refused call's
- * result, which states no refusal of its own; the engine reaches the bound only once it has built every call. So the
- * bound's refusal is the case's whatever the engine names first.
+ * Whether a case holds a call over a JavaScript value its domain refuses where the types decide it (DomainAdmits):
+ * the call, judged as a case of its own, is refused for that alone. The call refuses the value as its own requirement,
+ * Num.within a bound as an operation an operand, and every call over it, a when's branch reading its subject among
+ * them, takes a refused call's result, which states no refusal of its own; the engine reaches the value only once it
+ * has built every call, and names first a call over it it refuses for its operand's type, Num.floor over
+ * Num.add(cell.cents, -1n), an exact integer. So the value's refusal is the case's whatever the engine names first.
  */
-const refutesBound = (spec: CaseSpec, fields: ReadonlySet<FieldName>): boolean =>
-	Arr.some(guardsOf(spec), (guard) => {
-		if (guard.kind !== "within") {
-			return false
-		}
-		const own = valueVerdict(
-			{ kind: "predicate", pred: { kind: "guard", guard } },
-			fields,
-			new Set()
-		)
+const refutesValue = (spec: CaseSpec, fields: ReadonlySet<FieldName>): boolean =>
+	Arr.some(valueCallsOf(spec), (call) => {
+		const own = valueVerdict(call, fields, new Set())
 		return (
 			(own.kind === "refused" || own.kind === "contested") &&
 			own.claim.kind === "refusal" &&
@@ -3340,37 +3334,67 @@ const refutesBound = (spec: CaseSpec, fields: ReadonlySet<FieldName>): boolean =
 		)
 	})
 
-/** The guards a case holds, at every depth. */
-const guardsOf = (spec: CaseSpec): ReadonlyArray<GuardSpec> => {
-	const ofTerm = (t: TermSpec): ReadonlyArray<GuardSpec> => {
+/**
+ * The calls a case holds over a JavaScript value, at every depth, each as a case of its own: a term or a predicate with
+ * one among its operands, a range guard over its bounds and a membership over its members.
+ */
+const valueCallsOf = (spec: CaseSpec): ReadonlyArray<CaseSpec> => {
+	const over = (
+		call: CaseSpec,
+		operands: ReadonlyArray<Operand>,
+		values: boolean
+	): ReadonlyArray<CaseSpec> =>
+		values || Arr.some(operands, (o) => o.kind === "literal") ? [call] : []
+	const ofTerm = (t: TermSpec): ReadonlyArray<CaseSpec> => {
+		const call: CaseSpec = { kind: "term", term: t }
 		switch (t.kind) {
 			case "apply":
-				return Arr.flatMap(t.args, ofOperand)
+				return [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]
 			case "cast":
-				return ofOperand(t.x)
+				return [...over(call, [t.x], false), ...ofOperand(t.x)]
 			case "endpoint":
-				return ofOperand(t.s)
+				return [...over(call, [t.s], false), ...ofOperand(t.s)]
 			case "cond":
-				return [...ofPred(t.p), ...ofOperand(t.whenTrue), ...ofOperand(t.otherwise)]
+				return [
+					...over(call, [t.whenTrue, t.otherwise], false),
+					...ofPred(t.p),
+					...ofOperand(t.whenTrue),
+					...ofOperand(t.otherwise)
+				]
 			case "when":
-				return [...ofGuard(t.guard), ...ofTerm(t.body), ...ofOperand(t.otherwise)]
+				return [
+					...over(call, [t.otherwise], false),
+					...ofGuard(t.guard),
+					...ofTerm(t.body),
+					...ofOperand(t.otherwise)
+				]
 		}
 	}
-	const ofOperand = (o: Operand): ReadonlyArray<GuardSpec> =>
+	const ofOperand = (o: Operand): ReadonlyArray<CaseSpec> =>
 		o.kind === "term" ? ofTerm(o.term) : []
-	const ofGuard = (g: GuardSpec): ReadonlyArray<GuardSpec> => [
-		g,
+	const ofGuard = (g: GuardSpec): ReadonlyArray<CaseSpec> => [
+		...over(
+			{ kind: "predicate", pred: { kind: "guard", guard: g } },
+			g.kind === "matches" ? [g.x, g.pattern] : [g.x],
+			g.kind === "within"
+		),
 		...ofOperand(g.x),
 		...(g.kind === "matches" ? ofOperand(g.pattern) : [])
 	]
-	const ofPred = (p: PredSpec): ReadonlyArray<GuardSpec> => {
+	const ofPred = (p: PredSpec): ReadonlyArray<CaseSpec> => {
+		const call: CaseSpec = { kind: "predicate", pred: p }
 		switch (p.kind) {
 			case "compare":
-				return [...ofOperand(p.a), ...ofOperand(p.b)]
+				return [...over(call, [p.a, p.b], false), ...ofOperand(p.a), ...ofOperand(p.b)]
 			case "between":
-				return [...ofOperand(p.a), ...ofOperand(p.low), ...ofOperand(p.high)]
+				return [
+					...over(call, [p.a, p.low, p.high], false),
+					...ofOperand(p.a),
+					...ofOperand(p.low),
+					...ofOperand(p.high)
+				]
 			case "in":
-				return ofOperand(p.a)
+				return [...over(call, [p.a], true), ...ofOperand(p.a)]
 			case "guard":
 				return ofGuard(p.guard)
 		}
@@ -3494,10 +3518,9 @@ const branchRefusal = (
 
 /**
  * The otherwise a when's branch is judged beside, of the branch's type, so the when's own operands meet and only the
- * branch's refusal is left: a parameter at a field of Cell of the branch's type and SQL type, which an exact value and a
- * plain one of its family do not share; and for an exact value, which no field carries, a literal of its family the
- * engine reads at the branch's type, a bigint opposite an exact integer and a Money opposite exact money, each zero,
- * which every digit bound holds.
+ * branch's refusal is left: a parameter at a field of Cell of the branch's type (fieldsOfType); and for an exact value,
+ * which no field carries, a literal of its family the engine reads at the branch's type, a bigint opposite an exact
+ * integer and a Money opposite exact money, each zero, which every digit bound holds.
  */
 const otherwiseAt = (
 	typed: TypedTerm,
@@ -3509,12 +3532,48 @@ const otherwiseAt = (
 	if (typed.type.carrier === "exactMoney") {
 		return [{ kind: "literal", lit: { text: "Money.of(0n)", value: Money.of(0n) } }]
 	}
-	return Arr.flatMap(allFields, (field): ReadonlyArray<Operand> => {
+	return Arr.map(fieldsOfType(typed, cell), (field): Operand => ({
+		kind: "param",
+		name: "q",
+		field
+	}))
+}
+
+/**
+ * The fields of Cell, read as `cell`'s terms, of a typed term's type and SQL type, which an exact value and a plain one
+ * of its family do not share, so none for an exact value.
+ */
+const fieldsOfType = (
+	typed: TypedTerm,
+	cell: Readonly<Record<string, unknown>>
+): ReadonlyArray<FieldName> =>
+	Arr.filter(allFields, (field) => {
 		const own = typedTermOf(cell[field])
 		return own !== undefined && meets(own.type, typed.type) && own.carrier.sql === typed.carrier.sql
-			? [{ kind: "param", name: "q", field }]
-			: []
 	})
+
+/**
+ * The field of Cell a term stands at, a value opposite it read as one opposite that field: the first of the type the
+ * engine builds it at (fieldsOfType), a when's guarded parameter read as the field of its guard's subject, `subject`,
+ * as standInsOf reads it. None where the engine refuses to build it, whose refusal is the case's, or no field carries
+ * its type, an exact value's.
+ */
+const termField = (t: TermSpec, subject: FieldName | undefined): FieldName | undefined => {
+	const fields: Array<FieldName> = []
+	queryOver(Cells).rule((r: RuleValue) => {
+		const cell = varsOver(Cell, "cell")
+		const head = varsOver(Heads, "head")
+		const parameter = subject === undefined ? undefined : cell[subject]
+		const built = Result.try(() => new Building(r, written, cell, head, parameter).term(t))
+		const typed = Result.isSuccess(built) ? typedTermOf(built.success) : undefined
+		if (typed !== undefined) {
+			for (const field of fieldsOfType(typed, cell)) {
+				fields.push(field)
+			}
+		}
+		return r.match(Cell, { id: cell["id"] }).find({ id: cell["id"] })
+	})
+	return Option.getOrUndefined(Arr.head(fields))
 }
 
 /**
@@ -3768,12 +3827,13 @@ const sourceAnchor = (at: FieldName | undefined): FieldName | undefined =>
  * A case with every value the engine may refuse where the types admit its type read as its stand-in (standInAt), each
  * at the field it stands opposite: an operation's first operand's, a comparison's, a range's subject's, a match's
  * Pattern's (sourceAnchor), a typed constant's own, a conditional's first branch's and a when's branch's, the field of
- * the type the branch returns (branchOperand), as its otherwise is drawn; and every range bound the types
- * cannot see (unseenBound), which makes the reading strict. A when's guarded parameter stands at its guard subject's
- * field, the `subject` its branch is read under, as a branch's operands are drawn opposite it (guardedBody), so a
- * value opposite the parameter is stood in as one opposite the subject is. None where nothing is replaced. A value a
- * domain's predicate refuses stands as written, whatever its sign: the case is read over the domains as the types
- * read them instead (domainVerdict).
+ * the type the branch returns (branchOperand), as its otherwise is drawn, each a term's the first field of the type the
+ * engine builds it at (termField), as a value opposite Num.neg(cell.dec) is read as one opposite cell.dec; and every
+ * range bound the types cannot see (unseenBound), which makes the reading strict. A when's guarded parameter stands at
+ * its guard subject's field, the `subject` its branch is read under, as a branch's operands are drawn opposite it
+ * (guardedBody), so a value opposite the parameter is stood in as one opposite the subject is. None where nothing is
+ * replaced. A value a domain's predicate refuses stands as written, whatever its sign: the case is read over the
+ * domains as the types read them instead (domainVerdict).
  */
 const standInsOf = (
 	spec: CaseSpec
@@ -3801,7 +3861,7 @@ const standInsOf = (
 			}
 		})
 	const fieldAt = (o: Operand, subject: FieldName | undefined): FieldName | undefined =>
-		o.kind === "guarded" ? subject : fieldOf(o)
+		o.kind === "guarded" ? subject : o.kind === "term" ? termField(o.term, subject) : fieldOf(o)
 	const operand = (
 		o: Operand,
 		anchor: FieldName | undefined,

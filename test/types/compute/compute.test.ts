@@ -86,6 +86,22 @@ export const compute = agreement(
 				reason:
 					"rotating stream at TEST_SEED=202 (seed 0x5ef908d9), case 2372, shrunk: Num.minScale(Num.numeric(Type.literal(Cell.fields.dec, 0n))), Num.numeric of a constant whose value is finite, which the engine's numeric keeps as every fact of a conversion that moves no value, where the types kept only the facts the constant's type states, none finite for a numeric(10, 2), and refused the least scale the engine admits: Num.numeric carries its operand's facts, a constant's value's among them (Carried)",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.1.0.0.1.0.5.1.0.0.0.1.1.0.0.0.0.2"
+				),
+				reason:
+					"RED-E's replay at main (FOUND.md RED-E (4)), shrunk: Bit.disjoint(Num.neg(cell.dec), \"x\"), a string opposite a numeric term, which the engine refuses as no decimal before it refuses a disjointness over a numeric, where the types refuse the disjointness structurally: the string stood at no field, read as written, so the engine's refusal was expected the engine's decision the types admit; a value opposite a term is read at the first field of the type the engine builds it at (termField), cell.dec's, where it stands in as a decimal and the engine refuses the disjointness as the types do",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.3.0.0.1.5.g.0.0.0.3.1.0.3"
+				),
+				reason:
+					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first (refutesValue), as a range guard's bound's was",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -146,6 +162,20 @@ export const compute = agreement(
 				replacement:
 					"\treadonly [Fact in K as HasFact<S, V, FX, unknown, Fact> extends true ? Fact : never]: true\n",
 				why: "A negation, a cast, Num.numeric and Type.base carry none of a constant's value's facts, only those its type and its stated facts prove: Num.numeric of a cell.dec constant is not finite, so the types refuse the kept Num.minScale(Num.numeric(Type.literal(Cell.fields.dec, 0n))), which the engine admits, and the property fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					'\t\to.kind === "guarded" ? subject : o.kind === "term" ? termField(o.term, subject) : fieldOf(o)\n',
+				replacement: '\t\to.kind === "guarded" ? subject : fieldOf(o)\n',
+				why: 'A value opposite a term stands at no field and is read as written: the string of the kept Bit.disjoint(Num.neg(cell.dec), "x"), which the engine refuses as no decimal, is expected the engine\'s decision the types admit, where the types refuse the disjointness of a numeric structurally, and the property fails.'
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					"\t\t\t\treturn [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]\n",
+				replacement: "\t\t\t\treturn Arr.flatMap(t.args, ofOperand)\n",
+				why: "An operation over a JavaScript value is no call judged as a case of its own, only a range guard over its bounds is: the kept Num.floor(Num.add(cell.cents, -1n)) is expected the engine's refusal of floor over an exact integer, which it names first, where the types refuse -1n at Num.add for cell.cents's domain and Num.floor states no refusal over a refused call's result, and the property fails."
 			}
 		]
 	},
