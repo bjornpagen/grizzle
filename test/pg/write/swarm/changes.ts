@@ -37,11 +37,11 @@ import {
 	groupName,
 	insertedRelations,
 	type InstanceRow,
-	membershipIn,
 	relationName,
-	rootEntries,
+	statedFacts,
 	uuidOfRow,
 	type WrittenRow,
+	worldEntry,
 	writtenRows
 } from "#test/support/families/fill.ts"
 import {
@@ -49,7 +49,6 @@ import {
 	type BuiltSwarm,
 	callerFields,
 	countName,
-	familyOf,
 	idOfUuid,
 	plainFact,
 	plainName,
@@ -61,79 +60,41 @@ import {
 type Fact = { readonly [field: string]: unknown }
 
 /**
- * The top facts of an instance's rows by relation: each row no sequence nests, with its caller's fields, its set `b`,
- * the columns it names a member's row by, its counted families' group fields, a tree root's own id as its root field,
- * and each sequence's members nested at its count field in slot order, each nested member its own caller's fields, set,
- * named row's columns and counted group fields. An orphan's group names its absent owner by that owner's uuid
- * (`groupOf`), the reference's rows read with that membership left out (oracle.ts ownedRows), as the oracle stores them.
+ * The top facts of an instance's rows by relation, as fill.ts statedFacts states them, each row's own fields its
+ * caller's fields, its set `b` and the columns it names a member's row by (spec.ts swarmFacts), nested members' as top
+ * facts'. An orphan's group names its absent owner by that owner's uuid (`groupOf`), the reference's rows read with that
+ * membership left out (oracle.ts ownedRows), as the oracle stores them.
  */
 const topFacts = (
 	spec: SwarmSpec,
 	rows: ReadonlyArray<InstanceRow>
 ): ReadonlyMap<number, ReadonlyArray<Fact>> => {
 	const written = writtenRows(spec.fill, ownedRows(rows))
-	const factOf = (row: InstanceRow, nested: boolean): Fact => {
-		const fact: Record<string, unknown> = {
-			id: uuidOfRow(row.id),
-			v: row.v,
-			...swarmFacts(spec, rows, row.relation, row.id)
-		}
-		for (const m of row.memberOf) {
-			if (familyOf(spec, m.family).kind === "counted") {
-				for (const [field, value] of groupOf(spec, written, m)) {
-					fact[field] = value
-				}
-			}
-		}
-		for (const [f, family] of spec.fill.families.entries()) {
-			if (family.kind === "tree" && family.member === row.relation && !nested) {
-				for (const [name, value] of rootEntries(f, row.id)) {
-					fact[name] = value
-				}
-			}
-			if (family.owner !== row.relation || family.kind === "counted") {
-				continue
-			}
-			fact[countName(f)] = Arr.map(
-				Arr.sort(
-					Arr.filter(rows, (r) => membershipIn(r, f)?.owner === row.id),
-					(a: InstanceRow, b: InstanceRow) =>
-						(membershipIn(a, f)?.slot ?? 0) < (membershipIn(b, f)?.slot ?? 0) ? -1 : 1
-				),
-				(member) => factOf(member, true)
-			)
-		}
-		return fact
-	}
-	const out = new Map<number, Array<Fact>>()
-	for (const row of rows) {
-		if (Arr.some(row.memberOf, (m) => familyOf(spec, m.family).kind !== "counted")) {
-			continue
-		}
-		const list = out.get(row.relation) ?? []
-		list.push(factOf(row, false))
-		out.set(row.relation, list)
-	}
-	return out
+	return statedFacts(spec.fill, rows, {
+		fields: (row) => swarmFacts(spec, rows, row.relation, row.id),
+		group: (m) => groupOf(spec, written, m)
+	})
 }
 
 /**
- * A stored row's caller fact among `rows`, as a delete or a put states it: its `v`, its set, the columns it names a
- * member's row by and its group of every family.
+ * A stored row's caller fact among `rows`, as a delete or a put states it: its world, its id, its `v`, its set, the
+ * columns it names a member's row by and its group of every family.
  */
 const callerFact = (spec: SwarmSpec, rows: ReadonlyArray<InstanceRow>, row: InstanceRow): Fact => {
 	const written = writtenRows(spec.fill, rows)
-	return {
-		id: uuidOfRow(row.id),
-		v: row.v,
-		...swarmFacts(spec, rows, row.relation, row.id),
-		...Rec.fromEntries(Arr.flatMap(row.memberOf, (m) => groupOf(spec, written, m)))
-	}
+	return Rec.fromEntries([
+		worldEntry,
+		["id", uuidOfRow(row.id)] as const,
+		["v", row.v] as const,
+		...Rec.toEntries(swarmFacts(spec, rows, row.relation, row.id)),
+		...Arr.flatMap(row.memberOf, (m) => groupOf(spec, written, m))
+	])
 }
 
 /**
  * A membership's group fields as a fact states them: its owner's key as the reference writer fills it in `written`,
- * or, where `written` holds no row of the owner (an orphan's absent owner, an id-keyed relation's), the owner's uuid.
+ * or, where `written` holds no row of the owner (an orphan's absent owner, an id-keyed relation's), the world and the
+ * owner's uuid.
  */
 const groupOf = (
 	spec: SwarmSpec,
@@ -142,7 +103,7 @@ const groupOf = (
 ): ReadonlyArray<readonly [string, string | bigint]> =>
 	written.has(m.owner)
 		? groupEntries(spec.fill, written, m.family, m.owner)
-		: [[groupName(m.family), uuidOfRow(m.owner)]]
+		: [worldEntry, [groupName(m.family), uuidOfRow(m.owner)]]
 
 /** One member of a ChangeSet: its relation, its operation, and its rows, facts or a query. */
 interface Member {

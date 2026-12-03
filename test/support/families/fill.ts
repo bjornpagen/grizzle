@@ -216,9 +216,14 @@ const rootFieldsOf = (f: number): Arr.NonEmptyReadonlyArray<string> => [
 /** The text a tree root's fields hold, from its row's id: a package shared by a third of the roots, and a path its own. */
 const rootValuesOf = (id: number): readonly [string, string] => [`p${id % 3}`, `q${id}`]
 
-/** A tree root's root fields and their values, as its fact states them and every node of its tree holds them. */
-export const rootEntries = (f: number, id: number): ReadonlyArray<readonly [string, string]> =>
-	Arr.zip(rootFieldsOf(f), rootValuesOf(id))
+/**
+ * A tree root's root (`treeRootOf`) and its values, as its fact states them and every node of its tree holds them: the
+ * world, then its root fields.
+ */
+export const rootEntries = (f: number, id: number): ReadonlyArray<readonly [string, string]> => [
+	worldEntry,
+	...Arr.zip(rootFieldsOf(f), rootValuesOf(id))
+]
 const foldName = (f: number): string => `s${f}`
 const copyName = (j: number): string => `c${j}`
 
@@ -1526,6 +1531,9 @@ export const uuidOfRow = (id: number): string =>
 /** The world every row of an instance is written in (`worldName`): the uuid of no row, an instance's rows numbered from 1. */
 const worldOfRows: string = uuidOfRow(0)
 
+/** The world as a fact states it, every top fact's first field: a nested fact's nesting supplies it. */
+export const worldEntry: readonly [string, string] = [worldName, worldOfRows]
+
 /** A row's fields as the reference writer fills them, by name: a uuid's text, every number a bigint. */
 export type WrittenRow = Readonly<Record<string, string | bigint>>
 
@@ -1737,16 +1745,43 @@ const factsAmong = (
 	stated: ReadonlyArray<InstanceRow>
 ): ReadonlyMap<number, ReadonlyArray<Fact>> => {
 	const written = writtenRows(spec, rows)
+	return statedFacts(spec, stated, {
+		fields: () => ({}),
+		group: (m) => groupEntries(spec, written, m.family, m.owner)
+	})
+}
+
+/** What a fact states of a row beside its world, its id and its `v`: fields of its own, and each counted group's. */
+export interface FactParts {
+	/** The row's fields its specification adds to fill.ts's, a caller states as it states `v`. */
+	readonly fields: (row: InstanceRow) => Readonly<Record<string, unknown>>
+	/** The group fields of a counted membership, led by the world, the values of its owner's key. */
+	readonly group: (m: InstanceRow["memberOf"][number]) => ReadonlyArray<readonly [string, unknown]>
+}
+
+/**
+ * The facts a ChangeSet inserts of `stated`, by relation, as instanceFacts states them, each row's own fields and its
+ * counted groups' as `parts` gives them: each row no ordered family nests and no tree holds as a member, with its
+ * world, its id, its `v`, its own fields, its counted families' group fields, a tree root's root, and every sequence's
+ * members nested at its count field in slot order, a tree's children among them; a nested member states no world, its
+ * nesting supplying it.
+ */
+export const statedFacts = (
+	spec: FillSpec,
+	stated: ReadonlyArray<InstanceRow>,
+	parts: FactParts
+): ReadonlyMap<number, ReadonlyArray<Fact>> => {
 	const factOf = (row: InstanceRow, nested: boolean): Fact => {
-		const fact: Record<string, unknown> = nested
-			? { id: uuidOfRow(row.id), v: row.v }
-			: { [worldName]: worldOfRows, id: uuidOfRow(row.id), v: row.v }
+		const fact: Record<string, unknown> = {
+			[worldName]: worldOfRows,
+			id: uuidOfRow(row.id),
+			v: row.v,
+			...parts.fields(row)
+		}
 		for (const m of row.memberOf) {
 			if (familyAt(spec, m.family).kind === "counted") {
-				for (const [field, value] of groupEntries(spec, written, m.family, m.owner)) {
-					if (!nested || field !== worldName) {
-						fact[field] = value
-					}
+				for (const [field, value] of parts.group(m)) {
+					fact[field] = value
 				}
 			}
 		}
@@ -1767,7 +1802,7 @@ const factsAmong = (
 				(member) => factOf(member, true)
 			)
 		}
-		return fact
+		return nested ? Rec.remove(fact, worldName) : fact
 	}
 	const out = new Map<number, Array<Fact>>()
 	for (const row of stated) {
@@ -2651,7 +2686,7 @@ const memberFact = (
 	v: bigint
 ): Fact =>
 	Rec.fromEntries([
-		[worldName, worldOfRows] as const,
+		worldEntry,
 		["id", uuidOfRow(row.id)] as const,
 		["v", v] as const,
 		...Arr.flatMap(row.memberOf, (m) => groupEntries(spec, written, m.family, m.owner))

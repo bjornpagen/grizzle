@@ -31,7 +31,8 @@ import {
 	relationName,
 	rootEntries,
 	treeOn,
-	uuidOfRow
+	uuidOfRow,
+	worldEntry
 } from "#test/support/families/fill.ts"
 import { installFullWorld } from "#test/support/installed.ts"
 import { lawNamesOf, namesOf } from "#test/support/kernel/naming.ts"
@@ -98,9 +99,9 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 							(cs, r) => cs.insert(relationAtName(r), [])
 						)
 						/**
-						 * The facts a delete of unit rows `ids` names, by relation: a tree's root fields, and any other unit's
-						 * written fields, its `id` and `v`, since a unit is no family's member, never the members its insert
-						 * nests at a sequence's count field.
+						 * The facts a delete of unit rows `ids` names, by relation: a tree's root, its world and root fields,
+						 * and any other unit's written fields, its world, its `id` and `v`, since a unit is no family's member,
+						 * never the members its insert nests at a sequence's count field.
 						 */
 						const unitFacts = (
 							stored: ReadonlyArray<InstanceRow>,
@@ -114,7 +115,12 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 										(x: InstanceRow): unknown =>
 											Option.match(Option.fromUndefinedOr(treeOn(spec, r)), {
 												onSome: (f) => Rec.fromEntries(rootEntries(f, x.id)),
-												onNone: () => ({ id: uuidOfRow(x.id), v: x.v })
+												onNone: () =>
+													Rec.fromEntries([
+														worldEntry,
+														["id", uuidOfRow(x.id)] as const,
+														["v", x.v] as const
+													])
 											})
 									)
 								])
