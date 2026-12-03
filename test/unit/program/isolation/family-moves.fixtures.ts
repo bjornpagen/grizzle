@@ -35,6 +35,10 @@ import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 /** The family whose member the put moves: a sequence's, its member at a drawn slot, or a counted family's. */
 const FAMILIES = ["a sequence", "a counted family"] as const
 
+/** Two counted families of one owner, the member at its own group of each, so the owner's unit sits at two places of
+ * the member. */
+const TWICE = "two counted families of one owner"
+
 /**
  * Where the owner and the member sit: each in a unit of its own at its own key (`apart`), so a put at the member's key
  * moves it to another owner, its old owner the one its stored row names; or both in one unit over the one key field
@@ -43,13 +47,14 @@ const FAMILIES = ["a sequence", "a counted family"] as const
 const UNITS = ["apart", "one unit"] as const
 
 /**
- * A case: the family and the units of a put of Member (`move`); or, apart, a sequence's reader of a member's slot, an
- * insert of a Note at the member's key copying the slot `at` the member's row holds there (`read the slot`).
+ * A case: the family, or the two (TWICE), and the units of a put of Member (`move`); or, apart, a sequence's reader of a
+ * member's slot, an insert of a Note at the member's key copying the slot `at` the member's row holds there (`read the
+ * slot`).
  */
 export type Case =
 	| {
 			readonly program: "move"
-			readonly family: (typeof FAMILIES)[number]
+			readonly family: (typeof FAMILIES)[number] | typeof TWICE
 			readonly units: (typeof UNITS)[number]
 	  }
 	| { readonly program: "read the slot"; readonly family: "a sequence"; readonly units: "apart" }
@@ -63,6 +68,10 @@ const CASES: readonly [Case, ...Array<Case>] = [
 ]
 
 export const caseGen: Gen<Case> = (s) => s.draw(element(CASES))
+
+/** The put of a member of two counted families of one owner under each units. */
+export const twiceGen: Gen<Case> = (s) =>
+	s.draw(element(Arr.map(UNITS, (units): Case => ({ program: "move", family: TWICE, units }))))
 
 /** The relations' names. */
 export const OWNER = "Owner"
@@ -79,6 +88,16 @@ const SlotApart = relation(MEMBER, { member: int8, of: int8, at: drawn(natural),
 /** A counted family's member apart, in unit Member at `member`, of its owner `of`. */
 const TagApart = relation(MEMBER, { member: int8, of: int8, payload: int8 }, ["member"])
 
+/** Owner apart with a count of each of two counted families, `count` and `second`. */
+const OwnerTwiceApart = relation(
+	OWNER,
+	{ owner: int8, count: drawn(natural), second: drawn(natural) },
+	["owner"]
+)
+
+/** A member of two counted families of one owner apart, of its owner `of` in the first and `by` in the second. */
+const TwiceApart = relation(MEMBER, { member: int8, of: int8, by: int8, payload: int8 }, ["member"])
+
 /** Owner under one unit, keyed by `id`. */
 const OwnerHeld = relation(OWNER, { id: int8, count: drawn(natural) }, ["id"])
 
@@ -87,6 +106,16 @@ const SlotHeld = relation(MEMBER, { id: int8, of: int8, at: drawn(natural), payl
 
 /** A counted family's member under one unit, keyed by `id`. */
 const TagHeld = relation(MEMBER, { id: int8, of: int8, payload: int8 }, ["id"])
+
+/** Owner under one unit with a count of each of two counted families. */
+const OwnerTwiceHeld = relation(
+	OWNER,
+	{ id: int8, count: drawn(natural), second: drawn(natural) },
+	["id"]
+)
+
+/** A member of two counted families of one owner under one unit, keyed by `id`. */
+const TwiceHeld = relation(MEMBER, { id: int8, of: int8, by: int8, payload: int8 }, ["id"])
 
 /** The relation a reader of the slot inserts, keyed by the member it copies the slot of, in the member's unit. */
 const Note = relation("Note", { member: int8, slot: natural }, ["member"])
@@ -208,6 +237,48 @@ const loginOf = (c: Case): unknown => {
 						S,
 						"app",
 						{ Owner: OwnerHeld, Member: TagHeld },
+						{ write: [OWNER, MEMBER] }
+					)
+					const move = ChangeSet.empty(app).put(app.relations.Member, [])
+					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+				}
+				case "two counted families of one owner apart": {
+					const S = schema(
+						"FamilyMoves",
+						[OwnerTwiceApart, TwiceApart],
+						[
+							counted(on(TwiceApart, "of"), fin(OwnerTwiceApart, "count")),
+							counted(on(TwiceApart, "by"), fin(OwnerTwiceApart, "second")),
+							mutable(OwnerTwiceApart),
+							mutable(TwiceApart),
+							...apartUnits
+						]
+					)
+					const app = role(
+						S,
+						"app",
+						{ Owner: OwnerTwiceApart, Member: TwiceApart },
+						{ write: [OWNER, MEMBER] }
+					)
+					const move = ChangeSet.empty(app).put(app.relations.Member, [])
+					return login(S, "moves_app", [app], { workload: [workload(app, { move })] })
+				}
+				case "two counted families of one owner one unit": {
+					const S = schema(
+						"FamilyMoves",
+						[OwnerTwiceHeld, TwiceHeld],
+						[
+							counted(on(TwiceHeld, "of"), fin(OwnerTwiceHeld, "count")),
+							counted(on(TwiceHeld, "by"), fin(OwnerTwiceHeld, "second")),
+							mutable(OwnerTwiceHeld),
+							mutable(TwiceHeld),
+							...heldUnits
+						]
+					)
+					const app = role(
+						S,
+						"app",
+						{ Owner: OwnerTwiceHeld, Member: TwiceHeld },
 						{ write: [OWNER, MEMBER] }
 					)
 					const move = ChangeSet.empty(app).put(app.relations.Member, [])

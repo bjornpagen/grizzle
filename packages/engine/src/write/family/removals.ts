@@ -843,10 +843,19 @@ const cascaded = (
 }
 
 /**
+ * Whether `key` is a field of the relation's primary key: a row a write reads at that key holds the stored row's value
+ * there, its own, so the value is the stored row's column, which binds whatever the read of that row binds, never a
+ * source's equal one read past it.
+ */
+const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
+	relation.primaryFields.some((f) => columnKeyOf(f.name) === key)
+
+/**
  * A member relation's rows both its edit and a refill reach, as the stratum leaves them: every row its puts update in
- * place or a refill's way reaches, but those the edit removes, each field a put states the put's and every other column
- * the way's, which is the stored one but a copy a way changes. A way changes copies alone and a put states fields
- * alone, so neither overwrites the other's. The redraw then runs from the least changed slot over both.
+ * place or a refill's way reaches, but those the edit removes, each field of its key the stored row's own
+ * (`isKeyColumn`), each field a put states the put's and every other column the way's, which is the stored one but a
+ * copy a way changes. A way changes copies alone and a put states fields alone, so neither overwrites the other's. The
+ * redraw then runs from the least changed slot over both.
  */
 const merged = (
 	w: WriteContext,
@@ -896,7 +905,9 @@ const merged = (
 					"keyed",
 					keys.map((k) =>
 						targetAs(
-							firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)]),
+							isKeyColumn(member.relation, k)
+								? stored(k)
+								: firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)]),
 							columnAt(out, k)
 						)
 					),
@@ -1403,13 +1414,12 @@ const redraw = (
 	const ownerReads = ownerReadsOf(drawnColumns)
 	/**
 	 * A member's value of each column as the edit leaves it: the put's where it updates the member, else stored, read as
-	 * COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself: the put
-	 * updates the member it holds at that key, so its value there is the member's own, and the value is the stored row's
-	 * column, which binds whatever the read of that row binds.
+	 * COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself
+	 * (`isKeyColumn`): the put updates the member it holds at that key.
 	 */
 	const memberColumn = (m: string, k: ColumnKey): Expr => {
 		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
-		if (member.relation.primaryFields.some((f) => columnKeyOf(f.name) === k)) {
+		if (isKeyColumn(member.relation, k)) {
 			return stored
 		}
 		/** The put's update of the member, read as `u`. */

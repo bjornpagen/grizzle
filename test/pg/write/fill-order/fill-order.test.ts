@@ -214,11 +214,11 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					why: "No family statement merges its writes of a relation: the follow-up of -:1 dies on the internal error of two updates of R1 that may meet at a row (sql/regions.ts disjointUpdates), the seams of R0's ordered family over R1 and R1's recount, each its own UPDATE."
 				},
 				{
-					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original:
-						'\t\t\t\tconst owner = site.kind === "held" ? heldPlace(site, ofLock) : undefined',
-					replacement: '\t\t\t\tconst owner = site.kind === "held" ? ofLock[0] : undefined',
-					why: "A lookup held under an owner's lock is matched to the first owner place of that lock, though two families of one owner share it, each at its own group fields: the follow-up of -:9 matches the merged write's held member to the other family's group, whose key its lookup does not bind, and dies on the internal error that a held site's lookup binds its unit's whole key."
+					file: "packages/engine/src/write/family/removals.ts",
+					original: "\t\t\t\t\t\t\t\t? stored(k)",
+					replacement:
+						"\t\t\t\t\t\t\t\t? firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)])",
+					why: "A key field of the member rows an edit and a refill both reach is read as the first of the way's value and the stored row's, a value that binds no stored row's field: the recounts of the families over the rows it holds then bind no world, and the follow-up of -:9, an owner's put beside a delete of its ordered member, is BorrowRefused (statement 2, R0 and R1, world unbound)."
 				}
 			]
 		}
