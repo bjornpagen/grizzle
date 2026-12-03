@@ -1439,7 +1439,8 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
  * A guard of one kind over a subject drawn from `subjects`, or a text's match; a parameter a third of the time where
  * `parameters` says, as a when's subject is. A within's subject is no constant, its field read where one is drawn, the
  * case keeping none of the draw: Num.within is a BETWEEN of its subject and two literals of its type, which the engine
- * refuses where a bound is one term with a constant subject (oneOperand).
+ * refuses where a bound is one term with a constant subject (oneOperand). A match's pattern is a lexical form a third
+ * of the time, and otherwise drawn beside its subject (patternBeside).
  */
 const guardOf = (
 	d: Drawing,
@@ -1469,7 +1470,7 @@ const guardOf = (
 				pattern:
 					d.from([0, 1, 2]) === 0
 						? { kind: "lexical", field: d.from(lexicalFields) }
-						: otherOperand(d, x, 0)
+						: patternBeside(d, x)
 			}
 		}
 		case "nonzero":
@@ -1482,6 +1483,23 @@ const guardOf = (
 
 const guardKinds = [...tests, "within", "matches"] as const
 type GuardKind = (typeof guardKinds)[number]
+
+/**
+ * A match's pattern opposite its subject `x` (otherOperand), drawn as ever, so no tape moves; where the subject is a
+ * constant, whose value its field may refuse, a constant pattern, which both sides refuse by one reason (refused: a
+ * literal pattern), would be a fault beside the subject's, so the pattern is the field it was drawn over instead, a
+ * text term the schema holds, the case keeping none of the draw (Drawing keptWhere): a case carries one fault. Under two
+ * which reason comes first is evaluation order, not meaning: the engine stops at the subject's constant, built before
+ * the match that reads it, where the types name the pattern.
+ */
+const patternBeside = (d: Drawing, x: Operand): Operand => {
+	const faultBeside = (pattern: Operand): boolean => constant(x) && pattern.kind === "typed"
+	const { operand, field } = d.keptWhere(
+		() => otherOperandOf(d, x, 0),
+		(drawn) => !faultBeside(drawn.operand)
+	)
+	return faultBeside(operand) ? { kind: "field", field } : operand
+}
 
 /**
  * The operations a when's branch applies to the guarded subject: a partial operation of it (a division by it, its

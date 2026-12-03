@@ -70,6 +70,14 @@ export const compute = agreement(
 				reason:
 					"rotating seed 0xeac02319, case 1617, shrunk: Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, r.param(\"p0\", Cell.fields.body)), Type.base(cell.body)), a match against a Pattern, which refines its subject to text of the subject's and the pattern's languages, a text of no domain, so the engine refuses the branch's concatenation beside a Body parameter, where the types gave the branch's subject Body and admitted it",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.1.1.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.1.0.0.0.4.c.4.0.0.0.1.0.1.3.0.0"
+				),
+				reason:
+					"GATE-GREEN's replay at main, shrunk: Text.matches(Type.literal(Cell.fields.text, 0), Type.literal(Cell.fields.text, \"2.50\")), two faults in one case, a subject constant its field refuses and a constant pattern, where the engine stops at the subject's constant it builds first and the types name the pattern by its Refusal: a case carries one fault (patternBeside), the pattern kept as the field it was drawn over, Text.matches(Type.literal(Cell.fields.text, 0), cell.text)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -85,6 +93,12 @@ export const compute = agreement(
 				original: "\t\treturn besideOperand(d, first, depth)\n",
 				replacement: "\t\treturn otherOperand(d, first, depth)\n",
 				why: "A comparison whose first operand is a literal draws its other operand as any other, a typed literal its field refuses among them: two faults in one case, the engine stopping at the typed literal it builds first where the types name the literal first; the kept comparison over Cell's id fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: "\t\t\t\t\t\t: patternBeside(d, x)\n",
+				replacement: "\t\t\t\t\t\t: otherOperand(d, x, 0)\n",
+				why: "A match's pattern is drawn opposite its subject as any other operand, a constant pattern beside a subject constant its field refuses among them: two faults in one case, the engine stopping at the subject's constant it builds first where the types name the pattern by its Refusal; the kept match of Type.literal(Cell.fields.text, 0) fails."
 			},
 			{
 				file: "packages/engine/src/types/compute/scalar.ts",
