@@ -81,13 +81,14 @@ export const anAntiJoinsRightSideIsKeyedAtItsReadersKeysWhereNoIndexReadsItsLeft
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\t\treturn this.#atReaderKeys(reader, above, atReaderKeys)\n",
-				replacement: "",
+				original:
+					"\t\t\t? pairedKeys(atReaderKeys, [readerKeys([...new Set(atReaderKeys.map((p) => p.left))])], [])\n",
+				replacement: "\t\t\t? pairedKeys(pairs, [leftRead], [])\n",
 				why: "The left side is read where it stands at the pairs whatever narrows it, as before: a projection computed once or a fold over every task holds every account's rows there, and the share is keyed at every account's for the one account the anti-join is read at, as metis's start read every learner's sittings at the call's stage."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\t\t!this.#lookups.readByLookup(left) &&\n",
+				original: "\t\t\treturn pairedKeys(pairs, [readerKeys(above.columns)], [leftRead])\n",
 				replacement: "",
 				why: "A left side an index reads is keyed at the anti-join's keys alone too: the tasks, each read there at its account and amount, would narrow the share to the amounts they hold, and the key set reads every amount's postings at the account."
 			},

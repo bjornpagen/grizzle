@@ -158,6 +158,45 @@ export interface PagedRead {
 /** No page's rows: a statement no window reads per row. */
 export const noPagedReads: ReadonlyArray<PagedRead> = []
 
+/** A pair of an existence test or a correlation: a left row's column, and the right column read at its value. */
+type Pair = { readonly left: string; readonly right: string }
+
+/** The slot a left row's column binds, where a node read per left row is keyed at that row's value. */
+const leftSlot = (column: string): string => `left:${column}`
+
+/** Each of `columns` bound at its left row's slot. */
+const atSlots = (
+	columns: ReadonlyArray<string>
+): ReadonlyArray<{ readonly column: string; readonly slot: string }> =>
+	columns.map((column) => ({ column, slot: leftSlot(column) }))
+
+/**
+ * The keys of a node read per left row at `pairs`, each pair's right column at its left column's slot, the left rows'
+ * values those `seeds` and `steps` bind: one key source, whichever rows bind the pairs' left columns.
+ */
+const pairedKeys = (
+	pairs: NonEmptyReadonlyArray<Pair>,
+	seeds: ReadonlyArray<KeyAtom>,
+	steps: ReadonlyArray<ReadAtom>
+): Keys => {
+	const [first, ...rest] = pairs
+	return {
+		kind: "keys",
+		columns: [first.right, ...rest.map((p) => p.right)],
+		sources: [
+			{
+				seeds,
+				steps,
+				fixed: [],
+				keys: [
+					{ column: first.right, slot: leftSlot(first.left) },
+					...rest.map((p) => ({ column: p.right, slot: leftSlot(p.left) }))
+				]
+			}
+		]
+	}
+}
+
 /**
  * The key sets of a statement's nodes (keysOf), worked out top-down, a node's from its readers' among the statement's:
  * each read of a node gives its keys, a region's by the fewest of its occurrences that join what the statement fixes
@@ -439,14 +478,21 @@ export class KeyAnalysis {
 	/**
 	 * The keys of a node read per row of `left` by `reader` at its pairs `on`: an existence test's right side, a left
 	 * row's verdict reading it at that row's pair values alone, or an attachment's child, a parent row's attachment
-	 * reading it at the correlated values: `left`'s rows, at `reader`'s own keys, each pair's right column at the left
-	 * column's value; the pairs of the `wanted` right columns alone where given; `reader`'s keys alone where no lookup
-	 * reads `left` and its values leave free the left columns of the pairs at those keys (#atReaderKeys).
+	 * reading it at the correlated values; the pairs of the `wanted` right columns alone where given. Each pair's right
+	 * column is keyed at its left column's value, seeded by whichever rows bind it: a correlated `left`'s outer rows
+	 * (#atFixedLeft); `reader`'s own keys, `left` read at them, where a lookup reads `left`; `reader`'s keys alone at the
+	 * pairs whose left column is one of them, where no lookup reads `left` and its values leave those columns free
+	 * (valuesBind), as read whole `left` would hold every unit's rows at them, which only the reader's keys narrow, a pair
+	 * at a column the reader keeps no key at left out, each right row there read at every value of it; else `left`'s
+	 * rows, at `reader`'s keys. metis's start (statement 6) read the parts' ends of a learner's sessions, PartEnd joined
+	 * to TestSession, for the visits of the response snapshots at the call's stage that no suspension holds, an anti join
+	 * over a region of a projection that the stage alone restricts, each read at its row's child and stage: keyed at
+	 * that region read whole, the key set held every learner's sittings at the stage.
 	 */
 	#atLeftRows(
 		reader: RelNode,
 		left: RelNode,
-		on: ReadonlyArray<{ readonly left: string; readonly right: string }>,
+		on: ReadonlyArray<Pair>,
 		wanted: ReadonlySet<string> | undefined
 	): KeyRestriction {
 		const pairs = on.filter((p) => wanted === undefined || wanted.has(p.right))
@@ -457,100 +503,34 @@ export class KeyAnalysis {
 			return this.#atFixedLeft(left, pairs)
 		}
 		const above = this.keysOf(reader)
-		const slotOf = (column: string): string => `left:${column}`
 		const restricted: ReadonlyArray<string> = above.kind === "keys" ? above.columns : []
+		const leftRead: ReadAtom = {
+			kind: "read",
+			node: left,
+			bindings: atSlots([...new Set([...pairs.map((p) => p.left), ...restricted])]),
+			constants: []
+		}
+		if (above.kind === "whole") {
+			return pairedKeys(pairs, [leftRead], [])
+		}
+		const readerKeys = (columns: ReadonlyArray<string>): KeyAtom => ({
+			kind: "keys",
+			of: reader,
+			keys: above,
+			bindings: atSlots(columns)
+		})
+		if (this.#lookups.readByLookup(left)) {
+			return pairedKeys(pairs, [readerKeys(above.columns)], [leftRead])
+		}
 		const atReaderKeys = pairs.filter((p) => restricted.includes(p.left))
-		if (
-			above.kind === "keys" &&
-			isNonEmpty(atReaderKeys) &&
-			!this.#lookups.readByLookup(left) &&
+		return isNonEmpty(atReaderKeys) &&
 			!valuesBind(
 				left,
 				atReaderKeys.map((p) => p.left),
 				this.#fixed
 			)
-		) {
-			return this.#atReaderKeys(reader, above, atReaderKeys)
-		}
-		const leftColumns = [...new Set([...pairs.map((p) => p.left), ...restricted])]
-		const leftRead: ReadAtom = {
-			kind: "read",
-			node: left,
-			bindings: leftColumns.map((c) => ({ column: c, slot: slotOf(c) })),
-			constants: []
-		}
-		const [first, ...rest] = pairs
-		return {
-			kind: "keys",
-			columns: [first.right, ...rest.map((p) => p.right)],
-			sources: [
-				{
-					...(above.kind === "keys" && this.#lookups.readByLookup(left)
-						? {
-								seeds: [
-									{
-										kind: "keys",
-										of: reader,
-										keys: above,
-										bindings: above.columns.map((c) => ({ column: c, slot: slotOf(c) }))
-									}
-								],
-								steps: [leftRead]
-							}
-						: { seeds: [leftRead], steps: [] }),
-					fixed: [],
-					keys: [
-						{ column: first.right, slot: slotOf(first.left) },
-						...rest.map((p) => ({ column: p.right, slot: slotOf(p.left) }))
-					]
-				}
-			]
-		}
-	}
-
-	/**
-	 * The keys of a node read per row of a `left` that no lookup reads at `reader`'s keys and whose values leave free
-	 * the left columns of `pairs`, each one of `reader`'s key columns: `reader`'s own keys, each pair's right column at
-	 * its left column's key, where read whole `left` would hold every unit's rows at them (valuesBind), which only the
-	 * reader's keys narrow, its rows read at a key one per left row there. A pair whose left column is none of the
-	 * reader's keys is left out, each right row there read at every value of it, as a left side computed once holds
-	 * only what it restricts itself. metis's start (statement 6) read the parts' ends of a learner's sessions, PartEnd
-	 * joined to TestSession, for the visits of the response snapshots at the call's stage that no suspension holds,
-	 * an anti join over a region of a projection that the stage alone restricts, each read at its row's child and
-	 * stage: keyed at that region read whole, the key set held every learner's sittings at the stage.
-	 */
-	#atReaderKeys(
-		reader: RelNode,
-		above: Keys,
-		pairs: NonEmptyReadonlyArray<{ readonly left: string; readonly right: string }>
-	): KeyRestriction {
-		const slotOf = (column: string): string => `left:${column}`
-		const [first, ...rest] = pairs
-		return {
-			kind: "keys",
-			columns: [first.right, ...rest.map((p) => p.right)],
-			sources: [
-				{
-					seeds: [
-						{
-							kind: "keys",
-							of: reader,
-							keys: above,
-							bindings: [...new Set(pairs.map((p) => p.left))].map((c) => ({
-								column: c,
-								slot: slotOf(c)
-							}))
-						}
-					],
-					steps: [],
-					fixed: [],
-					keys: [
-						{ column: first.right, slot: slotOf(first.left) },
-						...rest.map((p) => ({ column: p.right, slot: slotOf(p.left) }))
-					]
-				}
-			]
-		}
+			? pairedKeys(atReaderKeys, [readerKeys([...new Set(atReaderKeys.map((p) => p.left))])], [])
+			: pairedKeys(pairs, [leftRead], [])
 	}
 
 	/**
@@ -559,12 +539,8 @@ export class KeyAnalysis {
 	 * from that outer node where it stands, each outer row (#outerSource `row`) one atom binding every column of it the
 	 * pairs read; whole where no pair's left column is so fixed.
 	 */
-	#atFixedLeft(
-		left: RelNode,
-		pairs: NonEmptyReadonlyArray<{ readonly left: string; readonly right: string }>
-	): KeyRestriction {
+	#atFixedLeft(left: RelNode, pairs: NonEmptyReadonlyArray<Pair>): KeyRestriction {
 		const facts = this.#fixed(left)
-		const slotOf = (column: string): string => `left:${column}`
 		const byOuter = new Map<
 			object,
 			{
@@ -572,7 +548,7 @@ export class KeyAnalysis {
 				readonly bindings: Array<{ readonly column: string; readonly slot: string }>
 			}
 		>()
-		const keys: Array<{ readonly column: string; readonly slot: string }> = []
+		const fixed: Array<Pair> = []
 		for (const p of pairs) {
 			const outer = (facts.get(p.left) ?? []).flatMap((f) => {
 				const source =
@@ -585,28 +561,20 @@ export class KeyAnalysis {
 			}
 			byOuter
 				.getOrInsertComputed(first.row, () => ({ node: first.node, bindings: [] }))
-				.bindings.push({ column: first.column, slot: slotOf(p.left) })
-			keys.push({ column: p.right, slot: slotOf(p.left) })
+				.bindings.push({ column: first.column, slot: leftSlot(p.left) })
+			fixed.push(p)
 		}
-		const [head, ...tail] = keys
-		return head === undefined
-			? whole
-			: {
-					kind: "keys",
-					columns: [head.column, ...tail.map((k) => k.column)],
-					sources: [
-						{
-							seeds: [...byOuter.values()].map((o): KeyAtom => ({
-								kind: "outer",
-								node: o.node,
-								bindings: o.bindings
-							})),
-							steps: [],
-							fixed: [],
-							keys: [head, ...tail]
-						}
-					]
-				}
+		return isNonEmpty(fixed)
+			? pairedKeys(
+					fixed,
+					[...byOuter.values()].map((o): KeyAtom => ({
+						kind: "outer",
+						node: o.node,
+						bindings: o.bindings
+					})),
+					[]
+				)
+			: whole
 	}
 
 	/**
