@@ -64,8 +64,9 @@ export const aJoinOfAnItemAndAPutOfItsOwnersCopiedValueRacedInEveryInterleavingR
 			{
 				file: "packages/engine/src/write/family/copies.ts",
 				original:
-					"\t\tconst copies = hop.copies.filter((c) => freshAt(columnKey(c.to)) !== undefined)\n",
-				replacement: "\t\tconst copies = hop.copies.filter(() => false)\n",
+					"\t\t{ relation: write.relation, fired: firedOf(w, root, (key) => write.fresh.has(key), drawn) }\n",
+				replacement:
+					"\t\t{ relation: write.relation, fired: firedOf(w, root, () => false, drawn) }\n",
 				why: "A put of an Owner writes no copy of its stored Items: after a join of an Item of that Owner, the put leaves the Item holding the Owner's old `v`, and the containment refuses it at its COMMIT, where every call is due to commit."
 			}
 		]

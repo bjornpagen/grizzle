@@ -189,6 +189,14 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFi
 				reason:
 					"a re-placed owner's recount: R2, a member of R0's ordered family F2, owns R3's counted family F1; the follow-up deletes R3's row 7 under R2's row 4 and moves row 4 to the other R0's group, re-placing it, and compiles and writes, the reference having refused it as a stale copy of the count n1 on R3's members (StaleDerivedRead, edit), a copy no member holds since each holds its successor",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/write/fill-order.test.ts#theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsGeneratedFieldsReadingDrawnOrAccumulatedFieldsCompileExactlyWhereTheReferenceModelAdmitsThem:-:0.5.0.0.1.1.0.1.0.0.0.1.1.0.1.0.0.4.0.0.1.0.0.0.0.2.0.0.0.1.0.1.0"
+				),
+				reason:
+					"seed 0xa34af022 case 273 (lane G-PUT): R1 a member of R0's ordered family and of its counted family, each owner axis copying R0's v, red at 7cb34b73 as two updates of R1 that may meet at a row, one per axis; one copy UPDATE of R1 now writes both (write/family/copies.ts copyWrites)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [

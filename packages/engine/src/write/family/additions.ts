@@ -155,6 +155,7 @@ import {
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
 import { copyWrites, memberCopies } from "#compiler/write/family/copies.ts"
+import { one, written } from "#compiler/write/family/keyset.ts"
 import {
 	type Deferring,
 	type DrawIn,
@@ -191,7 +192,6 @@ import {
 	countOver,
 	type FamilyWriteSql,
 	insertedResult,
-	one,
 	type OwnerReads,
 	ownerReadsOf,
 	type FamilyReturning,
@@ -204,8 +204,7 @@ import {
 	seamUpdate,
 	taggedRows,
 	updatedResult,
-	updateReturning,
-	written
+	updateReturning
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import type { CopySource, OwnerCopy } from "#compiler/write/frontend/schedule.ts"

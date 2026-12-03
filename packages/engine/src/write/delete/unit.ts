@@ -131,7 +131,8 @@ import {
 	rowsAmong,
 	rowsWhere,
 	statedKey,
-	storedKey
+	storedKey,
+	tableAs
 } from "#compiler/write/family/keyset.ts"
 import type { Shaped } from "#compiler/write/family/scan.ts"
 import type { RowLayout } from "#compiler/write/family/statements.ts"
@@ -141,7 +142,6 @@ import {
 	type FamilyReturning,
 	type FamilyWriteSql,
 	slotReader,
-	tableAs,
 	taggedRows
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"

@@ -225,6 +225,22 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					reason:
 						"the fill order's case 76 at af095ed4, reduced: a put of an owner whose immutable counted members copy nothing of it, once refused as OutsideRole for an update of them in place",
 					since: "2026-12-03"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirstInsertStoresTheReferenceWritersRows:-:e"
+					),
+					reason:
+						"a put of an owner whose members copy its v along two counted families' owner axes, R1 rows owned by the put row along one, the other or both: one UPDATE of R1 at every member either axis reaches, where at 373337da each axis's copies were their own UPDATE of R1 and the two met (sql/regions.ts disjointUpdates)",
+					since: "2026-12-03"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirstInsertStoresTheReferenceWritersRows:-:f"
+					),
+					reason:
+						"a put of an owner whose copies reach R2 from it and through R1, its ordered member, which R2's counted family over R1 copies again, the hop into R2 first in the schema's order: one UPDATE of R2, after R1's, at every member either reaches",
+					since: "2026-12-03"
 				}
 			],
 			kills: [
@@ -255,6 +271,18 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 						'\t\t\t\t\t\t\t!isSequence(f) &&\n\t\t\t\t\t\t\tfamilyDrawn(laws.theory.fill, f.member.name, f).some(\n\t\t\t\t\t\t\t\t(c) => c.rule.kind === "ownerCopy"\n\t\t\t\t\t\t\t)\n',
 					replacement: "\t\t\t\t\t\t\t!isSequence(f)\n",
 					why: "A put's additions take the member of every counted family the put relation owns as a rider whose copies follow the put row, whether or not it copies anything of the row, and write its family columns in place: the follow-up of the kept `:-:d`, a put of R1, whose immutable counted members R2 copy nothing of it, is refused as OutsideRole, role app holding no UPDATE on R2, which the program updates."
+				},
+				{
+					file: "packages/engine/src/write/family/copies.ts",
+					original: "\t\t? sourcesHeld(w, supply, ctes, relation, into)\n",
+					replacement: "\t\t? changedHeld(w, supply, relation, first)\n",
+					why: "A relation the owner write's copies reach along two hops is updated at the rows the first hop changed only: the follow-up of the kept `:-:e`, a put of R0 row 1's v, leaves the R1 row owned by row 1 along the other family alone copying the old v, and stores rows unlike the reference writer's or is refused at COMMIT by the copy's containment in its owner."
+				},
+				{
+					file: "packages/engine/src/write/family/copies.ts",
+					original: "\t\t\t(e) => !pending.some((p) => p !== e && firesInto(p, e.relation.name))\n",
+					replacement: "\t\t\t() => true\n",
+					why: "A copy flow's relations are written in the order the writes reach them, not each after every relation that copies into it: the follow-up of the kept `:-:f`, a put of R0, whose hop into R2 comes before its hop into R1 and R1's into R2, writes R2 before R1's write exists, the internal error `the write of R1, which fires copies`."
 				}
 			]
 		}

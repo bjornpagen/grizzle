@@ -79,7 +79,7 @@ export const aPutOfAnOwnerChangingAValueItsMembersCopyUpdatesTheOwnerAndEachMemb
 				{
 					file: "packages/engine/src/write/family/copies.ts",
 					original:
-						'\t\t\t\t\t...joinedAtKey(\n\t\t\t\t\t\tw,\n\t\t\t\t\t\tsupply,\n\t\t\t\t\t\tname,\n\t\t\t\t\t\tm,\n\t\t\t\t\t\t{ name: changed.name, at: c1 },\n\t\t\t\t\t\tmapNonEmpty(family.group, (g, i) => ({\n\t\t\t\t\t\t\tfield: g.member,\n\t\t\t\t\t\t\tcolumn: defined(changed.group[i], "a copied key")\n\t\t\t\t\t\t}))\n\t\t\t\t\t),\n',
+						"\t\t\t\t...joinedAtKey(w, supply, name, m, { name: held.name, at: held.at }, held.keys),\n",
 					replacement: "",
 					why: "The copy write reaches its members by their copies alone, not at the changed owner's key: every member of every owner whose copy differs from the written owner's new value takes it, the other owner's n among them, so the put updates 2n member rows, reading both owners' members whole; the property fails at every size."
 				}

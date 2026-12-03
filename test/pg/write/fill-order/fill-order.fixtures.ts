@@ -883,6 +883,142 @@ const putOwnerOfUncopyingMembers: ClusterCase = {
 }
 
 /**
+ * A put of an owner whose members copy its `v` along two counted families' owner axes: each R1 row is a member of both
+ * of R0's counted families, each family's owner axis copying R0's `v`, row 3 of R0 row 1 in both, row 4 in the first
+ * alone, row 5 in the second alone, and a follow-up puts R0's row 1. The put's copies reach R1 along both axes, which
+ * one UPDATE of R1 writes at every member either reaches (write/family/copies.ts copyWrites); at grizzle 373337da the
+ * fill order's generated-fields case of this shape died on the internal error of two updates of R1 that may meet at a
+ * row (sql/regions.ts disjointUpdates), one per axis.
+ */
+const putOwnerCopiedTwice: ClusterCase = {
+	spec: {
+		relations: [
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true }
+		],
+		families: [
+			{ kind: "counted", owner: 0, member: 1, fold: "none" },
+			{ kind: "counted", owner: 0, member: 1, fold: "none" }
+		],
+		copies: [
+			{ family: 0, axis: "owner", source: { kind: "caller" } },
+			{ family: 1, axis: "owner", source: { kind: "caller" } }
+		],
+		steps: []
+	},
+	rows: [
+		{ relation: 0, id: 1, v: 1n, memberOf: [] },
+		{ relation: 0, id: 2, v: 2n, memberOf: [] },
+		{
+			relation: 1,
+			id: 3,
+			v: 3n,
+			memberOf: [
+				{ family: 0, owner: 1, slot: 0 },
+				{ family: 1, owner: 1, slot: 0 }
+			]
+		},
+		{
+			relation: 1,
+			id: 4,
+			v: 4n,
+			memberOf: [
+				{ family: 0, owner: 1, slot: 0 },
+				{ family: 1, owner: 2, slot: 0 }
+			]
+		},
+		{
+			relation: 1,
+			id: 5,
+			v: 5n,
+			memberOf: [
+				{ family: 0, owner: 2, slot: 0 },
+				{ family: 1, owner: 1, slot: 0 }
+			]
+		}
+	],
+	followUp: Option.some({
+		owner: 0,
+		row: 1,
+		put: Option.some(-1n),
+		inserted: [],
+		removed: Option.none(),
+		appended: Option.none(),
+		moved: Option.none()
+	})
+}
+
+/**
+ * A put of an owner whose copies reach one relation through two: R2 is a member of R0's counted family, copying R0's
+ * `v`, and of R1's, copying R1's copy of R0's `v` along R0's ordered family over R1; row 5 of R2 is owned by R0 row 1
+ * both ways, row 6 by R0 row 1 directly alone, row 7 through R1 row 3 alone, and a follow-up puts R0's row 1. The put's
+ * copies reach R2 from R0 and from R1, which one UPDATE of R2 writes after R1's, at every member either reaches
+ * (write/family/copies.ts copyWrites).
+ */
+const putOwnerCopiedThrough: ClusterCase = {
+	spec: {
+		relations: [
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true }
+		],
+		families: [
+			{ kind: "counted", owner: 0, member: 2, fold: "none" },
+			{ kind: "ordered", owner: 0, member: 1, fold: "none" },
+			{ kind: "counted", owner: 1, member: 2, fold: "none" }
+		],
+		copies: [
+			{ family: 0, axis: "owner", source: { kind: "caller" } },
+			{ family: 1, axis: "owner", source: { kind: "caller" } },
+			{ family: 2, axis: "owner", source: { kind: "copy", copy: 1 } }
+		],
+		steps: []
+	},
+	rows: [
+		{ relation: 0, id: 1, v: 1n, memberOf: [] },
+		{ relation: 0, id: 2, v: 2n, memberOf: [] },
+		{ relation: 1, id: 3, v: 3n, memberOf: [{ family: 1, owner: 1, slot: 0 }] },
+		{ relation: 1, id: 4, v: 4n, memberOf: [{ family: 1, owner: 2, slot: 0 }] },
+		{
+			relation: 2,
+			id: 5,
+			v: 5n,
+			memberOf: [
+				{ family: 0, owner: 1, slot: 0 },
+				{ family: 2, owner: 3, slot: 0 }
+			]
+		},
+		{
+			relation: 2,
+			id: 6,
+			v: 6n,
+			memberOf: [
+				{ family: 0, owner: 1, slot: 0 },
+				{ family: 2, owner: 4, slot: 0 }
+			]
+		},
+		{
+			relation: 2,
+			id: 7,
+			v: 7n,
+			memberOf: [
+				{ family: 0, owner: 2, slot: 0 },
+				{ family: 2, owner: 3, slot: 0 }
+			]
+		}
+	],
+	followUp: Option.some({
+		owner: 0,
+		row: 1,
+		put: Option.some(-1n),
+		inserted: [],
+		removed: Option.none(),
+		appended: Option.none(),
+		moved: Option.none()
+	})
+}
+
+/**
  * A case whose specification's generated fields read fields grizzle draws or accumulates on their own row, admitted by
  * the reference by construction (fill.ts `generationDrawn`), with an instance and a written follow-up or none.
  */
@@ -1325,5 +1461,7 @@ export const recordedFirstInserts: Arr.NonEmptyReadonlyArray<ClusterCase> = [
 	replacedRecountedOwner,
 	movedRecountedOwner,
 	replacedRecountedOwnerCounted,
-	putOwnerOfUncopyingMembers
+	putOwnerOfUncopyingMembers,
+	putOwnerCopiedTwice,
+	putOwnerCopiedThrough
 ]

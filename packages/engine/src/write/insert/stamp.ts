@@ -88,8 +88,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
-import { statedKey } from "#compiler/write/family/keyset.ts"
-import { written } from "#compiler/write/family/written.ts"
+import { statedKey, written } from "#compiler/write/family/keyset.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 
 /** One head's stamps of an insert: its stamp source, the stamped fields it fills, and its CTE's names. */

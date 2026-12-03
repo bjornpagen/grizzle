@@ -39,7 +39,6 @@ import type {
 	EmittedSql,
 	Expr,
 	FromItem,
-	FromSource,
 	Select,
 	SetArm
 } from "#compiler/sql/ast.ts"
@@ -49,7 +48,6 @@ import {
 	asc,
 	binary,
 	call,
-	cast,
 	col,
 	core,
 	countStar,
@@ -64,7 +62,6 @@ import {
 	or,
 	provedCore,
 	select,
-	table,
 	target,
 	targetAs,
 	types,
@@ -75,6 +72,7 @@ import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
+import { tableAs, written } from "#compiler/write/family/keyset.ts"
 import {
 	type GroupState,
 	type PerGroup,
@@ -136,8 +134,6 @@ export interface FamilyReturning {
 	readonly rows: FamilyPart["rows"]
 }
 
-export const one = lit.int(1, types.integer)
-
 /** Each of `fields` read as `left` equal to it read as `right`, at its type, one equality each: the conjunction an index
  * over the fields serves. */
 export const fieldsEq = (
@@ -146,16 +142,6 @@ export const fieldsEq = (
 	left: (field: LawField) => Expr,
 	right: (field: LawField) => Expr
 ): Expr => and(mapNonEmpty(fields, (f) => typedEq(f.type, left(f), right(f), w.names)))
-
-/** A stored relation's table under an alias. */
-export const tableAs = (w: WriteContext, relation: string, alias: string): FromSource => {
-	const name = w.names.relation(relation)
-	return table(name.schema, name.name, alias)
-}
-
-/** `value` cast into a column of `type`, as a write stores it. */
-export const written = (w: WriteContext, value: Expr, type: ScalarType): Expr =>
-	cast(value, w.cx.typeRef(type))
 
 /** `row_number() OVER (PARTITION BY ... ORDER BY ...)`. */
 export const rowNumber = (partition: ReadonlyArray<Expr>, order: ReadonlyArray<Expr>): Expr => ({

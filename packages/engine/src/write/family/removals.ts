@@ -50,7 +50,7 @@ import {
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
-import { changesThrough, type CopyHop } from "#compiler/ir/copies.ts"
+import { changesThrough } from "#compiler/ir/copies.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import type { FillColumn, GroupStart } from "#compiler/ir/fill.ts"
@@ -69,31 +69,25 @@ import { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { Assignment, Cte, Expr, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
 import {
 	and,
-	asc,
 	binary,
 	call,
 	cast,
 	col,
 	conjunction,
-	core,
 	countStar,
 	cte,
 	cteRef,
 	cteRefAs,
-	derived,
 	distinctCore,
 	eq,
 	exists,
 	firstNonNull,
 	ge,
-	grouped,
 	join,
 	lit,
 	lt,
 	not,
 	notExists,
-	operandSelect,
-	operandUnionAll,
 	or,
 	provedCore,
 	select,
@@ -104,27 +98,39 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, NameSupply, namedBody, namedQuery } from "#compiler/sql/naming.ts"
+import { internal, NameSupply } from "#compiler/sql/naming.ts"
 import {
 	type CopyInto,
+	type CopyNode,
+	copyFlow,
 	copyInto,
+	copyOrder,
+	copySource,
 	copyWrites,
 	type FiredHop,
 	firedHops,
 	firedReturning,
+	firesInto,
 	memberCopies
 } from "#compiler/write/family/copies.ts"
 import {
 	type Hop,
 	type KeyArm,
-	type Keyset,
 	heldAmong,
 	keyedAt,
 	keysetAmong,
 	keysetOf,
+	type MergedCell,
+	type MergedReplaced,
+	type MergedSource,
+	mergedSources,
+	one,
 	reachFrom,
+	reachedSource,
 	storedAtKeys,
-	storedKey
+	storedKey,
+	tableAs,
+	written
 } from "#compiler/write/family/keyset.ts"
 import {
 	type PerGroup,
@@ -152,14 +158,12 @@ import {
 	type FamilyWriteSql,
 	groupAggregate,
 	insertedResult,
-	one,
 	ownerReadsOf,
 	type FamilyReturning,
 	rowNumber,
 	shapedCte,
 	type SlotReader,
 	slotReader,
-	tableAs,
 	recountFields,
 	recountUpdate,
 	type Seam,
@@ -167,8 +171,7 @@ import {
 	seamUpdate,
 	taggedRows,
 	updatedResult,
-	updateReturning,
-	written
+	updateReturning
 } from "#compiler/write/family/written.ts"
 import type { MemberSlot } from "#compiler/write/frontend/compile.ts"
 import { keyFirst, returnedColumn, type WriteContext } from "#compiler/write/insert/statement.ts"
@@ -2365,20 +2368,14 @@ const recountOf = (
 	)
 }
 
-/** One copy an owner axis carries (ir/copies.ts). */
-type Copy = CopyHop["copies"][number]
-
 /**
  * A family statement whose writes of one relation would otherwise be several updates that may meet at a row, which
  * PostgreSQL updates once (sql/regions.ts), its updates of each relation merged into one (`mergedWrite`): each relation
- * it updates, its writes' relations in the order their copies flow, each before every relation it copies into, with the
- * copy hops its one write fires (`FiredHop`).
+ * it updates, its writes' relations in the order their copies flow, each before every relation it copies into
+ * (copies.ts copyOrder), with the copy hops its one write fires (copies.ts CopyNode).
  */
 interface Merging {
-	readonly order: ReadonlyArray<{
-		readonly relation: RelationInfo
-		readonly fired: ReadonlyArray<FiredHop>
-	}>
+	readonly order: ReadonlyArray<CopyNode>
 }
 
 /**
@@ -2451,12 +2448,12 @@ const ownChanging = (member: EditedMember): ReadonlyArray<RowColumn> => {
  * relation's writes are its members' own update in place (`writesOf`), its families' seams (written.ts seamUpdate), its
  * recount as an owner (`recountOf`), the seams, the recount and each redraw the statement's other writes set
  * (`OtherWriters`), and the copies its owners' writes carry into it (copies.ts copyWrites), each a write of the
- * relation's own, each copy update the statement's writes fire unmerged one write, a copy update's own copy updates
- * too; it is merged where it has two of them, but a lone family's own update and its seams where its rows are only the
- * ones its deletes redraw, which its drawn rows' region holds apart from its seams' (`drawnRegion`), or where it
- * re-places rows and its seams, recount, redraws or copies may write one of them, which its re-insert must then read
- * (`mergedWrite`). A statement merges every relation where any one is merged, the copies' order then the order of its
- * writes.
+ * relation's own, the copy updates each of the statement's writes fires unmerged one write of each relation they reach,
+ * however many of their hops reach it (copies.ts copyFlow); it is merged where it has two of them, but a lone family's
+ * own update and its seams where its rows are only the ones its deletes redraw, which its drawn rows' region holds apart
+ * from its seams' (`drawnRegion`), or where it re-places rows and its seams, recount, redraws or copies may write one of
+ * them, which its re-insert must then read (`mergedWrite`). A statement merges every relation where any one is merged,
+ * in its copies' order (copies.ts copyOrder).
  */
 export const mergingOf = (
 	w: WriteContext,
@@ -2471,7 +2468,8 @@ export const mergingOf = (
 		 * other writes' (`OtherWriters`). */
 		readonly recount: Array<Family>
 		readonly otherRecount: Array<Family>
-		readonly fired: Map<CopyHop, Set<Copy>>
+		/** The copy hops the relation's writes fire. */
+		readonly fired: Array<FiredHop>
 	}
 	const entries = new Map<string, Entry>()
 	const entryOf = (relation: RelationInfo): Entry =>
@@ -2480,7 +2478,7 @@ export const mergingOf = (
 			member: undefined,
 			recount: [],
 			otherRecount: [],
-			fired: new Map()
+			fired: []
 		}))
 	for (const member of members) {
 		if (entries.has(member.relation.name)) {
@@ -2491,7 +2489,7 @@ export const mergingOf = (
 			member,
 			recount: [],
 			otherRecount: [],
-			fired: new Map()
+			fired: []
 		})
 	}
 	const ownerOf = (family: Family): RelationInfo =>
@@ -2527,29 +2525,22 @@ export const mergingOf = (
 		changes: (column: NativeColumn) => boolean,
 		drawn: ReadonlyArray<Family>
 	): void => {
-		for (const f of firedHops(w, entry.relation.name, changes, drawn)) {
-			const copies = entry.fired.getOrInsertComputed(f.hop, () => new Set())
-			for (const c of f.copies) {
-				copies.add(c)
-			}
-		}
+		appendAll(entry.fired, firedHops(w, entry.relation.name, changes, drawn))
 	}
-	/** The copy updates the statement's writes would fire unmerged, each its own UPDATE of its member relation, a copy
-	 * update's in turn (copies.ts copyWrites), counted by the relation's name. */
+	/** The copy updates the statement's writes would fire unmerged, each write's one UPDATE of each relation its copies
+	 * reach (copies.ts copyWrites), counted by the relation's name. */
 	const unmerged = new Map<string, number>()
 	const cascade = (
 		relation: RelationInfo,
 		changes: (column: NativeColumn) => boolean,
 		drawn: ReadonlyArray<Family>
 	): void => {
-		for (const f of firedHops(w, relation.name, changes, drawn)) {
-			const into = f.hop.family.member
-			unmerged.set(into.name, (unmerged.get(into.name) ?? 0) + 1)
-			cascade(
-				into,
-				changesThrough(into, (c) => f.copies.some((x) => columnKey(x.from) === columnKey(c))),
-				[]
-			)
+		const flow = copyFlow(w, [{ relation, fired: firedHops(w, relation.name, changes, drawn) }])
+		for (const node of flow) {
+			const into = node.relation.name
+			if (flow.some((n) => firesInto(n, into))) {
+				unmerged.set(into, (unmerged.get(into) ?? 0) + 1)
+			}
 		}
 	}
 	for (const entry of entries.values()) {
@@ -2583,43 +2574,14 @@ export const mergingOf = (
 			cascade(entry.relation, changes, recount)
 		}
 	}
-	/** The member relations the fired hops copy into, by name, each with the columns they copy into it. */
-	const intoOf = (): ReadonlyMap<
-		string,
-		{ readonly relation: RelationInfo; readonly from: ReadonlySet<ColumnKey> }
-	> => {
-		const out = new Map<
-			string,
-			{ readonly relation: RelationInfo; readonly from: Set<ColumnKey> }
-		>()
-		for (const entry of entries.values()) {
-			for (const [hop, copies] of entry.fired) {
-				const into = out.getOrInsertComputed(hop.family.member.name, () => ({
-					relation: hop.family.member,
-					from: new Set()
-				}))
-				for (const c of copies) {
-					into.from.add(columnKey(c.from))
-				}
-			}
-		}
-		return out
-	}
-	const size = (): number =>
-		[...entries.values()].reduce(
-			(n, e) => n + 1 + [...e.fired.values()].reduce((m, copies) => m + copies.size, 0),
-			0
-		)
-	for (let grown = true; grown;) {
-		const before = size()
-		for (const into of intoOf().values()) {
-			fire(
-				entryOf(into.relation),
-				changesThrough(into.relation, (c) => into.from.has(columnKey(c))),
-				[]
-			)
-		}
-		grown = size() !== before
+	/** The relations the statement's writes write, each once with the copy hops it fires, and the ones their copies
+	 * reach. */
+	const flow = copyFlow(
+		w,
+		[...entries.values()].map((e) => ({ relation: e.relation, fired: e.fired }))
+	)
+	for (const node of flow) {
+		entryOf(node.relation)
 	}
 	const merges = [...entries.values()].some((entry) => {
 		const member = entry.member
@@ -2651,33 +2613,10 @@ export const mergingOf = (
 	if (!merges) {
 		return undefined
 	}
-	const order: Array<Merging["order"][number]> = []
-	const pending = [...entries.values()]
-	while (isNonEmpty(pending)) {
-		/** The first pending relation no other pending relation's write copies into; none where copy writes' relations
-		 * copy into each other, which no order of one write a relation runs: the statement's writes then go unmerged,
-		 * which its emission holds apart or refuses (sql/regions.ts). */
-		const at = pending.findIndex(
-			(e) =>
-				!pending.some(
-					(p) =>
-						p !== e && [...p.fired.keys()].some((hop) => hop.family.member.name === e.relation.name)
-				)
-		)
-		const [next] = at < 0 ? [] : pending.splice(at, 1)
-		if (next === undefined) {
-			return undefined
-		}
-		order.push({
-			relation: next.relation,
-			fired: (w.copies.get(next.relation.name) ?? []).flatMap((hop): ReadonlyArray<FiredHop> => {
-				const fired = next.fired.get(hop)
-				const copies = fired === undefined ? [] : hop.copies.filter((c) => fired.has(c))
-				return isNonEmpty(copies) ? [{ hop, copies }] : []
-			})
-		})
-	}
-	return { order }
+	/** None where copy writes' relations copy into each other (copies.ts copyOrder): the statement's writes then go
+	 * unmerged, which its emission holds apart or refuses (sql/regions.ts). */
+	const order = copyOrder(flow)
+	return order === undefined ? undefined : { order }
 }
 
 /**
@@ -2735,44 +2674,6 @@ const ownRows = (
 	return { shaped, replaced }
 }
 
-/** The arm of the members of the owners a fired copy hop's owner write changed (`CopyInto`) whose copies differ from the
- * owners' new values, at their keys. */
-const copyArm = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	c: CopyInto
-): KeyArm => {
-	const name = relation.name
-	const family = c.fired.hop.family
-	const h = supply.relation(internal("copied owner source"))
-	const m = supply.relation(internal("copied member"))
-	return {
-		held: { cte: c.changed.name, alias: h },
-		hops: [
-			{
-				kind: "group",
-				family,
-				alias: m,
-				at: (pair) => col(h, defined(c.changed.group[family.group.indexOf(pair)], "a copied key"))
-			}
-		],
-		where: or(
-			mapNonEmpty(c.fired.copies, (copy, i) =>
-				not(
-					factFieldEq(
-						copy.type,
-						col(m, installed(w, name, copy.from)),
-						col(h, defined(c.changed.copies[i], "a copied value")),
-						w.names
-					)
-				)
-			)
-		),
-		key: storedKey(w, { kind: "key", relation }, m)
-	}
-}
-
 /**
  * The arm of the stored members a redraw draws again (`WholeRedraw`), at their keys: each member of a group its scan
  * draws at the slot the scan drew it at, its own, by its family's group, as every other reach of a family's members is,
@@ -2803,17 +2704,6 @@ const redrawArm = (
 	}
 }
 
-/**
- * A source of the rows a relation's merged write writes (`mergedWrite`): its arm, which reaches each stored row it
- * writes, read as `row`, from a row of its CTE, read as the arm's held alias, at most one of which reaches a stored row;
- * and each column it draws there, by key, the column of its CTE that holds its value.
- */
-interface MergedSource {
-	readonly arm: KeyArm
-	readonly row: string
-	readonly draws: ReadonlyMap<ColumnKey, string>
-}
-
 /** The source of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at the stored rows at that key. */
 const keyedSource = (
 	w: WriteContext,
@@ -2841,164 +2731,6 @@ const keyedSource = (
 		row: s,
 		draws
 	}
-}
-
-/** The source of an arm whose last hop reaches the stored rows a merged write writes. */
-const reachedSource = (arm: KeyArm, draws: ReadonlyMap<ColumnKey, string>): MergedSource => {
-	const last = arm.hops.at(-1)
-	if (last === undefined) {
-		defect("a merged write's source that reaches no stored row")
-	}
-	return { arm, row: last.alias, draws }
-}
-
-/**
- * A column of a merged write's sources (`mergedSources`): at each stored row, the value of `key` the first of `by` that
- * draws it there holds, the stored row's column `stored` where none does, of `type`; `value` the column each source's
- * row holds its own value under, `column` the one the sources' CTE holds the first under.
- */
-interface MergedCell {
-	readonly key: ColumnKey
-	readonly stored: string
-	readonly type: ScalarType
-	readonly by: NonEmptyReadonlyArray<MergedSource>
-	readonly value: string
-	readonly column: string
-}
-
-/** Whether a merged write re-places a row: the column of the source of the member's written rows (`OwnRows`) that says
- * it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
-interface MergedReplaced {
-	readonly source: MergedSource
-	readonly held: string
-	readonly value: string
-	readonly column: string
-}
-
-/**
- * The sources of a relation's merged write (`MergedSource`) at the stored rows they reach, a CTE pushed onto `ctes`:
- * each row once at its key, by one GROUP BY over every source's rows (keyset.ts tagged), with each cell's value
- * (`MergedCell`) and, where the write re-places some rows, whether it re-places the row. Each source's row holds its own
- * value of each column it draws and the stored row's of every other, so the first of a cell's values ordered by its
- * sources, the stored one last, is the value it takes: one a source supplies, NULL as any other, never a NULL that
- * stands for a source that does not reach the row, as an outer join's would. A row of each source joins the stored row
- * it reaches at its key, and the GROUP BY reads each once, by one sort or hash, whatever PostgreSQL estimates the
- * sources at.
- */
-const mergedSources = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	relation: RelationInfo,
-	sources: NonEmptyReadonlyArray<MergedSource>,
-	cells: ReadonlyArray<MergedCell>,
-	replaced: MergedReplaced | undefined
-): Keyset => {
-	const name = supply.relation(internal("merged sources"))
-	const columns = mapNonEmpty(relation.primaryFields, () =>
-		supply.column(internal("merged sources key"))
-	)
-	const d = supply.relation(internal("merged source rows"))
-	const key = mapNonEmpty(relation.primaryFields, () =>
-		supply.column(internal("merged source key"))
-	)
-	const tag = supply.column(internal("tag"))
-	const tagOf = (s: MergedSource): Expr => {
-		const i = sources.indexOf(s)
-		if (i < 0) {
-			defect("a merged write's cell drawn by none of its sources")
-		}
-		return lit.int(i, types.integer)
-	}
-	const arm = (s: MergedSource, i: number) =>
-		core(
-			[
-				...s.arm.key.map((e) => target(e)),
-				target(lit.int(i, types.integer)),
-				...cells.map((c) => {
-					const drawn = c.by.includes(s) ? s.draws.get(c.key) : undefined
-					return target(
-						written(
-							w,
-							drawn === undefined ? col(s.row, c.stored) : col(s.arm.held.alias, drawn),
-							c.type
-						)
-					)
-				}),
-				...(replaced === undefined
-					? []
-					: [
-							target(s === replaced.source ? col(s.arm.held.alias, replaced.held) : lit.bool(false))
-						])
-			],
-			[reachFrom(w, supply, s.arm)],
-			s.arm.where
-		)
-	const keyExprs = mapNonEmpty(key, (c) => col(d, c))
-	/** A cell's value of the row: its sources' values ordered by their order in the cell, the stored one last, the first. */
-	const first = (c: MergedCell): Expr =>
-		written(
-			w,
-			{
-				kind: "subscript",
-				array: {
-					...call("array_agg", [col(d, c.value)]),
-					orderBy: [
-						asc({
-							kind: "case",
-							operand: undefined,
-							whens: mapNonEmpty(c.by, (s, j) => ({
-								when: eq(col(d, tag), tagOf(s)),
-								result: lit.int(j, types.integer)
-							})),
-							else: lit.int(c.by.length, types.integer)
-						})
-					]
-				},
-				index: lit.int(1, types.integer)
-			},
-			c.type
-		)
-	ctes.push(
-		cte(
-			name,
-			namedBody(
-				select(
-					grouped(
-						core(
-							[
-								...keyExprs.map((e) => target(e)),
-								...cells.map((c) => target(first(c))),
-								...(replaced === undefined
-									? []
-									: [target(call("bool_or", [col(d, replaced.value)]))])
-							],
-							[
-								derived(
-									namedQuery(operandSelect(operandUnionAll(mapNonEmpty(sources, arm))), [
-										...key,
-										tag,
-										...cells.map((c) => c.value),
-										...(replaced === undefined ? [] : [replaced.value])
-									]),
-									d,
-									false
-								)
-							],
-							undefined
-						),
-						[...keyExprs]
-					)
-				),
-				[
-					...columns,
-					...cells.map((c) => c.column),
-					...(replaced === undefined ? [] : [replaced.column])
-				]
-			)
-		)
-	)
-	return { name, access: { kind: "key", relation }, columns }
 }
 
 /**
@@ -3114,17 +2846,7 @@ const mergedWrite = (
 			new Map([[columnKeyOf(l.family.count.name), l.last.count], ...l.last.columns])
 		)
 	)
-	const copySources = x.copies.map((c) =>
-		reachedSource(
-			copyArm(w, supply, relation, c),
-			new Map(
-				c.fired.copies.map(
-					(copy, i) =>
-						[columnKey(copy.from), defined(c.changed.copies[i], "a copied value")] as const
-				)
-			)
-		)
-	)
+	const copySources = x.copies.map((c) => copySource(w, supply, relation, c))
 	const redraws = x.redraws.map((r) => ({
 		columns: r.columns,
 		source: reachedSource(

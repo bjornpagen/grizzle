@@ -10,7 +10,8 @@
  *
  * Keysets relate to each other by one GROUP BY over their keys, each tagged by its keyset (`keysetWhere`,
  * `flaggedRows`), never by a join of two: a CTE holds no statistics, so PostgreSQL estimates it at a row and may pair
- * every row of one with every row of the other.
+ * every row of one with every row of the other. The sources of a relation's one write of a statement that several of
+ * its writes reach meet so too, each stored row once (`mergedSources`).
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
@@ -22,7 +23,8 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import type { Family, TreeShape } from "#compiler/ir/family.ts"
-import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
+import type { ColumnKey, LawField, RelationInfo } from "#compiler/ir/law.ts"
+import type { ScalarType } from "#compiler/ir/scalar.ts"
 import type {
 	Cte,
 	Expr,
@@ -35,7 +37,9 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
 	call,
+	cast,
 	col,
 	core,
 	cte,
@@ -43,6 +47,7 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	grouped,
 	lit,
 	not,
 	operandSelect,
@@ -51,17 +56,29 @@ import {
 	select,
 	setOperation,
 	simpleSelect,
+	table,
 	target,
 	types
 } from "#compiler/sql/build.ts"
 import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/naming.ts"
 import { identityHooks, transformExpr } from "#compiler/sql/transform.ts"
-import { one, tableAs } from "#compiler/write/family/written.ts"
 import type { WriteContext } from "#compiler/write/insert/statement.ts"
 import { amongHeld } from "#compiler/write/probe.ts"
 
 /** A field of a family's group: the member's field and the owner primary-key field it names. */
 type GroupPair = Family["group"][number]
+
+export const one = lit.int(1, types.integer)
+
+/** A stored relation's table under an alias. */
+export const tableAs = (w: WriteContext, relation: string, alias: string): FromSource => {
+	const name = w.names.relation(relation)
+	return table(name.schema, name.name, alias)
+}
+
+/** `value` cast into a column of `type`, as a write stores it. */
+export const written = (w: WriteContext, value: Expr, type: ScalarType): Expr =>
+	cast(value, w.cx.typeRef(type))
 
 /**
  * An access path of a relation that binds its own fields: its primary key, every primary field; its stated key, every
@@ -610,3 +627,173 @@ export const storedKey = (
 	s: string
 ): NonEmptyReadonlyArray<Expr> =>
 	mapNonEmpty(accessFields(access), (f) => storedAt(w, access.relation, s, f))
+
+/**
+ * A source of the rows a relation's one write of a statement writes, where several of the statement's writes reach it
+ * (write/family/removals.ts mergedWrite, write/family/copies.ts copyWrites): its arm, which reaches each stored row it
+ * writes, read as `row`, from a row of its CTE, read as the arm's held alias, at most one of which reaches a stored row;
+ * and each column it draws there, by key, the column of its CTE that holds its value.
+ */
+export interface MergedSource {
+	readonly arm: KeyArm
+	readonly row: string
+	readonly draws: ReadonlyMap<ColumnKey, string>
+}
+
+/** The source of an arm whose last hop reaches the stored rows a merged write writes. */
+export const reachedSource = (arm: KeyArm, draws: ReadonlyMap<ColumnKey, string>): MergedSource => {
+	const last = arm.hops.at(-1)
+	if (last === undefined) {
+		defect("a merged write's source that reaches no stored row")
+	}
+	return { arm, row: last.alias, draws }
+}
+
+/**
+ * A column of a merged write's sources (`mergedSources`): at each stored row, the value of `key` the first of `by` that
+ * draws it there holds, the stored row's column `stored` where none does, of `type`; `value` the column each source's
+ * row holds its own value under, `column` the one the sources' CTE holds the first under.
+ */
+export interface MergedCell {
+	readonly key: ColumnKey
+	readonly stored: string
+	readonly type: ScalarType
+	readonly by: NonEmptyReadonlyArray<MergedSource>
+	readonly value: string
+	readonly column: string
+}
+
+/** Whether a merged write re-places a row: the column of the source of the member's written rows (write/family/removals.ts
+ * OwnRows) that says it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
+export interface MergedReplaced {
+	readonly source: MergedSource
+	readonly held: string
+	readonly value: string
+	readonly column: string
+}
+
+/**
+ * The sources of a relation's merged write (`MergedSource`) at the stored rows they reach, a CTE pushed onto `ctes`:
+ * each row once at its key, by one GROUP BY over every source's rows (`tagged`), with each cell's value
+ * (`MergedCell`) and, where the write re-places some rows, whether it re-places the row. Each source's row holds its own
+ * value of each column it draws and the stored row's of every other, so the first of a cell's values ordered by its
+ * sources, the stored one last, is the value it takes: one a source supplies, NULL as any other, never a NULL that
+ * stands for a source that does not reach the row, as an outer join's would. A row of each source joins the stored row
+ * it reaches at its key, and the GROUP BY reads each once, by one sort or hash, whatever PostgreSQL estimates the
+ * sources at.
+ */
+export const mergedSources = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	relation: RelationInfo,
+	sources: NonEmptyReadonlyArray<MergedSource>,
+	cells: ReadonlyArray<MergedCell>,
+	replaced: MergedReplaced | undefined
+): Keyset => {
+	const name = supply.relation(internal("merged sources"))
+	const columns = mapNonEmpty(relation.primaryFields, () =>
+		supply.column(internal("merged sources key"))
+	)
+	const d = supply.relation(internal("merged source rows"))
+	const key = mapNonEmpty(relation.primaryFields, () =>
+		supply.column(internal("merged source key"))
+	)
+	const tag = supply.column(internal("tag"))
+	const tagOf = (s: MergedSource): Expr => {
+		const i = sources.indexOf(s)
+		if (i < 0) {
+			defect("a merged write's cell drawn by none of its sources")
+		}
+		return lit.int(i, types.integer)
+	}
+	const arm = (s: MergedSource, i: number) =>
+		core(
+			[
+				...s.arm.key.map((e) => target(e)),
+				target(lit.int(i, types.integer)),
+				...cells.map((c) => {
+					const drawn = c.by.includes(s) ? s.draws.get(c.key) : undefined
+					return target(
+						written(
+							w,
+							drawn === undefined ? col(s.row, c.stored) : col(s.arm.held.alias, drawn),
+							c.type
+						)
+					)
+				}),
+				...(replaced === undefined
+					? []
+					: [
+							target(s === replaced.source ? col(s.arm.held.alias, replaced.held) : lit.bool(false))
+						])
+			],
+			[reachFrom(w, supply, s.arm)],
+			s.arm.where
+		)
+	const keyExprs = mapNonEmpty(key, (c) => col(d, c))
+	/** A cell's value of the row: its sources' values ordered by their order in the cell, the stored one last, the first. */
+	const first = (c: MergedCell): Expr =>
+		written(
+			w,
+			{
+				kind: "subscript",
+				array: {
+					...call("array_agg", [col(d, c.value)]),
+					orderBy: [
+						asc({
+							kind: "case",
+							operand: undefined,
+							whens: mapNonEmpty(c.by, (s, j) => ({
+								when: eq(col(d, tag), tagOf(s)),
+								result: lit.int(j, types.integer)
+							})),
+							else: lit.int(c.by.length, types.integer)
+						})
+					]
+				},
+				index: lit.int(1, types.integer)
+			},
+			c.type
+		)
+	ctes.push(
+		cte(
+			name,
+			namedBody(
+				select(
+					grouped(
+						core(
+							[
+								...keyExprs.map((e) => target(e)),
+								...cells.map((c) => target(first(c))),
+								...(replaced === undefined
+									? []
+									: [target(call("bool_or", [col(d, replaced.value)]))])
+							],
+							[
+								derived(
+									namedQuery(operandSelect(operandUnionAll(mapNonEmpty(sources, arm))), [
+										...key,
+										tag,
+										...cells.map((c) => c.value),
+										...(replaced === undefined ? [] : [replaced.value])
+									]),
+									d,
+									false
+								)
+							],
+							undefined
+						),
+						[...keyExprs]
+					)
+				),
+				[
+					...columns,
+					...cells.map((c) => c.column),
+					...(replaced === undefined ? [] : [replaced.column])
+				]
+			)
+		)
+	)
+	return { name, access: { kind: "key", relation }, columns }
+}
