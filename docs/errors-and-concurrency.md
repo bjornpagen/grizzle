@@ -628,12 +628,28 @@ workload of the login and run `grizzle generate`, which drafts the migration tha
 **Direct SQL.** A direct writer, psql included, writes READ COMMITTED, or at whatever level its session states:
 nothing refuses it for its level. It writes as a role, so it meets the role's grants and every law of the table, each
 a constraint PostgreSQL checks or a rule its judge holds at COMMIT, but it takes no unit borrow, so nothing orders it
-against a served call beyond the locks PostgreSQL itself takes. So a row it commits at a key a served insertion through
-a query entry proposes, after the entry's check read that key and found it free, is a row the insertion meets that its
-role cannot see, which row security refuses with 42501; grizzle then sends the write again in a transaction that ends
-in ROLLBACK, whose check reads that row, and the call is refused on the key's law, the refusal the two writes run one
-after the other give, as though the row had been there first. Where the second flight meets no such row, the call fails
-with the 42501.
+against a served call beyond the locks PostgreSQL itself takes. A constraint PostgreSQL checks, a key, a CHECK, a
+domain or a foreign key into a closed relation, holds against it as against every writer. So a row it commits at a key
+a served insertion through a query entry proposes, after the entry's check read that key and found it free, is a row
+the insertion meets that its role cannot see, which row security refuses with 42501; grizzle then sends the write
+again in a transaction that ends in ROLLBACK, whose check reads that row, and the call is refused on the key's law, the
+refusal the two writes run one after the other give, as though the row had been there first. Where the second flight
+meets no such row, the call fails with the 42501.
+
+**A rule its judge holds at COMMIT need not hold between it and a served call.** Each judge reads at its own
+transaction's snapshot, and a served call's borrows hold no unit against a writer that takes none, so a direct writer
+and a served call that each keep a rule can break it together, both committing, wherever the judge takes no borrow of
+its own; a stored relation's upkeep takes one ([Derived tables](schema.md#derived-tables)). A containment into an open
+relation is such a rule, held by its own row trigger's probes, which borrow nothing
+([Rules over queries](schema.md#rules-over-queries)): a direct delete of a document beside a served insertion of a
+note on it can commit with the note standing, at READ COMMITTED where both judges read before either commits, and at
+REPEATABLE READ or SERIALIZABLE wherever the call commits between the direct transaction's snapshot, which its first
+query takes, the claims' `set_config` among them, and its commit. SERIALIZABLE orders it against no served call, since
+PostgreSQL's serializable checks see only SERIALIZABLE transactions and every served write runs READ COMMITTED. No
+borrow is offered to a direct writer: a borrow orders only the READ COMMITTED statements after it, each reading at a
+snapshot taken as it starts, once the borrow's locks are held, where REPEATABLE READ and SERIALIZABLE read at the
+snapshot their first query took, before them. A writer that must be ordered against served calls is a served call, a
+ChangeSet of a login's workload.
 
 **Referencing content another role writes.** A ChangeSet that inserts rows referencing content another role maintains
 (an author edits questions, a learner's answer names a question) reads that content in its foreign key checks. Content

@@ -1423,7 +1423,8 @@ and its rules share one set of columns. No role holds it as an entry: a role rea
 definition reads.
 
 Where its rows live is grizzle's to decide, never yours. grizzle stores it, its rows in a table of its own kept equal
-to its definition at every COMMIT for every writer (grizzle's programs, direct SQL and a migration's data steps alike),
+to its definition at every COMMIT by every writer (grizzle's programs, direct SQL and a migration's data steps alike)
+wherever the writers of one unit at once write READ COMMITTED, as every served write does,
 exactly where it can keep it at a written unit by reading only rows that unit's borrow covers. That is where its
 definition is unit-local, as a rule judged whole is ([Rules over queries](#rules-over-queries)):
 - every relation it reads leads its primary key with the unit's fields and sits in one declared unit
@@ -1512,9 +1513,12 @@ definition.
   transaction removed are those it found and left absent: a row it put and removed again, or removed and put back,
   is none. Before any of them reads a row, the judge borrows each of those units
   exclusively, one lock a unit key, every one in one statement in the order of their ids ([Units](#units)), so no two
-  transactions keep one unit at once, whatever level they run at and wherever they come from: a READ COMMITTED
-  transaction then reads every row of the unit that any earlier writer committed, and two writers of one learner's
-  rows at once never leave a join's row missing, a count short or a negation's row standing. A stored row that stays
+  transactions keep one unit at once, whatever level they run at and wherever they come from. A READ COMMITTED
+  transaction, as every served write is, then reads every row of the unit that any earlier writer committed, and two
+  READ COMMITTED writers of one learner's rows at once never leave a join's row missing, a count short or a
+  negation's row standing; a REPEATABLE READ or SERIALIZABLE one keeps the unit at the snapshot its first query took,
+  before the borrow, and so can miss a row committed after it
+  ([Direct SQL](errors-and-concurrency.md#read-committed-writes)). A stored row that stays
   is never touched. A definition that reads another
   stored relation reads its table, which the judge keeps first in the same COMMIT: it keeps each stored relation after
   every stored relation it reads, at the units whose rows the transaction wrote or whose stored rows the keeping of
