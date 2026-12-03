@@ -46,9 +46,24 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"an owner's put refilling its counted members' fold of their copy of its g, the greater of its v and its ordered family's sum, which the put keeps",
 				since: "2026-11-19"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:2.0.0.0.0.0.0.0.0.1.1.0.2.1.0.1.0.0.0.2.1.1.1.0.1.1.0.1.0.0.0"
+				),
+				reason:
+					"two counted families of one owner whose g counts the first, whose members copy it: an append draws the first's groups whole, redrawing its stored members' copy, and the second's from their kept counts, setting its seams, two writes of the member relation one merged write sets",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: "\t\t\t\t\t\tmemberRedraws.push({ family, scan, columns: redrawing })",
+				replacement:
+					"\t\t\t\t\t\tredrawn.push(redrawnUpdate(w, supply, ctes, member, redrawing, scan))",
+				why: "A merging append's redraw of the stored members its family draws whole, written by its own update in place beside the merged write that sets the member relation's seams: two updates of one relation in one statement, which PostgreSQL leaves one of unapplied, so the compile refuses the statement."
+			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",
 				original:

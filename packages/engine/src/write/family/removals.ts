@@ -406,8 +406,8 @@ const ridersDrawn = (
 /**
  * The writes of a family statement's drawn members: each member's deletion first, every insert and update after every
  * deletion (`barrierOf`), and the recount of each touched group's mutable owner no later statement recounts; where the
- * statement is `merged` (`mergingOf`), each relation's updates one write, in the order its copies flow, the seams and
- * recounts of the statement's other writes among them (`mergedWrite`).
+ * statement is `merged` (`mergingOf`), each relation's updates one write, in the order its copies flow, the seams,
+ * recounts and redraws of the statement's other writes among them (`mergedWrite`).
  */
 const memberWrites = (
 	at: DrawIn,
@@ -445,6 +445,7 @@ const memberWrites = (
 						(x) => x.family.owner.name === name && x.family.owner.mutable && !isTree(x.family)
 					),
 					lasts: merged.other.lasts.get(name) ?? [],
+					redraws: merged.other.redraws.get(name) ?? [],
 					copies: copiesInto.get(name) ?? [],
 					fired
 				},
@@ -460,7 +461,11 @@ const memberWrites = (
 				copiesInto.getOrInsertComputed(into, () => []).push(c)
 			}
 		}
-		for (const name of [...merged.other.seams.keys(), ...merged.other.lasts.keys()]) {
+		for (const name of [
+			...merged.other.seams.keys(),
+			...merged.other.lasts.keys(),
+			...merged.other.redraws.keys()
+		]) {
 			if (!done.has(name)) {
 				defect(`a merged family statement that writes ${name} apart`)
 			}
@@ -547,7 +552,8 @@ export const removalsSql = (
 	const ridingMembers = members.filter((m) => waysOf(m).some((way) => way.root.kind === "edit"))
 	const merging = mergingOf(w, [...editedMembers, ...ridingMembers], relations, {
 		seams: [],
-		recounts: []
+		recounts: [],
+		redraws: []
 	})
 	const edited = drawnMembers(at, editedMembers, putFacts, merging !== undefined)
 	const riding = ridersDrawn(
@@ -572,7 +578,9 @@ export const removalsSql = (
 			seams: new Map([...edited.seams, ...riding.seams])
 		},
 		relations,
-		merging === undefined ? undefined : { merging, other: { seams: new Map(), lasts: new Map() } }
+		merging === undefined
+			? undefined
+			: { merging, other: { seams: new Map(), lasts: new Map(), redraws: new Map() } }
 	)
 	if (firstReturning === undefined) {
 		defect("a family write that removes returns its deletions")
@@ -2340,21 +2348,39 @@ interface Merging {
 
 /**
  * The writes a family statement makes beside its members' (`EditedMember`) that its merged writes set too (`Merging`),
- * as `mergingOf` reads them, naming nothing: the member relations whose families' seams it sets, and the families whose
- * owners' groups it recounts (write/family/additions.ts, its appends' seams and recounts).
+ * as `mergingOf` reads them, naming nothing: the member relations whose families' seams it sets, the families whose
+ * owners' groups it recounts, and each redraw of the stored members of the groups a family's appends draw whole, by its
+ * relation and the columns it sets (write/family/additions.ts, its appends' seams, recounts and redraws).
  */
 export interface OtherWriters {
 	readonly seams: ReadonlyArray<RelationInfo>
 	readonly recounts: ReadonlyArray<Family>
+	readonly redraws: ReadonlyArray<{
+		readonly relation: RelationInfo
+		readonly columns: NonEmptyReadonlyArray<RowColumn>
+	}>
+}
+
+/**
+ * A redraw of a member relation's stored members, those of the groups one of its families' appends draw whole
+ * (write/family/additions.ts redrawnUpdate): the family, its scan, which holds each stored member it draws again at its
+ * group and its own slot, and the columns the redraw sets, each settable one the family draws.
+ */
+export interface WholeRedraw {
+	readonly family: Family
+	readonly scan: Scanned
+	readonly columns: NonEmptyReadonlyArray<RowColumn>
 }
 
 /**
  * The statement's other writes (`OtherWriters`) as it names them, which a merged write sets: each member relation's
- * seams (written.ts Seam) and each owner relation's recounted families' last members (`Last`), by the relation's name.
+ * seams (written.ts Seam) and redraws (`WholeRedraw`) and each owner relation's recounted families' last members
+ * (`Last`), by the relation's name.
  */
 interface OtherWrites {
 	readonly seams: ReadonlyMap<string, NonEmptyReadonlyArray<Seam>>
 	readonly lasts: ReadonlyMap<string, NonEmptyReadonlyArray<Last>>
+	readonly redraws: ReadonlyMap<string, NonEmptyReadonlyArray<WholeRedraw>>
 }
 
 /** A merging statement's merge (`Merging`) and the other writes it sets (`OtherWrites`). */
@@ -2388,13 +2414,14 @@ const ownChanging = (member: EditedMember): ReadonlyArray<RowColumn> => {
  * Whether a family statement over `members` merges its writes of each relation (`Merging`), and their order, by its
  * members' edits and families, the statement's `other` writers and the schema's copy hops alone, naming nothing. A
  * relation's writes are its members' own update in place (`writesOf`), its families' seams (written.ts seamUpdate), its
- * recount as an owner (`recountOf`), the seams and the recount the statement's other writes set (`OtherWriters`), and
- * the copies its owners' writes carry into it (copies.ts copyWrites), each a write of the relation's own, each copy
- * update the statement's writes fire unmerged one write, a copy update's own copy updates too; it is merged where it
- * has two of them, but a lone family's own update and its seams where its rows are only the ones its
- * deletes redraw, which its drawn rows' region holds apart from its seams' (`drawnRegion`), or where it re-places rows
- * and its seams, recount or copies may write one of them, which its re-insert must then read (`mergedWrite`). A
- * statement merges every relation where any one is merged, the copies' order then the order of its writes.
+ * recount as an owner (`recountOf`), the seams, the recount and each redraw the statement's other writes set
+ * (`OtherWriters`), and the copies its owners' writes carry into it (copies.ts copyWrites), each a write of the
+ * relation's own, each copy update the statement's writes fire unmerged one write, a copy update's own copy updates
+ * too; it is merged where it has two of them, but a lone family's own update and its seams where its rows are only the
+ * ones its deletes redraw, which its drawn rows' region holds apart from its seams' (`drawnRegion`), or where it
+ * re-places rows and its seams, recount, redraws or copies may write one of them, which its re-insert must then read
+ * (`mergedWrite`). A statement merges every relation where any one is merged, the copies' order then the order of its
+ * writes.
  */
 export const mergingOf = (
 	w: WriteContext,
@@ -2444,8 +2471,20 @@ export const mergingOf = (
 	for (const relation of other.seams) {
 		entryOf(relation)
 	}
+	for (const r of other.redraws) {
+		entryOf(r.relation)
+	}
 	for (const family of other.recounts) {
 		entryOf(ownerOf(family)).otherRecount.push(family)
+	}
+	/** Which columns of `relation` a write that sets `columns` may change, a generated one whose inputs it sets among them
+	 * (ir/copies.ts changesThrough). */
+	const changesOf = (
+		relation: RelationInfo,
+		columns: ReadonlyArray<RowColumn>
+	): ((column: NativeColumn) => boolean) => {
+		const set = new Set(columns.map((c) => installed(w, relation.name, c.column)))
+		return changesThrough(relation, (c) => set.has(installed(w, relation.name, c)))
 	}
 	/** Adds the copy hops a write of the entry's relation that may change `changes` fires, but `drawn`'s. */
 	const fire = (
@@ -2480,22 +2519,17 @@ export const mergingOf = (
 	}
 	for (const entry of entries.values()) {
 		const name = entry.relation.name
-		if (entry.member !== undefined) {
-			const member = entry.member
-			const assigned = new Set(ownSettable(member).map((c) => installed(w, name, c.column)))
-			if (assigned.size > 0) {
-				cascade(
-					entry.relation,
-					changesThrough(entry.relation, (c) => assigned.has(installed(w, name, c))),
-					[]
-				)
-				const changing = new Set(ownChanging(member).map((c) => installed(w, name, c.column)))
-				fire(
-					entry,
-					changesThrough(entry.relation, (c) => changing.has(installed(w, name, c))),
-					[]
-				)
-			}
+		if (entry.member !== undefined && isNonEmpty(ownSettable(entry.member))) {
+			cascade(entry.relation, changesOf(entry.relation, ownSettable(entry.member)), [])
+			fire(entry, changesOf(entry.relation, ownChanging(entry.member)), [])
+		}
+		/** Its other writes' redraws (`OtherWriters`), each one update unmerged, each firing the copies of every column it
+		 * sets (write/family/additions.ts redrawnUpdate). */
+		const redraws = other.redraws.filter((r) => r.relation.name === name)
+		for (const r of redraws) {
+			const changes = changesOf(entry.relation, r.columns)
+			cascade(entry.relation, changes, [])
+			fire(entry, changes, [])
 		}
 		/** Its members' recount and its other writes' (`OtherWriters`), each one update unmerged, each firing the copies of
 		 * its own counts and ends but along its own families. */
@@ -2559,8 +2593,10 @@ export const mergingOf = (
 		const recount = isNonEmpty(entry.recount)
 		const otherSeam = other.seams.some((r) => r.name === entry.relation.name)
 		const otherRecount = isNonEmpty(entry.otherRecount)
+		const otherRedraws = other.redraws.filter((r) => r.relation.name === entry.relation.name).length
 		const copies = unmerged.get(entry.relation.name) ?? 0
-		const writes = [own, seam, recount, otherSeam, otherRecount].filter((x) => x).length + copies
+		const writes =
+			[own, seam, recount, otherSeam, otherRecount].filter((x) => x).length + otherRedraws + copies
 		/** A lone family's seams, which no row its update in place writes may be: its written rows are only the ones its
 		 * deletes redraw, from the slot after each seam on. */
 		const seamApart =
@@ -2568,7 +2604,13 @@ export const mergingOf = (
 		const reinserts = member !== undefined && replacingKind(member) !== "none"
 		return (
 			(writes >= 2 && !(writes === 2 && own && seam && seamApart)) ||
-			(reinserts && (recount || otherRecount || otherSeam || copies > 0 || (seam && !seamApart)))
+			(reinserts &&
+				(recount ||
+					otherRecount ||
+					otherSeam ||
+					otherRedraws > 0 ||
+					copies > 0 ||
+					(seam && !seamApart)))
 		)
 	})
 	if (!merges) {
@@ -2692,6 +2734,36 @@ const copyArm = (
 				)
 			)
 		),
+		key: storedKey(w, { kind: "key", relation }, m)
+	}
+}
+
+/**
+ * The arm of the stored members a redraw draws again (`WholeRedraw`), at their keys: each member of a group its scan
+ * draws at the slot the scan drew it at, its own, by its family's group, as every other reach of a family's members is,
+ * none an appended row's. A scan's rows are its union of stored and appended members, whose keys bind none of the
+ * stored rows' fields.
+ */
+const redrawArm = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	r: WholeRedraw
+): KeyArm => {
+	const family = r.family
+	const h = supply.relation(internal("redrawn scan row"))
+	const m = supply.relation(internal("redrawn stored member"))
+	return {
+		held: { cte: r.scan.name, alias: h },
+		hops: [
+			{
+				kind: "group",
+				family,
+				alias: m,
+				at: (pair) => col(h, defined(r.scan.group[family.group.indexOf(pair)], "a redrawn group"))
+			}
+		],
+		where: eq(col(m, installed(w, relation.name, family.shape.index)), col(h, r.scan.slot)),
 		key: storedKey(w, { kind: "key", relation }, m)
 	}
 }
@@ -2898,8 +2970,8 @@ const mergedSources = (
  * What a relation's merged write sets (`mergedWrite`): where the statement edits it, its member's read and own redraws
  * (`writesOf`); its families' seams (written.ts seamUpdate), its members' and its other writes' (`OtherWrites`); its
  * redrawn families of mutable owners it owns, which the statement recounts (`recountOf`); the last members of the groups
- * its other writes recount (`OtherWrites`); the copies its owners' writes before it carry into it (`CopyInto`); and the
- * copy hops its write fires (`FiredHop`).
+ * its other writes recount and the stored members its other writes draw whole (`OtherWrites`); the copies its owners'
+ * writes before it carry into it (`CopyInto`); and the copy hops its write fires (`FiredHop`).
  */
 interface MergedSources {
 	readonly relation: RelationInfo
@@ -2908,6 +2980,7 @@ interface MergedSources {
 	readonly seams: ReadonlyArray<Seam>
 	readonly recounted: ReadonlyArray<Redrawn>
 	readonly lasts: ReadonlyArray<Last>
+	readonly redraws: ReadonlyArray<WholeRedraw>
 	readonly copies: ReadonlyArray<CopyInto>
 	readonly fired: ReadonlyArray<FiredHop>
 }
@@ -2921,13 +2994,16 @@ interface MergedColumn {
 /**
  * The writes of one relation of a merging statement (`Merging`), after its deletions, each row the statement writes
  * written once: every row any of its writes reaches (`MergedSources`), its member's written rows, each family's seam
- * whose successor changes, each recounted group's owner and each member whose copy an owner write before it changed,
- * every source's rows read once at their stored rows' keys by one GROUP BY (`mergedSources`) and each key joined to its
- * stored row, each column at its final value: the first of a changed copy, a seam's successor, a recount's count or
- * end, the member's own final value where the statement writes the row, and the stored one (`merged row`). Each written row the statement re-places is inserted again at those values, and each other row
- * updated in place by one UPDATE where any column changes, which returns the rows whose own columns change as the facts
- * of its own update (`writesOf`), each other row whose count or an end changes as a recount's counts (`recountOf`), and
- * the columns the copy hops it fires carry, whose changed owners its members' writes read (`CopyInto`).
+ * whose successor changes, each recounted group's owner, each stored member a family's appends draw whole and each
+ * member whose copy an owner write before it changed, every source's rows read once at their stored rows' keys by one
+ * GROUP BY (`mergedSources`) and each key joined to its stored row, each column at its final value: the first of a
+ * changed copy, a seam's successor, a recount's count or end, a redraw's drawn value, the member's own final value
+ * where the statement writes the row, and the stored one (`merged row`). Each written row the statement re-places is
+ * inserted again at those values, and each other row updated in place by one UPDATE where any column changes, which
+ * returns the rows whose own or redrawn columns change as the facts of its own update and its redraws (`writesOf`,
+ * write/family/additions.ts redrawnUpdate), each other row whose count or an end changes as a recount's counts
+ * (`recountOf`), and the columns the copy hops it fires carry, whose changed owners its members' writes read
+ * (`CopyInto`).
  */
 const mergedWrite = (
 	w: WriteContext,
@@ -3014,7 +3090,15 @@ const mergedWrite = (
 			)
 		)
 	)
-	const sources = [...ownSources, ...seamSources, ...lastSources, ...copySources]
+	const redraws = x.redraws.map((r) => ({
+		columns: r.columns,
+		source: reachedSource(
+			redrawArm(w, supply, relation, r),
+			new Map(r.columns.map((c) => [c.key, columnAt(r.scan, c.key)] as const))
+		)
+	}))
+	const redrawSources = redraws.map((r) => r.source)
+	const sources = [...ownSources, ...seamSources, ...lastSources, ...copySources, ...redrawSources]
 	if (!isNonEmpty(sources)) {
 		if (isNonEmpty(x.fired)) {
 			defect(`a merged write of ${name} that fires copies and writes no row`)
@@ -3059,6 +3143,11 @@ const mergedWrite = (
 			setAt(columnKey(copy.from), installed(w, name, copy.from), copy.type)
 		}
 	}
+	for (const r of redraws) {
+		for (const c of r.columns) {
+			setAt(c.key, installed(w, name, c.column), c.type)
+		}
+	}
 	if (pkKeys.some((key) => set.has(key))) {
 		defect(`a merged write of ${name} that sets its key`)
 	}
@@ -3091,14 +3180,15 @@ const mergedWrite = (
 		return col(k, cell.column)
 	}
 	/** A column's final value: the first value another write draws of it, a changed copy, a seam's successor, a recount's
-	 * count or end, else the member's own final value where the statement writes the row, else the stored one. */
+	 * count or end, a redraw's drawn value, else the member's own final value where the statement writes the row, else
+	 * the stored one. */
 	const finalOf = (key: ColumnKey, s: MergedColumn): Expr =>
 		sourced(
 			key,
 			s.column,
 			s.type,
-			[...copySources, ...seamSources, ...lastSources, ...ownSources].filter((source) =>
-				source.draws.has(key)
+			[...copySources, ...seamSources, ...lastSources, ...redrawSources, ...ownSources].filter(
+				(source) => source.draws.has(key)
 			)
 		)
 	/** A column's value as the member's written row holds it where the statement writes the row, else the stored one. */
@@ -3154,41 +3244,49 @@ const mergedWrite = (
 		replaced === undefined
 			? undefined
 			: { alias: supply.column(internal("merged re-placed row")), value: col(k, replaced.column) }
-	/** Whether the member's own final value changes a column it sets, as its own update in place tests (`writesOf`). */
-	const ownChanges = (): Expr | undefined =>
-		isNonEmpty(settable)
-			? or(
-					mapNonEmpty(settable, (c) => {
-						const column = installed(w, name, c.column)
-						return not(factFieldEq(c.type, col(t, column), ownOf(c.key, column, c.type), w.names))
-					})
-				)
+	/** A column a write sets at `value` changes from the stored row's. */
+	const changes = (c: RowColumn, value: (column: string) => Expr): Expr => {
+		const column = installed(w, name, c.column)
+		return not(factFieldEq(c.type, col(t, column), value(column), w.names))
+	}
+	/** Whether the row's facts change: a column the member's own final value sets, as its own update in place tests
+	 * (`writesOf`), or one a redraw sets at the value it draws, as its update in place tests (write/family/additions.ts
+	 * redrawnUpdate). */
+	const factsChanges = (): Expr | undefined => {
+		const changed = [
+			...settable.map((c) => changes(c, (column) => ownOf(c.key, column, c.type))),
+			...redraws.flatMap((r) =>
+				r.columns.map((c) => changes(c, (column) => sourced(c.key, column, c.type, [r.source])))
+			)
+		]
+		return isNonEmpty(changed) ? or(changed) : undefined
+	}
+	const factsChange =
+		isNonEmpty(settable) || isNonEmpty(redraws)
+			? { alias: supply.column(internal("merged facts change")) }
 			: undefined
-	const ownChange = isNonEmpty(settable)
-		? { alias: supply.column(internal("merged own change")) }
-		: undefined
-	/** Whether a recount changes the row's count or an end, a row whose own columns change aside. */
+	/** Whether a recount changes the row's count or an end, a row whose facts change aside. */
 	const countChange = isNonEmpty(counted)
 		? {
 				alias: supply.column(internal("merged count change")),
 				value: (): Expr => {
-					const changes = or(
+					const counts = or(
 						mapNonEmpty(counted, (c) =>
 							not(factFieldEq(c.type, col(t, c.column), finalOf(c.key, c), w.names))
 						)
 					)
-					const ownChanged = ownChanges()
-					return ownChanged === undefined ? changes : and([changes, not(ownChanged)])
+					const factsChanged = factsChanges()
+					return factsChanged === undefined ? counts : and([counts, not(factsChanged)])
 				}
 			}
 		: undefined
-	const ownChanged = ownChanges()
+	const factsChanged = factsChanges()
 	const targets = [
 		...keys.map((key) => targetAs(valueAt(key), columnAt(rows, key))),
 		...(replacedFlag === undefined ? [] : [targetAs(replacedFlag.value, replacedFlag.alias)]),
-		...(ownChange === undefined || ownChanged === undefined
+		...(factsChange === undefined || factsChanged === undefined
 			? []
-			: [targetAs(ownChanged, ownChange.alias)]),
+			: [targetAs(factsChanged, factsChange.alias)]),
 		...(countChange === undefined ? [] : [targetAs(countChange.value(), countChange.alias)])
 	]
 	const keyset = mergedSources(w, supply, ctes, relation, sources, [...cells.values()], replaced)
@@ -3283,9 +3381,9 @@ const mergedWrite = (
 	const a2 = supply.relation(internal("updated row"))
 	const update = supply.relation(internal("family update"))
 	const parts = [
-		...(ownChange === undefined
+		...(factsChange === undefined
 			? []
-			: [{ flag: ownChange.alias, fields: keyFirst(relation), rows: "facts" as const }]),
+			: [{ flag: factsChange.alias, fields: keyFirst(relation), rows: "facts" as const }]),
 		...(countChange === undefined
 			? []
 			: [

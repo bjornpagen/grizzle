@@ -161,7 +161,8 @@ import {
 	type EditedMember,
 	type Last,
 	mergingOf,
-	riderWrites
+	riderWrites,
+	type WholeRedraw
 } from "#compiler/write/family/removals.ts"
 import {
 	type PerGroup,
@@ -532,15 +533,15 @@ export const additionsSql = (
 	/** Every source's rows as the statement reads them, each source this statement stamps with its stamps beside them
 	 * (`stampedSources`). */
 	const { slots, nested, stamped } = stampedSources(w, supply, ctes, members, stated, sent)
-	/** Each mutable owner's families whose groups an append joins, each drawing the appended rows of one of its
-	 * member's sources (`draws`). */
+	/** Each of a member's families that draws the appended rows of one of its sources (`draws`). */
+	const drawing = (member: AppendedMember) =>
+		member.families.filter((f) => member.sources.some((source) => draws(f.family, source)))
+	/** Each mutable owner's families whose groups an append joins. */
 	const appending = (member: AppendedMember) =>
-		member.families.filter(
-			(f) => f.family.owner.mutable && member.sources.some((source) => draws(f.family, source))
-		)
+		drawing(member).filter((f) => f.family.owner.mutable)
 	const riders = combinedRiders(members)
-	/** Whether the statement merges its writes of each relation (removals.ts mergingOf): its riders' and its own seams
-	 * and recounts, which then set none apart. */
+	/** Whether the statement merges its writes of each relation (removals.ts mergingOf): its riders' and its own seams,
+	 * recounts and redraws, which then set none apart. */
 	const merging = mergingOf(w, riders, relations, {
 		seams: members
 			.filter((m) => appending(m).some((f) => f.start.kind === "kept"))
@@ -552,12 +553,18 @@ export const additionsSql = (
 					...putOwners.flatMap((p) => p.families)
 				].map((f) => [familyKey(f.id), f] as const)
 			).values()
-		]
+		],
+		redraws: members.flatMap((m) =>
+			drawing(m)
+				.filter((f) => f.start.kind === "whole")
+				.map((f) => ({ relation: m.relation, columns: redrawnColumns(m, f.drawn) }))
+		)
 	})
-	/** Each appended member relation's seams and each owner's recounted families' last members, by name, which the
-	 * merged writes set where the statement merges. */
+	/** Each appended member relation's seams and redraws and each owner's recounted families' last members, by name,
+	 * which the merged writes set where the statement merges. */
 	const otherSeams = new Map<string, NonEmptyReadonlyArray<Seam>>()
 	const otherLasts = new Map<string, NonEmptyReadonlyArray<Last>>()
+	const otherRedraws = new Map<string, NonEmptyReadonlyArray<WholeRedraw>>()
 	/** The rows of an owner relation the stratum inserts whose copied columns the parameters hold (schedule.ts
 	 * CopySource `held`), each source as this statement reads it (schedule.ts HeldSource): a slot's facts or the
 	 * stratum's nested rows, with the stamps it takes of them where it appends the owner (`stampedSources`). */
@@ -586,6 +593,9 @@ export const additionsSql = (
 		/** The seams of the member's families of mutable owners whose groups it draws from their kept counts, set by one
 		 * UPDATE of the member's relation. */
 		const memberSeams: Array<Seam> = []
+		/** The redraws of the member's stored members of the groups its families' appends draw whole, which the merged
+		 * write of the member's relation sets where the statement merges. */
+		const memberRedraws: Array<WholeRedraw> = []
 		/** The member's sequence first, each family after reading the rows with every column the families before it
 		 * drew: a counted family's fold may step or select the copy a sequence's owner axis gives the member. */
 		const ordered = member.families.toSorted(
@@ -622,9 +632,15 @@ export const additionsSql = (
 			)
 			scanned.push({ family, scan })
 			switch (start.kind) {
-				case "whole":
-					redrawn.push(redrawnUpdate(w, supply, ctes, member, columns, scan))
+				case "whole": {
+					const redrawing = redrawnColumns(member, columns)
+					if (merging === undefined) {
+						redrawn.push(redrawnUpdate(w, supply, ctes, member, redrawing, scan))
+					} else {
+						memberRedraws.push({ family, scan, columns: redrawing })
+					}
 					break
+				}
 				case "kept":
 					if (family.owner.mutable) {
 						memberSeams.push({
@@ -649,6 +665,9 @@ export const additionsSql = (
 			} else {
 				otherSeams.set(member.relation.name, memberSeams)
 			}
+		}
+		if (isNonEmpty(memberRedraws)) {
+			otherRedraws.set(member.relation.name, memberRedraws)
 		}
 		return sources.map((x) => ({ member, source: x.source, appended: x.appended, scans: x.scans }))
 	})
@@ -740,7 +759,7 @@ export const additionsSql = (
 			`the appends of ${relation} a refill starts from`
 		).scan
 	/** The riders, drawn again from the rows the members' scans append, a moved row among them: each member's apart, or
-	 * where the statement merges, every member's at once, whose merged writes set its seams and recounts too. */
+	 * where the statement merges, every member's at once, whose merged writes set its seams, recounts and redraws too. */
 	const riding =
 		merging === undefined
 			? members.flatMap((member): ReadonlyArray<FamilyReturning> =>
@@ -750,7 +769,7 @@ export const additionsSql = (
 				)
 			: riderWrites(drawIn(), riders, rewritten, relations, {
 					merging,
-					other: { seams: otherSeams, lasts: otherLasts }
+					other: { seams: otherSeams, lasts: otherLasts, redraws: otherRedraws }
 				})
 	appendAll(ctes, seams)
 	const [firstReturning, ...restReturnings] = [...recounts, ...inserts, ...redrawn, ...riding]
@@ -2174,33 +2193,45 @@ const wholeRows = (
 }
 
 /**
+ * The columns a redraw of a member's stored members sets (`redrawnUpdate`, removals.ts WholeRedraw): each settable
+ * column of its layout a family that draws their groups whole draws (`drawn`).
+ */
+const redrawnColumns = (
+	member: AppendedMember,
+	drawn: ReadonlyArray<FillColumn>
+): NonEmptyReadonlyArray<RowColumn> => {
+	const keys = new Set(drawn.map((c) => columnKey(c.column)))
+	const [first, ...rest] = member.layout.columns.filter((c) => c.settable && keys.has(c.key))
+	if (first === undefined) {
+		defect(`the columns of ${member.relation.name} a family it is drawn whole by draws`)
+	}
+	return [first, ...rest]
+}
+
+/**
  * The update in place of the stored members of the groups a family's appends draw whole (ir/fill.ts GroupStart
- * `whole`): each stored row the family's scan drew again, at its key, every column the family draws set to the scan's,
- * where one changes. The scan's appended rows are none of the table's, which the statement's insert writes.
+ * `whole`): each stored row the family's scan drew again, at its key, every column it sets (`redrawnColumns`) set to
+ * the scan's, where one changes. The scan's appended rows are none of the table's, which the statement's insert writes.
+ * A merging statement sets them in its merged write instead (removals.ts WholeRedraw).
  */
 const redrawnUpdate = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	member: AppendedMember,
-	drawnColumns: ReadonlyArray<FillColumn>,
+	columns: NonEmptyReadonlyArray<RowColumn>,
 	scan: Scanned
 ): FamilyReturning => {
 	const relation = member.relation
 	const name = relation.name
-	const drawn = new Set(drawnColumns.map((c) => columnKey(c.column)))
-	const [first, ...rest] = member.layout.columns.filter((c) => c.settable && drawn.has(c.key))
-	if (first === undefined) {
-		defect(`the columns of ${name} a family it is drawn whole by draws`)
-	}
 	const t = supply.relation(internal("redrawn table"))
 	const s = supply.relation(internal("redrawn member"))
 	const value = (c: RowColumn): Expr => written(w, col(s, columnAt(scan, c.key)), c.type)
-	const set = mapNonEmpty([first, ...rest], (c): Assignment => ({
+	const set = mapNonEmpty(columns, (c): Assignment => ({
 		column: installed(w, name, c.column),
 		value: value(c)
 	}))
-	const changed = mapNonEmpty([first, ...rest], (c) =>
+	const changed = mapNonEmpty(columns, (c) =>
 		not(typedEq(c.type, col(t, installed(w, name, c.column)), value(c), w.names))
 	)
 	const fields = keyFirst(relation)
