@@ -1485,10 +1485,33 @@ interface Stops {
 const noStops: Stops = { any: undefined, restricted: undefined }
 
 /**
+ * The slots a key source reads of the values its atoms bind: each key's, each a value of the statement's fixes, and
+ * each two bindings bind, of two atoms or of one, which they join at. A slot one binding alone binds is read nowhere
+ * else, so the source's rows are those of the source without it, the atom's row read only as present: a read followed
+ * down (keysPast) is followed at the columns it binds to these alone.
+ */
+const joinedSlots = (source: ShareKeySource): ReadonlySet<string> => {
+	const bound = new Map<string, number>()
+	for (const b of atomsOf(source).flatMap((a) => a.bindings)) {
+		bound.set(b.slot, (bound.get(b.slot) ?? 0) + 1)
+	}
+	return new Set([
+		...source.keys.map((k) => k.slot),
+		...source.fixed.map((f) => f.slot),
+		...[...bound].flatMap(([slot, n]) => (n > 1 ? [slot] : []))
+	])
+}
+
+/**
  * `keys` with each node its sources read that `blocked` holds read instead through the inputs holding its rows at the
- * columns the read binds (columnsWithin), at the first `blocked` does not hold, uncorrelated and with each of those
- * columns, at the columns each is followed to: a superset of the keys, as a conjunctive query over larger relations
- * binds every key the smaller ones bind; whole where a read reaches no such input, or a source then restricts nothing.
+ * columns the read binds to a slot its source reads (joinedSlots) and those it fixes to a constant (columnsWithin), at
+ * the first `blocked` does not hold, uncorrelated and with each of those columns, at the columns each is followed to: a
+ * superset of the keys, as a conjunctive query over larger relations binds every key the smaller ones bind; whole where
+ * a read reaches no such input, or a source then restricts nothing. A column bound to a slot nothing else reads is not
+ * followed, as it reads only that the row is there, which its input's row is: metis's start and showItem read the test
+ * sessions their parts' ends are over through a projection that sets each row's stage to the call's own, which no input
+ * holds as a column, and the read, followed at its stage that nothing else of its source read, stopped there, computing
+ * the parts' ends, the sessions and the response snapshots whole for a learner's call.
  * A read of a node the statement's values restrict (cte-policy restrictedByValues) is followed to one they restrict
  * where some path reaches one, so the source it seeds still restricts. Each node is followed at each list of columns
  * once (`met`), and each key set read past once (`past`), however many paths reach them, so its steps are at most the
@@ -1529,16 +1552,17 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 		seen.set(key, found)
 		return found
 	}
-	const atom = (a: KeyAtom): KeyAtom | undefined => {
+	const atom = (a: KeyAtom, joined: ReadonlySet<string>): KeyAtom | undefined => {
 		switch (a.kind) {
 			case "keys": {
 				const inner = past(a.keys)
 				return inner.kind === "keys" ? { ...a, keys: inner } : undefined
 			}
 			case "read": {
+				const bindings = a.bindings.filter((b) => joined.has(b.slot))
 				const found = stops({
 					node: a.node,
-					columns: [...a.bindings.map((b) => b.column), ...a.constants.map((c) => c.column)]
+					columns: [...bindings.map((b) => b.column), ...a.constants.map((c) => c.column)]
 				})
 				const to = (restrictedByValues(a.node) ? found.restricted : undefined) ?? found.any
 				if (to === undefined) {
@@ -1548,8 +1572,8 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 				return {
 					...a,
 					node: to.node,
-					bindings: a.bindings.map((b, k) => ({ ...b, column: column(k) })),
-					constants: a.constants.map((c, k) => ({ ...c, column: column(a.bindings.length + k) }))
+					bindings: bindings.map((b, k) => ({ ...b, column: column(k) })),
+					constants: a.constants.map((c, k) => ({ ...c, column: column(bindings.length + k) }))
 				}
 			}
 			case "outer":
@@ -1564,12 +1588,13 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 			return known
 		}
 		const sources = of.sources.flatMap((s): ReadonlyArray<ShareKeySource> => {
+			const joined = joinedSlots(s)
 			const seeds = s.seeds.flatMap((a) => {
-				const read = atom(a)
+				const read = atom(a, joined)
 				return read === undefined ? [] : [read]
 			})
 			const steps = s.steps.flatMap((a) => {
-				const read = atom(a)
+				const read = atom(a, joined)
 				return read?.kind === "read" ? [read] : []
 			})
 			const kept = { ...s, seeds, steps }
