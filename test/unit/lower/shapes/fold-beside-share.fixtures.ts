@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
-import { Num } from "#compiler/public/compute.ts"
+import { Num, Type } from "#compiler/public/compute.ts"
 import { exactInteger, int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { derived, relation, schema } from "#compiler/public/schema.ts"
@@ -68,132 +68,42 @@ const lastSigns = query(Stored).rule((r) => {
 })
 
 /**
- * The share: each suspended visit's budget left, what it opened with less the time from its opening to its last sign,
- * every child's at every stage, a derived relation its readers read (metis's NextBudget), which the installation stores
- * nowhere, its definition read where it is.
+ * What the share is over: each suspended visit's budget left at its last sign, what it opened with less the time from its
+ * opening to its last sign, a fold of the visit's signs beside the stored relations; or the budget each suspended visit
+ * opened with, widened to the exact integer the write records, the budget, the visit and the suspension alone, stored
+ * relations an index reads at a key (share/keys.ts Lookups), as metis's start shared its test sessions joined to their
+ * response snapshots.
  */
-const budgetsLeft = derived(
-	"BudgetsLeft",
-	query(Stored).rule((r) => {
-		const { child, stage, k, remaining } = v(Budget, "budget")
-		const { at: began } = v(Visit, "visit")
-		const { at: last } = v(lastSigns, "last")
-		return r
-			.match(Budget, { child, stage, k, remaining })
-			.match(Visit, { child, stage, k, at: began })
-			.match(Suspension, { child, stage, k })
-			.match(lastSigns, { child, stage, k, at: last })
-			.find({ child, stage, k, left: Num.sub(remaining, Num.sub(last, began)) })
-	})
-)
-
-const Budgets = schema.extend([Stored], "FoldBesideShareLeft", [budgetsLeft], [])
-
-/** Each of the call's sittings' last suspended visit: a fold of the share by the sitting. */
-const lastSuspended = query(Budgets).rule((r) => {
-	const s = r.relation("sittings", sittings)
-	const { child, stage } = v(s, "sitting")
-	const { k, left } = v(budgetsLeft, "left")
-	return r
-		.match(s, { child, stage })
-		.match(budgetsLeft, { child, stage, k, left })
-		.find({ child, stage, k: r.max(k) })
-})
+export type Share = "at its last sign" | "at its opening"
 
 /**
- * The budget each of the call's sittings' last suspended visit left: the fold of the share, and the share beside it at
- * the fold's key, two reads of the share in one region.
+ * The share at `share`: every child's at every stage, a derived relation its readers read (metis's NextBudget), which
+ * the installation stores nowhere, its definition read where it is.
  */
-const lastLeft = query(Budgets).rule((r) => {
-	const last = lastSuspended.bind({ sittings: r.relation("sittings", sittings) })
-	const { child, stage, k } = v(last, "last")
-	const { left } = v(budgetsLeft, "left")
-	return r
-		.match(last, { child, stage, k })
-		.match(budgetsLeft, { child, stage, k, left })
-		.find({ child, stage, left })
-})
-
-/**
- * The budget each of the call's sittings' last suspended visit left where that visit was signed: the fold of the share
- * and the share beside it at the fold's key, as lastLeft reads them, and beside both the visit's last sign, a fold of
- * every child's signs that the call's stage alone restricts and no index reads at a key.
- */
-const lastSignedLeft = query(Budgets).rule((r) => {
-	const last = lastSuspended.bind({ sittings: r.relation("sittings", sittings) })
-	const { child, stage, k } = v(last, "last")
-	const { left } = v(budgetsLeft, "left")
-	return r
-		.match(last, { child, stage, k })
-		.match(budgetsLeft, { child, stage, k, left })
-		.match(lastSigns, { child, stage, k })
-		.find({ child, stage, left })
-})
-
-/**
- * The next visit of each of the call's sittings, its number its visits' count, with the budget its last suspended visit
- * left as `leftAt` reads it.
- */
-const nextAt = (leftAt: typeof lastLeft) =>
-	query(Budgets).rule((r) => {
-		const s = r.relation("sittings", sittings)
-		const leftOf = leftAt.bind({ sittings: s })
-		const { child, stage } = v(s, "sitting")
-		const { left } = v(leftOf, "left")
-		const { k: visited, at } = v(Visit, "visited")
-		return r
-			.match(s, { child, stage })
-			.match(Visit, { child, stage, k: visited, at })
-			.match(leftOf, { child, stage, left })
-			.find({ child, stage, k: r.count(), remaining: left })
-	})
-
-/** The next visit of each of the call's sittings, its number its visits' count, with the budget its last one left. */
-const nextLeft = nextAt(lastLeft)
-
-/** The next visit of each of the call's sittings whose last suspended visit was signed, with the budget that one left. */
-const nextSignedLeft = nextAt(lastSignedLeft)
-
-/**
- * The next visit of each of the call's sittings that holds a suspended visit, its number its last suspended visit's
- * visits' count, its budget none: the share read through its fold alone.
- */
-const nextOfLast = query(Budgets).rule((r) => {
-	const s = r.relation("sittings", sittings)
-	const last = lastSuspended.bind({ sittings: s })
-	const { child, stage } = v(s, "sitting")
-	const { k } = v(last, "last")
-	const { at } = v(Visit, "visited")
-	return r
-		.match(s, { child, stage })
-		.match(last, { child, stage, k })
-		.match(Visit, { child, stage, k, at })
-		.find({ child, stage, k: r.count(), remaining: 0n })
-})
-
-/**
- * The sitting of the call's clerk's person at the call's stage: a child stored rows hold, no value of the call, which the
- * call's clerk binds through the account's key.
- */
-const clerksPerson = query(Budgets).rule((r) => {
-	const { person } = v(Account, "account")
-	return r
-		.match(Account, { clerk: r.param("clerk", int4), person })
-		.find({ child: person, stage: r.param("stage", int4) })
-})
-
-/** The sitting of the call's session's child at the call's stage, which the call's session binds through its key. */
-const sessionsChild = query(Budgets).rule((r) => {
-	const { child } = v(Session, "session")
-	return r
-		.match(Session, { session: r.param("session", int4), child })
-		.find({ child, stage: r.param("stage", int4) })
-})
-
-/** The sitting the call names, a child and a stage, each a value of the call. */
-const named = query(Budgets).rule((r) =>
-	r.find({ child: r.param("child", int4), stage: r.param("stage", int4) })
-)
+const budgetsLeftOf = (share: Share) =>
+	derived(
+		"BudgetsLeft",
+		share === "at its last sign"
+			? query(Stored).rule((r) => {
+					const { child, stage, k, remaining } = v(Budget, "budget")
+					const { at: began } = v(Visit, "visit")
+					const { at: last } = v(lastSigns, "last")
+					return r
+						.match(Budget, { child, stage, k, remaining })
+						.match(Visit, { child, stage, k, at: began })
+						.match(Suspension, { child, stage, k })
+						.match(lastSigns, { child, stage, k, at: last })
+						.find({ child, stage, k, left: Num.sub(remaining, Num.sub(last, began)) })
+				})
+			: query(Stored).rule((r) => {
+					const { child, stage, k, remaining } = v(Budget, "budget")
+					return r
+						.match(Budget, { child, stage, k, remaining })
+						.match(Visit, { child, stage, k })
+						.match(Suspension, { child, stage, k })
+						.find({ child, stage, k, left: Type.cast(remaining, exactInteger) })
+				})
+	)
 
 /**
  * What the write records and at which sitting: the budget the sitting's last suspended visit left, at the call's
@@ -211,17 +121,22 @@ export type Written =
 
 export interface Box {
 	readonly written: Written
+	readonly share: Share
 }
 
-export const boxGen: Gen<Box> = element<Box>([
-	{ written: "the budget left at the clerk's person" },
-	{ written: "the budget left at the session's child" },
-	{ written: "the signed budget left at the clerk's person" },
-	{ written: "the next visit at the clerk's person" },
-	{ written: "the budget left at the named sitting" }
-])
+export const writtens = [
+	"the budget left at the clerk's person",
+	"the budget left at the session's child",
+	"the signed budget left at the clerk's person",
+	"the next visit at the clerk's person",
+	"the budget left at the named sitting"
+] as const satisfies ReadonlyArray<Written>
 
-const reality = writeOver(succeeded(testArtifacts(Budgets, testCompile)))
+export const shares = ["at its last sign", "at its opening"] as const satisfies ReadonlyArray<Share>
+
+export const boxGen: Gen<Box> = element<Box>(
+	Arr.flatMap(writtens, (written) => Arr.map(shares, (share) => ({ written, share })))
+)
 
 /** A statement the case sends: the statement as bound (sql/ast.ts EmittedSql `bound`), and its text. */
 export interface Sent {
@@ -229,39 +144,163 @@ export interface Sent {
 	readonly text: string
 }
 
-/** Each statement `write` sends, as bound (write/program/artifact.ts FormText `bound`). */
-const writeOf = (write: unknown): ReadonlyArray<Sent> =>
-	Arr.map(
-		succeeded(compileWrite(checking(Budgets), descOf(write), reality), "the case's write compiles")
-			.artifact.statements,
-		(s) => ({ bound: s.text.bound, text: s.spec.sql })
+/** Each statement each write over the share at `share` sends, by what it records and at which sitting. */
+const programOf = (share: Share): ((written: Written) => ReadonlyArray<Sent>) => {
+	const budgetsLeft = budgetsLeftOf(share)
+	const Budgets = schema.extend([Stored], "FoldBesideShareLeft", [budgetsLeft], [])
+
+	/** Each of the call's sittings' last suspended visit: a fold of the share by the sitting. */
+	const lastSuspended = query(Budgets).rule((r) => {
+		const s = r.relation("sittings", sittings)
+		const { child, stage } = v(s, "sitting")
+		const { k, left } = v(budgetsLeft, "left")
+		return r
+			.match(s, { child, stage })
+			.match(budgetsLeft, { child, stage, k, left })
+			.find({ child, stage, k: r.max(k) })
+	})
+
+	/**
+	 * The budget each of the call's sittings' last suspended visit left: the fold of the share, and the share beside it
+	 * at the fold's key, two reads of the share in one region.
+	 */
+	const lastLeft = query(Budgets).rule((r) => {
+		const last = lastSuspended.bind({ sittings: r.relation("sittings", sittings) })
+		const { child, stage, k } = v(last, "last")
+		const { left } = v(budgetsLeft, "left")
+		return r
+			.match(last, { child, stage, k })
+			.match(budgetsLeft, { child, stage, k, left })
+			.find({ child, stage, left })
+	})
+
+	/**
+	 * The budget each of the call's sittings' last suspended visit left where that visit was signed: the fold of the
+	 * share and the share beside it at the fold's key, as lastLeft reads them, and beside both the visit's last sign, a
+	 * fold of every child's signs that the call's stage alone restricts and no index reads at a key.
+	 */
+	const lastSignedLeft = query(Budgets).rule((r) => {
+		const last = lastSuspended.bind({ sittings: r.relation("sittings", sittings) })
+		const { child, stage, k } = v(last, "last")
+		const { left } = v(budgetsLeft, "left")
+		return r
+			.match(last, { child, stage, k })
+			.match(budgetsLeft, { child, stage, k, left })
+			.match(lastSigns, { child, stage, k })
+			.find({ child, stage, left })
+	})
+
+	/**
+	 * The next visit of each of the call's sittings, its number its visits' count, with the budget its last suspended
+	 * visit left as `leftAt` reads it.
+	 */
+	const nextAt = (leftAt: typeof lastLeft) =>
+		query(Budgets).rule((r) => {
+			const s = r.relation("sittings", sittings)
+			const leftOf = leftAt.bind({ sittings: s })
+			const { child, stage } = v(s, "sitting")
+			const { left } = v(leftOf, "left")
+			const { k: visited, at } = v(Visit, "visited")
+			return r
+				.match(s, { child, stage })
+				.match(Visit, { child, stage, k: visited, at })
+				.match(leftOf, { child, stage, left })
+				.find({ child, stage, k: r.count(), remaining: left })
+		})
+
+	/**
+	 * The next visit of each of the call's sittings that holds a suspended visit, its number its last suspended visit's
+	 * visits' count, its budget none: the share read through its fold alone.
+	 */
+	const nextOfLast = query(Budgets).rule((r) => {
+		const s = r.relation("sittings", sittings)
+		const last = lastSuspended.bind({ sittings: s })
+		const { child, stage } = v(s, "sitting")
+		const { k } = v(last, "last")
+		const { at } = v(Visit, "visited")
+		return r
+			.match(s, { child, stage })
+			.match(last, { child, stage, k })
+			.match(Visit, { child, stage, k, at })
+			.find({ child, stage, k: r.count(), remaining: 0n })
+	})
+
+	/**
+	 * The sitting of the call's clerk's person at the call's stage: a child stored rows hold, no value of the call, which
+	 * the call's clerk binds through the account's key.
+	 */
+	const clerksPerson = query(Budgets).rule((r) => {
+		const { person } = v(Account, "account")
+		return r
+			.match(Account, { clerk: r.param("clerk", int4), person })
+			.find({ child: person, stage: r.param("stage", int4) })
+	})
+
+	/** The sitting of the call's session's child at the call's stage, which the call's session binds through its key. */
+	const sessionsChild = query(Budgets).rule((r) => {
+		const { child } = v(Session, "session")
+		return r
+			.match(Session, { session: r.param("session", int4), child })
+			.find({ child, stage: r.param("stage", int4) })
+	})
+
+	/** The sitting the call names, a child and a stage, each a value of the call. */
+	const named = query(Budgets).rule((r) =>
+		r.find({ child: r.param("child", int4), stage: r.param("stage", int4) })
 	)
 
-/** Each statement the case's write sends. */
-export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
-	switch (box.written) {
-		case "the budget left at the clerk's person":
-			return writeOf(
-				ChangeSet.empty(Budgets).insert(NextBudget, nextLeft).bind({ sittings: clerksPerson })
-			)
-		case "the budget left at the session's child":
-			return writeOf(
-				ChangeSet.empty(Budgets).insert(NextBudget, nextLeft).bind({ sittings: sessionsChild })
-			)
-		case "the signed budget left at the clerk's person":
-			return writeOf(
-				ChangeSet.empty(Budgets).insert(NextBudget, nextSignedLeft).bind({ sittings: clerksPerson })
-			)
-		case "the next visit at the clerk's person":
-			return writeOf(
-				ChangeSet.empty(Budgets).insert(NextBudget, nextOfLast).bind({ sittings: clerksPerson })
-			)
-		case "the budget left at the named sitting":
-			return writeOf(
-				ChangeSet.empty(Budgets).insert(NextBudget, nextLeft).bind({ sittings: named })
-			)
+	const reality = writeOver(succeeded(testArtifacts(Budgets, testCompile)))
+
+	/** Each statement `write` sends, as bound (write/program/artifact.ts FormText `bound`). */
+	const writeOf = (write: unknown): ReadonlyArray<Sent> =>
+		Arr.map(
+			succeeded(
+				compileWrite(checking(Budgets), descOf(write), reality),
+				"the case's write compiles"
+			).artifact.statements,
+			(s) => ({ bound: s.text.bound, text: s.spec.sql })
+		)
+
+	return (written) => {
+		switch (written) {
+			case "the budget left at the clerk's person":
+				return writeOf(
+					ChangeSet.empty(Budgets)
+						.insert(NextBudget, nextAt(lastLeft))
+						.bind({ sittings: clerksPerson })
+				)
+			case "the budget left at the session's child":
+				return writeOf(
+					ChangeSet.empty(Budgets)
+						.insert(NextBudget, nextAt(lastLeft))
+						.bind({ sittings: sessionsChild })
+				)
+			case "the signed budget left at the clerk's person":
+				return writeOf(
+					ChangeSet.empty(Budgets)
+						.insert(NextBudget, nextAt(lastSignedLeft))
+						.bind({ sittings: clerksPerson })
+				)
+			case "the next visit at the clerk's person":
+				return writeOf(
+					ChangeSet.empty(Budgets).insert(NextBudget, nextOfLast).bind({ sittings: clerksPerson })
+				)
+			case "the budget left at the named sitting":
+				return writeOf(
+					ChangeSet.empty(Budgets).insert(NextBudget, nextAt(lastLeft)).bind({ sittings: named })
+				)
+		}
 	}
 }
+
+/** The writes over each share, its schema compiled once. */
+const programs = Object.freeze({
+	"at its last sign": programOf("at its last sign"),
+	"at its opening": programOf("at its opening")
+} satisfies Record<Share, (written: Written) => ReadonlyArray<Sent>>)
+
+/** Each statement the case's write sends. */
+export const statementsOf = (box: Box): ReadonlyArray<Sent> => programs[box.share](box.written)
 
 /** The tables of a visit, each read at a child where the call's sittings key the read. */
 const visitTables: ReadonlyArray<string> = ["budget", "visit", "suspension", "answer", "mark"]

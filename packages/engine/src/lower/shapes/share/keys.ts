@@ -440,7 +440,8 @@ export class KeyAnalysis {
 	 * The keys of a node read per row of `left` by `reader` at its pairs `on`: an existence test's right side, a left
 	 * row's verdict reading it at that row's pair values alone, or an attachment's child, a parent row's attachment
 	 * reading it at the correlated values: `left`'s rows, at `reader`'s own keys, each pair's right column at the left
-	 * column's value; the pairs of the `wanted` right columns alone where given.
+	 * column's value; the pairs of the `wanted` right columns alone where given; `reader`'s keys alone where no lookup
+	 * reads `left` and its values leave free the left columns of the pairs at those keys (#atReaderKeys).
 	 */
 	#atLeftRows(
 		reader: RelNode,
@@ -457,7 +458,20 @@ export class KeyAnalysis {
 		}
 		const above = this.keysOf(reader)
 		const slotOf = (column: string): string => `left:${column}`
-		const restricted = above.kind === "keys" ? above.columns : []
+		const restricted: ReadonlyArray<string> = above.kind === "keys" ? above.columns : []
+		const atReaderKeys = pairs.filter((p) => restricted.includes(p.left))
+		if (
+			above.kind === "keys" &&
+			isNonEmpty(atReaderKeys) &&
+			!this.#lookups.readByLookup(left) &&
+			!valuesBind(
+				left,
+				atReaderKeys.map((p) => p.left),
+				this.#fixed
+			)
+		) {
+			return this.#atReaderKeys(reader, above, atReaderKeys)
+		}
 		const leftColumns = [...new Set([...pairs.map((p) => p.left), ...restricted])]
 		const leftRead: ReadAtom = {
 			kind: "read",
@@ -484,6 +498,51 @@ export class KeyAnalysis {
 								steps: [leftRead]
 							}
 						: { seeds: [leftRead], steps: [] }),
+					fixed: [],
+					keys: [
+						{ column: first.right, slot: slotOf(first.left) },
+						...rest.map((p) => ({ column: p.right, slot: slotOf(p.left) }))
+					]
+				}
+			]
+		}
+	}
+
+	/**
+	 * The keys of a node read per row of a `left` that no lookup reads at `reader`'s keys and whose values leave free
+	 * the left columns of `pairs`, each one of `reader`'s key columns: `reader`'s own keys, each pair's right column at
+	 * its left column's key, where read whole `left` would hold every unit's rows at them (valuesBind), which only the
+	 * reader's keys narrow, its rows read at a key one per left row there. A pair whose left column is none of the
+	 * reader's keys is left out, each right row there read at every value of it, as a left side computed once holds
+	 * only what it restricts itself. metis's start (statement 6) read the parts' ends of a learner's sessions, PartEnd
+	 * joined to TestSession, for the visits of the response snapshots at the call's stage that no suspension holds,
+	 * an anti join over a region of a projection that the stage alone restricts, each read at its row's child and
+	 * stage: keyed at that region read whole, the key set held every learner's sittings at the stage.
+	 */
+	#atReaderKeys(
+		reader: RelNode,
+		above: Keys,
+		pairs: NonEmptyReadonlyArray<{ readonly left: string; readonly right: string }>
+	): KeyRestriction {
+		const slotOf = (column: string): string => `left:${column}`
+		const [first, ...rest] = pairs
+		return {
+			kind: "keys",
+			columns: [first.right, ...rest.map((p) => p.right)],
+			sources: [
+				{
+					seeds: [
+						{
+							kind: "keys",
+							of: reader,
+							keys: above,
+							bindings: [...new Set(pairs.map((p) => p.left))].map((c) => ({
+								column: c,
+								slot: slotOf(c)
+							}))
+						}
+					],
+					steps: [],
 					fixed: [],
 					keys: [
 						{ column: first.right, slot: slotOf(first.left) },
@@ -1147,15 +1206,24 @@ export class Lookups {
 		this.#computed = computed
 	}
 
+	/** Whether a read of `node` is an index lookup: the statement computes it nowhere once, and its rows are a lookup's. */
 	readByLookup(node: RelNode): boolean {
+		return !this.#computed(node) && this.computedByLookup(node)
+	}
+
+	/**
+	 * Whether `node`'s rows at keys are read by index lookups, whether or not the statement computes it once: its inputs
+	 * are each read by one. A share key's MATERIALIZED CTE computes its node at its key set (KeyedLowering body) over
+	 * such inputs LATERAL per key, as a carrier's fill does; where the node's own CTE counted it a node computed once,
+	 * no CTE's body was read per key and only a fill's was, so metis's start read every learner's test sessions joined
+	 * to their response snapshots at the call's stage for a key set of the call's own child.
+	 */
+	computedByLookup(node: RelNode): boolean {
 		const known = this.#known.get(node)
 		if (known !== undefined) {
 			return known
 		}
 		const lookup = ((): boolean => {
-			if (this.#computed(node)) {
-				return false
-			}
 			switch (node.kind) {
 				case "Base":
 					return true

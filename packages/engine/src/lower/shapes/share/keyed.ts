@@ -324,7 +324,7 @@ export class KeyedLowering {
 		if (readAtKeys(node)) {
 			return this.atKeys(node, keys, cx, emptyEnv, scope)
 		}
-		if (!scope.lookups.readByLookup(node)) {
+		if (!scope.lookups.computedByLookup(node)) {
 			return inner(cx)
 		}
 		const origin = { kind: "node", node: node.id } as const
