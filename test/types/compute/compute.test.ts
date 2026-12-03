@@ -57,14 +57,6 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
-					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.2f"
-				),
-				reason:
-					"rotating seed 0xc529d80d, case 126, shrunk: a read of Time.wall, a member the catalogue gained after the agreement listed its namespaces by hand",
-				since: "2026-11-24"
-			},
-			{
-				token: ReplayToken(
 					"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
 				),
 				reason:
@@ -89,12 +81,6 @@ export const compute = agreement(
 				why: "The agreement no longer knows the boolean literal's Refusal the types name, so a comparison of a term with a boolean, Logic.eq(cell.flag, true), is expected refused structurally in the engine's words where the types name it: the aimed case fails."
 			},
 			{
-				file: "packages/engine/src/scalar/compute/builders.ts",
-				original: "\tif (fault !== undefined) {\n\t\tthrow fault\n\t}\n",
-				replacement: "",
-				why: "A constant pattern refused only where the match is typed, after every call around it is built: a body's own fault met first, the engine names it where the types name the pattern; the kept when of case 808 fails."
-			},
-			{
 				file: "test/support/agreement/compute.ts",
 				original: "\t\treturn besideOperand(d, first, depth)\n",
 				replacement: "\t\treturn otherOperand(d, first, depth)\n",
@@ -105,13 +91,6 @@ export const compute = agreement(
 				original: "export type NoLiteralPattern<B> = [LiteralValueOf<B>] extends [never]\n",
 				replacement: "export type NoLiteralPattern<B> = [B] extends [B]\n",
 				why: "A constant admitted as Text.matches's pattern again, Type.literal(Cell.fields.text, \"2.50\"), which the engine refuses, any text being no pattern; the agreement's program fails."
-			},
-			{
-				file: "test/support/agreement/compute.ts",
-				original: '\t...Rec.filter(computeApi, (exported) => typeof exported === "object"),\n',
-				replacement:
-					'\t...Rec.filter(computeApi, (exported) => typeof exported === "object" && exported !== computeApi.Time),\n',
-				why: "The agreement's catalogue lacks a namespace the public compute module exports, Time, as its hand-written list did: a read of Time.wall, which the types admit, is expected refused; the kept read fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",
@@ -146,8 +125,9 @@ export const compute = agreement(
 /**
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
- * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, and
- * the closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
+ * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
+ * constant pattern beside a branch's own fault, refused for the pattern first, a read of Time.wall, and the closed
+ * reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -185,6 +165,19 @@ export const computeKeptCases = boxAgreement(computeKept, {
 				'\t\t\tconst holds =\n\t\t\t\tscope.kind === "parameter" ? held.includes(scope) : sameNode(scope.holds.subject, entry)',
 			replacement: "\t\t\tconst holds = sameNode(scope.holds.subject, entry)",
 			why: "Logic.when's lowering refines every occurrence of the guard's subject inside its branch, not only the branch's parameter (scalar/compute/typing.ts settle matches each enclosing guard by its subject's node alone), so the engine admits the kept power whose exponent reads the subject past the parameter, which the types refuse; the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/scalar/compute/builders.ts",
+			original: "\tif (fault !== undefined) {\n\t\tthrow fault\n\t}\n",
+			replacement: "",
+			why: "A constant pattern refused only where the match is typed, after every call around it is built: a branch's own fault is met first, so the engine refuses the kept when whose branch adds the guarded text to an int for its addition, where the types name the pattern by its Refusal; the agreement's program fails."
+		},
+		{
+			file: "test/support/agreement/compute.ts",
+			original: '\t...Rec.filter(computeApi, (exported) => typeof exported === "object"),\n',
+			replacement:
+				'\t...Rec.filter(computeApi, (exported) => typeof exported === "object" && exported !== computeApi.Time),\n',
+			why: "The agreement's catalogue lacks a namespace the public compute module exports, Time, as its hand-written list did: the kept read of Time.wall, which the types admit, is expected refused, and the agreement's program fails."
 		}
 	]
 })

@@ -4895,6 +4895,34 @@ const literalPatternKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly
 	]
 
 /**
+ * The when the steered phase at 0x60b58fe0 drew as its case 808 (STARCUT's run), a constant as a match's pattern beside
+ * a branch of a fault of its own, an addition of the guarded text to an int:
+ * Logic.when(Text.matches(cell.text, Type.literal(Cell.fields.text, "2.50")), (g) => Num.add(g, cell.int), cell.int).
+ * Two faults, whose order is the order a caller's faults are met: the engine refuses the constant where the match is
+ * built (scalar/compute/builders.ts matches), before the branch is, so it names the pattern by its Refusal as the types
+ * do, where a refusal only where the match is typed would come after the branch's own. Every run holds it.
+ */
+const patternFirstKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> = [
+	{
+		kind: "term",
+		term: {
+			kind: "when",
+			guard: {
+				kind: "matches",
+				x: { kind: "field", field: "text" },
+				pattern: { kind: "typed", field: "text", lit: { text: '"2.50"', value: "2.50" } }
+			},
+			body: {
+				kind: "apply",
+				fn: "add",
+				args: [{ kind: "guarded" }, { kind: "field", field: "int" }]
+			},
+			otherwise: { kind: "field", field: "int" }
+		}
+	}
+]
+
+/**
  * The when whose guard compares a numeric(10, 2) term with bounds of more digits than it holds, as the rotating stream at
  * 0x937353ea drew it as its case 101 in a generated column over a closed read:
  * Logic.when(Num.within(cell.dec, -1000000000000000n, 1000000000000000n), (g) => Type.cast(g, Cell.fields.small),
@@ -5073,6 +5101,16 @@ const patternKept: ReadonlyArray<Extract<CaseSpec, { readonly kind: "term" }>> =
 ]
 
 /**
+ * A read of Time.wall, as the rotating stream at 0xc529d80d drew it as its case 126, a member of a namespace the
+ * catalogue reads off the public compute module (catalogue), which a list here once lacked; its drawn token went stale
+ * as the catalogue gained members, a member read drawing its name by its place among them (computeMembers), so the box
+ * holds it by name. Every run holds it.
+ */
+const memberKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind: "member" }>> = [
+	{ kind: "member", holder: "catalogue", name: spelling.wall }
+]
+
+/**
  * The situations only the kept cases reach, each by construction: every byte guard situation (byteNotes) and digest
  * situation (digestNotes), a translate over a map TypeScript types as string, admitted (mapNotes), a branch reading its
  * subject outside its parameter, refused by both (capturedNotes), a match whose overlap the engine decides, a constant
@@ -5111,6 +5149,11 @@ export const computeKeptItems = Arr.map(
 				spec,
 				reached: new Set(["when", "matches"])
 			})),
+			...Arr.map(patternFirstKept, (spec): Drawn => ({
+				spec,
+				reached: new Set(["when", "matches", "add"])
+			})),
+			...Arr.map(memberKept, (spec): Drawn => ({ spec, reached: new Set(["catalogue member"]) })),
 			...Arr.map(mapKept, (spec): Drawn => ({ spec, reached: new Set(["translate"]) })),
 			...Arr.map(capturedKept, (spec): Drawn => ({
 				spec,
