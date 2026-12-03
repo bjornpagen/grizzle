@@ -63,12 +63,6 @@ const loginRules = {
 		extra: "moduleExtra",
 		parting: () => Effect.succeed(Option.none<string>())
 	},
-	declaration: {
-		missing: "declarationMissing",
-		stale: "declarationStale",
-		extra: "declarationExtra",
-		parting: () => Effect.succeed(Option.none<string>())
-	},
 	openapi: {
 		missing: "documentMissing",
 		stale: "documentStale",
@@ -256,7 +250,6 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 						Effect.all({
 							served: of("served"),
 							module: of("module"),
-							declaration: of("declaration"),
 							openapi: of("openapi")
 						}),
 						(found) => ({

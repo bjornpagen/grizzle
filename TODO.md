@@ -217,7 +217,6 @@ lane deletes its line when it lands.
   arbiter over a generated partial key, a hoisted graded evaluation, members read at the seal key (RCFLIP2).
 - **R9.** A migration file is a sequence of atomic groups committed under the fence, so lock demand is bounded by the
   largest group (G-DEPLOY); generate states each served member's largest admissible input and lock demand (G-BULK).
-- **R11.** A served file is a generated typed module, `served/<login>.ts`, and `compileServed` is typed (G-EXPORTS).
 - **R14.** Per-program fingerprints in the ledger guard (one probe), and overlay logins compiled over the committed
   layout, so a migration stales only the programs whose inputs changed (G-STALE).
 - **R15.** migrate grants each role it creates to the migration identity `WITH INHERIT` (G-DEPLOY).

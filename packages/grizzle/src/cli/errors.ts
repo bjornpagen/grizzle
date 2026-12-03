@@ -541,7 +541,8 @@ export class ConnectionFailed extends Data.TaggedError("ConnectionFailed")<{
 /**
  * The migrations directory of `schema` holds what no generator writes: `directory`, its directory, is no directory; it
  * holds `entry`, neither a snapshot file, the served directory nor a migration folder; its served directory, `directory`,
- * holds `entry`, no file named `<login>.json`; it holds one of the snapshot's two files, `present`, without the other,
+ * holds `entry`, no file named `<login>.json` or `<login>.ts`; its openapi directory holds `entry`, no file named
+ * `<login>.json`; it holds one of the snapshot's two files, `present`, without the other,
  * `missing`, which generate writes together; or the migration folder at `folder` has no meta.json, or holds `entry`,
  * which is no file.
  */
@@ -573,7 +574,7 @@ export class TreeRefused extends Data.TaggedError("TreeRefused")<{
 			case "strayEntry":
 				return `${fault.directory} holds ${fault.entry}, which is neither ${snapshotFileName}, ${manifestFileName}, the served directory, the openapi directory nor a migration folder`
 			case "strayServed":
-				return `${fault.directory} holds ${fault.entry}, which is no file named <login>.json; grizzle generate writes one per login`
+				return `${fault.directory} holds ${fault.entry}, which is no file named <login>.json or <login>.ts; grizzle generate writes one served file and one served module per login`
 			case "strayDocument":
 				return `${fault.directory} holds ${fault.entry}, which is no file named <login>.json; grizzle generate writes one OpenAPI document per login`
 			case "halfSnapshot":
@@ -666,7 +667,7 @@ export class FileTooLarge extends Data.TaggedError("FileTooLarge")<{
 /** The served files of `schema` could not be written or removed, for `cause`. */
 export class ServedUnwritten extends Data.TaggedError("ServedUnwritten")<{
 	readonly schema: string
-	readonly kind: "served" | "module" | "declaration" | "openapi"
+	readonly kind: "served" | "module" | "openapi"
 	readonly cause: Error
 }> {
 	override get message(): string {

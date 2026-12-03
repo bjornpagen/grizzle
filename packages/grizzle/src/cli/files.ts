@@ -44,10 +44,11 @@ import type { SnapshotFiles } from "#compiler/plan/serve.ts"
  *
  * Each declared schema has its own directory `<migrations>/<schema>/`, `<schema>` its PostgreSQL schema identifier,
  * holding the snapshot's two files, `snapshot.json` and `manifest.json`, one folder `<YYYYMMDDHHMMSS>_<name>/` per
- * migration, each with its `meta.json` and its `NN-<phase>.sql` files, and two directories of one `<login>.json` per
+ * migration, each with its `meta.json` and its `NN-<phase>.sql` files, and two directories of per-login files for each
  * login of the configuration over the schema (loginFiles): `served/`, the login's workload compiled under the snapshot
- * (adapter/served/compile.ts), which its application serves, and `openapi/`, the login's OpenAPI document, read off
- * its served file (packages/openapi/src/openapi.ts). The command line owns this filesystem work; the compiler and the
+ * (adapter/served/compile.ts), `<login>.json`, which its application serves, and its served module, `<login>.ts`,
+ * which the application imports, and `openapi/`, the login's OpenAPI document, `<login>.json`, read off its served file
+ * (packages/openapi/src/openapi.ts). The command line owns this filesystem work; the compiler and the
  * apply runner only ever see texts, each as its chunks (grizzle-text TextChunks): a file is written a chunk at a time
  * (writeText) and read a block at a time (adapter/boundary/files.ts readText), and a login's file is held to the text
  * the compile gives by its bytes as they are read (matchesFile), never read whole, since one may be longer than any
@@ -82,25 +83,18 @@ export interface SchemaTree {
 }
 
 /** The extension of a login's served module, after its login's declared name, in its served file's directory. */
-const servedModuleExtension = ".js"
+const servedModuleExtension = ".ts"
 
-/** The served module of a login, `served/<login>.js`, within its schema's migrations directory. */
+/** The served module of a login, `served/<login>.ts`, within its schema's migrations directory. */
 const servedModulePath = (login: string): string =>
 	`${servedDirectory}/${login}${servedModuleExtension}`
 
-/** The extension of a login's served module's declaration, after its login's declared name, beside the module. */
-const servedDeclarationExtension = ".d.ts"
-
-/** The declaration of a login's served module, `served/<login>.d.ts`, within its schema's migrations directory. */
-const servedDeclarationPath = (login: string): string =>
-	`${servedDirectory}/${login}${servedDeclarationExtension}`
-
 /**
  * The files generate writes beside the snapshot, one per login, by kind: a login's served file (served/forms.ts
- * servedPath), its served module beside it (`served/<login>.js`, which an application imports), the module's
- * declaration (`served/<login>.d.ts`, its type, which a TypeScript program reads in its place), and its OpenAPI document
- * (packages/openapi/src/openapi.ts openApiPath), each a file `<login><extension>` in its kind's directory, each refused
- * there as the fault its kind names when that directory holds anything no kind of it names.
+ * servedPath), its served module beside it (`served/<login>.ts`, which an application imports, typed as the
+ * configuration's login of its name), and its OpenAPI document (packages/openapi/src/openapi.ts openApiPath), each a
+ * file `<login><extension>` in its kind's directory, each refused there as the fault its kind names when that directory
+ * holds anything no kind of it names.
  */
 export const loginFiles = {
 	served: {
@@ -115,12 +109,6 @@ export const loginFiles = {
 		path: servedModulePath,
 		stray: "strayServed"
 	},
-	declaration: {
-		directory: servedDirectory,
-		extension: servedDeclarationExtension,
-		path: servedDeclarationPath,
-		stray: "strayServed"
-	},
 	openapi: {
 		directory: openApiDirectory,
 		extension: ".json",
@@ -133,12 +121,7 @@ export const loginFiles = {
 export type LoginFileKind = keyof typeof loginFiles
 
 /** The kinds of file generate writes per login, in the order it writes them. */
-export const loginFileKinds: ReadonlyArray<LoginFileKind> = [
-	"served",
-	"module",
-	"declaration",
-	"openapi"
-]
+export const loginFileKinds: ReadonlyArray<LoginFileKind> = ["served", "module", "openapi"]
 
 /** Each kind's files' paths, by login (SchemaTree logins). */
 export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, string> }
@@ -147,7 +130,6 @@ export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, st
 export const noLoginPaths: LoginPaths = {
 	served: new Map(),
 	module: new Map(),
-	declaration: new Map(),
 	openapi: new Map()
 }
 

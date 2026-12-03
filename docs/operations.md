@@ -127,7 +127,10 @@ deploy.
   the installation's root level. A snapshot is two files in `migrations/<root>/`, one value under the one fingerprint
   `snapshot.json` records: `snapshot.json` (the fingerprint, the levels, the constraints' laws and the rosters' codes)
   and `manifest.json`, the rest. Beside them, `served/<login>.json` holds each login's workloads compiled under the
-  snapshot, the one file an app imports for `DbLayer.make`. Commit all of them.
+  snapshot, and `served/<login>.ts` is the login's served module, the one file an app imports for `DbLayer.make`
+  (`import Web from "./migrations/blog/served/web.ts"`): TypeScript Node runs by type stripping, typed as the
+  configuration's login of its name, which imports the served file by a computed specifier, so no TypeScript program
+  that holds it parses the file's JSON. Commit all of them.
 - **A draft is a function of its inputs, and `grizzle draft-key` prints their key.** `grizzle generate <config>
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
   runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads
@@ -314,7 +317,8 @@ backfill's window functions and its recursive steps are migration SQL you review
 - **`check` reads no database.** It reports, each with its fix, a schema change you haven't generated, a drop no
   declaration names, a workload program whose index needs differ from the snapshot's (naming it), a served file that
   is not what its login's workload compiles to (naming the login and the first program where they part), one missing
-  or one of a login the configuration does not list, an unresolved marker or data loss, and an edited
+  or one of a login the configuration does not list, a served module edited, missing or of no listed login, an
+  unresolved marker or data loss, and an edited
   `snapshot.json`, `manifest.json` or `meta.json`.
 - **`migrate`** connects as the role that owns the schema and the database, applies the pending files, records each in
   the schema's ledger, and refuses an applied file edited, removed or added since. Then it refuses drift, a database

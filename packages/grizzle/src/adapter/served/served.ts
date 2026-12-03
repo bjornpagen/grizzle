@@ -31,12 +31,11 @@ import type { ServedLive } from "#compiler/plan/serve.ts"
  * A login's served workload, as an application holds it, and the tokens of its roles.
  *
  * `grizzle generate` writes each login's workload as `migrations/<schema>/served/<login>.json`, and beside it the
- * login's served module, `served/<login>.js`, which imports the file and builds the login from it (servedLogin), and its
- * declaration, `served/<login>.d.ts`, which imports the configuration's type (`import type`, so no schema module is
- * evaluated) and states the module's: the application imports the module, `import Web from
- * "./migrations/blog/served/web.js"`, never the file, and TypeScript reads the declaration in the module's place, so
- * no program parses the file's JSON. The login's type is the configuration's login of the module's name, looked up,
- * never asserted; the name is the one the layer checks the file against when it is built
+ * login's served module, `served/<login>.ts`, which imports the configuration's type (`import type`, so no schema module
+ * is evaluated) and the file, by a specifier TypeScript resolves no module for, so no program parses the file's JSON,
+ * and builds the login from it (servedLogin): the application imports the module, `import Web from
+ * "./migrations/blog/served/web.ts"`, never the file. The login's type is the configuration's login of the module's
+ * name, looked up, never asserted; the name is the one the layer checks the file against when it is built
  * (ServedLoginRefused). grizzle trusts its own file and module: `grizzle check` holds every committed file and module to
  * the compile of the snapshot it was written under, and every Db's prologue guards the database with the file's
  * fingerprint. An application's test compiles one in process, typed by the login it was given (public/compile.ts
@@ -120,8 +119,8 @@ export const served = <L extends AnyLogin>(file: unknown, name: string): ServedL
 
 /**
  * servedLogin<C, N>(file, name): the login the configuration C lists under the name N, served from its committed file,
- * `migrations/<schema>/served/<login>.json`: the call a login's generated served module makes (`served/<login>.js`),
- * whose declaration states the type it gives, C's login of the name N (LoginNamed), C the type of the configuration's default export, `import type`, so
+ * `migrations/<schema>/served/<login>.json`: the call a login's generated served module makes (`served/<login>.ts`),
+ * which gives C's login of the name N (LoginNamed), C the type of the configuration's default export, `import type`, so
  * no schema module is evaluated. The public barrel (public/layer.ts) re-exports it.
  */
 export const servedLogin: ServedLoginConstructor = <C, const N extends string>(

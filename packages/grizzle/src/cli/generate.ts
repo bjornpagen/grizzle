@@ -189,7 +189,8 @@ type Written =
  *
  * Beside the snapshot, every other draft brings the schema's served and openapi directories to the snapshot it commits:
  * each login of the configuration over the schema has its workload compiled under that snapshot (eachServedFile), and its
- * `served/<login>.json` and its OpenAPI document `openapi/<login>.json`, read off that served file, are written where
+ * `served/<login>.json`, its served module `served/<login>.ts` and its OpenAPI document `openapi/<login>.json`, read off
+ * that served file, are written where
  * the directory does not hold that text, and the files of a login the configuration no longer lists are removed. A
  * custom folder changes no snapshot and compiles nothing, so it leaves them.
  *
@@ -273,7 +274,6 @@ type ServedWrites = { readonly [K in LoginFileKind]: LoginWrites }
 const noServedWrites: ServedWrites = {
 	served: { write: [], remove: [] },
 	module: { write: [], remove: [] },
-	declaration: { write: [], remove: [] },
 	openapi: { write: [], remove: [] }
 }
 
@@ -1120,52 +1120,32 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 })
 
 /**
- * The served module of the login `login`, `served/<login>.js` beside its served file: the module an application imports
- * for the login, `import Web from "./migrations/blog/served/web.js"`, its default export the served login (servedLogin),
- * read from the served file it imports. It is JavaScript, so no checker infers the served file's JSON: the module's type
- * is its declaration's (servedDeclarationText), which a TypeScript program resolves the import to in its place.
+ * The served module of the login `login`, `served/<login>.ts` beside its served file, of a schema whose configuration's
+ * file it imports as `configModule` (installations.ts ConfiguredSchema): the module an application imports for the
+ * login, `import Web from "./migrations/blog/served/web.ts"`, its default export the served login (servedLogin) typed as
+ * the configuration's login of its name (LoginNamed), the configuration's type imported alone (`import type`), so no
+ * schema module is evaluated. It is TypeScript a program checks and Node runs by type stripping, erasable syntax alone.
+ * It imports its served file by a specifier its login's name computes, which TypeScript resolves no module for, so a
+ * program that holds the module neither parses the file's JSON nor makes its type: a served file is megabytes of JSON,
+ * and a JSON module that enters a program costs it the file's whole literal type.
  */
-export const servedModuleText = (login: string): TextChunks =>
+export const servedModuleText = (login: string, configModule: string): TextChunks =>
 	chunksOf(
 		wellFormed(
 			Arr.join(
 				[
 					"/**",
-					` * The served workload of login ${login}, its served file ${login}.json; ${login}.d.ts types it as the configuration's`,
-					" * login of its name. Written by grizzle generate; grizzle check holds it to the compile.",
+					` * The served workload of login ${login}, its served file ${login}.json, typed as the configuration's login of its`,
+					" * name: an application imports it whole. The served file's specifier is computed, so no TypeScript program parses",
+					" * its JSON. Written by grizzle generate; grizzle check holds it to the compile.",
 					" */",
 					'import * as gRuntime from "@bjornpagen/grizzle/runtime"',
-					`import file from ${jsonText(`./${login}.json`)} with { type: "json" }`,
-					"",
-					`export default gRuntime.servedLogin(file, ${jsonText(login)})`,
-					""
-				],
-				"\n"
-			)
-		)
-	)
-
-/**
- * The served module's declaration of the login `login`, `served/<login>.d.ts`, of a schema whose configuration's file
- * it imports as `configModule` (installations.ts ConfiguredSchema): the module's type, the configuration's login of its
- * name (LoginNamed), stated, so a program that imports the module reads this declaration in the module's place and
- * neither the module nor its served file's JSON enters it. The configuration's type is imported alone, so no schema
- * module is evaluated.
- */
-export const servedDeclarationText = (login: string, configModule: string): TextChunks =>
-	chunksOf(
-		wellFormed(
-			Arr.join(
-				[
-					"/**",
-					` * The type of login ${login}'s served module, ${login}.js: the configuration's login of its name. Written by grizzle`,
-					" * generate; grizzle check holds it to the compile.",
-					" */",
-					'import type * as gRuntime from "@bjornpagen/grizzle/runtime"',
 					`import type config from ${jsonText(configModule)}`,
 					"",
-					`declare const login: gRuntime.ServedLogin<gRuntime.LoginNamed<typeof config, ${jsonText(login)}>>`,
-					"export default login",
+					`const login = ${jsonText(login)}`,
+					`const file = await import(\`./\${login}.json\`, { with: { type: "json" } })`,
+					"",
+					"export default gRuntime.servedLogin<typeof config, typeof login>(file.default, login)",
 					""
 				],
 				"\n"
@@ -1175,7 +1155,7 @@ export const servedDeclarationText = (login: string, configModule: string): Text
 
 /**
  * The text of a login's file of `kind` its compile gives, of the schema `schema`: its served file's, its served
- * module's (servedModuleText), its module's declaration's (servedDeclarationText), or its OpenAPI document's.
+ * module's (servedModuleText), or its OpenAPI document's.
  */
 export const loginText = (
 	schema: ConfiguredSchema,
@@ -1186,9 +1166,7 @@ export const loginText = (
 		case "served":
 			return entry.text
 		case "module":
-			return servedModuleText(entry.login)
-		case "declaration":
-			return servedDeclarationText(entry.login, schema.configModule)
+			return servedModuleText(entry.login, schema.configModule)
 		case "openapi":
 			return entry.openapi
 	}
@@ -1241,7 +1219,6 @@ const stageServed =
 				staged: {
 					served: yield* staged("served"),
 					module: yield* staged("module"),
-					declaration: yield* staged("declaration"),
 					openapi: yield* staged("openapi")
 				}
 			}
@@ -1277,7 +1254,6 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 	return {
 		served: writes("served"),
 		module: writes("module"),
-		declaration: writes("declaration"),
 		openapi: writes("openapi")
 	}
 })

@@ -232,8 +232,8 @@ export default g.defineConfig({
 1. Edit the schema, its roles and logins in code. Every program the application runs belongs in a workload of its
    login: its access paths earn indexes, and `grizzle generate` compiles it for every role of its login and commits
    the login's compiled workload as `migrations/<root>/served/<login>.json`, with the login's served module
-   `served/<login>.js` and its declaration `served/<login>.d.ts` beside it, which the application imports
-   (`import Web from "./migrations/blog/served/web.js"`)
+   `served/<login>.ts` beside it, which the application imports
+   (`import Web from "./migrations/blog/served/web.ts"`)
    and compiles nothing. A program that does not compile fails generate with its
    CompileError, naming the role and the program.
 2. Run `grizzle generate grizzle.config.ts`, declaring what became of every name the schema no longer holds: a
@@ -247,7 +247,7 @@ export default g.defineConfig({
    `next: commit snapshot.json and manifest.json, then run grizzle check`. Beside the
    snapshot it writes `served/<login>.json` for every login of the configuration over the schema: the login's
    workload compiled under that snapshot, every program for every role it runs on, which is what the application
-   serves, and `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file. It writes a served
+   serves, its served module `served/<login>.ts`, and `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file. It writes a served
    file or document whose text changed, removes the ones of a login the configuration no longer lists, prints each,
    and prints `next: commit the served files, then run grizzle check` when nothing else changed. A login
    whose workload does not compile refuses generate, naming the login, the role and the program. A name the previous snapshot
@@ -556,18 +556,18 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   `check` compiles every login again and holds each file to it byte for byte: the login's served file differs from
   what its workload compiles to under snapshot.json (an ungenerated change), naming the login and the first program
   where they part; run grizzle generate, which writes the served file again.
-- `served/<login>.js`: the login's served module, the one an application imports, `import Web from
-  "./migrations/blog/served/web.js"`, its default export the served login DbLayer.make takes. It imports the served
-  file beside it and serves it under the login's name. `served/<login>.d.ts`, its declaration, states its type, the
-  configuration's login of its name, the configuration's type imported alone (`import type`), so no schema module is
-  evaluated and no hand-written call can type a file as another login. TypeScript resolves the import to the
-  declaration, so no program parses the served file's JSON or makes its type; the application's tsconfig resolves
-  `.ts` specifiers, for the declaration's import of the configuration, and leaves the migrations directory's
-  JavaScript out of its `include` where it sets `allowJs`. `check` holds both to the ones generate writes, byte for
-  byte: the login's served module differs from the one generate writes beside its served file (an edited or
-  ungenerated module); run grizzle generate, which writes the served module again; never edit it by hand. The
-  login's served module's declaration differs from the one generate writes beside it (an edited or ungenerated
-  declaration); run grizzle generate, which writes the declaration again; never edit it by hand.
+- `served/<login>.ts`: the login's served module, the one an application imports, `import Web from
+  "./migrations/blog/served/web.ts"`, its default export the served login DbLayer.make takes. It is TypeScript of
+  erasable syntax alone, which Node runs by type stripping, and it states its own type, the configuration's login of
+  its name, the configuration's type imported alone (`import type`), so no schema module is evaluated and no
+  hand-written call can type a file as another login. It imports the served file beside it by a specifier its
+  login's name computes (`` await import(`./${login}.json`, { with: { type: "json" } }) ``), which TypeScript resolves
+  no module for, so no program that holds the module parses the served file's JSON or makes its type, and serves it
+  under the login's name. The application's tsconfig resolves `.ts` specifiers (`allowImportingTsExtensions`), for
+  the module and its import of the configuration, and states a `module` that admits top-level await (`nodenext`,
+  `preserve` or `esnext`). `check` holds it to the one generate writes, byte for byte: the login's served module
+  differs from the one generate writes beside its served file (an edited or ungenerated module); run grizzle
+  generate, which writes the served module again; never edit it by hand.
 - `openapi/<login>.json`: a login's OpenAPI 3.2 document, read off its served file alone: one
   `POST /<login>/<role>/<program>` per program of each role, its request body the program's `{ params, facts }`
   (a paged program's `{ params, facts, window }`), its answer a `text/event-stream` of the program's events, and the
@@ -635,9 +635,6 @@ schema or workload that does not compile) are `check`'s alone.
 | the login's served module differs from the one generate writes beside its served file (an edited or ungenerated module) | run grizzle generate, which writes the served module again; never edit it by hand |
 | the login has no served module beside its served file (an ungenerated change) | run grizzle generate, which writes the served module |
 | the served module is of a login the configuration does not list over the schema | run grizzle generate, which removes the served module |
-| the login's served module's declaration differs from the one generate writes beside it (an edited or ungenerated declaration) | run grizzle generate, which writes the declaration again; never edit it by hand |
-| the login has no declaration beside its served module (an ungenerated change) | run grizzle generate, which writes the declaration |
-| the declaration is of a login the configuration does not list over the schema | run grizzle generate, which removes the declaration |
 | the schema or a login's workload does not compile | fix the schema or workload it names, then run grizzle generate |
 | grizzle mints no ids (a `serial` or `uuidv7` field) | key the relation by what identifies its fact: its parent's key and its own name or place, `sha256` of its content, a published name and version, or an outside system's id under a domain of its own (docs/schema.md "Identity: natural keys") |
 | a variant's arms changed otherwise than in place: an arm of a code past every arm's (appended to its roster or taken into its subset), an arm of no field taken in or left out, or a field appended to the arm of its greatest code migrate in place; an arm with fields left out of the subset or taken in below an arm's code, and a field removed, retyped or added to another arm, rewrite every stored value: a custom migration | write a custom migration (`generate --custom`) that converts the stored values, or append the change as a new arm |
@@ -759,7 +756,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
 
   ```ts
   import * as gRuntime from "@bjornpagen/grizzle/runtime"
-  import WebServed from "./migrations/blog/served/web.js"
+  import WebServed from "./migrations/blog/served/web.ts"
 
   export const WebLayer = gRuntime.DbLayer.make({ ...connection, login: WebServed, pool, verify })
   const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
