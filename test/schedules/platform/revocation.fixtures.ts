@@ -12,7 +12,7 @@ import {
 	type RaceFeature,
 	raceTxns,
 	ranOf,
-	type WriterChoice,
+	type Writers,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
@@ -52,7 +52,7 @@ const windowOf = (where: Placement) => {
 export interface RevokeSketch {
 	/** Per request: where its window lies, and its charge, 1 to maxCharge. */
 	readonly requests: ReadonlyArray<{ readonly where: Placement; readonly charge: number }>
-	readonly writers: ReadonlyArray<WriterChoice>
+	readonly writers: Writers
 }
 
 const maxCharge = 20
@@ -79,8 +79,16 @@ export const resolveRevoke =
 			where: q.where,
 			record: W.recordOf(initial, new Map(), W.request(i + 1, windowOf(q.where), BigInt(q.charge)))
 		}))
+		/**
+		 * The revocation, none where the race's writers are direct: it deletes the key's active range a direct request's
+		 * event lies in (usageWhileActive) and inserts the cut range, so the request's foreign key check, waiting on the
+		 * deleted row, finds neither it nor the cut its snapshot predates, and grizzle promises nothing between two direct
+		 * writers. A served revocation and a served request are ordered by their borrows of the key's unit.
+		 */
+		const revocations =
+			k.writers.kind === "direct" ? [] : [W.revokeWrite(revokedAt, platformRange(JAN, FAR))]
 		const writes = [
-			W.revokeWrite(revokedAt, platformRange(JAN, FAR)),
+			...revocations,
 			...Arr.map(requests, (q, i) =>
 				W.usageWrite("usage", q.record, `request ${i + 1} ${q.where} the revocation`)
 			)
@@ -88,7 +96,10 @@ export const resolveRevoke =
 		return {
 			initial,
 			txns: raceTxns(k.writers, writes),
-			judge: (e) => judgeRevoke(e, (id) => (id === 0 ? undefined : requests[id - 1]))
+			judge: (e) =>
+				judgeRevoke(e, (id) =>
+					id < revocations.length ? undefined : requests[id - revocations.length]
+				)
 		}
 	}
 
@@ -135,7 +146,7 @@ const revocationCases: ReadonlyArray<{
 		why: "the revocation after a request recorded before its cut: the key's active range is replaced by the cut range, which still covers the request, so the PERIOD reference into it is checked at COMMIT, not between the deletion and the insertion",
 		value: {
 			requests: [{ where: "before", charge: 1 }],
-			writers: Arr.makeBy(6, () => ({ kind: "grizzle", checked: "at COMMIT" }) as const)
+			writers: { kind: "grizzle" }
 		},
 		reaches: ["write: revoke", "write: usage", "every interleaving"]
 	}

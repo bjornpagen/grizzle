@@ -13,7 +13,7 @@ import {
 	type RaceFeature,
 	raceTxns,
 	ranOf,
-	type WriterChoice,
+	type Writers,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
@@ -37,7 +37,7 @@ export interface CapSketch {
 	/** The cap a cap change sets: what was spent before plus this, up to the requests' total. */
 	readonly capTo: number
 	readonly ops: Swarm<OpFeature>
-	readonly writers: ReadonlyArray<WriterChoice>
+	readonly writers: Writers
 }
 
 const maxCharge = 60

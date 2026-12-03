@@ -12,6 +12,14 @@
  *
  * The swarm adds spend recorded before the race, a cap put, the caps given, and a request submitted twice by two
  * writers (its keys make the second no-change or refused, never a second charge).
+ *
+ * A race's writers are all grizzle writers or all direct ones (support.ts Writers): a direct writer takes no borrow,
+ * so nothing orders it against a served call, and every write here joins the month's charges or changes its cap.
+ * Direct writers race on PostgreSQL's own locks alone: each first holds the month's limit (support.ts directSql), which
+ * a charge's append and a cap's put each update in place, and its check is a row check. Where the required situations
+ * come from: races of grizzle writers reach grizzle accepted and refused and the exact repeats; races of direct writers
+ * reach direct accepted and refused; races of either kind reach overlapping writers, the cap's check, every planted
+ * situation and every write.
  */
 
 import { property } from "@bjornpagen/testing/property"

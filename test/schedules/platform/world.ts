@@ -273,6 +273,11 @@ export const quotedUsageWrite = (priced: P.UsageRecord, tokens: bigint, label: s
 	}
 }
 
+/**
+ * A rate change: the fixture's changeRate, the retired card and its tiers deleted and the new cards and tiers inserted.
+ * Its direct statements name the relations it writes; no race runs them, since a race of direct writers draws no rate
+ * change (rates.fixtures.ts resolveRates).
+ */
 const rateChangeWrite = (kind: WriteKind, label: string, change: P.RateChange): Write => {
 	const ops = [
 		deleteOp("RateTier", change.retired.tiers),
@@ -538,7 +543,9 @@ export const voidWrite = (amount: bigint): Write =>
 /**
  * The key revoked at `at`: the fixture's revokeKey, its state and revocation by query members that read the key active,
  * and its active range cut at the instant, enumerated, so on the host the cut applies whatever the key's state and the
- * state and revocation only while it is active. A direct writer replaces the key and its active range.
+ * state and revocation only while it is active. Its direct statements, which replace the key and its active range,
+ * name the relations it writes; no race runs them, since a race of direct writers draws no revocation
+ * (revocation.fixtures.ts resolveRevoke).
  */
 export const revokeWrite = (at: bigint, active: RangeV): Write => {
 	const revoked: Fact<typeof P.ApiKey> = { id: ids.key, workspace: ids.workspace, state: "revoked" }

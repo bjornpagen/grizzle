@@ -20,7 +20,7 @@ import {
 	ranOf,
 	rangeField,
 	textOf,
-	type WriterChoice,
+	type Writers,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
@@ -67,7 +67,7 @@ export interface CreditSketch {
 	/** What was debited before the race when the swarm keeps a prior debit, 1 to maxPrior. */
 	readonly prior: number
 	readonly ops: Swarm<OpFeature>
-	readonly writers: ReadonlyArray<WriterChoice>
+	readonly writers: Writers
 }
 
 const maxCharge = 60

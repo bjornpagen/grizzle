@@ -13,7 +13,7 @@ import {
 	raceTxns,
 	ranOf,
 	rangeField,
-	type WriterChoice,
+	type Writers,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
@@ -64,7 +64,7 @@ export interface RateSketch {
 	/** The rates the splits take. */
 	readonly rates: readonly [bigint, bigint]
 	readonly ops: Swarm<OpFeature>
-	readonly writers: ReadonlyArray<WriterChoice>
+	readonly writers: Writers
 }
 
 const maxTokens = 40
@@ -115,7 +115,7 @@ export const resolveRates =
 		const on = (feature: OpFeature): boolean => source.draw(keep(k.ops, feature))
 		const initial = W.world(1_000_000_000n)
 		const retire = on("retire")
-		const changes: ReadonlyArray<Change> = retire
+		const drawn: ReadonlyArray<Change> = retire
 			? [{ kind: "retire", id: 0, at: splitAt }]
 			: [
 					{ kind: "split", id: 0, at: splitAt, rate: k.rates[0] },
@@ -123,6 +123,13 @@ export const resolveRates =
 						? [{ kind: "split" as const, id: 1, at: secondAt, rate: k.rates[1] }]
 						: [])
 				]
+		/**
+		 * The race's rate changes, none where its writers are direct: a change deletes the card a direct request's charge
+		 * is priced by (pricedByCard) and inserts its parts, so the request's foreign key check, waiting on the deleted
+		 * row, finds neither it nor the parts its snapshot predates, and grizzle promises nothing between two direct
+		 * writers. A served change and a served request are ordered by their borrows of the card's unit.
+		 */
+		const changes: ReadonlyArray<Change> = k.writers.kind === "direct" ? [] : drawn
 		const requests: ReadonlyArray<Priced> = Arr.map(k.requests, (q, i) => ({
 			id: changes.length + i,
 			start: q.start,

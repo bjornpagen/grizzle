@@ -14,6 +14,14 @@
  * The swarm adds a second grant expiring later, requests whose windows cross the first grant's expiry, credit spent
  * before the race, the first grant expiring mid-race (a put shortening its validity, by grizzle or a direct writer's
  * UPDATE in place, its debits kept), and a request submitted twice.
+ *
+ * A race's writers are all grizzle writers or all direct ones (support.ts Writers): a direct writer takes no borrow,
+ * so nothing orders it against a served call, and every request here joins the month's charges and its grants' debits.
+ * Direct writers race on PostgreSQL's own locks alone: each first holds the stored rows it updates in place (support.ts
+ * directSql), the owners its appends advance and the grant the expiry puts, and each law is a row check, a key or a
+ * foreign key. Where the required situations come from: races of grizzle writers reach grizzle accepted and refused and
+ * the exact repeats; races of direct writers reach direct accepted; races of either kind reach overlapping writers, the
+ * check and coverage laws' refusals, every planted situation and every write.
  */
 
 import { property } from "@bjornpagen/testing/property"

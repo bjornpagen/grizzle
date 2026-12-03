@@ -22,7 +22,7 @@ import {
 	type Property,
 	type RequiredSituations
 } from "@bjornpagen/testing/property"
-import { type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
+import { swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import {
 	Array as Arr,
 	Effect,
@@ -82,12 +82,7 @@ import {
 	keyAtoms
 } from "#test/support/platform/laws.ts"
 import type { RangeV } from "#test/support/platform/model.ts"
-import {
-	type Actors,
-	type DirectActor,
-	type GrizzleActor,
-	openActors
-} from "#test/support/schedules/actors.ts"
+import { type DirectActor, type GrizzleActor, openActors } from "#test/support/schedules/actors.ts"
 import {
 	allowed,
 	every,
@@ -122,19 +117,21 @@ import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
  *
  * The installation is the platform with two full roles, each writing every stored relation: `app`, which the grizzle
  * writers open through the login `server`, and `direct`, which the psql writers take on through the login `psql`. It
- * installs once per test; each case opens its own writers, closed when it ends: three grizzle writers `g`, `h` and `i`,
- * each a Db of `app` whose one session the driver watches, and three psql writers `a`, `b` and `c`.
+ * installs once per test; each case opens its own writers, closed when it ends, one per transaction of its race:
+ * grizzle writers `g` to `l`, each a Db of `app` whose one session the driver watches, or psql writers `a` to `f`.
  *
- * A race is an initial platform state and two to six transactions, each one write of the application on its own writer:
+ * A race is an initial platform state and one to six transactions, each one write of the application on its own writer,
+ * every writer of a race of one kind (Writers), since nothing orders a direct writer against a served call:
  *
  * - a grizzle writer applies the write's program through its Db: one of the fixture's ChangeSets with its parameters
  *   (recordUsage, refund, setCap, setCaps, changeRate, revokeKey, and the settlements payInvoice, disputeInvoice
  *   and voidInvoice, whose members share the sub-query reading the invoice's state), or, for a write the application
  *   computes from a read, the read and then the ChangeSet, two transactions. grizzle makes one attempt per call; the
  *   writer runs the call again after a transient refusal, and only after one, as the application does;
- * - a direct writer runs the same write as plain SQL in one READ COMMITTED transaction: a DELETE of each exact fact, then
- *   an INSERT per relation in load order, ending with COMMIT, or with SET CONSTRAINTS ALL IMMEDIATE and then COMMIT,
- *   so its laws are checked at a statement of its own rather than by COMMIT.
+ * - a direct writer runs the same write as plain SQL in one READ COMMITTED transaction: first a hold of the rows it
+ *   updates in place (directSql), then a DELETE of each exact fact, then its puts and an INSERT per relation in load
+ *   order, ending with COMMIT, or with SET CONSTRAINTS ALL IMMEDIATE and then COMMIT, so its laws are checked at a
+ *   statement of its own rather than by COMMIT.
  *
  * Each write states its meaning on the host: the operations its program applies to a state (Op), a function of
  * the state where its program reads (a settlement applies only to an invoice in the state it reads), and a direct
@@ -479,62 +476,57 @@ export type RaceFeature<P extends string> =
 	| `planted: ${P}`
 
 const writerFeatures = ["grizzle", "direct", "at COMMIT", "before COMMIT"] as const
-type WriterFeature = (typeof writerFeatures)[number]
 const writerKinds = ["grizzle", "direct"] as const
 const checks = ["at COMMIT", "before COMMIT"] as const
 
 /**
- * A transaction's writer as the race's writer swarm chose it: the kind it wants, and how its laws are checked when it
- * runs direct. Both are drawn whatever the kind, since raceTxns may settle another when no writer of the kind is free.
+ * A race's writers, all of one kind: grizzle writers, or direct writers with how each transaction's laws are checked,
+ * by its place in the race. Every platform race's writes share a law pairwise, and a direct writer takes no borrow, so
+ * nothing orders it against a served call beyond the locks PostgreSQL itself takes (docs/errors-and-concurrency.md
+ * "Direct SQL"): in a race of both kinds the oracle would predict an order the engine does not promise, as where a
+ * direct append to a counted family takes the slot a served call drew from its snapshot.
  */
-export interface WriterChoice {
-	readonly kind: WriterSpec["kind"]
-	readonly checked: Checked
-}
+export type Writers =
+	| { readonly kind: "grizzle" }
+	| { readonly kind: "direct"; readonly checked: ReadonlyArray<Checked> }
 
-const grizzleSessions = ["g", "h", "i"] as const
-const directSessions = ["a", "b", "c"] as const
+/** A race's sessions, one of each kind for every transaction it may run. */
+const grizzleSessions = ["g", "h", "i", "j", "k", "l"] as const
+const directSessions = ["a", "b", "c", "d", "e", "f"] as const
 type GrizzleSession = (typeof grizzleSessions)[number]
 type DirectSession = (typeof directSessions)[number]
 
+/** The writers of `writes`, each the race's kind, a direct one checked as its place in the race draws. */
+export const raceTxns = (writers: Writers, writes: ReadonlyArray<Write>): ReadonlyArray<RaceTxn> =>
+	Arr.map(writes, (write, i): RaceTxn => ({
+		write,
+		writer:
+			writers.kind === "grizzle"
+				? writers
+				: {
+						kind: "direct",
+						checked: defined(writers.checked[i], `how transaction ${i}'s laws are checked`)
+					}
+	}))
+
 /**
- * The writers of `writes`, each as its choice wants: a grizzle writer while one is free and a direct writer otherwise
- * (three of each).
+ * The most transactions a race runs, cap's largest, two cap changes and four requests: one per session of its kind, so
+ * every transaction has a session of its own.
  */
-export const raceTxns = (
-	writers: ReadonlyArray<WriterChoice>,
-	writes: ReadonlyArray<Write>
-): ReadonlyArray<RaceTxn> => {
-	let grizzles = 0
-	let directs = 0
-	return Arr.map(writes, (write, i): RaceTxn => {
-		const w = defined(writers[i], `the writer of transaction ${i}`)
-		if (
-			(w.kind === "grizzle" && grizzles < grizzleSessions.length) ||
-			directs >= directSessions.length
-		) {
-			grizzles++
-			return { write, writer: { kind: "grizzle" } }
-		}
-		directs++
-		return { write, writer: { kind: "direct", checked: w.checked } }
-	})
-}
+const maxTxns = grizzleSessions.length
 
-/** The most transactions a race runs: one per writer session, so raceTxns always finds a free writer. */
-const maxTxns = grizzleSessions.length + directSessions.length
-
-const writerChoiceGen =
-	(writers: Swarm<WriterFeature>): Gen<WriterChoice> =>
-	(source) => ({
-		kind: source.draw(swarmChoice(writers, writerKinds)),
-		checked: source.draw(swarmChoice(writers, checks))
-	})
-
-/** A race's writers: its writer swarm, then a writer choice under it for each transaction a race may run. */
-export const writersGen: Gen<ReadonlyArray<WriterChoice>> = (source) => {
+/**
+ * A race's writers: its writer swarm, then their kind under it, drawn once for the race, and for direct writers how
+ * the laws of each transaction a race may run are checked.
+ */
+export const writersGen: Gen<Writers> = (source) => {
 	const writers = source.draw(swarm(writerFeatures))
-	return source.draw(array(writerChoiceGen(writers), { min: maxTxns, max: maxTxns }))
+	return source.draw(swarmChoice(writers, writerKinds)) === "grizzle"
+		? { kind: "grizzle" }
+		: {
+				kind: "direct",
+				checked: source.draw(array(swarmChoice(writers, checks), { min: maxTxns, max: maxTxns }))
+			}
 }
 
 /**
@@ -594,9 +586,11 @@ const racesIn = (taken: SubstrateCase<Generated>) =>
 		return { rig, names, laws: lawsById(names) }
 	})
 
+/** A race's writers, one per placed transaction on its session: a grizzle writer's Db and actor, or a psql actor. */
 interface Connected {
-	readonly dbs: Readonly<Record<GrizzleSession, RacesDb>>
-	readonly actors: Actors<DirectSession, GrizzleSession>
+	readonly dbs: Partial<Record<GrizzleSession, RacesDb>>
+	readonly direct: Partial<Record<DirectSession, DirectActor>>
+	readonly grizzle: Partial<Record<GrizzleSession, GrizzleActor>>
 }
 
 /**
@@ -617,26 +611,27 @@ const openApp = (
 		(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
 	)
 
+/** Opens the writers of a race's placed transactions (Connected): a grizzle writer by openApp, a direct one by psql. */
 const connect = (
-	i: RaceInstall
+	i: RaceInstall,
+	placed: ReadonlyArray<Placed>
 ): Effect.Effect<Connected, OpenError | SqlError | PsqlProcessError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
 		const s = yield* Substrate
-		const g = yield* openApp(i, "g")
-		const h = yield* openApp(i, "h")
-		const k = yield* openApp(i, "i")
-		const direct = i.rig.direct
-		return {
-			dbs: { g: g.db, h: h.db, i: k.db },
-			actors: {
-				direct: yield* openActors(s, {
-					a: { kind: "psql", as: direct },
-					b: { kind: "psql", as: direct },
-					c: { kind: "psql", as: direct }
-				}),
-				grizzle: { g: g.actor, h: h.actor, i: k.actor }
+		const dbs: Partial<Record<GrizzleSession, RacesDb>> = {}
+		const grizzle: Partial<Record<GrizzleSession, GrizzleActor>> = {}
+		const direct: Partial<Record<DirectSession, DirectActor>> = {}
+		for (const p of placed) {
+			if (p.kind === "grizzle") {
+				const app = yield* openApp(i, p.session)
+				dbs[p.session] = app.db
+				grizzle[p.session] = app.actor
+			} else {
+				const opened = yield* openActors(s, { [p.session]: { kind: "psql", as: i.rig.direct } })
+				direct[p.session] = defined(opened[p.session], `the direct actor ${p.session}`)
 			}
 		}
+		return { dbs, direct, grizzle }
 	})
 
 /** A host value as the text PostgreSQL's input and output functions spell it: a range as its half-open range. */
@@ -777,22 +772,39 @@ const stepOf = (row: PlatformRow, field: string): bigint => {
 	throw new Error(`${field} is no integer: ${String(v)}`)
 }
 
+/** One SQL statement a direct writer runs, with the relations it reads or writes, its step's footprint. */
+interface DirectSql {
+	readonly text: string
+	readonly relations: ReadonlyArray<RelationName>
+}
+
 /**
- * A direct transaction's statements as the SQL its writer runs, one statement each. A direct writer writes what
- * grizzle's filler writes for its facts (rows-first.md §2): an owner it inserts states its count and its ends, and a
- * member its slot ‹i›, its successor ‹s› (the slot after it below the count, its own at the last) and each sum's before
- * and after. Where the transaction inserts the owner too, the group's members are the transaction's own, slotted in
- * their keys' order; where the owner is stored, the member's statement appends to it, advancing the owner's count and
- * ends in place (its checks judge them there), slotting the members after the stored ones by what that update returns
- * and setting the successor of the stored member before them to the first of them, so concurrent appenders serialize
- * on the owner's row. An owner that is not stored leaves the update nothing to return, and the members then name a count no
- * owner holds, which its owner axis refuses. An owner put takes its written fields in place and keeps its families. A
- * member is never deleted or put: that edits its family, which only the planner does.
+ * A direct transaction as the SQL its writer runs, at READ COMMITTED: its hold, then its statements, one SQL statement
+ * each. A direct writer writes what grizzle's filler writes for its facts (rows-first.md §2): an owner it inserts states
+ * its count and its ends, and a member its slot ‹i›, its successor ‹s› (the slot after it below the count, its own at
+ * the last) and each sum's before and after. Where the transaction inserts the owner too, the group's members are the
+ * transaction's own, slotted in their keys' order; where the owner is stored, the member's statement appends to it,
+ * advancing the owner's count and ends in place (its checks judge them there), slotting the members after the stored
+ * ones by what that update returns and setting the successor of the stored member before them to the first of them. An
+ * owner that is not stored leaves the update nothing to return, and the members then name a count no owner holds, which
+ * its owner axis refuses. An owner put takes its written fields in place and keeps its families. A member is never
+ * deleted or put: that edits its family, which only the planner does.
+ *
+ * The hold, the transaction's first statement, takes every row its statements update in place, FOR NO KEY UPDATE, the
+ * lock those updates take: each stored owner its insertions append to, at the appended members' groups, and each row
+ * its puts write, at their keys, one row at a time in load order and then key order. PostgreSQL reads a READ COMMITTED
+ * statement at a snapshot taken as it starts, and an UPDATE that waits on a row's lock reads that one row again once it
+ * holds it: an append's statement that waited on its owner would slot its members by the count a concurrent appender
+ * committed and look for the member before them at the snapshot from before it did, and miss it. So concurrent
+ * appenders serialize on the owner's row, and every statement after the hold reads at a snapshot taken once its rows
+ * are held, as a served call's statements read after its borrow, though the hold borrows no unit
+ * (docs/errors-and-concurrency.md "Direct SQL"). A row no transaction has stored yet is held by none, and a transaction
+ * that updates nothing in place, a load among them, holds nothing.
  */
 const directSql = (
 	names: Names,
 	statements: ReadonlyArray<DirectStatement>
-): ReadonlyArray<string> => {
+): ReadonlyArray<DirectSql> => {
 	const families = directFamilies(names)
 	const groupOf = (f: DirectFamily, member: PlatformRow): ValueIdentity =>
 		keyAtoms(
@@ -1039,18 +1051,89 @@ const directSql = (
 		})
 		return `WITH ${Arr.join(parts, ", ")} SELECT 1`
 	}
-	return Arr.map(statements, (s) => {
-		switch (s.kind) {
-			case "insert":
-				return insertSql(s.relation, s.facts)
-			case "delete":
-				unedited(s)
-				return deleteSql(s.relation, s.facts)
-			case "put":
-				unedited(s)
-				return putSql(s.relation, s.facts)
-		}
+	/** A row the hold takes: its relation, its key's values, and the key's equalities, at each of its fields' values. */
+	interface Held {
+		readonly relation: RelationName
+		readonly key: ValueIdentity
+		readonly at: string
+	}
+	const heldAt = (
+		relation: RelationName,
+		key: ValueIdentity,
+		fields: ReadonlyArray<readonly [string, unknown]>
+	): Held => ({
+		relation,
+		key,
+		at: Arr.join(
+			Arr.map(fields, ([f, v]) => `${column(relation, f)} = ${literal(names, relation, f, v)}`),
+			" AND "
+		)
 	})
+	const held = Arr.sort(
+		Arr.dedupeWith(
+			Arr.flatMap(statements, (s) =>
+				Arr.flatMap(s.facts, (fact): ReadonlyArray<Held> => {
+					switch (s.kind) {
+						case "insert":
+							return Arr.flatMap(memberFamilies(s.relation), (f) => {
+								const group = groupOf(f, fact)
+								return ownGroup(f, group) === undefined
+									? [
+											heldAt(
+												f.owner,
+												group,
+												Arr.map(f.group, (g) => [g.owner, fact[g.member]] as const)
+											)
+										]
+									: []
+							})
+						case "put":
+							return [
+								heldAt(
+									s.relation,
+									keyAtoms(fact, primaryKeyOf[s.relation]),
+									Arr.map(primaryKeyOf[s.relation], (k) => [k, fact[k]] as const)
+								)
+							]
+						case "delete":
+							return []
+					}
+				})
+			),
+			(a: Held, b: Held) => a.relation === b.relation && sameIdentity(a.key, b.key)
+		),
+		Order.combine(
+			Order.mapInput(Order.Number, (h: Held) => loadRank(h.relation)),
+			Order.mapInput(valueIdentityOrder, (h: Held) => h.key)
+		)
+	)
+	const holds = Arr.map(
+		held,
+		(h, j) =>
+			`${quoteIdent(`hold_${j}`)} AS (SELECT 1 FROM ${table(h.relation)} WHERE ${h.at} FOR NO KEY UPDATE)`
+	)
+	const hold: DirectSql = {
+		text: `${Arr.isArrayNonEmpty(holds) ? `WITH ${Arr.join(holds, ", ")} ` : ""}SELECT ${Arr.join(
+			["0", ...Arr.map(held, (_, j) => `(SELECT count(*) FROM ${quoteIdent(`hold_${j}`)})`)],
+			" + "
+		)}`,
+		relations: Arr.map(statements, (s) => s.relation)
+	}
+	return [
+		hold,
+		...Arr.map(statements, (s): DirectSql => {
+			switch (s.kind) {
+				case "insert":
+					return { text: insertSql(s.relation, s.facts), relations: [s.relation] }
+				case "delete":
+					unedited(s)
+					return { text: deleteSql(s.relation, s.facts), relations: [s.relation] }
+				case "put":
+					unedited(s)
+					return { text: putSql(s.relation, s.facts), relations: [s.relation] }
+			}
+		})
+	]
 }
 
 /**
@@ -1058,12 +1141,15 @@ const directSql = (
  * emptied the installation and inserted them, as the owner, in one transaction.
  */
 const loadSql = (names: Names, facts: State): ReadonlyArray<string> =>
-	directSql(
-		names,
-		Arr.flatMap(loadOrder, (r): ReadonlyArray<DirectStatement> => {
-			const rows = rowsIn(facts, r)
-			return rows.length === 0 ? [] : [{ kind: "insert", relation: r, facts: rows }]
-		})
+	Arr.map(
+		directSql(
+			names,
+			Arr.flatMap(loadOrder, (r): ReadonlyArray<DirectStatement> => {
+				const rows = rowsIn(facts, r)
+				return rows.length === 0 ? [] : [{ kind: "insert", relation: r, facts: rows }]
+			})
+		),
+		(s) => s.text
 	)
 
 /**
@@ -1219,7 +1305,7 @@ const runGrizzle = (form: GrizzleWrite, db: RacesDb): Effect.Effect<GrizzleRan> 
 				}
 	})
 
-/** A race's transactions on their sessions: grizzle writers on g, h and i, direct writers on a, b and c, in order. */
+/** A race's transactions on their sessions, in order: grizzle writers on g to l, direct writers on a to f. */
 type Placed =
 	| {
 			readonly id: number
@@ -1260,14 +1346,16 @@ const relationsOf = (w: Write): ReadonlyArray<RelationName> => Arr.map(w.direct,
 
 /**
  * The steps a placed transaction's explorer transaction takes (txnsOf), read of the race alone: a grizzle write's one
- * apply; a direct one's statements, and its SET CONSTRAINTS where it checks before COMMIT.
+ * apply; a direct one's SQL (directSql), its hold and then one statement each, and its SET CONSTRAINTS where it checks
+ * before COMMIT.
  */
 const placedSteps = (p: Placed): number =>
-	p.kind === "grizzle" ? 1 : p.write.direct.length + (p.checked === "before COMMIT" ? 1 : 0)
+	p.kind === "grizzle" ? 1 : 1 + p.write.direct.length + (p.checked === "before COMMIT" ? 1 : 0)
 
 /**
  * How many moves a race's placed transactions make when every one runs to its end (schedules interleave.ts movesOf of
- * txnsOf's transactions): each one's steps (placedSteps), and a direct one's BEGIN.
+ * txnsOf's transactions): each one's steps (placedSteps), and a direct one's COMMIT, a move of its own, its BEGIN
+ * running with its first step.
  */
 const placedMovesOf = (placed: ReadonlyArray<Placed>): number =>
 	Arr.reduce(placed, 0, (sum, p) => sum + placedSteps(p) + (p.kind === "direct" ? 1 : 0))
@@ -1287,10 +1375,12 @@ const txnsOf = (
 				steps: [
 					opStep(
 						`grizzle ${p.write.label}`,
-						Effect.flatMap(runGrizzle(p.write.grizzle, c.dbs[p.session]), (r) =>
-							Effect.sync(() => {
-								seen.set(p.id, r)
-							})
+						Effect.flatMap(
+							runGrizzle(p.write.grizzle, defined(c.dbs[p.session], `the Db of ${p.session}`)),
+							(r) =>
+								Effect.sync(() => {
+									seen.set(p.id, r)
+								})
 						),
 						footprint
 					)
@@ -1303,8 +1393,8 @@ const txnsOf = (
 			begin: beginReadCommittedAction,
 			session: p.session,
 			steps: [
-				...Arr.map(Arr.zip(p.write.direct, directSql(i.names, p.write.direct)), ([s, text]) =>
-					interleaveStep(text, footprintOf([s.relation]))
+				...Arr.map(directSql(i.names, p.write.direct), (s) =>
+					interleaveStep(s.text, footprintOf(s.relations))
 				),
 				...(p.checked === "before COMMIT"
 					? [interleaveStep("SET CONSTRAINTS ALL IMMEDIATE", footprint)]
@@ -1549,7 +1639,8 @@ const noteRun = (
 
 /**
  * The first accepted grizzle write the committed state already reflects, applied again by two grizzle writers at once,
- * one call on each writer's Db: both must be unchanged and leave the state as it was.
+ * one call on each Db of the race's first two, g and h, which every race of grizzle writers opens, since each runs at
+ * least two transactions: both must be unchanged and leave the state as it was.
  */
 const exactRepeats = (
 	i: RaceInstall,
@@ -1574,9 +1665,11 @@ const exactRepeats = (
 		if (made === undefined) {
 			return undefined
 		}
-		const again = yield* Effect.forEach([c.dbs.g, c.dbs.h], (db) => Effect.result(made.call(db)), {
-			concurrency: "unbounded"
-		})
+		const again = yield* Effect.forEach(
+			[defined(c.dbs.g, "the race's first grizzle writer"), defined(c.dbs.h, "its second")],
+			(db) => Effect.result(made.call(db)),
+			{ concurrency: "unbounded" }
+		)
 		for (const a of again) {
 			if (Result.isFailure(a)) {
 				return `the exact repeat of #${repeat.value.id} failed: ${a.failure._tag}: ${a.failure.message}`
@@ -1624,8 +1717,8 @@ const runRace = <P extends string>(
 	c: Case<RaceFeature<P>>
 ) =>
 	Effect.gen(function* () {
-		const connected = yield* connect(i)
 		const placed = placedTxns(race)
+		const connected = yield* connect(i, placed)
 		const initial = stateOf(race.initial)
 		const written = new Set(Arr.flatMap(placed, (p) => relationsOf(p.write)))
 		for (const t of race.txns) {
@@ -1642,15 +1735,6 @@ const runRace = <P extends string>(
 		})
 		c.note(strategy.kind === "every" ? "every interleaving" : "pct")
 		const reached: Array<RaceFeature<P>> = []
-		const direct: Partial<Record<DirectSession, DirectActor>> = {}
-		const grizzle: Partial<Record<GrizzleSession, GrizzleActor>> = {}
-		for (const p of placed) {
-			if (p.kind === "grizzle") {
-				grizzle[p.session] = connected.actors.grizzle[p.session]
-			} else {
-				direct[p.session] = connected.actors.direct[p.session]
-			}
-		}
 		const callOf = (id: number): Call | undefined => {
 			const r = seen.get(id)
 			return r?.last.kind === "answered" ? r.last : undefined
@@ -1709,7 +1793,7 @@ const runRace = <P extends string>(
 		}
 		yield* exploreInterleavings(
 			i.rig.env,
-			{ direct, grizzle },
+			{ direct: connected.direct, grizzle: connected.grizzle },
 			{
 				name: `a platform race of ${Arr.join(
 					Arr.map(race.txns, (t) => t.write.label),

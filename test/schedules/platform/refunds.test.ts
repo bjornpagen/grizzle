@@ -12,6 +12,16 @@
  *
  * The swarm adds refunds made before the race, the dispute, the voiding, and an open invoice whose payment races its
  * refunds.
+ *
+ * A race's writers are all grizzle writers or all direct ones (support.ts Writers): a direct writer takes no borrow,
+ * so nothing orders it against a served call, and every write here joins the invoice's refunds or settles it. Direct
+ * writers race on PostgreSQL's own locks alone: each first holds the invoice (support.ts directSql), which a refund's
+ * append and a settlement's put each update in place, and each law is a row check, a key or a foreign key. With its
+ * hold, a race of two direct refunds alone, at most one checked before COMMIT, makes six or seven moves, more than
+ * every interleaving covers, and runs under PCT. Where the required situations come from: races of grizzle writers
+ * reach grizzle accepted, refused and unchanged, a settlement unchanged after another settled it, and the exact
+ * repeats; races of direct writers reach direct accepted; races of either kind reach overlapping writers, the check and
+ * containment laws' refusals, every other planted situation and every write.
  */
 
 import { property } from "@bjornpagen/testing/property"

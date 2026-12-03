@@ -14,7 +14,7 @@ import {
 	type RaceFeature,
 	raceTxns,
 	ranOf,
-	type WriterChoice,
+	type Writers,
 	writersGen
 } from "#test/schedules/platform/support.ts"
 import * as W from "#test/schedules/platform/world.ts"
@@ -45,7 +45,7 @@ export interface RefundSketch {
 	/** What was refunded before the race when the swarm keeps a prior refund, 1 to maxPrior. */
 	readonly prior: number
 	readonly ops: Swarm<OpFeature>
-	readonly writers: ReadonlyArray<WriterChoice>
+	readonly writers: Writers
 }
 
 const maxRefund = 60
