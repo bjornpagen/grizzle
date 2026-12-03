@@ -3839,7 +3839,7 @@ const lineageOf = (found: UnitFound, read: ReadonlyArray<HolderRelation>): Linea
 			const lineage = new Map<string, string>()
 			for (const [f, g] of [...(first ?? [])]
 				.filter((pair) => rest.every((p) => p.has(pair)))
-				.toSorted(([f, g], [f2, g2]) => compareStrings(f, f2) || compareStrings(g, g2))) {
+				.toSorted(([f1, g1], [f2, g2]) => compareStrings(f1, f2) || compareStrings(g1, g2))) {
 				if (!lineage.has(f)) {
 					lineage.set(f, g)
 				}

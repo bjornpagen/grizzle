@@ -164,7 +164,8 @@ const installationOf = (c: Case) =>
 		new Set(),
 		new Map([
 			["Key", { kind: "served", inserts: true, updates: false, deletes: [], grouped: [] }] as const
-		])
+		]),
+		new Map()
 	)
 
 /** A field of the key, bound by the call's input. */

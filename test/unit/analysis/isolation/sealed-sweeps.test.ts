@@ -94,7 +94,8 @@ const installationOf = (c: Case) =>
 		new Map<string, WrittenBy>([
 			["Lesson", c.founder === "direct" ? { kind: "direct" } : served],
 			["Listed", { kind: "served", inserts: true, updates: true, deletes: [], grouped: [] }]
-		])
+		]),
+		new Map()
 	)
 
 const read = (

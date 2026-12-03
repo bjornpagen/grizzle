@@ -98,7 +98,8 @@ const installationOf = (by: ReadonlyMap<string, WrittenBy>): BorrowInstallation 
 		new Map(),
 		new Set(),
 		new Set(),
-		by
+		by,
+		new Map()
 	)
 
 const read = (relation: string, mode: ReadFact["mode"], bound: ReadFact["group"]): ReadFact => ({

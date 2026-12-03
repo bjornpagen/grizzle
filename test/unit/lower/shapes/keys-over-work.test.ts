@@ -40,7 +40,7 @@ const meetsOf = (copies: number) =>
 						constants: { account: q.param("account", T.uuid, "compare") }
 					}
 				])
-				const share = Arr.makeBy(copies, () =>
+				const share = Array.from({ length: copies }, () =>
 					q.region([
 						{
 							source: q.base(Posting, conservativeMeta),

@@ -187,7 +187,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/requests.ts",
-				original: "\t\t.toSorted((a, b) => compareStrings(a.text, b.text))\n",
+				original: ".toSorted((a, b) => compareStrings(a.text, b.text))",
 				replacement: "",
 				why: "The computed key bound is the first the conjuncts state, not the least by its text: b's text and a's binds b's, one program asking another index than the same equalities in the other order do."
 			},

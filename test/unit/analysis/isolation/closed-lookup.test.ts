@@ -71,6 +71,7 @@ const installationOf = (closed: boolean) =>
 		new Map(),
 		new Set(),
 		new Set(),
+		new Map(),
 		new Map()
 	)
 

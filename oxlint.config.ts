@@ -819,6 +819,13 @@ export default defineConfig(
 				rules: active({ "devtools/no-try": "off" })
 			},
 			{
+				files: ["packages/grizzle/src/adapter/wire/session.ts"],
+				rules: active({
+					/** pg's _handleAuthMD5Password hook, overridden to refuse PostgreSQL MD5 authentication (BearerUnoffered); the name is pg's, no digest is computed. */
+					"devtools/sha256-digests": "off"
+				})
+			},
+			{
 				files: ["packages/engine/src/query/build/scope.ts"],
 				rules: active({
 					/** The query builder's hygiene: the build running now, which a variable minted in a rule's callback records and every later use checks, through callbacks that take no argument for it. */

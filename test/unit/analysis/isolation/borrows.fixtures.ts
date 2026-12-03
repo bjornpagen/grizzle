@@ -220,6 +220,7 @@ export const drawnInstallation = (d: Drawn): BorrowInstallation =>
 		new Map(),
 		new Set(d.sealed ? ["Learner"] : []),
 		new Set(),
+		new Map(),
 		new Map()
 	)
 

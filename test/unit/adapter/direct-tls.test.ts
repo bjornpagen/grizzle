@@ -134,8 +134,8 @@ export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLa
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/wire/session.ts",
-					original: '\t\tcase "70":\n\t\t\treturn "tls13"',
-					replacement: '\t\tcase "70":\n\t\t\treturn "keyExchangeOrCiphersuite"',
+					original: '\t["70", "tls13"],',
+					replacement: '\t["70", "keyExchangeOrCiphersuite"],',
 					why: "A protocol_version alert is read as a want of the key exchange: the TLS 1.2 refusal names the wrong lack."
 				},
 				{

@@ -290,12 +290,11 @@ const unknownKey = (
 	)
 
 /**
- * The password a block gives, read off its typed value so the function keeps the channels its type states: a function,
- * which the credential stage calls with the role it signs in as; none for anything else a JavaScript caller passes.
+ * The password or the bearer token a block gives, read off its typed value so the function keeps the channels its type
+ * states: a function, which the credential stage calls with the role it signs in as; none for anything else a
+ * JavaScript caller passes.
  */
-const givenPassword = (
-	given: DbConnection["password"] | DbConnection["bearer"]
-): Option.Option<ConnectionPassword> =>
+const givenPassword = (given: ConnectionPassword | undefined): Option.Option<ConnectionPassword> =>
 	Predicate.isFunction(given) ? Option.some(given) : Option.none()
 
 /** `text` as PEM certificate text: a text of more than whitespace; none for anything else. */

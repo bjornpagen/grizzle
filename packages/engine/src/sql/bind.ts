@@ -458,7 +458,7 @@ const withRelation = (
 	alias: Alias,
 	depth: number,
 	place: number,
-	cte: Alias | undefined = undefined
+	cte: Alias | undefined
 ): Env => ({
 	...env,
 	relations: new Map([
@@ -1536,17 +1536,16 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 		return false
 	}
 	const [from, ...froms] = body.from
-	const [target, ...targets] = body.targets
+	const [selected, ...more] = body.targets
 	if (
 		from?.kind !== "cte" ||
 		froms.length > 0 ||
-		target === undefined ||
-		targets.length > 0 ||
+		more.length > 0 ||
 		here.ctes.get(from.name) !== reading
 	) {
 		return false
 	}
-	return isBareColumn(target.expr, from.alias ?? from.name, by.value.column)
+	return isBareColumn(selected.expr, from.alias ?? from.name, by.value.column)
 }
 
 /**
@@ -4390,7 +4389,7 @@ class Binder {
 		alias: Alias,
 		depth: number,
 		place: number,
-		cte: Alias | undefined = undefined
+		cte: Alias | undefined
 	): Env {
 		const columns = this.#delivered.get(alias) ?? writtenNames
 		return {
@@ -5045,7 +5044,9 @@ class Binder {
 		const source = entry.source
 		const writtenAlias = writtenOf(source)
 		const self =
-			writtenAlias === undefined ? here : withRelation(here, writtenAlias, alias, here.depth, place)
+			writtenAlias === undefined
+				? here
+				: withRelation(here, writtenAlias, alias, here.depth, place, undefined)
 		const step = (): Step =>
 			entry.join === "on" || entry.join === "left"
 				? { join: entry.join, on: this.expr(entry.on, self) }
@@ -5194,7 +5195,10 @@ class Binder {
 			},
 			appended: []
 		})
-		return { inner, inside: (env) => withRelation(env, written, inner, env.depth + 1, 0) }
+		return {
+			inner,
+			inside: (env) => withRelation(env, written, inner, env.depth + 1, 0, undefined)
+		}
 	}
 
 	/** A probe the lowering stated (`#driven`): its key's, its rows', its group's or its group's last row's. */
@@ -5334,7 +5338,7 @@ class Binder {
 						)
 		if (stored !== undefined && atTid !== undefined) {
 			take(atTid.conjunct)
-			const self = this.#declared(here, written, alias, here.depth, place)
+			const self = this.#declared(here, written, alias, here.depth, place, undefined)
 			return {
 				source: {
 					kind: "read",
@@ -5362,7 +5366,7 @@ class Binder {
 				take
 			)
 		}
-		const self = this.#declared(here, written, alias, here.depth, place)
+		const self = this.#declared(here, written, alias, here.depth, place, undefined)
 		const access: Classified =
 			table === undefined
 				? { kind: "whole" }
@@ -5781,7 +5785,7 @@ class Binder {
 		const table = stored.table
 		const written = source.alias
 		const inner = this.#alias(written)
-		const inside = withRelation(here, written, inner, here.depth + 1, 0)
+		const inside = withRelation(here, written, inner, here.depth + 1, 0, undefined)
 		for (const b of bindings) {
 			take(b.conjunct)
 		}
@@ -6042,7 +6046,11 @@ class Binder {
 			query = pushed
 			lateral ||= joins
 		}
-		const step = this.#stepOf(entry, ons, this.#declared(here, written, alias, here.depth, place))
+		const step = this.#stepOf(
+			entry,
+			ons,
+			this.#declared(here, written, alias, here.depth, place, undefined)
+		)
 		const reads = lateral ? here : outer
 		const appended = pulledUnion(query)
 		const bound = appended
@@ -6068,7 +6076,7 @@ class Binder {
 		const own =
 			s.alias === undefined || targetAlias === undefined
 				? inner
-				: withRelation(inner, s.alias, targetAlias, inner.depth + 1, 0)
+				: withRelation(inner, s.alias, targetAlias, inner.depth + 1, 0, undefined)
 		const rename = this.renamer(own)
 		const base = {
 			kind: "insert",
@@ -6158,7 +6166,7 @@ class Binder {
 				method: "nestedLoop",
 				appended: []
 			}
-			here = withRelation(here, written, alias, depth, place)
+			here = withRelation(here, written, alias, depth, place, undefined)
 			const rename = this.renamer(here)
 			const tidWhere = conjunction(where.map((x) => rename.expr(x)))
 			this.#level(
@@ -6203,7 +6211,7 @@ class Binder {
 			if (b0 === undefined) {
 				return defect("a write's target its driven bindings bind no column of")
 			}
-			here = withRelation(here, written, alias, depth, place)
+			here = withRelation(here, written, alias, depth, place, undefined)
 			const rename = this.renamer(here)
 			const drivenWhere = conjunction(where.map((x) => rename.expr(x)))
 			this.#level(
@@ -6270,7 +6278,7 @@ class Binder {
 								needs: this.#needed(written)
 							}
 						}
-		here = withRelation(here, written, alias, depth, place)
+		here = withRelation(here, written, alias, depth, place, undefined)
 		const rename = this.renamer(here)
 		const targetWhere = conjunction(where.map((x) => rename.expr(x)))
 		this.#level(
@@ -6353,11 +6361,11 @@ class Binder {
 		const sourceAlias = this.#alias(sourceWritten)
 		const source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined)
 		const alias = this.#alias(s.alias)
-		const withTarget = withRelation(level, s.alias, alias, depth, 0)
+		const withTarget = withRelation(level, s.alias, alias, depth, 0, undefined)
 		const here =
 			sourceWritten === undefined
 				? withTarget
-				: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1)
+				: withRelation(withTarget, sourceWritten, sourceAlias, depth, 1, undefined)
 		this.#level(
 			name,
 			[

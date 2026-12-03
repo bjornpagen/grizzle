@@ -4,6 +4,7 @@ import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { ChunkWriter, readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import {
+	jsonKeyText,
 	jsonStringText,
 	jsonText,
 	Utf8Writer,
@@ -1595,7 +1596,6 @@ class ByteSink implements Sink {
  */
 const punctuation = {
 	comma: wellFormed(","),
-	colon: wellFormed(":"),
 	array: { open: wellFormed("["), close: wellFormed("]") },
 	object: { open: wellFormed("{"), close: wellFormed("}") }
 } as const
@@ -1744,24 +1744,12 @@ const chunkedText: TextBound = () => undefined
 /**
  * The sink that writes the canonical text a caller reads, appended to its TextOut as it is read: JSON.stringify's
  * scalars and keys (grizzle-text jsonText), its punctuation and the canonical texts Walk.over writes as they are, each
- * well-formed, so the text is a WellFormedText with no check of it. A text whose bytes are hashed is written as them
- * instead (ByteSink); one a caller reads is the platform's strings, with no bytes to decode. Its bound (TextBound) is
- * its TextOut's: past V8's longest string a text it builds stops with ResourceBound (stringLength), measured before the
- * text is built past it, and its chunks are never built.
+ * well-formed, so the text is a WellFormedText with no check of it. A key is written with the colon after it as one
+ * piece (grizzle-text jsonKeyText). A text whose bytes are hashed is written as them instead (ByteSink); one a caller
+ * reads is the platform's strings, with no bytes to decode. Its bound (TextBound) is its TextOut's: past V8's longest
+ * string a text it builds stops with ResourceBound (stringLength), measured before the text is built past it, and its
+ * chunks are never built.
  */
-/**
- * Each key's JSON literal and the colon after it, as a TextSink writes a record's member: the texts of the property
- * names a compiler's values hold, a few hundred, each made once for the process, where a canonical text called
- * JSON.stringify again for every member of every record it wrote.
- */
-const keyLiterals = new Map<string, WellFormedText>()
-
-/** A key's literal and its colon (keyLiterals). */
-const keyLiteral = (key: string): WellFormedText =>
-	keyLiterals.getOrInsertComputed(key, (k) =>
-		wellFormed(`${jsonStringText(k)}${punctuation.colon}`)
-	)
-
 class TextSink implements Sink {
 	readonly #out: TextOut
 	readonly #bound: TextBound
@@ -1789,7 +1777,7 @@ class TextSink implements Sink {
 	}
 
 	key(key: string): void {
-		this.#write(this.#after, keyLiteral(key))
+		this.#write(this.#after, jsonKeyText(key))
 		this.#after = false
 	}
 

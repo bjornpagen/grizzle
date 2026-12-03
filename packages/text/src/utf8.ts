@@ -279,26 +279,45 @@ const asciiEscapes: ReadonlyArray<string | undefined> = Array.from({ length: 0x8
 )
 
 /**
- * The code units JSON.stringify may write other than as themselves: each ASCII unit it escapes (escapedUnit), and
- * every surrogate, which it escapes where the surrogate is lone (ECMA-262 QuoteJSONString), so a string that holds none
- * is its literal's text between its quotation marks.
+ * Whether a string holds a code unit JSON.stringify may write other than as itself: an ASCII unit it escapes
+ * (asciiEscapes), or any surrogate, which it escapes where the surrogate is lone (ECMA-262 QuoteJSONString), so a
+ * string that holds none is its literal's text between its quotation marks. Read unit by unit, at the first such unit.
  */
-const unitsEscaped = new RegExp(
-	`[${asciiEscapes.flatMap((escape, unit) => (escape === undefined ? [] : [unicodeEscape(unit)])).join("")}\\ud800-\\udfff]`
-)
+const holdsEscapedUnit = (text: string): boolean => {
+	for (let i = 0; i < text.length; i++) {
+		const unit = text.charCodeAt(i)
+		if (
+			unit < 0x80 ? asciiEscapes[unit] !== undefined : isHighSurrogate(unit) || isLowSurrogate(unit)
+		) {
+			return true
+		}
+	}
+	return false
+}
 
 /**
  * `jsonText` of a string, its JSON literal: the string between quotation marks where it holds no unit JSON.stringify
- * may escape (unitsEscaped), so its literal is built without a pass of the serializer, which a canonical text calls for
- * each of its strings; JSON.stringify's where it holds one. Well-formed, since a string with no surrogate is.
+ * may escape (holdsEscapedUnit), so its literal is built without a pass of the serializer, which a canonical text calls
+ * for each of its strings; JSON.stringify's where it holds one. Well-formed, since a string with no surrogate is.
  */
 export const jsonStringText = (text: string): WellFormedText => {
-	if (unitsEscaped.test(text)) {
+	if (holdsEscapedUnit(text)) {
 		return jsonText(text)
 	}
 	const literal = `"${text}"`
 	proved(literal)
 	return literal
+}
+
+/**
+ * A record member's key as a JSON text writes it, its literal (jsonStringText) and the colon after it, as one piece:
+ * the key's quoted text where it holds no unit JSON.stringify may escape, so a canonical text writes each of its keys in
+ * one append, with no pass of the serializer.
+ */
+export const jsonKeyText = (key: string): WellFormedText => {
+	const member = holdsEscapedUnit(key) ? `${jsonText(key)}:` : `"${key}":`
+	proved(member)
+	return member
 }
 
 /**

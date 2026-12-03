@@ -154,7 +154,8 @@ const installationOf = (c: Case) => {
 		new Map(),
 		new Set(),
 		new Set(),
-		new Map(Arr.map(relations, (r) => [r, served.of(r)] as const))
+		new Map(Arr.map(relations, (r) => [r, served.of(r)] as const)),
+		new Map()
 	)
 }
 

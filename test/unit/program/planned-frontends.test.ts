@@ -187,8 +187,8 @@ export const aLoginServedOverItsPlansFrontEndsCompilesWhatItCompilesWithNone = p
 		kills: [
 			{
 				file: "packages/engine/src/program/workload/planned.ts",
-				original: `const placeOf = (key: FrontendKey): string => \`\${key.login}\\u0000\${key.role}\\u0000\${key.program}\``,
-				replacement: `const placeOf = (key: FrontendKey): string => \`\${key.login}\\u0000\${key.role}\``,
+				original: `const placeOf = (key: FrontendKey | CheckKey): string =>\n\t\`\${key.login}\\u0000\${key.role}\\u0000\${key.program}\``,
+				replacement: `const placeOf = (key: FrontendKey | CheckKey): string =>\n\t\`\${key.login}\\u0000\${key.role}\``,
 				why: "The plan keeps one front end for every program of a role, its last, so a role of several programs serves that program's front end for every other, whose statements are another ChangeSet's, and the search fails."
 			}
 		]

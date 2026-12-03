@@ -538,9 +538,9 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\t\tif (isNonEmpty(sites)) {",
+					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\tif (isNonEmpty(sites)) {",
 				replacement:
-					"\t\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\t\tif (true) {",
+					"\t\t\t\t\t\t\t\tconst sites = rowSites(statement, w, makes, through)\n\t\t\t\t\t\t\t\tif (true) {",
 				why: "A holder's write that binds no key of the unit at its row passes unfaulted: it borrows nothing, yet the write of Mode holds Total by its borrow."
 			},
 			{

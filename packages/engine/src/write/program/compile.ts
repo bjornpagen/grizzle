@@ -1445,12 +1445,12 @@ const keyBindings = (
 				: defect(`a key bound to the ${decl.kind} parameter ${parameter} as an input`)
 		},
 		context: (context) => {
-			const world = frontend.schema.world
-			if (world.kind !== "role") {
+			const read = frontend.schema.world
+			if (read.kind !== "role") {
 				return defect(`the context ${context} a key reads, in a write compiled as reality's`)
 			}
-			const desc = world.role.contexts[context]
-			const loc = SourceLoc(`context ${context} of role ${world.role.name}`, [])
+			const desc = read.role.contexts[context]
+			const loc = SourceLoc(`context ${context} of role ${read.role.name}`, [])
 			const heading = Object.entries(
 				defined(desc, `the context ${context} of the write's role`).fields
 			).map(([name, d]) => ({ name, type: frontend.schema.fieldType(d, loc) }))

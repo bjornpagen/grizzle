@@ -355,45 +355,59 @@ const sessionTls = (transport: ParsedDirectTls, socket: PgSocket): ConnectionOpt
 })
 
 /** What a fatal TLS alert, by its number, says the server lacks of the policy (policyLackOf); none for another. */
-const alertLack = (alert: string | undefined): PolicyLack | undefined => {
-	switch (alert) {
-		case "70":
-			return "tls13"
-		case "40":
-			return "keyExchangeOrCiphersuite"
-		case "120":
-			return "alpn"
-		default:
-			return undefined
+const alertLacks: ReadonlyMap<string, PolicyLack> = new Map<string, PolicyLack>([
+	["70", "tls13"],
+	["40", "keyExchangeOrCiphersuite"],
+	["120", "alpn"]
+])
+
+/** What a failed handshake says the server lacks of the policy, by OpenSSL's code as Node reports it (policyLackOf). */
+const codeLacks: ReadonlyMap<string, PolicyLack> = new Map<string, PolicyLack>([
+	["ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION", "tls13"],
+	["ERR_SSL_UNSUPPORTED_PROTOCOL", "tls13"],
+	["ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE", "keyExchangeOrCiphersuite"],
+	["ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE", "keyExchangeOrCiphersuite"],
+	["ERR_SSL_NO_SHARED_CIPHER", "ciphersuite"],
+	["ERR_SSL_TLSV1_ALERT_NO_APPLICATION_PROTOCOL", "alpn"]
+])
+
+/** The words OpenSSL writes before a fatal alert's number in the message of the write the alert failed. */
+const alertNumberMark = "SSL alert number "
+
+/** Whether a code unit is an ASCII digit. */
+const isDigitUnit = (unit: number): boolean => unit >= 0x30 && unit <= 0x39
+
+/**
+ * The number of the fatal alert a failed write's message names, the digits after alertNumberMark, read unit by unit;
+ * none where the message names no alert.
+ */
+const alertNumberOf = (message: string): string | undefined => {
+	const at = message.indexOf(alertNumberMark)
+	if (at === -1) {
+		return undefined
 	}
+	const from = at + alertNumberMark.length
+	let to = from
+	while (to < message.length && isDigitUnit(message.charCodeAt(to))) {
+		to += 1
+	}
+	return message.slice(from, to)
 }
 
 /**
- * What the policy finds a server lacks from the error its handshake failed with, by OpenSSL's code as Node reports it,
- * or, where Node reports the alert as the failed write it ended (code EPROTO, as a socket over TCP does), by the alert's
- * number in its message (RFC 8446 section 6): an alert that the protocol version is unsupported (70), TLS 1.3; a
- * handshake_failure alert (40), which a server sends for want of a shared group or a shared ciphersuite alike, the key
- * exchange or a ciphersuite; an alert that no application protocol is shared (120), the ALPN protocol. None for any
- * other code or alert, a certificate's among them.
+ * What the policy finds a server lacks from the error its handshake failed with, by OpenSSL's code as Node reports it
+ * (codeLacks), or, where Node reports the alert as the failed write it ended (code EPROTO, as a socket over TCP does),
+ * by the alert's number in its message (RFC 8446 section 6, alertLacks): an alert that the protocol version is
+ * unsupported (70), TLS 1.3; a handshake_failure alert (40), which a server sends for want of a shared group or a
+ * shared ciphersuite alike, the key exchange or a ciphersuite; an alert that no application protocol is shared (120),
+ * the ALPN protocol. None for any other code or alert, a certificate's among them.
  */
 const policyLackOf = (code: string, message: string): PolicyLack | undefined => {
 	if (code === "EPROTO") {
-		return alertLack(/SSL alert number (\d+)/.exec(message)?.[1])
+		const alert = alertNumberOf(message)
+		return alert === undefined ? undefined : alertLacks.get(alert)
 	}
-	switch (code) {
-		case "ERR_SSL_TLSV1_ALERT_PROTOCOL_VERSION":
-		case "ERR_SSL_UNSUPPORTED_PROTOCOL":
-			return "tls13"
-		case "ERR_SSL_SSL/TLS_ALERT_HANDSHAKE_FAILURE":
-		case "ERR_SSL_SSLV3_ALERT_HANDSHAKE_FAILURE":
-			return "keyExchangeOrCiphersuite"
-		case "ERR_SSL_NO_SHARED_CIPHER":
-			return "ciphersuite"
-		case "ERR_SSL_TLSV1_ALERT_NO_APPLICATION_PROTOCOL":
-			return "alpn"
-		default:
-			return undefined
-	}
+	return codeLacks.get(code)
 }
 
 /**
@@ -1265,6 +1279,16 @@ const mechanismsOf = (message: unknown): ReadonlyArray<string> => {
 const continueData = (message: unknown): string =>
 	Predicate.hasProperty(message, "data") && Predicate.isString(message.data) ? message.data : ""
 
+/**
+ * The name pg 8.23 gives an authentication request it hands a handler (pg-protocol MessageName, PostgreSQL's name of
+ * the message with its first letter lower-cased), as a refusal names what the server asked for; a generic name where
+ * the message carries none.
+ */
+const requestName = (message: unknown): string =>
+	Predicate.hasProperty(message, "name") && Predicate.isString(message.name)
+		? message.name
+		: "an authentication request"
+
 /** Whether a client's stream is TLS whose handshake verified the server: encrypted, and authorized. */
 const verifiedTls = (stream: unknown): boolean =>
 	Predicate.hasProperty(stream, "encrypted") &&
@@ -1364,8 +1388,8 @@ const bearerClient = (
 			this.#fail(new BearerUnoffered({ asked: ["AuthenticationCleartextPassword"] }))
 		}
 
-		_handleAuthMD5Password(): void {
-			this.#fail(new BearerUnoffered({ asked: ["AuthenticationMD5Password"] }))
+		_handleAuthMD5Password(message: unknown): void {
+			this.#fail(new BearerUnoffered({ asked: [requestName(message)] }))
 		}
 	}
 

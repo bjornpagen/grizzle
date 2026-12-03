@@ -122,7 +122,8 @@ const installationOf = (c: Case) =>
 						}
 					] as const
 			)
-		)
+		),
+		new Map()
 	)
 
 const input = (slot: string, field: string): ReadBinding =>

@@ -185,7 +185,8 @@ export interface LawCatalog {
 	 * catalog over the model reads (sql/bind.ts ReadCatalog `namedBase`): each roster's domain's smallint and its bits
 	 * domain's bit(n) at the roster's width in the installation's codes, a set of a code's roster whatever field holds
 	 * it; the digest domain's bytea; the domain a stored field is declared by, a declared domain's, a text refinement's,
-	 * the type a session holds its values as (ir/physical.ts sessionTypeRef); the vector extension's vector itself.
+	 * the type a session holds its values as (ir/physical.ts sessionTypeRef), a variant's none, held as its composite,
+	 * which a hash class serves as it serves its arms; the vector extension's vector itself.
 	 */
 	readonly bases: ReadonlyMap<string, TypeRef>
 }
@@ -337,8 +338,6 @@ const lawCatalogOf = (
 			if (key !== undefined) {
 				domains.set(key, f.type)
 			}
-			/** A variant's domain is held as its composite, which a hash class serves as it serves its arms, so it has no
-			 * base here (ReadCatalog `namedBase`). */
 			if (own.kind === "named" && baseOf(f.type).carrier !== "variant") {
 				bases.set(typeNameKey(own), sessionTypeRef(names, f.type))
 			}

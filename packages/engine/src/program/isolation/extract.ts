@@ -2978,7 +2978,7 @@ export class Statement {
 	 * the one node, as a policed table read twice, or a function called twice, would otherwise bind its second walk's
 	 * reads to its first's.
 	 */
-	fresh<Body extends Expr | OperandSelect>(body: Body): Body {
+	fresh<Read extends Expr | OperandSelect>(body: Read): Read {
 		if (!this.#read.has(body)) {
 			this.#read.add(body)
 			return body

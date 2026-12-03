@@ -180,9 +180,15 @@ export const theCanonicalTextIsRFC8785OverTheSpecifiedJSONFormWhateverTheKeyInse
 			},
 			{
 				file: "packages/text/src/utf8.ts",
-				original: "\tif (unitsEscaped.test(text)) {\n",
+				original: "\tif (holdsEscapedUnit(text)) {\n",
 				replacement: "\tif (false) {\n",
-				why: "A string's literal is the string quoted whatever it holds (grizzle-text jsonStringText): a quotation mark, a reverse solidus or a control in a string or a key is written as itself, not as JSON.stringify escapes it, so the text is no RFC 8785 text."
+				why: "A string's literal is the string quoted whatever it holds (grizzle-text jsonStringText): a quotation mark, a reverse solidus or a control in a string is written as itself, not as JSON.stringify escapes it, so the text is no RFC 8785 text."
+			},
+			{
+				file: "packages/text/src/utf8.ts",
+				original: "\tconst member = holdsEscapedUnit(key) ?",
+				replacement: "\tconst member = false ?",
+				why: "A key's literal is the key quoted whatever it holds (grizzle-text jsonKeyText): a quotation mark, a reverse solidus or a control in a key is written as itself, not as JSON.stringify escapes it, so the text is no RFC 8785 text."
 			}
 		]
 	})

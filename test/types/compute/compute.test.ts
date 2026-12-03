@@ -88,8 +88,8 @@ export const compute = agreement(
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original: '\t\t\treturn { kind: "compare", op: kind, a, b: besideOperand(d, a, 1) }\n',
-				replacement: '\t\t\treturn { kind: "compare", op: kind, a, b: otherOperand(d, a, 1) }\n',
+				original: "\t\treturn besideOperand(d, first, depth)\n",
+				replacement: "\t\treturn otherOperand(d, first, depth)\n",
 				why: "A comparison whose first operand is a literal draws its other operand as any other, a typed literal its field refuses among them: two faults in one case, the engine stopping at the typed literal it builds first where the types name the literal first; the kept comparison over Cell's id fails."
 			},
 			{

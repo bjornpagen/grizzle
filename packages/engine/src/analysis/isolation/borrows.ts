@@ -478,7 +478,7 @@ export const borrowInstallation = (
 	sealed: ReadonlySet<string>,
 	series: ReadonlySet<string>,
 	by: ReadonlyMap<string, WrittenBy>,
-	lineage: ReadonlyMap<string, Lineage> = new Map()
+	lineage: ReadonlyMap<string, Lineage>
 ): BorrowInstallation => {
 	const made = new Map<string, Set<Made>>()
 	const changed = new Set<string>()
@@ -2520,66 +2520,69 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 	}
 	/**
-	 * Each write of a holder of a relation that holds a law's row for a write of a unit's row (upkeptPlaces), a stored
-	 * relation's holder or a served relation itself (upheldBy): of each witness of a law of the held relation, each
-	 * occurrence of it some write makes as the witness needs and its writers may expose, and each other occurrence of a
-	 * relation in a declared unit some write makes so, exposed where it needs it absent, that a write of it holds by no
-	 * rule but its holders' borrows (upkeepRelied), the write borrows that unit shared at the key of each row it makes or
-	 * removes, as the holder's fields hold it (rowSites), of its own relation each row it makes as the occurrence needs; a
-	 * fault where it binds none there.
+	 * What write `w` of statement `statement` borrows as a write of a holder of a relation that holds a law's row for a
+	 * write of a unit's row (upkeptPlaces), a stored relation's holder or a served relation itself (upheldBy): of each
+	 * witness of a law of the held relation, each occurrence of it some write makes as the witness needs and its writers
+	 * may expose, and each other occurrence of a relation in a declared unit some write makes so, exposed where it needs
+	 * it absent, that a write of it holds by no rule but its holders' borrows (upkeepRelied), the write borrows that unit
+	 * shared at the key of each row it makes or removes, as the holder's fields hold it (rowSites), of its own relation
+	 * each row it makes as the occurrence needs; a fault where it binds none there.
 	 */
-	for (const [statement, s] of member.statements.entries()) {
-		for (const w of s.writes) {
-			for (const stored of upheldBy(at, w.relation)) {
-				for (const law of at.relations.get(stored)?.triggerLaws ?? []) {
-					for (const witness of law.witnesses) {
-						const needs = needsOf(witness)
-						for (const [mine, n] of needs.entries()) {
-							if (n.occurrence.relation !== stored) {
+	const takeUpkept = (statement: number, w: WriteFact): void => {
+		for (const stored of upheldBy(at, w.relation)) {
+			for (const law of at.relations.get(stored)?.triggerLaws ?? []) {
+				for (const witness of law.witnesses) {
+					const needs = needsOf(witness)
+					for (const [mine, n] of needs.entries()) {
+						if (n.occurrence.relation !== stored) {
+							continue
+						}
+						for (const [i, other] of needs.entries()) {
+							const place = at.units.get(other.occurrence.relation)
+							const through =
+								i === mine || place === undefined || !upkeepRelied(at, law, needs, i, mine)
+									? undefined
+									: upkeptPlaces(at, other.occurrence, n.occurrence)?.get(w.relation)
+							if (place === undefined || through === undefined) {
 								continue
 							}
-							for (const [i, other] of needs.entries()) {
-								const place = at.units.get(other.occurrence.relation)
-								const through =
-									i === mine || place === undefined || !upkeepRelied(at, law, needs, i, mine)
-										? undefined
-										: upkeptPlaces(at, other.occurrence, n.occurrence)?.get(w.relation)
-								if (place === undefined || through === undefined) {
-									continue
-								}
-								for (const makes of madeBy(w.op).filter(
-									(m) => stored !== w.relation || m === n.makes
-								)) {
-									const sites = rowSites(statement, w, makes, through)
-									if (isNonEmpty(sites)) {
-										for (const site of sites) {
-											take(through.lock, "shared", site)
-										}
-									} else {
-										fault({
-											kind: "law",
-											statement,
-											relation: w.relation,
-											law: law.law,
-											occurrence: other.occurrence.relation,
-											joined: through.fields
-												.map((f, k): JoinedField => ({
-													field: f.field,
-													occurrence: defined(place.fields[k], "a key field of the unit").field
-												}))
-												.toSorted(
-													(a, b) =>
-														compareStrings(a.field, b.field) ||
-														compareStrings(a.occurrence, b.occurrence)
-												)
-										})
+							for (const makes of madeBy(w.op).filter(
+								(m) => stored !== w.relation || m === n.makes
+							)) {
+								const sites = rowSites(statement, w, makes, through)
+								if (isNonEmpty(sites)) {
+									for (const site of sites) {
+										take(through.lock, "shared", site)
 									}
+								} else {
+									fault({
+										kind: "law",
+										statement,
+										relation: w.relation,
+										law: law.law,
+										occurrence: other.occurrence.relation,
+										joined: through.fields
+											.map((f, k): JoinedField => ({
+												field: f.field,
+												occurrence: defined(place.fields[k], "a key field of the unit").field
+											}))
+											.toSorted(
+												(a, b) =>
+													compareStrings(a.field, b.field) ||
+													compareStrings(a.occurrence, b.occurrence)
+											)
+									})
 								}
 							}
 						}
 					}
 				}
 			}
+		}
+	}
+	for (const [statement, s] of member.statements.entries()) {
+		for (const w of s.writes) {
+			takeUpkept(statement, w)
 		}
 	}
 	for (const f of lawFaults(member, at, borrowedAt, (w) => writeSites.has(w))) {

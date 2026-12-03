@@ -123,7 +123,8 @@ const installationOf = (c: Case) =>
 				(r) =>
 					[r, { kind: "served", inserts: true, updates: false, deletes: [], grouped: [] }] as const
 			)
-		)
+		),
+		new Map()
 	)
 
 /** The judged member: one insert of its relation, arbitrated at its key by its input. */
