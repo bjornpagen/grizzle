@@ -17,8 +17,9 @@
  * double f at a drawn subset of the kinds. An operand is the row's own text, Pick.at("t", kind) at the row's kind, Pick.at at a
  * handle written in the term, or a literal, over the letters a and b, which a pattern reads as themselves. The
  * predicates: a concatenation's equation or inequation with an operand, on either side; starts_with and ends_with; a
- * match against a literal, or Pick's pattern where Pick holds a row; BETWEEN two operands; IN a list of literals; in a query, whether f over the
- * row's double is below zero; under AND, OR and NOT.
+ * match against a literal, or Pick's pattern where Pick holds a row; BETWEEN two operands, in a query two others than
+ * its own, since a rule refuses a term between bounds one of which is itself (query/build/self-comparison.ts); IN a list
+ * of literals; in a query, whether f over the row's double is below zero; under AND, OR and NOT.
  * Positions, each its own relation: a row check, a generated field `Logic.cond(φ, n, m)`, a containment of a
  * selection into a closed relation, a key over a selection, and a query's filter.
  *

@@ -107,13 +107,57 @@ interface RewriteCase {
 /** Doubles from -2 to 2 by halves: zeros, signs and fractions for a division. */
 const doubleGen: Gen<number> = (s) => s.draw(int(-4, 4)) / 2
 
-const operandGen = (kinds: number): Gen<Operand> =>
-	oneOf<Operand>([
-		() => ({ kind: "row" }),
-		() => ({ kind: "pick" }),
-		(s) => ({ kind: "pickAt", handle: s.draw(int(0, kinds - 1)) }),
-		(s) => ({ kind: "literal", text: s.draw(textGen) })
-	])
+/** Each form of operand, drawn over a roster of `kinds` handles. */
+const operandForms = (kinds: number) =>
+	({
+		row: (): Operand => ({ kind: "row" }),
+		pick: (): Operand => ({ kind: "pick" }),
+		pickAt: (s): Operand => ({ kind: "pickAt", handle: s.draw(int(0, kinds - 1)) }),
+		literal: (s): Operand => ({ kind: "literal", text: s.draw(textGen) })
+	}) as const satisfies Readonly<Record<Operand["kind"], Gen<Operand>>>
+
+const operandGen = (kinds: number): Gen<Operand> => {
+	const form = operandForms(kinds)
+	return oneOf<Operand>([form.row, form.pick, form.pickAt, form.literal])
+}
+
+/** Whether two operands are one term, which every row gives one value: one form, at one handle or of one text. */
+const sameOperand = (a: Operand, b: Operand): boolean => {
+	switch (a.kind) {
+		case "row":
+		case "pick":
+			return b.kind === a.kind
+		case "pickAt":
+			return b.kind === "pickAt" && b.handle === a.handle
+		case "literal":
+			return b.kind === "literal" && b.text === a.text
+	}
+}
+
+/**
+ * A bound of a query's BETWEEN of `a`: an operand other than `a`, since a rule refuses a term between bounds one of
+ * which is itself, true or false of every row (query/build/self-comparison.ts). It is the operand drawn, or where that
+ * is `a`, one of another form.
+ */
+const queryBoundGen =
+	(kinds: number, a: Operand): Gen<Operand> =>
+	(s) => {
+		const drawn = s.draw(operandGen(kinds))
+		if (!sameOperand(drawn, a)) {
+			return drawn
+		}
+		const form = operandForms(kinds)
+		switch (a.kind) {
+			case "row":
+				return s.draw(oneOf<Operand>([form.pick, form.pickAt, form.literal]))
+			case "pick":
+				return s.draw(oneOf<Operand>([form.row, form.pickAt, form.literal]))
+			case "pickAt":
+				return s.draw(oneOf<Operand>([form.row, form.pick, form.literal]))
+			case "literal":
+				return s.draw(oneOf<Operand>([form.row, form.pick, form.pickAt]))
+		}
+	}
 
 /**
  * A pattern operand, never the row's own text: a literal, or Pick's text at the row's kind or a written handle where
@@ -130,7 +174,10 @@ const patternGen = (kinds: number, held: boolean): Gen<PatternOperand> => {
 		: literal
 }
 
-/** A predicate of up to `depth` connectives; a pattern reads Pick only where it `held` a row. */
+/**
+ * A predicate of up to `depth` connectives; a pattern reads Pick only where it `held` a row, and a BETWEEN in a query
+ * (`inQuery`) bounds its operand by two others (queryBoundGen).
+ */
 const predGen = (kinds: number, held: boolean, depth: number, inQuery: boolean): Gen<Pred> => {
 	const operand = operandGen(kinds)
 	const leaves: NonEmptyReadonlyArray<Gen<Pred>> = [
@@ -152,7 +199,11 @@ const predGen = (kinds: number, held: boolean, depth: number, inQuery: boolean):
 			subject: s.draw(operand),
 			pattern: s.draw(patternGen(kinds, held))
 		}),
-		(s) => ({ kind: "between", a: s.draw(operand), low: s.draw(operand), high: s.draw(operand) }),
+		(s) => {
+			const a = s.draw(operand)
+			const bound = inQuery ? queryBoundGen(kinds, a) : operand
+			return { kind: "between", a, low: s.draw(bound), high: s.draw(bound) }
+		},
 		(s) => ({
 			kind: "in",
 			a: s.draw(operand),
