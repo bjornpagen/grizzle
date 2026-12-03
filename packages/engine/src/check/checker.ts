@@ -1,4 +1,4 @@
-import { allenBit, emptyAllenMask, parseAllenMask } from "#compiler/allen/mask.ts"
+import { emptyAllenMask, parseAllenMask } from "#compiler/allen/mask.ts"
 import { allenExpr } from "#compiler/check/allen.ts"
 import { approximate } from "#compiler/check/approximate/index.ts"
 import { type Carrying, carry } from "#compiler/check/carry.ts"
@@ -57,7 +57,7 @@ import { type CharSet, single } from "@bjornpagen/grizzle-text/regex/charset"
 import type { PatternSource } from "@bjornpagen/grizzle-text/regex/parse"
 import type { MemberRelation, SchemaReading } from "#compiler/check/schema.ts"
 import type { CheckSession } from "#compiler/check/session.ts"
-import { allenMaskMax, allenRelations } from "#compiler/core/allen.ts"
+import { allenMaskMax } from "#compiler/core/allen.ts"
 import {
 	canonicalEquals,
 	canonicalTextOf,
@@ -66,10 +66,9 @@ import {
 	refuseWith,
 	unwrap
 } from "#compiler/core/canonical.ts"
-import type { Malformation } from "#compiler/core/causes.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { NodeId, ParamId, VarId } from "#compiler/core/ids.ts"
-import { childLoc, locBelow, type SourceLoc } from "#compiler/core/loc.ts"
+import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { type Comparator, compareStrings, mapInput } from "#compiler/core/order.ts"
 import { DagBuilder, type ReservedNode } from "#compiler/ir/builder.ts"
 import {
@@ -82,15 +81,12 @@ import { deliverySpine, groupHeadings, relNode } from "#compiler/ir/dag.ts"
 import {
 	bareHeadField,
 	bindTerms,
-	type CompareOp,
 	descText,
 	exprChildren,
 	exprVars,
 	type FieldDesc,
 	functionTypeLabel,
-	headTerms,
 	type LiteralDesc,
-	mapExpr,
 	type NamedDesc,
 	type OrderDesc,
 	valueHeading,
@@ -4112,186 +4108,6 @@ const seriesCarriers: ReadonlySet<Carrier> = new Set<Carrier>([
 	"exactInteger"
 ])
 
-/** The one leaf ownParts reads every term an expression holds and every leaf it is as: a variable no rule names. */
-const hole: ResolvedExpr = { kind: "var", var: "" }
-
-/**
- * The identity text of what an expression states of its own: its kind and every part but its terms, each term it holds
- * read as one hole (a compute's function and scale, a cast's type, a comparison's operator, an Allen mask, an in's
- * values, a closed relation's name).
- */
-const ownParts = (e: ResolvedExpr): string =>
-	unwrap(descText(mapExpr(e, { leaf: () => hole, term: () => hole, source: (s) => s })))
-
-/**
- * Whether two terms are one term, which every row gives one value: the same rule variable, parent column or parameter,
- * literals of one text, or one operation over terms that are one term pairwise, a Logic.when branch's parameter read as
- * its subject (GuardedDesc, a stand-in). A closed relation's payload at one key is one term, one fact's field or NULL
- * where no fact holds the key (unheldOf), as main ruled (2026-12-02). A term that may take two values on a row is no
- * term with itself: a declared function's call, which may be volatile, and a relation's existence or absence, a filter
- * rather than a value; so is a check's field and VALUE, which no rule reads.
- */
-const oneTerm = (a: ResolvedExpr, b: ResolvedExpr): boolean => {
-	if (a.kind === "guarded") {
-		return oneTerm(a.arg, b)
-	}
-	if (b.kind === "guarded") {
-		return oneTerm(a, b.arg)
-	}
-	switch (a.kind) {
-		case "var":
-			return b.kind === "var" && a.var === b.var
-		case "parent":
-			return b.kind === "parent" && a.column === b.column
-		case "param":
-			return b.kind === "param" && a.cell === b.cell
-		case "literal":
-			return b.kind === "literal" && unwrap(descText(a)) === unwrap(descText(b))
-		case "field":
-		case "value":
-		case "call":
-		case "absent":
-		case "exists":
-			return false
-		case "compute":
-		case "cast":
-		case "base":
-		case "retype":
-		case "cond":
-		case "variant":
-		case "when":
-		case "compare":
-		case "between":
-		case "in":
-		case "and":
-		case "or":
-		case "not":
-		case "allen":
-		case "pointIn":
-		case "closedAt":
-		case "closedRow":
-		case "closedHas": {
-			const left = exprChildren(a)
-			const right = exprChildren(b)
-			return (
-				b.kind === a.kind &&
-				ownParts(a) === ownParts(b) &&
-				left.length === right.length &&
-				left.every((c, i) => {
-					const other = right[i]
-					return other !== undefined && oneTerm(c.term, other.term)
-				})
-			)
-		}
-	}
-}
-
-/** What eq, ne, lt, le, gt and ge each give of a value and itself. */
-const selfHolds: Readonly<Record<CompareOp, boolean>> = {
-	eq: true,
-	ne: false,
-	lt: false,
-	le: true,
-	gt: false,
-	ge: true
-}
-
-/**
- * The closed relations whose payload `e` reads where it may be NULL on a row whose every leaf is a value, each once in
- * name order: a C.at is NULL at a key no fact holds, and so is any operation over a NULL operand but these, which hold a
- * value: a Logic.when branch's parameter (GuardedDesc), which its guard proves a value; a Logic.cond, NULL only where an
- * arm is, a NULL predicate taking its false arm; a Logic.when, NULL only where a branch is; least and greatest, which
- * pass over a NULL operand, NULL only where every operand is; and a relation's existence or absence, a filter, true or
- * false. A term no C.at reads is a value on every row (ir/scalar.ts: no type is nullable).
- */
-const unheldOf = (e: ResolvedExpr): ReadonlyArray<string> => {
-	const read = (x: ResolvedExpr): ReadonlyArray<string> => {
-		if (x.kind === "closedAt") {
-			return [x.relation, ...x.args.flatMap(read)]
-		}
-		if (x.kind === "guarded" || x.kind === "absent" || x.kind === "exists") {
-			return []
-		}
-		if (x.kind === "cond") {
-			return [...read(x.onTrue), ...read(x.onFalse)]
-		}
-		if (x.kind === "when") {
-			return [...read(x.proved), ...read(x.otherwise)]
-		}
-		const each = exprChildren(x).map((c) => read(c.term))
-		return x.kind === "compute" &&
-			(x.fn === "least" || x.fn === "greatest") &&
-			each.some((r) => r.length === 0)
-			? []
-			: each.flat()
-	}
-	return [...new Set(read(e))].toSorted(compareStrings)
-}
-
-/**
- * The name a self-comparison's sentence gives its term: a variable's, a parameter's or a parent column's, a closed
- * relation's payload by its relation and field, or its kind.
- */
-const termName = (e: ResolvedExpr): string =>
-	e.kind === "guarded"
-		? termName(e.arg)
-		: e.kind === "var"
-			? `variable ${e.var}`
-			: e.kind === "param"
-				? `parameter ${e.cell.name}`
-				: e.kind === "parent"
-					? `parent variable ${e.column}`
-					: e.kind === "closedAt"
-						? `${e.relation}.at(${e.field}, …)`
-						: `a ${e.kind} term`
-
-/**
- * The self-comparison `e` is (Malformation selfComparison), none where it is no comparison or compares two terms: an
- * eq, ne, lt, le, gt or ge of one term (oneTerm), a between whose argument is one term with a bound, or an r.allen of one
- * range under a mask the checker admits (#extension refuses any other), each with the closed relations whose payload
- * the term reads where it may be NULL (unheldOf).
- */
-const selfComparison = (e: ResolvedExpr): Malformation | undefined => {
-	if (e.kind === "compare") {
-		return oneTerm(e.left, e.right)
-			? {
-					kind: "selfComparison",
-					term: termName(e.left),
-					comparison: { kind: "compare", op: e.op, holds: selfHolds[e.op] },
-					unheld: unheldOf(e.left)
-				}
-			: undefined
-	}
-	if (e.kind === "between") {
-		const low = oneTerm(e.arg, e.low)
-		const high = oneTerm(e.arg, e.high)
-		return low || high
-			? {
-					kind: "selfComparison",
-					term: termName(e.arg),
-					comparison: { kind: "between", bound: low && high ? "both" : low ? "low" : "high" },
-					unheld: unheldOf(e.arg)
-				}
-			: undefined
-	}
-	if (e.kind === "allen") {
-		const mask = parseAllenMask(e.mask)
-		return mask !== undefined && mask !== emptyAllenMask && oneTerm(e.left, e.right)
-			? {
-					kind: "selfComparison",
-					term: termName(e.left),
-					comparison: {
-						kind: "allen",
-						relations: allenRelations.filter((r) => (mask & allenBit(r)) !== 0),
-						holds: (mask & allenBit("equals")) !== 0
-					},
-					unheld: unheldOf(e.left)
-				}
-			: undefined
-	}
-	return undefined
-}
-
 /** One rule: its region, filters, negations and head. */
 class RuleCheck {
 	readonly cx: Checker
@@ -4410,7 +4226,6 @@ class RuleCheck {
 			carries = attached.carries
 		}
 		this.cx.carry(node, carries)
-		this.#selfCompared()
 		return node
 	}
 
@@ -4453,54 +4268,6 @@ class RuleCheck {
 							fields: negated.map(([field]) => field)
 						}
 					})
-				}
-			}
-		}
-	}
-
-	/**
-	 * The rule refused where a term of it compares a term with itself, a comparison whose result the term's type decides
-	 * (Malformation selfComparison, selfComparison): an eq, ne, lt, le, gt or ge of one term, a between whose argument is
-	 * its low or high bound, and an r.allen of a range with itself under any mask, true of every row where the mask holds
-	 * equals and false of every row where it does not. A term that reads a closed relation's payload is NULL at a key no
-	 * fact holds (unheldOf), and its comparison true of every value states that the key is held, so its refusal names
-	 * C.has(k…), grizzle's one test of a held key. It is located at the comparison, at any depth of the rule's terms: its
-	 * matches' bindings and bind maps, its where's conjuncts and its head. It is read once the rule is otherwise checked,
-	 * so a comparison of ill-typed terms meets its type's refusal first (#extension: a range term, operands of one type).
-	 * It is refused, never simplified away, as main ruled (2026-12-02): serving's drawn r.allen(v2, before, v2) holds of
-	 * no row, and PostgreSQL, which reads no range operator of a column with itself as false, scanned every page of the
-	 * relation for it (test/pg/physical/serving.test.ts, 148 pages past the page law's 4).
-	 */
-	#selfCompared(): void {
-		const visit = (e: ResolvedExpr, at: SourceLoc): void => {
-			const what = selfComparison(e)
-			if (what !== undefined) {
-				refuseWith({ _tag: "MalformedDescription", at, what })
-			}
-			for (const c of exprChildren(e)) {
-				visit(c.term, locBelow(at, c.at))
-			}
-		}
-		for (const m of this.rule.matches) {
-			for (const [param, term] of bindTerms(m.source)) {
-				visit(term, childLoc(m.loc, "bind", param))
-			}
-			for (const [column, term] of entries(m.bindings)) {
-				visit(term, childLoc(m.loc, "bindings", column))
-			}
-		}
-		for (const [i, w] of this.rule.where.entries()) {
-			visit(w, this.at("where", i))
-		}
-		for (const [key, h] of entries(this.rule.head)) {
-			const at = this.at("head", key)
-			if (h.kind === "producer") {
-				for (const [i, a] of h.args.entries()) {
-					visit(a, childLoc(at, i))
-				}
-			} else {
-				for (const t of headTerms(h)) {
-					visit(t, at)
 				}
 			}
 		}

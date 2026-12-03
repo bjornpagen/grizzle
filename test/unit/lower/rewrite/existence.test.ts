@@ -717,8 +717,9 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
  * the compiled read holds an R02 semi-join and no cross join. At main 3f4b1d38 it read `SELECT DISTINCT r2.room FROM
  * booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during`, which on serving's GiST kept case (20,000 bookings)
  * ran 4 * 10^8 pairs under DISTINCT in one backend for minutes, where the EXISTS reads the second booking until its
- * first overlap, once. That overlap of the range with itself is refused since main's ruling of 2026-12-02 (check/
- * checker.ts selfComparison), so the second booking's own overlap is with a window parameter (overlapReaders).
+ * first overlap, once. That overlap of the range with itself is refused since main's ruling of 2026-12-02 (query/
+ * build/self-comparison.ts selfComparison), so the second booking's own overlap is with a window parameter
+ * (overlapReaders).
  */
 export const aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists =
 	property.exhaust(
@@ -757,7 +758,7 @@ export const aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUnc
 						"test/unit/lower/rewrite/existence.test.ts#aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUncorrelatedExists:-:0"
 					),
 					reason:
-						"X37: serving's GiST kept case at main 3f4b1d38 in small, the handoff's unit repro: a booking matched beside a booking whose range only its own overlap reads, `find({ room: a.room })`, compiled to SELECT DISTINCT r2.room FROM booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during, 4 * 10^8 pairs on the case's 20,000 bookings; its overlap is with a window parameter since the range's with itself is refused (check/checker.ts selfComparison, lane RED-D2)",
+						"X37: serving's GiST kept case at main 3f4b1d38 in small, the handoff's unit repro: a booking matched beside a booking whose range only its own overlap reads, `find({ room: a.room })`, compiled to SELECT DISTINCT r2.room FROM booking r2 CROSS JOIN booking r3 WHERE r3.during && r3.during, 4 * 10^8 pairs on the case's 20,000 bookings; its overlap is with a window parameter since the range's with itself is refused (query/build/self-comparison.ts selfComparison, lanes RED-D2 and SELFCMP)",
 					since: "2026-12-02"
 				}
 			],

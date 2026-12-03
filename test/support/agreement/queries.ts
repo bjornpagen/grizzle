@@ -2197,8 +2197,8 @@ const impliedNegation = (p: Pred, matches: ReadonlyArray<Match>): boolean => {
 }
 
 /**
- * Whether `p` relates a range variable to itself by r.allen, a self-comparison its mask decides on every row, which the
- * checker refuses (core/causes.ts Malformation selfComparison; test/unit/check/self-comparisons.test.ts holds the
+ * Whether `p` relates a range variable to itself by r.allen, a self-comparison its mask decides on every row, which
+ * r.find refuses (core/causes.ts Malformation selfComparison; test/unit/check/self-comparisons.test.ts holds the
  * refusal). A rule draws its picks and drops it, so a case's draws stay its own; an r.allen of a variable of no range is
  * allenTerm's, refused by its term first.
  */

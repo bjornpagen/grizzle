@@ -1095,11 +1095,11 @@ const constant = (o: Operand): boolean =>
 	o.kind === "literal" || o.kind === "typed" || o.kind === "lexical"
 
 /**
- * Whether the engine may read `a` and `b` as one term, every row giving both one value (check/checker.ts oneTerm),
- * whose comparison it refuses as one the term's type decides (Malformation selfComparison): the same field, parameter
- * or heading column, any two constants, whose literals may be one text once typed alike, a branch's guarded subject
- * beside any operand, and one operation, cast or endpoint over operands one pairwise, or two conditionals. It holds of
- * every pair the engine reads as one term and of a few it does not, which are drawn otherwise all the same.
+ * Whether the engine may read `a` and `b` as one term, every row giving both one value (query/build/self-comparison.ts
+ * oneTerm), whose comparison it refuses as one the term's type decides (Malformation selfComparison): the same field,
+ * parameter or heading column, any two constants, whose literals may be one text once typed alike, a branch's guarded
+ * subject beside any operand, and one operation, cast or endpoint over operands one pairwise, or two conditionals. It
+ * holds of every pair the engine reads as one term and of a few it does not, which are drawn otherwise all the same.
  */
 const oneOperand = (a: Operand, b: Operand): boolean => {
 	if (b.kind === "guarded") {

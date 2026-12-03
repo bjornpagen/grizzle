@@ -6,9 +6,21 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
-import { natural, int4, int8 } from "#compiler/public/fields.ts"
+import { Type } from "#compiler/public/compute.ts"
+import { bool, closedId, natural, int4, int8 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { check, contained, derived, login, on, relation, schema } from "#compiler/public/schema.ts"
+import {
+	check,
+	closed,
+	contained,
+	derived,
+	login,
+	mutable,
+	on,
+	relation,
+	schema,
+	unit
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { installationsOf, ownLogin, rostersOf } from "#compiler/schema/own.ts"
 import { loginDescOf, roleBuilder as role } from "#compiler/schema/world.ts"
@@ -22,7 +34,9 @@ import { cs, descOf } from "#test/support/unit/write/changeset/fixtures.ts"
 /**
  * Where a column a rule's head fixes at a literal is read after navigation substitutes the literal for it: a selection
  * comparing it first with a literal, by `<` or `<>`; a selection equating it with a column of its own type; a join of
- * it to a stored relation's column; or a check over the derived relation comparing it first.
+ * it to a stored relation's column; a check over the derived relation comparing it first; a check reading a bool
+ * column the head fixes at false, whose upkeep navigation reads at false, as qti-pie's ledger UnadmittedSave is read;
+ * or a stored union a write may withdraw a fact of at its literal, as metis's EffectiveGrant is.
  */
 export const uses = [
 	"a selection by lt against a literal",
@@ -34,7 +48,9 @@ export const uses = [
 	"a check over a union's literal",
 	"a write member's query over a union's literal",
 	"a union's literal beside a channel-bound recursive import",
-	"a union selected at its literal beside a channel-bound recursive import"
+	"a union selected at its literal beside a channel-bound recursive import",
+	"a check of a bool column its head fixes at false",
+	"a stored union's literal a write may withdraw"
 ] as const
 export type Use = (typeof uses)[number]
 
@@ -54,8 +70,14 @@ type WalkUse = Extract<
 	| "a union selected at its literal beside a channel-bound recursive import"
 >
 
+/** The use that checks a bool column a derived relation's head fixes at false. */
+type AdmissionUse = Extract<Use, "a check of a bool column its head fixes at false">
+
+/** The use whose stored union's upkeep checks a fact a write may withdraw at its literal. */
+type GrantUse = Extract<Use, "a stored union's literal a write may withdraw">
+
 /** The uses that read the one-rule query `fixed`. */
-type PlainUse = Exclude<Use, UnionUse | WriteUse | WalkUse>
+type PlainUse = Exclude<Use, UnionUse | WriteUse | WalkUse | AdmissionUse | GrantUse>
 
 const label = str.bytes(64, str.regex("^.*$", "su"))
 
@@ -141,15 +163,19 @@ const unionReadOf = (use: UnionUse) =>
  * the refusal it meets.
  */
 export const installed = (use: Use): Result.Result<unknown, CompileError> =>
-	use === "a union's literal beside a channel-bound recursive import" ||
-	use === "a union selected at its literal beside a channel-bound recursive import"
-		? installedOverWalk(use)
-		: use === "a write member's query over a union's literal"
-			? writtenOverUnion()
-			: use === "a union's literal compared with a natural column" ||
-				  use === "a check over a union's literal"
-				? installedOverUnion(use)
-				: installedOverQuery(use)
+	use === "a stored union's literal a write may withdraw"
+		? installedOverGrants()
+		: use === "a check of a bool column its head fixes at false"
+			? installedOverAdmission()
+			: use === "a union's literal beside a channel-bound recursive import" ||
+				  use === "a union selected at its literal beside a channel-bound recursive import"
+				? installedOverWalk(use)
+				: use === "a write member's query over a union's literal"
+					? writtenOverUnion()
+					: use === "a union's literal compared with a natural column" ||
+						  use === "a check over a union's literal"
+						? installedOverUnion(use)
+						: installedOverQuery(use)
 
 /** Where a write member's rows land: a scope and its node's start. */
 const Scoped = relation("Scoped", { id: int4, start: natural }, ["id"])
@@ -391,4 +417,128 @@ const installedOverWalk = (use: WalkUse): Result.Result<unknown, CompileError> =
 		[check("Placed", Roots, (x) => x.lt(x.part, 1000))]
 	)
 	return installedAs(login(top, "desk", [role(top, "writer", { Part, Level }, writer)]))
+}
+
+/** A snapshot of an item at an instant, of a kind: a save at 1, as qti-pie's ledger ResponseSnapshot is at "save". */
+const Snapshot = relation("Snapshot", { id: int4, at: int8, kind: int4 }, ["id", "at"])
+
+/** A save admitted on the attempt its admission read, `prior`. */
+const SavedOn = relation("SavedOn", { id: int4, at: int8, prior: int8 }, ["id", "at"])
+
+/** A save admitted on no attempt. */
+const SavedFirst = relation("SavedFirst", { id: int4, at: int8 }, ["id", "at"])
+
+const Saves = schema(
+	"LiteralHeadsSaves",
+	[Snapshot, SavedOn, SavedFirst],
+	[unit("Items", { id: int4 })]
+)
+
+/**
+ * Each save naming no admission, its head fixing the bool `admitted` at false, as qti-pie's ledger UnadmittedSave does
+ * (graded-laws.ts): a check of `admitted` holds of none of its rows, and the check's upkeep reads it at the violation's
+ * `admitted`, false, which navigation equates with the head's false, a comparison of one term the author never spelled
+ * (query/build/self-comparison.ts selfComparison reads only what walk.ts spellExpr spells, the terms r.find spells).
+ */
+const Unadmitted = derived(
+	"Unadmitted",
+	query(Saves).rule((r) => {
+		const { id, at } = v(Snapshot, "unadmitted")
+		return r
+			.match(Snapshot, { id, at, kind: 1 })
+			.where(r.not(SavedOn, { id, at }), r.not(SavedFirst, { id, at }))
+			.find({ admitted: Type.literal(bool, false), id, at })
+	})
+)
+
+/** The installation of a check that every save is admitted, over Unadmitted: compiled, or the refusal it meets. */
+const installedOverAdmission = (): Result.Result<unknown, CompileError> => {
+	const top = schema.extend(
+		[Saves],
+		"LiteralHeadsAdmitted",
+		[Unadmitted],
+		[check("Admitted", Unadmitted, (x) => x.admitted)]
+	)
+	return installedAs(
+		login(top, "desk", [
+			role(
+				top,
+				"writer",
+				{ Snapshot, SavedOn, SavedFirst },
+				{ insert: ["Snapshot", "SavedOn", "SavedFirst"] }
+			)
+		])
+	)
+}
+
+/** The capabilities a person may hold, as metis's Capability is (packages/schema/src/auth.ts). */
+const Capability = closed.unordered("Capability", ["teach", "administer", "superAdmin"])
+
+/** A capability granted to a person. */
+const Grant = relation("Grant", { person: int4, capability: closedId(Capability) }, [
+	"person",
+	"capability"
+])
+
+/** The capabilities a super administrator's grant implies, a fact each. */
+const SuperImplies = closed.relation(
+	"SuperImplies",
+	{ capability: closedId(Capability) },
+	["capability"],
+	[{ capability: "teach" }]
+)
+
+/** A person's email, which a write changes in place. */
+const PersonEmail = relation("PersonEmail", { person: int4, email: label }, ["person"])
+
+const People = schema(
+	"LiteralHeadsPeople",
+	[Capability, Grant, SuperImplies, PersonEmail],
+	[unit("Persons", { person: int4 }), mutable(PersonEmail)]
+)
+
+/**
+ * Each capability a person holds, stored in its unit: each one granted, each one a super administrator's grant
+ * implies, and administering for the person whose email an IN list of one literal names, as metis's EffectiveGrant
+ * grants administerTests to TEST_ADMINISTRATORS (packages/schema/src/views.ts). A write of a person's email may
+ * withdraw the third rule's fact, `administer`, and its upkeep reads Granted's rules at that fact, keeping it where one
+ * still derives it, where navigation equates the third rule's head literal with the fact's, a comparison of one term the
+ * author never spelled, which 0331f752's checker refused as metis's suite met it. The IN list is metis's spelling, no
+ * part of the refusal: navigation reads it as the match's own step.
+ */
+const Granted = derived(
+	"Granted",
+	query(People)
+		.rule((r) => {
+			const { person, capability } = v(Grant, "grant")
+			return r.match(Grant, { person, capability }).find({ person, capability })
+		})
+		.rule((r) => {
+			const { person } = v(Grant, "super")
+			const { capability } = v(SuperImplies, "implied")
+			return r
+				.match(Grant, { person, capability: "superAdmin" })
+				.match(SuperImplies, { capability })
+				.find({ person, capability })
+		})
+		.rule((r) => {
+			const { person, email } = v(PersonEmail, "administrator")
+			return r
+				.match(PersonEmail, { person, email })
+				.where(r.in(email, ["administrator@example.org"]))
+				.find({ person, capability: Capability.handle("administer") })
+		})
+)
+
+/**
+ * The installation of Granted, which a writer inserting grants and writing emails probes: compiled, or the refusal it
+ * meets.
+ */
+const installedOverGrants = (): Result.Result<unknown, CompileError> => {
+	const top = schema.extend([People], "LiteralHeadsGranted", [Granted], [])
+	return installedAs(
+		login(top, "desk", [
+			role(top, "writer", { Grant, PersonEmail }, { insert: ["Grant"], write: ["PersonEmail"] })
+		])
+	)
 }

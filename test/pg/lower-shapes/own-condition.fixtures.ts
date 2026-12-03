@@ -35,7 +35,7 @@ const Stored = schema("OwnCondition", [Booking], [])
 /**
  * The rooms some booking holds where any booking's range overlaps the window: the second booking binds its range alone,
  * which only its own overlap reads (X37, serving's GiST kept case in small, whose overlap of the range with itself is
- * refused since main's ruling of 2026-12-02, check/checker.ts selfComparison).
+ * refused since main's ruling of 2026-12-02, query/build/self-comparison.ts selfComparison).
  */
 const rooms = query(Stored).rule((r) => {
 	const a = v(Booking, "first")

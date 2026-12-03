@@ -359,7 +359,7 @@
 			{
 				"name": "dsl-query",
 				"patterns": [
-					"packages/engine/src/query/build/{attach,call,heading,host,key,query,rule,scope,state,terms,walk}.ts"
+					"packages/engine/src/query/build/{attach,call,heading,host,key,query,rule,scope,self-comparison,state,terms,walk}.ts"
 				]
 			},
 			{
@@ -959,6 +959,7 @@
 				"from": "dsl-query",
 				"allow": [
 					"browser-core",
+					"dsl-allen",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-scalar",
@@ -1337,6 +1338,7 @@
 				"allow": [
 					"browser-core",
 					"core",
+					"dsl-allen",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-query",

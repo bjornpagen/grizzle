@@ -288,7 +288,8 @@ const bindingsDesc = (
 /**
  * The spelling find performs (scope.ts), refusing capture and a second scope of one name: each variable by its scope's
  * name and field, an interior stage by its id and a parent variable by its bare column, with the attachment children
- * whose parent variables the rule spells.
+ * whose parent variables the rule spells. The spelling refuses a comparison of a term with itself where it spells
+ * one (walk.ts spellExpr, self-comparison.ts), so it reads what the author wrote and no rule grizzle writes.
  */
 const finishRule = (
 	raw: OpenRule,

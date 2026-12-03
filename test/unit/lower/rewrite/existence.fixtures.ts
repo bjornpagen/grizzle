@@ -692,9 +692,9 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 /**
  * A booking matched beside a booking whose range only its own overlap with a window parameter reads,
  * `find({ room: a.room })` (X37, serving's GiST kept case at main 3f4b1d38 in small, whose overlap of the range with
- * itself is refused since main's ruling of 2026-12-02, check/checker.ts selfComparison): the overlap written in the
- * rule, or in the query the second match reads, bound to the rule's own window, which R01 fuses into the rule, its
- * condition lifted above the fused region.
+ * itself is refused since main's ruling of 2026-12-02, query/build/self-comparison.ts selfComparison): the overlap
+ * written in the rule, or in the query the second match reads, bound to the rule's own window, which R01 fuses into the
+ * rule, its condition lifted above the fused region.
  */
 export const overlapReaders = {
 	"in the rule": () =>
