@@ -103,6 +103,8 @@ const cardOf = (id: IdValue, during: RangeV): Fact<typeof P.RateCard> => ({
 })
 
 const flatTier = (card: IdValue, rate: bigint): Fact<typeof P.RateTier> => ({
+	model: ids.model,
+	kind: "input",
 	card,
 	tier: { start: P.toTokens(0n), end: P.toTokens(TOKENS_MAX) },
 	rate: P.toRate(rate)

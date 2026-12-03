@@ -340,8 +340,8 @@ const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
 	Model: pk("id"),
 	Route: pk("model", "provider"),
 	ProviderPrice: rangePk("during", "provider", "model", "kind"),
-	RateCard: pk("id"),
-	RateTier: rangePk("tier", "card"),
+	RateCard: pk("model", "kind", "id"),
+	RateTier: rangePk("tier", "model", "kind", "card"),
 	CreditGrant: pk("id"),
 	Subscription: pk("id"),
 	Segment: rangePk("during", "subscription"),
@@ -349,7 +349,7 @@ const primaryKeys: Readonly<Record<RelationName, PrimaryKey>> = {
 	EventCharge: pk("event"),
 	UsageCharge: pk("event", "kind"),
 	ProviderCost: pk("event"),
-	CreditDebit: pk("grant", "event", "kind"),
+	CreditDebit: pk("event", "kind", "grant"),
 	Invoice: pk("id"),
 	InvoiceLine: pk("id"),
 	UsageLine: pk("line"),
@@ -628,9 +628,9 @@ export const platformLaws: ReadonlyArray<HostLaw> = [
 		side("Model", "id")
 	),
 	contains(
-		contained(on(P.RateTier, "card"), on(P.RateCard, "id")),
-		side("RateTier", "card"),
-		side("RateCard", "id")
+		contained(on(P.RateTier, "model", "kind", "card"), on(P.RateCard, "model", "kind", "id")),
+		side("RateTier", "model", "kind", "card"),
+		side("RateCard", "model", "kind", "id")
 	),
 	contains(
 		contained(on(P.UsageEvent, "model", "provider"), on(P.Route, "model", "provider")),

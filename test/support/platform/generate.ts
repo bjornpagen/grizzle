@@ -233,13 +233,16 @@ const group = <A, K>(items: ReadonlyArray<A>, by: (a: A) => K): Map<K, Array<A>>
 }
 
 export const viewOf = (facts: PlatformFacts): ModelView => {
-	const tiers = group(facts.RateTier, (t) => t.card)
+	const tiers = group(facts.RateTier, (t) => keyOf(t.model, t.kind, t.card))
 	const cards: ReadonlyArray<CardM> = Arr.map(facts.RateCard, (c) => ({
 		id: c.id,
 		model: c.model,
 		kind: c.kind,
 		during: plain(c.during),
-		tiers: Arr.map(tiers.get(c.id) ?? [], (t) => ({ tier: plain(t.tier), rate: t.rate }))
+		tiers: Arr.map(tiers.get(keyOf(c.model, c.kind, c.id)) ?? [], (t) => ({
+			tier: plain(t.tier),
+			rate: t.rate
+		}))
 	}))
 	return {
 		months: Arr.map(facts.Month, (m) => ({ month: m.month, during: plain(m.during) })),

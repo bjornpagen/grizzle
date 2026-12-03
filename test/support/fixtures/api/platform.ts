@@ -97,19 +97,24 @@ export const ProviderPrice = relation(
 )
 
 /**
- * A model's price card for one token kind over a range of time; key(model, kind, during) keeps one in force at a time.
+ * A model's price card for one token kind over a range of time, keyed under its model's kind (the unit Rate), so a
+ * rate change and every charge it prices meet at one lock; key(model, kind, during) keeps one in force at a time.
  */
 export const RateCard = relation(
 	"RateCard",
 	{ id: Id, model: Id, kind: closedId(TokenKind), during: rangeOf(Instant) },
-	["id"]
+	["model", "kind", "id"]
 )
 
-/** A card's graduated tiers over token counts: each prices the part of an event's tokens it overlaps. */
-export const RateTier = relation("RateTier", { card: Id, tier: rangeOf(Tokens), rate: Rate }, [
-	"card",
-	"tier"
-])
+/**
+ * A card's graduated tiers over token counts, keyed under its card's model and kind: each prices the part of an event's
+ * tokens it overlaps.
+ */
+export const RateTier = relation(
+	"RateTier",
+	{ model: Id, kind: closedId(TokenKind), card: Id, tier: rangeOf(Tokens), rate: Rate },
+	["model", "kind", "card", "tier"]
+)
 
 /** The immutable, high-volume stream: one API request over its window. */
 export const UsageEvent = relation(
@@ -143,6 +148,8 @@ export const UsageCharge = relation(
 /**
  * An event's total charge, attributed to its workspace and calendar month for caps and rollups. Its charges, one per
  * token kind, are a counted family (eventCharges), `charges` their drawn count and `charged` the sum of their amounts.
+ * It sits under its event (the unit Event) with its charges, their debits and the provider's cost, every row keyed by
+ * the event first, so the call that records an event's usage borrows the one event and reads its rows there.
  */
 export const EventCharge = relation(
 	"EventCharge",
@@ -180,12 +187,14 @@ export const CreditGrant = relation(
 /**
  * The part of one event's kind a grant paid for; its range is the event's window, which the grant must be valid over.
  * A debit is a member of two counted families, its charge's (chargeDebits) and its grant's (grantDebits): a row whose
- * group keys name both owners.
+ * group keys name both owners. It is keyed under its event (the unit Event), as its charge is, so the one call that
+ * records an event's usage holds every debit of its kinds; the grant's family it joins too is held by the grant's
+ * unit, which every spender of the grant borrows.
  */
 export const CreditDebit = relation(
 	"CreditDebit",
 	{ grant: Id, event: Id, kind: closedId(TokenKind), amount: Micros, during: rangeOf(Instant) },
-	["grant", "event", "kind"]
+	["event", "kind", "grant"]
 )
 
 /**
@@ -525,7 +534,7 @@ const platformOf = (name: string) =>
 			contained(on(Route, "provider"), on(Provider, "id")),
 			contained(on(ProviderPrice, "model", "provider"), on(Route, "model", "provider")),
 			contained(on(RateCard, "model"), on(Model, "id")),
-			contained(on(RateTier, "card"), on(RateCard, "id")),
+			contained(on(RateTier, "model", "kind", "card"), on(RateCard, "model", "kind", "id")),
 			contained(on(UsageEvent, "model", "provider"), on(Route, "model", "provider")),
 			usageWhileActive,
 			pricedByCard,
@@ -590,7 +599,8 @@ const platformOf = (name: string) =>
 			unit("Entity", { id: Id }),
 			unit("Invoice", { invoice: Id }),
 			unit("Key", { key: Id }),
-			unit("Card", { card: Id }),
+			unit("Rate", { model: Id, kind: closedId(TokenKind) }),
+			unit("Event", { event: Id }),
 			unit("Subscription", { subscription: Id }),
 			mutable(WorkspaceLimit),
 			mutable(CreditGrant),
@@ -722,7 +732,7 @@ export const eventCost = query(Platform).rule((r) => {
 		.match(UsageEvent, { id: r.param("event", Id), model, during })
 		.match(UsageCharge, { event: r.param("event", Id), kind, tokens })
 		.match(RateCard, { id: card, model, kind, during: inForce })
-		.match(RateTier, { card, tier, rate })
+		.match(RateTier, { model, kind, card, tier, rate })
 		.where(
 			r.pointIn(Range.lower(during, Instant), inForce),
 			r.lt(Range.lower(tier, Tokens), tokens)
@@ -751,7 +761,7 @@ export const quote = query(Platform).rule((r) => {
 	return r
 		.match(usage, { kind, tokens })
 		.match(RateCard, { id: card, model: r.param("model", Id), kind, during })
-		.match(RateTier, { card, tier, rate })
+		.match(RateTier, { model: r.param("model", Id), kind, card, tier, rate })
 		.where(
 			r.allen(during, holdsPoint, r.param("now", RateCard.fields.during)),
 			r.lt(Range.lower(tier, Tokens), tokens)
@@ -770,14 +780,16 @@ export const ratesAt = query(Platform)
 		return r
 			.match(RateCard, { id, model: r.param("model", Id), kind, during })
 			.where(r.allen(during, holdsPoint, r.param("now", RateCard.fields.during)))
-			.find({ id, kind, during })
+			.find({ id, model: r.param("model", Id), kind, during })
 	})
 	.attach(
 		"tiers",
 		(c) =>
 			query(Platform).rule((r) => {
 				const { tier, rate } = v(RateTier, "rateTier")
-				return r.match(RateTier, { card: c.id, tier, rate }).find({ tier, rate })
+				return r
+					.match(RateTier, { model: c.model, kind: c.kind, card: c.id, tier, rate })
+					.find({ tier, rate })
 			}),
 		"array"
 	)
