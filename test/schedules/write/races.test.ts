@@ -1,26 +1,27 @@
 /**
- * Write races: grizzle ChangeSets and direct SQL writers, all SERIALIZABLE, in orders the one concurrency driver
+ * Write races: grizzle ChangeSets, each a served call run READ COMMITTED, in orders the one concurrency driver
  * chooses, each run judged by the serial model.
  *
- * Property: every run is serializable as the model means it. Some order of the committed operations, with every
- * refusal at a place among them, respecting real time, explains each outcome, each row count, each refusal's law or
- * SQLSTATE and the committed state; and every abort is 40001, 40P01 or a TransientFailure reason the write's shape
- * allows, beside a concurrent operation.
+ * Property: every run is serializable as the model means it. Some order of the calls, respecting real time, explains
+ * each answer, each row count, each refusal's law and the committed state; and every TransientFailure a call was
+ * refused with before it answered is a reason the write's shape allows, beside a concurrent call.
  *
- * A case installs the schedule schema, opens two grizzle writers on the served login and two direct sessions, and
- * runs one race: a lawful initial state and two or three sessions, each a grizzle writer's one or two ChangeSets (each
- * its own transaction, which the caller calls again after each TransientFailure until it answers, as an application
- * does) or a direct writer's one transaction of one or two statements. A race's ChangeSets are compiled into a served
- * file of the login before it runs, as generate compiles a workload, and each runs as its loaded member over its
- * writer's Db. A race of few moves runs in every order (partial-order reduced); a larger one under a drawn PCT
- * schedule. Which deadlock victim PostgreSQL picks is nature's branch, judged like any run.
+ * A case installs the schedule schema, opens two grizzle writers on the served login, app and app2, and a session of
+ * the installation's owner, and runs one race: a lawful initial state, each writer's one or two ChangeSets (each its
+ * own transaction, which the caller calls again after each TransientFailure until it answers, as an application does)
+ * and, where the race draws it, the blocker, the owner's session taking Zed IN SHARE MODE and committing, writing
+ * nothing, so a ChangeSet with a stratum inserting into Zed is held there, its borrows taken and its earlier strata
+ * written, until the blocker commits. A race's ChangeSets are compiled into a served file of the login before it runs,
+ * as generate compiles a workload, and each runs as its loaded member over its writer's Db. A race of few moves runs in
+ * every order (partial-order reduced); a larger one under a drawn PCT schedule. Which deadlock victim PostgreSQL picks
+ * is nature's branch, judged like any run.
  *
- * The races are drawn over small domains, so keys, candidate keys and ranges meet, or planted from the
- * dictionary of shapes (PlantedRace): an insert in flight at the key, a deletion before a put of the
- * fact, an anchor replaced by DELETE and INSERT beside a reference to it, a candidate key raced beside the arbiter
- * (UnseenOccupant), a direct writer's deletion and insert beside a concurrent occupant of the key it inserts (a 23505
- * its snapshot cannot explain), two puts of one key, an exact repeat beside a deletion of it, a range put overlapping
- * another key, and an update beside a put in place (each in-place target).
+ * The races are drawn over small domains, so keys, candidate keys and ranges meet, or planted from the dictionary of
+ * shapes (PlantedRace), most with app2's write held in flight by the blocker: an insert in flight at the key, a
+ * deletion before a put of the fact, an anchor replaced by DELETE and INSERT beside a reference to it, a candidate key
+ * raced beside the arbiter (UnseenOccupant), app2's deletion held before its insert while app commits an occupant of
+ * the key it inserts (UnseenOccupant, the call answering on its retry), two puts of one key, an exact repeat beside a
+ * deletion of it, a range put overlapping another key, and an update beside a put in place (each in-place target).
  *
  * The claimer race: two calls of the READ COMMITTED `claimer`, each racing Claim and then Seat, both raced
  * (race), each in a statement of its own, under holders apart, the owner holding Gate beside them, in every order. The
@@ -29,8 +30,8 @@
  * holds at its key met, so a call may win one table and meet the other.
  *
  * Features: each put target the served write runs (its statements' steps) and each pair reason the compile that
- * served it chose (PutChoice), each answer, each TransientFailure reason met, each direct SQLSTATE, waits, deadlocks,
- * nature's branches, a write held between its strata by a blocker, and each planted shape.
+ * served it chose (PutChoice), each answer, each TransientFailure reason met, waits, deadlocks, nature's branches, a
+ * write held between its strata by the blocker, and each planted shape.
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
@@ -197,7 +198,7 @@ export const writeRacesJudgedByASerialModelRunsCasesOfPlantedAndDrawnRacesEveryR
 				),
 		oracle: {
 			kind: "second-implementation",
-			name: "the serial model (model.ts judgeRun): a real-time serial order of the committed operations explains every outcome, refusal and the committed state"
+			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer, refusal and the committed state, each TransientFailure a reason the write's shape allows beside a concurrent call"
 		},
 		budget: { floor: Math.ceil(runs / 4), steered: runs },
 		kept: [],

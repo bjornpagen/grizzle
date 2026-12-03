@@ -20,15 +20,13 @@ export const Log = relation("Log", { child: int4, at: instant, note: int4 }, [
 /** The relation a held call inserts last, which the owner's SHARE lock holds it at. */
 export const Gate = relation("Gate", { n: int4 }, ["n"])
 
-/** The schema, the role `writer`, which inserts Log and Gate and nothing else, and its two logins. */
+/** The schema, the role `writer`, which inserts Log and Gate and nothing else, and its login `server`. */
 export const clocks = (name: string) => {
 	const base = schema(name, [Log, Gate], [])
 	const writer = role(base, "writer", { Log, Gate }, { insert: ["Log", "Gate"] })
-	const direct = role(base, "direct", { Log, Gate })
 	return {
 		schema: base,
 		writer,
-		direct,
 		server: login(base, "server", [writer], {
 			workload: [
 				workload(writer, {
@@ -39,8 +37,7 @@ export const clocks = (name: string) => {
 					)
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

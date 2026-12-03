@@ -41,7 +41,6 @@ export const movedLookups = (name: string) => {
 		{ Account, Need, Gate, Latch },
 		{ insert: ["Need", "Gate", "Latch"], write: ["Account"] }
 	)
-	const direct = role(base, "direct", { Account, Need, Gate, Latch })
 	const mine = writer.relations
 	const bump = ChangeSet.empty(writer).insert(
 		mine.Need,
@@ -57,7 +56,6 @@ export const movedLookups = (name: string) => {
 	return {
 		schema: base,
 		writer,
-		direct,
 		server: login(base, "server", [writer], {
 			workload: [
 				workload(writer, {
@@ -67,8 +65,7 @@ export const movedLookups = (name: string) => {
 					heldBump: ChangeSet.sequence(bump, ChangeSet.empty(writer).insert(mine.Latch, []))
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

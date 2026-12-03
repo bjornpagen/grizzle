@@ -92,8 +92,7 @@ export const badgeCode = key(on(Badge, "code"))
 
 const shared = { Item, Note, Code, Room, Ref, Zed } as const
 const relations = { ...shared, Badge, Gate, Claim, Seat } as const
-/** What the shared roles write: the closed Ref by their insert lists, every other shared relation, open, by their
- * write lists. */
+/** What `app` writes: the closed Ref by its insert list, every other shared relation, open, by its write list. */
 const writes = { insert: ["Ref"], write: ["Item", "Note", "Code", "Room", "Zed"] } as const
 const statements = [
 	unit("Id", { id: int4 }),
@@ -170,14 +169,14 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
 /**
  * Shared setup for the grizzle write schedules.
  *
- * A small schema installs under a fresh schema name as generate drafts and serves it (openRig), with two full roles over
- * its first six relations, each writing every one of them: `app`, which the grizzle writers open through Db.open and
- * a DbLayer of the served login `server` exactly as an application does (the rig's `servedWriter`), its workload's
- * `noop`, the empty ChangeSet, a writer's first call, and `direct`, which raw pinned sessions take on through the login
- * `psql` to play the concurrent direct SQL writer. Both write READ COMMITTED, a grizzle writer under its unit borrows.
- * A third role of `server`, `inserter`, holds only Badge and Gate and inserts only (`insert`), its one change
- * `addBadges`; a fourth, `claimer`, holds only Claim, Seat and Gate and inserts only, its one change `claimSeat`; no
- * other role writes any of them.
+ * A small schema installs under a fresh schema name as generate drafts and serves it (openRig), with one login,
+ * `server`, of three roles. `app` holds the first six relations and writes every one of them; the grizzle writers open
+ * it through Db.open and a DbLayer of the login exactly as an application does (the rig's `servedWriter`), its
+ * workload's `noop`, the empty ChangeSet, a writer's first call, each call READ COMMITTED under its unit borrows. No
+ * other role writes them, so every write a law of them reads is a served call's, under its borrows, and certification
+ * holds each law a served write reads. `inserter` holds only Badge and Gate and inserts only (`insert`), its one change
+ * `addBadges`; `claimer` holds only Claim, Seat and Gate and inserts only, its one change `claimSeat`; no other role
+ * writes any of them.
  * Every table, column and law a schedule names comes from the installation (`names`).
  *
  * The relations, each the shape of a put target or a transient reason:
@@ -189,10 +188,11 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
  * - Room: `mutable`, a range key (room, during) WITHOUT OVERLAPS, an exclusion constraint an insertion's probe of the
  *   rows it withholds gates (UnseenOccupant), and a put that stays the pair;
  * - Ref: closed, its facts inserted, never changed or deleted, whose foreign key into Item is deferred (Item holds a
- *   payload, so it is no pure set): a law at COMMIT beside the writes, and an UPDATE no role holds (42501);
- * - Zed: a `mutable` pure set, the blocker: an apply whose later stratum inserts a Zed fact a direct writer holds waits
- *   there, holding everything its earlier statements did, so a race can act between two statements of one grizzle
- *   transaction; and a put of it is the pair for a pure set;
+ *   payload, so it is no pure set): a law at COMMIT beside the writes, which a write of an Item reads at the Refs of
+ *   its id;
+ * - Zed: a `mutable` pure set, the races' blocker: an apply whose later stratum inserts a Zed fact while the owner holds
+ *   Zed in SHARE mode waits there, holding everything its earlier statements did, so a race can act between two
+ *   statements of one grizzle transaction; and a put of it is the pair for a pure set;
  * - Badge: immutable, keyed by id, with the candidate key code (badgeCode): what two `inserter` calls race at;
  * - Gate: immutable, keyed by id, the `inserter`'s and the `claimer`'s blocker: the owner's SHARE lock on it holds a call
  *   that inserts a Gate fact after its other rows, while writing nothing itself;
@@ -204,13 +204,11 @@ const schedSchema = (name: string) => schema(name, Rec.values(relations), statem
 const renamedSched = (name: string) => {
 	const base = schedSchema(name)
 	const app = role(base, "app", shared, writes)
-	const direct = role(base, "direct", shared, writes)
 	const inserter = inserterOf(base)
 	const claimer = claimerOf(base)
 	return {
 		schema: base,
 		app,
-		direct,
 		inserter,
 		claimer,
 		server: login(base, "server", [app, inserter, claimer], {
@@ -219,8 +217,7 @@ const renamedSched = (name: string) => {
 				workload(inserter, { addBadges: addBadges(inserter) }),
 				workload(claimer, { claimSeat: claimSeat(claimer) })
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 type SchedWorlds = ReturnType<typeof renamedSched>

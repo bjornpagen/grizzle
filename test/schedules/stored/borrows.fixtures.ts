@@ -23,7 +23,7 @@ export const shelf = 1
  * stored derived relation local to the document, its primary key its shelf and document: a unit narrower than the
  * shelf, so a write's upkeep re-derives the documents it touched alone, never the rest of the shelf, and the
  * installation stores it (analysis/derived/storage.ts deltaBounded); the role `writer`, which inserts Doc and nothing
- * else, its workload `put`, an insertion of Doc's rows the call states, and its two logins.
+ * else, its workload `put`, an insertion of Doc's rows the call states, and its login `server`.
  */
 export const stored = (name: string) => {
 	const base = schema(name, [Doc], [unit("Shelf", { shelf: int4 })])
@@ -36,16 +36,13 @@ export const stored = (name: string) => {
 	)
 	const top = schema.extend([base], `${name}_top`, [Counted], [])
 	const writer = role(top, "writer", { Doc }, { insert: ["Doc"] })
-	const direct = role(top, "direct", { Doc })
 	return {
 		schema: top,
 		Counted,
 		writer,
-		direct,
 		server: login(top, "server", [writer], {
 			workload: [workload(writer, { put: ChangeSet.empty(base).insert(Doc, []) })]
-		}),
-		psql: login(top, "psql", [direct])
+		})
 	}
 }
 

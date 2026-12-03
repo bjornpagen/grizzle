@@ -33,12 +33,11 @@ export const statedFields = ["child", "test", "attempt", "note", "slot"] as cons
 
 export const slotKey = key(on(Sitting, "slot"))
 
-/** The schema, the role `learner`, which inserts Sitting and Gate and nothing else, and its two logins. A call of a
- * query member reads back the sittings it added and the stored sittings it met, every field of each. */
+/** The schema, the role `learner`, which inserts Sitting and Gate and nothing else, and its login `server`. A call of
+ * a query member reads back the sittings it added and the stored sittings it met, every field of each. */
 export const collisions = (name: string) => {
 	const base = schema(name, [Sitting, Gate], [slotKey])
 	const learner = role(base, "learner", { Sitting, Gate }, { insert: ["Sitting", "Gate"] })
-	const direct = role(base, "direct", { Sitting, Gate })
 	/** The sittings a call states as its relation parameter `sittings`, every field. */
 	const given = query(base).rule((r) => {
 		const rows = r.relation("sittings", {
@@ -63,7 +62,6 @@ export const collisions = (name: string) => {
 	return {
 		schema: base,
 		learner,
-		direct,
 		server: login(base, "server", [learner], {
 			workload: [
 				workload(learner, {
@@ -84,8 +82,7 @@ export const collisions = (name: string) => {
 						.read("met", (d) => sittingsOf(d.met(Sitting)))
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

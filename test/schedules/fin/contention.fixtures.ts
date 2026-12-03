@@ -46,8 +46,8 @@ const Member = relation("Member", { member: int4, g: int4 }, ["member"])
 
 /**
  * The family under a schema name, with a role `app` the grizzle writers open, whose login's workload holds the empty
- * ChangeSet its first call applies and the append of the members each call gives. The rig's role `direct` writes
- * nothing: every append is served, and the blocker that holds Member runs as the owner.
+ * ChangeSet its first call applies and the append of the members each call gives. No other role writes: every append
+ * is served, and the blocker that holds Member runs as the owner.
  */
 const contended = (name: string) => {
 	const relations = { Owner, Member }
@@ -57,11 +57,9 @@ const contended = (name: string) => {
 		counted(on(Member, "g"), fin(Owner, "n"))
 	])
 	const app = role(base, "app", relations, { insert: ["Member"], write: ["Owner"] })
-	const direct = role(base, "direct", relations)
 	return {
 		schema: base,
 		app,
-		direct,
 		server: login(base, "server", [app], {
 			workload: [
 				workload(app, {
@@ -69,8 +67,7 @@ const contended = (name: string) => {
 					append: ChangeSet.empty(base).insert(Member, [])
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

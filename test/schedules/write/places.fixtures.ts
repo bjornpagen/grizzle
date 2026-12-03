@@ -47,7 +47,7 @@ export const Mark = relation(
 /** The relation a held call inserts last, which the owner's SHARE lock holds it at. */
 export const Gate = relation("Gate", { n: int4 }, ["n"])
 
-/** The schema, the role `writer`, which inserts Session and Gate and nothing else, and its two logins. */
+/** The schema, the role `writer`, which inserts Session and Gate and nothing else, and its login `server`. */
 export const places = (name: string) => {
 	const base = schema(
 		name,
@@ -63,11 +63,9 @@ export const places = (name: string) => {
 		{ Session, Mark, Gate },
 		{ insert: ["Session", "Mark", "Gate"] }
 	)
-	const direct = role(base, "direct", { Session, Mark, Gate })
 	return {
 		schema: base,
 		writer,
-		direct,
 		server: login(base, "server", [writer], {
 			workload: [
 				workload(writer, {
@@ -87,8 +85,7 @@ export const places = (name: string) => {
 					)
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 
@@ -320,12 +317,10 @@ export const cleared = (name: string) => {
 		{ Session, Mark, Note },
 		{ write: ["Session", "Mark", "Note"] }
 	)
-	const direct = role(base, "direct", { Session, Mark, Note })
 	return {
 		schema: base,
 		writer,
 		clearer,
-		direct,
 		server: login(base, "server", [writer, clearer], {
 			workload: [
 				workload(writer, {
@@ -341,8 +336,7 @@ export const cleared = (name: string) => {
 					})
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

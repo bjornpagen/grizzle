@@ -33,7 +33,7 @@ export const columnsOf: Readonly<Record<Rel, ReadonlyArray<string>>> = {
 	Seat: ["id", "holder"]
 }
 
-/** Each relation's primary key, by column position: what a put displaces and a direct DELETE names. */
+/** Each relation's primary key, by column position: what a put displaces. */
 const primaryKeyOf: Readonly<Record<Rel, ReadonlyArray<number>>> = {
 	Item: [0],
 	Note: [0],
@@ -68,9 +68,7 @@ export const emptyState: State = {
  */
 const raced: ReadonlySet<Rel> = new Set<Rel>(["Claim", "Seat"])
 
-/**
- * A law, by its meaning. A direct writer meets a unique law as 23505, a range key as 23P01 and a containment as 23503.
- */
+/** A law, by its meaning. */
 export type LawSpec =
 	| {
 			readonly kind: "unique"
@@ -137,11 +135,6 @@ const breaksWith = (
 	}
 }
 
-/**
- * The relations whose primary key no law states: a unique law over exactly its key's columns, or Room's range key. A
- * state holds each relation's facts as a set because its primary key's law refuses a second fact at one key, an exact
- * repeat of a stored fact included, so a model missing one would let a direct INSERT hold a fact twice.
- */
 /** Whether `law` is `relation`'s primary key's: a unique law over exactly its key's columns, or its range key. */
 const primaryKeyLaw = (law: LawSpec, relation: Rel): boolean =>
 	law.kind === "unique"
@@ -150,6 +143,11 @@ const primaryKeyLaw = (law: LawSpec, relation: Rel): boolean =>
 			Arr.every(law.columns, (c, i) => c === primaryKeyOf[relation][i])
 		: law.kind === "rangeKey" && law.relation === relation
 
+/**
+ * The relations whose primary key no law states: a unique law over exactly its key's columns, or Room's range key. A
+ * write's meaning refuses a second fact at one key only by its key's law, so a model missing one would accept an
+ * insertion PostgreSQL refuses.
+ */
 const unkeyedRelations = (laws: ReadonlyArray<LawSpec>): ReadonlyArray<Rel> =>
 	Arr.filter(relationNames, (relation) => !Arr.some(laws, (law) => primaryKeyLaw(law, relation)))
 
@@ -189,17 +187,6 @@ export type Member =
 export interface GrizzleOp {
 	readonly strata: ReadonlyArray<ReadonlyArray<Member>>
 }
-
-/**
- * A direct writer's statement: an INSERT of a fact; a DELETE of the fact at a primary key (none there, a zero-row
- * DELETE) of an open relation; an UPDATE of a Note fact's label by its id; or an UPDATE of a Ref fact's item, which no
- * world role may run on a closed relation (42501).
- */
-export type Statement =
-	| { readonly kind: "insert"; readonly relation: Rel; readonly fact: Fact }
-	| { readonly kind: "delete"; readonly relation: Rel; readonly key: Fact }
-	| { readonly kind: "update"; readonly id: string; readonly label: string }
-	| { readonly kind: "updateClosed"; readonly id: string; readonly item: string }
 
 const at = (relation: Rel, facts: ReadonlyArray<Fact>, key: Fact): ReadonlyArray<Fact> =>
 	Arr.filter(facts, (f) => project(f, primaryKeyOf[relation]) === identity(key))
@@ -331,113 +318,6 @@ const grizzleMeaning = (
 	return { kind: "applied", changed: !sameState(next, state), state: next }
 }
 
-/**
- * One direct statement at a state: the state it leaves and the rows it touched, or the SQLSTATE that refuses it. An
- * INSERT also meets `unseen`, facts committed after the transaction's snapshot, which its snapshot, and so its DELETEs
- * and UPDATEs, never see: PostgreSQL checks a unique index or an exclusion constraint against every committed row.
- */
-const directStep = (
-	laws: ReadonlyArray<LawSpec>,
-	next: State,
-	unseen: State,
-	s: Statement
-):
-	| { readonly kind: "ran"; readonly state: State; readonly rows: number }
-	| { readonly kind: "failed"; readonly code: string } => {
-	switch (s.kind) {
-		case "insert": {
-			const facts = next[s.relation]
-			const met = [...facts, ...unseen[s.relation]]
-			return Option.match(
-				Arr.findFirst(laws, (law) => breaksWith(law, s.relation, s.fact, met)),
-				{
-					onNone: () =>
-						({
-							kind: "ran",
-							state: withFacts(next, s.relation, [...facts, s.fact]),
-							rows: 1
-						}) as const,
-					onSome: (broken) => ({ kind: "failed", code: sqlstateOf(broken) }) as const
-				}
-			)
-		}
-		case "delete": {
-			const gone = new Set(Arr.map(at(s.relation, next[s.relation], s.key), identity))
-			return {
-				kind: "ran",
-				state: withFacts(
-					next,
-					s.relation,
-					Arr.filter(next[s.relation], (f) => !gone.has(identity(f)))
-				),
-				rows: gone.size
-			}
-		}
-		case "update": {
-			const held = at("Note", next.Note, [s.id])
-			return {
-				kind: "ran",
-				state: withFacts(next, "Note", [
-					...Arr.filter(next.Note, (f) => f[0] !== s.id),
-					...Arr.map(held, (): Fact => [s.id, s.label])
-				]),
-				rows: held.length
-			}
-		}
-		case "updateClosed":
-			return { kind: "failed", code: "42501" }
-	}
-}
-
-/**
- * A direct transaction at a state, ended by COMMIT: committed with each statement's row count, or failed with a
- * SQLSTATE at a statement (or at COMMIT, its index the statement count).
- */
-type DirectMeaning =
-	| { readonly kind: "committed"; readonly rowCounts: ReadonlyArray<number>; readonly state: State }
-	| { readonly kind: "failed"; readonly at: number; readonly code: string }
-
-const sqlstateOf = (law: LawSpec): string => {
-	switch (law.kind) {
-		case "unique":
-			return "23505"
-		case "rangeKey":
-			return "23P01"
-		case "contained":
-			return "23503"
-	}
-}
-
-/** A direct transaction's meaning at a state, its INSERTs also meeting the `unseen` facts (`directStep`). */
-const directMeaning = (
-	laws: ReadonlyArray<LawSpec>,
-	state: State,
-	statements: ReadonlyArray<Statement>,
-	unseen: State
-): DirectMeaning => {
-	let next = state
-	const rowCounts: Array<number> = []
-	for (const [i, statement] of statements.entries()) {
-		const ran = directStep(laws, next, unseen, statement)
-		if (ran.kind === "failed") {
-			return { kind: "failed", at: i, code: ran.code }
-		}
-		next = ran.state
-		rowCounts.push(ran.rows)
-	}
-	return Option.match(
-		Arr.findFirst(violated(laws, next), (l) => l.kind === "contained"),
-		{
-			onNone: (): DirectMeaning => ({ kind: "committed", rowCounts, state: next }),
-			onSome: (deferred): DirectMeaning => ({
-				kind: "failed",
-				at: statements.length,
-				code: sqlstateOf(deferred)
-			})
-		}
-	)
-}
-
 /** An operation's range on the run's event clock. */
 export interface Range {
 	readonly start: number
@@ -454,30 +334,15 @@ export type GrizzleAnswer =
 	| { readonly kind: "refused"; readonly law: LawId }
 	| { readonly kind: "failed"; readonly what: string }
 
-/** What a direct transaction did, as the driver recorded it. */
-export type DirectAnswer =
-	| { readonly kind: "committed"; readonly rowCounts: ReadonlyArray<number> }
-	| { readonly kind: "failed"; readonly at: number; readonly code: string }
-	| { readonly kind: "other"; readonly what: string }
-
-export type Observed =
-	| {
-			readonly kind: "grizzle"
-			readonly label: string
-			readonly session: string
-			readonly op: GrizzleOp
-			readonly range: Range
-			readonly refused: ReadonlyArray<TransientTag>
-			readonly answer: GrizzleAnswer
-	  }
-	| {
-			readonly kind: "direct"
-			readonly label: string
-			readonly session: string
-			readonly statements: ReadonlyArray<Statement>
-			readonly range: Range
-			readonly answer: DirectAnswer
-	  }
+/** A served write as the run recorded it: its ChangeSet, its session, its range, and what its calls did. */
+export interface Observed {
+	readonly label: string
+	readonly session: string
+	readonly op: GrizzleOp
+	readonly range: Range
+	readonly refused: ReadonlyArray<TransientTag>
+	readonly answer: GrizzleAnswer
+}
 
 /**
  * The TransientFailure reasons a grizzle write's shape allows, each from a concurrent transaction: a deadlock for any
@@ -498,44 +363,11 @@ const allowedReasons = (op: GrizzleOp): ReadonlySet<TransientTag> => {
 
 const overlaps = (a: Range, b: Range): boolean => a.start < b.end && b.start < a.end
 
-/**
- * A direct transaction's refusal by a key or a range key, placed in a serial order at `at` though its statements fail
- * otherwise there or not at all: its explanation is pending on an unseen occupant (see `judgeRun`). `index` is its
- * place among the placed operations; `unseen` the facts the operations after it that overlap it in real time have made
- * present so far, which its snapshot, `at`, does not hold.
- */
-interface Pending {
-	readonly index: number
-	readonly statements: ReadonlyArray<Statement>
-	readonly code: string
-	readonly range: Range
-	readonly at: State
-	readonly unseen: State
-}
-
-/** `unseen` with the facts an operation made present, those `after` it holds that `before` it and `snapshot` do not. */
-const withMadePresent = (unseen: State, snapshot: State, before: State, after: State): State => {
-	let next = unseen
-	for (const relation of relationNames) {
-		const known = new Set(
-			Arr.map([...snapshot[relation], ...before[relation], ...unseen[relation]], identity)
-		)
-		const fresh = Arr.filter(after[relation], (f) => !known.has(identity(f)))
-		if (fresh.length > 0) {
-			next = withFacts(next, relation, [...unseen[relation], ...fresh])
-		}
-	}
-	return next
-}
-
 const describeObserved = (o: Observed): string =>
 	`${o.label} on ${o.session} [${o.range.start}, ${o.range.end}]`
 
-/** Why a grizzle write's refused calls or failure have no cause the run shows, or undefined. */
-const grizzleCauseProblem = (
-	o: Extract<Observed, { readonly kind: "grizzle" }>,
-	concurrent: boolean
-): string | undefined => {
+/** Why a write's refused calls or failure have no cause the run shows, or undefined. */
+const causeProblem = (o: Observed, concurrent: boolean): string | undefined => {
 	const allowed = allowedReasons(o.op)
 	for (const reason of o.refused) {
 		if (!allowed.has(reason)) {
@@ -548,68 +380,28 @@ const grizzleCauseProblem = (
 	return o.answer.kind === "failed" ? `${describeObserved(o)} failed: ${o.answer.what}` : undefined
 }
 
-/** The SQLSTATEs a direct statement of a race meets: an abort (40P01), a key's, a range key's or a containment's
- * law (23505, 23P01, 23503), or a privilege (42501). */
-const directCodes = ["40P01", "23505", "23P01", "23503", "42501"] as const
-
-/** A SQLSTATE a direct statement of a race meets (directCodes). */
-export type DirectCode = (typeof directCodes)[number]
-
-/** `code` as a DirectCode, or none where no direct statement of a race meets it. */
-export const directCodeOf = (code: string): Option.Option<DirectCode> =>
-	Arr.findFirst(directCodes, (c) => c === code)
-
-/** Why a direct transaction's failure has no cause the run shows, or is one no direct statement of a race meets. */
-const directCauseProblem = (
-	o: Extract<Observed, { readonly kind: "direct" }>,
-	concurrent: boolean
-): string | undefined => {
-	switch (o.answer.kind) {
-		case "other":
-			return `${describeObserved(o)} failed: ${o.answer.what}`
-		case "committed":
-			return undefined
-		case "failed": {
-			const code = o.answer.code
-			if (code === "40P01" && !concurrent) {
-				return `${describeObserved(o)} aborted with ${code} beside no concurrent transaction`
-			}
-			return Option.isSome(directCodeOf(code))
-				? undefined
-				: `${describeObserved(o)} failed with ${code}, which no direct statement of a race meets`
-		}
-	}
-}
-
 /**
- * Why a run is not serializable as the model means it: an operation the model refuses at its place, an abort or a value
- * the run does not explain (Refused), or no serial order of the placed operations that explains them all
- * (NoSerialOrder), each with its reason; the tags are the interleaving judgment's own.
+ * Why a run is not serializable as the model means it: a write the model does not do at its place, or a refusal or a
+ * failure the run does not explain (Refused), or no serial order of the writes that explains them all (NoSerialOrder),
+ * each with its reason; the tags are the interleaving judgment's own.
  */
 export type RunProblem = { readonly tag: "Refused" | "NoSerialOrder"; readonly why: string }
 
 /**
- * The serial model of the write races: a host meaning of every grizzle ChangeSet and every direct
- * statement a race draws over the schedule schema, and the judge of one run against it.
+ * The serial model of the write races: a host meaning of every grizzle ChangeSet a race draws over the schedule schema,
+ * and the judge of one run against it.
  *
- * Every transaction runs READ COMMITTED: a grizzle write under the borrows its flight takes, which order it after every
- * write it conflicts with, and a direct transaction under the row locks and the unique and exclusion indexes its
- * statements meet, so PostgreSQL commits only histories some serial order explains. The judge
- * searches for one: an order of the operations that committed, and a place among them for every operation refused by a
- * law, that respects real time (an operation that finished before another began comes first), in which each committed
- * operation does exactly what it did (a grizzle apply accepted exactly when the model changes the state, unchanged
- * exactly when it does not; a direct transaction's statements with the row counts PostgreSQL answered), each refusal
- * is the model's at its place (a grizzle refusal's law among the laws the model breaks there; a direct transaction's
- * SQLSTATE the one the model fails it with), and the last state is the committed state read back. A direct
- * transaction's 23505 or 23P01 is the model's at its place also when it fails with it there once its INSERTs meet the
- * facts that operations after it in the order, overlapping it in real time and so committed after its snapshot, made
- * present (an unseen occupant, `Pending`): PostgreSQL checks a unique index or an exclusion constraint against every
- * committed row, whatever the snapshot, so a writer that deleted a key on its snapshot and inserts at it meets a
- * concurrent commit there. An operation that aborted takes no place: its abort needs a cause the run shows, a
- * concurrent operation overlapping it in real time for 40P01 and every TransientFailure reason the operation's shape
- * allows. The model never reads a src rule: its laws are the declarations'
- * meaning (a key's columns unique, a range key's ranges disjoint per scalar, a containment's values present), and its
- * ChangeSet meaning is add-wins, S' = (S \ D) ∪ A per stratum, with a put deleting the facts at its keys.
+ * Every write is a served call, run READ COMMITTED under the borrows its flight takes, which order it after every write
+ * it conflicts with, so PostgreSQL commits only histories some serial order explains; a race's blocker writes nothing
+ * and is no write here. The judge searches for one: an order of the writes that respects real time (a write that
+ * finished before another began comes first), in which each write does exactly what it did (accepted exactly when the
+ * model changes the state, unchanged exactly when it does not, refused by a law among those the model breaks there),
+ * and the last state is the committed state read back. A call refused with a TransientFailure is called again until it
+ * answers (untilAnswered); each such refusal needs a cause the run shows, a reason the write's shape allows and a
+ * concurrent write overlapping it in real time, and a write that failed otherwise has none. The model never reads a
+ * src rule: its laws are the declarations' meaning (a key's columns unique, a range key's ranges disjoint per scalar, a
+ * containment's values present), and its ChangeSet meaning is add-wins, S' = (S \ D) ∪ A per stratum, with a put
+ * deleting the facts at its keys.
  *
  * A fact is its columns' text, in the relation's column order; a state holds each relation's facts as a set.
  *
@@ -624,7 +416,7 @@ export const judgeRun = (
 	const unkeyed = unkeyedRelations(laws)
 	if (Arr.isReadonlyArrayNonEmpty(unkeyed)) {
 		throw new Error(
-			`the schedule model states no law for the primary key of ${Arr.join(unkeyed, ", ")}: without it a direct INSERT of a stored fact would hold that fact twice`
+			`the schedule model states no law for the primary key of ${Arr.join(unkeyed, ", ")}: without it the model would accept a second fact at one key, which the key refuses`
 		)
 	}
 	for (const o of observed) {
@@ -632,139 +424,56 @@ export const judgeRun = (
 			observed,
 			(p) => p.session !== o.session && overlaps(p.range, o.range)
 		)
-		const problem =
-			o.kind === "grizzle" ? grizzleCauseProblem(o, concurrent) : directCauseProblem(o, concurrent)
+		const problem = causeProblem(o, concurrent)
 		if (problem !== undefined) {
 			return { tag: "Refused", why: problem }
 		}
 	}
-	/** The operations that take a place: committed or refused by a law. */
-	const placed = Arr.filter(observed, (o) =>
-		o.kind === "grizzle"
-			? o.answer.kind === "accepted" || o.answer.kind === "unchanged" || o.answer.kind === "refused"
-			: o.answer.kind === "committed" || (o.answer.kind === "failed" && o.answer.code !== "40P01")
-	)
 	/** The state after `o` at `state`, or undefined when the model does not do there what `o` did. */
 	const step = (o: Observed, state: State): State | undefined => {
-		if (o.kind === "grizzle") {
-			const meant = grizzleMeaning(laws, state, o.op)
-			switch (o.answer.kind) {
-				case "accepted":
-				case "unchanged":
-					return meant.kind === "applied" && meant.changed === (o.answer.kind === "accepted")
-						? meant.state
-						: undefined
-				case "refused":
-					return meant.kind === "refused" && meant.laws.includes(o.answer.law) ? state : undefined
-				case "failed":
-					return undefined
-			}
-		}
-		const meant = directMeaning(laws, state, o.statements, emptyState)
+		const meant = grizzleMeaning(laws, state, o.op)
 		switch (o.answer.kind) {
-			case "committed": {
-				const counts = o.answer.rowCounts
-				return meant.kind === "committed" &&
-					meant.rowCounts.length === counts.length &&
-					Arr.every(meant.rowCounts, (n, i) => n === counts[i])
+			case "accepted":
+			case "unchanged":
+				return meant.kind === "applied" && meant.changed === (o.answer.kind === "accepted")
 					? meant.state
 					: undefined
-			}
+			case "refused":
+				return meant.kind === "refused" && meant.laws.includes(o.answer.law) ? state : undefined
 			case "failed":
-				return meant.kind === "failed" && meant.code === o.answer.code ? state : undefined
-			case "other":
 				return undefined
 		}
 	}
-	/** The SQLSTATEs a direct writer meets an unseen occupant with: a key's, a range key's. */
-	const occupiedCodes = new Set(
-		Arr.flatMap(laws, (l) => (l.kind === "contained" ? [] : [sqlstateOf(l)]))
-	)
-	/**
-	 * Where `o`, the `i`-th placed operation, takes its place at `state`: the state after it, and, for a direct
-	 * refusal by a key or a range key that the model does not fail there with its SQLSTATE, its explanation pending
-	 * on an unseen occupant; or undefined when the model does not do there what `o` did.
-	 */
-	const place = (
-		i: number,
-		o: Observed,
-		state: State
-	): { readonly next: State; readonly opened: ReadonlyArray<Pending> } | undefined => {
-		const next = step(o, state)
-		if (next !== undefined) {
-			return { next, opened: [] }
-		}
-		return o.kind === "direct" && o.answer.kind === "failed" && occupiedCodes.has(o.answer.code)
-			? {
-					next: state,
-					opened: [
-						{
-							index: i,
-							statements: o.statements,
-							code: o.answer.code,
-							range: o.range,
-							at: state,
-							unseen: emptyState
-						}
-					]
-				}
-			: undefined
-	}
-	/** Whether a pending refusal is explained: at its place, its INSERTs meeting its unseen facts, it fails with its
-	 * own SQLSTATE. */
-	const explained = (p: Pending): boolean => {
-		const meant = directMeaning(laws, p.at, p.statements, p.unseen)
-		return meant.kind === "failed" && meant.code === p.code
-	}
 	const failed = new Set<string>()
-	const search = (
-		done: ReadonlySet<number>,
-		state: State,
-		pending: ReadonlyArray<Pending>
-	): boolean => {
-		if (done.size === placed.length) {
-			return pending.length === 0 && sameState(state, final)
+	const search = (done: ReadonlySet<number>, state: State): boolean => {
+		if (done.size === observed.length) {
+			return sameState(state, final)
 		}
-		const key = `${Arr.join(Arr.map(Arr.sort(done, Order.Number), String), ",")}|${stateKey(state)}|${Arr.join(
-			Arr.map(pending, (p) => `${p.index}:${stateKey(p.at)}:${stateKey(p.unseen)}`),
-			";"
-		)}`
+		const key = `${Arr.join(Arr.map(Arr.sort(done, Order.Number), String), ",")}|${stateKey(state)}`
 		if (failed.has(key)) {
 			return false
 		}
-		for (const [i, o] of placed.entries()) {
+		for (const [i, o] of observed.entries()) {
 			if (done.has(i)) {
 				continue
 			}
-			if (Arr.some(placed, (p, j) => !done.has(j) && j !== i && p.range.end < o.range.start)) {
+			if (Arr.some(observed, (p, j) => !done.has(j) && j !== i && p.range.end < o.range.start)) {
 				continue
 			}
-			const placing = place(i, o, state)
-			if (placing === undefined) {
-				continue
-			}
-			/** What `o` made present is unseen by each pending refusal it overlaps in real time, placed before it. */
-			const carried = Arr.filter(
-				Arr.map(pending, (p) =>
-					overlaps(p.range, o.range)
-						? { ...p, unseen: withMadePresent(p.unseen, p.at, state, placing.next) }
-						: p
-				),
-				(p) => !explained(p)
-			)
-			if (search(new Set([...done, i]), placing.next, [...carried, ...placing.opened])) {
+			const next = step(o, state)
+			if (next !== undefined && search(new Set([...done, i]), next)) {
 				return true
 			}
 		}
 		failed.add(key)
 		return false
 	}
-	if (search(new Set(), initial, [])) {
+	if (search(new Set(), initial)) {
 		return undefined
 	}
 	return {
 		tag: "NoSerialOrder",
-		why: `no serial order of ${Arr.join(Arr.map(placed, describeObserved), ", ")} explains the run: ${Arr.join(
+		why: `no serial order of ${Arr.join(Arr.map(observed, describeObserved), ", ")} explains the run: ${Arr.join(
 			Arr.map(observed, (o) => `${o.label} ${Formatter.format(o.answer)}`),
 			"; "
 		)}`

@@ -116,7 +116,8 @@ import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
  * driver judged by the host billing model (and model.ts) as its oracle.
  *
  * The installation is the platform with two full roles, each writing every stored relation: `app`, which the grizzle
- * writers open through the login `server`, and `direct`, which the psql writers take on through the login `psql`. It
+ * writers open through the login `server`, and `direct`, which the psql writers take on through a login of its own
+ * the rig installs (schedules/rig.ts DirectWorlds). It
  * installs once per test; each case opens its own writers, closed when it ends, one per transaction of its race:
  * grizzle writers `g` to `l`, each a Db of `app` whose one session the driver watches, or psql writers `a` to `f`.
  *
@@ -155,8 +156,8 @@ import { beginReadCommittedAction } from "#test/support/schedules/types.ts"
  *   idempotent.
  *
  * The platform with the races' worlds, under a schema name: the full role `app` the grizzle writers open, in the login
- * `server`, and the full role `direct` the psql writers take on, in the login `psql`, each writing every stored
- * relation. The Dbs, their ChangeSets and reads are the platform's own.
+ * `server`, and the full role `direct` the psql writers take on, which the rig installs in a login of its own, each
+ * writing every stored relation. The Dbs, their ChangeSets and reads are the platform's own.
  */
 /**
  * The grizzle writers' workload: the empty ChangeSet a writer's first call applies, the fixture's quote, and the
@@ -176,8 +177,7 @@ const racesAt = (name: string) => {
 		schema: base,
 		app,
 		direct,
-		server: login(base, "server", [app], { workload: [workload(app, racesPrograms)] }),
-		psql: login(base, "psql", [direct])
+		server: login(base, "server", [app], { workload: [workload(app, racesPrograms)] })
 	}
 }
 type RacesWorlds = ReturnType<typeof racesAt>
@@ -627,7 +627,9 @@ const connect = (
 				dbs[p.session] = app.db
 				grizzle[p.session] = app.actor
 			} else {
-				const opened = yield* openActors(s, { [p.session]: { kind: "psql", as: i.rig.direct } })
+				const opened = yield* openActors(s, {
+					[p.session]: { kind: "psql", as: i.rig.installed.world(i.rig.worlds.direct) }
+				})
 				direct[p.session] = defined(opened[p.session], `the direct actor ${p.session}`)
 			}
 		}

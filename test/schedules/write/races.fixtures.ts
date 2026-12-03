@@ -52,9 +52,6 @@ import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write
 import type { PutChoice } from "#compiler/write/put/choose.ts"
 import {
 	columnsOf,
-	type DirectAnswer,
-	type DirectCode,
-	directCodeOf,
 	emptyState,
 	type Fact,
 	type GrizzleAnswer,
@@ -67,8 +64,7 @@ import {
 	relationNames,
 	type RunProblem,
 	type Range,
-	type State,
-	type Statement
+	type State
 } from "#test/schedules/write/model.ts"
 import { writeAnswerOf, type WriteAnswer, writeOnce } from "#test/support/calls.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
@@ -300,61 +296,13 @@ const servingOf = (
 	return { servable: { strata }, repeats }
 }
 
-/** The relations `app` and `direct` hold and write: every one but `inserter`'s Badge and Gate. */
-const shared: Arr.NonEmptyReadonlyArray<Rel> = ["Item", "Note", "Code", "Room", "Ref", "Zed"]
-
-/** The shared relations a direct writer deletes from: the open ones, every one but the closed Ref. */
-const deletable: Arr.NonEmptyReadonlyArray<Rel> = ["Item", "Note", "Code", "Room", "Zed"]
-
-const statementGen: Gen<Statement> = weighted([
-	[
-		6,
-		(source): Statement => {
-			const relation = source.draw(element(shared))
-			return { kind: "insert", relation, fact: source.draw(factGens[relation]) }
-		}
-	],
-	[
-		4,
-		(source): Statement => {
-			const relation = source.draw(element(deletable))
-			const f = source.draw(factGens[relation])
-			return { kind: "delete", relation, key: relation === "Room" ? f.slice(0, 3) : f.slice(0, 1) }
-		}
-	],
-	[
-		2,
-		(source): Statement => ({
-			kind: "update",
-			id: source.draw(idGen),
-			label: source.draw(labelGen)
-		})
-	],
-	[
-		1,
-		(source): Statement => ({
-			kind: "updateClosed",
-			id: source.draw(idGen),
-			item: source.draw(idGen)
-		})
-	]
-])
-
 type GrizzleActorName = "app" | "app2"
 
-type DirectActorName = "d1" | "d2"
-
-type Session =
-	| {
-			readonly kind: "grizzle"
-			readonly actor: GrizzleActorName
-			readonly ops: ReadonlyArray<GrizzleOp>
-	  }
-	| {
-			readonly kind: "direct"
-			readonly actor: DirectActorName
-			readonly statements: ReadonlyArray<Statement>
-	  }
+/** A grizzle writer's session: its ChangeSets in order, each its own transaction. */
+interface Session {
+	readonly actor: GrizzleActorName
+	readonly ops: ReadonlyArray<GrizzleOp>
+}
 
 /** The dictionary of planted shapes (see the header). Every case runs each of them once, over values of its own. */
 const plantedRaces = [
@@ -376,12 +324,19 @@ const plantedRaces = [
 
 type PlantedRace = (typeof plantedRaces)[number]
 
+/**
+ * A race: its origin, a lawful initial state, its writers' sessions, and whether the blocker runs beside them, a session
+ * of the installation's owner that takes Zed IN SHARE MODE and commits, writing nothing (runRace), so a ChangeSet with
+ * a stratum inserting into Zed waits there, holding its borrows and what its earlier strata wrote, until the blocker
+ * commits.
+ */
 interface Race {
 	readonly origin:
 		| { readonly kind: "drawn" }
 		| { readonly kind: "planted"; readonly name: PlantedRace }
 	readonly initial: State
 	readonly sessions: ReadonlyArray<Session>
+	readonly blocker: boolean
 }
 
 const ops = (...strata: ReadonlyArray<ReadonlyArray<Member>>): GrizzleOp => ({ strata })
@@ -408,15 +363,8 @@ const del = (relation: Rel, ...facts: ReadonlyArray<Fact>): Member => ({
 })
 
 const grizzle = (actor: GrizzleActorName, ...gs: ReadonlyArray<GrizzleOp>): Session => ({
-	kind: "grizzle",
 	actor,
 	ops: gs
-})
-
-const direct = (actor: DirectActorName, ...statements: ReadonlyArray<Statement>): Session => ({
-	kind: "direct",
-	actor,
-	statements
 })
 
 /** A planted race's drawn values: two distinct keys, three distinct labels and a blocker. */
@@ -429,97 +377,114 @@ interface PlantedValues {
 	readonly z: string
 }
 
-/** The planted race `name` over its drawn values. */
+/**
+ * The planted race `name` over its drawn values. Where one write must be in flight beside another, it is held by the
+ * blocker: a stratum of it inserts `z` into Zed (blockerStratum), which waits on the blocker, holding the borrows its
+ * flight took and what its earlier strata wrote, so the other write runs while it is in flight and meets them.
+ */
 const plantedRace = (name: PlantedRace, { k, k2, l1, l2, l3, z }: PlantedValues): Race => {
-	const race = (initial: Partial<State>, ...sessions: ReadonlyArray<Session>): Race => ({
+	const race = (
+		initial: Partial<State>,
+		blocker: boolean,
+		...sessions: ReadonlyArray<Session>
+	): Race => ({
 		origin: { kind: "planted", name },
 		initial: { ...emptyState, ...initial },
-		sessions
+		sessions,
+		blocker
 	})
-	const update = direct("d1", { kind: "update", id: k, label: l2 })
+	/** `app2`'s ChangeSet of `members`, held by the blocker after them. */
+	const held = (...members: ReadonlyArray<Member>): Session =>
+		grizzle("app2", ops(members, blockerStratum(z)))
 	switch (name) {
 		case "insert in flight, equal":
 		case "insert in flight, different":
 			return race(
 				{},
-				direct("d1", { kind: "insert", relation: "Item", fact: [k, l1] }),
+				true,
+				held(ins("Item", [k, l1])),
 				grizzle("app", ops([ins("Item", [k, name === "insert in flight, equal" ? l1 : l2])]))
 			)
 		case "deletion before a put":
 			return race(
 				{ Item: [[k, l1]] },
-				direct("d1", { kind: "delete", relation: "Item", key: [k] }),
+				true,
+				held(del("Item", [k, l1])),
 				grizzle("app", ops([put("Item", [k, l1])]), ops([ins("Item", [k2, l2])]))
 			)
 		case "anchor replaced":
 			return race(
 				{ Item: [[k, l1]] },
-				direct(
-					"d1",
-					{ kind: "delete", relation: "Item", key: [k] },
-					{ kind: "insert", relation: "Item", fact: [k, l2] }
-				),
+				true,
+				grizzle("app2", ops([del("Item", [k, l1])], blockerStratum(z), [ins("Item", [k, l2])])),
 				grizzle("app", ops([ins("Ref", [k2, k])]))
 			)
 		case "candidate key race":
 		case "candidate key put":
 			return race(
 				{},
-				direct("d1", { kind: "insert", relation: "Code", fact: [k2, k] }),
+				true,
+				held(ins("Code", [k2, k])),
 				grizzle("app", ops([(name === "candidate key race" ? ins : put)("Code", [k, k])]))
 			)
 		case "a deletion before an insert beside a concurrent occupant":
 			return race(
 				{},
-				direct(
-					"d1",
-					{ kind: "delete", relation: "Code", key: [k2] },
-					{ kind: "insert", relation: "Code", fact: [k, k] }
-				),
-				direct("d2", { kind: "insert", relation: "Code", fact: [k2, k] })
+				true,
+				grizzle("app2", ops([del("Code", [k2, k])], blockerStratum(z), [ins("Code", [k, k])])),
+				grizzle("app", ops([ins("Code", [k2, k])]))
 			)
 		case "two puts of one key":
 			return race(
 				{ Item: [[k, l1]] },
-				direct("d1", { kind: "insert", relation: "Zed", fact: [z] }),
+				true,
 				grizzle("app", ops([put("Item", [k, l2])], blockerStratum(z))),
 				grizzle("app2", ops([put("Item", [k, l3])]))
 			)
 		case "repeat beside a deletion":
 			return race(
 				{ Item: [[k, l1]] },
-				direct("d1", { kind: "insert", relation: "Zed", fact: [z] }),
+				true,
 				grizzle("app", ops([ins("Item", [k, l1], [k2, l1])], blockerStratum(z))),
 				grizzle("app2", ops([del("Item", [k, l1], [k2, l1])]))
 			)
 		case "range put over another key":
 			return race(
 				{ Room: [["1", "0", "2", l1]] },
+				false,
 				grizzle(
 					"app",
 					ops([put("Room", ["1", "1", "3", l2])]),
 					ops([put("Room", ["1", "0", "2", l3])])
 				),
-				direct("d1", { kind: "insert", relation: "Room", fact: ["1", "2", "4", l3] })
+				grizzle("app2", ops([ins("Room", ["1", "2", "4", l3])]))
 			)
 		case "update beside an ON CONFLICT put":
-			return race({ Note: [[k, l1]] }, update, grizzle("app", ops([put("Note", [k, l3])])))
+			return race(
+				{ Note: [[k, l1]] },
+				true,
+				held(put("Note", [k, l2])),
+				grizzle("app", ops([put("Note", [k, l3])]))
+			)
 		case "update beside an UPDATE ... FROM put":
 			return race(
 				{ Note: [[k, l1]] },
-				update,
+				true,
+				held(put("Note", [k, l2])),
 				grizzle("app", ops([{ kind: "move", id: k, label: l3 }]))
 			)
 		case "pure set put beside its insert":
 			return race(
 				{},
-				direct("d1", { kind: "insert", relation: "Zed", fact: [z] }),
+				false,
+				grizzle("app2", ops([ins("Zed", [z])])),
 				grizzle("app", ops([put("Zed", [z])]))
 			)
 		case "copied put beside a deletion of its source":
 			return race(
 				{ Item: [[k, l1]] },
-				direct("d1", { kind: "delete", relation: "Item", key: [k] }),
+				true,
+				held(del("Item", [k, l1])),
 				grizzle("app", ops([{ kind: "copied", id: k }]))
 			)
 	}
@@ -541,40 +506,31 @@ const plantedRaceGen =
 		})
 	}
 
-const actorNames: ReadonlyArray<GrizzleActorName | DirectActorName> = ["app", "app2", "d1", "d2"]
-
 /**
- * A drawn race: a lawful initial state, then two or three of the actors in their own order (a uniform choice of how
- * many, then of which), each with one or two ChangeSets or statements.
+ * A drawn race: a lawful initial state, then both writers, each with one or two ChangeSets, `app` first, and whether
+ * the blocker runs beside them.
  */
 const drawnRaceGen: Gen<Race> = (source) => {
 	const initial = source.draw(initialGen)
-	const picked = source.draw(shuffled(actorNames, { min: 2, max: 3 }))
-	const sessions = Arr.map(
-		Arr.filter(actorNames, (actor) => picked.includes(actor)),
-		(actor): Session =>
-			actor === "app" || actor === "app2"
-				? { kind: "grizzle", actor, ops: source.draw(array(opGen, { min: 1, max: 2 })) }
-				: {
-						kind: "direct",
-						actor,
-						statements: source.draw(array(statementGen, { min: 1, max: 2 }))
-					}
-	)
-	return { origin: { kind: "drawn" }, initial, sessions }
+	const sessions = Arr.map(["app", "app2"] as const, (actor): Session => ({
+		actor,
+		ops: source.draw(array(opGen, { min: 1, max: 2 }))
+	}))
+	return { origin: { kind: "drawn" }, initial, sessions, blocker: source.draw(boolean) }
 }
 
 /** The races explored in every order: those of at most this many moves. */
 const everyOrderMoves = 6
 
+/** The blocker's session (Race), beside the writers'. */
+const raceBlocker = "blocker"
+
 /**
  * How many moves a race's sessions make when every one runs to its end (schedules interleave.ts movesOf of the
- * transactions runRace builds): a direct session's BEGIN and each statement, a grizzle session's each operation.
+ * transactions runRace builds): a writer's each operation, and the blocker's LOCK and COMMIT where it runs.
  */
 const raceMovesOf = (race: Race): number =>
-	Arr.reduce(race.sessions, 0, (sum, session) =>
-		session.kind === "direct" ? sum + 1 + session.statements.length : sum + session.ops.length
-	)
+	Arr.reduce(race.sessions, race.blocker ? 2 : 0, (sum, session) => sum + session.ops.length)
 
 /**
  * A race and how it runs: in every order (none), or, where it makes more moves than everyOrderMoves, under its PCT
@@ -599,7 +555,10 @@ const scheduledGen =
 							source.draw(
 								pctSchedule(
 									nonEmptyList(
-										Arr.map(race.sessions, (session) => session.actor),
+										[
+											...Arr.map(race.sessions, (session): string => session.actor),
+											...(race.blocker ? [raceBlocker] : [])
+										],
 										"a race's sessions"
 									),
 									3,
@@ -631,19 +590,16 @@ export const raceCaseGen: Gen<RaceCase> = (source) => {
 		blockerStratum(source.draw(element(blockers)))
 	)
 	const repeating = Arr.flatMap(drawn.sessions, (session) =>
-		session.kind === "grizzle"
-			? Arr.filter(session.ops, (op) => servingOf(op).repeats.length > 0)
-			: []
+		Arr.filter(session.ops, (op) => servingOf(op).repeats.length > 0)
 	)
 	const races: ReadonlyArray<Race> = [
 		...Arr.map(plantedRaces, (name) => source.draw(plantedRaceGen(name))),
 		{
 			...drawn,
-			sessions: Arr.map(drawn.sessions, (session) =>
-				session.kind === "grizzle"
-					? { ...session, ops: Arr.map(session.ops, (op) => servingOf(op).servable) }
-					: session
-			)
+			sessions: Arr.map(drawn.sessions, (session) => ({
+				...session,
+				ops: Arr.map(session.ops, (op) => servingOf(op).servable)
+			}))
 		}
 	]
 	return {
@@ -733,22 +689,6 @@ const sqlOf = (o: Opened) => {
 	}
 	const insert = (r: Rel, f: Fact): string =>
 		`INSERT INTO ${t(r)} (${columns(r)}) VALUES ${valuesOf(r, f)}`
-	const keyCondition = (r: Rel, key: Fact): string =>
-		r === "Room"
-			? `${o.names.column(Room, "room")} = ${key[0] ?? ""} AND ${o.names.column(Room, "during")} = pg_catalog.int8range(${key[1] ?? ""}, ${key[2] ?? ""})`
-			: `${Str.split(columns(r), ", ")[0]} = ${key[0] ?? ""}`
-	const statement = (s: Statement): string => {
-		switch (s.kind) {
-			case "insert":
-				return insert(s.relation, s.fact)
-			case "delete":
-				return `DELETE FROM ${t(s.relation)} WHERE ${keyCondition(s.relation, s.key)}`
-			case "update":
-				return `UPDATE ${t("Note")} SET ${o.names.column(Note, "label")} = '${s.label}' WHERE ${o.names.column(Note, "id")} = ${s.id}`
-			case "updateClosed":
-				return `UPDATE ${t("Ref")} SET ${o.names.column(Ref, "item")} = ${s.item} WHERE ${o.names.column(Ref, "id")} = ${s.id}`
-		}
-	}
 	/** The owner's reset to a state, written whole (rig.replace truncates every relation's table): the state's facts. */
 	const reset = (state: State): ReadonlyArray<string> =>
 		Arr.flatMap(relationNames, (r) => Arr.map(state[r], (f) => insert(r, f)))
@@ -768,7 +708,7 @@ const sqlOf = (o: Opened) => {
 		],
 		" UNION ALL "
 	)
-	return { statement, reset, read }
+	return { reset, read }
 }
 
 /**
@@ -780,18 +720,6 @@ const reaches = (relations: ReadonlyArray<Rel>): Footprint =>
 			r === "Item" || r === "Ref" ? ["Item", "Ref"] : [r]
 		)
 	)
-
-const statementRelation = (s: Statement): Rel => {
-	switch (s.kind) {
-		case "insert":
-		case "delete":
-			return s.relation
-		case "update":
-			return "Note"
-		case "updateClosed":
-			return "Ref"
-	}
-}
 
 /** The model's relation of the schedule schema's relation `name`: the model holds every one (model.ts relationNames). */
 const relNamed = (name: string): Rel =>
@@ -1009,7 +937,7 @@ const describeOp = (op: GrizzleOp): string =>
 		" ; "
 	)
 
-const describeRace = (race: Race, sql: ReturnType<typeof sqlOf>): string =>
+const describeRace = (race: Race): string =>
 	Arr.join(
 		[
 			race.origin.kind === "planted" ? `planted: ${race.origin.name}` : "drawn",
@@ -1024,11 +952,11 @@ const describeRace = (race: Race, sql: ReturnType<typeof sqlOf>): string =>
 				),
 				"; "
 			)}`,
-			...Arr.map(race.sessions, (s) =>
-				s.kind === "grizzle"
-					? `${s.actor}: ${Arr.join(Arr.map(s.ops, describeOp), " | ")}`
-					: `${s.actor}: ${Arr.join(Arr.map(s.statements, sql.statement), "; ")}; COMMIT`
-			)
+			...Arr.map(
+				race.sessions,
+				(s) => `${s.actor}: ${Arr.join(Arr.map(s.ops, describeOp), " | ")}`
+			),
+			...(race.blocker ? [`${raceBlocker}: LOCK TABLE Zed IN SHARE MODE; COMMIT`] : [])
 		],
 		"\n"
 	)
@@ -1038,8 +966,6 @@ export type RaceFeature =
 	| `pair reason ${Extract<PutChoice, { readonly target: "deleteThenInsert" }>["reason"]}`
 	| `grizzle ${GrizzleAnswer["kind"]}`
 	| `transient ${TransientTag}`
-	| "direct committed"
-	| `direct ${DirectCode}`
 	| `planted ${PlantedRace}`
 	| "a step waited"
 	| "a deadlock broken"
@@ -1051,8 +977,7 @@ export type RaceFeature =
 
 /**
  * The features every case's planted races reach, so the suite fails when one stops reaching its shape: the noted ones
- * beyond them (direct SQLSTATEs, deadlocks, nature's branches, the other TransientFailure reasons, PCT) are counted
- * toward the residual risk.
+ * beyond them (deadlocks, nature's branches, the TransientFailure reasons, PCT) are counted toward the residual risk.
  */
 export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"put target deleteThenInsert",
@@ -1065,7 +990,6 @@ export const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"grizzle accepted",
 	"grizzle unchanged",
 	"grizzle refused",
-	"direct committed",
 	"a step waited",
 	"a write held between its strata",
 	"a repeat across strata refused",
@@ -1135,32 +1059,6 @@ const grizzleAnswer = (
 	}
 }
 
-/**
- * A direct transaction's answer from its recorded result: its statements' row counts once its COMMIT succeeded, or its
- * first failure's SQLSTATE at the move that failed.
- */
-const directAnswerOf = (run: Interleaving, session: string, statements: number): DirectAnswer => {
-	const result = run.results[session]
-	if (result === undefined) {
-		return { kind: "other", what: `${session} has no result` }
-	}
-	switch (result._tag) {
-		case "Committed":
-			return {
-				kind: "committed",
-				rowCounts: Arr.map(result.outcomes.slice(0, statements), (x) =>
-					x._tag === "Ok" ? x.rowCount : -1
-				)
-			}
-		case "RolledBack":
-			return { kind: "other", what: `${session} rolled back` }
-		case "Failed":
-			return result.failure._tag === "PgError"
-				? { kind: "failed", at: result.outcomes.length - 1, code: result.failure.fields.code }
-				: { kind: "other", what: `${session} failed: ${result.failure._tag}` }
-	}
-}
-
 const stateOf = (run: Interleaving): State => {
 	if (run.state._tag !== "Read") {
 		throw new Error("the race read no state")
@@ -1222,9 +1120,8 @@ export const runRace = (
 		const app2 = yield* o.rig.servedWriter("app2", openApp(o.rig), (db) =>
 			writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
 		)
-		const directs = yield* openActors(s, {
-			d1: { kind: "raw", as: o.rig.direct },
-			d2: { kind: "raw", as: o.rig.direct }
+		const actors = yield* openActors(s, {
+			[raceBlocker]: { kind: "raw", as: o.rig.installed.ambientOwner.credentials }
 		})
 		const writers = { app, app2 }
 		const raceRun = ({ race, schedule }: ScheduledRace) =>
@@ -1240,33 +1137,18 @@ export const runRace = (
 				/** Each grizzle write of the race, by session and step, and the ChangeSet its op is. */
 				const built = Rec.fromEntries(
 					Arr.flatMap(race.sessions, (session) =>
-						session.kind === "grizzle"
-							? Arr.map(session.ops, (op, i): readonly [string, ChangeSetValue] => [
-									`${session.actor}_${i}`,
-									changeSetOf(o, op)
-								])
-							: []
+						Arr.map(session.ops, (op, i): readonly [string, ChangeSetValue] => [
+							`${session.actor}_${i}`,
+							changeSetOf(o, op)
+						])
 					)
 				)
 				const served = yield* Effect.mapError(
 					servedChanges(o, "app", built),
-					(refused) => new RaceUnserved({ race: describeRace(race, sql), refused })
+					(refused) => new RaceUnserved({ race: describeRace(race), refused })
 				)
 				const txns: Array<Txn> = []
 				for (const session of race.sessions) {
-					if (session.kind === "direct") {
-						txns.push({
-							kind: "direct",
-							begin: beginReadCommittedAction,
-							session: session.actor,
-							steps: Arr.map(session.statements, (st) =>
-								interleaveStep(sql.statement(st), reaches([statementRelation(st)]))
-							),
-							end: "commit",
-							after: undefined
-						})
-						continue
-					}
 					const ctx = writers[session.actor].ctx
 					const steps: Array<OpStep> = []
 					for (const [i, op] of session.ops.entries()) {
@@ -1304,6 +1186,18 @@ export const runRace = (
 					}
 					txns.push({ kind: "grizzle", session: session.actor, steps, after: undefined })
 				}
+				if (race.blocker) {
+					txns.push({
+						kind: "direct",
+						begin: beginReadCommittedAction,
+						session: raceBlocker,
+						steps: [
+							interleaveStep(`LOCK TABLE ${o.names.table(Zed)} IN SHARE MODE`, reaches(["Zed"]))
+						],
+						end: "commit",
+						after: undefined
+					})
+				}
 				const strategy: Strategy = Option.match(schedule, {
 					onNone: () => every,
 					onSome: (drawn): Strategy => ({ kind: "pct", schedule: drawn, nature: c })
@@ -1311,23 +1205,9 @@ export const runRace = (
 				c.note(strategy.kind === "every" ? "every order" : "pct")
 				const reached: Array<RaceFeature> = []
 				const observedOf = (run: Interleaving): ReadonlyArray<Observed> =>
-					Arr.flatMap(race.sessions, (session): ReadonlyArray<Observed> => {
-						if (session.kind === "direct") {
-							/** Every session of a run that is not a stopped script makes its moves, so each has a range. */
-							const range = defined(run.ranges[session.actor], `${session.actor}'s range`)
-							return [
-								{
-									kind: "direct",
-									label: `${session.actor}'s transaction`,
-									session: session.actor,
-									statements: session.statements,
-									range,
-									answer: directAnswerOf(run, session.actor, session.statements.length)
-								}
-							]
-						}
-						return Arr.flatMap(session.ops, (op, i): ReadonlyArray<Observed> => {
-							/** Every operation of a grizzle session runs, and its outcome never fails, so each finished. */
+					Arr.flatMap(race.sessions, (session): ReadonlyArray<Observed> =>
+						Arr.flatMap(session.ops, (op, i): ReadonlyArray<Observed> => {
+							/** Every operation of a session runs, and its outcome never fails, so each finished. */
 							const move = Option.getOrThrowWith(
 								Arr.findFirst(run.moves, (m) => m.session === session.actor && m.step === i),
 								() => new Error(`${session.actor}'s write ${i + 1} made no move`)
@@ -1343,7 +1223,6 @@ export const runRace = (
 							}
 							return [
 								{
-									kind: "grizzle",
 									label: `${session.actor}'s write ${i + 1}`,
 									session: session.actor,
 									op,
@@ -1353,14 +1232,14 @@ export const runRace = (
 								}
 							]
 						})
-					})
+					)
 				const noteRun = (run: Interleaving, observed: ReadonlyArray<Observed>): void => {
 					appendAll(reached, runFeatures(race, run, observed))
 				}
 				yield* exploreInterleavings(
 					o.rig.env,
 					{
-						direct: { d1: directs.d1, d2: directs.d2 },
+						direct: actors,
 						grizzle: { app: app.actor, app2: app2.actor }
 					},
 					{
@@ -1378,7 +1257,7 @@ export const runRace = (
 								const observed = observedOf(run)
 								const problem = judgeRun(laws, race.initial, observed, stateOf(run))
 								if (problem !== undefined) {
-									return judgedProblem(describeRace(race, sql), problem)
+									return judgedProblem(describeRace(race), problem)
 								}
 								noteRun(run, observed)
 								return allowed
@@ -1430,27 +1309,13 @@ const runFeatures = (
 			Arr.some(
 				race.sessions,
 				(x) =>
-					x.actor === m.session &&
-					x.kind === "grizzle" &&
-					Arr.some(x.ops, (op, i) => i === m.step && op.strata.length > 1)
+					x.actor === m.session && Arr.some(x.ops, (op, i) => i === m.step && op.strata.length > 1)
 			)
 	)
-	const answers = Arr.flatMap(observed, (x): ReadonlyArray<RaceFeature> => {
-		if (x.kind === "direct") {
-			return x.answer.kind === "committed"
-				? ["direct committed"]
-				: x.answer.kind === "failed"
-					? Option.match(directCodeOf(x.answer.code), {
-							onNone: (): ReadonlyArray<RaceFeature> => [],
-							onSome: (code): ReadonlyArray<RaceFeature> => [`direct ${code}`]
-						})
-					: []
-		}
-		return [
-			`grizzle ${x.answer.kind}`,
-			...Arr.map(x.refused, (reason): RaceFeature => `transient ${reason}`)
-		]
-	})
+	const answers = Arr.flatMap(observed, (x): ReadonlyArray<RaceFeature> => [
+		`grizzle ${x.answer.kind}`,
+		...Arr.map(x.refused, (reason): RaceFeature => `transient ${reason}`)
+	])
 	return [
 		...(run.waits.length > 0 ? ["a step waited" as const] : []),
 		...(run.deadlocks.length > 0 ? ["a deadlock broken" as const] : []),
@@ -1847,7 +1712,6 @@ export const runInserters = (
 							}
 							const answer = defined(seen.get(actor), `${actor}'s answer`)
 							return {
-								kind: "grizzle",
 								label: `${actor}'s call`,
 								session: actor,
 								op: inserterOp(call),
@@ -2268,7 +2132,6 @@ export const runClaimers = (
 								throw new Error(`${actor}'s call did not finish in a run that ran every move`)
 							}
 							return {
-								kind: "grizzle",
 								label: `${actor}'s call`,
 								session: actor,
 								op: claimerOp(call),
@@ -2505,7 +2368,6 @@ export const runInserterAlone = (
 				initial,
 				[
 					{
-						kind: "grizzle",
 						label: "the call",
 						session: "ins1",
 						op,

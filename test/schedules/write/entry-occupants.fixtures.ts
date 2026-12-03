@@ -17,7 +17,7 @@ export const Seat = relation("Seat", { id: int4, team: int4, holder: Subject }, 
 export const Gate = relation("Gate", { n: int4 }, ["n"])
 
 /** The schema, with a unit at each seat's id, the role `holder`, which inserts its subject's seats and Gate, and its
- * two logins. */
+ * login `server`. */
 export const seats = (name: string) => {
 	const base = schema(name, [Seat, Gate], [unit("SeatAt", { id: int4 })])
 	const Session = context("Session", { sub: Subject })
@@ -31,12 +31,10 @@ export const seats = (name: string) => {
 		{ MySeat: mine, Gate },
 		{ insert: ["MySeat", "Gate"], contexts: [Session] }
 	)
-	const direct = role(base, "direct", { Seat, Gate })
 	const MySeat = holder.relations.MySeat
 	return {
 		schema: base,
 		holder,
-		direct,
 		server: login(base, "server", [holder], {
 			workload: [
 				workload(holder, {
@@ -60,8 +58,7 @@ export const seats = (name: string) => {
 					)
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

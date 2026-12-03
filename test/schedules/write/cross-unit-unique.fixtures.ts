@@ -15,8 +15,8 @@ export const Gate = relation("Gate", { n: int4 }, ["n"])
 
 /**
  * The schema, Account mutable inside the unit AccountAt at its id with its handle a key of its own, the role `writer`,
- * which writes Account and inserts Gate, and its two logins: `take`, an insertion of accounts, and `held`, an insertion
- * of accounts and then, in a later stratum, of a Gate row.
+ * which writes Account and inserts Gate, and its login `server`, serving `take`, an insertion of accounts, and `held`,
+ * an insertion of accounts and then, in a later stratum, of a Gate row.
  */
 export const accounts = (name: string) => {
 	const base = schema(
@@ -25,11 +25,9 @@ export const accounts = (name: string) => {
 		[unit("AccountAt", { id: int4 }), mutable(Account), key(on(Account, "handle"))]
 	)
 	const writer = role(base, "writer", { Account, Gate }, { write: ["Account"], insert: ["Gate"] })
-	const direct = role(base, "direct", { Account, Gate })
 	return {
 		schema: base,
 		writer,
-		direct,
 		server: login(base, "server", [writer], {
 			workload: [
 				workload(writer, {
@@ -40,8 +38,7 @@ export const accounts = (name: string) => {
 					)
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

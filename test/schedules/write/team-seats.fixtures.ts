@@ -40,7 +40,6 @@ const seats = (squad: boolean) => (name: string) => {
 		]
 	)
 	const writer = role(base, "writer", { Team, Seat, Gate }, { insert: ["Team", "Seat", "Gate"] })
-	const direct = role(base, "direct", { Team, Seat, Gate })
 	const mine = writer.relations
 	const counted = query(writer).rule((r) => {
 		const { id } = v(mine.Seat, "seat")
@@ -75,7 +74,6 @@ const seats = (squad: boolean) => (name: string) => {
 	return {
 		schema: base,
 		writer,
-		direct,
 		server: login(base, "server", [writer], {
 			workload: [
 				workload(writer, {
@@ -87,8 +85,7 @@ const seats = (squad: boolean) => (name: string) => {
 					heldTeam: ChangeSet.sequence(team, gate)
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 

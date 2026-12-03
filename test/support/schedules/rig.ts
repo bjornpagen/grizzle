@@ -4,7 +4,7 @@ import type { OpenError } from "#adapter/errors/execution.ts"
 import type { Db } from "#adapter/public/db.ts"
 import type { DbLayerOf, ServedLogin } from "#adapter/types/layer.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import type { AnyLogin, AnyRole, AnySchema } from "#compiler/public/schema.ts"
+import { type AnyLogin, type AnyRole, type AnySchema, login } from "#compiler/public/schema.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
 import {
 	type Generated,
@@ -20,7 +20,6 @@ import { type ExploreEnv, exploreEnv } from "#test/support/schedules/interleave.
 import { servedGenerated } from "#test/support/served-db.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { headFills, installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
-import type { SubstrateWorld } from "#test/support/substrate/session.ts"
 import {
 	Substrate,
 	type SubstrateCase,
@@ -28,13 +27,22 @@ import {
 } from "#test/support/substrate/substrate.ts"
 
 /**
- * A schedule's schema and its worlds: every role a grizzle writer opens is in the login `server`; `direct`, the role
- * direct SQL actors take on, is in the login `psql`, never `server`.
+ * A schedule's schema and the roles its actors take on, as it lists them: every actor a grizzle writer (ServedWorlds),
+ * or direct SQL actors beside them (DirectWorlds).
  */
-interface RigWorlds {
+type RigWorlds = ServedWorlds | DirectWorlds
+
+/** A schedule whose writers are grizzle writers alone: its schema, and the login `server` of the roles they open. */
+interface ServedWorlds {
 	readonly schema: AnySchema
 	readonly server: AnyLogin
-	readonly psql: AnyLogin
+}
+
+/**
+ * A schedule whose direct SQL actors write beside its grizzle writers: the role `direct` they take on, which the rig
+ * installs in a login of its own, `psql`, never `server` (`rigLogins`), and which they read as installed.world.
+ */
+interface DirectWorlds extends ServedWorlds {
 	readonly direct: AnyRole
 }
 
@@ -53,8 +61,6 @@ export interface Rig<W extends RigWorlds> {
 	readonly worlds: W
 	/** The login `server` as an application serves it: the roles a served writer opens are reached through it. */
 	readonly served: ServedLogin<W["server"]>
-	/** The role `direct` as a direct SQL actor takes it on (ActorSpec). */
-	readonly direct: SubstrateWorld
 	readonly env: ExploreEnv
 	/** Owner statements in one transaction. */
 	readonly owner: (
@@ -92,8 +98,9 @@ export interface Rig<W extends RigWorlds> {
  * role runs at the level its served workload certifies, and each table keeps its guard by those levels), and rebuilt
  * under the installed name, so the Dbs, their ChangeSets and their queries are typed by the schema and its roles
  * themselves. Each grizzle writer opens its role's Db through a DbLayer of its own over the login
- * `server`, exactly as an application does, and its grizzle actor is the backend that Db's call holds. Direct SQL
- * actors take on the role `direct` through a login of their own, so no direct session is ever mistaken for a writer's.
+ * `server`, exactly as an application does, and its grizzle actor is the backend that Db's call holds. A schedule's
+ * direct SQL actors take on the role it lists for them (DirectWorlds), in a login of its own (installed.world), so no
+ * direct session is ever mistaken for a writer's.
  * Seeds and constraint rebuilds name tables through the installation, so a caller runs them with `owner` after openRig
  * and before its writers open.
  *
@@ -112,10 +119,16 @@ export const openRig = <W extends RigWorlds>(
 		(generated) => rigOver(generated, build)
 	)
 
-/** A schedule's schema and the logins its installation carries: `server`, whose roles the writers open, and `psql`. */
+/**
+ * A schedule's schema and the logins its installation carries: `server`, whose roles the writers open, and, where the
+ * schedule lists direct actors (DirectWorlds), `psql`, of their role alone.
+ */
 const rigLogins = (declared: RigWorlds) => ({
 	schema: declared.schema,
-	logins: [declared.server, declared.psql]
+	logins:
+		"direct" in declared
+			? [declared.server, login(declared.schema, "psql", [declared.direct])]
+			: [declared.server]
 })
 
 /**
@@ -161,7 +174,6 @@ const rigOver = <W extends RigWorlds>(
 			installed,
 			worlds,
 			served: fixture.login,
-			direct: installed.world(worlds.direct),
 			env,
 			owner: (sql) => transaction(s.admin, sql),
 			replace: (sql) =>

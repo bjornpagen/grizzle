@@ -60,8 +60,8 @@ const statements = Object.freeze([
 /**
  * The schema under its installed name with its worlds: the full role `app` the grizzle writer opens, in the login
  * `server`, whose workload holds the empty ChangeSet a writer's first call applies, and the insert and the put of a
- * booking, each of the facts its call gives; and the full role `direct` the direct actors
- * take on, in the login `psql`.
+ * booking, each of the facts its call gives; and the full role `direct` the direct actors take on, which the rig
+ * installs in a login of its own (schedules/rig.ts DirectWorlds).
  */
 const renamed = (name: string) => {
 	const base = schema(name, Rec.values(relations), statements)
@@ -81,8 +81,7 @@ const renamed = (name: string) => {
 					putSeat: ChangeSet.empty(base).put(Seat, [])
 				})
 			]
-		}),
-		psql: login(base, "psql", [direct])
+		})
 	}
 }
 
@@ -339,9 +338,10 @@ export const runRaces = (
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
 			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
 		)
+		const directWorld = rig.installed.world(rig.worlds.direct)
 		const direct = yield* openActors(s, {
-			direct: { kind: "raw", as: rig.direct },
-			blocker: { kind: "raw", as: rig.direct }
+			direct: { kind: "raw", as: directWorld },
+			blocker: { kind: "raw", as: directWorld }
 		})
 		/** A direct writer's transaction of one statement. */
 		const directTxn = (
@@ -587,7 +587,9 @@ export const runSeatRaces = (
 			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
 			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
 		)
-		const direct = yield* openActors(s, { direct: { kind: "raw", as: rig.direct } })
+		const direct = yield* openActors(s, {
+			direct: { kind: "raw", as: rig.installed.world(rig.worlds.direct) }
+		})
 		const listed = Arr.map(["row", "col", "label"] as const, (f) => names.column(Seat, f))
 		const insert = (x: Seated) =>
 			`INSERT INTO ${seat} (${Arr.join(listed, ", ")}) VALUES (${x.row}, ${x.col}, ${x.label})`
