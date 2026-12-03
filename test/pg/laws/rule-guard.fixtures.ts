@@ -233,7 +233,9 @@ export type GuardFeature =
  * its rows looking up the written node's parent or child first, before any Value row, so the scans of Node the judge
  * adds to the transaction's (pg_stat_xact_user_tables, before and after it runs) say whether the probe ran: none where
  * the guard found no Value row at package 1, some where it found one. A value over its bound, written in the same transaction, is refused (23514): the guard reads
- * Value as it stands.
+ * Value as it stands. The case's transaction ends with the case (ROLLBACK), a refused one's aborted state with it, so
+ * the substrate's finalizers, which read `connection` after the case (substrate.ts trackedStatementsReset), find it
+ * outside any transaction.
  */
 export const runGuard = (
 	installed: Installed,
@@ -241,13 +243,16 @@ export const runGuard = (
 	learner: Learner,
 	c: Case<GuardFeature>
 ) =>
-	learner === "another package's, read past the unit"
-		? runCross(installed, connection, c)
-		: learner === "an unresolved part, no session" ||
-			  learner === "an unresolved part beside a session" ||
-			  learner === "another package's template withdrawn beside a session"
-			? runReady(installed, connection, learner, c)
-			: runWithin(installed, connection, learner, c)
+	Effect.ensuring(
+		learner === "another package's, read past the unit"
+			? runCross(installed, connection, c)
+			: learner === "an unresolved part, no session" ||
+				  learner === "an unresolved part beside a session" ||
+				  learner === "another package's template withdrawn beside a session"
+				? runReady(installed, connection, learner, c)
+				: runWithin(installed, connection, learner, c),
+		Effect.orDie(connection.query("ROLLBACK", []))
+	)
 
 /**
  * A case of Ready (`Item`, `Doc`, `Sess`): every row but the written one committed first (committedOn), then the
