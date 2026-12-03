@@ -1306,15 +1306,8 @@ export const servedWorkload = <S extends ParamSource>(
 						login.clock,
 						login.artifacts,
 						readCompiles,
-						(role, program, clock) =>
-							login.planned.takeCheck({
-								laws: login.artifacts.laws,
-								login: login.name,
-								role,
-								program,
-								clock,
-								read: "rows"
-							})
+						login.name,
+						login.planned
 					)
 				)
 			)

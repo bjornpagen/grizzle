@@ -5,12 +5,7 @@ import { CompileError, prose } from "#compiler/core/errors.ts"
 import { once } from "#compiler/core/lazy.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import {
-	type ClockBinding,
-	type ClockSource,
-	noClock,
-	transactionClock
-} from "#compiler/ir/clock.ts"
+import { type ClockSource, noClock, transactionClock } from "#compiler/ir/clock.ts"
 import {
 	compilePageOf,
 	type PageTemplate,
@@ -30,6 +25,7 @@ import {
 	changeRefusals,
 	type ServableRole
 } from "#compiler/program/workload/change.ts"
+import type { PlannedFrontends } from "#compiler/program/workload/planned.ts"
 import { programsOn } from "#compiler/program/workload/roles.ts"
 import type { ReadDesc, WorkloadProgram } from "#compiler/program/workload/value.ts"
 import { queryState } from "#compiler/query/build/state.ts"
@@ -349,24 +345,12 @@ export const readPlansOf = (read: CompiledRead): ReadonlyArray<ReadPlan<AccessIn
 export type RoleReads = ReadonlyMap<string, CompiledRead>
 
 /**
- * The check generate's workload plan made of a read program's rows on a role (program/compile.ts CheckedRead), taken by
- * the role's name, the program's and the clock binding the rows are read under (planned.ts PlannedFrontends takeCheck),
- * once: none where the plan made none.
- */
-export type ReadChecks = (
-	role: string,
-	program: string,
-	clock: ClockBinding
-) => CheckedRead | undefined
-
-/** No check planned: the reads of a login whose workloads no plan checked beside them. */
-export const noReadChecks: ReadChecks = () => undefined
-
-/**
  * Every read member of `workload` compiled on each of the roles `roles` that it runs on (programsOn), through the
  * role's reader over the login's artifacts `base` (ReadCompiles), once for every role that reads alike, its clocked
- * readings counting from `clock` (reads.ts compiledRead), its rows' check the one its plan made on the role, taken from
- * `checks`, by the role's name, in the roles' order: what the installation asks the indexes of a login's reads for
+ * readings counting from `clock` (reads.ts compiledRead), its rows' check the one generate's workload plan made on the
+ * role (program/compile.ts CheckedRead), taken from `planned` at `login`, the role's name, the program's and the clock
+ * binding the rows are read under (planned.ts PlannedFrontends takeCheck), once, none where the plan made none, in the
+ * roles' order: what the installation asks the indexes of a login's reads for
  * (servedWorkload), before any of them is projected, so the served file each is projected into later resolves every
  * read it makes, and what that served file projects. A read that does not compile on a role is that role's
  * ChangeRefused at the program. A read whose compile dies of a defect is kept at its role and program, and the reads go
@@ -379,7 +363,8 @@ export const loginReads = (
 	clock: ClockSource,
 	base: SchemaArtifacts,
 	compiles: ReadCompiles,
-	checks: ReadChecks
+	login: string,
+	planned: PlannedFrontends
 ): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> =>
 	defectsKept((log): Result.Result<ReadonlyMap<string, RoleReads>, ChangeRefused> => {
 		const out = new Map<string, RoleReads>()
@@ -399,7 +384,14 @@ export const loginReads = (
 						member,
 						compile,
 						clock,
-						checks(name, member.name, rowsRequest(member.desc, clock).clock)
+						planned.takeCheck({
+							laws: base.laws,
+							login,
+							role: name,
+							program: member.name,
+							clock: rowsRequest(member.desc, clock).clock,
+							read: "rows"
+						})
 					)
 				)
 				if (!read.ok) {

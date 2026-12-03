@@ -77,7 +77,6 @@ export { workloadState } from "#compiler/program/workload/value.ts"
 export {
 	type CompiledRead,
 	loginReads,
-	noReadChecks,
 	pageOf,
 	ReadCompiles,
 	type ReadTemplate,
