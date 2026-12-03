@@ -232,12 +232,12 @@ export const aLockKeyedByALookupIsHeldAtTheKeyItFindsUnderEveryLock = property.e
 								)
 							}
 							assert.equal(
-								waitedW === "waited",
+								waitedW !== "ended",
 								atAClerk(c.w),
 								"A waits for W exactly where W writes A's clerk's row"
 							)
 							assert.equal(
-								waitedB === "waited",
+								waitedB !== "ended",
 								moved && c.b,
 								"A waits for B exactly where W moves A's clerk to B's person"
 							)

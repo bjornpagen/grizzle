@@ -296,7 +296,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
-								const holding = together && atGate === "waited"
+								const holding = together && atGate !== "ended"
 								const second = holding
 									? judge(c.form, c.b, c.stored, madeByA)
 									: judge(c.form, c.b, afterA, [])
@@ -323,7 +323,7 @@ export const collidingAdditionsOfACertifiedREADCOMMITTEDRoleAnswerAsTheSerialOrd
 										triedB.tries === second.tries
 											? undefined
 											: `B ran ${triedB.tries} times, where the model has it answer on its ${second.tries === 1 ? "first try" : "second, after an unseen occupant"}`,
-										holding && (observed === "waited") !== second.waits
+										holding && (observed !== "ended") !== second.waits
 											? `B ${second.waits ? "ended without waiting for A, where it meets a row A holds" : "waited for A, where it meets none of A's rows"}`
 											: undefined
 									],

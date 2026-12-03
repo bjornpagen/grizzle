@@ -176,7 +176,7 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
-								const holding = together && atGate === "waited"
+								const holding = together && atGate !== "ended"
 								const fiberB = yield* Effect.forkChild(stamp(c.b), { startImmediately: true })
 								const observed = holding
 									? yield* waitedOrEnded(s.admin, fiberB, b.actor.backend, a.actor.backend)
@@ -215,7 +215,7 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 											: undefined,
 										accepted("A", c.a, answeredA),
 										accepted("B", c.b, answeredB),
-										holding && (observed === "waited") !== shares(c)
+										holding && (observed !== "ended") !== shares(c)
 											? `B ${shares(c) ? "ended without waiting for A, where they share a child" : "waited for A, where they share no child"}`
 											: undefined,
 										...Arr.map([1, 2] as const, (child) =>
@@ -251,7 +251,7 @@ export const twoWritersStampingOneClockStampEachChildsInstantsInTheOrderItsCalls
 										)
 									}
 								}
-								if (holding && observed === "waited") {
+								if (holding && observed !== "ended") {
 									k.note("B waited for A at a child")
 								}
 								for (const rows of [c.a, c.b]) {

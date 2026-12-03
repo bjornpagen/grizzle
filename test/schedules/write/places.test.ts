@@ -200,7 +200,7 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 										)
 									: "ended"
 								const ranA = atGate === "ended" ? yield* Fiber.join(fiberA) : undefined
-								const holding = together && atGate === "waited"
+								const holding = together && atGate !== "ended"
 								const fiberB = yield* Effect.forkChild(stamp(c.b), { startImmediately: true })
 								const observed = holding
 									? yield* waitedOrEnded(s.admin, fiberB, b.actor.backend, a.actor.backend)
@@ -240,7 +240,7 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 											: undefined,
 										accepted("A", c.a, answeredA),
 										accepted("B", c.b, answeredB),
-										holding && (observed === "waited") !== meets(c)
+										holding && (observed !== "ended") !== meets(c)
 											? `B ${meets(c) ? "ended without waiting for A, where they stamp one item" : "waited for A, where they stamp no item alike"}`
 											: undefined,
 										...Arr.map([1, 2] as const, (item) =>
@@ -283,7 +283,7 @@ export const twoWritersStampingOneGroupsPlaceStampItsPlacesGaplessFromItsHeadInT
 										)
 									}
 								}
-								if (holding && observed === "waited") {
+								if (holding && observed !== "ended") {
 									k.note("B waited for A at a group")
 								}
 								for (const items of [c.a, c.b]) {

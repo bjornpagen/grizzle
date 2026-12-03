@@ -8,7 +8,10 @@
  * insert's ON CONFLICT DO SELECT meets the entry's own rows. At READ COMMITTED a row committed past the precheck's
  * statement snapshot would reach the arbiter, where PostgreSQL 19 judges an outside row by the role's SELECT policy
  * before any WHERE and raises 42501 (nodeModifyTable.c ExecOnConflictSelect); the borrow orders the call after every
- * commit at its id, so its precheck's snapshot holds that row and no such row reaches the arbiter. The call's ids are an
+ * commit at its id, so its precheck's snapshot holds that row and no such row reaches the arbiter. The call waits for
+ * that commit at its borrow, an advisory lock, never at the committing call's transaction, as an INSERT waits at the
+ * arbiter for an occupant's writer: there its precheck's snapshot would miss an outside row, whose 42501 only the
+ * adapter's diagnosis flight answers as the key's law (adapter/apply/run.ts hiddenOccupant). The call's ids are an
  * input's field its statements read through a carrier (write/carriers/carriers.ts), which binds the borrow at them
  * (program/isolation/extract.ts Statement `settings`).
  *
@@ -23,7 +26,8 @@
  * at another. Exhausted.
  *
  * Properties, per case:
- * - A waits for W exactly where it requests W's id, and never where it requests another.
+ * - A waits for W exactly where it requests W's id, at its id's borrow, an advisory lock, never at W's transaction,
+ *   and never where it requests another.
  * - A answers on its first call.
  * - A answers the serial order W, then A: at W's id, carl's seat refuses the call on Seat's key law, the witness A's
  *   submitted id; ann's own seat met as an exact repeat is unchanged, read back whole as met; ann's own seat at another
@@ -163,9 +167,9 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 							const final = yield* state
 							assert.ok(Result.isSuccess(ranW), `W commits its seat: ${Formatter.format(ranW)}`)
 							assert.equal(
-								waited === "waited",
-								c.sameId,
-								"A waits for W exactly where it requests W's id"
+								waited === "ended" ? waited : waited.locktype,
+								c.sameId ? "advisory" : "ended",
+								"A waits for W at its id's borrow exactly where it requests W's id, never at W's transaction"
 							)
 							const wRow = `${wId},${wTeam},${wSub}`
 							const aRow = `${request.id},${request.team},u_ann`
@@ -225,7 +229,7 @@ export const aQueryEntrysInsertionRacingACommitAtItsKeyWaitsAtItsKeysBorrowAndAn
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: '\t\t\t\ttake(unitKey(place).lock, "exclusive", site)\n',
 				replacement: '\t\t\t\ttake(unitKey(place).lock, "shared", site)\n',
-				why: "A write borrows its unit's key shared: A no longer waits for W at the borrow, its precheck's snapshot misses W's seat, and the arbiter meets it, where an outside seat is judged by the SELECT policy (42501)."
+				why: "A write borrows its unit's key shared: A no longer waits for W at the borrow, and A waits at W's transaction, at the arbiter, its precheck's snapshot missing W's seat, where an outside seat is judged by the SELECT policy (42501)."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",

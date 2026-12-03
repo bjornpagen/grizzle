@@ -183,7 +183,7 @@ export const aCountOfAGroupAtAForeignKeyAndAWriteOfItsRowsSerializeAtTheReferenc
 								`W answers: ${Formatter.format(ranW.success)}`
 							)
 							assert.equal(
-								waited === "waited",
+								waited !== "ended",
 								c.sameTeam,
 								"A waits for W exactly where it counts W's team"
 							)

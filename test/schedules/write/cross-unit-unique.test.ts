@@ -147,7 +147,7 @@ export const twoCallsInTwoUnitsAtOneValueOfAKeyAcrossUnitsTheLaterWaitsAtItsInde
 							const final = yield* state
 							assert.ok(Result.isSuccess(ranW), `W commits its account: ${Formatter.format(ranW)}`)
 							assert.equal(
-								waited === "waited",
+								waited !== "ended",
 								c.sameId || c.sameHandle,
 								"A waits for W exactly where it requests W's id or W's handle"
 							)
