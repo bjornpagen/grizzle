@@ -41,7 +41,8 @@ import { generatedTemplate } from "#test/support/install-migrate.ts"
  * end as the sitting's next moment after it. Grade(number) and Enrolled(class, child) are no member: neither leads its
  * key with the child. ClerkAccount signs a Clerk user in as a child, in the Account unit of its Clerk user; CoachOf
  * grants a coach children, in the Coaching unit of its coach: a write whose scope reads them reads them at the session's
- * user, which it borrows there.
+ * user, which it borrows there. Enrolled lists a class's children, in the Roster unit of its class: a write over a
+ * class's enrolled children reads them at the class, which it borrows there.
  *
  * Two roles of one login hold every relation whole, and Firsts, each presentation at its first mark (k = 0), a writable
  * query entry over Presented, and declare one scope each: `student`, the children the session's Clerk user signs in as
@@ -143,6 +144,7 @@ export const claimsAt = (name: string) => {
 			unit("Learner", { child: Child }),
 			unit("Account", { clerk: Name }),
 			unit("Coaching", { coach: Name }),
+			unit("Roster", { class: Name }),
 			numberKey,
 			contained(on(SittingEvent, "child", "number"), on(Assignment, "child", "number")),
 			contained(on(Invalidation, "child", "number"), on(Assignment, "child", "number")),
