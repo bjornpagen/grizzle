@@ -174,7 +174,7 @@ export interface FillSpec {
 const unitLayouts: Arr.NonEmptyReadonlyArray<UnitLayout> = ["world", "owners"]
 
 /** A specification's unit layout: the one it names, else the world's. */
-const layoutOf = (spec: FillSpec): UnitLayout => spec.units ?? "world"
+export const layoutOf = (spec: FillSpec): UnitLayout => spec.units ?? "world"
 
 /** `spec`'s layout as a specification states it, none where it names none: what a specification built beside it keeps. */
 const unitsOf = (spec: FillSpec): { readonly units?: UnitLayout } =>

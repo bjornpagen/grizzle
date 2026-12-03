@@ -3133,15 +3133,23 @@ const compile = (
 		const ridersOf = (member: StoredRelationName): ReadonlyArray<StoredRelationName> =>
 			[...starts].flatMap(([rider, x]) => (x.edit === member ? [rider] : []))
 		/** The members an additions statement's refills rewrite (FamilyAdditions `riders`): its edit's riders, and, where the
-		 * stratum puts `member`, every member relation of a counted family it owns, whose copies of a moved row's counts and
-		 * ends follow the row as the additions insert it again, which no cascade does: a recount of the row by another
-		 * statement of the stratum, which may run while the row is absent, reaches them only there. */
+		 * stratum puts `member`, the member relation of every counted family it owns whose members copy its columns, a
+		 * column the family draws on them that copies one along its owner axis (ir/fill.ts familyDrawn), whose copies of a
+		 * moved row's counts and ends follow the row as the additions insert it again, which no cascade does: a recount of
+		 * the row by another statement of the stratum, which may run while the row is absent, reaches them only there. A
+		 * member that copies nothing of it has nothing there to follow. */
 		const appendRidersOf = (member: StoredRelationName): ReadonlyArray<StoredRelationName> => [
 			...new Set([
 				...ridersOf(member),
 				...(by(["put"]).includes(member)
 					? families.flatMap((f) =>
-							f.owner.name === member && !isSequence(f) ? [f.member.name] : []
+							f.owner.name === member &&
+							!isSequence(f) &&
+							familyDrawn(laws.theory.fill, f.member.name, f).some(
+								(c) => c.rule.kind === "ownerCopy"
+							)
+								? [f.member.name]
+								: []
 						)
 					: [])
 			])

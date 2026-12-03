@@ -79,7 +79,10 @@ export interface PlainOp {
 	readonly at: Placed
 }
 
-/** A pure set's insert of every `v` family relation `relation` holds, from a query over the state its stratum reads. */
+/**
+ * A pure set's insert of every `v` family relation `relation` holds in the call's world, a parameter of the call, from a
+ * query over the state its stratum reads: a relation whose rows sit in the one unit over the world (case.ts queryRead).
+ */
 export interface QueryInsert {
 	readonly relation: number
 	readonly plain: number
@@ -128,8 +131,9 @@ export type Step =
 /**
  * How a delete of everything states its rows, each relation holding a stored row named (deletedAll): `rows`, each such
  * relation's stored rows, a family's members' among them, as arrays; `selection`, each such relation no ordered or
- * counted family has as a member, every row of it by an empty field-equality selection (ChangeSet.deleteWhere), whose
- * whole delete removes every row nested under it through every family, as pantry's replace deletes a package's rows.
+ * counted family has as a member, every row of it by a field-equality selection of the call's world, a parameter of the
+ * call (ChangeSet.deleteWhere), whose whole delete removes every row nested under it through every family, as pantry's
+ * replace deletes a package's rows.
  */
 export type DeleteAllForm = "rows" | "selection"
 

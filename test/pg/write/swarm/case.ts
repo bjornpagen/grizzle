@@ -29,7 +29,9 @@ import {
 	followUpGen,
 	followUpRows,
 	type InstanceRow,
-	keyedById
+	keyedById,
+	layoutOf,
+	relationAt
 } from "#test/support/families/fill.ts"
 import {
 	familyOf,
@@ -50,6 +52,21 @@ const pick =
 	<A>(xs: Arr.NonEmptyReadonlyArray<A>): Gen<A> =>
 	(source) =>
 		defined(xs[source.draw(int(0, xs.length - 1))], "a drawn element")
+
+/**
+ * The relations a query's insert reads (QueryInsert): each whose rows sit in the one unit over the world (fill.ts
+ * UnitLayout), a mutable relation laid out over the world, which a read at the call's world reaches inside the unit the
+ * call borrows. A world's rows of a relation laid out over owners sit in a unit for each owner, and an immutable
+ * relation's in none, so a read of them at the world, which another call's insert can change, is refused when it
+ * compiles, as no application reads its rows.
+ */
+const queryRead = (fill: FillSpec): ReadonlyArray<number> =>
+	layoutOf(fill) === "world"
+		? Arr.filter(
+				Arr.map(fill.relations, (_, r) => r),
+				(r) => relationAt(fill, r).mutable
+			)
+		: []
 
 const membership = (row: InstanceRow, f: number) =>
 	Option.getOrUndefined(Arr.findFirst(row.memberOf, (m) => m.family === f))
@@ -431,10 +448,13 @@ export const stepsGen =
 						plainOpsGen(spec, state.plain, after, next, placedBy(breaks), breaks)
 					)
 					const sets = Arr.flatMap(spec.plains, (p, j) => (p.kind === "set" ? [j] : []))
+					const readable = queryRead(spec.fill)
 					const query: QueryInsert | undefined =
-						Arr.isReadonlyArrayNonEmpty(sets) && kept("query insert")
+						Arr.isReadonlyArrayNonEmpty(sets) &&
+						Arr.isReadonlyArrayNonEmpty(readable) &&
+						kept("query insert")
 							? {
-									relation: source.draw(int(0, spec.fill.relations.length - 1)),
+									relation: source.draw(pick(readable)),
 									plain: source.draw(pick(sets)),
 									at: placedBy(breaks)(false)
 								}

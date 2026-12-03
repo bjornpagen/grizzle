@@ -11,8 +11,8 @@
  */
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Option, Record as Rec } from "effect"
-import type { ParamMap } from "#compiler/plan/common.ts"
-import { query, v } from "#compiler/public/query.ts"
+import type { ParamMap, ParamValue } from "#compiler/plan/common.ts"
+import { param, query, v } from "#compiler/public/query.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import type { HeadShape } from "#compiler/types/query/terms.ts"
 import {
@@ -45,6 +45,7 @@ import {
 	worldName,
 	writtenRows
 } from "#test/support/families/fill.ts"
+import { Id } from "#test/support/ids.ts"
 import {
 	type BuiltRelation,
 	type BuiltSwarm,
@@ -115,11 +116,15 @@ interface Member {
 		| {
 				readonly kind: "query"
 				readonly query: MemberInput
+				/** The call's parameters the query reads, by name. */
+				readonly params: ParamMap
 		  }
 		| {
 				/** A field-equality deletion's selection (ChangeSet.deleteWhere), a delete's alone. */
 				readonly kind: "selection"
 				readonly fields: Readonly<Record<string, unknown>>
+				/** The call's parameters the selection equates its fields to, by name. */
+				readonly params: ParamMap
 		  }
 }
 
@@ -249,24 +254,31 @@ const ownerAppends = (
 }
 
 /**
- * Strata of members as one served ChangeSet over `value`, the strata in sequence, with its call's facts and parameters
- * beside `params`. The first member of an op and relation is its array member, its facts the call's under that op and
- * relation. Every further one is a query member over a relation parameter of its own, `rows<k>` in order, whose rows
- * the call gives as that parameter, each of the relation's fields its facts state: so a relation written from several
- * sources in one stratum, or in several strata, is written as an application writes it, a served call supplying one
- * array per op and relation. A further member of an op and relation `joined` names adds its facts to that op and
- * relation's array member, which holds them as its stratum's union does: every family write sits in the middle
- * stratum, so the array member is always in the further member's own.
+ * Strata of members as one served ChangeSet over `value`, the strata in sequence, with its call's facts and parameters,
+ * those its query and selection members read among them. The first member of an op and relation is its array member,
+ * its facts the call's under that op and relation. Every further one is a query member over a relation parameter of its
+ * own, `rows<k>` in order, whose rows the call gives as that parameter, each of the relation's fields its facts state:
+ * so a relation written from several sources in one stratum, or in several strata, is written as an application writes
+ * it, a served call supplying one array per op and relation. A further member of an op and relation `joined` names adds
+ * its facts to that op and relation's array member, which holds them as its stratum's union does: every family write
+ * sits in the middle stratum, so the array member is always in the further member's own.
  */
 const servedOf = (
 	spec: SwarmSpec,
 	value: ReturnType<BuiltSwarm["rename"]>,
 	strata: ReadonlyArray<ReadonlyArray<Member>>,
-	params: ParamMap,
 	joined: (m: Member, stratum: ReadonlyArray<Member>) => boolean
 ): Served => {
 	const arrays = new Map<Member["op"], Map<string, Array<Fact>>>()
 	const given: Array<readonly [string, ReadonlyArray<Fact>]> = []
+	/** The parameters the query and selection members read (`Member`). */
+	const memberParams: Array<readonly [string, ParamValue]> = []
+	/** Adds a query's or a selection's parameters to the call's (`memberParams`). */
+	const readParams = (params: ParamMap): void => {
+		for (const entry of Rec.toEntries(params)) {
+			memberParams.push(entry)
+		}
+	}
 	const appends: Array<OwnerAppend> = []
 	const queryPuts = new Set<string>()
 	/**
@@ -282,6 +294,7 @@ const servedOf = (
 			if (m.op === "put") {
 				queryPuts.add(m.relation.name)
 			}
+			readParams(rows.params)
 			return [rows.query]
 		}
 		const facts = rows.facts
@@ -328,18 +341,20 @@ const servedOf = (
 	const stratumOf = (members: ReadonlyArray<Member>): ChangeSetValue =>
 		Arr.reduce(members, ChangeSet.empty(value), (cs, m) => {
 			const rows = m.rows
-			return rows.kind === "selection"
-				? cs.deleteWhere({ [m.relation.name]: rows.fields })
-				: Arr.reduce(sourceOf(m, rows, members), cs, (out, source) => {
-						switch (m.op) {
-							case "insert":
-								return out.insert(m.relation, source)
-							case "put":
-								return out.put(m.relation, source)
-							case "delete":
-								return out.delete(m.relation, source)
-						}
-					})
+			if (rows.kind === "selection") {
+				readParams(rows.params)
+				return cs.deleteWhere({ [m.relation.name]: rows.fields })
+			}
+			return Arr.reduce(sourceOf(m, rows, members), cs, (out, source) => {
+				switch (m.op) {
+					case "insert":
+						return out.insert(m.relation, source)
+					case "put":
+						return out.put(m.relation, source)
+					case "delete":
+						return out.delete(m.relation, source)
+				}
+			})
 		})
 	const [first, ...rest] = Arr.map(strata, stratumOf)
 	const changes = Arr.reduce(rest, first ?? ChangeSet.empty(value), (a, b) =>
@@ -354,7 +369,13 @@ const servedOf = (
 			]
 		)
 	)
-	return { changes, facts, params: { ...params, ...Rec.fromEntries(given) }, appends, queryPuts }
+	return {
+		changes,
+		facts,
+		params: Rec.fromEntries([...memberParams, ...given]),
+		appends,
+		queryPuts
+	}
 }
 
 /**
@@ -390,6 +411,8 @@ export const changeSetOf = (
 		Arr.flatMap(ops, (o) => spread(relationOf(plainName(o.row.plain)), o.op, [plainFact(o.row)]))
 	const plainAt = (at: Placed): ReadonlyArray<Member> =>
 		step.kind === "delete all" ? [] : plainMembers(Arr.filter(step.plain, (o) => o.at === at))
+	/** The query's insert placed at `at`: every `v` its relation holds in the world the call gives as a parameter, as an
+	 * application reads its unit's rows at the unit's key. */
 	const queryAt = (at: Placed): ReadonlyArray<Member> => {
 		const q = step.kind === "follow" ? step.query : undefined
 		if (q?.at !== at) {
@@ -404,125 +427,123 @@ export const changeSetOf = (
 					kind: "query",
 					query: query(value).rule((r) => {
 						const row = v(read, "row")
-						const world = defined(row[worldName], "the world of the relation a query reads")
+						const world = r.param(worldName, Id)
 						const x = defined(row["v"], "the v of the relation a query reads")
-						const bound: Readonly<Record<string, typeof x>> = { [worldName]: world, v: x }
+						const bound: Readonly<Record<string, typeof x | typeof world>> = {
+							[worldName]: world,
+							v: x
+						}
 						const head: HeadShape = { [worldName]: world, x }
 						return r.match(read, bound).find(head)
-					})
+					}),
+					params: Rec.fromEntries([worldEntry])
 				}
 			}
 		]
 	}
-	const family = ((): {
-		readonly members: ReadonlyArray<Member>
-		readonly params: ParamMap
-	} => {
+	const family = ((): ReadonlyArray<Member> => {
 		switch (step.kind) {
 			case "insert": {
 				const rows = orphaned(spec, step)
 				const facts = topFacts(spec, rows)
-				return {
-					members: Arr.flatMap(insertedRelations(spec.fill), (r): ReadonlyArray<Member> => {
-						const list = facts.get(r) ?? []
-						const relation = relationOf(relationName(r))
-						const conflicting = Arr.flatMap(list, (f) =>
-							step.conflict !== undefined && f["id"] === uuidOfRow(step.conflict)
-								? [{ ...f, v: (typeof f["v"] === "bigint" ? f["v"] : 0n) + 1n }]
-								: []
-						)
-						return Arr.isReadonlyArrayNonEmpty(list)
-							? spread(relation, "insert", [...list, ...conflicting])
-							: [{ relation, op: "insert", rows: factsOf([]) }]
-					}),
-					params: {}
-				}
+				return Arr.flatMap(insertedRelations(spec.fill), (r): ReadonlyArray<Member> => {
+					const list = facts.get(r) ?? []
+					const relation = relationOf(relationName(r))
+					const conflicting = Arr.flatMap(list, (f) =>
+						step.conflict !== undefined && f["id"] === uuidOfRow(step.conflict)
+							? [{ ...f, v: (typeof f["v"] === "bigint" ? f["v"] : 0n) + 1n }]
+							: []
+					)
+					return Arr.isReadonlyArrayNonEmpty(list)
+						? spread(relation, "insert", [...list, ...conflicting])
+						: [{ relation, op: "insert", rows: factsOf([]) }]
+				})
 			}
 			case "follow":
-				return {
-					members: Option.match(Option.fromUndefinedOr(step.followUp), {
-						onNone: (): ReadonlyArray<Member> => [],
-						onSome: (followUp) => {
-							const after = followUpRows(state.rows, followUp)
-							return Arr.flatMap(followUpMembers(spec.fill, state.rows, followUp), (m) =>
-								spread(
-									relationOf(relationName(m.relation)),
-									m.op,
-									Arr.map(m.facts, (f) => ({
-										...f,
-										...swarmFacts(spec, after, m.relation, idOfUuid(f["id"]))
-									}))
-								)
+				return Option.match(Option.fromUndefinedOr(step.followUp), {
+					onNone: (): ReadonlyArray<Member> => [],
+					onSome: (followUp) => {
+						const after = followUpRows(state.rows, followUp)
+						return Arr.flatMap(followUpMembers(spec.fill, state.rows, followUp), (m) =>
+							spread(
+								relationOf(relationName(m.relation)),
+								m.op,
+								Arr.map(m.facts, (f) => ({
+									...f,
+									...swarmFacts(spec, after, m.relation, idOfUuid(f["id"]))
+								}))
 							)
+						)
+					}
+				})
+			case "query put":
+				return [
+					{
+						relation: relationOf(relationName(step.relation)),
+						op: "put",
+						rows: {
+							kind: "query",
+							query: query(value).rule((r) => {
+								const rows = r.relation("rows", callerFields(spec, step.relation))
+								const row = v(rows, "row")
+								return r.match(rows, row).find(row)
+							}),
+							params: {
+								rows: Arr.map(step.rows, (p) => ({
+									...Rec.fromEntries([worldEntry]),
+									id: uuidOfRow(p.id),
+									v: p.v,
+									...swarmFacts(spec, state.rows, step.relation, p.id)
+								}))
+							}
+						}
+					}
+				]
+			case "delete all":
+				return [
+					...Arr.map(deletedAll(spec, state, step.by), (r): Member => {
+						const relation = relationOf(relationName(r))
+						switch (step.by) {
+							case "rows":
+								return {
+									relation,
+									op: "delete",
+									rows: factsOf(
+										Arr.map(
+											Arr.filter(state.rows, (x) => x.relation === r),
+											(x) => callerFact(spec, state.rows, x)
+										)
+									)
+								}
+							case "selection":
+								return {
+									relation,
+									op: "delete",
+									rows: {
+										kind: "selection",
+										fields: { [worldName]: param(worldName, Id) },
+										params: Rec.fromEntries([worldEntry])
+									}
+								}
 						}
 					}),
-					params: {}
-				}
-			case "query put":
-				return {
-					members: [
-						{
-							relation: relationOf(relationName(step.relation)),
-							op: "put",
-							rows: {
-								kind: "query",
-								query: query(value).rule((r) => {
-									const rows = r.relation("rows", callerFields(spec, step.relation))
-									const row = v(rows, "row")
-									return r.match(rows, row).find(row)
-								})
-							}
-						}
-					],
-					params: {
-						rows: Arr.map(step.rows, (p) => ({
-							...Rec.fromEntries([worldEntry]),
-							id: uuidOfRow(p.id),
-							v: p.v,
-							...swarmFacts(spec, state.rows, step.relation, p.id)
-						}))
-					}
-				}
-			case "delete all":
-				return {
-					members: [
-						...Arr.map(deletedAll(spec, state, step.by), (r): Member => {
-							const relation = relationOf(relationName(r))
-							switch (step.by) {
-								case "rows":
-									return {
-										relation,
-										op: "delete",
-										rows: factsOf(
-											Arr.map(
-												Arr.filter(state.rows, (x) => x.relation === r),
-												(x) => callerFact(spec, state.rows, x)
-											)
-										)
-									}
-								case "selection":
-									return { relation, op: "delete", rows: { kind: "selection", fields: {} } }
-							}
-						}),
-						...plainMembers(
-							Arr.map(state.plain, (row): PlainOp => ({ op: "delete", row, at: "with" }))
-						)
-					],
-					params: {}
-				}
+					...plainMembers(
+						Arr.map(state.plain, (row): PlainOp => ({ op: "delete", row, at: "with" }))
+					)
+				]
 		}
 	})()
 	const strata = Arr.filter(
 		[
 			[...plainAt("before"), ...queryAt("before")],
-			[...family.members, ...plainAt("with"), ...queryAt("with")],
+			[...family, ...plainAt("with"), ...queryAt("with")],
 			[...plainAt("after"), ...queryAt("after")]
 		],
 		Arr.isReadonlyArrayNonEmpty
 	)
 	const joined = (m: Member, stratum: ReadonlyArray<Member>): boolean =>
 		familyOnly(spec, m) || Arr.isReadonlyArrayNonEmpty(ownerAppends(spec, m, stratum))
-	const served = servedOf(spec, value, strata, family.params, joined)
+	const served = servedOf(spec, value, strata, joined)
 	const writes = Arr.dedupeWith(served.appends, (a, b) => a.op === b.op && a.owner === b.owner)
 	return {
 		changes: served.changes,
@@ -541,7 +562,6 @@ export const changeSetOf = (
 								spec,
 								value,
 								strata,
-								family.params,
 								(m, stratum) =>
 									!(m.op === write.op && m.relation.name === write.owner) && joined(m, stratum)
 							).changes,

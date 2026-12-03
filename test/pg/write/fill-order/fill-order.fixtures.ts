@@ -847,6 +847,42 @@ const replacedRecountedOwnerCounted: ClusterCase = {
 }
 
 /**
+ * A put of an owner whose counted members copy nothing of it: R1, a counted member of R0, owns the counted family of R2,
+ * which is immutable and copies none of R1's columns, and a follow-up puts R1's row 2. Reduced by hand from the fill
+ * order's case 76 at grizzle af095ed4, where the put's additions took the member of every counted family R1 owns as a
+ * rider whose copies follow the put row, R2 among them, and so wrote R2's family columns in place: the follow-up was
+ * refused as OutsideRole, role app holding no UPDATE on R2, whose rows the put leaves as they are.
+ */
+const putOwnerOfUncopyingMembers: ClusterCase = {
+	spec: {
+		relations: [
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: true },
+			{ generated: noGeneration, mutable: false }
+		],
+		families: [
+			{ kind: "counted", owner: 0, member: 1, fold: "none" },
+			{ kind: "counted", owner: 1, member: 2, fold: "none" }
+		],
+		copies: [],
+		steps: []
+	},
+	rows: [
+		{ relation: 0, id: 1, v: 0n, memberOf: [] },
+		{ relation: 1, id: 2, v: 0n, memberOf: [{ family: 0, owner: 1, slot: 0 }] }
+	],
+	followUp: Option.some({
+		owner: 1,
+		row: 2,
+		put: Option.some(-1n),
+		inserted: [],
+		removed: Option.none(),
+		appended: Option.none(),
+		moved: Option.none()
+	})
+}
+
+/**
  * A case whose specification's generated fields read fields grizzle draws or accumulates on their own row, admitted by
  * the reference by construction (fill.ts `generationDrawn`), with an instance and a written follow-up or none.
  */
@@ -1288,5 +1324,6 @@ export const recordedFirstInserts: Arr.NonEmptyReadonlyArray<ClusterCase> = [
 	ownerPutBesideReplacedCountedMember,
 	replacedRecountedOwner,
 	movedRecountedOwner,
-	replacedRecountedOwnerCounted
+	replacedRecountedOwnerCounted,
+	putOwnerOfUncopyingMembers
 ]

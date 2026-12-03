@@ -217,6 +217,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					reason:
 						"the move and delete of -:a, the deleted member's re-placed successor copying its owner's count the move changes",
 					since: "2026-12-02"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirstInsertStoresTheReferenceWritersRows:-:d"
+					),
+					reason:
+						"the fill order's case 76 at af095ed4, reduced: a put of an owner whose immutable counted members copy nothing of it, once refused as OutsideRole for an update of them in place",
+					since: "2026-12-03"
 				}
 			],
 			kills: [
@@ -240,6 +248,13 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					replacement:
 						"\t\t\t\t\t\t\t\t? firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)])",
 					why: "A key field of the member rows an edit and a refill both reach is read as the first of the way's value and the stored row's, a value that binds no stored row's field: the recounts of the families over the rows it holds then bind no world, and the follow-up of -:9, an owner's put beside a delete of its ordered member, is BorrowRefused (statement 2, R0 and R1, world unbound)."
+				},
+				{
+					file: "packages/engine/src/write/frontend/compile.ts",
+					original:
+						'\t\t\t\t\t\t\t!isSequence(f) &&\n\t\t\t\t\t\t\tfamilyDrawn(laws.theory.fill, f.member.name, f).some(\n\t\t\t\t\t\t\t\t(c) => c.rule.kind === "ownerCopy"\n\t\t\t\t\t\t\t)\n',
+					replacement: "\t\t\t\t\t\t\t!isSequence(f)\n",
+					why: "A put's additions take the member of every counted family the put relation owns as a rider whose copies follow the put row, whether or not it copies anything of the row, and write its family columns in place: the follow-up of the kept `:-:d`, a put of R1, whose immutable counted members R2 copy nothing of it, is refused as OutsideRole, role app holding no UPDATE on R2, which the program updates."
 				}
 			]
 		}

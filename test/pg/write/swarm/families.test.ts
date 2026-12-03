@@ -384,7 +384,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:h"
 				),
 				reason:
-					"found: a counted family's sum fold stepping its member's copy along an ordered family's owner axis, once refused as unfillable where the reference admits it, written and refilled after the ordered owner's put",
+					"found: a counted family's sum fold stepping its member's copy along an ordered family's owner axis, once refused as unfillable where the reference admits it, written and refilled after the ordered owner's put; then, at af095ed4, refused when it compiles as BorrowRefused (statement 2, R2, world unbound), R0's statement drawing the ordered family again from an arm of no rows, R0's updated rows holding none of its inputs, and recounting R2 from it",
 				since: "2026-11-19"
 			},
 			{
@@ -514,6 +514,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					'\t\t\t\t\t(words[0] === "SET" && words[1] === "CONSTRAINTS" && words.at(-1) === "IMMEDIATE")\n',
 				replacement: "\t\t\t\t\tfalse\n",
 				why: "The judge reads a refusal at the SET CONSTRAINTS IMMEDIATE before a write's COMMIT, where PostgreSQL runs the deferred checks of the keys the write's rows touch (adapter/wire/batch.ts Immediate), as its own statement's, where it is a deferred key's: an owner the owner-into-members law leaves with no member is refused there and diagnosed in a second flight, which the judge refuses as `round trips on the wire 2 !== 1`."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\treturn isNonEmpty(changes) ? [arm(or(changes))] : []\n",
+				replacement: "\t\treturn [arm(isNonEmpty(changes) ? or(changes) : lit.bool(false))]\n",
+				why: "A family's touched slots take an arm of a member relation's updated rows where the rows hold none of the family's inputs, at WHERE false, so the family is drawn again from no rows and its owner recounted from none: the follow-up of the kept `:-:h`, an ordered owner's put whose members' copy of its v a counted sum steps, is refused when it compiles as BorrowRefused (statement 2, R2, world unbound), the ordered family's recount of R2 binding no world."
 			}
 		]
 	})

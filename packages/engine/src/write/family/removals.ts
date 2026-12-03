@@ -42,6 +42,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	appendNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -73,6 +74,7 @@ import {
 	call,
 	cast,
 	col,
+	conjunction,
 	core,
 	countStar,
 	cte,
@@ -234,14 +236,25 @@ export const familyInputs = (family: Family, relation: RelationInfo): ReadonlyAr
 	).filter((f) => f.writing.kind !== "generated")
 }
 
-/** One member relation's edit, read: its puts and deletes, its stored rows at their keys, and what the edit does to them. */
+/**
+ * One member relation's edit, read: its puts and deletes, its stored rows at their keys, and what the edit does to them,
+ * the rows it removes and the rows the stratum updates in place, each one CTE where the stratum can change such rows and
+ * none where it cannot, so the statement reads no stored row for, and deletes from no relation by, a change it never
+ * makes.
+ */
 interface Read {
 	readonly member: EditedMember
-	/** Every stored row the edit removes, with every column it holds. */
-	readonly removed: Shaped
-	/** Every stored row a put updates in place, with every column as the put leaves it. */
-	readonly updated: Shaped
+	/** Every stored row the edit removes, with every column it holds: none for a member no put or delete names, which
+	 * only refills rewrite. */
+	readonly removed: ReadonlyArray<Shaped>
+	/** Every stored row a put updates in place or a refill reaches, with every column as the stratum leaves it: none for
+	 * a member the stratum only deletes from. */
+	readonly updated: ReadonlyArray<Shaped>
 }
+
+/** COALESCE(value, …, otherwise), or `otherwise` itself where there is no value before it. */
+const firstNonNullOr = (values: ReadonlyArray<Expr>, otherwise: Expr): Expr =>
+	isNonEmpty(values) ? firstNonNull(appendNonEmpty(values, otherwise)) : otherwise
 
 /** A family's redrawn groups: the touched groups with their counts and least changed slots, and its scan. */
 interface Redrawn {
@@ -335,17 +348,18 @@ const drawnMembers = (
 		const reached = cascaded(w, supply, ctes, member, ways, rootFacts)
 		return {
 			...edit,
-			updated:
+			updated: [
 				member.puts === undefined && member.deletes === undefined
 					? reached
 					: merged(w, supply, ctes, member, edit, reached)
+			]
 		}
 	})
 	const seams = new Map<string, NonEmptyReadonlyArray<Seam>>()
 	return {
 		reads: read,
 		redrawn: read.flatMap((r) => {
-			const drawn = r.member.families.map((f) =>
+			const drawn = r.member.families.flatMap((f) =>
 				redraw(w, supply, ctes, r, f.family, f.drawn, f.start, f.inputs, at.deferred, rootFacts)
 			)
 			const memberSeams = drawn.flatMap((d): ReadonlyArray<Seam> =>
@@ -416,15 +430,14 @@ const memberWrites = (
 	merged: Merged | undefined
 ): ReadonlyArray<FamilyReturning> => {
 	const { w, supply, ctes } = at
-	const returnings: Array<FamilyReturning> = []
 	/** The deletions every insert and update of the statement waits on. */
-	const deletions: Array<string> = []
-	for (const read of drawn.reads) {
-		const del = deleteOf(w, supply, ctes, read, drawn.redrawn)
-		deletions.push(del.cte)
-		returnings.push(del)
-	}
-	const barrier = barrierOf(supply, ctes, deletions)
+	const deletions = drawn.reads.flatMap((read) => deleteOf(w, supply, ctes, read, drawn.redrawn))
+	const returnings: Array<FamilyReturning> = [...deletions]
+	const barrier = barrierOf(
+		supply,
+		ctes,
+		deletions.map((d) => d.cte)
+	)
 	if (merged !== undefined) {
 		/** The copies each relation's write reads, by the relation's name, of the writes before it. */
 		const copiesInto = new Map<string, Array<CopyInto>>()
@@ -583,7 +596,7 @@ export const removalsSql = (
 			: { merging, other: { seams: new Map(), lasts: new Map(), redraws: new Map() } }
 	)
 	if (firstReturning === undefined) {
-		defect("a family write that removes returns its deletions")
+		defect("a family removals statement that writes no row")
 	}
 	return taggedRows(supply, ctes, [firstReturning, ...restReturnings], params, w.binding)
 }
@@ -821,11 +834,11 @@ const cascaded = (
 			]
 		})
 	/** A column's value: what a way leaves it at, else the stored one. */
-	const valueOf = (key: ColumnKey): Expr => {
-		const stored = col(s, installed(w, name, columnOf(key)))
-		const [first, ...rest] = ways.flatMap((way) => leftAt(way, way.hops.length - 1, s, key))
-		return first === undefined ? stored : firstNonNull([first, ...rest, stored])
-	}
+	const valueOf = (key: ColumnKey): Expr =>
+		firstNonNullOr(
+			ways.flatMap((way) => leftAt(way, way.hops.length - 1, s, key)),
+			col(s, installed(w, name, columnOf(key)))
+		)
 	ctes.push(
 		cte(
 			out.name,
@@ -907,17 +920,26 @@ const merged = (
 						targetAs(
 							isKeyColumn(member.relation, k)
 								? stored(k)
-								: firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)]),
+								: firstNonNullOr(
+										(stated.has(k) ? edit.updated : [reached]).map((u) => valueIn(u, k)),
+										stored(k)
+									),
 							columnAt(out, k)
 						)
 					),
 					[
-						storedAtKeys(w, supply, ctes, member.relation, s, [
-							shapedArm(supply, member.relation, edit.updated),
-							shapedArm(supply, member.relation, reached)
-						])
+						storedAtKeys(
+							w,
+							supply,
+							ctes,
+							member.relation,
+							s,
+							mapNonEmpty(appendNonEmpty(edit.updated, reached), (u) =>
+								shapedArm(supply, member.relation, u)
+							)
+						)
 					],
-					not(holds(edit.removed))
+					conjunction(edit.removed.map((r) => not(holds(r))))
 				)
 			)
 		)
@@ -948,8 +970,9 @@ const sameGroups = (
 }
 
 /**
- * A member relation's edit read (see the header): its put and delete facts, its stored rows the edit removes, and its
- * stored rows its puts update in place with every column as the put leaves it.
+ * A member relation's edit read (see the header): its put and delete facts, its stored rows the edit removes, where a
+ * delete or put names it, and its stored rows its puts update in place with every column as the put leaves it, where a
+ * put names it.
  */
 const readEdit = (
 	w: WriteContext,
@@ -1020,47 +1043,32 @@ const readEdit = (
 		...(deletes === undefined ? [] : [shapedArm(supply, relation, deletes)]),
 		...moved()
 	]
-	const removed = shapedCte(supply, "removed member", keys)
-	const storedColumns = keys.map((k) =>
-		targetAs(col(s, installed(w, name, columnOf(k))), columnAt(removed, k))
-	)
-	ctes.push(
-		cte(
-			removed.name,
-			select(
-				isNonEmpty(removing)
-					? provedCore(
-							"keyed",
-							storedColumns,
-							[storedAtKeys(w, supply, ctes, relation, s, removing)],
-							undefined
-						)
-					: provedCore("keyed", storedColumns, [tableAs(w, name, s)], lit.bool(false))
-			)
-		)
-	)
-	/** The rows a put updates in place, every field it states the put's and every other column as stored. */
-	const updated = shapedCte(supply, "updated member", keys)
-	const s2 = supply.relation(internal("updated stored row"))
-	const p2 = supply.relation(internal("updated put"))
-	if (put === undefined) {
+	/** The stored rows the edit removes, at the keys `arms` reach, every column as stored. */
+	const removedAt = (arms: NonEmptyReadonlyArray<KeyArm>): Shaped => {
+		const removed = shapedCte(supply, "removed member", keys)
 		ctes.push(
 			cte(
-				updated.name,
+				removed.name,
 				select(
 					provedCore(
 						"keyed",
 						keys.map((k) =>
-							targetAs(col(s2, installed(w, name, columnOf(k))), columnAt(updated, k))
+							targetAs(col(s, installed(w, name, columnOf(k))), columnAt(removed, k))
 						),
-						[tableAs(w, name, s2)],
-						lit.bool(false)
+						[storedAtKeys(w, supply, ctes, relation, s, arms)],
+						undefined
 					)
 				)
 			)
 		)
-	} else {
-		const puts = put.facts
+		return removed
+	}
+	/** The rows the put of `puts` updates in place, every field it states (`stated`) the put's and every other column as
+	 * stored. */
+	const updatedBy = (puts: Shaped, stated: ReadonlySet<ColumnKey>): Shaped => {
+		const updated = shapedCte(supply, "updated member", keys)
+		const s2 = supply.relation(internal("updated stored row"))
+		const p2 = supply.relation(internal("updated put"))
 		const groups = sameGroups(
 			w,
 			member,
@@ -1074,7 +1082,7 @@ const readEdit = (
 					provedCore(
 						"keyed",
 						keys.map((k) => {
-							const fromPut = put.stated.has(k) ? puts.columns.get(k) : undefined
+							const fromPut = stated.has(k) ? puts.columns.get(k) : undefined
 							return targetAs(
 								fromPut === undefined ? col(s2, installed(w, name, columnOf(k))) : col(p2, fromPut),
 								columnAt(updated, k)
@@ -1096,8 +1104,13 @@ const readEdit = (
 				)
 			)
 		)
+		return updated
 	}
-	return { member, removed, updated }
+	return {
+		member,
+		removed: isNonEmpty(removing) ? [removedAt(removing)] : [],
+		updated: put === undefined ? [] : [updatedBy(put.facts, put.stated)]
+	}
 }
 
 /**
@@ -1199,7 +1212,8 @@ const drawnRegion = (own: ReadonlyArray<Redrawn>, name: string): UpdateRegion =>
 /**
  * A family's touched groups drawn again (see the header): its removed and changed members' groups with their stored and
  * kept counts and least changed slots, the members from that slot at their final slots, each group's seed, and the
- * scan, each a CTE pushed onto `ctes`.
+ * scan, each a CTE pushed onto `ctes`; none where the edit touches no member of it, removing none and updating none in
+ * a field its values read, so the statement draws, recounts and writes no group it cannot change.
  */
 const redraw = (
 	w: WriteContext,
@@ -1212,7 +1226,7 @@ const redraw = (
 	inputs: ReadonlyArray<LawField>,
 	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>,
 	rootFacts: ReadonlyMap<string, Shaped>
-): Redrawn => {
+): ReadonlyArray<Redrawn> => {
 	const member = read.member
 	const name = member.relation.name
 	const bigint = types.bigint
@@ -1231,16 +1245,6 @@ const redraw = (
 		slot: supply.column(internal("touched slot")),
 		removed: supply.column(internal("touched removed"))
 	}
-	const r0 = supply.relation(internal("removed row"))
-	const u0 = supply.relation(internal("updated row"))
-	const s0 = supply.relation(internal("updated stored"))
-	const changes = inputs.flatMap((f) => {
-		const key = columnKeyOf(f.name)
-		const column = read.updated.columns.get(key)
-		return column === undefined
-			? []
-			: [not(factFieldEq(f.type, col(u0, column), col(s0, w.names.column(name, f.name)), w.names))]
-	})
 	const memberKeyOf = (alias: string, shape: Shaped): NonEmptyReadonlyArray<Expr> =>
 		mapNonEmpty(member.relation.primaryFields, (f) =>
 			col(alias, columnAt(shape, columnKeyOf(f.name)))
@@ -1256,55 +1260,70 @@ const redraw = (
 				)
 			)
 		)
-	ctes.push(
-		cte(
-			touched.name,
-			select(
-				unionAll("disjoint", [
-					provedCore(
-						"keyed",
-						[
-							...mapNonEmpty(touched.group, (c, i) =>
-								targetAs(defined(groupOf(r0, read.removed)[i], "a group key"), c)
-							),
-							targetAs(slotOf(r0, read.removed), touched.slot),
-							targetAs(lit.bool(true), touched.removed)
-						],
-						[cteRefAs(read.removed.name, r0)],
-						undefined
-					),
-					provedCore(
-						"keyed",
-						[
-							...mapNonEmpty(touched.group, (c, i) =>
-								targetAs(defined(groupOf(u0, read.updated)[i], "a group key"), c)
-							),
-							targetAs(slotOf(u0, read.updated), touched.slot),
-							targetAs(lit.bool(false), touched.removed)
-						],
-						[
-							join(
-								cteRefAs(read.updated.name, u0),
-								tableAs(w, name, s0),
-								and([
-									storedAtKey(s0, memberKeyOf(u0, read.updated)),
-									...keyedAmong(
-										w,
-										supply,
-										name,
-										s0,
-										read.updated.name,
-										shapedHeld(member.relation, read.updated)
-									)
-								])
-							)
-						],
-						isNonEmpty(changes) ? or(changes) : lit.bool(false)
-					)
-				])
-			)
+	/** The touched slots of the rows of `removed`, each a removed member's. */
+	const removedArm = (removed: Shaped): SetArm => {
+		const r0 = supply.relation(internal("removed row"))
+		return provedCore(
+			"keyed",
+			[
+				...mapNonEmpty(touched.group, (c, i) =>
+					targetAs(defined(groupOf(r0, removed)[i], "a group key"), c)
+				),
+				targetAs(slotOf(r0, removed), touched.slot),
+				targetAs(lit.bool(true), touched.removed)
+			],
+			[cteRefAs(removed.name, r0)],
+			undefined
 		)
-	)
+	}
+	/** The touched slots of the rows of `updated`, each a member the stratum changes a field of that the family's values
+	 * read, its stored row beside it: none where the rows hold no such field, whose change no update of them makes. */
+	const updatedArm = (updated: Shaped): ReadonlyArray<SetArm> => {
+		const u0 = supply.relation(internal("updated row"))
+		const s0 = supply.relation(internal("updated stored"))
+		const changes = inputs.flatMap((f) => {
+			const column = updated.columns.get(columnKeyOf(f.name))
+			return column === undefined
+				? []
+				: [
+						not(
+							factFieldEq(f.type, col(u0, column), col(s0, w.names.column(name, f.name)), w.names)
+						)
+					]
+		})
+		/** The arm of the rows `changed` holds of. */
+		const arm = (changed: Expr): SetArm =>
+			provedCore(
+				"keyed",
+				[
+					...mapNonEmpty(touched.group, (c, i) =>
+						targetAs(defined(groupOf(u0, updated)[i], "a group key"), c)
+					),
+					targetAs(slotOf(u0, updated), touched.slot),
+					targetAs(lit.bool(false), touched.removed)
+				],
+				[
+					join(
+						cteRefAs(updated.name, u0),
+						tableAs(w, name, s0),
+						and([
+							storedAtKey(s0, memberKeyOf(u0, updated)),
+							...keyedAmong(w, supply, name, s0, updated.name, shapedHeld(member.relation, updated))
+						])
+					)
+				],
+				changed
+			)
+		return isNonEmpty(changes) ? [arm(or(changes))] : []
+	}
+	const [firstTouched, ...restTouched] = [
+		...read.removed.map(removedArm),
+		...read.updated.flatMap(updatedArm)
+	]
+	if (firstTouched === undefined) {
+		return []
+	}
+	ctes.push(cte(touched.name, select(unionAll("disjoint", [firstTouched, ...restTouched]))))
 	/** The touched groups: each one's stored count, kept count and least changed slot. */
 	const groups = {
 		name: supply.relation(internal("touched group")),
@@ -1413,35 +1432,34 @@ const redraw = (
 	)
 	const ownerReads = ownerReadsOf(drawnColumns)
 	/**
-	 * A member's value of each column as the edit leaves it: the put's where it updates the member, else stored, read as
-	 * COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself
-	 * (`isKeyColumn`): the put updates the member it holds at that key.
+	 * A member's value of each column as the edit leaves it: the updated row's where the stratum updates the member, else
+	 * stored, read as COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself
+	 * (`isKeyColumn`): the update writes the member it holds at that key.
 	 */
 	const memberColumn = (m: string, k: ColumnKey): Expr => {
 		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
 		if (isKeyColumn(member.relation, k)) {
 			return stored
 		}
-		/** The put's update of the member, read as `u`. */
-		const uAt = (u: string): Expr =>
-			fieldsEq(
-				w,
-				member.relation.primaryFields,
-				(f) => col(u, columnAt(read.updated, columnKeyOf(f.name))),
-				(f) => col(m, w.names.column(name, f.name))
-			)
-		const u = supply.relation(internal("put overlay"))
-		return firstNonNull([
-			{
-				kind: "subquery",
-				query: simpleSelect(
-					[target(col(u, columnAt(read.updated, k)))],
-					[cteRefAs(read.updated.name, u)],
-					uAt(u)
-				)
-			},
+		return firstNonNullOr(
+			read.updated.map((updated): Expr => {
+				const u = supply.relation(internal("put overlay"))
+				return {
+					kind: "subquery",
+					query: simpleSelect(
+						[target(col(u, columnAt(updated, k)))],
+						[cteRefAs(updated.name, u)],
+						fieldsEq(
+							w,
+							member.relation.primaryFields,
+							(f) => col(u, columnAt(updated, columnKeyOf(f.name))),
+							(f) => col(m, w.names.column(name, f.name))
+						)
+					)
+				}
+			}),
 			stored
-		])
+		)
 	}
 	/**
 	 * An owner's column `to` as the stratum leaves it, read for the member row `m` of the group `g`, which copies it into
@@ -1513,21 +1531,24 @@ const redraw = (
 			stored
 		])
 	}
-	const notRemoved = (m: string): Expr => {
-		const x = supply.relation(internal("not removed"))
-		return notExists(
-			simpleSelect(
-				[target(one)],
-				[cteRefAs(read.removed.name, x)],
-				fieldsEq(
-					w,
-					member.relation.primaryFields,
-					(f) => col(x, columnAt(read.removed, columnKeyOf(f.name))),
-					(f) => col(m, w.names.column(name, f.name))
+	/** That the stored member read as `m` is no row the edit removes: a conjunct of each CTE of them, none where it
+	 * removes none. */
+	const notRemoved = (m: string): ReadonlyArray<Expr> =>
+		read.removed.map((removed) => {
+			const x = supply.relation(internal("not removed"))
+			return notExists(
+				simpleSelect(
+					[target(one)],
+					[cteRefAs(removed.name, x)],
+					fieldsEq(
+						w,
+						member.relation.primaryFields,
+						(f) => col(x, columnAt(removed, columnKeyOf(f.name))),
+						(f) => col(m, w.names.column(name, f.name))
+					)
 				)
 			)
-		)
-	}
+		})
 	/** The members from each group's least changed slot at their final slots, every column as the edit leaves it, drawn
 	 * from that slot: its seed the stored member before it. */
 	const scan = drawnScan(w, supply, ctes, {
@@ -1589,7 +1610,7 @@ const redraw = (
 					and([
 						ge(col(m1, index), col(g1, groups.first)),
 						lt(col(m1, index), col(g1, groups.kept)),
-						notRemoved(m1)
+						...notRemoved(m1)
 					])
 				)
 				arms.push(inPlace)
@@ -1635,7 +1656,7 @@ const redraw = (
 									)
 								],
 								[join(cteRefAs(groups.name, g2), tableAs(w, name, m2), memberInGroup(m2, g2))],
-								and([ge(col(m2, index), col(g2, groups.kept)), notRemoved(m2)])
+								and([ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2)])
 							)
 						)
 					)
@@ -1759,7 +1780,7 @@ const redraw = (
 							)
 						),
 						[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
-						and([ge(col(m1, index), col(g1, groups.first)), notRemoved(m1)])
+						and([ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1)])
 					)
 				)
 			}
@@ -1770,7 +1791,7 @@ const redraw = (
 			return select(unionAll("disjoint", [firstArm, ...restArms]))
 		}
 	})
-	return { family, member, groups, scan }
+	return [{ family, member, groups, scan }]
 }
 
 /**
@@ -1807,33 +1828,35 @@ const replacingOf = (read: Read, redrawn: ReadonlyArray<Redrawn>): Replacing => 
 	return kind === "every" ? { kind: "every" } : { kind: "none" }
 }
 
-/** The deletion of a member relation's removed rows and the written rows it re-places (`Replacing`). */
+/** The deletion of a member relation's removed rows and the written rows it re-places (`Replacing`): none where it
+ * removes and re-places none, a member only refills rewrite, so the statement deletes from no relation it only updates. */
 const deleteOf = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
 	redrawn: ReadonlyArray<Redrawn>
-): FamilyReturning => {
+): ReadonlyArray<FamilyReturning> => {
 	const relation = read.member.relation
 	const name = relation.name
-	const t = supply.relation(internal("deleted row"))
 	const replacing = replacingOf(read, redrawn)
 	const replaced: ReadonlyArray<Shaped> =
 		replacing.kind === "every"
-			? [...redrawn.filter((x) => x.member === read.member).map((x) => x.scan), read.updated]
+			? [...redrawn.filter((x) => x.member === read.member).map((x) => x.scan), ...read.updated]
 			: replacing.kind === "sequence"
 				? [replacing.scan]
 				: []
+	const deleted = [...read.removed, ...replaced]
+	if (!isNonEmpty(deleted)) {
+		return []
+	}
+	const t = supply.relation(internal("deleted row"))
 	const keyset = keysetOf(
 		w,
 		supply,
 		ctes,
 		{ kind: "key", relation },
-		[
-			shapedArm(supply, relation, read.removed),
-			...replaced.map((shape) => shapedArm(supply, relation, shape))
-		],
+		mapNonEmpty(deleted, (shape) => shapedArm(supply, relation, shape)),
 		undefined
 	)
 	const k = supply.relation(internal("deleted key"))
@@ -1853,13 +1876,15 @@ const deleteOf = (
 			returning: returned.map((x) => targetAs(col(t, w.names.column(name, x.field.name)), x.alias))
 		})
 	)
-	return {
-		cte: del,
-		columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
-		relation: name,
-		result: deletedResult(relation),
-		rows: "facts"
-	}
+	return [
+		{
+			cte: del,
+			columns: returned.map((x) => returnedColumn(col(del, x.alias), x.field.type, x.alias)),
+			relation: name,
+			result: deletedResult(relation),
+			rows: "facts"
+		}
+	]
 }
 
 /** One row of the deletions' total count, which every insert and update of the statement joins, so PostgreSQL finishes
@@ -1912,7 +1937,7 @@ const writtenOf = (
 		)
 	/** The rows written: every redrawn member and every put-updated one, each key once. */
 	const written_ = shapedCte(supply, "written member", keys)
-	const sources: ReadonlyArray<Shaped> = [...own.map((x) => x.scan), read.updated]
+	const sources: ReadonlyArray<Shaped> = [...own.map((x) => x.scan), ...read.updated]
 	const keyed = sources.map((src, i) => {
 		const a = supply.relation(internal("written source"))
 		const earlier = sources.slice(0, i).map((e) => {

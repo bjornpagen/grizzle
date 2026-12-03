@@ -126,14 +126,6 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 				why: "A tree root's copy along its owner axis is its parent's, as if the root had one: the walk dies at the root, where the reference holds the copy's start."
 			},
 			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original:
-					"\t\t\tconst need = [...f.group.map((g) => columnKeyOf(g.owner.name)), ...heldBy(f.owner, to)]",
-				replacement:
-					"\t\t\tconst need = [...f.group.map((g) => columnKeyOf(g.owner.name)), columnKey(to)]",
-				why: "An owner copy of a generated column of owners the stratum inserts is read from the table after their statement, never from the fields its generation reads, so the kept case of TEST_SEED=2002821052 is refused as UnorderableStratum."
-			},
-			{
 				file: "packages/engine/src/analysis/theory/fill.ts",
 				original: "\tfor (const root of roots) {",
 				replacement: "\tfor (const root of new Set<string>()) {",
