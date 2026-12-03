@@ -693,10 +693,10 @@ const tableOf = (r: TheoryRelation): RelationInfo => {
 /**
  * The native object of a key over a stored derived relation `rel`, `side`: a UNIQUE over its fields on its table, which
  * only the judge's phase A writes, so the key refuses at the upkeep's insert of a second fact at one key, 23505 under the
- * key law's constraint, and is never a rule (d11-design §3.2). A key over a proven key of `rel` is the index its table
- * already has (laws/model/model.ts names it so). Its terms are fields over every row: a term or a selection would be a
- * law column of a table no statement of the law model alters, refused, as a range term is, whose exclusion constraint a
- * stored table holds no column for.
+ * key law's constraint, and is never a rule (d11-design §3.2). Its fields hold no key the definition of `rel` proves:
+ * such a key is no law (analysis/theory/laws.ts `#key`), and its table holds an index of it already. Its terms are
+ * fields over every row: a term or a selection would be a law column of a table no statement of the law model alters,
+ * refused, as a range term is, whose exclusion constraint a stored table holds no column for.
  */
 const storedKey = (
 	side: ResolvedSide,

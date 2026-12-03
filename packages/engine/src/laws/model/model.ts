@@ -1,4 +1,3 @@
-import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { stronglyConnected } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
@@ -1869,21 +1868,12 @@ class Specializer {
 			case "PrimaryKey":
 				return constraint(object, object.named)
 			case "Unique": {
-				/** A UNIQUE over a declared candidate key's set is that key's; over a stored derived relation's proven key, its
-				 * primary one's among them, held in the law's order, it is the index the relation's table already has
-				 * (physical/derived/objects.ts), which the law's refusal names. A key law's order orders its index, as every
-				 * key's does: one stating a proven key's fields in another order is a UNIQUE of its own, in its order, beside
-				 * the table's own index, which its unit leads. */
+				/** A UNIQUE over a declared candidate key's set is that key's. A stored derived relation's UNIQUE is over a key
+				 * its definition proves none of (analysis/theory/laws.ts `#key`: a key it proves is no law), so it is never one
+				 * of the relation's keys, each of which its table holds already (physical/derived/objects.ts). */
 				const relation = object.relation
 				const k = declaredKeyOf(relation, scalarKeySet(relation.name, object.columns))
-				const held =
-					k !== undefined &&
-					(relation.kind === "stored"
-						? sameOrder(
-								k.fields.map((f) => columnKey(fieldColumn(f))),
-								object.columns.map(columnKey)
-							)
-						: !k.primary)
+				const held = k !== undefined && !k.primary
 				return constraint(
 					object,
 					held
