@@ -66,7 +66,12 @@ const caseGen: Gen<Case> = (s) => ({
 	derived: s.draw(boolean)
 })
 
-const F: QualifiedFunctionRef = { kind: "qualified", schema: "app", name: "f", volatility: "STABLE" }
+const F: QualifiedFunctionRef = {
+	kind: "qualified",
+	schema: "app",
+	name: "f",
+	volatility: "STABLE"
+}
 
 /** The body's query: R, at r.c_id = `key` where one is given, and S at R's a. */
 const bodyQuery = (c: Case, key: Expr | undefined): OperandSelect => {
@@ -101,8 +106,10 @@ const namesOf = (c: Case): ExtractNames => {
 	const definition = { query: bodyQuery(c, undefined), columns: ["b"] }
 	return {
 		...NAMES,
-		policyOf: (t) => (c.via === "policy" && t.schema === "app" && t.name === "w" ? policy : undefined),
-		bodyOf: (fn) => (c.via === "function" && fn.schema === F.schema && fn.name === F.name ? body : undefined),
+		policyOf: (t) =>
+			c.via === "policy" && t.schema === "app" && t.name === "w" ? policy : undefined,
+		bodyOf: (fn) =>
+			c.via === "function" && fn.schema === F.schema && fn.name === F.name ? body : undefined,
 		definitionOf: (t) =>
 			c.via === "view" && t.schema === "app" && t.name === "v" ? definition : undefined
 	}

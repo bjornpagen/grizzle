@@ -33,7 +33,11 @@ export const caseGen: Gen<Case> = (s) => {
 	return { head, mutable: head === "base" && s.draw(boolean) }
 }
 
-export type Feature = Case["head"] | "a mutable target" | "an insert-only target" | "metis's demanded sitting"
+export type Feature =
+	| Case["head"]
+	| "a mutable target"
+	| "an insert-only target"
+	| "metis's demanded sitting"
 
 /** A name, a text of lowercase letters. */
 const Name = str.regex("^[a-z]{1,8}$")
@@ -44,7 +48,11 @@ const stageKey = Symbol("Stage")
 /** A sitting's stage, a domain over int8, as qti-pie's SittingKey is. */
 const Stage = domain<typeof stageKey>()("Stage", int8, (s) => Logic.ge(s, 0n))
 
-const Demand = relation("Demand", { child: Learner, stage: Stage, item: int8 }, ["child", "stage", "item"])
+const Demand = relation("Demand", { child: Learner, stage: Stage, item: int8 }, [
+	"child",
+	"stage",
+	"item"
+])
 const Key = relation("Key", { child: Name, number: int8 }, ["child", "number"])
 
 /**
@@ -52,7 +60,11 @@ const Key = relation("Key", { child: Name, number: int8 }, ["child", "number"])
  * the containment whose violation query negates Key at the computed terms, and a mutable Key's probes.
  */
 const schemaOf = (c: Case) => {
-	const Base = schema("computed_negation", [Demand, Key], c.mutable ? [unit("Child", { child: Name }), mutable(Key)] : [])
+	const Base = schema(
+		"computed_negation",
+		[Demand, Key],
+		c.mutable ? [unit("Child", { child: Name }), mutable(Key)] : []
+	)
 	const Demanded = derived(
 		"Demanded",
 		query(Base).rule((r) => {
@@ -61,7 +73,10 @@ const schemaOf = (c: Case) => {
 				c.head === "base"
 					? { child: Type.base(child), stage: Type.base(stage) }
 					: c.head === "greatest"
-						? { child: Type.base(child), stage: Logic.greatest(Type.base(stage), Type.literal(int8, 1n)) }
+						? {
+								child: Type.base(child),
+								stage: Logic.greatest(Type.base(stage), Type.literal(int8, 1n))
+							}
 						: { child: Text.lower(Type.base(child)), stage: Type.base(stage) }
 			)
 		})

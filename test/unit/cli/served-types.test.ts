@@ -17,9 +17,9 @@ import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, FileSystem } from "effect"
-import { baseNeed } from "#test/unit/cli/served.fixtures.ts"
 import { jsReadings } from "#test/unit/cli/served-types.dictionary.ts"
 import { applicationFiles, servedEntry } from "#test/unit/cli/served-types.fixtures.ts"
+import { baseNeed } from "#test/unit/cli/served.fixtures.ts"
 
 /** An application of a login's served module reads its declaration, never its served file or its JavaScript. */
 export const anApplicationImportingALoginsServedModuleReadsItsDeclarationAndNeitherItsServedFileNorItsJavaScript =

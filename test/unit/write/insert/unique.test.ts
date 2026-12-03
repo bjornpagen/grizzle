@@ -46,63 +46,65 @@ export const hostNormalizationOfARangeKeyRefusesAdditionsExactlyWhenTwoHoldOneRo
 			"adjacent ranges in one room admitted",
 			"overlapping ranges in two rooms admitted"
 		] satisfies ReadonlyArray<Reached<UniqueFeature>>,
-		check: (_, c: Case<UniqueFeature>) => ({ keyed, bookings }) =>
-			Effect.gen(function* () {
-				c.note(keyed === "candidate" ? "a range candidate key" : "a range primary key")
-				const stated = Arr.map(bookings, (b, i) => ({
-					room: b.room,
-					during: { start: b.start, end: b.end },
-					ref: i + 1
-				}))
-				const pairs = Arr.flatMap(bookings, (a, i) =>
-					Arr.map(bookings.slice(i + 1), (b) => [a, b] as const)
-				)
-				const clashing = Arr.filter(bookings, (a, i) =>
-					Arr.some(bookings, (b, j) => i !== j && clash(a, b))
-				)
-				const bound = yield* bind(
-					keyed === "candidate"
-						? ChangeSet.empty(U).insert(
-								Booking,
-								Arr.map(stated, (s, i) => ({ id: i + 1, ...s }))
+		check:
+			(_, c: Case<UniqueFeature>) =>
+			({ keyed, bookings }) =>
+				Effect.gen(function* () {
+					c.note(keyed === "candidate" ? "a range candidate key" : "a range primary key")
+					const stated = Arr.map(bookings, (b, i) => ({
+						room: b.room,
+						during: { start: b.start, end: b.end },
+						ref: i + 1
+					}))
+					const pairs = Arr.flatMap(bookings, (a, i) =>
+						Arr.map(bookings.slice(i + 1), (b) => [a, b] as const)
+					)
+					const clashing = Arr.filter(bookings, (a, i) =>
+						Arr.some(bookings, (b, j) => i !== j && clash(a, b))
+					)
+					const bound = yield* bind(
+						keyed === "candidate"
+							? ChangeSet.empty(U).insert(
+									Booking,
+									Arr.map(stated, (s, i) => ({ id: i + 1, ...s }))
+								)
+							: ChangeSet.empty(U).insert(Stay, stated)
+					)
+					if (clashing.length === 0) {
+						assertVariant(bound, "kind", "bound", "no two bookings of one room overlap")
+						if (
+							Arr.some(
+								pairs,
+								([a, b]) => a.room === b.room && (a.end === b.start || b.end === a.start)
 							)
-						: ChangeSet.empty(U).insert(Stay, stated)
-				)
-				if (clashing.length === 0) {
-					assertVariant(bound, "kind", "bound", "no two bookings of one room overlap")
-					if (
-						Arr.some(
-							pairs,
-							([a, b]) => a.room === b.room && (a.end === b.start || b.end === a.start)
-						)
-					) {
-						c.note("adjacent ranges in one room admitted")
+						) {
+							c.note("adjacent ranges in one room admitted")
+						}
+						if (
+							Arr.some(pairs, ([a, b]) => a.room !== b.room && a.start < b.end && b.start < a.end)
+						) {
+							c.note("overlapping ranges in two rooms admitted")
+						}
+						return
 					}
-					if (
-						Arr.some(pairs, ([a, b]) => a.room !== b.room && a.start < b.end && b.start < a.end)
-					) {
-						c.note("overlapping ranges in two rooms admitted")
-					}
-					return
-				}
-				c.note("overlapping ranges in one room refused")
-				assertVariant(bound, "kind", "invariant-rejected", "two bookings of one room overlap")
-				assert.equal(
-					bound.law,
-					keyed === "candidate" ? lawIdOf(U, bookingRange) : lawNamesOf(U).primaryKeyLaw(Stay)
-				)
-				const witness = bound.witness
-				assert.ok(
-					Arr.some(clashing, (b) =>
-						deepEquals(witness, {
-							kind: "key",
-							relation: keyed === "candidate" ? "Booking" : "Stay",
-							values: { room: b.room, during: { start: b.start, end: b.end } }
-						})
-					),
-					"the witness is one overlapping booking's key at the range key's fields"
-				)
-			}),
+					c.note("overlapping ranges in one room refused")
+					assertVariant(bound, "kind", "invariant-rejected", "two bookings of one room overlap")
+					assert.equal(
+						bound.law,
+						keyed === "candidate" ? lawIdOf(U, bookingRange) : lawNamesOf(U).primaryKeyLaw(Stay)
+					)
+					const witness = bound.witness
+					assert.ok(
+						Arr.some(clashing, (b) =>
+							deepEquals(witness, {
+								kind: "key",
+								relation: keyed === "candidate" ? "Booking" : "Stay",
+								values: { room: b.room, during: { start: b.start, end: b.end } }
+							})
+						),
+						"the witness is one overlapping booking's key at the range key's fields"
+					)
+				}),
 		oracle: { kind: "specification", name: "a host interval model of the range key" },
 		kept: [],
 		kills: [

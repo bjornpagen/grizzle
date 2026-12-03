@@ -493,7 +493,11 @@ const fillQuery = (w: WriteContext, carrier: WriteCarrier, source: CarrierSource
 		case "member":
 			return memberRows(w, carrier.heading, source.node)
 		case "share":
-			return memberRows({ ...w, cx: w.cx.withDispatch(source.dispatch) }, carrier.heading, source.node)
+			return memberRows(
+				{ ...w, cx: w.cx.withDispatch(source.dispatch) },
+				carrier.heading,
+				source.node
+			)
 		case "relation":
 			return select(keyedFacts(storedFacts(w, source.relation, source.names)))
 		case "difference": {

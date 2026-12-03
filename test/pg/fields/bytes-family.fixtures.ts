@@ -106,7 +106,9 @@ export const notes = (d: Drawn): ReadonlyArray<Feature> => {
 	return out
 }
 
-const Owner = relation("Owner", { owner: Id, badge: bytea, members: drawnField(natural) }, ["owner"])
+const Owner = relation("Owner", { owner: Id, badge: bytea, members: drawnField(natural) }, [
+	"owner"
+])
 
 /** A member, keyed by its owner first, so an owner and its members are one unit: a delete re-places its siblings there. */
 const Member = relation("Member", { owner: Id, id: Id, at: drawnField(natural), body: bytea }, [

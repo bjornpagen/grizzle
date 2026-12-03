@@ -1125,8 +1125,11 @@ export const rootTextPattern: { readonly source: "^.*$"; readonly flags: "su" } 
  */
 export const rootText = str.bytes(16, str.regex(rootTextPattern.source, rootTextPattern.flags))
 
-/** The fields of relation `r` of a specification, in declared order. */
-const fieldsOf = (spec: FillSpec, r: number): Record<string, FieldBase> => {
+/**
+ * The fields of relation `r` of a specification, in declared order. A suite that adds fields of its own to a
+ * specification's relations adds them after these.
+ */
+export const fieldsOf = (spec: FillSpec, r: number): Record<string, FieldBase> => {
 	const fields: Record<string, FieldBase> = { [worldName]: Id, id: Id, v: int8 }
 	for (const [f, family] of spec.families.entries()) {
 		if (family.owner === r) {

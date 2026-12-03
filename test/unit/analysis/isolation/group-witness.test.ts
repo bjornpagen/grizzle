@@ -49,9 +49,9 @@ export const aWholeRulesWitnessReadsAGroupItFoldsAsAGroupSoAnInsertOnlyWriterOfI
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original:
-					'\t\t\tconst [first, ...rest] = at(["positive"])\n\t\t\treturn [\n\t\t\t\t{\n\t\t\t\t\trows:\n\t\t\t\t\t\tfirst === undefined\n\t\t\t\t\t\t\t? mapNonEmpty(rule.reads, unclassed)\n\t\t\t\t\t\t\t: [first, ...rest],\n\t\t\t\t\tpresent: at(["both"]),',
+					'\t\t\tconst [first, ...rest] = at(["positive"])\n\t\t\treturn [\n\t\t\t\t{\n\t\t\t\t\trows: first === undefined ? mapNonEmpty(rule.reads, unclassed) : [first, ...rest],\n\t\t\t\t\tpresent: at(["both"]),',
 				replacement:
-					'\t\t\tconst [first, ...rest] = at(["positive", "both"])\n\t\t\treturn [\n\t\t\t\t{\n\t\t\t\t\trows:\n\t\t\t\t\t\tfirst === undefined\n\t\t\t\t\t\t\t? mapNonEmpty(rule.reads, unclassed)\n\t\t\t\t\t\t\t: [first, ...rest],\n\t\t\t\t\tpresent: [],',
+					'\t\t\tconst [first, ...rest] = at(["positive", "both"])\n\t\t\treturn [\n\t\t\t\t{\n\t\t\t\t\trows: first === undefined ? mapNonEmpty(rule.reads, unclassed) : [first, ...rest],\n\t\t\t\t\tpresent: [],',
 				why: "A read a whole rule folds stands among its witness's rows, one row of a match, as before: the writer's one row of the group is the one occurrence its write makes true, so a writer beside a whole check over a count, a sum, a min or a max is served with no borrow, and two of its calls break the check together."
 			}
 		]

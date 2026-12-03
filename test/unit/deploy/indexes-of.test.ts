@@ -123,7 +123,9 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 								case "suffix":
 									return { kind: column.kind, direction: column.direction }
 								case "computed":
-									return assert.fail(`the computed key ${column.text}, which no drawn schema's read asks`)
+									return assert.fail(
+										`the computed key ${column.text}, which no drawn schema's read asks`
+									)
 							}
 						}),
 						reasons: index.reasons

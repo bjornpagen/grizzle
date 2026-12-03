@@ -20,12 +20,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta } from "#compiler/ir/rel.ts"
-import {
-	KeyAnalysis,
-	Lookups,
-	noPagedReads,
-	whole
-} from "#compiler/lower/shapes/share/keys.ts"
+import { KeyAnalysis, Lookups, noPagedReads, whole } from "#compiler/lower/shapes/share/keys.ts"
 import { affine } from "#test/support/growth.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { Posting, Q, T, Task } from "#test/support/unit/lower/conservative/fixtures.ts"
@@ -94,11 +89,7 @@ export const theNodesOverAShareAreMetOnceForItsEveryCopyAffineInItsCopies = prop
 					const met = yield* meetsOf(n)
 					meets.set(n, met)
 				}
-				affine(
-					(n) => meets.get(n) ?? Number.NaN,
-					copies,
-					"the nodes met over a share's copies"
-				)
+				affine((n) => meets.get(n) ?? Number.NaN, copies, "the nodes met over a share's copies")
 				if (copies === 1) {
 					c.note("a share of one copy")
 				}

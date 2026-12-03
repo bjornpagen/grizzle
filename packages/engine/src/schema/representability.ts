@@ -699,7 +699,9 @@ const integerFamily = (desc: FieldDesc): "int4" | "int8" | undefined => {
 
 /** The largest index datum of a PostgreSQL scalar type: each is fixed-size. */
 /** The datum of a value of a PostgreSQL scalar type grizzle declares a field of (FieldDesc `pg`). */
-export const pgDatumBound = (type: Extract<FieldDesc, { readonly kind: "pg" }>["type"]): DatumBound => {
+export const pgDatumBound = (
+	type: Extract<FieldDesc, { readonly kind: "pg" }>["type"]
+): DatumBound => {
 	switch (type) {
 		case "int2":
 			return fixed(typlens.int2, 2, "int2")

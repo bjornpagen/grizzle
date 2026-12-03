@@ -296,7 +296,11 @@ const copiesApartCase = shaped({
 			[counted],
 			conservativeMeta
 		)
-		const existing = q.project(q.group(count, ["n"], [], [], conservativeMeta), [], conservativeMeta)
+		const existing = q.project(
+			q.group(count, ["n"], [], [], conservativeMeta),
+			[],
+			conservativeMeta
+		)
 		return { root: q.union([plain, existing], []) }
 	}
 })
@@ -511,7 +515,10 @@ const computedSum = shaped({
 				region,
 				[
 					["k", "k"],
-					["s", [q.op("int4pl", [q.col(region, "a"), q.col(region, "b")], int4SumType), int4SumType]]
+					[
+						"s",
+						[q.op("int4pl", [q.col(region, "a"), q.col(region, "b")], int4SumType), int4SumType]
+					]
 				],
 				conservativeMeta
 			)

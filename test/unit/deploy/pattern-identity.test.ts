@@ -19,8 +19,8 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
-import { boolean, finite, map } from "@bjornpagen/testing/gen"
 import type { Reached } from "@bjornpagen/testing/features"
+import { boolean, finite, map } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -323,7 +323,11 @@ export const aFrozenSchemasPatternsAreWalkedOnceHoweverManyPlansSpellIt = proper
 					[...first.table],
 					"a schema walked again is spelled as its first walk spelled it, in its order"
 				)
-				assert.equal(once.walked, 5 + held.length, "the first walk visits every object of the schema")
+				assert.equal(
+					once.walked,
+					5 + held.length,
+					"the first walk visits every object of the schema"
+				)
 				assert.equal(twice.walked, 1, "a schema walked again is walked at its root alone")
 			}),
 		oracle: {

@@ -23,7 +23,7 @@ import { boolean, type Gen, int } from "@bjornpagen/testing/gen"
 import { keep, type Swarm, swarm, swarmChoice, weightOf } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
 import { int8Min } from "#compiler/ir/carriers.ts"
-import { accumulated, bit, drawn, natural, int8 } from "#compiler/public/fields.ts"
+import { accumulated, bit, int8 } from "#compiler/public/fields.ts"
 import { type AnyFamily, type RowScalars, schema, type Statement } from "#compiler/public/schema.ts"
 import {
 	accumulatedField,
@@ -53,6 +53,7 @@ import {
 	type CopySource,
 	type FamilyKind,
 	type FillSpec,
+	fieldsOf as fillFieldsOf,
 	generationOfV,
 	generationRelation,
 	groupFieldsOf,
@@ -63,9 +64,8 @@ import {
 	noGeneration,
 	openedCopyMembers,
 	relationName,
-	rootFieldsOf,
-	rootText,
 	sourcesFor,
+	treeRootOf,
 	unitCycleRoots,
 	uuidOfRow
 } from "#test/support/families/fill.ts"
@@ -640,44 +640,7 @@ const Mask = closed("Mask", maskHandles, "ordered", [])
 
 /** The fields of family relation `r`, fill.ts's in its order, then its set `b` and each extra end it owns. */
 const fieldsOf = (spec: SwarmSpec, r: number): Record<string, FieldBase> => {
-	const core = spec.fill
-	const fields: Record<string, FieldBase> = { id: Id, v: int8 }
-	for (const [f, family] of core.families.entries()) {
-		if (family.owner === r) {
-			fields[countName(f)] = drawn(natural)
-			if (family.fold === "sum") {
-				fields[foldName(f)] = accumulated(int8, 0n)
-			}
-			if (family.fold === "count") {
-				fields[foldName(f)] = accumulated(natural, 0n)
-			}
-		}
-		if (family.member === r) {
-			if (family.kind === "tree") {
-				for (const name of rootFieldsOf(f)) {
-					fields[name] = rootText
-				}
-				fields[groupName(f)] = drawn(natural)
-				fields["start"] = drawn(natural)
-				fields["end"] = drawn(natural)
-			} else {
-				const group = groupFieldsOf(core, f)
-				for (const [i, name] of group.entries()) {
-					fields[name] = group.length === 1 ? Id : i === group.length - 1 ? natural : rootText
-				}
-			}
-			if (family.kind !== "counted") {
-				fields[indexName(f)] = drawn(natural)
-			}
-		}
-	}
-	for (const [j, copy] of core.copies.entries()) {
-		if (holderOf(core, copy) === r) {
-			fields[copyName(j)] = naturalSource(core, copy.source, new Set([j]))
-				? accumulated(natural, 0n)
-				: accumulated(int8, 0n)
-		}
-	}
+	const fields = fillFieldsOf(spec.fill, r)
 	if (holdsMask(spec, r)) {
 		fields["b"] = bit(Mask)
 	}
@@ -837,7 +800,7 @@ const familyStatement = (
 	switch (defined(core.families[f], `family ${f}`).kind) {
 		case "tree":
 			return treeBuilder(onBuilder(member, [groupName(f), indexName(f)]), slots, {
-				root: rootFieldsOf(f)
+				root: treeRootOf(f)
 			})
 		case "ordered":
 			return orderedBuilder(onBuilder(member, [...groupFieldsOf(core, f), indexName(f)]), slots)

@@ -145,7 +145,9 @@ export const servedFilesCheckRefusesAServedFileThatIsNotItsLoginsCompileOneMissi
 					)
 					const rewritten = yield* fs.readFileString(planted)
 					assert.equal(rewritten, text, "the served file is the first draft's again")
-					const rewrittenModules = yield* Effect.forEach(modulePaths, (path) => fs.readFileString(path))
+					const rewrittenModules = yield* Effect.forEach(modulePaths, (path) =>
+						fs.readFileString(path)
+					)
 					assert.deepEqual(
 						rewrittenModules,
 						moduleTexts,

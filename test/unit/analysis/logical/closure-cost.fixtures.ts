@@ -598,7 +598,10 @@ export const indexedReading = (m: number): ValidDag => {
 				{
 					source: computed,
 					bind: Rec.fromEntries(
-						Arr.flatMap(columns, (c) => [[`d_${c}`, `w${c}`] as const, [`p_${c}`, `v${c}`] as const])
+						Arr.flatMap(columns, (c) => [
+							[`d_${c}`, `w${c}`] as const,
+							[`p_${c}`, `v${c}`] as const
+						])
 					),
 					constants: {}
 				}

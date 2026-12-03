@@ -59,9 +59,7 @@ export const schemaContainments = (owned: Owned): SchemaContainments => {
  * side that selects reads some facts alone, and a pair that reads no field is no field's containment. A target side
  * that selects holds its rows among the target's still.
  */
-const wholeContainments = (
-	owned: Owned
-): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
+const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
 	const out = new Map<string, Array<FieldContainment>>()
 	for (const s of owned.statements) {
 		if (s.kind !== "contained" || s.left.selection.conjuncts.length > 0) {

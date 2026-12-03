@@ -636,7 +636,8 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
 }
 
 /** The node a fill evaluates: a member's, or the copy of a share its carrier holds. */
-export const fillNode = (fill: CarrierFill): RelNode => (fill.kind === "member" ? fill.node : fill.share.node)
+export const fillNode = (fill: CarrierFill): RelNode =>
+	fill.kind === "member" ? fill.node : fill.share.node
 
 /**
  * The shares a fill statement of `fills`, in their order, holds as MATERIALIZED CTEs of its own (PlanStep `fill`): each a
@@ -675,16 +676,14 @@ const sequentialSteps = (
 	supply: CarrierSupply,
 	evidence: PlanEvidence
 ): ReadonlyArray<PlanStep> => {
-	const shareFills = shares.map(
-		(share): CarrierFill => ({
-			kind: "share",
-			carrier: supply.next(
-				share.node.heading.map((c) => ({ name: c.name, type: c.type })),
-				nodeRows([share.node], "a shared sub-query")
-			),
-			share
-		})
-	)
+	const shareFills = shares.map((share): CarrierFill => ({
+		kind: "share",
+		carrier: supply.next(
+			share.node.heading.map((c) => ({ name: c.name, type: c.type })),
+			nodeRows([share.node], "a shared sub-query")
+		),
+		share
+	}))
 	const carried = new Set(shares.flatMap((share) => share.copies))
 	/** The relations the statements of the actions placed so far write. */
 	const written = new Set<string>()

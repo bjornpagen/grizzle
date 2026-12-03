@@ -1,8 +1,8 @@
 /** What the property of merged-members.test.ts reads: its schema, its box, the write of a case and its model. */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { element, type Gen } from "@bjornpagen/testing/gen"
 import { defined } from "@bjornpagen/testing/assert"
+import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { instant, int4 } from "#compiler/public/fields.ts"

@@ -79,7 +79,11 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 	const q = new Q()
 	const postings = (): RelNode =>
 		q.region([
-			{ source: q.base(Posting, conservativeMeta), bind: { id: "id", amount: "amount" }, constants: {} }
+			{
+				source: q.base(Posting, conservativeMeta),
+				bind: { id: "id", amount: "amount" },
+				constants: {}
+			}
 		])
 	const tasks = q.region([
 		{
@@ -133,10 +137,7 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 				return [
 					{ source: over, bind: { id: "x" }, constants: {} },
 					{
-						source: q.filter(
-							s1,
-							q.op("int8ge", [q.col(s1, "amount"), q.int(0, T.int8)], T.bool)
-						),
+						source: q.filter(s1, q.op("int8ge", [q.col(s1, "amount"), q.int(0, T.int8)], T.bool)),
 						bind: { id: "x", amount: "amount" },
 						constants: {}
 					}

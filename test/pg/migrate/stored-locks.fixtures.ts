@@ -80,7 +80,10 @@ const createStacked = (schema: string): WholeStatement => ({
  * S2 where it fills it. What the case installs and commits before its statement, and what the lock model's catalog
  * learns of it.
  */
-export const installedOf = (situation: StoredSituation, schema: string): ReadonlyArray<WholeStatement> => {
+export const installedOf = (
+	situation: StoredSituation,
+	schema: string
+): ReadonlyArray<WholeStatement> => {
 	const n = namesIn(schema)
 	const base: ReadonlyArray<WholeStatement> = [
 		{
@@ -164,7 +167,10 @@ export const fileTargets = (situation: StoredSituation, schema: string): Readonl
  * statement states, the runner's fence and ledger rows (deploy/ledger/ledger.ts runnerStatements), which the case sends
  * none of.
  */
-export const statementTargets = (situation: StoredSituation, schema: string): ReadonlyArray<string> => {
+export const statementTargets = (
+	situation: StoredSituation,
+	schema: string
+): ReadonlyArray<string> => {
 	const runner = new Set(statedOf(situation, schema, []))
 	return Arr.filter(fileTargets(situation, schema), (t) => !runner.has(t))
 }
@@ -180,7 +186,13 @@ const statedOf = (
 		...empty,
 		manifest: {
 			...empty.manifest,
-			objects: [{ kind: "table" as const, ident: `${situation} objects`, ddl: installedOf(situation, schema) }]
+			objects: [
+				{
+					kind: "table" as const,
+					ident: `${situation} objects`,
+					ddl: installedOf(situation, schema)
+				}
+			]
 		}
 	}
 	const file: DraftFile = {

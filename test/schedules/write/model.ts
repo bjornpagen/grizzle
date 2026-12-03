@@ -490,12 +490,7 @@ const allowedReasons = (op: GrizzleOp): ReadonlySet<TransientTag> => {
 	if (Arr.some(members, (m) => m.kind !== "enumerated" || m.op !== "delete")) {
 		reasons.add("UnseenOccupant")
 	}
-	if (
-		Arr.some(
-			members,
-			(m) => (m.kind === "enumerated" && m.op === "put") || m.kind === "move"
-		)
-	) {
+	if (Arr.some(members, (m) => (m.kind === "enumerated" && m.op === "put") || m.kind === "move")) {
 		reasons.add("PutTargetConflict")
 	}
 	return reasons

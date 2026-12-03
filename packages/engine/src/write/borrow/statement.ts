@@ -246,7 +246,10 @@ export const borrowQuery = (
 		grouped(
 			core(
 				[
-					targetAs(borrowCall(schema, taken.ids, taken.exclusive), names.column(internal("borrowed"))),
+					targetAs(
+						borrowCall(schema, taken.ids, taken.exclusive),
+						names.column(internal("borrowed"))
+					),
 					target(col(taken.locks, carried))
 				],
 				[taken.from],

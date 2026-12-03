@@ -101,7 +101,15 @@ const read = (
 	relation: string,
 	mode: ReadMode,
 	bound: NonEmptyReadonlyArray<FieldBinding>
-): ReadFact => ({ relation, mode, base: mode, probes: [], own: false, group: { bound }, columns: [] })
+): ReadFact => ({
+	relation,
+	mode,
+	base: mode,
+	probes: [],
+	own: false,
+	group: { bound },
+	columns: []
+})
 
 const param = (field: string): FieldBinding => ({
 	field,

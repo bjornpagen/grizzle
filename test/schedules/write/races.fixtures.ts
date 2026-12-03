@@ -1390,9 +1390,7 @@ export const runRace = (
 			})
 		for (const op of rc.refused) {
 			const expected = servingOf(op).repeats
-			const served = yield* Effect.result(
-				servedChanges(o, "app", { repeated: changeSetOf(o, op) })
-			)
+			const served = yield* Effect.result(servedChanges(o, "app", { repeated: changeSetOf(o, op) }))
 			const refused =
 				Result.isFailure(served) &&
 				"place" in served.failure &&

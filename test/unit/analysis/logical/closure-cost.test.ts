@@ -970,7 +970,10 @@ export const aClosureReadsTheRowsItReachesNeverTheWholeTableAffineInAProductsFac
 						visitSites
 					)
 					const region = defined(analysis.dag.roots[0], "the region")
-					const keys = defined(analysis.analyzed.props.get(region), "the region's properties, kept").keys
+					const keys = defined(
+						analysis.analyzed.props.get(region),
+						"the region's properties, kept"
+					).keys
 					assert.deepEqual(
 						Arr.map(keys, (key) => Arr.map(key.factors, (f) => f.alternatives.length)),
 						[Arr.map(indices(k), () => 1)],

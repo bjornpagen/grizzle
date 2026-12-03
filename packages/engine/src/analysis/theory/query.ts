@@ -5292,10 +5292,7 @@ export const witnesses = (rule: QueryRule): NonEmptyReadonlyArray<Witness> => {
 			const [first, ...rest] = at(["positive"])
 			return [
 				{
-					rows:
-						first === undefined
-							? mapNonEmpty(rule.reads, unclassed)
-							: [first, ...rest],
+					rows: first === undefined ? mapNonEmpty(rule.reads, unclassed) : [first, ...rest],
 					present: at(["both"]),
 					absent: at(["negative", "both"])
 				}

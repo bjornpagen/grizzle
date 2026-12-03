@@ -86,7 +86,7 @@ const fieldsOf = (bytes: Uint8Array): ReadonlyArray<Field> => {
 /** The varints of a packed repeated field. */
 const packedOf = (bytes: Uint8Array): ReadonlyArray<bigint> => {
 	const values: Array<bigint> = []
-	for (let at = 0; at < bytes.length; ) {
+	for (let at = 0; at < bytes.length;) {
 		const [value, next] = varintAt(bytes, at)
 		values.push(value)
 		at = next

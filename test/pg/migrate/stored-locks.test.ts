@@ -72,7 +72,8 @@ const heldByTheStatement = (transaction: ProbedTransaction): ReadonlyArray<strin
 	const before = new Set(transaction.before)
 	return Arr.filter(
 		transaction.names,
-		(held) => (!before.has(held) || held === "transient") && !probed(held) && held !== "transactionid"
+		(held) =>
+			(!before.has(held) || held === "transient") && !probed(held) && held !== "transactionid"
 	)
 }
 
@@ -104,7 +105,9 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 								ran
 							)
 							yield* m.transaction(Arr.map(printed(installedOf(situation, schema)), fileStatement))
-							yield* m.transaction(Arr.map(printed([statementOf(situation, schema)]), fileStatement))
+							yield* m.transaction(
+								Arr.map(printed([statementOf(situation, schema)]), fileStatement)
+							)
 							const [, transaction] = ran
 							assert.ok(transaction !== undefined, "the statement's transaction is probed")
 							const held = heldByTheStatement(transaction)
@@ -157,7 +160,8 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\t\t\tconst definition = this.#catalog.views.get(key) ?? this.#catalog.stored.get(key)\n",
+				original:
+					"\t\t\tconst definition = this.#catalog.views.get(key) ?? this.#catalog.stored.get(key)\n",
 				replacement: "\t\t\tconst definition = this.#catalog.views.get(key)\n",
 				why: "A stored table's column types are not followed through its definition: S2's create over S records its column's dependency on D, which it holds, and the model counts it nowhere."
 			}

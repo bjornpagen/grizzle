@@ -1,9 +1,9 @@
 /** What the properties of carrier-keys.test.ts read: their schema, their shapes and each shape's plans. */
 
-import { regex } from "arkregex"
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
+import { regex } from "arkregex"
 import { Array as Arr, Effect, Option } from "effect"
 import { planNodes, type PlanNode } from "#bench/harness/explain.ts"
 import {

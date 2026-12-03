@@ -512,7 +512,11 @@ export const servedReads = (
  * one its insertion alone, whose facts are inserted, never changed or deleted, a put or deletion of which grizzle
  * refuses when it compiles.
  */
-const writeOps = (base: BaseSpec, role: RoleSpec, relation: string): ReadonlyArray<EntryOp["kind"]> => {
+const writeOps = (
+	base: BaseSpec,
+	role: RoleSpec,
+	relation: string
+): ReadonlyArray<EntryOp["kind"]> => {
 	const w = writtenNamed(base, role, relation)
 	return w !== undefined && deletable(base, w) ? ["insert", "put", "delete"] : ["insert"]
 }

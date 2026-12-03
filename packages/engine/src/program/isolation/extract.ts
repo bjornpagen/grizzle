@@ -1832,11 +1832,7 @@ const nullFolded = (e: Expr, ctes: Ctes): Expr => {
  * row's read is the proposed row's (metis claimSession: PlayerSession's child, the child of the Assignment the
  * session's ClerkAccount keys).
  */
-const insertValues = (
-	s: Insert,
-	ctes: Ctes,
-	statement: Statement
-): ReadonlyMap<string, BoundTo> =>
+const insertValues = (s: Insert, ctes: Ctes, statement: Statement): ReadonlyMap<string, BoundTo> =>
 	s.source.kind === "query"
 		? statement.columnBindings(s.source.query, s.columns, ctes, new Map())
 		: rowBindings(s.source.rows, s.columns, new Map(), statement.slotOf)
@@ -2729,7 +2725,13 @@ export class Walk<Top extends Arrival> {
 		const columns = renamed === undefined ? definition.columns : [...renamed.keys()]
 		const query = simpleSelect(
 			columns.map((c) => targetAs(col(viewRow, renamed?.get(c) ?? c), c)),
-			[derived(namedQuery(this.#statement.fresh(definition.query), definition.columns), viewRow, false)],
+			[
+				derived(
+					namedQuery(this.#statement.fresh(definition.query), definition.columns),
+					viewRow,
+					false
+				)
+			],
 			undefined
 		)
 		const source: DerivedSource = { kind: "derived", query, alias: found.alias, lateral: false }

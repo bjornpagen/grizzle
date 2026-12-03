@@ -97,14 +97,7 @@ const installationOf = (c: Case) =>
 		]),
 		[
 			new Map(
-				Arr.map(
-					relations,
-					(r) =>
-						[
-							r,
-							new Set<TablePrivilege>(["SELECT", "INSERT"])
-						] as const
-				)
+				Arr.map(relations, (r) => [r, new Set<TablePrivilege>(["SELECT", "INSERT"])] as const)
 			)
 		],
 		new Map(c.squad ? [["Team", { unit: "Squad", fields: [{ key: "team", field: "team" }] }]] : []),

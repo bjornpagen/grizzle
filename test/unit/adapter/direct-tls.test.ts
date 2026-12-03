@@ -289,7 +289,7 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 			{
 				file: "packages/grizzle/src/adapter/wire/session.ts",
 				original: "\t\t\t\t\t\tthis.#fail(new BearerMalformed())",
-				replacement: "\t\t\t\t\t\tthis.#fail(new Error(\"malformed token \" + token))",
+				replacement: '\t\t\t\t\t\tthis.#fail(new Error("malformed token " + token))',
 				why: "A malformed token's refusal names the token: the token appears in the failure's rendering."
 			}
 		]

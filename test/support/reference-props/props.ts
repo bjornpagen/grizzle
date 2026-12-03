@@ -2320,7 +2320,7 @@ const liveTable = (
 	const headingNames = attributes.headingAt.map((p) => attributeAt(attributes, p))
 	const reached = new Set(headingNames)
 	const fires = (d: Dependency): boolean => d.from.every((c) => reached.has(c))
-	for (let grew = true; grew; ) {
+	for (let grew = true; grew;) {
 		grew = false
 		for (const d of dependencies.filter(fires)) {
 			for (const c of d.to.filter((t) => attributes.at.has(t) && !reached.has(t))) {
@@ -2331,7 +2331,8 @@ const liveTable = (
 	}
 	const live = dependencies.filter(fires)
 	const read = new Set(live.flatMap((d) => d.from))
-	const reachers = (h: string): string => live.flatMap((d, i) => (d.to.includes(h) ? [i] : [])).join(" ")
+	const reachers = (h: string): string =>
+		live.flatMap((d, i) => (d.to.includes(h) ? [i] : [])).join(" ")
 	const kept = new Set<string>()
 	return {
 		attributes: attributesOver(

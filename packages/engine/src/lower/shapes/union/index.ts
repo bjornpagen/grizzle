@@ -193,9 +193,7 @@ export const keyedUnion = (
 			)
 		}
 		const targets =
-			node.groups.length > 1
-				? columns(only).targets
-				: headingTargets(node.heading, only.source.map)
+			node.groups.length > 1 ? columns(only).targets : headingTargets(node.heading, only.source.map)
 		switch (form) {
 			case "union":
 				return distinctCore(targets, [only.source.item], only.where)

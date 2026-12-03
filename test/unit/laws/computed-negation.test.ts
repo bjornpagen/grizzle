@@ -24,9 +24,8 @@ import { Effect } from "effect"
 import { caseGen, type Feature, judged } from "#test/unit/laws/computed-negation.fixtures.ts"
 
 /** A containment of a source computing its paired fields from its variables compiles. */
-export const aContainmentOfASourceComputingItsPairedFieldsFromItsVariablesCompiles = property.exhaust(
-	finite(caseGen),
-	{
+export const aContainmentOfASourceComputingItsPairedFieldsFromItsVariablesCompiles =
+	property.exhaust(finite(caseGen), {
 		needs: {},
 		situations: [
 			"base",
@@ -53,5 +52,4 @@ export const aContainmentOfASourceComputingItsPairedFieldsFromItsVariablesCompil
 				why: "A negated binding computed from the rule's variables is refused, as before: every containment of the box is refused at its violation query, the case's schema compiles to no installation."
 			}
 		]
-	}
-)
+	})

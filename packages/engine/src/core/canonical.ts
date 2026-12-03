@@ -1758,7 +1758,9 @@ const keyLiterals = new Map<string, WellFormedText>()
 
 /** A key's literal and its colon (keyLiterals). */
 const keyLiteral = (key: string): WellFormedText =>
-	keyLiterals.getOrInsertComputed(key, (k) => wellFormed(`${jsonStringText(k)}${punctuation.colon}`))
+	keyLiterals.getOrInsertComputed(key, (k) =>
+		wellFormed(`${jsonStringText(k)}${punctuation.colon}`)
+	)
 
 class TextSink implements Sink {
 	readonly #out: TextOut

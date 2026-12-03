@@ -27,7 +27,10 @@ export const Booking = relation(
 export const bookingRange = key(on(Booking, "room", "during"))
 
 /** Stay(room, during, ref): a room held over a range, keyed by the room and the range, its primary key a range key. */
-export const Stay = relation("Stay", { room: int4, during: range(int4), ref: int4 }, ["room", "during"])
+export const Stay = relation("Stay", { room: int4, during: range(int4), ref: int4 }, [
+	"room",
+	"during"
+])
 
 export const U = schema("U", [Booking, Stay], [bookingRange, key(on(Booking, "ref"))])
 

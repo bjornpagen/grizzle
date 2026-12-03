@@ -36,7 +36,10 @@ import {
 	shapeGen
 } from "#test/unit/lower/conservative/union-arm-types.fixtures.ts"
 
-type Feature = "both arms read n stored" | "one arm delivers n by a literal" | "both arms deliver n by a literal"
+type Feature =
+	| "both arms read n stored"
+	| "one arm delivers n by a literal"
+	| "both arms deliver n by a literal"
 
 /** The casts of `view`'s text to the printed type `type`, and among them those of a column it reads. */
 const castsTo = (view: InstalledView, type: string) => {

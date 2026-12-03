@@ -56,17 +56,19 @@ export const aServerHoldsNoBatchItHasLeft = property.exhaust(finite(int(1, 2)), 
 			const dir = yield* resources.dir
 			const checker = yield* resources.checker
 			const checkedBatches = (from: number) =>
-				Effect.forEach(Array.from({ length: leftBatches }, (_, i) => from + i), (index) =>
-					Effect.gen(function* () {
-						const at = path.join(dir, `batch-${index}`)
-						yield* fs.makeDirectory(at)
-						for (const [name, text] of Record.toEntries(batchFiles(index, mib))) {
-							yield* fs.writeFileString(path.join(at, name), text)
-						}
-						const diagnostics = yield* checker.check(at, [path.join(at, "batch.ts")])
-						assert.deepEqual(diagnostics, [], `batch ${index} checks clean`)
-						yield* fs.remove(at, { recursive: true })
-					})
+				Effect.forEach(
+					Array.from({ length: leftBatches }, (_, i) => from + i),
+					(index) =>
+						Effect.gen(function* () {
+							const at = path.join(dir, `batch-${index}`)
+							yield* fs.makeDirectory(at)
+							for (const [name, text] of Record.toEntries(batchFiles(index, mib))) {
+								yield* fs.writeFileString(path.join(at, name), text)
+							}
+							const diagnostics = yield* checker.check(at, [path.join(at, "batch.ts")])
+							assert.deepEqual(diagnostics, [], `batch ${index} checks clean`)
+							yield* fs.remove(at, { recursive: true })
+						})
 				)
 			yield* checkedBatches(0)
 			const before = yield* checker.held
@@ -78,7 +80,10 @@ export const aServerHoldsNoBatchItHasLeft = property.exhaust(finite(int(1, 2)), 
 				`the server's live heap grew by ${after - before} bytes over ${leftBatches} batches of ${mib} MiB, past half their text (${budget})`
 			)
 		}),
-	oracle: { kind: "specification", name: "the server's own heap profile, inuse_space after a collection" },
+	oracle: {
+		kind: "specification",
+		name: "the server's own heap profile, inuse_space after a collection"
+	},
 	show: (mib) => `${mib} MiB a batch`,
 	kept: [],
 	kills: [
@@ -90,7 +95,8 @@ export const aServerHoldsNoBatchItHasLeft = property.exhaust(finite(int(1, 2)), 
 		},
 		{
 			file: "test/support/types/batch/checker.ts",
-			original: 'onSome: (opened) => asked("releasing the last program", () => opened.snapshot.dispose())',
+			original:
+				'onSome: (opened) => asked("releasing the last program", () => opened.snapshot.dispose())',
 			replacement: "onSome: () => Effect.void",
 			why: "The last batch's snapshot is never released, so the server keeps every batch's program and its files."
 		}

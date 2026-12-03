@@ -14,10 +14,7 @@ import {
 	type LowerContext,
 	readsSet
 } from "#compiler/lower/conservative/context.ts"
-import {
-	deliveredOver,
-	installedColumns
-} from "#compiler/lower/conservative/delivered-types.ts"
+import { deliveredOver, installedColumns } from "#compiler/lower/conservative/delivered-types.ts"
 import type { Expr, Select, SelectCore, Target } from "#compiler/sql/ast.ts"
 import {
 	cast,
@@ -106,7 +103,10 @@ export const armsColumns = (
 	arms: NonEmptyReadonlyArray<ArmSource>
 ): ((arm: ArmSource) => ArmColumns) => {
 	const installed = installedColumns({ roots: arms.map((a) => a.node) }, cx.narrowing, cx.names)
-	const typed = arms.map((a) => ({ map: a.source.map, at: deliveredOver(a.source.item, installed) }))
+	const typed = arms.map((a) => ({
+		map: a.source.map,
+		at: deliveredOver(a.source.item, installed)
+	}))
 	/** Whether every arm delivers the column at its own type. */
 	const own = (c: HeadingColumn): boolean => {
 		const type = cx.typeRef(c.type)

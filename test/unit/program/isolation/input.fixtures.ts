@@ -239,7 +239,9 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 					lawIds.slice(0, recorded.asked.length % (lawIds.length + 1)),
 					(law): TriggerLaw => ({
 						law,
-						witnesses: [{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }],
+						witnesses: [
+							{ rows: [{ relation, fields: new Map(), reads: new Set() }], present: [], absent: [] }
+						],
 						held: { kind: "probed" }
 					})
 				)

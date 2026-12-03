@@ -284,7 +284,10 @@ const diagnosticsOf = (server: Server, config: string, files: ReadonlyArray<stri
 			onNone: () => Effect.void,
 			onSome: (opened) => asked("releasing the last program", () => opened.snapshot.dispose())
 		})
-		const next: Server = { ...server, opened: Option.some({ snapshot, config, placed: [config, ...files] }) }
+		const next: Server = {
+			...server,
+			opened: Option.some({ snapshot, config, placed: [config, ...files] })
+		}
 		const project = snapshot.getConfiguredProject(config)
 		if (project === undefined) {
 			return yield* new CheckerFailed({ reason: `the server opened no project for ${config}` })
@@ -319,7 +322,10 @@ const heldOf: Ask<number> = (server) =>
 			const written = yield* asked("profiling the server's heap", () =>
 				server.api.debug.saveHeapProfile(dir)
 			)
-			const profile = yield* Effect.mapError(fs.readFile(written), failed("reading the heap profile"))
+			const profile = yield* Effect.mapError(
+				fs.readFile(written),
+				failed("reading the heap profile")
+			)
 			const unzipped = yield* Effect.try({
 				try: () => gunzipSync(profile),
 				catch: failed("unzipping the heap profile")

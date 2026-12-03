@@ -85,14 +85,10 @@ const admitting = (r: Rule<Writer>) => {
 const changeOf = (writer: Writer, drawn: Drawn) => {
 	const person = (r: Rule<Writer>) => r.param("person", int4)
 	const mailOf = (param: string) =>
-		query(writer).rule((r) =>
-			admitting(r).find({ person: person(r), mail: r.param(param, Name) })
-		)
+		query(writer).rule((r) => admitting(r).find({ person: person(r), mail: r.param(param, Name) }))
 	const mail = ChangeSet.empty(writer).put(Mail, mailOf("mail"))
 	const post =
-		drawn.post === "none"
-			? mail
-			: mail.put(Post, mailOf(drawn.post === "same" ? "mail" : "post"))
+		drawn.post === "none" ? mail : mail.put(Post, mailOf(drawn.post === "same" ? "mail" : "post"))
 	return drawn.insert
 		? post.insert(
 				Person,
