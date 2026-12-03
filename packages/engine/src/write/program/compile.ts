@@ -133,6 +133,8 @@ import {
 } from "#compiler/write/delete/exact.ts"
 
 import {
+	type ActionEntryCheck,
+	buildEntryAdmission,
 	buildEntryCheck,
 	type EntryCheck,
 	type WriteWorld
@@ -267,11 +269,12 @@ import {
 	type ReadBackProgram
 } from "#compiler/write/readback/lower.ts"
 import {
+	type ActionCheck,
 	type CarriedSide,
 	fillNode,
 	type PlanAction,
+	type PlannedCheck,
 	type PlannedWrite,
-	type PlanStep,
 	planWrite,
 	type WritePlan
 } from "#compiler/write/schedule/plan.ts"
@@ -1874,14 +1877,14 @@ const optimizedPlacement = (
 			}
 			case "check": {
 				const deps = tracker.addAfter(
-					[...inputReads([step.input]), ...describedReads([step.input]), ...checkReads(step)],
+					[...inputReads([step.input]), ...describedReads([step.input]), ...checkReads(step.check)],
 					[],
 					step.check.kind !== "outside" && step.check.addition.kind === "action"
 						? actionDeps(step.check.addition.action)
 						: []
 				)
 				const position = placed(
-					() => buildEntryCheck(w, step.input, entryCheckOf(step, frontend, options.world)),
+					() => buildEntryCheck(w, step.input, entryCheckOf(step.check, frontend, options.world)),
 					deps,
 					(statement) => ({
 						kind: "check",
@@ -1893,6 +1896,40 @@ const optimizedPlacement = (
 				if (step.check.kind !== "outside" && step.check.addition.kind === "action") {
 					record(step.check.addition.action, position)
 				}
+				break
+			}
+			case "admit": {
+				/** A put's admission: the facts of its input inside its checks, filling the carrier its writes read (plan.ts
+				 * PlanStep `admit`), after the statements of its action so far, its prechecks among them, and of the actions
+				 * it depends on. */
+				const deps = tracker.addAfter(
+					[
+						...inputReads([step.input]),
+						...describedReads([step.input]),
+						...step.checks.flatMap(checkReads)
+					],
+					[carrierAccess(step.carrier.name)],
+					actionDeps(step.action)
+				)
+				const position = placed(
+					() =>
+						buildEntryAdmission(
+							w,
+							step.input,
+							mapNonEmpty(step.checks, (check) =>
+								actionEntryCheckOf(check, frontend, options.world)
+							),
+							step.carrier
+						),
+					deps,
+					() => ({
+						kind: "carrier",
+						carriers: [step.carrier.name],
+						stratum: step.stratum,
+						casts: castsNothing
+					})
+				)
+				record(step.action, position)
 				break
 			}
 			case "readBack": {
@@ -2236,14 +2273,17 @@ const writeFacts = (
  * compilation, whose frontend wrote a query entry: the frontend reads no installed name, so the names are the
  * compile's, never its frontend's. */
 const entryCheckOf = (
-	step: Extract<PlanStep, { readonly kind: "check" }>,
+	check: PlannedCheck,
 	frontend: WriteFrontend,
 	world: WriteWorld
-): EntryCheck => {
-	const check = step.check
-	if (check.kind === "outside") {
-		return check
-	}
+): EntryCheck => (check.kind === "outside" ? check : actionEntryCheckOf(check, frontend, world))
+
+/** The check a planned check of an action's facts builds (`entryCheckOf`). */
+const actionEntryCheckOf = (
+	check: ActionCheck,
+	frontend: WriteFrontend,
+	world: WriteWorld
+): ActionEntryCheck => {
 	if (check.kind === "claimed") {
 		return {
 			kind: "claimed",
@@ -2273,8 +2313,7 @@ const entryCheckOf = (
 
 /** The relations a check of a query entry reads beside its input: the entry's target and every relation its filter
  * reads. */
-const checkReads = (step: Extract<PlanStep, { readonly kind: "check" }>): ReadonlyArray<Access> => {
-	const check = step.check
+const checkReads = (check: PlannedCheck): ReadonlyArray<Access> => {
 	switch (check.kind) {
 		case "outside":
 			return []

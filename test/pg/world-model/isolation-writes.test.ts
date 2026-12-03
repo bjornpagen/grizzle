@@ -41,6 +41,14 @@ export const isolationWrites = programProperty({
 			reason:
 				"an insert through TenantDoc, the editor's query entry over Doc at its Tenant's org, of a fact whose id a Doc already holds: the write is refused as a key conflict, its key's constraint on Doc's table, which the served refusal tables name by Doc, where the entry's own name names no table of them (found by the MyBooking kill's mutant at 200 runs, once the worlds model's derived relations went and the floor's witnesses no longer drew it; its token run on past the refused apply to the program's end)",
 			since: "2026-11-23"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/isolation-writes.test.ts#isolationWrites:-:1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.3.0.0.0.0.0.1.1.3.0.0.0.0.0.1.4.0.0.0.1.1.4.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"alpha's put of View0, a query entry over Note whose filter reads Visit at no 0: the displacing pair's DELETE was the first statement to read Visit, outside every unit, through the row policy it deletes under, and its insert read the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refused the insert unowned, the precheck between them deciding no row (BorrowRefused at rotating seed 0xb9e9919e, case 476, diagnosed by lane G-BORROWS); fixed by construction, the put admitted after its precheck and before its writes, one statement filling the facts inside the entry's check, joined with Visit, which each write reads (write/schedule/plan.ts putOps, lane G-PUT)",
+			since: "2026-12-03"
 		}
 	],
 	kills: [

@@ -1,4 +1,5 @@
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { CheckedEntry, CheckedSchema, ClaimsMembership } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { EntryName, LawId } from "#compiler/core/ids.ts"
@@ -8,10 +9,12 @@ import { sqlstates } from "#compiler/core/sqlstate.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { fieldNames, generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
+import { always } from "#compiler/ir/needs.ts"
 import { witnessFields } from "#compiler/laws/model/uniques.ts"
 import type { Cte, EmittedSql, Expr, FunctionName } from "#compiler/sql/ast.ts"
 import type { WorldBinding } from "#compiler/sql/bind.ts"
 import {
+	and,
 	cast,
 	col,
 	cteRef,
@@ -20,10 +23,12 @@ import {
 	provedSelect,
 	qualifiedCall,
 	simpleSelect,
+	target,
 	targetAs,
 	types
 } from "#compiler/sql/build.ts"
 import { internal } from "#compiler/sql/naming.ts"
+import { carrierStash, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
 import {
 	filterFields,
@@ -35,6 +40,7 @@ import type { WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import { inputNeeds, readInputFields, type WriteInput } from "#compiler/write/insert/input.ts"
 import {
 	buildStatement,
+	type CarrierResult,
 	type EntryCheckResult,
 	ownBuild,
 	requestedValue,
@@ -190,6 +196,28 @@ const membershipOf = (
 	)
 }
 
+/** How a statement reads each field of an input (insert/input.ts readInputFields). */
+type InputRead = ReturnType<typeof readInputFields>["read"]
+
+/** The value at a field of the row `read` reads, at its base type, as a check judges it: one the row states as it reads,
+ * and a generated one at its generation expression over the fields it is generated from, each cast into its domain as
+ * the write writes it (insert/statement.ts requestedValue), the value PostgreSQL stores. */
+const checkedValue =
+	(w: StatementWriting<EmittedSql>, relation: WrittenRelation, read: InputRead) =>
+	(f: LawField): Expr => {
+		const written = (g: LawField): Expr => {
+			const r = read(g.name)
+			return writeValue(w, r.value, r.type, g.type)
+		}
+		const generation = generationOf(f)
+		return cast(
+			generation !== undefined
+				? requestedValue(w, relation, generatedFrom(relation, generation), written)(f)
+				: read(f.name).value,
+			w.cx.baseTypeRef(f.type)
+		)
+	}
+
 /** The check of `input`, an addition's facts (see `buildEntryCheck`).
  *
  * A query entry's checks of the facts its additions write, each raised inside one statement of the write's flight.
@@ -282,23 +310,7 @@ export const buildEntryCheck = (
 	return buildStatement(w, ownBuild, (supply) => {
 		const { from, read } = readInputFields(w, input, at)
 		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(f.type)
-		/** A field the row states, cast into its domain as the addition's statement writes it. */
-		const written = (f: LawField): Expr => {
-			const r = read(f.name)
-			return writeValue(w, r.value, r.type, f.type)
-		}
-		/** The row's value at a field, at its base type: one it states as it reads, and a generated one at its generation
-		 * expression over the fields it is generated from, written into their domains (insert/statement.ts
-		 * requestedValue), the value PostgreSQL stores. */
-		const typed = (f: LawField): Expr => {
-			const generation = generationOf(f)
-			return cast(
-				generation !== undefined
-					? requestedValue(w, relation, generatedFrom(relation, generation), written)(f)
-					: read(f.name).value,
-				baseType(f)
-			)
-		}
+		const typed = checkedValue(w, relation, read)
 		const rv = supply.relation(internal("verdicts"))
 		const keyColumns = fieldColumns(keyFields, (f) => supply.column(internal(`key ${f.name}`)))
 		const inside = supply.column(internal("membership"))
@@ -365,6 +377,77 @@ export const buildEntryCheck = (
 			role: "probe",
 			result: { kind: "entryCheck", entry },
 			needs
+		}
+	})
+}
+
+/** A check of an action's facts, as a put's admission judges them: every entry check but an outside one, which refuses
+ * its every fact. */
+export type ActionEntryCheck = Exclude<EntryCheck, { readonly kind: "outside" }>
+
+/**
+ * The admission of a put that writes in several statements (write/schedule/plan.ts PlanStep `admit`), after the
+ * prechecks of the facts `input` holds, one per check of `checks` (`buildEntryCheck`), and before every write of the
+ * put: the facts inside every check, filled into `carrier`, which each write of the put reads in the input's place.
+ *
+ *   SELECT pg_catalog.set_config('grizzle.__carrier_<k>_c1', COALESCE(pg_catalog.array_agg("r1"."c1"::...), ...)::text,
+ *            true), ...
+ *   FROM (SELECT <each fact's fields as the input states them> FROM <the put's input>
+ *         WHERE <membership> AND ...) AS "r1"(...)
+ *
+ * Each check's membership is its precheck's (`membershipOf`), over the same values, and stands in the fill's WHERE, so
+ * the fill is joined with every row it reads to judge one, the entry's filter's and the claims owner's alike
+ * (analysis/isolation/facts.ts Joined): it is the put's first statement to read them, and every write after it reads
+ * its facts through the carrier it filled, as the gate asks of a write after a fact (analysis/isolation/borrows.ts
+ * gateFaults). It refuses nothing, and drops no fact: the prechecks refused every fact outside a check, and a fact they
+ * found inside the fill finds inside again, which the borrow rules prove of every flight generate accepts, this builder
+ * assuming nothing. The fill decides, since it fills a carrier, so each read it makes is judged as a write's is
+ * (analysis/isolation/borrows.ts decides), and the flight's borrows lead every statement that reads a stored row, its
+ * prechecks among them (write/program/compile.ts borrowsLead). So a read of a unit's rows is held at a key the call
+ * borrowed before its first precheck, or sealed, or refused (core/certificate.ts BorrowFault `key`); and outside every
+ * unit no role updates or deletes a row (schema/own.ts refuses `mutable` there), so a read is served only of an
+ * immutable fact, a whole key's row, which a committed row keeps (borrows.ts immutableFact), or under its relation's
+ * rows lock, borrowed before its first precheck at the group it reads, which every insert of the relation there
+ * borrows exclusively (borrows.ts groupPlaces), an absence among them; any other read of rows a role inserts is refused
+ * (`absence`). put-admission.test.ts states it over a flag of a unit read at none of its keys: the admission is refused
+ * `key`, a single write's precheck, which decides nothing, served, and its kills of `decides` and of the `key` fault
+ * survive nowhere; and over the visit's absence, held under the visit's rows lock, and its count at its whole key,
+ * which joins no write. Each fact is filled as the input states it, the carrier of the input's heading, so each write
+ * after it reads the very values it would read of the input and casts them where it would.
+ *
+ * Its carrier is filled in every call, since every write of the put reads it: a slot of no fact fills it empty.
+ */
+export const buildEntryAdmission = (
+	w: StatementWriting<EmittedSql>,
+	input: WriteInput,
+	checks: NonEmptyReadonlyArray<ActionEntryCheck>,
+	carrier: WriteCarrier
+): WriteStatement<CarrierResult> => {
+	const [first, ...rest] = checks
+	const relation = first.relation
+	if (rest.some((c) => c.relation !== relation)) {
+		defect(`an admission of ${relation.name} whose checks check another write`)
+	}
+	return buildStatement(w, ownBuild, (supply) => {
+		const { from, read } = readInputFields(w, input, `admission ${entryOf(first)}`)
+		const typed = checkedValue(w, relation, read)
+		const origin = internal("admission fill")
+		return {
+			ast: carrierStash(
+				carrier,
+				simpleSelect(
+					carrier.heading.map((c) => target(read(c.name).value)),
+					[from],
+					and(mapNonEmpty(checks, (check) => membershipOf(w, check, typed)))
+				),
+				{
+					alias: supply.relation(origin),
+					columns: carrier.heading.map(() => supply.column(origin))
+				}
+			),
+			role: "carrier",
+			result: { kind: "carrier", carriers: [carrier.name] },
+			needs: always
 		}
 	})
 }

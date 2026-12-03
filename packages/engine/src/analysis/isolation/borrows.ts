@@ -1815,8 +1815,21 @@ const sealed = (seal: ReadSeal): boolean =>
 	seal.kind === "arbitrated" ||
 	seal.kind === "contained"
 
-/** Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
- * positively or counted, which counts its one row at most, its presence; or a family's counted group, read positively. */
+/**
+ * Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
+ * positively or counted; or a family's counted group, read positively. A count there tells only the group's presence,
+ * whatever it is compared with. A fold of no group field is grouped by a constant its every row carries
+ * (lower/conservative/group groupingOf), so a group of no row yields no row and no count is 0: a rule states that zero
+ * only by negating the relation, a negated read, which the group's lock holds (groupPlaces) or which is refused
+ * (`absence`). A whole key holds one row at most, so its count is 1 once the row commits and yields no row before:
+ * each comparison of it is decided at that presence and never changes after, as a positive read's row is. A counted
+ * read joins no write (program/isolation/extract.ts joinedOf takes positive reads alone), so the gate (gateFaults)
+ * passes a count only beside a positive read of its group in its statement, which joins every row the write makes,
+ * the count's rows existing only where that row does; a statement that reads the fact only counted is refused,
+ * `unjoined` at its writes and `unowned` at a write reading a carrier it filled, a refusal a positive read would spare,
+ * never a race; and a count the group's lock holds (ownerHeld) is not the gate's (test/unit/write/put-admission.test.ts
+ * aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithAndIsServedWhereItsRowsLockHoldsItAsItsAbsenceIs).
+ */
 const immutableFact = (p: PlacedRead): boolean =>
 	p.seal.kind === "point"
 		? p.mode === "positive" || p.mode === "counted"
