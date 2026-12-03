@@ -332,7 +332,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			},
 			{
 				token: ReplayToken(
-					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:1fff.3:0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.4"
+					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:-:0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.4"
 				),
 				reason:
 					"a clerk writing Ticket whole under its insert list, its program a delete of Ticket: the grants law held the DELETE to the role's grants as the statement was emitted, an internal compiler error, before the program's refusal beyond its role ran over the artifact, where the program is OutsideRole (REDS4's run of main dc1f439e)",
@@ -340,10 +340,10 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 			},
 			{
 				token: ReplayToken(
-					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:-:0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.1.0.0.1.1.2.0"
+					"test/unit/physical/insert-grants.test.ts#rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndTheRefusalOfProgramsBeyondThem:-:0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.2.2"
 				),
 				reason:
-					"a keeper writing a mutable Store and its Items whole under its insert list, its program a put of Store: its recount holds UPDATE of Store's drawn columns alone, the role's admission judged its UPDATE by the table and passed it, and the grants law refused the put's UPDATE of Store's label and region as an internal compiler error, where the program is OutsideRole",
+					"a clerk writing a mutable Shelf and its Slots whole under its insert list, its program a put of Shelf: its recount holds UPDATE of Shelf's drawn columns alone, the role's admission judged its UPDATE by the table and passed it, and the grants law refused the put's UPDATE of Shelf's tag as an internal compiler error, where the program is OutsideRole; kept first as a keeper's put of Store and its Items, whose statement writes Item's region copy too since grizzle writes an owner's copies itself (1f6f3408), which the keeper holds no UPDATE of, refused at Item by the table, the kill or not",
 				since: "2026-11-29"
 			}
 		],
@@ -359,7 +359,7 @@ export const rolesThatWriteEachRelationUnderItsListTheDeclarationItsGrantsAndThe
 				original:
 					'\t\t\t\treturn modified.columns.every((column) => holdsColumn(privileges?.get("UPDATE"), column))\n',
 				replacement: '\t\t\t\treturn privileges?.has("UPDATE") === true\n',
-				why: "An UPDATE is admitted by its table: a keeper's put of Store, under its insert list, holding UPDATE of Store's drawn columns alone, passes its role and is the grants law's internal compiler error, never the program's OutsideRole."
+				why: "An UPDATE is admitted by its table: a clerk's put of Shelf, under its insert list, holding UPDATE of Shelf's drawn columns alone, passes its role and is the grants law's internal compiler error, never the program's OutsideRole."
 			},
 			{
 				file: "packages/engine/src/sql/emit.ts",
