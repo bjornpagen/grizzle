@@ -52,7 +52,6 @@ import {
 	reachFields,
 	readsAsUnion
 } from "#test/support/worlds/model/reads.ts"
-import { compileRefused } from "#test/support/worlds/model/session/apply.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import { deletable, writtenNamed } from "#test/support/worlds/model/session/writes.ts"
 import { textDomain } from "#test/support/worlds/model/text.ts"
@@ -523,11 +522,10 @@ const writeOps = (
 
 /**
  * A ChangeSet of each op through each relation a role writes (RoleSpec `write`, writeOps), as its login's workload
- * declares them (build.ts buildInstall), one array member each, as a write action's stratum states one (stratumOf),
- * but those grizzle refuses when they compile (model/session/apply.ts compileRefused): so a role that writes is one of an application's
- * that writes through grizzle, whose relations its ChangeSets write, no direct writer's (program/isolation/borrows.ts
- * installationWrites), and the snapshot's borrows, which a write action's served compile proves its member over
- * (adapter/served/compile.ts), hold every write its ChangeSet states. Named by the role and their place,
+ * declares them (build.ts buildInstall), one array member each, as a write action's stratum states one (stratumOf):
+ * so a role that writes is one of an application's that writes through grizzle, whose relations its ChangeSets write,
+ * no direct writer's (program/isolation/borrows.ts installationWrites), and the snapshot's borrows, which a write
+ * action's served compile proves its member over (adapter/served/compile.ts), hold every write its ChangeSet states. Named by the role and their place,
  * `<role>Write<n>`, apart from its reads and every other role's of its login. The builder throws its refusal.
  */
 export const servedWrites = (
@@ -538,10 +536,7 @@ export const servedWrites = (
 	attempt(`the writes role ${role.name} serves`, () => {
 		const session: WritingRole = { role, value }
 		const ops = Arr.flatMap(role.write, (relation) =>
-			Arr.filter(
-				Arr.map(writeOps(base, role, relation), (kind): EntryOp => ({ relation, kind, facts: [] })),
-				(op) => !compileRefused(base, role, [[op]], [])
-			)
+			Arr.map(writeOps(base, role, relation), (kind): EntryOp => ({ relation, kind, facts: [] }))
 		)
 		return Rec.fromEntries(
 			Arr.map(
