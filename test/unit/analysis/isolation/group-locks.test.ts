@@ -273,8 +273,13 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 								Arr.map(b.keys, (key) =>
 									key.kind === "bound"
 										? Arr.join(
-												Arr.map(key.fields, (f) => `${f.field}=${sourceText(f.source)}`),
-												","
+												Arr.map(key.keys, (tuple) =>
+													Arr.join(
+														Arr.map(tuple, (f) => `${f.field}=${sourceText(f.source)}`),
+														","
+													)
+												),
+												" | "
 											)
 										: key.kind
 								),

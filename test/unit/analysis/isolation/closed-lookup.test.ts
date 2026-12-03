@@ -25,7 +25,13 @@ import { type Case as PropertyCase, property } from "@bjornpagen/testing/propert
 import { Array as Arr, Effect } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
 import type { MemberFacts, RelationFacts } from "#compiler/analysis/isolation/facts.ts"
-import type { Borrow, BorrowFault, KeyField, KeySite } from "#compiler/core/certificate.ts"
+import type {
+	Borrow,
+	BorrowFault,
+	KeyField,
+	KeySite,
+	KeyTuples
+} from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 type Feature = "Assignment closed" | "Assignment open"
@@ -126,12 +132,18 @@ const member: MemberFacts = {
 const fieldText = (f: KeyField): string =>
 	`${f.field}=${f.source.kind === "found" ? `${siteText(f.source.site)}.${f.source.column}` : f.source.kind}`
 
+const keysText = (keys: KeyTuples): string =>
+	Arr.join(
+		Arr.map(keys, (key) => Arr.join(Arr.map(key, fieldText), ",")),
+		" | "
+	)
+
 const siteText = (k: KeySite): string =>
 	k.kind === "bound"
-		? `bound ${Arr.join(Arr.map(k.fields, fieldText), ",")}`
+		? `bound ${keysText(k.keys)}`
 		: k.kind === "delta"
 			? k.kind
-			: `${k.kind} ${k.relation}(${Arr.join(Arr.map(k.key, fieldText), ",")}).${Arr.join(k.columns, ",")}`
+			: `${k.kind} ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")}`
 
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation} ${b.mode} ${Arr.join(Arr.map(b.keys, siteText), ";")}`

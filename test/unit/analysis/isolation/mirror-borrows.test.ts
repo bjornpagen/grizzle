@@ -294,8 +294,13 @@ const expectedKeys = (c: Case): ReadonlyArray<string> =>
 const keyText = (k: KeySite): string =>
 	k.kind === "bound"
 		? Arr.join(
-				Arr.map(k.fields, (f) => (f.source.kind === "param" ? f.source.name : f.source.kind)),
-				","
+				Arr.map(k.keys, (key) =>
+					Arr.join(
+						Arr.map(key, (f) => (f.source.kind === "param" ? f.source.name : f.source.kind)),
+						","
+					)
+				),
+				" | "
 			)
 		: k.kind === "held"
 			? "found"

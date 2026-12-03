@@ -102,7 +102,7 @@ const updating = (c: Case): Update => ({
 })
 
 /** A binding as the model compares it: a placeholder's by its name, a stored row's by its read's relation and field, a
- * union's members' each, sorted. */
+ * union's arms' each, sorted. */
 const shapeOf = (statement: StatementFacts, by: ReadBinding | undefined): string => {
 	switch (by?.kind) {
 		case "param":
@@ -112,7 +112,7 @@ const shapeOf = (statement: StatementFacts, by: ReadBinding | undefined): string
 		case "union":
 			return `union [${Arr.join(
 				Arr.sort(
-					Arr.map(by.members, (m) => shapeOf(statement, m)),
+					Arr.map(by.arms, (arm) => shapeOf(statement, arm)),
 					Order.String
 				),
 				", "
@@ -135,8 +135,8 @@ const expectedRead = (c: Case): string => {
 		c.leftColumn ? "stored R.id" : "param p3",
 		c.rightColumn ? "stored S.id" : "param p3"
 	]
-	const members = Arr.sort(Arr.dedupe(arms), Order.String)
-	return members.length === 1 ? `${members[0]}` : `union [${Arr.join(members, ", ")}]`
+	const texts = Arr.sort(Arr.dedupe(arms), Order.String)
+	return texts.length === 1 ? `${texts[0]}` : `union [${Arr.join(texts, ", ")}]`
 }
 
 const assignedShape = (statement: StatementFacts, by: AssignedValue | undefined): string =>

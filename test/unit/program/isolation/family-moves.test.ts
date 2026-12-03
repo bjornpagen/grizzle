@@ -203,9 +203,9 @@ export const aPutMovingAMemberOfTwoCountedFamiliesOfOneOwnerBorrowsEachOldOwnerA
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\theld.keys.set(siteText(site), site)\n",
+				original: "\t\t\theld.keys.set(siteText(one), one)\n",
 				replacement:
-					"\t\tif (!heldWithin(site).some((h) => sameLock(h.under, lock))) {\n\t\t\theld.keys.set(siteText(site), site)\n\t\t}\n",
+					"\t\t\tif (!heldWithin(one).some((h) => sameLock(h.under, lock))) {\n\t\t\t\theld.keys.set(siteText(one), one)\n\t\t\t}\n",
 				why: "A unit is borrowed at no key found under that very unit, foundUnder's rule: each shifted row's group of the other family, found by the lookup of the rows at the old owner's group under the owner's unit, is no key of it, so the merged write of the shifted rows sets the other family's slots at owners it does not hold, a fault of the owner's unit."
 			},
 			{

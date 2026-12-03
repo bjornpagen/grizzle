@@ -4,7 +4,7 @@
  * every cycle among them, and each round decides a lookup, so the searches are the lookups times the rounds, where a
  * search of every path to each lookup, cut at the lookups of its path and kept by the cuts it took, searched each lookup
  * again for every set of lookups a path to it cut it at: exponential in the levels of a class that fans out, or of a
- * UNION whose members each reach the next level's (metis's showItem: 99 million searches in two minutes). A lookup's
+ * UNION whose arms each reach the next level's (metis's showItem: 99 million searches in two minutes). A lookup's
  * sites are kept once decided, a none only once its search has decided every lookup it reaches, so no later search,
  * however it reaches the lookup, searches it again (lane M-ALLOC: metis's suite generate at grizzle 0a6e28ed allocated
  * 119 GiB of its 266 GiB in the change members' borrow proofs, memberBorrows, most of it a search run again).
@@ -14,9 +14,9 @@
  * level's reads at w bound to a parameter (`ends`, a key every search finds) or to Head's v alone (none). Two shapes:
  * a class, Head's w bound to the v of each level-1 read, any one of which holds it, and each level's to the v of each
  * read of the next level and of Head's, back up the chain, which every search below Head meets under way; or a UNION,
- * Head's w a UNION whose members are the v of each level-1 read, every one of which must hold it, and each level's a
- * UNION whose k-th member is the v of the next level's k-th read or of Head's. Depth 1 to 5, width 1 to 3 for the class
- * and 2 to 3 for the UNION (a UNION has two members or more), either end: 50 cases.
+ * Head's w a UNION whose arms are the v of each level-1 read, every one of which must hold it, and each level's a
+ * UNION whose k-th arm is the v of the next level's k-th read or of Head's. Depth 1 to 5, width 1 to 3 for the class
+ * and 2 to 3 for the UNION (a UNION has two arms or more), either end: 50 cases.
  *
  * Oracle: the specification: with a parameter at the end every read is a learned lookup and W is keyed at Head's v, else
  * no lookup finds a site and the delete is refused.
@@ -30,17 +30,18 @@
  */
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { boolean, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { borrowInstallation, memberBorrows } from "#compiler/analysis/isolation/borrows.ts"
-import type {
-	FieldBinding,
-	MemberFacts,
-	ReadBinding,
-	ReadFact,
-	RelationFacts
+import {
+	armsOf,
+	type FieldBinding,
+	type MemberFacts,
+	type ReadBinding,
+	type ReadFact,
+	type RelationFacts
 } from "#compiler/analysis/isolation/facts.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -142,30 +143,38 @@ const nonEmptyRange = (n: number): NonEmptyReadonlyArray<number> => [
 ]
 
 /**
- * What a read's w is bound to, each of `reads` with `also` beside it: the class's one binding, any of them holding it,
- * or the UNION's, a member each, every one of which must.
+ * What read `at`'s w is bound to, each of `reads` with `also` beside it: the class's one binding, any of them holding
+ * it, or the UNION's, numbered `at`, an arm each, every one of which must.
  */
 const keyedBy = (
 	chain: Chain,
+	at: number,
 	reads: NonEmptyReadonlyArray<number>,
 	also: ReadonlyArray<number>
 ): ReadBinding => {
 	const [first, ...rest] = reads
 	return chain.shape === "class"
 		? storedV([first, ...rest, ...also])
-		: { kind: "union", members: mapNonEmpty(reads, (one) => storedV([one, ...also])) }
+		: {
+				kind: "union",
+				rows: { uses: [], union: at },
+				arms: defined(
+					armsOf(Arr.map(reads, (one) => storedV([one, ...also]))),
+					"a UNION's two reads at least"
+				)
+			}
 }
 
 const memberOf = (chain: Chain): MemberFacts => {
 	const reads: Array<ReadFact> = [
 		read("W", [{ field: "v", by: storedV([1]) }]),
-		read("Head", [{ field: "w", by: keyedBy(chain, levelReads(chain, 1), []) }])
+		read("Head", [{ field: "w", by: keyedBy(chain, 1, levelReads(chain, 1), []) }])
 	]
 	for (let i = 1; i <= chain.depth; i++) {
 		for (let j = 0; j < chain.width; j++) {
 			const by: ReadBinding =
 				i < chain.depth
-					? keyedBy(chain, levelReads(chain, i + 1), [1])
+					? keyedBy(chain, levelRead(chain.width, i, j), levelReads(chain, i + 1), [1])
 					: chain.ends
 						? { kind: "param", name: "p" }
 						: storedV([1])

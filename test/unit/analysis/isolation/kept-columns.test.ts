@@ -39,7 +39,7 @@ import {
 	type MemberFacts,
 	type RelationFacts
 } from "#compiler/analysis/isolation/facts.ts"
-import type { Borrow, KeyField } from "#compiler/core/certificate.ts"
+import type { Borrow, KeyField, KeyTuples } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import type { Update } from "#compiler/sql/ast.ts"
@@ -164,14 +164,21 @@ const memberOf = (c: Case): MemberFacts => ({
 const fieldText = (f: KeyField): string =>
 	`${f.field}=${f.source.kind === "found" ? `found ${f.source.column}` : bindingText(f.source)}`
 
-/** A borrow as the comparison reads it: its unit, mode and each site by its kind and key. */
+/** A site's keys as the comparison reads them: each tuple's fields, the tuples apart. */
+const keysText = (keys: KeyTuples): string =>
+	Arr.join(
+		Arr.map(keys, (key) => Arr.join(Arr.map(key, fieldText), ",")),
+		" | "
+	)
+
+/** A borrow as the comparison reads it: its unit, mode and each site by its kind and keys. */
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation} ${b.mode} ${Arr.join(
 		Arr.map(b.keys, (k) =>
 			k.kind === "bound"
-				? `bound ${Arr.join(Arr.map(k.fields, fieldText), ",")}`
+				? `bound ${keysText(k.keys)}`
 				: k.kind === "held"
-					? `held ${k.relation}(${Arr.join(Arr.map(k.key, fieldText), ",")}).${Arr.join(k.columns, ",")} under ${k.under.kind === "unit" ? k.under.unit : k.under.relation}`
+					? `held ${k.relation}(${keysText(k.keys)}).${Arr.join(k.columns, ",")} under ${k.under.kind === "unit" ? k.under.unit : k.under.relation}`
 					: k.kind
 		),
 		";"

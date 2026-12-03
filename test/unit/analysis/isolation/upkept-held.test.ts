@@ -365,8 +365,13 @@ const sourceText = (source: KeyField["source"]): string =>
 const siteText = (k: KeySite): string =>
 	k.kind === "bound"
 		? Arr.join(
-				Arr.map(k.fields, (f) => `${f.field}=${sourceText(f.source)}`),
-				","
+				Arr.map(k.keys, (key) =>
+					Arr.join(
+						Arr.map(key, (f) => `${f.field}=${sourceText(f.source)}`),
+						","
+					)
+				),
+				" | "
 			)
 		: k.kind
 

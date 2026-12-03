@@ -24,7 +24,7 @@ const LOCKS: Arr.NonEmptyReadonlyArray<BorrowLock> = [
 const heldGen: Gen<HeldSite> = (s) => ({
 	kind: "held",
 	relation: "L",
-	key: [{ field: "k", source: { kind: "param", name: "k" } }],
+	keys: [[{ field: "k", source: { kind: "param", name: "k" } }]],
 	columns: ["k"],
 	under: s.draw(element(LOCKS))
 })
@@ -38,14 +38,14 @@ type HeldSite = Extract<KeySite, { readonly kind: "held" }>
  */
 const siteGen: Gen<KeySite> = (s) => {
 	if (s.draw(boolean)) {
-		return { kind: "bound", fields: [{ field: "k", source: { kind: "param", name: "k" } }] }
+		return { kind: "bound", keys: [[{ field: "k", source: { kind: "param", name: "k" } }]] }
 	}
 	const held = s.draw(heldGen)
 	return s.draw(boolean)
 		? held
 		: {
 				...held,
-				key: [{ field: "k", source: { kind: "found", site: s.draw(heldGen), column: "k" } }]
+				keys: [[{ field: "k", source: { kind: "found", site: s.draw(heldGen), column: "k" } }]]
 			}
 }
 

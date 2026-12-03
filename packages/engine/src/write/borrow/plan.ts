@@ -22,7 +22,10 @@
  * held. A row no other call moved between the two snapshots reads alike at both, so the guard of a call no commit raced
  * never refuses it.
  *
- * A site's keys:
+ * A site's keys (KeySite `keys`): a site of one key reads its key fields' sources in the arm; a site of several, one at
+ * each choice of the arms of the UNIONs its rows may lie at (analysis/isolation/borrows.ts keyAt, keyChoices), reads its
+ * key fields as the columns of one derived table, each key an arm of its own and the arms UNION ALL, joined into the
+ * arm (ArmReader `keys`), so its lookup or its lock takes every key. Each key's fields:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
  * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or
@@ -48,14 +51,16 @@ import {
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { lockName } from "#compiler/analysis/isolation/borrows.ts"
 import { refuseWith } from "#compiler/core/canonical.ts"
-import type {
-	Borrow,
-	FoundKey,
-	KeyField,
-	KeySite,
-	KeySource,
-	LockOrder,
-	LookupSite
+import {
+	type Borrow,
+	type FoundKey,
+	type KeyField,
+	type KeySite,
+	type KeySource,
+	type KeyTuples,
+	type LockOrder,
+	type LookupSite,
+	siteTuples
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import type { ColumnIdent, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -69,7 +74,19 @@ import { contextSourceOf } from "#compiler/lower/conservative/claims/index.ts"
 import { arraysSource, relationColumns, unchecked } from "#compiler/lower/conservative/context.ts"
 import type { ArraySlot, LockRank, RelationColumn } from "#compiler/lower/conservative/types.ts"
 import type { EmittedSql, Expr, FromItem } from "#compiler/sql/ast.ts"
-import { and, arrays, col, eq, table } from "#compiler/sql/build.ts"
+import {
+	and,
+	arrays,
+	col,
+	core,
+	derived,
+	eq,
+	operandSelect,
+	operandUnionAll,
+	table,
+	target
+} from "#compiler/sql/build.ts"
+import { internal, namedQuery } from "#compiler/sql/naming.ts"
 import type { LockKey } from "#compiler/write/borrow/lock.ts"
 import {
 	type BorrowArm,
@@ -145,21 +162,14 @@ export type LookupSource =
 	| { readonly kind: "table"; readonly law: ReadonlyMap<string, ColumnIdent> }
 	| { readonly kind: "outside"; readonly role: string; readonly at: SourceLoc }
 
-/** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, in turn. */
-const heldUnder = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kind: "held" }>> => {
-	const found = (fields: ReadonlyArray<KeyField>) =>
-		fields.flatMap((f) => (f.source.kind === "found" ? heldUnder(f.source.site) : []))
-	switch (site.kind) {
-		case "bound":
-			return found(site.fields)
-		case "learned":
-			return found(site.key)
-		case "held":
-			return [site, ...found(site.key)]
-		case "delta":
-			return []
-	}
-}
+/** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, at each
+ * of its keys, in turn. */
+const heldUnder = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kind: "held" }>> => [
+	...(site.kind === "held" ? [site] : []),
+	...siteTuples(site).flatMap((key) =>
+		key.flatMap((f) => (f.source.kind === "found" ? heldUnder(f.source.site) : []))
+	)
+]
 
 /** A source an arm reads, under its alias there, each field by its column. */
 interface InputRead {
@@ -172,12 +182,14 @@ const fieldOf = (read: InputRead, field: string): Expr =>
 
 /**
  * One arm's sources: the FROM items they read and the conditions joining found keys' lookups, filled as the arm reads
- * them, and each source's value there.
+ * them, each source's value there, and the values of a site's key fields at its keys (KeySite `keys`, `keys`): its one
+ * key's sources' values, or the columns of one derived table of every key, each read by an arm of its own, UNION ALL.
  */
 interface ArmReader {
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: ReadonlyArray<Expr>
 	readonly value: (source: KeySource | FoundKey) => Expr
+	readonly keys: (keys: KeyTuples) => NonEmptyReadonlyArray<Expr>
 }
 
 /**
@@ -190,8 +202,9 @@ interface Lookup {
 	readonly column: (column: string) => Expr
 }
 
-/** The lookup of a site in an arm, at the values `value` reads of its key's sources there (`lookupIn`). */
-type LookupOf = (site: LookupSite, value: ArmReader["value"]) => Lookup
+/** The lookup of a site in an arm, at the values `key` reads of its key fields there, in their order, once the lookup
+ * is named (`lookupIn`). */
+type LookupOf = (site: LookupSite, key: () => NonEmptyReadonlyArray<Expr>) => Lookup
 
 /**
  * The reader of one statement's key sources: each input's placeholders allocated once, a member slot's over the fields
@@ -254,12 +267,27 @@ const keyReader = (
 					)
 			}
 		})
-	return (): ArmReader => {
+	const reader = (): ArmReader => {
 		const from: Array<FromItem> = []
 		const where: Array<Expr> = []
 		const inputs = new Map<ParamId, InputRead>()
 		const contexts = new Map<string, InputRead>()
 		const found = new Map<LookupSite, Lookup>()
+		const keys = (all: KeyTuples): NonEmptyReadonlyArray<Expr> => {
+			const [one, ...more] = all
+			if (!isNonEmpty(more)) {
+				return mapNonEmpty(one, (f) => value(f.source))
+			}
+			const names = mapNonEmpty(one, () => cx.supply.column(internal("borrowed key field")))
+			const alias = cx.relationAlias(internal("borrowed keys"))
+			const arms = mapNonEmpty(all, (key) => {
+				const arm = reader()
+				const values = mapNonEmpty(key, (f) => arm.value(f.source))
+				return core(values.map(target), arm.from, whereOf(arm.where))
+			})
+			from.push(derived(namedQuery(operandSelect(operandUnionAll(arms)), names), alias, false))
+			return mapNonEmpty(names, (n) => col(alias, n))
+		}
 		const value = (source: KeySource | FoundKey): Expr => {
 			switch (source.kind) {
 				case "param": {
@@ -295,8 +323,9 @@ const keyReader = (
 					return fieldOf(read, source.field)
 				}
 				case "found": {
-					const made = found.getOrInsertComputed(source.site, () => {
-						const lookup = lookupOf(source.site, value)
+					const site = source.site
+					const made = found.getOrInsertComputed(site, () => {
+						const lookup = lookupOf(site, () => keys(site.keys))
 						from.push(lookup.item)
 						appendAll(where, lookup.at)
 						return lookup
@@ -305,8 +334,9 @@ const keyReader = (
 				}
 			}
 		}
-		return { from, where, value }
+		return { from, where, value, keys }
 	}
+	return reader
 }
 
 /**
@@ -324,7 +354,7 @@ const lookupIn =
 		bindings: KeyBindings,
 		read: ReadonlyMap<LookupSite, ReadonlySet<string>>
 	): LookupOf =>
-	(site, value) => {
+	(site, key) => {
 		const columns = defined(
 			read.get(site),
 			`the columns the borrow statement reads of a lookup of ${site.relation}`
@@ -338,7 +368,7 @@ const lookupIn =
 				access: {
 					kind: "lookup",
 					relation: site.relation,
-					key: mapNonEmpty(site.key, (f) => f.field)
+					key: mapNonEmpty(site.keys[0], (f) => f.field)
 				}
 			})
 		}
@@ -351,9 +381,12 @@ const lookupIn =
 			columns.has(c)
 				? col(alias, law(c) ?? names.column(site.relation, c))
 				: defect(`the column ${c} of a lookup of ${site.relation} no key reads`)
+		const values = key()
 		return {
 			item: table(at.schema, at.name, alias),
-			at: mapNonEmpty(site.key, (f) => eq(column(f.field), value(f.source))),
+			at: mapNonEmpty(site.keys[0], (f, i) =>
+				eq(column(f.field), defined(values[i], `the value of the key field ${f.field}`))
+			),
 			column
 		}
 	}
@@ -366,8 +399,8 @@ const lookupColumns = (
 	sites: ReadonlyArray<KeySite>
 ): ReadonlyMap<LookupSite, ReadonlySet<string>> => {
 	const read = new Map<LookupSite, Set<string>>()
-	const visit = (fields: ReadonlyArray<KeyField>): void => {
-		for (const { source } of fields) {
+	const visit = (keys: ReadonlyArray<NonEmptyReadonlyArray<KeyField>>): void => {
+		for (const { source } of keys.flat()) {
 			if (source.kind === "found") {
 				lookup(source.site, [source.column])
 			}
@@ -375,15 +408,15 @@ const lookupColumns = (
 	}
 	const lookup = (site: LookupSite, columns: ReadonlyArray<string>): void => {
 		const at = read.getOrInsertComputed(site, () => new Set())
-		for (const c of [...site.key.map((f) => f.field), ...columns]) {
+		for (const c of [...site.keys.flatMap((key) => key.map((f) => f.field)), ...columns]) {
 			at.add(c)
 		}
-		visit(site.key)
+		visit(site.keys)
 	}
 	for (const site of sites) {
 		switch (site.kind) {
 			case "bound":
-				visit(site.fields)
+				visit(site.keys)
 				break
 			case "learned":
 			case "held":
@@ -416,12 +449,12 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
 	switch (site.kind) {
 		case "bound": {
 			/** Read first: reading a source adds the FROM items and conditions it reads to the arm's. */
-			const values = mapNonEmpty(site.fields, (f) => reader.value(f.source))
+			const values = reader.keys(site.keys)
 			return { from: [...reader.from], where: whereOf(reader.where), values }
 		}
 		case "learned":
 		case "held": {
-			const made = lookupOf(site, reader.value)
+			const made = lookupOf(site, () => reader.keys(site.keys))
 			return {
 				from: [...reader.from, made.item],
 				where: and(concatNonEmpty(reader.where, made.at)),
@@ -521,14 +554,14 @@ export const borrowStatements = (
  */
 const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, ReadonlySet<string>> => {
 	const read = new Map<ParamId, Set<string>>()
-	const visit = (fields: ReadonlyArray<KeyField>): void => {
-		for (const { source } of fields) {
+	const visit = (keys: ReadonlyArray<NonEmptyReadonlyArray<KeyField>>): void => {
+		for (const { source } of keys.flat()) {
 			switch (source.kind) {
 				case "input":
 					read.getOrInsertComputed(source.parameter, () => new Set()).add(source.field)
 					break
 				case "found":
-					visit(source.site.key)
+					visit(source.site.keys)
 					break
 				case "param":
 				case "context":
@@ -538,17 +571,7 @@ const inputFields = (sites: ReadonlyArray<KeySite>): ReadonlyMap<ParamId, Readon
 		}
 	}
 	for (const site of sites) {
-		switch (site.kind) {
-			case "bound":
-				visit(site.fields)
-				break
-			case "learned":
-			case "held":
-				visit(site.key)
-				break
-			case "delta":
-				break
-		}
+		visit(siteTuples(site))
 	}
 	return read
 }

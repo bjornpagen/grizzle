@@ -128,17 +128,18 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
 
 /**
  * A place a call holds whole keys of a borrowed unit, each lowered from bindings and point lookups alone, never from a
- * statement of the member's:
+ * statement of the member's. Its `keys` are one key's fields (KeyField, a tuple) or several tuples of the same fields,
+ * one for each arm of a UNION its fields are bound at (analysis/isolation/facts.ts ReadBinding `union`), each row of
+ * which holds one arm's bindings in every field it binds, so the keys are each arm's tuple, never one arm's field beside
+ * another's; the site keys the rows at every one of them:
  *
  * - `bound`: each of the unit's key fields, in key order, with its binding (KeyField), the keys of the rows the call
- *   writes or reads at bound values;
+ *   writes or reads at bound values, a borrow's each at one key (analysis/isolation/borrows.ts take);
  * - `learned`: a point lookup of `relation` at a whole declared key of it, each of that key's fields in its order with
- *   the binding or the found column it is looked up at (`key`, FoundKey), each unit key field the lookup's column at
- *   its place in `columns`: the
- *   borrow rules admit one only over
- *   an immutable fact (an insert-only relation, in a unit or outside every one) or a relation no role writes, so the lookup and the
- *   member's own read of it see one row;
- * - `held`: a lookup of `relation` over a relation every writer of which borrows `under` exclusively, at a key (`key`)
+ *   the binding or the found column it is looked up at (`keys`, FoundKey), each unit key field the lookup's column at
+ *   its place in `columns`: the borrow rules admit one only over an immutable fact (an insert-only relation, in a unit
+ *   or outside every one) or a relation no role writes, so the lookup and the member's own read of it see one row;
+ * - `held`: a lookup of `relation` over a relation every writer of which borrows `under` exclusively, at a key (`keys`)
  *   that covers `under`'s whole key, the call holding `under` there, the one row at a whole declared key or the set of
  *   rows at a key that is none, each row's columns one key of the lock this site keys. The call's borrow statement reads
  *   it at its snapshot, before it holds `under`, and takes `under` with the locks the rows it found key; its guard reads
@@ -148,21 +149,28 @@ export type LookupSite = Extract<KeySite, { readonly kind: "learned" | "held" }>
  * - `delta`: at the judge alone, the unit key fields of the rows the call wrote to `relation`.
  */
 export type KeySite =
-	| { readonly kind: "bound"; readonly fields: NonEmptyReadonlyArray<KeyField> }
+	| { readonly kind: "bound"; readonly keys: KeyTuples }
 	| {
 			readonly kind: "learned"
 			readonly relation: string
-			readonly key: NonEmptyReadonlyArray<KeyField>
+			readonly keys: KeyTuples
 			readonly columns: NonEmptyReadonlyArray<string>
 	  }
 	| {
 			readonly kind: "held"
 			readonly relation: string
-			readonly key: NonEmptyReadonlyArray<KeyField>
+			readonly keys: KeyTuples
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly under: BorrowLock
 	  }
 	| { readonly kind: "delta"; readonly relation: string }
+
+/** A key site's keys (KeySite `keys`): one tuple of its key fields, or several, each of the same fields in one order. */
+export type KeyTuples = NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>
+
+/** A key site's keys (KeySite `keys`), none for a `delta` site's, which names no field. */
+export const siteTuples = (site: KeySite): ReadonlyArray<NonEmptyReadonlyArray<KeyField>> =>
+	site.kind === "delta" ? [] : site.keys
 
 /**
  * One borrow of one compiled write of a change member (its variant), as the borrow rules prove the write needs it and the

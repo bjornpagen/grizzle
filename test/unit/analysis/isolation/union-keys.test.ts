@@ -1,7 +1,7 @@
 /**
- * A field bound to a UNION's column is bound at each of its members' keys (analysis/isolation/borrows.ts keyOf, facts.ts
- * ReadBinding `union`): every row the UNION yields holds one member's value, so a write at it borrows the unit at each
- * member's key, a parameter's, or a learned point lookup's row's field, and leaves its key where any member binds none.
+ * A field bound to a UNION's column is bound at each of its arms' keys (analysis/isolation/borrows.ts keyOf, keyAt,
+ * facts.ts ReadBinding `union`): every row the UNION yields holds one arm's value, so a write at it borrows the unit at
+ * each arm's key, a parameter's, or a learned point lookup's row's field, and leaves its key where any arm binds none.
  * Before, a union named only bindings the call holds by itself, and metis's save and answer, whose ResponseSnapshot rows
  * come from a UNION of two arms each reading the sitting's TestSession, faulted `key` at Learner (lane GREEN6).
  *
@@ -9,10 +9,10 @@
  * arbitration binding package to a union of two of: :a, :b, Src's package at Src's key :id (a relation no role writes,
  * so a learned lookup), Src's package at its non-key note :n (no lookup): 6 cases.
  *
- * Oracle: the specification. The write borrows Package at each member's key, in member order, where every member binds
- * one; else it faults `key` and borrows nothing.
+ * Oracle: the specification. The write borrows Package at each arm's key, in arm order, where every arm binds one; else
+ * it faults `key` and borrows nothing.
  *
- * Features: each member kind, with a member that binds no key and without.
+ * Features: each arm kind, with an arm that binds no key and without.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -30,12 +30,12 @@ import {
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 
-/** A union member: a parameter, Src's field at its key, Src's field at a non-key column. */
+/** A union arm: a parameter, Src's field at its key, Src's field at a non-key column. */
 type Member = ":a" | ":b" | "Src at its key" | "Src at a non-key column"
 
-type Feature = Member | "a member binds no key"
+type Feature = Member | "an arm binds no key"
 
-/** Two distinct members, in member order. */
+/** Two distinct arms, in arm order. */
 const caseGen: Gen<readonly [Member, Member]> = (s) =>
 	s.draw(
 		element([
@@ -98,10 +98,10 @@ const srcRead = (keyed: boolean): ReadFact => ({
 	}
 })
 
-/** Whether a member reads Src. */
+/** Whether an arm reads Src. */
 const readsSrc = (m: Member): boolean => m === "Src at its key" || m === "Src at a non-key column"
 
-/** The binding of the pair's member at `i`, its Src read, if any, after the arbitration and the first member's. */
+/** The binding of the pair's arm at `i`, its Src read, if any, after the arbitration and the first arm's. */
 const bindingOf = (pair: readonly [Member, Member], i: 0 | 1): ReadBinding => {
 	const m = pair[i]
 	switch (m) {
@@ -137,7 +137,11 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 						bound: [
 							{
 								field: "package",
-								by: { kind: "union", members: [bindingOf(pair, 0), bindingOf(pair, 1)] }
+								by: {
+									kind: "union",
+									rows: { uses: [], union: 0 },
+									arms: [bindingOf(pair, 0), bindingOf(pair, 1)]
+								}
 							},
 							{ field: "path", by: { kind: "param", name: "path" } }
 						]
@@ -155,24 +159,32 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 	]
 })
 
-/** A borrow as the comparison reads it: its mode and each site, a bound site by its fields, any other by its kind. */
+/**
+ * A borrow as the comparison reads it: its mode and each site, a bound site by its keys' fields, the keys apart, any
+ * other by its kind.
+ */
 const borrowText = (b: Borrow): string =>
 	`${b.mode} ${Arr.join(
 		Arr.map(b.keys, (k) =>
 			k.kind === "bound"
 				? Arr.join(
-						Arr.map(
-							k.fields,
-							(f) => `${f.field}=${f.source.kind === "found" ? "found" : bindingText(f.source)}`
+						Arr.map(k.keys, (key) =>
+							Arr.join(
+								Arr.map(
+									key,
+									(f) => `${f.field}=${f.source.kind === "found" ? "found" : bindingText(f.source)}`
+								),
+								","
+							)
 						),
-						","
+						" | "
 					)
 				: `${k.kind} ${k.relation}`
 		),
 		";"
 	)}`
 
-/** The site the specification says a member keys Package at, none for one that binds no key. */
+/** The site the specification says an arm keys Package at, none for one that binds no key. */
 const siteOf = (m: Member): string | undefined => {
 	switch (m) {
 		case ":a":
@@ -185,8 +197,8 @@ const siteOf = (m: Member): string | undefined => {
 	}
 }
 
-/** A write at a UNION's column borrows the unit at each member's key, or faults where a member binds none. */
-export const aFieldBoundToAUnionsColumnIsBoundAtEachMembersKey = property.exhaust(finite(caseGen), {
+/** A write at a UNION's column borrows the unit at each arm's key, or faults where an arm binds none. */
+export const aFieldBoundToAUnionsColumnIsBoundAtEachArmsKey = property.exhaust(finite(caseGen), {
 	box: "an insert of Attr under Package(package), its arbitration binding package to a union of two of :a, :b, Src's package at Src's key, Src's package at a non-key column",
 	needs: {},
 	situations: [
@@ -194,17 +206,20 @@ export const aFieldBoundToAUnionsColumnIsBoundAtEachMembersKey = property.exhaus
 		":b",
 		"Src at its key",
 		"Src at a non-key column",
-		"a member binds no key"
+		"an arm binds no key"
 	] satisfies ReadonlyArray<Reached<Feature>>,
 	check: (_, k: PropertyCase<Feature>) => (pair: readonly [Member, Member]) =>
 		Effect.sync(() => {
 			for (const m of pair) {
 				k.note(m)
 			}
-			const sites = Arr.map(pair, siteOf)
-			const held = Arr.every(sites, (s) => s !== undefined)
+			const sites = Arr.flatMap(pair, (m) => {
+				const site = siteOf(m)
+				return site === undefined ? [] : [site]
+			})
+			const held = sites.length === pair.length
 			if (!held) {
-				k.note("a member binds no key")
+				k.note("an arm binds no key")
 			}
 			const proof = memberBorrows(memberOf(pair), installation)
 			assert.deepEqual(
@@ -220,16 +235,16 @@ export const aFieldBoundToAUnionsColumnIsBoundAtEachMembersKey = property.exhaus
 		}),
 	oracle: {
 		kind: "specification",
-		name: "a union's column keys the unit at each member's key, none where a member binds none"
+		name: "a union's column keys the unit at each arm's key, none where an arm binds none"
 	},
 	kept: [],
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: '\t\tunion?.kind === "union"\n\t\t\t? mapNonEmpty(union.members, (member) =>\n',
+			original: "\t\t\t\t\tkeyAt(at, reach, place, bys, new Map([...choice, [union.rows, arm]]))\n",
 			replacement:
-				'\t\tunion?.kind === "union" && union.members.every((m) => m.by.kind !== "stored")\n\t\t\t? mapNonEmpty(union.members, (member) =>\n',
-			why: "A union with a stored member is not split by member: Src's package at its key and :a bind no key together, a `key` fault (metis save, ResponseSnapshot at Learner)."
+				"\t\t\t\t\tkeyAt(at, reach, place, bys, new Map([...choice, [union.rows, 0]]))\n",
+			why: "Every choice of a UNION's arm takes its first: the write borrows Package at the first arm's key alone, the second's rows unlocked, or keys the rows where the second binds none; the property fails."
 		}
 	]
 })

@@ -5,7 +5,7 @@
  */
 
 import { Array as Arr } from "effect"
-import type { BorrowFault, KeyField, KeySite } from "#compiler/core/certificate.ts"
+import type { BorrowFault, KeyField, KeySite, KeyTuples } from "#compiler/core/certificate.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { closedId, int4 } from "#compiler/public/fields.ts"
 import {
@@ -98,15 +98,18 @@ export const putsOf = (): ReadonlyArray<{
 export const siteText = (site: KeySite): string => {
 	switch (site.kind) {
 		case "bound":
-			return `bound ${keyText(site.fields)}`
+			return `bound ${keysText(site.keys)}`
 		case "learned":
-			return `learned ${site.relation}(${keyText(site.key)}).${Arr.join(site.columns, ",")}`
+			return `learned ${site.relation}(${keysText(site.keys)}).${Arr.join(site.columns, ",")}`
 		case "held":
-			return `held ${site.relation}(${keyText(site.key)}).${Arr.join(site.columns, ",")} under ${site.under.kind === "unit" ? site.under.unit : site.under.relation}`
+			return `held ${site.relation}(${keysText(site.keys)}).${Arr.join(site.columns, ",")} under ${site.under.kind === "unit" ? site.under.unit : site.under.relation}`
 		case "delta":
 			return `delta ${site.relation}`
 	}
 }
+
+/** A site's keys' text: each key's, apart by " | ", where the site's lookup is one at several keys. */
+const keysText = (keys: KeyTuples): string => Arr.join(Arr.map(keys, keyText), " | ")
 
 /** A key's text: each field at its source, an input's field by name, a found column after its lookup's site. */
 const keyText = (key: ReadonlyArray<KeyField>): string =>

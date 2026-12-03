@@ -1837,23 +1837,20 @@ export const expectedOf = (
 })
 
 /** A binding's text as the comparison reads it: a stored row's field by the relation of the read that finds it, a
- * UNION's members each so, each once, sorted; any other as bindingText spells it. */
+ * UNION's arms each so, an arm's UNION's each, each once, sorted; any other as bindingText spells it. */
 const boundText = (
 	by: ReadBinding,
 	body: Pick<BodyFacts<SiteCore>, "reads" | "uses">,
 	statement: StatementFacts
 ): string => {
+	/** The texts of a UNION's arms, an arm's UNION's arms' each. */
+	const leaves = (arm: ReadBinding): ReadonlyArray<string> =>
+		arm.kind === "union" ? Arr.flatMap(arm.arms, leaves) : [boundText(arm, body, statement)]
 	switch (by.kind) {
 		case "stored":
 			return `stored ${Arr.getUnsafe(storedBody(body, by.at[0].uses, statement).reads, by.at[0].read).relation}.${by.at[0].field}`
 		case "union":
-			return `union [${Arr.join(
-				Arr.sort(
-					Arr.dedupe(Arr.map(by.members, (m) => boundText(m, body, statement))),
-					Order.String
-				),
-				", "
-			)}]`
+			return `union [${Arr.join(Arr.sort(Arr.dedupe(leaves(by)), Order.String), ", ")}]`
 		case "param":
 		case "context":
 		case "input":

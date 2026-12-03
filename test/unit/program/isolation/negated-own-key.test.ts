@@ -40,9 +40,11 @@ import {
 /** Hour's derived unit at the key `at` names and the bell the request names, each a parameter of the census. */
 const hourAt = (at: string): KeySite => ({
 	kind: "bound",
-	fields: [
-		{ field: "at", source: { kind: "param", name: at } },
-		{ field: "bell", source: { kind: "param", name: "hourBell" } }
+	keys: [
+		[
+			{ field: "at", source: { kind: "param", name: at } },
+			{ field: "bell", source: { kind: "param", name: "hourBell" } }
+		]
 	]
 })
 

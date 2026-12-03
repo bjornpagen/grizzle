@@ -1,22 +1,23 @@
 /**
- * A read keyed through a lookup whose field is bound to a UNION's column is keyed at each of the UNION's members
+ * A read keyed through a lookup whose field is bound to a UNION's column is keyed at each of the UNION's arms
  * (analysis/isolation/borrows.ts fieldAts, FieldAt `union`; keyAt), as a read whose own field is bound to one is
- * (keyOf): each row holds one member's value, so the read binds its key where every member does, at each member's
- * sites. Before, a chain of stored bindings ended at the lookup, which keys no site at a UNION, and metis's submit
- * (statements 3 and 8), whose TestSession rows are found at the child of a PartEnd row read at `child` bound to a
- * UNION of the call's parameter and a placed row's child, faulted `key` at Learner (lane UNION-KEY).
+ * (keyOf): each row holds one arm's value, so the read binds its key where every arm does, at each arm's sites. Before,
+ * a chain of stored bindings ended at the lookup, which keys no site at a UNION, and metis's submit (statements 3 and
+ * 8), whose TestSession rows are found at the child of a PartEnd row read at `child` bound to a UNION of the call's
+ * parameter and a placed row's child, faulted `key` at Learner (lane UNION-KEY).
  *
  * The box: Account(clerk, person) and End(child, part) no role writes; Note(tag, person) written outside every unit;
  * Session(child, stage) under unit Learner(child). One member's statement 0 reads Account at clerk = :clerk and stashes
  * it; its statement 1 reads Account at :clerk and End at part = :part, and deletes the Session it reads at
- * stage = :stage, and reads Note at tag = :tag where the Note row's person is the UNION's other member. Session's child is bound to a UNION of :child and another member (`direct`), or to End's
- * child, which End reads at that UNION (`chained`); the other member is :other, the Account row's person in the
- * statement, the person of statement 0's Account row (placed), or the Note row's person: 8 cases.
+ * stage = :stage, and reads Note at tag = :tag where the Note row's person is the UNION's other arm. Session's child is
+ * bound to a UNION of :child and another arm (`direct`), or to End's child, which End reads at that UNION (`chained`);
+ * the other arm is :other, the Account row's person in the statement, the person of statement 0's Account row
+ * (placed), or the Note row's person: 8 cases.
  *
  * Oracle: the specification: :other and both Account persons reach a site (a bound key, a learned lookup), so the
- * member borrows Learner exclusively at two key sites, :child's and the other's, chained as direct; Note's person,
- * a row at no whole key of a relation another call writes, reaches none, so the delete faults `key` at Learner, chained
- * as direct.
+ * member borrows Learner exclusively at two key sites, :child's and the other arm's, a bound site where the other is
+ * :other, else its learned lookup, chained as direct; Note's person, a row at no whole key of a relation another call
+ * writes, reaches none, so the delete faults `key` at Learner, chained as direct.
  */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -32,6 +33,7 @@ import type {
 	ReadFact,
 	RelationFacts
 } from "#compiler/analysis/isolation/facts.ts"
+import type { KeySite } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
@@ -91,7 +93,7 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 
 const param = (name: string): ReadBinding => ({ kind: "param", name })
 
-/** The UNION's member other than :child. */
+/** The UNION's arm other than :child. */
 type Other = "param" | "stored" | "placed" | "unkeyed"
 
 interface Case {
@@ -125,7 +127,11 @@ const otherOf = (other: Other): ReadBinding => {
 }
 
 const memberOf = (c: Case): MemberFacts => {
-	const union: ReadBinding = { kind: "union", members: [param("child"), otherOf(c.other)] }
+	const union: ReadBinding = {
+		kind: "union",
+		rows: { uses: [], union: 0 },
+		arms: [param("child"), otherOf(c.other)]
+	}
 	const reads: ReadonlyArray<ReadFact> = [
 		read("Account", [{ field: "clerk", by: param("clerk") }]),
 		read("End", [
@@ -177,8 +183,25 @@ const memberOf = (c: Case): MemberFacts => {
 	}
 }
 
-export const aLookupAtAUnionKeysAtEveryMember = property.exhaust(cases, {
-	box: "Session under Learner keyed at a UNION of :child and another member, directly or through End's child, End read at that UNION; the other member :other, an Account person in the statement or placed from statement 0, or a Note person at no key",
+/** A key site as the comparison reads it: a bound one by its keys' fields, the keys apart, any other by its kind. */
+const siteText = (k: KeySite): string =>
+	k.kind === "bound"
+		? `bound ${Arr.join(
+				Arr.map(k.keys, (key) =>
+					Arr.join(
+						Arr.map(
+							key,
+							(f) => `${f.field}=${f.source.kind === "param" ? `:${f.source.name}` : f.source.kind}`
+						),
+						","
+					)
+				),
+				" | "
+			)}`
+		: k.kind
+
+export const aLookupAtAUnionKeysAtEveryArm = property.exhaust(cases, {
+	box: "Session under Learner keyed at a UNION of :child and another arm, directly or through End's child, End read at that UNION; the other arm :other, an Account person in the statement or placed from statement 0, or a Note person at no key",
 	needs: {},
 	situations: [],
 	check: () => (c: Case) =>
@@ -201,30 +224,24 @@ export const aLookupAtAUnionKeysAtEveryMember = property.exhaust(cases, {
 			assert.equal(learner.length, 1, `${how}: one borrow of Learner`)
 			const [borrow] = learner
 			assert.equal(borrow?.mode, "exclusive", `${how}: the delete borrows Learner exclusively`)
-			assert.equal(borrow?.keys.length, 2, `${how}: at :child's key site and the other member's`)
-			assert.ok(
-				Arr.some(
-					borrow?.keys ?? [],
-					(k) =>
-						k.kind === "bound" &&
-						k.fields.length === 1 &&
-						k.fields[0].source.kind === "param" &&
-						k.fields[0].source.name === "child"
-				),
-				`${how}: one key site is :child`
+			assert.deepEqual(
+				Arr.map(borrow?.keys ?? [], siteText),
+				c.other === "param"
+					? ["bound child=:child", "bound child=:other"]
+					: ["bound child=:child", "learned"],
+				`${how}: at :child's key and the other arm's`
 			)
 		}),
 	oracle: {
 		kind: "specification",
-		name: "a read keyed through a lookup's UNION-bound field is keyed at every member's site, as one keyed at the UNION itself; a member at no site leaves the key"
+		name: "a read keyed through a lookup's UNION-bound field is keyed at every arm's site, as one keyed at the UNION itself; an arm at no site leaves the key"
 	},
 	kept: [],
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original:
-				'\t\t\t\tunions.push({\n\t\t\t\t\tkind: "union",\n\t\t\t\t\tmembers: mapNonEmpty(one.members, (member) => ({ reads: body, by: member, seen: path }))\n\t\t\t\t})\n',
-			replacement: "",
+			original: "\treturn [...sources, ...lookups, ...unions]\n",
+			replacement: "\treturn [...sources, ...lookups]\n",
 			why: "A chain of stored bindings ends at a UNION, as before UNION-KEY for a chain through a lookup: Session keyed at End's child faults key at Learner, and so does Session keyed at the UNION itself; the property fails."
 		},
 		{
@@ -233,7 +250,15 @@ export const aLookupAtAUnionKeysAtEveryMember = property.exhaust(cases, {
 				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? all\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? next\n',
 			replacement:
 				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? next\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? all\n',
-			why: "A UNION is keyed where any member is, not every one: Note's person reaches no site, yet the delete borrows Learner at :child's key alone and leaves the Note person's rows unlocked; the property fails."
+			why: "A UNION is keyed where any arm is, not every one: Note's person reaches no site, yet the delete borrows Learner at :child's key alone and leaves the Note person's rows unlocked; the property fails."
+		},
+		{
+			file: "packages/engine/src/analysis/isolation/borrows.ts",
+			original:
+				"\t\tunion === undefined\n\t\t\t? undefined\n\t\t\t: mapArms(union.arms, (_, arm) =>\n",
+			replacement:
+				'\t\tunion === undefined || union.arms.some((arm) => arm.by.kind === "stored")\n\t\t\t? undefined\n\t\t\t: mapArms(union.arms, (_, arm) =>\n',
+			why: "A UNION with a stored arm is not split by arm (metis save, ResponseSnapshot at Learner): chained, End read at the UNION of :child and the Account row's person, the delete borrows Learner at that person's learned lookup alone and leaves :child's rows unlocked; the property fails."
 		}
 	]
 })

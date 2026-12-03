@@ -322,7 +322,7 @@ const currentStageAt = {
 		site: {
 			kind: "held",
 			relation: "Current",
-			key: [childAt],
+			keys: [[childAt]],
 			columns: ["stage"],
 			under: { kind: "unit", unit: "Learner" }
 		},
@@ -350,11 +350,11 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 						mode: "exclusive",
 						at: "flight",
 						keys: [
-							{ kind: "bound", fields: [childAt] },
+							{ kind: "bound", keys: [[childAt]] },
 							{
 								kind: "held",
 								relation: "Buddy",
-								key: [childAt],
+								keys: [[childAt]],
 								columns: ["buddy"],
 								under: { kind: "unit", unit: "Learner" }
 							}
@@ -366,7 +366,7 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 						lock: { kind: "unit", unit: "Learner" },
 						mode: "exclusive",
 						at: "flight",
-						keys: [{ kind: "bound", fields: [childAt] }]
+						keys: [{ kind: "bound", keys: [[childAt]] }]
 					},
 					{
 						lock: { kind: "unit", unit: "Package" },
@@ -377,7 +377,7 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 								? {
 										kind: "held",
 										relation: "TestSession",
-										key: [childAt],
+										keys: [[childAt]],
 										columns: ["package"],
 										under: { kind: "unit", unit: "Learner" }
 									}
@@ -385,7 +385,7 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 									? {
 											kind: "held",
 											relation: "TestSession",
-											key: [childAt, currentStageAt],
+											keys: [[childAt, currentStageAt]],
 											columns: ["package"],
 											under: { kind: "unit", unit: "Learner" }
 										}
@@ -393,14 +393,14 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 										? {
 												kind: "held",
 												relation: "TestSession",
-												key: [childAt, stageAt],
+												keys: [[childAt, stageAt]],
 												columns: ["package"],
 												under: { kind: "unit", unit: "Learner" }
 											}
 										: {
 												kind: "learned",
 												relation: "TestSession",
-												key: [stageAt, childAt],
+												keys: [[stageAt, childAt]],
 												columns: ["package"]
 											}
 						]

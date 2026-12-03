@@ -3,11 +3,16 @@
  * own it (each role's grant plan, the law model's discharge of each relation's laws, each compiled change member's
  * statements), so the rules read no compiled artifact and a search can draw the facts themselves.
  */
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Witness } from "#compiler/analysis/theory/query.ts"
 import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import type { KeySource, ReadMode } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
+import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 /**
@@ -310,12 +315,15 @@ export type ReadBinding =
 	| KeySource
 	| {
 			/**
-			 * A column of a UNION or UNION ALL every arm of which binds it, to bindings of two or more values: each row holds
-			 * one of `members`, each once, in their texts' order (bindingText), none itself a union, an own column or a
-			 * proposed one. A key every member binds is bound, at each member's key.
+			 * A column of a UNION or UNION ALL every arm of which binds it, to bindings of two or more values: each row is
+			 * one arm's, and holds that arm's binding, `arms` in the arms' order, an arm that yields no row whatever the
+			 * tables hold left out, none an own column or a proposed one. `rows` names the UNION's rows (UnionRows), so two
+			 * fields bound at one UNION's rows hold, in each row, the bindings of one arm, never one arm's and another's: a
+			 * key every arm binds is bound, at each arm's key.
 			 */
 			readonly kind: "union"
-			readonly members: NonEmptyReadonlyArray<ReadBinding>
+			readonly rows: UnionRows
+			readonly arms: Arms<ReadBinding>
 	  }
 	| {
 			readonly kind: "own"
@@ -335,6 +343,35 @@ export type ReadBinding =
 			readonly statement: number
 			readonly at: NonEmptyReadonlyArray<StoredField>
 	  }
+
+/** A UNION's arms, two at least, in its order. */
+export type Arms<T> = readonly [T, T, ...Array<T>]
+
+/** Each arm of a UNION as `f` maps it, in their order. */
+export const mapArms = <T, U>(arms: Arms<T>, f: (arm: T, at: number) => U): Arms<U> => [
+	f(arms[0], 0),
+	f(arms[1], 1),
+	...arms.slice(2).map((arm, i) => f(arm, i + 2))
+]
+
+/** The arms of a UNION where `arms` holds two at least, none else. */
+export const armsOf = <T>(arms: ReadonlyArray<T>): Arms<T> | undefined => {
+	const [one, two, ...more] = arms
+	return one === undefined || two === undefined ? undefined : [one, two, ...more]
+}
+
+/**
+ * The rows of a UNION a binding's column is of (ReadBinding `union`): the UNION numbered `union` among its statement's,
+ * each a number of its own, reached through the query CTE uses `uses` from the body the binding stands in, as a stored
+ * field's read is (StoredField `uses`). Two bindings at one UNION's rows by one path of uses from one body are at the
+ * same row of it wherever its rows are joined to a read, so the fields they bind hold one arm's bindings together; a
+ * UNION no path of uses reaches, an enclosing body's or a carrier's of an earlier statement, is numbered at each place
+ * it is read, so a binding there is at no other's rows.
+ */
+export interface UnionRows {
+	readonly uses: ReadonlyArray<number>
+	readonly union: number
+}
 
 /**
  * A field of the row another read of the statement finds (ReadBinding `stored`): the query CTE uses it is reached
@@ -368,7 +405,7 @@ export const groupFields = (group: ReadGroup): NonEmptyReadonlyArray<string> =>
 /**
  * How many values a binding takes for the call: `one`, a declared parameter's, a context's field's, a constant's or a
  * column of an own source of one row; `many`, one per row of the call's own rows, an input's, an own source's of many or a proposed
- * row's, a union's of members the call holds; a computed value as many as the most its inputs take; and none (`stored`)
+ * row's, a union's of arms the call holds; a computed value as many as the most its inputs take; and none (`stored`)
  * for a field of a row another read finds, which no value of the call names, or a union of one.
  */
 export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
@@ -383,7 +420,7 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 		case "proposed":
 			return "many"
 		case "union":
-			return b.members.some((m) => bindingRows(m) === "stored") ? "stored" : "many"
+			return b.arms.some((m) => bindingRows(m) === "stored") ? "stored" : "many"
 		case "computed": {
 			const rows = b.inputs.map((i) => bindingRows(i.by))
 			return rows.includes("stored") ? "stored" : rows.includes("many") ? "many" : "one"
@@ -392,6 +429,36 @@ export const bindingRows = (b: ReadBinding): "one" | "many" | "stored" => {
 		case "placed":
 			return "stored"
 	}
+}
+
+/** Whether a binding holds a UNION's column, itself or among a computed value's inputs, at any depth. */
+const holdsUnion = (b: ReadBinding): boolean =>
+	b.kind === "union" || (b.kind === "computed" && b.inputs.some((i) => holdsUnion(i.by)))
+
+/**
+ * The binding of a UNION's column at `rows` whose arms bind it to `arms`, in the arms' order (ReadBinding `union`): the
+ * one arm's where every arm binds it to one binding, by its text, none of them holding a UNION's column (holdsUnion),
+ * since one binding is then one value in every row whichever arm's it is; none for no arm.
+ */
+export const unionBinding = (
+	rows: UnionRows,
+	arms: ReadonlyArray<ReadBinding>
+): ReadBinding | undefined => {
+	const [one, two, ...more] = arms
+	if (one === undefined) {
+		return undefined
+	}
+	const text = bindingText(one)
+	return two !== undefined && (arms.some(holdsUnion) || arms.some((m) => bindingText(m) !== text))
+		? { kind: "union", rows, arms: [one, two, ...more] }
+		: one
+}
+
+/** The texts of the bindings a UNION's rows hold (bindingText), each once, in their order, its arms' UNIONs' each. */
+const unionTexts = (b: Extract<ReadBinding, { readonly kind: "union" }>): ReadonlyArray<string> => {
+	const leaves = (one: ReadBinding): ReadonlyArray<string> =>
+		one.kind === "union" ? one.arms.flatMap(leaves) : [bindingText(one)]
+	return [...new Set(b.arms.flatMap(leaves))].toSorted(compareStrings)
 }
 
 /** The fields of rows reads find, each by its uses, its read and its field, joined as one class. */
@@ -403,7 +470,11 @@ const storedText = (at: ReadonlyArray<StoredField>): string =>
 export const sameBinding = (a: ReadBinding, b: ReadBinding): boolean =>
 	bindingText(a) === bindingText(b)
 
-/** A binding's canonical text, which names its value once: `:name` for a parameter, as a statement spells it. */
+/**
+ * A binding's canonical text, which names its value once: `:name` for a parameter, as a statement spells it; a UNION's
+ * column by the texts of the bindings its rows hold, each once, in their order (unionTexts), which of its rows holds
+ * which aside, the one text where they hold one.
+ */
 export const bindingText = (b: ReadBinding): string => {
 	switch (b.kind) {
 		case "param":
@@ -418,8 +489,11 @@ export const bindingText = (b: ReadBinding): string => {
 			return `${b.alias}.${b.column}`
 		case "proposed":
 			return `excluded.${b.column}`
-		case "union":
-			return `union [${b.members.map(bindingText).join(", ")}]`
+		case "union": {
+			const texts = unionTexts(b)
+			const [only, ...more] = texts
+			return only !== undefined && !isNonEmpty(more) ? only : `union [${texts.join(", ")}]`
+		}
 		case "computed":
 			return `computed ${b.spelled} [${b.inputs.map((i) => `${i.column} ${bindingText(i.by)}`).join(", ")}]`
 		case "stored":

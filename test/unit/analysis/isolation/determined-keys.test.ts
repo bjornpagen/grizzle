@@ -149,7 +149,7 @@ const atAssignment: ReadonlyArray<Borrow> = [
 			{
 				kind: "learned",
 				relation: "Assignment",
-				key: [{ field: "number", source: { kind: "param", name: "number" } }],
+				keys: [[{ field: "number", source: { kind: "param", name: "number" } }]],
 				columns: ["child"]
 			}
 		]

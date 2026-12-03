@@ -189,7 +189,7 @@ const atS: ReadonlyArray<Borrow> = [
 			{
 				kind: "learned",
 				relation: "S",
-				key: [{ field: "stage", source: { kind: "param", name: "stage" } }],
+				keys: [[{ field: "stage", source: { kind: "param", name: "stage" } }]],
 				columns: ["child"]
 			}
 		]

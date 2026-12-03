@@ -37,7 +37,7 @@ import type {
 	RelationFacts,
 	StoredField
 } from "#compiler/analysis/isolation/facts.ts"
-import type { KeySite } from "#compiler/core/certificate.ts"
+import { type KeySite, siteTuples } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
 
 const facts = (keys: ReadonlyArray<ReadonlyArray<string>>): RelationFacts => ({
@@ -151,7 +151,7 @@ const memberOf = (needFirst: boolean): MemberFacts => ({
 
 /** The units of the held lookups a site reads, in turn through every found key. */
 const heldUnits = (site: KeySite): ReadonlyArray<string> => {
-	const key = site.kind === "bound" ? site.fields : site.kind === "delta" ? [] : site.key
+	const key = Arr.flatten(siteTuples(site))
 	return [
 		...(site.kind === "held" && site.under.kind === "unit" ? [site.under.unit] : []),
 		...Arr.flatMap(key, (k) => (k.source.kind === "found" ? heldUnits(k.source.site) : []))

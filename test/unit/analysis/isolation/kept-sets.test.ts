@@ -30,7 +30,8 @@ import type {
 	MemberFacts,
 	ReadBinding,
 	ReadFact,
-	RelationFacts
+	RelationFacts,
+	UnionRows
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Borrow } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -99,6 +100,9 @@ const stored = (read: number, field: string): ReadBinding => ({
 	at: [{ uses: [], read, field }]
 })
 
+/** The statement's one UNION's rows, each of one arm: the first's Place at :a and the second's at :t. */
+const AT_UNION: UnionRows = { uses: [], union: 0 }
+
 const placeRead = (bound: readonly [FieldBinding, ...Array<FieldBinding>]): ReadFact => ({
 	relation: "Place",
 	mode: "positive",
@@ -137,8 +141,8 @@ const memberOf = (c: Case): MemberFacts => ({
 				placeRead([{ field: "a", by: param("a") }]),
 				placeRead([{ field: "t", by: param("t") }]),
 				placeRead([
-					{ field: "a", by: { kind: "union", members: [param("a"), stored(1, "a")] } },
-					{ field: "t", by: { kind: "union", members: [stored(0, "t"), param("t")] } }
+					{ field: "a", by: { kind: "union", rows: AT_UNION, arms: [param("a"), stored(1, "a")] } },
+					{ field: "t", by: { kind: "union", rows: AT_UNION, arms: [stored(0, "t"), param("t")] } }
 				])
 			],
 			probes: [],
@@ -158,10 +162,15 @@ const sitesOf = (borrows: ReadonlyArray<Borrow>, unit: string): ReadonlyArray<st
 			? Arr.map(b.keys, (k) =>
 					k.kind === "bound"
 						? `${b.mode} bound ${Arr.join(
-								Arr.map(k.fields, (f) =>
-									f.source.kind === "param" ? `:${f.source.name}` : f.source.kind
+								Arr.map(k.keys, (key) =>
+									Arr.join(
+										Arr.map(key, (f) =>
+											f.source.kind === "param" ? `:${f.source.name}` : f.source.kind
+										),
+										","
+									)
 								),
-								","
+								" | "
 							)}`
 						: k.kind === "held"
 							? `${b.mode} held under ${k.under.kind === "unit" ? k.under.unit : k.under.relation}`

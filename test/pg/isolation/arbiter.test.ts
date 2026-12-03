@@ -85,8 +85,8 @@ export const theInsertProtocolsWritersOfDisjointKeysCommitEveryCallButAnUnsettle
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\t: unionOf([value, ...rest.map((arm) => arm?.[i])])\n",
-				replacement: "\t\t\t\t\t\t: unionOf(rest.map((arm) => arm?.[i]))\n",
+				original: "\t\t\t\t\t\t: unionOf(body, [value, ...rest.map((arm) => arm?.[i])])\n",
+				replacement: "\t\t\t\t\t\t: unionOf(body, rest.map((arm) => arm?.[i]))\n",
 				why: "A UNION's column carries its later arms' bindings alone: post's additions statement reads stored Line groups at the union of its Invoice input's and its Line carrier's invoices, so a read at the first arm's invoice takes no borrow of it."
 			},
 			{

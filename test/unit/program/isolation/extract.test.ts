@@ -306,8 +306,10 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 			kills: [
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\tadd(arm)\n\t\t\t\tbreak\n',
-					replacement: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n',
+					original:
+						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+					replacement:
+						'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 					why: "A UNION names only bindings the call holds, as before GREEN6: the arbitration of a UNION of the constant 1 and a stored row's field binds the proposed c_id (the kept case)."
 				},
 				{
@@ -319,8 +321,9 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\t\t: { ...by, via: [source, ...by.via] }\n",
-					replacement: "\t\t\t: { ...by, via: by.via }\n",
+					original:
+						"\t\t\treturn writtenTargets.has(by.of.at) ? by : { ...by, via: [source, ...by.via] }\n",
+					replacement: "\t\t\treturn writtenTargets.has(by.of.at) ? by : { ...by, via: by.via }\n",
 					why: "A query CTE's column that is a stored table's column of its query carries it with no source it is carried through, so the reader's body resolves it among its own reads, finds none, and a read joined on it binds nothing there, where the domain binds it to that row's field (qti-pie's ledger: a read of Package content at `package = r14.c46`, r14's column test_session's package found inside the CTE at its whole key, 317 of the 367 unit reads binding no unit key)."
 				},
 				{

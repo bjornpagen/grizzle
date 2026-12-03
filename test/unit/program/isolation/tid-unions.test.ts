@@ -32,6 +32,7 @@ import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import {
+	armsOf,
 	bindingText,
 	type FieldBinding,
 	type ReadBinding
@@ -189,13 +190,19 @@ const rowField = (uses: ReadonlyArray<number>, read: number, field: string): Rea
 	at: [{ uses, read, field }]
 })
 
-/** Bindings of one value: each once, in their texts' order, the one itself where there is one (ReadBinding `union`). */
+/**
+ * Bindings of one value: each once, in their texts' order, as the arms of a UNION's column, the one itself where there
+ * is one (ReadBinding `union`); which UNION's rows they stand at aside, which its text does not name.
+ */
 const anyOf = (each: Arr.NonEmptyReadonlyArray<ReadBinding>): ReadBinding => {
-	const [only, ...more] = Arr.sort(
+	const sorted = Arr.sort(
 		Arr.dedupeWith(each, (x, y) => bindingText(x) === bindingText(y)),
 		Order.mapInput(Order.String, bindingText)
 	)
-	return Arr.isReadonlyArrayNonEmpty(more) ? { kind: "union", members: [only, ...more] } : only
+	const arms = armsOf(sorted)
+	return arms === undefined
+		? Arr.headNonEmpty(sorted)
+		: { kind: "union", rows: { uses: [], union: 0 }, arms }
 }
 
 /** The model's bindings of d, at u's ctid, by field: each arm's, a UNION of theirs, joined to R its `id` R's row's else. */
@@ -225,7 +232,7 @@ const dBindings = (c: Case): ReadonlyMap<string, ReadBinding> => {
 
 /** Whether the call holds a binding: a parameter, or a UNION of them. */
 const held = (b: ReadBinding): boolean =>
-	b.kind === "param" || (b.kind === "union" && Arr.every(b.members, (m) => m.kind === "param"))
+	b.kind === "param" || (b.kind === "union" && Arr.every(b.arms, (arm) => arm.kind === "param"))
 
 /** The model's bindings of the DELETE's read, by field and text, sorted by field. */
 const expected = (c: Case): ReadonlyArray<string> =>
@@ -292,29 +299,30 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\tif (b.column !== rowIdentity || (b.by.kind !== "column" && b.by.kind !== "union")) {\n',
-				replacement: '\t\tif (b.column !== rowIdentity || b.by.kind !== "column") {\n',
+				original: "\t\tconst each = by.arms.flatMap((arm) => identifiedAt(body, rel, arm) ?? [])\n",
+				replacement: "\t\tconst each: Array<Identified> = []\n",
 				why: "A UNION's ctid names no read, as before: generated-pk's stratum binds none of Doc's keys and is refused at Bundle; the property fails at every case with a second arm."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\treturn reads.length === members.length && isNonEmpty(reads) ? reads : undefined\n",
-				replacement: "\t\treturn isNonEmpty(reads) ? reads : undefined\n",
+					'\t\treturn arms === undefined || arms.length < by.arms.length\n\t\t\t? undefined\n\t\t\t: { kind: "union", rows: unionRowsOf(body, by.node, by.via), arms }\n',
+				replacement:
+					'\t\treturn arms === undefined\n\t\t\t? each[0]\n\t\t\t: { kind: "union", rows: unionRowsOf(body, by.node, by.via), arms }\n',
 				why: "A UNION's ctid names its arms' reads of the table alone, the others dropped: a's key binds the DELETE, whose ctid may be the row of R's that b found; the property fails where b reads app.r."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\tconst by = unionBinding(each)\n",
+				original: "\t\t\t.map((field) => ({ field, by: identifiedField(named, field) }))\n",
 				replacement:
-					'\t\t\t\tconst by = each.some((b) => b.kind === "stored") ? undefined : unionBinding(each)\n',
+					'\t\t\t.flatMap((field) => {\n\t\t\t\tconst by = identifiedField(named, field)\n\t\t\t\treturn by.kind === "stored" || (by.kind === "union" && by.arms.some((arm) => arm.kind === "stored")) ? [] : [{ field, by }]\n\t\t\t})\n',
 				why: "A field one arm's read holds no binding of binds nothing, as before: d binds no `id` where b reads every row or at c_a, R's row's where joined to it; the property fails there."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\t\tat: [{ uses: r.place.uses, read: r.place.read, field }]\n",
-				replacement: "\t\t\t\t\t\t\tat: [{ uses: r.place.uses, read: 0, field }]\n",
+				original:
+					'\t\t\t? { kind: "stored", at: [{ uses: place.uses, read: place.read, field }] }\n',
+				replacement: '\t\t\t? { kind: "stored", at: [{ uses: place.uses, read: 0, field }] }\n',
 				why: "A field one arm's read holds no binding of stands at the first read's row, whichever arm's it is: b's row's `id` is a's; the property fails where b reads every row or at c_a."
 			},
 			{
@@ -327,9 +335,8 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\t\treturn [isNonEmpty(more) ? { kind: "union", arms: [only, ...more] } : only]\n',
-				replacement: "\t\t\treturn [only]\n",
+				original: '\t\t\t\t: { kind: "union", rows: i.rows, arms: i.arms.map(identifiedTerm) }\n',
+				replacement: "\t\t\t\t: identifiedTerm(i.arms[0])\n",
 				why: "A read at a UNION's ctid holds its first arm's binding alone: e, at the ctid of d's row, binds p1 where b's read binds p2; the property fails there, read through d."
 			},
 			{

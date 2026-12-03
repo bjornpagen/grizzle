@@ -118,12 +118,14 @@ export const aCountedMembersDeleteFromAnArrayIsServedBorrowingItsUnitsAtTheFacts
 						b.keys,
 						(k) =>
 							k.kind === "bound" &&
-							Arr.some(
-								k.fields,
-								(f) =>
-									f.source.kind === "input" &&
-									f.source.parameter === deleted &&
-									f.source.field === "grp"
+							Arr.some(k.keys, (key) =>
+								Arr.some(
+									key,
+									(f) =>
+										f.source.kind === "input" &&
+										f.source.parameter === deleted &&
+										f.source.field === "grp"
+								)
 							)
 					)
 						? [b.lock.unit]

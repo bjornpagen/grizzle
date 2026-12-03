@@ -106,17 +106,17 @@ const inserting = (c: Case): Insert => {
 	}
 }
 
-/** A stored member's first field as a place: its uses, its read and its field. */
+/** A stored arm's first field as a place: its uses, its read and its field. */
 const placeOf = (m: ReadBinding): string =>
 	m.kind === "stored"
 		? `${Arr.join(Arr.map(m.at[0].uses, String), " ")}/${m.at[0].read}.${m.at[0].field}`
 		: m.kind
 
-/** A binding as the model compares it: a union by its members' kinds and fields, and how many places they stand at. */
+/** A binding as the model compares it: a union by its arms' kinds and fields, and how many places they stand at. */
 const shapeOf = (by: ReadBinding | undefined): string =>
 	by?.kind === "union"
 		? `union ${Arr.join(
-				Arr.map(by.members, (m) =>
+				Arr.map(by.arms, (m) =>
 					m.kind === "stored"
 						? `stored ${Arr.join(
 								Arr.map(m.at, (f) => f.field),
@@ -125,7 +125,7 @@ const shapeOf = (by: ReadBinding | undefined): string =>
 						: m.kind
 				),
 				", "
-			)} at ${new Set(Arr.map(by.members, placeOf)).size} places`
+			)} at ${new Set(Arr.map(by.arms, placeOf)).size} places`
 		: by?.kind === "proposed"
 			? `proposed ${by.column}`
 			: `${by?.kind}`
@@ -162,16 +162,18 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 	kills: [
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
-			original: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\tadd(arm)\n\t\t\t\tbreak\n',
-			replacement: '\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n',
+			original:
+				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
+			replacement:
+				'\t\t\tcase "column":\n\t\t\tcase "placed":\n\t\t\t\treturn undefined\n\t\t\tcase "union":\n\t\t\t\teach.push(arm)\n\t\t\t\tbreak\n',
 			why: "A union names only bindings the call holds, as before GREEN6: the arbitration of a UNION of two stored columns binds the proposed c_id; the property fails."
 		},
 		{
 			file: "packages/engine/src/program/isolation/extract.ts",
 			original:
-				'\t\t: by.kind === "union"\n\t\t\t? { kind: "union", members: mapNonEmpty(by.members, (m) => carriedThrough(m, source)) }\n\t\t\t: by\n',
-			replacement: "\t\t: by\n",
-			why: "A query CTE carries a union's members up without its own source: the CTE case's members name no read of the body, so the arbitration binds the proposed c_id; the property fails."
+				'\t\tcase "union":\n\t\t\treturn {\n\t\t\t\tkind: "union",\n\t\t\t\tnode: by.node,\n\t\t\t\tvia: [source, ...by.via],\n\t\t\t\tarms: mapArms(by.arms, (arm) => carriedThrough(arm, source))\n\t\t\t}\n',
+			replacement: '\t\tcase "union":\n\t\t\treturn by\n',
+			why: "A query CTE carries a UNION's column up without its own source: the CTE case's arms name no read of the body, so the arbitration binds the proposed c_id; the property fails."
 		}
 	]
 })

@@ -94,14 +94,16 @@ import { appendAll, maxOf, sameMembers } from "@bjornpagen/grizzle-text/base/arr
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
-	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
-	type NonEmptyReadonlyArray
+	type NonEmptyReadonlyArray,
+	sortNonEmpty
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
+	type Arms,
 	bindingText,
+	armsOf,
 	type CteUse,
 	type FieldBinding,
 	type MemberFacts,
@@ -113,7 +115,8 @@ import {
 	type StoredField,
 	type StatementFacts,
 	type TriggerLaw,
-	type WriteFact
+	type WriteFact,
+	mapArms
 } from "#compiler/analysis/isolation/facts.ts"
 import {
 	bodyAt,
@@ -146,6 +149,7 @@ import type {
 	KeyField,
 	KeySite,
 	KeySource,
+	KeyTuples,
 	LockOrder,
 	LookupSite,
 	BorrowsAt,
@@ -156,7 +160,7 @@ import type {
 	SweepFacts,
 	WrittenBy
 } from "#compiler/core/certificate.ts"
-import { arbitrating, sameLock } from "#compiler/core/certificate.ts"
+import { arbitrating, sameLock, siteTuples } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
@@ -737,27 +741,70 @@ const storedRead = (
 
 /**
  * A binding as it stands in the body whose reads are `reads` (FieldBinding `by`), the reads `seen` apart, which the
- * chain of stored bindings to it passed through and a search of its value reaches no more (fieldAts).
+ * chain of stored bindings to it passed through and a search of its value reaches no more (fieldAts); the field of the
+ * search it stands for (`lane`), and where its body is reached from (`frame`).
  */
 interface Standing {
 	readonly reads: ReadonlyArray<ReadFact>
 	readonly by: FieldBinding["by"]
 	readonly seen: ReadonlySet<ReadFact>
+	readonly lane: string
+	readonly frame: Frame
 }
+
+/**
+ * Where the body a binding stands in is reached from (Standing `frame`): the query CTE uses `uses`, from the body the
+ * search starts in (`base` "site"), or, past a field of a statement's row (FieldBinding `placed`), from that statement's
+ * own body, apart for each field the search starts from (Standing `lane`): two carrier rows a later statement joins are
+ * each a row that statement's read found, and may be two of them, so only one field's chain is at one of its rows.
+ */
+interface Frame {
+	readonly base: string
+	readonly uses: ReadonlyArray<number>
+}
+
+/** The binding `by` of the field `lane` of a search, as it stands in the body the search starts in, `seen` apart. */
+const standingAt = (
+	reads: ReadonlyArray<ReadFact>,
+	by: FieldBinding["by"],
+	seen: ReadonlySet<ReadFact>,
+	lane: string
+): Standing => ({ reads, by, seen, lane, frame: { base: "site", uses: [] } })
 
 /**
  * What one field a read binds holds the unit key field at, from the body the read stands in (`reads`): a binding the call
  * holds before its first snapshot (KeySource) or a constant, a stored row's field bound to one included, as the
  * equality makes it the same value; the field of the row another read of the statement finds (`lookup`), in its body
- * or a query CTE's it reaches (storedRead); or a UNION's column (facts.ts ReadBinding `union`), the read's own or the
- * one a lookup's field is bound to, each row holding one of its `members`, each as it stands in the UNION's body, so the
- * field holds one member's value in every row, not each one's. A constant is a source, one value the statement spells,
- * which keys its lock as a parameter's value does.
+ * or a query CTE's it reaches (storedRead); or a UNION's column (facts.ts ReadBinding `union`, UnionAt), the read's own
+ * or the one a lookup's field is bound to. A constant is a source, one value the statement spells, which keys its lock
+ * as a parameter's value does.
  */
 type FieldAt =
 	| { readonly kind: "source"; readonly source: KeySource }
 	| { readonly kind: "lookup"; readonly lookup: SiteRead; readonly field: string }
-	| { readonly kind: "union"; readonly members: NonEmptyReadonlyArray<Standing> }
+	| UnionAt
+
+/**
+ * A UNION's column a field holds (FieldAt `union`): its rows (`rows`, facts.ts UnionRows) by the body its search starts
+ * in (Standing `frame`), and its arms' bindings, each as it stands in the body the union's binding does. Each row is one
+ * arm's, so the field holds one arm's value in every row, not each one's, and every field at the same `rows` holds that
+ * same arm's (Choice).
+ */
+interface UnionAt {
+	readonly kind: "union"
+	readonly rows: string
+	readonly arms: Arms<Standing>
+}
+
+/**
+ * A choice of one arm of each of some UNIONs (UnionAt), by their rows: the arm each row a key is read from is one of,
+ * at those rows, so every field bound at them holds that arm's binding.
+ */
+type Choice = ReadonlyMap<string, number>
+
+/** The arm a choice takes of a UNION (Choice), as it stands (UnionAt `arms`). */
+const armAt = (union: UnionAt, arm: number): Standing =>
+	defined(union.arms[arm], "an arm of a UNION its every binding at its rows holds")
 
 /** The lookups a chain of stored bindings passed through to a binding (fieldAts), the last first. */
 interface Via {
@@ -770,26 +817,23 @@ interface Via {
  * (ReadBinding `stored` `at`) a row another read finds, and in turn whatever that read binds its field to, each read
  * once, the reads `seen` apart. Every one of them holds the field's one value, as each equality makes it the same, so a
  * rule that can prove any one of them reads that one: the sources first, then the lookups, each read's chain before it,
- * so the first is the end of the first chain, then the UNIONs a chain ends at (FieldAt `union`), each member standing in
- * the UNION's body apart from the reads the chain to it passed through, since a UNION holds one of its members in
- * each row and no one value: a chain through a lookup whose field is bound to a UNION goes on at every member, where it
- * ended at the lookup, which keys no site at a UNION. Each read is visited once, so the walk is linear in the reads, however
- * the classes join them, where a chain followed only the first field of each class it met, which in a class whose
- * reads are bound to one another (a LATERAL's driver and its correlated reads) ended at a read no rule can key and
- * never reached the one that holds the key.
+ * so the first is the end of the first chain, then the UNIONs a chain ends at (FieldAt `union`), each arm standing in
+ * the UNION's body apart from the reads the chain to it passed through, since a UNION holds one of its arms in each
+ * row and no one value: a chain through a lookup whose field is bound to a UNION goes on at every arm, where it ended at
+ * the lookup, which keys no site at a UNION. Each UNION's rows are named by the body the search starts in (Frame): the
+ * uses of every stored field the chain passed through, then the UNION's own (facts.ts UnionRows). Each read is visited
+ * once, so the walk is linear in the reads, however the classes join them, where a chain followed only the first field
+ * of each class it met, which in a class whose reads are bound to one another (a LATERAL's driver and its correlated
+ * reads) ended at a read no rule can key and never reached the one that holds the key.
  */
-const fieldAts = (
-	reach: Reach,
-	reads: ReadonlyArray<ReadFact>,
-	by: FieldBinding["by"],
-	seen: ReadonlySet<ReadFact>
-): ReadonlyArray<FieldAt> => {
-	const visited = new Set(seen)
+const fieldAts = (reach: Reach, standing: Standing): ReadonlyArray<FieldAt> => {
+	const visited = new Set(standing.seen)
 	const sources: Array<FieldAt> = []
 	const lookups: Array<FieldAt> = []
 	const unions: Array<FieldAt> = []
 	const visitStored = (
 		body: ReadonlyArray<ReadFact>,
+		frame: Frame,
 		at: ReadonlyArray<StoredField>,
 		via: Via | undefined
 	): void => {
@@ -801,13 +845,17 @@ const fieldAts = (
 			visited.add(lookup.read)
 			const learned = lookup.read.group?.bound.find((b) => b.field === stored.field)?.by
 			if (learned !== undefined) {
-				visit(lookup.reads, learned, { read: lookup.read, up: via })
+				visit(lookup.reads, { base: frame.base, uses: [...frame.uses, ...stored.uses] }, learned, {
+					read: lookup.read,
+					up: via
+				})
 			}
 			lookups.push({ kind: "lookup", lookup, field: stored.field })
 		}
 	}
 	const visit = (
 		body: ReadonlyArray<ReadFact>,
+		frame: Frame,
 		one: FieldBinding["by"],
 		via: Via | undefined
 	): void => {
@@ -819,23 +867,35 @@ const fieldAts = (
 				sources.push({ kind: "source", source: one })
 				return
 			case "stored":
-				visitStored(body, one.at, via)
+				visitStored(body, frame, one.at, via)
 				return
 			case "placed": {
 				const from = reach.statement(one.statement)
 				if (from !== undefined) {
-					visitStored(from, one.at, via)
+					visitStored(
+						from,
+						{ base: JSON.stringify([standing.lane, one.statement]), uses: [] },
+						one.at,
+						via
+					)
 				}
 				return
 			}
 			case "union": {
-				const path = new Set(seen)
+				const path = new Set(standing.seen)
 				for (let on = via; on !== undefined; on = on.up) {
 					path.add(on.read)
 				}
 				unions.push({
 					kind: "union",
-					members: mapNonEmpty(one.members, (member) => ({ reads: body, by: member, seen: path }))
+					rows: JSON.stringify([frame.base, [...frame.uses, ...one.rows.uses], one.rows.union]),
+					arms: mapArms(one.arms, (arm) => ({
+						reads: body,
+						by: arm,
+						seen: path,
+						lane: standing.lane,
+						frame
+					}))
 				})
 				return
 			}
@@ -845,8 +905,33 @@ const fieldAts = (
 				return
 		}
 	}
-	visit(reads, by, undefined)
+	visit(standing.reads, standing.frame, standing.by, undefined)
 	return [...sources, ...lookups, ...unions]
+}
+
+/**
+ * What a field holds (fieldAts) where every UNION a choice takes an arm of holds that arm's (Choice): a field with no
+ * source that holds such a UNION holds what that arm's binding holds, in turn.
+ */
+const chosenAts = (
+	reach: Reach,
+	standing: Standing | undefined,
+	choice: Choice
+): ReadonlyArray<FieldAt> => {
+	if (standing === undefined) {
+		return []
+	}
+	const ats = fieldAts(reach, standing)
+	if (ats.some((a) => a.kind === "source")) {
+		return ats
+	}
+	for (const a of ats) {
+		const arm = a.kind === "union" ? choice.get(a.rows) : undefined
+		if (a.kind === "union" && arm !== undefined) {
+			return chosenAts(reach, armAt(a, arm), choice)
+		}
+	}
+	return ats
 }
 
 /**
@@ -860,7 +945,7 @@ const onceAt = (
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"]
 ): boolean => {
-	return fieldAts(reach, reads, by, new Set()).some((field) =>
+	return fieldAts(reach, standingAt(reads, by, new Set(), "")).some((field) =>
 		field.kind === "source"
 			? field.source.kind !== "input"
 			: field.kind === "lookup" &&
@@ -1024,23 +1109,23 @@ type SitesOf = (
  * borrow statement, and its guard reads each held lookup again once they are taken, refusing the call where the row it
  * finds moved (write/borrow/plan.ts guardedSites, core/errors.ts TransientReason `LookupMoved`); of several such, the
  * one read under the fewest held lookups (leastHeldOf); else, a field held by neither that a UNION holds (FieldAt
- * `union`), each member's values, where every member holds some, each row holding one member's, every member's lookups
- * met (`sitesOf`) though one before it holds none, so a search meets them all in one round (searchedSites). A member's
- * chain stands apart from the reads the chain to its UNION passed through (`path`, Standing `seen`), which it walks no
- * further, so the members end. None for a constant, which keys no lock, or any other.
+ * `union`), the values of the arm `choice` takes of it where it takes one (Choice), the rows the field is read at being
+ * of that arm, else each arm's, each with the choice of that arm, where every arm holds some, each row holding one
+ * arm's, every arm's lookups met (`sitesOf`) though one before it holds none, so a search meets them all in one round
+ * (searchedSites). An arm's chain stands apart from the reads the chain to its UNION passed through (`path`, Standing
+ * `seen`), which it walks no further, so the arms end. None for a constant, which keys no lock, or any other.
  */
 const keyValues = (
 	reach: Reach,
-	reads: ReadonlyArray<ReadFact>,
-	by: FieldBinding["by"],
-	path: ReadonlySet<ReadFact>,
+	standing: Standing,
+	choice: Choice,
 	sitesOf: SitesOf
-): NonEmptyReadonlyArray<KeySource | FoundKey> | undefined => {
+): NonEmptyReadonlyArray<Chosen> | undefined => {
 	const found: Array<NonEmptyReadonlyArray<FoundKey>> = []
-	const unions: Array<Extract<FieldAt, { readonly kind: "union" }>> = []
-	for (const field of fieldAts(reach, reads, by, path)) {
+	const unions: Array<UnionAt> = []
+	for (const field of fieldAts(reach, standing)) {
 		if (field.kind === "source") {
-			return [field.source]
+			return [{ value: field.source, choice }]
 		}
 		if (field.kind === "union") {
 			unions.push(field)
@@ -1052,23 +1137,39 @@ const keyValues = (
 		}
 	}
 	const least = leastHeldOf(found, (f) => f.site)
-	const [union] = unions
-	if (least !== undefined || union === undefined) {
-		return least
+	if (least !== undefined) {
+		return mapNonEmpty(least, (value) => ({ value, choice }))
 	}
-	const values: Array<KeySource | FoundKey> = []
+	for (const union of unions) {
+		const arm = choice.get(union.rows)
+		if (arm !== undefined) {
+			return keyValues(reach, armAt(union, arm), choice, sitesOf)
+		}
+	}
+	const [union] = unions
+	if (union === undefined) {
+		return undefined
+	}
+	const values: Array<Chosen> = []
 	let every = true
-	for (const member of union.members) {
-		const each = keyValues(reach, member.reads, member.by, member.seen, sitesOf)
+	for (const [i, arm] of union.arms.entries()) {
+		const each = keyValues(reach, arm, new Map([...choice, [union.rows, i]]), sitesOf)
 		every &&= each !== undefined
 		appendAll(values, each ?? [])
 	}
 	return every && isNonEmpty(values) ? values : undefined
 }
 
+/** A value the call holds a field at (keyValues), and the choice of arms (Choice) of the rows it is read from. */
+interface Chosen {
+	readonly value: KeySource | FoundKey
+	readonly choice: Choice
+}
+
 /**
  * The one value the call holds a field a lookup binds at (keyValues), none where its rows hold several, the reads
- * `path` apart, each lookup's sites lookupSite's.
+ * `path` apart, each lookup's sites lookupSite's: several alternatives, or the column of rows a lookup finds at several
+ * keys (oneValue).
  */
 const keyValue = (
 	at: BorrowInstallation,
@@ -1078,11 +1179,16 @@ const keyValue = (
 	path: ReadonlySet<ReadFact>
 ): KeySource | FoundKey | undefined => {
 	const [one, ...more] =
-		keyValues(reach, reads, by, path, (lookup, columns) =>
+		keyValues(reach, standingAt(reads, by, path, ""), new Map(), (lookup, columns) =>
 			lookupSite(at, reach, lookup, columns)
 		) ?? []
-	return isNonEmpty(more) ? undefined : one
+	return isNonEmpty(more) || one === undefined || !oneValue(one.value) ? undefined : one.value
 }
+
+/** Whether a value the call holds is one: a source, or the column of the rows a lookup finds at one key of such. */
+const oneValue = (value: KeySource | FoundKey): boolean =>
+	value.kind !== "found" ||
+	(value.site.keys.length === 1 && value.site.keys[0].every((k) => oneValue(k.source)))
 
 /**
  * Of the alternatives of one value, each the sites every one of which it needs (keyValues, lookupSite), the one read
@@ -1162,9 +1268,9 @@ const sameRowBinding = (
 
 /**
  * A binding a read of the body the query CTE uses `uses` reach states, as the body they are reached from states it:
- * each stored row's field it names reached through `uses` first; a value the call holds, and a field of a statement's
- * row (`placed`), as it is. None for an own column, a proposed one or a computed value, which name their body's own
- * sources.
+ * each stored row's field it names reached through `uses` first, and a UNION's rows (facts.ts UnionRows) and each of
+ * its arms so; a value the call holds, and a field of a statement's row (`placed`), as it is. None for an own column, a
+ * proposed one or a computed value, which name their body's own sources, or a UNION one of whose arms names one.
  */
 const rebased = (
 	by: FieldBinding["by"],
@@ -1183,11 +1289,18 @@ const rebased = (
 				at: mapNonEmpty(by.at, (s) => ({ ...s, uses: [...uses, ...s.uses] }))
 			}
 		case "union": {
-			const members = by.members.map((m) => rebased(m, uses))
-			const [one, ...more] = members
-			return one !== undefined && more.every((m) => m !== undefined)
-				? { kind: "union", members: [one, ...more] }
-				: undefined
+			const arms = by.arms.flatMap((arm) => {
+				const one = rebased(arm, uses)
+				return one === undefined ? [] : [one]
+			})
+			const all = arms.length === by.arms.length ? armsOf(arms) : undefined
+			return all === undefined
+				? undefined
+				: {
+						kind: "union",
+						rows: { uses: [...uses, ...by.rows.uses], union: by.rows.union },
+						arms: all
+					}
 		}
 		case "own":
 		case "proposed":
@@ -1217,8 +1330,9 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * taken (write/borrow/plan.ts guardedSites), so the row it keys by is one the call holds, or the call is refused as
  * transient (core/errors.ts TransientReason `LookupMoved`) and runs again. A field bound to a UNION's column (facts.ts
  * ReadBinding `union`), its own or the one a chain of stored bindings reaches (fieldAts, FieldAt `union`), is bound at
- * each of its members' keys, every choice of a member for each such field one key the read's rows may lie at, so the
- * read binds its key where every choice does, at each choice's sites (keyAt).
+ * each of its arms' keys, every choice of an arm of each UNION its fields are at one key the read's rows may lie at,
+ * the fields at one UNION's rows holding one arm's together (Choice), so the read binds its key where every choice
+ * does, at each choice's sites (keyAt).
  */
 const keyOf = (
 	at: BorrowInstallation,
@@ -1237,7 +1351,7 @@ const keyOf = (
 		: { kind: "site", sites: [determined] }
 }
 
-/** The unit key a read binds at its place through its bindings alone, every choice of a UNION member (keyOf, keyAt). */
+/** The unit key a read binds at its place through its bindings alone, every choice of a UNION's arm (keyOf, keyAt). */
 const choicesKey = (
 	at: BorrowInstallation,
 	reach: Reach,
@@ -1250,8 +1364,11 @@ const choicesKey = (
 		place,
 		mapNonEmpty(place.fields, (f) => {
 			const by = fieldBinding(at, site.read, f.field) ?? sameRowBinding(at, reach, site, f.field)
-			return by === undefined ? undefined : { reads: site.reads, by, seen: new Set([site.read]) }
-		})
+			return by === undefined
+				? undefined
+				: standingAt(site.reads, by, new Set([site.read]), f.field)
+		}),
+		new Map()
 	)
 
 /**
@@ -1334,7 +1451,7 @@ const determinedSite = (
 			if (key !== undefined && unitColumns.length === columns.length && isNonEmpty(unitColumns)) {
 				const fields = key.flatMap((k) => held.filter((h) => h.field === k).slice(0, 1))
 				if (isNonEmpty(fields)) {
-					return { kind: "learned", relation: one.relation, key: fields, columns: unitColumns }
+					return { kind: "learned", relation: one.relation, keys: [fields], columns: unitColumns }
 				}
 			}
 			for (const c of facts.containments) {
@@ -1351,21 +1468,23 @@ const determinedSite = (
 
 /**
  * The unit key a read binds at its place where each of the place's fields is bound as `bys` stand, in field order
- * (keyOf): every field a source, a bound site; else, a field no source holds that a UNION holds, the key each of its
- * members binds in its place, the read binding its key where every one does, at all their sites, each member's chain
- * apart from the reads the chain to its UNION passed through, so each UNION is chosen at once on any path and the
- * choices end; else a lookup every field finds a column of. A UNION a lookup's field is bound to holds that lookup's
- * value, so its members' sites key the rows with no read of the lookup, which a lookup at each member would make.
+ * (keyOf), every UNION `choice` takes an arm of holding that arm's (chosenAts): every field a source, a bound site;
+ * else, a field no source holds that a UNION holds, the key each of its arms binds in its place, every field at that
+ * UNION's rows (UnionAt `rows`) holding the same arm's binding, the read binding its key where every arm does, at all
+ * their sites, so a key is never one arm's field beside another's and the sites are linear in the arms, not a product
+ * of each field's; each arm's chain apart from the reads the chain to its UNION passed through, so each UNION is chosen
+ * at once on any path and the choices end; else a lookup every field finds a column of. A UNION a lookup's field is bound to holds that lookup's value, so its arms'
+ * sites key the rows with no read of the lookup, which a lookup at each arm would make.
  */
 const keyAt = (
 	at: BorrowInstallation,
 	reach: Reach,
 	place: KeyPlace,
-	bys: NonEmptyReadonlyArray<Standing | undefined>
+	bys: NonEmptyReadonlyArray<Standing | undefined>,
+	choice: Choice
 ): ChoiceKey => {
 	const fields = mapNonEmpty(place.fields, (f, i) => {
-		const by = bys[i]
-		const ats = by === undefined ? [] : fieldAts(reach, by.reads, by.by, by.seen)
+		const ats = chosenAts(reach, bys[i], choice)
 		const source = ats.find((a) => a.kind === "source")
 		return { ...f, ats, at: source ?? ats.find((a) => a.kind === "lookup") }
 	})
@@ -1377,21 +1496,16 @@ const keyAt = (
 		f.at?.kind === "source" ? [{ field: f.key, source: f.at.source }] : []
 	)
 	if (isNonEmpty(sources) && sources.length === fields.length) {
-		return { kind: "site", sites: [{ kind: "bound", fields: sources }] }
+		return { kind: "site", sites: [{ kind: "bound", keys: [sources] }] }
 	}
-	const chosen = fields.findIndex(
-		(f) => f.at?.kind !== "source" && f.ats.some((a) => a.kind === "union")
+	const [union] = fields.flatMap((f) =>
+		f.at?.kind === "source" ? [] : f.ats.flatMap((a) => (a.kind === "union" ? [a] : []))
 	)
-	const union = fields[chosen]?.ats.find((a) => a.kind === "union")
 	const split =
-		union?.kind === "union"
-			? mapNonEmpty(union.members, (member) =>
-					keyAt(
-						at,
-						reach,
-						place,
-						mapNonEmpty(bys, (by, i) => (i === chosen ? member : by))
-					)
+		union === undefined
+			? undefined
+			: mapArms(union.arms, (_, arm) =>
+					keyAt(at, reach, place, bys, new Map([...choice, [union.rows, arm]]))
 				).reduce((all, next): ChoiceKey =>
 					all.kind === "missing"
 						? all
@@ -1399,7 +1513,6 @@ const keyAt = (
 							? next
 							: { kind: "site", sites: [...all.sites, ...next.sites] }
 				)
-			: undefined
 	if (split?.kind === "site") {
 		return split
 	}
@@ -1465,11 +1578,11 @@ const fieldBinding = (
  * rows its fixed fields read there, each value found a key of its own, as an input's rows are; `learned` of an
  * immutable fact or a relation no role writes, in a unit or outside every one where it is held at no unit key, read
  * positively where every probe above it is neutral (its base mode), as the gate holds such a fact, the lookup's own
- * placement judging whether they are; none where it binds no whole declared key to what the call holds (keyValue:
+ * placement judging whether they are; none where it binds no whole declared key to what the call holds (keyValues:
  * bindings, or the columns of rows other lookups find at key sites of their own, a chain of lookups under any unit,
- * the unit at that key among them, each read again by the call's guard once every lock is taken), or its row may
- * change while the call holds no borrow of it. Each read's sites are searched once, by the search that first reaches
- * it (searchedSites), and kept (lookupSites).
+ * the unit at that key among them, each read again by the call's guard once every lock is taken; its keys each choice
+ * of its fields' values whose arms agree, keyChoices), or its row may change while the call holds no borrow of it.
+ * Each read's sites are searched once, by the search that first reaches it (searchedSites), and kept (lookupSites).
  */
 const lookupSite = (
 	at: BorrowInstallation,
@@ -1581,8 +1694,13 @@ const siteOfLookup = (
 	/** The fields the lookup binds to what the call holds (keyValues), and its declared key among them, each field's
 	 * bindings in the key's order. */
 	const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyChoices> => {
-		const sources = keyValues(reach, lookup.reads, b.by, within, sitesOf)
-		return sources === undefined ? [] : [{ field: b.field, sources }]
+		const values = keyValues(
+			reach,
+			standingAt(lookup.reads, b.by, within, b.field),
+			new Map(),
+			sitesOf
+		)
+		return values === undefined ? [] : [{ field: b.field, values }]
 	})
 	const declared =
 		facts === undefined
@@ -1600,13 +1718,15 @@ const siteOfLookup = (
 			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
 			return key !== undefined && isNonEmpty(key)
 				? [
-						mapNonEmpty(keyChoices(key), (chosen) => ({
-							kind: "held",
-							relation,
-							key: chosen,
-							columns,
-							under: { kind: "unit", unit: place.unit }
-						}))
+						[
+							{
+								kind: "held",
+								relation,
+								keys: keyChoices(key),
+								columns,
+								under: { kind: "unit", unit: place.unit }
+							}
+						]
 					]
 				: []
 		})
@@ -1619,36 +1739,71 @@ const siteOfLookup = (
 		at.changed.has(relation) ||
 		lookup.read.base !== "positive"
 		? undefined
-		: mapNonEmpty(keyChoices(point), (chosen) => ({
-				kind: "learned",
-				relation,
-				key: chosen,
-				columns
-			}))
+		: [{ kind: "learned", relation, keys: keyChoices(point), columns }]
 }
 
-/** A field a lookup binds with the values one of which each row holds there (keyValues). */
+/** A field a lookup binds with the values one of which each row holds there, each with its choice of arms (keyValues). */
 interface KeyChoices {
 	readonly field: string
-	readonly sources: NonEmptyReadonlyArray<KeySource | FoundKey>
+	readonly values: NonEmptyReadonlyArray<Chosen>
 }
 
-/** Each key of a lookup's rows (KeyField, in `fields`' order), one for every choice of a value of each field: the
- * lookup finds its rows at one of them, so a site at each keys every row it finds. */
-const keyChoices = (
-	fields: NonEmptyReadonlyArray<KeyChoices>
-): NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>> => {
+/**
+ * Each key of a lookup's rows (KeyField, in `fields`' order), one for every choice of a value of each field whose
+ * choices of arms agree (Choice): a row of a UNION's is one arm's, so two fields at its rows hold one arm's values
+ * together, never one arm's beside another's. The lookup finds its rows at one of them, so a site at each keys every row
+ * it finds. Each field's values take every arm of each UNION they split (keyValues), so some value of each agrees with
+ * any choice the fields before it make; the keys, each once by its text and in text order (keyText), are linear in the
+ * arms of the UNIONs their fields share, not a product of each field's.
+ */
+const keyChoices = (fields: NonEmptyReadonlyArray<KeyChoices>): KeyTuples => {
 	const [first, ...rest] = fields
-	return rest.reduce<NonEmptyReadonlyArray<NonEmptyReadonlyArray<KeyField>>>(
-		(keys, f) =>
-			flatMapNonEmpty(keys, (key) =>
-				mapNonEmpty(f.sources, (source) => appendNonEmpty(key, { field: f.field, source }))
-			),
-		mapNonEmpty(first.sources, (source) => [{ field: first.field, source }] as const)
+	const joined = rest.reduce<
+		ReadonlyArray<{ readonly key: NonEmptyReadonlyArray<KeyField>; readonly choice: Choice }>
+	>(
+		(keys, f) => {
+			const next = new Map<
+				string,
+				{ readonly key: NonEmptyReadonlyArray<KeyField>; readonly choice: Choice }
+			>()
+			for (const one of keys) {
+				for (const value of f.values) {
+					const choice = agreeing(one.choice, value.choice)
+					if (choice !== undefined) {
+						const key = appendNonEmpty(one.key, { field: f.field, source: value.value })
+						next.getOrInsert(JSON.stringify([keyText(key), choiceText(choice)]), { key, choice })
+					}
+				}
+			}
+			return [...next.values()]
+		},
+		first.values.map((value) => ({
+			key: [{ field: first.field, source: value.value }],
+			choice: value.choice
+		}))
 	)
+	const keys = joined.map((j) => j.key)
+	return isNonEmpty(keys)
+		? distinctKeys(keys)
+		: defect("a key of a lookup's fields some choice of each agrees at")
 }
 
-/** A borrow being gathered: its lock, its mode, and its key sites, each once by its text. */
+/** Two choices of arms as one (Choice), none where they take two arms of one UNION. */
+const agreeing = (one: Choice, other: Choice): Choice | undefined => {
+	const both = new Map(one)
+	for (const [rows, arm] of other) {
+		if (both.getOrInsert(rows, arm) !== arm) {
+			return undefined
+		}
+	}
+	return both
+}
+
+/** A choice of arms as text, by its UNIONs' rows in order (Choice). */
+const choiceText = (choice: Choice): string =>
+	JSON.stringify([...choice].toSorted(([a], [b]) => compareStrings(a, b)))
+
+/** A borrow being gathered: its lock, its mode, and its key sites, each once by its text, a bound site at one key. */
 interface Gathered {
 	readonly lock: BorrowLock
 	mode: Borrow["mode"]
@@ -1732,7 +1887,7 @@ const foundedGroups = (member: MemberFacts, p: PlacedRead, at: BorrowInstallatio
 }
 
 /** Whether a binding is a field of rows the call states (InputRows `relation`) of one of `at`'s relations, its field
- * there, a union's every member so. */
+ * there, a union's every arm so. */
 const statedAt = (
 	by: FieldBinding["by"],
 	at: ReadonlyArray<{ readonly relation: string; readonly field: string }>
@@ -1746,7 +1901,7 @@ const statedAt = (
 			)
 		}
 		case "union":
-			return by.members.every((m) => statedAt(m, at))
+			return by.arms.every((arm) => statedAt(arm, at))
 		case "param":
 		case "context":
 		case "constant":
@@ -1843,8 +1998,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				unitKey(owner),
 				mapNonEmpty(owner.fields, (f) => {
 					const by = changed.find((b) => b.field === f.field)?.by
-					return by === undefined ? undefined : { reads, by, seen: new Set<ReadFact>() }
-				})
+					return by === undefined ? undefined : standingAt(reads, by, new Set(), f.field)
+				}),
+				new Map()
 			)
 			return key.kind === "site" ? key.sites : undefined
 		})
@@ -1856,6 +2012,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			return key.kind === "site" ? key.sites : []
 		})
 	}
+	/**
+	 * Takes `lock` at `site` (Gathered `keys`): a bound site at each of its keys as a site of its own, as keyAt keys a
+	 * UNION's arms, each arm's bound site at its one key, so the borrow holds a key once however many sites bind it, of
+	 * one key or of several (siteUnder); and each lookup the site reads, under its unit at the key it holds the row at
+	 * (heldWithin, siteUnder).
+	 */
 	const take = (lock: BorrowLock, mode: Borrow["mode"], site: KeySite): void => {
 		const held = gathered.getOrInsertComputed(lockName(lock), () => ({
 			lock,
@@ -1865,10 +2027,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (mode === "exclusive") {
 			held.mode = "exclusive"
 		}
-		held.keys.set(siteText(site), site)
+		const each =
+			site.kind === "bound"
+				? mapNonEmpty(site.keys, (key): KeySite => ({ kind: "bound", keys: [key] }))
+				: [site]
+		for (const one of each) {
+			held.keys.set(siteText(one), one)
+		}
 		for (const lookup of heldWithin(site)) {
 			const under = heldPlace(at, lookup)
-			take(unitKey(under).lock, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
+			take(unitKey(under).lock, "shared", { kind: "bound", keys: siteUnder(lookup, under) })
 		}
 	}
 	/** The unit keys a statement's reads of a relation bind, for its writes of that relation. */
@@ -1892,8 +2060,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			place,
 			mapNonEmpty(place.fields, (f) => {
 				const set = w.sets.find((one) => one.field === f.field)
-				return set?.by.kind === "bound" ? { reads, by: set.by.binding, seen: new Set() } : undefined
-			})
+				return set?.by.kind === "bound"
+					? standingAt(reads, set.by.binding, new Set(), f.field)
+					: undefined
+			}),
+			new Map()
 		)
 	}
 	for (const [statement, s] of member.statements.entries()) {
@@ -2082,21 +2253,24 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					sameLock(s.under, lock) &&
 					s.columns.length === own.fields.length &&
 					s.columns.every((c, i) => c === own.fields[i]?.field)
-				return itself && heldAt(s, owner) ? [{ kind: "bound", fields: siteUnder(s, owner) }] : []
+				return itself && heldAt(s, owner) ? [{ kind: "bound", keys: siteUnder(s, owner) }] : []
 			}
 			if (s.kind !== "bound") {
 				return []
 			}
-			const fields = s.fields.flatMap((k): ReadonlyArray<KeyField> => {
-				const field = own.fields.find((f) => f.key === k.field)?.field
-				return field === undefined ? [] : [{ field, source: k.source }]
+			const keys = s.keys.flatMap((one) => {
+				const fields = one.flatMap((k): ReadonlyArray<KeyField> => {
+					const field = own.fields.find((f) => f.key === k.field)?.field
+					return field === undefined ? [] : [{ field, source: k.source }]
+				})
+				return isNonEmpty(fields) ? [fields] : []
 			})
-			return isNonEmpty(fields)
+			return isNonEmpty(keys)
 				? [
 						{
 							kind: "held",
 							relation: p.read.relation,
-							key: fields,
+							keys,
 							columns: heldBy(owner),
 							under: ownLock
 						}
@@ -2442,24 +2616,24 @@ const groupReadText = (g: GroupRead): string =>
  * The held lookups a key site reads (KeySite `held`): itself where it is one, and each a lookup its key's found columns
  * are read from (FoundKey) reads, in turn; each is read under its own unit's borrow, which the call so takes too.
  */
-const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
-	const key = site.kind === "bound" ? site.fields : site.kind === "delta" ? [] : site.key
-	return [
-		...(site.kind === "held" ? [site] : []),
-		...key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
-	]
-}
+const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => [
+	...(site.kind === "held" ? [site] : []),
+	...siteTuples(site).flatMap((key) =>
+		key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
+	)
+]
 
 /** A held key site (KeySite `held`). */
 type HeldSite = Extract<KeySite, { readonly kind: "held" }>
 
 /**
  * Whether a held site's lookup holds its row at `place`, a place of the unit it is held under: its key binds each of
- * the place's fields. Two families of one owner put the owner's unit at two places of their member, each at its own
- * group, and the lookup holds the row at the one whose group it binds, or at each where it binds both.
+ * the place's fields, every key of it the same fields (KeySite `keys`). Two families of one owner put the owner's unit
+ * at two places of their member, each at its own group, and the lookup holds the row at the one whose group it binds,
+ * or at each where it binds both.
  */
 const heldAt = (site: HeldSite, place: UnitPlace): boolean =>
-	place.fields.every((f) => site.key.some((k) => k.field === f.field))
+	place.fields.every((f) => site.keys[0].some((k) => k.field === f.field))
 
 /**
  * The place a held site's lookup holds its row at among its relation's (writtenPlaces) in the unit it is held under:
@@ -2479,29 +2653,49 @@ const heldPlace = (at: BorrowInstallation, site: HeldSite): UnitPlace => {
 	return place
 }
 
-/** The key of `under` a held site's lookup binds: each of its unit's key fields with the lookup's source for it. */
-const siteUnder = (site: HeldSite, under: UnitPlace): NonEmptyReadonlyArray<KeyField> =>
-	mapNonEmpty(under.fields, (f) => {
-		const source = site.key.find((k) => k.field === f.field)?.source
-		if (source === undefined) {
-			defect("a held site's lookup binds its unit's whole key")
-		}
-		return { field: f.key, source }
-	})
+/**
+ * The keys of `under` a held site's lookup binds (distinctKeys): at each of its keys, each of its unit's key fields with
+ * the lookup's source for it.
+ */
+const siteUnder = (site: HeldSite, under: UnitPlace): KeyTuples =>
+	distinctKeys(
+		mapNonEmpty(site.keys, (key) =>
+			mapNonEmpty(under.fields, (f) => {
+				const source = key.find((k) => k.field === f.field)?.source
+				if (source === undefined) {
+					defect("a held site's lookup binds its unit's whole key")
+				}
+				return { field: f.key, source }
+			})
+		)
+	)
+
+/** Keys each once by its text, in text order (keyText): the one form of a site's keys (KeySite `keys`). */
+const distinctKeys = (keys: KeyTuples): KeyTuples => {
+	const texted = sortNonEmpty(
+		mapNonEmpty(keys, (key) => ({ text: keyText(key), key })),
+		(a, b) => compareStrings(a.text, b.text)
+	)
+	const [first, ...rest] = texted
+	return [first.key, ...rest.filter((k, i) => k.text !== texted[i]?.text).map((k) => k.key)]
+}
 
 /** A key site's canonical text, by which the sites of one borrow are each kept once. */
 const siteText = (site: KeySite): string => {
 	switch (site.kind) {
 		case "bound":
-			return `bound ${keyText(site.fields)}`
+			return `bound ${keysText(site.keys)}`
 		case "learned":
-			return `learned ${site.relation}(${keyText(site.key)}).${site.columns.join(",")}`
+			return `learned ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
 		case "held":
-			return `held ${site.relation}(${keyText(site.key)}).${site.columns.join(",")} under ${lockName(site.under)}`
+			return `held ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")} under ${lockName(site.under)}`
 		case "delta":
 			return `delta ${site.relation}`
 	}
 }
+
+/** A site's keys' canonical text (KeySite `keys`): each key's, one key's alone. */
+const keysText = (keys: KeyTuples): string => keys.map(keyText).join(" | ")
 
 /** A key's canonical text. */
 const keyText = (key: ReadonlyArray<KeyField>): string =>

@@ -188,16 +188,23 @@ const expectedOf = (
 			? { faults: [], borrows: ["Id exclusive id=:i", "Site shared held"] }
 			: { faults: ["check"], borrows: ["Id exclusive id=:i"] }
 
-/** A borrow as the comparison reads it: its unit, its mode and each bound site's fields with what binds them. */
+/** A borrow as the comparison reads it: its unit, its mode and each bound site's keys' fields with what binds them. */
 const borrowText = (b: Borrow): string =>
 	`${b.lock.kind === "unit" ? b.lock.unit : b.lock.kind} ${b.mode} ${Arr.join(
 		Arr.map(b.keys, (k) =>
 			k.kind === "bound"
 				? Arr.join(
-						Arr.map(k.fields, (f) =>
-							f.source.kind === "found" ? `${f.field}=found` : `${f.field}=${bindingText(f.source)}`
+						Arr.map(k.keys, (key) =>
+							Arr.join(
+								Arr.map(key, (f) =>
+									f.source.kind === "found"
+										? `${f.field}=found`
+										: `${f.field}=${bindingText(f.source)}`
+								),
+								","
+							)
 						),
-						","
+						" | "
 					)
 				: k.kind
 		),

@@ -38,6 +38,7 @@ import type {
 	ReadFact,
 	RelationFacts,
 	StatementFacts,
+	UnionRows,
 	WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import { type BorrowFault, inputField } from "#compiler/core/certificate.ts"
@@ -159,6 +160,9 @@ const alone = "slot:1:insert:none:Member"
 /** A field of a declared relation parameter's rows. */
 const declared: ReadBinding = inputField(ParamId("rows"), { kind: "parameter" }, "owner")
 
+/** The reading statement's one UNION's rows. */
+const AT_UNION: UnionRows = { uses: [], union: 0 }
+
 const bindingOf = (b: Binding): ReadBinding => {
 	switch (b) {
 		case "a stated row's owner":
@@ -166,7 +170,8 @@ const bindingOf = (b: Binding): ReadBinding => {
 		case "a union of stated rows' owner":
 			return {
 				kind: "union",
-				members: [stated("Member", "rows:nested", "owner"), stated("Member", alone, "owner")]
+				rows: AT_UNION,
+				arms: [stated("Member", "rows:nested", "owner"), stated("Member", alone, "owner")]
 			}
 		case "a stated owner's id":
 			return stated("Owner", "slot:0:insert:none:Owner", "id")
@@ -175,7 +180,7 @@ const bindingOf = (b: Binding): ReadBinding => {
 		case "a relation parameter's owner":
 			return declared
 		case "a union with a relation parameter's owner":
-			return { kind: "union", members: [declared, stated("Member", alone, "owner")] }
+			return { kind: "union", rows: AT_UNION, arms: [declared, stated("Member", alone, "owner")] }
 		case "a parameter's owner":
 			return { kind: "param", name: "owner" }
 	}

@@ -308,10 +308,12 @@ export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 export const faultText = (f: BorrowFault): string =>
 	`${f.kind} ${f.relation}${f.kind === "key" ? ` ${f.unit} ${Arr.join(f.missing, ",")}` : ""}`
 
-/** Whether a key site holds its key by the call's own input or parameters alone. */
+/** Whether a key site holds its keys by the call's own input or parameters alone. */
 export const byInput = (site: KeySite): boolean =>
 	site.kind === "bound" &&
-	Arr.every(site.fields, (f) => f.source.kind === "input" || f.source.kind === "param")
+	Arr.every(site.keys, (key) =>
+		Arr.every(key, (f) => f.source.kind === "input" || f.source.kind === "param")
+	)
 
 /** The held sites a site reads its key under: itself where it is held, and every held site its found keys read, in turn. */
 const heldWithin = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kind: "held" }>> => {
@@ -319,11 +321,10 @@ const heldWithin = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly ki
 		Arr.flatMap(fields, (f) => (f.source.kind === "found" ? heldWithin(f.source.site) : []))
 	switch (site.kind) {
 		case "bound":
-			return found(site.fields)
 		case "learned":
-			return found(site.key)
+			return Arr.flatMap(site.keys, found)
 		case "held":
-			return [site, ...found(site.key)]
+			return [site, ...Arr.flatMap(site.keys, found)]
 		case "delta":
 			return []
 	}
@@ -346,7 +347,7 @@ export const isShifted =
 				h.relation === MEMBER &&
 				h.under.kind === "unit" &&
 				h.under.unit === owner &&
-				Arr.some(h.key, (k) => k.source.kind === "found")
+				Arr.some(h.keys, (key) => Arr.some(key, (k) => k.source.kind === "found"))
 		)
 
 /** Whether a case puts a member of two counted families of one owner. */
@@ -364,7 +365,9 @@ export const isOtherGroup =
 		site.relation === MEMBER &&
 		site.under.kind === "unit" &&
 		site.under.unit === owner &&
-		Arr.every(site.key, (k) => k.field === at && k.source.kind === "found") &&
+		Arr.every(site.keys, (key) =>
+			Arr.every(key, (k) => k.field === at && k.source.kind === "found")
+		) &&
 		Arr.every(site.columns, (c) => c === reads)
 
 /** Whether a key site is the group of the row a read of the member at its parameter finds, held under the member's unit:
@@ -374,7 +377,7 @@ export const isSlotsOwner = (site: KeySite): boolean =>
 	site.relation === MEMBER &&
 	site.under.kind === "unit" &&
 	site.under.unit === MEMBER &&
-	Arr.every(site.key, (k) => k.source.kind === "param")
+	Arr.every(site.keys, (key) => Arr.every(key, (k) => k.source.kind === "param"))
 
 /**
  * Whether a key site is the moved member's old owner: a field of the row the member's own lookup at its input key
@@ -384,15 +387,19 @@ export const isOldOwner =
 	(member: string) =>
 	(site: KeySite): boolean =>
 		site.kind === "bound" &&
-		Arr.every(
-			site.fields,
-			(f) =>
-				f.source.kind === "found" &&
-				f.source.site.kind === "held" &&
-				f.source.site.relation === MEMBER &&
-				f.source.site.under.kind === "unit" &&
-				f.source.site.under.unit === member &&
-				Arr.every(f.source.site.key, (k) => k.source.kind === "input")
+		Arr.every(site.keys, (key) =>
+			Arr.every(
+				key,
+				(f) =>
+					f.source.kind === "found" &&
+					f.source.site.kind === "held" &&
+					f.source.site.relation === MEMBER &&
+					f.source.site.under.kind === "unit" &&
+					f.source.site.under.unit === member &&
+					Arr.every(f.source.site.keys, (found) =>
+						Arr.every(found, (k) => k.source.kind === "input")
+					)
+			)
 		)
 
 /** Whether the proof's borrows take their locks in an order with no cycle (lockOrder). */
