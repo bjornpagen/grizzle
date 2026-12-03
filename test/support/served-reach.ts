@@ -148,7 +148,7 @@ export const writtenBy = (role: ServedRoleForm): ReadonlySet<StoredRelationName>
  * relation's declared name, an identifier, which the DETAIL's JSON holds as it is. */
 const movedLookup = regex('a\\["LookupMoved","([A-Za-z_][A-Za-z0-9_]*)",\\[\\],\\[\\]\\]', "g")
 
-/** A cut text's own texts, its head and the text after each placeholder, none of which spans a placeholder. */
+/** A cut text's own texts, its head and the text after each placeholder, none of which crosses a placeholder. */
 const cutTexts = (cut: CutText): ReadonlyArray<string> => [
 	cut.head,
 	...Arr.map(cut.holes, (h) => h.after)
