@@ -300,16 +300,16 @@ export const readServedLogin = <L>(
 const ownSettings = <L extends AnyLogin>(
 	config: DbConfigShape<L>
 ): Result.Result<
-	Pick<ParsedDbConfig, "login" | "token"> & { readonly hold: IdleClose["hold"] | undefined },
+	Pick<ParsedDbConfig, "login" | "token"> & { readonly attach: IdleClose["attach"] | undefined },
 	SettingFault
 > =>
 	readHost({ setting: dbConfig, rule: { kind: "data" } }, () => {
 		const login = config.login
 		const verify = config.verify
 		const bounds: unknown = config.pool
-		const hold =
+		const attach =
 			Predicate.isObject(bounds) && Predicate.hasProperty(bounds, "idle") && "idle" in config.pool
-				? config.pool.idle.hold
+				? config.pool.idle.attach
 				: undefined
 		/** The same value as plain JavaScript passes it: a block written in JavaScript is checked all the same. */
 		const passedVerify: unknown = verify
@@ -323,7 +323,7 @@ const ownSettings = <L extends AnyLogin>(
 		return Result.succeed({
 			login: read.success,
 			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify },
-			hold
+			attach
 		})
 	})
 
@@ -333,7 +333,7 @@ export const parseServedConfig = <L extends AnyLogin>(
 ): Result.Result<ParsedDbConfig, OpenError> =>
 	Result.map(
 		parsedConfig(config, dbConfig, servedLoginSettings, () => ownSettings(config)),
-		({ pool, hold, ...parsed }) => ({ ...parsed, pool: poolBounds(pool, hold) })
+		({ pool, attach, ...parsed }) => ({ ...parsed, pool: poolBounds(pool, attach) })
 	)
 
 /**

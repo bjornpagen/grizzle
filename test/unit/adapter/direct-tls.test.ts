@@ -14,8 +14,9 @@
  *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
  *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere;
  *   no refusal carries the token, in its text or as Effect renders it.
- * - Idle: a closing pool's released session closes once idle past closeAfterMs, and the wait handed its hold succeeds
- *   once it has closed, the server seeing it close; a kept pool hands no hold and keeps its session.
+ * - Idle: a closing pool is handed to its attach once, as it is made, with closeAfterMs as its idle timeout, and its
+ *   released session closes once idle that long, the server seeing it close; a kept pool is attached to nothing and
+ *   keeps its session.
  *
  * Oracle: the TLS policy, RFC 7628 section 3, and the protocol's SASLInitialResponse and SASLResponse, restated in the
  * fixture; the server's own record of what each connection carried and when it closed.
@@ -34,6 +35,7 @@ import {
 	BearerUnoffered,
 	TlsRefused
 } from "#adapter/errors/failures.ts"
+import type { AttachedPool } from "#adapter/types/driver.ts"
 import type { DbConnection } from "#adapter/types/layer.ts"
 import { makePool } from "#adapter/wire/pool.ts"
 import { connectSession, type Session } from "#adapter/wire/session.ts"
@@ -299,13 +301,73 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 const closedAt = (server: DirectServer, index: number): boolean =>
 	server.accepted[index]?.closed ?? false
 
+/**
+ * A bearer connection asks for its token once, as its client is made and before its connection reaches the server, so
+ * a token exchange runs beside the connection and its TLS handshake and the sign-in waits on none begun at sign-in.
+ */
+export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.exhaust(
+	finite((source) => source.draw(element(["oauth accepts"] as const))),
+	{
+		needs: {},
+		situations: ["fetched before connecting"] satisfies ReadonlyArray<
+			Reached<"fetched before connecting">
+		>,
+		check: (_, c: Case<"fetched before connecting">) => (authentication) =>
+			Effect.scoped(
+				Effect.gen(function* () {
+					const server = new DirectServer(policyServer, authentication)
+					const reached: Array<number> = []
+					const connection: DbConnection = {
+						driver: pgDriver,
+						transport: server.transport,
+						database,
+						bearer: () => {
+							reached.push(server.accepted.length)
+							return Effect.succeed(Redacted.make(`${tokenMark}prefetched`))
+						}
+					}
+					const exit = yield* Effect.exit(
+						Effect.scoped(
+							connectSession({ ...parsedConnection(connection, role), controls: servedSession })
+						)
+					)
+					yield* server.allClosed
+					assert.ok(Exit.isSuccess(exit), "the token signs in")
+					assert.deepEqual(
+						reached,
+						[0],
+						"the token is asked for once, before the server sees a connection"
+					)
+					c.note("fetched before connecting")
+				})
+			),
+		oracle: {
+			kind: "specification",
+			name: "a bearer token fetched before its connection's socket"
+		},
+		box: "a server accepting the token",
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/wire/session.ts",
+				original: "\t\t\t\t? fetchedNow(passwordOf(spec, services))\n",
+				replacement: "\t\t\t\t? passwordOf(spec, services)\n",
+				why: "The token is asked for only at the SASL exchange, after the server accepted the connection."
+			}
+		]
+	}
+)
+
 type IdleFeature = "closed when idle" | "kept when idle"
 
 /** The idle close a closing pool is given, short enough to wait out. */
 const closeAfterMs = 20
 
-/** A closing pool closes its idle session and its hold's wait succeeds only after; a kept pool keeps it. */
-export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.exhaust(
+/**
+ * A closing pool is handed to its attach once, as it is made and before any lease, with its closeAfterMs as its idle
+ * timeout, emits a release at each release, and closes its idle session; a kept pool is handed to no attach and keeps it.
+ */
+export const aClosingPoolIsAttachedAndClosesItsIdleSessions = property.exhaust(
 	finite((source) => source.draw(element(["closing", "kept"] as const))),
 	{
 		needs: {},
@@ -316,7 +378,8 @@ export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.
 			Effect.scoped(
 				Effect.gen(function* () {
 					const server = new DirectServer(policyServer, "trust")
-					const holds: Array<Effect.Effect<void>> = []
+					const attached: Array<number | null> = []
+					const releases: Array<number> = []
 					const connection = parsedConnection(
 						{
 							driver: pgDriver,
@@ -332,17 +395,21 @@ export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.
 									max: 2,
 									idle: {
 										closeAfterMs,
-										hold: (drained: Effect.Effect<void>) => {
-											holds.push(drained)
+										attach: (pool: AttachedPool) => {
+											attached.push(pool.options.idleTimeoutMillis)
+											pool.on("release", () => {
+												releases.push(server.accepted.length)
+											})
 										}
 									}
 								}
 							: { max: 2 }
 					const pool = yield* makePool({ connection, session: servedSession, bounds })
+					assert.equal(server.accepted.length, 0, "nothing connects before a lease")
 					yield* Effect.scoped(pool.lease)
 					if (kind === "kept") {
 						yield* wallClock(closeAfterMs * 4)
-						assert.equal(holds.length, 0, "a kept pool hands no hold")
+						assert.equal(attached.length, 0, "a kept pool is attached to nothing")
 						assert.ok(
 							server.accepted.length === 1 && !closedAt(server, 0),
 							"a kept pool keeps its idle session"
@@ -350,18 +417,19 @@ export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.
 						c.note("kept when idle")
 						return
 					}
-					assert.equal(holds.length, 1, "the release hands the hold one wait")
-					const [drained] = holds
-					assert.ok(drained !== undefined, "a wait was handed")
+					assert.deepEqual(
+						attached,
+						[closeAfterMs],
+						"the pool is attached once, idle after closeAfterMs"
+					)
+					assert.deepEqual(releases, [1], "the lease's release is emitted once")
 					assert.ok(!closedAt(server, 0), "the session is open as it is released")
-					const settled = yield* Effect.timeoutOption(drained, "2 seconds")
-					assert.ok(Option.isSome(settled), "the wait succeeds once the idle session has closed")
 					const seen = yield* Effect.timeoutOption(server.allClosed, "2 seconds")
 					assert.ok(Option.isSome(seen), "the server sees the idle session close")
 					c.note("closed when idle")
 				})
 			),
-		oracle: { kind: "specification", name: "a closing pool's idle close and its hold" },
+		oracle: { kind: "specification", name: "a closing pool's idle close and its attach" },
 		box: "a closing pool and a kept one",
 		kept: [],
 		kills: [
@@ -369,13 +437,13 @@ export const aClosingPoolClosesItsIdleSessionsAndItsHoldWaitsForThem = property.
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
 				original: '\t\t\tidleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0',
 				replacement: "\t\t\tidleTimeoutMillis: 0",
-				why: "A closing pool never closes its idle session: the wait does not succeed in its two seconds."
+				why: "A closing pool never closes its idle session, and is attached with no idle timeout."
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: '\t\t\t\tgiveBack(client, session.state() !== "open")\n\t\t\t\tdrains.held()',
-				replacement: '\t\t\t\tgiveBack(client, session.state() !== "open")',
-				why: "No hold is handed at a release: the closing pool hands none."
+				original: "\t\t\tbounds.idle.attach(native)\n",
+				replacement: "",
+				why: "The closing pool is attached to nothing: its platform cannot hold the process for its idle sessions."
 			}
 		]
 	}

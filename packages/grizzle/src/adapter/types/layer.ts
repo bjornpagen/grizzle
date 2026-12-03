@@ -3,7 +3,7 @@ import type { Token } from "#adapter/db/token.ts"
 import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { TokenRefused, VerifierUnavailable } from "#adapter/errors/failures.ts"
-import type { PgDriver, PgSocket } from "#adapter/types/driver.ts"
+import type { AttachedPool, PgDriver, PgSocket } from "#adapter/types/driver.ts"
 import type { ShapeOf } from "#compiler/live/index.ts"
 import type {
 	AnyLogin,
@@ -177,8 +177,8 @@ export interface UnixSocketConnection extends ConnectionTarget {
  * closed only when it fails or the layer's scope closes: a session's cold cost, its connection and the planning of each
  * statement it runs first, is paid once per session, never again after a pause between requests. With `idle`
  * (ClosingPool), for a process its platform may freeze between requests (a serverless function's), a session idle for
- * `closeAfterMs` is closed, and every release hands `hold` the wait for the pool's idle sessions to have closed, so the
- * platform can keep the process up until none is left open on the server.
+ * `closeAfterMs` is closed, and pg's Pool is handed to `attach`, the platform's hook that keeps the process up until none
+ * is left open on the server.
  */
 export type PoolBounds = KeptPool | ClosingPool
 
@@ -188,7 +188,7 @@ export interface KeptPool {
 	readonly max: number
 }
 
-/** A pool that closes a session idle for `idle.closeAfterMs`, and hands `idle.hold` the wait for its idle ones. */
+/** A pool that closes a session idle for `idle.closeAfterMs`, and hands pg's Pool to `idle.attach` once it is made. */
 export interface ClosingPool {
 	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
 	readonly max: number
@@ -196,14 +196,15 @@ export interface ClosingPool {
 }
 
 /**
- * How a closing pool lets its idle sessions go: each closed once idle for `closeAfterMs`, a timer's delay; and, at each
- * release of a session, `hold` handed an Effect that succeeds once no idle session of the pool is left open (each closed
- * or leased again, or the pool ended), which the caller hands a serverless platform's waitUntil (run as a promise), so
- * the process is not frozen with a session open.
+ * How a closing pool lets its idle sessions go: each closed once idle for `closeAfterMs`, a timer's delay, pg's Pool's
+ * idleTimeoutMillis; and `attach` handed pg's Pool once, as it is made and before any lease, for the platform's own hook
+ * that keeps a frozen-between-requests process up until its idle sessions have closed: Vercel's attachDatabasePool,
+ * which holds each request with waitUntil for closeAfterMs past the pool's last release (or to the request's deadline,
+ * if nearer). Sessions are reused across requests for as long as one comes within closeAfterMs of the last.
  */
 export interface IdleClose {
 	readonly closeAfterMs: number
-	readonly hold: (drained: Effect.Effect<void>) => void
+	readonly attach: (pool: AttachedPool) => void
 }
 
 /**

@@ -180,7 +180,7 @@ export const transportSettings = {
 export const poolSettings = ["max", "idle"] as const
 
 /** A closing pool's idle close's settings (types/layer.ts IdleClose). */
-const idleSettings = ["closeAfterMs", "hold"] as const
+const idleSettings = ["closeAfterMs", "attach"] as const
 
 /**
  * A host a socket reaches over the network, as the parse admits it (parseTransport): a name or an IP address, nonempty,
@@ -666,27 +666,27 @@ const parsePool = (
 	if (Option.isSome(idleExtra)) {
 		return Result.fail(idleExtra.value)
 	}
-	const { closeAfterMs, hold } = idle
+	const { closeAfterMs, attach } = idle
 	if (typeof closeAfterMs !== "number" || !timerDelay(closeAfterMs)) {
 		return Result.fail(faultAt(at, "closeAfterMs", timerRule))
 	}
-	if (!Predicate.isFunction(hold)) {
-		return Result.fail(faultAt(at, "hold", { kind: "function" }))
+	if (!Predicate.isFunction(attach)) {
+		return Result.fail(faultAt(at, "attach", { kind: "function" }))
 	}
 	return Result.succeed({ kind: "closing", max, closeAfterMs })
 }
 
 /**
  * A DbConfig's pool bounds as its plain data holds them (parsePool): a kept pool's most sessions, or a closing pool's
- * and its idle close's delay. A closing pool's `hold` is read off the typed config (pool/served.ts), so the function
+ * and its idle close's delay. A closing pool's `attach` is read off the typed config (pool/served.ts), so the function
  * keeps the type it was given with; the parse has checked only that it is a function.
  */
 export type PoolShape =
 	| { readonly kind: "kept"; readonly max: number }
 	| { readonly kind: "closing"; readonly max: number; readonly closeAfterMs: number }
 
-/** A pool shape with the hold its typed config gives, as a layer's pool takes it (PoolBounds). */
-export const poolBounds = (shape: PoolShape, hold: IdleClose["hold"] | undefined): PoolBounds =>
-	shape.kind === "closing" && hold !== undefined
-		? { max: shape.max, idle: { closeAfterMs: shape.closeAfterMs, hold } }
+/** A pool shape with the attach its typed config gives, as a layer's pool takes it (PoolBounds). */
+export const poolBounds = (shape: PoolShape, attach: IdleClose["attach"] | undefined): PoolBounds =>
+	shape.kind === "closing" && attach !== undefined
+		? { max: shape.max, idle: { closeAfterMs: shape.closeAfterMs, attach } }
 		: { max: shape.max }

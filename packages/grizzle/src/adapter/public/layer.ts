@@ -46,7 +46,7 @@ export type DbLayer<R> = DbLayerService<R>
 export type DbConfig<L> = DbConfigShape<L>
 
 export type { Token } from "#adapter/db/token.ts"
-export type { PgDriver, PgSocket } from "#adapter/types/driver.ts"
+export type { AttachedPool, PgDriver, PgSocket } from "#adapter/types/driver.ts"
 export type {
 	ConfiguredLoginOf,
 	ConnectionPassword,

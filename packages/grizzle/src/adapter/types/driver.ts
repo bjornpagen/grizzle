@@ -185,16 +185,33 @@ export interface PgPoolConfig {
 }
 
 /**
- * pg's Pool as grizzle reaches it: asked for a client, ended without awaiting, its counts, and its `error` event.
+ * pg's Pool as a closing pool hands it to its platform's hook (types/layer.ts IdleClose `attach`): the idle timeout it
+ * was built with, its closeAfterMs, and its `release` event, which pg emits at each release of a client with the error
+ * it was released with, if any, and the client. Vercel's attachDatabasePool reads exactly these of a pg Pool, and wraps
+ * the pool's `connect` to learn which request leased each client, which grizzle's leases then call through.
  */
-export interface PgPool {
+export interface AttachedPool {
+	readonly options: { readonly idleTimeoutMillis: number | null }
+	on(event: "release", listener: (error: unknown, client: object | undefined) => void): unknown
+}
+
+/**
+ * pg's Pool as grizzle reaches it: asked for a client, ended without awaiting, its counts, its `error` event, and, for
+ * a closing pool's platform hook (AttachedPool), the options it was built with and its `release` event,
+ * which pg emits with the error a client was released with, if any, and the client, as it emits `error` (pg-pool 3.14.0
+ * index.js).
+ */
+export interface PgPool extends AttachedPool {
 	readonly ending: boolean
 	readonly totalCount: number
 	readonly idleCount: number
 	readonly waitingCount: number
 	connect(callback: (error: unknown, client: PgPoolClient | undefined) => void): void
 	end(callback: () => void): void
-	on(event: "error", listener: (error: unknown) => void): unknown
+	on(
+		event: "error" | "release",
+		listener: (error: unknown, client: PgPoolClient | undefined) => void
+	): unknown
 }
 
 /** pg's report of an ErrorResponse: the server's fields grizzle keeps (wire/failure.ts serverFailure). */

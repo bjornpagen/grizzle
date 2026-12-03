@@ -30,8 +30,9 @@
  *     file, which only an account that may write its directory can put there. pg is told `ssl: false`, so PGSSLMODE
  *     never turns TLS on for it.
  * - Bearer. A network connection whose credential is a bearer token signs in by SASL OAUTHBEARER alone (bearerClient):
- *   its token, from its function as a password's is, is sent only in that exchange, only over verified TLS, and
- *   a server that asks for anything else is refused.
+ *   its token, from its function as a password's is, is fetched as its client is constructed, before the socket
+ *   opens (fetchedNow), so the exchange never waits on a token fetch begun at sign-in; it is sent only in that exchange,
+ *   only over verified TLS, and a server that asks for anything else is refused.
  * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
@@ -1159,8 +1160,10 @@ export const sessionClient = (
 		readonly credential: () => Promise<string>
 		constructor() {
 			const services: AttemptServices = { current: attempt.current, own: attempt.own }
+			const credential = bearerSigned(spec.transport)
+				? fetchedNow(passwordOf(spec, services))
+				: passwordOf(spec, services)
 			const socket = openSocket(spec.transport)
-			const credential = passwordOf(spec, services)
 			super(clientConfig(spec, socket, credential))
 			this.credential = credential
 			hooks.opened(this, socket)
@@ -1190,10 +1193,24 @@ export const sessionClient = (
 			})
 		}
 	}
-	const transport = spec.transport
-	return transport.kind === "directTls" && transport.credential.kind === "bearer"
-		? bearerClient(SessionClient)
-		: SessionClient
+	return bearerSigned(spec.transport) ? bearerClient(SessionClient) : SessionClient
+}
+
+/** Whether a connection over `transport` signs in by a bearer token (bearerClient). */
+const bearerSigned = (transport: SessionSpec["transport"]): boolean =>
+	transport.kind === "directTls" && transport.credential.kind === "bearer"
+
+/**
+ * `credential` called now, as its client is constructed and before its socket opens, its one answer handed to the
+ * exchange that asks for it: a bearer token is fetched while the connection and its TLS handshake are made, so the
+ * server's authentication timeout runs only from the SASL exchange, which waits for a token already on its way (a
+ * token exchange slower than the handshake is waited for from where it stands, not begun). A rejection the exchange
+ * never asks for, its connection failed first, is dropped here and nowhere surfaces: the attempt fails with its own.
+ */
+const fetchedNow = (credential: () => Promise<string>): (() => Promise<string>) => {
+	const token = credential()
+	token.catch(() => undefined)
+	return () => token
 }
 
 /** The SASL mechanism a bearer connection signs in by (RFC 7628), the one it accepts. */
@@ -1307,8 +1324,9 @@ type BearerState = "waiting" | "sent" | "ended"
  * bearer token. pg 8.23 speaks only SCRAM, so the class answers the server's authentication requests itself, in place
  * of pg's own handlers, which pg binds by these names when it connects (lib/client.js _attachListeners):
  * - AuthenticationSASL: refused unless it offers OAUTHBEARER (BearerUnoffered) and the connection is TLS whose
- *   certificate verified (BearerChannelUnverified); then the token is fetched, for this attempt, from the credential
- *   function, refused unless it is a b64token (BearerMalformed), and sent as the initial response (bearerResponse).
+ *   certificate verified (BearerChannelUnverified); then the token, fetched for this attempt from the credential function
+ *   as the client was constructed, before its socket opened (fetchedNow), is awaited, refused unless it is a b64token
+ *   (BearerMalformed), and sent as the initial response (bearerResponse).
  *   The token is sent nowhere else and kept by nothing.
  * - AuthenticationSASLContinue after the initial response: the server's error (RFC 7628 section 3.2.2). The client
  *   answers it with the dummy byte the exchange requires, and the server's FATAL that follows, or the connection's end,
