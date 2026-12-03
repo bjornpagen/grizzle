@@ -65,6 +65,7 @@ import {
 	itemFields,
 	itemRelation,
 	kindOf,
+	queriedRelation,
 	storedField
 } from "#test/support/null/build.ts"
 import {
@@ -321,7 +322,7 @@ const schemaOf = (nc: NullCase) => {
 	const Checked = itemRelation(c, "Checked")
 	const Contained = itemRelation(c, "Contained")
 	const Keyed = itemRelation(c, "Keyed")
-	const Rows = itemRelation(c, "Rows")
+	const Rows = queriedRelation(c, "Rows")
 	const { Owner, Member } = foldRelations(c)
 	const genOf = <const N extends string>(name: N, spec: GeneratedSpec) =>
 		generatedRelation(
@@ -1057,6 +1058,17 @@ const atN: NullTerm = { t: "at", field: "n", key: { k: "own" } }
 
 const holds: Pred = { p: "cmp", op: "eq", a: nOf, b: nOf }
 
+/**
+ * What a query's filter and aggregate hold of the kept item: its n is 2, its own. A query states no eq(n, n), as a rule
+ * refuses a comparison of a term with itself (query/build/self-comparison.ts).
+ */
+const holdsInQuery: Pred = {
+	p: "cmp",
+	op: "eq",
+	a: nOf,
+	b: { t: "lit", literal: { sort: "int", value: keptItem.n } }
+}
+
 const fails: Pred = { p: "cmp", op: "ne", a: nOf, b: nOf }
 
 const unknownAtN: Pred = { p: "cmp", op: "eq", a: atN, b: nOf }
@@ -1074,6 +1086,17 @@ const concatNe: Pred = {
 	b: { t: "field", field: "t" }
 }
 
+/**
+ * An equality of the set flags with the empty set, which the kept item's flags is: a set field's bit string, which a
+ * key counts at the most codes a roster numbers (4104 bytes), past any B-tree entry, of a type no hash class serves.
+ */
+const flagsEmpty: Pred = {
+	p: "cmp",
+	op: "eq",
+	a: { t: "lit", literal: { sort: "set", codes: [] } },
+	b: { t: "field", field: "flags" }
+}
+
 /** A case of the kept world whose every position holds, but the positions `over` states. */
 const keptCase = (over: Partial<NullCase>): NullCase => ({
 	world: keptWorld,
@@ -1083,16 +1106,17 @@ const keptCase = (over: Partial<NullCase>): NullCase => ({
 	keyed: holds,
 	generated: [plain, plain, plain],
 	fold: holds,
-	filter: holds,
-	aggregate: holds,
+	filter: holdsInQuery,
+	aggregate: holdsInQuery,
 	head: nOf,
 	...over
 })
 
 /**
  * The downstream cases NULL positions once judged unlike PostgreSQL, kept by value since the space reaches none of
- * them within toolchain-test keep's 5400 s each: each a case of the kept world (keptCase), recorded beside the steered
- * space (gen.ts recorded).
+ * them within toolchain-test keep's 5400 s each, or, a head neg(0.0::float8) and a filter of flags equal to the empty
+ * set, since a token the space draws moves with it (language.ts apartGen): each a case of the kept world (keptCase),
+ * recorded beside the steered space (gen.ts recorded).
  */
 export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 	keptCase({
@@ -1171,5 +1195,7 @@ export const recordedNullCases: Arr.NonEmptyReadonlyArray<NullCase> = [
 			},
 			plain
 		]
-	})
+	}),
+	keptCase({ head: { t: "unary", op: "neg", a: { t: "lit", literal: { sort: "f8", value: 0 } } } }),
+	keptCase({ filter: flagsEmpty, aggregate: flagsEmpty })
 ]

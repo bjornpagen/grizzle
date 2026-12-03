@@ -146,20 +146,30 @@ const eOther: TypeRef = namedType(installedTypes("app"), "e_other", [])
 /** A roster's set domain, `app.s_bits`, over bit(8): a set of a roster's codes, which no hash class serves. */
 export const sBits: TypeRef = namedType(installedTypes("app"), "s_bits", [])
 
+/** The domain T's m is declared by, `app.m_money`, over money: of a fixed width, which no hash class serves. */
+export const mMoney: TypeRef = namedType(installedTypes("app"), "m_money", [])
+
 /**
  * The type each domain of the catalog holds its values as (sql/bind.ts ReadCatalog `namedBase`): e's domains integer,
- * the set domain bit(8); none for any other.
+ * the set domain bit(8), m's domain money; none for any other.
  */
 const namedBase: ReadCatalog["namedBase"] = (type) => {
 	const is = (ref: TypeRef): boolean =>
 		ref.kind === "named" && ref.schema === type.schema && ref.name === type.name
-	return is(sBits) ? types.bit(8) : is(eDomain) || is(eOther) ? types.integer : undefined
+	return is(sBits)
+		? types.bit(8)
+		: is(mMoney)
+			? types.money
+			: is(eDomain) || is(eOther)
+				? types.integer
+				: undefined
 }
 
 /**
- * T(a, b, f, v, d, e) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
- * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), and e of many, of the
- * domain `app.e_domain` over integer (`eDomain`); S(k, w) keyed by k.
+ * T(a, b, f, v, d, e, m) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
+ * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), e of many, of the
+ * domain `app.e_domain` over integer (`eDomain`), and m of many, of the domain `app.m_money` over money (`mMoney`),
+ * whose 8 bytes a B-tree entry holds; S(k, w) keyed by k.
  */
 const tTable: BindTable = {
 	relation: "T",
@@ -204,13 +214,27 @@ const tTable: BindTable = {
 				column: { kind: "field", field: "e" },
 				holds: "many"
 			}
+		],
+		[
+			"m",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "m" },
+				holds: "many"
+			}
 		]
 	]),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map([["e", { own: eDomain, base: types.integer }]]),
-	namedFamilies: new Map([[eDomain.name, "int4"]])
+	types: new Map([
+		["e", { own: eDomain, base: types.integer }],
+		["m", { own: mMoney, base: types.money }]
+	]),
+	namedFamilies: new Map([
+		[eDomain.name, "int4"],
+		[mMoney.name, "money"]
+	])
 }
 
 const sTable: BindTable = {

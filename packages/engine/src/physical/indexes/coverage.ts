@@ -691,11 +691,12 @@ export interface Covered extends Stated {
  * stored derived relation's table by equalities of one column no B-tree entry holds, or of any table by the equality of
  * one computed key alone (requests.ts ComputedKey), whose value no bound sizes, reads a hash index on it, its entry the
  * value's 4-byte hash code, a computed key beside other equalities a filter beside the B-tree over them, the binder
- * asking no computed key of a type no hash class serves (sql/bind.ts unhashedValue), a bit string's of a set's union
- * among them, which `computedKeyType` sizes none of, nor two such keys of one read (requests.ts boundComputedKeys); and
- * the binding states a lookup of several such columns as one equality of their row (AccessUse `row equality`), which a
- * hash index over the row serves, so no lookup of several reaches here: one is an internal compiler error. The one
- * derivation of what serves a request, planning's and resolution's (`resolverOf`).
+ * asking no computed key no index holds (sql/requests.ts holdsEquality), of a type no hash class serves that no bound
+ * sizes, a bit string's of a set's union among them, which `computedKeyType` sizes none of, nor two such keys of one
+ * read (requests.ts boundComputedKeys); and the binding states a lookup of several such columns as one equality of
+ * their row (AccessUse `row equality`), which a hash index over the row serves, so no lookup of several reaches here:
+ * one is an internal compiler error. The one derivation of what serves a request, planning's and resolution's
+ * (`resolverOf`).
  */
 export const coveredOf = (stated: Stated): Covered => {
 	const { request, relation, keys, roles, placements, label } = stated

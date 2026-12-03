@@ -15,9 +15,12 @@
  * Of two computed keys whose values no bound sizes, a's text and b's (the null suite's positions filter, a text
  * subscript's membership beside a numeric's equality), the read binds the least by its text, in whichever order the
  * equalities state them, the other a filter: no B-tree entry is proved to hold either and a hash index holds one alone,
- * where the binder's request at both was a B-tree coverage refused (UnrepresentableKey, unboundedText).
+ * where the binder's request at both was a B-tree coverage refused (UnrepresentableKey, unboundedText). A computed key
+ * of money, a cast of a to the money domain T's m is declared by, which no hash class serves, binds as m does: its 8
+ * bytes are a width a bound sizes, which a B-tree entry holds (requests.ts holdsEquality), where the binder read every
+ * key no hash class serves as a filter.
  *
- * Property: over T(a, b, f, v, d) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
+ * Property: over T(a, b, f, v, d, e, m) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
  * a level's item after S at S's k and w, a level's one item at literals, a DELETE's target using S at S's k and w.
  * Oracle: the specification of the binding: a form the normalization reads key by key binds T at its keys (columns and
@@ -92,7 +95,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "seventeen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "eighteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -167,9 +170,15 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tif (side === undefined || unhashedValue(side.expr, table, catalog.namedBase)) {\n",
+					"\t\tif (\n\t\t\tside === undefined ||\n\t\t\t!holdsEquality({\n\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n\t\t\t\thashed: !unhashedValue(\n\t\t\t\t\tside.expr,\n\t\t\t\t\t(column) => table.types.get(column)?.base,\n\t\t\t\t\tcatalog.namedBase\n\t\t\t\t)\n\t\t\t})\n\t\t) {\n",
 				replacement: "\t\tif (side === undefined) {\n",
 				why: "A set's union is read as a computed key: the read of T is keyed at the union of a's set with '01', which coverage plans as a hash index, no bound sizing a bit string, and PostgreSQL refuses the index (42704: no default operator class for access method hash), as the positions aggregate's install did."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n",
+				replacement: "\t\t\t\tentry: false,\n",
+				why: "A computed key binds only where a hash class serves its value: a's cast to the money domain, of 8 bytes a B-tree entry holds, is a filter and T read whole, where a B-tree of the expression serves the read, as it serves m's own equality."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

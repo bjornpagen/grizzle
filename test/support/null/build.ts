@@ -155,6 +155,21 @@ export const itemRelation = <const N extends string>(c: Closed, name: RelationNa
 	relation(name, itemFields(c), ["id"])
 
 /**
+ * Any text within 64 bytes, past every text the language draws a row's field at (language.ts textGen, two letters at
+ * most), which a B-tree entry holds.
+ */
+const Held = str.bytes(64, Wild)
+
+/**
+ * An open relation of the row fields that a query reads, its text within a byte bound (Held), as an application bounds
+ * a text it reads by: a read that binds a text of no byte bound by equality or membership, where its relation declares
+ * no digest of it, or by a range, is UnrepresentableKey, no B-tree entry holding the text (docs/limits.md "Keys and
+ * indexes"), so over this relation every filter of the language reads its text through an index.
+ */
+export const queriedRelation = <const N extends string>(c: Closed, name: RelationName<N>) =>
+	relation(name, { ...itemFields(c), t: Held }, ["id"])
+
+/**
  * The family a fold's step reads: owners counting their members, each member a row with its owner and slot. An owner
  * is keyed by `owner`, the field its members name it by, so a schema states it in a unit of its own at that field,
  * apart from its members' unit at their id, as a READ COMMITTED application keys a family whose members move: a put

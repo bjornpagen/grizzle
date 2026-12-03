@@ -8,7 +8,9 @@
  * range endpoints, conditionals, guards and a closed relation's presence, C.has, false at a key no row holds) over
  * every sort (integers, numerics, texts, closed ids, sets, booleans and
  * both floats, NaN and the infinities among them) and every NULL source (a closed read at an absent key, at a NULL
- * key, nested). Float arithmetic stands in a query alone, as grizzle admits it nowhere else. A range is never NULL, since
+ * key, nested). Float arithmetic stands in a query alone, as grizzle admits it nowhere else. A query compares no term
+ * with itself, which a rule refuses as true or false of every row (query/build/self-comparison.ts, language.ts
+ * apartGen). A range is never NULL, since
  * no closed relation holds one (closed.relation refuses a range field): its endpoints meet a NULL only beside a NULL
  * operand of the node above them. The positions:
  *
@@ -18,7 +20,8 @@
  * - three generated relations, each a generated field of a drawn type and a row check;
  * - a fold, the sum of a family's integers under a drawn selection, filled by grizzle's writer: an owner with every row
  *   nested, a stored owner a member put at a time, and a refill past a deleted member;
- * - a query's filter, an aggregate's filter, keyed and with no key, and a query's head.
+ * - a query's filter, an aggregate's filter, keyed and with no key, and a query's head, over Rows, whose text holds a
+ *   byte bound so every filter reads it through an index (build.ts queriedRelation).
  *
  * The oracle is PostgreSQL itself: each expression, written in plain SQL from its meaning alone (closed relations as
  * values, a closed read a scalar subquery), evaluated by one SELECT at every row it is judged at. The model of
@@ -166,11 +169,19 @@ export const nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRule
 				},
 				{
 					token: ReplayToken(
-						"test/pg/null/positions.test.ts#nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:40000000000000000.42:0.0.1.2.0.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.2.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1.0.1.3.0.0.0.0.0.0.0.0.0.0.1.3.0.1.1.0.1.0.0.1.0.1.0.1.0.0.0.1.0.0.8.1.2.0.0.0.0"
+						"test/pg/null/positions.test.ts#nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:-:9"
 					),
 					reason:
-						"a head neg(0.0::float8), which PostgreSQL computes as -0 and grizzle delivers as -0, a value of its own: the model read every float zero as 0 and refused a delivered -0 (trunk's pg tier at f1bf91a2f, seed 2219874524, the steered phase's case 39)",
+						"a head neg(0.0::float8), which PostgreSQL computes as -0 and grizzle delivers as -0, a value of its own: the model read every float zero as 0 and refused a delivered -0 (trunk's pg tier at f1bf91a2f, seed 2219874524, the steered phase's case 39), kept by value since its drawn token moved with the space",
 					since: "2026-11-21"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/null/positions.test.ts#nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRuleAndQueryByTheHostEvaluatorAndTheWriterAlike:-:a"
+					),
+					reason:
+						"a query's filter and an aggregate's eq({}, flags), a set field's equality no B-tree entry holds (a key counts flags at 4104 bytes) and no hash class serves: the reads asked a B-tree of flags, refused UnrepresentableKey, where the equality binds nothing and filters the rows of the read whole (the rotating stream, seed 0x17c9bf2e, case 131), kept by value since its drawn token moves with the space",
+					since: "2026-12-03"
 				}
 			],
 			kills: [
@@ -179,6 +190,13 @@ export const nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRule
 					original: "export const convertDouble = (text: string): number => Number(text)",
 					replacement: "export const convertDouble = (text: string): number => Number(text) + 0",
 					why: "A delivered double's -0 is read as 0, the zero a value of its own is no spelling of: the head neg(0.0::float8) PostgreSQL computes as -0 is delivered as 0, and the property fails."
+				},
+				{
+					file: "packages/engine/src/physical/access/catalog.ts",
+					original:
+						'\tif (!held) {\n\t\treturn carrier === "vector" ? { kind: "vector", column, cosine } : { kind: "scalar", column }\n\t}\n',
+					replacement: "",
+					why: "A set field's equality binds a B-tree of it again, as every column's did: the query and the aggregate filtering eq({}, flags) ask an index of flags no entry holds, refused UnrepresentableKey, and the property fails."
 				}
 			]
 		}

@@ -6,6 +6,7 @@
  */
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { ColumnIdent } from "#compiler/core/ids.ts"
+import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
 import type { BinaryOperator, BuiltinFunctionName, Expr } from "#compiler/sql/ast.ts"
@@ -115,9 +116,9 @@ export type KeyTerm =
  * entry holds it and a B-tree of the expression, or over it beside other keys, serves its read; where no bound sizes it,
  * no B-tree entry is proved to hold it, so a lookup binding it alone reads a hash index on it, and one beside other
  * equalities a B-tree over them, the computed key a filter beside it (physical/indexes/coverage.ts coveredOf), and a
- * read binds one such key at most (`boundComputedKeys`). The binder asks no computed key of a type no hash class serves,
- * a set's bit string, money or a search document (sql/bind.ts unhashedValue), none of which a bound sizes, so every one
- * coverage reads alone has a hash index PostgreSQL creates.
+ * read binds one such key at most (`boundComputedKeys`). The binder asks no computed key no index holds
+ * (`holdsEquality`), of a type no hash class serves that no bound sizes, a set's bit string, money or a search document
+ * (`unhashedValue`), so every one coverage reads alone has a hash index PostgreSQL creates.
  */
 export interface ComputedKey {
 	readonly kind: "computed"
@@ -296,6 +297,147 @@ export const boundComputedKeys = <K extends ComputedKey, T>(
 	const sized = (k: K): boolean => computedKeyType(k.expr, typing) !== undefined
 	const [least] = keys.filter((k) => !sized(k)).toSorted((a, b) => compareStrings(a.text, b.text))
 	return keys.filter((k) => sized(k) || k.text === least?.text)
+}
+
+/**
+ * Whether an index can hold the value an equality binds, a stored column's or a computed key's: where a B-tree entry
+ * holds the value alone (`entry`), or where a hash class serves its type (`hashed`, `unhashedType`), a hash index on it
+ * holding its 4-byte hash code. An equality of a value neither holds binds nothing, a stored column's and a computed
+ * one's alike: it is a filter beside the read's other bindings, or of the read whole, never a key, which no index
+ * PostgreSQL creates could hold (docs/limits.md "Keys and indexes"). The one rule of what an equality binds, the
+ * catalog's of each stored column (physical/access/catalog.ts columnOf: a set's bit string, which a key counts at the
+ * most codes a roster numbers, and a vector past one entry, bind nothing) and the binder's of each computed key
+ * (sql/bind.ts withComputedKeys: a set's union, money's arithmetic, a bit string and a search document, which no bound
+ * sizes, bind nothing).
+ */
+export const holdsEquality = (value: {
+	readonly entry: boolean
+	readonly hashed: boolean
+}): boolean => value.entry || value.hashed
+
+/**
+ * The builtin types no hash class serves, PostgreSQL 19.0's pg_opclass of no hash entry for them: a bit string's, fixed
+ * or varying, a set's among them; money; a search document; and pg_dependencies, which no class serves. CREATE INDEX
+ * refuses a hash index over one of them (42704: no default operator class for access method hash), so an equality of
+ * one binds only where a B-tree entry holds it (`holdsEquality`). An array is judged by its element's, as hash_array
+ * hashes each element by its element's class.
+ */
+const unhashedTypes: ReadonlySet<string> = new Set([
+	"bit",
+	"bit varying",
+	"money",
+	"tsvector",
+	"pg_dependencies"
+])
+
+/**
+ * Whether no hash class serves a value of `type` (`unhashedTypes`): a builtin's by its name, a named type's by the type
+ * the installation holds it as (`namedBase`, sql/bind.ts ReadCatalog), the vector extension's vector one, which pgvector
+ * serves by no hash class; a named type the installation holds no base of is judged hashed, as every key was.
+ */
+export const unhashedType = (
+	type: TypeRef,
+	namedBase: (type: TypeName) => TypeRef | undefined
+): boolean => {
+	if (type.kind === "builtin") {
+		return unhashedTypes.has(type.name)
+	}
+	const base = namedBase(type)
+	return base !== undefined && (base.kind === "named" || unhashedType(base, namedBase))
+}
+
+/** The operators whose value is a bit string's or money's where either operand is: a bit string's `&` and `|`, money's
+ * sum, difference and product, and a concatenation (`unhashedValue`). */
+const eitherOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
+	"&",
+	"|",
+	"+",
+	"-",
+	"*",
+	"||"
+])
+
+/** The operators whose value is their left operand's type: a bit string's shifts (`unhashedValue`). */
+const leftOperand: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["<<", ">>"])
+
+/**
+ * Whether no hash class serves the value of `e`, a computed key's expression over its table's columns, unqualified
+ * (ComputedKey `expr`), by the type each node's value takes (`unhashedType`): a literal's, a cast's, a parameter's and
+ * a clock's type; a column's base, by `columnBase` (sql/bind.ts ColumnPgTypes), none for a column of no types; a
+ * collation's, a negation's, a complement's, a NULLIF's and an access tag's operand's; a subscript's array's, an array
+ * judged by its element; a bit string's and money's arithmetic's (`eitherOperand`, `leftOperand`, a quotient of money by
+ * a number), money divided by money a double; a CASE's, a COALESCE's, a GREATEST's and a LEAST's of any of its values;
+ * substring's and set_bit's of the string they read. Every other value is judged hashed: a predicate's boolean, a
+ * builtin function's of any other, a function of the installation's, as every key was.
+ */
+export const unhashedValue = (
+	e: Expr,
+	columnBase: (column: string) => TypeRef | undefined,
+	namedBase: (type: TypeName) => TypeRef | undefined
+): boolean => {
+	const of = (x: Expr): boolean => unhashedValue(x, columnBase, namedBase)
+	switch (e.kind) {
+		case "literal":
+		case "cast":
+		case "param":
+		case "clock":
+			return unhashedType(e.type, namedBase)
+		case "column": {
+			const base = columnBase(e.column)
+			return base !== undefined && unhashedType(base, namedBase)
+		}
+		case "collate":
+		case "negate":
+		case "complement":
+		case "nullif":
+		case "access":
+			return of(e.expr)
+		case "subscript":
+			return of(e.array)
+		case "binary":
+			return eitherOperand.has(e.op)
+				? of(e.left) || of(e.right)
+				: leftOperand.has(e.op)
+					? of(e.left)
+					: e.op === "/" && of(e.left) && !of(e.right)
+		case "case":
+			return e.whens.some((w) => of(w.result)) || of(e.else)
+		case "coalesce":
+		case "greatest":
+		case "least":
+			return e.args.some(of)
+		case "call": {
+			const [first] = e.args
+			return (
+				e.fn.kind === "builtin" &&
+				(e.fn.name === "substring" || e.fn.name === "set_bit") &&
+				first !== undefined &&
+				of(first)
+			)
+		}
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+		case "exists":
+		case "subquery":
+		case "array":
+		case "row":
+		case "attribute":
+		case "lowerAscii":
+		case "domainValue":
+		case "excluded":
+		case "returning":
+		case "field":
+		case "plSpecial":
+		case "plVar":
+		case "regclass":
+		case "user":
+			return false
+	}
 }
 
 /** A key of an index, or one a request asks an index for: what it holds (KeyTerm), its direction and its operator class. */

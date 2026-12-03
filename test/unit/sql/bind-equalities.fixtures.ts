@@ -3,7 +3,9 @@
  * T's a and b with two driving values, built by hand, each where a read of T stands (a level's item after S, a level's
  * one item at literals, a DELETE's target using S), and the statement of each. Two forms equate a set's value, a cast of
  * a to the set domain (bind.fixtures.ts `sBits`) in a union with a constant set, which no index holds; two equate a's
- * text and b's, each a computed key whose value no bound sizes, in either order.
+ * text and b's, each a computed key whose value no bound sizes, in either order; one equates a's money, a cast of a to
+ * the money domain T's m is declared by (bind.fixtures.ts `mMoney`), which no hash class serves and a B-tree entry
+ * holds.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -32,7 +34,8 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import { sBits } from "#test/unit/sql/bind.fixtures.ts"
+import { digestedTypes } from "#compiler/sql/type-schemas.ts"
+import { catalog, mMoney, sBits } from "#test/unit/sql/bind.fixtures.ts"
 
 /** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
 export const equalityForms = [
@@ -52,7 +55,8 @@ export const equalityForms = [
 	"an equality of a computed set",
 	"an equality of a computed set beside a column's",
 	"equalities of two computed texts",
-	"equalities of two computed texts, the greater first"
+	"equalities of two computed texts, the greater first",
+	"an equality of a computed money"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
@@ -100,7 +104,9 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver(
  * and no bound sizes, so a filter too. Equalities of two computed texts are the null suite's positions filter's
  * (test/pg/null/positions.test.ts), a text subscript's membership beside a numeric's equality: `a::text = x::text` and
  * `b::text = y::text`, two computed keys whose values no bound sizes, which no B-tree entry is proved to hold and a hash
- * index holds one alone, written with a's first or b's.
+ * index holds one alone, written with a's first or b's. An equality of a computed money is a's value cast to the money
+ * domain T's m is declared by, `a::app.m_money = x::app.m_money`: no hash class serves money, but its 8 bytes are a
+ * width a bound sizes (T's `namedFamilies`), which a B-tree entry holds, so a key, as m itself is.
  */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
@@ -160,6 +166,8 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 			return and([aText, bText])
 		case "equalities of two computed texts, the greater first":
 			return and([bText, aText])
+		case "an equality of a computed money":
+			return eq(cast(a, mMoney), cast(x, mMoney))
 	}
 }
 
@@ -253,8 +261,14 @@ const computedOfT = (e: Expr): boolean =>
 		(leaf) => (leaf.kind === "column" && leaf.table === "t") || leaf.kind === "literal"
 	)
 
-/** A computed key's expression as printed: its columns unqualified (through the binary operators, casts and columns the
- * forms' computed keys are built of), the key's identity. */
+/** A type as a key's identity names it: a named type of one of the catalog's installed schemas in none (digestedTypes),
+ * so the key is the one expression in every installation, and any other type as it stands. */
+const identityType = (t: TypeRef): TypeRef =>
+	t.kind === "named" && catalog.installed.has(t.schema) ? { ...t, schema: digestedTypes } : t
+
+/** A computed key's expression as printed: its columns unqualified and its types as its identity names them
+ * (identityType), through the binary operators, casts and columns the forms' computed keys are built of, the key's
+ * identity. */
 const computedPrinted = (e: Expr): string => {
 	const unqualified = (x: Expr): Expr =>
 		x.kind === "column"
@@ -262,7 +276,7 @@ const computedPrinted = (e: Expr): string => {
 			: x.kind === "binary"
 				? { ...x, left: unqualified(x.left), right: unqualified(x.right) }
 				: x.kind === "cast"
-					? { ...x, expr: unqualified(x.expr) }
+					? { ...x, expr: unqualified(x.expr), type: identityType(x.type) }
 					: x
 	return printExpr(unqualified(e))
 }
@@ -322,7 +336,9 @@ const comparedSide = (e: Expr): Expr => {
 
 /**
  * Whether `e`'s value is a set's: a cast to the set domain (bind.fixtures.ts `sBits`) or a literal of it, or a bit
- * string's `|` or `&` of one. No hash class serves a bit string, so no index holds a key of one.
+ * string's `|` or `&` of one. No hash class serves a bit string, and no field of T is declared by the set domain, so
+ * no bound sizes its value either: no index holds a key of one. Money is no set's: no hash class serves it either, but
+ * T's m is declared by its domain (bind.fixtures.ts `mMoney`), whose 8 bytes a B-tree entry holds, so a key.
  */
 const setValued = (e: Expr): boolean =>
 	((e.kind === "cast" || e.kind === "literal") && sameNamed(e.type, sBits)) ||

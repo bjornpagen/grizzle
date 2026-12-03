@@ -11,7 +11,7 @@ import {
 	type Weighted,
 	weighted
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, String as Str } from "effect"
+import { Array as Arr, Predicate, Record as Rec, String as Str } from "effect"
 import { upTo } from "#test/support/up-to.ts"
 
 /**
@@ -469,7 +469,8 @@ export type ListSort = ListLiteral["sort"]
  * draws: a concatenation's, its parts' together where each is bounded, a literal part by its own bytes and any other
  * by its type's (docs/reads-and-writes.md Text.concat); a conditional's or an extremum's, its arms' type where they
  * are of one, and any text where they are not (scalar/compute/types.ts commonType); a field's, a closed read's and a
- * typed literal's, Wild, any text (build.ts); and none of a term of no text.
+ * typed literal's, Wild, any text, or a queried relation's field Held, past every text the language draws (build.ts);
+ * and none of a term of no text.
  */
 const textTypeBytes = (term: NullTerm): number | undefined => {
 	switch (term.t) {
@@ -841,6 +842,50 @@ const additiveOrInt = (w: World, depth: number, v: Vocabulary): Gen<NullTerm> =>
 const strictGen = (w: World, sort: Sort, depth: number, v: Vocabulary): Gen<NullTerm> =>
 	sort === "exact" ? exactGen(w, depth, v) : termGen(w, sort, depth, v)
 
+/** Whether two values are one tree: arrays and records one item by item, every other value by Object.is. */
+const oneTree = (a: unknown, b: unknown): boolean => {
+	if (Arr.isArray(a) && Arr.isArray(b)) {
+		return a.length === b.length && Arr.every(a, (item, i) => oneTree(item, b[i]))
+	}
+	if (Predicate.isObject(a) && Predicate.isObject(b)) {
+		const keys = Rec.keys(a)
+		return (
+			keys.length === Rec.keys(b).length &&
+			Arr.every(keys, (key) => Rec.has(b, key) && oneTree(a[key], b[key]))
+		)
+	}
+	return Object.is(a, b)
+}
+
+/**
+ * A leaf of a sort past its literal in a query's vocabulary, whose row holds one of every sort: a field, a closed read,
+ * the range's width or a set's cardinality (leavesOf).
+ */
+const queryLeafGen = (w: World, sort: Sort): Gen<NullTerm> => {
+	const [first, ...rest] = leavesOf(w, sort, "query")
+	return first === undefined
+		? assert.fail(`a query's vocabulary holds a leaf of ${sort} past its literal`)
+		: weighted([first, ...rest])
+}
+
+/**
+ * A term of `sort` compared with `a`, drawn by `drawn`: the one drawn, but in a query's vocabulary one other than `a`,
+ * since a rule refuses a comparison or a BETWEEN of a term with itself, true or false of every row
+ * (query/build/self-comparison.ts). Two terms are one term exactly where they are one tree (oneTree), as a term builds
+ * the operation it names over its operands in order (build.ts buildTerm), a field its row's variable and a literal its
+ * value at its sort. Where the drawn is `a`, it is a literal of the sort, or where `a` is a literal, a leaf past it.
+ */
+const apartGen =
+	(w: World, sort: Sort, v: Vocabulary, a: NullTerm, drawn: Gen<NullTerm>): Gen<NullTerm> =>
+	(s) => {
+		const b = s.draw(drawn)
+		return v !== "query" || !oneTree(a, b)
+			? b
+			: a.t === "lit"
+				? s.draw(queryLeafGen(w, sort))
+				: { t: "lit", literal: s.draw(literalGen(w, sort)) }
+	}
+
 /** The sorts a comparison draws, and the sort each meets on its other side. */
 const comparedSorts: NonEmptyReadonlyArray<Sort> = [
 	"int",
@@ -911,7 +956,10 @@ const hasKeyGen = (w: World, depth: number, v: Vocabulary): Gen<HasKey> => {
 	])
 }
 
-/** A comparison, BETWEEN, IN or a presence whose terms are at most `depth` deep. */
+/**
+ * A comparison, BETWEEN, IN or a presence whose terms are at most `depth` deep, in a query's vocabulary each
+ * comparison's and BETWEEN's terms apart from its first (apartGen).
+ */
 const comparisonGen = (w: World, depth: number, v: Vocabulary): Gen<Pred> =>
 	weighted([
 		[1, (s): Pred => ({ p: "has", key: s.draw(hasKeyGen(w, depth, v)) })],
@@ -920,17 +968,19 @@ const comparisonGen = (w: World, depth: number, v: Vocabulary): Gen<Pred> =>
 			(s): Pred => {
 				const sort = s.draw(element(comparedSorts))
 				const other = s.draw(partnerGen(sort))
+				const op = s.draw(
+					element(
+						sort === "set"
+							? (["eq", "ne"] as const)
+							: (["eq", "ne", "lt", "le", "gt", "ge"] as const)
+					)
+				)
+				const a = s.draw(strictGen(w, sort, depth, v))
 				return {
 					p: "cmp",
-					op: s.draw(
-						element(
-							sort === "set"
-								? (["eq", "ne"] as const)
-								: (["eq", "ne", "lt", "le", "gt", "ge"] as const)
-						)
-					),
-					a: s.draw(strictGen(w, sort, depth, v)),
-					b: s.draw(strictGen(w, other, depth, v))
+					op,
+					a,
+					b: s.draw(apartGen(w, other, v, a, strictGen(w, other, depth, v)))
 				}
 			}
 		],
@@ -938,11 +988,13 @@ const comparisonGen = (w: World, depth: number, v: Vocabulary): Gen<Pred> =>
 			1,
 			(s): Pred => {
 				const sort = s.draw(element(orderedSorts))
+				const term = termGen(w, sort, depth, v)
+				const a = s.draw(term)
 				return {
 					p: "between",
-					a: s.draw(termGen(w, sort, depth, v)),
-					lo: s.draw(termGen(w, sort, depth, v)),
-					hi: s.draw(termGen(w, sort, depth, v))
+					a,
+					lo: s.draw(apartGen(w, sort, v, a, term)),
+					hi: s.draw(apartGen(w, sort, v, a, term))
 				}
 			}
 		],
@@ -2024,7 +2076,7 @@ const compareOpGen = (sort: Sort): Gen<CompareOp> =>
 		sort === "set" ? (["eq", "ne"] as const) : (["eq", "ne", "lt", "le", "gt", "ge"] as const)
 	)
 
-/** A comparison of a term with a drawn term of its own sort. */
+/** A comparison of a term with a drawn term of its own sort, apart from it in a query (apartGen). */
 const comparedWith =
 	(w: World, term: NullTerm, v: OpenVocabulary): Gen<Pred> =>
 	(s) => {
@@ -2033,7 +2085,7 @@ const comparedWith =
 			p: "cmp",
 			op: s.draw(compareOpGen(sort)),
 			a: term,
-			b: s.draw(strictGen(w, sort, 1, v))
+			b: s.draw(apartGen(w, sort, v, term, strictGen(w, sort, 1, v)))
 		}
 	}
 
@@ -2044,8 +2096,9 @@ const nullCompare =
 		s.draw(comparedWith(w, nullOf(w, s.draw(element(comparedSorts))), v))
 
 /**
- * A predicate in which a node of `family` meets a NULL operand at every row of an aimed world. A presence of a NULL
- * key stands under NOT, where one read as false would hold.
+ * A predicate in which a node of `family` meets a NULL operand at every row of an aimed world, in a query a
+ * comparison's and a BETWEEN's terms apart from its first (apartGen). A presence of a NULL key stands under NOT, where
+ * one read as false would hold.
  */
 export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<Pred> => {
 	switch (family) {
@@ -2054,14 +2107,13 @@ export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<P
 		case "between":
 			return (s) => {
 				const sort = s.draw(element(orderedSorts))
-				const other = (): NullTerm => s.draw(termGen(w, sort, 1, v))
+				const other = termGen(w, sort, 1, v)
 				const at = s.draw(int(0, 2))
-				return {
-					p: "between",
-					a: at === 0 ? nullOf(w, sort) : other(),
-					lo: at === 1 ? nullOf(w, sort) : other(),
-					hi: at === 2 ? nullOf(w, sort) : other()
-				}
+				const unknown = nullOf(w, sort)
+				const a = at === 0 ? unknown : s.draw(apartGen(w, sort, v, unknown, other))
+				const bound = (place: number): NullTerm =>
+					at === place ? unknown : s.draw(apartGen(w, sort, v, a, other))
+				return { p: "between", a, lo: bound(1), hi: bound(2) }
 			}
 		case "in":
 			return (s) => {

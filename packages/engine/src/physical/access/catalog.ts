@@ -7,13 +7,16 @@
  * before it plans its indexes, each over the catalog its artifacts hold (program/schema.ts SchemaArtifacts `catalog`,
  * `servedCatalog`), a role's its base's with the role's world views beside it.
  *
- * What a column is (`columnOf`): a range and a search document are no B-tree's key, so an equality on one is a filter
- * beside a read's binding, but GiST serves a range's Allen relations and GIN a document's match; of a B-tree's, a roster's
- * handle and a boolean hold few values, the share of the rows they pick bounded whatever the store holds, every other
- * many, a vector among them, which pgvector's B-tree class (vector_ops) keys, as a key of one does, by its own `=`, and
- * whose distance HNSW serves. A byte string and a text of no byte bound are columns like any other: a read that binds one
- * asks for it, and the index engine decides what serves it, a hash index for a byte string, an undigested text refused
- * UnrepresentableKey (physical/indexes/engine.ts refusedUndigested), so the rule of what no entry holds has one place.
+ * What a column is (`columnOf`): a search document is no B-tree's key, so an equality on one is a filter beside a read's
+ * binding, but GIN serves its match, and GiST a range's Allen relations; nor is a column whose value no index holds
+ * (sql/requests.ts holdsEquality), which no B-tree entry holds alone and no hash class serves, a set's bit string and a
+ * vector past one entry, whose equality binds nothing. Of a B-tree's, a roster's handle and a boolean hold few values,
+ * the share of the rows they pick bounded whatever the store holds, every other many, a vector among them, which
+ * pgvector's B-tree class (vector_ops) keys, as a key of one does, by its own `=`, and whose distance HNSW serves. A byte
+ * string and a text of no byte bound are columns like any other: a read that binds one asks for it, and the index
+ * engine decides what serves it, a hash index for a byte string, an undigested text refused UnrepresentableKey
+ * (physical/indexes/engine.ts refusedUndigested), so the rule of what serves a value no entry holds and a hash class
+ * serves has one place.
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
@@ -46,7 +49,7 @@ import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
-import { datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
+import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
 	judgeLogColumns,
 	type NameKey,
@@ -65,17 +68,35 @@ import type {
 } from "#compiler/sql/bind.ts"
 import { namedType, types as pgTypes } from "#compiler/sql/build.ts"
 import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
-import type { IndexColumn } from "#compiler/sql/requests.ts"
+import {
+	holdsEquality,
+	type IndexColumn,
+	keyTermText,
+	unhashedType
+} from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
 /**
  * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds,
- * by its carrier: a range's, whose Allen relations GiST serves and whose equality and order a B-tree does, many-valued;
- * a search document's, which GIN serves; a B-tree's for every other, of a network,
- * a vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
- * many, a byte string and a text of no byte bound among them.
+ * of the PostgreSQL types `pg`, by its carrier: a range's, whose Allen relations GiST serves and whose equality and order
+ * a B-tree does, many-valued; a search document's, which GIN serves; and every other by whether an index holds the value
+ * its equality binds (sql/requests.ts holdsEquality): where a B-tree entry holds it alone, its widest datum
+ * (schema/representability.ts datumBound) within BTMaxItemSize (btreeEntry), or a hash class serves its base type
+ * (sql/requests.ts unhashedType, by `namedBase`, the installation's named types' bases), a B-tree's, of a network, a
+ * vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
+ * many, a byte string and a text of no byte bound among them; where neither, a column no B-tree keys, whose equality
+ * binds nothing: a set's bit string, which a key counts at the most codes a roster numbers, past any entry, and a vector
+ * past one entry, whose distance HNSW serves all the same.
  */
-const columnOf = (field: TargetField, column: IndexColumn, vectorSchema: string): BindColumn => {
+const columnOf = (
+	field: TargetField,
+	column: IndexColumn,
+	pg: ColumnPgTypes,
+	installation: {
+		readonly vectorSchema: string
+		readonly namedBase: ReadCatalog["namedBase"]
+	}
+): BindColumn => {
 	const carrier = baseOf(field.type).carrier
 	if (isRangeCarrier(carrier)) {
 		return { kind: "allen", column, holds: "many" }
@@ -83,14 +104,20 @@ const columnOf = (field: TargetField, column: IndexColumn, vectorSchema: string)
 	if (carrier === "tsvector") {
 		return { kind: "search", column }
 	}
+	const datum = datumBound(field.desc)
+	const held = holdsEquality({
+		entry:
+			datum !== undefined &&
+			btreeEntry([{ name: keyTermText(column), datum, nullable: column.kind === "law" }]).ok,
+		hashed: !unhashedType(pg.base, installation.namedBase)
+	})
+	const cosine = { kind: "vectorCosine", schema: installation.vectorSchema } as const
+	if (!held) {
+		return carrier === "vector" ? { kind: "vector", column, cosine } : { kind: "scalar", column }
+	}
 	const holds = fewValued[carrier] ? "few" : "many"
 	if (carrier === "vector") {
-		return {
-			kind: "vector",
-			column,
-			holds,
-			cosine: { kind: "vectorCosine", schema: vectorSchema }
-		}
+		return { kind: "vector", column, holds, cosine }
 	}
 	if (carrier === "inet" || carrier === "cidr") {
 		return { kind: "network", column, holds }
@@ -246,6 +273,12 @@ const lawCatalogOf = (
 		]
 	])
 	const aliases = wholeViewAliases(model)
+	/** The installation's named types' bases (`bases`), by which a column's base type is judged hashed (`columnOf`): a
+	 * column's base is a builtin, a set's bits domain or the vector, each held from the first, never a field's domain. */
+	const installation = {
+		vectorSchema: names.vectorSchema,
+		namedBase: (type: TypeName) => bases.get(typeNameKey(type))
+	}
 	const lawColumns = Map.groupBy(
 		model.natives.flatMap(({ object }) => (object.kind === "LawColumn" ? [object] : [])),
 		(c) => c.relation.name
@@ -262,14 +295,19 @@ const lawCatalogOf = (
 				(f) =>
 					[
 						names.column(relation, f.name),
-						columnOf(f, { kind: "field", field: f.name }, names.vectorSchema)
+						columnOf(f, { kind: "field", field: f.name }, fieldTypes(names, f.type), installation)
 					] as const
 			),
 			...(lawColumns.get(r.name) ?? []).map(
 				(c) =>
 					[
 						c.column,
-						columnOf(c.field, { kind: "law", column: c.column }, names.vectorSchema)
+						columnOf(
+							c.field,
+							{ kind: "law", column: c.column },
+							lawTypes(names, c.field.type),
+							installation
+						)
 					] as const
 			)
 		])

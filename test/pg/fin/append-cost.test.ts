@@ -104,7 +104,7 @@ export const anAppendToAStoredFamilyOfNReadsAtMostCTimesLogNPagesAndUpdatesOneSt
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
 				original:
-					'\t\t\t),\n\t\t\t...(lawColumns.get(r.name) ?? []).map(\n\t\t\t\t(c) =>\n\t\t\t\t\t[\n\t\t\t\t\t\tc.column,\n\t\t\t\t\t\tcolumnOf(c.field, { kind: "law", column: c.column }, names.vectorSchema)\n\t\t\t\t\t] as const\n\t\t\t)\n\t\t])',
+					'\t\t\t),\n\t\t\t...(lawColumns.get(r.name) ?? []).map(\n\t\t\t\t(c) =>\n\t\t\t\t\t[\n\t\t\t\t\t\tc.column,\n\t\t\t\t\t\tcolumnOf(\n\t\t\t\t\t\t\tc.field,\n\t\t\t\t\t\t\t{ kind: "law", column: c.column },\n\t\t\t\t\t\t\tlawTypes(names, c.field.type),\n\t\t\t\t\t\t\tinstallation\n\t\t\t\t\t\t)\n\t\t\t\t\t] as const\n\t\t\t)\n\t\t])',
 				replacement: "\t\t\t)\n\t\t])",
 				why: "The binding's catalog holds a relation's fields alone, as the binder's did at 40b6352e: an equality on a law column binds nothing, so a counted family's seam probes its group by g alone, its slot ‹i› a filter, and reads every member of the group at each append; the property fails at the larger sizes."
 			},
