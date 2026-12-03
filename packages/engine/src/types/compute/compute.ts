@@ -75,6 +75,7 @@ import type {
 	ComputedOrigin,
 	UnhostedOrigin,
 	ConstantOrigin,
+	DeclaredOf,
 	Facts,
 	InputTerm,
 	LanguageOf,
@@ -111,6 +112,7 @@ import type {
 	NotInstant,
 	NotRoster,
 	NotStoredOnly,
+	NumericTypmodField,
 	ValueLiteralOf
 } from "#compiler/types/fields/field.ts"
 import type { PatternValidate } from "#compiler/types/fields/regex.ts"
@@ -208,21 +210,40 @@ type Carried<S extends SqlTag, V, FX extends Facts, LX, K extends keyof Facts> =
 }
 
 /**
- * The facts a cast from SQL type S into F preserves (Carried), as compilation keeps them (typing.ts castTo,
- * keptFacts): into a float none, but from that float itself, whose cast moves no value; every one from an integer,
- * money or an exact value, which moves none; all but nonzero from numeric or a float, whose rounding at a typmod no SQL
- * type tells apart may reach zero; and none from any other type, a text's parse among them, whose result has its
- * target's facts alone.
+ * Whether a cast's Target coerces into a numeric typmod, as compilation reads one off the target's base (typing.ts
+ * castTo): numeric(p, s), whose precision and scale its field carries (NumericTypmodField), or a domain over one, at
+ * any depth.
  */
-type CastKept<S extends SqlTag, F extends SqlTag> = [F] extends [FloatSql]
+type IntoTypmod<Target> = [Target] extends [NumericTypmodField]
+	? true
+	: [Target] extends [{ readonly base: infer B }]
+		? IntoTypmod<B>
+		: false
+
+/**
+ * The facts a cast from SQL type S into F, its Target, preserves (Carried), as compilation keeps them (typing.ts
+ * castTo, typmodCoercion, keptFacts): into a float none, but from that float itself, whose cast moves no value; from
+ * the numeric family or money into a numeric typmod (IntoTypmod) all but nonzero, since a rounding at a scale no type
+ * states may reach zero, money's 0.01 at scale 0 and an integer at a negative scale among them, and the types tell no
+ * typmod apart nor see the value a rounding stores, a value already of the typmod and a constant among them; into any
+ * other type every one from an integer, money or an exact value, which moves none, and from numeric into numeric of no
+ * typmod, which moves none either, and all but nonzero from a float into numeric and from numeric or a float into an
+ * integer or money, whose rounding may reach zero; and none from any other type, a text's parse among them, whose
+ * result has its target's facts alone.
+ */
+type CastKept<S extends SqlTag, F extends SqlTag, Target> = [F] extends [FloatSql]
 	? [S] extends [F]
 		? keyof Facts
 		: never
-	: [S] extends ["int2" | "int4" | "int8" | "exact integer" | "money" | "exact money"]
-		? keyof Facts
-		: [S] extends [InexactSql]
+	: [S] extends [NumericSql]
+		? IntoTypmod<Target> extends true
 			? Exclude<keyof Facts, "nonzero">
-			: never
+			: [S | F] extends ["numeric"]
+				? keyof Facts
+				: [S] extends [InexactSql]
+					? Exclude<keyof Facts, "nonzero">
+					: keyof Facts
+		: never
 
 /** Whether a power's base, of facts FA and value type LA, and exponent B meet its precondition (see power). */
 type PowerBase<FA extends Facts, LA, B> =
@@ -511,10 +532,12 @@ export interface TypeApi {
 	 * Re-enters a domain, or converts, through a cast PostgreSQL checks; a violation is a typed execution failure.
 	 * The numeric family and money convert among themselves where PostgreSQL has a cast; any other base
 	 * casts only into a domain or refinement over itself: its domain D over the same base. The result is of the
-	 * target's domain, and delivers its values H, its language. Whether PostgreSQL has the cast is judged of a term,
-	 * and the narrowing's finiteness of a cast it has. A cast into a consumer's domain makes the domain's values in
-	 * the database, so it takes the domain's key after the target, `Type.cast(x, Graded, gradedKey)`, as mintOf takes
-	 * it on the host (types/fields MintKey); a cast into any other type takes none.
+	 * target's domain, and delivers its values H, its language; it has the facts the cast keeps of its operand
+	 * (CastKept) and those the target's domain declares (DeclaredOf), as compilation's domain cast adds them (typing.ts
+	 * domainCast). Whether PostgreSQL has the cast is judged of a term, and the narrowing's finiteness of a cast it
+	 * has. A cast into a consumer's domain makes the domain's values in the database, so it takes the domain's key
+	 * after the target, `Type.cast(x, Graded, gradedKey)`, as mintOf takes it on the host (types/fields MintKey); a
+	 * cast into any other type takes none.
 	 */
 	cast<
 		A extends TermBase | FirstValue,
@@ -548,7 +571,14 @@ export interface TypeApi {
 		...key: MintKey<T>
 	): Admitted<
 		Casts<A, X, S, D, F>,
-		Term<D, PA, ComputedOrigin<OA>, F, H, Carried<S, ValueOfTerm<A>, FX, LX, CastKept<S, F>>>
+		Term<
+			D,
+			PA,
+			ComputedOrigin<OA>,
+			F,
+			H,
+			Carried<S, ValueOfTerm<A>, FX, LX, CastKept<S, F, T>> & DeclaredOf<D>
+		>
 	>
 }
 

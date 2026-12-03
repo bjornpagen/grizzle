@@ -4474,7 +4474,8 @@ class Typing<R extends Refs> {
 	/**
 	 * Type.cast: a registered conversion of the value types, then the target's numeric typmod coercion, then a domain
 	 * cast into a domain or a regex-refined text type, or the binary coercion that drops a typmod or a regex into the
-	 * plain type, so the node delivered is of the type the cast names. A cast that changes nothing records nothing. Each
+	 * plain type, so the node delivered is of the type the cast names. A cast that changes nothing records nothing, and
+	 * keeps every fact but where its target has a typmod, whose coercion keeps a rounding's (typmodCoercion). Each
 	 * step is defined everywhere or proved where it stands (castNode, domainCast); a conversion into a float rounds as
 	 * IEEE 754 does. A cast into a computed numeric's bound narrower than numeric's own (numeric.within) stands only
 	 * where its operand's bounds prove every value within it, since nothing rounds into it.
@@ -4515,7 +4516,7 @@ class Typing<R extends Refs> {
 				`cast: into ${typeLabel(to)}, a closed id of a subset ${typeLabel(arg.nominal)} is not within: no cast narrows a subset, and a value of the subset comes from a value of that subset`
 			)
 		}
-		if (numericTypmodOf(target) !== undefined && !sameShape(baseOf(value.actual), target)) {
+		if (numericTypmodOf(target) !== undefined) {
 			value = this.typmodCoercion(value, target, at)
 		}
 		const bound = numericBoundOf(target)
@@ -4598,26 +4599,37 @@ class Typing<R extends Refs> {
 	}
 
 	/**
-	 * A numeric value coerced into `target`'s typmod: a numeric literal as the literal of the value the coercion stores,
-	 * rounded to the scale half away from zero (values/decimal.ts normalizeNumeric), so a domain over the typmod judges
-	 * that literal (DomainLiteral); any other value, or a literal the precision cannot hold, by the typmod cast and its
-	 * fits proof.
+	 * A numeric value coerced into `target`'s typmod, with the facts the typmod cast's rounding keeps (conversionOf,
+	 * keptFacts), all but nonzero, wherever the value stands: a value already of the typmod, which no node moves, as
+	 * the value itself, no parameter's any more, so no guard's fact returns to it (settle); a numeric literal as the
+	 * literal of the value the coercion stores, rounded to the scale half away from zero (values/decimal.ts
+	 * normalizeNumeric), so a domain over the typmod judges that literal (DomainLiteral); any other value, or a literal
+	 * the precision cannot hold, by the typmod cast and its fits proof. The TypeScript types tell no typmod apart and see
+	 * no value a rounding stores (types/compute/compute.ts CastKept), so a coercion into a typmod keeps a rounding's facts
+	 * even where it moves no value, as a heading's column has its type's facts whatever its head term proved.
 	 */
 	typmodCoercion(value: Typed, target: ScalarType, at: SourceLoc): Typed {
+		const how: CastHow = { kind: "registered", op: registeredCast("numeric", "numeric") }
+		const facts = keptFacts(value, conversionOf(value.actual, target, how), target)
+		if (sameShape(baseOf(value.actual), target)) {
+			return this.settle(
+				value.node,
+				value.nominal,
+				value.actual,
+				{ bounds: value.bounds, facts },
+				[]
+			)
+		}
 		const literal = nodeLiteral(value.node)
 		const coerced =
 			literal?.kind === "numeric"
 				? normalizeNumeric(Numeric.fromValue(literal.value), numericTypmodOf(target))
 				: undefined
 		if (coerced?.ok === true) {
-			return this.literalNode({ kind: "numeric", value: coerced.value }, target, undefined)
+			const folded = this.literalNode({ kind: "numeric", value: coerced.value }, target, undefined)
+			return this.restate(folded, folded.nominal, folded.actual, facts)
 		}
-		return this.castNode(
-			value,
-			target,
-			{ kind: "registered", op: registeredCast("numeric", "numeric") },
-			at
-		)
+		return this.castNode(value, target, how, at)
 	}
 
 	compute(desc: Extract<ExprDesc<Located, R>, { readonly kind: "compute" }>, at: SourceLoc): Typed {

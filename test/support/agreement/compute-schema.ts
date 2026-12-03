@@ -57,7 +57,8 @@ export const toBody = mintOf(bodyKey)
  * reads (a bigint that declares itself nonnegative and one with no predicate, a numeric in [0, 1], an integer that
  * declares itself nonzero, a text), a text of no bound and a word of a few letters, ranges of a domain, of a domain
  * that declares a fact, of an integer and of a date, vectors of two dimensions, a closed id of an ordered roster and one
- * of an unordered roster of the same handles, and sets of two rosters that share a member.
+ * of an unordered roster of the same handles, sets of two rosters that share a member, and a numeric of no typmod, the
+ * type a cast into numeric is of.
  */
 const cellOver = (rate: typeof Rate) =>
 	relation(
@@ -89,7 +90,8 @@ const cellOver = (rate: typeof Rate) =>
 			tone: closedId(Tone),
 			hue: closedId(Hue),
 			tones: bit(Tone),
-			shades: bit(Shade)
+			shades: bit(Shade),
+			num: numeric
 		},
 		["id"]
 	)

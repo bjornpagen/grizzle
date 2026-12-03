@@ -1254,10 +1254,11 @@ const alignedCond = (d: Drawing, whenTrue: Operand): TermSpec => {
 
 /**
  * An operation's operands aimed at its precondition or at the type its result infers, half the time: an integer, or the
- * domain itself, divided by the base or the value of a domain that declares nonzero; a numeric divided by a typed
- * constant of it; a double precision constant, whose value proves its facts, or a Rate constant, whose value its
- * domain judges first, raised to a power or a Rate constant's square root, of a value in Rate or out of it; money
- * minus money, an exact money; LEAST and GREATEST of an exact integer and an integer, in either order.
+ * domain itself, divided by the base or the value of a domain that declares nonzero, or by a cast (provedDivisor); a
+ * numeric divided by a typed constant of it; a double precision constant, whose value proves its facts, or a Rate
+ * constant, whose value its domain judges first, raised to a power or a Rate constant's square root, of a value in Rate
+ * or out of it; money minus money, an exact money; LEAST and GREATEST of an exact integer and an integer, in either
+ * order.
  */
 const aimedOperands: {
 	readonly [F in ApplyFn]?: (d: Drawing) => Arr.NonEmptyReadonlyArray<Operand>
@@ -1355,10 +1356,12 @@ const literalRefused = (world: World, field: FieldName, value: unknown): boolean
 
 /**
  * An integer, or the domain itself, divided by the base or the value of a domain that declares nonzero, or a field
- * of a column's type divided by that column of Heads read back through a query's heading, whose facts are its type's.
+ * of a column's type divided by that column of Heads read back through a query's heading, whose facts are its type's,
+ * or by a cast: the domain divided by a parameter cast into it, which has the facts the domain declares, or a numeric
+ * divided by a constant cast into a numeric (castConstant).
  */
 const provedDivisor = (d: Drawing): Arr.NonEmptyReadonlyArray<Operand> => {
-	switch (d.from([0, 1, 2])) {
+	switch (d.from([0, 1, 2, 3])) {
 		case 0:
 			return [
 				{ kind: "field", field: "int" },
@@ -1372,12 +1375,75 @@ const provedDivisor = (d: Drawing): Arr.NonEmptyReadonlyArray<Operand> => {
 				{ kind: "field", field: "divisor" },
 				{ kind: "field", field: "divisor" }
 			]
-		default: {
+		case 2: {
 			const column = d.from(headColumns)
 			return [
 				{ kind: "field", field: headFields[column] },
 				{ kind: "heading", column }
 			]
+		}
+		default:
+			return d.from([0, 1]) === 0
+				? [
+						{ kind: "field", field: "divisor" },
+						{ kind: "term", term: { kind: "cast", x: d.param("int"), to: "divisor" } }
+					]
+				: [{ kind: "field", field: "dec" }, castConstant(d)]
+	}
+}
+
+/** The fields a constant cast into a numeric is of (castConstant): the integers, money and the numerics. */
+const castSources = ["small", "big", "money", "dec", "rate"] as const
+
+/**
+ * The constants of each field of castSources a cast into a numeric divides by: values of the field and its domain that
+ * numeric(10, 2) holds, zero among them, so a division by one is proved exactly where the cast keeps the constant's
+ * nonzero and the constant is not zero.
+ */
+const castConstants: {
+	readonly [F in (typeof castSources)[number]]: Arr.NonEmptyReadonlyArray<Lit>
+} = {
+	small: [
+		{ text: "0", value: 0 },
+		{ text: "1", value: 1 },
+		{ text: "7", value: 7 },
+		{ text: "-1", value: -1 }
+	],
+	big: [
+		{ text: "0n", value: 0n },
+		{ text: "1n", value: 1n },
+		{ text: "2n", value: 2n },
+		{ text: "-1n", value: -1n }
+	],
+	money: [{ text: "Money.of(5n)", value: Money.of(5n) }],
+	dec: [
+		{ text: '"2.50"', value: "2.50" },
+		{ text: '"0"', value: "0" },
+		{ text: 'Numeric.of("0.25")', value: Numeric.of("0.25") },
+		{ text: "1n", value: 1n },
+		{ text: "0n", value: 0n }
+	],
+	rate: [
+		{ text: '"0"', value: "0" },
+		{ text: 'Numeric.of("0.25")', value: Numeric.of("0.25") },
+		{ text: "1n", value: 1n },
+		{ text: "0n", value: 0n }
+	]
+}
+
+/**
+ * A typed constant cast into a numeric: into cell.dec's numeric(10, 2), whose rounding may reach zero at a scale no
+ * type states, so neither side keeps the constant's nonzero, or into numeric of no typmod, which moves no value and
+ * keeps every fact.
+ */
+const castConstant = (d: Drawing): Operand => {
+	const from = d.from(castSources)
+	return {
+		kind: "term",
+		term: {
+			kind: "cast",
+			x: { kind: "typed", field: from, lit: d.from(castConstants[from]) },
+			to: d.from(["dec", "num"] as const)
 		}
 	}
 }
@@ -1747,8 +1813,8 @@ const predOf = (d: Drawing, kind: PredKind): PredSpec => {
 
 /**
  * The fields a cast over a field's values converts into where PostgreSQL may have the cast: the numeric family's
- * among themselves, money and the domains over them; a text's into the types with a lexical form and its domain;
- * and any other into the field itself.
+ * among themselves, money, the domains over them and numeric of no typmod; a text's into the types with a lexical form
+ * and its domain; and any other into the field itself.
  */
 const castTargets = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
 	Arr.contains(families.text, field)
@@ -1757,7 +1823,7 @@ const castTargets = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
 					[...families.integer, ...families.numeric, ...families.float, ...families.money],
 					field
 			  )
-			? [...families.integer, ...families.numeric, ...families.float, ...families.money]
+			? [...families.integer, ...families.numeric, ...families.float, ...families.money, "num"]
 			: [field]
 
 /** A cast's target: a field related to the operand's half the time, and any field otherwise. */
@@ -3777,7 +3843,8 @@ const readings: { readonly [F in FieldName]: Reading } = {
 	tone: asWritten,
 	hue: asWritten,
 	tones: asWritten,
-	shades: asWritten
+	shades: asWritten,
+	num: numericReading
 }
 
 /**
@@ -5109,6 +5176,17 @@ const integralKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind:
 /** A float constant, Type.literal(Cell.fields.dbl, 2), finite, nonzero and nonnegative by its value. */
 const doubleTwo: Operand = { kind: "typed", field: "dbl", lit: { text: "2", value: 2 } }
 
+/** A numeric constant, Type.literal(Cell.fields.dec, "2.50"), nonzero by its value, which the types read. */
+const decimalTwoFifty: Operand = {
+	kind: "typed",
+	field: "dec",
+	lit: { text: '"2.50"', value: "2.50" }
+}
+
+/** Num.div(cell[over], Type.cast(x, Cell.fields[to])), a division by a cast (provedDivisor), a case reaching both. */
+const castDivision = (over: FieldName, x: Operand, to: FieldName): Drawn =>
+	aimAt(termCase(appliedTo("div", cellAt(over), termAt(castTerm(x, to)))), "div", "cast")
+
 /**
  * The facts a cast, Num.numeric and Type.base carry of a constant, its value's among them, as the engine keeps them,
  * where the types once dropped the value's facts or held a parse finite (types/compute/compute.ts Carried, CastKept):
@@ -5116,9 +5194,15 @@ const doubleTwo: Operand = { kind: "typed", field: "dbl", lit: { text: "2", valu
  * finite by the constant's value; Num.div by Num.numeric of a cell.dec constant, nonzero by its value, which a
  * conversion moving no value keeps; a float constant cast into its own float and then into an int4, finite by the value
  * a cast into its own type leaves where it was; and Num.minScale over a text constant parsed into numeric(10, 2), whose
- * result has its target's facts alone, none of them finite, so both sides refuse it. A drawn cast is never another
- * call's operand, so the drawn search meets only Num.numeric's; the box reaches each by construction. Every run holds
- * them.
+ * result has its target's facts alone, none of them finite, so both sides refuse it. And the facts a cast keeps of a
+ * divisor, where the two sides once disagreed: a cast into numeric(10, 2) keeps no constant's nonzero, since a rounding
+ * at a scale no type states may reach zero, of an int2's, which the types once kept, of cell.dec's own numeric(10, 2),
+ * which the engine once read as no cast, or of a Rate constant's, whose rounded value the engine once read, so both
+ * sides refuse a division by each; a cast into numeric of no typmod keeps every fact of cell.dec's constant, which the
+ * types once dropped, and a parameter cast into Divisor has the nonzero Divisor declares, which the types once left
+ * out, so both sides admit a division by each. A drawn cast is another call's operand only as a divisor
+ * (provedDivisor), so the drawn search meets no cast under Num.minScale or under another cast; the box reaches each by
+ * construction. Every run holds them.
  */
 const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
 	aimAt(termCase(appliedTo("minScale", termAt(castTerm(doubleTwo, "dec")))), "minScale", "cast"),
@@ -5137,13 +5221,7 @@ const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
 			appliedTo(
 				"div",
 				{ kind: "field", field: "dec" },
-				termAt(
-					appliedTo("numeric", {
-						kind: "typed",
-						field: "dec",
-						lit: { text: '"2.50"', value: "2.50" }
-					})
-				)
+				termAt(appliedTo("numeric", decimalTwoFifty))
 			)
 		),
 		"div",
@@ -5159,7 +5237,20 @@ const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
 		),
 		"minScale",
 		"cast"
-	)
+	),
+	castDivision("dec", { kind: "typed", field: "small", lit: { text: "7", value: 7 } }, "dec"),
+	castDivision("dec", decimalTwoFifty, "dec"),
+	castDivision(
+		"dec",
+		{
+			kind: "typed",
+			field: "rate",
+			lit: { text: 'Numeric.of("0.25")', value: Numeric.of("0.25") }
+		},
+		"dec"
+	),
+	castDivision("dec", decimalTwoFifty, "num"),
+	castDivision("divisor", paramAt("int"), "divisor")
 ]
 
 /**

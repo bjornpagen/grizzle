@@ -187,8 +187,8 @@ export const compute = agreement(
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
  * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
  * constant pattern beside a branch's own fault, refused for the pattern first, a read of Time.wall, the facts a cast,
- * Num.numeric and Type.base carry of a constant, and the closed reads, the translate, the arithmetic and the pattern
- * the types and the engine once disagreed on.
+ * Num.numeric and Type.base carry of a constant and those a cast into a numeric or a domain keeps of a divisor, and the
+ * closed reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -254,10 +254,41 @@ export const computeKeptCases = boxAgreement(computeKept, {
 		},
 		{
 			file: "packages/engine/src/types/compute/compute.ts",
-			original: '\t\t\t? Exclude<keyof Facts, "nonzero">\n\t\t\t: never\n',
-			replacement:
-				'\t\t\t? Exclude<keyof Facts, "nonzero">\n\t\t\t: Exclude<keyof Facts, "nonzero">\n',
+			original: "\t\t\t\t\t: keyof Facts\n\t\t: never\n",
+			replacement: '\t\t\t\t\t: keyof Facts\n\t\t: Exclude<keyof Facts, "nonzero">\n',
 			why: "A text's parse carries its operand's facts but nonzero, as a numeric's rounding does, finite among them, which the types hold of every text by its type, where the engine's parse has its target's facts alone: the types admit the kept least scale of a text constant parsed into numeric(10, 2), which the engine refuses as not proved finite, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: "\t? true\n\t: [Target] extends [{ readonly base: infer B }]\n",
+			replacement: "\t? false\n\t: [Target] extends [{ readonly base: infer B }]\n",
+			why: "A cast into numeric(p, s) reads as one into no typmod (types/compute/compute.ts IntoTypmod answers false for it), so the types keep an integer constant's nonzero through a cast into numeric(10, 2), whose rounding the engine keeps no nonzero of: they admit the kept division by an int2 constant cast into cell.dec's type, which the engine refuses, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: "\t\t\tCarried<S, ValueOfTerm<A>, FX, LX, CastKept<S, F, T>> & DeclaredOf<D>\n",
+			replacement: "\t\t\tCarried<S, ValueOfTerm<A>, FX, LX, CastKept<S, F, T>> & DeclaredOf<X>\n",
+			why: "A cast has the facts its operand's domain declares instead of its target's, so a parameter cast into Divisor lacks the nonzero Divisor declares, which the engine's domain cast adds: the types refuse the kept division by it, which the engine admits, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: '\t\t\t: [S | F] extends ["numeric"]\n\t\t\t\t? keyof Facts\n',
+			replacement:
+				'\t\t\t: [S | F] extends ["numeric"]\n\t\t\t\t? Exclude<keyof Facts, "nonzero">\n',
+			why: "A cast from numeric into numeric of no typmod drops its operand's nonzero, as a rounding would, where the engine moves no value and keeps every fact: the types refuse the kept division by a nonzero cell.dec constant cast into numeric, which the engine admits, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/scalar/compute/typing.ts",
+			original:
+				"\t\t\treturn this.settle(\n\t\t\t\tvalue.node,\n\t\t\t\tvalue.nominal,\n\t\t\t\tvalue.actual,\n\t\t\t\t{ bounds: value.bounds, facts },\n\t\t\t\t[]\n\t\t\t)\n",
+			replacement: "\t\t\treturn value\n",
+			why: "A cast into the typmod its operand is already of is read as no cast and keeps every fact of the operand (scalar/compute/typing.ts typmodCoercion returns the value as it is), where the types tell no typmod apart and keep a rounding's: the engine admits the kept division by a nonzero cell.dec constant cast into cell.dec's own numeric(10, 2), which the types refuse, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/scalar/compute/typing.ts",
+			original: "\t\t\treturn this.restate(folded, folded.nominal, folded.actual, facts)\n",
+			replacement: "\t\t\treturn folded\n",
+			why: "A numeric constant coerced into a typmod has the facts of the value its rounding stores (scalar/compute/typing.ts typmodCoercion returns the folded literal as it is), which the types cannot see: the engine admits the kept division by a Rate constant of 0.25 cast into numeric(10, 2), nonzero after the rounding, which the types refuse, and the agreement's program fails."
 		}
 	]
 })
