@@ -6,8 +6,8 @@
  * for its life: it is built with an idle timeout of 0, pg's "never" (types/driver.ts PgPoolConfig), so no session is
  * closed for being idle, and a session's cold cost, its connection and its first plan of each statement, is paid once
  * in the pool's life, never again after a pause between requests. A closing pool (types/layer.ts ClosingPool) is
- * built with its closeAfterMs, so pg's Pool ends a session idle that long, and the pool, as it is made, is handed to the
- * caller's `attach`, the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool),
+ * closed once idle for its server's reap window, which its first lease reads (see Reap below) and pg's Pool is told, as
+ * its idle timeout, before any session is released, and the pool, as it is made, is handed to the caller's `attach`, the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool),
  * which keeps the process up past each release until its idle sessions have closed. It opens no session before a lease asks for one,
  * and hands a lease the idle session released last (pg-pool's idle list is a stack), so one request at a time runs on
  * one session. A session leaves the pool only once it is not open or the pool ends (Release). The
@@ -332,11 +332,11 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 				}
 			}),
 			max: bounds.max,
-			idleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0
+			idleTimeoutMillis: 0
 		})
 		native.on("error", () => undefined)
-		if ("idle" in bounds) {
-			bounds.idle.attach(native)
+		if ("attach" in bounds) {
+			bounds.attach(native)
 		}
 		/**
 		 * The permits. An ask takes a permit before pg's Pool is asked for a client for it, and the permit comes back
@@ -569,6 +569,9 @@ export const makePool = (config: PoolConfig): Effect.Effect<SessionPool, never, 
 						const read = yield* Effect.exit(restore(readWindow(session)))
 						if (Exit.isSuccess(read) && Option.isSome(read.value)) {
 							reaping.set(session, { window: read.value.value, taken: yield* takenNow })
+							if ("attach" in bounds) {
+								native.options.idleTimeoutMillis = read.value.value
+							}
 						} else if (Exit.isFailure(read) && Exit.hasInterrupts(read)) {
 							yield* untaken(asked, client)
 							return yield* Effect.interrupt

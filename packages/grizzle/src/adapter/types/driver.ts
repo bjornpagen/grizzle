@@ -173,10 +173,9 @@ interface PgStream {
 
 /**
  * What grizzle builds pg's Pool with: its client class, its most sessions (DbConfig.pool), and its idle timeout: 0, pg's
- * own "never", for a pool that keeps its sessions, since pg's Pool sets an idle client's timer only when its
- * idleTimeoutMillis is truthy (pg-pool 3.14.0 index.js 409, `if (this.options.idleTimeoutMillis && this._isAboveMin())`)
- * and reads one left out as 10,000 (index.js 98), so the 0 is stated; or a closing pool's closeAfterMs, after which pg's
- * Pool ends an idle client (types/layer.ts PoolBounds).
+ * own "never", since pg's Pool sets an idle client's timer only when its idleTimeoutMillis is truthy (pg-pool 3.14.0
+ * index.js 409, `if (this.options.idleTimeoutMillis && this._isAboveMin())`) and reads one left out as 10,000 (index.js
+ * 98), so the 0 is stated. A closing pool sets it to its server's reap window once a lease has read it (PgPool.options).
  */
 export interface PgPoolConfig {
 	readonly Client: new () => PgClient
@@ -185,8 +184,8 @@ export interface PgPoolConfig {
 }
 
 /**
- * pg's Pool as a closing pool hands it to its platform's hook (types/layer.ts IdleClose `attach`): the idle timeout it
- * was built with, its closeAfterMs, and its `release` event, which pg emits at each release of a client with the error
+ * pg's Pool as a closing pool hands it to its platform's hook (types/layer.ts ClosingPool `attach`): its idle timeout,
+ * its server's reap window once a lease has read it (wire/pool.ts), and its `release` event, which pg emits at each release of a client with the error
  * it was released with, if any, and the client. Vercel's attachDatabasePool reads exactly these of a pg Pool, and wraps
  * the pool's `connect` to learn which request leased each client, which grizzle's leases then call through.
  */
@@ -202,6 +201,12 @@ export interface AttachedPool {
  * index.js).
  */
 export interface PgPool extends AttachedPool {
+	/**
+	 * The options pg's Pool was built with, which it reads again at each release: the idle timeout a released client is
+	 * closed after, where it is not 0 (pg-pool 3.14.0 index.js 409, `if (this.options.idleTimeoutMillis && ...)`), so a
+	 * closing pool sets it to its server's reap window once it has read it.
+	 */
+	options: { idleTimeoutMillis: number | null }
 	readonly ending: boolean
 	readonly totalCount: number
 	readonly idleCount: number

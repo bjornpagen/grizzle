@@ -300,31 +300,32 @@ const textColumn = (name: string): Buffer =>
 	])
 
 /**
- * The answer to the one statement a pool sends on a session, the read of its reap window, on the extended protocol:
+ * The answer to the one statement a pool sends on a session, the read of its reap window from `settings`, on the extended protocol:
  * ParseComplete, BindComplete, its row's description and its row, CommandComplete and ReadyForQuery.
  */
-export const reapWindowAnswer = Buffer.concat([
-	frame("1", Buffer.alloc(0)),
-	frame("2", Buffer.alloc(0)),
-	frame(
-		"T",
-		Buffer.concat([
-			int16(reapSettings.length),
-			...Arr.map(reapSettings, (_, i) => textColumn(`s${i}`))
-		])
-	),
-	frame(
-		"D",
-		Buffer.concat([
-			int16(reapSettings.length),
-			...Arr.map(reapSettings, (cell) =>
-				Buffer.concat([int32(Buffer.byteLength(cell)), Buffer.from(cell, "latin1")])
-			)
-		])
-	),
-	frame("C", Buffer.from("SELECT 1\0", "latin1")),
-	readyForQuery
-])
+export const reapWindowAnswerOf = (settings: ReadonlyArray<string>): Buffer =>
+	Buffer.concat([
+		frame("1", Buffer.alloc(0)),
+		frame("2", Buffer.alloc(0)),
+		frame(
+			"T",
+			Buffer.concat([int16(settings.length), ...Arr.map(settings, (_, i) => textColumn(`s${i}`))])
+		),
+		frame(
+			"D",
+			Buffer.concat([
+				int16(settings.length),
+				...Arr.map(settings, (cell) =>
+					Buffer.concat([int32(Buffer.byteLength(cell)), Buffer.from(cell, "latin1")])
+				)
+			])
+		),
+		frame("C", Buffer.from("SELECT 1\0", "latin1")),
+		readyForQuery
+	])
+
+/** The answer to the read of a reap window with the fake server's settings (reapSettings). */
+export const reapWindowAnswer = reapWindowAnswerOf(reapSettings)
 
 /** The Sync message's type, S, which ends each statement pg sends on the extended protocol. */
 const sync = 0x53

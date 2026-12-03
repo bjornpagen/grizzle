@@ -14,9 +14,9 @@
  *   server's error as BearerRefused; a server offering SCRAM alone or asking for a cleartext password is refused with
  *   BearerUnoffered and is sent nothing; a token that is no b64token is refused with BearerMalformed and sent nowhere;
  *   no refusal carries the token, in its text or as Effect renders it.
- * - Idle: a closing pool is handed to its attach once, as it is made, with closeAfterMs as its idle timeout, and its
- *   released session closes once idle that long, the server seeing it close; a kept pool is attached to nothing and
- *   keeps its session.
+ * - Idle: a closing pool is handed to its attach once, as it is made, and its released session closes once idle for its
+ *   server's reap window, which pg's Pool then holds as its idle timeout, the server seeing it close; a kept pool is
+ *   attached to nothing and keeps its session.
  *
  * Oracle: the TLS policy, RFC 7628 section 3, and the protocol's SASLInitialResponse and SASLResponse, restated in the
  * fixture; the server's own record of what each connection carried and when it closed.
@@ -54,7 +54,11 @@ import {
 	profiles,
 	refusalStatus
 } from "#test/unit/adapter/direct-tls.fixtures.ts"
-import { wallClock } from "#test/unit/adapter/pool.fixtures.ts"
+import {
+	reapWindowAnswer,
+	reapWindowAnswerOf,
+	wallClock
+} from "#test/unit/adapter/pool.fixtures.ts"
 
 const role = "direct_role"
 const database = "direct_db"
@@ -101,7 +105,7 @@ export const aNetworkConnectionMeetsTheTlsPolicyOrIsRefusedNamingWhatTheServerLa
 				Effect.scoped(
 					Effect.gen(function* () {
 						const { profile, lacks } = profiles[name]
-						const server = new DirectServer(profile, "trust")
+						const server = new DirectServer(profile, "trust", reapWindowAnswer)
 						const exit = yield* Effect.exit(
 							Effect.scoped(sessionOver(server, { kind: "password" }))
 						)
@@ -196,7 +200,7 @@ export const aBearerConnectionSendsExactlyTheOauthbearerInitialResponseAndNothin
 				Effect.gen(function* () {
 					const secret = `${tokenMark}${bearer.token}`
 					const token = bearer.malformed ? `${secret}\u0001x` : secret
-					const server = new DirectServer(policyServer, bearer.authentication)
+					const server = new DirectServer(policyServer, bearer.authentication, reapWindowAnswer)
 					const exit = yield* Effect.exit(
 						Effect.scoped(sessionOver(server, { kind: "bearer", token }))
 					)
@@ -315,7 +319,7 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 		check: (_, c: Case<"fetched before connecting">) => (authentication) =>
 			Effect.scoped(
 				Effect.gen(function* () {
-					const server = new DirectServer(policyServer, authentication)
+					const server = new DirectServer(policyServer, authentication, reapWindowAnswer)
 					const reached: Array<number> = []
 					const connection: DbConnection = {
 						driver: pgDriver,
@@ -360,91 +364,101 @@ export const aBearerConnectionFetchesItsTokenBeforeItsSocketConnects = property.
 
 type IdleFeature = "closed when idle" | "kept when idle"
 
-/** The idle close a closing pool is given, short enough to wait out. */
-const closeAfterMs = 20
+/**
+ * The idle_session_timeout the closing pool's server reports, short enough to wait out: its reap window, since it is
+ * shorter than the keepalive's.
+ */
+const idleSessionTimeoutMs = 20
+
+/** Linux's keepalive defaults, as pg_settings reports them, and `idleSessionTimeoutMs`. */
+const shortWindow = reapWindowAnswerOf(["7200", "75", "9", String(idleSessionTimeoutMs)])
 
 /**
- * A closing pool is handed to its attach once, as it is made and before any lease, with its closeAfterMs as its idle
- * timeout, emits a release at each release, and closes its idle session; a kept pool is handed to no attach and keeps it.
+ * A closing pool is handed to its attach once, as it is made and before any lease, emits a release at each release, and
+ * closes its idle session once idle for its server's reap window, which it then reports as its idle timeout; a kept
+ * pool is attached to nothing and keeps its session past that window.
  */
-export const aClosingPoolIsAttachedAndClosesItsIdleSessions = property.exhaust(
-	finite((source) => source.draw(element(["closing", "kept"] as const))),
-	{
-		needs: {},
-		situations: ["closed when idle", "kept when idle"] satisfies ReadonlyArray<
-			Reached<IdleFeature>
-		>,
-		check: (_, c: Case<IdleFeature>) => (kind) =>
-			Effect.scoped(
-				Effect.gen(function* () {
-					const server = new DirectServer(policyServer, "trust")
-					const attached: Array<number | null> = []
-					const releases: Array<number> = []
-					const connection = parsedConnection(
-						{
-							driver: pgDriver,
-							transport: server.transport,
-							database,
-							password: () => Effect.succeed(Redacted.make("unused"))
-						},
-						role
-					)
-					const bounds =
-						kind === "closing"
-							? {
-									max: 2,
-									idle: {
-										closeAfterMs,
+export const aClosingPoolIsAttachedAndClosesItsIdleSessionsAtItsServersReapWindow =
+	property.exhaust(
+		finite((source) => source.draw(element(["closing", "kept"] as const))),
+		{
+			needs: {},
+			situations: ["closed when idle", "kept when idle"] satisfies ReadonlyArray<
+				Reached<IdleFeature>
+			>,
+			check: (_, c: Case<IdleFeature>) => (kind) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						const server = new DirectServer(policyServer, "trust", shortWindow)
+						const attached: Array<AttachedPool> = []
+						const releases: Array<number> = []
+						const connection = parsedConnection(
+							{
+								driver: pgDriver,
+								transport: server.transport,
+								database,
+								password: () => Effect.succeed(Redacted.make("unused"))
+							},
+							role
+						)
+						const bounds =
+							kind === "closing"
+								? {
+										max: 2,
 										attach: (pool: AttachedPool) => {
-											attached.push(pool.options.idleTimeoutMillis)
+											attached.push(pool)
 											pool.on("release", () => {
 												releases.push(server.accepted.length)
 											})
 										}
 									}
-								}
-							: { max: 2 }
-					const pool = yield* makePool({ connection, session: servedSession, bounds })
-					assert.equal(server.accepted.length, 0, "nothing connects before a lease")
-					yield* Effect.scoped(pool.lease)
-					if (kind === "kept") {
-						yield* wallClock(closeAfterMs * 4)
-						assert.equal(attached.length, 0, "a kept pool is attached to nothing")
-						assert.ok(
-							server.accepted.length === 1 && !closedAt(server, 0),
-							"a kept pool keeps its idle session"
+								: { max: 2 }
+						const pool = yield* makePool({ connection, session: servedSession, bounds })
+						assert.equal(server.accepted.length, 0, "nothing connects before a lease")
+						yield* Effect.scoped(pool.lease)
+						if (kind === "kept") {
+							yield* wallClock(idleSessionTimeoutMs * 4)
+							assert.equal(attached.length, 0, "a kept pool is attached to nothing")
+							assert.ok(
+								server.accepted.length === 1 && !closedAt(server, 0),
+								"a kept pool keeps its idle session"
+							)
+							c.note("kept when idle")
+							return
+						}
+						const [only, ...more] = attached
+						assert.ok(only !== undefined && more.length === 0, "the pool is attached once")
+						assert.equal(
+							only.options.idleTimeoutMillis,
+							idleSessionTimeoutMs,
+							"its idle timeout is the server's reap window"
 						)
-						c.note("kept when idle")
-						return
-					}
-					assert.deepEqual(
-						attached,
-						[closeAfterMs],
-						"the pool is attached once, idle after closeAfterMs"
-					)
-					assert.deepEqual(releases, [1], "the lease's release is emitted once")
-					assert.ok(!closedAt(server, 0), "the session is open as it is released")
-					const seen = yield* Effect.timeoutOption(server.allClosed, "2 seconds")
-					assert.ok(Option.isSome(seen), "the server sees the idle session close")
-					c.note("closed when idle")
-				})
-			),
-		oracle: { kind: "specification", name: "a closing pool's idle close and its attach" },
-		box: "a closing pool and a kept one",
-		kept: [],
-		kills: [
-			{
-				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: '\t\t\tidleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0',
-				replacement: "\t\t\tidleTimeoutMillis: 0",
-				why: "A closing pool never closes its idle session, and is attached with no idle timeout."
+						assert.deepEqual(releases, [1], "the lease's release is emitted once")
+						assert.ok(!closedAt(server, 0), "the session is open as it is released")
+						const seen = yield* Effect.timeoutOption(server.allClosed, "2 seconds")
+						assert.ok(Option.isSome(seen), "the server sees the idle session close")
+						c.note("closed when idle")
+					})
+				),
+			oracle: {
+				kind: "specification",
+				name: "a closing pool's idle close at its server's reap window, and its attach"
 			},
-			{
-				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: "\t\t\tbounds.idle.attach(native)\n",
-				replacement: "",
-				why: "The closing pool is attached to nothing: its platform cannot hold the process for its idle sessions."
-			}
-		]
-	}
-)
+			box: "a closing pool and a kept one, over a server whose reap window is its idle_session_timeout",
+			kept: [],
+			kills: [
+				{
+					file: "packages/grizzle/src/adapter/wire/pool.ts",
+					original: "\t\t\t\t\t\t\t\tnative.options.idleTimeoutMillis = read.value.value\n",
+					replacement: "",
+					why: "A closing pool never closes its idle session: pg is never told the server's window."
+				},
+				{
+					file: "packages/grizzle/src/adapter/wire/pool.ts",
+					original: "\t\t\tbounds.attach(native)\n",
+					replacement: "",
+					why: "The closing pool is attached to nothing: its platform cannot hold the process for its idle sessions."
+				}
+			]
+		}
+	)

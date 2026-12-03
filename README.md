@@ -954,7 +954,8 @@ A login that signs in with a short-lived token rather than a password takes `bea
 of the role returning the token, run once per connection, sent only as a SASL OAUTHBEARER initial response (RFC 7628,
 PostgreSQL 18's `oauth` method) over a connection that passed the policy. A server that offers any other mechanism is
 refused (`BearerUnoffered`), and its refusal of the token surfaces as it sent it (`BearerRefused`). On a platform that
-freezes an idle function, give the pool `idle`: its idle sessions close after `closeAfterMs`, and `attach` is handed
+freezes an idle function, give the pool `attach`: each idle session closes once idle for its server's reap window (its
+`idle_session_timeout` where set, else its keepalive's), where the server would end it unseen, and `attach` is handed
 the driver's pool as it is made, for the platform's hook that keeps the function alive until they have (Vercel's
 `attachDatabasePool`, say). The token is fetched as each connection is begun, before its socket opens, so sign-in never
 waits for the exchange that mints it.

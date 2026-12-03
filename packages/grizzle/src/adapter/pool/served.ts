@@ -33,7 +33,7 @@ import type {
 	DbConnection,
 	DbLayerOf,
 	DbLayerService,
-	IdleClose,
+	ClosingPool,
 	LiveOf,
 	PoolBounds,
 	ServedLogin,
@@ -300,7 +300,7 @@ export const readServedLogin = <L>(
 const ownSettings = <L extends AnyLogin>(
 	config: DbConfigShape<L>
 ): Result.Result<
-	Pick<ParsedDbConfig, "login" | "token"> & { readonly attach: IdleClose["attach"] | undefined },
+	Pick<ParsedDbConfig, "login" | "token"> & { readonly attach: ClosingPool["attach"] | undefined },
 	SettingFault
 > =>
 	readHost({ setting: dbConfig, rule: { kind: "data" } }, () => {
@@ -308,8 +308,10 @@ const ownSettings = <L extends AnyLogin>(
 		const verify = config.verify
 		const bounds: unknown = config.pool
 		const attach =
-			Predicate.isObject(bounds) && Predicate.hasProperty(bounds, "idle") && "idle" in config.pool
-				? config.pool.idle.attach
+			Predicate.isObject(bounds) &&
+			Predicate.hasProperty(bounds, "attach") &&
+			"attach" in config.pool
+				? config.pool.attach
 				: undefined
 		/** The same value as plain JavaScript passes it: a block written in JavaScript is checked all the same. */
 		const passedVerify: unknown = verify

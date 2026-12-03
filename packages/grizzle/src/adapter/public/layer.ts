@@ -62,7 +62,6 @@ export type {
 	PoolBounds,
 	KeptPool,
 	ClosingPool,
-	IdleClose,
 	BearerConnection,
 	DirectTlsTransport,
 	PasswordConnection,

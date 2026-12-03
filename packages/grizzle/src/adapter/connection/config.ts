@@ -14,7 +14,7 @@ import type {
 	ConnectionPassword,
 	DbConnection,
 	DirectTlsTransport,
-	IdleClose,
+	ClosingPool,
 	PoolBounds,
 	Transport
 } from "#adapter/types/layer.ts"
@@ -176,11 +176,8 @@ export const transportSettings = {
 	readonly [K in Transport["kind"]]: ReadonlyArray<keyof Extract<Transport, { readonly kind: K }>>
 }
 
-/** A pool's settings: its most sessions, and a closing pool's idle close (types/layer.ts PoolBounds). */
-export const poolSettings = ["max", "idle"] as const
-
-/** A closing pool's idle close's settings (types/layer.ts IdleClose). */
-const idleSettings = ["closeAfterMs", "attach"] as const
+/** A pool's settings: its most sessions, and a closing pool's platform hook (types/layer.ts PoolBounds). */
+export const poolSettings = ["max", "attach"] as const
 
 /**
  * A host a socket reaches over the network, as the parse admits it (parseTransport): a name or an IP address, nonempty,
@@ -654,39 +651,27 @@ const parsePool = (
 	if (typeof max !== "number" || !Number.isSafeInteger(max) || max < 1) {
 		return Result.fail(faultAt(where, "max", { kind: "integerFrom", least: 1 }))
 	}
-	if (!Predicate.hasProperty(setting, "idle")) {
+	if (!Predicate.hasProperty(setting, "attach")) {
 		return Result.succeed({ kind: "kept", max })
 	}
-	const at: SettingPath = [...where, "idle"]
-	const idle = setting.idle
-	if (!Predicate.isObject(idle)) {
-		return Result.fail({ setting: at, rule: { kind: "object", settings: idleSettings } })
+	if (!Predicate.isFunction(setting.attach)) {
+		return Result.fail(faultAt(where, "attach", { kind: "function" }))
 	}
-	const idleExtra = unknownKey(Rec.keys(idle), idleSettings, at)
-	if (Option.isSome(idleExtra)) {
-		return Result.fail(idleExtra.value)
-	}
-	const { closeAfterMs, attach } = idle
-	if (typeof closeAfterMs !== "number" || !timerDelay(closeAfterMs)) {
-		return Result.fail(faultAt(at, "closeAfterMs", timerRule))
-	}
-	if (!Predicate.isFunction(attach)) {
-		return Result.fail(faultAt(at, "attach", { kind: "function" }))
-	}
-	return Result.succeed({ kind: "closing", max, closeAfterMs })
+	return Result.succeed({ kind: "closing", max })
 }
 
 /**
- * A DbConfig's pool bounds as its plain data holds them (parsePool): a kept pool's most sessions, or a closing pool's
- * and its idle close's delay. A closing pool's `attach` is read off the typed config (pool/served.ts), so the function
- * keeps the type it was given with; the parse has checked only that it is a function.
+ * A DbConfig's pool bounds as its plain data holds them (parsePool): a kept pool's most sessions, or a closing pool's.
+ * A closing pool's `attach` is read off the typed config (pool/served.ts), so the function keeps the type it was given
+ * with; the parse has checked only that it is a function.
  */
 export type PoolShape =
 	| { readonly kind: "kept"; readonly max: number }
-	| { readonly kind: "closing"; readonly max: number; readonly closeAfterMs: number }
+	| { readonly kind: "closing"; readonly max: number }
 
 /** A pool shape with the attach its typed config gives, as a layer's pool takes it (PoolBounds). */
-export const poolBounds = (shape: PoolShape, attach: IdleClose["attach"] | undefined): PoolBounds =>
-	shape.kind === "closing" && attach !== undefined
-		? { max: shape.max, idle: { closeAfterMs: shape.closeAfterMs, attach } }
-		: { max: shape.max }
+export const poolBounds = (
+	shape: PoolShape,
+	attach: ClosingPool["attach"] | undefined
+): PoolBounds =>
+	shape.kind === "closing" && attach !== undefined ? { max: shape.max, attach } : { max: shape.max }

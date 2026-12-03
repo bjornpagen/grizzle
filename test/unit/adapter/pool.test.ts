@@ -397,8 +397,8 @@ export const theSessionPoolKeepsExactlyTheOpenConnectionsAndRecoversFromEveryInt
 			},
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: '\t\t\tidleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 0\n',
-				replacement: '\t\t\tidleTimeoutMillis: "idle" in bounds ? bounds.idle.closeAfterMs : 1\n',
+				original: "\t\t\tidleTimeoutMillis: 0\n",
+				replacement: "\t\t\tidleTimeoutMillis: 1\n",
 				why: "The pool closes a session idle for a millisecond, as it closed one idle past the caller's idleTimeoutMs: the next lease opens a cold session in its place."
 			}
 		]

@@ -13,13 +13,7 @@ import {
 	type ServerProfile,
 	tlsMaterial
 } from "#test/support/memory-tls.ts"
-import {
-	authenticationOk,
-	frame,
-	int32,
-	readyForQuery,
-	reapWindowAnswer
-} from "#test/unit/adapter/pool.fixtures.ts"
+import { authenticationOk, frame, int32, readyForQuery } from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
  * The servers the TLS policy meets: one that meets it, and one that lacks each of its parts in turn, each with what the
@@ -139,16 +133,19 @@ export interface Accepted {
 
 /**
  * A PostgreSQL server in memory behind direct TLS under `profile` (memory-tls.ts memoryEndpointUnder), answering each
- * startup by `authentication`, each Sync as PostgreSQL answers the read of a session's reap window, and ending a
+ * startup by `authentication`, each Sync with `reap`, as PostgreSQL answers the read of a session's reap window, and ending a
  * connection on Terminate.
  */
 export class DirectServer {
 	readonly accepted: Array<Accepted> = []
 	readonly transport: DirectTlsTransport
 	readonly #closes = new Set<() => void>()
+	/** What the server answers each Sync with: the read of a session's reap window (pool.fixtures.ts reapWindowAnswerOf). */
+	readonly #reap: Buffer
 	#pid = 5100
 
-	constructor(profile: ServerProfile, authentication: Authentication) {
+	constructor(profile: ServerProfile, authentication: Authentication, reap: Buffer) {
+		this.#reap = reap
 		const material = tlsMaterial("direct-postgres.test")
 		const endpoint = memoryEndpointUnder(material, profile, "a turn later", (secure) => {
 			this.#serve(secure, authentication)
@@ -256,7 +253,7 @@ export class DirectServer {
 		} else if (type === 0x58) {
 			secure.end()
 		} else if (type === 0x53) {
-			secure.write(reapWindowAnswer)
+			secure.write(this.#reap)
 		}
 	}
 }

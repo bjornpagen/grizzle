@@ -173,12 +173,12 @@ export interface UnixSocketConnection extends ConnectionTarget {
  * session as long as its caller lets it: no deadline of grizzle's bounds the wait, which is interruptible and holds
  * nothing, so the caller's own timeout ends it.
  *
- * It states no floor. Without `idle` (KeptPool) a session, once opened, is kept for the pool's life, the layer's, and
+ * It states no floor. Without `attach` (KeptPool) a session, once opened, is kept for the pool's life, the layer's, and
  * closed only when it fails or the layer's scope closes: a session's cold cost, its connection and the planning of each
- * statement it runs first, is paid once per session, never again after a pause between requests. With `idle`
- * (ClosingPool), for a process its platform may freeze between requests (a serverless function's), a session idle for
- * `closeAfterMs` is closed, and pg's Pool is handed to `attach`, the platform's hook that keeps the process up until none
- * is left open on the server.
+ * statement it runs first, is paid once per session, never again after a pause between requests. With `attach`
+ * (ClosingPool), for a process its platform may freeze between requests (a serverless function's), a session idle for its
+ * server's reap window is closed, and pg's Pool is handed to `attach`, the platform's hook that keeps the process up
+ * until none is left open on the server.
  */
 export type PoolBounds = KeptPool | ClosingPool
 
@@ -188,22 +188,17 @@ export interface KeptPool {
 	readonly max: number
 }
 
-/** A pool that closes a session idle for `idle.closeAfterMs`, and hands pg's Pool to `idle.attach` once it is made. */
+/**
+ * A pool that closes each session once it has been idle for its server's reap window (wire/reap.ts), the silence past
+ * which its server may end it unseen, so a session is reused by every lease that comes within that window and closed,
+ * cleanly, where its server would have ended it; and that hands pg's Pool to `attach` once, as it is made and before
+ * any lease, for the hook of a platform that freezes its process between requests (Vercel's attachDatabasePool), which
+ * keeps the process up past each release until the pool's idle sessions have closed, or its request's deadline. The
+ * window is the server's: idle_session_timeout where it is set and shorter, else the keepalive's.
+ */
 export interface ClosingPool {
 	/** The most sessions open at once, leased, idle or being established: an integer from 1. */
 	readonly max: number
-	readonly idle: IdleClose
-}
-
-/**
- * How a closing pool lets its idle sessions go: each closed once idle for `closeAfterMs`, a timer's delay, pg's Pool's
- * idleTimeoutMillis; and `attach` handed pg's Pool once, as it is made and before any lease, for the platform's own hook
- * that keeps a frozen-between-requests process up until its idle sessions have closed: Vercel's attachDatabasePool,
- * which holds each request with waitUntil for closeAfterMs past the pool's last release (or to the request's deadline,
- * if nearer). Sessions are reused across requests for as long as one comes within closeAfterMs of the last.
- */
-export interface IdleClose {
-	readonly closeAfterMs: number
 	readonly attach: (pool: AttachedPool) => void
 }
 
