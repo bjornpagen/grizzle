@@ -186,5 +186,13 @@ export const insertsIntoAFamilyOwnersPrimaryKeyAgreeWithTheKeysModelOnDrawnStore
 				since: "2026-11-19"
 			}
 		],
-		kills: []
+		kills: [
+			{
+				file: "packages/engine/src/write/insert/statement.ts",
+				original:
+					'\trelation.heading.some((f) => f.writing.kind === "drawn" || f.writing.kind === "accumulated") ||\n',
+				replacement: "\tfalse ||\n",
+				why: "A family owner proposes every requested fact, a stored owner at its key among them, its count and end at their starts: one requested at another payload, such as a cap over a stored owner's empty family, meets the Balanced check (end = cap) at the end's start before the arbiter meets its key, refused on Balanced where the model has the key law's conflict at Owner(id)."
+			}
+		]
 	})
