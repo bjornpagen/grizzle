@@ -42,6 +42,7 @@ import {
 	uuidOfRow,
 	type WrittenRow,
 	worldEntry,
+	worldName,
 	writtenRows
 } from "#test/support/families/fill.ts"
 import {
@@ -402,9 +403,11 @@ export const changeSetOf = (
 				rows: {
 					kind: "query",
 					query: query(value).rule((r) => {
-						const x = defined(v(read, "row")["v"], "the v of the relation a query reads")
-						const bound: Readonly<Record<string, typeof x>> = { v: x }
-						const head: HeadShape = { x }
+						const row = v(read, "row")
+						const world = defined(row[worldName], "the world of the relation a query reads")
+						const x = defined(row["v"], "the v of the relation a query reads")
+						const bound: Readonly<Record<string, typeof x>> = { [worldName]: world, v: x }
+						const head: HeadShape = { [worldName]: world, x }
 						return r.match(read, bound).find(head)
 					})
 				}
@@ -473,6 +476,7 @@ export const changeSetOf = (
 					],
 					params: {
 						rows: Arr.map(step.rows, (p) => ({
+							...Rec.fromEntries([worldEntry]),
 							id: uuidOfRow(p.id),
 							v: p.v,
 							...swarmFacts(spec, state.rows, step.relation, p.id)

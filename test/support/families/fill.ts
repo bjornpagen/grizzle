@@ -197,7 +197,7 @@ export const relationName = (i: number): string => `R${i}`
  * The field every relation's key and every family's group leads with: the world an instance's rows share, as pantry's
  * content relations share their package.
  */
-const worldName = "world"
+export const worldName = "world"
 const countName = (f: number): string => `n${f}`
 export const groupName = (f: number): string => `o${f}`
 /** Family `f`'s member's fields naming its owner's root, where its owner is a tree's relation keyed by its root and start. */
@@ -307,6 +307,13 @@ export const keyOfRelation = (spec: FillSpec, r: number): Arr.NonEmptyReadonlyAr
 	const keyFamily = keyFamilyOf(spec, r)
 	return keyFamily === undefined ? [worldName, "id"] : [...groupFieldsOf(spec, keyFamily), "id"]
 }
+
+/**
+ * Whether relation `r` is keyed by its world and its `id` alone (`keyOfRelation`): no tree's relation, and keyed by no
+ * family's group, so a uuid beside the world names its row, and a group of a family it owns is the world and `o<f>`.
+ */
+export const keyedById = (spec: FillSpec, r: number): boolean =>
+	treeOn(spec, r) === undefined && keyFamilyOf(spec, r) === undefined
 
 /**
  * The name family `f`'s group gives the field of its owner's key it carries between the world and the key's last

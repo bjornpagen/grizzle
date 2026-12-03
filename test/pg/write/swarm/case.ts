@@ -29,7 +29,7 @@ import {
 	followUpGen,
 	followUpRows,
 	type InstanceRow,
-	keyOfRelation
+	keyedById
 } from "#test/support/families/fill.ts"
 import {
 	familyOf,
@@ -394,7 +394,7 @@ export const stepsGen =
 		const counted = Arr.filter(rows, (r) =>
 			Option.exists(
 				Arr.findFirst(r.memberOf, (m) => familyOf(spec, m.family).kind === "counted"),
-				(m) => keyOfRelation(spec.fill, familyOf(spec, m.family).owner).length === 1
+				(m) => keyedById(spec.fill, familyOf(spec, m.family).owner)
 			)
 		)
 		const breakFirst = firstBreaks ? source.draw(int(0, 2)) : -1

@@ -5,17 +5,18 @@
  * reference writer's own generator never draws together: many relations, owners of several families, members that
  * own families, cycles of families (an owner of a family whose member owns a family of it), and fold ends of the
  * monoids max (over a member's `v`) and or (over a member's set `b` of a five-handle roster); beside plain relations
- * P0 … Pm−1, each a pure set `{ x }` or a referrer `{ id, r, x }`; and laws between the two: a family relation's `v`
- * contained in a pure set (an immediate foreign key), a referrer contained in a family relation's rows or in a
- * family's members, an owner (or the owners with one member) contained in its members (a law on a cycle with the owner
- * axis), a key over a family's members, a selection over a copy contained in a pure set, a row check over a
- * relation's `v` and the count of a family it owns, and a family relation naming a counted member's row whole (an
- * immediate foreign key into a family's member, so the member's rows land before the naming relation's and that
- * relation's own members after them: pantry's importWrite shape).
+ * P0 … Pm−1, each a pure set `{ world, x }` or a referrer `{ world, id, r, x }` in the world the core's rows share; and
+ * laws between the two, each side led by that world (`lawShape`): a family relation's `v` contained in a pure set (an
+ * immediate foreign key), a referrer contained in a family relation's rows or in a family's members, an owner (or the
+ * owners with one member) contained in its members (a law on a cycle with the owner axis), a key over a family's
+ * members, a selection over a copy contained in a pure set, a row check over a relation's `v` and the count of a family
+ * it owns, and a family relation naming a counted member's row whole (an immediate foreign key into a family's member,
+ * so the member's rows land before the naming relation's and that relation's own members after them: pantry's
+ * importWrite shape).
  *
- * Every name is the reference writer's (fill.ts): relation `R<i>`, family `f`'s count `n<f>`, group `o<f>`, index
- * `i<f>`, root `d<f>` and sum or count fold `s<f>`, copy `j`'s field `c<j>`; this module adds a member's set `b`, the
- * extra fold end `e<f>`, the plain relations `P<j>`, the check `C<i>`, and a naming relation's copy of family `f`'s
+ * Every name is the reference writer's (fill.ts): the world, relation `R<i>`, family `f`'s count `n<f>`, group `o<f>`,
+ * index `i<f>`, root `d<f>` and sum or count fold `s<f>`, copy `j`'s field `c<j>`; this module adds a member's set `b`,
+ * the extra fold end `e<f>`, the plain relations `P<j>`, the check `C<i>`, and a naming relation's copy of family `f`'s
  * group `o<f>` (the shared-field column) beside the named row's id `m<f>` and `v` `w<f>`.
  */
 import { defined } from "@bjornpagen/testing/assert"
@@ -60,6 +61,7 @@ import {
 	groupName,
 	holdsGenerated,
 	type InstanceRow,
+	keyedById,
 	keyOfRelation,
 	noGeneration,
 	openedCopyMembers,
@@ -67,7 +69,9 @@ import {
 	sourcesFor,
 	treeRootOf,
 	unitCycleRoots,
-	uuidOfRow
+	uuidOfRow,
+	worldEntry,
+	worldName
 } from "#test/support/families/fill.ts"
 import { Id } from "#test/support/ids.ts"
 import { opened } from "#test/support/open.ts"
@@ -79,25 +83,33 @@ export interface EndSpec {
 	readonly monoid: "max" | "or"
 }
 
-/** A plain relation: a pure set `{ x }` keyed by `x`, or a referrer `{ id, r, x }` keyed by `id`. */
+/**
+ * A plain relation: a pure set `{ world, x }` keyed by its world and `x`, or a referrer `{ world, id, r, x }` keyed by
+ * its world and `id` (`plainKeyOf`), each row in the world every family relation's row is (fill.ts worldEntry), so a
+ * law between the two reads its rows at the world a family's statements read theirs at.
+ */
 export interface PlainSpec {
 	readonly kind: "set" | "referrer"
 	readonly mutable: boolean
 }
 
 /**
- * A law between the family core and the plain relations, each a statement of the schema:
- * - `into set`: `contained(on(R, "v"), on(P, "x"))`, P a pure set, so its foreign key is immediate;
- * - `into rows`: `contained(on(P, "r"), on(R, "id"))`, P a referrer, R keyed by its id (no tree's relation, keyed by
- *   its root and start);
- * - `into members`: `contained(on(P, "r", "x"), on(M, o<f>, "v"))`, P a referrer, M family `f`'s member;
- * - `owner into members`: `contained(on(O or select(O, n<f> = 1), "id", "v"), on(M, o<f>, "v"))`;
- * - `member key`: `key(on(M, o<f>, "v"))`, which a containment into a family's members needs, its target holding a key;
- * - `selected`: `contained(on(select(R, c<copy> > 0), "v"), on(P, "x"))`, R holding copy `copy`, P a pure set;
+ * A law between the family core and the plain relations, each a statement of the schema, every side led by the world
+ * (`lawShape`):
+ * - `into set`: `contained(on(R, world, "v"), on(P, world, "x"))`, P a pure set, so its foreign key is immediate;
+ * - `into rows`: `contained(on(P, world, "r"), on(R, world, "id"))`, P a referrer, R keyed by its world and its id
+ *   (fill.ts keyedById: no tree's relation, keyed by its root and start);
+ * - `into members`: `contained(on(P, world, "r", "x"), on(M, world, o<f>, "v"))`, P a referrer, M family `f`'s member,
+ *   `f`'s group the world and `o<f>` (`memberFamilies`);
+ * - `owner into members`: `contained(on(O or select(O, n<f> = 1), world, "id", "v"), on(M, world, o<f>, "v"))`;
+ * - `member key`: `key(on(M, world, o<f>, "v"))`, which a containment into a family's members needs, its target
+ *   holding a key;
+ * - `selected`: `contained(on(select(R, c<copy> > 0), world, "v"), on(P, world, "x"))`, R holding copy `copy`, P a
+ *   pure set;
  * - `check`: `check("C<i>", R, …)`: `v > -3`, or, where `family` names a family R owns, `n<f> < 3 or v >= 0`;
- * - `into member rows`: `contained(on(R, o<f>, m<f>, w<f>), on(M, o<f>, "id", "v"))`, M family `f`'s counted member
- *   holding exactly `id`, `v` and `o<f>`, R after M and no family's member: each row of R names one row of M whole,
- *   R's `o<f>` the member's group field it shares, so its foreign key is immediate.
+ * - `into member rows`: `contained(on(R, world, o<f>, m<f>, w<f>), on(M, world, o<f>, "id", "v"))`, M family `f`'s
+ *   counted member holding exactly its world, `id`, `v` and `o<f>`, R after M and no family's member: each row of R
+ *   names one row of M whole, R's `o<f>` the member's group field it shares, so its foreign key is immediate.
  */
 export type LawSpec =
 	| { readonly kind: "into set"; readonly relation: number; readonly plain: number }
@@ -108,6 +120,36 @@ export type LawSpec =
 	| { readonly kind: "selected"; readonly copy: number; readonly plain: number }
 	| { readonly kind: "check"; readonly relation: number; readonly family: number | undefined }
 	| { readonly kind: "into member rows"; readonly relation: number; readonly family: number }
+
+/** A relation of a drawn schema: family relation `r` of its core, or plain relation `j`. */
+export type SwarmRelation =
+	| { readonly kind: "core"; readonly r: number }
+	| { readonly kind: "plain"; readonly j: number }
+
+/**
+ * The rows of its relation a law's side reads: every one, an owner's whose count of family `family` is one, or a
+ * holder's whose copy `copy` is above zero.
+ */
+export type SideSelection =
+	| { readonly kind: "every" }
+	| { readonly kind: "one member"; readonly family: number }
+	| { readonly kind: "copy above zero"; readonly copy: number }
+
+/** A side of a law: the rows of a relation it reads and the fields it states of them, in order. */
+export interface SwarmLawSide {
+	readonly relation: SwarmRelation
+	readonly selection: SideSelection
+	readonly fields: Arr.NonEmptyReadonlyArray<string>
+}
+
+/**
+ * A law as its statement states it, once for the schema's builders (buildSwarm) and the oracle's law model (oracle.ts
+ * hostSchema): a containment of its source side in its target side, a key over a side, or a check over a relation's row.
+ */
+export type LawShape =
+	| { readonly kind: "contained"; readonly source: SwarmLawSide; readonly target: SwarmLawSide }
+	| { readonly kind: "key"; readonly side: SwarmLawSide }
+	| { readonly kind: "check"; readonly relation: number; readonly family: number | undefined }
 
 /** A drawn schema: its family core, its extra fold ends, its plain relations and its laws. */
 export interface SwarmSpec {
@@ -165,8 +207,8 @@ const indexName = (f: number): string => `i${f}`
 const foldName = (f: number): string => `s${f}`
 export const endName = (f: number): string => `e${f}`
 export const copyName = (j: number): string => `c${j}`
-export const namedIdName = (f: number): string => `m${f}`
-export const namedValueName = (f: number): string => `w${f}`
+const namedIdName = (f: number): string => `m${f}`
+const namedValueName = (f: number): string => `w${f}`
 
 type FamilySpec = FillSpec["families"][number]
 type CopySpec = FillSpec["copies"][number]
@@ -381,11 +423,12 @@ export const nonEmptyRelations = (
 	return [defined(first, "a schema has a relation"), ...rest]
 }
 
-/** The families a law over members may name: the ordered and counted ones. */
+/**
+ * The families a law over members may name: the ordered and counted ones whose owner is keyed by its world and its id
+ * (fill.ts keyedById), so their group is the world and `o<f>`, the owner's uuid, as a referrer's `r` names it.
+ */
 const memberFamilies = (core: FillSpec): ReadonlyArray<number> =>
-	Arr.flatMap(core.families, (f, k) =>
-		f.kind === "tree" || groupFieldsOf(core, k).length > 1 ? [] : [k]
-	)
+	Arr.flatMap(core.families, (f, k) => (f.kind !== "tree" && keyedById(core, f.owner) ? [k] : []))
 
 /**
  * The extra ends, plain relations and laws of a core under a swarm: an end of max or or over each family the swarm
@@ -422,10 +465,10 @@ const aroundGen =
 		const sets = Arr.flatMap(plains, (p, j) => (p.kind === "set" ? [j] : []))
 		const referrers = Arr.flatMap(plains, (p, j) => (p.kind === "referrer" ? [j] : []))
 		const membered = memberFamilies(core)
-		/** The relations a referrer's `r` may name: those keyed by their id, a tree's relation keyed by its root and start. */
+		/** The relations a referrer's `r` may name: those keyed by their world and their id (fill.ts keyedById). */
 		const idKeyed = Arr.filter(
 			Arr.map(core.relations, (_, r) => r),
-			(r) => keyOfRelation(core, r).length === 1
+			(r) => keyedById(core, r)
 		)
 		const held = Arr.map(core.copies, (_, j) => j)
 		const laws: Array<LawSpec> = []
@@ -517,16 +560,18 @@ const aroundGen =
 	}
 
 /**
- * The laws into member rows a spec may state: of each counted family whose member holds exactly `id`, `v` and its
- * group, a naming relation after the member that is no family's member, so the law's target is every field of its
- * member and no family statement ever writes the naming relation's rows.
+ * The laws into member rows a spec may state: of each counted family a law over members may name (`memberFamilies`)
+ * whose member holds exactly its world, `id`, `v` and its group, a naming relation after the member that is no family's
+ * member, so the law's target is every field of its member and no family statement ever writes the naming relation's
+ * rows.
  */
 const namedPairs = (
 	spec: SwarmSpec
 ): ReadonlyArray<{ readonly relation: number; readonly family: number }> =>
-	Arr.flatMap(spec.fill.families, (f, family) => {
+	Arr.flatMap(memberFamilies(spec.fill), (family) => {
+		const f = familyOf(spec, family)
 		const heading = fieldNames(spec, { kind: "core", r: f.member })
-		const whole = ["id", "v", groupName(family)]
+		const whole = [...groupFieldsOf(spec.fill, family), "id", "v"]
 		return f.kind === "counted" &&
 			heading.length === whole.length &&
 			Arr.every(whole, (name) => heading.includes(name))
@@ -661,7 +706,10 @@ const namedFamilies = (spec: SwarmSpec, r: number): ReadonlyArray<number> =>
 		law.kind === "into member rows" && law.relation === r ? [law.family] : []
 	)
 
-/** The columns family relation `r` names a member's row by, for each family it names: its group, its id and its `v`. */
+/**
+ * The columns family relation `r` names a member's row by, for each family it names: its group beside the world `r`'s
+ * row is in (the family's owner keyed by its world and its id, `memberFamilies`), its id and its `v`.
+ */
 const namedFields = (spec: SwarmSpec, r: number): Readonly<Record<string, FieldBase>> =>
 	Rec.fromEntries(
 		Arr.flatMap(namedFamilies(spec, r), (f): ReadonlyArray<readonly [string, FieldBase]> => [
@@ -672,10 +720,11 @@ const namedFields = (spec: SwarmSpec, r: number): Readonly<Record<string, FieldB
 	)
 
 /**
- * The fields a caller states of family relation `r`'s row and only a put of it changes: its id and `v`, its set `b`,
- * and the columns it names a member's row by.
+ * The fields a caller states of family relation `r`'s row and only a put of it changes: its world, its id and `v`, its
+ * set `b`, and the columns it names a member's row by.
  */
 export const callerFields = (spec: SwarmSpec, r: number): Readonly<Record<string, FieldBase>> => ({
+	[worldName]: Id,
 	id: Id,
 	v: int8,
 	...(holdsMask(spec, r) ? { b: bit(Mask) } : {}),
@@ -744,23 +793,107 @@ export const swarmFacts = (
 	...namedFacts(spec, rows, relation, id)
 })
 
-/** The fields of plain relation `j`. */
+/** The fields of plain relation `j`, its world first. */
 const plainFields = (p: PlainSpec): Record<string, FieldBase> =>
-	p.kind === "set" ? { x: int8 } : { id: Id, r: Id, x: int8 }
+	p.kind === "set" ? { [worldName]: Id, x: int8 } : { [worldName]: Id, id: Id, r: Id, x: int8 }
+
+/** A plain relation's primary key: a pure set's world and `x`, a referrer's world and `id`. */
+export const plainKeyOf = (p: PlainSpec): Arr.NonEmptyReadonlyArray<string> => [
+	worldName,
+	p.kind === "set" ? "x" : "id"
+]
 
 /** The field names of family relation `r` (its generated `g` among them) or of plain relation `j`, in heading order. */
-export const fieldNames = (
-	spec: SwarmSpec,
-	relation:
-		| { readonly kind: "core"; readonly r: number }
-		| { readonly kind: "plain"; readonly j: number }
-): ReadonlyArray<string> =>
+export const fieldNames = (spec: SwarmSpec, relation: SwarmRelation): ReadonlyArray<string> =>
 	relation.kind === "core"
 		? [
 				...Rec.keys(fieldsOf(spec, relation.r)),
 				...(holdsGenerated(spec.fill, relation.r) ? ["g"] : [])
 			]
 		: Rec.keys(plainFields(defined(spec.plains[relation.j], `plain relation ${relation.j}`)))
+
+/** A relation of a drawn schema by its name: `R<r>` or `P<j>`. */
+export const swarmRelationName = (relation: SwarmRelation): string =>
+	relation.kind === "core" ? relationName(relation.r) : plainName(relation.j)
+
+/** Every row of a law side's relation. */
+const everyRow: SideSelection = { kind: "every" }
+
+/** A side over the rows of `relation` that `selection` reads, its world, then `fields`. */
+const worldSide = (
+	relation: SwarmRelation,
+	selection: SideSelection,
+	fields: ReadonlyArray<string>
+): SwarmLawSide => ({ relation, selection, fields: [worldName, ...fields] })
+
+/** A side over every member of family `f`: its group, led by the world (fill.ts groupFieldsOf), then `fields`. */
+const membersSide = (spec: SwarmSpec, f: number, fields: ReadonlyArray<string>): SwarmLawSide => ({
+	relation: { kind: "core", r: familyOf(spec, f).member },
+	selection: everyRow,
+	fields: [...groupFieldsOf(spec.fill, f), ...fields]
+})
+
+/** A law as its statement states it (`LawSpec`), every side led by the world its relation's rows are in. */
+export const lawShape = (spec: SwarmSpec, law: LawSpec): LawShape => {
+	switch (law.kind) {
+		case "into set":
+			return {
+				kind: "contained",
+				source: worldSide({ kind: "core", r: law.relation }, everyRow, ["v"]),
+				target: worldSide({ kind: "plain", j: law.plain }, everyRow, ["x"])
+			}
+		case "into rows":
+			return {
+				kind: "contained",
+				source: worldSide({ kind: "plain", j: law.plain }, everyRow, ["r"]),
+				target: worldSide({ kind: "core", r: law.relation }, everyRow, ["id"])
+			}
+		case "into members":
+			return {
+				kind: "contained",
+				source: worldSide({ kind: "plain", j: law.plain }, everyRow, ["r", "x"]),
+				target: membersSide(spec, law.family, ["v"])
+			}
+		case "owner into members":
+			return {
+				kind: "contained",
+				source: worldSide(
+					{ kind: "core", r: familyOf(spec, law.family).owner },
+					law.selected ? { kind: "one member", family: law.family } : everyRow,
+					["id", "v"]
+				),
+				target: membersSide(spec, law.family, ["v"])
+			}
+		case "member key":
+			return { kind: "key", side: membersSide(spec, law.family, ["v"]) }
+		case "selected":
+			return {
+				kind: "contained",
+				source: worldSide(
+					{ kind: "core", r: holderOf(spec.fill, copyOf(spec.fill, law.copy)) },
+					{ kind: "copy above zero", copy: law.copy },
+					["v"]
+				),
+				target: worldSide({ kind: "plain", j: law.plain }, everyRow, ["x"])
+			}
+		case "check":
+			return law
+		case "into member rows":
+			return {
+				kind: "contained",
+				source: {
+					relation: { kind: "core", r: law.relation },
+					selection: everyRow,
+					fields: [
+						...groupFieldsOf(spec.fill, law.family),
+						namedIdName(law.family),
+						namedValueName(law.family)
+					]
+				},
+				target: membersSide(spec, law.family, ["id", "v"])
+			}
+	}
+}
 
 /** The relation value of family relation `r`, its `g` generated as the core says (families/fill.ts generationRelation). */
 const relationValue = (spec: SwarmSpec, r: number): BuiltRelation =>
@@ -817,7 +950,7 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 	const core = spec.fill
 	const values = Arr.map(core.relations, (_, r) => relationValue(spec, r))
 	const plains = Arr.map(spec.plains, (p, j): BuiltRelation =>
-		relation(plainName(j), plainFields(p), p.kind === "set" ? ["x"] : ["id"], [])
+		relation(plainName(j), plainFields(p), plainKeyOf(p), [])
 	)
 	const valueAt = (r: number): AnyRelation => defined(values[r], `the relation value ${r}`)
 	const plainAt = (j: number): AnyRelation => defined(plains[j], `the plain relation ${j}`)
@@ -896,72 +1029,42 @@ export const buildSwarm = (spec: SwarmSpec): BuiltSwarm => {
 				)
 		}
 	})
+	const valueOf = (relation: SwarmRelation): AnyRelation =>
+		relation.kind === "core" ? valueAt(relation.r) : plainAt(relation.j)
+	const sideOf = (side: SwarmLawSide) => {
+		const value = valueOf(side.relation)
+		const selection = side.selection
+		switch (selection.kind) {
+			case "every":
+				return onBuilder(value, side.fields)
+			case "one member":
+				return onBuilder(
+					selectBuilder(value, (row: Row) => row.eq(field(row, countName(selection.family)), 1n)),
+					side.fields
+				)
+			case "copy above zero":
+				return onBuilder(
+					selectBuilder(value, (row: Row) => row.gt(field(row, copyName(selection.copy)), 0n)),
+					side.fields
+				)
+		}
+	}
 	const laws = Arr.map(spec.laws, (law): Statement => {
-		switch (law.kind) {
-			case "into set":
-				return containedBuilder(
-					onBuilder(valueAt(law.relation), ["v"]),
-					onBuilder(plainAt(law.plain), ["x"])
-				)
-			case "into rows":
-				return containedBuilder(
-					onBuilder(plainAt(law.plain), ["r"]),
-					onBuilder(valueAt(law.relation), ["id"])
-				)
-			case "into members": {
-				const family = familyOf(spec, law.family)
-				return containedBuilder(
-					onBuilder(plainAt(law.plain), ["r", "x"]),
-					onBuilder(valueAt(family.member), [groupName(law.family), "v"])
-				)
-			}
-			case "owner into members": {
-				const family = familyOf(spec, law.family)
-				const owner = valueAt(family.owner)
-				const count = countName(law.family)
-				return containedBuilder(
-					onBuilder(
-						law.selected ? selectBuilder(owner, (o: Row) => o.eq(field(o, count), 1n)) : owner,
-						["id", "v"]
-					),
-					onBuilder(valueAt(family.member), [groupName(law.family), "v"])
-				)
-			}
-			case "member key": {
-				const family = familyOf(spec, law.family)
-				return keyBuilder(onBuilder(valueAt(family.member), [groupName(law.family), "v"]))
-			}
-			case "selected": {
-				const copy = copyOf(core, law.copy)
-				const name = copyName(law.copy)
-				return containedBuilder(
-					onBuilder(
-						selectBuilder(valueAt(holderOf(core, copy)), (row: Row) =>
-							row.gt(field(row, name), 0n)
-						),
-						["v"]
-					),
-					onBuilder(plainAt(law.plain), ["x"])
-				)
-			}
+		const shape = lawShape(spec, law)
+		switch (shape.kind) {
+			case "contained":
+				return containedBuilder(sideOf(shape.source), sideOf(shape.target))
+			case "key":
+				return keyBuilder(sideOf(shape.side))
 			case "check": {
-				const target = valueAt(law.relation)
-				const family = law.family
+				const target = valueAt(shape.relation)
+				const family = shape.family
 				return family === undefined
-					? checkBuilder(`C${law.relation}`, target, (row: Row) => row.gt(field(row, "v"), -3n))
-					: checkBuilder(`C${law.relation}`, target, (row: Row) =>
+					? checkBuilder(`C${shape.relation}`, target, (row: Row) => row.gt(field(row, "v"), -3n))
+					: checkBuilder(`C${shape.relation}`, target, (row: Row) =>
 							row.or([row.lt(field(row, countName(family)), 3n), row.ge(field(row, "v"), 0n)])
 						)
 			}
-			case "into member rows":
-				return containedBuilder(
-					onBuilder(valueAt(law.relation), [
-						groupName(law.family),
-						namedIdName(law.family),
-						namedValueName(law.family)
-					]),
-					onBuilder(valueAt(familyOf(spec, law.family).member), [groupName(law.family), "id", "v"])
-				)
 		}
 	})
 	const mutables = opened([
@@ -1007,9 +1110,15 @@ export type PlainRow =
 			readonly x: bigint
 	  }
 
-/** A plain row's fact as a ChangeSet states it. */
-export const plainFact = (row: PlainRow): { readonly [field: string]: unknown } =>
-	row.kind === "set" ? { x: row.x } : { id: uuidOfRow(row.id), r: uuidOfRow(row.r), x: row.x }
+/**
+ * A plain row's fact as a ChangeSet states it and its relation stores it, its world first (fill.ts worldEntry), a uuid
+ * as its text.
+ */
+export const plainFact = (row: PlainRow): Readonly<Record<string, string | bigint>> => ({
+	...Rec.fromEntries([worldEntry]),
+	...(row.kind === "set" ? {} : { id: uuidOfRow(row.id), r: uuidOfRow(row.r) }),
+	x: row.x
+})
 
 /** Whether two plain rows are one fact. */
 export const samePlain = (a: PlainRow, b: PlainRow): boolean =>

@@ -39,6 +39,8 @@ import {
 	type HostFact,
 	type HostLaw,
 	type HostSchema,
+	type HostSelection,
+	type HostSide,
 	type HostState,
 	violations
 } from "#test/support/laws/model.ts"
@@ -50,16 +52,19 @@ import {
 	endName,
 	familyOf,
 	fieldNames,
-	holderOf,
+	type SwarmLawSide,
+	lawShape,
 	maskUnion,
 	maxIdentity,
-	namedIdName,
-	namedValueName,
 	nestedOnly,
 	type PlainRow,
+	plainFact,
+	plainKeyOf,
 	plainName,
 	samePlain,
+	type SideSelection,
 	swarmFacts,
+	swarmRelationName,
 	type SwarmSpec
 } from "#test/support/pg/write/swarm/spec.ts"
 import type { StateRow } from "#test/support/substrate/state.ts"
@@ -190,11 +195,7 @@ export const storedRows = (
 		out.get(relationName(row.relation))?.push(fields)
 	}
 	for (const row of state.plain) {
-		out
-			.get(plainName(row.plain))
-			?.push(
-				row.kind === "set" ? { x: row.x } : { id: uuidOfRow(row.id), r: uuidOfRow(row.r), x: row.x }
-			)
+		out.get(plainName(row.plain))?.push(plainFact(row))
 	}
 	return out
 }
@@ -214,109 +215,55 @@ export const hostSchema = (spec: SwarmSpec, built: BuiltSwarm, laws: Laws): Host
 			name: plainName(j),
 			table: plainName(j),
 			fields: Arr.map(fieldNames(spec, { kind: "plain", j }), (name) => ({ name, column: name })),
-			key: p.kind === "set" ? ["x"] : ["id"],
+			key: plainKeyOf(p),
 			serial: [],
 			mutable: p.mutable
 		}))
 	]
-	const side = (relation: string, fields: ReadonlyArray<string>) => ({
-		relation,
-		fields,
-		selection: everyFact
+	const selectionOf = (selection: SideSelection): HostSelection => {
+		switch (selection.kind) {
+			case "every":
+				return everyFact
+			case "one member": {
+				const count = countName(selection.family)
+				return { kind: "where", holds: (f) => f[count] === 1, pinned: {} }
+			}
+			case "copy above zero": {
+				const name = copyName(selection.copy)
+				return { kind: "where", holds: (f) => numberAt(f, name) > 0, pinned: {} }
+			}
+		}
+	}
+	const sideOf = (side: SwarmLawSide): HostSide => ({
+		relation: swarmRelationName(side.relation),
+		fields: side.fields,
+		selection: selectionOf(side.selection)
 	})
 	const stated = Arr.map(spec.laws, (law, i): HostLaw => {
 		const id = laws.of(defined(built.laws[i], "a law's statement"))
-		switch (law.kind) {
-			case "into set":
+		const shape = lawShape(spec, law)
+		switch (shape.kind) {
+			case "contained":
 				return {
 					kind: "contained",
 					law: id,
-					source: side(relationName(law.relation), ["v"]),
-					target: side(plainName(law.plain), ["x"])
+					source: sideOf(shape.source),
+					target: sideOf(shape.target)
 				}
-			case "into rows":
-				return {
-					kind: "contained",
-					law: id,
-					source: side(plainName(law.plain), ["r"]),
-					target: side(relationName(law.relation), ["id"])
-				}
-			case "into members": {
-				const family = familyOf(spec, law.family)
-				return {
-					kind: "contained",
-					law: id,
-					source: side(plainName(law.plain), ["r", "x"]),
-					target: side(relationName(family.member), [groupName(law.family), "v"])
-				}
-			}
-			case "owner into members": {
-				const family = familyOf(spec, law.family)
-				const count = countName(law.family)
-				return {
-					kind: "contained",
-					law: id,
-					source: {
-						relation: relationName(family.owner),
-						fields: ["id", "v"],
-						selection: law.selected
-							? { kind: "where", holds: (f) => f[count] === 1, pinned: {} }
-							: everyFact
-					},
-					target: side(relationName(family.member), [groupName(law.family), "v"])
-				}
-			}
-			case "member key": {
-				const family = familyOf(spec, law.family)
-				return {
-					kind: "key",
-					law: id,
-					relation: relationName(family.member),
-					fields: [groupName(law.family), "v"],
-					selection: everyFact
-				}
-			}
-			case "selected": {
-				const copy = defined(spec.fill.copies[law.copy], "a selected copy")
-				const name = copyName(law.copy)
-				return {
-					kind: "contained",
-					law: id,
-					source: {
-						relation: relationName(holderOf(spec.fill, copy)),
-						fields: ["v"],
-						selection: { kind: "where", holds: (f) => numberAt(f, name) > 0, pinned: {} }
-					},
-					target: side(plainName(law.plain), ["x"])
-				}
-			}
+			case "key":
+				return { kind: "key", law: id, ...sideOf(shape.side) }
 			case "check": {
-				const family = law.family
+				const family = shape.family
 				return {
 					kind: "check",
 					law: id,
-					relation: relationName(law.relation),
+					relation: relationName(shape.relation),
 					holds: (f) =>
 						family === undefined
 							? numberAt(f, "v") > -3
 							: numberAt(f, countName(family)) < 3 || numberAt(f, "v") >= 0
 				}
 			}
-			case "into member rows":
-				return {
-					kind: "contained",
-					law: id,
-					source: side(relationName(law.relation), [
-						groupName(law.family),
-						namedIdName(law.family),
-						namedValueName(law.family)
-					]),
-					target: side(relationName(familyOf(spec, law.family).member), [
-						groupName(law.family),
-						"id",
-						"v"
-					])
-				}
 		}
 	})
 	const keys = Arr.map(relations, (r): HostLaw => ({
