@@ -84,9 +84,11 @@
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
  * The order every call takes its locks in, over every member's borrows (core/certificate.ts LockOrder), is the least
- * by name of those that rank each lock a call borrows in flight before each it borrows at the judge, and the `under`
- * of each held lookup a site reads, its own and each its key is found by in turn, before the lock it keys
- * (lockOrder); an installation whose members need a cycle has none.
+ * by name of those that rank each lock a call borrows in flight before each it borrows at the judge (lockOrder); an
+ * installation whose members need a cycle has none. A call takes every lock it borrows in flight in one borrow
+ * statement, so the `under` of a held lookup a site reads, its own and each its key is found by in turn, is ranked
+ * before no lock, the very unit the site keys among them, and its guard reads each such lookup again once every lock
+ * is taken (write/borrow/plan.ts guardedSites).
  */
 import { appendAll, maxOf, sameMembers } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -361,8 +363,7 @@ const keptWrites = (at: BorrowInstallation, w: WriteFact): ReadonlyArray<KeptWri
  * Whether a placed read finds the rows of writes of the columns families keep alone (keptWrites): every write of
  * its statement it feeds (WriteFact `from`) is one, of its own relation, the UPDATE whose target it is, and it feeds
  * one. Those rows are the write's, which borrows the owner's unit exclusively at their group, where every write of
- * their family's columns borrows it, so the read needs no borrow of its own: reading them at their own unit's key would
- * take that unit at a key it learns only under the owner's, which is that very unit where the two are one.
+ * their family's columns borrows it, so the read needs no borrow of its own, at their own unit's key or any other.
  */
 const findsKeptRows = (member: MemberFacts, at: BorrowInstallation, p: PlacedRead): boolean => {
 	const fed = (member.statements[p.statement]?.writes ?? []).filter((w) =>
@@ -1018,20 +1019,20 @@ type SitesOf = (
  * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`), as the values one of
  * which each row holds there: a binding it holds before its first snapshot (KeySource), a stored row's field bound to
  * one included (fieldAts); or the column of the row another point lookup finds at each of its key sites (FoundKey), as
- * the search asking holds them (`sitesOf`: lookupSite's, or a search's own under way, searchedSites), and, for a field
- * of its unit's key, none read under `under` (foundUnder), the unit the lookup is held under, which the call would take
- * at a key it learns only under the unit at another; of several such, the one read under the fewest held lookups
- * (leastHeldOf); else, a field held by neither that a UNION holds (FieldAt `union`), each member's values, where every
- * member holds some, each row holding one member's, every member's lookups met (`sitesOf`) though one before it holds
- * none, so a search meets them all in one round (searchedSites). A member's chain stands apart from the reads the chain
- * to its UNION passed through (`path`, Standing `seen`), which it walks no further, so the members end. None for a
- * constant, which keys no lock, or any other.
+ * the search asking holds them (`sitesOf`: lookupSite's, or a search's own under way, searchedSites), under whatever
+ * unit that lookup is held, the very unit the asking lookup is held under among them: the call takes every lock in one
+ * borrow statement, and its guard reads each held lookup again once they are taken, refusing the call where the row it
+ * finds moved (write/borrow/plan.ts guardedSites, core/errors.ts TransientReason `LookupMoved`); of several such, the
+ * one read under the fewest held lookups (leastHeldOf); else, a field held by neither that a UNION holds (FieldAt
+ * `union`), each member's values, where every member holds some, each row holding one member's, every member's lookups
+ * met (`sitesOf`) though one before it holds none, so a search meets them all in one round (searchedSites). A member's
+ * chain stands apart from the reads the chain to its UNION passed through (`path`, Standing `seen`), which it walks no
+ * further, so the members end. None for a constant, which keys no lock, or any other.
  */
 const keyValues = (
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
-	under: BorrowLock | undefined,
 	path: ReadonlySet<ReadFact>,
 	sitesOf: SitesOf
 ): NonEmptyReadonlyArray<KeySource | FoundKey> | undefined => {
@@ -1046,10 +1047,7 @@ const keyValues = (
 			continue
 		}
 		const sites = sitesOf(field.lookup, [field.field])
-		if (
-			sites !== undefined &&
-			(under === undefined || !sites.some((site) => foundUnder(site, under)))
-		) {
+		if (sites !== undefined) {
 			found.push(mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field })))
 		}
 	}
@@ -1061,7 +1059,7 @@ const keyValues = (
 	const values: Array<KeySource | FoundKey> = []
 	let every = true
 	for (const member of union.members) {
-		const each = keyValues(reach, member.reads, member.by, under, member.seen, sitesOf)
+		const each = keyValues(reach, member.reads, member.by, member.seen, sitesOf)
 		every &&= each !== undefined
 		appendAll(values, each ?? [])
 	}
@@ -1077,11 +1075,10 @@ const keyValue = (
 	reach: Reach,
 	reads: ReadonlyArray<ReadFact>,
 	by: FieldBinding["by"],
-	path: ReadonlySet<ReadFact>,
-	under: BorrowLock | undefined
+	path: ReadonlySet<ReadFact>
 ): KeySource | FoundKey | undefined => {
 	const [one, ...more] =
-		keyValues(reach, reads, by, under, path, (lookup, columns) =>
+		keyValues(reach, reads, by, path, (lookup, columns) =>
 			lookupSite(at, reach, lookup, columns)
 		) ?? []
 	return isNonEmpty(more) ? undefined : one
@@ -1093,9 +1090,7 @@ const keyValue = (
  * one class holds the class's one value, so any of its sites finds it, and the one the fewest borrows stand under
  * keys it with no lock it need not take. A site found through another of the same value (metis's read-aloud stamp:
  * ReadAloudNeed's person, found at the person the session's ClerkAccount holds, beside that ClerkAccount itself) needs
- * every borrow the other does and its own, so it is never chosen over it, and no two reads of the value key it under
- * locks each of which another key holds under the other (unit Learner at a child found under Person, unit Person at a
- * person found under Learner), a cycle no order of the call's locks meets. None where there is none.
+ * every borrow the other does and its own, so it is never chosen over it. None where there is none.
  */
 const leastHeldOf = <T>(
 	alternatives: ReadonlyArray<NonEmptyReadonlyArray<T>>,
@@ -1216,12 +1211,14 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * holds (`bound`); or each bound to the field of the row one other read finds (storedRead) at a whole declared key it
  * binds to such bindings alone, a point lookup, `learned` where that row is an immutable fact or of a relation no role
  * writes, `held` where it is a unit's row the lookup binds the unit's whole key of, which the call so borrows, of
- * several such the one read under the fewest held lookups (leastHeldOf); else the key fields it leaves. A lookup read under the very unit it keys, its own or one its key is found by (heldWithin), is
- * no site: the call would take that unit at a key it learns only under the unit at another, an order no call can keep
- * (lockOrder's cycle of one), so the read leaves its key. A field bound to a UNION's column (facts.ts ReadBinding
- * `union`), its own or the one a chain of stored bindings reaches (fieldAts, FieldAt `union`), is bound at each of its
- * members' keys, every choice of a member for each such field one key the read's rows may lie at, so the read binds its
- * key where every choice does, at each choice's sites (keyAt).
+ * several such the one read under the fewest held lookups (leastHeldOf); else the key fields it leaves. A lookup read
+ * under the very unit it keys, its own or one its key is found by (heldWithin), is a site as any other is: the call
+ * takes that unit at both keys in its one borrow statement, and its guard reads the lookup again once every lock is
+ * taken (write/borrow/plan.ts guardedSites), so the row it keys by is one the call holds, or the call is refused as
+ * transient (core/errors.ts TransientReason `LookupMoved`) and runs again. A field bound to a UNION's column (facts.ts
+ * ReadBinding `union`), its own or the one a chain of stored bindings reaches (fieldAts, FieldAt `union`), is bound at
+ * each of its members' keys, every choice of a member for each such field one key the read's rows may lie at, so the
+ * read binds its key where every choice does, at each choice's sites (keyAt).
  */
 const keyOf = (
 	at: BorrowInstallation,
@@ -1233,7 +1230,7 @@ const keyOf = (
 	if (key.kind === "site") {
 		return key
 	}
-	const values = heldValues(at, reach, site, place.lock)
+	const values = heldValues(at, reach, site)
 	const determined = determinedSite(at, site.read.relation, values, place)
 	return determined === undefined
 		? { kind: "missing", fields: key.fields, binds: [...values.keys()].toSorted(compareStrings) }
@@ -1259,18 +1256,16 @@ const choicesKey = (
 
 /**
  * The fields a read binds to values the call holds, each with its value (keyValue): a binding it holds before its first
- * snapshot, or the column of a row a lookup finds at a key site of its own, none found under `under`, the lock of the
- * key the read keys (KeyPlace).
+ * snapshot, or the column of a row a lookup finds at a key site of its own.
  */
 const heldValues = (
 	at: BorrowInstallation,
 	reach: Reach,
-	site: SiteRead,
-	under: BorrowLock
+	site: SiteRead
 ): ReadonlyMap<string, KeySource | FoundKey> => {
 	const values = new Map<string, KeySource | FoundKey>()
 	for (const b of site.read.group?.bound ?? []) {
-		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]), under)
+		const value = keyValue(at, reach, site.reads, b.by, new Set([site.read]))
 		if (value !== undefined) {
 			values.set(b.field, value)
 		}
@@ -1422,9 +1417,7 @@ const keyAt = (
 				found.length === rest.length
 					? lookupSite(at, reach, one.lookup, [one.field, ...found])
 					: undefined
-			return sites !== undefined && !sites.some((site) => foundUnder(site, place.lock))
-				? [sites]
-				: []
+			return sites === undefined ? [] : [sites]
 		}),
 		(l) => l
 	)
@@ -1437,132 +1430,6 @@ const keyAt = (
 	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
 	return { kind: "missing", fields: isNonEmpty(missing) ? missing : heldBy(place) }
 }
-
-/** A lock and one key site of it, which a read or a write takes (ownerHeldKey). */
-interface LockSite {
-	readonly lock: BorrowLock
-	readonly site: KeySite
-}
-
-/**
- * The locks a read or a write of a relation's rows takes at the place of its own unit, `place`, where its bindings bind
- * that unit's key at no site (keyOf): every choice of a UNION member (keyAt) keyed at the place, its sites of the
- * unit's lock; or, where a choice binds each of the place's fields to the same field of the row one lookup of the
- * relation itself finds, and that lookup is held under the unit of an owner of a family of the relation that
- * `editing` admits (lookupSite `held`, ownerPlace), the owner whose place's fields the lookup's key binds each (two
- * families of one owner share its lock, each at its own group, and the lookup holds the row at one of them), that
- * owner's unit at the key the lookup holds it at (siteUnder),
- * which the lookup found under no lock of that unit (lookupSite's `under`). The row so keyed is the lookup's own, a
- * member at the owner's group. Every write of a member writes its owner at its group, borrowing the owner's unit
- * exclusively there, so no other call changes, moves or removes the row while the call holds the owner's unit there:
- * a read of it is held there, as a read of the members at the group is (ownerPlaces). A write of it is one only an edit
- * of its family makes, a statement that writes the owner at the group too (`editing`), which rewrites the members it
- * shifts there with their own fields' values but the slots it draws (write/family/removals.ts), every member it changes
- * otherwise one the call names at its own unit's key. So the call takes the row's own unit at none of those keys,
- * which it learns under the owner's unit, whose key it may learn under the row's own unit at another (a moved
- * member's stored owner, read under the moved row's own lock, every mover of which holds it): taking the row's unit
- * there is an order no call can keep (foundUnder), and the owner's unit is the lock that holds the row. None where a
- * choice binds neither.
- */
-const ownerHeldKey = (
-	at: BorrowInstallation,
-	reach: Reach,
-	siteRead: SiteRead,
-	place: UnitPlace,
-	editing: (family: FamilyGroup) => boolean
-): NonEmptyReadonlyArray<LockSite> | undefined => {
-	const relation = siteRead.read.relation
-	const keyed = unitKey(place)
-	const owners = (at.relations.get(relation)?.families ?? []).flatMap((family) =>
-		editing(family) ? ownerPlace(at, family) : []
-	)
-	const choice = (
-		bys: NonEmptyReadonlyArray<Standing | undefined>
-	): NonEmptyReadonlyArray<LockSite> | undefined => {
-		const key = keyAt(at, reach, keyed, bys)
-		if (key.kind === "site") {
-			return mapNonEmpty(key.sites, (s) => ({ lock: keyed.lock, site: s }))
-		}
-		const fields = mapNonEmpty(place.fields, (f, i) => {
-			const by = bys[i]
-			return {
-				field: f.field,
-				ats: by === undefined ? [] : fieldAts(reach, by.reads, by.by, by.seen)
-			}
-		})
-		const [first, ...rest] = fields
-		for (const one of first.ats) {
-			if (
-				one.kind !== "lookup" ||
-				one.lookup.read.relation !== relation ||
-				one.field !== first.field ||
-				!rest.every((f) =>
-					f.ats.some(
-						(a) => a.kind === "lookup" && a.lookup.read === one.lookup.read && a.field === f.field
-					)
-				)
-			) {
-				continue
-			}
-			const found = lookupSite(
-				at,
-				reach,
-				one.lookup,
-				mapNonEmpty(fields, (f) => f.field)
-			)
-			const held = found?.flatMap((site): ReadonlyArray<LockSite> => {
-				const ofLock = owners.filter(
-					(o) => site.kind === "held" && sameLock(unitKey(o).lock, site.under)
-				)
-				const owner = site.kind === "held" ? heldPlace(site, ofLock) : undefined
-				return site.kind === "held" && owner !== undefined
-					? [{ lock: site.under, site: { kind: "bound", fields: siteUnder(site, owner) } }]
-					: []
-			})
-			if (
-				found !== undefined &&
-				held !== undefined &&
-				isNonEmpty(held) &&
-				held.length === found.length
-			) {
-				return held
-			}
-		}
-		const chosen = fields.findIndex((f) => f.ats.some((a) => a.kind === "union"))
-		const union = fields[chosen]?.ats.find((a) => a.kind === "union")
-		if (union?.kind !== "union") {
-			return undefined
-		}
-		const each = mapNonEmpty(union.members, (member) =>
-			choice(mapNonEmpty(bys, (by, i) => (i === chosen ? member : by)))
-		)
-		const sites: Array<LockSite> = []
-		for (const memberSites of each) {
-			if (memberSites === undefined) {
-				return undefined
-			}
-			appendAll(sites, memberSites)
-		}
-		return isNonEmpty(sites) ? sites : undefined
-	}
-	return choice(
-		mapNonEmpty(place.fields, (f) => {
-			const by =
-				fieldBinding(at, siteRead.read, f.field) ?? sameRowBinding(at, reach, siteRead, f.field)
-			return by === undefined
-				? undefined
-				: { reads: siteRead.reads, by, seen: new Set([siteRead.read]) }
-		})
-	)
-}
-
-/**
- * Whether a lookup site is read under the very lock `lock` it keys, its own lookup or one its key is found by
- * (heldWithin): no site of `lock`, since the call would take `lock` at a key it learns only under `lock` at another, an
- * order no call can keep (lockOrder's cycle of one).
- */
-const foundUnder = (site: LookupSite, lock: BorrowLock): boolean =>
-	heldWithin(site).some((h) => sameLock(h.under, lock))
 
 /**
  * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
@@ -1592,18 +1459,17 @@ const fieldBinding = (
 /**
  * The lookup of `lookup` as a key site, its rows' `columns` the unit key's: `held` of a unit's rows it binds the
  * unit's whole key of, or of such a unit's family member rows it binds the whole key of its owner's unit at
- * (writtenPlaces, its own unit's place first), whatever its mode, since every write of a unit's rows borrows the unit exclusively, and every
- * write of a member writes its owner's row at its group, so no other call inserts, changes or deletes one while the call
- * holds it: one row at a whole declared key that covers the unit's
- * key, else the set of rows its fixed fields read there, each value found a key of its own, as an input's rows are;
- * `learned`
- * of an immutable fact or a relation no role writes, in a unit or outside every one where it is held at no unit key,
- * read positively where every probe above it is neutral (its base mode), as the gate holds such a fact, the lookup's own placement judging whether they are; none where it binds no
- * whole declared key to what the call holds (keyValue: bindings, or the columns of rows other lookups find at key sites
- * of their own, a chain of lookups, each row fixed once the borrows before it are taken, a `held` site's none read
- * under the unit it is held under), or its row may change while
- * the call holds no borrow of it. Each read's sites are searched once, by the search that first reaches it
- * (searchedSites), and kept (lookupSites).
+ * (writtenPlaces, its own unit's place first), whatever its mode, since every write of a unit's rows borrows the unit
+ * exclusively, and every write of a member writes its owner's row at its group, so no other call inserts, changes or
+ * deletes one while the call holds it: one row at a whole declared key that covers the unit's key, else the set of
+ * rows its fixed fields read there, each value found a key of its own, as an input's rows are; `learned` of an
+ * immutable fact or a relation no role writes, in a unit or outside every one where it is held at no unit key, read
+ * positively where every probe above it is neutral (its base mode), as the gate holds such a fact, the lookup's own
+ * placement judging whether they are; none where it binds no whole declared key to what the call holds (keyValue:
+ * bindings, or the columns of rows other lookups find at key sites of their own, a chain of lookups under any unit,
+ * the unit at that key among them, each read again by the call's guard once every lock is taken), or its row may
+ * change while the call holds no borrow of it. Each read's sites are searched once, by the search that first reaches
+ * it (searchedSites), and kept (lookupSites).
  */
 const lookupSite = (
 	at: BorrowInstallation,
@@ -1712,34 +1578,23 @@ const siteOfLookup = (
 	const within = new Set([lookup.read])
 	const relation = lookup.read.relation
 	const facts = at.relations.get(relation)
-	/** The fields the lookup binds to what the call holds, the fields of `place` (the unit's key there) none found
-	 * under its unit (keyValue), and its declared key among them, each field's bindings in the key's order. Only the
-	 * unit's key is so restricted: a call that holds the unit at a key it knows before its first snapshot keeps it
-	 * held while it reads the lookup's other fields under the unit at that key or any other it so knows, the lookups
-	 * finding those fields each a site of its own, whose unit keys are found in turn under no unit they key. */
-	const keyed = (place: UnitPlace | undefined) => {
-		const keyFields = new Set(place?.fields.map((f) => f.field))
-		const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyChoices> => {
-			const under: BorrowLock | undefined =
-				keyFields.has(b.field) && place !== undefined
-					? { kind: "unit", unit: place.unit }
-					: undefined
-			const sources = keyValues(reach, lookup.reads, b.by, under, within, sitesOf)
-			return sources === undefined ? [] : [{ field: b.field, sources }]
-		})
-		const declared =
-			facts === undefined
-				? undefined
-				: keyIn(
-						facts,
-						bound.map((b) => b.field)
-					)
-		return { bound, point: declared?.flatMap((field) => bound.filter((b) => b.field === field)) }
-	}
+	/** The fields the lookup binds to what the call holds (keyValues), and its declared key among them, each field's
+	 * bindings in the key's order. */
+	const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyChoices> => {
+		const sources = keyValues(reach, lookup.reads, b.by, within, sitesOf)
+		return sources === undefined ? [] : [{ field: b.field, sources }]
+	})
+	const declared =
+		facts === undefined
+			? undefined
+			: keyIn(
+					facts,
+					bound.map((b) => b.field)
+				)
+	const point = declared?.flatMap((field) => bound.filter((b) => b.field === field))
 	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
 	if (isNonEmpty(places)) {
 		const held = places.flatMap((place): ReadonlyArray<NonEmptyReadonlyArray<LookupSite>> => {
-			const { bound, point } = keyed(place)
 			const covers = (key: ReadonlyArray<KeyChoices>): boolean =>
 				place.fields.every((f) => key.some((k) => k.field === f.field))
 			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
@@ -1759,7 +1614,6 @@ const siteOfLookup = (
 			return held[0]
 		}
 	}
-	const { point } = keyed(undefined)
 	return point === undefined ||
 		!isNonEmpty(point) ||
 		at.changed.has(relation) ||
@@ -2013,13 +1867,8 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		}
 		held.keys.set(siteText(site), site)
 		for (const lookup of heldWithin(site)) {
-			const ofUnit = writtenPlaces(at, lookup.relation).filter(
-				(p) => lookup.under.kind === "unit" && p.unit === lookup.under.unit
-			)
-			const under = heldPlace(lookup, ofUnit) ?? ofUnit[0]
-			if (under !== undefined) {
-				take(unitKey(under).lock, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
-			}
+			const under = heldPlace(at, lookup)
+			take(unitKey(under).lock, "shared", { kind: "bound", fields: siteUnder(lookup, under) })
 		}
 	}
 	/** The unit keys a statement's reads of a relation bind, for its writes of that relation. */
@@ -2079,12 +1928,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
 				const found = isNonEmpty(stated)
 					? stated
-					: reads.flatMap((p) => {
-							const lookup = lookupSite(at, reach, siteOf(member, p), heldBy(grouped))
-							return lookup === undefined || lookup.some((site) => foundUnder(site, grouped.lock))
-								? []
-								: lookup
-						})
+					: reads.flatMap((p) => lookupSite(at, reach, siteOf(member, p), heldBy(grouped)) ?? [])
 				const sites = [...(made?.kind === "site" ? made.sites : []), ...found]
 				if (made?.kind !== "missing" && isNonEmpty(sites)) {
 					for (const site of sites) {
@@ -2140,35 +1984,17 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			const stated = keys.flatMap((k) => (k.kind === "site" ? k.sites : []))
 			/**
 			 * Where its reads bind no key of the unit, the unit's keys their rows hold, each read a held lookup of the
-			 * written relation itself at a whole key of another unit every writer of its rows borrows exclusively there (its
-			 * family owner's, lookupSite): those rows change under that unit alone, so the keys the lookup finds are every
-			 * key of the unit the write's rows sit at.
+			 * written relation itself at a whole key (lookupSite), of its own unit or of another every writer of its rows
+			 * borrows exclusively there (its family owner's): those rows change under that unit alone, so the keys the
+			 * lookup finds are every key of the unit the write's rows sit at.
 			 */
 			const bound = isNonEmpty(stated)
 				? stated
 				: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
 						const found = lookupSite(at, reach, siteOf(member, p), heldBy(place))
-						return found === undefined ||
-							found.some((site) => site.kind !== "held" || foundUnder(site, unitKey(place).lock))
-							? []
-							: found
+						return found === undefined || found.some((site) => site.kind !== "held") ? [] : found
 					})
 			if (!isNonEmpty(bound)) {
-				/** Where no read binds the unit's key, the owner's unit each holds its rows under (ownerHeldKey). */
-				const owned = at.units.has(w.relation)
-					? writtenKeys(statement, w.relation, w.keyedBy).flatMap(
-							(p) =>
-								ownerHeldKey(at, reach, siteOf(member, p), place, (family) =>
-									s.writes.some((o) => o.relation === family.owner)
-								) ?? []
-						)
-					: []
-				if (isNonEmpty(owned)) {
-					for (const held of owned) {
-						take(held.lock, "exclusive", held.site)
-					}
-					continue
-				}
 				const [first] = keys
 				fault({
 					kind: "key",
@@ -2217,18 +2043,19 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		)
 	/**
 	 * The sites of `owner`'s unit a read of its family's owner data (FamilyGroup `kept`) borrows it at: the group the read
-	 * binds (keyOf); else the group fields of the row it finds, a held lookup of its own (lookupSite); else, each choice
-	 * of the keys it binds at its own unit's place (ownerHeldKey), the owner's unit where the row is a held lookup's
-	 * under it, or the group fields of the row at a key the call holds the member's own unit at, read under that unit
-	 * (KeySite `held`), which every mover of the row holds. None where some choice holds neither. A read of the owner
-	 * data, the columns the family alone writes, borrows the owner's unit shared there whatever unit the member sits in:
-	 * holding the member's own unit is not enough, since a shift of its family writes them under the owner's unit alone.
+	 * binds (keyOf); else the group fields of the row it finds, a held lookup of its own (lookupSite); else, at each site
+	 * of its own unit's key its bindings bind (choicesKey), the group of the rows there: the site itself where the two
+	 * units share a lock; where the site is a lookup of the relation itself at the very fields the read binds, held under
+	 * the owner's unit at the owner's place (KeySite `held`, heldAt), the owner's unit at the key the lookup holds its row
+	 * at (siteUnder), the row the read reads, a member at that group, which every write of a member moves only by writing
+	 * its owner there, under the owner's unit the call holds; or, at a bound site, the group fields of the row at that key
+	 * of the member's own unit, read under it (KeySite `held`), which every mover of the row holds. None where some site
+	 * holds none of these. A read of the owner data, the columns the family alone writes, borrows the owner's unit shared
+	 * there whatever unit the member sits in: holding the member's own unit is not enough, since a write of those columns
+	 * alone, a re-index of a group a write grows or shrinks among them, writes them under the owner's unit alone
+	 * (keptWrites).
 	 */
-	const ownerDataSites = (
-		p: PlacedRead,
-		family: FamilyGroup,
-		owner: UnitPlace
-	): ReadonlyArray<KeySite> | undefined => {
+	const ownerDataSites = (p: PlacedRead, owner: UnitPlace): ReadonlyArray<KeySite> | undefined => {
 		const site = siteOf(member, p)
 		const lock = unitKey(owner).lock
 		const key = keyOf(at, reach, site, unitKey(owner))
@@ -2236,23 +2063,31 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			return key.sites
 		}
 		const found = lookupSite(at, reach, site, heldBy(owner))
-		if (found !== undefined && !found.some((one) => foundUnder(one, lock))) {
+		if (found !== undefined) {
 			return found
 		}
 		const own = at.units.get(p.read.relation)
-		const held =
-			own === undefined ? undefined : ownerHeldKey(at, reach, site, own, (f) => f === family)
-		if (own === undefined || held === undefined) {
+		const keyed = own === undefined ? undefined : choicesKey(at, reach, site, unitKey(own))
+		if (own === undefined || keyed?.kind !== "site") {
 			return undefined
 		}
-		const sites = held.flatMap((h): ReadonlyArray<KeySite> => {
-			if (sameLock(h.lock, lock)) {
-				return [h.site]
+		const ownLock = unitKey(own).lock
+		const sites = keyed.sites.flatMap((s): ReadonlyArray<KeySite> => {
+			if (sameLock(ownLock, lock)) {
+				return [s]
 			}
-			if (h.site.kind !== "bound") {
+			if (s.kind === "held") {
+				const itself =
+					s.relation === p.read.relation &&
+					sameLock(s.under, lock) &&
+					s.columns.length === own.fields.length &&
+					s.columns.every((c, i) => c === own.fields[i]?.field)
+				return itself && heldAt(s, owner) ? [{ kind: "bound", fields: siteUnder(s, owner) }] : []
+			}
+			if (s.kind !== "bound") {
 				return []
 			}
-			const fields = h.site.fields.flatMap((k): ReadonlyArray<KeyField> => {
+			const fields = s.fields.flatMap((k): ReadonlyArray<KeyField> => {
 				const field = own.fields.find((f) => f.key === k.field)?.field
 				return field === undefined ? [] : [{ field, source: k.source }]
 			})
@@ -2263,12 +2098,12 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 							relation: p.read.relation,
 							key: fields,
 							columns: heldBy(owner),
-							under: h.lock
+							under: ownLock
 						}
 					]
 				: []
 		})
-		return sites.length === held.length ? sites : undefined
+		return sites.length === keyed.sites.length ? sites : undefined
 	}
 	for (const p of placed) {
 		if (findsKeptRows(member, at, p)) {
@@ -2285,7 +2120,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					continue
 				}
 				for (const owner of ownerPlace(at, family)) {
-					const sites = ownerDataSites(p, family, owner)
+					const sites = ownerDataSites(p, owner)
 					if (sites === undefined) {
 						fault({
 							kind: "key",
@@ -2321,22 +2156,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			const key = keyOf(at, reach, siteOf(member, p), unitKey(place))
-			/** Where neither its key nor its group holds the read, the owner's unit its rows lie under (ownerHeldKey). */
-			const owned =
-				key.kind === "site" || family !== undefined
-					? undefined
-					: ownerHeldKey(at, reach, siteOf(member, p), place, () => true)
 			const owner =
-				key.kind === "site" || owned !== undefined
-					? undefined
-					: (family ?? (sealed(p.seal) ? undefined : grouped()))
+				key.kind === "site" ? undefined : (family ?? (sealed(p.seal) ? undefined : grouped()))
 			if (key.kind === "site") {
 				for (const site of key.sites) {
 					take(unitKey(place).lock, "shared", site)
-				}
-			} else if (owned !== undefined) {
-				for (const held of owned) {
-					take(held.lock, "shared", held.site)
 				}
 			} else if (owner !== undefined) {
 				for (const site of owner.sites) {
@@ -2630,12 +2454,30 @@ const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => {
 type HeldSite = Extract<KeySite, { readonly kind: "held" }>
 
 /**
- * The place a held site's lookup holds its row at among `places`, the places of the unit it is held under: the one
- * whose fields the lookup's key binds each, as two families of one owner put the owner's unit at two places of their
- * member, each at its own group, and the lookup holds the row at one of them (lookupSite); none where it binds none.
+ * Whether a held site's lookup holds its row at `place`, a place of the unit it is held under: its key binds each of
+ * the place's fields. Two families of one owner put the owner's unit at two places of their member, each at its own
+ * group, and the lookup holds the row at the one whose group it binds, or at each where it binds both.
  */
-const heldPlace = (site: HeldSite, places: ReadonlyArray<UnitPlace>): UnitPlace | undefined =>
-	places.find((p) => p.fields.every((f) => site.key.some((k) => k.field === f.field)))
+const heldAt = (site: HeldSite, place: UnitPlace): boolean =>
+	place.fields.every((f) => site.key.some((k) => k.field === f.field))
+
+/**
+ * The place a held site's lookup holds its row at among its relation's (writtenPlaces) in the unit it is held under:
+ * the first it holds the row at (heldAt), every writer of the row borrowing the unit exclusively at each, so any one
+ * holds it. A lookup is held under a unit only at a place whose whole key it binds (lookupSite; a read of a family's
+ * owner data at its own unit's place, ownerDataSites), so there is one.
+ */
+const heldPlace = (at: BorrowInstallation, site: HeldSite): UnitPlace => {
+	const place = writtenPlaces(at, site.relation).find(
+		(p) => site.under.kind === "unit" && p.unit === site.under.unit && heldAt(site, p)
+	)
+	if (place === undefined) {
+		return defect(
+			"a held site's lookup binds the whole key of a place of the unit it is held under"
+		)
+	}
+	return place
+}
 
 /** The key of `under` a held site's lookup binds: each of its unit's key fields with the lookup's source for it. */
 const siteUnder = (site: HeldSite, under: UnitPlace): NonEmptyReadonlyArray<KeyField> =>

@@ -11,7 +11,7 @@ import {
 	type MemberBorrows,
 	memberBorrows
 } from "#compiler/analysis/isolation/borrows.ts"
-import type { BorrowFault, KeySite } from "#compiler/core/certificate.ts"
+import type { BorrowFault, KeyField, KeySite } from "#compiler/core/certificate.ts"
 import { installationWrites, installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { drawn, int8, natural } from "#compiler/public/fields.ts"
@@ -77,6 +77,9 @@ export const twiceGen: Gen<Case> = (s) =>
 export const OWNER = "Owner"
 export const MEMBER = "Member"
 
+/** The one unit both sit in under one unit. */
+export const HOLDER = "Holder"
+
 /** Owner apart, in unit Owner at `owner`, its count drawn. */
 const OwnerApart = relation(OWNER, { owner: int8, count: drawn(natural) }, ["owner"])
 
@@ -121,7 +124,7 @@ const TwiceHeld = relation(MEMBER, { id: int8, of: int8, by: int8, payload: int8
 const Note = relation("Note", { member: int8, slot: natural }, ["member"])
 
 const apartUnits = [unit("Owner", { owner: int8 }), unit("Member", { member: int8 })] as const
-const heldUnits = [unit("Holder", { id: int8 })] as const
+const heldUnits = [unit(HOLDER, { id: int8 })] as const
 
 /**
  * The case's login: Owner and Member, both open, a role writing them whose member is a put of Member; or, reading the
@@ -301,31 +304,68 @@ export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 	)
 }
 
-/** A fault as faultsOf names it. */
+/** A fault by its kind, relation, and the unit and key fields it leaves, as the test names a fault it finds. */
 export const faultText = (f: BorrowFault): string =>
 	`${f.kind} ${f.relation}${f.kind === "key" ? ` ${f.unit} ${Arr.join(f.missing, ",")}` : ""}`
-
-/**
- * The member's faults, each a read or a write of a relation its family write leaves unkeyed (BorrowFault `key`): none
- * apart; under one unit, where each key the old owner and the members after the moved one are read and written at is
- * learned under that unit at another, an order no call keeps (lockOrder's cycle of one), the old owner's update and
- * reads and the members' reads and writes again: one fault of each of the two relations, the same record whichever of
- * its statement's reads and writes finds it, and a member states each fault once (analysis/isolation/borrows.ts
- * memberBorrows).
- */
-export const faultsOf = (c: Case): ReadonlyArray<string> => {
-	if (c.units === "apart") {
-		return []
-	}
-	const owner = `key ${OWNER} Holder id`
-	const member = `key ${MEMBER} Holder id`
-	return [member, owner]
-}
 
 /** Whether a key site holds its key by the call's own input or parameters alone. */
 export const byInput = (site: KeySite): boolean =>
 	site.kind === "bound" &&
 	Arr.every(site.fields, (f) => f.source.kind === "input" || f.source.kind === "param")
+
+/** The held sites a site reads its key under: itself where it is held, and every held site its found keys read, in turn. */
+const heldWithin = (site: KeySite): ReadonlyArray<Extract<KeySite, { readonly kind: "held" }>> => {
+	const found = (fields: ReadonlyArray<KeyField>) =>
+		Arr.flatMap(fields, (f) => (f.source.kind === "found" ? heldWithin(f.source.site) : []))
+	switch (site.kind) {
+		case "bound":
+			return found(site.fields)
+		case "learned":
+			return found(site.key)
+		case "held":
+			return [site, ...found(site.key)]
+		case "delta":
+			return []
+	}
+}
+
+/** The units a case's member and owner sit in: each its own apart, both Holder under one unit. */
+export const unitsOf = (c: Case): { readonly member: string; readonly owner: string } =>
+	c.units === "apart" ? { member: MEMBER, owner: OWNER } : { member: HOLDER, owner: HOLDER }
+
+/**
+ * Whether a key site is a shifted member's: a key the read of the members at the old owner's group finds, a lookup of
+ * Member at a found group held under the owner's unit `owner`, at which the put writes them again.
+ */
+export const isShifted =
+	(owner: string) =>
+	(site: KeySite): boolean =>
+		Arr.some(
+			heldWithin(site),
+			(h) =>
+				h.relation === MEMBER &&
+				h.under.kind === "unit" &&
+				h.under.unit === owner &&
+				Arr.some(h.key, (k) => k.source.kind === "found")
+		)
+
+/** Whether a case puts a member of two counted families of one owner. */
+export const isTwice = (c: Case): boolean => c.family === TWICE
+
+/**
+ * Whether a key site is a shifted row's group of the other family: a lookup of Member at a found group of one family
+ * (`at`, the old owner's), held under the owner's unit `owner`, reading the row's group of the other (`reads`), the
+ * owner whose slots the merged write of the shifted rows sets again.
+ */
+export const isOtherGroup =
+	(owner: string, at: string, reads: string) =>
+	(site: KeySite): boolean =>
+		site.kind === "held" &&
+		site.relation === MEMBER &&
+		site.under.kind === "unit" &&
+		site.under.unit === owner &&
+		Arr.every(site.key, (k) => k.field === at && k.source.kind === "found") &&
+		Arr.every(site.columns, (c) => c === reads)
 
 /** Whether a key site is the group of the row a read of the member at its parameter finds, held under the member's unit:
  * the owner a reader of the member's slot borrows. */
@@ -338,20 +378,22 @@ export const isSlotsOwner = (site: KeySite): boolean =>
 
 /**
  * Whether a key site is the moved member's old owner: a field of the row the member's own lookup at its input key
- * finds, held under the member's unit (KeySite `held`, FoundKey).
+ * finds, held under the member's unit `member` (KeySite `held`, FoundKey).
  */
-export const isOldOwner = (site: KeySite): boolean =>
-	site.kind === "bound" &&
-	Arr.every(
-		site.fields,
-		(f) =>
-			f.source.kind === "found" &&
-			f.source.site.kind === "held" &&
-			f.source.site.relation === MEMBER &&
-			f.source.site.under.kind === "unit" &&
-			f.source.site.under.unit === MEMBER &&
-			Arr.every(f.source.site.key, (k) => k.source.kind === "input")
-	)
+export const isOldOwner =
+	(member: string) =>
+	(site: KeySite): boolean =>
+		site.kind === "bound" &&
+		Arr.every(
+			site.fields,
+			(f) =>
+				f.source.kind === "found" &&
+				f.source.site.kind === "held" &&
+				f.source.site.relation === MEMBER &&
+				f.source.site.under.kind === "unit" &&
+				f.source.site.under.unit === member &&
+				Arr.every(f.source.site.key, (k) => k.source.kind === "input")
+		)
 
 /** Whether the proof's borrows take their locks in an order with no cycle (lockOrder). */
 export const acyclic = (proof: MemberBorrows): boolean =>

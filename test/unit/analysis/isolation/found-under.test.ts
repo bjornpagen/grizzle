@@ -1,10 +1,11 @@
 /**
- * A held lookup's unit key is never found under the unit the lookup is held under (analysis/isolation/borrows.ts
- * keyValue's `unit`, lookupSite): a call would take that unit at a key it learns only under the unit at another, a cycle the borrow
- * plan refused as a defect before its borrow statement took every flight lock at once (write/borrow/plan.ts). Where the first column of a field's class is so found,
- * the key is read at another column of the class that is not. metis G2: with a LATERAL's conditions keying the reads
- * beside it, delivery's Assignment was a lookup held under Learner at a child found by Valid, itself held under
- * Learner, and metis's suite generate died of "a cycle of held borrows through unit Learner" (lane GREEN5).
+ * A held lookup's unit key is read at the least held site of its field's class (analysis/isolation/borrows.ts
+ * keyValues, leastHeldOf), whatever unit the site it finds is held under, the lookup's own among them: the call takes
+ * every flight lock in one borrow statement, and its guard reads each held lookup again once they are taken, refusing
+ * the call where the row it finds moved (write/borrow/plan.ts guardedSites, TransientReason `LookupMoved`). metis G2:
+ * with a LATERAL's conditions keying the reads beside it, delivery's Assignment was a lookup held under Learner at a
+ * child found by Valid, itself held under Learner, and metis's suite generate died of "a cycle of held borrows through
+ * unit Learner" (lane GREEN5), a rule the one statement and its guard retired (lane G-RACES).
  *
  * The box: Account(clerk, person) under unit ClerkUser(clerk); Open, Valid and Assignment (child, number) under unit
  * Learner(child); TestContent(test) under unit Test(test). One member reads Account at clerk = :clerk, Open at its
@@ -12,8 +13,9 @@
  * Account.person} or that class with Account.person first, each at number = :number, and deleting the TestContent it
  * reads at the test Assignment's row holds: 2 cases.
  *
- * Oracle: the specification: Account at its whole key is held under ClerkUser, so each class reaches it; no borrow's
- * site reads a lookup held under the borrow's own unit, and the delete borrows Test at the Assignment the person keys.
+ * Oracle: the specification: Account at its whole key is held under ClerkUser beneath no other held lookup, the least
+ * held site of each class, so each class reaches it; no borrow's site reads a lookup held under the borrow's own unit,
+ * and the delete borrows Test at the Assignment the person keys.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -165,50 +167,47 @@ const heldUnits = (site: KeySite): ReadonlyArray<string> => {
 	]
 }
 
-export const aHeldLookupsKeyIsNeverFoundUnderTheUnitItIsHeldUnder = property.exhaust(
-	finite(boolean),
-	{
-		box: "Account under ClerkUser, Open, Valid, Assignment under Learner, TestContent under Test; Assignment read at the class {Open.child, Valid.child, Account.person}, Account.person last or first",
-		needs: {},
-		situations: [],
-		check: () => (personFirst: boolean) =>
-			Effect.sync(() => {
-				const proof = memberBorrows(memberOf(personFirst), installation)
-				const order = personFirst ? "person first" : "person last"
-				for (const b of proof.borrows) {
-					const unit = b.lock.kind === "unit" ? b.lock.unit : undefined
-					assert.deepEqual(
-						Arr.filter(Arr.flatMap(b.keys, heldUnits), (u) => u === unit),
-						[],
-						`${order}: no site of ${unit}'s borrow reads a lookup held under ${unit}`
-					)
-				}
-				const test = Arr.findFirst(
-					proof.borrows,
-					(b) => b.lock.kind === "unit" && b.lock.unit === "Test"
-				)
-				const testKeys: ReadonlyArray<ReadonlyArray<string>> =
-					test._tag === "Some" ? Arr.map(test.value.keys, (k) => [k.kind, ...heldUnits(k)]) : []
+export const aHeldLookupsKeyIsReadAtItsClasssLeastHeldSite = property.exhaust(finite(boolean), {
+	box: "Account under ClerkUser, Open, Valid, Assignment under Learner, TestContent under Test; Assignment read at the class {Open.child, Valid.child, Account.person}, Account.person last or first",
+	needs: {},
+	situations: [],
+	check: () => (personFirst: boolean) =>
+		Effect.sync(() => {
+			const proof = memberBorrows(memberOf(personFirst), installation)
+			const order = personFirst ? "person first" : "person last"
+			for (const b of proof.borrows) {
+				const unit = b.lock.kind === "unit" ? b.lock.unit : undefined
 				assert.deepEqual(
-					testKeys,
-					[["held", "Learner", "ClerkUser"]],
-					`${order}: Test is borrowed at the Assignment, held under Learner at the child the Account held under ClerkUser finds`
+					Arr.filter(Arr.flatMap(b.keys, heldUnits), (u) => u === unit),
+					[],
+					`${order}: no site of ${unit}'s borrow reads a lookup held under ${unit}`
 				)
-			}),
-		oracle: {
-			kind: "specification",
-			name: "a lookup held under a unit is keyed by nothing learned under that unit, every class reaching the held Account"
-		},
-		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original:
-					'\t\tif (\n\t\t\tsites !== undefined &&\n\t\t\t(under === undefined || !sites.some((site) => foundUnder(site, under)))\n\t\t) {\n\t\t\tfound.push(mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field })))\n\t\t}\n',
-				replacement:
-					'\t\tif (sites !== undefined) {\n\t\t\treturn mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field }))\n\t\t}\n',
-				why: "A held lookup's key is the first site of its class, found under its own unit or not, as before GREEN5: person last, Assignment is held under Learner at the child Valid, held under Learner, finds; the property fails. (Its key read at the class's least-held site alone, READALOUD's rule, never chooses Valid in this box, whose every class reaches the Account itself.)"
 			}
-		]
-	}
-)
+			const test = Arr.findFirst(
+				proof.borrows,
+				(b) => b.lock.kind === "unit" && b.lock.unit === "Test"
+			)
+			const testKeys: ReadonlyArray<ReadonlyArray<string>> =
+				test._tag === "Some" ? Arr.map(test.value.keys, (k) => [k.kind, ...heldUnits(k)]) : []
+			assert.deepEqual(
+				testKeys,
+				[["held", "Learner", "ClerkUser"]],
+				`${order}: Test is borrowed at the Assignment, held under Learner at the child the Account held under ClerkUser finds`
+			)
+		}),
+	oracle: {
+		kind: "specification",
+		name: "a held lookup keyed at its class's least held site, every class reaching the held Account"
+	},
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/analysis/isolation/borrows.ts",
+			original:
+				'\t\tif (sites !== undefined) {\n\t\t\tfound.push(mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field })))\n\t\t}\n',
+			replacement:
+				'\t\tif (sites !== undefined) {\n\t\t\treturn mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field }))\n\t\t}\n',
+			why: "A held lookup's key is the first site of its class, not its least held: person last, Assignment's child is read at its class's first column, Open's, a lookup held under Learner, so Learner's borrow reads a lookup held under Learner and the property fails."
+		}
+	]
+})

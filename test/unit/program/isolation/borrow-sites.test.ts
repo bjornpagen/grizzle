@@ -11,13 +11,15 @@
  * (program/isolation/borrows.ts borrowInstallationOf).
  *
  * Oracle: each variant of the member proves exactly the borrows the rules restate over its case (borrow-sites.fixtures.ts
- * expectedOf), with no fault but the buddy's score's, which leaves its child (faultsOf), a Learner row keying Learner at
- * another key, which no call can lock in order: the learner borrows Learner exclusively at its child and Package shared at its session's
+ * expectedOf), with no fault: the learner borrows Learner exclusively at its child and Package shared at its session's
  * package, held under Learner where the session sits in it and learned where it is a fact, its stage, in the current
  * stage, the column of the Current row held under Learner at the child (FoundKey), so its call takes Learner before
- * Package; the operator's permission is an immutable fact at a learned key and borrows nothing, its query read
- * as a chain of LATERAL steps (b4412653db, SITKEY), each row of its core one of theirs (program/isolation/extract.ts
- * #source), so its read beneath the refusal's NOT EXISTS is the positive read's again.
+ * Package; at its buddy's score, Learner at its child and at the buddy its Buddy row holds, a lookup held under the very
+ * unit it keys, which the one borrow statement takes at both and its guard reads again (write/borrow/plan.ts
+ * guardedSites), where the plan once refused the order as a cycle of one; the operator's permission is an immutable
+ * fact at a learned key and borrows nothing, its query read as a chain of LATERAL steps (b4412653db, SITKEY), each row
+ * of its core one of theirs (program/isolation/extract.ts #source), so its read beneath the refusal's NOT EXISTS is the
+ * positive read's again.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -28,7 +30,6 @@ import {
 	caseGen,
 	type Case,
 	expectedOf,
-	faultsOf,
 	faultText,
 	proofsOf
 } from "#test/unit/program/isolation/borrow-sites.fixtures.ts"
@@ -36,7 +37,7 @@ import {
 /** A member whose key a row another read finds holds borrows at that row's field, learned or held, and faults nowhere. */
 export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearnedOrHeldAndFaultsNowhere =
 	property.exhaust(finite(caseGen), {
-		box: "the learner's sitting, its session under Learner or outside every unit, the learner's current stage's sitting, and the operator's permission",
+		box: "the learner's sitting, its session under Learner or outside every unit, the learner's current stage's sitting, any of its sessions' sitting, its buddy's score, and the operator's permission",
 		needs: {},
 		situations: [],
 		check: () => (c: Case) =>
@@ -44,17 +45,13 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 				const proofs = proofsOf(c)
 				assert.ok(proofs.length > 0, "the member's flight sends a statement")
 				for (const proof of proofs) {
-					assert.deepEqual(
-						Arr.dedupe(Arr.map(proof.faults, faultText)),
-						[...faultsOf(c)],
-						"the member's faults"
-					)
+					assert.deepEqual(Arr.dedupe(Arr.map(proof.faults, faultText)), [], "the member's faults")
 					assert.deepEqual(proof.borrows, expectedOf(c), "the member's borrows")
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the borrows the rules restate over each case: Learner exclusive at the child, Package shared at the session's package held under Learner or learned, the session at the current stage the learner's Current row holds where it is read there, none for the operator's permission"
+			name: "the borrows the rules restate over each case: Learner exclusive at the child, Package shared at the session's package held under Learner or learned, the session at the current stage the learner's Current row holds where it is read there, Learner at the buddy its Buddy row holds, none for the operator's permission"
 		},
 		kept: [],
 		kills: [
@@ -91,15 +88,10 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\theldWithin(site).some((h) => sameLock(h.under, lock))\n",
-				replacement: "\tfalse\n",
-				why: "A lookup read under the very unit it keys is a site: the buddy's score is read at a key held under Learner keying Learner, a cycle of one the lock order refuses for the whole installation (metis's student admitOwnEvents, its PlayerSession found at the clerk's person, keyed the event's Learner read until the earliest lookup was taken), where the rules leave the one read's key."
-			},
-			{
-				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tkeyFields.has(b.field) && place !== undefined\n",
-				replacement: "\t\t\t\tplace !== undefined\n",
-				why: "Every field of a held lookup's key, not its unit's key alone, is never found under the unit it is held under: the current stage's session, held under Learner at the child the call holds, is read at no stage the learner's Current row holds there, since Current is held under Learner too, so the package is read at the set of the learner's sessions, where the call holds Learner at the child before it reads either (948f1c07b's rule, which closed metis's cycle of held borrows at Assignment's child)."
+				original: "\t\t\treturn sites === undefined ? [] : [sites]\n",
+				replacement:
+					"\t\t\treturn sites === undefined || sites.some((site) => heldWithin(site).some((h) => sameLock(h.under, place.lock))) ? [] : [sites]\n",
+				why: "A key is learned at no lookup held under the unit it keys, the cycle of one the plan refused before one statement took every flight lock and a guard read the lookup again: the buddy's score is read at no key, a `key` fault at Score's child, and every call reading a row of its own unit at a key another row of it holds is refused again."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",

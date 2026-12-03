@@ -31,10 +31,9 @@ import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
  * outside every unit (keyed by stage first); the answer in the learner's current stage (`current`), its session read at
  * the stage another row of the learner's unit holds, a chain of two lookups; the answer in any of the learner's
  * sessions (`anySession`), the package read at each session the learner's child holds, a set of the learner's rows;
- * a learner's answer at its buddy's score
- * (`buddy`), the score read at the child another row of the learner's unit holds, which no call can lock in order; or
- * metis's operator permission
- * (MR-OPS-GAPS G5), a grant read at the person the signed-in clerk's account holds.
+ * a learner's answer at its buddy's score (`buddy`), the score read at the child another row of the learner's unit
+ * holds; or metis's operator permission (MR-OPS-GAPS G5), a grant read at the person the signed-in clerk's account
+ * holds.
  */
 export type Case =
 	| { readonly kind: "sitting"; readonly session: (typeof SESSIONS)[number] }
@@ -311,15 +310,7 @@ export const proofsOf = (c: Case): ReadonlyArray<MemberBorrows> => {
 const childAt = { field: "child", source: { kind: "param", name: "child" } } as const
 const stageAt = { field: "stage", source: { kind: "param", name: "stage" } } as const
 
-/**
- * The faults the rules prove of a case's member, each by its kind, relation and the key fields it leaves (the oracle):
- * the buddy's score read at the child the learner's Buddy row holds, a lookup under the very unit it keys, which no call
- * can take in order, leaves Score's child; no other case faults.
- */
-export const faultsOf = (c: Case): ReadonlyArray<string> =>
-	c.kind === "buddy" ? ["key Score child"] : []
-
-/** A fault as faultsOf names it. */
+/** A fault by its kind, relation and the key fields it leaves, as the test names a fault it finds. */
 export const faultText = (f: BorrowFault): string =>
 	`${f.kind} ${f.relation}${f.kind === "key" ? ` ${Arr.join(f.missing, ",")}` : ""}`
 
@@ -344,8 +335,10 @@ const currentStageAt = {
  * borrows Learner exclusively at its child and Package shared at the package its session holds, the session's row read
  * at (child, stage), held under Learner where the session sits in it, learned where it is a fact outside every unit,
  * its stage the call's or, in its current stage, the stage the learner's Current row holds, itself held under Learner
- * at the child, so the session is read at a found key; the operator's permission read borrows nothing, every relation it
- * reads an immutable fact outside every unit.
+ * at the child, so the session is read at a found key; at its buddy's score, Learner at its child and at the buddy its
+ * Buddy row holds there, held under Learner itself, one borrow taking the unit at both, its shared read of the score
+ * within the exclusive borrow; the operator's permission read borrows nothing, every relation it reads an immutable
+ * fact outside every unit.
  */
 export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 	c.kind === "grant"
@@ -356,7 +349,16 @@ export const expectedOf = (c: Case): ReadonlyArray<Borrow> =>
 						lock: { kind: "unit", unit: "Learner" },
 						mode: "exclusive",
 						at: "flight",
-						keys: [{ kind: "bound", fields: [childAt] }]
+						keys: [
+							{ kind: "bound", fields: [childAt] },
+							{
+								kind: "held",
+								relation: "Buddy",
+								key: [childAt],
+								columns: ["buddy"],
+								under: { kind: "unit", unit: "Learner" }
+							}
+						]
 					}
 				]
 			: [
