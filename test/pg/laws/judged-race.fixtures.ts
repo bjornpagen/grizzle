@@ -38,8 +38,8 @@ const Child = relation("Child", { parent: int4, k: int4 }, ["parent", "k"])
  * The adoption shape under the name `name`: a Child is contained in the Parent it names, and Parent is mutable in the
  * unit P, so a write changes the containment's target and grizzle judges it (laws/model/plan.ts targetChanges). The role
  * `adder`'s member `adopt` inserts a Child of the Parent its parameter names, the source's gain; the role `keeper`'s
- * member `drop` deletes the Parent its parameter names, the target's loss. Two roles of one login, so each is
- * certified against the other.
+ * member `drop` deletes the Parent its parameter names, the target's loss. Two roles of one login, each served
+ * beside the other.
  */
 const adoptionShape = (name: string): Shape => {
 	const base = schema(
@@ -72,24 +72,36 @@ interface Call {
 	readonly parent: number
 }
 
-/** A race of two calls, each in a session of its own, from Parents 1 and 2 stored with no Child: the first at Parent 1. */
+/**
+ * Where each call's judge runs: at its COMMIT, one step, or before it, as SET CONSTRAINTS ALL IMMEDIATE, a step of its
+ * own, so two calls' judges interleave as two COMMITs' deferred triggers do when they run at once.
+ */
+const judgings = ["at COMMIT", "before COMMIT"] as const
+type Judging = (typeof judgings)[number]
+
+/**
+ * A race of two calls, each in a session of its own, from Parents 1 and 2 stored with no Child: the first at Parent 1,
+ * both judged where `judged` says.
+ */
 export interface AdoptionRace {
 	readonly calls: readonly [Call, Call]
+	readonly judged: Judging
 }
 
 const members = ["adopt", "drop"] as const
 
-/** The box, exhausted: each call's member and the second call's Parent. */
+/** The box, exhausted: each call's member, the second call's Parent and where the judges run. */
 export const adoptionRaces: Gen<AdoptionRace> = (s) => ({
 	calls: [
 		{ member: s.draw(element(members)), parent: 1 },
 		{ member: s.draw(element(members)), parent: s.draw(element([1, 2] as const)) }
-	]
+	],
+	judged: s.draw(element(judgings))
 })
 
 export type AdoptionFeature =
 	| "an adoption beside a drop of its Parent"
-	| "a call refused by a serialization failure"
+	| "a call that waited for the other's borrow"
 	| "a call refused by the containment"
 
 /** What a race reaches by its calls alone: a gain of the source beside a loss of its target at one key. */
@@ -98,13 +110,10 @@ export const raceFeatures = (race: AdoptionRace): ReadonlyArray<AdoptionFeature>
 		? ["an adoption beside a drop of its Parent"]
 		: []
 
-/** What a run the serial reference explained reached: a call refused by 40001, or by the containment, an integrity violation of class 23. */
+/** What a run the serial reference explained reached: a step that waited on the other call's lock, or a call refused by the containment, an integrity violation of class 23. */
 const runFeatures = <A>(explained: Explained<A>): ReadonlyArray<AdoptionFeature> => [
-	...(Arr.some(
-		[...explained.ends.values()],
-		(end) => end.kind === "aborted" && end.code === "40001"
-	)
-		? (["a call refused by a serialization failure"] as const)
+	...(explained.run.waits.length > 0
+		? (["a call that waited for the other's borrow"] as const)
 		: []),
 	...(Arr.some(
 		[...explained.ends.values()],
@@ -128,9 +137,9 @@ const sentOf = (
 
 /**
  * Runs `race` over `s` through the one concurrency driver and its serial reference (schedules/serial.ts runSerialRace),
- * each call a direct transaction of a session of its own, logged in as its role's world, begun at the level generate
- * certifies the role at (race.ts writeBegin), its statements as its served write's one flight sends them (race.ts
- * callStatements), then committed; every interleaving of the two from Parents 1 and 2 stored, judged by the calls run
+ * each call a direct transaction of a session of its own, logged in as its role's world, begun READ COMMITTED as its
+ * served write is (race.ts writeBegin), its statements as its served write's one flight sends them (race.ts
+ * callStatements), then SET CONSTRAINTS ALL IMMEDIATE where the race judges before COMMIT, then committed; every interleaving of the two from Parents 1 and 2 stored, judged by the calls run
  * alone in an order that respects real time, which must show each call's every answer and leave Parent's and Child's
  * rows as the run did. `note` sees what each explained run reached.
  */
@@ -161,7 +170,12 @@ export const runAdoption = (
 						kind: "direct",
 						session,
 						begin: writeBegin(s),
-						statements: Arr.map(statements, (sql) => ({ sql, footprint: everyRelation })),
+						statements: Arr.map(
+							race.judged === "at COMMIT"
+								? statements
+								: Arr.append(statements, "SET CONSTRAINTS ALL IMMEDIATE"),
+							(sql) => ({ sql, footprint: everyRelation })
+						),
 						end: "commit"
 					}
 					return txn
@@ -175,7 +189,7 @@ export const runAdoption = (
 				env,
 				{ direct: actors, grizzle: {} },
 				{
-					name: `adoption: ${race.calls[0].member} ${race.calls[0].parent} beside ${race.calls[1].member} ${race.calls[1].parent}`,
+					name: `adoption: ${race.calls[0].member} ${race.calls[0].parent} beside ${race.calls[1].member} ${race.calls[1].parent}, judged ${race.judged}`,
 					txns,
 					reset: Effect.provideService(
 						replaceMigrated(s.installed, {
