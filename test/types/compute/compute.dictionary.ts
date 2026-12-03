@@ -8,8 +8,8 @@ import { computeKeptItems } from "#test/support/agreement/compute.ts"
  * once disagreed on, a digest, a byte guard, a match's overlap, a branch reading its subject outside its parameter, a
  * guard's bounds of more digits than the term they are compared with holds, a constant as a match's pattern, refused by
  * both, alone and beside a branch's own fault, a fractional otherwise beside a least scale, whose integrality the engine
- * decides, a CASE and a LEAST or GREATEST of an exact value beside a plain value of its family, each order, and a read
- * of Time.wall.
+ * decides, a CASE and a LEAST or GREATEST of an exact value beside a plain value of its family, each order, the facts a
+ * cast, Num.numeric and Type.base carry of a constant, and a read of Time.wall.
  * A box of the source's own cases, each checked on every run.
  */
 export const computeKept = finite(word(dictionary(computeKeptItems)))

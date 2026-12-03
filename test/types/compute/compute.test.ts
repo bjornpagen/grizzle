@@ -78,6 +78,14 @@ export const compute = agreement(
 				reason:
 					"GATE-GREEN's replay at main, shrunk: Text.matches(Type.literal(Cell.fields.text, 0), Type.literal(Cell.fields.text, \"2.50\")), two faults in one case, a subject constant its field refuses and a constant pattern, where the engine stops at the subject's constant it builds first and the types name the pattern by its Refusal: a case carries one fault (patternBeside), the pattern kept as the field it was drawn over, Text.matches(Type.literal(Cell.fields.text, 0), cell.text)",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.3.0.0.3.1.1.5.7.4.1.2.0.0.0"
+				),
+				reason:
+					"rotating stream at TEST_SEED=202 (seed 0x5ef908d9), case 2372, shrunk: Num.minScale(Num.numeric(Type.literal(Cell.fields.dec, 0n))), Num.numeric of a constant whose value is finite, which the engine's numeric keeps as every fact of a conversion that moves no value, where the types kept only the facts the constant's type states, none finite for a numeric(10, 2), and refused the least scale the engine admits: Num.numeric carries its operand's facts, a constant's value's among them (Carried)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -130,6 +138,14 @@ export const compute = agreement(
 				original: '\t? Term<PlainHost["text"], PA, OA, "text", V, FA, Unbranded<L>>\n',
 				replacement: '\t? Term<X, PA, OA, "text", V, FA, L>\n',
 				why: "A match against a Pattern passes its branch the subject as it is, Body where the subject is a Body, as the engine never does: the engine refines it to text of no domain, so the types admit a concatenation of it beside a Body parameter, which the engine refuses; the kept when over cell.body fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/compute.ts",
+				original:
+					"\treadonly [Fact in K as HasFact<S, V, FX, LX, Fact> extends true ? Fact : never]: true\n",
+				replacement:
+					"\treadonly [Fact in K as HasFact<S, V, FX, unknown, Fact> extends true ? Fact : never]: true\n",
+				why: "A negation, a cast, Num.numeric and Type.base carry none of a constant's value's facts, only those its type and its stated facts prove: Num.numeric of a cell.dec constant is not finite, so the types refuse the kept Num.minScale(Num.numeric(Type.literal(Cell.fields.dec, 0n))), which the engine admits, and the property fails."
 			}
 		]
 	},
@@ -140,8 +156,9 @@ export const compute = agreement(
  * Over the kept cases, the types admit exactly what the engine compiles, name its refusal, and infer its types: a
  * digest and a byte guard in each of their situations, a translate over a map typed string, a match whose overlap the
  * engine decides, a branch reading its subject outside its parameter, a fractional otherwise beside an int4 branch, a
- * constant pattern beside a branch's own fault, refused for the pattern first, a read of Time.wall, and the closed
- * reads, the translate, the arithmetic and the pattern the types and the engine once disagreed on.
+ * constant pattern beside a branch's own fault, refused for the pattern first, a read of Time.wall, the facts a cast,
+ * Num.numeric and Type.base carry of a constant, and the closed reads, the translate, the arithmetic and the pattern
+ * the types and the engine once disagreed on.
  */
 export const computeKeptCases = boxAgreement(computeKept, {
 	box: "every kept scalar case",
@@ -192,6 +209,25 @@ export const computeKeptCases = boxAgreement(computeKept, {
 			replacement:
 				'\t...Rec.filter(computeApi, (exported) => typeof exported === "object" && exported !== computeApi.Time),\n',
 			why: "The agreement's catalogue lacks a namespace the public compute module exports, Time, as its hand-written list did: the kept read of Time.wall, which the types admit, is expected refused, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: '\t\t\t\t[S] extends [FloatSql] ? Exclude<keyof Facts, "nonzero"> : keyof Facts\n',
+			replacement: '\t\t\t\tExclude<keyof Facts, "nonzero">\n',
+			why: "Num.numeric drops its operand's nonzero fact whatever its type, as a rounding loses it, where the engine converts any but a float with no value moved: the types refuse the kept division by Num.numeric of a nonzero cell.dec constant, which the engine admits, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: "\t? [S] extends [F]\n\t\t? keyof Facts\n\t\t: never\n",
+			replacement: "\t? never\n",
+			why: "A cast into a float keeps none of its operand's facts even from that float itself, which the engine casts as nothing, no value moved: the kept cast into an int4 of a float constant cast into its own float is not proved finite, which the types refuse and the engine admits, and the agreement's program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: '\t\t\t? Exclude<keyof Facts, "nonzero">\n\t\t\t: never\n',
+			replacement:
+				'\t\t\t? Exclude<keyof Facts, "nonzero">\n\t\t\t: Exclude<keyof Facts, "nonzero">\n',
+			why: "A text's parse carries its operand's facts but nonzero, as a numeric's rounding does, finite among them, which the types hold of every text by its type, where the engine's parse has its target's facts alone: the types admit the kept least scale of a text constant parsed into numeric(10, 2), which the engine refuses as not proved finite, and the agreement's program fails."
 		}
 	]
 })

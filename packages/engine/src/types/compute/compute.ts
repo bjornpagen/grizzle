@@ -186,20 +186,43 @@ type MayBeNonFinite<S extends SqlTag, V> =
 	FiniteByType<S, V> extends true ? { readonly sql: never } : unknown
 
 /**
- * The facts a cast keeps of its operand's, of host type V, as compilation keeps them (typing.ts keptFacts): none into a
- * float; every one from an integer, money or an exact value, finite among them by the operand's type; and the others
- * but nonzero from numeric or a float, whose rounding at a typmod no SQL type tells apart may reach zero, finite among
- * them from numeric(p, 0), by its type (FiniteByType).
+ * Whether an operand of SQL type S, host type V, facts FX and, a constant, value type LX has the fact K, as
+ * compilation's facts of a term hold it (typing.ts factsOfType, literalNode): finite by its type or proved so
+ * (IsFinite), and any other fact proved by its facts or a constant's value (Holds).
  */
-type CastFacts<S extends SqlTag, F extends SqlTag, V, FX extends Facts> = [F] extends [
-	"float4" | "float8"
+type HasFact<S extends SqlTag, V, FX extends Facts, LX, K extends keyof Facts> = [K] extends [
+	"finite"
 ]
-	? Facts
+	? IsFinite<S, V, FX, LX>
+	: Holds<FX, LX, K>
+
+/**
+ * The facts a unary operation carries of its operand, of SQL type S, host type V, facts FX and, a constant, value type
+ * LX: each fact of K, the ones the operation preserves, that the operand has (HasFact), a constant's value's among
+ * them, as compilation's facts of a term hold its type's and a constant's value's and an operation keeps those it
+ * preserves (typing.ts negationFacts, keptFacts, restate). A negation, a cast, Num.numeric and Type.base each state
+ * their K, and carry their operand's facts by this rule alone.
+ */
+type Carried<S extends SqlTag, V, FX extends Facts, LX, K extends keyof Facts> = Facts & {
+	readonly [Fact in K as HasFact<S, V, FX, LX, Fact> extends true ? Fact : never]: true
+}
+
+/**
+ * The facts a cast from SQL type S into F preserves (Carried), as compilation keeps them (typing.ts castTo,
+ * keptFacts): into a float none, but from that float itself, whose cast moves no value; every one from an integer,
+ * money or an exact value, which moves none; all but nonzero from numeric or a float, whose rounding at a typmod no SQL
+ * type tells apart may reach zero; and none from any other type, a text's parse among them, whose result has its
+ * target's facts alone.
+ */
+type CastKept<S extends SqlTag, F extends SqlTag> = [F] extends [FloatSql]
+	? [S] extends [F]
+		? keyof Facts
+		: never
 	: [S] extends ["int2" | "int4" | "int8" | "exact integer" | "money" | "exact money"]
-		? FX & { readonly finite: true }
-		: Omit<FX, "nonzero"> &
-				Facts &
-				(FiniteByType<S, V> extends true ? { readonly finite: true } : unknown)
+		? keyof Facts
+		: [S] extends [InexactSql]
+			? Exclude<keyof Facts, "nonzero">
+			: never
 
 /** Whether a power's base, of facts FA and value type LA, and exponent B meet its precondition (see power). */
 type PowerBase<FA extends Facts, LA, B> =
@@ -216,15 +239,6 @@ type PowerBase<FA extends Facts, LA, B> =
 type Binary<A, B, X, S extends SqlTag, F extends SqlTag, L = X> = Every<
 	[TakesFirst<A, F>, Takes<B, Operand<X, S, L>>]
 >
-
-/**
- * The facts a negation keeps of its operand's, of facts FA and, a constant, of value type LA (Holds), as compilation
- * keeps them (typing.ts negationFacts): finite and nonzero, each where the operand has it; never nonnegative, since -x is
- * not, and no fact states a value at or below zero.
- */
-type NegatedFacts<FA extends Facts, LA> = Facts &
-	(Holds<FA, LA, "finite"> extends true ? { readonly finite: true } : unknown) &
-	(Holds<FA, LA, "nonzero"> extends true ? { readonly nonzero: true } : unknown)
 
 /** Whether a cast takes its operand A, of type (X, S), into the target's domain D and SQL type F. */
 type Casts<A, X, S extends SqlTag, D, F extends SqlTag> = Every<
@@ -476,12 +490,22 @@ export interface TypeApi {
 		Every<[Takes<V, ValueLiteralOf<H>>, Not<Refutes<F, V>>]>,
 		Term<D, unknown, ConstantOrigin, S, H, F> & Literal<V>
 	>
-	/** Drops a domain to its base explicitly: the plain value of its SQL type, with every fact it states. */
-	base<A extends TermBase | FirstValue, X, PA, OA, S extends PlainSql, FX extends Facts>(
-		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX>
+	/**
+	 * Drops a domain to its base explicitly: the plain value of its SQL type, with every fact its operand has, a
+	 * constant's value's among them (Carried).
+	 */
+	base<A extends TermBase | FirstValue, X, PA, OA, S extends PlainSql, FX extends Facts, LX>(
+		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX> & Literal<LX>
 	): Admitted<
 		TakesFirst<A, PlainSql>,
-		Term<PlainHost[S], PA, ComputedOrigin<OA>, S, PlainHost[S], FX>
+		Term<
+			PlainHost[S],
+			PA,
+			ComputedOrigin<OA>,
+			S,
+			PlainHost[S],
+			Carried<S, ValueOfTerm<A>, FX, LX, keyof Facts>
+		>
 	>
 	/**
 	 * Re-enters a domain, or converts, through a cast PostgreSQL checks; a violation is a typed execution failure.
@@ -524,7 +548,7 @@ export interface TypeApi {
 		...key: MintKey<T>
 	): Admitted<
 		Casts<A, X, S, D, F>,
-		Term<D, PA, ComputedOrigin<OA>, F, H, CastFacts<S, F, ValueOfTerm<A>, FX>>
+		Term<D, PA, ComputedOrigin<OA>, F, H, Carried<S, ValueOfTerm<A>, FX, LX, CastKept<S, F>>>
 	>
 }
 
@@ -537,10 +561,12 @@ export interface NumApi {
 	 * a numeric or a float. Its result is a computed numeric, the type no field has, whose bound the value's gives
 	 * (ir/scalar.ts NumericBound): a numeric(p, s) its typmod dropped, every other value exactly but a float, which
 	 * float4_numeric and float8_numeric write with FLT_DIG or DBL_DIG significant digits, NaN and the infinities kept.
-	 * It keeps the value's facts as a cast does.
+	 * It carries the value's facts, a constant's value's among them (Carried), as compilation keeps them (typing.ts
+	 * numeric): every one of a conversion that moves no value, and a float's but nonzero, a rounding's, as a cast keeps
+	 * them (keptFacts).
 	 */
-	numeric<A extends TermBase | FirstValue, X, PA, OA, S extends NumericSql, FX extends Facts>(
-		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX>
+	numeric<A extends TermBase | FirstValue, X, PA, OA, S extends NumericSql, FX extends Facts, LX>(
+		x: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FX> & Literal<LX>
 	): Admitted<
 		TakesFirst<A, NumericSql>,
 		Term<
@@ -549,7 +575,13 @@ export interface NumApi {
 			UnhostedOrigin<OA>,
 			"numeric",
 			Numeric,
-			CastFacts<S, "numeric", ValueOfTerm<A>, FX>
+			Carried<
+				S,
+				ValueOfTerm<A>,
+				FX,
+				LX,
+				[S] extends [FloatSql] ? Exclude<keyof Facts, "nonzero"> : keyof Facts
+			>
 		>
 	>
 
@@ -612,8 +644,8 @@ export interface NumApi {
 		Term<PlainHost[RemainderSql[S]], PA & P<B>, ComputedOrigin<OA | O<B>>, RemainderSql[S]>
 	>
 	/**
-	 * The negation keeps its operand's finite and nonzero facts, a constant's value's among them, and never its
-	 * nonnegative one (NegatedFacts).
+	 * The negation carries its operand's facts, a constant's value's among them, but nonnegative, since -x is not and no
+	 * fact states a value at or below zero (Carried), as compilation keeps them (typing.ts negationFacts).
 	 */
 	neg<A extends TermBase | FirstValue, X, PA, OA, S extends SignedSql, FA extends Facts, LA>(
 		a: A & FirstTerm<A> & InputTerm<X, PA, OA, S> & Proving<FA> & Literal<LA>
@@ -625,7 +657,7 @@ export interface NumApi {
 			ComputedOrigin<OA>,
 			ArithmeticSql[S],
 			PlainHost[ArithmeticSql[S]],
-			NegatedFacts<FA, LA>
+			Carried<S, ValueOfTerm<A>, FA, LA, Exclude<keyof Facts, "nonnegative">>
 		>
 	>
 	quot<A extends TermBase | FirstValue, X, PA, OA, const B>(

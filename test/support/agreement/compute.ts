@@ -5046,6 +5046,62 @@ const integralKept: Arr.NonEmptyReadonlyArray<Extract<CaseSpec, { readonly kind:
 	}
 ]
 
+/** A float constant, Type.literal(Cell.fields.dbl, 2), finite, nonzero and nonnegative by its value. */
+const doubleTwo: Operand = { kind: "typed", field: "dbl", lit: { text: "2", value: 2 } }
+
+/**
+ * The facts a cast, Num.numeric and Type.base carry of a constant, its value's among them, as the engine keeps them,
+ * where the types once dropped the value's facts or held a parse finite (types/compute/compute.ts Carried, CastKept):
+ * Num.minScale over a float constant cast into cell.dec's numeric(10, 2) and over Type.base of a Rate constant, each
+ * finite by the constant's value; Num.div by Num.numeric of a cell.dec constant, nonzero by its value, which a
+ * conversion moving no value keeps; a float constant cast into its own float and then into an int4, finite by the value
+ * a cast into its own type leaves where it was; and Num.minScale over a text constant parsed into numeric(10, 2), whose
+ * result has its target's facts alone, none of them finite, so both sides refuse it. A drawn cast is never another
+ * call's operand, so the drawn search meets only Num.numeric's; the box reaches each by construction. Every run holds
+ * them.
+ */
+const carriedKept: Arr.NonEmptyReadonlyArray<Drawn> = [
+	aimAt(termCase(appliedTo("minScale", termAt(castTerm(doubleTwo, "dec")))), "minScale", "cast"),
+	aimAt(
+		termCase(
+			appliedTo(
+				"minScale",
+				termAt(appliedTo("base", { kind: "typed", field: "rate", lit: { text: "0n", value: 0n } }))
+			)
+		),
+		"minScale",
+		"base"
+	),
+	aimAt(
+		termCase(
+			appliedTo(
+				"div",
+				{ kind: "field", field: "dec" },
+				termAt(
+					appliedTo("numeric", {
+						kind: "typed",
+						field: "dec",
+						lit: { text: '"2.50"', value: "2.50" }
+					})
+				)
+			)
+		),
+		"div",
+		"numeric"
+	),
+	aimAt(termCase(castTerm(termAt(castTerm(doubleTwo, "dbl")), "int")), "cast"),
+	aimAt(
+		termCase(
+			appliedTo(
+				"minScale",
+				termAt(castTerm({ kind: "typed", field: "text", lit: { text: '"5"', value: "5" } }, "dec"))
+			)
+		),
+		"minScale",
+		"cast"
+	)
+]
+
 /**
  * The CASE and the LEAST or GREATEST of an exact value beside a plain value of its family, each order: a sum's exact
  * money, Num.add(cell.money, cell.money), beside cell.money, which share no type, so both sides refuse each by
@@ -5182,6 +5238,7 @@ export const computeKeptItems = Arr.map(
 				spec,
 				reached: new Set<ComputeFeature>(["when", "isFinite", "minScale"])
 			})),
+			...carriedKept,
 			...Arr.map(familyKept, (spec): Drawn => ({
 				spec,
 				reached: new Set<ComputeFeature>(
