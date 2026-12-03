@@ -18,7 +18,7 @@ import {
 	groupFieldsOf,
 	keyOfRelation,
 	relationName,
-	rootFieldsOf
+	treeRootOf
 } from "#test/support/families/fill.ts"
 import { judgedInto } from "#test/support/laws/model.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -133,9 +133,9 @@ const keysOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<ReadonlyA
 				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 			case "tree":
-				add(family.member, [...rootFieldsOf(f), law, `i${f}`])
-				add(family.member, [...rootFieldsOf(f), law, law])
-				add(family.member, [...rootFieldsOf(f), law, `i${f}`, law, "end", ...after])
+				add(family.member, [...treeRootOf(f), law, `i${f}`])
+				add(family.member, [...treeRootOf(f), law, law])
+				add(family.member, [...treeRootOf(f), law, `i${f}`, law, "end", ...after])
 				Arr.forEach(holding, (target) => add(family.owner, target))
 				break
 		}
@@ -176,7 +176,7 @@ const referencesOracle = (spec: FillSpec): ReadonlyMap<string, ReadonlyArray<str
 				add(family.owner, family.member, [...group, law, law, ...after])
 				break
 			case "tree": {
-				const end = [...rootFieldsOf(f), law, `i${f}`, law, "end", ...after]
+				const end = [...treeRootOf(f), law, `i${f}`, law, "end", ...after]
 				Arr.forEach(holding, (target) => add(family.member, family.member, target))
 				add(family.member, family.member, end)
 				add(family.member, family.member, end)

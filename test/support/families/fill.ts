@@ -208,7 +208,7 @@ const rootName = (f: number): string => `d${f}`
 const rootPathName = (f: number): string => `d${f}p`
 
 /** Tree `f`'s root fields, in key order. */
-export const rootFieldsOf = (f: number): Arr.NonEmptyReadonlyArray<string> => [
+const rootFieldsOf = (f: number): Arr.NonEmptyReadonlyArray<string> => [
 	rootName(f),
 	rootPathName(f)
 ]
