@@ -14,12 +14,19 @@
  * with or without a second rule over Extra's rows, ItemMode negated there or not; and one or two laws over Read: a key
  * over some of its columns, a check that its fold is at most a bound, Expect's rows contained in it at the group
  * columns or at the fold too, and its groups contained in Allowed. A mutable shape's stored relations are all mutable,
- * each inside the unit its key leads with, and its writes insert, put and delete; an immutable shape's insert alone. A
+ * each inside the unit its key leads with, and its writes insert, put and delete; an immutable shape's are closed, in
+ * the units their keys lead with or in none, and its writes insert alone. A served write is refused when its
+ * installation is certified (core/errors.ts BorrowRefused) only where every fault is a law's whose occurrence is apart
+ * from the written row, in no declared unit or in one whose field the witness joins to none of the row's: a write skew
+ * no borrow orders (analysis/isolation/borrows.ts lawFaults), which the model does not restate beyond that. A shape
+ * whose laws read relations in no declared unit is so refused, and where the units its keys lead with would hold its
+ * laws, one fault names them, Attempt joined to another attempt of its group at each unit field; a declared shape may
+ * be, a law over Read under Cap at the child, its body joining Topic, read at Cap's writes and at Topic's. A
  * shape whose rule every relation it reads could keep unit-local is mutable, its relations open in the child's unit,
  * so its rule is judged whole over the children its writes touch (analysis/theory/unit.ts wholeRule), puts and deletes
  * among them; every other shape's rule is judged by its probes. A probed law over an aggregate read at a binding that
  * leaves a unit its body matches free is refused when its schema compiles, naming the remedy (analysis/theory/query.ts
- * refuseAggregatesAcrossUnits): a mutable shape grouped without the child, or joining Topic without the item, group
+ * refuseAggregatesAcrossUnits): a shape in units grouped without the child, or joining Topic without the item, group
  * within a unit; one grouped within its units under a key whose terms omit the child, or the item where it joins Topic,
  * bind the unit's fields in the law. Its probe would fold again every row of every group at its binding across the
  * units at each write.
@@ -60,6 +67,8 @@ import {
 	type LocalityFeature,
 	localityGen,
 	refusedAcrossUnits,
+	refusedUnheld,
+	refusedWriteSkew,
 	runHistory,
 	runLocality
 } from "#test/pg/laws/rule-aggregate.fixtures.ts"
@@ -88,7 +97,9 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 			"a write of Topic alone refused",
 			"a write of Cap alone refused",
 			"a write of Extra alone refused",
-			"a write of Attempt alone refused through the aggregate's negation"
+			"a write of Attempt alone refused through the aggregate's negation",
+			refusedUnheld,
+			refusedWriteSkew
 		] satisfies ReadonlyArray<Reached<Feature>>,
 		check:
 			({ substrate }, c: Case<Feature>) =>
@@ -100,7 +111,7 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				),
 		oracle: {
 			kind: "specification",
-			name: "every aggregate recomputed over the whole state and each law restated over the derived relation's facts: a write is accepted exactly when the state it leaves keeps every law, and refused naming only laws it breaks"
+			name: "every aggregate recomputed over the whole state and each law restated over the derived relation's facts: a write is accepted exactly when the state it leaves keeps every law, and refused naming only laws it breaks; an installation refused at certification only where each fault names an occurrence apart from the written row's units, a write skew no borrow orders"
 		},
 		show: Formatter.format,
 		kept: [
@@ -122,11 +133,35 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 			},
 			{
 				token: ReplayToken(
-					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:3fff.2:0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:3"
+				),
+				reason:
+					"a count of Attempt joined to Topic at the item, grouped by (child, item), read directly, mutable, each relation in the unit its key leads with, under a containment of Expect's counts into it: with every installed shape in units, only one that reads Topic or ItemMode is left to the probes, and no drawn case of those withdrew a group's fact a law holds, so query.ts's grouped touches of lost facts and of withdrawn body facts went unwitnessed (both kills survived); this one installs, its rule judged by its probes, and its delete of an attempt and its third attempt each withdraw the group's fact Expect holds, refused",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:3fff.2:0.0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
 					"a count of Attempt's rows whose item is not adaptive grouped by the child, read directly, closed, under a key at the child, its groups, the key the aggregate proves (floor stream 0x17e1fa47, case 2): the key was a law whose triggers read the aggregate, and the installation refused BorrowRefused for the change member's write, a borrow for a law no state breaks; since ISO-LAWS a key holding the key its definition proves is no law, live or stored, so it installs and its insert commits",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:0.0.1.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the same count grouped by the child, closed, in no declared unit, under a check that each child's count is at most 1: a law the aggregate's definition proves nothing of, so another call's attempt of the written attempt's group breaks it unseen and no borrow holds that occurrence, and the installation refuses BorrowRefused for the change member's write, one of its faults Attempt joined to another attempt of its group at the child, the unit its key leads with",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:7fff.b:1.1.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a count grouped by (child, item) over Attempt joined to Topic at the item, matched under Cap at the child, beside Extra's rule, mutable, each relation in the unit its key leads with, under a key at (child, item) (floor stream 0x17e1fa47, case 11, shrunk): a Cap write reads Topic, in the item's unit, and a Topic write reads Cap, in the child's, each at no field of the written row, a write skew no borrow orders, so the installation refuses BorrowRefused for the change member's write, every fault apart from the written row",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -174,6 +209,24 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				original: "\t\t\t\tbothWays,\n",
 				replacement: '\t\t\t\t["added"],\n',
 				why: "A group is touched only by the facts of its body a write may add, never by those it withdraws, so a delete or a put that takes an attempt out of its group leaves the group's fold unjudged: a delete that raises a group's least score past the check's bound, or lowers a count Expect holds, commits."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\t\t\t\t\t\t!held(i)\n",
+				replacement: "\t\t\t\t\t\t\t\t\tfalse\n",
+				why: "Every occurrence of a law's witness is taken as held by some borrow, so no law faults: a shape whose laws read relations in no declared unit has its served write certified where it is refused BorrowRefused, the kept check over a count grouped by the child first."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\t\t\t\t\t\t\t!held(i)\n",
+				replacement: "\t\t\t\t\t\t\t\t\ttrue\n",
+				why: "Every occurrence of a law's witness another call can write is taken as unheld, the borrows that hold it ignored: a declared shape's served write is refused naming an occurrence its unit holds, edullm's minimal trigger's Attempt write naming another attempt of its child, joined at the child."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: `\t\t\t\t\t\t\t\t\t\tjoined.set(\`\${j.field}\\u0000\${j.occurrence}\`, j)\n`,
+				replacement: "",
+				why: "A law's fault joins the written row to no field of the occurrence it leaves unheld, so a refusal names no unit that would hold it: the kept check over a count grouped by the child is refused with no fault of Attempt joined to another attempt at the child."
 			}
 		]
 	})

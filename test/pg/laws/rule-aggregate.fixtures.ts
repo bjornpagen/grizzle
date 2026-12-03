@@ -1,11 +1,12 @@
 /** What the properties of rule-aggregate.test.ts read: the shapes' box and schemas, the model, the spaces and each case's run. */
 
-import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
+import { assert, assertVariant, defined, failureOf } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int, subset } from "@bjornpagen/testing/gen"
 import { assertThat, fieldsAre } from "@bjornpagen/testing/matcher"
 import type { Case } from "@bjornpagen/testing/property"
 import { Array as Arr, Data, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import type { UnitRemedy } from "#compiler/core/causes.ts"
+import type { BorrowFault } from "#compiler/core/certificate.ts"
 import { natural, bool, int4, numeric } from "#compiler/public/fields.ts"
 import type { AnyDerived, AnySchema, Relation, Statement } from "#compiler/public/schema.ts"
 import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
@@ -36,7 +37,7 @@ import {
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { argumentsOf } from "#test/support/list.ts"
-import { opened } from "#test/support/open.ts"
+import { leadingUnits, opened } from "#test/support/open.ts"
 import { refusedLaws } from "#test/support/refused.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
@@ -95,8 +96,10 @@ type LawSpec =
 /**
  * One drawn schema: the aggregate's group columns (canonical order), its fold, whether its body joins Topic, where
  * ItemMode is negated, how Read reads it, whether the aggregate is a query Read imports or a derived relation a level
- * below, whether Read keeps the fold in its heading, Read's second rule, whether its stored relations are mutable, and
- * the laws. A mutable shape's writes insert, put and delete; an immutable one's insert alone.
+ * below, whether Read keeps the fold in its heading, Read's second rule, whether its stored relations are mutable and
+ * whether they sit in units, and the laws. A mutable shape's writes insert, put and delete, its relations open, each in
+ * the unit its key leads with; an immutable one's insert alone, its relations closed, each in the unit its key leads
+ * with (support/open.ts leadingUnits) or in none (`units`).
  */
 interface Shape {
 	readonly groups: Arr.NonEmptyReadonlyArray<GroupColumn>
@@ -108,6 +111,7 @@ interface Shape {
 	readonly keepsFold: boolean
 	readonly union: Union
 	readonly mutable: boolean
+	readonly units: boolean
 	readonly laws: Arr.NonEmptyReadonlyArray<LawSpec>
 }
 
@@ -315,7 +319,8 @@ interface Built {
 
 /**
  * A shape's schema under `name`: its stored relations at the root, every one open where drawn (support/open.ts
- * opened); the aggregate over
+ * opened), else each in the unit its key leads with where it sits in units (support/open.ts leadingUnits); the
+ * aggregate over
  * them, Attempt's facts (joined to Topic's at the item, the adaptive items' negated where drawn) grouped by the group
  * columns with the fold; Read reading it as drawn, beside Extra's rule; and the laws over Read on Read's level.
  */
@@ -326,7 +331,9 @@ const builtOf = (shape: Shape, name: string): Built => {
 	const Attempt = relation("Attempt")
 	const baseStatements: ReadonlyArray<Statement> = shape.mutable
 		? opened([...relations.values()])
-		: []
+		: shape.units
+			? leadingUnits([...relations.values()])
+			: []
 	const Base = schemaBuilder(name, [...relations.values()], baseStatements, [])
 	/** The aggregate's one rule over `over`. */
 	const folding = (r: RuleValue): FinishedValue => {
@@ -737,7 +744,7 @@ const scores = [0, 1, 2, 3] as const
  * Whether nothing a shape reads keeps its rule off the whole judge: every relation immutable and led by the child, and
  * the groups held by it.
  */
-const maybeWhole = (shape: Omit<Shape, "mutable">): boolean =>
+const maybeWhole = (shape: Omit<Shape, "mutable" | "units">): boolean =>
 	!shape.join &&
 	shape.negation === "none" &&
 	shape.union !== "negated" &&
@@ -745,8 +752,12 @@ const maybeWhole = (shape: Omit<Shape, "mutable">): boolean =>
 
 /**
  * What a case aimed at a situation draws its shape with (shapeGen): ItemMode negated somewhere, a topic among the
- * groups, Read under Cap, a second rule over Extra, a fold of the scores held by a law, or a containment into the fold;
- * `free` for a plain draw.
+ * groups, Read under Cap, a second rule over Extra, a fold of the scores held by a law, a containment into the fold, or
+ * Read the groups the aggregate holds no fact of, contained in Allowed, its body joining no Topic and negating no
+ * ItemMode, so every relation it reads sits in the child's unit, which holds every law's occurrence at the written
+ * row's child, and its served write installs, where one reading Topic or ItemMode, in the item's unit, installs only
+ * where the borrows order a write of them against the children's, which the model does not restate (`apart`); `free`
+ * for a plain draw.
  */
 type ShapeAim = "free" | "negated" | "topic" | "under" | "extra" | "scored" | "intoFact" | "absent"
 
@@ -755,15 +766,17 @@ type ShapeAim = "free" | "negated" | "topic" | "under" | "extra" | "scored" | "i
  * reading and second rule, the negation's place, and one or two laws of distinct kinds, `aim` forcing what an aimed
  * case needs. A shape whose rule could be unit-local is mutable, its relations open in the child's unit, so its writes
  * put and delete beside their inserts and its rule is judged whole over the children they touch (analysis/theory/
- * unit.ts wholeRule); every other shape's rule is judged by its probes, which is what the search is of. A locality
- * shape keys Read by group columns alone and bounds its fold above any group it stores, so every group it stores keeps
- * every law.
+ * unit.ts wholeRule); every other shape's rule is judged by its probes, which is what the search is of. A mutable
+ * shape's relations sit in units; an immutable one's, in a history, in units or in none, drawn after the rest, so a
+ * mutable shape's draws are as they were, and a locality shape's in none, its case installing no served write whose
+ * borrows a unit would certify (runLocality). A locality shape keys Read by group columns alone and bounds its fold
+ * above any group it stores, so every group it stores keeps every law.
  */
 const shapeGen =
 	(options: { readonly locality: boolean; readonly aim: ShapeAim }): Gen<Shape> =>
 	(s) => {
 		const aim = options.aim
-		const join = aim === "topic" || (aim !== "negated" && s.draw(boolean))
+		const join = aim === "topic" || (aim !== "negated" && aim !== "absent" && s.draw(boolean))
 		const pool: ReadonlyArray<GroupColumn> = join ? groupColumns : ["child", "item", "n"]
 		const drawn = s.draw(subset(pool, { min: 1, max: 3 }))
 		const wanted: ReadonlyArray<GroupColumn> =
@@ -788,7 +801,9 @@ const shapeGen =
 		const drawnNegation =
 			aim === "negated"
 				? s.draw(element(["body", "reader"] as const))
-				: s.draw(element(["none", "body", "reader"] as const))
+				: aim === "absent"
+					? "none"
+					: s.draw(element(["none", "body", "reader"] as const))
 		const negation: Negation =
 			drawnNegation === "reader" && (direct || !hasItem) ? "body" : drawnNegation
 		const drawnUnion =
@@ -845,8 +860,9 @@ const shapeGen =
 			keepsFold,
 			union,
 			laws: [lawGen(l ?? "key"), ...Arr.map(ls, lawGen)]
-		} satisfies Omit<Shape, "mutable">
-		return { ...partial, mutable: maybeWhole(partial) || s.draw(boolean) }
+		} satisfies Omit<Shape, "mutable" | "units">
+		const mutable = maybeWhole(partial) || s.draw(boolean)
+		return { ...partial, mutable, units: mutable || (!options.locality && s.draw(boolean)) }
 	}
 
 /** A row of `stored` with each value drawn: an integer from its column's range, a flag, a fold's value from 0 to 4. */
@@ -1108,7 +1124,11 @@ export const caseGen: Gen<AggregateCase> = (s) => {
 const aimedCase =
 	(aim: ShapeAim, focus: Focus, opening: (shape: Shape) => Write): Gen<AggregateCase> =>
 	(s) => {
-		const shape = withinUnits({ ...s.draw(shapeGen({ locality: false, aim })), mutable: true })
+		const shape = withinUnits({
+			...s.draw(shapeGen({ locality: false, aim })),
+			mutable: true,
+			units: true
+		})
 		return {
 			shape,
 			writes: s.draw(
@@ -1186,6 +1206,7 @@ const trigger: AggregateCase = {
 		keepsFold: false,
 		union: "none",
 		mutable: true,
+		units: true,
 		laws: [{ kind: "key", terms: ["child", "item"] }]
 	},
 	writes: [
@@ -1222,11 +1243,51 @@ const crossArm: AggregateCase = {
 	]
 }
 
-/** The kept cases, replayed by value (gen.ts recorded): the trigger, and its cross-arm variant. */
-export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [trigger, crossArm]
+/**
+ * A count of Attempt's rows joined to Topic at the item, grouped by (child, item), read directly, mutable, each
+ * relation in the unit its key leads with, under a containment of Expect's (child, item, count) into it: its rule
+ * reads Topic at the item and the rest at the child, unit-local at neither, so its probes judge it (analysis/theory/
+ * unit.ts wholeRule), every write of the children's borrowing Topic's unit at the item it reads, which a write of
+ * Topic borrows exclusively there, and the installation certified. Two attempts of a topic's item counted and
+ * expected; a delete of one, which withdraws an attempt from its group, refused; and a third attempt, which withdraws
+ * the group's fact of two, refused.
+ */
+const probed: AggregateCase = {
+	shape: {
+		groups: ["child", "item"],
+		fold: "count",
+		join: true,
+		negation: "none",
+		reading: "direct",
+		aggregate: "query",
+		keepsFold: true,
+		union: "none",
+		mutable: true,
+		units: true,
+		laws: [{ kind: "into", fact: true }]
+	},
+	writes: [
+		[{ kind: "insert", relation: "Topic", row: [1, 1] }],
+		[
+			{ kind: "insert", relation: "Attempt", row: [1, 1, 1, 1, 0] },
+			{ kind: "insert", relation: "Attempt", row: [1, 1, 2, 1, 0] },
+			{ kind: "insert", relation: "Expect", row: [1, 1, 2] }
+		],
+		[{ kind: "delete", relation: "Attempt", row: [1, 1, 2, 1, 0] }],
+		[{ kind: "insert", relation: "Attempt", row: [1, 1, 3, 1, 0] }]
+	]
+}
+
+/**
+ * The kept cases, replayed by value (gen.ts recorded): the trigger, its cross-arm variant, and a shape its probes
+ * judge, whose writes withdraw a group's fact.
+ */
+export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [trigger, crossArm, probed]
 
 export type Feature =
 	| typeof refusedAcrossUnits
+	| typeof refusedUnheld
+	| typeof refusedWriteSkew
 	| "accepted"
 	| "refused by a key"
 	| "refused by a check"
@@ -1304,12 +1365,12 @@ const unitsOf = (shape: Shape): ReadonlyArray<GroupColumn> =>
 	shape.join ? ["child", "item"] : ["child"]
 
 /**
- * Why a shape's laws read its aggregate across its units, where its relations are open, each in the unit its key leads
- * with (support/open.ts opened): its groups leave a unit field free, Attempt's child first, else Topic's item where the
- * body joins Topic, the remedy to group within the unit; or its groups hold every unit and a key's terms leave one free,
- * the remedy to bind it in the law; none where every law binds every unit the body matches, where the relations are
- * closed, in no declared unit, or where no law reads the aggregate, its one key holding the key Read's definition
- * proves no law (`isLaw`). A law over such an aggregate is refused when its schema compiles
+ * Why a shape's laws read its aggregate across its units, where its relations sit in units, each in the unit its key
+ * leads with (support/open.ts opened, leadingUnits), open or closed: its groups leave a unit field free, Attempt's child
+ * first, else Topic's item where the body joins Topic, the remedy to group within the unit; or its groups hold every
+ * unit and a key's terms leave one free, the remedy to bind it in the law; none where every law binds every unit the
+ * body matches, where the relations sit in no declared unit (`unheldOf`), or where no law reads the aggregate, its one
+ * key holding the key Read's definition proves no law (`isLaw`). A law over such an aggregate is refused when its schema compiles
  * (analysis/theory/query.ts refuseAggregatesAcrossUnits): a probe at its binding would fold again every row of every
  * group there across the units.
  */
@@ -1319,7 +1380,7 @@ interface AcrossUnits {
 }
 
 const acrossUnitsOf = (shape: Shape): Option.Option<AcrossUnits> => {
-	if (!shape.mutable || !Arr.some(shape.laws, (law) => isLaw(shape, law))) {
+	if (!shape.units || !Arr.some(shape.laws, (law) => isLaw(shape, law))) {
 		return Option.none()
 	}
 	const units = unitsOf(shape)
@@ -1364,7 +1425,7 @@ const withinUnits = (shape: Shape): Shape => {
 
 /** What a case notes where its shape's laws read its aggregate across its units (`acrossUnitsOf`). */
 export const refusedAcrossUnits =
-	"refused when its schema compiles: its laws read its groups across its units"
+	"refused when its schema compiles: its laws read its groups across its units" as const
 
 /**
  * `shape`'s schema installed by `install`, its laws judged within its units; or none, its refusal asserted, UnsupportedLawFamily naming the remedy (`acrossUnitsOf`). A shape
@@ -1412,6 +1473,136 @@ const installedWithinUnits = (
 		return Option.none()
 	})
 
+/**
+ * Why a shape's served write is refused when its installation is certified (core/errors.ts BorrowRefused): its
+ * relations sit in no declared unit and some law reads them (`isLaw`), so an occurrence of a law's witness another
+ * call can make true unseen is held by no borrow (analysis/isolation/borrows.ts lawFaults). Where the shape's laws
+ * read its aggregate within the units it would declare (acrossUnitsOf, its relations in units), the refusal's remedy
+ * names those units, at the shape's unit fields (`unitsOf`): a law's fault whose occurrence the law's witness joins to
+ * the written row at each of them, which units at those fields would hold, another attempt of a written attempt's
+ * group where Read reads the aggregate's facts, Expect's or Allowed's row of a group, or Extra's, where Read is the
+ * groups it holds no fact of. The refusal's other faults are the borrows' own (lawFaults' witnesses), which the model
+ * does not restate.
+ */
+interface Unheld {
+	readonly remedy: Option.Option<Arr.NonEmptyReadonlyArray<GroupColumn>>
+}
+
+const unheldOf = (shape: Shape): Option.Option<Unheld> =>
+	shape.units || !Arr.some(shape.laws, (law) => isLaw(shape, law))
+		? Option.none()
+		: Option.some({
+				remedy: Option.isNone(acrossUnitsOf({ ...shape, units: true }))
+					? Option.some(shape.join ? ["child", "item"] : ["child"])
+					: Option.none()
+			})
+
+/** What a case notes where its shape's served write is refused when its installation is certified (`unheldOf`). */
+export const refusedUnheld =
+	"refused when its served write is certified: its laws read relations in no declared unit" as const
+
+/** What a case notes where a declared shape's served write is refused when its installation is certified (`apart`). */
+export const refusedWriteSkew = "a declared shape refused for a cross-unit write skew" as const
+
+/**
+ * The fields of the units an occurrence of `relation` sits in, in a shape that declares units, each unit over its
+ * relations' key's first (leadingUnits): a stored relation's one; a derived relation's (the aggregate, Read, Extra's
+ * rule, by its name or the name the engine gives an inline one), every stored relation's of the shape, any of which
+ * may make its facts.
+ */
+const occurrenceUnits = (shape: Shape, relation: string): Arr.NonEmptyReadonlyArray<string> => {
+	const stored = storedOf(shape)
+	return Option.match(
+		Arr.findFirst(stored, (r) => r.name === relation),
+		{
+			onSome: (r) => [r.fields[0].name],
+			onNone: () => Arr.dedupe(Arr.map(stored, (r) => r.fields[0].name))
+		}
+	)
+}
+
+/**
+ * The one rule a refusal at certification is accepted by (core/errors.ts BorrowRefused), a declared shape's and an
+ * undeclared one's alike: each fault is a law's whose occurrence is apart from the written row, in no unit the shape
+ * declares, or in a unit (`occurrenceUnits`) whose field the law's witness joins to none of the written row's fields.
+ * So another call writes a row the occurrence is made of under a unit the write never borrows, a write skew no borrow
+ * orders, and the borrows are right to refuse it: a law over Read matching the aggregate under Cap at the child, its
+ * body joining Topic at the item, written at Cap or at Topic, reads the other at no field of the written row; and a
+ * key at the item over Read, beside Extra's rule negating ItemMode, written at ItemMode, reads the aggregate's facts at
+ * the item, which attempts of every child make. Which occurrences the borrows hold (analysis/isolation/borrows.ts
+ * lawFaults) the model does not restate, only that each one refused is apart: sound, not complete, as a history's
+ * refusal names only laws the model finds broken, and a derived occurrence's units are all the shape's, whichever of
+ * its relations make its facts.
+ */
+const apart = (shape: Shape, fault: BorrowFault): boolean =>
+	fault.kind === "law" &&
+	(!shape.units ||
+		Arr.some(
+			occurrenceUnits(shape, fault.occurrence),
+			(u) => !Arr.some(fault.joined, (j) => j.occurrence === u)
+		))
+
+/**
+ * `shape`'s schema installed with its served write by `install`, as installedWithinUnits installs it; or a refusal,
+ * asserted: UnsupportedLawFamily where its laws read its aggregate across its units (`acrossUnitsOf`); BorrowRefused
+ * where its relations sit in no declared unit (`unheldOf`), the remedy among its faults where the units it would
+ * declare hold its laws; or BorrowRefused of a declared shape. Either refusal is the change member's, every fault
+ * apart from the written row (`apart`).
+ */
+const certifiedWithinUnits = (
+	shape: Shape,
+	install: (declared: Built) => ReturnType<typeof installMigrated>
+) =>
+	Effect.gen(function* () {
+		const outcome = yield* Effect.result(install(builtOf(shape, declaredName)))
+		const unheld = unheldOf(shape)
+		if (
+			Option.isNone(unheld) &&
+			!(
+				Result.isFailure(outcome) &&
+				outcome.failure._tag === "CompileError" &&
+				outcome.failure.reason._tag === "BorrowRefused"
+			)
+		) {
+			const installed = yield* installedWithinUnits(shape, () => Effect.fromResult(outcome))
+			return Option.match(installed, {
+				onNone: () => Result.fail(refusedAcrossUnits),
+				onSome: (done) => Result.succeed(done)
+			})
+		}
+		const why = `${Formatter.format(shape)}: ${Option.isSome(unheld) ? "its relations in no declared unit, " : ""}its served write refused when its installation is certified`
+		const refusal = yield* failureOf(Effect.fromResult(outcome))
+		assertVariant(refusal, "_tag", "CompileError", why)
+		const { reason } = refusal
+		assertVariant(reason, "_tag", "BorrowRefused", why)
+		const faults = Arr.flatMap(reason.refused, (m) => {
+			assert.equal(m.member.member, "write", why)
+			return m.faults
+		})
+		for (const fault of faults) {
+			assert.ok(
+				apart(shape, fault),
+				`${why}, each fault apart from the written row: ${Formatter.format(fault)}`
+			)
+		}
+		if (Option.isNone(unheld)) {
+			return Result.fail(refusedWriteSkew)
+		}
+		if (Option.isSome(unheld.value.remedy)) {
+			const fields = unheld.value.remedy.value
+			assert.ok(
+				Arr.some(
+					faults,
+					(f) =>
+						f.kind === "law" &&
+						Arr.every(fields, (u) => Arr.some(f.joined, (j) => j.field === u && j.occurrence === u))
+				),
+				`${why}, its remedy units at (${Arr.join(fields, ", ")}), a law's occurrence joined to the written row at each: ${Formatter.format(faults)}`
+			)
+		}
+		return Result.fail(refusedUnheld)
+	})
+
 /** The rows each stored relation of the shape holds, as their columns' texts, by key text: what a direct reader reads back. */
 const storedRows = (shape: Shape, installed: Installed, session: RawSession, built: Built) =>
 	Effect.forEach(storedOf(shape), (stored) =>
@@ -1448,26 +1639,27 @@ const modelRows = (shape: Shape, state: State) =>
 	)
 
 /**
- * One case: a shape whose laws read its groups across its units refused when its schema compiles (`installedWithinUnits`); any
- * other installed
- * through its first migration, then each write applied through grizzle's served write as the full world's login. A write is accepted exactly when the state it leaves keeps every law in the model, the
+ * One case: a shape whose laws read its groups across its units refused when its schema compiles, and one whose laws
+ * read relations in no declared unit refused when its served write is certified (`certifiedWithinUnits`); any other
+ * installed through its first migration, then each write applied through grizzle's served write as the full world's
+ * login. A write is accepted exactly when the state it leaves keeps every law in the model, the
  * stored state then the model's; and refused `invariant-rejected` naming only laws the model finds broken, its witness
  * unreported, the stored state as before. After the history, every stored relation holds the model's rows.
  */
 export const runHistory = (c: AggregateCase, note: Case<Feature>["note"]) =>
 	Effect.gen(function* () {
 		const shape = c.shape
-		const installed = yield* installedWithinUnits(shape, (declared) =>
+		const installed = yield* certifiedWithinUnits(shape, (declared) =>
 			installFullWorld(declared.schema, { write: changeSetOf(shape, declared) }, [], {
 				ambient: ordinarySession,
 				label: "rule_aggregate"
 			})
 		)
-		if (Option.isNone(installed)) {
-			note(refusedAcrossUnits)
+		if (Result.isFailure(installed)) {
+			note(installed.failure)
 			return
 		}
-		const done = installed.value
+		const done = installed.success
 		const built = builtOf(shape, done.schema)
 		const world = fullWorld(built.schema, { write: changeSetOf(shape, built) }, [])
 		const state = yield* withServedDb(done, world.server.roles.app, {}, ({ serve }) =>
@@ -1550,7 +1742,8 @@ export const localityGen: Gen<LocalityCase> = (s) => ({
  * probes picked through their readers), while its body was read as written; and a count grouped by item over the
  * attempts whose item is not adaptive, read by both arms of a plain union, closed, under a key at the item over Read's
  * item and fold, beside 200 groups and then 800: DECIDE4's compute-once case (rule-aggregate.test.ts), whose key at
- * the item alone, Read's whole heading, is no law since 4b248d7e8b.
+ * the item alone, Read's whole heading, is no law since 4b248d7e8b. Both are closed, in no unit, as every closed
+ * locality shape is (shapeGen).
  */
 export const keptLocality: Arr.NonEmptyReadonlyArray<LocalityCase> = [
 	{
@@ -1564,7 +1757,8 @@ export const keptLocality: Arr.NonEmptyReadonlyArray<LocalityCase> = [
 			keepsFold: true,
 			union: "none",
 			laws: [{ kind: "check", bound: 9 }],
-			mutable: false
+			mutable: false,
+			units: false
 		},
 		before: 200,
 		more: 600
@@ -1580,7 +1774,8 @@ export const keptLocality: Arr.NonEmptyReadonlyArray<LocalityCase> = [
 			keepsFold: true,
 			union: "plain",
 			laws: [{ kind: "key", terms: ["item"] }],
-			mutable: false
+			mutable: false,
+			units: false
 		},
 		before: 200,
 		more: 600

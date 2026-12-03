@@ -5,7 +5,8 @@
  * unit per field and type, so relations whose keys lead with one field of one type share it, and no two such units nest,
  * a heading of one field leading another only where the two are one. A unit is named by its heading as a reader reads
  * it, its field and its type's name, `id_uuid`, so one heading is one unit wherever it is stated, on every level that
- * opens a relation under it, and two headings are two. A unit's name reaches SQL only as a borrow lock's text
+ * opens a relation under it, and two headings are two. A test's closed relations sit in units of the same headings where
+ * it declares them (leadingUnits). A unit's name reaches SQL only as a borrow lock's text
  * (write/borrow/lock.ts lockId), never as an identifier, so no length bounds it.
  */
 import { defined } from "@bjornpagen/testing/assert"
@@ -60,8 +61,14 @@ export const leadingHeadings = <T>(
 	return [...headings.values()]
 }
 
-/** The units `relations` sit in, one over each primary key's first field (leadingHeadings), as schema values. */
-const leadingUnits = (relations: ReadonlyArray<Openable<FieldBase>>): ReadonlyArray<UnitBase> =>
+/**
+ * The units `relations` sit in, one over each primary key's first field (leadingHeadings), as schema values: open, each
+ * relation's `mutable` beside them (`opened`), or closed, the units alone, each holding the closed relations its heading
+ * leads, which a write borrows at their keys as it borrows an open one's (schema/own.ts ownUnits).
+ */
+export const leadingUnits = (
+	relations: ReadonlyArray<Openable<FieldBase>>
+): ReadonlyArray<UnitBase> =>
 	Arr.map(
 		leadingHeadings(relations, (type, at) => typeLabel(describedField(type, at).scalar)),
 		(h) => unitBuilder(h.name, { [h.field]: h.type }, [])
