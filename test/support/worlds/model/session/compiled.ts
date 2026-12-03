@@ -26,6 +26,7 @@ import { roleDescOf } from "#compiler/schema/world.ts"
 import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { succeeded } from "#test/support/assert.ts"
+import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { buildInstall, type Built } from "#test/support/worlds/execute/build.ts"
 import { plannedVersion } from "#test/support/worlds/execute/catalog.ts"
@@ -252,28 +253,58 @@ export const standingGrants = (install: InstallSpec, role: string): ReadonlyArra
  * The indexes an installation creates of its own (physical/indexes/engine.ts PlannedIndex, `created`), each by its
  * relation and its name: an access index a role's read or a world object asks for, beside the key and enforcement
  * indexes its laws install, whose name its definition hashes, so the indexes a migration builds and drops are those one
- * installation's set holds and the other's lacks (deploy/diff/diff.ts index, buildConcurrently, removed); and the field
- * its first key reads, where it reads one.
+ * installation's set holds and the other's lacks (deploy/diff/diff.ts index, buildConcurrently, removed).
  */
 export const createdIndexes = (
 	install: InstallSpec
 ): ReadonlyArray<{
 	readonly relation: string
 	readonly name: string
-	readonly leads: string | undefined
 }> =>
-	Arr.flatMap(compiledOf(install).installation.indexes, (i) => {
-		const first = i.keys[0]?.column
-		return i.index.kind === "created"
-			? [
-					{
-						relation: i.relation,
-						name: i.index.name,
-						leads: first?.kind === "field" ? first.field : undefined
-					}
-				]
-			: []
+	Arr.flatMap(compiledOf(install).installation.indexes, (i) =>
+		i.index.kind === "created" ? [{ relation: i.relation, name: i.index.name }] : []
+	)
+
+/** Each installation's maintenance indexes (maintenanceIndexes), by its laws' places among its base's laws, read once
+ * per value. */
+const maintenance = new WeakMap<InstallSpec, ReadonlyArray<ReadonlyArray<string>>>()
+
+/**
+ * The indexes the maintenance of the law at `at` among an installation's base's laws reads through, by name, in name
+ * order: each the installation holds, a key's or enforcement's or one it created, among whose requests is a read of that
+ * law's maintenance (ir/law.ts LawIndexRequest justified by the law), where index planning landed it
+ * (physical/indexes/engine.ts), a key's index before a created one. A judged law's are its judge's reads
+ * (physical/ddl/rules.ts routineRequests), which the judge's advice names (sql/advice.ts), so a migration whose two
+ * installations land them on other indexes changes the judge's record and creates it again (deploy/diff/diff.ts
+ * ruleJudge); a foreign key's is its reverse lookup (engine.ts reverseRequests).
+ */
+export const maintenanceIndexes = (install: InstallSpec, at: number): ReadonlyArray<string> => {
+	const known = maintenance.get(install)
+	if (known !== undefined) {
+		return known[at] ?? []
+	}
+	const compiled = compiledOf(install)
+	const names = installationNamesOf(compiled.installation)
+	const read = Arr.map(compiled.built.laws, (statement) => {
+		const law = names.lawOf(statement)
+		return Arr.sort(
+			Arr.flatMap(compiled.installation.indexes, (i) =>
+				Arr.some(
+					i.requests,
+					(r) =>
+						r.role === "lawMaintenance" &&
+						r.justification.kind === "law" &&
+						r.justification.law === law
+				)
+					? [i.index.name]
+					: []
+			),
+			Order.String
+		)
 	})
+	maintenance.set(install, read)
+	return read[at] ?? []
+}
 
 /** The kinds of a role's world objects: what holds no data and is created again whenever it changes. */
 const worldKinds: ReadonlySet<string> = new Set(["view", "worldFunction", "policy"])

@@ -12,7 +12,11 @@ import {
 	revokesAnew,
 	sameNames
 } from "#test/support/worlds/model/session/catalog.ts"
-import { createdIndexes, standingGrants } from "#test/support/worlds/model/session/compiled.ts"
+import {
+	createdIndexes,
+	maintenanceIndexes,
+	standingGrants
+} from "#test/support/worlds/model/session/compiled.ts"
 
 import { domainLawKey, lawDomainsOf } from "#test/support/worlds/model/session/domains.ts"
 import {
@@ -399,34 +403,28 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 			)
 	)
 	/**
-	 * The judged containments whose judge Validate creates again over a held source: the judge's probe of the source at a
-	 * lost target row reads an index the source's created indexes lead with its first referencing field by, named in the
-	 * judge's advice, so a folder that swaps those indexes, a reverse index replaced by an access index leading with the
-	 * same field among them, creates the judge again once Indexes has built its new one.
+	 * The judged containments whose judge Validate creates again over a held source: the judge's advice names each index
+	 * its reads land on (compiled.ts maintenanceIndexes), so a folder whose two installations land them on other indexes,
+	 * a reverse index replaced by an access index leading with the same field or one dropped for a key's, creates the
+	 * judge again once Indexes has built its new one; one `from` holds natively, its judge reading nothing there, creates
+	 * it anew.
 	 */
-	const leadingIndexes = (
-		indexes: ReadonlyArray<{
-			readonly relation: string
-			readonly name: string
-			readonly leads: string | undefined
-		}>,
-		law: Extract<LawSpec, { readonly kind: "contained" }>
-	): ReadonlyArray<string> =>
-		Arr.sort(
-			Arr.flatMap(indexes, (i) =>
-				i.relation === law.source.relation && i.leads === law.source.fields[0] ? [i.name] : []
-			),
-			Order.String
-		)
-	const rejudged = Arr.some(
-		now.laws,
-		(law) =>
-			law.kind === "contained" &&
-			judged(now, law) &&
-			held(law.source.relation) &&
-			!Arr.some(checked, (c) => samePlain(c, law)) &&
-			!samePlain(leadingIndexes(createdBefore, law), leadingIndexes(createdAfter, law))
-	)
+	const rejudged = Arr.some(now.laws, (law, at) => {
+		if (
+			law.kind !== "contained" ||
+			!judged(now, law) ||
+			!held(law.source.relation) ||
+			Arr.some(checked, (c) => samePlain(c, law))
+		) {
+			return false
+		}
+		const before = Arr.findFirstIndex(was.laws, (old) => samePlain(old, law) && judged(was, old))
+		const read = Option.match(before, {
+			onNone: (): ReadonlyArray<string> => [],
+			onSome: (i) => maintenanceIndexes(from, i)
+		})
+		return !samePlain(read, maintenanceIndexes(to, at))
+	})
 	const concurrent = attachesKeys || builtConcurrently
 	const removes =
 		dropped ||
@@ -441,10 +439,13 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 	 * creates, again or anew, is granted right after it there (packages/engine/src/deploy/diff/diff.ts regrantWorld), so
 	 * a world change of the held roles alone, a view whose entry reads otherwise among them, publishes nothing; a whole
 	 * view both installations hold alike, a role holding its relation whole in one and not the other, stands, and its
-	 * grant or revoke is drafted here (catalog.ts regrantsStandingWhole).
+	 * grant or revoke is drafted here (catalog.ts regrantsStandingWhole). A key Indexes builds concurrently is attached to
+	 * its index here (publish.attach); an index it builds anew, under a name no index of `from` holds, needs nothing here
+	 * (deploy/diff/diff.ts index).
 	 */
 	const publish =
 		removes ||
+		attachesKeys ||
 		rosterChanged ||
 		Arr.some(now.relations, (r) => !held(r.name)) ||
 		Arr.some(
@@ -470,7 +471,7 @@ export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<F
 		...(indexes ? ["indexes" as const] : []),
 		...(concurrent ? ["concurrent" as const] : []),
 		...(addedNotValid.length > 0 || checked.length > 0 || rejudged ? ["validate" as const] : []),
-		...(publish || concurrent ? ["publish" as const] : []),
+		...(publish ? ["publish" as const] : []),
 		...(revalidate ? ["validate" as const] : [])
 	]
 }
