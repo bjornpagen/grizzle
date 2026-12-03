@@ -59,9 +59,8 @@ import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
 /**
- * r<n>: the generated alias of a relation occurrence or a stage; v<n>, the alias a whole view's body names its table by
- * (sql/naming.ts wholeViewAlias), which PostgreSQL plans the table under once it flattens the view; or v<k>n<j>, an
- * alias the body of a role's k-th world view mints under its view scope (sql/naming.ts ViewScope).
+ * r<n>: the generated alias of a relation occurrence or a stage; or v<k>n<j>, an alias the body of a role's k-th world
+ * view mints under its view scope (sql/naming.ts ViewScope).
  */
 const isGeneratedRelationName = (name: string): boolean => {
 	if (Str.startsWith("r")(name)) {
@@ -71,10 +70,19 @@ const isGeneratedRelationName = (name: string): boolean => {
 	return (
 		Str.startsWith("v")(name) &&
 		isDecimal(view) &&
-		(within === undefined || isDecimal(within)) &&
+		within !== undefined &&
+		isDecimal(within) &&
 		rest.length === 0
 	)
 }
+
+/**
+ * The form of the alias a whole view's body names its table by (sql/naming.ts wholeViewAlias), which PostgreSQL plans
+ * the table under once it flattens the view: an installed identifier in upper case, every installed one being lower
+ * case, so no generated alias and no installed name. Which table it names is no rule of one statement's: a login's
+ * read names it by its catalog (test/unit/physical/whole-view-alias.test.ts).
+ */
+const upperIdentifier = regex("^[A-Z_][A-Z0-9_]*$")
 
 /** c<n>: the generated name of a column a stage defines. */
 const isGeneratedColumnName = (name: string): boolean =>
@@ -416,9 +424,23 @@ class StatementAuditor {
 	 * binding (total.ts operandsAlias), a scalar subquery's own derived row, which every binding names alike.
 	 */
 	defineRelation(name: string, at: string | number): void {
+		this.#defineAlias(name, at, isGeneratedRelationName(name), "a generated r<n> or v<k>n<j>")
+	}
+
+	/** The relation alias a table read as written defines: a generated one, or a whole view's body's (`upperIdentifier`). */
+	defineTableRelation(name: string, at: string | number): void {
+		this.#defineAlias(
+			name,
+			at,
+			isGeneratedRelationName(name) || upperIdentifier.test(name),
+			"a generated r<n> or v<k>n<j>, nor an installed identifier in upper case"
+		)
+	}
+
+	#defineAlias(name: string, at: string | number, admitted: boolean, what: string): void {
 		this.ident(name, "relation alias", at)
-		if (!isGeneratedRelationName(name)) {
-			this.report("naming", `relation alias "${name}" is not a generated r<n> or v<n>`, at)
+		if (!admitted) {
+			this.report("naming", `relation alias "${name}" is not ${what}`, at)
 		}
 		if (this.#defined.has(name)) {
 			this.report("naming", `relation alias "${name}" is defined twice`, at)
@@ -1219,7 +1241,7 @@ class StatementAuditor {
 		switch (item.kind) {
 			case "table":
 				this.tableName(item.table, "table")
-				this.defineRelation(item.alias, "alias")
+				this.defineTableRelation(item.alias, "alias")
 				return
 			case "read": {
 				this.tableName(item.table, "table")

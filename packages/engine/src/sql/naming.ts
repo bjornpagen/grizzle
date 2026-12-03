@@ -9,6 +9,7 @@ import {
 	type ColumnDef,
 	type CteBody,
 	isSetQuery,
+	type ObjectName,
 	type OperandBody,
 	type OperandSelect,
 	type OrderItem,
@@ -160,24 +161,20 @@ export class NameSupply {
 declare const aliasBrand: unique symbol
 
 /**
- * An alias a plan names a relation or a level by: one an advice scope minted (AdviceScope), `r<n>`, n from 1; or one a
- * role's view's body names its relation by (`wholeViewAlias`), `v<n>`, which PostgreSQL plans the relation under once it
- * flattens the view into the level that reads it, a spelling no scope mints, so a statement's own aliases and its views'
- * never meet; or `fk` and `pk`, the referencing and the referenced relation of the one query PostgreSQL validates a
- * foreign key by (ri_triggers.c RI_Initial_Check), which a validation's plan names (`validationAliases`). So no plan
- * names `x`, the alias PostgreSQL's own per-row foreign key queries plan under (ri_triggers.c) whatever advice is in
- * force, nor `*RESULT*`, `*SELECT*`, `unnamed_subquery`, `ANY_subquery`, nor any `<word>_<n>` the planner names a
- * sublink's or a set operation's level by (planner.c choose_plan_name): impossible by the spelling, never refused by a
- * check.
+ * An alias a plan names a relation or a level by: one an advice scope minted (AdviceScope), `r<n>`, n from 1; or one the
+ * body of a whole view names its table by (`wholeViewAlias`), the table's installed identifier in upper case, which
+ * PostgreSQL plans the table under once it flattens the view into the level that reads it; or `fk` and `pk`, the
+ * referencing and the referenced relation of the one query PostgreSQL validates a foreign key by (ri_triggers.c
+ * RI_Initial_Check), which a validation's plan names (`validationAliases`). Every installed identifier is lower case
+ * (core/identity.ts: a declared name's conversion lowercases it, a digest is lowercase base32), so a whole view's alias
+ * meets no alias a scope or a validation mints, nor `x`, the alias PostgreSQL's own per-row foreign key queries plan
+ * under (ri_triggers.c) whatever advice is in force, nor `*RESULT*`, `*SELECT*`, `unnamed_subquery`, `ANY_subquery`,
+ * nor any `<word>_<n>` the planner names a sublink's or a set operation's level by (planner.c choose_plan_name):
+ * impossible by the spelling, never refused by a check.
  */
-export type Alias = (`r${number}` | `v${number}` | `v${number}n${number}` | "fk" | "pk") & {
-	readonly [aliasBrand]: true
-}
+export type Alias = string & { readonly [aliasBrand]: true }
 
-const mintAlias = nominal<
-	`r${number}` | `v${number}` | `v${number}n${number}` | "fk" | "pk",
-	Alias
->()
+const mintAlias = nominal<string, Alias>()
 
 /**
  * The aliases of the query PostgreSQL validates a foreign key by (ri_triggers.c RI_Initial_Check: `SELECT fk.… FROM
@@ -189,10 +186,19 @@ export const validationAliases: { readonly referencing: Alias; readonly referenc
 }
 
 /**
- * The alias the body of the whole view of the `ordinal`-th stored relation, from 1, names its table by (physical/ddl/
- * roles.ts wholeView, physical/access/catalog.ts wholeViewAliases): `v<ordinal>`, a spelling no advice scope mints.
+ * The alias the body of a whole view names its table `table` by (physical/ddl/roles.ts wholeView, physical/access/
+ * catalog.ts lawCatalogOf): the table's installed identifier in upper case, the same length, so within PostgreSQL's
+ * identifiers, and the relation's own, whatever model a compile reads it in, so the installation that creates the view
+ * and every login's compile that advises a read of it, a login's base holding fewer relations than the installation
+ * among them, name its table alike, and no relation the installation gains renames another's. It is unique in the
+ * installation as the table's identifier is: a readable one is its declared name's conversion, every level's
+ * relations, rosters, domains and variants declared into the schema's one namespace (schema/own.ts Owner
+ * `#schemaNames`), so two levels never install a table of one name; a hashed one, `__<stem>_<digest>`, is in the
+ * installation's census, which refuses two hashed identities of one identifier whatever their schemas (core/identity.ts
+ * censusOf, DigestCollision); and no declared name starts with `_`, so the two never meet. Two stored derived relations
+ * whose definitions are one canonical relation read one table, and so one alias.
  */
-export const wholeViewAlias = (ordinal: number): Alias => mintAlias(`v${ordinal}`)
+export const wholeViewAlias = (table: ObjectName): Alias => mintAlias(table.name.toUpperCase())
 
 /**
  * What a binding mints its aliases from (sql/bind.ts): an advice scope, or a world view's scope; and the aliases of the

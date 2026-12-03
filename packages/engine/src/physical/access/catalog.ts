@@ -28,7 +28,6 @@ import {
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
-import { compareNumbers, compareStrings } from "#compiler/core/order.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
 import {
 	baseTypeRef,
@@ -67,7 +66,7 @@ import type {
 	WorldBinding
 } from "#compiler/sql/bind.ts"
 import { namedType, types as pgTypes } from "#compiler/sql/build.ts"
-import { type Alias, wholeViewAlias } from "#compiler/sql/naming.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import {
 	holdsEquality,
 	type IndexColumn,
@@ -152,22 +151,6 @@ const leakyTypes: ReadonlySet<string> = new Set([
 export const leakyEquality = (type: ScalarType): boolean =>
 	leakyTypes.has(nativeNames[baseOf(type).carrier])
 
-/**
- * The alias the body of each stored relation's whole view names its table by (sql/naming.ts wholeViewAlias), by the
- * relation's name: `v<n>`, n its place, from 1, among the stored relations of the law model `model`, ordered by the
- * level that declares each, then by name, each name the model holds its own, an alias of another's definition among
- * them, whose relation the model holds under both names. A login's compile reads the model of its base, which holds every relation of
- * the levels it stands on, each at the place the installation's model gives it, so the installation's views
- * (physical/ddl/roles.ts wholeView) and every compile that reads one name each relation alike.
- */
-export const wholeViewAliases = (model: LawModel): ReadonlyMap<string, Alias> =>
-	new Map(
-		Object.entries(model.theory.relations)
-			.filter(([, r]) => r.kind !== "closed")
-			.toSorted(([an, a], [bn, b]) => compareNumbers(a.level, b.level) || compareStrings(an, bn))
-			.map(([name], at) => [name, wholeViewAlias(at + 1)] as const)
-	)
-
 /** A view PostgreSQL plans apart under the reference's alias, whose body no plan names (sql/bind.ts BindView). */
 const apartView: BindView = { kind: "apart" }
 
@@ -247,7 +230,7 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
  * key, beside `bookkeeping`'s: an ordinary relation's and a stored derived relation's, each column by its installed
  * name, each key of no range by its installed columns; and each one's whole view (InstallNames `wholeView`), its table
- * read under the alias its body names it by (`wholeViewAliases`), each of its columns the table's column it reads, a
+ * read under the alias its body names it by (sql/naming.ts wholeViewAlias), each of its columns the table's column it reads, a
  * closed id's decoded column its code's (physical/access/world-views.ts viewColumns).
  */
 const lawCatalogOf = (
@@ -272,7 +255,6 @@ const lawCatalogOf = (
 			namedType(names.vectorSchema, "vector", [])
 		]
 	])
-	const aliases = wholeViewAliases(model)
 	/** The installation's named types' bases (`bases`), by which a column's base type is judged hashed (`columnOf`): a
 	 * column's base is a builtin, a set's bits domain or the vector, each held from the first, never a field's domain. */
 	const installation = {
@@ -393,8 +375,9 @@ const lawCatalogOf = (
 				return type.kind === "named" && !type.array ? [[type.name, datum.family] as const] : []
 			})
 		)
+		const source = names.relation(relation)
 		const table: BindTable = { relation, columns, keys, hashRow, digests, types, namedFamilies }
-		tables.set(nameKey(names.relation(relation)), table)
+		tables.set(nameKey(source), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
 		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
 		const whole = catchCompileError(() => names.wholeView(relation))
@@ -402,7 +385,7 @@ const lawCatalogOf = (
 			views.set(nameKey(whole.value), {
 				kind: "whole",
 				table,
-				alias: aliases.get(relation) ?? defect(`the whole view alias of ${relation}`),
+				alias: wholeViewAlias(source),
 				columns: viewed
 			})
 		}

@@ -58,7 +58,7 @@ import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import { evidenceCatalog, modelViews } from "#compiler/laws/model/catalog.ts"
 import type { LawModel, NamedNative } from "#compiler/laws/model/model.ts"
-import { lawCatalog, servedCatalog, wholeViewAliases } from "#compiler/physical/access/catalog.ts"
+import { lawCatalog, servedCatalog } from "#compiler/physical/access/catalog.ts"
 import {
 	type RoleWorldViews,
 	roleWorldViews,
@@ -118,7 +118,7 @@ import {
 	table,
 	target
 } from "#compiler/sql/build.ts"
-import type { Alias } from "#compiler/sql/naming.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
@@ -385,20 +385,17 @@ interface ViewPlan {
 
 /** The view of a whole entry: every column of its table, in heading order, each closed id with
  * its decoded column after it, its table named by the alias its relation's whole view's body names it by
- * (physical/access/catalog.ts wholeViewAliases), under which PostgreSQL plans the table in the level that reads the view
+ * (sql/naming.ts wholeViewAlias), under which PostgreSQL plans the table in the level that reads the view
  * once it flattens it, and the binding names its read (sql/bind.ts BindView `whole`). */
 const wholeView = (
 	b: InstallBuilder,
 	name: ObjectName,
 	relation: string,
 	heading: NonEmptyReadonlyArray<HeadingColumn>,
-	read: Node<"setup" | "structure"> | undefined,
-	aliases: ReadonlyMap<string, Alias>
+	read: Node<"setup" | "structure"> | undefined
 ): ViewPlan => {
 	const source = b.names.relation(relation)
-	const alias =
-		aliases.get(relation) ??
-		missing(`physical: the whole view alias of ${relation}, a stored relation of the law model`)
+	const alias = wholeViewAlias(source)
 	const columns = viewColumns(
 		b.names,
 		(of) => b.name(of),
@@ -473,30 +470,17 @@ type ViewedWhole = Extract<RoleRelation, { readonly kind: "stored" | "derived" }
 
 /** The whole view of a relation a whole entry holds, named `name`: its table's every row and column, a stored derived
  * relation's table's among them. */
-const wholeViewOf = (
-	b: InstallBuilder,
-	name: ObjectName,
-	r: ViewedWhole,
-	aliases: ReadonlyMap<string, Alias>
-): ViewPlan => {
+const wholeViewOf = (b: InstallBuilder, name: ObjectName, r: ViewedWhole): ViewPlan => {
 	switch (r.kind) {
 		case "stored":
-			return wholeView(
-				b,
-				name,
-				r.relation.name,
-				r.relation.fields,
-				b.readObject(r.relation.name),
-				aliases
-			)
+			return wholeView(b, name, r.relation.name, r.relation.fields, b.readObject(r.relation.name))
 		case "derived":
 			return wholeView(
 				b,
 				name,
 				r.entry.relation.name,
 				r.analysis.heading,
-				b.readObject(r.entry.relation.name),
-				aliases
+				b.readObject(r.entry.relation.name)
 			)
 	}
 }
@@ -523,8 +507,6 @@ const addWholeViews = (
 	b: InstallBuilder,
 	roles: ReadonlyArray<CheckedRole>
 ): ReadonlyMap<string, WholeViewObject> => {
-	/** The alias each whole view's body names its table by, by the relation's name. */
-	const aliases = wholeViewAliases(b.model)
 	/** Each whole view by its relation's name: its name, and its plan under the name it is created by. */
 	const held = new Map<
 		string,
@@ -542,13 +524,13 @@ const addWholeViews = (
 			if (view?.kind !== "whole") {
 				return missing(`physical: the whole entry ${r.entry.name} is named no whole view`)
 			}
-			held.set(r.entry.name, { view, plan: (name) => wholeViewOf(b, name, r, aliases) })
+			held.set(r.entry.name, { view, plan: (name) => wholeViewOf(b, name, r) })
 		}
 		for (const t of anonymousTables(checked)) {
 			if (!held.has(t.name)) {
 				held.set(t.name, {
 					view: b.names.canonicalWholeView(t.name),
-					plan: (name) => wholeView(b, name, t.name, t.heading, b.readObject(t.name), aliases)
+					plan: (name) => wholeView(b, name, t.name, t.heading, b.readObject(t.name))
 				})
 			}
 		}

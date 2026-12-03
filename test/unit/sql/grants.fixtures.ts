@@ -33,7 +33,7 @@ export const catalog: ReadCatalog = {
 	table: (key) => (key === "s\u0000t" || key === "s\u0000v" ? bound : undefined),
 	view: (key) =>
 		key === "s\u0000v"
-			? { kind: "whole", table: bound, alias: wholeViewAlias(1), columns: new Map() }
+			? { kind: "whole", table: bound, alias: wholeViewAlias(table), columns: new Map() }
 			: undefined,
 	fired: () => undefined,
 	domainContains: () => false,

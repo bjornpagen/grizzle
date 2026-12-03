@@ -309,7 +309,7 @@ const uTable: BindTable = {
 }
 
 /** The alias T's whole view's body names T by, which PostgreSQL plans T under where it flattens the view. */
-export const tViewAlias = wholeViewAlias(1)
+export const tViewAlias = wholeViewAlias({ schema: "app", name: "t" })
 
 /** T's whole view, `app.t_whole`, every column of T as itself (sql/bind.ts BindView `whole`). */
 const tWhole: BindView = {

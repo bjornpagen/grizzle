@@ -628,7 +628,14 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 const arrayTypes = (type: TypeRef): ReadonlyArray<TypeRef> =>
 	type.kind === "builtin" && type.name === "bit" ? [] : [{ ...type, array: true }]
 
-const aliasNearMisses = ["w1", "r01", "v01", "R1", "r1a", "r-1", "c1", "r"] as const
+const aliasNearMisses = ["w1", "r01", "v01", "v1", "R1", "r1a", "r-1", "c1", "r"] as const
+
+/**
+ * A table read as written, and the near misses of a whole view alias, an installed identifier in upper case
+ * (sql/naming.ts wholeViewAlias): its table's identifier as installed, a mixed case and a character no identifier holds.
+ */
+const aliasedTable: ObjectName = { schema: "app", name: "t" }
+const wholeViewAliasNearMisses = ["t", "Tt", "T-1"] as const
 
 const refusedIdentifiers = [Str.repeat(64)("t"), "", "a\u0000b", "\ud800"] as const
 
@@ -674,10 +681,19 @@ const requiredBreakTable = breakTable([
 		holes: {
 			...noHoles,
 			core: (c) =>
-				Arr.map(aliasNearMisses, (alias) => ({
-					...c,
-					from: [...c.from, values(alias, [freshColumn], [lit.int(1, types.integer)])]
-				}))
+				Arr.map(
+					[
+						...Arr.map(aliasNearMisses, (alias) =>
+							values(alias, [freshColumn], [lit.int(1, types.integer)])
+						),
+						...Arr.map(wholeViewAliasNearMisses, (alias): FromSource => ({
+							kind: "table",
+							table: aliasedTable,
+							alias
+						}))
+					],
+					(item) => ({ ...c, from: [...c.from, item] })
+				)
 		}
 	},
 	{

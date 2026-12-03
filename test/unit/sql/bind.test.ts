@@ -663,7 +663,7 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 
 /**
  * Every whole view an installation creates names its table, in its body, by the alias the binding's catalog reads it
- * under (physical/ddl/roles.ts wholeView, physical/access/catalog.ts wholeViewAliases, sql/bind.ts BindView `whole`): the
+ * under (physical/ddl/roles.ts wholeView, sql/naming.ts wholeViewAlias, sql/bind.ts BindView `whole`): the
  * one name PostgreSQL plans the table under once it flattens the view into the level that reads it, so the advice a
  * read of the view carries names the relation PostgreSQL plans. Over the constants world's installations
  * (test/support/unit/physical/constants.fixtures.ts): a login whose full role, reader and tagger hold Item and Tags whole.
