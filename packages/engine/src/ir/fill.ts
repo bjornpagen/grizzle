@@ -207,14 +207,14 @@ export const familyDrawn = (
 	})
 
 /**
- * Where a family's edits draw its counted groups that hold stored members, its appends (write/family/additions.ts) and
- * its removals (write/family/removals.ts) alike, a fact of the family's fill:
+ * Where a family's edits draw its groups that hold stored members, its appends (write/family/additions.ts) and its
+ * removals (write/family/removals.ts) alike, a fact of the family's fill:
  * - `kept`: an append from each group's kept count on, past its stored members, which keep every column but the
  *   successor ‹s› of the last of them, which the appended member after it becomes (write/family/written.ts seamUpdate);
  *   a removal from each group's least changed slot;
  * - `whole`: from slot 0, each stored member drawn again and updated in place. The family has a settled copy: a copy
- *   along its own owner axis of an owner column its own fill writes (`FillWriter` counted), its count or a generated
- *   field over it, which every edit of a group changes on every member at once. Such a group is drawn as the host's
+ *   along its own owner axis of an owner column every edit of a group changes on every member at once, its count, a
+ *   last copy or a generated field over one, a sequence's as a counted family's. Such a group is drawn as the host's
  *   fill draws a fresh one: its count, then each such owner column at it (`settled`, by the owner column's key), then
  *   every member's copies and the family's values over them, so the edit's own statement writes every copy the change
  *   of the count reaches, and no other write of the statement updates those rows (write/family/copies.ts).
@@ -246,32 +246,42 @@ const ruleFamily = (rule: FillRule): Family | undefined => {
 }
 
 /**
- * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: a sequence's and
- * an immutable owner's from their kept counts, a sequence's members being the walk's, which holds no settled copy, and
- * an immutable owner's family fixed when its owner is inserted; a mutable owner's counted family whole where it has a
- * settled copy.
+ * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: an immutable
+ * owner's from their kept counts, its family fixed when its owner is inserted; a mutable owner's whole where it has a
+ * settled copy, a sequence's as a counted family's, else from their kept counts.
  */
 export const groupStartOf = (fill: FillOrder, relation: string, family: Family): GroupStart => {
-	if (isSequence(family) || !family.owner.mutable) {
+	if (!family.owner.mutable) {
 		return { kind: "kept" }
 	}
 	const own = (rule: FillRule): boolean => {
 		const f = ruleFamily(rule)
 		return f !== undefined && familyKey(f.id) === familyKey(family.id)
 	}
-	/** The owner's columns the family's own fill writes, by key, at any position of the owner's: each position lays the
-	 * owner's counts and its generated fields out alike. */
-	const written = new Set(
-		[...fill.layouts.values()].flatMap((l) =>
-			l.relation.name === family.owner.name
-				? l.columns.flatMap((c) =>
-						c.writer.kind === "counted" && familyKey(c.writer.family.id) === familyKey(family.id)
-							? [columnKey(c.column)]
-							: []
-					)
+	/** The owner's columns at every position of the owner's, each of which lays its counts and its generated fields out
+	 * alike. */
+	const owner = [...fill.layouts.values()].flatMap((l) =>
+		l.relation.name === family.owner.name ? l.columns : []
+	)
+	/** The family's count and its last copies, by key, whichever writer fills them: a counted family's own fill, or the
+	 * walk a sequence's. */
+	const counts = new Set(
+		owner.flatMap((c) =>
+			(c.rule.kind === "count" || c.rule.kind === "last") && own(c.rule)
+				? [columnKey(c.column)]
 				: []
 		)
 	)
+	/** The owner's columns every edit of a group changes, by key: its counts and each generated field over one of them,
+	 * which reads no other generated field. */
+	const written = new Set([
+		...counts,
+		...owner.flatMap((c) =>
+			c.rule.kind === "generated" && c.reads.some((r) => counts.has(columnKey(r)))
+				? [columnKey(c.column)]
+				: []
+		)
+	])
 	const columns = defined(
 		fill.layouts.get(layoutKey(relation, { kind: "member", family })),
 		`the fill layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`

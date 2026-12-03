@@ -54,9 +54,30 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"two counted families of one owner whose g counts the first, whose members copy it: an append draws the first's groups whole, redrawing its stored members' copy, and the second's from their kept counts, setting its seams, two writes of the member relation one merged write sets",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:0.0.0.1.0.0.1.0.1.3.1.0.3.0.0.0.0.1.0.2.2.0.0.0.1.0.0.1.1.0.1.0.0.1.0.0.0.0.1.0"
+				),
+				reason:
+					"an ordered family of a mutable owner whose g counts it, whose members copy g along its owner axis: an append draws its group whole at the new count, as a counted family's, so the appended member copies the new g, which its containment in the owner holds",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/ir/fill.ts",
+				original: '\tif (!family.owner.mutable) {\n\t\treturn { kind: "kept" }\n\t}\n',
+				replacement:
+					'\tif (isSequence(family) || !family.owner.mutable) {\n\t\treturn { kind: "kept" }\n\t}\n',
+				why: "A sequence's groups are drawn from their kept counts whatever its members copy: an append to an ordered family whose members copy the owner's g over its count copies the stored g, the count before the append, so the containment of the copy in the owner (R3(world, o0, c1) in R2(world, id, g)) refuses the follow-up of the kept `:-:0.0.0.1…`."
+			},
+			{
+				file: "packages/engine/src/ir/fill.ts",
+				original: '\t\t\t(c.rule.kind === "count" || c.rule.kind === "last") && own(c.rule)\n',
+				replacement: '\t\t\tc.writer.kind === "counted" && own(c.rule)\n',
+				why: "The owner columns an edit of a group changes are those a counted family's own fill writes, none of a sequence's, whose count the walk fills: an ordered family whose members copy the owner's g over its count has no settled copy, so its append copies the stored g and the containment of the copy in the owner refuses the follow-up of the kept `:-:0.0.0.1…`."
+			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\t\t\t\tmemberRedraws.push({ family, scan, columns: redrawing })",
