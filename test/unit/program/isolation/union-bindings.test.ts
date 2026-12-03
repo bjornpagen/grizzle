@@ -174,6 +174,20 @@ export const aUnionsColumnCarriesEachArmsStoredField = property.exhaust(finite(c
 				'\t\tcase "union":\n\t\t\treturn {\n\t\t\t\tkind: "union",\n\t\t\t\tnode: by.node,\n\t\t\t\tvia: [source, ...by.via],\n\t\t\t\tarms: mapArms(by.arms, (arm) => carriedThrough(arm, source))\n\t\t\t}\n',
 			replacement: '\t\tcase "union":\n\t\t\treturn by\n',
 			why: "A query CTE carries a UNION's column up without its own source: the CTE case's arms name no read of the body, so the arbitration binds the proposed c_id; the property fails."
+		},
+		{
+			file: "packages/engine/src/program/isolation/extract.ts",
+			original: "\t\t\t\t\t\t: unionOf(body, [value, ...rest.map((arm) => arm?.[i])])\n",
+			replacement: "\t\t\t\t\t\t: unionOf(body, rest.map((arm) => arm?.[i]))\n",
+			why: "A UNION's column carries its later arms' bindings alone: the arbitration's id is s's field at one place, where the model has a union of R's id at both arms' reads, so a borrow proved of r's read is not the proposed row's; the property fails."
+		},
+		{
+			file: "packages/engine/src/program/isolation/extract.ts",
+			original:
+				'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)\n',
+			replacement:
+				'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e.kind === "binary" ? uncast(e.left) : e)\n',
+			why: "An expression over a column carries the column's binding: the arm s.c_id + 1 binds as s's field, so the arbitration's id is a union of both arms' fields where the model has the proposed c_id, a value computed from a key taken as the key; the property fails."
 		}
 	]
 })

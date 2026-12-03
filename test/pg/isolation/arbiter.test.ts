@@ -82,20 +82,5 @@ export const theInsertProtocolsWritersOfDisjointKeysCommitEveryCallButAnUnsettle
 			name: "disjoint calls commit unless their Invoice is unsettled, which the Settled CHECK refuses"
 		},
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\t: unionOf(body, [value, ...rest.map((arm) => arm?.[i])])\n",
-				replacement: "\t\t\t\t\t\t: unionOf(body, rest.map((arm) => arm?.[i]))\n",
-				why: "A UNION's column carries its later arms' bindings alone: post's additions statement reads stored Line groups at the union of its Invoice input's and its Line carrier's invoices, so a read at the first arm's invoice takes no borrow of it."
-			},
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)\n',
-				replacement:
-					'const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e.kind === "binary" ? uncast(e.left) : e)\n',
-				why: "An expression over a column carries the column's binding: a read at a value computed from a key is taken as bound at the key, a site no lock of the call holds."
-			}
-		]
+		kills: []
 	})
