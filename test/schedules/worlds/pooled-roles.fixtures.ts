@@ -117,7 +117,7 @@ export const race = (c: Case, nature: Observer): DrawnRace => ({
 								{
 									relation: "Doc",
 									kind: "insert",
-									facts: [{ id: doc7, owner: "u_ann", words: c.words }]
+									facts: [{ doc: doc7, owner: "u_ann", words: c.words }]
 								}
 							]
 						],

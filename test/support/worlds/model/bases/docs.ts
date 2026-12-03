@@ -26,12 +26,15 @@ const planDomain: FieldDomain = { kind: "domain", name: "Plan", bits: 32, min: 0
 /**
  * The documents base: organizations, their documents, the shares of a document with a user, the notes on a document,
  * and visits, each nothing but its two numbers, its own and its sequence; with laws of each kind a refusal under a
- * world reaches. A note's document
- * exists (a foreign key); an organization's documents differ in their word counts (a candidate key, a unique index); a
+ * world reaches. A note's document exists (a containment into Doc, which is open, so the containment's own deferred row
+ * trigger holds it at COMMIT, not a foreign key: docs/schema.md "A containment into an open relation is its own row
+ * trigger's"); an organization's documents differ in their word counts (a candidate key, a unique index); a
  * plan is at most five (a row check), and lies in 0..9 by its domain Plan (a domain
- * CHECK), so a plan of six to nine breaks the check and one past nine the domain. Doc, Share and Note are open, mutable
- * in the units their keys lead with, so a put of a document or a note replaces it in place and a share is revoked by its
- * delete; a note is keyed by its number `no`. Org and Visit are closed, their facts inserted, never changed or deleted.
+ * CHECK), so a plan of six to nine breaks the check and one past nine the domain. Doc, Share and Note are open, each
+ * keyed first by its document `doc` (a note by its document and its number `no`), so all three sit in the one unit
+ * doc_uuid: a write of a document, a share or a note binds its unit by its own key, and a note's document, which its
+ * containment reads, is the unit it is written in. A put of a document or a note replaces it in place and a share is
+ * revoked by its delete. Org and Visit are closed, their facts inserted, never changed or deleted.
  *
  * Two contexts read the verified token: Session { sub } from the payload's top level, and Tenant { org, seats } from
  * its `t` claim object, seats an int8 a token carries as a JSON number or a string of digits, so a token's wild forms
@@ -53,12 +56,12 @@ export const docsBase: BaseSpec = {
 		{
 			name: "Doc",
 			fields: [
-				{ name: "id", domain: uuid },
+				{ name: "doc", domain: uuid },
 				{ name: "org", domain: uuid },
 				{ name: "owner", domain: subject },
 				{ name: "words", domain: integer }
 			],
-			key: ["id"],
+			key: ["doc"],
 			mutability: "mutable"
 		},
 		{
@@ -73,11 +76,11 @@ export const docsBase: BaseSpec = {
 		{
 			name: "Note",
 			fields: [
-				{ name: "no", domain: { kind: "integer", bits: 64 } },
 				{ name: "doc", domain: uuid },
+				{ name: "no", domain: { kind: "integer", bits: 64 } },
 				{ name: "author", domain: subject }
 			],
-			key: ["no"],
+			key: ["doc", "no"],
 			mutability: "mutable"
 		},
 		{
@@ -94,7 +97,7 @@ export const docsBase: BaseSpec = {
 		{
 			kind: "contained",
 			source: { relation: "Note", fields: ["doc"], where: {} },
-			target: { relation: "Doc", fields: ["id"], where: {} }
+			target: { relation: "Doc", fields: ["doc"], where: {} }
 		},
 		{ kind: "key", relation: "Doc", fields: ["org", "words"] },
 		{
@@ -240,8 +243,8 @@ export const docsWorlds: DrawnInstall = {
 			entries: {
 				Doc: query(
 					rule(
-						[of("Doc", { id, org, words }), of("Org", { id: org, plan })],
-						{ id, org, words },
+						[of("Doc", { doc, org, words }), of("Org", { id: org, plan })],
+						{ doc, org, words },
 						{
 							negations: [],
 							comparisons: [{ left: plan, op: ">=", right: literal(1) }]
@@ -256,29 +259,25 @@ export const docsWorlds: DrawnInstall = {
 			name: "member",
 			entries: {
 				Doc: query(
-					rule([of("Doc", { id, org: tenant, owner, words })], { id, owner, words }, none)
+					rule([of("Doc", { doc, org: tenant, owner, words })], { doc, owner, words }, none)
 				),
 				Share: query(
-					rule(
-						[of("Share", { doc, user }), of("Doc", { id: doc, org: tenant })],
-						{ doc, user },
-						none
-					)
+					rule([of("Share", { doc, user }), of("Doc", { doc, org: tenant })], { doc, user }, none)
 				),
 				MyShare: query(rule([of("Share", { doc, user: subjectClaim })], { doc }, none)),
 				MyNote: query(
 					rule(
-						[of("Note", { no, doc, author: subjectClaim }), of("Doc", { id: doc, org: tenant })],
-						{ no, doc, author: subjectClaim },
+						[of("Note", { doc, no, author: subjectClaim }), of("Doc", { doc, org: tenant })],
+						{ doc, no, author: subjectClaim },
 						none
 					)
 				),
 				Unshared: query(
 					rule(
-						[of("Doc", { id, org: tenant })],
-						{ id },
+						[of("Doc", { doc, org: tenant })],
+						{ doc },
 						{
-							negations: [[of("Share", { doc: id, user: subjectClaim })]],
+							negations: [[of("Share", { doc, user: subjectClaim })]],
 							comparisons: []
 						}
 					)
@@ -301,7 +300,7 @@ export const docsWorlds: DrawnInstall = {
 			name: "job",
 			entries: {
 				Org: whole("Org"),
-				Doc: query(rule([of("Doc", { id })], { id }, none))
+				Doc: query(rule([of("Doc", { doc })], { doc }, none))
 			},
 			write: ["Org"]
 		},
@@ -350,10 +349,10 @@ export const docsUnionInstall: InstallSpec = installSpec({
 						DocLinks: {
 							kind: "query",
 							rules: [
-								rule([of("Doc", { id, org })], { id, org }, none),
+								rule([of("Doc", { doc, org })], { doc, org }, none),
 								rule(
-									[of("Doc", { id, org, words })],
-									{ id, org },
+									[of("Doc", { doc, org, words })],
+									{ doc, org },
 									{
 										negations: [],
 										comparisons: [{ left: words, op: ">=", right: literal(0) }]
@@ -500,7 +499,7 @@ const docsEditorWorlds: DrawnInstall = {
 			name: "editor",
 			entries: {
 				TenantDoc: query(
-					rule([of("Doc", { id, org: tenant, owner, words })], { id, owner, words }, none)
+					rule([of("Doc", { doc, org: tenant, owner, words })], { doc, owner, words }, none)
 				),
 				Doc: whole("Doc"),
 				PlanOrg: query(
@@ -516,8 +515,8 @@ const docsEditorWorlds: DrawnInstall = {
 				Org: whole("Org"),
 				EdNote: query(
 					rule(
-						[of("Note", { no, doc, author: { kind: "literal", value: "u_ed" } })],
-						{ no, doc },
+						[of("Note", { doc, no, author: { kind: "literal", value: "u_ed" } })],
+						{ doc, no },
 						none
 					)
 				)

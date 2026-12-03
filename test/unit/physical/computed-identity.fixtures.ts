@@ -25,13 +25,13 @@ export type Feature = Read | "a key cast to the installation's domain"
 /** The two names the box installs under, as the world model's migrations and fresh installs name theirs. */
 const names = ["worlds_one", "worlds_two"] as const
 
-/** An arm of View0: the Org of an id and the Doc of the same id, the head the Doc's org. */
+/** An arm of View0: the Org of an id and the Doc of the same uuid as its doc, the head the Doc's org. */
 const arm: Rule = {
 	matches: [
 		{ source: { kind: "ordinary", name: "Org" }, fields: { id: { kind: "var", name: "v_id" } } },
 		{
 			source: { kind: "ordinary", name: "Doc" },
-			fields: { id: { kind: "var", name: "v_id" }, org: { kind: "var", name: "w_org" } }
+			fields: { doc: { kind: "var", name: "v_id" }, org: { kind: "var", name: "w_org" } }
 		}
 	],
 	negations: [],
