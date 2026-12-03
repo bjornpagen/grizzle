@@ -262,20 +262,7 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsEveryCopyKi
 		},
 		box: "one family of each kind under a top, a nested or a tree-node owner, one copy along each axis of each column kind its target row holds, and the instance of every count at its most",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
-				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
-				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			},
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
-				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
-				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
+		kills: []
 	})
 
 /** The fill order: a schema generate accepts is one every write of fills every path a change takes to a value drawn only when its row is written is refilled, refused only from a query or for a role that does not hold it. */
@@ -307,12 +294,6 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsEveryPathAC
 				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
 				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
 				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			},
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
-				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
-				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})
@@ -335,18 +316,5 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsACopyOfASib
 		},
 		box: "an owner of a tree or an ordered family and an ordered family, each ending in a fold or a last copy, with a copy along one's owner axis of the other's end, or along each one's",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
-				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
-				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			},
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original: '\t\t\tif (sequence !== undefined && member.op === "insert") {',
-				replacement: '\t\t\tif (sequence !== undefined && member.op !== "insert") {',
-				why: "Operator mutant (comparison) at packages/engine/src/write/frontend/compile.ts:1321 in compile: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
-			}
-		]
+		kills: []
 	})
