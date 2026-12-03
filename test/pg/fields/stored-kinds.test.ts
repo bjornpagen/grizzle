@@ -9,7 +9,9 @@
  * - every row whose amount lies within the bound is inserted as it was read and read back exactly, its instant's
  *   microseconds, its document's text, lexemes, positions and weights, and its amount; one past the bound is refused
  *   before any SQL (EncodingFailure numericBound), never rounded;
- * - a put of Kept's rows each with another row's document, by its key of its id and its stored instant, reads back so;
+ * - a put of Kept's rows each with another row's document, by its key of its id and its stored instant, reads back so,
+ *   answered unchanged exactly when every row's document is the next row's, since a put meets nothing and an equal row
+ *   at its key is its own no change (docs/reads-and-writes.md), and accepted otherwise;
  * - a query fills Copied from Source, its instants and documents stated by the terms it reads, which read back as
  *   Source holds them;
  * - PostgreSQL holds Kept's every value as Source's, each amount by its value (trim_scale), and the column's CHECK
@@ -25,7 +27,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Order, Result, String as Str } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
@@ -157,14 +159,19 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 									const [first, ...others] = keep
 									if (d.rekeyed && first !== undefined && others.length > 0) {
 										c.note("a put of another row's document")
-										const rotated = Arr.map(keep, (row, i) => ({
-											...row,
-											doc: defined(keep[(i + 1) % keep.length], "the next row").doc
-										}))
+										const next = (i: number) => defined(keep[(i + 1) % keep.length], "the next row")
+										const rotated = Arr.map(keep, (row, i) => ({ ...row, doc: next(i).doc }))
+										const storedDoc = (row: { readonly id: number }) =>
+											documentTexts(defined(d.rows[row.id], "a kept row's drawn row")).stored
+										const same = Arr.every(keep, (row, i) => storedDoc(row) === storedDoc(next(i)))
 										const put = yield* writeAnswerOf(
 											db.workload.rekeep.once({ params: {}, facts: { put: { Kept: rotated } } })
 										)
-										assert.equal(put._tag, "accepted", "the put is accepted")
+										assert.equal(
+											put._tag,
+											same ? "unchanged" : "accepted",
+											"the put is accepted, or unchanged where every row's document is the next row's, each row then equal to its stored row"
+										)
 										const putRows = yield* listedRows(
 											db.workload.kept.once({ params: {}, facts: {} })
 										)
@@ -224,7 +231,16 @@ export const eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItACompute
 			kind: "second-implementation",
 			name: "Source's rows as PostgreSQL holds them, each document the unit model's one form of the drawn text, each amount judged by the bound's rule"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/fields/stored-kinds.test.ts#eachStoredKindIsWrittenAndReadBackExactlyAsAReadDeliveredItAComputedNumericPastItsBoundRefusedBeforeAnySQLAndByItsColumnsCheck:-:2.0.1.0.1.0.0.1.0.1.0.1"
+				),
+				reason:
+					"a put of two Kept rows of one empty document, each row then equal to its stored row, answered unchanged where the property required accepted (the rotating stream, seed 0x96dcdd12, case 35)",
+				since: "2026-12-03"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/schema.ts",
