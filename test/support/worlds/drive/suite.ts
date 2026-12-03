@@ -156,7 +156,7 @@ const factsOf = (reality: HostState, relation: string): ReadonlyArray<HostFact> 
 const oneTenant = (host: HostSchema, reality: HostState): HostState => {
 	const docs = factsOf(reality, "Doc")
 	const org = Arr.head(docs).pipe(Option.flatMap((d) => Option.fromNullishOr(d["org"])))
-	const ids = Arr.flatMap(docs, (d) => Option.toArray(Option.fromNullishOr(d["id"])))
+	const ids = Arr.flatMap(docs, (d) => Option.toArray(Option.fromNullishOr(d["doc"])))
 	const [firstId] = ids
 	if (Option.isNone(org) || firstId === undefined) {
 		return reality
@@ -506,7 +506,7 @@ export const docsTenantRealities = (base: BaseSpec, host: HostSchema): Gen<HostS
  */
 const atBound = (base: BaseSpec, host: HostSchema, reality: HostState): HostState => {
 	const [doc] = Arr.flatMap(factsOf(reality, "Doc"), (d) =>
-		Option.toArray(Option.fromNullishOr(d["id"]))
+		Option.toArray(Option.fromNullishOr(d["doc"]))
 	)
 	const keyed = Arr.some(
 		base.laws,

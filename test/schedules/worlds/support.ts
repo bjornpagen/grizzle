@@ -95,8 +95,8 @@ export const memberClaims = (sub: string, tenant: Tenant): ContextFacts =>
 		: { Session: { sub }, Tenant: { org: tenant.org, seats: tenant.seats } }
 
 /** A document of an organization, owned by a subject. */
-export const docOf = (id: string, org: string, owner: string, words: number): HostFact => ({
-	id,
+export const docOf = (doc: string, org: string, owner: string, words: number): HostFact => ({
+	doc,
 	org,
 	owner,
 	words
