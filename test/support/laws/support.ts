@@ -90,17 +90,20 @@ const stepWrites = (base: AnySchema): Readonly<Record<string, ChangeSetValue>> =
 }
 
 /**
- * The writers of a family schema: `app`, the grizzle writer, in the login `server`, and `direct`, the role its direct SQL
- * writers take on, in the login `psql`, each holding every relation of the schema whole and writing every ordinary
- * one as the schema declares it, inserting into each closed one and changing each open one (wholeWritesOf). A second grizzle writer is `app` opened again through a served layer of its own (openWriter), so its session is
- * its own backend. The direct writers log in apart from the grizzle writers, so the backends of a login are the grizzle
- * writers' alone (pg_stat_activity names the login, never the role a session took on), which the histories and the
- * schedules resolve a writer's backend by. `server`'s workload is every one-member write of `app` (stepWrites), so the
- * installation holds every index a step's member reads through, as generate plans an application's: a step's ChangeSet
- * is built at run time and served on the writer when it runs (servedWrite), and a served compile under the snapshot
- * refuses a read through an index it does not hold (UninstalledIndex).
+ * The writer of a family schema: `app`, the grizzle writer, in the login `server`, holding every relation of the schema
+ * whole and writing every ordinary one as the schema declares it, inserting into each closed one and changing each open
+ * one (wholeWritesOf). A second grizzle writer is `app` opened again through a served layer of its own (openWriter), so
+ * its session is its own backend, which the histories and the schedules resolve a writer's backend by. `server`'s
+ * workload is every one-member write of `app` (stepWrites), so the installation holds every index a step's member reads
+ * through, as generate plans an application's: a step's ChangeSet is built at run time and served on the writer when it
+ * runs (servedWrite), and a served compile under the snapshot refuses a read through an index it does not hold
+ * (UninstalledIndex).
+ *
+ * Every writer is served. A direct SQL writer takes no borrow, so nothing orders it against the served calls beyond the
+ * locks PostgreSQL takes (docs/errors-and-concurrency.md "Direct SQL"): a write that must be ordered against them is a
+ * served call.
  */
-export const familyWriters = (base: AnySchema) => {
+const familyWriters = (base: AnySchema) => {
 	/** Every entry a role may hold: no closed relation, which installs as constants alone. */
 	const relations: Readonly<Record<string, AnyRelation | AnyRoster | AnyDerived>> = Rec.fromEntries(
 		Arr.flatMap(Rec.toEntries(base.relations), ([name, r]) =>
@@ -108,12 +111,9 @@ export const familyWriters = (base: AnySchema) => {
 		)
 	)
 	const app = role(base, "app", relations, wholeWritesOf(base))
-	const direct = role(base, "direct", relations, wholeWritesOf(base))
 	return {
 		app,
-		direct,
-		server: login(base, "server", [app], { workload: [workload(app, stepWrites(base))] }),
-		psql: login(base, "psql", [direct])
+		server: login(base, "server", [app], { workload: [workload(app, stepWrites(base))] })
 	}
 }
 
@@ -135,7 +135,7 @@ export interface Opened<S extends AnySchema> {
 const lawsVersion = (build: (name: string) => AnySchema, name: string): Version => {
 	const value = build(name)
 	const writers = familyWriters(value)
-	return { schema: value, logins: [writers.server, writers.psql] }
+	return { schema: value, logins: [writers.server] }
 }
 
 /**

@@ -86,13 +86,11 @@ import { upTo } from "#test/support/up-to.ts"
  * families with folds (test/support/families, test/pg/fin).
  *
  * Mutability is a coordinate of each relation, which the host states per relation (model.ts HostRelation `mutable`):
- * a put on a mutable relation is an UPDATE in place, on an immutable one the DELETE-then-insert pair, and a direct
- * writer's UPDATE of an immutable relation is refused by privilege. Most families draw it for all of their relations
- * or for none; the tagged arms family draws it per relation too, an arm's apart from its parent's. A family's box
- * splits into its populations by mode (populationsOf), each a test of its own. Every schema installs with the same
- * writers (support.ts familyWriters): `app`, the grizzle writer of the family suites and, opened twice, the histories'
- * two grizzle writers, in the login `server`, and `direct`, the role their psql writers take on, in the login `psql`,
- * each writing every ordinary relation.
+ * a put on a mutable relation is an UPDATE in place, on an immutable one the DELETE-then-insert pair. Most families draw
+ * it for all of their relations or for none; the tagged arms family draws it per relation too, an arm's apart from its
+ * parent's. A family's box splits into its populations by mode (populationsOf), each a test of its own. Every schema
+ * installs with the same writer (support.ts familyWriters): `app`, in the login `server`, writing every ordinary
+ * relation, the grizzle writer of the family suites and, opened once per writer, the histories' grizzle writers.
  */
 export interface Family<P> {
 	readonly label: string
@@ -140,8 +138,8 @@ export const installFamily = <P>(
 
 /**
  * A population of a family's box: its schemas no relation of which is mutable, or those with a mutable relation. A
- * population's writers meet different statements (a privilege refusal of every UPDATE, or UPDATEs in place), so each
- * is a test of its own.
+ * population's writers meet different statements (a put's DELETE-then-insert pair, or its UPDATE in place), so each is
+ * a test of its own.
  */
 export type Mode = "immutable" | "mutable"
 

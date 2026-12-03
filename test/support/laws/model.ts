@@ -548,7 +548,7 @@ export const witnessOf = (law: HostLaw, schema: HostSchema): Witnessed => {
 }
 
 /** The violating facts `bad` of `law`, each named as the law's witness names it; none for a native violation. */
-export const violatorsOf = (
+const violatorsOf = (
 	law: HostLaw,
 	bad: ReadonlyArray<HostFact>,
 	schema: HostSchema
@@ -698,7 +698,7 @@ const unkeyedRelations = (schema: HostSchema): ReadonlyArray<string> =>
 	)
 
 /** A host schema whose every keyed relation states its primary key's law; any other is a defect of the harness. */
-export const keyedSchema = (schema: HostSchema): HostSchema => {
+const keyedSchema = (schema: HostSchema): HostSchema => {
 	const unkeyed = unkeyedRelations(schema)
 	if (Arr.isReadonlyArrayNonEmpty(unkeyed)) {
 		throw new Error(

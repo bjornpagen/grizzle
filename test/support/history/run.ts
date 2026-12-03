@@ -1,5 +1,3 @@
-import type { Gen } from "@bjornpagen/testing/gen"
-import { keep, type Swarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Record } from "effect"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
 import type { TransientTag } from "#compiler/core/errors.ts"
@@ -17,33 +15,19 @@ import {
 
 import { defined } from "@bjornpagen/testing/assert"
 import { type ClosedField, closedField, namedText } from "#test/support/closed/stored.ts"
-import type { GrizzleSettled, Outcome, Settled, WitnessKey } from "#test/support/history/check.ts"
+import type { GrizzleSettled, Settled, WitnessKey } from "#test/support/history/check.ts"
 import type { GrizzleWriter, HistoryRig } from "#test/support/history/families.ts"
-import { type Immediacy } from "#test/support/history/model.ts"
 import type { Names } from "#test/support/kernel/naming.ts"
 import { type Domains, unorderableCycle } from "#test/support/laws/support.ts"
 import type { SqlError } from "#test/support/pg.ts"
-import { type DirectRow, directBorrow } from "#test/support/schedules/borrow.ts"
 import { untilApplied } from "#test/support/schedules/grizzle.ts"
 
-import {
-	type PgErrorFields,
-	reportedOwnerOf,
-	type TransactionRolledBack
-} from "#test/support/substrate/errors.ts"
+import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import { replaceRows, tablesGroup } from "#test/support/substrate/replace.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { regex } from "arkregex"
 import { refusedEntries } from "#test/support/refused.ts"
-/**
- * What a direct writer makes immediate after its last statement, drawn under its swarm: nothing, unless the swarm keeps
- * immediate constraints, and then every constraint.
- */
-export const immediacyGen =
-	(drawn: Swarm<"immediate">): Gen<Immediacy> =>
-	(source) =>
-		source.draw(keep(drawn, "immediate")) ? "every constraint" : "deferred"
 
 /** One field of a fact as a statement spells it: the field, its quoted column, and its value as a SQL literal. */
 interface Cell {
@@ -102,7 +86,8 @@ const hostValue = (sample: HostValue | undefined, text: string): HostValue => {
 const sampleOf = (env: HistoryEnv, relation: string, field: string): HostValue | undefined =>
 	env.domains[relation]?.[field]?.[0]
 
-const tableOf = (env: HistoryEnv, relation: string): string =>
+/** `relation`'s table on this installation, schema-qualified and quoted. */
+export const tableOf = (env: HistoryEnv, relation: string): string =>
 	`${quoteIdent(env.rig.installed.schema)}.${quoteIdent(relationOf(env.host, relation).table)}`
 
 /** A fact's cells in heading order, each value a literal; a fact without a field of its relation is a defect. */
@@ -145,101 +130,6 @@ const insertSql = (env: HistoryEnv, relation: string, facts: ReadonlyArray<HostF
 		Arr.map(facts, (f) => rowOf(env, relation, f)),
 		", "
 	)}`
-
-/**
- * One statement of a direct writer's transaction and the relations it reads or writes: its borrow (schedules/borrow.ts
- * directBorrow), over every relation it writes, or a write of one relation.
- */
-export interface DirectStep {
-	readonly kind: "borrow" | "write"
-	readonly sql: string
-	readonly relations: ReadonlyArray<string>
-}
-
-/** A host value as its column's text: a closed id's code's, a range's as PostgreSQL spells it, any other as itself. */
-const textOf = (closed: ClosedField | undefined, x: HostValue): string => {
-	if (isRange(x)) {
-		return `[${x.start},${x.end})`
-	}
-	return typeof x === "string" && closed !== undefined ? closed.code(x) : String(x)
-}
-
-/**
- * A direct writer's statements for `ops`: first its borrow of every unit a served write of its rows would hold
- * (schedules/borrow.ts directBorrow), where any unit holds one, so it orders itself with every grizzle writer's borrows
- * as a served write does; then every deletion, then every insertion and put, in order.
- */
-export const writeSteps = (
-	env: HistoryEnv,
-	ops: ReadonlyArray<HostOp>
-): ReadonlyArray<DirectStep> => {
-	const borrow = directBorrow(
-		env.rig.installed,
-		Arr.flatMap(ops, (o) =>
-			Arr.map(o.facts, (fact): DirectRow => ({
-				relation: o.relation,
-				text: (field) =>
-					textOf(
-						closedOf(env, o.relation, field),
-						defined(fact[field], `${o.relation} fact without ${field}`)
-					)
-			}))
-		)
-	)
-	const borrowed: ReadonlyArray<DirectStep> =
-		borrow === undefined
-			? []
-			: [{ kind: "borrow", sql: borrow, relations: Arr.dedupe(Arr.map(ops, (o) => o.relation)) }]
-	return [
-		...borrowed,
-		...Arr.map(writeStatements(env, ops), (w): DirectStep => ({
-			kind: "write",
-			sql: w.sql,
-			relations: [w.relation]
-		}))
-	]
-}
-
-/** A direct writer's writes of `ops`, each with the relation it writes: every deletion, then every insertion and put, in
- * order. */
-const writeStatements = (
-	env: HistoryEnv,
-	ops: ReadonlyArray<HostOp>
-): ReadonlyArray<{ readonly sql: string; readonly relation: string }> => {
-	const deletes = Arr.map(
-		Arr.filter(ops, (o) => o.kind === "delete"),
-		(o) => ({
-			relation: o.relation,
-			sql: `DELETE FROM ${tableOf(env, o.relation)} WHERE (${columnsOf(env, o.relation)}) IN (${Arr.join(
-				Arr.map(o.facts, (f) => rowOf(env, o.relation, f)),
-				", "
-			)})`
-		})
-	)
-	const writes = Arr.map(
-		Arr.filter(ops, (o) => o.kind !== "delete"),
-		(o) => {
-			const insert = insertSql(env, o.relation, o.facts)
-			if (o.kind === "insert") {
-				return { relation: o.relation, sql: insert }
-			}
-			const r = relationOf(env.host, o.relation)
-			const keys = Arr.map(
-				Arr.filter(r.fields, (f) => r.key.includes(f.name)),
-				(f) => quoteIdent(f.column)
-			)
-			const payload = Arr.map(
-				Arr.filter(r.fields, (f) => !r.key.includes(f.name)),
-				(f) => `${quoteIdent(f.column)} = EXCLUDED.${quoteIdent(f.column)}`
-			)
-			return {
-				relation: o.relation,
-				sql: `${insert} ON CONFLICT (${Arr.join(keys, ", ")}) DO UPDATE SET ${Arr.join(payload, ", ")}`
-			}
-		}
-	)
-	return [...deletes, ...writes]
-}
 
 /**
  * Empties every table and loads `state`, as the owner, in one transaction after the tables' rows are deleted
@@ -365,53 +255,3 @@ export const runGrizzle = (
 				: Effect.succeed<GrizzleRun>({ outcome: { kind: "unorderable" }, transients: [] })
 		)
 	)
-
-/**
- * What classifying a direct writer's error reads: the installation's names (a constraint's law, through the naming
- * door), the host schema, and a witness key's text in its field's host form.
- */
-interface DirectClassifier {
-	readonly names: Names
-	readonly host: HostSchema
-	readonly value: (relation: string, field: string, text: string) => HostValue
-}
-
-export const directClassifier = (env: HistoryEnv): DirectClassifier => ({
-	names: env.names,
-	host: env.host,
-	value: (relation, field, text) => hostValue(sampleOf(env, relation, field), text)
-})
-
-/**
- * A direct READ COMMITTED writer's PostgreSQL error as an outcome: 40P01 aborts it; a native constraint's
- * violation refuses it with the law the constraint reports: a foreign key, a unique key, a row check, a range key's
- * exclusion. Every law is native (fin.md §7), so no 23000 is a law's. Any other error is a defect of the history.
- * PostgreSQL states the violating key only in prose.
- */
-export const classifyDirect = (
-	env: DirectClassifier,
-	fields: PgErrorFields
-): Effect.Effect<Outcome> =>
-	Effect.sync((): Outcome => {
-		const constraint = fields.constraint
-		switch (fields.code) {
-			case "40P01":
-				return { kind: "aborted", cause: { kind: "deadlock" } }
-			case "23503":
-			case "23505":
-			case "23514":
-			case "23P01": {
-				const owner = reportedOwnerOf(fields)
-				if (constraint === undefined || owner === undefined) {
-					throw new Error(`SQLSTATE ${fields.code} on no constraint and owner: ${fields.message}`)
-				}
-				return {
-					kind: "invariant-rejected",
-					laws: env.names.lawsOfConstraint(owner, constraint),
-					keys: []
-				}
-			}
-			default:
-				throw new Error(`SQLSTATE ${fields.code}: ${fields.message}`)
-		}
-	})

@@ -15,7 +15,9 @@
  * unit holds it or, the other in Learner and the witness tied, the write borrows Learner shared at each parameter its
  * relation's read binds k to (borrowedAt); and a foreign key into L(k, n) from M(k, n), from M(n, k) or none, whose check of a changed L at a
  * written M's row is held where M sits in Learner too and its key reaches L's unit key from M's, borrowed shared at
- * Learner's key where M's field referencing L's unit key binds a parameter, a fault otherwise; and
+ * Learner's key where M's field referencing L's unit key binds a parameter, or where a read finding the written row,
+ * held at a parameter k of M in Learner, leaves it to the row, at the key that row holds there, found under Learner
+ * itself; a fault otherwise; and
  * Learner sealed or open, a sealed Learner's tied rows held wherever a present row, the written one or one the write
  * holds, holds their unit key in a field of its own, in Learner or outside it; and a point read of an insert-only
  * relation at a key an earlier statement's arbitration of its insert fixed, sealed, where an arbitration of a statement
@@ -25,9 +27,11 @@
  * read at no key, a change outside every unit, an insert into a relation a role changes, a read of a relation no role
  * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, an
  * immutable fact, an unborrowed read, each of the gate's three faults, a law's occurrence held by a whole rule's unit
- * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, and a
- * crossed foreign key check from a row its write's unit holds at another key. Aims: the gate's case at its two faults, a
- * foreign key check's into a changed L, crossed from a row its write's unit holds too, an arbitration across units where no write of it stands, an open unit's row a present row
+ * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, a
+ * crossed foreign key check from a row its write's unit holds at another key, and one at the field of a held row of the
+ * write's unit, found under the unit itself. Aims: the gate's case at its two faults, a
+ * foreign key check's into a changed L, crossed from a row its write's unit holds too, an update's crossed check at the
+ * field of the row it holds, an arbitration across units where no write of it stands, an open unit's row a present row
  * shows, a sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every
  * change, and an arbitration's fixed row read again, beside one that fixes nothing.
  */
@@ -54,6 +58,7 @@ import {
 	shownGen,
 	arbitratedGen,
 	acrossGen,
+	foundGen,
 	sealedGen
 } from "#test/unit/analysis/isolation/borrows.fixtures.ts"
 
@@ -75,7 +80,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a sealed unit's row a write outside it reads at its own field's key": sealedGen,
 			"a write after a fact, joined with a carrier a gated fill filled": carriedGen,
 			"a write after a fact, through a carrier its fill filled apart from it": carriedGen,
-			"a foreign key crossed from a row of the write's unit": checkGen
+			"a foreign key crossed from a row of the write's unit": checkGen,
+			"a crossed foreign key check at the field of a held row of the write's unit, found under the unit itself":
+				foundGen
 		}),
 		{
 			needs: {},
@@ -115,7 +122,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a point read at a key an arbitration of a statement inserting nothing there read",
 				"a sealed unit's row a write outside it reads at its own field's key",
 				"a law's occurrence in another unit borrowed shared at the written row's key",
-				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
+				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared",
+				"a crossed foreign key check at the field of a held row of the write's unit, found under the unit itself"
 			] satisfies ReadonlyArray<BorrowFeature>,
 			check: (_, c: Case<BorrowFeature>) => (drawn: Drawn) =>
 				Effect.sync(() => {
@@ -155,6 +163,14 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 					reason:
 						"rotating seed 0x04756e95, case 3: a sealed Learner's tied row a write of M outside the unit reads at its own field's key, held by the founding's rows, which the sealed check at the written key alone decides (its kill's one witness once observations drew a stash per statement)",
 					since: "2026-12-01"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:1.1.0.0.3.1.1.1.0.1.0.0.1.1.2.0.0.0.0.0.0.2.0.0"
+					),
+					reason:
+						"lane G-BORROWS's rotating run, red at main since ed562380: an update of M in Learner read at :k alone, M's foreign key into a changed L crossed, its check borrowed Learner shared at the n of the row held at :k, a key found under the very unit it keys, where the oracle still kept foundUnder's rule and predicted a check at no borrowed key",
+					since: "2026-12-03"
 				}
 			],
 			kills: [
@@ -203,6 +219,14 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 					replacement:
 						"\t\t\t\tconst referencing = undefined as ReturnType<typeof referencingPlace>\n",
 					why: "A foreign key check of a changed unit's row borrows nothing at the key its referencing fields bind: den's chainClaim, whose ChainEnded write references DenRoot's row at a parameter, refused as a check at no borrowed key."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original:
+						"\t\tfor (const one of each) {\n\t\t\theld.keys.set(siteText(one), one)\n\t\t}\n",
+					replacement:
+						"\t\tif (!heldWithin(site).some((h) => lockName(h.under) === lockName(lock))) {\n\t\t\tfor (const one of each) {\n\t\t\t\theld.keys.set(siteText(one), one)\n\t\t\t}\n\t\t}\n",
+					why: "A unit is borrowed at no key found under that very unit, foundUnder's rule: the crossed foreign key check of an update of M's row held at :k under Learner, at the n that row holds, takes Learner at :k alone, so another call changes the row of L the check reads there."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

@@ -7,8 +7,11 @@
  *
  * Oracle: the specification, the host model of the family's laws (test/support/laws/model.ts) as a serial reference.
  * Timing is a drawn input: a race of few moves runs every order, a longer one a PCT schedule drawn on the case's tape.
- * Features: each population's required situations (its threats, writers, put forms, its write skew), each paired with
- * its mode. The test of each family runs this suite.
+ * Features: each population's required situations (its threats, its shapes, a served call waiting on another's borrow,
+ * its write skew), each paired with its mode. Every writer is a grizzle writer, each transaction a served call: a
+ * direct SQL writer takes no borrow, so nothing orders it against a served call (docs/errors-and-concurrency.md "Direct
+ * SQL"), and a write that must be ordered against them is served. A blocker, a session of the owner, holds every table
+ * IN SHARE MODE and writes nothing, so the calls overlap. The test of each family runs this suite.
  */
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
@@ -20,7 +23,7 @@ import { fullSwarm, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/s
 import { Array as Arr, Option, String as Str } from "effect"
 import { Effect, Record } from "effect"
 import type { LawId } from "#compiler/core/ids.ts"
-import type { DirectAbort, GrizzleSettled, Outcome } from "#test/support/history/check.ts"
+import type { GrizzleSettled } from "#test/support/history/check.ts"
 import {
 	enforcementProblem,
 	type HistoryFamily,
@@ -29,17 +32,10 @@ import {
 import {
 	type LawTxn,
 	lawActors,
+	lawBlocker,
 	lawExploration,
 	lawMovesOf
 } from "#test/support/history/interleave.ts"
-import {
-	directOps,
-	expectDirect,
-	expectFor,
-	type Immediacy,
-	type Replacement,
-	type WriterKind
-} from "#test/support/history/model.ts"
 import { type Mode, modeOf, type Population, populationsOf } from "#test/support/laws/boxes.ts"
 import {
 	emptyState,
@@ -65,7 +61,7 @@ import {
 	stepFeatures
 } from "#test/support/laws/support.ts"
 
-import { type HistoryEnv, immediacyGen, writeSteps } from "#test/support/history/run.ts"
+import type { HistoryEnv } from "#test/support/history/run.ts"
 import { elementAt, nonEmptyList } from "#test/support/oracle/pick.ts"
 import { CaseFailed } from "#test/support/oracle/write/harness.ts"
 import { pickFrom, pickGen, pickOf, pickRange } from "#test/support/pick.ts"
@@ -73,17 +69,12 @@ import {
 	every,
 	exploreEnv,
 	exploreInterleavings,
-	type Interleaving,
 	type Strategy
 } from "#test/support/schedules/interleave.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 import { upTo } from "#test/support/up-to.ts"
-/**
- * The threats a transaction draws, and the writers' features: each writer kind, immediate constraints, each form of a
- * direct writer's put at a fact's key (the SQL put its relation admits, or a replacement). Each list has a swarm of its
- * own.
- */
+/** The threats a transaction draws, under a swarm of their own. */
 const threatKinds = [
 	"replace anchor",
 	"delete anchor",
@@ -97,38 +88,19 @@ const threatKinds = [
 ] as const
 type ThreatKind = (typeof threatKinds)[number]
 
-const writerFeatures = ["grizzle", "direct", "immediate", "put", "replacement"] as const
-type WriterFeature = (typeof writerFeatures)[number]
-
-/** A transaction's writer as its swarm chose it, before the race's free actors settle it (raceOf). */
-type WriterChoice = "grizzle" | "direct"
-
-const writerChoices = ["grizzle", "direct"] as const
-
-/** How a direct writer writes a fact it rewrites at its key, as its swarm chose: the SQL put, or a replacement. */
-type PutForm = "put" | "replacement"
-
 /**
  * One threat as its sketch states it: which stored source fact, or other anchor, it takes, and picks into each field's
- * domain for a fact it draws, both among what the resolver computes, and a direct writer's form for the fact it
- * rewrites at its key. Its kind is chosen among the threats that apply to the initial state, which only the resolver
- * knows, so the property's space draws it after the sketch (resolveRaceGen).
+ * domain for a fact it draws, both among what the resolver computes. Its kind is chosen among the threats that apply to
+ * the initial state, which only the resolver knows, so the property's space draws it after the sketch
+ * (resolveRaceGen).
  */
 interface ThreatSketch {
 	readonly pick: number
-	readonly form: PutForm
 	readonly values: ReadonlyArray<number>
 }
 
-/**
- * A transaction as its sketch states it: its writer, what it makes immediate when it runs direct, and its threats, all
- * as the writer swarm chose them, and the swarm the property
- * draws its threats' kinds under. Every field is drawn whatever the writer, since the race's free actors may settle
- * another.
- */
+/** A transaction as its sketch states it: its threats, and the swarm the property draws their kinds under. */
 interface TxnSketch {
-	readonly writer: WriterChoice
-	readonly immediacy: Immediacy
 	readonly threats: ReadonlyArray<ThreatSketch>
 	readonly threatSwarm: Swarm<ThreatKind>
 }
@@ -148,41 +120,37 @@ interface RaceSketch {
 
 const sixPicks: Gen<ReadonlyArray<number>> = array(pickGen, { min: 6, max: 6 })
 
-const threatSketchGen =
-	(writers: Swarm<WriterFeature>): Gen<ThreatSketch> =>
-	(source) => ({
-		pick: source.draw(pickGen),
-		form: source.draw(swarmChoice(writers, ["put", "replacement"])),
-		values: source.draw(sixPicks)
-	})
+const threatSketchGen: Gen<ThreatSketch> = (source) => ({
+	pick: source.draw(pickGen),
+	values: source.draw(sixPicks)
+})
 
-const txnSketchGen =
-	(writers: Swarm<WriterFeature>): Gen<Omit<TxnSketch, "threatSwarm">> =>
-	(source) => ({
-		writer: source.draw(swarmChoice(writers, writerChoices)),
-		immediacy: source.draw(immediacyGen(writers)),
-		threats: source.draw(array(threatSketchGen(writers), { min: 1, max: 2 }))
-	})
+const txnThreatsGen: Gen<ReadonlyArray<ThreatSketch>> = array(threatSketchGen, { min: 1, max: 2 })
 
 /**
  * The full step swarm the initial state's drawn steps are drawn under: every op kind and fact mode on, since the race's
- * swarms thin its own threats and writers, never its precondition.
+ * swarm thins its own threats, never its precondition.
  */
 const fullSteps = fullSwarm(stepFeatures)
 
 /**
- * A race: its writer swarm first, which its transactions are drawn under, then its law, seed, steps and transactions,
- * and last the one threat swarm every transaction draws its threats' kinds under.
+ * A race: its law, seed, steps and transactions' threats, and last the one threat swarm every transaction draws its
+ * threats' kinds under.
  */
 const raceSketchGen: Gen<RaceSketch> = (source) => {
-	const writers = source.draw(swarm(writerFeatures))
 	const law = source.draw(pickGen)
 	const anchor = source.draw(sixPicks)
 	const seed: RaceSketch["seed"] = [source.draw(sixPicks), source.draw(sixPicks)]
 	const initial = source.draw(caseSketchGen(fullSteps))
-	const txns = source.draw(array(txnSketchGen(writers), { min: 2, max: 3 }))
+	const txns = source.draw(array(txnThreatsGen, { min: 2, max: 3 }))
 	const threatSwarm = source.draw(swarm(threatKinds))
-	return { law, anchor, seed, initial, txns: Arr.map(txns, (x) => ({ ...x, threatSwarm })) }
+	return {
+		law,
+		anchor,
+		seed,
+		initial,
+		txns: Arr.map(txns, (threats) => ({ threats, threatSwarm }))
+	}
 }
 
 /**
@@ -417,10 +385,7 @@ const pointedAt = (side: HostSide, fact: HostFact, at: ReadonlyArray<HostValue>)
 	return out
 }
 
-/**
- * What one threat writes: host operations, or a stored fact rewritten at its own key, which each writer applies in its
- * form (writtenBy).
- */
+/** What one threat writes: host operations, or a stored fact rewritten at its own key, a put (writtenBy). */
 type Written =
 	| { readonly kind: "ops"; readonly ops: ReadonlyArray<HostOp> }
 	| {
@@ -448,35 +413,9 @@ const replace = (env: RaceModel, relation: string, old: HostFact, next: HostFact
 						]
 			)
 
-const sameFact = (env: RaceModel, relation: string, a: HostFact, b: HostFact): boolean =>
-	Arr.every(relationOf(env.host, relation).fields, (f) => sameValue(a[f.name], b[f.name]))
-
-/**
- * What a writer runs for a threat's writing: its operations, a rewrite as a put, and for a direct writer the facts it
- * replaces. A grizzle writer puts a rewrite through its put protocol whatever the relation's mutability; a direct
- * writer puts it as an upsert or, on an immutable relation, an insertion at the key (directOps), or, in the form its
- * swarm chose when the payload changes, replaces it: the old fact's deletion, then the new one's insertion.
- */
-interface Writing {
-	readonly ops: ReadonlyArray<HostOp>
-	readonly replacements: ReadonlyArray<Replacement>
-}
-
-const writtenBy = (env: RaceModel, writer: WriterKind, w: Written, form: PutForm): Writing => {
-	if (w.kind === "ops") {
-		return { ops: w.ops, replacements: [] }
-	}
-	const put: Writing = {
-		ops: [{ relation: w.relation, kind: "put", facts: [w.next] }],
-		replacements: []
-	}
-	if (writer === "grizzle" || sameFact(env, w.relation, w.old, w.next)) {
-		return put
-	}
-	return form === "replacement"
-		? { ops: [], replacements: [{ relation: w.relation, old: w.old, next: w.next }] }
-		: put
-}
+/** What a writer runs for a threat's writing: its operations, or a rewrite's put of its new fact. */
+const writtenBy = (w: Written): ReadonlyArray<HostOp> =>
+	w.kind === "ops" ? w.ops : [{ relation: w.relation, kind: "put", facts: [w.next] }]
 
 /**
  * What the initial state holds around the anchor: the anchor's values at its law's fields, the fact stored at the
@@ -668,9 +607,8 @@ const threatOps = (
 	}
 }
 
-/** The writers a race's transactions run as, the grizzle ones first. */
-const grizzleActors = ["g", "h"] as const
-const directActors = ["a", "b", "c"] as const
+/** The writers a race's transactions run as, one each, in order. */
+const grizzleActors = ["g", "h", "i"] as const
 
 /**
  * What a race's threats make of its anchor's facts by construction, read from the host model: a source moved out of
@@ -693,8 +631,6 @@ interface Resolved {
 	readonly threats: ReadonlyArray<ReadonlyArray<ThreatKind>>
 	/** The threats that apply to the initial state, in the order the threat swarm chooses among them. */
 	readonly applicable: Arr.NonEmptyReadonlyArray<ThreatKind>
-	/** The sessions of the direct transactions that replace a fact. */
-	readonly replacing: ReadonlySet<string>
 	readonly shapes: ReadonlySet<RaceShape>
 }
 
@@ -808,13 +744,13 @@ const writeSkew = (
 	if (one === undefined || two === undefined) {
 		return false
 	}
-	const first = expectFor(one.kind, env.host, initial, one.ops)
-	const second = expectFor(two.kind, env.host, initial, two.ops)
+	const first = expect(env.host, initial, one.ops)
+	const second = expect(env.host, initial, two.ops)
 	return (
 		(first.kind === "accepted" || first.kind === "no-change") &&
 		(second.kind === "accepted" || second.kind === "no-change") &&
-		expectFor(two.kind, env.host, first.state, two.ops).kind === "invariant-rejected" &&
-		expectFor(one.kind, env.host, second.state, one.ops).kind === "invariant-rejected"
+		expect(env.host, first.state, two.ops).kind === "invariant-rejected" &&
+		expect(env.host, second.state, one.ops).kind === "invariant-rejected"
 	)
 }
 
@@ -851,7 +787,7 @@ const meetingShapes = (
 
 /**
  * The race a sketch makes on the model `env`, from its seeded law and initial state, each transaction applying the
- * threats `kinds` names for it, in order, one kind for each of its threat sketches.
+ * threats `kinds` names for it, in order, one kind for each of its threat sketches, each on a grizzle writer of its own.
  */
 const raceOf = (
 	env: RaceModel,
@@ -860,60 +796,25 @@ const raceOf = (
 	kinds: ReadonlyArray<ReadonlyArray<ThreatKind>>
 ): Resolved => {
 	const { t, standing, applicable } = seeded
-	let grizzles = 0
-	let directs = 0
 	const threats: Array<ReadonlyArray<ThreatKind>> = []
-	const replacing = new Set<string>()
 	const shapes = new Set<RaceShape>()
 	const txns = Arr.map(sketch.txns, (x, i): LawTxn => {
-		const chosen = Arr.map(
-			Arr.zip(x.threats, defined(kinds[i], `the threats of transaction ${i}`)),
-			([th, kind]) => ({ kind, sketch: th })
-		)
-		const writings = Arr.map(chosen, (c) => ({
-			kind: c.kind,
-			written: threatOps(env, t, standing, c.kind, c.sketch),
-			form: c.sketch.form
-		}))
-		const applied = () => {
-			threats.push(Arr.map(chosen, (c) => c.kind))
-			for (const w of writings) {
-				for (const s of threatShapes(t, standing, w.kind, w.written)) {
-					shapes.add(s)
-				}
-			}
-		}
-		const kind = x.writer
-		const grizzle = grizzleActors[grizzles]
-		const direct = directActors[directs]
-		if (grizzle !== undefined && (kind === "grizzle" || direct === undefined)) {
-			grizzles++
-			applied()
-			const ops = Arr.flatMap(writings, (w) => writtenBy(env, "grizzle", w.written, w.form).ops)
-			return { kind: "grizzle", session: grizzle, writer: grizzle, ops, after: undefined }
-		}
-		if (direct === undefined) {
+		const writer = grizzleActors[i]
+		if (writer === undefined) {
 			throw new Error("a race has at most three transactions")
 		}
-		directs++
-		applied()
-		const done = Arr.map(writings, (w) => writtenBy(env, "direct", w.written, w.form))
-		const replacements = Arr.flatMap(done, (w) => w.replacements)
-		if (replacements.length > 0) {
-			replacing.add(direct)
+		const chosen = Arr.map(
+			Arr.zip(x.threats, defined(kinds[i], `the threats of transaction ${i}`)),
+			([th, kind]) => ({ kind, written: threatOps(env, t, standing, kind, th) })
+		)
+		threats.push(Arr.map(chosen, (c) => c.kind))
+		for (const c of chosen) {
+			for (const shape of threatShapes(t, standing, c.kind, c.written)) {
+				shapes.add(shape)
+			}
 		}
-		return {
-			kind: "direct",
-			immediate: x.immediacy,
-			session: direct,
-			writer: direct,
-			ops: directOps(
-				env.host,
-				Arr.flatMap(done, (w) => w.ops),
-				replacements
-			),
-			after: undefined
-		}
+		const ops = Arr.flatMap(chosen, (c) => writtenBy(c.written))
+		return { session: writer, writer, ops, after: undefined }
 	})
 	for (const shape of meetingShapes(env, t, txns)) {
 		shapes.add(shape)
@@ -922,7 +823,7 @@ const raceOf = (
 	if (writeSkew(env, standing.state, one, two)) {
 		shapes.add("write skew")
 	}
-	return { law: t.law, initial: standing.state, txns, threats, applicable, replacing, shapes }
+	return { law: t.law, initial: standing.state, txns, threats, applicable, shapes }
 }
 
 /**
@@ -941,19 +842,9 @@ const resolveRaceGen =
 
 const zeros: ReadonlyArray<number> = [0, 0, 0, 0, 0, 0]
 
-/**
- * A planted transaction as `writer`: one threat, in `form`, drawing a fact by `values`, its kind drawn under
- * `threatSwarm`, making every constraint immediate.
- */
-const plantedTxn = (
-	writer: WriterChoice,
-	form: PutForm,
-	values: ReadonlyArray<number>,
-	threatSwarm: Swarm<ThreatKind>
-): TxnSketch => ({
-	writer,
-	immediacy: "every constraint",
-	threats: [{ pick: 0, form, values }],
+/** A planted transaction: one threat, drawing a fact by `values`, its kind drawn under `threatSwarm`. */
+const plantedTxn = (values: ReadonlyArray<number>, threatSwarm: Swarm<ThreatKind>): TxnSketch => ({
+	threats: [{ pick: 0, values }],
 	threatSwarm
 })
 
@@ -994,8 +885,8 @@ const plantedInitials = (env: RaceModel, law: number): ReadonlyArray<CaseSketch>
 }
 
 /**
- * The pairs of threats, a grizzle writer's and then a direct writer's at `redraw`'s payload, that make a write skew
- * from `initial` on `law`: each lawful alone and each refused after the other, as the host model judges them.
+ * The pairs of threats, one grizzle writer's and then another's at `redraw`'s payload, that make a write skew from
+ * `initial` on `law`: each lawful alone and each refused after the other, as the host model judges them.
  */
 const skewPairs = (
 	env: RaceModel,
@@ -1005,35 +896,24 @@ const skewPairs = (
 ): ReadonlyArray<readonly [ThreatKind, ThreatKind]> => {
 	const { t, standing, applicable } = seededRace(env, plantedSketch(law, initial, []))
 	const threat = (kind: ThreatKind, values: ReadonlyArray<number>) =>
-		threatOps(env, t, standing, kind, { pick: 0, form: "put", values })
-	return Arr.flatMap(applicable, (grizzleThreat) => {
-		const grizzle: LawTxn = {
-			kind: "grizzle",
+		writtenBy(threatOps(env, t, standing, kind, { pick: 0, values }))
+	return Arr.flatMap(applicable, (firstThreat) => {
+		const first: LawTxn = {
 			writer: "g",
 			session: "g",
-			ops: writtenBy(env, "grizzle", threat(grizzleThreat, zeros), "put").ops,
+			ops: threat(firstThreat, zeros),
 			after: undefined
 		}
 		return Arr.flatMap(
 			applicable,
-			(directThreat): ReadonlyArray<readonly [ThreatKind, ThreatKind]> => {
-				const writing = writtenBy(
-					env,
-					"direct",
-					threat(directThreat, strided(zeros, redraw)),
-					"put"
-				)
-				const direct: LawTxn = {
-					kind: "direct",
-					writer: "a",
-					session: "a",
-					immediate: "deferred",
-					ops: directOps(env.host, writing.ops, writing.replacements),
+			(secondThreat): ReadonlyArray<readonly [ThreatKind, ThreatKind]> => {
+				const second: LawTxn = {
+					writer: "h",
+					session: "h",
+					ops: threat(secondThreat, strided(zeros, redraw)),
 					after: undefined
 				}
-				return writeSkew(env, standing.state, grizzle, direct)
-					? [[grizzleThreat, directThreat]]
-					: []
+				return writeSkew(env, standing.state, first, second) ? [[firstThreat, secondThreat]] : []
 			}
 		)
 	})
@@ -1050,8 +930,8 @@ interface SkewStart {
 
 /**
  * Every start of a family's schemas that makes a write skew, as the host model judges it: over each schema, each law
- * its races threaten, each planted initial state of the law and each strided redraw of the direct writer's payload, the
- * pairs of threats skewPairs finds. Computed once, when the suite is built.
+ * its races threaten, each planted initial state of the law and each strided redraw of the second writer's payload,
+ * the pairs of threats skewPairs finds. Computed once, when the suite is built.
  */
 const skewStartsOf = <P>(
 	h: HistoryFamily<P>,
@@ -1080,8 +960,8 @@ const skewStartsOf = <P>(
 	})
 
 /**
- * A race case shaped for a write skew: a start drawn among those that make one, a grizzle writer's put against a direct
- * writer's at the start's redraw, each transaction's threat swarm holding its own threat of the start alone, so the
+ * A race case shaped for a write skew: a start drawn among those that make one, a grizzle writer's write against
+ * another's at the start's redraw, each transaction's threat swarm holding its own threat of the start alone, so the
  * race is the start's write skew by construction.
  */
 const skewCaseGen =
@@ -1091,93 +971,8 @@ const skewCaseGen =
 		return {
 			variant: start.variant,
 			race: plantedSketch(start.law, start.initial, [
-				plantedTxn("grizzle", "put", zeros, fullSwarm([start.threats[0]])),
-				plantedTxn("direct", "put", strided(zeros, start.redraw), fullSwarm([start.threats[1]]))
-			])
-		}
-	}
-
-/**
- * A start that opens a replacement's window: a schema, a threatened law, a planted initial state that stores the
- * anchor, and the strided redraw of the anchor's payload a direct writer's replacement writes, which changes the anchor
- * and which the host model accepts from that state.
- */
-interface WindowStart {
-	readonly variant: number
-	readonly law: number
-	readonly initial: CaseSketch
-	readonly redraw: number
-}
-
-/**
- * Every start of `variants`, one mode's schemas, that opens a replacement's window: over each schema, each law its
- * races threaten, each planted initial state that stores the anchor and each strided redraw of the anchor's payload,
- * the direct writer's replacement of the anchor that changes it and that the host model accepts from that state.
- * Computed once, when the suite is built: the planted replacement is the first, and the window arm draws among them.
- */
-const windowStartsOf = <P>(
-	h: HistoryFamily<P>,
-	variants: Arr.NonEmptyReadonlyArray<P>
-): ReadonlyArray<WindowStart> =>
-	Arr.flatMap(variants, (p, variant) => {
-		const env: RaceModel = { host: h.family.host(p), domains: h.family.domains }
-		const laws = Arr.flatMap(env.host.laws, threatened).length
-		return Arr.flatMap(
-			upTo(laws, (l) => pickOf(l, laws)),
-			(law) =>
-				Arr.flatMap(plantedInitials(env, law), (initial) => {
-					const { t, standing, applicable } = seededRace(env, plantedSketch(law, initial, []))
-					if (!applicable.includes("replace anchor")) {
-						return []
-					}
-					return Arr.flatMap(
-						Arr.makeBy(seedRedraws, (redraw) => redraw),
-						(redraw): ReadonlyArray<WindowStart> => {
-							const w = threatOps(env, t, standing, "replace anchor", {
-								pick: 0,
-								form: "replacement",
-								values: strided(zeros, redraw)
-							})
-							const [replacement] = writtenBy(env, "direct", w, "replacement").replacements
-							return replacement !== undefined &&
-								expectDirect(env.host, standing.state, directOps(env.host, [], [replacement]))
-									.kind === "accepted"
-								? [{ variant, law, initial, redraw }]
-								: []
-						}
-					)
-				})
-		)
-	})
-
-/**
- * A race case shaped for a replacement's window, reaching it by construction: a mode drawn, then one of its window
- * starts (windowStartsOf). A direct writer replaces the anchor at the start's redraw, the anchor's replacement the one
- * threat its swarm holds, against a grizzle writer whose payload is drawn and whose threat is drawn between a source's
- * insertion at the anchor and the anchor's own replacement. The race makes at most seven moves, so it is explored in
- * every interleaving, one of which issues the grizzle writer's step between the replacement's deletion and its
- * insertion.
- */
-const windowCaseGen =
-	(modes: Arr.NonEmptyReadonlyArray<Arr.NonEmptyReadonlyArray<WindowStart>>): Gen<RaceCase> =>
-	(source) => {
-		const starts = elementAt(modes, source.draw(int(0, modes.length - 1)), "the modes' windows")
-		const start = elementAt(starts, source.draw(int(0, starts.length - 1)), "a mode's windows")
-		return {
-			variant: start.variant,
-			race: plantedSketch(start.law, start.initial, [
-				plantedTxn(
-					"direct",
-					"replacement",
-					strided(zeros, start.redraw),
-					fullSwarm<ThreatKind>(["replace anchor"])
-				),
-				plantedTxn(
-					"grizzle",
-					"put",
-					source.draw(sixPicks),
-					fullSwarm<ThreatKind>(["insert source", "replace anchor"])
-				)
+				plantedTxn(zeros, fullSwarm([start.threats[0]])),
+				plantedTxn(strided(zeros, start.redraw), fullSwarm([start.threats[1]]))
 			])
 		}
 	}
@@ -1188,23 +983,12 @@ const onDrawnSchema =
 	(source) => ({ variant: source.draw(int(0, variants - 1)), race: source.draw(race) })
 
 /**
- * Race cases over `variants` schemas: a drawn race six times in eight, once a race shaped for a replacement's window
- * in a drawn mode, and once a race from a start that makes a write skew, where the family has one; a drawn race of free
- * writers and threats seldom is either.
+ * Race cases over `variants` schemas: a drawn race seven times in eight, and once a race from a start that makes a
+ * write skew, where the family has one; a drawn race of free threats seldom is one.
  */
-const raceCaseGen = (
-	variants: number,
-	windows: ReadonlyArray<Arr.NonEmptyReadonlyArray<WindowStart>>,
-	skews: ReadonlyArray<SkewStart>
-): Gen<RaceCase> =>
+const raceCaseGen = (variants: number, skews: ReadonlyArray<SkewStart>): Gen<RaceCase> =>
 	weighted([
-		[6, onDrawnSchema(variants, raceSketchGen)],
-		[
-			1,
-			Arr.isReadonlyArrayNonEmpty(windows)
-				? windowCaseGen(windows)
-				: onDrawnSchema(variants, raceSketchGen)
-		],
+		[7, onDrawnSchema(variants, raceSketchGen)],
 		[
 			1,
 			Arr.isReadonlyArrayNonEmpty(skews)
@@ -1213,7 +997,7 @@ const raceCaseGen = (
 		]
 	])
 
-/** The strided redraws of the direct writer's payload a write skew's search tries (skewStartsOf). */
+/** The strided redraws of the second writer's payload a write skew's search tries (skewStartsOf). */
 const writeSkewRedraws = 8
 
 /** The races whose interleavings are explored to the last one: those of at most this many moves. */
@@ -1223,57 +1007,40 @@ const runsPerTest = 30
 
 /**
  * What a race case notes: each threat it draws (and the first two transactions' threats as a pair), each shape its
- * threats give, a direct replacement, a step issued between a replacement's deletion and its insertion, a lock wait, a
- * deadlock PostgreSQL broke (and one broken while another session could move), the strategy, every recorded outcome
- * and abort cause, and the writer mix it ran, each transaction by its kind (a law or a variant is an identity, never a feature).
+ * threats give, a lock wait, a served call waiting on another's borrow, a deadlock PostgreSQL broke (and one broken
+ * while another session could move), the strategy, and every recorded outcome (a law or a variant is an identity, never
+ * a feature).
  */
 type RaceFeature =
 	| `threat: ${ThreatKind}`
 	| RaceShape
-	| "replacement"
-	| "inside a replacement's window"
 	| "blocked"
+	| "a served call waiting on another's borrow"
 	| "deadlock"
 	| "deadlock beside a runnable session"
 	| "every interleaving"
 	| "pct"
-	| `${WriterKind} ${(Outcome | GrizzleSettled)["kind"]}`
-	| `aborted: ${DirectAbort["kind"]}`
-	| `mix: ${TxnMix} vs ${TxnMix}`
+	| `outcome: ${GrizzleSettled["kind"]}`
 	| Mode
 
-/** What one transaction of a race is: grizzle's write, or a direct one (its constraints deferred or immediate). */
-type TxnMix = "grizzle" | "direct" | `direct, ${Exclude<Immediacy, "deferred">} immediate`
-
-/** A transaction's place in the writer mix. */
-const txnMix = (x: LawTxn): TxnMix =>
-	x.kind === "direct"
-		? x.immediate === "deferred"
-			? "direct"
-			: `direct, ${x.immediate} immediate`
-		: "grizzle"
-
 /**
- * What every race suite's population must reach: every threat, a source moved out of the anchor's group, a lock wait,
- * both kinds of writer accepted, a deletion beside an insertion at one key for the anchor and for a source, a direct
- * replacement with another writer's step inside its window.
+ * What every race suite's population must reach: every threat, a source moved out of the anchor's group, a served call
+ * waiting on another's borrow (every write waits on the blocker, so a lock wait alone shows no two calls meeting), a
+ * write accepted, a deletion beside an insertion at one key for the anchor and for a source.
  */
 const situations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	...Arr.map(threatKinds, (k) => `threat: ${k}` as const),
 	"moved out of the anchor's group",
-	"blocked",
-	"grizzle accepted",
-	"direct accepted",
+	"a served call waiting on another's borrow",
+	"outcome: accepted",
 	"a deletion beside an insertion at the anchor's key",
-	"a deletion beside an insertion at a source's key",
-	"replacement",
-	"inside a replacement's window"
+	"a deletion beside an insertion at a source's key"
 ]
 
 /**
- * What a population over closed relations alone must reach: its insertions. Its facts are inserted, never changed or deleted, so no threat moves, replaces or deletes one, no replacement opens a
- * window, and from a lawful seed whose anchor is stored an insertion meets no lock and changes nothing a writer's
- * acceptance needs.
+ * What a population over closed relations alone must reach: its insertions. Its facts are inserted, never changed or
+ * deleted, so no threat moves, replaces or deletes one, and from a lawful seed whose anchor is stored an insertion meets
+ * no lock and changes nothing a writer's acceptance needs.
  */
 const closedSituations: Arr.NonEmptyReadonlyArray<RaceFeature> = [
 	"threat: insert source",
@@ -1286,29 +1053,9 @@ const situationsOf = (mode: Mode): Arr.NonEmptyReadonlyArray<RaceFeature> =>
 	mode === "mutable" ? situations : closedSituations
 
 /**
- * Whether another session's move was issued between a replacing session's first write, its first replacement's
- * deletion (directOps), the step after its borrow (history/run.ts writeSteps), finishing and its next move's issue;
- * `replacing` holds each replacing session's deletion's step.
- */
-const insideReplacement = (i: Interleaving, replacing: ReadonlyMap<string, number>): boolean =>
-	Arr.some([...replacing], ([session, at]) => {
-		const own = Arr.filter(i.moves, (m) => m.session === session)
-		const deletion = Arr.findFirst(own, (m) => m.step === at).pipe(Option.getOrUndefined)
-		const next = Arr.findFirst(own, (m) => m.step === at + 1).pipe(Option.getOrUndefined)
-		if (deletion === undefined || next === undefined || deletion.result._tag !== "Finished") {
-			return false
-		}
-		const done = deletion.result.at
-		return Arr.some(
-			i.moves,
-			(m) => m.session !== session && m.issued > done && m.issued < next.issued
-		)
-	})
-
-/**
  * A race as its case runs it: resolved on its variant's model, and, where it makes more moves than every interleaving
- * covers (lawMovesOf), the PCT schedule over its sessions it runs under: three levels of priority, so up to two change
- * points among its moves.
+ * covers (lawMovesOf), the PCT schedule over its sessions, the blocker's among them (lawBlocker), it runs under: three
+ * levels of priority, so up to two change points among its moves.
  */
 interface RaceRun {
 	readonly race: Resolved
@@ -1330,8 +1077,8 @@ const raceRunGen =
 							source.draw(
 								pctSchedule(
 									nonEmptyList(
-										Arr.map(race.txns, (x) => x.session),
-										"a race's transactions"
+										[lawBlocker, ...Arr.map(race.txns, (x) => x.session)],
+										"a race's sessions"
 									),
 									3,
 									moves
@@ -1343,8 +1090,8 @@ const raceRunGen =
 
 /**
  * One race run (RaceRun) on its variant's installation: it opens the case's own connections (the grizzle writers' Dbs
- * and the psql writers), and explores the race, noting what it reached on `c`: every interleaving, or the run's PCT
- * schedule where it has one.
+ * and the blocker's session), and explores the race, noting what it reached on `c`: every interleaving, or the run's
+ * PCT schedule where it has one.
  */
 const runRace = <P>(
 	h: HistoryFamily<P>,
@@ -1364,34 +1111,12 @@ const runRace = <P>(
 		for (const shape of race.shapes) {
 			c.note(shape)
 		}
-		if (race.replacing.size > 0) {
-			c.note("replacement")
-		}
 		const [first, second] = race.threats
 		for (const a of defined(first, "a race's first transaction")) {
 			for (const b of defined(second, "a race's second transaction")) {
 				c.pair(`threat: ${a}`, `threat: ${b}`)
 			}
 		}
-		const [one, other] = race.txns
-		c.note(
-			`mix: ${txnMix(defined(one, "a race's first transaction"))} vs ${txnMix(defined(other, "a race's second transaction"))}`
-		)
-		/** Each replacing session's deletion's step: its first write, after its borrow. */
-		const replacing = new Map(
-			Arr.flatMap(race.txns, (x) =>
-				x.kind === "direct" && race.replacing.has(x.session)
-					? [
-							[
-								x.session,
-								Arr.findFirstIndex(writeSteps(env, x.ops), (w) => w.kind === "write").pipe(
-									Option.getOrThrow
-								)
-							] as const
-						]
-					: []
-			)
-		)
 		const spec = yield* lawExploration(
 			env,
 			`a race on ${race.law}`,
@@ -1401,6 +1126,17 @@ const runRace = <P>(
 				if (i.waits.length > 0) {
 					c.note("blocked")
 				}
+				if (
+					Arr.some(
+						i.waits,
+						(w) =>
+							w.session !== lawBlocker &&
+							w.lock === "advisory" &&
+							Arr.some(w.holders, (holder) => holder.session !== lawBlocker)
+					)
+				) {
+					c.note("a served call waiting on another's borrow")
+				}
 				if (i.deadlocks.length > 0) {
 					c.note("deadlock")
 				}
@@ -1409,14 +1145,8 @@ const runRace = <P>(
 				) {
 					c.note("deadlock beside a runnable session")
 				}
-				if (insideReplacement(i, replacing)) {
-					c.note("inside a replacement's window")
-				}
 				for (const r of history.recorded) {
-					c.note(`${r.kind} ${r.outcome.kind}`)
-					if (r.outcome.kind === "aborted") {
-						c.note(`aborted: ${r.outcome.cause.kind}`)
-					}
+					c.note(`outcome: ${r.outcome.kind}`)
 				}
 			}
 		)
@@ -1432,7 +1162,7 @@ const runRace = <P>(
 /**
  * Generated law races: two or three transactions that threaten one law at one anchor, explored in every order the
  * database lets them take, or under a PCT schedule when there are too many, and judged by the history oracle. Every
- * writer runs READ COMMITTED: a grizzle writer's flight takes the borrows its proof names, and every writer's laws are
+ * writer is a grizzle writer and runs READ COMMITTED: its flight takes the borrows its proof names, and its laws are
  * judged at COMMIT under the judge's locks.
  *
  * A race is drawn per case from a family's own vocabulary of threats: it picks one of the
@@ -1448,11 +1178,8 @@ const runRace = <P>(
  *   which may take it out of the law's selection;
  * - a source fact moved to the anchor from another one, or away from it, out of the anchor's group.
  *
- * A fact replaced or moved at its own key is a put: a grizzle writer's on either kind of relation, and a direct
- * writer's upsert on a `mutable` one or insertion at the key on an immutable one, or, when the payload changes, its
- * replacement on either: the fact's deletion and an insertion at its key, as any psql writer replaces a fact and as
- * grizzle's own put does on an immutable relation. A fact moved to another key of an immutable relation is its deletion
- * and the insertion there.
+ * A fact replaced or moved at its own key is a put, on either kind of relation. A fact moved to another key is a put
+ * on a `mutable` relation, and on an immutable one its deletion and the insertion there.
  *
  * The initial state is seeded by construction before the drawn steps fold on top: the anchor with two, one or no
  * sources at it, two sources being two facts by their keys, and every fact the schema's containments and coverages
@@ -1461,37 +1188,40 @@ const runRace = <P>(
  * anchor's or its sources' payloads need. Each threat is chosen among the kinds that apply to the initial state, so
  * every transaction has operations and every race has its two or three transactions.
  *
- * Each transaction runs as a grizzle writer (`g` or `h`), a direct psql writer (setting its constraints IMMEDIATE after
- * its last statement or not, and applying each put as the SQL put its relation admits or as a replacement), drawn by
- * the case's swarm. Every interleaving is a history: no law violated, every abort a concurrency failure, and serial orders respecting real time
- * explaining every outcome, each refusal naming a law violated at its place. Which writer is refused or aborted, the
- * lock waits, the deadlock victim and the lock order are never asserted: they are the database's.
+ * Each transaction runs as a served call on a grizzle writer of its own (`g`, `h` or `i`). No direct SQL writer takes
+ * part: it takes no borrow, so nothing orders it against a served call beyond the locks PostgreSQL takes
+ * (docs/errors-and-concurrency.md "Direct SQL"). Each call is one move of the explorer, so beside them runs a blocker
+ * (history/interleave.ts lawBlocker), a session of the owner that holds every table of the family IN SHARE MODE until
+ * it commits and writes nothing: a call issued under it waits inside its flight holding its borrows, and one issued then
+ * meets them, so some interleaving shows a call waiting on another's borrow. Every interleaving is a history: no law
+ * violated, every discarded attempt a concurrency failure, and serial orders respecting real time explaining every
+ * outcome, each refusal naming a law violated at its place. Which writer is refused or retried, the lock waits, the
+ * deadlock victim and the lock order are never asserted: they are the database's.
  *
  * The generated races of one law family, over each population of its box (laws/boxes.ts populationsOf), as one
  * exploration. A test installs each variant the first time a case draws it and keeps the installation; every case
  * opens and closes its own connections, so a test holds one case's connections at a time whatever the variant count.
  */
 /**
- * A population's schemas, window starts and requirements: its mode and variants, the starts that open a replacement's
- * window (windowStartsOf), and the write skew where its schemas make one (skewStartsOf).
+ * A population's schemas and requirements: its mode and variants, and the write skew where its schemas make one
+ * (skewStartsOf).
  */
 const modeRaces = <P>(h: HistoryFamily<P>, population: Population<P>) => {
 	const variants = population.variants
-	const windows = windowStartsOf(h, variants)
 	/** A family with a write skew must break it in its population too. */
 	const reach: Arr.NonEmptyReadonlyArray<RaceFeature> = Arr.isReadonlyArrayNonEmpty(
 		skewStartsOf(h, variants)
 	)
 		? Arr.append(situationsOf(population.mode), "write skew")
 		: situationsOf(population.mode)
-	return { mode: population.mode, variants, windows, reach }
+	return { mode: population.mode, variants, reach }
 }
 
 /**
  * The generated law races of one family, over every population of its box in one property: a case's variant names its
  * schema and so its population, every feature a race notes is paired with its population's mode, and each population
- * must reach, in its own races, everything a family requires, its write skew included when it makes one. Each
- * population's window starts name its schemas past those of the populations before it. A case runs on its own clone
+ * must reach, in its own races, everything a family requires, its write skew included when it makes one. A case runs
+ * on its own clone
  * of its schema's template (history/families.ts HistoryFamily templates, Substrate.oneOf with Substrate.fresh),
  * whose installation is checked to enforce the host's laws as the host states them (enforcementProblem), where the
  * search installed each schema before its first case. `declaredIn` is the module that states the suite.
@@ -1505,22 +1235,12 @@ export const raceSuite = <P>(
 	kills: ReadonlyArray<Kill>
 ) => {
 	const populations = Arr.map(populationsOf(h.family), (population) => modeRaces(h, population))
-	/** Each population with the number of schemas before it, which its windows are offset by. */
-	const placed = Arr.map(populations, (population, i) => ({
-		...population,
-		offset: Arr.reduce(Arr.take(populations, i), 0, (n, q) => n + q.variants.length)
-	}))
-	const variants = Arr.flatMap(placed, (q) => q.variants)
-	const windows: ReadonlyArray<Arr.NonEmptyReadonlyArray<WindowStart>> = Arr.flatMap(placed, (q) =>
-		Arr.isReadonlyArrayNonEmpty(q.windows)
-			? [Arr.map(q.windows, (w) => ({ ...w, variant: w.variant + q.offset }))]
-			: []
-	)
-	const reach: Situations<RaceFeature> = Arr.flatMap(placed, (q) =>
+	const variants = Arr.flatMap(populations, (q) => q.variants)
+	const reach: Situations<RaceFeature> = Arr.flatMap(populations, (q) =>
 		Arr.map(q.reach, (f) => [q.mode, f] as const)
 	)
 	return property.explore(
-		followed(raceCaseGen(variants.length, windows, skewStartsOf(h, variants)), (rc) =>
+		followed(raceCaseGen(variants.length, skewStartsOf(h, variants)), (rc) =>
 			raceRunGen(
 				{
 					host: h.family.host(elementAt(variants, rc.variant, "the family's schemas")),

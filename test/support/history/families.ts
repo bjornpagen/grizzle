@@ -40,7 +40,6 @@ import {
 import type { HostSchema } from "#test/support/laws/model.ts"
 import {
 	type Domains,
-	familyWriters,
 	lawsTemplate,
 	openWriter,
 	servedWrite,
@@ -49,11 +48,10 @@ import {
 import type { SqlError } from "#test/support/pg.ts"
 import { type GrizzleActor, grizzleActor } from "#test/support/schedules/actors.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
-import type { SubstrateWorld } from "#test/support/substrate/session.ts"
 import type { Substrate, SubstrateTemplate } from "#test/support/substrate/substrate.ts"
 
 /** The grizzle writers: each a Db of `app` with a pool of its own, so its one session is its own backend. */
-const grizzleWriters = ["g", "h"] as const
+const grizzleWriters = ["g", "h", "i"] as const
 export type GrizzleWriter = (typeof grizzleWriters)[number]
 
 /** One installed family schema as the history writers drive it. */
@@ -69,8 +67,6 @@ export interface HistoryRig {
 	 */
 	readonly writes: Readonly<Record<GrizzleWriter, StepWrite>>
 	readonly actors: Readonly<Record<GrizzleWriter, GrizzleActor>>
-	/** The role `direct`, as the psql writers take it on. */
-	readonly direct: SubstrateWorld
 }
 
 /** An installed family schema, holding no connection: the test's resource. */
@@ -88,12 +84,12 @@ export interface HistoryInstall<P> {
  * The law-family schemas the generated histories run over.
  *
  * Each history family is one of the law-bearing generated families: its drawn parameters, its schema, its host model
- * and its field domains are that family's, imported as they are. Every family schema's writers (familyWriters) are the
- * full role `app`, which two grizzle writers `g` and `h` open, each through a served layer of its own, so each holds one
- * session of its own, and the full role `direct` the psql writers take on, as any direct SQL writer takes on a role
- * through its login. What a history adds is the grizzle side it drives with several writers at once: the installation
- * opened twice as `app`, each writer's actor resolved as it opens, and the relation values by name, over which a writer
- * builds the ChangeSet of a list of host operations at run time. The host model states each law and how it is enforced,
+ * and its field domains are that family's, imported as they are. Every family schema's writer (familyWriters) is the
+ * full role `app`, which three grizzle writers `g`, `h` and `i` open, each through a served layer of its own, so each
+ * holds one session of its own; every write of a history is a served call, a direct SQL writer being unordered against
+ * them (familyWriters). What a history adds is the grizzle side it drives with several writers at once: the
+ * installation opened once per writer as `app`, each writer's actor resolved as it opens, and the relation values by
+ * name, over which a writer builds the ChangeSet of a list of host operations at run time. The host model states each law and how it is enforced,
  * independently of the compiler; the suites check, before they run, that the installation agrees (enforcementProblem):
  * each law of the host is reported by an installed constraint, since every law is native (fin.md §7).
  *
@@ -212,8 +208,8 @@ const historyTemplates =
 		)
 
 /**
- * The history environment of an installation of `schema`: `app` opened as `g` and then as `h`, each writer's actor
- * the backend its Db's call holds (grizzleActor).
+ * The history environment of an installation of `schema`: `app` opened as `g`, then as `h`, then as `i`, each writer's
+ * actor the backend its Db's call holds (grizzleActor).
  */
 const historyEnv = <P>(
 	i: HistoryInstall<P>,
@@ -221,11 +217,12 @@ const historyEnv = <P>(
 	relations: Readonly<Record<string, unknown>>
 ): Effect.Effect<HistoryEnv, OpenError, Substrate | Scope.Scope> =>
 	Effect.gen(function* () {
-		const writers = familyWriters(schema)
 		const first = yield* openWriter({ installed: i.installed, schema })
 		const g = yield* grizzleActor("g", first.ctx.pool)
 		const second = yield* openWriter({ installed: i.installed, schema })
 		const h = yield* grizzleActor("h", second.ctx.pool)
+		const third = yield* openWriter({ installed: i.installed, schema })
+		const iActor = yield* grizzleActor("i", third.ctx.pool)
 		return {
 			host: i.host,
 			domains: i.domains,
@@ -233,9 +230,12 @@ const historyEnv = <P>(
 				installed: i.installed,
 				schema,
 				relations,
-				writes: { g: servedWrite(first, relations), h: servedWrite(second, relations) },
-				actors: { g, h },
-				direct: i.installed.world(writers.direct)
+				writes: {
+					g: servedWrite(first, relations),
+					h: servedWrite(second, relations),
+					i: servedWrite(third, relations)
+				},
+				actors: { g, h, i: iActor }
 			},
 			names: i.names
 		}

@@ -326,6 +326,7 @@ export type BorrowFeature =
 	| "a sealed unit's row a write outside it reads at its own field's key"
 	| "a law's occurrence in another unit borrowed shared at the written row's key"
 	| "a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
+	| "a crossed foreign key check at the field of a held row of the write's unit, found under the unit itself"
 
 /** The text of a read's group, as two reads of one group share it. */
 const groupText = (r: DrawnRead): string =>
@@ -523,30 +524,55 @@ export const expectedOf = (d: Drawn): Expected => {
 				d.inUnit.has("L") &&
 				changed("L")
 			) {
-				const referencing = Arr.filter(
-					Arr.filter(
-						s.reads,
-						(r) =>
-							r.rel === "M" && (w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter")
-					),
-					(r) => param(d.references === "aligned" ? r.k : r.n)
+				/** M's field referencing L's unit key k: k where the key is aligned, n where it is crossed. */
+				const field = d.references === "aligned" ? "k" : "n"
+				const keying = Arr.filter(
+					s.reads,
+					(r) => r.rel === "M" && (w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter")
+				)
+				/**
+				 * Whether a read finding the written rows leaves the referencing field to the row it finds, a held lookup of M in
+				 * Learner at a parameter: the field is that row's own, found under Learner itself, a key as any other is
+				 * (borrows.ts keyOf); an insert finds no row.
+				 */
+				const heldRow = (r: DrawnRead): boolean =>
+					r[field] === undefined && w.op !== "insert" && d.inUnit.has("M") && param(r.k)
+				/**
+				 * The key each read finding the written rows holds the referencing field at: the parameter it binds it to; else,
+				 * a held row's, beside the lookup's own key, the write's already; none where it binds an own column, or where an
+				 * insert binds nothing there.
+				 */
+				const checkKeys = Arr.flatMap(keying, (r): ReadonlyArray<string> =>
+					param(r[field])
+						? [r[field] ?? ""]
+						: heldRow(r)
+							? [r.k ?? "", `found M(k=${r.k ?? ""}).${field}`]
+							: []
 				)
 				if (d.inUnit.has("M") && d.references === "crossed") {
 					features.add("a foreign key crossed from a row of the write's unit")
 				}
 				if (d.inUnit.has("M") && d.references === "aligned") {
 					features.add("a foreign key check of a row its write's unit holds")
-				} else if (Arr.isReadonlyArrayNonEmpty(referencing)) {
-					for (const r of referencing) {
-						mode = mode === "exclusive" ? "exclusive" : "shared"
-						keys.add((d.references === "aligned" ? r.k : r.n) ?? "")
+				} else if (Arr.isReadonlyArrayNonEmpty(checkKeys)) {
+					mode = mode === "exclusive" ? "exclusive" : "shared"
+					for (const key of checkKeys) {
+						keys.add(key)
 					}
 					features.add(
 						"a foreign key check of a changed unit's row borrowed shared at its referencing key"
 					)
-					if (d.inUnit.has("M") && Arr.some(referencing, (r) => param(r.k) && r.k !== r.n)) {
+					if (
+						d.inUnit.has("M") &&
+						Arr.some(keying, (r) => param(r[field]) && param(r.k) && r.k !== r.n)
+					) {
 						features.add(
 							"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
+						)
+					}
+					if (Arr.some(keying, heldRow)) {
+						features.add(
+							"a crossed foreign key check at the field of a held row of the write's unit, found under the unit itself"
 						)
 					}
 				} else {
@@ -813,6 +839,41 @@ export const checkGen: Gen<Drawn> = (s) => {
 			{
 				reads: [arbiter],
 				write: { rel: "M", op: "insert", joined: s.draw(boolean), carried: false },
+				stashes: false,
+				fillJoined: false
+			}
+		]
+	}
+}
+
+/** A case aimed at a crossed foreign key check at the field of a row the write's unit holds: an update of M in Learner
+ * beside L, which a role changes, M's foreign key into L crossed, the row read at k bound to :k or :n, positively,
+ * negated or counted, leaving n to the row it finds, beside a second read of M at :k binding n as drawn or none, Learner
+ * sealed or open. */
+export const foundGen: Gen<Drawn> = (s) => {
+	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
+	const held: DrawnRead = {
+		rel: "M",
+		mode: s.draw(element(["positive", "negated", "counted"] as const)),
+		k: s.draw(element([":k", ":n"] as const)),
+		n: undefined
+	}
+	return {
+		inUnit: new Set(["L", "M"] as const),
+		grants: new Map([
+			["L", all],
+			["M", s.draw(boolean) ? all : new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>()]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: s.draw(boolean),
+		references: "crossed",
+		statements: [
+			{
+				reads: s.draw(boolean)
+					? [held, { rel: "M", mode: "positive", k: ":k", n: s.draw(byGen) }]
+					: [held],
+				write: { rel: "M", op: "update", joined: s.draw(boolean), carried: false },
 				stashes: false,
 				fillJoined: false
 			}

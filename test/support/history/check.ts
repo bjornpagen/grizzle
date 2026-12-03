@@ -1,16 +1,12 @@
 import { Array as Arr, Formatter, Option } from "effect"
 import type { TransientTag } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
-import { expectFor } from "#test/support/history/model.ts"
 import {
-	collide,
 	type Expected,
-	type HostFact,
+	expect,
 	type HostSchema,
 	type HostState,
 	type HostOp,
-	projection,
-	relationOf,
 	sameState,
 	sameValues,
 	sortedRowsOrder,
@@ -25,15 +21,17 @@ export interface WitnessKey {
 	readonly values: Readonly<Record<string, unknown>>
 }
 
-/** The TransientFailure reasons a law family's writes can meet, each from a concurrent transaction. */
+/**
+ * The TransientFailure reasons a law family's writes can meet, each from a concurrent transaction (core/errors.ts
+ * TransientReason): `LookupMoved` among them, a row the call's borrow statement read to key its locks moved by a call
+ * whose borrow it waited on, which committed before the call took its lock.
+ */
 const concurrentReasons = [
 	"Deadlock",
+	"LookupMoved",
 	"PutTargetConflict",
 	"UnseenOccupant"
 ] as const satisfies ReadonlyArray<TransientTag>
-
-/** Why a direct writer's transaction committed nothing: a deadlock, 40P01. */
-export type DirectAbort = { readonly kind: "deadlock" }
 
 /**
  * How an operation took its place: committed, with or without a change, or refused by the laws of one constraint, one
@@ -46,9 +44,6 @@ export type Settled =
 			readonly laws: Arr.NonEmptyReadonlyArray<LawId>
 			readonly keys: ReadonlyArray<WitnessKey>
 	  }
-
-/** How a direct writer's operation ended: settled, or aborted. */
-export type Outcome = Settled | { readonly kind: "aborted"; readonly cause: DirectAbort }
 
 /**
  * How a grizzle writer's operation ended: settled, or refused as its ChangeSet compiled, before any attempt, because no
@@ -67,16 +62,11 @@ interface RecordedHead {
 	readonly end: number
 }
 
-export type Recorded = RecordedHead &
-	(
-		| {
-				readonly kind: "grizzle"
-				readonly outcome: GrizzleSettled
-				/** The TransientFailure reason each discarded attempt of the operation met, in order. */
-				readonly transients: ReadonlyArray<TransientTag>
-		  }
-		| { readonly kind: "direct"; readonly outcome: Outcome }
-	)
+export interface Recorded extends RecordedHead {
+	readonly outcome: GrizzleSettled
+	/** The TransientFailure reason each discarded attempt of the operation met, in order. */
+	readonly transients: ReadonlyArray<TransientTag>
+}
 
 export interface History {
 	readonly host: HostSchema
@@ -94,7 +84,7 @@ interface Explanation {
 /**
  * An explained history: the committed operations' order, and each refusal's own order, by the refusal's id; or why it is
  * not one, tagged as the interleaving judgment tags it: no serial order of its operations explains them
- * (NoSerialOrder), or the committed state, an abort or an unorderable refusal is unexplained (Refused).
+ * (NoSerialOrder), or the committed state, a discarded attempt or an unorderable refusal is unexplained (Refused).
  */
 type Verdict =
 	| {
@@ -111,7 +101,7 @@ const showOps = (ops: ReadonlyArray<HostOp>): string =>
 		"; "
 	)
 
-const describeOutcome = (o: Outcome | GrizzleSettled): string => {
+const describeOutcome = (o: GrizzleSettled): string => {
 	switch (o.kind) {
 		case "accepted":
 		case "no-change":
@@ -119,8 +109,6 @@ const describeOutcome = (o: Outcome | GrizzleSettled): string => {
 			return o.kind
 		case "invariant-rejected":
 			return `invariant-rejected by ${Arr.join(o.laws, ", ")}${o.keys.length === 0 ? "" : ` at ${show(o.keys)}`}`
-		case "aborted":
-			return `aborted: ${o.cause.kind}`
 	}
 }
 
@@ -131,7 +119,7 @@ const describeHistory = (h: History): string =>
 			...Arr.map(
 				h.recorded,
 				(r) =>
-					`  #${r.id} writer ${r.writer} (${r.kind}) [${r.start}, ${r.end}] ${showOps(r.ops)} -> ${describeOutcome(r.outcome)}`
+					`  #${r.id} writer ${r.writer} [${r.start}, ${r.end}] ${showOps(r.ops)} -> ${describeOutcome(r.outcome)}`
 			),
 			`committed ${show(stateRows(h.host, h.committed))}`
 		],
@@ -141,36 +129,21 @@ const describeHistory = (h: History): string =>
 const overlaps = (r: Recorded, q: Recorded): boolean =>
 	q.id !== r.id && q.start < r.end && r.start < q.end
 
-/** Why an operation's aborts are not explained by the history (rule 2), or undefined when they are. */
-const abortProblem = (h: History, r: Recorded): string | undefined => {
+/** Why an operation's discarded attempts are not explained by the history (rule 2), or undefined when they are. */
+const transientProblem = (h: History, r: Recorded): string | undefined => {
 	const lone = !Arr.some(h.recorded, (q) => overlaps(r, q))
-	const transient = (reason: TransientTag, what: string): string | undefined => {
+	const [first] = Arr.flatMap(r.transients, (reason): ReadonlyArray<string> => {
 		if (!Arr.some(concurrentReasons, (x) => x === reason)) {
-			return `#${r.id} ${what} TransientFailure ${reason}, which no write of a law family can meet`
+			return [`#${r.id} met TransientFailure ${reason}, which no write of a law family can meet`]
 		}
-		return lone
-			? `#${r.id} ${what} TransientFailure ${reason} with no operation overlapping it`
-			: undefined
-	}
-	const discarded = Arr.flatMap(r.kind === "grizzle" ? r.transients : [], (reason) => {
-		const problem = transient(reason, "met")
-		return problem === undefined ? [] : [problem]
+		return lone ? [`#${r.id} met TransientFailure ${reason} with no operation overlapping it`] : []
 	})
-	const [first] = discarded
-	if (first !== undefined) {
-		return first
-	}
-	if (r.outcome.kind !== "aborted") {
-		return undefined
-	}
-	return lone
-		? `#${r.id} aborted (${r.outcome.cause.kind}) with no operation overlapping it`
-		: undefined
+	return first
 }
 
 /**
- * Why the outcome of `r` is not what `expected` admits at its place, or undefined when it is. A direct writer cannot
- * tell an unchanged state from a change; it only commits.
+ * Why the outcome of `r` is not what `expected` admits at its place, or undefined when it is. A refusal names its
+ * violators where the host's witness does, a key's.
  */
 const departure = (r: Recorded, expected: Expected): string | undefined => {
 	const o = r.outcome
@@ -178,7 +151,7 @@ const departure = (r: Recorded, expected: Expected): string | undefined => {
 		if (expected.kind === "invariant-rejected") {
 			return `${o.kind}, where the model refuses with one of ${show(Arr.map(expected.violations, (v) => v.law))}`
 		}
-		if (r.kind === "direct" || o.kind === expected.kind) {
+		if (o.kind === expected.kind) {
 			return undefined
 		}
 		return `${o.kind}, where the model says ${expected.kind}`
@@ -191,18 +164,15 @@ const departure = (r: Recorded, expected: Expected): string | undefined => {
 		return `refused by ${Arr.join(o.laws, ", ")}, none of which this state violates; violated: ${show(expected.violations)}`
 	}
 	const violation = found.value
-	/**
-	 * Every law is native (fin.md §7): a violation a direct writer meets is stated in prose only, and a grizzle writer's
-	 * names its violators where the host's witness does, a key's.
-	 */
-	const named = violation.violators.length > 0 && r.kind !== "direct"
-	if (!named) {
-		/** A grizzle writer's refusal at COMMIT by a deferred containment may name a fact it leaves unmatched. */
-		const unmatched = r.kind === "direct" ? [] : violation.unmatched
+	if (violation.violators.length === 0) {
+		/** A refusal at COMMIT by a deferred containment may name a fact it leaves unmatched. */
 		const stray = Arr.filter(
 			o.keys,
 			(key) =>
-				!Arr.some(unmatched, (v) => v.relation === key.relation && sameValues(key.values, v.values))
+				!Arr.some(
+					violation.unmatched,
+					(v) => v.relation === key.relation && sameValues(key.values, v.values)
+				)
 		)
 		return stray.length === 0 ? undefined : `a witness that names no key carries ${show(stray)}`
 	}
@@ -223,83 +193,25 @@ const departure = (r: Recorded, expected: Expected): string | undefined => {
 }
 
 /**
- * Whether a direct writer's refusal by a key or a range key at `state`, its place, is an occupant its snapshot did not
- * hold: a fact one of `later`, the committed operations after it in the order, made present while overlapping it in real
- * time, so committed after its snapshot, colliding under the law with a fact it writes. PostgreSQL checks a unique
- * index or an exclusion constraint against every committed row, whatever the snapshot: a writer that deleted the key
- * on an earlier statement's snapshot and inserts at it raises 23505 or 23P01 there, although every serial order commits
- * it. An upsert's arbiter waits for such an occupant and meets it, so an upserted row counts at its other keys only.
- */
-const unseenOccupant = (
-	h: History,
-	r: Recorded,
-	state: HostState,
-	later: ReadonlyArray<Recorded>
-): boolean => {
-	if (r.kind !== "direct" || r.outcome.kind !== "invariant-rejected") {
-		return false
-	}
-	const refused = r.outcome.laws
-	const found = Arr.findFirst(h.host.laws, (l) =>
-		(l.kind === "key" || l.kind === "rangeKey") && refused.includes(l.law)
-			? Option.some(l)
-			: Option.none()
-	)
-	if (Option.isNone(found)) {
-		return false
-	}
-	if (r.outcome.keys.length > 0) {
-		return false
-	}
-	const law = found.value
-	const relation = relationOf(h.host, law.relation)
-	const fields = Arr.map(relation.fields, (f) => f.name)
-	const held = new Set(Arr.map(state.get(relation.name) ?? [], (f) => projection(f, fields)))
-	const unseen = Arr.filter(
-		Arr.flatMap(
-			Arr.filter(later, (q) => overlaps(r, q)),
-			(q: Recorded): ReadonlyArray<HostFact> =>
-				Arr.flatMap(q.ops, (o: HostOp): ReadonlyArray<HostFact> =>
-					o.relation === relation.name && o.kind !== "delete" ? o.facts : []
-				)
-		),
-		(g) => !held.has(projection(g, fields))
-	)
-	return Arr.some(r.ops, (o) =>
-		o.relation !== relation.name || o.kind === "delete"
-			? false
-			: Arr.some(o.facts, (f) =>
-					Arr.some(
-						unseen,
-						(g) =>
-							collide(law, f, g) &&
-							!(o.kind === "put" && projection(f, relation.key) === projection(g, relation.key))
-					)
-				)
-	)
-}
-
-/**
- * Where `r` takes its place at `state`, with `later` the operations after it: the state after it, its own when it
- * commits and `state` when it is refused, or why its outcome departs from what its writer does there.
+ * Where `r` takes its place at `state`: the state after it, its own when it commits and `state` when it is refused, or
+ * why its outcome departs from what its writer does there.
  */
 const placeAt = (
 	h: History,
 	r: Recorded,
-	state: HostState,
-	later: ReadonlyArray<Recorded>
+	state: HostState
 ):
 	| { readonly ok: true; readonly after: HostState }
 	| { readonly ok: false; readonly why: string } => {
-	const expected = expectFor(r.kind, h.host, state, r.ops)
+	const expected = expect(h.host, state, r.ops)
 	const why = departure(r, expected)
-	if (why === undefined) {
-		return {
-			ok: true,
-			after: expected.kind === "accepted" || expected.kind === "no-change" ? expected.state : state
-		}
-	}
-	return unseenOccupant(h, r, state, later) ? { ok: true, after: state } : { ok: false, why }
+	return why === undefined
+		? {
+				ok: true,
+				after:
+					expected.kind === "accepted" || expected.kind === "no-change" ? expected.state : state
+			}
+		: { ok: false, why }
 }
 
 /**
@@ -350,14 +262,7 @@ const serialOrder = (
 			if (done[i] === true || Arr.some(before[i] ?? [], (j) => done[j] !== true)) {
 				continue
 			}
-			const placing = placeAt(
-				h,
-				r,
-				state,
-				Arr.flatMap(placed, (q: Recorded, j: number): ReadonlyArray<Recorded> =>
-					j !== i && done[j] !== true ? [q] : []
-				)
-			)
+			const placing = placeAt(h, r, state)
 			if (!placing.ok) {
 				reasons.push(`#${r.id}: ${placing.why}`)
 				continue
@@ -403,29 +308,25 @@ const serialOrder = (
 /**
  * The after-the-fact check of a generated history, Elle-style.
  *
- * A history is what concurrent writers did, every one at READ COMMITTED, a grizzle write under its borrows: each operation's host operations, its writer
- * (grizzle, or direct SQL), its outcome, and its range on the exploration's event clock, from its first move to its last
- * step's finish. The checks:
+ * A history is what concurrent grizzle writers did, every one at READ COMMITTED under its borrows: each operation's host
+ * operations, its writer, its outcome, and its range on the exploration's event clock, from its first move to its last
+ * step's finish. Every write is a served call; a direct SQL writer is unordered against them (laws/support.ts
+ * familyWriters). The checks:
  *
  * 1. every law's violation query, evaluated by the host, is empty on the committed
  *    state;
- * 2. every abort is a concurrency failure some other operation overlapping it in real time explains: a direct
- *    writer's 40P01, a grizzle operation's TransientFailure of a reason a concurrent transaction causes, each
- *    discarded attempt of a grizzle operation included. Which of two deadlocked writers PostgreSQL aborts is its choice,
- *    so either may be the victim;
+ * 2. every discarded attempt of an operation met a TransientFailure of a reason a concurrent transaction causes, with
+ *    some other operation overlapping it in real time to explain it. Which of two deadlocked writers PostgreSQL aborts
+ *    is its choice, so either may be the victim;
  * 3. the committed operations take their places in one serial order that respects real time (an operation that ended
- *    before another began comes first): each replayed through its writer's model (expectFor) from the initial
- *    state commits there, a grizzle `no-change` is no-change there, and the order ends at the committed state;
- * 4. every operation refused as its ChangeSet compiled is one its writer's model refuses so at the initial state, as at
- *    any: which order its stratum's writes require reads no state, so it takes no place in any order;
+ *    before another began comes first): each replayed through the model (model.ts `expect`) from the initial state
+ *    commits there, a `no-change` is no-change there, and the order ends at the committed state;
+ * 4. every operation refused as its ChangeSet compiled is one the model refuses so at the initial state, as at any:
+ *    which order its stratum's writes require reads no state, so it takes no place in any order;
  * 5. every refusal takes its place in a serial order of the committed operations and that refusal alone, so explained
- *    as in 3: there its law is among the violated ones (an immediate law when one is violated, since those are raised
- *    at their statement), and its witness names only violating facts by their keys: none for a native violation a
- *    direct writer meets, whose key PostgreSQL states only in prose, some for every other. The borrows and PostgreSQL's row locks
- *    order the committed transactions; a refused transaction committed nothing, and only the order it read in is asked of it. A direct
- *    writer's key or range key refusal is explained there too by a fact a committed operation after it in the order and
- *    overlapping it in real time made present at the key of a fact it writes (unseenOccupant): PostgreSQL meets a key
- *    committed after the writer's snapshot at the statement.
+ *    as in 3: there its law is among the violated ones, and its witness names only violating facts by their keys. The
+ *    borrows and PostgreSQL's row locks order the committed transactions; a refused transaction committed nothing, and
+ *    only the order it read in is asked of it.
  *
  * The search memoizes on (operations placed, state), so it stays polynomial in practice; histories are small.
  */
@@ -439,14 +340,12 @@ export const checkHistory = (h: History): Verdict => {
 		}
 	}
 	for (const r of h.recorded) {
-		const problem = abortProblem(h, r)
+		const problem = transientProblem(h, r)
 		if (problem !== undefined) {
 			return { ok: false, tag: "Refused", problem: `${problem}\n${describeHistory(h)}` }
 		}
 		const unordered =
-			r.outcome.kind === "unorderable"
-				? departure(r, expectFor(r.kind, h.host, h.initial, r.ops))
-				: undefined
+			r.outcome.kind === "unorderable" ? departure(r, expect(h.host, h.initial, r.ops)) : undefined
 		if (unordered !== undefined) {
 			return { ok: false, tag: "Refused", problem: `#${r.id}: ${unordered}\n${describeHistory(h)}` }
 		}

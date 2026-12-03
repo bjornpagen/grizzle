@@ -1,5 +1,5 @@
 import { assert, deepEquals, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { openServed } from "#adapter/db/served.ts"
 import { type TransientTag } from "#compiler/core/errors.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -23,7 +23,6 @@ import { type Generated } from "#test/support/install-migrate.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { familyStoredOf } from "#test/support/pg/fin/family.ts"
 import { openActors } from "#test/support/schedules/actors.ts"
-import { directBorrow } from "#test/support/schedules/borrow.ts"
 import { untilAnswered } from "#test/support/schedules/grizzle.ts"
 import {
 	allowed,
@@ -46,9 +45,9 @@ const Owner = relation("Owner", { id: int4, n: drawn(natural) }, ["id"])
 const Member = relation("Member", { member: int4, g: int4 }, ["member"])
 
 /**
- * The family under a schema name, with a role `app` the grizzle writer opens, whose login's workload holds the empty
- * ChangeSet its first call applies and the append of the members each call gives, and a role `direct` the direct
- * writer's.
+ * The family under a schema name, with a role `app` the grizzle writers open, whose login's workload holds the empty
+ * ChangeSet its first call applies and the append of the members each call gives. The rig's role `direct` writes
+ * nothing: every append is served, and the blocker that holds Member runs as the owner.
  */
 const contended = (name: string) => {
 	const relations = { Owner, Member }
@@ -58,7 +57,7 @@ const contended = (name: string) => {
 		counted(on(Member, "g"), fin(Owner, "n"))
 	])
 	const app = role(base, "app", relations, { insert: ["Member"], write: ["Owner"] })
-	const direct = role(base, "direct", relations, { insert: ["Member"], write: ["Owner"] })
+	const direct = role(base, "direct", relations)
 	return {
 		schema: base,
 		app,
@@ -75,16 +74,57 @@ const contended = (name: string) => {
 	}
 }
 
-/** The direct writer's member and the grizzle writer's. */
-const DIRECT = 10
-const GRIZZLE = 11
+/** The two grizzle writers' sessions, each appending its own member to owner 0. */
+const appendSessions = ["a", "b"] as const
+type Append = (typeof appendSessions)[number]
+const appends: Readonly<Record<Append, number>> = { a: 10, b: 11 }
+const isAppend = (session: string): session is Append =>
+	Arr.some(appendSessions, (a) => a === session)
+/** The other append's session. */
+const otherOf = (session: Append): Append => (session === "a" ? "b" : "a")
+
+/**
+ * The append seen waiting on the other's borrow of owner 0, the advisory lock the other's flight holds (pg_locks
+ * `advisory`), if one was.
+ */
+const borrowWaiterOf = (run: Interleaving) =>
+	Arr.findFirst(appendSessions, (session) =>
+		Arr.some(
+			run.waits,
+			(w) =>
+				w.session === session &&
+				w.lock === "advisory" &&
+				Arr.some(w.holders, (holder) => holder.session === otherOf(session))
+		)
+	)
+
+/**
+ * The appends in the order they committed. The run's clock orders the moves' ends as the run sees them, and the
+ * blocker's COMMIT releases at once an append waiting on its lock of Member and the other append waiting on that one's
+ * borrow, whose ends one settling sees in either order; the append that waited on the other's borrow takes it only once
+ * the other's flight commits, so it committed second. Without such a wait each append ended apart, in the order the
+ * clock gives.
+ */
+const committedOf = (run: Interleaving): ReadonlyArray<Append> =>
+	Option.match(borrowWaiterOf(run), {
+		onNone: () => Arr.filter(run.commits, isAppend),
+		onSome: (waiter) => [otherOf(waiter), waiter]
+	})
 
 /** The schedule's installation made once per member (support/schedules/rig.ts rigTemplate), which each case's seat holds. */
 export const contendedRig = rigTemplate(import.meta, "fin contention", contended)
 
+/** A grizzle append's refusals and answer in the current run, set by its move, or why it failed. */
+type Ran = Result.Result<
+	{ readonly refused: ReadonlyArray<TransientTag>; readonly answer: string },
+	string
+>
+
 /**
- * Every interleaving of the direct writer's append and the grizzle writer's over the case's clone of the rig (`taken`),
- * each held to the interleaving model; some block one writer on the other's borrow of owner 0.
+ * Every interleaving of two grizzle appends to owner 0 and a blocker over the case's clone of the rig (`taken`), each
+ * held to the interleaving model: the blocker, a session of the owner, holds Member IN SHARE MODE and writes nothing,
+ * so an append issued while it holds waits inside its flight on its member insert, holding its borrow of Owner's unit
+ * at owner 0, and an append issued then waits on that borrow; some interleaving shows the second wait.
  */
 export const contentionCase = (taken: SubstrateCase<Generated>) =>
 	Effect.gen(function* () {
@@ -104,115 +144,98 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 				: names.columnIdent({ name: "Member" }, family.shape.index.field.name)
 		)
 		const next = quoteIdent(family.next)
-		const app = yield* rig.servedWriter(
-			"app",
-			(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
-			(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
-		)
-		const direct = yield* openActors(s, { direct: { kind: "raw", as: rig.direct } })
-		/**
-		 * The direct writer's borrow, its first statement (schedules/borrow.ts directBorrow): Owner's unit at owner 0,
-		 * which the count update writes and the member insert writes at its group, exclusively, as the grizzle append
-		 * borrows it.
-		 */
-		const row = (relation: string, values: Readonly<Record<string, string>>) => ({
-			relation,
-			text: (field: string) => defined(values[field], `${relation}.${field}`)
+		const writer = (session: Append) =>
+			rig.servedWriter(
+				session,
+				(context) => openServed(rig.served.roles.app, {}).pipe(Effect.provideContext(context)),
+				(db) => writeAnswerOf(db.workload.noop.once({ params: {}, facts: {} }))
+			)
+		const writers = { a: yield* writer("a"), b: yield* writer("b") }
+		const direct = yield* openActors(s, {
+			blocker: { kind: "raw", as: rig.installed.ambientOwner.credentials }
 		})
-		const borrow = defined(
-			directBorrow(rig.installed, [
-				row("Owner", { id: "0" }),
-				row("Member", { member: String(DIRECT), g: "0" })
-			]),
-			"the direct append's borrow of Owner's unit"
-		)
-		/** The grizzle write's refusals and answer in the current run, set by its move. */
-		let ran:
-			| Result.Result<
-					{ readonly refused: ReadonlyArray<TransientTag>; readonly answer: string },
-					string
-			  >
-			| undefined
-		const txns: ReadonlyArray<Txn> = [
-			{
-				kind: "direct",
-				begin: beginReadCommittedAction,
-				session: "direct",
-				steps: Arr.map(
-					[
-						borrow,
-						`SELECT ${n} FROM ${owner} WHERE ${id} = 0`,
-						`UPDATE ${owner} SET ${n} = ${n} + 1 WHERE ${id} = 0`,
-						`UPDATE ${member} SET ${next} = ${at} + 1 WHERE ${g} = 0 AND ${at} = (SELECT ${n} - 2 FROM ${owner} WHERE ${id} = 0)`,
-						`INSERT INTO ${member} (${m}, ${g}, ${at}, ${next}) SELECT ${DIRECT}, 0, ${n} - 1, ${n} - 1 FROM ${owner} WHERE ${id} = 0`
-					],
-					(sql) => interleaveStep(sql, everyRelation)
-				),
-				end: "commit",
-				after: undefined
-			},
-			{
-				kind: "grizzle",
-				session: "app",
-				steps: [
-					opStep(
-						"the grizzle append",
-						app.db.workload.append
-							.once({
-								params: {},
-								facts: { insert: { Member: [{ member: GRIZZLE, g: 0 }] } }
-							})
-							.pipe(
-								writeAnswerOf,
-								untilAnswered,
-								Effect.result,
-								Effect.tap((r) =>
-									Effect.sync(() => {
-										ran = Result.isSuccess(r)
+		/** Each append's refusals and answer in the current run, set by its move. */
+		const ran = new Map<Append, Ran>()
+		const append = (session: Append): Txn => ({
+			kind: "grizzle",
+			session,
+			steps: [
+				opStep(
+					`the grizzle append of ${appends[session]}`,
+					writers[session].db.workload.append
+						.once({
+							params: {},
+							facts: { insert: { Member: [{ member: appends[session], g: 0 }] } }
+						})
+						.pipe(
+							writeAnswerOf,
+							untilAnswered,
+							Effect.result,
+							Effect.tap((r) =>
+								Effect.sync(() => {
+									ran.set(
+										session,
+										Result.isSuccess(r)
 											? Result.succeed({
 													refused: r.success.refused,
 													answer: r.success.answered._tag
 												})
 											: Result.fail(`${r.failure._tag}: ${r.failure.message}`)
-									})
-								)
-							),
-						everyRelation
-					)
-				],
+									)
+								})
+							)
+						),
+					everyRelation
+				)
+			],
+			after: undefined
+		})
+		const txns: ReadonlyArray<Txn> = [
+			{
+				kind: "direct",
+				begin: beginReadCommittedAction,
+				session: "blocker",
+				steps: [interleaveStep(`LOCK TABLE ${member} IN SHARE MODE`, everyRelation)],
+				end: "commit",
 				after: undefined
-			}
+			},
+			append("a"),
+			append("b")
 		]
 		const reset = Effect.andThen(
 			Effect.sync(() => {
-				ran = undefined
+				ran.clear()
 			}),
 			rig.replace([
 				`INSERT INTO ${owner} (${id}, ${n}) VALUES (0, 1)`,
 				`INSERT INTO ${member} (${m}, ${g}, ${at}, ${next}) VALUES (0, 0, 0, 0)`
 			])
 		).pipe(Effect.orDie)
+		/** Whether some run showed an append waiting on the other's borrow of owner 0. */
+		let borrowWaited = false
 		const judge = (run: Interleaving): Judgment => {
-			if (ran === undefined) {
-				return refusedJudgment("the grizzle write made no move")
+			for (const session of appendSessions) {
+				const result = ran.get(session)
+				if (result === undefined) {
+					return refusedJudgment(`the grizzle append ${session} made no move`)
+				}
+				if (Result.isFailure(result)) {
+					return refusedJudgment(`the grizzle append ${session} failed: ${result.failure}`)
+				}
+				const { refused, answer } = result.success
+				if (answer !== "accepted" || Arr.isReadonlyArrayNonEmpty(refused)) {
+					return refusedJudgment(
+						`the grizzle append ${session} answered ${answer} after refusals [${Arr.join(refused, ", ")}], where its append is lawful in either order and its borrow of owner 0 waits for the other's`
+					)
+				}
 			}
-			if (Result.isFailure(ran)) {
-				return refusedJudgment(`the grizzle write failed: ${ran.failure}`)
-			}
-			const { refused, answer } = ran.success
-			if (answer !== "accepted" || Arr.isReadonlyArrayNonEmpty(refused)) {
+			const blocker = defined(run.results["blocker"], "the blocker's result")
+			if (blocker._tag !== "Committed") {
 				return refusedJudgment(
-					`the grizzle write answered ${answer} after refusals [${Arr.join(refused, ", ")}], where its append is lawful in either order and its borrow of owner 0 waits for the direct writer's`
+					blocker._tag === "Failed"
+						? `the blocker failed with ${describeStepOutcome(blocker.failure)}`
+						: `the blocker ended ${blocker._tag}`
 				)
-			}
-			const result = defined(run.results["direct"], "the direct writer's result")
-			if (result._tag === "Failed") {
-				return refusedJudgment(
-					`the direct writer failed with ${describeStepOutcome(result.failure)}, where its borrow of owner 0 orders it with the grizzle write`
-				)
-			}
-			if (result._tag !== "Committed") {
-				return refusedJudgment(`the direct writer ended ${result._tag}`)
 			}
 			if (run.state._tag !== "Read") {
 				return refusedJudgment("the family was not read")
@@ -223,8 +246,11 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 					`the committed state breaks the families theorem: ${Formatter.format(read.failure)}`
 				)
 			}
-			const want = [0, ...Arr.map(run.commits, (w) => (w === "direct" ? DIRECT : GRIZZLE))]
+			const want = [0, ...Arr.map(committedOf(run), (w) => appends[w])]
 			const got = Arr.flatMap(read.success, (f) => (f.owner === 0 ? f.members : []))
+			if (Option.isSome(borrowWaiterOf(run))) {
+				borrowWaited = true
+			}
 			return deepEquals(got, want)
 				? allowed
 				: refusedJudgment(
@@ -233,9 +259,9 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 		}
 		const report = yield* exploreInterleavings(
 			rig.env,
-			{ direct, grizzle: { app: app.actor } },
+			{ direct, grizzle: { a: writers.a.actor, b: writers.b.actor } },
 			{
-				name: "a direct and a grizzle append to one owner's family",
+				name: "two grizzle appends to one owner's family beside a blocker of its members",
 				txns,
 				reset,
 				state: {
@@ -247,7 +273,7 @@ export const contentionCase = (taken: SubstrateCase<Generated>) =>
 			every
 		)
 		assert.ok(
-			report.blocked > 0,
-			`of ${report.interleavings} interleavings none blocked on the owner's borrow`
+			borrowWaited,
+			`of ${report.interleavings} interleavings none showed an append waiting on the other's borrow of owner 0`
 		)
 	})

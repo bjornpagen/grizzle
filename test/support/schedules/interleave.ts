@@ -186,12 +186,14 @@ type StateRead = { readonly _tag: "Unread" } | { readonly _tag: "Read"; readonly
 type StateRows = { readonly _tag: "Unread" } | { readonly _tag: "Read"; readonly rows: TextRows }
 
 /**
- * A step observed waiting on a lock other sessions hold: its session, and each holder with the steps it had finished
- * when the wait was observed (a direct transaction's statements, its BEGIN riding on the first; a grizzle session's
- * operations).
+ * A step observed waiting on a lock other sessions hold: its session, the type of the lock it waits for (pg_locks
+ * `locktype`: `advisory` for a served call's borrow, `relation` for a table lock, `transactionid` for a row another
+ * transaction wrote), and each holder with the steps it had finished when the wait was observed (a direct
+ * transaction's statements, its BEGIN riding on the first; a grizzle session's operations).
  */
 interface BlockedStep {
 	readonly session: string
+	readonly lock: string
 	readonly holders: ReadonlyArray<{ readonly session: string; readonly finished: number }>
 }
 
@@ -280,8 +282,10 @@ export interface Interleaving {
 	readonly order: ReadonlyArray<string>
 	readonly results: Readonly<Record<string, TxnResult>>
 	/**
-	 * Sessions in the order their transactions committed (a grizzle session at each operation that succeeded, a
-	 * scripted session at each COMMIT that succeeded).
+	 * Sessions in the order the run saw their transactions commit (a grizzle session at each operation that succeeded,
+	 * a scripted session at each COMMIT that succeeded), by when it observed each move end: the moves one move's release
+	 * lets go end in one settling, in either order there, so two sessions committing in one settling stand here in
+	 * either order, whichever PostgreSQL committed first.
 	 */
 	readonly commits: ReadonlyArray<string>
 	readonly state: StateRows
@@ -962,6 +966,7 @@ const interleavingOf = (
 			Option.toArray(
 				Option.map(m.waited, (waited) => ({
 					session: m.session,
+					lock: waited.wait.detail.locktype,
 					holders: Arr.map(waited.wait.on, (holder) => ({
 						session: holder,
 						finished: finishedBy(holder, waited.at)
