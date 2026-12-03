@@ -696,17 +696,6 @@ export type StampFeature =
 	| "a timestamp past year 9999"
 	| "February 29"
 
-/** The situations the stamping property must reach: each of StampFeature. */
-export const stampSituations: Arr.NonEmptyReadonlyArray<StampFeature> = [
-	"no folder",
-	"a chain drafted from nothing",
-	"a text naming no second",
-	"a day rolled over",
-	"a year rolled over",
-	"a timestamp past year 9999",
-	"February 29"
-]
-
 /** A day's last second, whose next rolls the day over. */
 const dayEndGen: Gen<Second> = map(secondGen, (s) => ({ ...s, hour: 23, minute: 59, second: 59 }))
 

@@ -50,7 +50,7 @@ export const stepFeatures: Arr.NonEmptyReadonlyArray<StepFeature> = [
 ]
 
 /** The longest walk a case takes. */
-export const depth = 16
+const depth = 16
 
 export const names = installedNames(docsInstall)
 

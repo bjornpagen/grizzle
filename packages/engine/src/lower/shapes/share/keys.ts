@@ -1211,7 +1211,7 @@ const boundColumns = new WeakMap<FixedOf, WeakMap<RelNode, ReadonlySet<string>>>
  * whose right columns are, an intersection's either side's. A stored relation read whole, a recursion and a call bind
  * none.
  */
-export const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<string> => {
+const boundByValues = (node: RelNode, fixed: FixedOf): ReadonlySet<string> => {
 	const known = boundColumns.getOrInsertComputed(fixed, () => new WeakMap())
 	const held = known.get(node)
 	if (held !== undefined) {
@@ -1333,11 +1333,7 @@ const structurallyBound = (
  * parts ended at the call's stage, a join of PartEnd and TestSession its stage alone restricts, every learner's,
  * carried whole for two reads that each read it at the call's own sitting, (child, stage).
  */
-export const valuesBind = (
-	node: RelNode,
-	columns: ReadonlyArray<string>,
-	fixed: FixedOf
-): boolean => {
+const valuesBind = (node: RelNode, columns: ReadonlyArray<string>, fixed: FixedOf): boolean => {
 	const bound = boundByValues(node, fixed)
 	return columns.length > 0 && columns.every((c) => bound.has(c))
 }

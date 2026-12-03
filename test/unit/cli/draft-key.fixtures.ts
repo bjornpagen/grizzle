@@ -224,7 +224,7 @@ const noOps = [
 	"a file beside grizzle's sources"
 ] as const
 
-export const changes: Arr.NonEmptyReadonlyArray<Change> = [...draftInputOrder, ...noOps]
+const changes: Arr.NonEmptyReadonlyArray<Change> = [...draftInputOrder, ...noOps]
 
 /** One change: what it changes, the text it writes, and which of a member's files it writes it into. */
 export interface Changed {

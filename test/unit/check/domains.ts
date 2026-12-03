@@ -145,7 +145,7 @@ export const domainFeatures = (c: DomainCase): ReadonlyArray<DomainFeature> => {
 }
 
 /** The domain property's situations: a clash, each way the schema's own descriptor is declared, a repeat, admitted. */
-export const domainSituations = [
+const domainSituations = [
 	"one name declared with two descriptors",
 	"the schema's domain declared otherwise",
 	"the schema's own descriptor declared again",

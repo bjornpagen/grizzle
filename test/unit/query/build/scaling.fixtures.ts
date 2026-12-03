@@ -41,7 +41,7 @@ const importing = (q: QueryValue): QueryValue =>
 	})
 
 /** One step of each kind, with the Descriptions it adds that were built before it: an attachment's child. */
-export const stepKinds = ["rule", "named", "attach", "import"] as const
+const stepKinds = ["rule", "named", "attach", "import"] as const
 
 export type StepKind = (typeof stepKinds)[number]
 

@@ -347,7 +347,7 @@ const keptEntries: Arr.NonEmptyReadonlyArray<Entry> = [
  * What a case of the catalog search reaches: each entry kind, each catalog rule the rewrite applied, none, a delivered
  * row, and R29 and R30 each applied to a percentile selecting -0 (selectsNegativeZero).
  */
-export const agreementFeatures = [
+const agreementFeatures = [
 	"entry ordinal",
 	"entry running",
 	"entry bound neighbor",

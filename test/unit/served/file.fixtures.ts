@@ -648,7 +648,7 @@ export const boundTrip = (
  * and its login's roles, drawn over the case's schema extended by the level, in that order, as the case's decisions
  * always ran.
  */
-export interface LoginCase {
+interface LoginCase {
 	readonly c: ProgramCase
 	readonly level: LawLevel
 	readonly pick: number
@@ -783,21 +783,6 @@ const changeCasesOf =
 		const c = source.draw(resolveChangeSet(group, resolveFacts(group, factsSketch), changesSketch))
 		return { kind: "change", schema, group, c: servedShape(c), pick }
 	}
-
-/** The situations the ChangeSet property must reach. */
-export const changeSituations = [
-	"a shape shared",
-	"a file without its table refused",
-	"a table cut short refused",
-	"a served write",
-	"an array member",
-	"a query member",
-	"a read-back",
-	"more than one stratum",
-	"a dropped member that does not read back",
-	"a file a host reads that loads",
-	"a stale program named"
-] as const satisfies ReadonlyArray<ChangeFeature>
 
 /**
  * The planted arm (changeset.ts plantedChangeSet) that reaches each situation, on the planted group a schema holding

@@ -36,15 +36,6 @@ import type {
 
 export type CompileFeature = "compiled" | "compile-refused" | AdditionFeature
 
-/** The additions the suite requires. */
-const additions: Arr.NonEmptyReadonlyArray<AdditionFeature> = ["addition:entry", "addition:whole"]
-
-export const situations: Arr.NonEmptyReadonlyArray<CompileFeature> = [
-	"compiled",
-	"compile-refused",
-	...additions
-]
-
 /** What a case writes under: a drawn installation, or the situation it aims at. */
 type CompileSketch =
 	| Readonly<{ kind: "drawn"; install: InstallSpec }>

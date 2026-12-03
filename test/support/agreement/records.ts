@@ -174,7 +174,7 @@ export const shapeGen: Gen<RecordsShape> = (source) => ({
 })
 
 /** What a records case's shape holds below its books: each delivery, a nested array, a third level, a two-field owner. */
-export const shapeFeatures = [
+const shapeFeatures = [
 	"an option",
 	"one child",
 	"a nested array",

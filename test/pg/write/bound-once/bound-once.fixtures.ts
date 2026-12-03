@@ -22,7 +22,7 @@ export const Log = relation("Log", { box: int4, id: int4 }, ["box", "id"])
 export const Once = schema("BoundOnce", [Item, Mark, Log], [unit("Box", { box: int4 })])
 
 /** The box every case's rows stand in. */
-export const box = 1
+const box = 1
 
 /** The row of the box at `id`, as each of Item, Mark and Log holds it. */
 export const boxed = (id: number) => ({ box, id })

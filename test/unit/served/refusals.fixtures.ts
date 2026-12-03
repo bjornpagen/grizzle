@@ -20,10 +20,10 @@ import { type LawFeature, lawFeatures, type LawLevel } from "#test/support/oracl
 import { printCase } from "#test/support/oracle/public/print.ts"
 import { encodeRefusalDetail } from "#test/support/oracle/write/detail.ts"
 import {
-	type CompiledLogin,
 	compiledLogin,
 	drawnLogin,
 	type DrawnSchema,
+	type GeneratedLogin,
 	loginCaseGen,
 	type LoginAim,
 	roleName,
@@ -406,7 +406,7 @@ export interface RefusalCase {
 	readonly drawn: DrawnSchema
 	readonly level: LawLevel
 	readonly shapes: Arr.NonEmptyReadonlyArray<RoleShape>
-	readonly compiled: Option.Option<CompiledLogin>
+	readonly compiled: Option.Option<GeneratedLogin>
 	readonly roles: ReadonlyArray<readonly [WritingRole, ReadonlyArray<Raising>]>
 }
 

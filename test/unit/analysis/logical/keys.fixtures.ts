@@ -211,7 +211,7 @@ const mappingGen: Gen<Mapping> = oneOf<Mapping>([
 ])
 
 /** The first arm's mapping and the others'. */
-export type Mappings = readonly [Mapping, ReadonlyArray<Mapping>]
+type Mappings = readonly [Mapping, ReadonlyArray<Mapping>]
 
 const mappingsGen: Gen<Mappings> = (source) => [
 	source.draw(mappingGen),
@@ -395,13 +395,6 @@ export const doublyDag = (c: DoublyCase): ValidDag => {
 	}
 }
 
-/** The situations the minimal keys property requires. */
-export const tableSituations = [
-	"one minimal key",
-	"several minimal keys",
-	"a minimal key of several columns"
-] as const satisfies ReadonlyArray<Reached<KeysFeature>>
-
 /**
  * A table that reaches `feature` on every draw: of no dependency, its one minimal key the whole heading, of one column
  * or of several; or where its first and its second column each determine every column, its minimal keys those two.
@@ -496,16 +489,6 @@ export const classedSpace: Aimed<Classed, ClassFeature> = aimed(classedGen, {
 		"a projection dropping a class's first column"
 	)
 })
-
-/** The situations the union class keys property requires. */
-export const unionSituations = [
-	"an equality every arm holds",
-	"an equality some arm lacks",
-	"an equality every arm holds by copying one column",
-	"an equality every arm holds by its filter",
-	"an equality every arm holds through its group",
-	"three arms"
-] as const satisfies ReadonlyArray<Reached<KeyUnionFeature>>
 
 /** An arm over two columns whose second output copies the first input column. */
 const copyingArm: UnionArm = { copies: [0, 0], equalities: [], grouped: false }

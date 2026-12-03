@@ -1971,7 +1971,7 @@ interface CopyClasses {
  * The classes of copies a DAG holds (rule 3d): each node the policy may compute once, uncorrelated, read laterally by no
  * expression, off every recursion's feedback, and no scan inlined at each read (rule 4) but one read whole (readWhole),
  * classed by its share key (ir/dag-digest.ts ShareKeys), equal for two nodes exactly when they compute the same set at
- * the same parameters, and by the rows it delivers as realized (`rows`, analysis/physical deliveredRows), so the class's
+ * the same parameters, and by the rows it delivers as realized (`rows`, analysis/physical deliveredRowsKey), so the class's
  * one lowering delivers every copy's rows, repeats included; its class's first node in the demand's order stands for it, and its class's reads are every
  * copy's. A query imports a sub-query once for each read of it, each import a copy of its own
  * (lower/shapes/share/statements.ts), so a node a statement reads at two imports is two nodes read once each: decided

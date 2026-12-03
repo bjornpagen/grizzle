@@ -316,12 +316,6 @@ type TakeBound = Readonly<{
 
 export type TakeBoundFeature = TakeBound["kind"] | "within" | "outside"
 
-export const takeBoundFeatures = [
-	...takeBoundKinds,
-	"within",
-	"outside"
-] as const satisfies ReadonlyArray<TakeBoundFeature>
-
 const boundOf =
 	(kind: TakeBound["kind"]) =>
 	(value: number | string): TakeBound => ({ kind, value })
@@ -399,7 +393,7 @@ export const top = take(
 )
 
 /** The member property's situations: each op, admitted, each member rule, and each shape the rule admits. */
-export const memberSituations = [
+const memberSituations = [
 	"insert",
 	"put",
 	"delete",
@@ -750,7 +744,7 @@ export const paramCaseSpace: Steered<ParamCase, ParamFeature> = steeredAtList(pa
 ])
 
 /** The declared-parameters property's situations: each declaration, a relation parameter, and an import bound to one. */
-export const declaredSituations = [
+const declaredSituations = [
 	"a parameter declared by its field",
 	"a parameter declared by its base",
 	"a relation parameter",

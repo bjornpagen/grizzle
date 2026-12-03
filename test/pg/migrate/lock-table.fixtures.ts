@@ -21,7 +21,7 @@ import { emitCatalog } from "#compiler/plan/common.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { outputText } from "#test/support/wire.ts"
 
-export const places = [
+const places = [
 	"the file's advice",
 	"the ledger's lock",
 	"a file's statement",

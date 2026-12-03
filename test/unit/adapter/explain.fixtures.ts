@@ -313,21 +313,6 @@ const everyTable: ReadonlyArray<TableDraw> = Arr.flatMap([0, 1], (schema) =>
 	Arr.map([0, 1], (table) => ({ schema, table, indexes: [0, 1] }))
 )
 
-/** The situations the property must reach: each of PlanFeature. */
-export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = [
-	"a leaf",
-	"a node with several children",
-	"nested three deep",
-	"members dropped",
-	"a table read whole",
-	"an index scan",
-	"a bitmap index scan under its heap",
-	"a scan of one function",
-	"a scan of several functions",
-	"a plan refused",
-	"a temporary table refused"
-]
-
 /**
  * The case that reaches `feature` on every draw: a leaf; a node over two or three; a node over a node over a leaf; a
  * leaf beside a member it drops; a leaf that reads a table whole, through an index or by a bitmap where the file names

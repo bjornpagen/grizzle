@@ -199,13 +199,6 @@ export const normalSketches: Aimed<NormalSketch, NormalFeature> = aimed(
 	}
 )
 
-/** What the semantic-change property must reach. */
-export const changeSituations = [
-	"a literal changed",
-	"another domain",
-	"the roots reversed"
-] as const satisfies ReadonlyArray<Change>
-
 /**
  * labelled, and a steered case whose turn aims at a pending change drawn as the every-kind fixture, whose literals
  * change and whose roots are several, every DAG being given another domain, so the steered phase reaches every change

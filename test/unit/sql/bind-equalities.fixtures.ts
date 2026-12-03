@@ -430,7 +430,7 @@ export const caseOutcome = (c: EqualityCase): EqualityOutcome =>
 	)
 
 /** The forms the binder cannot read at a level's item after S: each an internal compiler error there, a missed index. */
-export const missedForms: Arr.NonEmptyReadonlyArray<EqualityForm> = (() => {
+const missedForms: Arr.NonEmptyReadonlyArray<EqualityForm> = (() => {
 	const missed = Arr.filter(
 		equalityForms,
 		(form) => caseOutcome({ form, place: "a level's item after S" }).kind === "refused"

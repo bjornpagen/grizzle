@@ -1,7 +1,6 @@
 /** What the property of literals.test.ts reads: its space, its schema, the text tool it models and its run. */
 
 import { assert } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { mismatchLine } from "#adapter/admission/drift.ts"
@@ -118,23 +117,6 @@ export type LiteralFeature =
 	| "a long function body constant"
 	| "the selected text judged in D"
 	| "the selected text rewritten judged out of D"
-
-export const literalFeatures = [
-	"a carriage return in a check's constant",
-	"a line feed in a check's constant",
-	"a CR LF pair in a check's constant",
-	"a tab in a check's constant",
-	"another C0 control in a check's constant",
-	"a C1 control or DEL in a check's constant",
-	"a line or paragraph separator in a check's constant",
-	"a quote and a backslash in a check's constant",
-	"a long check constant",
-	"a carriage return in a function body's constant",
-	"a line or paragraph separator in a function body's constant",
-	"a long function body constant",
-	"the selected text judged in D",
-	"the selected text rewritten judged out of D"
-] as const satisfies ReadonlyArray<Reached<LiteralFeature>>
 
 const isOtherC0 = (ch: string): boolean =>
 	Arr.contains(["\u0001", "\u000b", "\u000c", "\u001c", "\u001f"], ch)

@@ -207,7 +207,7 @@ export type RouteCase = Readonly<{
  * A case whose schema, login and probes are drawn as `probing` says: its schema's sketch, its law level, the case the
  * sketch resolves to, its login's roles, its planned probes and its heartbeat, in that order.
  */
-export const caseGen =
+export const routeCaseGen =
 	(probing: Probing): Gen<RouteCase> =>
 	(source) => {
 		const sketch = source.draw(probing === "paged" ? orderedCaseSketchGen : caseSketchGen)
@@ -234,7 +234,7 @@ export const caseGen =
 export type PlannedProbes = Readonly<{ drawn: ReadonlyArray<Probe>; aimed: Option.Option<number> }>
 
 /** The planned probes of a case under its probing: drawn, or drawn and then its aim's pick. */
-export const probingProbesGen =
+const probingProbesGen =
 	(probing: Probing): Gen<PlannedProbes> =>
 	(source) => {
 		const drawn = source.draw(probesGen)

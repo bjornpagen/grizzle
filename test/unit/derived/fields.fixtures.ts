@@ -139,7 +139,7 @@ const storedKindGen: Gen<StoredKind> = weighted<StoredKind>([
 ])
 
 /** The declared-type property's situations: each plain pg type and each other kind of field. */
-export const declaredSituations = [
+const declaredSituations = [
 	"pg int2",
 	"pg int4",
 	"pg int8",
@@ -224,13 +224,7 @@ export const declaredSpace: Aimed<DeclaredCase, DeclaredFeature> = aimed(declare
 })
 
 /** The cast-domain property's situations: who declares the domain, and where the cast stands. */
-export const castSituations = [
-	"by a relation",
-	"by the cast alone",
-	"head",
-	"max",
-	"import"
-] as const
+const castSituations = ["by a relation", "by the cast alone", "head", "max", "import"] as const
 
 export type CastDomainFeature = (typeof castSituations)[number]
 
@@ -265,7 +259,7 @@ export const domainCaseSpace: Aimed<DomainCase, CastDomainFeature> = aimed(domai
 })
 
 /** The stored-kind property's situations, each a stored kind's. */
-export const storedSituations = [
+const storedSituations = [
 	"a search document",
 	"a computed numeric",
 	"numeric's own limits",

@@ -73,7 +73,7 @@ export const plainNeed = {
 } as const satisfies Need<unknown>
 
 /** The bag search's situations: a form, a direction and whether its derivations stay finite without deduplication. */
-export const bagSituations = [
+const bagSituations = [
 	"reach forward terminates",
 	"reach forward loops",
 	"reach reverse loops",

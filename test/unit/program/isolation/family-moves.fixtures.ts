@@ -33,14 +33,14 @@ import { succeeded } from "#test/support/assert.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
 
 /** The family whose member the put moves: a sequence's, its member at a drawn slot, or a counted family's. */
-export const FAMILIES = ["a sequence", "a counted family"] as const
+const FAMILIES = ["a sequence", "a counted family"] as const
 
 /**
  * Where the owner and the member sit: each in a unit of its own at its own key (`apart`), so a put at the member's key
  * moves it to another owner, its old owner the one its stored row names; or both in one unit over the one key field
  * they share by name (`one unit`), so the old owner's key is learned under the very unit it keys.
  */
-export const UNITS = ["apart", "one unit"] as const
+const UNITS = ["apart", "one unit"] as const
 
 /**
  * A case: the family and the units of a put of Member (`move`); or, apart, a sequence's reader of a member's slot, an

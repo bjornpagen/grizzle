@@ -415,7 +415,7 @@ const policyLackOf = (code: string, message: string): PolicyLack | undefined => 
  * server may simply not select, then the group and the ciphersuite, which the policy's options already require and
  * which are read again so nothing but the policy is ever used. None where it meets the policy.
  */
-export const policyChecked = (secure: unknown): PolicyLack | undefined => {
+const policyChecked = (secure: unknown): PolicyLack | undefined => {
 	if (!(secure instanceof TLSSocket) || secure.alpnProtocol !== postgresAlpn) {
 		return "alpn"
 	}
@@ -1206,7 +1206,7 @@ const kvsep = "\x01"
  * A SASLInitialResponse message (type p): the mechanism's name, NUL-terminated, then the initial response's length as
  * an Int32 and its bytes.
  */
-export const saslInitialResponse = (mechanism: string, response: string): Uint8Array => {
+const saslInitialResponse = (mechanism: string, response: string): Uint8Array => {
 	const name = Buffer.from(`${mechanism}\0`, "utf8")
 	const data = Buffer.from(response, "utf8")
 	const frame = Buffer.alloc(1 + 4 + name.length + 4 + data.length)
@@ -1219,7 +1219,7 @@ export const saslInitialResponse = (mechanism: string, response: string): Uint8A
 }
 
 /** A SASLResponse message (type p) carrying `data` as it is. */
-export const saslResponse = (data: string): Uint8Array => {
+const saslResponse = (data: string): Uint8Array => {
 	const bytes = Buffer.from(data, "utf8")
 	const frame = Buffer.alloc(1 + 4 + bytes.length)
 	frame.writeUInt8(0x70, 0)
@@ -1232,14 +1232,14 @@ export const saslResponse = (data: string): Uint8Array => {
  * The OAUTHBEARER initial client response for `token` (RFC 7628 section 3.1): the GS2 header `n,,` (no channel binding,
  * no authorization identity), then `auth=Bearer <token>`, the pair and the message each ended by kvsep.
  */
-export const bearerResponse = (token: string): string =>
+const bearerResponse = (token: string): string =>
 	Arr.join(["n,,", kvsep, "auth=Bearer ", token, kvsep, kvsep], "")
 
 /**
  * Whether `token` is an RFC 6750 b64token, the one form OAUTHBEARER's `auth` value carries: one or more of letters,
  * digits and `-._~+/`, then any number of `=`. Nothing else can stand between kvsep bytes.
  */
-export const isB64Token = (token: string): boolean => {
+const isB64Token = (token: string): boolean => {
 	let padded = false
 	for (let i = 0; i < token.length; i++) {
 		const c = token.charCodeAt(i)

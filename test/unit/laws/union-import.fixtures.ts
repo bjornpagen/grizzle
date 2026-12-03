@@ -86,15 +86,6 @@ export type Feature =
 	| "a snapshot the union holds"
 	| "a snapshot the union lacks"
 
-export const features: readonly [Feature, ...Array<Feature>] = [
-	"a union of one rule",
-	"a union of two rules",
-	"a union of three rules",
-	"compiled from a level above",
-	"a snapshot the union holds",
-	"a snapshot the union lacks"
-]
-
 /** A case that reaches `feature` on every draw. */
 const aimOf = (feature: Feature): Gen<Case> => {
 	switch (feature) {

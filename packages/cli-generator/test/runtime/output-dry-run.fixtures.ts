@@ -517,21 +517,6 @@ export type BodyFeature =
 	| "a recorded value cut across chunks"
 	| "a credential cut across chunks"
 
-export const BODY_FEATURES: ReadonlyArray<BodyFeature> = [
-	"a text body in memory",
-	"a text body from a file",
-	"a sequential body",
-	"a text body from stdin",
-	"a binary body from stdin",
-	"a binary body in memory",
-	"a binary body from a file",
-	"a multipart text part",
-	"a multipart file part",
-	"a multipart binary part",
-	"a recorded value cut across chunks",
-	"a credential cut across chunks"
-]
-
 /** Each secret's span in its text, half-open. */
 const secretSpansOf = (
 	text: Text
@@ -954,20 +939,6 @@ export type DecoratedFeature =
 	| "a query value under a redacted name hidden"
 	| "a query placeholder kept"
 	| "a plain query value shown"
-
-export const DECORATED_FEATURES: ReadonlyArray<DecoratedFeature> = [
-	"a redacted header kept as a placeholder form",
-	"a redacted header hidden",
-	"a plain header shown",
-	"a cookie pair kept",
-	"a cookie pair hidden",
-	"a bare cookie pair",
-	"another scheme's placeholder hidden",
-	"a Redacted query value",
-	"a query value under a redacted name hidden",
-	"a query placeholder kept",
-	"a plain query value shown"
-]
 
 const headerFeatures = (header: CarriedHeader): ReadonlyArray<DecoratedFeature> => {
 	if (header.name === "x-trace") {

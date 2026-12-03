@@ -917,7 +917,7 @@ const initialModel = (w: World): Model => ({
 	deltas: []
 })
 
-export const features = [
+const features = [
 	"a relation re-keyed",
 	"several relations re-keyed in one migration",
 	"a re-keyed relation referenced by two relations",

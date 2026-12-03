@@ -50,7 +50,6 @@ import { offlineConnection } from "#test/support/pg/cli/support.ts"
 import { compiledLogin, drawnLogin } from "#test/support/served-login.ts"
 import {
 	answered,
-	caseGen,
 	type Feature,
 	fileRoutes,
 	noBearer,
@@ -58,7 +57,8 @@ import {
 	pagedRoute,
 	probeRequest,
 	probesOf,
-	refusedAs
+	refusedAs,
+	routeCaseGen
 } from "#test/support/unit/http/routes.fixtures.ts"
 import { withLayer } from "#test/support/with-layer.ts"
 import { testVerify } from "#test/support/worlds.ts"
@@ -78,10 +78,10 @@ import { testVerify } from "#test/support/worlds.ts"
  */
 export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsweredAsOneStreamOfEvents =
 	property.explore(
-		steeredAtList(caseGen("drawn"), [
-			[noBearer, caseGen("no bearer")],
-			[pagedRoute, caseGen("paged")],
-			[noJson, caseGen("no JSON")]
+		steeredAtList(routeCaseGen("drawn"), [
+			[noBearer, routeCaseGen("no bearer")],
+			[pagedRoute, routeCaseGen("paged")],
+			[noJson, routeCaseGen("no JSON")]
 		]),
 		{
 			needs: {},

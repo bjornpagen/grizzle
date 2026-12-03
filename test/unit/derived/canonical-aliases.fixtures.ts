@@ -196,7 +196,7 @@ export const tableObjects = (installation: Installation): ReadonlyArray<string> 
 	)
 
 /** What a case of aliases reaches. */
-export const aliasSituations = [
+const aliasSituations = [
 	"a stored canonical relation",
 	"a live canonical relation",
 	"an index past the table's key",

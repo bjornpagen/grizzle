@@ -131,14 +131,6 @@ const noSlotGen: Gen<ReadonlyArray<Step>> = (source) => {
 	]
 }
 
-/** The situations the property must reach: each order of hearing and checking, a real invalidation, and no slot. */
-export const invalidationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
-	"a stale invalidation heard before the check",
-	"a stale invalidation heard after the check",
-	"a real invalidation ending a source",
-	"a check finding no slot"
-]
-
 /** Drawn interleavings of the protocol's events, aimed at each situation by the history that reaches it. */
 export const stepsSpace: Aimed<ReadonlyArray<Step>, Feature> = aimed(
 	array(stepGen, { min: 1, max: 24 }),

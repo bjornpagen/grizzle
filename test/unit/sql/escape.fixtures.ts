@@ -1,6 +1,5 @@
 /** What the property of escape.test.ts reads: its space, the host's reading of an escape, and the features of a case. */
 
-import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 
@@ -131,16 +130,6 @@ export type ShownFeature =
 	| "a window cut before"
 	| "a window cut after"
 	| "one text a prefix of the other"
-
-export const shownFeatures = [
-	"a carriage return at the difference",
-	"a control character in a window",
-	"a backslash in a window",
-	"an astral character before the difference",
-	"a window cut before",
-	"a window cut after",
-	"one text a prefix of the other"
-] as const satisfies ReadonlyArray<Reached<ShownFeature>>
 
 /** A case aimed at a pending feature: the run that reaches it placed where it does. */
 const placed =

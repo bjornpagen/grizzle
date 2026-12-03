@@ -75,22 +75,6 @@ const plantedBase: Gen<Planted> = plantedWith({})
 const yes = constant(true)
 const noStray = constant(false)
 
-/** The situations the property must reach: a stray entry alone, four findings, the unreached later folder, each finding. */
-export const plantedSituations: Arr.NonEmptyReadonlyArray<CheckFeature> = [
-	"a stray entry alone",
-	"four findings at once",
-	"a later folder off the chain the walk never reaches",
-	"strayEntry",
-	"unreadableSnapshot",
-	"unreadableMeta",
-	"brokenChain",
-	"transactionControl",
-	"misplacedNoTransaction",
-	"placeholder",
-	"fileName",
-	"folderName"
-]
-
 /**
  * The planted sets, aimed at each situation (findingsOf, notesOf): a stray entry, which alone is found; no stray entry
  * and the snapshot, init's meta.json, a file's COMMIT and a placeholder planted, four findings; init's meta.json faulted

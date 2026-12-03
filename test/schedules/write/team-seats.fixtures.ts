@@ -20,7 +20,7 @@ export const Seat = relation("Seat", { id: int4, crew: int4 }, ["id"])
 export const Gate = relation("Gate", { n: int4 }, ["n"])
 
 /** The most seats `seat` lets a team hold. */
-export const seatsPerTeam = 2
+const seatsPerTeam = 2
 
 /**
  * The schema, Team under the unit Squad where `squad`, Seat's crew contained in Team's team, and the role `writer`,

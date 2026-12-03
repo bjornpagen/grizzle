@@ -264,13 +264,7 @@ export const statementsOf = (box: Box): ReadonlyArray<Sent> => {
 }
 
 /** The tables of a visit, each read at a child where the call's sittings key the read. */
-export const visitTables: ReadonlyArray<string> = [
-	"budget",
-	"visit",
-	"suspension",
-	"answer",
-	"mark"
-]
+const visitTables: ReadonlyArray<string> = ["budget", "visit", "suspension", "answer", "mark"]
 
 /** The columns of its table a stored read binds: a read's seek or its prefix, or a probe's columns. */
 const boundColumns = (source: FromSource): ReadonlyArray<string> => {

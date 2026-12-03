@@ -52,7 +52,7 @@ import type { Cte, Dml } from "#compiler/sql/ast.ts"
 import { namesPast, NameSupply } from "#compiler/sql/naming.ts"
 import { ownStatement } from "#compiler/write/insert/statement.ts"
 import {
-	type FlightStatement,
+	type SettlingStatement,
 	type FormShape,
 	type FormText,
 	type OwnFlight,
@@ -223,8 +223,8 @@ const admittedIn = (
  * every call sends.
  */
 const readBackAdmitted = (
-	placed: ReadonlyArray<FlightStatement>
-): ReadonlyArray<FlightStatement> => {
+	placed: ReadonlyArray<SettlingStatement>
+): ReadonlyArray<SettlingStatement> => {
 	const [lead] = placed
 	if (lead?.kind !== "readBack" || lead.admission !== "own") {
 		defect(
@@ -241,7 +241,7 @@ const sentWherever = (p: OwnFlight, exposed: Needs): boolean => covers(sentWhere
  * The position in `flight` of its first statement of its own a call sends wherever `exposed` holds, the end of the lead
  * of a parameter exposed there; none where no statement is.
  */
-const leadEnd = (flight: ReadonlyArray<FlightStatement>, exposed: Needs): number | undefined => {
+const leadEnd = (flight: ReadonlyArray<SettlingStatement>, exposed: Needs): number | undefined => {
 	const at = flight.findIndex((p) => p.kind !== "readBack" && sentWherever(p, exposed))
 	return at < 0 ? undefined : at
 }
@@ -253,10 +253,10 @@ const leadEnd = (flight: ReadonlyArray<FlightStatement>, exposed: Needs): number
  * flight holds no statement of its own and its first read-back admits them (`readBackAdmitted`).
  */
 export const admittedFlight = (
-	placed: ReadonlyArray<FlightStatement>,
+	placed: ReadonlyArray<SettlingStatement>,
 	cx: LowerContext,
 	params: ReadonlyArray<CallerParamDecl>
-): ReadonlyArray<FlightStatement> => {
+): ReadonlyArray<SettlingStatement> => {
 	const checked = checkedParams(cx, params)
 	if (!isNonEmpty(checked)) {
 		return placed

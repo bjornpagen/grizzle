@@ -10,7 +10,7 @@ import type {
 	Oracle
 } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record, type Scope } from "effect"
-import { deliveredRows } from "#compiler/analysis/physical/analyze.ts"
+import { deliveredRowsKey } from "#compiler/analysis/physical/analyze.ts"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { DagTemplates, ShareKeys } from "#compiler/ir/dag-digest.ts"
@@ -191,7 +191,7 @@ const foldsKeyTwice = (attach: NodeOf<"Attach">): boolean => {
 
 /**
  * Whether two copies of one set, of one share key (ir/dag-digest.ts ShareKeys), deliver different rows as the optimized
- * artifact realizes them (analysis/physical deliveredRows): one realized plainly, its rows repeating, the other behind
+ * artifact realizes them (analysis/physical deliveredRowsKey): one realized plainly, its rows repeating, the other behind
  * a DISTINCT a fold counts, which one class of copies read through one lowering would deliver alike (cte-policy
  * copyClasses).
  */
@@ -206,7 +206,7 @@ const copiesApart = (program: DifferentialOutcome["optimizedProgram"]): boolean 
 		(node) => scopes.of(node).outer.size === 0,
 		new DagTemplates("derivation")
 	)
-	const rows = deliveredRows(program.plan.analysis)
+	const rows = deliveredRowsKey(program.plan.analysis)
 	const delivered = new Map<string, Set<string>>()
 	for (const node of topoOrder(dag)) {
 		if (scopes.of(node).outer.size > 0) {

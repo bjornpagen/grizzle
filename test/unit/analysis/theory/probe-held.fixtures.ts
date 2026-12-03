@@ -63,14 +63,6 @@ export type Feature =
 	| "a non-key field held by a variable another match binds"
 	| "a second occurrence of the touched relation"
 
-export const features: Arr.NonEmptyReadonlyArray<Feature> = [
-	"a composite key",
-	"a key field bound by a literal",
-	"a non-key field held by a literal binding",
-	"a non-key field held by a variable another match binds",
-	"a second occurrence of the touched relation"
-]
-
 /** The schema of a shape: T, S and G on a base level, D over them and its containment in G above. */
 const schemaOf = (shape: Shape) => {
 	const T = relation(

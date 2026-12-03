@@ -44,7 +44,7 @@ import { inuseBytes } from "#test/support/types/batch/heap.ts"
  */
 
 /** A check's failure that is the server's, not the program's: the server stopped answering as a server does. */
-export class CheckerFailed extends Data.TaggedError("CheckerFailed")<{ readonly reason: string }> {
+class CheckerFailed extends Data.TaggedError("CheckerFailed")<{ readonly reason: string }> {
 	override get message(): string {
 		return `the warm compiler failed: ${this.reason}`
 	}

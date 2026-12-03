@@ -180,13 +180,6 @@ const stampedNameGen: Gen<readonly [string, string]> = (source) =>
 /** What a timestamp drawn with a name reaches: the name admitted or refused, and a timestamp refused under it. */
 export type StampedNameFeature = "a name admitted" | "a name refused" | "a timestamp refused"
 
-/** The situations of a timestamp drawn with a name, each reached by its aim in stampedNameSpace on every draw. */
-export const stampedNameSituations: Arr.NonEmptyReadonlyArray<StampedNameFeature> = [
-	"a name admitted",
-	"a name refused",
-	"a timestamp refused"
-]
-
 /**
  * The timestamps drawn with names, aimed at each situation: plain words, which the words grammar admits and the name
  * bound does too (four words of six bytes at most); plain words with a space between, which it refuses; and plain words
@@ -305,13 +298,6 @@ const labelsGen: Gen<Labels> = (source) => {
 		after: same ? [...after, source.draw(element(slugs))] : after
 	}
 }
-
-/** The situations of a migration of Tier's labels, each reached by its aim in labelsSpace on every draw. */
-export const labelSituations: Arr.NonEmptyReadonlyArray<LabelFeature> = [
-	"a refined payload changed alone",
-	"a handle appended",
-	"both at once"
-]
 
 /** Two labels and one of them, drawn: the labels before, and the place of a label the migration changes. */
 const relabeledGen: Gen<readonly [ReadonlyArray<Slug>, ReadonlyArray<Slug>]> = (source) => {
@@ -541,12 +527,6 @@ const metaCaseGen: Gen<readonly [MigrationMeta, Fault]> = (source) => {
 	return [meta, source.draw(faultGen(meta))] as const
 }
 
-/** The situations of a meta read back, each reached by its aim in metaSpace on every draw. */
-export const metaSituations: Arr.NonEmptyReadonlyArray<MetaFeature> = [
-	"a drafted meta with a loss, read",
-	"declarations, read"
-]
-
 /** Declarations as declaredGen draws them, its first rename added where it draws none of either kind. */
 const someDeclared: Gen<Declarations> = map(declaredGen, (d) =>
 	d.renames.length + d.drops.length > 0
@@ -694,14 +674,6 @@ export type NamesFeature =
 	| "files in order"
 	| "a file's name refused"
 	| "an ordinal twice refused"
-
-/** The situations of a folder's names, each reached by its aim in namesSpace on every draw. */
-export const namesSituations: Arr.NonEmptyReadonlyArray<NamesFeature> = [
-	"no file",
-	"files in order",
-	"a file's name refused",
-	"an ordinal twice refused"
-]
 
 /** Drafted files of distinct positive ordinals of `ordinals`, each under a drafted phase, in a drawn order. */
 const filesOfGen =

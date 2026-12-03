@@ -66,7 +66,7 @@ const casesOf: Gen<Case> = (source) => {
 }
 
 /** The situations a case must reach. */
-export const executesSituations = [
+const executesSituations = [
 	"a role that writes nothing whose served file calls the refusal function",
 	"a writer whose served file calls the refusal function",
 	"a served file calling none of the installation's functions",

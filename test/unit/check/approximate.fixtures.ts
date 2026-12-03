@@ -67,7 +67,7 @@ const rules = [
 ] as const satisfies ReadonlyArray<SearchRule>
 
 /** The eligibility property's situations: each broken rule, each reading refused or admitted, each admitted score. */
-export const eligibilitySituations = [
+const eligibilitySituations = [
 	...rules,
 	"refused, an attachment filtering by its parent",
 	"refused, an attachment binding its parent",
@@ -160,15 +160,6 @@ export const searchCaseSpace: Aimed<SearchCase, EligibilityFeature> = aimed(sear
 	),
 	"refused, its own keyed vector": constant(situationSearch["refused, its own keyed vector"])
 })
-
-/** The provenance property's situations: each composition over an admitted search. */
-export const compositions = [
-	"the search",
-	"an import of the search",
-	"a count over the search",
-	"the source ordered by distance",
-	"the source"
-] as const satisfies ReadonlyArray<Composition>
 
 /** The admitted searches read as the query, aimed at each composition by that composition over one of them. */
 export const provenanceSpace: Aimed<Provenance, Composition> = aimed(provenanceGen, {

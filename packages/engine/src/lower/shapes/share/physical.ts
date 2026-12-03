@@ -1,4 +1,4 @@
-import { deliveredRows, type PhysicalAnalysis } from "#compiler/analysis/physical/analyze.ts"
+import { deliveredRowsKey, type PhysicalAnalysis } from "#compiler/analysis/physical/analyze.ts"
 import { consumerIn } from "#compiler/analysis/physical/consumers.ts"
 import type { Identification, Justification } from "#compiler/analysis/physical/fds.ts"
 import {
@@ -60,7 +60,7 @@ export interface ShapeFacts {
 	 */
 	readonly distinctFacts: (node: RelNode) => boolean
 	/**
-	 * The rows a node delivers as realized, past the set its share key names (analysis/physical deliveredRows): two
+	 * The rows a node delivers as realized, past the set its share key names (analysis/physical deliveredRowsKey): two
 	 * copies of one key are one class of copies, read through one lowering, only where these are equal too.
 	 */
 	readonly rows: (node: RelNode) => string
@@ -132,7 +132,7 @@ export const shapeFactsFromPlan = (
 			return uniqueness.kind === "none" ? undefined : uniqueness
 		},
 		distinctFacts: (node) => propsOf(node).facts !== undefined,
-		rows: deliveredRows(analysis),
+		rows: deliveredRowsKey(analysis),
 		keyedBy: (node, columns) => keyedBy(propsOf(node), columns),
 		fixed: (node) => propsOf(node).fixed,
 		/**

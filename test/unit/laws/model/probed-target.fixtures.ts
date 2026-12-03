@@ -728,25 +728,6 @@ export type Feature =
 	| "constant columns that cost the schema no more objects"
 	| "one target three sources reference beside a chain of probes out of K's selection its superkey serves"
 
-export const FEATURES: Arr.NonEmptyReadonlyArray<Feature> = [
-	"a target a probe reads at its own columns, leading the probe",
-	"a target a probe reads at its own columns, within the probe",
-	"a target no containment out of its selection probes",
-	"a target a probe out of its selection misses a term of",
-	"a lone target fixing kind by a literal, from a source that holds no kind, that no probe reads",
-	"two targets fixing kind to two values over one set of terms, that no probe reads",
-	"a target that also selects b = 0, that no probe reads",
-	"a probe out of another selection of T",
-	"K over a selection",
-	"K over every row",
-	"K's terms holding the fixed field",
-	"a probed target beside an unprobed one",
-	"a target's own UNIQUE, K implying it through the field its selection fixes",
-	"a generated UNIQUE refusing a pair, reported as K over a selection",
-	"constant columns that cost the schema no more objects",
-	"one target three sources reference beside a chain of probes out of K's selection its superkey serves"
-]
-
 /** What a case holds, from the sketch alone. */
 export const featuresOf = (s: Sketch): ReadonlyArray<Feature> => {
 	const own = Arr.filter(s.targets, (t) => probed(s, t))

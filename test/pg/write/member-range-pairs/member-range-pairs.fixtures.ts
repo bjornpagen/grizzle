@@ -141,7 +141,7 @@ const settled = (stays: ReadonlyArray<Asked>): ReadonlyArray<Asked> =>
  * too, and otherwise adds what it asks for to the stored stay; a put keeps the stored stay only where nothing it asks
  * for overlaps it; a replace leaves exactly what it asks for. A write that leaves Stay as it stored is no change.
  */
-export const modelOf = (
+const modelOf = (
 	c: MemberPairsCase
 ): { readonly verdict: Verdict; readonly after: ReadonlyArray<Asked> } => {
 	const asked: ReadonlyArray<Asked> = asks[c.ask]

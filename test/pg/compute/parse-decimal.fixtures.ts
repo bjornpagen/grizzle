@@ -58,22 +58,6 @@ export type Feature =
 	| "a pair out of order"
 	| "a value stored"
 
-export const features: Arr.NonEmptyReadonlyArray<Feature> = [
-	"past 256 integer digits",
-	"past 255 fraction digits",
-	"the form's last byte",
-	"numeric's most fraction digits",
-	"a negative zero",
-	"leading zeros",
-	"trailing zeros",
-	"a bare fraction",
-	"a trailing point",
-	"a leading plus",
-	"one value spelled twice",
-	"a pair out of order",
-	"a value stored"
-]
-
 /** A pair of decimal texts, the downstream's range: a low end and a high end. */
 interface Pair {
 	readonly low: string

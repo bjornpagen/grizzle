@@ -87,18 +87,6 @@ const sittingWith =
 		sitting: source.draw(reads)
 	})
 
-/** The situations the property must reach: each fixture, a role whose writes borrow and one whose borrow none, a live
- * table a role writes, reads kept or none. */
-export const certificationSituations: Arr.NonEmptyReadonlyArray<Feature> = [
-	"the sitting shape",
-	"the platform",
-	"a role whose writes borrow a lock",
-	"a role whose writes borrow none",
-	"a live table a role writes",
-	"no read kept",
-	"a read kept"
-]
-
 const everyRead = constant<ReadonlyArray<SittingRead>>(sittingReads)
 
 /** Each case `fixed` draws, then the platform's reads kept, drawn among the reads its billing workload holds. */
@@ -243,7 +231,7 @@ const logins = (
 }
 
 /** The reads of the platform's billing workload, by name, in its record's order. */
-export const platformBillingReads = readsOf(
+const platformBillingReads = readsOf(
 	defined(platformAt("Platform").server.workload[0], "the billing workload")
 )
 

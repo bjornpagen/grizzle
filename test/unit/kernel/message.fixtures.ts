@@ -100,15 +100,6 @@ export interface TaggedSketch {
 /** What the tagged-failure property requires: each kind of cause, and an inner error in the chain and in a field. */
 export type TaggedFeature = `caused: ${InnerSketch["kind"]}` | `inner in ${At}`
 
-export const taggedSituations = [
-	"caused: tagged",
-	"caused: fieldless",
-	"caused: error",
-	"caused: none",
-	"inner in the chain",
-	"inner in a field"
-] as const satisfies ReadonlyArray<TaggedFeature>
-
 /** An inner error sketch of `kind`. */
 const innerOfKind = (kind: InnerSketch["kind"]): Gen<InnerSketch> => {
 	switch (kind) {

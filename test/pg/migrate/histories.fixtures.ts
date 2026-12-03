@@ -893,7 +893,7 @@ const worldRoles = (m: Model, plan: RealInstallPlan): ReadonlyMap<string, string
 
 /** What a history reaches: each command kind, three shapes of the history it extends (noteHistory), and three of what
  * a step declares by identity (noteDeclared). */
-export const historyFeatures = [
+const historyFeatures = [
 	"a relation renamed",
 	"two relations' names swapped",
 	"a field renamed",

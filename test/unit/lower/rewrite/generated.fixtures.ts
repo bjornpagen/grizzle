@@ -56,7 +56,7 @@ import {
  * The optimizer's population for the rewrite passes: wide payload of unbounded text alone (the reference evaluator
  * computes no vector), and filters drawn directly over groups, unions and set comparisons.
  */
-export const population: GenConfig = rewriteGenConfig
+const population: GenConfig = rewriteGenConfig
 
 /** A sequence of rewrite passes. */
 type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>

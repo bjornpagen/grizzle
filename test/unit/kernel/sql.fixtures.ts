@@ -148,7 +148,7 @@ export const admitted = (statement: SqlStatement): void => {
 export type AuditedStatementFeature = ShapeFeature | `statement ${SqlStatement["kind"]}`
 
 /** The forms the statement generator must reach: every statement kind, and the constructs each audit rule watches. */
-export const requiredStatementFeatures = [
+const requiredStatementFeatures = [
 	"statement select",
 	"statement insert",
 	"statement update",
@@ -311,7 +311,7 @@ export const oneSiteEach = (query: SqlStatement, marker: Expr): number => {
 export const marker: Expr = lit.int(424242, types.integer)
 
 /** The clauses the query property requires of the query generator. */
-export const clauseSituations = [
+const clauseSituations = [
 	"from table",
 	"join",
 	"union all",

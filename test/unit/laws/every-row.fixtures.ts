@@ -58,15 +58,6 @@ export type Feature =
 	| "a row check"
 	| "a key"
 
-export const features: readonly [Feature, ...Array<Feature>] = [
-	"a check that finds a row",
-	"a check that finds none",
-	"a fact only a later arm derives",
-	"a containment",
-	"a row check",
-	"a key"
-]
-
 /** A probe over every row: its region, the delta of the rows a transaction adds, read as the relation itself. */
 const overEveryRow = (probe: InferredQuery): InferredQuery => {
 	const stage = probe.stage

@@ -62,7 +62,7 @@ export const admittedFeatures = (
 ]
 
 /** The union property's situations: each rule a refusal enforces, and each shape the checker admits. */
-export const unionSituations = [
+const unionSituations = [
 	...rules,
 	"one heading",
 	"several headings told apart by Kind",

@@ -243,10 +243,10 @@ export type UnboundSpec = Omit<StatementSpec<WriteParamSlot>, "sql" | "plan">
 
 /** A statement of a flight being settled: as placed and bound, a read-back's or one of the program's own, or of the
  * program's own and unbound (UnboundStatement). */
-export type FlightStatement = PlacedStatement | UnboundStatement
+export type SettlingStatement = PlacedStatement | UnboundStatement
 
 /** A flight's statement of the program's own, bound or not. */
-export type OwnFlight = Exclude<FlightStatement, { readonly kind: "readBack" }>
+export type OwnFlight = Exclude<SettlingStatement, { readonly kind: "readBack" }>
 
 /**
  * `p` with its AST `ast`, under the names `names`, its placeholders `params`, sent as `text` says: unbound till the
@@ -275,9 +275,9 @@ export const rewritten = (
 
 /** `p` depending on the statements at `dependsOn` (StatementSpec `dependsOn`), as a pass that moves positions makes it. */
 export const dependingOn = (
-	p: FlightStatement,
+	p: SettlingStatement,
 	dependsOn: ReadonlyArray<number>
-): FlightStatement => {
+): SettlingStatement => {
 	switch (p.kind) {
 		case "own":
 			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
@@ -289,7 +289,7 @@ export const dependingOn = (
 }
 
 /** A flight's statement as placed, an unbound one bound once under `binding` (`boundForm`). */
-const boundStatement = (p: FlightStatement, binding: Emitting): PlacedStatement => {
+const boundStatement = (p: SettlingStatement, binding: Emitting): PlacedStatement => {
 	if (p.kind !== "unbound") {
 		return p
 	}
@@ -308,7 +308,7 @@ const boundStatement = (p: FlightStatement, binding: Emitting): PlacedStatement 
 /**
  * The statements of a flight in position order as its facts read them (program/isolation/member-facts.ts
  * compiledFacts): each one's step's kind, its AST and its placeholders, what a settled artifact's statements hold
- * (WriteArtifact) and an unsettled flight's (`flightOf`) alike, which no binding changes.
+ * (WriteArtifact) and an unsettled flight's (`sentFlightOf`) alike, which no binding changes.
  */
 export interface SentFlight {
 	readonly statements: ReadonlyArray<{
@@ -319,7 +319,7 @@ export interface SentFlight {
 }
 
 /** The flight `flight` as its facts read it (SentFlight), none of its statements bound. */
-export const flightOf = (flight: ReadonlyArray<FlightStatement>): SentFlight => ({
+export const sentFlightOf = (flight: ReadonlyArray<SettlingStatement>): SentFlight => ({
 	statements: flight.map((p) => ({
 		step: p.kind === "readBack" ? { kind: "readBack" as const } : p.step,
 		ast: p.ast,
@@ -335,7 +335,7 @@ const placedStep = (placed: PlacedStatement): WriteStep =>
  * (UnboundStatement), and its carriers: its strata, deltas, read-backs and name map are the placed statements'
  * (WriteArtifact), each read-back's statements those that name it, in order. */
 export const settledArtifact = (
-	flight: ReadonlyArray<FlightStatement>,
+	flight: ReadonlyArray<SettlingStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
 	binding: Emitting
 ): WriteArtifact => {

@@ -113,11 +113,6 @@ export class Narrowing {
 			}
 		})
 	}
-
-	/** The narrowed sources' labels, each with the heading it was narrowed to. */
-	sources(): ReadonlyMap<NodeId, Heading> {
-		return this.#kept
-	}
 }
 
 /** The narrowing of a DAG none of whose sources is narrowed: every node delivers the heading it holds. */

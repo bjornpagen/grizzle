@@ -113,7 +113,7 @@ export interface PhysicalAnalysis {
 export const analyzePhysical = (dag: RelDag, env: PhysicalEnv): PhysicalAnalysis =>
 	analysisOver(dag, topoOrder(dag), propsUnder(env))
 
-/** Each analysis's delivered rows (deliveredRows), worked out once for as long as the analysis lives. */
+/** Each analysis's delivered rows (deliveredRowsKey), worked out once for as long as the analysis lives. */
 const rowsOf = new WeakMap<PhysicalAnalysis, (node: RelNode) => string>()
 
 /**
@@ -128,7 +128,7 @@ const rowsOf = new WeakMap<PhysicalAnalysis, (node: RelNode) => string>()
  * a fold counts (dense rotating 0xdf3498f0: count(*) read a closed relation's projection onto no column at its two rows,
  * the plain copy a union's arm read).
  */
-export const deliveredRows = (analysis: PhysicalAnalysis): ((node: RelNode) => string) =>
+export const deliveredRowsKey = (analysis: PhysicalAnalysis): ((node: RelNode) => string) =>
 	rowsOf.getOrInsertComputed(analysis, () => {
 		const numbers = new Map<string, number>()
 		const rows = new Fold<RelNode, string>(function* (node) {

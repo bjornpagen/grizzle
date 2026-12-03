@@ -595,7 +595,7 @@ export const drawnLogin = (drawn: DrawnSchema, shapes: Arr.NonEmptyReadonlyArray
  * its roles, each with its artifacts and its compiled workload, the served file and its text, and the file read back
  * from the JSON value its text parses to, as a layer reads it (served/json.ts servedFile).
  */
-export interface CompiledLogin {
+export interface GeneratedLogin {
 	readonly compiled: CompiledServed
 	readonly entry: ServedEntry
 	readonly json: unknown
@@ -604,12 +604,12 @@ export interface CompiledLogin {
 
 /**
  * A login compiled over the snapshot.json generate writes for its base under the codes `codes` gives the owned base
- * (CompiledLogin): a drawn schema's, its law level's (Laws codes), or a fresh installation's; or the compile's refusal.
+ * (GeneratedLogin): a drawn schema's, its law level's (Laws codes), or a fresh installation's; or the compile's refusal.
  */
 export const compiledLogin = (
 	login: unknown,
 	codes: (owned: Owned) => Codebook
-): Effect.Effect<CompiledLogin, ServedRefusal> =>
+): Effect.Effect<GeneratedLogin, ServedRefusal> =>
 	Effect.gen(function* () {
 		const built = defined(builtLogin(login), "a login built by login(...)")
 		const base = succeeded(built.base.content.owned(), "the login's base")
@@ -623,7 +623,7 @@ export const compiledLogin = (
 
 /** Each served role of a compiled login beside its compiled role, by the role's name. */
 export const rolesOf = (
-	compiled: CompiledLogin
+	compiled: GeneratedLogin
 ): ReadonlyArray<{ readonly served: ServedRoleForm; readonly compiled: LayerRole }> =>
 	Arr.map(compiled.back.roles, (served) => ({
 		served,

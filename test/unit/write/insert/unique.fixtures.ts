@@ -59,7 +59,7 @@ interface Booked {
 	readonly end: number
 }
 
-export const bookedGen: Gen<Booked> = (source) => {
+const bookedGen: Gen<Booked> = (source) => {
 	const start = source.draw(int(0, 6))
 	return { room: source.draw(int(1, 2)), start, end: source.draw(int(start + 1, 8)) }
 }

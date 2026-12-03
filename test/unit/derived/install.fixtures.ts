@@ -168,15 +168,6 @@ export type Feature =
 	| "names apart by an appended word"
 	| "names apart in one spelling"
 
-/** The property's situations, each its own. */
-export const installFeatures = [
-	"a collision of one word's spellings",
-	"a collision of several words' spellings",
-	"names apart by a changed word",
-	"names apart by an appended word",
-	"names apart in one spelling"
-] as const satisfies ReadonlyArray<Feature>
-
 /** A collision of `ws` under its snake and Pascal spellings, which differ as text for any words. */
 const collisionOf = (ws: Words): Gen<NamePair> =>
 	constant<NamePair>({ kind: "collision", left: ws, right: ws, spelled: ["snake", "pascal"] })

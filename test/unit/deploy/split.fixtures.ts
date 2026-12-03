@@ -17,7 +17,7 @@ import { Array as Arr, Option, String as Str } from "effect"
 import type { StatementToken } from "#compiler/deploy/render/markers.ts"
 import { placeholderToken } from "#compiler/sql/print.ts"
 
-export const splitFeatures = [
+const splitFeatures = [
 	"a dollar-quote tag outside ASCII",
 	"a run PostgreSQL refuses",
 	"a block comment left open",
@@ -759,19 +759,6 @@ const editedOfKind =
 		)
 		return source.draw(draftOf(constant(tokens), () => constant(at)))
 	}
-
-/** The situations the reviewed-statement property must reach: each of WrittenFeature. */
-export const writtenSituations: Arr.NonEmptyReadonlyArray<WrittenFeature> = [
-	"a placeholder filled",
-	"a word edited",
-	"a string edited",
-	"another token edited",
-	"a string kept",
-	"an edit the placeholders absorb",
-	"an edit only unbalanced runs absorb",
-	"a draft recorded by its digest, respelled as drafted",
-	"a draft recorded by its digest, edited"
-]
 
 /**
  * The absorbing draft (absorbingDraftGen), its second placeholder's fill bare, so the placeholders absorb the edit, or

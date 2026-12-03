@@ -66,7 +66,7 @@ const keptGen: Gen<Kept> = (source) => ({
 })
 
 /** Whether a case's first role serves its clocked read whatever its draw, or each role serves it as drawn. */
-export type Serving = "as drawn" | "its clocked read"
+type Serving = "as drawn" | "its clocked read"
 
 /** What a case aimed at a pending feature reads, serves and keeps. */
 interface Aim {

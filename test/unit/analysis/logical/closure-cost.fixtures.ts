@@ -2,7 +2,6 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import { type Aimed, aimed, boolean, constant, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { assembledDag } from "#compiler/ir/dag.ts"
@@ -369,13 +368,6 @@ export const closureSpace: Aimed<Started, ClosureFeature> = aimed(startedGen, {
 	"a closure of three passes or more": closureAim("a closure of three passes or more"),
 	"a dependency that never fires": closureAim("a dependency that never fires")
 })
-
-/** The situations the naming closure property requires. */
-export const namingSituations = [
-	"a row asked again once a value is named",
-	"a value named",
-	"a column reached by a row that names nothing"
-] as const satisfies ReadonlyArray<Reached<NamingFeature>>
 
 /**
  * namedStartGen's chain over two columns and nothing else: c0 fixed to a copy of c1, then c1 to a value, from no

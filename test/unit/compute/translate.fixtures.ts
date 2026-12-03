@@ -226,7 +226,7 @@ export type Fault =
 	| "a term as from at the builder"
 	| "a subject that is no text at the builder"
 
-export const faults: Arr.NonEmptyReadonlyArray<Fault> = [
+const faults: Arr.NonEmptyReadonlyArray<Fault> = [
 	"a to shorter than from",
 	"a to longer than from",
 	"a repeated character of from",

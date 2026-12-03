@@ -32,7 +32,7 @@ export const leadGen: Gen<LeadCase> = (source) => ({
 })
 
 /** The drawn ids a call of the case gives its member slot, in the box 1. */
-export const drawnMarks: ReadonlyArray<{ readonly box: number; readonly id: number }> = Arr.map(
+const drawnMarks: ReadonlyArray<{ readonly box: number; readonly id: number }> = Arr.map(
 	[1, 2],
 	(id) => ({ box: 1, id })
 )

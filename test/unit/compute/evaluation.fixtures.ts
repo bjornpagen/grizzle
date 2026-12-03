@@ -175,12 +175,6 @@ export const outcome = (r: CatalogResult): string => {
 
 export type PowerFeature = "outcome claimed at both ends" | "declined"
 
-/** The property's situations: an outcome claimed at both ends of the libm error model, and a declined one. */
-export const situations = [
-	"outcome claimed at both ends",
-	"declined"
-] as const satisfies ReadonlyArray<PowerFeature>
-
 /**
  * A small power of two at a small integer exponent, 2^1 to 2^6: an exact result whose estimate is far from any
  * integer's boundary at either libm end, so its outcome is claimed at both.

@@ -52,22 +52,6 @@ export type Feature =
 	| "a bare fraction"
 	| "a trailing point"
 
-export const features: Arr.NonEmptyReadonlyArray<Feature> = [
-	"a special spelling",
-	"an overflow to an infinity",
-	"an underflow to a zero",
-	"a negative zero",
-	"a subnormal",
-	"the greatest finite double",
-	"a tie",
-	"more than 15 significant digits",
-	"more than 17 significant digits",
-	"an exponent past 400 in magnitude",
-	"a leading plus",
-	"a bare fraction",
-	"a trailing point"
-]
-
 const signBit = 1n << 63n
 
 const infinityBits = 0x7ff0000000000000n

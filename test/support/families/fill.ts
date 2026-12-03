@@ -171,10 +171,10 @@ export interface FillSpec {
 }
 
 /** The unit layouts a case draws, the world's first (`laidOut`). */
-export const unitLayouts: Arr.NonEmptyReadonlyArray<UnitLayout> = ["world", "owners"]
+const unitLayouts: Arr.NonEmptyReadonlyArray<UnitLayout> = ["world", "owners"]
 
 /** A specification's unit layout: the one it names, else the world's. */
-export const layoutOf = (spec: FillSpec): UnitLayout => spec.units ?? "world"
+const layoutOf = (spec: FillSpec): UnitLayout => spec.units ?? "world"
 
 /** `spec`'s layout as a specification states it, none where it names none: what a specification built beside it keeps. */
 const unitsOf = (spec: FillSpec): { readonly units?: UnitLayout } =>
@@ -197,7 +197,7 @@ export const relationName = (i: number): string => `R${i}`
  * The field every relation's key and every family's group leads with: the world an instance's rows share, as pantry's
  * content relations share their package.
  */
-export const worldName = "world"
+const worldName = "world"
 const countName = (f: number): string => `n${f}`
 export const groupName = (f: number): string => `o${f}`
 /** Family `f`'s member's fields naming its owner's root, where its owner is a tree's relation keyed by its root and start. */
@@ -275,7 +275,7 @@ export const treeRootOf = (f: number): Arr.NonEmptyReadonlyArray<string> => [
  * `world` layout, on a tree's relation, and where `r` is a member of no such family. Each such family's owner comes
  * before its member, so no relation is keyed by its own key.
  */
-export const keyFamilyOf = (spec: FillSpec, r: number): number | undefined =>
+const keyFamilyOf = (spec: FillSpec, r: number): number | undefined =>
 	layoutOf(spec) === "world" || treeOn(spec, r) !== undefined
 		? undefined
 		: Option.getOrUndefined(
@@ -286,7 +286,7 @@ export const keyFamilyOf = (spec: FillSpec, r: number): number | undefined =>
 			)
 
 /** Whether family `f`'s group keys its member (`keyFamilyOf`): a member of it never moves to another owner's group. */
-export const keysMember = (spec: FillSpec, f: number): boolean =>
+const keysMember = (spec: FillSpec, f: number): boolean =>
 	keyFamilyOf(spec, familyAt(spec, f).member) === f
 
 /**
@@ -1123,7 +1123,7 @@ export const rootTextPattern: { readonly source: "^.*$"; readonly flags: "su" } 
  * every root value the fill writes is (`rootValuesOf`, `p` or `q` and a row's id), its byte bound what admits every
  * key, reference and family axis over it (schema/representability.ts keyDatums).
  */
-export const rootText = str.bytes(16, str.regex(rootTextPattern.source, rootTextPattern.flags))
+const rootText = str.bytes(16, str.regex(rootTextPattern.source, rootTextPattern.flags))
 
 /**
  * The fields of relation `r` of a specification, in declared order. A suite that adds fields of its own to a
@@ -1524,7 +1524,7 @@ export const uuidOfRow = (id: number): string =>
 	`00000000-0000-4000-8000-${pipe(id.toString(16), Str.padStart(12, "0"))}`
 
 /** The world every row of an instance is written in (`worldName`): the uuid of no row, an instance's rows numbered from 1. */
-export const worldOfRows: string = uuidOfRow(0)
+const worldOfRows: string = uuidOfRow(0)
 
 /** A row's fields as the reference writer fills them, by name: a uuid's text, every number a bigint. */
 export type WrittenRow = Readonly<Record<string, string | bigint>>

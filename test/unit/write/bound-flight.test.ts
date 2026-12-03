@@ -88,7 +88,7 @@ export const aWriteBindsEachSingleStatementOfItsFlightOnceWhereverAPassRewroteIt
 		kills: [
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\tconst facts = options.locks.facts(flightOf(candidate.statements))\n",
+				original: "\tconst facts = options.locks.facts(sentFlightOf(candidate.statements))\n",
 				replacement: "\tconst facts = options.locks.facts(settled(candidate))\n",
 				why: "The flight with no borrow is settled to read its facts, as at 0a6e28ed: every single statement is bound for the facts, then again in the artifact, and the property fails."
 			},

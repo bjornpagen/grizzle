@@ -34,7 +34,7 @@ const rosterGen: Gen<RosterSketch> = (source) => ({
 })
 
 /** What a schema of rosters holds. */
-export const semanticsSituations = ["no relation", "a roster alone", "a closed relation"] as const
+const semanticsSituations = ["no relation", "a roster alone", "a closed relation"] as const
 
 export type SemanticsFeature = (typeof semanticsSituations)[number]
 

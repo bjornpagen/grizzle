@@ -169,13 +169,6 @@ export const decodedText = (kind: DescKind, json: Json, writing: Writing["kind"]
 	return text.value
 }
 
-/** What every query's defaults must reach: a bind map omitted, stated empty, and nonempty. */
-export const situations: Arr.NonEmptyReadonlyArray<Feature> = [
-	"bind omitted",
-	"bind stated",
-	"bind nonempty"
-]
-
 /** A query importing a drawn query under `bind`, so the drawn writing writes that bind map and notes it. */
 const importingUnder =
 	(bind: BindSketch): Gen<QuerySketch> =>

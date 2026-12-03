@@ -361,7 +361,7 @@ export type NamingFeature =
 	| "a rule's trigger"
 
 /** The situations of the production-names property: every cross-check, and every form a law is named in. */
-export const namingSituations = [
+const namingSituations = [
 	"named native",
 	"a containment over a selected side",
 	"checked domain",

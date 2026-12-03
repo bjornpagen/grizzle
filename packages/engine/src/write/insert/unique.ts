@@ -18,7 +18,6 @@ import {
 	type UniqueObjects,
 	witnessFields
 } from "#compiler/laws/model/uniques.ts"
-import type { Guarded } from "#compiler/lower/conservative/types.ts"
 import type {
 	Cte,
 	Expr,
@@ -60,12 +59,7 @@ import { internal, namedBody, namedQuery, type NameSupply } from "#compiler/sql/
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
 import { requestedValue, type WriteContext } from "#compiler/write/insert/statement.ts"
 import { atObject, atRow, storedAt, withinRow } from "#compiler/write/probe.ts"
-import {
-	type ArmRefusal,
-	type RefusalArm,
-	refusalGuard,
-	refusalRank
-} from "#compiler/write/refusal.ts"
+import { type ArmRefusal, type RefusalArm, refusalRank } from "#compiler/write/refusal.ts"
 
 /** The unique objects of a relation an insert meets: its arbiter, the primary key; every object
  * besides it, in law order, probed or not, on which a 23505 or 23P01 aborts the apply; the objects an insert of
@@ -421,25 +415,6 @@ export const probeArms = (
 				refusal
 			}
 		]
-	})
-
-/**
- * The guard an INSERT is gated by on its probe's refusal (`buildProbe`): the refusal CTE over the probe's refusal row,
- * its arms `probeArms`, each object refused as `refusing` refuses it, at the refused fact's values (ProbeSql
- * `refusalValue`), and the guard that raises it
- * through the installation's refusal function, so a refused statement inserts nothing.
- */
-export const probeGuard = (
-	w: WriteContext,
-	supply: NameSupply,
-	refusing: ObjectRefusal,
-	probe: ProbeSql
-): Guarded =>
-	refusalGuard({
-		supply,
-		schema: w.names.schema,
-		verdicts: probe.refusal,
-		arms: probeArms(refusing, probe.checks, probe.ordinal, probe.refusalValue)
 	})
 
 /** The rows of a probe branch (`buildProbe`): its FROM, read where `where` holds, and each row's requested fact, its value

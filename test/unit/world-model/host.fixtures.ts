@@ -494,23 +494,6 @@ export type HostFeature =
 	| "rows"
 	| "no rows"
 
-export const situations: Arr.NonEmptyReadonlyArray<HostFeature> = [
-	"an ordinary source",
-	"the closed source",
-	"a context source",
-	"a join",
-	"a negation that filters",
-	"a negated conjunction",
-	"a negation reading a context",
-	"a comparison that filters",
-	"an order comparison that filters",
-	"a context read with its fact",
-	"a context read without its fact",
-	"a union both rules feed",
-	"rows",
-	"no rows"
-]
-
 const contextsRead = (rules: ReadonlyArray<Rule>): ReadonlySet<string> => {
 	const terms = Arr.flatMap(rules, (r) => [
 		...Arr.flatMap([...r.matches, ...Arr.flatten(r.negations)], (o) => Rec.values(o.fields)),
@@ -990,7 +973,7 @@ const drawnWorlds: Gen<World> = (source) => ({
 })
 
 /** The situations the membership property must reach. */
-export const membershipSituations = ["a member", "a non-member"] as const
+const membershipSituations = ["a member", "a non-member"] as const
 
 /**
  * A world whose member's writable Doc, the tenant's documents, holds a member and a non-member: a session holding a

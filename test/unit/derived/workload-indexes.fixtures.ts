@@ -247,13 +247,6 @@ export const indexSpace: Aimed<IndexCase, IndexFeature> = aimed(
 	}
 )
 
-/** The drafts property's situations, each its own. */
-export const draftFeatures = [
-	"an index built concurrently",
-	"an index after its recreated view",
-	"a standing index the later draft keeps"
-] as const satisfies ReadonlyArray<DraftFeature>
-
 /**
  * Two drafts that reach `feature` on every draw: a standing view's later draft adding a program over tasks; a later
  * draft redefining the view beside one; or both drafts reading tasks over the standing view.

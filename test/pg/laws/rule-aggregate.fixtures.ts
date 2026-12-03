@@ -1710,7 +1710,7 @@ const backgroundGroups = 2048
  * What a locality case notes where none of its laws is a law (`isLaw`) and Read is live: installed, its judge holding no
  * statement.
  */
-export const unjudged =
+const unjudged =
 	"installed and judged by nothing: its one key holds the key Read's definition proves, so it is no law"
 
 /**

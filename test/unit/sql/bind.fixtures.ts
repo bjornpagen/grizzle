@@ -138,10 +138,10 @@ export const bindFeatures = [
 ] as const
 
 /** The domain T's e is declared by, `app.e_domain`, over integer. */
-export const eDomain: TypeRef = namedType(installedTypes("app"), "e_domain", [])
+const eDomain: TypeRef = namedType(installedTypes("app"), "e_domain", [])
 
 /** Another domain over integer, `app.e_other`, which e is not declared by. */
-export const eOther: TypeRef = namedType(installedTypes("app"), "e_other", [])
+const eOther: TypeRef = namedType(installedTypes("app"), "e_other", [])
 
 /** A roster's set domain, `app.s_bits`, over bit(8): a set of a roster's codes, which no hash class serves. */
 export const sBits: TypeRef = namedType(installedTypes("app"), "s_bits", [])
@@ -385,7 +385,7 @@ export type FixedColumn = "a" | "b" | "f" | "v" | "d"
  * rows at b = S.k probed in an order of a or of d, every one or the last (`ordered`), the stored group a write reads
  * in its order (write/probe.ts probeGroup).
  */
-export type Place =
+type Place =
 	| { readonly kind: "top" }
 	| { readonly kind: "driven" }
 	| { readonly kind: "sublink" }

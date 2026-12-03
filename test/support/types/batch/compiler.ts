@@ -23,7 +23,7 @@ import { ChildProcess } from "effect/process"
  */
 
 /** What a compiler run reported: its exit status and everything it printed. */
-export interface Ran {
+interface Ran {
 	readonly status: number
 	readonly stdout: string
 	readonly stderr: string

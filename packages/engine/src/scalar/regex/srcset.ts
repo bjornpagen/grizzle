@@ -37,7 +37,7 @@ import { memberNode, type PatternAutomata } from "#compiler/scalar/regex/pattern
  */
 
 /** HTML's ASCII whitespace (Infra, "ASCII whitespace"): U+0009 TAB, U+000A LF, U+000C FF, U+000D CR and U+0020 SPACE. */
-export const asciiWhitespace: CharSet = charSet([
+const asciiWhitespace: CharSet = charSet([
 	[0x09, 0x0a],
 	[0x0c, 0x0d],
 	[0x20, 0x20]
@@ -68,7 +68,7 @@ const anchored = (node: RegexNode): PatternSource => ({
  * - `descriptor`, `^(?:W[A]*)?$`, W the alphabet's ASCII whitespace and A the alphabet: empty, or a whitespace and then
  *   any characters, since a url with descriptors is followed by whitespace or the text's end.
  */
-export const srcsetOver = (
+const srcsetOver = (
 	alphabet: CharSet
 ): {
 	readonly lead: PatternSource

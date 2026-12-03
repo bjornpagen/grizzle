@@ -92,13 +92,6 @@ const spellingCaseGen: Gen<SpellingCase> = (source) => {
 /** What a spelling case reaches: its respelling, and whether its two spellings spell one language or two. */
 export type SpellingCaseFeature = Respelling | "one language, two spellings" | "two languages"
 
-/** The situations the property must reach: each respelling, one language and two. */
-export const spellingSituations: Arr.NonEmptyReadonlyArray<SpellingCaseFeature> = [
-	...respellings,
-	"one language, two spellings",
-	"two languages"
-]
-
 /** A case of `respelling` over a pattern spellingCaseGen draws. */
 const respelledCase =
 	(respelling: Respelling): Gen<SpellingCase> =>

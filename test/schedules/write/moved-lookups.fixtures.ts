@@ -77,7 +77,7 @@ export const aClerk = 1
 
 export const bClerk = 2
 
-export const otherClerk = 3
+const otherClerk = 3
 
 /** The Need A's and B's bumps insert. */
 export const aN = 10

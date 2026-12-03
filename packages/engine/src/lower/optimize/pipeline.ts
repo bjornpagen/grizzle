@@ -1,6 +1,6 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { deliveredRows } from "#compiler/analysis/physical/analyze.ts"
+import { deliveredRowsKey } from "#compiler/analysis/physical/analyze.ts"
 import { keyAmong } from "#compiler/analysis/physical/props.ts"
 import type { AdmittedQuery } from "#compiler/check/index.ts"
 import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.ts"
@@ -328,7 +328,7 @@ const planned = (
 		queryRead(options.subject) ? "query" : "other",
 		narrowing,
 		(node) => defined(plan.realization[node.id], "every node's realization, the placement's"),
-		deliveredRows(plan.analysis)
+		deliveredRowsKey(plan.analysis)
 	).run(query, ctx)
 	if (!policy.ok) {
 		return policy

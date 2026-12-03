@@ -138,7 +138,7 @@ const sketchGen: Gen<Sketch> = (source) => ({
 	ops: source.draw(array(opGen, { min: 1, max: 6 }))
 })
 
-export const featureNames = [
+const featureNames = [
 	"a roster renamed over a middle hole",
 	"a roster respelled over a middle hole",
 	"a dropped roster's name taken",

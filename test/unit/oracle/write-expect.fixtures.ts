@@ -146,7 +146,7 @@ export const someKey = (group: WGroup): OutcomeWitness => {
 	}
 }
 
-export const situations = [
+const situations = [
 	"faithful refusal",
 	"faithful domain refusal",
 	"mutant: one of a domain's several laws",
@@ -282,7 +282,7 @@ type Judged = Readonly<{ group: WGroup; facts: WFacts; c: WChangeSet }>
  * and arm its sketch's arm aims at, or the group its pick picks, its facts and its ChangeSet resolved from their
  * sketches.
  */
-export type WriteCase = Readonly<{ schema: WSchema; judged: Option.Option<Judged> }>
+type WriteCase = Readonly<{ schema: WSchema; judged: Option.Option<Judged> }>
 
 /** The case of each sketch `sketches` draws: its schema resolved, then its drawn group's ChangeSet. */
 const resolvedOf =

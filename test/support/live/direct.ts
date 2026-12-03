@@ -120,10 +120,6 @@ const tableOf = (plan: InstallPlan, relation: string): OracleTable =>
 export const insertRow = (plan: InstallPlan, relation: string, row: DirectRow): string =>
 	emitted(insertOf(tableOf(plan, relation), row))
 
-/** An UPDATE of `relation`'s row at `row`'s id, to its other fields. */
-export const updateRow = (plan: InstallPlan, relation: string, row: DirectRow): string =>
-	emitted(updateOf(tableOf(plan, relation), row))
-
 /**
  * The statements one write sends: an INSERT, a DELETE by key, and an UPDATE, each a delete's and an update's of an open
  * relation (world.ts writeGen), whose role holds both.

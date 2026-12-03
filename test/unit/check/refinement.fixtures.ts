@@ -567,13 +567,6 @@ export const closedSchema = (c: ClosedCase): SchemaDesc => ({
 
 export type ConstantFeature = "a refined cell" | "an unrefined cell" | "no row"
 
-/** The refined constants property's situations: a refined cell, an unrefined one, and a relation of no row. */
-export const constantSituations = [
-	"a refined cell",
-	"an unrefined cell",
-	"no row"
-] as const satisfies ReadonlyArray<ConstantFeature>
-
 /** The payload kind of `name`, one of payloads. */
 const payloadNamed = (name: string): Payload =>
 	defined(Option.getOrUndefined(Arr.findFirst(payloads, (p) => p.name === name)), name)

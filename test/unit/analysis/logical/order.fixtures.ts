@@ -501,7 +501,7 @@ export const users: Arr.NonEmptyReadonlyArray<ReadonlyArray<OrderKey>> = [
 export type UnionFeature = `${Wrapper} ${Payloads}`
 
 /** The situations the completion property requires. */
-export const orderSituations = [
+const orderSituations = [
 	"refused MalformedDescription",
 	"refused UnsupportedOperation",
 	"an order stated over a column of no order",

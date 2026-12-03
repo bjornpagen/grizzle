@@ -2,7 +2,6 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
-import type { Reached } from "@bjornpagen/testing/features"
 import {
 	type Aimed,
 	aimed,
@@ -515,14 +514,6 @@ export type ProjectionFeature =
 	| "two stacked projections dropping columns"
 	| "a key of the projection narrower than its heading"
 
-/** The situations the closed relation property requires. */
-export const closedSituations = [
-	"two columns of identical values",
-	"identical values under two types",
-	"a distinct column of a class of several",
-	"a class of three columns"
-] as const satisfies ReadonlyArray<Reached<ClosedFeature>>
-
 /**
  * A closed relation of two facts whose first column holds distinct values at int4 and each later column copies it, at
  * int4 or, where `wide` says, at int8.
@@ -611,14 +602,6 @@ export const lateralSpace: Aimed<LateralCase, LateralFeature> = aimed(lateralCas
 const joinOf =
 	(matched: Arr.NonEmptyReadonlyArray<Matched>, keep: readonly [number, number]): Gen<JoinCase> =>
 	(source) => ({ matched, rows: Arr.map(matched, (m) => source.draw(rowsGen(m))), keep })
-
-/** The situations the join keys property requires. */
-export const joinSituations = [
-	"a factor of two minimal keys",
-	"two factors of two minimal keys each",
-	"relations joined on a variable",
-	"a minimal key of several columns"
-] as const satisfies ReadonlyArray<Reached<JoinFeature>>
 
 /**
  * A join that reaches `feature` on every draw: independent relations each of two incomparable keys; R0(v0, v1) and

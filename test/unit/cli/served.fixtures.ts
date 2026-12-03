@@ -152,10 +152,10 @@ const firstDraftSql = (fs: FileSystem.FileSystem, dir: string) =>
 
 const ident = identifierOf(identity.schema(parsedSchemaName("ServedShop")))
 /** The served module of a login, beside its served file (cli/files.ts loginFiles `module`). */
-export const servedModulePath = (name: string): string => `${servedDirectory}/${name}.js`
+const servedModulePath = (name: string): string => `${servedDirectory}/${name}.js`
 
 /** The declaration of a login's served module, within its schema's directory. */
-export const servedDeclarationPath = (name: string): string => `${servedDirectory}/${name}.d.ts`
+const servedDeclarationPath = (name: string): string => `${servedDirectory}/${name}.d.ts`
 
 /** The path of the login file a module plant edits, within its schema's directory. */
 export const moduleFilePath = (file: "module" | "declaration", name: string): string =>

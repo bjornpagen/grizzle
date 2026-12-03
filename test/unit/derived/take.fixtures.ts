@@ -88,15 +88,6 @@ export type TakeFeature =
 	| "a take of two rows or more"
 	| "a descending key"
 
-export const situations: Arr.NonEmptyReadonlyArray<TakeFeature> = [
-	"a world entry taking from one rule",
-	"a world entry taking from a union",
-	"a world entry taking from a count",
-	"a take of one row",
-	"a take of two rows or more",
-	"a descending key"
-]
-
 export const featuresOf = (d: DefinitionSketch): ReadonlyArray<TakeFeature> => [
 	`a world entry taking from ${forms[d.form]}`,
 	d.k === 1 ? "a take of one row" : "a take of two rows or more",

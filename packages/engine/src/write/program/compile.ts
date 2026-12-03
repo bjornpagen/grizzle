@@ -212,9 +212,9 @@ import {
 	castsNothing,
 	DependencyTracker,
 	dependingOn,
-	type FlightStatement,
+	type SettlingStatement,
 	type FormText,
-	flightOf,
+	sentFlightOf,
 	type PlacedStatement,
 	type RidingReadBack,
 	type SentFlight,
@@ -516,7 +516,7 @@ const heldParts = (
 export interface ArtifactBuilder {
 	/** Each statement placed so far, a read-back's naming its read-back, with its audited AST for the carriers'
 	 * analysis; its length is the position the next statement placed takes. */
-	readonly statements: Array<FlightStatement>
+	readonly statements: Array<SettlingStatement>
 	/** The installation's codes, which a read-back's placeholders' encoders write a closed id's and a set's values by. */
 	readonly codes: Codebook
 }
@@ -1187,7 +1187,7 @@ const optimizedArtifact = (
 } => {
 	const placed = optimizedPlacement(frontend, plan, lowering, options)
 	/** The flight of `statements`, staged and admitted, and its carriers, none of its statements bound since. */
-	const flight = (statements: ReadonlyArray<FlightStatement>) => {
+	const flight = (statements: ReadonlyArray<SettlingStatement>) => {
 		const staged = withStagedSlots(statements, plan.carriers, plan.declaring)
 		return {
 			statements: admittedFlight(
@@ -1204,7 +1204,7 @@ const optimizedArtifact = (
 	/** The flight with no borrow, whose facts the borrows are proved from: its statements are bound only where it is the
 	 * artifact, so a flight that borrows binds each statement once, in the flight its borrows lead. */
 	const candidate = flight(placed.builder.statements)
-	const facts = options.locks.facts(flightOf(candidate.statements))
+	const facts = options.locks.facts(sentFlightOf(candidate.statements))
 	const proofs = facts.map((f) => memberBorrows(f, options.locks.installation))
 	const locks: LockProof = Object.freeze({
 		borrows: Object.freeze(proofs.flatMap((p) => p.borrows)),
@@ -1245,9 +1245,9 @@ const optimizedArtifact = (
  * reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
  */
 const withBorrows = (
-	placed: ReadonlyArray<FlightStatement>,
+	placed: ReadonlyArray<SettlingStatement>,
 	borrows: FlightBorrows
-): ReadonlyArray<FlightStatement> => {
+): ReadonlyArray<SettlingStatement> => {
 	const led: ReadonlyArray<readonly [BorrowStep["statement"], WriteStatement<BorrowResult>]> =
 		borrows.guard === undefined
 			? [["borrow", borrows.borrow]]
@@ -1281,8 +1281,8 @@ const withBorrows = (
  * call's lock is held: an internal compiler error, never a program.
  */
 const borrowsLead = (
-	statements: ReadonlyArray<FlightStatement>
-): ReadonlyArray<FlightStatement> => {
+	statements: ReadonlyArray<SettlingStatement>
+): ReadonlyArray<SettlingStatement> => {
 	const last = statements.findLastIndex((p) => p.kind !== "readBack" && p.step.kind === "borrow")
 	const early = statements
 		.slice(0, Math.max(last, 0))
@@ -1849,7 +1849,7 @@ const optimizedPlacement = (
 					step.writes.flatMap((x) => actionDeps(x.action))
 				)
 				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
-				const unbound: FlightStatement = {
+				const unbound: SettlingStatement = {
 					kind: "unbound",
 					step: Object.freeze({
 						kind: "single",

@@ -772,7 +772,7 @@ const pastSmallStack = int(smallStackRecursion + 1, 10_000)
 export type NestedSketch = readonly [number, Form]
 
 /** What the nesting property must reach. */
-export const nestedSituations = [
+const nestedSituations = [
 	"chain",
 	"nested array",
 	"no container",
@@ -824,7 +824,7 @@ export const nestedSketches: Aimed<NestedSketch, NestingFeature> = aimed(
 export type CycleSketch = readonly [number, number, Form]
 
 /** What the cycle property must reach. */
-export const cycleSituations = [
+const cycleSituations = [
 	"chain",
 	"nested array",
 	"within a small stack's recursion",

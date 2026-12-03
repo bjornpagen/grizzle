@@ -180,7 +180,7 @@ export const transportSettings = {
 export const poolSettings = ["max", "idle"] as const
 
 /** A closing pool's idle close's settings (types/layer.ts IdleClose). */
-export const idleSettings = ["closeAfterMs", "hold"] as const
+const idleSettings = ["closeAfterMs", "hold"] as const
 
 /**
  * A host a socket reaches over the network, as the parse admits it (parseTransport): a name or an IP address, nonempty,

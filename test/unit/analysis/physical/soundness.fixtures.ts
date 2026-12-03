@@ -51,7 +51,7 @@ import {
 } from "#test/support/unit/analysis/physical/support.ts"
 
 /** What a case's analysis claimed and its evaluation reached. */
-export const claimFeatures = [
+const claimFeatures = [
 	"a key claimed",
 	"nothing owed",
 	"an obligation discharged",
@@ -348,7 +348,7 @@ const fixedFilter: Gen<QuerySketch> = (source) => ({
 })
 
 /** The soundness population's situations beside the claims, a closed roster. */
-export const populationFeatures = [
+const populationFeatures = [
 	"a constant read laterally",
 	"a correlated MatchRegion evaluated per outer tuple",
 	"a correlated Take evaluated per outer tuple",

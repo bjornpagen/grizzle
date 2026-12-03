@@ -725,13 +725,6 @@ export const bodyFeatures = (body: Body): ReadonlyArray<BodyFeature> => {
 	return Arr.flatMap(facts, ([holds, feature]) => (holds ? [feature] : []))
 }
 
-export const BODY_SITUATIONS: ReadonlyArray<BodyFeature> = [
-	"a body read in one chunk",
-	"a body read in many chunks",
-	"a character cut between chunks",
-	"a body of 100,000 characters or more"
-]
-
 /** Bodies, aimed at each pending situation by one built to reach it. */
 export const aimedBodies: Aimed<Body, BodyFeature> = aimed(bodies, {
 	"a body read in one chunk": map(bodies, (body) => ({ ...body, times: 1, chunk: LARGEST_CHUNK })),

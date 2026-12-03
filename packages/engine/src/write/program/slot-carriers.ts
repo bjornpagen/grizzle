@@ -70,7 +70,7 @@ import {
 import {
 	castsNothing,
 	dependingOn,
-	type FlightStatement,
+	type SettlingStatement,
 	resultHeading,
 	rewritten,
 	type UnboundStatement
@@ -89,7 +89,7 @@ interface StagedSlot {
 /** A program's statements with its slots staged (see the header), each reader of a staged slot rewritten, unbound till
  * the flight settles (artifact.ts UnboundStatement), and every carrier the program names. */
 export interface StagedSlots {
-	readonly statements: ReadonlyArray<FlightStatement>
+	readonly statements: ReadonlyArray<SettlingStatement>
 	readonly carriers: ReadonlyArray<WriteCarrier>
 }
 
@@ -121,7 +121,7 @@ const sameHeading = (a: MemberParamSlot, b: MemberParamSlot): boolean =>
  * slot's heading alike (`sameHeading`), so one carrier holds what each reads.
  */
 const slotReaders = (
-	placed: ReadonlyArray<FlightStatement>
+	placed: ReadonlyArray<SettlingStatement>
 ): ReadonlyArray<{ readonly first: MemberParamSlot; readonly readers: ReadonlySet<number> }> => {
 	const found = new Map<
 		ParamId,
@@ -151,7 +151,7 @@ const slotReaders = (
 /** The slots the program stages, those of a column at least that two statements or more read, each with its carrier,
  * numbered after the program's `known` carriers. */
 const stagedSlots = (
-	placed: ReadonlyArray<FlightStatement>,
+	placed: ReadonlyArray<SettlingStatement>,
 	known: number,
 	declaring: CarrierDeclaring
 ): ReadonlyArray<StagedSlot> => {
@@ -475,7 +475,7 @@ const restaged = (
  * past them, and every reader depending on the fills of the slots it reads.
  */
 export const withStagedSlots = (
-	placed: ReadonlyArray<FlightStatement>,
+	placed: ReadonlyArray<SettlingStatement>,
 	carriers: ReadonlyArray<WriteCarrier>,
 	declaring: CarrierDeclaring
 ): StagedSlots => {
@@ -488,7 +488,7 @@ export const withStagedSlots = (
 	const move = (position: number): number => position + inserted
 	const fillAt = new Map(staged.map((s, i) => [s.first.slot, i] as const))
 	const carrierSteps = staged.map((s) => fillOf(s))
-	const moved = placed.map((p): FlightStatement => {
+	const moved = placed.map((p): SettlingStatement => {
 		if (p.kind === "readBack") {
 			return dependingOn(p, p.spec.dependsOn.map(move))
 		}

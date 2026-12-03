@@ -206,12 +206,6 @@ interface StructureSketch {
  */
 export type StructureFeature = PlantFeature | "an attachment of a parent of one column"
 
-/** The situations a structure case must reach: each plant, and an attachment of a parent of one column. */
-export const structureSituations: ReadonlyArray<StructureFeature> = [
-	...plantFeatures,
-	"an attachment of a parent of one column"
-]
-
 /** Whether a case's root attaches a child to a parent of one column, whose statement delivers that column alone. */
 export const oneColumnParent = (c: QueryCase): boolean =>
 	Arr.some(c.query.dag.roots, (root) => root.kind === "Attach" && root.parent.heading.length === 1)

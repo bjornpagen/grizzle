@@ -230,7 +230,7 @@ const fieldsOf = (terms: Terms): ReadonlyArray<string> => {
  * held to, from its arms alone: an aggregate's groups, the number, which each group's one fact holds; else its whole
  * heading, its facts a set, where no arm delivers a key of the relation it reads.
  */
-export const provenKeyOf = (arms: Arms): ReadonlyArray<string> =>
+const provenKeyOf = (arms: Arms): ReadonlyArray<string> =>
 	arms === "an aggregate" ? ["number"] : ["number", "generation", "at"]
 
 /**

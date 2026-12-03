@@ -250,7 +250,7 @@ export const plBlockGen: Gen<PlBlock> = (s) => ({
 type WidePosition = "statement list" | "IF branch body" | "CASE arm body" | "DECLARE list"
 
 /** Every position a block holds a wide list at. */
-export const widePositions: Arr.NonEmptyReadonlyArray<WidePosition> = [
+const widePositions: Arr.NonEmptyReadonlyArray<WidePosition> = [
 	"statement list",
 	"IF branch body",
 	"CASE arm body",

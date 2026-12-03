@@ -498,7 +498,7 @@ export const mutated = (
 }
 
 /** The law property's situations, each its own. */
-export const lawSituations = [
+const lawSituations = [
 	"law key",
 	"law mutable",
 	"law check",

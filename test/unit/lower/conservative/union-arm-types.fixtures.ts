@@ -43,7 +43,7 @@ export interface ViewCast {
 }
 
 /** A domain the installation declares and its base, printed as a cast names each. */
-export interface Domain {
+interface Domain {
 	readonly domain: string
 	readonly base: string
 }

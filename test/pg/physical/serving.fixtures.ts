@@ -755,7 +755,7 @@ type WorkloadReads = (typeof workloadReads)[number]
  * A workload case's sketch: the program its case sketch resolves to, and the reads it runs. The property resolves it on
  * the case's own tape (workloadGen), so a kept sketch installs the reads its case ran.
  */
-export interface WorkloadSketch {
+interface WorkloadSketch {
 	readonly program: CaseSketch
 	readonly reads: WorkloadReads
 }
@@ -9748,7 +9748,7 @@ const workloadRegressions: Arr.NonEmptyReadonlyArray<WorkloadSketch> = [
  * read constructed to reach a membership beside an Allen read, its drawn reads' where its schema holds no relation it
  * can read.
  */
-export const workloadGen =
+const workloadGen =
 	(sketch: WorkloadSketch): Gen<ProgramCase> =>
 	(source) => {
 		const drawn = source.draw(resolveCase(sketch.program))

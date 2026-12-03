@@ -318,9 +318,9 @@ export const theLastPruneBuildsNoNodeWhereOnlyTheSourcesNarrowItDeliversTheDAGIt
 							"the last prune delivers the DAG it was given, no node of it built again"
 						)
 						assert.equal(
-							ran.narrowing.sources().size,
-							narrowed ? 1 : 0,
-							"the sources narrowed beside the DAG: the region's, where its reader leaves a column of it"
+							ran.narrowing.node(scanned) !== scanned,
+							narrowed,
+							"the DAG's one source narrowed beside it, read anew, where its reader leaves a column of it, else read as it stands"
 						)
 						assert.deepEqual(
 							Arr.map(ran.narrowing.heading(scanned), (h) => h.name),

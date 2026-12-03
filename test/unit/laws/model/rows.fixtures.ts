@@ -72,13 +72,6 @@ export const specified = (columns: ReadonlyArray<Column>): number => {
 
 export type Feature = "a NULL-able column" | "a varlena" | "mixed alignments" | "no column"
 
-export const features: Arr.NonEmptyReadonlyArray<Feature> = [
-	"a NULL-able column",
-	"a varlena",
-	"mixed alignments",
-	"no column"
-]
-
 /** Where a relation's row falls against MaxHeapTupleSize, and what its other fields hold. */
 export type BoundFeature =
 	| "within the bound"
@@ -125,15 +118,6 @@ export const columnsSpace: Aimed<ReadonlyArray<Column>, Feature> = aimed(
 
 /** A relation's drawn stored fields before its bigints, and how far its bigints fall from the largest that fits. */
 export type BoundCase = readonly [ReadonlyArray<Kind>, number]
-
-/** The law model's situations, each its own. */
-export const boundFeatures = [
-	"within the bound",
-	"at the bound",
-	"past the bound",
-	"a varlena",
-	"mixed alignments"
-] as const satisfies ReadonlyArray<BoundFeature>
 
 const prefixGen = array(element(storedKinds), { min: 0, max: 6 })
 

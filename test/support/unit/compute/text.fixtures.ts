@@ -265,7 +265,7 @@ export type Fault =
 	| "a literal past the compile space at the builder"
 	| "a literal outside a match guard's language"
 
-export const faults: Arr.NonEmptyReadonlyArray<Fault> = [
+const faults: Arr.NonEmptyReadonlyArray<Fault> = [
 	"a pattern past the compile space",
 	"a construct outside the grammar",
 	"a malformed pattern",

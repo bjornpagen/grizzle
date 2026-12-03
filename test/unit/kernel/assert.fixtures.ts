@@ -100,12 +100,6 @@ const plantedGen =
 /** What the refused property requires: a success, a failure of the named reason, and one of another. */
 export type PlantedFeature = "success" | "same reason" | "other reason"
 
-export const plantedSituations = [
-	"success",
-	"same reason",
-	"other reason"
-] as const satisfies ReadonlyArray<PlantedFeature>
-
 /** A planted failure, of the named reason or (`same` false) of the reason after it among the prose tags, never it. */
 const failureOf =
 	(same: boolean): Gen<Planted<ProseTag>> =>
@@ -154,7 +148,7 @@ export interface ThunkCase {
 /** What the throwsRefused property requires: each outcome holding where it can, and failing. */
 export type ThunkFeature = `${ThunkOutcome} ${"holds" | "fails"}`
 
-export const thunkSituations = [
+const thunkSituations = [
 	"returns fails",
 	"a refusal holds",
 	"a refusal fails",

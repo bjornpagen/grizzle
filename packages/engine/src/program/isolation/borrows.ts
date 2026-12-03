@@ -255,7 +255,7 @@ export class ServedWrites {
  * the relation whose rows it reads, each once, in their texts' order. A relation a role with no change member writes
  * keeps `direct`: its writes take no borrow, so no read of its groups is held.
  */
-export const groupedWrites = (
+const groupedWrites = (
 	writes: ReadonlyArray<InstalledWrite>,
 	groups: ReadonlyArray<GroupRead>
 ): ReadonlyArray<InstalledWrite> => {

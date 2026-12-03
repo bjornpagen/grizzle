@@ -139,7 +139,7 @@ export const situationOf = (fault: PackFault): Feature =>
 	fault.kind === "layout" ? "an edit out of order or range" : "an edit of another constant"
 
 /** The situations a case must reach: an edit of either array, and an edit of each kind of fault. */
-export const gridSituations = [
+const gridSituations = [
 	"the cells' literal edited",
 	"the payloads' literal edited",
 	"an edit out of order or range",

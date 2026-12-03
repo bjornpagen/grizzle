@@ -135,7 +135,7 @@ export type BorrowNames = Pick<NameSupply, "relation" | "column">
  * exclusive, the arrays it hands the borrow function, each as its text. grizzle's own custom settings, beside
  * grizzle.claims (sql/print.ts) and the carriers' (sql/carriers.ts carrierSetting), none of whose names they are.
  */
-export const borrowedSettings = {
+const borrowedSettings = {
 	ids: "grizzle.__borrowed",
 	exclusive: "grizzle.__borrowed_exclusive"
 } as const

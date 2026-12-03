@@ -359,10 +359,6 @@ export const everyInterleaving: FiniteSpace<"every interleaving"> = finite(
 	map(int(0, 0), () => "every interleaving" as const)
 )
 
-/** How many moves a set of transactions makes when every one runs to its end: PCT's k. */
-export const movesOf = (txns: ReadonlyArray<Txn>): number =>
-	Arr.reduce(txns, 0, (sum, t) => sum + t.steps.length + (t.kind === "direct" ? 1 : 0))
-
 interface ExplorationReport {
 	readonly interleavings: number
 	readonly pruned: number

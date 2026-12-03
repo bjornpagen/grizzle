@@ -263,7 +263,7 @@ const slotGen: Gen<SlotLiteral> = oneOf<SlotLiteral>([
 ])
 
 /** The literal property's situations: each slot, and each verdict. */
-export const literalSituations = [
+const literalSituations = [
 	"Cents bound",
 	"Qty bound",
 	"Qty compared",
@@ -390,7 +390,7 @@ export const readAt = (
 }
 
 /** The fault-planting property's situations: live, each fault, and a delta admitted as a read-back. */
-export const faultSituations = [
+const faultSituations = [
 	"live",
 	"wild an attachment binding no parent column",
 	"stale an undeclared variable in a binding",
@@ -405,7 +405,7 @@ export const faultSituations = [
  * a site in the read (`drawn`), or by the one the sketch names, at its first site in the read, the read live where it
  * has none (`named`).
  */
-export type FaultSketch = Readonly<{
+type FaultSketch = Readonly<{
 	program: ProgramSketch
 	fault: { readonly kind: "drawn" } | { readonly kind: "named"; readonly rule: FaultRule | "live" }
 }>

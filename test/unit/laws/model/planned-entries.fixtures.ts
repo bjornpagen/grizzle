@@ -235,7 +235,7 @@ export type PlannedFeature =
 	| "target UNIQUE at the limit, admitted"
 
 /** The property's situations, each its own. */
-export const plannedFeatures = [
+const plannedFeatures = [
 	"target is the declared key",
 	"target is a superkey",
 	"admitted",

@@ -272,23 +272,6 @@ const inputCaseGen: Gen<InputCase> = inputCaseOf({
 	reordered: false
 })
 
-/** The situations the input property must reach: each delivery, each shape of facts, each refusal. */
-export const inputSituations: Arr.NonEmptyReadonlyArray<InputFeature> = [
-	"an array",
-	"a Stream",
-	"an iterable read once",
-	"a Stream that fails",
-	"no fact",
-	"a repeated fact",
-	"more facts than a statement binds parameters",
-	"columns read in another order",
-	"refused: a field no uuid",
-	"refused: a null field",
-	"refused: a null fact",
-	"refused: no iterable",
-	"refused: a failing Stream"
-]
-
 /** A case admitted whole: facts as drawn, handed over whole, no fault. */
 const admitted: CaseAim = {
 	width: int(1, columnNames.length),
