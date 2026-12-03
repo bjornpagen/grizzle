@@ -560,9 +560,11 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
  * variables a `where` equates to another occurrence's (existence.fixtures.ts correlatedReaders). Where another occurrence
  * binds the class without reading it, the item's match is an existence test and Owned reads that occurrence's variable,
  * where it read the item's, which the region no longer binds, so the region had no order in which Owned follows what it
- * reads (the agreement's #reordered red, seed 0x437f2318); where Owned is the class's only other binder, there is no kept
- * member, and the item's match stays the class's one binder (#faults, seed 0xc0714ea1). Each compiles, its semi-joins as
- * the shape says.
+ * reads (the agreement's #reordered red, seed 0x437f2318); where Owned also binds the variable it reads, that binding
+ * binds none of it, so the variable is replaced by the kept member at Owned's binding too, where it stayed Owned's own,
+ * read by itself (#reordered and #evidence, replayed at 2f80b28a); where Owned is the class's only other binder, there
+ * is no kept member, and the item's match stays the class's one binder (#faults, seed 0xc0714ea1). Each compiles, its
+ * semi-joins as the shape says.
  */
 export const aCorrelatedSourceReadsTheKeptMemberOfAClassItsRewriteReplacesAndBindsNoneOfAClassItReads =
 	property.exhaust(
@@ -594,7 +596,7 @@ export const aCorrelatedSourceReadsTheKeptMemberOfAClassItsRewriteReplacesAndBin
 				kind: "specification",
 				name: "a correlated source reads the kept member of a class the rewrite replaces, and a class with no kept member keeps its binder"
 			},
-			box: "an item beside Owned bound at one of its variables a where equates to another occurrence's, from either side: Slot's item, a kept member, or Owned's own id, none",
+			box: "an item beside Owned bound at one of its variables a where equates to another occurrence's, from either side: Slot's item, a kept member, Owned matched at it or not, or Owned's own id, none",
 			kept: [],
 			kills: [
 				{
@@ -610,6 +612,20 @@ export const aCorrelatedSourceReadsTheKeptMemberOfAClassItsRewriteReplacesAndBin
 					replacement:
 						"\treturn new Set(o.bindings.filter((b) => !reads.has(b.var.name)).map((b) => classOf(b.var)))\n",
 					why: "Reads are told apart from bindings by name, so the rewrite fires with no kept member: Owned passes for a binder of the id's class it reads, the item's match becomes an existence test, and Owned is left reading itself (UnsupportedOperation)."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: "\t\tconst own = unread.some((v) => v.id === b.var.id)\n",
+					replacement:
+						"\t\tconst own = rest.some((x) => x.bindings.some((q) => q.var.id === b.var.id))\n",
+					why: "Owned's binding of the variable it reads passes for a binder of it, as before: the item's variable stays Owned's own where the rewrite takes the item out, Owned reads itself, and the region has no order in which it follows what it reads (UnsupportedOperation); both shapes Owned binds where it reads die."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original:
+						"\t\toccurrences: redirected.occurrences.map((x) => ({\n\t\t\t...x,\n\t\t\tbindings: x.bindings.map((q) => ({ ...q, var: kept(q.var) }))\n\t\t})),\n",
+					replacement: "\t\toccurrences: redirected.occurrences,\n",
+					why: "A remaining occurrence binds the variable the rewrite replaced, where it reads the kept member: Owned's binding names a variable the region no longer declares, and the lowering finds no column of it (Defect, a column id of the heading the valid DAG names it in); both shapes Owned binds where it reads die."
 				}
 			]
 		}

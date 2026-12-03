@@ -656,31 +656,36 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 		return x.bindings.flatMap((q) => (classes.has(classOf(q.var)) ? [q.var] : []))
 	})
 	/**
-	 * The variable of each of `o`'s variables' classes the rest of the region binds, by the variable: itself where
-	 * another occurrence binds it, else the first another occurrence binds of its class without reading it, which a where
-	 * equated to it (shapedExistence, which counts those binders alone): the semi-join reads that one, and `o`'s own,
-	 * bound by `o` alone, leaves the region.
+	 * The variable of each of `o`'s variables' classes the rest of the region binds without reading it (`unread`), by the
+	 * variable: itself where another occurrence binds it so, else the first another occurrence binds so of its class,
+	 * which a where equated to it (shapedExistence, which counts those binders alone): the semi-join reads that one, and
+	 * `o`'s own, bound by `o` alone, leaves the region. A correlated source's binding of the variable it reads stands for
+	 * none of it, as it would read itself: `Owned.bind({ owner: slot.item })` matched at `id: slot.item` beside
+	 * `slot.item = item.id`, Item the occurrence moved, is no binder of `slot.item`, which Slot's `item.id` stands for.
 	 */
 	const boundBy = new Map<VarId, VarDecl>()
 	for (const b of o.bindings.filter((x) => !ownIds.has(x.var.id))) {
-		const own = rest.some((x) => x.bindings.some((q) => q.var.id === b.var.id))
+		const own = unread.some((v) => v.id === b.var.id)
 		const other = unread.find((v) => classOf(v) === classOf(b.var))
 		boundBy.set(
 			b.var.id,
 			own ? b.var : defined(other, "a class another occurrence binds (shapedExistence)")
 		)
 	}
-	/** `o`'s variables the rest binds none of, each by the one of its class the rest binds. */
+	/** `o`'s variables the rest binds none of without reading them, each by the one of its class the rest binds so. */
 	const replaced = new Map(
 		[...boundBy].flatMap(([id, v]) => (v.id === id ? [] : [[id, v] as const]))
 	)
-	/** A variable of the rest of the region: `o`'s own the rest binds no longer, its class's (`boundBy`). */
+	/**
+	 * A variable of the rest of the region: `o`'s own the rest binds no longer without reading it, its class's
+	 * (`boundBy`), wherever the rest names it, an equality, a correlation or a binding.
+	 */
 	const kept = (v: VarDecl): VarDecl => replaced.get(v.id) ?? v
 	/**
 	 * Each of `o`'s variables the rest binds no longer, by its name, the name of the one of its class the rest binds,
 	 * which stands for it in every row: a correlated source of the rest that read it (`Owned.bind({ owner: item.owner })`
-	 * beside `item.owner = slot.item`, Item the occurrence moved) reads that one instead, so it follows the occurrence
-	 * that binds it.
+	 * beside `item.owner = slot.item`, Item the occurrence moved) reads that one instead, as it binds that one where it
+	 * bound it (`kept`), so it follows the occurrence that binds it.
 	 */
 	const renamed = new Map(
 		region.vars.flatMap((v) => {
@@ -765,7 +770,10 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 	ed.set(cell, {
 		...region,
 		vars: region.vars.filter((v) => !replaced.has(v.id) && !ownIds.has(v.id)),
-		occurrences: redirected.occurrences,
+		occurrences: redirected.occurrences.map((x) => ({
+			...x,
+			bindings: x.bindings.map((q) => ({ ...q, var: kept(q.var) }))
+		})),
 		equalities: region.equalities.flatMap((e) => {
 			const [a, b] = [kept(e.a), kept(e.b)]
 			return a.id === b.id ? [] : [{ a, b }]

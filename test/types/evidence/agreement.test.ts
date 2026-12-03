@@ -142,6 +142,14 @@ export const evidence = agreement(
 				reason:
 					"an approximate search over Item matched for its existence, Slot and Days, Slot's count of slots per day, at the day Slot binds (searchedFold): the semi-join rewrite took Item out of the region, the catalog's R28 folded Slot and Days into a window count over Slot, and the lowering's trace of the search found the window where the checker ranked Slot, refusing a search the checker admitted (UnsupportedOperation, the ranked vector from a Window node); the catalog roots no entry at a search's base (check/approximate/trace.ts searchBases; rotating seed 0x1308c668, case 258, shrunk)",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:1.0.0.0.1.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.3.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.0.0.1.1.0.0.3.1.3.2.1.0.1.0.1.0.0.2.0.0.0.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"an approximate search over Slot's embedding, Item matched at its id and owner at slot.item, Owned bound at slot.item and matched at its id at it, Slot at its item at item.id, and the Tones union, where slot.item = item.id: Slot binds the class without reading it, so the semi-join rewrite took Item out, and counted Owned's binding of slot.item, the variable it reads, as the class's binder, so slot.item stayed Owned's own, read by itself, and the region had no order in which Owned follows what it reads (StrayRefusal, UnsupportedOperation at the lowering); a correlated source's binding of a variable it reads binds none of it, so the rewrite replaces slot.item by item.id, Slot's, at Owned's binding as at its read (lower/optimize/existence rewrite boundBy; red on its replay at 2f80b28a, not shrunk)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -444,6 +452,14 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 			reason:
 				"Item matched at Rows, the relation input, bound at a parameter, beside Slot and the Tones union, under filters pinning the item's tone to two handles: the binding reads the level empty, WHERE false beside num_nonnulls of the placeholders its conditions read, which read the WHERE's value placeholders alone and left out the arrays of the input the EXISTS over Rows unnests, so two parameter slots stood in no text (census 9, seed 0x3c5fc926, case 63)",
 			since: "2026-11-30"
+		},
+		{
+			token: ReplayToken(
+				"test/types/evidence/agreement.test.ts#reordered:-:0.v.0.1.1.0.0.0.1.0.3.0.0.0.1.0.3.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0.1.0.0.1.2.1.1.0.1.0.1.1.1.1.1.0.1.0.0.0.2.0.0.0.0.1.0.0"
+			),
+			reason:
+				"Item with its tone pinned to a handle, Tag at the item's m, Owned bound at the item's owner and matched at its id at it and its n at the item's m, Slot, and the Tones union, where item.owner = slot.item: Slot binds the owner's class without reading it, so the semi-join rewrite took Item out, and counted Owned's binding of the item's owner, the variable it reads, as the class's binder, so the owner stayed Owned's own, read by itself, and the region had no order in which Owned follows what it reads (UnsupportedOperation at the lowering); a correlated source's binding of a variable it reads binds none of it, so the rewrite replaces the owner by Slot's item at Owned's binding as at its read (lower/optimize/existence rewrite boundBy; red on its replay at 2f80b28a, not shrunk)",
+			since: "2026-12-03"
 		}
 	],
 	kills: [

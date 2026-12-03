@@ -542,6 +542,13 @@ export type RegionShapeFeature = "a region an edit reached" | "a region an edit 
  *   agreement's shrunk #reordered counterexample (test/types/evidence/agreement.test.ts kept, seed 0x437f2318), Tone's
  *   match and the range filter dropped. Slot binds the owner's class without reading it, so the item's match is an
  *   existence test, and Owned, which read the item's owner, reads Slot's item, the class's kept member.
+ * - Owned bound and matched at the variable it reads: the item's owner, beside Slot at an item `item.owner = slot.item`
+ *   equates to it, or Slot's item, which the item's id binds, beside Slot at the item's id, `slot.item = item.id`: the
+ *   agreement's #reordered and #evidence counterexamples (test/types/evidence/agreement.test.ts kept, replayed at
+ *   2f80b28a), Tag's and Tones' matches, the pinned fields and #evidence's search dropped. Owned's binding of the
+ *   variable it reads binds none of it, so Slot is the class's one binder that reads none of it, the item's match an
+ *   existence test, and Owned reads and binds the variable Slot binds, the class's kept member, where it read and bound
+ *   the item's.
  * - Owned bound at the item's id and matched at a variable `item.id = owned.id` equates to it: the agreement's shrunk
  *   #faults counterexample (seed 0xc0714ea1). Owned reads the class it binds, so the item's match is its one binder,
  *   no kept member to read instead, and stays in the region.
@@ -579,6 +586,36 @@ export const correlatedReaders = {
 					.match(Slot, { item: slot.item })
 					.where(r.eq(slot.item, item.owner))
 					.find({ n: owned.n })
+			})
+	},
+	"a kept member Owned binds where it reads it, the equality read from the item": {
+		item: "an existence test",
+		build: () =>
+			query(Agree).rule((r) => {
+				const item = v(Item, "item")
+				const slot = v(Slot, "slot")
+				const ownedSource = Owned.bind({ owner: item.owner })
+				return r
+					.match(Item, { owner: item.owner })
+					.match(ownedSource, { id: item.owner })
+					.match(Slot, { item: slot.item, embedding: slot.embedding })
+					.where(r.eq(item.owner, slot.item))
+					.find({ h0: slot.embedding })
+			})
+	},
+	"a kept member Owned binds where it reads it, the equality read from the slot": {
+		item: "an existence test",
+		build: () =>
+			query(Agree).rule((r) => {
+				const item = v(Item, "item")
+				const slot = v(Slot, "slot")
+				const ownedSource = Owned.bind({ owner: slot.item })
+				return r
+					.match(Item, { id: slot.item })
+					.match(ownedSource, { id: slot.item })
+					.match(Slot, { item: item.id, embedding: slot.embedding })
+					.where(r.eq(slot.item, item.id))
+					.find({ h0: slot.item, h1: slot.embedding })
 			})
 	},
 	"no kept member, the equality read from the item": {
