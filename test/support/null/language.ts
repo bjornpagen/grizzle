@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import {
 	boolean,
@@ -367,7 +368,21 @@ const floatValues: NonEmptyReadonlyArray<number> = [
 ]
 const floatGen: Gen<number> = element(floatValues)
 const tenthsGen: Gen<number> = (s) => s.draw(int(-3, 3)) * 5
-const textGen: Gen<string> = (s) => textAt(s.draw(int(0, 6)))
+/** The last text the language draws (textAt): "bb", of two letters. */
+const lastText = 6
+
+/**
+ * The language's texts within `bytes` UTF-8 bytes, each letter one, so the first 2^(bytes + 1) − 1 (textAt); every
+ * one where no bytes bound them.
+ */
+const textWithinGen =
+	(bytes: number | undefined): Gen<string> =>
+	(s) =>
+		textAt(
+			s.draw(int(0, bytes === undefined ? lastText : Math.min(lastText, 2 ** (bytes + 1) - 2)))
+		)
+
+const textGen: Gen<string> = textWithinGen(undefined)
 
 /** Codes 0 … n − 1. */
 const codesBelow = (n: number): ReadonlyArray<number> => upTo(n, (code) => code)
@@ -449,7 +464,58 @@ const literalGen = (w: World, sort: Sort): Gen<Literal> => {
 /** The sorts a list of literals holds, an IN's: every sort but a set and a boolean. */
 export type ListSort = ListLiteral["sort"]
 
-const listLiteralGen = (w: World, sort: ListSort): Gen<ListLiteral> => {
+/**
+ * The most UTF-8 bytes a text term's type holds, as grizzle types it, none where it holds every text the language
+ * draws: a concatenation's, its parts' together where each is bounded, a literal part by its own bytes and any other
+ * by its type's (docs/reads-and-writes.md Text.concat); a conditional's or an extremum's, its arms' type where they
+ * are of one, and any text where they are not (scalar/compute/types.ts commonType); a field's, a closed read's and a
+ * typed literal's, Wild, any text (build.ts); and none of a term of no text.
+ */
+const textTypeBytes = (term: NullTerm): number | undefined => {
+	switch (term.t) {
+		case "concat": {
+			const part = (x: NullTerm): number | undefined =>
+				x.t === "lit" && x.literal.sort === "text" ? utf8Length(x.literal.value) : textTypeBytes(x)
+			const a = part(term.a)
+			const b = part(term.b)
+			return a === undefined || b === undefined ? undefined : a + b
+		}
+		case "cond":
+		case "extremum": {
+			const a = textTypeBytes(term.a)
+			return a === textTypeBytes(term.b) ? a : undefined
+		}
+		case "field":
+		case "at":
+		case "lit":
+		case "weight":
+		case "succ":
+		case "singleton":
+		case "row":
+		case "arith":
+		case "farith":
+		case "tofloat":
+		case "unary":
+		case "divide":
+		case "narrow":
+		case "widen":
+		case "charLength":
+		case "affix":
+		case "setop":
+		case "card":
+		case "settest":
+		case "endpoint":
+			return undefined
+	}
+}
+
+/**
+ * A value of an IN's list over `a`: a JavaScript value, which takes the type of the term it meets, so a value of
+ * `a`'s type (docs/reads-and-writes.md "A JavaScript value takes the type of what it meets"), a text within the bytes
+ * `a`'s type holds (textTypeBytes), as one of more bytes than a concatenation's parts take together is refused at
+ * compile, DomainLiteral, in an IN list as in an equation (Text.concat).
+ */
+const listLiteralGen = (w: World, sort: ListSort, a: NullTerm): Gen<ListLiteral> => {
 	switch (sort) {
 		case "int":
 		case "exact":
@@ -458,7 +524,7 @@ const listLiteralGen = (w: World, sort: ListSort): Gen<ListLiteral> => {
 		case "num":
 			return (s) => ({ sort, tenths: s.draw(tenthsGen) })
 		case "text":
-			return (s) => ({ sort, value: s.draw(textGen) })
+			return (s) => ({ sort, value: s.draw(textWithinGen(textTypeBytes(a))) })
 		case "code":
 			return (s) => ({ sort, code: s.draw(int(0, w.flags - 1)) })
 		case "f8":
@@ -884,13 +950,7 @@ const comparisonGen = (w: World, depth: number, v: Vocabulary): Gen<Pred> =>
 			1,
 			(s): Pred => {
 				const sort = s.draw(element(listSorts))
-				const term = s.draw(strictGen(w, sort, depth, v))
-				const value = listLiteralGen(w, sort)
-				return {
-					p: "in",
-					a: term,
-					values: [s.draw(value), ...s.draw(arrayOf(value, 2))]
-				}
+				return s.draw(inGen(w, sort, s.draw(strictGen(w, sort, depth, v))))
 			}
 		],
 		...queryArms(w, depth, v)
@@ -900,6 +960,14 @@ const arrayOf =
 	<A>(item: Gen<A>, max: number): Gen<ReadonlyArray<A>> =>
 	(s) =>
 		upTo(s.draw(int(0, max)), () => s.draw(item))
+
+/** `a` IN a list of one to three values of its type (listLiteralGen). */
+const inGen =
+	(w: World, sort: ListSort, a: NullTerm): Gen<Pred> =>
+	(s) => {
+		const value = listLiteralGen(w, sort, a)
+		return { p: "in", a, values: [s.draw(value), ...s.draw(arrayOf(value, 2))] }
+	}
 
 /** A predicate at most `depth` connectives deep over terms at most `depth` deep. */
 export const predGen = (w: World, depth: number, v: Vocabulary): Gen<Pred> =>
@@ -1998,12 +2066,7 @@ export const aimedPredGen = (w: World, family: Family, v: OpenVocabulary): Gen<P
 		case "in":
 			return (s) => {
 				const sort = s.draw(element(listSorts))
-				const value = listLiteralGen(w, sort)
-				return {
-					p: "in",
-					a: nullOf(w, sort),
-					values: [s.draw(value), ...s.draw(arrayOf(value, 2))]
-				}
+				return s.draw(inGen(w, sort, nullOf(w, sort)))
 			}
 		case "presence":
 			return (s) => {
