@@ -173,7 +173,7 @@ export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRel
 			},
 			{
 				file: "packages/engine/src/physical/planned/graph.ts",
-				original: "\t\t\tmet.push(branch.test)\n",
+				original: "\t\t\tmet.push(branch.conditionRun)\n",
 				replacement: "",
 				why: "A walk plans no branch's condition, which PL/pgSQL plans at each test of it."
 			}

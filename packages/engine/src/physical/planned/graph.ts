@@ -344,12 +344,12 @@ interface Run {
 	readonly reach: Reach
 }
 
-/** An IF of a body: each branch's condition, its test (the run of the condition's query) and its body; its ELSE. */
+/** An IF of a body: each branch's condition, the run of its condition's query (conditionRun) and its body; its ELSE. */
 interface Branching {
 	readonly kind: "if"
 	readonly branches: ReadonlyArray<{
 		readonly condition: Expr
-		readonly test: Run
+		readonly conditionRun: Run
 		readonly body: Outline
 	}>
 	readonly else: Outline
@@ -431,7 +431,7 @@ const outlineOf = (fn: PlFunction): Outline => {
 						kind: "if",
 						branches: s.branches.map((branch) => ({
 							condition: branch.condition,
-							test: {
+							conditionRun: {
 								kind: "run",
 								queries: [bodyQuery("expr", (t) => t.expr(branch.condition), false)],
 								raises: [],
@@ -550,7 +550,7 @@ const walkOutline = (
 	}
 	const branching = (step: Branching): void => {
 		for (const branch of step.branches) {
-			met.push(branch.test)
+			met.push(branch.conditionRun)
 			const holds = decided(branch.condition, event)
 			if (holds !== false) {
 				walk(branch.body)
