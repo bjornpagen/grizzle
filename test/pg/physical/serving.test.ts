@@ -195,9 +195,47 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"two rules of Rel0x0, keyed by Bool, each `r.pointIn(Bool, range40)`, a condition of its own row alone and of no parameter, read whole: its Seq Scan read 167 pages, past the 14 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (RED-D2). A whole read's conditions of its row alone are its request's predicate (sql/bind.ts rowConjuncts, sql/requests.ts AccessIndexRequest `predicate`), read through the partial B-tree of its table's key at that predicate (AccessUse `predicate scan`), whose every entry is a row the read admits",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.0.0.0.1.0.1.0.1.2.0.1.0.1.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a take of Rel0x0, keyed by Bool and by field0, a handle of 3 values, so its heap is one page: `ORDER BY Bool LIMIT 1` read through its key's index, which grizzle reads a take by whatever the table's size, read 2 pages, its index's one and the heap's, past the 1 the page law held it to as a whole read, a scan of no condition, under every pg_class state (base d2fd89d4 alike, on the rotating stream at seed 0x0ea2ef34). A take asks its first rows in its index's order: the Limit above its scan asks the scan only the rows it takes, which stops it at them, one search an evaluation and the rows it returns, so the law bounds it as a keyed read (test/pg/physical/page-law.ts Demand, asksOf `Limit`)",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.0.e.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"a DISTINCT take of Rel0x0's tick0, `r.match(Rel0x0, { tick0: v0 }).find({ Bool: v0 })` ordered by its heading and taking 3: `SELECT DISTINCT tick_0 … ORDER BY tick_0 LIMIT 3` read index-only through the B-tree of tick_0, whose Unique passes the first of each run of equal entries on to the Limit, read 157 pages of the skewed table, past the 109 of its heap the page law held it to as a whole read, a scan of no condition, under every pg_class state (base d2fd89d4 alike, on the rotating stream at seed 0xc373c896). A Unique reads its input lazily, so the Limit's demand reaches the scan through it: the scan stops at the rows the Limit takes, each duplicate the Unique passes over among them, and the law bounds it as a keyed read (test/pg/physical/page-law.ts Demand, asksOf `Unique`)",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.3.0.1.0.1.0.0.0.1.0.0.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.13bx.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"an array attachment of Rel1x0 at `{ Bool: p.column0, field0: p.column0 }`, both its float8 fields its parent's field0, read whole at its row's own condition `bool = field_0` through the partial B-tree of its key at that predicate, its rows hashed against the parent's DISTINCT field0: its Index Scan read 1 page of the partial index, which no row of the skewed table enters, past the 0 the page law held it to, with every table skewed, never vacuumed, analyzed and large (on the rotating stream at seed 0x3a028e3f; main 4a43a7ad, which builds no such index, reads it by a Seq Scan of 109 pages, past 4). The plan prints no condition of the scan, the planner dropping the `bool = field_0` its index's predicate implies (createplan.c create_indexscan_plan), so the law keyed it by its Hash Join alone, whose other input it never read, the hash table empty. A scan through a partial index is conditioned by its predicate, a keyed read by its own conditions (test/pg/physical/page-law.ts conditioned, RelationPages `partial`)",
+				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.mh4.0.0.0.1.2.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 keyed by a text field, read through a relation parameter over its key, which its statement binds as a binary text[] (codec/bytea.ts textArray): the page law runs the read by EXPLAIN EXECUTE, whose arguments are literal texts, so the harness threw reading the parameter's text before any plan was read (on the rotating stream at seed 0x2b9eb23f, at main 4a43a7ad alike). A binary parameter now goes as the array literal PostgreSQL's input function reads into the same array (test/support/wire.ts paramInputText)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/wire.ts",
+				original: '\ttypeof param === "string" ? param : arrayInputText(param)\n',
+				replacement: "\ttextOfParam(param)\n",
+				why: "A binary parameter has no text again, as at main 4a43a7ad: Rel0x0's read through a relation parameter over its text key binds a binary text[], and the page law's EXPLAIN EXECUTE, whose arguments are literal texts, throws reading it."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\tif (!empty) {\n\t\t\tthis.#level(name, bound, frame.where, antis)\n",
@@ -235,6 +273,26 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: "\t\t\t(rowCondition(c, alias) || derivedEquality(c, alias, classes)) &&\n",
 				replacement: "\t\t\t(rowFunction(c, alias) || derivedEquality(c, alias, classes)) &&\n",
 				why: "An equality of a row's own columns in a class of a parameter is no predicate PostgreSQL proves: DatetimePl's membership lookup binds `bool = $n` beside `bool = jsonb_insert`, whose partial B-tree at `bool = jsonb_insert` PostgreSQL never planned its probe through, holding the class of bool, jsonb_insert and the parameter as `bool = $n` and `jsonb_insert = $n` alone (the kept case of Overlaps' JsonbPretty, which draws DatetimePl, every pg_class state)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "\tLimit: takes,\n",
+				replacement: "\tLimit: lazily,\n",
+				why: "A take's scan is a whole read: Rel0x0's `ORDER BY Bool LIMIT 1` through its key's index reads 2 pages, past its one-page heap (the kept case of its take, every pg_class state)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "\tUnique: lazily,\n",
+				replacement: "\tUnique: through,\n",
+				why: "A DISTINCT take's scan is a whole read: Rel0x0's `SELECT DISTINCT tick_0 … LIMIT 3` through tick_0's B-tree reads 157 pages under its Unique, past its 109-page heap (the kept case of its DISTINCT take, every pg_class state)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original:
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))\n",
+				replacement:
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i.toUpperCase())))\n",
+				why: "A scan through a partial index conditions nothing the plan prints: Rel1x0's whole read at `bool = field_0` through its partial B-tree reads 1 page, past the 0 of its Hash Join's keying (the kept case of its attachment, every table skewed, never vacuumed, analyzed and large)."
 			}
 		]
 	})

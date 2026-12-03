@@ -52,7 +52,7 @@ import {
 	unserved
 } from "#compiler/physical/install/plan.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
-import { textOfParam } from "#test/support/wire.ts"
+import { paramInputText, textOfParam } from "#test/support/wire.ts"
 
 import { compileQuery, type QueryTemplate, querySchema } from "#compiler/program/compile.ts"
 import { queryInput, parseSchemaInput, type SchemaInput } from "#compiler/program/input.ts"
@@ -652,8 +652,9 @@ export const paramValues = (
 }
 
 /**
- * The placeholder texts of a query statement's spec (paramValues), for a test that sends every placeholder as text: a
- * binary one has no text, and reading one is the test's own error (textOfParam).
+ * The placeholder texts of a query statement's spec (paramValues), for a test that sends every placeholder as text,
+ * EXPLAIN EXECUTE's arguments among them: a bytes or text column's array, which its statement binds in binary, as the
+ * array literal PostgreSQL's input function reads into the same array (wire.ts paramInputText).
  */
 export const paramTexts = (
 	spec: Pick<StatementSpec, "paramSlots">,
@@ -661,7 +662,7 @@ export const paramTexts = (
 	declared: TemplateDeclarations
 ): ReadonlyArray<string> =>
 	Arr.map(paramValues(spec, params, declared), (param) =>
-		typeof param === "string" ? param : textOfParam(param)
+		typeof param === "string" ? param : paramInputText(param)
 	)
 
 /**

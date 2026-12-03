@@ -8,21 +8,24 @@
  * scan is one occurrence of a relation the read reads, and the law bounds its pages (its own shared buffers, a bitmap
  * heap scan's with its bitmap's) by what the occurrence asks, never by the path the plan took:
  *
- * - A keyed read, a scan whose read conditions its rows (an index condition, a filter, a recheck, a tuple id) of a
- *   relation some index stands on: at most 2 × (S × h + R) pages, S its searches (one an evaluation, one a key of an
- *   array its index condition binds), h the tallest index of its relation (its levels, root to leaf), R the rows it
- *   returns, every condition of it met. The constant 2 is derived from the B-tree and the heap: one search descends h
- *   pages to the leaf holding its first entry and ends on at most one leaf past its last; each row it returns is one
- *   entry on a leaf and one tuple on a heap page, so it pays at most a leaf page and a heap page. A keyed read is so
- *   within S × (h + 1) + 2R pages, and S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf.
- *   A read that sweeps a relation for a few rows, or an index whose condition leaves its rows unbound, past them.
- * - A whole read, a scan that conditions nothing, or one of a relation no index stands on: at most W pages an
- *   evaluation, W the smallest structure that holds every column it reads, as pg_class's files hold them now
- *   (pg_relation_size): the heap, or a covering index read index-only, which reads its own pages and each heap page
- *   its visibility map does not prove all-visible. No state the law reads has an all-visible page, each state's rows
- *   inserted by its own open transaction, which no VACUUM marks visible to all (test/support/advice.ts PgClassState),
- *   so a covering index costs its pages and the heap's, and W is the heap's pages. An index walked for every row reads
- *   its pages beside the heap's, past W.
+ * - A keyed read, a scan whose read conditions its rows (an index condition, a filter, a recheck, a tuple id, or the
+ *   predicate of a partial index it reads through, which the planner leaves out of the quals it prints where the
+ *   predicate implies them, createplan.c create_indexscan_plan) or that a Limit above it stops at the rows it returns, through nodes each reading its input lazily (Demand: a take's or a
+ *   page's first rows, and each row a node between passes over among them), of a relation some index stands on: at most
+ *   2 × (S × h + R) pages, S its searches (one an evaluation, one a key of an array its index condition binds), h the
+ *   tallest index of its relation (its levels, root to leaf), R the rows it returns, every condition of it met. The
+ *   constant 2 is derived from the B-tree and the heap: one search descends h pages to the leaf holding its first entry
+ *   and ends on at most one leaf past its last; each row it returns is one entry on a leaf and one tuple on a heap
+ *   page, so it pays at most a leaf page and a heap page. A keyed read is so within S × (h + 1) + 2R pages, and
+ *   S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf. A read that sweeps a relation for a
+ *   few rows, or an index whose condition leaves its rows unbound, past them.
+ * - A whole read, a scan that conditions nothing and is asked every row it can return, or one of a relation no index
+ *   stands on: at most W pages an evaluation, W the smallest structure that holds every column it reads, as pg_class's
+ *   files hold them now (pg_relation_size): the heap, or a covering index read index-only, which reads its own pages
+ *   and each heap page its visibility map does not prove all-visible. No state the law reads has an all-visible page,
+ *   each state's rows inserted by its own open transaction, which no VACUUM marks visible to all
+ *   (test/support/advice.ts PgClassState), so a covering index costs its pages and the heap's, and W is the heap's
+ *   pages. An index walked for every row reads its pages beside the heap's, past W.
  *
  * A scan of PostgreSQL's catalogs (LawScope `catalog`) is PostgreSQL's to plan and is left out, as the budget leaves it.
  */
@@ -314,10 +317,14 @@ export const runValues = (
 		]
 	})
 
-/** What a relation's scans are bounded by: its heap's pages, and its tallest index's height, if any index stands on it. */
+/**
+ * What a relation's scans are bounded by: its heap's pages, and its tallest index's height, if any index stands on it;
+ * and its partial indexes, by name, each of whose predicate conditions a scan through it (`conditioned`).
+ */
 export interface RelationPages {
 	readonly heap: number
 	readonly height: Option.Option<number>
+	readonly partial: ReadonlySet<string>
 }
 
 /** A scan's relation, qualified by the schema VERBOSE prints beside it, as a regclass reads it. */
@@ -327,7 +334,10 @@ const qualifiedRelation = (n: PlanNode): Option.Option<string> =>
 		({ schema, relation }) => `${quoteIdent(schema)}.${quoteIdent(relation)}`
 	)
 
-/** `relation`'s heap pages and its tallest index's height (heightsOf), as pg_class's files hold them now. */
+/**
+ * `relation`'s heap pages and its tallest index's height (heightsOf), as pg_class's files hold them now, and the names
+ * of its partial indexes (pg_index.indpred).
+ */
 const relationPages = (
 	session: HeldTransaction,
 	read: SuperuserRead,
@@ -344,6 +354,11 @@ const relationPages = (
 				"JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace WHERE i.indrelid = $1::text::pg_catalog.regclass",
 			[relation]
 		)
+		const partial = yield* session.values(
+			"SELECT c.relname::text FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid " +
+				"WHERE i.indrelid = $1::text::pg_catalog.regclass AND i.indpred IS NOT NULL",
+			[relation]
+		)
 		const heights = yield* heightsOf(
 			read,
 			Arr.map(indexes, (row) => String(row[0]))
@@ -353,7 +368,8 @@ const relationPages = (
 			height: Arr.match([...heights.values()], {
 				onEmpty: () => Option.none(),
 				onNonEmpty: (hs) => Option.some(Arr.max(hs, Order.Number))
-			})
+			}),
+			partial: new Set(Arr.map(partial, (row) => String(row[0])))
 		}
 	})
 
@@ -399,13 +415,18 @@ const searchesOf = (n: PlanNode): number =>
 			: sum + s.actualLoops
 	)
 
-/** Whether a scan's own read conditions its rows: an index condition, a recheck, a filter, or a tuple id. */
-const conditioned = (n: PlanNode): boolean =>
+/**
+ * Whether a scan's own read conditions its rows: an index condition, a recheck, a filter, a tuple id, or the predicate
+ * of a partial index of `partial` it searches through (`searchers`), a condition of the read the plan prints none of
+ * where the predicate implies it (createplan.c create_indexscan_plan drops each qual the predicate implies).
+ */
+const conditioned = (n: PlanNode, partial: ReadonlySet<string>): boolean =>
 	Option.isSome(n.indexCond) ||
 	Option.isSome(n.recheckCond) ||
 	Option.isSome(n.filter) ||
 	n.nodeType === "Tid Scan" ||
-	n.nodeType === "Tid Range Scan"
+	n.nodeType === "Tid Range Scan" ||
+	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))
 
 /** A node's rows over all of its loops. */
 const rowsOf = (n: PlanNode): number => n.actualRows * n.actualLoops
@@ -436,8 +457,8 @@ const identifierCharacter = (c: string): boolean =>
 
 /**
  * How a read keys one evaluation of an occurrence: the searches a keyed path makes and the rows it matches. A scan's own
- * conditions key it by its searches (searchesOf) and the rows it returns; a join whose conditions read the occurrence
- * keys it by one search a row of the join's other input, matching at most the rows the join returns.
+ * read keys it by its searches (searchesOf) and the rows it returns; a join whose conditions read the occurrence keys it
+ * by one search a row of the join's other input, matching at most the rows the join returns.
  */
 interface Keying {
 	readonly by: string
@@ -446,13 +467,125 @@ interface Keying {
 }
 
 /**
- * The keyings of the scan `n` under `ancestors`, its plan's nodes from the root to its parent: its own conditions', and
- * the nearest join's above it whose conditions read its occurrence.
+ * How many of a node's rows the plan above it asks for: `every` one, or `taken`, as many as a Limit above it takes,
+ * each node between reading its input lazily (asksOf), which stops the node at the rows it has returned when the Limit
+ * has its count: a take's or a page's first rows, and each row a node between passes over (a Unique's duplicates among
+ * them). The statement asks every row of its plan.
  */
-const keyingsOf = (n: PlanNode, ancestors: ReadonlyArray<PlanNode>): ReadonlyArray<Keying> => {
-	const own: ReadonlyArray<Keying> = conditioned(n)
-		? [{ by: "its own conditions", searches: searchesOf(n), rows: rowsOf(n) }]
-		: []
+type Demand = "every" | "taken"
+
+/**
+ * How a node, asked `asked` itself, asks its input `input` for rows, as PostgreSQL 19's executor runs it
+ * (src/backend/executor/node*.c).
+ */
+type Asks = (asked: Demand, n: PlanNode, input: PlanNode) => Demand
+
+/** A node that reads its input a row at a time as it returns rows, so it stops when the plan above stops asking. */
+const lazily: Asks = (asked) => asked
+
+/** A node that reads its input through, before it returns its first row or past the rows the plan above takes. */
+const through: Asks = () => "every"
+
+/** A Limit, which reads its input until it has returned its count (nodeLimit.c ExecLimit). */
+const takes: Asks = () => "taken"
+
+/**
+ * A Nested Loop, which reads its outer input lazily and its inner through for each outer row, but for a semi-join's
+ * or an anti-join's first match (nodeNestloop.c ExecNestLoop).
+ */
+const outerLazily: Asks = (asked, _, input) =>
+	Option.contains(input.parentRelationship, "Outer") ? asked : "every"
+
+/**
+ * An Aggregate or a SetOp, which reads its input lazily under its Sorted strategy, a group at a time (nodeAgg.c
+ * agg_retrieve_direct, nodeSetOp.c setop_retrieve_sorted), and through under any other: a hash table's of every row
+ * (agg_fill_hash_table, setop_fill_hash_table), and a Plain aggregate's one group of them all.
+ */
+const sortedLazily: Asks = (asked, n) => (Option.contains(n.strategy, "Sorted") ? asked : "every")
+
+/**
+ * How each PostgreSQL 19 plan node that reads an input asks it for rows (Asks), by its node type (explain.c
+ * ExplainNode); a scan of no input asks none. ExecProcNode runs a node for its next row, and a lazy node reads its
+ * inputs only as far as that row needs: a Result, a ProjectSet, a LockRows and a Subquery Scan the next input row; an
+ * Append its members in turn; a Merge Append and a Gather Merge the next row of the input whose row they returned last;
+ * a Gather its workers' queues and its own plan; a Merge Join each input as far as its merge reaches; a Hash Join the
+ * next row of its outer input, its inner the Hash; a Materialize and a Memoize the row past those they hold; a Unique
+ * rows up to one unequal to the last it returned; a Group and an Incremental Sort the next presorted group; a Recursive
+ * Union each term's next row. A node read through: a Sort, which sorts every row before it returns its first; a Hash,
+ * which builds its table of every row (nodeHash.c MultiExecPrivateHash); a Bitmap Heap Scan, a BitmapAnd and a
+ * BitmapOr, each reading a bitmap built whole; a ModifyTable, which the statement runs to its input's end; a WindowAgg,
+ * which reads its partition as far as its window functions' frames ask (nodeWindowAgg.c spool_tuples), the whole
+ * partition for some, which its plan leaves unshown; and a Foreign Scan or a Custom Scan, an extension's to run.
+ */
+const asksOf: Readonly<Record<string, Asks>> = {
+	Result: lazily,
+	ProjectSet: lazily,
+	ModifyTable: through,
+	Append: lazily,
+	"Merge Append": lazily,
+	"Recursive Union": lazily,
+	BitmapAnd: through,
+	BitmapOr: through,
+	"Nested Loop": outerLazily,
+	"Merge Join": lazily,
+	"Hash Join": lazily,
+	Gather: lazily,
+	"Gather Merge": lazily,
+	"Bitmap Heap Scan": through,
+	"Subquery Scan": lazily,
+	"Foreign Scan": through,
+	"Custom Scan": through,
+	Materialize: lazily,
+	Memoize: lazily,
+	Sort: through,
+	"Incremental Sort": lazily,
+	Group: lazily,
+	Aggregate: sortedLazily,
+	WindowAgg: through,
+	Unique: lazily,
+	SetOp: sortedLazily,
+	LockRows: lazily,
+	Limit: takes,
+	Hash: through
+}
+
+/**
+ * What `n`, asked `asked`, asks its input `input` for: every row of a subquery expression's plan, a SubPlan's or an
+ * InitPlan's, which the expression reads as its sub-link needs (an EXISTS its first row, an ARRAY every row), else as
+ * `n`'s node type asks (asksOf).
+ */
+const inputDemand = (n: PlanNode, input: PlanNode, asked: Demand): Demand =>
+	Option.exists(input.parentRelationship, (r) => r === "SubPlan" || r === "InitPlan")
+		? "every"
+		: defined(asksOf[n.nodeType], `how a ${n.nodeType} reads its input`)(asked, n, input)
+
+/**
+ * What keys the scan `n`'s own read, asked `asked`, its relation's partial indexes `partial`: the conditions it reads its
+ * rows by (`conditioned`), or the Limit above it, which stops it at the rows it returns (`taken`), so it asks one search
+ * an evaluation and those rows; nothing where it conditions none and is asked every row.
+ */
+const ownKey = (n: PlanNode, asked: Demand, partial: ReadonlySet<string>): Option.Option<string> =>
+	conditioned(n, partial)
+		? Option.some("its own conditions")
+		: asked === "taken"
+			? Option.some("the Limit above it")
+			: Option.none()
+
+/**
+ * The keyings of the scan `n` under `ancestors`, its plan's nodes from the root to its parent, asked `asked`, its
+ * relation's partial indexes `partial`: its own read's (`ownKey`), and the nearest join's above it whose conditions read
+ * its occurrence.
+ */
+const keyingsOf = (
+	n: PlanNode,
+	ancestors: ReadonlyArray<PlanNode>,
+	asked: Demand,
+	partial: ReadonlySet<string>
+): ReadonlyArray<Keying> => {
+	const own: ReadonlyArray<Keying> = Option.match(ownKey(n, asked, partial), {
+		onNone: () => [],
+		onSome: (by) => [{ by, searches: searchesOf(n), rows: rowsOf(n) }]
+	})
 	const nearest = Option.flatMap(n.alias, (alias) =>
 		Arr.findLastIndex(ancestors, (a) => Arr.some(joinConditions(a), (c) => reads(c, alias)))
 	)
@@ -481,10 +614,11 @@ const scanText = (n: PlanNode): string =>
 		{ onNone: () => "", onSome: (i) => ` using ${i}` }
 	)}`
 
-/** A scan's bound under the law (see the header): the pages and what they are. */
+/** A scan's bound under the law (see the header), asked `asked`: the pages and what they are. */
 const boundOf = (
 	n: PlanNode,
 	ancestors: ReadonlyArray<PlanNode>,
+	asked: Demand,
 	pages: RelationPages
 ): { readonly pages: number; readonly what: string } => {
 	const whole = {
@@ -494,7 +628,7 @@ const boundOf = (
 	return Option.match(pages.height, {
 		onNone: () => whole,
 		onSome: (height) =>
-			Arr.match(keyingsOf(n, ancestors), {
+			Arr.match(keyingsOf(n, ancestors, asked, pages.partial), {
 				onEmpty: () => whole,
 				onNonEmpty: (keyings) =>
 					Arr.reduce(
@@ -509,13 +643,21 @@ const boundOf = (
 	})
 }
 
-/** Each node of `plan` under `ancestors`, with its own ancestors, from the root to its parent. */
+/** A node of a plan: its ancestors, from the root to its parent, and what the plan above asks of it. */
+interface Placed {
+	readonly node: PlanNode
+	readonly ancestors: ReadonlyArray<PlanNode>
+	readonly asked: Demand
+}
+
+/** Each node of `plan`, under `ancestors` and asked `asked`, with what each asks of its inputs (inputDemand). */
 const placed = (
 	plan: PlanNode,
-	ancestors: ReadonlyArray<PlanNode>
-): ReadonlyArray<readonly [PlanNode, ReadonlyArray<PlanNode>]> => [
-	[plan, ancestors],
-	...Arr.flatMap(plan.children, (c) => placed(c, [...ancestors, plan]))
+	ancestors: ReadonlyArray<PlanNode>,
+	asked: Demand
+): ReadonlyArray<Placed> => [
+	{ node: plan, ancestors, asked },
+	...Arr.flatMap(plan.children, (c) => placed(c, [...ancestors, plan], inputDemand(plan, c, asked)))
 ]
 
 /**
@@ -538,7 +680,7 @@ export const pageLaw = (
 		)
 		const catalog = new Set(read.scope.catalog)
 		const problems: Array<string> = []
-		for (const [n, ancestors] of placed(plan, [])) {
+		for (const { node: n, ancestors, asked } of placed(plan, [], "every")) {
 			if (
 				!scanTypes.has(n.nodeType) ||
 				n.actualLoops === 0 ||
@@ -552,7 +694,7 @@ export const pageLaw = (
 			const cached = known.get(relation)
 			const pages = cached ?? (yield* relationPages(session, superuser, relation))
 			known.set(relation, pages)
-			const bound = boundOf(n, ancestors, pages)
+			const bound = boundOf(n, ancestors, asked, pages)
 			if (scanPages(n) > bound.pages) {
 				problems.push(
 					`${read.scope.label} ${run.label}: its ${scanText(n)} read ${scanPages(n)} pages, past ${bound.pages} (${bound.what})`
