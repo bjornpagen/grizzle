@@ -7,6 +7,7 @@ import {
 	int,
 	map,
 	oneOf,
+	proportional,
 	steered as steeredSpace,
 	type Steered
 } from "@bjornpagen/testing/gen"
@@ -18,7 +19,8 @@ import {
 	type Property,
 	property
 } from "@bjornpagen/testing/property"
-import { type Chooser, recording } from "@bjornpagen/testing/source"
+import { wordsOf } from "@bjornpagen/testing/random"
+import { type Chooser, randomChooser, recording } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option, Predicate, Record, type Scope, String as Str } from "effect"
 import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/support/ambient.ts"
 import { isImmediate, relationOf, sameValue, valueText } from "#test/support/laws/model.ts"
@@ -640,10 +642,20 @@ export interface ProgramCase {
 export type CaseDraw = <A>(generator: Gen<A>) => A
 
 /**
- * The decisions of a case's run, drawn in its space after the rest of it, each a whole number: the run's draws are
- * made by them in turn (decidedChooser), so they shrink, mutate and replay with the case.
+ * The decisions of a case's run, drawn in its space after the rest of it (runDecisionsGen): the run's draws are made by
+ * them in turn (decidedChooser), so they shrink, mutate and replay with the case.
  */
-export type RunDecisions = ReadonlyArray<number>
+export type RunDecisions = ReadonlyArray<RunDecision>
+
+/**
+ * A decision of a run, which makes one of its draws (decidedChooser): a seed, the words a random search makes the draw
+ * from (random.ts wordsOf), as a fresh case's draws are made, spread as its generator asks; or an index, the value `at`
+ * places past its draw's least, wrapping past its greatest, which a shrink takes a seed to and a kept case holds, so a
+ * shrunk one, lowered toward 0, is its draw's least.
+ */
+export type RunDecision =
+	| Readonly<{ kind: "index"; at: number }>
+	| Readonly<{ kind: "seed"; words: number }>
 
 /**
  * How many decisions a case's run makes by its space, at most, for each draw it makes (its reality, and each action of
@@ -658,23 +670,52 @@ export type RunDecisions = ReadonlyArray<number>
  */
 const DECISIONS_PER_DRAW = 32
 
-/** The decisions of a run of `draws` draws (RunDecisions): DECISIONS_PER_DRAW each, every one a 31-bit whole number. */
-export const runDecisionsGen = (draws: number): Gen<RunDecisions> =>
-	array(int(0, 2 ** 31 - 1), { min: draws * DECISIONS_PER_DRAW, max: draws * DECISIONS_PER_DRAW })
+/**
+ * How many values a word of the testing library's random streams takes (random.ts wordsOf): a run decision's word, an
+ * index's place or a seed's words (RunDecision), is one, and a random search draws a weighted decision's unit from one
+ * (random.ts between: "A range is at most 2^32 values"), so a total past it holds units no search draws.
+ * @formatConstant a word of the testing library's random streams: 32 bits
+ */
+const WORD_VALUES = 2 ** 32
+
+/** A run decision's word (RunDecision), an index's place or a seed's words: one word, drawn uniformly. */
+const decisionWordGen: Gen<number> = (source) => source.pick(0, WORD_VALUES - 1)
 
 /**
- * A chooser over a run's decisions, in order: a decision within the range its draw asks for is its value, one past it
- * wraps into it, and every decision past them is its draw's simplest; so a decision drawn whole is its draw's value
- * uniformly, and a shrunk one, lowered toward 0, is its draw's least.
+ * A run decision (RunDecision): a seed but for its first option, the index, which a shrink moves a weighted decision
+ * toward (source.ts weigh), so the index must be drawable for a shrink to take a seed to it, keeping the seed's word as
+ * its place. It holds the least weight a drawable option holds, one (source.ts weightsOf: "each at least one"), and the
+ * seed every other unit of the widest total a random search's weighted decision draws, one word (WORD_VALUES), so a
+ * fresh case draws an index once in 2^32 decisions and its run's draws are a random search's.
+ */
+const runDecisionGen: Gen<RunDecision> = proportional<RunDecision>([
+	[1, map(decisionWordGen, (at) => ({ kind: "index", at }))],
+	[WORD_VALUES - 1, map(decisionWordGen, (words) => ({ kind: "seed", words }))]
+])
+
+/** The decisions of a run of `draws` draws (RunDecisions): DECISIONS_PER_DRAW each (runDecisionGen). */
+export const runDecisionsGen = (draws: number): Gen<RunDecisions> =>
+	array(runDecisionGen, { min: draws * DECISIONS_PER_DRAW, max: draws * DECISIONS_PER_DRAW })
+
+/**
+ * A chooser over a run's decisions (RunDecision), in order: a seed's draw is a random search's on its words
+ * (randomChooser), so a run's draws keep the spreads of the generators they draw, which their situations' reach rests
+ * on; an index's is the value its place names in its draw's range; and every draw past the run's decisions is its
+ * simplest.
  */
 const decidedChooser = (decisions: RunDecisions): Chooser => ({
 	exhausted: () => false,
-	draw: (lo, hi, at) => {
-		const decision = decisions[at]
+	draw: (lo, hi, position, spread) => {
+		const decision = decisions[position]
 		if (decision === undefined) {
 			return lo
 		}
-		return decision >= lo && decision <= hi ? decision : lo + (decision % (hi - lo + 1))
+		switch (decision.kind) {
+			case "seed":
+				return randomChooser(wordsOf(decision.words)).draw(lo, hi, position, spread)
+			case "index":
+				return lo + (decision.at % (hi - lo + 1))
+		}
 	}
 })
 
