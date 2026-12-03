@@ -19,7 +19,11 @@ import {
 	maxConnectionsFor,
 	maxLocksPerTransactionFor
 } from "#adapter/migrate/locks.ts"
-import type { DirectTlsTransport, UnixSocketTransport } from "#adapter/types/layer.ts"
+import type {
+	DirectTlsTransport,
+	UnixSocketTransport,
+	WebSocketTransport
+} from "#adapter/types/layer.ts"
 import type { CompileError, LawId } from "#compiler/plan/common.ts"
 import {
 	catalogDeparted,
@@ -329,20 +333,23 @@ const fileOf = (first: { readonly folder: string; readonly file: string }): Migr
 })
 
 /**
- * The server a connection reaches for, as its transport names it: a network host and its port, or the server's Unix
- * socket, in its directory and named by its port.
+ * The server a connection reaches for, as its transport names it: a network host and its port, the server's Unix
+ * socket, in its directory and named by its port, or a WebSocket's URL.
  */
 export type ConnectTarget =
 	| Pick<DirectTlsTransport, "kind" | "host" | "port">
 	| Pick<UnixSocketTransport, "kind" | "directory" | "port">
+	| Pick<WebSocketTransport, "kind" | "url">
 
-/** A connect target as a sentence names it: `host:port`, or the Unix socket's file. */
+/** A connect target as a sentence names it: `host:port`, the Unix socket's file, or the WebSocket's URL. */
 const targetText = (target: ConnectTarget): string => {
 	switch (target.kind) {
 		case "directTls":
 			return `${target.host}:${target.port}`
 		case "unixSocket":
 			return `the Unix socket ${target.directory}/.s.PGSQL.${target.port}`
+		case "webSocket":
+			return `the WebSocket ${target.url}`
 	}
 }
 

@@ -15,7 +15,7 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary tables ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
 - **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, connection)` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names (Deploying).
-- **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network.
+- **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and the sign-in is SCRAM-SHA-256 alone with the server's proof (Deploying).
 - **A direct connection.** PgBouncer is not supported.
 
 ## Plan advice
@@ -81,6 +81,7 @@ Every setting is required, and nothing else is configurable:
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
   no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
   role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none. Its
+  over a WebSocket (`transport: { kind: "webSocket", url, open }`) it signs in by SCRAM-SHA-256 alone. Its
   `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two
   installations on one cluster" below.
 
@@ -577,6 +578,20 @@ A server whose `local` line names a password method instead is refused at the co
 ENOENT), as a refused TCP connection is. The kernel bounds the socket file's path, 107 bytes on Linux and 103 on
 macOS: a longer one fails every connection with the socket's EINVAL. A CancelRequest goes over a second connection to
 the same socket.
+
+**From a runtime that opens no socket.** A Cloudflare Worker connects over a WebSocket, `transport: { kind:
+"webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) }`, whose far end (an origin of your own)
+splices each binary message's bytes to the server's Unix socket, both ways. It states a `password` and no `bearer`.
+The connection's TLS is the WebSocket's, its runtime's, which grizzle neither configures nor verifies, so it sends no
+SSLRequest; it signs in by SCRAM-SHA-256 alone and requires the server's final message, which proves the server holds
+the role's verifier: authenticate the spliced socket by `scram-sha-256` in `pg_hba.conf` (`local app app
+scram-sha-256`). A server that asks for a cleartext or salted-hash password, offers SASL without SCRAM-SHA-256, or
+signs the startup in without SCRAM's proof is refused at the connection, `ScramRequired`, which a `Db` call reads as
+`credentialRefused` (`driverRefused`), and nothing is sent in answer; a forged proof fails pg's check, `driverRefused`
+too. A WebSocket that fails or closes before the session is ready is `WebSocketFailed`, read as `unavailable`
+(`connectionClosed`); a text message, which carries no bytes of the server's stream, fails it alike. A CancelRequest
+goes over a WebSocket of its own to the same URL. SCRAM binds no channel there, so the far end, and whoever holds the
+runtime's account, carries the session's statements and rows: use the transport where that is accepted.
 
 ## PostgreSQL known issues
 

@@ -10,7 +10,8 @@ export type {
 	PoolBounds,
 	DirectTlsTransport,
 	UnixSocketTransport,
-	Verify
+	Verify,
+	WebSocketTransport
 } from "#adapter/types/layer.ts"
 export { DbLayer } from "#adapter/public/layer.ts"
 export { served } from "#adapter/served/served.ts"

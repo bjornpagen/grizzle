@@ -34,10 +34,12 @@ import {
 	NoCancelKey,
 	ParamRejected,
 	PasswordAsked,
+	ScramRequired,
 	ServerError,
 	SocketFailed,
 	StartupRefused,
-	TlsRefused
+	TlsRefused,
+	WebSocketFailed
 } from "#adapter/errors/failures.ts"
 import { applyCallError, readCallError, sourceCallError } from "#adapter/live/call-error.ts"
 import { LeaderFailed } from "#adapter/live/leader.ts"
@@ -347,6 +349,8 @@ type Ended =
 	| "closed before ready"
 	| "pg ended the startup"
 	| "a password asked over a Unix socket"
+	| "a sign-in other than SCRAM-SHA-256 over a WebSocket"
+	| "the WebSocket closed before ready"
 	| "no cancellation key"
 	| "no TLS 1.3 offered"
 	| "no ALPN postgresql selected"
@@ -357,6 +361,8 @@ const endedOracle: { readonly [E in Ended]: Expected } = {
 	"closed before ready": unavailable("connectionClosed"),
 	"pg ended the startup": credential("driverRefused"),
 	"a password asked over a Unix socket": credential("driverRefused"),
+	"a sign-in other than SCRAM-SHA-256 over a WebSocket": credential("driverRefused"),
+	"the WebSocket closed before ready": unavailable("connectionClosed"),
 	"no cancellation key": { kind: "failed" },
 	"no TLS 1.3 offered": credential("tlsUnverified"),
 	"no ALPN postgresql selected": credential("tlsUnverified")
@@ -453,6 +459,8 @@ const endings: Arr.NonEmptyReadonlyArray<Ended> = [
 	"closed before ready",
 	"pg ended the startup",
 	"a password asked over a Unix socket",
+	"a sign-in other than SCRAM-SHA-256 over a WebSocket",
+	"the WebSocket closed before ready",
 	"no cancellation key",
 	"no TLS 1.3 offered",
 	"no ALPN postgresql selected"
@@ -543,6 +551,10 @@ const endedRefusal = (ended: Ended): ConnectRefusal => {
 			})
 		case "a password asked over a Unix socket":
 			return new PasswordAsked()
+		case "a sign-in other than SCRAM-SHA-256 over a WebSocket":
+			return new ScramRequired({ asked: ["AuthenticationCleartextPassword"] })
+		case "the WebSocket closed before ready":
+			return new WebSocketFailed({ fault: { kind: "closed", code: 1006, reason: "" } })
 		case "no cancellation key":
 			return new NoCancelKey()
 		case "no TLS 1.3 offered":

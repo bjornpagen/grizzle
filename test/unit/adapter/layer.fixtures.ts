@@ -31,7 +31,12 @@ import pgDriver from "pg"
 import { type StartupVariable, startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { ClaimRefused, type SettingRule } from "#adapter/errors/failures.ts"
-import type { DbConfigShape, PasswordConnection, Transport } from "#adapter/types/layer.ts"
+import type {
+	DbConfigShape,
+	PasswordConnection,
+	Transport,
+	WebSocketConnection
+} from "#adapter/types/layer.ts"
 
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { query, v } from "#compiler/public/query.ts"
@@ -223,8 +228,50 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 	}
 }
 
-/** A valid config over either transport. */
-export const drawnGen: Gen<Drawn> = oneOf<Drawn>([networkDrawnGen, socketDrawnGen])
+/**
+ * A WebSocket's URL: `wss:`, a host of plain text, a port or none, and a path of plain text, so the WHATWG parser reads
+ * it; the tricky characters are the host's and the database's to carry, since a URL's own reading of `#`, `?` and `@`
+ * is the URL's.
+ */
+const webSocketUrlGen: Gen<string> = (source) => {
+	const host = Arr.join(
+		source.draw(array(element(Str.split("abcxyz", "")), { min: 1, max: 6 })),
+		""
+	)
+	const port = source.draw(oneOf<string>([constant(""), map(int(1, 65535), (p) => `:${p}`)]))
+	const path = source.draw(string(element(plainCharacters), { min: 0, max: 6 }))
+	return `wss://${host}${port}/${path}`
+}
+
+/** A valid config over a WebSocket: a password, the transport's `open` a WebSocket's maker that is never called. */
+const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Plain>>> = (
+	source
+) => {
+	const url = source.draw(webSocketUrlGen)
+	const database = source.draw(textGen)
+	const password = `pw-${source.draw(textGen)}`
+	const max = source.draw(int(1, 20))
+	const verify = source.draw(boolean)
+	return {
+		password,
+		config: {
+			driver: pgDriver,
+			transport: { kind: "webSocket", url, open: (to: string) => new WebSocket(to) },
+			database,
+			pool: { max },
+			login: PlainServed,
+			password: () => Effect.succeed(Redacted.make(password)),
+			...(verify ? { verify: () => Effect.succeed({}) } : {})
+		}
+	}
+}
+
+/** A valid config over any transport. */
+export const drawnGen: Gen<Drawn> = oneOf<Drawn>([
+	networkDrawnGen,
+	socketDrawnGen,
+	webSocketDrawnGen
+])
 
 /** A setting of DbConfig a fault breaks. */
 type Setting =
@@ -237,26 +284,30 @@ type Setting =
 	| "transport.open"
 	| "transport.ca"
 	| "transport.servername"
+	| "transport.url"
 	| "database"
 	| "password"
+	| "bearer"
 	| "pool"
 	| "pool.max"
 	| "login"
 	| "verify"
 
 /**
- * What a run reaches: its valid config built, over either transport, and its fault refused at the setting it breaks,
- * or as an unknown key, a setting of the other transport's among them; a host that is a path refused at the host; a
- * password beside a Unix socket refused at the password.
+ * What a run reaches: its valid config built, over any transport, and its fault refused at the setting it breaks, or
+ * as an unknown key, a setting of another transport's among them; a host that is a path refused at the host; a
+ * password beside a Unix socket refused at the password; a bearer token beside a WebSocket refused at the token.
  */
 export type LayerFeature =
 	| "valid built"
 	| "valid built over a Unix socket"
+	| "valid built over a WebSocket"
 	| `refused DbConfig.${Setting}`
 	| "refused an unknown setting"
 	| "refused a setting of the other transport"
 	| "refused a host that is a path"
 	| "refused a password beside a Unix socket"
+	| "refused a bearer token beside a WebSocket"
 
 /** What a refusal must name: a setting of DbConfig, or an unknown key, quoted. */
 type Named =
@@ -308,7 +359,7 @@ export const settingOf = (f: Fault): ReadonlyArray<string> =>
 
 /**
  * The rule a fault's refusal must name where the fault decides it: an unknown key's, a host that is a path's, a socket
- * directory's and a password's beside a Unix socket.
+ * directory's, a password's beside a Unix socket, a WebSocket URL's and a bearer token's beside a WebSocket.
  */
 export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 	f.names.kind === "unknown"
@@ -319,7 +370,11 @@ export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 				? Option.some("socketDirectory")
 				: f.reaches === "refused a password beside a Unix socket"
 					? Option.some("socketPassword")
-					: Option.none()
+					: f.reaches === "refused DbConfig.transport.url"
+						? Option.some("webSocketUrl")
+						: f.reaches === "refused a bearer token beside a WebSocket"
+							? Option.some("webSocketBearer")
+							: Option.none()
 
 /** A setting of the other transport's kind, beside this one's: no setting of it, refused as an unknown key. */
 const otherKindSetting = (key: string, value: unknown): Fault => ({
@@ -335,6 +390,11 @@ const networkOnly: Arr.NonEmptyReadonlyArray<readonly [string, unknown]> = [
 	["open", () => new net.Socket()],
 	["ca", pem("ca")],
 	["servername", "localhost"]
+]
+
+/** The settings of a WebSocket transport no network transport or Unix socket holds, each with a value it would hold. */
+const webSocketOnly: Arr.NonEmptyReadonlyArray<readonly [string, unknown]> = [
+	["url", "wss://db.example/"]
 ]
 
 /** The transports this agreement draws: every kind. */
@@ -377,10 +437,20 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 					)
 				],
 				[
+					"refused DbConfig.bearer",
+					map(element<unknown>(["token", 1, null, Redacted.make("token")]), (bearer) =>
+						fault(setting("bearer"), "top", { bearer })
+					)
+				],
+				[
 					"refused a setting of the other transport",
 					map(element<unknown>(["/run/postgresql", "relative"]), (directory) =>
 						otherKindSetting("directory", directory)
 					)
+				],
+				[
+					"refused a setting of the other transport",
+					map(element(webSocketOnly), ([key, value]) => otherKindSetting(key, value))
 				]
 			]
 		case "unixSocket":
@@ -403,7 +473,9 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 				],
 				[
 					"refused a setting of the other transport",
-					map(element(networkOnly), ([key, value]) => otherKindSetting(key, value))
+					map(element([...networkOnly, ...webSocketOnly]), ([key, value]) =>
+						otherKindSetting(key, value)
+					)
 				],
 				[
 					"refused a password beside a Unix socket",
@@ -412,6 +484,55 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 						override: { password: Redacted.make(`pw-${source.draw(textGen)}`) },
 						names: setting("password"),
 						reaches: "refused a password beside a Unix socket"
+					})
+				]
+			]
+		case "webSocket":
+			return [
+				[
+					"refused DbConfig.transport.url",
+					map(
+						element<unknown>([
+							"",
+							"db.example",
+							"ws://db.example/",
+							"https://db.example/",
+							"wss://user:pw@db.example/",
+							"wss://db.example/#fragment",
+							"wss://db.example/#",
+							"wss://",
+							7,
+							undefined,
+							null
+						]),
+						(url) => fault(setting("transport.url"), "transport", { url })
+					)
+				],
+				[
+					"refused DbConfig.transport.open",
+					map(element<unknown>(["socket", 1, null, undefined]), (open) =>
+						fault(setting("transport.open"), "transport", { open })
+					)
+				],
+				[
+					"refused a setting of the other transport",
+					map(
+						element<readonly [string, unknown]>([
+							["host", "localhost"],
+							["ca", pem("ca")],
+							["servername", "localhost"],
+							["directory", "/run/postgresql"]
+						]),
+						([key, value]) => otherKindSetting(key, value)
+					)
+				],
+				[
+					"refused a bearer token beside a WebSocket",
+					(source) => ({
+						place: "top",
+						override: { bearer: () => Effect.succeed(Redacted.make(`pw-${source.draw(textGen)}`)) },
+						names: setting("bearer"),
+						reaches: "refused a bearer token beside a WebSocket"
 					})
 				]
 			]
@@ -490,7 +611,7 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 			return fault(setting("database"), "top", { database: value })
 		}
 	],
-	...(kind === "directTls"
+	...(kind !== "unixSocket"
 		? [
 				[
 					"refused DbConfig.password",
@@ -558,8 +679,16 @@ const configCaseGen: Gen<ConfigCase> = (source) => {
 }
 
 /** A valid config of each transport kind. */
-const drawnOf = (kind: DrawnKind): Gen<Drawn> =>
-	kind === "directTls" ? networkDrawnGen : socketDrawnGen
+const drawnOf = (kind: DrawnKind): Gen<Drawn> => {
+	switch (kind) {
+		case "directTls":
+			return networkDrawnGen
+		case "unixSocket":
+			return socketDrawnGen
+		case "webSocket":
+			return webSocketDrawnGen
+	}
+}
 
 /**
  * The case that reaches `feature` on every draw: a config over a Unix socket for its built feature; for a refusal, a
@@ -572,11 +701,17 @@ const configAt = (feature: LayerFeature): Gen<ConfigCase> => {
 			return [drawn, source.draw(faultGen("unixSocket"))] as const
 		}
 	}
+	if (feature === "valid built over a WebSocket") {
+		return (source) => {
+			const drawn = source.draw(webSocketDrawnGen)
+			return [drawn, source.draw(faultGen("webSocket"))] as const
+		}
+	}
 	if (feature === "valid built") {
 		return configCaseGen
 	}
 	const kinds = nonEmpty(
-		Arr.filter(["directTls", "unixSocket"] as const, (kind) =>
+		Arr.filter(["directTls", "unixSocket", "webSocket"] as const, (kind) =>
 			Arr.some(faultArms(kind), ([f]) => f === feature)
 		),
 		`a transport whose faults reach ${feature}`
@@ -595,6 +730,7 @@ const configAt = (feature: LayerFeature): Gen<ConfigCase> => {
 export const configSpace = aimed(configCaseGen, {
 	"valid built": configAt("valid built"),
 	"valid built over a Unix socket": configAt("valid built over a Unix socket"),
+	"valid built over a WebSocket": configAt("valid built over a WebSocket"),
 	"refused DbConfig.driver": configAt("refused DbConfig.driver"),
 	"refused DbConfig.transport": configAt("refused DbConfig.transport"),
 	"refused DbConfig.transport.kind": configAt("refused DbConfig.transport.kind"),
@@ -604,8 +740,10 @@ export const configSpace = aimed(configCaseGen, {
 	"refused DbConfig.transport.open": configAt("refused DbConfig.transport.open"),
 	"refused DbConfig.transport.ca": configAt("refused DbConfig.transport.ca"),
 	"refused DbConfig.transport.servername": configAt("refused DbConfig.transport.servername"),
+	"refused DbConfig.transport.url": configAt("refused DbConfig.transport.url"),
 	"refused DbConfig.database": configAt("refused DbConfig.database"),
 	"refused DbConfig.password": configAt("refused DbConfig.password"),
+	"refused DbConfig.bearer": configAt("refused DbConfig.bearer"),
 	"refused DbConfig.pool": configAt("refused DbConfig.pool"),
 	"refused DbConfig.pool.max": configAt("refused DbConfig.pool.max"),
 	"refused DbConfig.login": configAt("refused DbConfig.login"),
@@ -613,7 +751,8 @@ export const configSpace = aimed(configCaseGen, {
 	"refused an unknown setting": configAt("refused an unknown setting"),
 	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
 	"refused a host that is a path": configAt("refused a host that is a path"),
-	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket")
+	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket"),
+	"refused a bearer token beside a WebSocket": configAt("refused a bearer token beside a WebSocket")
 })
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */

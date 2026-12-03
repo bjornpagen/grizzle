@@ -84,6 +84,22 @@ export interface PgSocket extends TlsUpgradable {
 }
 
 /**
+ * A WebSocket as grizzle uses one (types/layer.ts WebSocketTransport): the standard WebSocket of a runtime, a
+ * Cloudflare Worker's or Node's, whose `binaryType` grizzle sets to "arraybuffer" so a binary message's data is an
+ * ArrayBuffer, which sends a binary message for each write and closes, and whose events are `open`, each `message`,
+ * one `close` with its code and reason, and an `error`, which a close follows.
+ */
+export interface PgWebSocket {
+	binaryType: "arraybuffer" | "blob"
+	send(data: Uint8Array): void
+	close(): void
+	addEventListener(
+		type: "open" | "message" | "close" | "error",
+		listener: (event: unknown) => void
+	): void
+}
+
+/**
  * How a session's client meets the wire: in pipeline mode, every session but one, its flights each written at once; or
  * as a replication connection, the live leader's (wire/session.ts connectReplication), a walsender of its database,
  * which reads one simple Query at a time and whose stream is a Submittable of grizzle's own, which pg 8.23 refuses on a
@@ -150,8 +166,21 @@ interface PgConnection {
 	/**
 	 * Hears the server's ErrorResponse, or the connection's end, before the client does: a bearer client refused in its
 	 * exchange surfaces the server's error (wire/session.ts bearerClient) ahead of pg's reading of the FATAL after it.
+	 * Hears its AuthenticationOk before the client does: a WebSocket's client refuses one that came without SCRAM's
+	 * proof (wire/session.ts scramClient).
 	 */
-	prependOnceListener(event: "errorMessage" | "end", listener: () => void): unknown
+	prependOnceListener(
+		event: "errorMessage" | "end" | "authenticationOk",
+		listener: () => void
+	): unknown
+	/**
+	 * Hears the server's SASL requests before the client does: a WebSocket's client refuses a sign-in without
+	 * SCRAM-SHA-256, and marks the exchange's proof reached (wire/session.ts scramClient).
+	 */
+	prependListener(
+		event: "authenticationSASL" | "authenticationSASLFinal",
+		listener: (message: unknown) => void
+	): unknown
 }
 
 /**

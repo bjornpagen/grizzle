@@ -29,11 +29,20 @@
  *     account from the socket itself (peer authentication), and the client reaches whatever listens at the socket
  *     file, which only an account that may write its directory can put there. pg is told `ssl: false`, so PGSSLMODE
  *     never turns TLS on for it.
+ *   - Over a WebSocket (`webSocket`), the socket is a stream of grizzle's over a WebSocket the transport's `open` makes
+ *     to its `wss:` URL (wire/websocket.ts), whose far end splices it to the server's socket. Its TLS is the
+ *     WebSocket's, its runtime's, so pg is told `ssl: false` and sends no SSLRequest, which the server's Unix socket
+ *     behind the splice would refuse; and the sign-in is SCRAM-SHA-256 alone, the server's proof of the role's verifier
+ *     required (scramClient), so the hops between the WebSocket's ends neither learn the password nor pass for the
+ *     server. A CancelRequest goes over a WebSocket of its own.
  * - Bearer. A network connection whose credential is a bearer token signs in by SASL OAUTHBEARER alone (bearerClient):
  *   its token, from its function as a password's is, is fetched as its client is constructed, before the socket
  *   opens (fetchedNow), so the exchange never waits on a token fetch begun at sign-in; it is sent only in that exchange,
  *   only over verified TLS, and a server that asks for anything else is refused.
- * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
+ * - SCRAM. A WebSocket's connection signs in by SCRAM-SHA-256 alone (scramClient): a server that asks for a password
+ *   by another method, offers no SCRAM-SHA-256 or reaches AuthenticationOk without SCRAM's final message is refused,
+ *   and nothing is sent in answer.
+ * - Password. Over the network or a WebSocket, the configured function called with the session's role, and the Effect it returns
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
  *   client holds those services only until its connection is set up, so one the server never asked for a password
@@ -111,7 +120,8 @@ import type {
 	ParsedConnection,
 	ParsedDirectTls,
 	ParsedTransport,
-	ParsedUnixSocket
+	ParsedUnixSocket,
+	ParsedWebSocket
 } from "#adapter/connection/config.ts"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { CredentialError } from "#adapter/errors/credential.ts"
@@ -129,11 +139,13 @@ import {
 	NoCancelKey,
 	PasswordAsked,
 	ReplicationEnded,
+	ScramRequired,
 	type ServerError,
 	SocketFailed,
 	StartupRefused,
 	TlsRefused,
-	UnreadableAnswer
+	UnreadableAnswer,
+	WebSocketFailed
 } from "#adapter/errors/failures.ts"
 import type {
 	PgClient,
@@ -151,6 +163,7 @@ import type {
 	Transaction
 } from "#adapter/wire/batch.ts"
 import { type ServerAnswer, serverFailure } from "#adapter/wire/failure.ts"
+import { WebSocketStream } from "#adapter/wire/websocket.ts"
 import type { EmittedText, OutputRows, TransactionSnapshot } from "#compiler/plan/common.ts"
 import type { ServedSession } from "#compiler/plan/serve.ts"
 
@@ -439,11 +452,20 @@ const socketFile = (transport: ParsedUnixSocket): string =>
 	`${transport.directory}/.s.PGSQL.${transport.port}`
 
 /**
- * A new, unconnected socket for one connection over `transport`: the network transport's own (Transport.open), or a
- * `net.Socket` of grizzle's for a Unix socket, which no caller's code needs to open.
+ * A new, unconnected socket for one connection over `transport`: the network transport's own (Transport.open), a
+ * `net.Socket` of grizzle's for a Unix socket, which no caller's code needs to open, or a stream of grizzle's over a
+ * WebSocket the transport's `open` makes once pg connects it (wire/websocket.ts).
  */
-const openSocket = (transport: ParsedTransport): PgSocket =>
-	transport.kind === "unixSocket" ? new Socket() : transport.open()
+const openSocket = (transport: ParsedTransport): PgSocket => {
+	switch (transport.kind) {
+		case "directTls":
+			return transport.open()
+		case "unixSocket":
+			return new Socket()
+		case "webSocket":
+			return new WebSocketStream(transport.url, transport.open)
+	}
+}
 
 /**
  * The failures pg reports only by their message, as the pinned pg spells them: a connection that ended before
@@ -494,6 +516,8 @@ const connectRefusalOf = (
 		error instanceof BearerChannelUnverified ||
 		error instanceof BearerMalformed ||
 		error instanceof BearerRefused ||
+		error instanceof ScramRequired ||
+		error instanceof WebSocketFailed ||
 		error instanceof TlsRefused
 	) {
 		return error
@@ -558,8 +582,8 @@ export interface AttemptServices {
 /**
  * The password of one connection attempt: a function pg calls when the server asks for one. pg is never given a text,
  * which it would read as unset when empty, falling back to PGPASSWORD and then to a password file; a function it calls,
- * whatever it yields. Over the network it runs the password the configured function gives for the session's role,
- * under the services `current` holds then (networkPassword); over a Unix socket, where a connection carries no password, it rejects with PasswordAsked,
+ * whatever it yields. Over the network or a WebSocket it runs the password the configured function gives for the
+ * session's role, under the services `current` holds then (networkPassword); over a Unix socket, where a connection carries no password, it rejects with PasswordAsked,
  * which fails the attempt with nothing sent.
  */
 const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promise<string>) => {
@@ -569,6 +593,8 @@ const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promis
 			return networkPassword(credentialSecret(transport.credential), spec.role, services)
 		case "unixSocket":
 			return () => Promise.reject(new PasswordAsked())
+		case "webSocket":
+			return networkPassword(transport.credential.password, spec.role, services)
 	}
 }
 
@@ -636,9 +662,17 @@ const clientConfig = (
 })
 
 /**
+ * The port pg hands a WebSocket's socket to connect to, which ignores it: the WebSocket's URL says where it goes.
+ *
+ * @formatConstant RFC 6455 section 3's default port of a wss: URL
+ */
+const wssPort = 443
+
+/**
  * Where pg connects a session's socket, and its TLS: a network transport's host and port, verify-full TLS over them;
  * a Unix socket's directory as pg's host, which pg reads as a socket's directory since it starts with /, and its port,
- * which names the socket file in it (socketFile), with no TLS.
+ * which names the socket file in it (socketFile), with no TLS; a WebSocket's URL as pg's host, which pg hands the
+ * socket's connect and reads for nothing else, with no TLS of pg's, the WebSocket's being its runtime's.
  */
 const destinationOf = (
 	transport: ParsedTransport
@@ -648,6 +682,8 @@ const destinationOf = (
 			return { host: transport.host, port: transport.port, ssl: verifyFull(transport) }
 		case "unixSocket":
 			return { host: transport.directory, port: transport.port, ssl: false }
+		case "webSocket":
+			return { host: transport.url, port: wssPort, ssl: false }
 	}
 }
 
@@ -690,7 +726,7 @@ export type CancelEnd = "sent" | "unreached"
  * One CancelRequest for whatever statement the session's backend is running, over a connection of its own to the
  * server the session reached, by its transport's kind: over the network, verify-full TLS as a session's (cancelOverTls);
  * over the server's Unix socket, in plaintext on a second connection to the socket file, as a session's carries no TLS
- * there (cancelOverSocket). It ends when that connection closes or fails (CancelEnd): `sent` once the request was
+ * there (cancelOverSocket); over a WebSocket, on a WebSocket of its own to the same URL (cancelOverWebSocket). It ends when that connection closes or fails (CancelEnd): `sent` once the request was
  * written, which the server reads and then closes the connection, `unreached` if it ended before. No clock of
  * grizzle's ends it. Either way, or when it is interrupted, its sockets are destroyed.
  */
@@ -701,6 +737,8 @@ const cancelRequest = (spec: SessionSpec, key: BackendKey): Effect.Effect<Cancel
 			return cancelOverDirectTls(transport, key)
 		case "unixSocket":
 			return cancelOverSocket(transport, key)
+		case "webSocket":
+			return cancelOverWebSocket(transport, key)
 	}
 }
 
@@ -789,6 +827,24 @@ const cancelOverSocket = (transport: ParsedUnixSocket, key: BackendKey): Effect.
 			socket.write(cancelFrame(key))
 		})
 		socket.connect(socketFile(transport))
+	})
+
+/**
+ * A CancelRequest over a WebSocket: a new WebSocket to the transport's URL (wire/websocket.ts), the request written as
+ * it opens, the one message it carries, which the far end splices to the server as a session's bytes.
+ */
+const cancelOverWebSocket = (
+	transport: ParsedWebSocket,
+	key: BackendKey
+): Effect.Effect<CancelEnd> =>
+	cancelOver(({ track, sent }) => {
+		const stream = new WebSocketStream(transport.url, transport.open)
+		track(stream)
+		stream.once("connect", () => {
+			sent()
+			stream.write(cancelFrame(key))
+		})
+		stream.connect()
 	})
 
 /**
@@ -1193,7 +1249,16 @@ export const sessionClient = (
 			})
 		}
 	}
-	return bearerSigned(spec.transport) ? bearerClient(SessionClient) : SessionClient
+	switch (spec.transport.kind) {
+		case "directTls":
+			return spec.transport.credential.kind === "bearer"
+				? bearerClient(SessionClient)
+				: SessionClient
+		case "unixSocket":
+			return SessionClient
+		case "webSocket":
+			return scramClient(SessionClient)
+	}
 }
 
 /** Whether a connection over `transport` signs in by a bearer token (bearerClient). */
@@ -1408,6 +1473,64 @@ const bearerClient = (
 
 		_handleAuthMD5Password(message: unknown): void {
 			this.#fail(new BearerUnoffered({ asked: [requestName(message)] }))
+		}
+	}
+
+/** The SASL mechanism a WebSocket's connection signs in by (RFC 7677), the one it accepts. */
+const scramSha256 = "SCRAM-SHA-256"
+
+/**
+ * A client that signs in by SCRAM-SHA-256 alone, over a WebSocket, whose channel grizzle does not verify
+ * (types/layer.ts WebSocketTransport). pg 8.23 runs the exchange and checks the server's final message against the
+ * password (lib/crypto/sasl.js finalizeSession), failing the attempt where it does not prove the server holds the
+ * role's verifier. The class hears the sign-in ahead of pg's handlers, which pg binds when it connects
+ * (lib/client.js _attachListeners), and answers in place of pg's those that would sign in otherwise:
+ * - AuthenticationSASL without SCRAM-SHA-256 among its mechanisms: refused (ScramRequired). Offered it, pg's own
+ *   handler picks SCRAM-SHA-256, since the client binds no channel, and runs the exchange.
+ * - AuthenticationSASLFinal: the exchange has reached the server's proof, which pg's own handler then verifies.
+ * - AuthenticationOk before the exchange reached its proof, a server that signs the client in without proving itself:
+ *   refused (ScramRequired).
+ * - A password request by another method: refused (ScramRequired), in place of pg's handler, so nothing is sent, and
+ *   nothing falls back.
+ */
+const scramClient = (Base: new () => PgClient): new () => PgClient =>
+	class ScramClient extends Base {
+		#proved = false
+		#ended = false
+
+		constructor() {
+			super()
+			this.connection.prependListener("authenticationSASL", (message: unknown) => {
+				const offered = mechanismsOf(message)
+				if (!offered.includes(scramSha256)) {
+					this.#fail(new ScramRequired({ asked: ["SASL", ...offered] }))
+				}
+			})
+			this.connection.prependListener("authenticationSASLFinal", () => {
+				this.#proved = true
+			})
+			this.connection.prependOnceListener("authenticationOk", () => {
+				if (!this.#proved) {
+					this.#fail(new ScramRequired({ asked: ["AuthenticationOk"] }))
+				}
+			})
+		}
+
+		/** Ends the attempt with `error`, once: pg fails the startup with it, and the connection is destroyed. */
+		#fail(error: ScramRequired): void {
+			if (this.#ended) {
+				return
+			}
+			this.#ended = true
+			this.connection.emit("error", error)
+		}
+
+		_handleAuthCleartextPassword(): void {
+			this.#fail(new ScramRequired({ asked: ["AuthenticationCleartextPassword"] }))
+		}
+
+		_handleAuthMD5Password(message: unknown): void {
+			this.#fail(new ScramRequired({ asked: [requestName(message)] }))
 		}
 	}
 

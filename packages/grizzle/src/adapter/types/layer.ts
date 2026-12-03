@@ -3,7 +3,7 @@ import type { Token } from "#adapter/db/token.ts"
 import type { CredentialError } from "#adapter/errors/credential.ts"
 import type { OpenError } from "#adapter/errors/execution.ts"
 import type { TokenRefused, VerifierUnavailable } from "#adapter/errors/failures.ts"
-import type { AttachedPool, PgDriver, PgSocket } from "#adapter/types/driver.ts"
+import type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 import type { ShapeOf } from "#compiler/live/index.ts"
 import type {
 	AnyLogin,
@@ -42,11 +42,14 @@ export type DbLayerOf<L> =
 
 /**
  * How a connection reaches the server: over the network, verify-full TLS under grizzle's one TLS policy
- * (DirectTlsTransport), or over the server's own Unix-domain socket, from a program on the server's machine
- * (UnixSocketTransport). Nothing ever crosses a network in plaintext, and no network connection negotiates less than
- * the policy.
+ * (DirectTlsTransport); over the server's own Unix-domain socket, from a program on the server's machine
+ * (UnixSocketTransport); or over a `wss:` WebSocket whose far end splices its bytes to the server's socket
+ * (WebSocketTransport), for a runtime that may open no socket of its own. Nothing ever crosses a network in plaintext:
+ * a direct connection negotiates nothing less than the policy, and a WebSocket's connection is TLS that its runtime
+ * makes, under which grizzle signs in by SCRAM-SHA-256 alone and requires the server to prove it holds the role's
+ * verifier.
  */
-export type Transport = DirectTlsTransport | UnixSocketTransport
+export type Transport = DirectTlsTransport | UnixSocketTransport | WebSocketTransport
 
 /**
  * A connection over the network: the transport's socket, which `open` makes unconnected and the driver connects to
@@ -93,6 +96,30 @@ export interface UnixSocketTransport {
 }
 
 /**
+ * A connection over a WebSocket, for a runtime that opens no socket of its own (a Cloudflare Worker): `open` makes a new
+ * WebSocket to `url`, a `wss:` URL, for each session and for each CancelRequest, and the WebSocket's far end splices
+ * the bytes of each binary message, both ways, to the server's socket, knowing nothing of the protocol. Each message
+ * grizzle sends carries what it writes at once, and each message it receives is bytes of the server's stream, so a
+ * text message is no message of the connection, and ends it.
+ *
+ * The connection's TLS is the WebSocket's own, which its runtime makes and grizzle neither configures nor verifies, so
+ * grizzle's TLS policy is no part of it, and PostgreSQL's own TLS is not negotiated inside it: the splice reaches the
+ * server's Unix socket, over which PostgreSQL offers none. What grizzle verifies is the sign-in: SCRAM-SHA-256 alone
+ * (RFC 7677), which never sends the password and whose final message proves the server holds the role's verifier, so
+ * a hop between the WebSocket's ends neither learns the password nor passes for the server. A server that asks for a
+ * password by another method, offers no SCRAM-SHA-256, or ends the sign-in without SCRAM's proof is refused,
+ * ScramRequired, and nothing is sent in answer. SCRAM binds no channel here, so whoever holds the WebSocket's far end
+ * still carries the session's statements and rows: the transport is for a far end the caller trusts with them.
+ */
+export interface WebSocketTransport {
+	readonly kind: "webSocket"
+	/** The WebSocket's URL: `wss:`, holding no user name, password or fragment. */
+	readonly url: string
+	/** A new WebSocket to `url`, unopened until the runtime opens it: `(url) => new WebSocket(url)`. */
+	readonly open: (url: string) => PgWebSocket
+}
+
+/**
  * A connection's password, a function of the PostgreSQL role grizzle signs in as: grizzle chooses the role (a login's
  * `<rolePrefix>__<login>`, roleNameOf, its installation's decoder login's, or the migration role), and calls it with
  * that role's name for each connection attempt, then runs the Effect it returns, so one connection serves every login
@@ -113,7 +140,11 @@ export type ConnectionPassword = (role: string) => Effect.Effect<Redacted.Redact
  * its code) and as PostgreSQL ends a startup it does not finish (its authentication_timeout). A caller that answers by
  * a deadline states it on its own call (`Effect.timeout`), its own decision, never grizzle's.
  */
-export type DbConnection = PasswordConnection | BearerConnection | UnixSocketConnection
+export type DbConnection =
+	| PasswordConnection
+	| BearerConnection
+	| UnixSocketConnection
+	| WebSocketConnection
 
 /** What every connection states, whatever its transport: the driver, the database and the installation's role prefix. */
 interface ConnectionTarget {
@@ -165,6 +196,17 @@ export interface UnixSocketConnection extends ConnectionTarget {
 	/** No password: a socket connection that states one does not compile, and the parse refuses it. */
 	readonly password?: never
 	/** No bearer token: the server authenticates the operating-system account. */
+	readonly bearer?: never
+}
+
+/**
+ * A connection over a WebSocket, which signs in with a password by SCRAM-SHA-256 alone (WebSocketTransport): never a
+ * bearer token, which a sign-in sends as it is, across a channel grizzle does not verify.
+ */
+export interface WebSocketConnection extends ConnectionTarget {
+	readonly transport: WebSocketTransport
+	readonly password: ConnectionPassword
+	/** No bearer token: a WebSocket's connection signs in by SCRAM-SHA-256 alone. */
 	readonly bearer?: never
 }
 

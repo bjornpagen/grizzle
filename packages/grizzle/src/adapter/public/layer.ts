@@ -46,7 +46,7 @@ export type DbLayer<R> = DbLayerService<R>
 export type DbConfig<L> = DbConfigShape<L>
 
 export type { Token } from "#adapter/db/token.ts"
-export type { AttachedPool, PgDriver, PgSocket } from "#adapter/types/driver.ts"
+export type { AttachedPool, PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 export type {
 	ConfiguredLoginOf,
 	ConnectionPassword,
@@ -72,7 +72,9 @@ export type {
 	Transport,
 	UnixSocketConnection,
 	UnixSocketTransport,
-	Verify
+	Verify,
+	WebSocketConnection,
+	WebSocketTransport
 } from "#adapter/types/layer.ts"
 export { timerMaxMs, timerMinMs } from "#adapter/connection/config.ts"
 export { servedLogin } from "#adapter/served/served.ts"

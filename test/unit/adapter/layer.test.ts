@@ -69,6 +69,9 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 					if (d.config.transport.kind === "unixSocket") {
 						k.note("valid built over a Unix socket")
 					}
+					if (d.config.transport.kind === "webSocket") {
+						k.note("valid built over a WebSocket")
+					}
 					/** The config with the fault injected at its place, the rest of the config as drawn. */
 					const injected: DbConfigShape<typeof Plain> =
 						f.place === "top"

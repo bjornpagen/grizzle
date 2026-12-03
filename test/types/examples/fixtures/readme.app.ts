@@ -23,6 +23,8 @@ declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
 /** The CA bundle and Clerk's public key the README's ./certs.ts exports. */
 declare const caPem: string
 declare const clerkJwtKey: string
+/** The database password a Worker's secret binding holds, which the README's Worker reads. */
+declare const dbPassword: string
 
 type Equals<A, B> =
 	(<X>(x: X) => X extends A ? 1 : 2) extends <X>(x: X) => X extends B ? 1 : 2 ? true : false
@@ -139,6 +141,16 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	database: "app",
 	login: IndexerServed,
 	pool: { max: 2 }
+})
+
+/** A Worker signs in over a WebSocket that its own origin splices to the server's socket. */
+export const EdgeIndexerLayer = gRuntime.DbLayer.make({
+	driver: pgDriver,
+	transport: { kind: "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) },
+	database: "app",
+	login: IndexerServed,
+	pool: { max: 1 },
+	password: () => Effect.succeed(Redacted.make(dbPassword))
 })
 
 /** A post as the client sends it, decoded with Effect Schema. */

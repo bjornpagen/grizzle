@@ -18,7 +18,7 @@ import {
 } from "#adapter/connection/config.ts"
 import { TokenRefused } from "#adapter/errors/failures.ts"
 import { parseServedConfig } from "#adapter/pool/served.ts"
-import type { DbConfigShape, Transport, Verify } from "#adapter/types/layer.ts"
+import type { DbConfigShape, DbConnection, Transport, Verify } from "#adapter/types/layer.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import { loginDescOf } from "#compiler/schema/world.ts"
@@ -102,7 +102,7 @@ type Block = "top" | "transport" | "pool"
 /** The kinds of transport, each a roster of its own (transportSettings). */
 type Kind = Transport["kind"]
 
-const kinds: Arr.NonEmptyReadonlyArray<Kind> = ["directTls", "unixSocket"]
+const kinds: Arr.NonEmptyReadonlyArray<Kind> = ["directTls", "unixSocket", "webSocket"]
 
 const rosterOf = (block: Block, kind: Kind): Arr.NonEmptyReadonlyArray<string> => {
 	switch (block) {
@@ -117,15 +117,20 @@ const rosterOf = (block: Block, kind: Kind): Arr.NonEmptyReadonlyArray<string> =
 
 const blocks: Arr.NonEmptyReadonlyArray<Block> = ["top", "transport", "pool"]
 
-/** The other kind of transport than `kind`. */
-const otherKind = (kind: Kind): Kind => (kind === "directTls" ? "unixSocket" : "directTls")
+/** The kinds of transport other than `kind`. */
+const otherKinds = (kind: Kind): ReadonlyArray<Kind> => Arr.filter(kinds, (other) => other !== kind)
 
-/** The settings of the other kind's transport that `kind`'s holds none of. */
+/** The settings of the other kinds' transports that `kind`'s holds none of, each once. */
 const foreignSettings = (kind: Kind): ReadonlyArray<string> =>
-	Arr.filter(
-		transportSettings[otherKind(kind)],
-		(key) => !Arr.contains(transportSettings[kind], key)
+	Arr.dedupe(
+		Arr.filter(
+			Arr.flatMap(otherKinds(kind), (other) => transportSettings[other]),
+			(key) => !Arr.contains(transportSettings[kind], key)
+		)
 	)
+
+/** Whether a config over a transport of `kind` signs in with a password: over the network or a WebSocket. */
+const passwordSigned = (kind: Kind): boolean => kind !== "unixSocket"
 
 /**
  * A password as a config states it: a function of the role, by its Effect's error and service channels; a bare Redacted,
@@ -199,6 +204,18 @@ const transportOf = {
 			["directory", '"/run/postgresql"'],
 			["port", "5432"]
 		]
+	},
+	webSocket: {
+		value: {
+			kind: "webSocket",
+			url: "wss://db.example/",
+			open: (url: string) => new WebSocket(url)
+		},
+		text: [
+			["kind", '"webSocket"'],
+			["url", '"wss://db.example/"'],
+			["open", "(url: string) => new WebSocket(url)"]
+		]
 	}
 } as const satisfies {
 	readonly [K in Kind]: {
@@ -207,12 +224,15 @@ const transportOf = {
 	}
 }
 
-/** The program's text of the other kind's setting `key`, stated beside a transport of `kind`. */
+/** The program's text of another kind's setting `key`, stated beside a transport of `kind`: the first that holds it. */
 const foreignText = (kind: Kind, key: string): string => {
-	const texts: ReadonlyArray<readonly [string, string]> = transportOf[otherKind(kind)].text
+	const texts: ReadonlyArray<readonly [string, string]> = Arr.flatMap(
+		otherKinds(kind),
+		(other): ReadonlyArray<readonly [string, string]> => transportOf[other].text
+	)
 	const found = Arr.findFirst(texts, ([k]) => k === key)
 	if (Option.isNone(found)) {
-		throw new Error(`${key} is no setting of the other transport`)
+		throw new Error(`${key} is no setting of another transport`)
 	}
 	return found.value[1]
 }
@@ -226,23 +246,37 @@ const verifyToken: Verify = (token) => Effect.fail(new TokenRefused({ cause: tok
 class Unverified extends Data.TaggedError("Unverified")<{ readonly token: string }> {}
 
 /**
- * A valid config of the login over a transport of `kind`: every setting, a password over the network and none over a
- * Unix socket, and verify where the login's role reads a context.
+ * A valid config of the login over a transport of `kind`: every setting, a password over the network or a WebSocket and
+ * none over a Unix socket, and verify where the login's role reads a context.
  */
 const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
-	const connection =
-		kind === "directTls"
-			? {
-					driver: pgDriver,
-					transport: transportOf.directTls.value,
-					database: "work",
-					password: () => Effect.succeed(Redacted.make("secret")),
-					pool
-				}
-			: { driver: pgDriver, transport: transportOf.unixSocket.value, database: "work", pool }
+	const connection = { ...connectionOf(kind), pool }
 	return login === "PlainLogin"
 		? { login, config: { ...connection, login: servedOf.PlainLogin } }
 		: { login, config: { ...connection, login: servedOf.WebLogin, verify: verifyToken } }
+}
+
+/** A valid connection over a transport of `kind`: a password over the network or a WebSocket, none over a Unix socket. */
+const connectionOf = (kind: Kind): DbConnection => {
+	const password = () => Effect.succeed(Redacted.make("secret"))
+	switch (kind) {
+		case "directTls":
+			return {
+				driver: pgDriver,
+				transport: transportOf.directTls.value,
+				database: "work",
+				password
+			}
+		case "unixSocket":
+			return { driver: pgDriver, transport: transportOf.unixSocket.value, database: "work" }
+		case "webSocket":
+			return {
+				driver: pgDriver,
+				transport: transportOf.webSocket.value,
+				database: "work",
+				password
+			}
+	}
 }
 
 /** The config over `kind` with `key` of `block` left out, the rest as valid. */
@@ -379,7 +413,7 @@ const settingLines = (
 		...line("top", "driver", "\tdriver: pgDriver,"),
 		...nested("transport", transportOf[kind].text),
 		...line("top", "database", '\tdatabase: "work",'),
-		...(kind === "directTls"
+		...(passwordSigned(kind)
 			? line("top", "password", '\tpassword: () => Effect.succeed(Redacted.make("secret")),')
 			: []),
 		...nested("pool", [["max", "1"]]),
@@ -421,6 +455,13 @@ const callOf = (
 	}
 }
 
+/** The program's valid connection over each kind of transport, its header's (configHeader). */
+const baseOf: { readonly [K in Kind]: string } = {
+	directTls: "base",
+	unixSocket: "socketBase",
+	webSocket: "webSocketBase"
+}
+
 /** The program's statement of a channel case: its config's type taken by DbLayer.make's parameter, or refused. */
 const channelOf = (c: ChannelCase, i: number): Stated => {
 	const admitted = readerAdmits(channelConfig(c))
@@ -443,7 +484,7 @@ const channelOf = (c: ChannelCase, i: number): Stated => {
 	const refused = !admitted || Arr.isReadonlyArrayNonEmpty(broken)
 	return {
 		lines: [
-			`const k${i} = { ...${c.kind === "directTls" ? "base" : "socketBase"}, login: ${c.login}Served${password}${verify}${driver} } as const`,
+			`const k${i} = { ...${baseOf[c.kind]}, login: ${c.login}Served${password}${verify}${driver} } as const`,
 			...(refused
 				? [
 						`// @ts-expect-error -- refused: ${Arr.isReadonlyArrayNonEmpty(broken) ? broken[0][0] : "the reader refuses the config"}`
@@ -530,9 +571,11 @@ const cellOf = (cell: ConfigCell, index: number): Stated => {
 					`export type k_${cell.transport}_${cell.block} = Expect<Equals<keyof ${
 						{
 							top: "DbConfigShape<typeof PlainLogin>",
-							transport: { directTls: "DirectTlsTransport", unixSocket: "UnixSocketTransport" }[
-								cell.transport
-							],
+							transport: {
+								directTls: "DirectTlsTransport",
+								unixSocket: "UnixSocketTransport",
+								webSocket: "WebSocketTransport"
+							}[cell.transport],
 							pool: "ClosingPool"
 						}[cell.block]
 					}, ${union(rosterOf(cell.block, cell.transport))}>>`
@@ -611,6 +654,7 @@ const configHeader: ReadonlyArray<string> = [
 	'export declare const unpipelined: Omit<typeof pgDriver, "Client"> & { readonly Client: new (config: ClientConfig) => Omit<Client, "pipeline"> }',
 	'export const base = { driver: pgDriver, transport: { kind: "directTls", host: "localhost", port: 5433, open: () => new net.Socket(), ca: "PEM", servername: "localhost" }, database: "work", pool: { max: 1 } } as const',
 	'export const socketBase = { driver: pgDriver, transport: { kind: "unixSocket", directory: "/run/postgresql", port: 5432 }, database: "work", pool: { max: 1 } } as const',
+	'export const webSocketBase = { driver: pgDriver, transport: { kind: "webSocket", url: "wss://db.example/", open: (url: string) => new WebSocket(url) }, database: "work", pool: { max: 1 } } as const',
 	"export const v_PlainLogin = { ...base, login: PlainLoginServed, password: credentialPassword } as const",
 	"export const v_WebLogin = { ...base, login: WebLoginServed, password: credentialPassword, verify: verifyToken } as const",
 	""

@@ -40,8 +40,8 @@ const noDecoder =
 
 /**
  * DbLayer.make of `config`, given the LiveSource.layer of its login over its own connection as the decoder login,
- * whose credential over the network `decoder` gives, read only when the source first connects, at its process's first
- * watch; over a Unix socket the decoder signs in as the account the kernel names, with no password.
+ * whose credential over the network or a WebSocket `decoder` gives, read only when the source first connects, at its
+ * process's first watch; over a Unix socket the decoder signs in as the account the kernel names, with no password.
  */
 const sourced = <const L extends AnyLogin>(
 	config: DbConfigShape<NoInfer<L>> & { readonly login: ServedLogin<L> },
@@ -53,10 +53,16 @@ const sourced = <const L extends AnyLogin>(
 		...(config.rolePrefix === undefined ? {} : { rolePrefix: config.rolePrefix })
 	}
 	const transport = config.transport
-	const connection: DbConnection =
-		transport.kind === "directTls"
-			? { ...target, transport, password: decoder }
-			: { ...target, transport }
+	const connection = ((): DbConnection => {
+		switch (transport.kind) {
+			case "directTls":
+				return { ...target, transport, password: decoder }
+			case "webSocket":
+				return { ...target, transport, password: decoder }
+			case "unixSocket":
+				return { ...target, transport }
+		}
+	})()
 	return Layer.provide(
 		DbLayer.make(config),
 		LiveSource.layer({ ...connection, login: config.login })

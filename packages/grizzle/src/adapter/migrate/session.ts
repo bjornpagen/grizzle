@@ -206,6 +206,8 @@ const targetOf = (transport: ParsedTransport): ConnectTarget => {
 			return { kind: "directTls", host: transport.host, port: transport.port }
 		case "unixSocket":
 			return { kind: "unixSocket", directory: transport.directory, port: transport.port }
+		case "webSocket":
+			return { kind: "webSocket", url: transport.url }
 	}
 }
 

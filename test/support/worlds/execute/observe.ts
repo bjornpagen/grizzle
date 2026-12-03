@@ -163,6 +163,8 @@ export const readFailed = (error: ReadError): Effect.Effect<Observation> => {
 		case "BearerChannelUnverified":
 		case "BearerMalformed":
 		case "BearerRefused":
+		case "ScramRequired":
+		case "WebSocketFailed":
 		case "NoCancelKey":
 		case "LayerReleased":
 		case "ConnectionLost":

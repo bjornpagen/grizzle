@@ -213,6 +213,11 @@ export default g.defineConfig({
   offers over no Unix socket, and the kernel names the calling operating-system account, which `pg_hba.conf`
   authenticates (`local <database> <role> peer map=<map>`, the account mapped to the role in `pg_ident.conf`). A
   server that asks for a password there is refused, `PasswordAsked`; nothing is sent.
+- In a runtime that opens no socket (a Cloudflare Worker), `transport` may be a WebSocket: `{ kind: "webSocket", url,
+  open: (url) => new WebSocket(url) }`, `url` a `wss:` URL whose far end splices binary messages to the server's
+  socket. It takes a `password` and no `bearer`; its TLS is the runtime's, outside grizzle's TLS policy, and it signs in
+  by SCRAM-SHA-256 alone, requiring the server's proof (`pg_hba.conf`: `local <database> <role> scram-sha-256`). Any
+  other sign-in is refused, `ScramRequired`; a failed WebSocket is `WebSocketFailed`.
 - Never write a credential into the config file: read it where the config runs, as the password function does.
 - `connection` is an Effect, run under the command line's `FileSystem` and `Path` (read a CA file through them), its
   failure or defect refused as `ConnectionFailed`: only `migrate`, `drift`, `roles` and `uninstall` run it, so `generate`, `check` and `names` read no cluster
@@ -764,7 +769,8 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   `connection` is the config's connection without its `role`, which is the migration role's (`DbLayer.make` refuses
   a `role` as an unknown setting): `driver: pgDriver` (`import pgDriver from "pg"`), the
   `transport` (`{ kind: "directTls", host, port, open: () => new net.Socket(), ca, servername }`, always
-  verify-full, or `{ kind: "unixSocket", directory, port }` on the database's machine) and the `database`.
+  verify-full, `{ kind: "unixSocket", directory, port }` on the database's machine, or `{ kind: "webSocket", url,
+  open }` from a runtime that opens no socket) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role
   (`roleNameOf(WebServed, connection)`), none over a Unix socket, so every login of the installation spreads the same
   value; `pool` is `{ max }`:

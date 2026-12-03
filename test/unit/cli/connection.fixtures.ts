@@ -103,8 +103,8 @@ const hostGen: Gen<string> = oneOf<string>([
 
 /**
  * A drawn connection's transport: over the network, with its host, servername and CA, signing in with the drawn
- * password, a function of the role; or over a Unix socket, its directory an absolute path of tricky text, with no
- * password.
+ * password, a function of the role; over a Unix socket, its directory an absolute path of tricky text, with no
+ * password; or over a WebSocket, its URL `wss:` with a path of plain text, signing in with the drawn password.
  */
 type DrawnTransport =
 	| {
@@ -115,6 +115,7 @@ type DrawnTransport =
 			readonly ca: "one" | "list"
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
+	| { readonly kind: "webSocket"; readonly url: string }
 
 /** A drawn connection: its settings, and the password a network transport signs in with. */
 interface Drawn {
@@ -142,6 +143,10 @@ const transportGen: Gen<DrawnTransport> = oneOf<DrawnTransport>([
 		kind: "unixSocket",
 		directory: source.draw(directoryGen),
 		port: source.draw(portGen)
+	}),
+	(source) => ({
+		kind: "webSocket",
+		url: `wss://db.example:${source.draw(portGen)}/${Arr.join(source.draw(array(element(plain), { min: 0, max: 6 })), "")}`
 	})
 ])
 
@@ -154,6 +159,8 @@ export const drawnGen: Gen<Drawn> = (source) => ({
 })
 
 const open = (): net.Socket => new net.Socket()
+
+const openWebSocket = (url: string): WebSocket => new WebSocket(url)
 
 /**
  * The configuration's connection of a drawn one: over the network its password one object a resolved connection keeps;
@@ -191,12 +198,19 @@ export const typedReading = (
 				...target,
 				transport: { kind: "unixSocket", directory: t.directory, port: t.port }
 			}
+		case "webSocket":
+			return {
+				...target,
+				transport: { kind: "webSocket", url: t.url, open: openWebSocket },
+				password: () => Effect.sync(() => Redacted.make(d.password))
+			}
 	}
 }
 
 /**
  * A transport's settings the agreement compares: over the network, whether its password and `open` are the given ones;
- * over a Unix socket, its directory and port, and nothing more, since it holds no credential.
+ * over a Unix socket, its directory and port, and nothing more, since it holds no credential; over a WebSocket, its URL
+ * as the WHATWG parser serializes it, and whether its password and `open` are the given ones.
  */
 type TransportFields =
 	| {
@@ -209,6 +223,12 @@ type TransportFields =
 			readonly password: boolean
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
+	| {
+			readonly kind: "webSocket"
+			readonly url: string
+			readonly open: boolean
+			readonly password: boolean
+	  }
 
 /** The settings the agreement compares, and whether the driver's three classes are the given ones. */
 interface Fields {
@@ -251,6 +271,13 @@ const resolvedTransport = (
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
+		case "webSocket":
+			return {
+				kind: "webSocket",
+				url: t.url,
+				open: given.transport.kind === "webSocket" && t.open === given.transport.open,
+				password: given.password !== undefined && t.credential.password === given.password
+			}
 	}
 }
 
@@ -276,6 +303,8 @@ const givenTransport = (t: MigrationConnectionConfig["transport"]): TransportFie
 			}
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
+		case "webSocket":
+			return { kind: "webSocket", url: new URL(t.url).href, open: true, password: true }
 	}
 }
 
@@ -285,7 +314,8 @@ export const connectionFeatures = [
 	"a role outside ASCII",
 	"a CA list",
 	"the highest port",
-	"a Unix socket"
+	"a Unix socket",
+	"a WebSocket"
 ] as const
 
 export type ConnectionFeature = (typeof connectionFeatures)[number]
@@ -298,8 +328,9 @@ export const notes = (d: Drawn): ReadonlyArray<ConnectionFeature> => {
 			["an IPv6 host", t.kind === "directTls" && Arr.some(ipv6Hosts, (h) => h === t.host)],
 			["a role outside ASCII", Arr.some(Str.split(d.role, ""), (unit) => unit > "\u007f")],
 			["a CA list", t.kind === "directTls" && t.ca === "list"],
-			["the highest port", t.port === 65535],
-			["a Unix socket", t.kind === "unixSocket"]
+			["the highest port", t.kind !== "webSocket" && t.port === 65535],
+			["a Unix socket", t.kind === "unixSocket"],
+			["a WebSocket", t.kind === "webSocket"]
 		] satisfies ReadonlyArray<readonly [ConnectionFeature, boolean]>,
 		([feature, holds]) => (holds ? [feature] : [])
 	)

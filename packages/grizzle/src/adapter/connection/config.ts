@@ -9,14 +9,15 @@ import * as Str from "effect/String"
 import { tlsPolicy } from "#adapter/connection/tls-policy.ts"
 import { readHost } from "#adapter/engine.ts"
 import type { SettingFault, SettingRule } from "#adapter/errors/failures.ts"
-import type { PgDriver, PgSocket } from "#adapter/types/driver.ts"
+import type { PgDriver, PgSocket, PgWebSocket } from "#adapter/types/driver.ts"
 import type {
 	ConnectionPassword,
 	DbConnection,
 	DirectTlsTransport,
 	ClosingPool,
 	PoolBounds,
-	Transport
+	Transport,
+	WebSocketTransport
 } from "#adapter/types/layer.ts"
 import {
 	type CallerObject,
@@ -76,11 +77,12 @@ const portMax = 65_535
  * A connection block, parsed once where it is given: the DbConfig DbLayer.make takes, and the migration connection
  * grizzle.config.ts types (cli/connection.ts). Its type says what a block holds, and a block written in JavaScript is
  * checked all the same; the rules no type states (a driver whose Client, Pool and DatabaseError are classes, a
- * transport of one of the two kinds holding exactly its own kind's settings, a nonempty network host that is no path, a
- * socket directory that is an absolute path, a nonempty servername and database, a port from 1 to 65535, a nonempty CA
- * bundle of PEM texts, a password beside a network transport and none beside a Unix socket, a migration connection's
- * nonempty role) hold for every caller, and the parsed transport's type carries the host's, the directory's and the
- * bundle's, and the credential of its kind (ParsedTransport). The parsed block is required throughout: a session and a
+ * transport of one of the three kinds holding exactly its own kind's settings, a nonempty network host that is no path, a
+ * socket directory that is an absolute path, a WebSocket URL that is `wss:` and holds no user name, password or
+ * fragment, a nonempty servername and database, a port from 1 to 65535, a nonempty CA bundle of PEM texts, a password
+ * beside a network transport, a password and no bearer token beside a WebSocket and neither beside a Unix socket, a
+ * migration connection's nonempty role) hold for every caller, and the parsed transport's type carries the host's, the
+ * directory's, the URL's and the bundle's, and the credential of its kind (ParsedTransport). The parsed block is required throughout: a session and a
  * pool connect only with one (wire/session.ts). No refusal quotes a password.
  *
  * What a block holds besides its connection: its own settings' keys (`settings`), and what the parse of the block
@@ -134,7 +136,7 @@ export const liveSourceSettings: BlockSettings<Readonly<Record<string, never>>> 
 /**
  * The settings the block's read leaves unread, each read once off the typed block instead: the driver, a module whose
  * members may be getters; the password; the transport, read by its own read (readTransport), whose `open`, a network
- * transport's, is the caller's function; and a DbConfig's login value, its verify and its snapshot, which the layer
+ * transport's or a WebSocket's, is the caller's function; and a DbConfig's login value, its verify and its snapshot, which the layer
  * reads (pool/served.ts),
  * the snapshot by its own parser (boundary/snapshot.ts parseSnapshot).
  */
@@ -149,8 +151,8 @@ const typedSettings: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The transport setting its read leaves unread, read once off the typed transport: `open`, a network transport's
- * function, the caller's.
+ * The transport setting its read leaves unread, read once off the typed transport: `open`, a network transport's or a
+ * WebSocket's function, the caller's.
  */
 const typedTransportSettings: ReadonlySet<string> = new Set(["open"])
 
@@ -171,7 +173,8 @@ export const connectionSettings = [
  */
 export const transportSettings = {
 	directTls: ["kind", "host", "port", "open", "ca", "servername"],
-	unixSocket: ["kind", "directory", "port"]
+	unixSocket: ["kind", "directory", "port"],
+	webSocket: ["kind", "url", "open"]
 } as const satisfies {
 	readonly [K in Transport["kind"]]: ReadonlyArray<keyof Extract<Transport, { readonly kind: K }>>
 }
@@ -196,6 +199,14 @@ const networkHost = Brand.nominal<NetworkHost>()
 type SocketDirectory = string & Brand.Brand<"SocketDirectory">
 const socketDirectory = Brand.nominal<SocketDirectory>()
 
+/**
+ * A WebSocket's URL, as the parse admits it (parseWebSocket): a URL the WHATWG parser reads, its scheme `wss:`, so the
+ * WebSocket's connection is TLS, holding no user name or password, which a URL would carry in the clear to whatever
+ * reads it, and no fragment, which a WebSocket's URL may not hold; the parser's serialization of it.
+ */
+type WebSocketUrl = string & Brand.Brand<"WebSocketUrl">
+const webSocketUrl = Brand.nominal<WebSocketUrl>()
+
 /** PEM certificate text, as the parse admits it (caBundle): more than whitespace, which no certificate is. */
 type PemText = string & Brand.Brand<"PemText">
 const pemText = Brand.nominal<PemText>()
@@ -203,11 +214,12 @@ const pemText = Brand.nominal<PemText>()
 /**
  * A transport as the parse admits it (parseTransport), the one a connection reaches its server through, with the
  * credential the connection signs in with over it: a network connection's TLS and its password or bearer token
- * (ParsedDirectTls), or a Unix socket, over which the server authenticates the operating-system account the kernel
- * names, with none (ParsedUnixSocket). So no parsed connection holds a credential beside a Unix socket. Only the parse
- * makes one.
+ * (ParsedDirectTls); a Unix socket, over which the server authenticates the operating-system account the kernel names,
+ * with none (ParsedUnixSocket); or a WebSocket and its password, which signs in by SCRAM-SHA-256 alone
+ * (ParsedWebSocket). So no parsed connection holds a credential beside a Unix socket, or a bearer token beside a
+ * WebSocket. Only the parse makes one.
  */
-export type ParsedTransport = ParsedDirectTls | ParsedUnixSocket
+export type ParsedTransport = ParsedDirectTls | ParsedUnixSocket | ParsedWebSocket
 
 /**
  * How a network connection signs in once its TLS is up: with a password, by whatever method the server asks for; or
@@ -247,6 +259,17 @@ export interface ParsedUnixSocket {
 	readonly kind: "unixSocket"
 	readonly directory: SocketDirectory
 	readonly port: number
+}
+
+/**
+ * A WebSocket transport as the parse admits it: its URL `wss:`, holding no user name, password or fragment, the caller's
+ * `open`, and the password it signs in with by SCRAM-SHA-256 alone (types/layer.ts WebSocketTransport).
+ */
+export interface ParsedWebSocket {
+	readonly kind: "webSocket"
+	readonly url: WebSocketUrl
+	readonly open: (url: string) => PgWebSocket
+	readonly credential: { readonly kind: "password"; readonly password: ConnectionPassword }
 }
 
 /**
@@ -335,12 +358,33 @@ const driverOf = (given: PgDriver): Option.Option<PgDriver> => {
 }
 
 /**
+ * The caller's `open` of a typed transport, by the kind the transport names: a network transport's, which makes a
+ * socket, or a WebSocket's, which makes a WebSocket to a URL.
+ */
+type Opener =
+	| { readonly kind: "socket"; readonly open: DirectTlsTransport["open"] }
+	| { readonly kind: "webSocket"; readonly open: WebSocketTransport["open"] }
+
+/**
  * A block's transport as its one read leaves it (readTransport): the copy of its settings, every own key among them,
- * and the caller's `open` where the typed transport holds one, read once off it: a network transport's.
+ * and the caller's `open` where the typed transport holds one, read once off it: a network transport's or a
+ * WebSocket's.
  */
 interface TransportRead {
 	readonly setting: CallerObject
-	readonly open: DirectTlsTransport["open"] | undefined
+	readonly opener: Opener | undefined
+}
+
+/** The caller's `open` of `typed`, by the kind it names; none for a kind that holds none, or a transport without one. */
+const openerOf = (typed: Transport): Opener | undefined => {
+	switch (typed.kind) {
+		case "directTls":
+			return "open" in typed ? { kind: "socket", open: typed.open } : undefined
+		case "webSocket":
+			return "open" in typed ? { kind: "webSocket", open: typed.open } : undefined
+		case "unixSocket":
+			return undefined
+	}
 }
 
 /**
@@ -357,14 +401,15 @@ const readTransport = (
 	}
 	const read = readCaller(passed, typedTransportSettings)
 	return read.ok
-		? Result.succeed(
-				Option.some({ setting: read.value, open: "open" in typed ? typed.open : undefined })
-			)
+		? Result.succeed(Option.some({ setting: read.value, opener: openerOf(typed) }))
 		: Result.fail(undefined)
 }
 
 /** A transport's own settings as the parse admits them, before its kind's credential joins them (credentialed). */
-type AdmittedTransport = Omit<ParsedDirectTls, "credential"> | ParsedUnixSocket
+type AdmittedTransport =
+	| Omit<ParsedDirectTls, "credential">
+	| ParsedUnixSocket
+	| Omit<ParsedWebSocket, "credential">
 
 /** The port of a transport at `where`: an integer from 1 to 65535, or refused. */
 const parsePort = (port: unknown, where: SettingPath): Result.Result<number, SettingFault> =>
@@ -389,6 +434,8 @@ const parseTransport = (
 			return parseNetwork(read, where)
 		case "unixSocket":
 			return parseUnixSocket(read, where)
+		case "webSocket":
+			return parseWebSocket(read, where)
 		default:
 			return Result.fail(faultAt(where, "kind", { kind: "transportKind" }))
 	}
@@ -405,7 +452,7 @@ const parseNetwork = (
 		return Result.fail(extra.value)
 	}
 	const { host, port: portSetting, ca: caSetting, servername } = read.setting.data
-	const open = read.open
+	const open = read.opener?.kind === "socket" ? read.opener.open : undefined
 	if (typeof host !== "string" || host === "") {
 		return Result.fail(faultAt(where, "host", { kind: "nonemptyText" }))
 	}
@@ -469,9 +516,39 @@ const parseUnixSocket = (
 }
 
 /**
- * A block's transport with the credential its kind signs in with: a network transport's password, which the block must
- * give; and nothing beside a Unix socket, over which the server authenticates the operating-system account, so a block
- * that states a password there is refused at it.
+ * A WebSocket transport's settings as its read left them: its URL minted a WebSocket URL, the WHATWG parser's
+ * serialization of it, or the setting it refuses.
+ */
+const parseWebSocket = (
+	read: TransportRead,
+	where: SettingPath
+): Result.Result<AdmittedTransport, SettingFault> => {
+	const extra = unknownKey(read.setting.keys, transportSettings.webSocket, where)
+	if (Option.isSome(extra)) {
+		return Result.fail(extra.value)
+	}
+	const { url } = read.setting.data
+	const parsed = typeof url === "string" ? URL.parse(url) : null
+	if (
+		typeof url !== "string" ||
+		parsed?.protocol !== "wss:" ||
+		parsed.username !== "" ||
+		parsed.password !== "" ||
+		Str.includes("#")(url)
+	) {
+		return Result.fail(faultAt(where, "url", { kind: "webSocketUrl" }))
+	}
+	const open = read.opener?.kind === "webSocket" ? read.opener.open : undefined
+	return typeof open === "function"
+		? Result.succeed({ kind: "webSocket", url: webSocketUrl(parsed.href), open })
+		: Result.fail(faultAt(where, "open", { kind: "webSocketOpener" }))
+}
+
+/**
+ * A block's transport with the credential its kind signs in with: a network transport's password or bearer token, one
+ * of which the block must give; a WebSocket's password, which the block must give, and no bearer token; and nothing
+ * beside a Unix socket, over which the server authenticates the operating-system account, so a block that states a
+ * password there is refused at it.
  */
 const credentialed = (
 	transport: AdmittedTransport,
@@ -501,6 +578,16 @@ const credentialed = (
 			return keys.includes("bearer")
 				? Result.fail(faultAt(where, "bearer", { kind: "socketPassword" }))
 				: Result.succeed(transport)
+		case "webSocket":
+			if (keys.includes("bearer")) {
+				return Result.fail(faultAt(where, "bearer", { kind: "webSocketBearer" }))
+			}
+			return Option.isSome(password)
+				? Result.succeed({
+						...transport,
+						credential: { kind: "password", password: password.value }
+					})
+				: Result.fail(faultAt(where, "password", { kind: "password" }))
 	}
 }
 

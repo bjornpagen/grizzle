@@ -127,6 +127,8 @@ const constructors: {
 	BearerChannelUnverified: Failures.BearerChannelUnverified,
 	BearerMalformed: Failures.BearerMalformed,
 	BearerRefused: Failures.BearerRefused,
+	ScramRequired: Failures.ScramRequired,
+	WebSocketFailed: Failures.WebSocketFailed,
 	PutTargetConflict: Failures.PutTargetConflict,
 	ReadFailure: Execution.ReadFailure,
 	RoleOutsideLayers: gRuntime.RoleOutsideLayers,
