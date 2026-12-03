@@ -8,11 +8,16 @@ import { conversionOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { violations } from "#test/support/laws/model.ts"
 import { sameDomain } from "#test/support/worlds/generate/domain.ts"
-import { installGen, plantedInstallGen } from "#test/support/worlds/generate/install.ts"
+import {
+	installGen,
+	plantedInstallGen,
+	plantedKindsOf
+} from "#test/support/worlds/generate/install.ts"
 import { lawIdsOf } from "#test/support/worlds/invalid/catalog.ts"
 import type { Strata } from "#test/support/worlds/invalid/kinds.ts"
 import { classifyEntry, hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { draftedFrom, factsIn, samePlain } from "#test/support/worlds/model/session/state.ts"
+import { unborrowedSites } from "#test/support/worlds/model/session/writes.ts"
 import type {
 	BaseSpec,
 	FieldSpec,
@@ -190,10 +195,17 @@ export const violatingLaws = (state: ModelState): ReadonlyArray<LawSpec> =>
 const keptLaws = (state: ModelState): ReadonlyArray<LawSpec> =>
 	Arr.filter(newLaws(state), (law) => !violatedBy(state, law))
 
-/** The invalid kinds of an installation's write lists: an entry the writable rule refuses, two entries over one relation. */
-const installKinds = (install: InstallSpec): ReadonlyArray<InvalidKind> => [
-	...new Set(Arr.flatMap(install.roles, (role) => writeListKinds(install, role)))
-]
+/**
+ * The invalid kinds of an installation's write lists: an entry the writable rule refuses, two entries over one
+ * relation; or, of one grizzle builds, a write whose reads it cannot borrow (session/writes.ts unborrowedSites), which
+ * its compile refuses.
+ */
+const installKinds = (install: InstallSpec): ReadonlyArray<InvalidKind> => {
+	const built = [...new Set(Arr.flatMap(install.roles, (role) => writeListKinds(install, role)))]
+	return built.length === 0 && unborrowedSites(install).length > 0
+		? ["install:unborrowable-write"]
+		: built
+}
 
 /** The invalid kinds of one role's write list, its entries judged in order. */
 const writeListKinds = (install: InstallSpec, role: RoleSpec): ReadonlyArray<InvalidKind> => {
@@ -510,8 +522,10 @@ const otherInstallThan =
  * The migrations from a state, stratified: live, another installation of the same base applied whole, or the installation
  * as it is with a new native law its data keeps (keptLaws), which keeps every role and login; wild, a run to an
  * installation other than the one its new folder is drafted from (draftedFrom), whose session ends part-way through that
- * folder (that installation drafts a folder with nothing to stop in), one edited by hand, or one whose write list names
- * an entry the writable rule refuses;
+ * folder (that installation drafts a folder with nothing to stop in), one edited by hand, one whose write list names
+ * an entry the writable rule refuses, or one whose write reads what grizzle cannot borrow, which its compile refuses
+ * (borrow-refused), where the base offers one (plantedKindsOf), after every other wild migration, the rosters' too, so
+ * a kept case's choice among those is the one it was;
  * stale, the installation as it is with a new native law over data that breaks it (when the state's data breaks one),
  * which stops the run with its folder unfinished, so every Db call and Db.open after it is refused as migrating, or a
  * write list with two entries over one relation.
@@ -580,7 +594,15 @@ export const migrationStrata = (state: ModelState): Strata<Migration> => {
 			...Arr.map(among(rosters.reordered), (gen) => ({
 				invalid: "migration:roster-reorder" as const,
 				gen
-			}))
+			})),
+			...(plantedKindsOf(base).includes("install:unborrowable-write")
+				? [
+						{
+							invalid: "install:unborrowable-write" as const,
+							gen: map(plantedInstallGen(base, "install:unborrowable-write"), landed("complete"))
+						}
+					]
+				: [])
 		]
 	}
 }

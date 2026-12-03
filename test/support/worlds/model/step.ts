@@ -40,6 +40,7 @@ import {
 import { installedRoles, writtenOf } from "#test/support/worlds/model/session/writes.ts"
 import type {
 	Action,
+	BorrowRead,
 	Branch,
 	ContextFacts,
 	DbSessionState,
@@ -410,12 +411,49 @@ const readBackMeets = (e: ReadBack, o: ReadBack): boolean =>
 	sameFacts(e.delta.inserted, o.delta.inserted) &&
 	sameFacts(e.delta.deleted, o.delta.deleted)
 
+/** A borrow refusal's reads by role and relation, each with every unit field a read of it leaves unheld. */
+const byBorrowedRelation = (
+	reads: ReadonlyArray<BorrowRead>
+): ReadonlyMap<string, ReadonlySet<string>> => {
+	const by = new Map<string, Set<string>>()
+	for (const r of reads) {
+		const at = `${r.role}.${r.relation}`
+		by.set(at, new Set([...(by.get(at) ?? []), ...r.missing]))
+	}
+	return by
+}
+
+/**
+ * Whether two borrow refusals name one set of reads by role and relation (byBorrowedRelation), each relation's unheld
+ * unit fields one set, however many faults name a relation and in whatever order.
+ */
+export const sameBorrowReads = (
+	expected: ReadonlyArray<BorrowRead>,
+	observed: ReadonlyArray<BorrowRead>
+): boolean => {
+	const e = byBorrowedRelation(expected)
+	const o = byBorrowedRelation(observed)
+	return (
+		e.size === o.size &&
+		Arr.every([...e], ([at, missing]) => {
+			const seen = o.get(at)
+			return (
+				seen !== undefined &&
+				seen.size === missing.size &&
+				Arr.every([...missing], (f) => seen.has(f))
+			)
+		})
+	)
+}
+
 /**
  * Whether an observed outcome is the expected one. Rows compare as keyed sets: a delivery that repeats a row agrees with nothing. A witness agrees
  * when every key it shows is one the expected witness allows, each a key of its own: the model predicts the most docs/errors-and-concurrency.md
  * "Errors and outcomes" lets a refusal show, and a refusal may name fewer of the violating facts, never another; a
  * withheld witness shows none; a refusal's object agrees where it is the one the model names (refusedByMeets).
- * Read-backs agree relation by relation, rows and delta as keyed sets. The drift check's
+ * Read-backs agree relation by relation, rows and delta as keyed sets. A borrow refusal names every member it refuses
+ * (core/errors.ts BorrowRefused), so it agrees where it names the reads the model holds at no lock key, no more, as
+ * sets by role and relation, each missing the unit fields the model finds unheld (sameBorrowReads). The drift check's
  * mismatches are catalog facts as PostgreSQL deparses them, which the model does not spell: drift agrees when both find
  * something or both find nothing.
  */
@@ -469,6 +507,8 @@ const matched = (expected: ActionOutcome, observed: ActionOutcome): boolean => {
 				observed.kind === "migration-law-refused" &&
 				Arr.some(observed.laws, (law) => expected.laws.includes(law))
 			)
+		case "borrow-refused":
+			return observed.kind === "borrow-refused" && sameBorrowReads(expected.reads, observed.reads)
 		case "stale-snapshot":
 			return observed.kind === "stale-snapshot" && observed.reason === expected.reason
 		case "drift":

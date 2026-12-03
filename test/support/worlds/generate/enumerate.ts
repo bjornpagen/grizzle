@@ -25,7 +25,7 @@ import {
 	sameDomain
 } from "#test/support/worlds/generate/domain.ts"
 import { contextsRead, headingOf } from "#test/support/worlds/generate/entries.ts"
-import { plantedInstall, plantedKinds } from "#test/support/worlds/generate/install.ts"
+import { plantedInstall, plantedKindsOf } from "#test/support/worlds/generate/install.ts"
 import { entryKey, keyWithout } from "#test/support/worlds/generate/keys.ts"
 import {
 	applicable,
@@ -1565,7 +1565,8 @@ export const enumerateKinds = (
 /**
  * The migrations of the box: each installation of the box applied whole, the first other than the one the new folder
  * is drafted from (draftedFrom) half-applied (that one drafts a folder with nothing to stop in), the current one
- * hand-edited, the current one with each write-list defect grizzle refuses at build planted (plantedInstall), each
+ * hand-edited, the current one with each write-list defect grizzle refuses planted (plantedInstall, at build or at
+ * its compile, each the base offers: plantedKindsOf), each
  * new law the data breaks, and each roster migration (rosterMigrations): a growth, a removal of a handle a stored fact
  * holds or none does, and a reorder.
  */
@@ -1582,7 +1583,7 @@ const migrateActions = (state: ModelState, scope: SmallScope): ReadonlyArray<Act
 			})
 		),
 		{ kind: "migrate", to: state.install, how: "hand-edited" },
-		...Arr.map(plantedKinds, (kind): Action => ({
+		...Arr.map(plantedKindsOf(state.install.base), (kind): Action => ({
 			kind: "migrate",
 			to: plantedInstall(state.install, kind),
 			how: "complete"

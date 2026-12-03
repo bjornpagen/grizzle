@@ -350,6 +350,7 @@ const isRefusal = (o: Observation): boolean => {
 		case "encoding-refused":
 		case "outside-world":
 		case "compile-refused":
+		case "borrow-refused":
 		case "resource-bound":
 		case "open-refused":
 		case "migration-refused":

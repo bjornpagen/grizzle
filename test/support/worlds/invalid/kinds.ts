@@ -111,6 +111,7 @@ const boundaryOf: { readonly [K in InvalidKind]: Boundary } = {
 	"migration:roster-reorder": "migration",
 	"install:unwritable-write": "install",
 	"install:two-writes-one-relation": "install",
+	"install:unborrowable-write": "install",
 	"isolation:serializable": "isolation",
 	"isolation:repeatable read": "isolation",
 	"isolation:read uncommitted": "isolation",

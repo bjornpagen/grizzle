@@ -83,6 +83,7 @@ import {
 import {
 	type Catalog,
 	draftNext,
+	draftRefusal,
 	drift,
 	failedFolder,
 	landedFolders,
@@ -1531,7 +1532,8 @@ const worldOver = (
 		/**
 		 * The next version's migration, drafted from the directory's snapshot.json, landed and ended as `how` says and run
 		 * with every folder of the directory. An installation grizzle's builders refuse, or one generate refuses for
-		 * declaring a roster out of its codes' order (D1), is compile-refused before anything is drafted.
+		 * declaring a roster out of its codes' order (D1), is compile-refused before anything is drafted, and one whose
+		 * compile refuses its writes' borrows is borrow-refused (draftRefusal).
 		 */
 		const migrate = (action: Extract<Action, { readonly kind: "migrate" }>): Effect.Effect<Seen> =>
 			Effect.gen(function* () {
@@ -1546,7 +1548,7 @@ const worldOver = (
 					})
 				)
 				if (Result.isFailure(next_)) {
-					return refusedWith({ kind: "compile-refused" }, next_.failure.refusal)
+					return refusedWith(draftRefusal(next_.failure.refusal), next_.failure.refusal)
 				}
 				const drafted = next_.success
 				const next: Next = { spec: action.to, plan: drafted.plan, snapshot: drafted.snapshot }

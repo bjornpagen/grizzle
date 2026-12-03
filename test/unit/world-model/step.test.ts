@@ -19,16 +19,21 @@
  * view of the documents no note names, which keeps its statement while its record's proof changes, so the draft keeps
  * it (compiled.ts keepsRecordOnlyChange).
  *
+ * The borrows: over an installation of a base the worlds suites draw over, as drawn or with an unborrowable write
+ * planted, grizzle's generate refuses its first version exactly where the model's borrow rules hold a read of its writes
+ * at no lock key (model/session/writes.ts unborrowedSites), naming those reads.
+ *
  * Oracles: the specification for the step (invariantsOf, and the model's outcome as the real system shows it, read
- * back by observedNext); a second implementation for the folders, grizzle's generate. Features: every action kind,
- * rows and read-backs compared as keyed sets; a worlds change, none, and a new law.
+ * back by observedNext); a second implementation for the folders and the borrows, grizzle's generate. Features: every
+ * action kind, rows and read-backs compared as keyed sets; a worlds change, none, and a new law; an installation drafted
+ * and one whose borrows are refused.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { constant, steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, Formatter, Option } from "effect"
 import { draftedPhases } from "#test/support/worlds/execute/catalog.ts"
 import { docsInstall } from "#test/support/worlds/model/bases/docs.ts"
 import { invariantsOf } from "#test/support/worlds/model/invariants.ts"
@@ -36,11 +41,15 @@ import { changesWorlds } from "#test/support/worlds/model/session/catalog.ts"
 import { keepsRecordOnlyChange } from "#test/support/worlds/model/session/compiled.ts"
 import { folderFiles } from "#test/support/worlds/model/session/migrate.ts"
 import { roleOf, samePlain } from "#test/support/worlds/model/session/state.ts"
-import { initialState, observedNext } from "#test/support/worlds/model/step.ts"
+import { unborrowedSites } from "#test/support/worlds/model/session/writes.ts"
+import { initialState, observedNext, sameBorrowReads } from "#test/support/worlds/model/step.ts"
 import { stranger } from "#test/support/worlds/model/types.ts"
 import {
+	type BorrowFeature,
+	borrowGen,
 	checkReadBacksAsKeyedSets,
 	checkRowsAsKeyedSets,
+	draftedRefusal,
 	type FolderFeature,
 	migrationGen,
 	names,
@@ -301,3 +310,58 @@ export const theWorldsModelsMigrationFoldersDraftsAFoldersFilesInTheOrderAndNumb
 			]
 		}
 	)
+
+/**
+ * The worlds model's borrow rules refuse an installation's writes exactly where grizzle's generate refuses their borrows.
+ *
+ * Property: over an installation of a base the worlds suites draw over, as drawn or with an unborrowable write planted
+ * (step.fixtures.ts borrowGen), grizzle's generate drafts its first version exactly where the model holds every read
+ * its writes make at a lock key (model/session/writes.ts unborrowedSites), and refuses it otherwise, BorrowRefused,
+ * naming the reads the model holds at none, by role and relation, each missing the unit fields the model finds unheld,
+ * no more (model/step.ts sameBorrowReads): the refusal a migration to it meets, which the model predicts
+ * (model/session/migrate.ts migrateBranches `borrow-refused`), and the rule installGen leaves such writes out by. Oracle:
+ * a second implementation, grizzle's borrow rules (analysis/isolation/borrows.ts memberBorrows) as its generate refuses
+ * an installation by them.
+ */
+export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows =
+	property.explore(borrowGen, {
+		needs: {},
+		situations: ["grizzle drafts it", "grizzle refuses its borrows"] satisfies ReadonlyArray<
+			Reached<BorrowFeature>
+		>,
+		check: (_, c: Case<BorrowFeature>) => (install) =>
+			Effect.gen(function* () {
+				const unheld = unborrowedSites(install)
+				const refusal = yield* draftedRefusal(install)
+				if (!Arr.isReadonlyArrayNonEmpty(unheld)) {
+					assert.ok(
+						Option.isNone(refusal),
+						`the model holds every read of the installation's writes, and grizzle refuses it: ${Formatter.format(refusal)}`
+					)
+					c.note("grizzle drafts it")
+					return
+				}
+				assert.ok(
+					Option.isSome(refusal) &&
+						refusal.value.kind === "borrow-refused" &&
+						sameBorrowReads(unheld, refusal.value.reads),
+					`the model holds ${Formatter.format(unheld)} at no lock key, and grizzle's generate answers ${Formatter.format(refusal)}`
+				)
+				c.note("grizzle refuses its borrows")
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "grizzle's borrow rules, as its generate refuses an installation by them"
+		},
+		budget: { floor: 24, steered: 0 },
+		kept: [],
+		kills: [
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original:
+					'\trelation.mutability === "mutable" ? relation.key.slice(0, 1) : relation.key,\n',
+				replacement: "\trelation.key,\n",
+				why: "The model locks an open relation's rows by its whole primary key, not its unit's: it refuses a write that reads them at the unit's key alone, which grizzle borrows."
+			}
+		]
+	})

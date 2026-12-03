@@ -11,7 +11,7 @@ import {
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
-import type { Named } from "#compiler/core/errors.ts"
+import type { CompileError, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -907,7 +907,8 @@ const dropsOf = (
  * generate` drafts it over the directory's snapshot `previous` at `step` under `declarations` (install-migrate.ts
  * generatedDrafting), with the base it owns and the draft as generate wrote it: its rosters numbered by the codes they
  * continue, every handle the snapshot holds keeping its own (D1); a version that declares a roster out of its codes'
- * order is refused as generate refuses it, before anything is drafted.
+ * order is refused as generate refuses it, before anything is drafted, and one the compiler refuses, a write whose
+ * reads its borrow rules cannot prove among them (BorrowRefused), with the compiler's refusal.
  */
 export const plannedVersion = (
 	declared: AnySchema,
@@ -942,18 +943,36 @@ export const plannedVersion = (
 				refusal: reorderRefusal(drafted.error)
 			})
 		}
-		const { plan, generated } = yield* Effect.orDie(
-			generatedDrafting(
-				{ schema: declared, logins, declarations: at.declarations },
-				{
-					installation: identity.schema(parsedSchemaName(schema)),
-					previous: fromSnapshot(previous),
-					step: at.step
-				}
-			)
-		)
+		const { plan, generated } = yield* generatedDrafting(
+			{ schema: declared, logins, declarations: at.declarations },
+			{
+				installation: identity.schema(parsedSchemaName(schema)),
+				previous: fromSnapshot(previous),
+				step: at.step
+			}
+		).pipe(Effect.mapError((refusal) => new RealizeRefused({ what: "the installation", refusal })))
 		return { plan, owned, generated }
 	})
+
+/**
+ * A version's drafting the compiler refused (plannedVersion), as the model names it: BorrowRefused as each fault of each
+ * change member it refuses, by the member's role and the fault's relation, a `key` fault with the unit's fields it
+ * leaves unbound (`borrow-refused`); any other refusal, a version generate refuses for its codes' order among them,
+ * `compile-refused`.
+ */
+export const draftRefusal = (refusal: CompileError): Observation =>
+	refusal.reason._tag === "BorrowRefused"
+		? {
+				kind: "borrow-refused",
+				reads: Arr.flatMap(refusal.reason.refused, (m) =>
+					Arr.map(m.faults, (f) => ({
+						role: m.member.role,
+						relation: f.relation,
+						missing: f.kind === "key" ? f.missing : []
+					}))
+				)
+			}
+		: { kind: "compile-refused" }
 
 /**
  * The next migration of an installation under `schema`, its values built under that name, drafted from the directory's

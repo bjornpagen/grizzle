@@ -836,6 +836,13 @@ export type RefusedBy =
 	| { readonly kind: "other" }
 	| { readonly kind: "open" }
 
+/** A read a borrow refusal names (ActionOutcome `borrow-refused`): its role, its relation, and its unit's fields it leaves. */
+export interface BorrowRead {
+	readonly role: string
+	readonly relation: string
+	readonly missing: ReadonlyArray<string>
+}
+
 /**
  * What one action did, as the model predicts it and the executor observes it. Rows and keys compare as keyed sets, and
  * an observation that repeats one agrees with no prediction.
@@ -868,6 +875,18 @@ export type ActionOutcome =
 	| { readonly kind: "encoding-refused" }
 	| { readonly kind: "outside-world"; readonly relation: string }
 	| { readonly kind: "compile-refused" }
+	| {
+			/**
+			 * A migration to an installation whose writes make reads grizzle cannot borrow, which its compile refuses
+			 * (core/errors.ts BorrowRefused) before anything reaches the database, each read by its role and its relation,
+			 * with the fields of its unit's key it leaves unheld (`missing`). Expected, every read the model holds at no
+			 * lock key (session/writes.ts unborrowedSites), an open relation's missing its unit's field, an immutable one's
+			 * none; observed, every fault of every member the refusal names, a `key` fault's missing fields, any other's
+			 * none. They agree as sets by role and relation, each relation's missing fields one set (step.ts matched).
+			 */
+			readonly kind: "borrow-refused"
+			readonly reads: Arr.NonEmptyReadonlyArray<BorrowRead>
+	  }
 	| { readonly kind: "resource-bound" }
 	| { readonly kind: "transient"; readonly reason: TransientReason }
 	| { readonly kind: "commit-unknown" }
@@ -1156,6 +1175,7 @@ export type InvalidKind =
 	| "migration:roster-reorder"
 	| "install:unwritable-write"
 	| "install:two-writes-one-relation"
+	| "install:unborrowable-write"
 	| `isolation:${Exclude<Isolation, "read committed">}`
 	| "session:interrupted"
 	| "session:after-refusal"

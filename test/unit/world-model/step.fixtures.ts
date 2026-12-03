@@ -2,15 +2,21 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option } from "effect"
+import { Array as Arr, Effect, Option, Result } from "effect"
+import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { sameValues } from "#test/support/laws/model.ts"
-import { asDrafted, compile } from "#test/support/migrate/kit.ts"
-import { baseBuild } from "#test/support/worlds/execute/build.ts"
+import { asDrafted, compile, noDeclarations } from "#test/support/migrate/kit.ts"
+import { baseBuild, buildInstall } from "#test/support/worlds/execute/build.ts"
+import { draftRefusal, plannedVersion } from "#test/support/worlds/execute/catalog.ts"
 import { installedNames } from "#test/support/worlds/execute/names.ts"
 import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { knownNonEmpty, sameDomain } from "#test/support/worlds/generate/domain.ts"
 import { defaultScope } from "#test/support/worlds/generate/enumerate.ts"
-import { installGen } from "#test/support/worlds/generate/install.ts"
+import {
+	drawnInstallGen,
+	installGen,
+	plantedInstallGen
+} from "#test/support/worlds/generate/install.ts"
 import { realityGen } from "#test/support/worlds/generate/reality.ts"
 import {
 	actionKinds,
@@ -19,7 +25,13 @@ import {
 	weightsGen
 } from "#test/support/worlds/generate/weights.ts"
 import { takenIdentity } from "#test/support/worlds/invalid/migrations.ts"
-import { docsBase, docsInstall, docsWorlds } from "#test/support/worlds/model/bases/docs.ts"
+import {
+	docsBase,
+	docsBases,
+	docsInstall,
+	docsWorlds
+} from "#test/support/worlds/model/bases/docs.ts"
+import { roomsBase } from "#test/support/worlds/model/bases/rooms.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { type FolderFile } from "#test/support/worlds/model/session/migrate.ts"
 import { initialState, observedNext, settle, step } from "#test/support/worlds/model/step.ts"
@@ -34,6 +46,7 @@ import {
 	type InstallSpec,
 	installSpec,
 	type LawSpec,
+	type Observation,
 	type RelationSpec,
 	type Term
 } from "#test/support/worlds/model/types.ts"
@@ -416,3 +429,51 @@ export const migrationGen: Gen<{ readonly from: InstallSpec; readonly to: Instal
 	)
 	return { from, to }
 }
+
+/** Every base the worlds suites draw an installation over: the documents bases and the rooms base. */
+const drawnBases: Arr.NonEmptyReadonlyArray<BaseSpec> = [...docsBases, roomsBase]
+
+/**
+ * An installation over a base the worlds suites draw over, as its worlds are drawn (generate/install.ts drawnInstallGen),
+ * before installGen leaves out each write whose reads the model holds at no lock key; or a lawful one with such a write
+ * planted (plantedInstallGen, install:unborrowable-write): the model's both verdicts on its borrows, the second rare as
+ * drawn (2 of 1,200 drawn installations over the four bases).
+ */
+export const borrowGen: Gen<InstallSpec> = (source) => {
+	const base = source.draw(element(drawnBases))
+	return source.draw(
+		oneOf([
+			map(drawnInstallGen(base), installSpec),
+			plantedInstallGen(base, "install:unborrowable-write")
+		])
+	)
+}
+
+/** What a case of the borrows property reaches: grizzle drafting its installation, or refusing its borrows. */
+export type BorrowFeature = "grizzle drafts it" | "grizzle refuses its borrows"
+
+/** The schema an installation's borrows are drafted under. */
+const borrowsSchema = "worlds_borrows"
+
+/**
+ * What grizzle's generate makes of an installation's first version (execute/catalog.ts plannedVersion), built through
+ * the public builders and drafted from the empty snapshot: its refusal as the model names one (draftRefusal), none where
+ * it drafts it.
+ */
+export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Option<Observation>> =>
+	Effect.map(
+		Effect.result(
+			Effect.gen(function* () {
+				const built = yield* buildInstall(install, borrowsSchema)
+				return yield* plannedVersion(
+					built.base,
+					built.drafting,
+					borrowsSchema,
+					emptySnapshot({ schemaName: borrowsSchema, schema: borrowsSchema }),
+					{ step: 0, declarations: noDeclarations }
+				)
+			})
+		),
+		(drafted) =>
+			Result.isFailure(drafted) ? Option.some(draftRefusal(drafted.failure.refusal)) : Option.none()
+	)

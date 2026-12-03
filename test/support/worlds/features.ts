@@ -1093,6 +1093,7 @@ const applyObjects = (
 			case "encoding-refused":
 			case "artifacts-disagree":
 			case "compile-refused":
+			case "borrow-refused":
 			case "resource-bound":
 			case "transient":
 			case "commit-unknown":
@@ -1843,6 +1844,7 @@ const endedWith = (observation: Observation): Option.Option<WorldFeature> => {
 		case "law-refused":
 		case "encoding-refused":
 		case "artifacts-disagree":
+		case "borrow-refused":
 		case "resource-bound":
 		case "commit-unknown":
 		case "refused":

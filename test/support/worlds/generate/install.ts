@@ -12,10 +12,12 @@ import {
 	sameDomain
 } from "#test/support/worlds/generate/domain.ts"
 import { classifyEntry, impliedNegation, literalDefault } from "#test/support/worlds/model/host.ts"
+import { borrowSites, writtenOf } from "#test/support/worlds/model/session/writes.ts"
 import {
 	type BaseSpec,
 	type ComparisonOp,
 	type ContextSpec,
+	type DrawnInstall,
 	type DrawnRole,
 	type EntrySpec,
 	type FieldDomain,
@@ -25,6 +27,7 @@ import {
 	installSpec,
 	type LoginSpec,
 	type Occurrence,
+	type RelationSpec,
 	type RoleSpec,
 	type Rule,
 	type Term
@@ -513,6 +516,28 @@ const resolveRole =
 		return { name, entries: Rec.fromEntries([...entries, ...beside]), write }
 	}
 
+/**
+ * The roles as drawn, minus each write whose reads grizzle cannot borrow (session/writes.ts borrowSites): a role's write
+ * list loses each query entry one of whose reads is held at no lock key, and the entry stays, read only, so every
+ * installation drawn is one grizzle builds. The relations written are the ones the drawn lists write, so a write left
+ * out can only make another's reads held, never unheld: a relation no role writes needs no borrow, and one no role
+ * changes is found at its keys. An installation whose write is unheld is reached through a migration to it
+ * (plantedInstall, install:unborrowable-write), which grizzle refuses.
+ */
+const borrowable = <R extends DrawnRole>(
+	base: BaseSpec,
+	roles: Arr.NonEmptyReadonlyArray<R>
+): Arr.NonEmptyReadonlyArray<R> => {
+	const unheld = Arr.filter(borrowSites(base, roles), (s) => !s.held)
+	return Arr.map(roles, (r) => ({
+		...r,
+		write: Arr.filter(
+			r.write,
+			(name) => !Arr.some(unheld, (s) => s.role === r.name && s.entry === name)
+		)
+	}))
+}
+
 /** The logins of the roles: one holding them all, or two splitting them by drawn bits, neither empty. */
 const resolveLogins =
 	(
@@ -539,15 +564,15 @@ const resolveLogins =
 	}
 
 /**
- * The installations of a base, each one grizzle builds: roles of whole entries and query entries (one or two rules
- * over one source; each field in the head, claimed, fixed to a literal, free, omitted, aliased, or in the head as a
- * literal; filters of comparisons, matches and negations of linked relations, closed rosters and contexts; contexts
- * matched or negated), write lists of writable entries at most one per relation, a written query entry's target held
- * whole beside it, and one or two logins,
- * every role in exactly one. A case draws its swarm first, then one to three roles under it, each in its own region.
+ * The worlds of a base as drawn: roles of whole entries and query entries (one or two rules over one source; each field
+ * in the head, claimed, fixed to a literal, free, omitted, aliased, or in the head as a literal; filters of
+ * comparisons, matches and negations of linked relations, closed rosters and contexts; contexts matched or negated),
+ * write lists of writable entries at most one per relation, a written query entry's target held whole beside it, and
+ * one or two logins, every role in exactly one. A case draws its swarm first, then one to three roles under it, each in
+ * its own region. Some write's reads may be ones grizzle cannot borrow, which installGen leaves out.
  */
-export const installGen =
-	(base: BaseSpec): Gen<InstallSpec> =>
+export const drawnInstallGen =
+	(base: BaseSpec): Gen<DrawnInstall> =>
 	(source) => {
 		const drawn = source.draw(swarm(installFeatures))
 		const roleAt = (i: number): Gen<DrawnRole> =>
@@ -563,20 +588,36 @@ export const installGen =
 				return [first, ...rest]
 			})
 		)
-		return installSpec({ base, roles, logins: source.draw(resolveLogins(roles, drawn)) })
+		return { base, roles, logins: source.draw(resolveLogins(roles, drawn)) }
 	}
 
-/** The write-list kinds an installation grizzle refuses at build carries. */
-export type InstallKind = "install:unwritable-write" | "install:two-writes-one-relation"
+/**
+ * The installations of a base, each one grizzle builds: its worlds as drawn (drawnInstallGen), each write whose reads
+ * grizzle cannot borrow left out (borrowable).
+ */
+export const installGen = (base: BaseSpec): Gen<InstallSpec> =>
+	map(drawnInstallGen(base), (drawn) =>
+		installSpec({ ...drawn, roles: borrowable(base, drawn.roles) })
+	)
+
+/**
+ * The write-list kinds an installation grizzle refuses carries: at build, an unwritable entry or two over one relation;
+ * at its compile, a write whose reads it cannot borrow (session/writes.ts unborrowedSites).
+ */
+export type InstallKind =
+	| "install:unwritable-write"
+	| "install:two-writes-one-relation"
+	| "install:unborrowable-write"
 
 /** Every write-list kind, each once: a kind the union adds is a compile error here until it is listed. */
 const installKindOf: { readonly [K in InstallKind]: K } = {
 	"install:unwritable-write": "install:unwritable-write",
-	"install:two-writes-one-relation": "install:two-writes-one-relation"
+	"install:two-writes-one-relation": "install:two-writes-one-relation",
+	"install:unborrowable-write": "install:unborrowable-write"
 }
 
-/** Every write-list kind an installation grizzle refuses at build carries. */
-export const plantedKinds: ReadonlyArray<InstallKind> = Rec.values(installKindOf)
+/** Every write-list kind an installation grizzle refuses carries. */
+const plantedKinds: ReadonlyArray<InstallKind> = Rec.values(installKindOf)
 
 /** A name for a planted entry: none of the role's entries, nor any relation of the base. */
 const freshName = (base: BaseSpec, role: RoleSpec, stem: string): string => {
@@ -592,10 +633,107 @@ const freshName = (base: BaseSpec, role: RoleSpec, stem: string): string => {
 const plantedVariable = (name: string): Term => ({ kind: "var", name: `v_${name}` })
 
 /**
+ * Where a write grizzle cannot borrow the reads of is planted over a base (install:unborrowable-write): a query entry
+ * over an open relation `target`, its every field in its head, beside a negation of another open relation `read` at
+ * one of its fields `at` alone, bound to the target's field `field` of its domain, `read` written whole beside it. The
+ * negation is a read of a written relation at none of its lock keys (session/writes.ts borrowSites), so grizzle refuses
+ * the installation, BorrowRefused at `read`: the documents base's is a document beside no share by its owner (Share at
+ * `user`), the rooms base's an opening beside no booking during its hours (Booking at `during`), each the first such
+ * pair in the base's order. None over a base with no such pair.
+ */
+interface Unborrowed {
+	readonly target: RelationSpec
+	readonly read: RelationSpec
+	readonly entry: EntrySpec
+}
+
+/** The entry of an unborrowable write (Unborrowed): every field of `target` in its head, none of `read` at `at`. */
+const unborrowedEntry = (
+	target: RelationSpec,
+	field: FieldSpec,
+	read: RelationSpec,
+	at: string
+): EntrySpec => {
+	const every = Rec.fromEntries(
+		Arr.map(target.fields, (f) => [f.name, plantedVariable(f.name)] as const)
+	)
+	return {
+		kind: "query",
+		rules: [
+			{
+				matches: [{ source: { kind: "ordinary", name: target.name }, fields: every }],
+				negations: [
+					[
+						{
+							source: { kind: "ordinary", name: read.name },
+							fields: { [at]: plantedVariable(field.name) }
+						}
+					]
+				],
+				comparisons: [],
+				head: every
+			}
+		]
+	}
+}
+
+/** Each base's unborrowable write (Unborrowed), found once. */
+const unborrowedWrites = new WeakMap<BaseSpec, Unborrowed | undefined>()
+
+/**
+ * A base's unborrowable write (Unborrowed): the first pair of open relations, field and field of one domain in the
+ * base's order whose entry, written beside `read` whole by a role of its own, makes a read the model holds at no lock
+ * key (session/writes.ts borrowSites), the predicate the refusal is predicted by.
+ */
+const unborrowedOf = (base: BaseSpec): Unborrowed | undefined =>
+	unborrowedWrites.getOrInsertComputed(base, () => {
+		const open = Arr.filter(base.relations, (r) => r.mutability === "mutable")
+		const found = Arr.findFirst(
+			Arr.flatMap(open, (target) =>
+				Arr.flatMap(target.fields, (field) =>
+					Arr.flatMap(open, (read) =>
+						read.name === target.name
+							? []
+							: Arr.flatMap(read.fields, (g) =>
+									sameDomain(g.domain, field.domain)
+										? [{ target, read, entry: unborrowedEntry(target, field, read, g.name) }]
+										: []
+								)
+					)
+				)
+			),
+			({ read, entry }) =>
+				Arr.some(
+					borrowSites(base, [
+						{
+							name: "planted",
+							entries: { Unborrowed: entry, [read.name]: { kind: "whole", relation: read.name } },
+							write: ["Unborrowed", read.name]
+						}
+					]),
+					(s) => !s.held && s.relation === read.name
+				)
+		)
+		return Option.getOrUndefined(found)
+	})
+
+/**
+ * The write-list kinds a defect of which is planted over a base (plantedInstall): each but an unborrowable write over a
+ * base with none (unborrowedOf).
+ */
+export const plantedKindsOf = (base: BaseSpec): ReadonlyArray<InstallKind> =>
+	Arr.filter(
+		plantedKinds,
+		(kind) => kind !== "install:unborrowable-write" || unborrowedOf(base) !== undefined
+	)
+
+/**
  * A role with a defect planted beside its lawful entries, grizzle refusing the installation that holds it: an entry the
  * writable rule refuses in its write list (a query over the base's first relation whose head names one field twice,
- * the aliasing grizzle refuses), or a second writable entry over a relation it writes (the relation whole, and a query
- * selecting every field of it).
+ * the aliasing grizzle refuses), a second writable entry over a relation it writes (the relation whole, and a query
+ * selecting every field of it), or a write whose reads grizzle cannot borrow (unborrowedOf), in place of any the role
+ * makes of its target, beside its read relation written whole. A base with no unborrowable write leaves the role as it
+ * is (plantedKindsOf offers none).
  */
 const planted = (base: BaseSpec, role: RoleSpec, kind: InstallKind): RoleSpec => {
 	const [relation] = base.relations
@@ -650,6 +788,28 @@ const planted = (base: BaseSpec, role: RoleSpec, kind: InstallKind): RoleSpec =>
 				write: [...Arr.filter(role.write, (w) => w !== relation.name), relation.name, name]
 			}
 		}
+		case "install:unborrowable-write": {
+			const unborrowed = unborrowedOf(base)
+			if (unborrowed === undefined) {
+				return role
+			}
+			const { target, read, entry } = unborrowed
+			const name = freshName(base, role, "Unborrowed")
+			const moved = new Set(
+				Arr.flatMap(writtenOf(base, role), (w) =>
+					w.target === target.name || w.target === read.name ? [w.entry] : []
+				)
+			)
+			return {
+				...role,
+				entries: {
+					...role.entries,
+					[read.name]: { kind: "whole", relation: read.name },
+					[name]: entry
+				},
+				write: [...Arr.filter(role.write, (w) => !moved.has(w)), read.name, name]
+			}
+		}
 	}
 }
 
@@ -660,7 +820,10 @@ const planted = (base: BaseSpec, role: RoleSpec, kind: InstallKind): RoleSpec =>
  */
 const plantings = new WeakMap<InstallSpec, Map<InstallKind, InstallSpec>>()
 
-/** An installation grizzle refuses at build for the write-list kind `kind`: its first role with the defect planted. */
+/**
+ * An installation grizzle refuses for the write-list kind `kind`, at build or at its compile (InstallKind): its first
+ * role with the defect planted, over a base it is planted over (plantedKindsOf).
+ */
 export const plantedInstall = (install: InstallSpec, kind: InstallKind): InstallSpec =>
 	plantings
 		.getOrInsertComputed(install, () => new Map())
@@ -670,8 +833,9 @@ export const plantedInstall = (install: InstallSpec, kind: InstallKind): Install
 		})
 
 /**
- * The installations of a base grizzle refuses at build, by the write-list kind each carries: a lawful installation
- * (installGen) whose first role has the defect planted, so every one is of its kind by construction.
+ * The installations of a base grizzle refuses, by the write-list kind each carries (InstallKind): a lawful installation
+ * (installGen) whose first role has the defect planted, so every one is of its kind by construction, a kind
+ * plantedKindsOf offers for the base.
  */
 export const plantedInstallGen = (base: BaseSpec, kind: InstallKind): Gen<InstallSpec> =>
 	map(installGen(base), (install) => plantedInstall(install, kind))

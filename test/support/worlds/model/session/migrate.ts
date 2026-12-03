@@ -27,7 +27,11 @@ import {
 	roleOf,
 	samePlain
 } from "#test/support/worlds/model/session/state.ts"
-import { installedRoles, refusedAtBuild } from "#test/support/worlds/model/session/writes.ts"
+import {
+	installedRoles,
+	refusedAtBuild,
+	unborrowedSites
+} from "#test/support/worlds/model/session/writes.ts"
 import type {
 	BaseSpec,
 	HostFact,
@@ -39,7 +43,8 @@ import type {
 	MigrationHow,
 	ModelState,
 	ActionOutcome,
-	Allowed
+	Allowed,
+	BorrowRead
 } from "#test/support/worlds/model/types.ts"
 
 /**
@@ -622,7 +627,9 @@ const pendingFolders = (state: ModelState): ReadonlyArray<InstallSpec> =>
 /**
  * A migration (docs/operations.md "Migrations"). An installation grizzle refuses to build (refusedAtBuild), or one that declares a
  * roster out of its codes' order against the installation its folder is drafted from (reorderedRoster), is refused as
- * it is built, before any migration is drafted. A folder already applied that a person edited is refused before any file
+ * it is built, before any migration is drafted. One whose writes make a read the model holds at no lock key
+ * (unborrowedSites) is refused as it is compiled, BorrowRefused, each such read named, before any migration is drafted
+ * (`borrow-refused`). A folder already applied that a person edited is refused before any file
  * runs; the new folder is discarded, the migrations as they were. Otherwise the new folder is drafted after the
  * directory's, and the runner runs every folder the migrations hold, the pending ones first and oldest first, one
  * transaction per file, so the files of a stopped run before the stop stay committed and recorded:
@@ -658,6 +665,14 @@ export const migrateBranches = (
 	const stay = (observation: ActionOutcome): Allowed => ({ observation, next: state })
 	if (refusedAtBuild(to) || reorderedRoster(draftedFrom(state).base, to.base) !== undefined) {
 		return [stay({ kind: "compile-refused" })]
+	}
+	const unborrowed = Arr.map(unborrowedSites(to), (s): BorrowRead => ({
+		role: s.role,
+		relation: s.relation,
+		missing: s.missing
+	}))
+	if (Arr.isReadonlyArrayNonEmpty(unborrowed)) {
+		return [stay({ kind: "borrow-refused", reads: unborrowed })]
 	}
 	if (how === "hand-edited") {
 		return [stay({ kind: "migration-refused", stage: "edited" })]
