@@ -250,6 +250,19 @@ type GuardOver<X, PA, OA, S extends SqlTag, V, FA extends Facts, L, LX, G> = Gua
 	ComputedOrigin<OA>
 >
 
+/**
+ * What a match proves of its subject inside Logic.when's branch, by the guard the engine builds of its pattern
+ * (scalar/compute/builders.ts matches), two since the engine builds two: a Pattern, whose language is known where it
+ * was made, refines the subject, which compilation types as text of the subject's own patterns and the pattern's
+ * together (scalar/compute/typing.ts whenScope), a text of no domain, so of text's identity, which a JavaScript value
+ * opposite it meets as text, its brands dropped, though its column is the subject's and delivers the subject's values;
+ * a text term, whose values hold no one language, tests the subject and refines nothing, so the branch receives it as
+ * it is.
+ */
+type MatchedSubject<B, X, PA, OA, V, FA extends Facts, L> = [B] extends [Pattern]
+	? Term<PlainHost["text"], PA, OA, "text", V, FA, Unbranded<L>>
+	: Term<X, PA, OA, "text", V, FA, L>
+
 /** The brands a type carries, by name: a roster's identity (Rostered) and a domain's name. */
 type BrandNames<X> = X extends Brand.Brand<infer K> ? K : never
 
@@ -1488,7 +1501,7 @@ export interface TextApi {
 		pattern: Fit<B, NoInfer<Meets<X, "text"> | Pattern>> & NoLiteralPattern<B>
 	): Admitted<
 		Every<[TakesFirst<A, "text">, Takes<B, Meets<X, "text"> | Pattern>]>,
-		Guard<Term<X, PA, OA, "text", V, FA, L>, PA & P<B>, ComputedOrigin<OA | O<B>>>
+		Guard<MatchedSubject<B, X, PA, OA, V, FA, L>, PA & P<B>, ComputedOrigin<OA | O<B>>>
 	>
 }
 

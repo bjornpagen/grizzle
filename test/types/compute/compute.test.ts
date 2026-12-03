@@ -70,6 +70,14 @@ export const compute = agreement(
 				reason:
 					'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field',
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.1.1.1.1.0.0.1.1.1.1.0.0.0.0.1.0.1.1.0.1.1.0.0.0.0.0.1.1.0.1.1.1.1.1.0.0.1.1.1.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.1.0.q.7.0.1.0.1.1.0.2.0.0.0.1.1"
+				),
+				reason:
+					"rotating seed 0xeac02319, case 1617, shrunk: Logic.when(Text.matches(cell.body, lexicalForm(Cell.fields.small)), (g) => Text.concat(g, r.param(\"p0\", Cell.fields.body)), Type.base(cell.body)), a match against a Pattern, which refines its subject to text of the subject's and the pattern's languages, a text of no domain, so the engine refuses the branch's concatenation beside a Body parameter, where the types gave the branch's subject Body and admitted it",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -123,6 +131,12 @@ export const compute = agreement(
 				original: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? true\n\t\t: false",
 				replacement: "\t: [TypeOfTerm<A>] extends [Unordered]\n\t\t? false\n\t\t: false",
 				why: "A closed id of a closed.unordered roster reads as ordered (types/compute/scalar.ts HasNoOrder answers false for it), so the types admit a comparison, a range, LEAST, GREATEST, min and max over it, which the engine refuses; the agreement's program fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/compute.ts",
+				original: '\t? Term<PlainHost["text"], PA, OA, "text", V, FA, Unbranded<L>>\n',
+				replacement: '\t? Term<X, PA, OA, "text", V, FA, L>\n',
+				why: "A match against a Pattern passes its branch the subject as it is, Body where the subject is a Body, as the engine never does: the engine refines it to text of no domain, so the types admit a concatenation of it beside a Body parameter, which the engine refuses; the kept when over cell.body fails."
 			}
 		]
 	},
