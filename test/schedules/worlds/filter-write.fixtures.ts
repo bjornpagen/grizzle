@@ -83,7 +83,7 @@ export const race = (c: Case): DrawnRace => {
 									{
 										relation: "Doc",
 										kind: "delete",
-										facts: [{ id: doc1, owner: "u_ann", words: c.words }]
+										facts: [{ doc: doc1, owner: "u_ann", words: c.words }]
 									}
 								]
 							],
@@ -99,7 +99,7 @@ export const race = (c: Case): DrawnRace => {
 					statements: [
 						setRole("member"),
 						claimsOf(memberClaims("u_bob", tenantOf(orgA))),
-						{ kind: "delete", relation: "Doc", key: { id: doc1 } }
+						{ kind: "delete", relation: "Doc", key: { doc: doc1 } }
 					],
 					end: c.end
 				}
