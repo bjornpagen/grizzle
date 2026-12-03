@@ -1,4 +1,5 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { ContainedDependency } from "#compiler/ir/keys.ts"
@@ -14,14 +15,9 @@ import type { Owned } from "#compiler/schema/own.ts"
 /**
  * Containments of one relation's fields in another's, field for field, and the dependencies each gives: the declared
  * ones a schema states, and those a derived relation's definition proves of its columns, where every arm draws them
- * from one row of a relation (`viewDependencies`). One rule gives a dependency of either (`containmentDependencies`).
+ * from one row of a relation (`viewDependencies`), each over every row of its source (analysis/theory/unit.ts
+ * FieldContainment, of no `selection`). One rule gives a dependency of either (`containmentDependencies`).
  */
-
-/** A containment of fields in `target`'s, field for field: each row's `left` fields are one row's `right` fields. */
-export interface FieldContainment {
-	readonly target: string
-	readonly pairs: ReadonlyArray<{ readonly left: string; readonly right: string }>
-}
 
 /**
  * A schema's declared containments (wholeContainments) beside the schema they are of: what every draw of its
@@ -47,7 +43,7 @@ export const schemaContainments = (owned: Owned): SchemaContainments => {
 		whole,
 		declared: new Map(
 			[...whole].flatMap(([relation, containments]) => {
-				const onto = containments.filter((c) => owned.relations[c.target]?.kind === "relation")
+				const onto = containments.filter((c) => owned.relations[c.to]?.kind === "relation")
 				return onto.length > 0 ? [[relation, onto] as const] : []
 			})
 		)
@@ -56,8 +52,8 @@ export const schemaContainments = (owned: Owned): SchemaContainments => {
 
 /**
  * Each relation's declared containments that read every fact of it, onto any relation, field for field, by its name: a
- * side that selects reads some facts alone, and a pair that reads no field is no field's containment. A target side
- * that selects holds its rows among the target's still.
+ * side that selects reads some facts alone, and a pair that reads no field is no field's containment, nor a statement
+ * whose every pair reads none. A target side that selects holds its rows among the target's still.
  */
 const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<FieldContainment>> => {
 	const out = new Map<string, Array<FieldContainment>>()
@@ -67,10 +63,14 @@ const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<Fiel
 		}
 		const pairs = s.pairs.flatMap((p) =>
 			p.left.kind === "field" && p.right.kind === "field"
-				? [{ left: p.left.field, right: p.right.field }]
+				? [{ from: p.left.field, to: p.right.field }]
 				: []
 		)
-		out.getOrInsertComputed(s.left.relation, () => []).push({ target: s.right.relation, pairs })
+		if (isNonEmpty(pairs)) {
+			out
+				.getOrInsertComputed(s.left.relation, () => [])
+				.push({ from: s.left.relation, to: s.right.relation, pairs, selection: [] })
+		}
 	}
 	return out
 }
@@ -81,13 +81,13 @@ const wholeContainments = (owned: Owned): ReadonlyMap<string, ReadonlyArray<Fiel
  * agree on them map to one row of the target, which its key's value names alone; none where it maps the key alone.
  */
 const containmentDependencies = (
-	pairs: FieldContainment["pairs"],
+	pairs: ReadonlyArray<FieldContainment["pairs"][number]>,
 	keys: ReadonlyArray<ReadonlyArray<string>>
 ): ReadonlyArray<ContainedDependency> =>
 	keys.flatMap((key) => {
-		const by = key.flatMap((f) => pairs.flatMap((p) => (p.right === f ? [p.left] : [])))
+		const by = key.flatMap((f) => pairs.flatMap((p) => (p.to === f ? [p.from] : [])))
 		return by.length === key.length && pairs.length > by.length
-			? [{ by, fields: pairs.map((p) => p.left) }]
+			? [{ by, fields: pairs.map((p) => p.from) }]
 			: []
 	})
 
@@ -110,9 +110,7 @@ export const declaredDependencies = (
 			([relation, containments]) =>
 				[
 					relation,
-					containments.flatMap((c) =>
-						containmentDependencies(c.pairs, keysOf(schema.owned, c.target))
-					)
+					containments.flatMap((c) => containmentDependencies(c.pairs, keysOf(schema.owned, c.to)))
 				] as const
 		)
 	)
@@ -157,16 +155,16 @@ const closedDraws = (
 		for (const c of containments.get(at.relation) ?? []) {
 			const columns = new Map(
 				[...at.columns].flatMap(([column, field]) => {
-					const pair = c.pairs.find((p) => p.left === field)
-					return pair === undefined ? [] : [[column, pair.right] as const]
+					const pair = c.pairs.find((p) => p.from === field)
+					return pair === undefined ? [] : [[column, pair.to] as const]
 				})
 			)
-			if (columns.size > 0 && !seen.has(c.target)) {
-				seen.add(c.target)
+			if (columns.size > 0 && !seen.has(c.to)) {
+				seen.add(c.to)
 				out.push({
-					relation: c.target,
+					relation: c.to,
 					columns,
-					through: [...at.through, { relation: at.relation, target: c.target }]
+					through: [...at.through, { relation: at.relation, target: c.to }]
 				})
 			}
 		}
@@ -363,6 +361,14 @@ const drawsOf = (node: RelNode, drawing: Drawing): ReadonlyArray<Draw> => {
 	}
 }
 
+/** The draws of a definition rooted at `root` over the schema's declared containments (drawsOf), as a set. */
+const viewDraws = (schema: SchemaContainments, root: RelNode): ReadonlyArray<Draw> =>
+	drawn(root, { containments: schema.declared, known: new Map() })
+
+/** A draw's columns, each paired with the field of its relation it takes. */
+const drawnPairs = (d: Draw): ReadonlyArray<FieldContainment["pairs"][number]> =>
+	[...d.columns].map(([from, to]) => ({ from, to }))
+
 /**
  * The dependencies a derived relation's columns hold, its definition rooted at `root` over `owned`: for each relation
  * every row of the definition draws columns from, jointly, at fields of one of its rows (`drawsOf`), those columns are
@@ -380,23 +386,24 @@ export const viewDependencies = (
 	schema: SchemaContainments,
 	root: RelNode
 ): ReadonlyArray<ContainedDependency> =>
-	viewContainments(schema, root).flatMap((c) =>
-		containmentDependencies(c.pairs, keysOf(schema.owned, c.target))
+	viewDraws(schema, root).flatMap((d) =>
+		containmentDependencies(drawnPairs(d), keysOf(schema.owned, d.relation))
 	)
 
 /**
- * The containments of a derived relation's columns, its definition rooted at `root` over `owned`: for each relation every
- * row of the definition draws columns from, jointly, at fields of one of its rows (`drawsOf`), those columns in that
- * relation, field for field, and the declared containments the draw rides on to reach it (`through`), which every arm's
- * draw rides on together: each row of the view is some arm's row, whose fields a row of the target holds by them.
+ * The containments of derived relation `name`'s columns, its definition rooted at `root` over `owned`: for each relation
+ * every row of the definition draws columns from, jointly, at fields of one of its rows (`drawsOf`), those columns in
+ * that relation, field for field, and the declared containments the draw rides on to reach it (`through`), which every
+ * arm's draw rides on together: each row of the view is some arm's row, whose fields a row of the target holds by them.
  */
 export const viewContainments = (
 	schema: SchemaContainments,
+	name: string,
 	root: RelNode
-): ReadonlyArray<FieldContainment & { readonly through: ReadonlyArray<ContainmentHop> }> => {
-	const drawing: Drawing = { containments: schema.declared, known: new Map() }
-	return drawn(root, drawing).flatMap((d) => {
-		const pairs = [...d.columns].map(([left, right]) => ({ left, right }))
-		return isNonEmpty(pairs) ? [{ target: d.relation, pairs, through: d.through }] : []
+): ReadonlyArray<FieldContainment & { readonly through: ReadonlyArray<ContainmentHop> }> =>
+	viewDraws(schema, root).flatMap((d) => {
+		const pairs = drawnPairs(d)
+		return isNonEmpty(pairs)
+			? [{ from: name, to: d.relation, pairs, selection: [], through: d.through }]
+			: []
 	})
-}

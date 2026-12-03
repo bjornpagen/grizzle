@@ -295,9 +295,9 @@ const referencedGroups = (
 	for (const r of [
 		...(facts?.references ?? []),
 		...(facts?.containments ?? []).map((c): Reference => ({
-			relation: c.target,
-			fields: c.pairs.map((p) => p.left),
-			columns: c.pairs.map((p) => p.right),
+			relation: c.to,
+			fields: c.pairs.map((p) => p.from),
+			columns: c.pairs.map((p) => p.to),
 			checked: "deferrable"
 		}))
 	]) {
@@ -949,14 +949,14 @@ const containedSeal = (
 			continue
 		}
 		for (const c of at.relations.get(row.read.relation)?.containments ?? []) {
-			if (c.target !== read.relation) {
+			if (c.to !== read.relation) {
 				continue
 			}
 			const key = fixedKey(
 				view,
 				read.relation,
 				carried.flatMap(({ field, column }) =>
-					c.pairs.some((p) => p.left === column && p.right === field) ? [field] : []
+					c.pairs.some((p) => p.from === column && p.to === field) ? [field] : []
 				)
 			)
 			if (key !== undefined) {
@@ -1345,7 +1345,7 @@ const determinedSite = (
 			for (const c of facts.containments) {
 				const carried = containedColumns(c, one.carried)
 				if (place.fields.every((f) => carried.has(f.field))) {
-					next.push({ relation: c.target, carried })
+					next.push({ relation: c.to, carried })
 				}
 			}
 		}

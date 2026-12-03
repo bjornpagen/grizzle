@@ -182,7 +182,7 @@ export const aSchemasDeclaredContainmentsAreCollectedOnceWhateverItsDefinitions 
 				const site = {
 					collected: {
 						file: "packages/engine/src/analysis/derived/drawn.ts",
-						name: "declaredContainments"
+						name: "wholeContainments"
 					}
 				}
 				const [one, single] = yield* callCounts(
@@ -209,10 +209,9 @@ export const aSchemasDeclaredContainmentsAreCollectedOnceWhateverItsDefinitions 
 		kills: [
 			{
 				file: "packages/engine/src/analysis/derived/drawn.ts",
-				original:
-					"\tconst drawing: Drawing = { containments: schema.declared, known: new Map() }\n",
+				original: "\tdrawn(root, { containments: schema.declared, known: new Map() })\n",
 				replacement:
-					"\tconst drawing: Drawing = { containments: declaredContainments(schema.owned), known: new Map() }\n",
+					"\tdrawn(root, { containments: schemaContainments(schema.owned).declared, known: new Map() })\n",
 				why: "Each definition's draws collect the schema's declared containments again from every statement: O(definitions x statements), metis's basis paying 2.5 s of CPU for it."
 			}
 		]

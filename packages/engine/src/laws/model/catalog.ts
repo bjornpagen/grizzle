@@ -74,7 +74,7 @@ const derivedEvidence = (
 		}))
 	),
 	containments: analysis.order.flatMap((a) =>
-		viewContainments(analysis.schema.containments, a.query.dag.roots[0]).flatMap(
+		viewContainments(analysis.schema.containments, a.name, a.query.dag.roots[0]).flatMap(
 			(c): ReadonlyArray<ExistenceConstraint> => {
 				const hops = c.through.map((h) =>
 					existence.filter((e) => e.from.relation === h.relation && e.to.relation === h.target)
@@ -85,9 +85,9 @@ const derivedEvidence = (
 				const rides = hops.flat()
 				return [
 					{
-						from: { relation: a.name },
-						to: { relation: c.target },
-						fields: c.pairs.map((p) => ({ from: p.left, to: p.right })),
+						from: { relation: c.from },
+						to: { relation: c.to },
+						fields: c.pairs,
 						laws: rides.flatMap((e) => e.laws),
 						context: strongest(["committedSnapshot", ...rides.map((e) => e.context)])
 					}

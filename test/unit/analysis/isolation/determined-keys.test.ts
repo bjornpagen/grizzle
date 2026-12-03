@@ -60,13 +60,16 @@ const relationFacts = (
 	upkept: []
 })
 
-/** A containment in `target` of the same fields. */
+/** A containment of `from`'s `fields` in `to`'s of the same names, over every row of `from`. */
 const onto = (
-	target: string,
-	fields: ReadonlyArray<string>
+	from: string,
+	to: string,
+	fields: Arr.NonEmptyReadonlyArray<string>
 ): RelationFacts["containments"][number] => ({
-	target,
-	pairs: Arr.map(fields, (f) => ({ left: f, right: f }))
+	from,
+	to,
+	pairs: Arr.map(fields, (f) => ({ from: f, to: f })),
+	selection: []
 })
 
 const learner = { unit: "Learner", fields: [{ key: "child", field: "child" }] } as const
@@ -79,12 +82,15 @@ const installationOf = (c: Case) =>
 				"Event",
 				relationFacts(
 					[["child", "number", "step"]],
-					[onto("Assignment", c.carriesChild ? ["child", "number"] : ["number"])]
+					[onto("Event", "Assignment", c.carriesChild ? ["child", "number"] : ["number"])]
 				)
 			],
 			[
 				"Mark",
-				relationFacts([["child", "number", "step"]], [onto("Event", ["child", "number", "step"])])
+				relationFacts(
+					[["child", "number", "step"]],
+					[onto("Mark", "Event", ["child", "number", "step"])]
+				)
 			]
 		]),
 		[
@@ -190,7 +196,7 @@ export const aReadIsKeyedWhereItsBoundFieldsDetermineTheUnitKey = property.exhau
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\tif (place.fields.every((f) => carried.has(f.field))) {\n\t\t\t\t\tnext.push({ relation: c.target, carried })\n\t\t\t\t}\n",
+					"\t\t\t\tif (place.fields.every((f) => carried.has(f.field))) {\n\t\t\t\t\tnext.push({ relation: c.to, carried })\n\t\t\t\t}\n",
 				replacement: "",
 				why: "No containment is followed, only the read's own keys: Event and Mark fault `key` as before MAT-NODE, and the property fails."
 			},

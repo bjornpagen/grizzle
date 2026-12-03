@@ -206,14 +206,15 @@ export const unionOf = (box: UnionBox): RelNode => {
 }
 
 /**
- * The containments a union (unionOf) draws (analysis/derived/drawn.ts viewContainments), each its target and its pairs.
+ * The containments a union (unionOf) draws (analysis/derived/drawn.ts viewContainments), the union read as the view
+ * `Union`, each its target and its pairs.
  */
 export const unionDraws = (root: RelNode): ReadonlyArray<string> =>
 	Arr.map(
-		viewContainments(schemaContainments(Paths.owned), root),
+		viewContainments(schemaContainments(Paths.owned), "Union", root),
 		(c) =>
-			`${c.target}(${Arr.join(
-				Arr.map(c.pairs, (p) => `${p.left}=${p.right}`),
+			`${c.to}(${Arr.join(
+				Arr.map(c.pairs, (p) => `${p.from}=${p.to}`),
 				", "
 			)})`
 	)

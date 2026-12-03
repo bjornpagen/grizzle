@@ -1328,11 +1328,12 @@ const sidesAt = (polarity: Yields): ReadonlyArray<ProbeSide> => {
 }
 
 /**
- * A containment the schema states between the fields of two stored relations over the rows of its source its
- * selection admits (`regionFactsOf`): each row of `from` every conjunct of `selection` holds of, every row where it
- * states none, holds at `pairs[i].from` the values some row of `to` holds at `pairs[i].to`. A law, it holds in every
- * committed state: the migration that adds it checks every row, and every COMMIT after holds it, whatever discharges
- * it, its foreign key or the rule judge.
+ * A containment of one relation's fields in another's, field for field, over the rows of its source its selection
+ * admits: each row of `from` every conjunct of `selection` holds of, every row where it states none, holds at
+ * `pairs[i].from` the values some row of `to` holds at `pairs[i].to`. One the schema states (`regionFactsOf`,
+ * analysis/derived/drawn.ts SchemaContainments) is a law, holding in every committed state: the migration that adds it
+ * checks every row, and every COMMIT after holds it, whatever discharges it, its foreign key or the rule judge. One a
+ * derived relation's definition draws (drawn.ts viewContainments) holds of every row the definition derives.
  */
 export interface FieldContainment {
 	readonly from: string

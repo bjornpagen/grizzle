@@ -4,8 +4,8 @@
  * statements), so the rules read no compiled artifact and a search can draw the facts themselves.
  */
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { FieldContainment } from "#compiler/analysis/derived/drawn.ts"
 import type { Witness } from "#compiler/analysis/theory/query.ts"
+import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import type { KeySource, ReadMode } from "#compiler/core/certificate.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -51,8 +51,9 @@ export interface RelationFacts {
 	readonly families: ReadonlyArray<FamilyGroup>
 	readonly references: ReadonlyArray<Reference>
 	/**
-	 * Each declared containment that reads every fact of the relation (analysis/derived/drawn.ts FieldContainment), onto
-	 * any relation: every committed row's `left` fields are one of the target's rows' `right` fields, as the law holds.
+	 * Each declared containment that reads every fact of the relation (analysis/theory/unit.ts FieldContainment, of no
+	 * `selection`; analysis/derived/drawn.ts SchemaContainments `whole`), onto any relation: every committed row's
+	 * fields at its pairs' `from` are one of the target's rows' at their `to`, as the law holds.
 	 */
 	readonly containments: ReadonlyArray<FieldContainment>
 	readonly inserts: InsertsFact

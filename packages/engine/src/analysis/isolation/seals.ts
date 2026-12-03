@@ -6,7 +6,6 @@
 import { sameMembers, sameOrder } from "@bjornpagen/grizzle-text/base/array"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { TupleSet } from "@bjornpagen/grizzle-text/base/tuple-map"
-import type { FieldContainment } from "#compiler/analysis/derived/drawn.ts"
 import {
 	type BodyFacts,
 	type CteUse,
@@ -25,6 +24,7 @@ import {
 	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Witness } from "#compiler/analysis/theory/query.ts"
+import type { FieldContainment } from "#compiler/analysis/theory/unit.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { arbitrating } from "#compiler/core/certificate.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
@@ -224,7 +224,8 @@ export const fixedKey = (
 
 /**
  * What a containment carries of `carried`, each field by the column of the contained relation that holds it: each
- * field whose column the containment pairs (FieldContainment `left`), at the target's column it pairs it with.
+ * field whose column the containment pairs (FieldContainment `pairs`, a pair's `from`), at the target's column it pairs it
+ * with (the pair's `to`).
  */
 export const containedColumns = (
 	containment: FieldContainment,
@@ -232,7 +233,7 @@ export const containedColumns = (
 ): ReadonlyMap<string, string> =>
 	new Map(
 		[...carried].flatMap(([field, column]) => {
-			const target = containment.pairs.find((p) => p.left === column)?.right
+			const target = containment.pairs.find((p) => p.from === column)?.to
 			return target === undefined ? [] : [[field, target] as const]
 		})
 	)

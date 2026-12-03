@@ -90,11 +90,32 @@ const containmentOf = (c: Case): RelationFacts["containments"] => {
 		case "none":
 			return []
 		case "Enrollment id":
-			return [{ target: "Enrollment", pairs: [{ left: "enrollment", right: "id" }] }]
+			return [
+				{
+					from: "Attendance",
+					to: "Enrollment",
+					pairs: [{ from: "enrollment", to: "id" }],
+					selection: []
+				}
+			]
 		case "Enrollment code":
-			return [{ target: "Enrollment", pairs: [{ left: "enrollment", right: "code" }] }]
+			return [
+				{
+					from: "Attendance",
+					to: "Enrollment",
+					pairs: [{ from: "enrollment", to: "code" }],
+					selection: []
+				}
+			]
 		case "Section id":
-			return [{ target: "Section", pairs: [{ left: "enrollment", right: "id" }] }]
+			return [
+				{
+					from: "Attendance",
+					to: "Section",
+					pairs: [{ from: "enrollment", to: "id" }],
+					selection: []
+				}
+			]
 	}
 }
 
@@ -312,15 +333,15 @@ export const aReadIsSealedWhereTheRowAnotherReadFindsCarriesItsKeyByAContainment
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tif (c.target !== read.relation) {\n",
+				original: "\t\t\tif (c.to !== read.relation) {\n",
 				replacement: "\t\t\tif (false) {\n",
 				why: "A containment in another relation read as one in the read's: a mark's enrollment contained in Section's id fixes no row of Enrollment."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\t\t\t\tc.pairs.some((p) => p.left === column && p.right === field) ? [field] : []\n",
-				replacement: "\t\t\t\t\tc.pairs.some((p) => p.left === column) ? [field] : []\n",
+					"\t\t\t\t\tc.pairs.some((p) => p.from === column && p.to === field) ? [field] : []\n",
+				replacement: "\t\t\t\t\tc.pairs.some((p) => p.from === column) ? [field] : []\n",
 				why: "A carried field read as contained in whichever field of T the containment pairs it with: a mark's enrollment contained in Enrollment's code fixes no row at Enrollment's id."
 			},
 			{
