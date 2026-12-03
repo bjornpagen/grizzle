@@ -3,8 +3,8 @@ import { toResult } from "#adapter/engine.ts"
 import {
 	type BuiltLogin,
 	builtLogin,
-	type LoginInput,
-	ownLoginOver
+	ownLoginOver,
+	type ServedInput
 } from "#adapter/served/login.ts"
 import type { Installation } from "#cli/committed.ts"
 import { malformedSetting, type ResolvedConfig } from "#cli/config.ts"
@@ -27,7 +27,6 @@ import {
 	longestRoleBytes,
 	maxIdentifierBytes,
 	type Owned,
-	type OwnedLogin,
 	parseBuiltSchema,
 	type SchemaContent,
 	type SchemaDesc,
@@ -81,15 +80,6 @@ export interface ConfiguredSchema extends Installation {
 }
 
 /**
- * A login of a compiled schema: the login read where it was given (adapter/served/login.ts LoginInput), and owned over
- * the Owned of the level it is over.
- */
-export interface CompiledLogin {
-	readonly login: LoginInput
-	readonly owned: OwnedLogin
-}
-
-/**
  * A schema compiled, as generate and check draft it, nothing of it a value any step reads again: its declared name,
  * which a refusal of its draft names; the schema parsed (engine program/input.ts BaseInput), which its logins'
  * workloads are planned over; the schema owned once; and each of its logins, in configured order, owned over that Owned
@@ -100,7 +90,7 @@ export interface CompiledSchema {
 	readonly declared: string
 	readonly schema: BaseInput
 	readonly owned: Owned
-	readonly logins: ReadonlyArray<CompiledLogin>
+	readonly logins: ReadonlyArray<ServedInput>
 }
 
 /** The root of a description's levels, the one schema(...) built. */

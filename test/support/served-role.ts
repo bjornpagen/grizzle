@@ -59,8 +59,7 @@ export const servedRoleContext = (
 		)
 		const roles = yield* Effect.mapError(
 			loginRoles(
-				{ ...login, workload: [] },
-				owned,
+				{ login: { ...login, workload: [] }, owned },
 				artifacts,
 				lawsAbove(snapshot),
 				snapshotResolver(snapshot, (relation) => artifacts.derived.schema.installedAs(relation))

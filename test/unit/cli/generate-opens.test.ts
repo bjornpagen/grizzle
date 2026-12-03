@@ -92,10 +92,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 				const compiled = yield* Effect.result(
 					Effect.flatMap(
 						Effect.flatMap(
-							Effect.mapError(
-								workloadReach(compiledLogin.login, compiledLogin.owned),
-								(refused) => refused.error
-							),
+							Effect.mapError(workloadReach(compiledLogin), (refused) => refused.error),
 							(reach) =>
 								fromEngine(
 									Engine.flatMap(
@@ -106,13 +103,7 @@ export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBo
 						),
 						(artifacts) =>
 							Effect.mapError(
-								loginRoles(
-									compiledLogin.login,
-									compiledLogin.owned,
-									artifacts,
-									noLevelAbove,
-									noInstallation
-								),
+								loginRoles(compiledLogin, artifacts, noLevelAbove, noInstallation),
 								(refused) => refused.error
 							)
 					)

@@ -5,11 +5,11 @@ import { fromEngine } from "#adapter/engine.ts"
 import {
 	artifactsUnder,
 	loginChangesOver,
-	type LoginInput,
 	loginReadsOver,
 	namedLoginOver,
 	plannedLoginRoles,
 	rankedOver,
+	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
 import { type CompiledServed, type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
@@ -34,7 +34,6 @@ import {
 	levelChain,
 	type NamedLogin,
 	once,
-	type OwnedLogin,
 	type QueryDesc,
 	servedRecordsOf,
 	transactionClock
@@ -57,15 +56,6 @@ import {
 	type UncoveredRead,
 	type UninstalledRole
 } from "#compiler/plan/serve.ts"
-
-/**
- * A login of a configured schema, as generate and check compile it: the login read where it was given (login.ts
- * LoginInput), from its value or its Description, and the login owned over its base.
- */
-export interface ServedInput {
-	readonly login: LoginInput
-	readonly owned: OwnedLogin
-}
 
 /**
  * Where the compile of a login's workload refused: the login itself (the snapshot it compiles under, or its served
@@ -200,7 +190,7 @@ const compileServed = Effect.fn("compileServed")(function* (
 			order: served.derived.borrows.order
 		}
 	)
-	const { footprint } = yield* workloadReach(login.login, login.owned)
+	const { footprint } = yield* workloadReach(login)
 	return {
 		login: login.login.desc,
 		snapshot: served,
@@ -349,7 +339,7 @@ export const snapshotCompiler = (input: ServedInput, snapshot: unknown): Snapsho
 					? input
 					: { ...input, login: { ...input.login, workload } }
 			const served = yield* Effect.mapError(fromEngine(servedSnapshot()), atLogin)
-			const reach = yield* Effect.mapError(workloadReach(login.login, login.owned), atRole)
+			const reach = yield* Effect.mapError(workloadReach(login), atRole)
 			const over = yield* Effect.mapError(fromEngine(overOf(served, reach.served)), atLogin)
 			yield* Effect.mapError(
 				fromEngine(

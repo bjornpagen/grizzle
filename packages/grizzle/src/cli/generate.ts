@@ -694,7 +694,7 @@ export const installationUnder = Effect.fn("installationUnder")(function* (
 	/** The closed imports of each login's programs, with the level its base is (engine schema/reach.ts
 	 * servedImportsOf), which the installation stores where admission stores them. */
 	const served = yield* Effect.forEach(logins, (l) =>
-		Effect.mapBoth(workloadReach(l.login, l.owned), {
+		Effect.mapBoth(workloadReach(l), {
 			onFailure: (refused) => refusedAt("workload")(refused.error),
 			onSuccess: (reach): ServedLevel => ({ content: l.login.base.content, served: reach.served })
 		})

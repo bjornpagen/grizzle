@@ -159,6 +159,15 @@ export interface LoginInput {
 }
 
 /**
+ * A login of a configured schema, as generate and check compile it: the login read where it was given (LoginInput),
+ * from its value or its Description, and the login owned over its base's Owned (ownLoginOver).
+ */
+export interface ServedInput {
+	readonly login: LoginInput
+	readonly owned: OwnedLogin
+}
+
+/**
  * A login value login(...) built, read once where it is given (LoginInput), beside its base's built schema, which owns
  * the base once, and the stems the configuration holds to its role prefix: its own, and each role's, by its name in the
  * login, in its order.
@@ -266,10 +275,10 @@ export const ownLoginOver = (
  * installation serving them admits as stored canonical relations (schema/reach.ts servedImportsOf). A workload value no
  * workload(...) built is refused, as compiling the login's roles refuses it.
  */
-export const workloadReach = (
-	login: LoginInput,
-	owned: OwnedLogin
-): Effect.Effect<
+export const workloadReach = ({
+	login,
+	owned
+}: ServedInput): Effect.Effect<
 	{ readonly footprint: ReadonlySet<string>; readonly served: ReadonlySet<QueryDesc> },
 	WorkloadRefused
 > =>
@@ -704,8 +713,7 @@ export const plannedLoginRoles = (
  * reading of the clock the transaction's, as generate compiles a login that is the installation's one.
  */
 export const loginRoles = (
-	login: LoginInput,
-	owned: OwnedLogin,
+	{ login, owned }: ServedInput,
 	artifacts: InstalledArtifacts,
 	above: LawsAbove,
 	resolve: IndexResolver
