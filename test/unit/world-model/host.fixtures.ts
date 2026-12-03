@@ -94,7 +94,7 @@ const pools: Readonly<Record<Kind, Arr.NonEmptyReadonlyArray<HostValue>>> = {
 /** The kind of each field of each source a rule reads: which pool its values come from. */
 const kinds: Readonly<Record<string, Readonly<Record<string, Kind>>>> = {
 	Org: { id: "org", plan: "plan" },
-	Doc: { id: "doc", org: "org", owner: "sub", words: "int" },
+	Doc: { doc: "doc", org: "org", owner: "sub", words: "int" },
 	Share: { doc: "doc", user: "sub" },
 	Note: { no: "no", doc: "doc", author: "sub" },
 	Visit: { no: "no", seq: "no" },
@@ -827,13 +827,13 @@ const withSession = (held: boolean): Gen<ContextFacts> =>
 		return held ? { ...rest, Session: { sub: Arr.headNonEmpty(pools.sub) } } : rest
 	})
 
-/** Doc read at its id, bound to the variable doc0. */
-const docRead = occurrence({ kind: "ordinary", name: "Doc" }, { id: fieldVar("doc0") })
+/** Doc read at its document `doc`, bound to the variable doc0. */
+const docRead = occurrence({ kind: "ordinary", name: "Doc" }, { doc: fieldVar("doc0") })
 
 /**
  * The cases that reach each feature on every draw: a selected fact held (rows, an ordinary source), held beside another
  * (a comparison that filters), or absent (no rows); Tier read (the closed source); Session read (a context source);
- * Doc joined to its shares by its id (a join); Doc's ids without a share and a note of the document (a negated
+ * Doc joined to its shares by its document (a join); Doc's documents without a share and a note of it (a negated
  * conjunction), or without a share of the session's subject (a negation reading a context); the shares of the
  * session's subject, under a session holding it and one holding none; a negated occurrence of the read itself; a
  * comparison below a held fact's ordered field; and a union of two rules each selecting a fact the other does not.
@@ -1069,7 +1069,7 @@ export const fieldSets = (
 const docScan: Rule["matches"][number] = {
 	source: { kind: "ordinary", name: "Doc" },
 	fields: {
-		id: { kind: "var", name: "v_id" },
+		doc: { kind: "var", name: "v_doc" },
 		org: { kind: "var", name: "v_org" },
 		owner: { kind: "var", name: "v_owner" },
 		words: { kind: "var", name: "v_words" }
@@ -1108,8 +1108,8 @@ const armGen =
 /**
  * An installation whose one role reads Doc through a union of two arms told apart by words, 0 in the first and 1 in
  * the second, every other field of each arm's head its scan variable or a literal: one arm's own key may miss the other
- * arm, so only the whole heading's minimization keys the union, as (id, org, words) keys the union of every Doc by
- * id where words is 0 and one row per org where words is 1, though no one arm's key beside the separator is.
+ * arm, so only the whole heading's minimization keys the union, as (doc, org, words) keys the union of every Doc by
+ * doc where words is 0 and one row per org where words is 1, though no one arm's key beside the separator is.
  */
 const unionAcrossArmsGen: Gen<InstallSpec> = (source) =>
 	installSpec({
@@ -1161,7 +1161,7 @@ const keeperOf = (entries: InstallSpec["roles"][number]["entries"]): InstallSpec
 	})
 
 /**
- * An installation whose one role holds Doc whole: of its heading's field sets, its id is a key, and its words, which
+ * An installation whose one role holds Doc whole: of its heading's field sets, its doc is a key, and its words, which
  * any number of documents share, is none.
  */
 const wholeDoc: InstallSpec = keeperOf({ Doc: { kind: "whole", relation: "Doc" } })
@@ -1230,7 +1230,7 @@ const toldApart: InstallSpec = keeperOf({
 			{
 				matches: [
 					orgPlan,
-					{ source: { kind: "ordinary", name: "Doc" }, fields: { id: v("v_id") } }
+					{ source: { kind: "ordinary", name: "Doc" }, fields: { doc: v("v_id") } }
 				],
 				negations: [[{ source: { kind: "ordinary", name: "Doc" }, fields: { org: v("v_id") } }]],
 				comparisons: [],
@@ -1240,18 +1240,18 @@ const toldApart: InstallSpec = keeperOf({
 	}
 })
 
-/** A view arm of each document's id and organization, which its id keys. */
+/** A view arm of each document and its organization, which its document keys. */
 const docOrgArm: Rule = {
 	matches: [
-		{ source: { kind: "ordinary", name: "Doc" }, fields: { id: v("v_id"), org: v("w_org") } }
+		{ source: { kind: "ordinary", name: "Doc" }, fields: { doc: v("v_doc"), org: v("w_org") } }
 	],
 	negations: [],
 	comparisons: [],
-	head: { id: v("v_id"), org_via: v("w_org") }
+	head: { doc: v("v_doc"), org_via: v("w_org") }
 }
 
 /**
- * A view of one arm twice: under set semantics one arm, which its id keys, though no head field tells its arms apart;
+ * A view of one arm twice: under set semantics one arm, which its document keys, though no head field tells its arms apart;
  * grizzle, which commits to keys of separated arms, proves none (reds/union-identical-arms.txt).
  */
 const twinArms: InstallSpec = keeperOf({ View0: { kind: "query", rules: [docOrgArm, docOrgArm] } })

@@ -251,8 +251,8 @@ export type FolderFeature =
 	| "the stranger holds another relation"
 	| "a world object kept whose record alone changed"
 
-/** alpha's query view of Doc's org, its document matched by `id`, under a session or not. */
-const alphaOver = (id: Term, session: boolean): InstallSpec =>
+/** alpha's query view of Doc's org, its document matched by `doc`, under a session or not. */
+const alphaOver = (doc: Term, session: boolean): InstallSpec =>
 	installSpec({
 		base: docsInstall.base,
 		roles: [
@@ -266,7 +266,7 @@ const alphaOver = (id: Term, session: boolean): InstallSpec =>
 								matches: [
 									{
 										source: { kind: "ordinary", name: "Doc" },
-										fields: { org: { kind: "var", name: "v_org" }, id }
+										fields: { org: { kind: "var", name: "v_org" }, doc }
 									},
 									...(session
 										? [{ source: { kind: "context", name: "Session" }, fields: {} } as const]
@@ -319,7 +319,7 @@ export const strangerMoved: { readonly from: InstallSpec; readonly to: InstallSp
 	})
 }
 
-/** alpha's query view of the documents no note names: Doc by its id, beside a negation of Note matched by its doc. */
+/** alpha's query view of the documents no note names: Doc by its doc, beside a negation of Note matched by its doc. */
 const unnoted: InstallSpec = installSpec({
 	base: docsBase,
 	roles: [
@@ -333,19 +333,19 @@ const unnoted: InstallSpec = installSpec({
 							matches: [
 								{
 									source: { kind: "ordinary", name: "Doc" },
-									fields: { id: { kind: "var", name: "v_id" } }
+									fields: { doc: { kind: "var", name: "v_doc" } }
 								}
 							],
 							negations: [
 								[
 									{
 										source: { kind: "ordinary", name: "Note" },
-										fields: { doc: { kind: "var", name: "v_id" } }
+										fields: { doc: { kind: "var", name: "v_doc" } }
 									}
 								]
 							],
 							comparisons: [],
-							head: { id: { kind: "var", name: "v_id" } }
+							head: { doc: { kind: "var", name: "v_doc" } }
 						}
 					]
 				}

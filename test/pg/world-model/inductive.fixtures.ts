@@ -535,7 +535,7 @@ const constructedDoc = uuidToken(2)
 /** A lawful documents reality of one organization on the free plan and one document of it, and nothing else. */
 const constructedReality: HostState = new Map([
 	["Org", [{ id: constructedOrg, plan: 0 }]],
-	["Doc", [{ id: constructedDoc, org: constructedOrg, owner: "u_bg", words: 0 }]],
+	["Doc", [{ doc: constructedDoc, org: constructedOrg, owner: "u_bg", words: 0 }]],
 	["Share", []],
 	["Note", []],
 	["Visit", []]
@@ -568,7 +568,7 @@ const editorWriter = (claims: ClaimsStart, sent: ReadonlyArray<DirectStatement>)
 
 /**
  * An insert of a note of the editor's own (EdNote's author) into a document constructedReality does not hold, the pool's
- * third token: row security admits it, and Note's containment into Doc, deferred since Doc has fields beyond its id,
+ * third token: row security admits it, and Note's containment into Doc, deferred since Doc has fields beyond its doc,
  * refuses it at COMMIT alone.
  */
 const strayNote: DirectStatement = {
