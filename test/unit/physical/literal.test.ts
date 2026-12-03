@@ -22,20 +22,24 @@
  *   leading 0, an element added past the last and a cells literal's sentinel dropped, is refused by `grizzle check`'s
  *   reader naming the array's function, as the layout fault the oracle reads where it breaks the spelling, the order or
  *   the range, and otherwise as content its digest does not state; and over installed closed relations, product and
- *   dependent keys alike, every such edit of a relation's own arrays names the relation, the first cell it changes and
- *   that cell's key. An edited row count and a literal out of its printed form are refused too.
+ *   dependent keys alike, C alone or beside D of its declaration and rows (literal.fixtures.ts installedSchemaOf),
+ *   every such edit of a relation's own arrays names each constant that reads the array, the relation whose own it is,
+ *   none for an owner function's, with the first cell it changes there and that cell's key, in the order of their
+ *   relations' names: an array relations share, whose contents name it, is each one's. An edited row count and a
+ *   literal out of its printed form are refused too.
  *
  * Oracles: the test oracle's bit texts and hex (test/support/closed/bit-text.ts), and its spelling and reading of a
  * literal (test/support/closed/codes.ts, literal.fixtures.ts oracleRead), sharing no code with the engine's encoder;
  * the odometer and the dependent sum's enumeration for a changed cell's key.
  *
  * Features: each roster width, padded or whole; each closed relation's key and payload kind; each set expression; an
- * edit out of order or range and one of another constant; an edited row count and a literal out of its printed form.
+ * edit out of order or range and one of another constant; an array two relations read; an edited row count and a
+ * literal out of its printed form.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { maxStringLength } from "#compiler/core/canonical.ts"
 import type { ConstantDigest } from "#compiler/core/fingerprint.ts"
@@ -67,6 +71,7 @@ import { ownedInput, owning } from "#test/support/policy.ts"
 import {
 	codeConstantOf,
 	type CodeString,
+	canonicalReaders,
 	type Draft,
 	type DraftFeature,
 	draws,
@@ -77,12 +82,14 @@ import {
 	type InstalledDraw,
 	type InstalledFeature,
 	installedSchemaOf,
+	keyedNamesOf,
 	kindAt,
 	type LiteralFeature,
 	mostPoints,
 	odometer,
 	oracleRead,
 	pointsOf,
+	type Reader,
 	restated,
 	rosterName,
 	schemaOf,
@@ -292,8 +299,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 								: {
 										kind: "content",
 										function: printObjectName(fn),
-										relation: undefined,
-										differs: undefined
+										readers: [{ relation: undefined, differs: undefined }]
 									},
 							`${edit.what}: ${edit.text} for ${array.text}`
 						)
@@ -394,7 +400,7 @@ export const aClosedConstantsLiteralsDecodeToItsArraysAreTheOraclesSpellingOfThe
 		]
 	})
 
-/** An edit of an installed relation's arrays names the relation, the first cell it changes and its key, or the layout fault it makes, for every edit. Its budget is its suite's before it was a property (test/unit/physical/literal.test.ts at 4ca3036a): 60 runs and 120 steered cases. */
+/** An edit of an installed relation's arrays names the relation, every relation that reads the array where relations share it, the first cell it changes in each and its key, or the layout fault it makes, for every edit. Its budget is its suite's before it was a property (test/unit/physical/literal.test.ts at 4ca3036a): 60 runs and 120 steered cases. */
 export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItChangesAndItsKeyOrItsLayoutFault =
 	property.explore(draws, {
 		needs: {},
@@ -405,7 +411,8 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 			"a dependent key",
 			"an edit out of order or range",
 			"an edit of another constant",
-			"an owner function"
+			"an owner function",
+			"an array two relations read"
 		] satisfies ReadonlyArray<Reached<InstalledFeature>>,
 		check: (_, c: Case<InstalledFeature>) => (d: InstalledDraw) =>
 			Effect.sync(() => {
@@ -414,24 +421,27 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 					compileInstallation(owned, installOptions(owned))
 				)
 				const keysOf = (relation: string): ReadonlyArray<ReadonlyArray<string>> =>
-					relation === "C"
-						? pointsOf(d)
-						: Arr.map(odometer([2, 2]), ([v, k]) => [versionAt(defined(v)), kindAt(defined(k))])
+					relation === "Model"
+						? Arr.map(odometer([2, 2]), ([v, k]) => [versionAt(defined(v)), kindAt(defined(k))])
+						: pointsOf(d)
 				/** A constant the names read, and the relation it is its own of, none for an owner function. */
 				interface Named {
 					readonly functions: ConstantFunctions
 					readonly relation: string | undefined
 				}
 				/** Each constant the names read. */
-				const constants = Arr.flatMap(["Model", "C"] as const, (name): ReadonlyArray<Named> => {
-					const closed = installation.names.closed(name)
-					const owners =
-						closed.key.kind === "product" ? [] : [closed.key.bases, ...closed.key.counts]
-					return [
-						{ functions: closed.constant, relation: name },
-						...Arr.map(owners, (functions): Named => ({ functions, relation: undefined }))
-					]
-				})
+				const constants = Arr.flatMap(
+					["Model", ...keyedNamesOf(d)],
+					(name): ReadonlyArray<Named> => {
+						const closed = installation.names.closed(name)
+						const owners =
+							closed.key.kind === "product" ? [] : [closed.key.bases, ...closed.key.counts]
+						return [
+							{ functions: closed.constant, relation: name },
+							...Arr.map(owners, (functions): Named => ({ functions, relation: undefined }))
+						]
+					}
+				)
 				const packs = Arr.filter(
 					installation.statements,
 					(s): s is PackConstant => s.kind === "packConstant"
@@ -452,18 +462,22 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 						"the drafted literal holds"
 					)
 					const fn = printObjectName(p.function)
-					const owner = Option.getOrUndefined(
-						Arr.findFirst(
-							constants,
-							(k) =>
-								printObjectName(k.functions.cells) === fn ||
-								(k.functions.payloads.kind === "codes" &&
-									printObjectName(k.functions.payloads.function) === fn)
-						)
+					/** Each constant the names read the pack's function as, its cells' or its payloads'. */
+					const owners = Arr.filter(
+						constants,
+						(k) =>
+							printObjectName(k.functions.cells) === fn ||
+							(k.functions.payloads.kind === "codes" &&
+								printObjectName(k.functions.payloads.function) === fn)
 					)
-					const relation = owner?.relation
-					if (owner !== undefined && relation === undefined) {
+					if (Arr.some(owners, (k) => k.relation === undefined)) {
 						c.note("an owner function")
+					}
+					if (
+						Arr.dedupe(Arr.flatMap(owners, (k) => (k.relation === undefined ? [] : [k.relation])))
+							.length > 1
+					) {
+						c.note("an array two relations read")
 					}
 					const was = elementsOf(fn)
 					for (const edit of editsOf(p.text, p.layout)) {
@@ -479,17 +493,20 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 							continue
 						}
 						const place = firstPlaceApart(was, read.elements)
-						const cell =
-							p.layout.kind === "cells"
-								? firstCellApart(was, read.elements)
-								: owner === undefined || place === undefined
-									? undefined
-									: elementsOf(printObjectName(owner.functions.cells))[place]
-						assert.deepEqual(
-							fault,
-							{
-								kind: "content",
-								function: fn,
+						/**
+						 * What the edit changes of `owner`'s rows, none for the pack no constant the names read: the first
+						 * cell apart of a cells literal, or a payloads literal's first place apart read in the owner's cells,
+						 * and the cell's point where the owner is a relation's own.
+						 */
+						const readerOf = (owner: Named | undefined): Reader => {
+							const cell =
+								p.layout.kind === "cells"
+									? firstCellApart(was, read.elements)
+									: owner === undefined || place === undefined
+										? undefined
+										: elementsOf(printObjectName(owner.functions.cells))[place]
+							const relation = owner?.relation
+							return {
 								relation,
 								differs:
 									cell === undefined
@@ -501,6 +518,18 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 														? undefined
 														: defined(keysOf(relation)[Number(cell)], "the cell's point")
 											}
+							}
+						}
+						assert.deepEqual(
+							fault,
+							{
+								kind: "content",
+								function: fn,
+								readers: canonicalReaders(
+									Arr.isReadonlyArrayNonEmpty(owners)
+										? Arr.map(owners, readerOf)
+										: [readerOf(undefined)]
+								)
 							},
 							`${edit.what} of ${fn}`
 						)
@@ -513,13 +542,36 @@ export const anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItCha
 			kind: "second-implementation",
 			name: "the odometer and the dependent sum's enumeration of the key, and the oracle's reading of each literal"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/literal.test.ts#anEditOfAnInstalledRelationsArraysNamesTheRelationTheFirstCellItChangesAndItsKeyOrItsLayoutFault:-:1.1.0.2.3.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"C a function holding (v1, k1, p0), (v1, k1, p1) and (v1, k1, p2) at m0, m1 and m2, beside Model's three owners of 1, 2 and 3 positions, whose payloads are one function both read, so an edit of it changes Model's cell 0, (v0, k0), and C's cell 9, (v1, k1, p0); the fault named C's alone, the first relation the installation listed, where the oracle read Model's (seed 0x72d88864, case 92)",
+				since: "2026-12-03"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/literal.ts",
 				original: "\t\t\treturn x < y ? x : y",
 				replacement: "\t\t\treturn x < y ? y : x",
 				why: "Where two cells literals hold different indexes first, the later is named."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/literal.ts",
+				original:
+					"\tconst named = namedConstants(installation).filter((c) => readsFunction(c.functions, fn))\n",
+				replacement:
+					"\tconst named = namedConstants(installation)\n\t\t.filter((c) => readsFunction(c.functions, fn))\n\t\t.slice(0, 1)\n",
+				why: "An edit of an array two relations read names the first relation the installation lists, alone, where the oracle reads each one's (the kept case)."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/literal.ts",
+				original: "\t\t\t\t\t: compareStrings(a.relation, b.relation),",
+				replacement: "\t\t\t\t\t: compareStrings(b.relation, a.relation),",
+				why: "The readers of an array two relations read are named in the reverse order of their relations' names, not the canonical one (the kept case)."
 			}
 		]
 	})

@@ -546,9 +546,9 @@ generated field or a query, finds nothing, never another key's row. `Follow.row(
 **The migration file** states each constant as one hex literal, `X'…'`, four bits a digit, its cells' bits padded with
 0s to a whole digit, under a comment of its row count and content digest. `grizzle check` decodes each literal and
 holds it to that digest and to its function's name: a changed digit, a lowercase digit or a 1 in the padding is
-refused, naming the relation, the first cell where the literal departs from the declared rows, and that cell's key.
-Relations that share a constant share one literal. `Follow` over 1,217,966 rows drafts a 507,520-byte literal and
-installs it in 35 ms.
+refused, naming each relation that reads it, the first cell where the literal departs from that relation's declared
+rows, and that cell's key. Relations that share a constant share one literal, so an edit of it names every one.
+`Follow` over 1,217,966 rows drafts a 507,520-byte literal and installs it in 35 ms.
 
 ## Rules
 

@@ -26,7 +26,11 @@ import {
 	snapshotFileName,
 	textLines
 } from "#compiler/plan/migrate.ts"
-import type { Installation as EngineInstallation, PackFault } from "#compiler/plan/migration.ts"
+import type {
+	Installation as EngineInstallation,
+	PackFault,
+	PackReader
+} from "#compiler/plan/migration.ts"
 import type { DeploySnapshot } from "#compiler/plan/serve.ts"
 
 /**
@@ -104,8 +108,8 @@ export type CheckFinding = FindingOf & {
  *   login with no served file; and a served file of a login the configuration does not list;
  * - a literal pack edited: a closed relation's constant, stated as one hex literal, whose literal does not decode to
  *   the content its comment states and its function's name digests, decoded back to its cells and held to them, each
- *   named with the first cell and key where it parts from the rows the schema declares (physical/ddl/literal.ts
- *   literalPackFault).
+ *   named with every closed relation that reads it and the first cell and key where it parts from the rows the schema
+ *   declares that relation (physical/ddl/literal.ts literalPackFault).
  *
  * Whether a folder is applied, and whether an applied file was edited, only the database knows; `migrate` checks them.
  * check never reads the configuration's connection.
@@ -312,8 +316,8 @@ const checkTree = Effect.fn("checkTree")(function* (
 
 /**
  * Each literal pack held to its content (physical/ddl/literal.ts literalPackFault): against the installation the
- * schema drafts, which names the relation and the cell where an edited literal parts from the declared rows, or against
- * none, which holds the literal to the digest and the row count it states.
+ * schema drafts, which names each relation that reads an edited literal and the cell where it parts from that relation's
+ * declared rows, or against none, which holds the literal to the digest and the row count it states.
  */
 export const packFindings = (
 	schema: Installation,
@@ -361,7 +365,30 @@ const layoutFaultText = (
 	}
 }
 
-/** What a literal pack's fault is, in words: its form, its layout, or its content, with the cell and key it parts at. */
+/**
+ * A reader of an edited literal, in words (PackReader): the closed relation whose own constant reads it, the first cell
+ * where the literal parts from that constant's declared rows and that cell's key, each where it is known.
+ */
+const readerText = (reader: PackReader): string =>
+	Arr.join(
+		[
+			...(reader.relation === undefined ? [] : [`closed relation ${reader.relation}`]),
+			...(reader.differs === undefined
+				? []
+				: [
+						`first at cell ${reader.differs.cell}`,
+						...(reader.differs.key === undefined
+							? []
+							: [`key (${Arr.join(reader.differs.key, ", ")})`])
+					])
+		],
+		", "
+	)
+
+/**
+ * What a literal pack's fault is, in words: its form, its layout, or its content, with each constant that reads it and
+ * the cell and key it parts at there.
+ */
 const packFaultText = (fault: PackFault): string => {
 	switch (fault.kind) {
 		case "form":
@@ -371,12 +398,8 @@ const packFaultText = (fault: PackFault): string => {
 		case "rows":
 			return `the comment of ${fault.function} states ${fault.stated} rows where its literal holds ${fault.held}`
 		case "content": {
-			const relation = fault.relation === undefined ? "" : ` (closed relation ${fault.relation})`
-			const differs =
-				fault.differs === undefined
-					? ""
-					: `, first at cell ${fault.differs.cell}${fault.differs.key === undefined ? "" : `, key (${Arr.join(fault.differs.key, ", ")})`}`
-			return `the literal of ${fault.function}${relation} differs from its declared rows${differs}`
+			const readers = Arr.filter(Arr.map(fault.readers, readerText), Str.isNonEmpty)
+			return `the literal of ${fault.function} differs from its declared rows${Arr.isArrayNonEmpty(readers) ? `: ${Arr.join(readers, "; ")}` : ""}`
 		}
 	}
 }

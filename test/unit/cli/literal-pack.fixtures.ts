@@ -232,13 +232,17 @@ const faultOf = (
 	return {
 		kind: "content",
 		function: fn,
-		relation: "Grid",
-		differs:
-			cell === undefined
-				? undefined
-				: {
-						cell,
-						key: [rowAt(Math.floor(Number(cell) / 2)), colAt(Number(cell) % 2)]
-					}
+		readers: [
+			{
+				relation: "Grid",
+				differs:
+					cell === undefined
+						? undefined
+						: {
+								cell,
+								key: [rowAt(Math.floor(Number(cell) / 2)), colAt(Number(cell) % 2)]
+							}
+			}
+		]
 	}
 }

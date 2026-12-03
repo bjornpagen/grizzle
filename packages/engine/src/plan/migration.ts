@@ -120,7 +120,11 @@ export {
 } from "#compiler/core/certificate.ts"
 export { servedWorkloadExtension } from "#compiler/physical/access/extension.ts"
 export { completeInstallOptions } from "#compiler/physical/complete.ts"
-export { literalPackFault, type PackFault } from "#compiler/physical/ddl/literal.ts"
+export {
+	literalPackFault,
+	type PackFault,
+	type PackReader
+} from "#compiler/physical/ddl/literal.ts"
 export type { Installation } from "#compiler/physical/install/compile.ts"
 export { noAdvice } from "#compiler/sql/advice.ts"
 export {

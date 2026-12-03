@@ -5,7 +5,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { array, boolean, element, type Gen, int, subarray, weighted } from "@bjornpagen/testing/gen"
 import { bigint } from "@bjornpagen/testing/values"
 import { regex } from "arkregex"
-import { Array as Arr, Option, Predicate, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Order, Predicate, Record as Rec, String as Str } from "effect"
 import type { Constant, Entry, LiteralFault } from "#compiler/ir/cells.ts"
 import type { ExprDesc, LiteralDesc } from "#compiler/ir/desc.ts"
 import { closedId, natural, slot } from "#compiler/public/fields.ts"
@@ -14,6 +14,7 @@ import { admitClosedRelation, closedBuilder, relationDescOf } from "#compiler/sc
 import type { PackLayout } from "#compiler/sql/ast.ts"
 import type { Token } from "#compiler/sql/lexer.ts"
 import { lex } from "#compiler/sql/lexer.ts"
+import type { RelationName } from "#compiler/types/schema/relation.ts"
 import {
 	check,
 	contained,
@@ -137,6 +138,36 @@ export const firstPlaceApart = (
 			(i) => a[i] !== b[i]
 		)
 	)
+
+/**
+ * What an edit of an installed array changes of one constant that reads it, by the oracle's reading: the relation whose
+ * own the constant is, none for an owner function's or for an array no constant reads, and the first cell it changes
+ * with that cell's point, its handles, where the constant is a relation's.
+ */
+export interface Reader {
+	readonly relation: string | undefined
+	readonly differs:
+		| { readonly cell: bigint; readonly key: ReadonlyArray<string> | undefined }
+		| undefined
+}
+
+/** Two readers by relation, each relation's by its name and the one no relation names after them, then by cell. */
+const readerOrder: Order.Order<Reader> = Order.combine(
+	Order.mapInput(Order.Boolean, (r: Reader) => r.relation === undefined),
+	Order.combine(
+		Order.mapInput(Order.String, (r: Reader) => r.relation ?? ""),
+		Order.combine(
+			Order.mapInput(Order.Boolean, (r: Reader) => r.differs === undefined),
+			Order.mapInput(Order.BigInt, (r: Reader) => r.differs?.cell ?? 0n)
+		)
+	)
+)
+
+/** The readers an edit names, in the canonical order (`readerOrder`), each relation and cell once. */
+export const canonicalReaders = (
+	readers: NonEmptyReadonlyArray<Reader>
+): NonEmptyReadonlyArray<Reader> =>
+	Arr.dedupeWith(Arr.sort(readers, readerOrder), (a, b) => readerOrder(a, b) === 0)
 
 /** An edit of a literal: the edited text, and what the edit did, in words. */
 export interface Edit {
@@ -637,6 +668,7 @@ export type InstalledFeature =
 	| "an edit out of order or range"
 	| "an edit of another constant"
 	| "an owner function"
+	| "an array two relations read"
 
 /** The owners of the dependent key, version-major. */
 const owners = [
@@ -646,18 +678,30 @@ const owners = [
 	["v1", "k1"]
 ] as const
 
-/** A draw: the relation's shape, each owner's count where the key is dependent, and which points it holds. */
+/**
+ * A draw: the relation's shape, each owner's count where the key is dependent, which points it holds, and whether a
+ * second relation, D, declares C's fields, key and rows under its own name, so the two read one array each.
+ */
 export interface InstalledDraw {
 	readonly shape: Shape
 	readonly counts: ReadonlyArray<number>
 	readonly held: ReadonlyArray<boolean>
+	readonly twin: boolean
 }
 
 export const draws: Gen<InstalledDraw> = (s) => ({
 	shape: s.draw(element<Shape>(["a set", "a function", "a dependent key"])),
 	counts: Arr.map(owners, () => s.draw(int(0, 3))),
-	held: s.draw(array(boolean, { min: 36, max: 36 }))
+	held: s.draw(array(boolean, { min: 36, max: 36 })),
+	twin: s.draw(boolean)
 })
+
+/**
+ * The relations a draw declares over the shape's key (`installedSchemaOf`): C, and D beside it where the draw is a
+ * twin's.
+ */
+export const keyedNamesOf = (d: InstalledDraw): NonEmptyReadonlyArray<"C" | "D"> =>
+	d.twin ? ["C", "D"] : ["C"]
 
 export const versionAt = (code: number): "v0" | "v1" => defined((["v0", "v1"] as const)[code])
 
@@ -685,7 +729,10 @@ export const pointsOf = (d: InstalledDraw): ReadonlyArray<ReadonlyArray<string>>
 				positionAt(defined(p))
 			])
 
-/** The schema a draw declares, its relation C over the shape's key, holding the points the draw holds. */
+/**
+ * The schema a draw declares: Model, the owners' counts, and C over the shape's key, holding the points the draw holds,
+ * with D beside it, of C's fields, key and rows, where the draw is a twin's (`keyedNamesOf`).
+ */
 export const installedSchemaOf = (d: InstalledDraw) => {
 	const points = pointsOf(d)
 	const heldPoints = Arr.filter(points, (_, at) => d.held[at] === true)
@@ -699,79 +746,53 @@ export const installedSchemaOf = (d: InstalledDraw) => {
 		})
 	)
 	const position = slot(closedId(Position), fin(Model, "positions"))
-	switch (d.shape) {
-		case "a dependent key":
-			return schema(
-				"Changed",
-				[
-					Version,
-					Kind,
-					Position,
-					Mark,
-					Model,
-					closed.relation(
-						"C",
-						{ version: closedId(Version), parent: closedId(Kind), from: position, to: position },
-						["version", "parent", "from", "to"],
-						Arr.map(heldPoints, ([version, parent, from, to]) => ({
-							version: versionAt(Number(Str.slice(1)(defined(version)))),
-							parent: kindAt(Number(Str.slice(1)(defined(parent)))),
-							from: positionAt(Number(Str.slice(1)(defined(from)))),
-							to: positionAt(Number(Str.slice(1)(defined(to))))
-						}))
-					)
-				],
-				[]
-			)
-		case "a set":
-			return schema(
-				"Changed",
-				[
-					Version,
-					Kind,
-					Position,
-					Mark,
-					Model,
-					closed.relation(
-						"C",
-						{ version: closedId(Version), parent: closedId(Kind), at: closedId(Position) },
-						["version", "parent", "at"],
-						Arr.map(heldPoints, ([version, parent, at]) => ({
-							version: versionAt(Number(Str.slice(1)(defined(version)))),
-							parent: kindAt(Number(Str.slice(1)(defined(parent)))),
-							at: positionAt(Number(Str.slice(1)(defined(at))))
-						}))
-					)
-				],
-				[]
-			)
-		case "a function":
-			return schema(
-				"Changed",
-				[
-					Version,
-					Kind,
-					Position,
-					Mark,
-					Model,
-					closed.relation(
-						"C",
-						{
-							version: closedId(Version),
-							parent: closedId(Kind),
-							at: closedId(Position),
-							mark: closedId(Mark)
-						},
-						["version", "parent", "at"],
-						Arr.map(heldPoints, ([version, parent, at], n) => ({
-							version: versionAt(Number(Str.slice(1)(defined(version)))),
-							parent: kindAt(Number(Str.slice(1)(defined(parent)))),
-							at: positionAt(Number(Str.slice(1)(defined(at)))),
-							mark: markAt(n % 3)
-						}))
-					)
-				],
-				[]
-			)
+	/** The relation `name` over the shape's key, holding the points the draw holds. */
+	const keyedOf = <N extends string>(name: RelationName<N>) => {
+		switch (d.shape) {
+			case "a dependent key":
+				return closed.relation(
+					name,
+					{ version: closedId(Version), parent: closedId(Kind), from: position, to: position },
+					["version", "parent", "from", "to"],
+					Arr.map(heldPoints, ([version, parent, from, to]) => ({
+						version: versionAt(Number(Str.slice(1)(defined(version)))),
+						parent: kindAt(Number(Str.slice(1)(defined(parent)))),
+						from: positionAt(Number(Str.slice(1)(defined(from)))),
+						to: positionAt(Number(Str.slice(1)(defined(to))))
+					}))
+				)
+			case "a set":
+				return closed.relation(
+					name,
+					{ version: closedId(Version), parent: closedId(Kind), at: closedId(Position) },
+					["version", "parent", "at"],
+					Arr.map(heldPoints, ([version, parent, at]) => ({
+						version: versionAt(Number(Str.slice(1)(defined(version)))),
+						parent: kindAt(Number(Str.slice(1)(defined(parent)))),
+						at: positionAt(Number(Str.slice(1)(defined(at))))
+					}))
+				)
+			case "a function":
+				return closed.relation(
+					name,
+					{
+						version: closedId(Version),
+						parent: closedId(Kind),
+						at: closedId(Position),
+						mark: closedId(Mark)
+					},
+					["version", "parent", "at"],
+					Arr.map(heldPoints, ([version, parent, at], n) => ({
+						version: versionAt(Number(Str.slice(1)(defined(version)))),
+						parent: kindAt(Number(Str.slice(1)(defined(parent)))),
+						at: positionAt(Number(Str.slice(1)(defined(at)))),
+						mark: markAt(n % 3)
+					}))
+				)
+		}
 	}
+	const declared = [Version, Kind, Position, Mark, Model] as const
+	return d.twin
+		? schema("Changed", [...declared, keyedOf("C"), keyedOf("D")], [])
+		: schema("Changed", [...declared, keyedOf("C")], [])
 }
