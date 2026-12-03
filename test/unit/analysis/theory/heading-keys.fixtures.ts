@@ -17,6 +17,9 @@ import {
 	select,
 	unit
 } from "#compiler/public/schema.ts"
+import type { Carrier } from "#compiler/types/core/phantom.ts"
+import type { RuleReadDerived } from "#compiler/types/derived/derived.ts"
+import type { Showing } from "#compiler/types/schema/statements.ts"
 import { testArtifacts, testCompile } from "#test/support/compile.ts"
 
 /**
@@ -101,25 +104,57 @@ const baseOf = (holding: Holding) =>
 		holding === "stored" ? [sealed(unit("Book", { number: int4 }))] : []
 	)
 
-/** Start of the case's arms over `Base`, its heading (number, generation, at). */
-const startOf = (Base: ReturnType<typeof baseOf>, arms: Arms) => {
+/** Start's heading: the columns every arm delivers, an int4 each, or an aggregate's count as its generation. */
+interface StartHeading {
+	readonly number: Carrier<number>
+	readonly generation: Carrier<number | bigint>
+	readonly at: Carrier<number>
+}
+
+/** The case's key over Start: over its facts whose `at` is not 0 where the case selects, over every fact else. */
+const keyOver = <S extends RuleReadDerived & Showing<"Start", StartHeading>>(
+	Start: S,
+	c: HeadingCase
+) => {
+	const side = c.selected ? select(Start, (x) => x.not(x.eq(x.at, 0))) : Start
+	switch (c.terms) {
+		case "number, generation, at":
+			return key(on(side, "number", "generation", "at"))
+		case "at, number, generation":
+			return key(on(side, "at", "number", "generation"))
+		case "number, generation":
+			return key(on(side, "number", "generation"))
+		case "number":
+			return key(on(side, "number"))
+		case "generation":
+			return key(on(side, "generation"))
+	}
+}
+
+/** Start of the case's arms over its Base, its heading (number, generation, at), and the case's key over it. */
+const schemaOf = (c: HeadingCase) => {
+	const Base = baseOf(c.holding)
 	const ownAt = query(Base).rule((r) => {
 		const { number, generation, at } = v(Own, "own")
 		return r.match(Own, { number, generation, at }).find({ number, generation, at })
 	})
-	switch (arms) {
-		case "one arm":
-			return derived("Start", ownAt)
-		case "two arms naming at":
-			return derived(
+	switch (c.arms) {
+		case "one arm": {
+			const Start = derived("Start", ownAt)
+			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
+		}
+		case "two arms naming at": {
+			const Start = derived(
 				"Start",
 				ownAt.rule((r) => {
 					const { number, generation, at } = v(Carried, "carried")
 					return r.match(Carried, { number, generation, at }).find({ number, generation, at })
 				})
 			)
-		case "two arms renaming to at":
-			return derived(
+			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
+		}
+		case "two arms renaming to at": {
+			const Start = derived(
 				"Start",
 				query(Base)
 					.rule((r) => {
@@ -135,8 +170,10 @@ const startOf = (Base: ReturnType<typeof baseOf>, arms: Arms) => {
 							.find({ number, generation, at: start })
 					})
 			)
-		case "an aggregate":
-			return derived(
+			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
+		}
+		case "an aggregate": {
+			const Start = derived(
 				"Start",
 				query(Base).rule((r) => {
 					const { id, number, at } = v(Own, "own")
@@ -145,29 +182,9 @@ const startOf = (Base: ReturnType<typeof baseOf>, arms: Arms) => {
 						.find({ number, generation: r.count(), at: r.max(at) })
 				})
 			)
-	}
-}
-
-/** Start of the case's arms, held as the case holds it, and the case's key over it. */
-const schemaOf = (c: HeadingCase) => {
-	const Base = baseOf(c.holding)
-	const Start = startOf(Base, c.arms)
-	const side = c.selected ? select(Start, (x) => x.not(x.eq(x.at, 0))) : Start
-	const stated = (() => {
-		switch (c.terms) {
-			case "number, generation, at":
-				return key(on(side, "number", "generation", "at"))
-			case "at, number, generation":
-				return key(on(side, "at", "number", "generation"))
-			case "number, generation":
-				return key(on(side, "number", "generation"))
-			case "number":
-				return key(on(side, "number"))
-			case "generation":
-				return key(on(side, "generation"))
+			return schema.extend([Base], "HeadingKeys", [Start], [keyOver(Start, c)])
 		}
-	})()
-	return schema.extend([Base], "HeadingKeys", [Start], [stated])
+	}
 }
 
 /**

@@ -91,7 +91,8 @@ export const theNodesOverAShareAreMetOnceForItsEveryCopyAffineInItsCopies = prop
 			Effect.gen(function* () {
 				const meets = new Map<number, number>()
 				for (const n of [copies, 2 * copies, 3 * copies]) {
-					meets.set(n, yield* meetsOf(n))
+					const met = yield* meetsOf(n)
+					meets.set(n, met)
 				}
 				affine(
 					(n) => meets.get(n) ?? Number.NaN,
