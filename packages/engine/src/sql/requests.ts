@@ -9,7 +9,13 @@ import type { ColumnIdent } from "#compiler/core/ids.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import type { IndexOpclass } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
-import type { BinaryOperator, BuiltinFunctionName, Expr } from "#compiler/sql/ast.ts"
+import {
+	type BinaryOperator,
+	type BuiltinFunctionName,
+	builtinFunctions,
+	type Expr
+} from "#compiler/sql/ast.ts"
+import { inertVisitor, visitExpr } from "#compiler/sql/transform.ts"
 
 /**
  * The accesses workload programs ask an index for; each decides how a request's keys must lead a serving index
@@ -36,6 +42,8 @@ import type { BinaryOperator, BuiltinFunctionName, Expr } from "#compiler/sql/as
  * - row equality: An equality of every key at once, as one row, `ROW(<keys>)::<its type> = ROW(<values>)::<its type>`,
  *   its keys in the index's key order, the relation's heading's: a stored table's lookup by several bytes columns of no
  *   byte bound, which no B-tree entry holds, read through a hash index over their row's composite type.
+ * - predicate scan: A read of every row its predicate admits (AccessIndexRequest `predicate`) and no other condition the
+ *   index holds: a full scan of a partial B-tree over its relation's first key, whose entries are those rows alone.
  */
 const accessUses = [
 	"key lookup",
@@ -51,7 +59,8 @@ const accessUses = [
 	"text search",
 	"network containment",
 	"write target",
-	"row equality"
+	"row equality",
+	"predicate scan"
 ] as const
 export type AccessUse = (typeof accessUses)[number]
 
@@ -73,7 +82,115 @@ export interface AccessIndexRequest {
 	readonly fixed: number
 	readonly role: "access"
 	readonly use: AccessUse
+	/**
+	 * The conjunction of the read's conditions of its row alone that PostgreSQL holds as the read states them and that
+	 * its access binds none of (`rowCondition`, sql/bind.ts derivedEquality and predicateOf): the predicate of the
+	 * partial index that serves it, which holds the rows they admit alone, so the read's scan reaches no row its
+	 * conditions reject. PostgreSQL proves the index's predicate implied by the scan's own conditions, which state each
+	 * conjunct of it as its text states it (predtest.c predicate_implied_by), and reads them through the index as no
+	 * condition of the scan. Absent where the read states none, or binds a key whole, whose own index finds its one row:
+	 * every row is in the index, a key's and a law's among them.
+	 */
+	readonly predicate?: RowExpression
 }
+
+/**
+ * A function of a stored table's row alone (`rowFunction`), as an index states it: `expr`, reading the table's installed
+ * columns unqualified, as CREATE INDEX states them; `text`, the expression as printed read in no schema of the
+ * installation's (sql/type-schemas.ts digestedHooks), its identity, the same in every installation; and `reads`, the
+ * columns it reads, in their first occurrence's order, whose objects its index stands after.
+ */
+export interface RowExpression {
+	readonly expr: Expr
+	readonly text: string
+	readonly reads: readonly [IndexColumn, ...Array<IndexColumn>]
+}
+
+/**
+ * The node kinds a function of a row holds besides its table's columns and its calls (`rowFunction`): each a value of
+ * its operands alone, by an IMMUTABLE operator or cast of the types grizzle installs, so the expression is a function
+ * of a row's columns that an expression index may hold and a partial index's predicate state (CREATE INDEX refuses a
+ * function not IMMUTABLE in either).
+ */
+const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
+	"literal",
+	"cast",
+	"collate",
+	"binary",
+	"negate",
+	"and",
+	"or",
+	"not",
+	"isTrue",
+	"between",
+	"inList",
+	"case",
+	"greatest",
+	"least",
+	"coalesce",
+	"nullif",
+	"lowerAscii",
+	"complement",
+	"row",
+	"subscript"
+])
+
+/** Every node of `e`, `e` first. */
+const nodesOf = (e: Expr): ReadonlyArray<Expr> => {
+	const visited: Array<Expr> = []
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
+			visited.push(x)
+		}
+	})
+	return visited
+}
+
+/**
+ * Whether `e` is a function of the columns of `alias` alone, read in no other way: every column it reads `alias`'s,
+ * every call a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call), every other
+ * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column. The
+ * one judgement of a function of a row, a computed key's (sql/bind.ts computedSideOf) and a partial index's predicate's
+ * (`rowCondition`).
+ */
+export const rowFunction = (e: Expr, alias: string): boolean => {
+	const visited = nodesOf(e)
+	return (
+		visited.some((x) => x.kind === "column") &&
+		visited.every((x) =>
+			x.kind === "column"
+				? x.table === alias
+				: x.kind === "call"
+					? !x.star &&
+						x.over === undefined &&
+						(x.fn.kind === "qualified"
+							? x.fn.volatility === "IMMUTABLE"
+							: builtinFunctions[x.fn.name].reach === "row" &&
+								builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
+					: rowValued.has(x.kind)
+		)
+	)
+}
+
+/**
+ * Whether `e` is a condition of the row of `alias` alone that PostgreSQL keeps among a scan's conditions as `e` states
+ * it, so the predicate of a partial index states it (AccessIndexRequest `predicate`): a function of the row alone
+ * (`rowFunction`) comparing by no equality, no `=`, `<>` or membership anywhere in it. PostgreSQL proves an index's
+ * predicate by each condition of the scan as it holds it (indxpath.c check_index_predicates, predtest.c
+ * predicate_implied_by), and holds no equality at a scan's top as stated: it holds each equality class's derived
+ * equalities instead, every member's with the class's constant or parameter where it has one, its members' in their
+ * order where not, and X = X as X IS NOT NULL (equivclass.c process_equivalence, generate_base_implied_equalities);
+ * and a NOT of `<>`, an IN list's items and an OR's common arm reach the top as equalities (clauses.c negate_clause,
+ * parse_expr.c transformAExprIn, prepqual.c find_duplicate_ors). An equality the read states is its access's to bind,
+ * or its filter, as a computed key's is (`holdsEquality`), but for an equality of two of the row's columns whose class
+ * holds no value and no third member, which PostgreSQL derives again as stated (sql/bind.ts derivedEquality).
+ */
+export const rowCondition = (e: Expr, alias: string): boolean =>
+	rowFunction(e, alias) &&
+	!nodesOf(e).some(
+		(x) => (x.kind === "binary" && (x.op === "=" || x.op === "<>")) || x.kind === "inList"
+	)
 
 /**
  * A column an index or statistics object of a relation names, by its arm: a field by its name, or a law column a law
@@ -107,11 +224,9 @@ export type KeyTerm =
 /**
  * A computed key: a function of a stored table's columns alone, IMMUTABLE, which a read equates with a value its level
  * drives or fixes (sql/bind.ts withComputedKeys), so the index that serves the read holds the function's value, an
- * expression index over `expr`, which reads the table's installed columns unqualified, as CREATE INDEX states them.
- * `text` is the expression as printed read in no schema of the installation's (sql/type-schemas.ts digestedHooks), the
- * key's identity (`keyTermText`), which names its index (core/identity.ts accessIndex), so one key names one index in
- * every installation, a cast to its own schema's domain as well; and `reads` the columns it reads, in their first
- * occurrence's order, whose objects the index stands after. Its datum is the type its expression states
+ * expression index over `expr` (RowExpression). Its `text` is the key's identity (`keyTermText`), which names its index
+ * (core/identity.ts accessIndex), so one key names one index in every installation, a cast to its own schema's domain as
+ * well. Its datum is the type its expression states
  * (`computedKeyType`), a cast to a domain of its table's by the domain's base: where that type is fixed-width, a B-tree
  * entry holds it and a B-tree of the expression, or over it beside other keys, serves its read; where no bound sizes it,
  * no B-tree entry is proved to hold it, so a lookup binding it alone reads a hash index on it, and one beside other
@@ -120,11 +235,8 @@ export type KeyTerm =
  * (`holdsEquality`), of a type no hash class serves that no bound sizes, a set's bit string, money's arithmetic or a
  * search document (`unhashedValue`), so every one coverage reads alone has a hash index PostgreSQL creates.
  */
-export interface ComputedKey {
+export interface ComputedKey extends RowExpression {
 	readonly kind: "computed"
-	readonly expr: Expr
-	readonly text: string
-	readonly reads: readonly [IndexColumn, ...Array<IndexColumn>]
 }
 
 /** The fixed-width builtin types a computed key's value is of where its expression states one (`computedKeyType`), by

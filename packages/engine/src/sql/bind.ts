@@ -77,7 +77,6 @@ import {
 	type FromSource,
 	type Insert,
 	isSetQuery,
-	builtinFunctions,
 	isVolatileCall,
 	type ProbedKey,
 	probedColumns,
@@ -173,6 +172,9 @@ import {
 	type IndexColumn,
 	type KeyTyping,
 	keyTermText,
+	type RowExpression,
+	rowCondition,
+	rowFunction,
 	unhashedValue
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
@@ -740,68 +742,12 @@ const columnOf = (e: Expr): { readonly table: string; readonly column: string } 
 }
 
 /**
- * The node kinds a computed key's expression holds besides its table's columns and its calls (`rowFunction`): each a
- * value of its operands alone, by an IMMUTABLE operator or cast of the types grizzle installs, so the expression is a
- * function of a row's columns that an expression index may hold (CREATE INDEX refuses a function not IMMUTABLE).
- */
-const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
-	"literal",
-	"cast",
-	"collate",
-	"binary",
-	"negate",
-	"and",
-	"or",
-	"not",
-	"isTrue",
-	"between",
-	"inList",
-	"case",
-	"greatest",
-	"least",
-	"coalesce",
-	"nullif",
-	"lowerAscii",
-	"complement",
-	"row",
-	"subscript"
-])
-
-/**
- * Whether `e` is a function of the columns of `alias` alone, read in no other way: every column it reads `alias`'s,
- * every call a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call), every other
- * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column.
- */
-const rowFunction = (e: Expr, alias: string): boolean => {
-	const visited: Array<Expr> = []
-	visitExpr(e, {
-		...inertVisitor,
-		expr: (x) => {
-			visited.push(x)
-		}
-	})
-	const row = visited.every((x) =>
-		x.kind === "column"
-			? x.table === alias
-			: x.kind === "call"
-				? !x.star &&
-					x.over === undefined &&
-					(x.fn.kind === "qualified"
-						? x.fn.volatility === "IMMUTABLE"
-						: builtinFunctions[x.fn.name].reach === "row" &&
-							builtinFunctions[x.fn.name].volatility === "IMMUTABLE")
-				: rowValued.has(x.kind)
-	)
-	return row && qualifiersOf(e).has(alias)
-}
-
-/**
  * A computed key a side of an equality is (requests.ts ComputedKey), before its columns are read as the table's: the
  * side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed, the name its
  * bindings bind it by (`computedName`), and the columns it reads by their installed names, in their first occurrence's
  * order. None for a column, through a collation (`columnOf`), which binds as itself, a row, whose items an index holds
  * as columns, one by one (a row equality decomposed, a row's membership the missed index it is), a suffix key, which a
- * range ranges (`rangedKeyOf`), and any side no function of `alias`'s columns alone (`rowFunction`).
+ * range ranges (`rangedKeyOf`), and any side no function of `alias`'s columns alone (requests.ts rowFunction).
  */
 interface ComputedSide {
 	readonly expr: Expr
@@ -925,6 +871,158 @@ const withComputedKeys = (
 		kept.has(key) ? [[name, { kind: "scalar", column: key, holds: "many" }] as const] : []
 	)
 	return added.length === 0 ? table : { ...table, columns: new Map([...table.columns, ...added]) }
+}
+
+/** The column of `table` a partial index's predicate reads by `name`: a field or a law column it holds, never a computed
+ * key's, which no column of the table stores (`withComputedKeys`). */
+const predicateColumn = (table: BindTable, name: string): IndexColumn | undefined => {
+	const read = table.columns.get(name)?.column
+	return read === undefined || read.kind === "computed" ? undefined : read
+}
+
+/**
+ * Every equality `e` may hold at its top once PostgreSQL has normalized it, each an `=`: each `=` and `<>` it holds
+ * anywhere and each item of an IN list, its probe's comparison with the item (parse_expr.c transformAExprIn), as the
+ * `=` a NOT of a `<>` and an OR's common arm reach the top as (clauses.c negate_clause, prepqual.c find_duplicate_ors),
+ * a comparison of two rows as its items' (`decomposed`). The classes made of a read's conditions' (`levelClasses`) so
+ * hold every member and value PostgreSQL's may (`derivedEquality`).
+ */
+const walkedEqualities = (e: Expr): ReadonlyArray<Expr> => {
+	const found: Array<Expr> = []
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
+			const stated: ReadonlyArray<Expr> =
+				x.kind === "inList"
+					? x.list.map((item) => ({
+							kind: "binary",
+							op: "=",
+							left: x.expr,
+							right: item,
+							schema: undefined
+						}))
+					: x.kind === "binary" && (x.op === "=" || x.op === "<>")
+						? [{ ...x, op: "=" }]
+						: []
+			for (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {
+				found.push(c)
+			}
+		}
+	})
+	return found
+}
+
+/**
+ * Each expression's equalities (`walkedEqualities`), found once and kept by the expression, as its facts are
+ * (`factsOf`): every read of a level makes its classes of the level's conditions (`levelClasses`), and equalities found
+ * again at each read would be new expressions, each walked again for its facts there, a level's walks growing with its
+ * reads times its conditions (bind-work.test.ts).
+ */
+const equalitiesFound = new WeakMap<Expr, ReadonlyArray<Expr>>()
+
+/** `e`'s equalities (`walkedEqualities`), found at its first question (`equalitiesFound`). */
+const equalitiesIn = (e: Expr): ReadonlyArray<Expr> =>
+	equalitiesFound.getOrInsertComputed(e, walkedEqualities)
+
+/**
+ * Whether `c` is an equality of two columns of the row of `alias` that PostgreSQL derives again as `c` states it, so the
+ * predicate of a partial index states it (requests.ts AccessIndexRequest `predicate`): an `=` of two columns, a function
+ * of the row alone (requests.ts rowFunction), whose class among the read's own conditions, `classes` (`levelClasses` of
+ * the equalities they may hold, `equalitiesIn`, over the row alone, so a side reading anything else is a value), holds
+ * no value and no third member. PostgreSQL holds such a class's one equality of the row as its two members' (equivclass.c
+ * generate_base_implied_equalities_no_const), `c` itself or its commuted form, either of which proves a predicate that
+ * states `c` (predtest.c operator_predicate_proof); a class of a value it holds as each member's equality with the value
+ * instead, which states no `c`, and one of a third member as a chain of its members in the order it meets them, which
+ * states `c` only where that order sets its two columns side by side (`b = f AND a = b` is `b = f AND f = a`), so is
+ * read as stating none (requests.ts rowCondition).
+ */
+const derivedEquality = (c: Expr, alias: string, classes: LevelClasses): boolean => {
+	if (
+		c.kind !== "binary" ||
+		c.op !== "=" ||
+		c.left.kind !== "column" ||
+		c.right.kind !== "column" ||
+		!rowFunction(c, alias)
+	) {
+		return false
+	}
+	const root = classes.root(`${alias}.${c.left.column}`)
+	return (
+		!classes.fixed.has(root) &&
+		[...classes.reads.keys()].filter((m) => classes.root(m) === root).length === 2
+	)
+}
+
+/**
+ * The conjuncts of `conjuncts`, a read's own conditions its access binds none of, that the partial index serving the
+ * read states as its predicate (requests.ts AccessIndexRequest `predicate`): each a condition of the row of `table`,
+ * written `alias`, alone that PostgreSQL holds as stated (requests.ts rowCondition), or an equality of two of its
+ * columns PostgreSQL derives again as stated in `classes`, the classes of the read's own conditions (`derivedEquality`),
+ * reading columns the table holds (`predicateColumn`). A conjunct whose facts (`exprFacts`, read once a conjunct) say it
+ * reads anything but `alias`, or nothing, is neither, and is walked no further here: each read of a level weighs every
+ * conjunct of the level, so only a conjunct of its own row is walked again at it (bind-work.test.ts).
+ */
+const rowConjuncts = (
+	table: BindTable,
+	alias: string,
+	conjuncts: ReadonlyArray<Expr>,
+	classes: LevelClasses
+): ReadonlyArray<Expr> =>
+	conjuncts.filter(
+		(c) =>
+			qualifiersOf(c).size === 1 &&
+			qualifiersOf(c).has(alias) &&
+			(rowCondition(c, alias) || derivedEquality(c, alias, classes)) &&
+			exprFacts(c).columns.every((r) => predicateColumn(table, r.column) !== undefined)
+	)
+
+/**
+ * The predicate of the partial index a read of `table`, written `alias`, reaches its rows through (requests.ts
+ * AccessIndexRequest `predicate`): the conjunction of `held`, its row's conjuncts (`rowConjuncts`), each read
+ * unqualified, as CREATE INDEX states it, once, in the order of their texts, so the read asks one predicate whatever
+ * order it states them in; its text read in no schema of the catalog's `installed`, as a computed key's is
+ * (`withComputedKeys`). None where it holds none, read with no Transform made for it. The conjuncts stay the scan's own
+ * conditions, each as the read states it, which PostgreSQL proves the predicate by.
+ */
+const predicateOf = (
+	table: BindTable,
+	alias: string,
+	held: ReadonlyArray<Expr>,
+	catalog: Pick<ReadCatalog, "installed">
+): RowExpression | undefined => {
+	if (held.length === 0) {
+		return undefined
+	}
+	const digested = new Transform(digestedHooks(catalog.installed))
+	const unqualified = new Transform({
+		...identityHooks,
+		expr: (x) => (x.kind === "column" && x.table === alias ? { ...x, table: undefined } : x)
+	})
+	const stated = [
+		...new Map(
+			held
+				.map((c) => {
+					const expr = unqualified.expr(c)
+					return [printExpr(digested.expr(expr)), { expr, read: c }] as const
+				})
+				.toSorted(([a], [b]) => compareStrings(a, b))
+		).values()
+	]
+	const [r0, ...rs] = [
+		...new Map(
+			stated.flatMap((s) =>
+				exprFacts(s.read).columns.flatMap((r) => {
+					const column = predicateColumn(table, r.column)
+					return column === undefined ? [] : [[keyTermText(column), column] as const]
+				})
+			)
+		).values()
+	]
+	if (!isNonEmpty(stated) || r0 === undefined) {
+		return undefined
+	}
+	const expr = and(mapNonEmpty(stated, (s) => s.expr))
+	return { expr, text: printExpr(digested.expr(expr)), reads: [r0, ...rs] }
 }
 
 /**
@@ -2058,6 +2156,26 @@ const accessRequest = (
 			return keyedRequest(table, "gist", ascending([access.column]), 0, "network containment")
 		case "search":
 			return keyedRequest(table, "gin", ascending([access.column]), 0, "text search")
+	}
+}
+
+/** The conjuncts a read's `access` binds (Classified), its index's conditions; none for a whole or a nearest read. */
+const accessConjuncts = (access: Classified): ReadonlyArray<Expr> => {
+	switch (access.kind) {
+		case "whole":
+		case "nearest":
+			return []
+		case "seek":
+		case "row":
+		case "ordered":
+			return access.eq.map((b) => b.conjunct)
+		case "range":
+			return [...access.eq.map((b) => b.conjunct), ...access.conjuncts]
+		case "allen":
+			return [...access.eq.map((b) => b.conjunct), access.conjunct]
+		case "network":
+		case "search":
+			return [access.conjunct]
 	}
 }
 
@@ -4176,6 +4294,16 @@ class Binder {
 	}
 
 	/**
+	 * Whether the binding's requests are planned an index each (`#serves`): a keyed binding's, but where the statement
+	 * reads what it reads whole, once (`#whole`). Its reads alone ask a partial index of their row's conjuncts
+	 * (requests.ts AccessIndexRequest `predicate`); a whole binding's are served by the indexes that stand, every row in
+	 * each.
+	 */
+	#planning(): boolean {
+		return this.#reads.kind !== "whole" && !this.#whole
+	}
+
+	/**
 	 * A keyed binding's whole read of the stored table `table`, written `alias`, in a write's target or an item of a
 	 * level: an internal compiler error, kept to the binding's end (`#missed`, `settle`), where one of `conjuncts` equates its columns with a value its level drives
 	 * (`driving`, of the value's qualifiers) that no binding states (`undecomposedEquality`), since that read asks no
@@ -5175,6 +5303,14 @@ class Binder {
 		 */
 		const restricted: ReadonlyArray<Expr> = this.#restrictions.get(source) ?? []
 		const pools: ReadonlyArray<Array<Expr>> = [...stated, [...restricted]]
+		/**
+		 * The classes of the equalities the read's own conditions may hold (`equalitiesIn`) over its row alone
+		 * (`levelClasses`), of its conditions as they stand before its access takes any, which judge the equalities of
+		 * its columns PostgreSQL derives again as stated (`derivedEquality`); made only where the read asks a predicate.
+		 */
+		const conditions = pools.flat()
+		const classes = (): LevelClasses =>
+			levelClasses(conditions.flatMap(equalitiesIn), new Set([written]))
 		/** The stored table, with a column for each computed key its conjuncts equate (`withComputedKeys`). */
 		const table =
 			stored === undefined
@@ -5398,6 +5534,36 @@ class Binder {
 			take(conjunct)
 			return this.expr(conjunct, self)
 		}
+		/**
+		 * The predicate of the partial index the read asks (requests.ts AccessIndexRequest `predicate`), in a binding that
+		 * plans an index of each read (`#planning`): its own conditions that its access binds none of and that are
+		 * conditions of its row alone PostgreSQL holds as stated (`rowConjuncts`), each its level's conjunct still, which
+		 * PostgreSQL reads the read's scan by; none where its access binds a key whole, whose own index finds its one row
+		 * at each value.
+		 */
+		const binds = accessConjuncts(access)
+		const predicate =
+			table === undefined ||
+			!this.#planning() ||
+			holdsKey(
+				table,
+				new Set(bindings.filter((b) => binds.includes(b.conjunct)).map((b) => b.column))
+			)
+				? undefined
+				: predicateOf(
+						table,
+						written,
+						rowConjuncts(
+							table,
+							written,
+							stated.flat().filter((c) => !binds.includes(c)),
+							classes()
+						),
+						this.#catalog
+					)
+		/** The read's request, of the partial index of its predicate where it has one. */
+		const asked = (request: AccessIndexRequest): AccessIndexRequest =>
+			predicate === undefined ? request : { ...request, predicate }
 		const sought = (fixing: ReadonlyArray<Binding>): ReadonlyArray<SeekBinding> =>
 			fixing.map((b) => ({ column: b.column, condition: moved(b.conjunct) }))
 		const read = (levelAccess: LevelAccess): FromSource => ({
@@ -5412,7 +5578,7 @@ class Binder {
 			bound: ReadonlyArray<string>
 		): { readonly source: FromSource; readonly scan: PlanItem<AccessIndexRequest>["scan"] } => ({
 			source: read(levelAccess),
-			scan: { kind: "index", index: request, bound, needs }
+			scan: { kind: "index", index: asked(request), bound, needs }
 		})
 		const bound = ((): {
 			readonly source: FromSource
@@ -5425,9 +5591,21 @@ class Binder {
 				}
 			}
 			switch (access.kind) {
-				case "whole":
+				case "whole": {
 					this.#keyedWhole(table, pools.flat(), written, (q) => earlier(q) || enclosingIn(here)(q))
-					return { source: read({ kind: "whole" }), scan: { kind: "seq" } }
+					/**
+					 * A whole read of a predicate reads every row it admits and no other, through the partial B-tree of its
+					 * table's first key (AccessUse `predicate scan`); a table of no key, the judge's log, has none.
+					 */
+					const key = table.keys.find(isNonEmpty)
+					return predicate === undefined || key === undefined
+						? { source: read({ kind: "whole" }), scan: { kind: "seq" } }
+						: indexed(
+								{ kind: "whole" },
+								keyedRequest(table, "btree", ascending(key), 0, "predicate scan"),
+								[]
+							)
+				}
 				case "seek": {
 					const [b0, ...bs] = sought(access.eq)
 					if (b0 === undefined) {
@@ -5519,7 +5697,7 @@ class Binder {
 						}),
 						scan: {
 							kind: "bitmap",
-							index: accessRequest(table, access),
+							index: asked(accessRequest(table, access)),
 							bound: [access.column],
 							needs
 						}
@@ -5719,6 +5897,32 @@ class Binder {
 			table,
 			new Set(columns.flatMap((c) => (c.key.kind === "column" ? [c.key.column] : [])))
 		)
+		/**
+		 * The probe's own conditions of its row alone that PostgreSQL holds as stated (`rowConjuncts`), in a binding that
+		 * plans an index of each read (`#planning`): a LEFT JOIN's of its ON, moved in whole, an inner join's of its level's
+		 * conjuncts, each moved into its filter, so its scan reads it, below the probe's fence, judged in the classes of
+		 * the equalities those and its bindings may hold over its row alone (`equalitiesIn`, `levelClasses`). Their
+		 * conjunction is the predicate of the partial index it asks (requests.ts AccessIndexRequest `predicate`), which
+		 * PostgreSQL proves by them; none for a key probe, whose own index finds its one row.
+		 */
+		const own = entry.join === "left" ? moved : where
+		const held =
+			keyed || !this.#planning()
+				? []
+				: rowConjuncts(
+						table,
+						written,
+						own,
+						levelClasses(
+							[...bindings.map((b) => b.conjunct), ...own].flatMap(equalitiesIn),
+							new Set([written])
+						)
+					)
+		for (const c of held.filter((h) => !moved.includes(h))) {
+			take(c)
+			filter.push(this.expr(c, inside))
+		}
+		const predicate = predicateOf(table, written, held, this.#catalog)
 		const bound = [...new Set(bindings.map((b) => b.column))].toSorted()
 		const delivered =
 			needs.length > 0
@@ -5732,6 +5936,12 @@ class Binder {
 		if (d0 === undefined || c0 === undefined || k0 === undefined) {
 			return defect("a probe of a column at least, bound by one")
 		}
+		const request = requestOf(
+			table,
+			[k0, ...ks],
+			[],
+			bindings.some((b) => b.op === "in") ? "membership lookup" : keyed ? "key lookup" : "join key"
+		)
 		this.#levels.push({
 			kind: "joins",
 			name: { kind: "named", name: alias },
@@ -5741,16 +5951,7 @@ class Binder {
 					alias: itemAlias(stored, inner),
 					scan: {
 						kind: "index",
-						index: requestOf(
-							table,
-							[k0, ...ks],
-							[],
-							bindings.some((b) => b.op === "in")
-								? "membership lookup"
-								: keyed
-									? "key lookup"
-									: "join key"
-						),
+						index: predicate === undefined ? request : { ...request, predicate },
 						bound,
 						needs: tableColumns(stored, delivered)
 					}

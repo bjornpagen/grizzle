@@ -180,12 +180,14 @@ export interface Installation extends InstallPlan {
 	/**
 	 * Each served program's access paths, by its login and its name, every read its bound statements make
 	 * (physical/access/paths.ts pathOf), which the installation asked an index for: what the snapshot records of a
-	 * program (program/workload/compile.ts servedAccess), and `grizzle check` compares.
+	 * program (program/workload/compile.ts servedAccess), and `grizzle check` compares; and the requests they are the paths
+	 * of, in their order, which the snapshot records as asked, each as the installation planned it.
 	 */
 	readonly programAccess: ReadonlyArray<{
 		readonly login: string
 		readonly program: string
 		readonly paths: ReadonlyArray<AccessPath>
+		readonly requests: ReadonlyArray<AccessIndexRequest>
 	}>
 	/**
 	 * The re-check a data step runs after its statements (physical/ddl/recheck.ts), none where no rule and no stored
@@ -513,15 +515,18 @@ export const installationOfPlan = (
 				})
 			)
 		})
-		/** Each served program's paths, every read its bound statements make (write/program/served.ts ServableWrite). */
+		/** Each served program's requests and their paths, every read its bound statements make (write/program/served.ts
+		 * ServableWrite). */
 		const stored = new Set(b.indexedViews().map((v) => v.relation))
-		const programAccess = programs.map((p) => ({
-			login: p.login,
-			program: p.program,
-			paths: p.plans.flatMap((read) =>
-				planRequests(read).map((r) => pathOf(r, stored.has(r.relation)))
-			)
-		}))
+		const programAccess = programs.map((p) => {
+			const asked = p.plans.flatMap(planRequests)
+			return {
+				login: p.login,
+				program: p.program,
+				paths: asked.map((r) => pathOf(r, stored.has(r.relation))),
+				requests: asked
+			}
+		})
 		const requests = [
 			...reverseRequests(b),
 			...extensionRequests,

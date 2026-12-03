@@ -73,6 +73,7 @@ import {
 	methodOf,
 	orderKeyOf,
 	ownMethod,
+	predicateText,
 	readColumn,
 	readColumns,
 	requestLabel,
@@ -874,9 +875,10 @@ const planOver = (
 				return [{ ...coveredOf(stated), target: table.target }]
 			})
 			.toSorted(canonical)
-		/** The candidates and the plan's requests of each relation, in their order: an index serves only its own
-		 * relation's requests (serves), so each request reads its relation's alone, and the plan, ordered by relation
-		 * first (canonical), is walked relation by relation in its own order. */
+		/** The candidates and the plan's requests of each relation and predicate, in their order: an index serves only its
+		 * own relation's requests of its own predicate (serves), so each request reads its relation's alone, and the plan,
+		 * ordered by relation and predicate first (canonical), is walked a relation's requests of one predicate at a time,
+		 * in its own order, an index drafted for them reading ahead to theirs alone. */
 		const candidatesOf = new Map<string, Array<Candidate>>()
 		const hold = (c: Candidate): void => {
 			candidatesOf.getOrInsertComputed(c.index.relation, () => []).push(c)
@@ -886,7 +888,12 @@ const planOver = (
 		}
 		const planOf = new Map<string, Array<Planned>>()
 		for (const entry of plan) {
-			planOf.getOrInsertComputed(entry.request.relation, () => []).push(entry)
+			planOf
+				.getOrInsertComputed(
+					`${entry.request.relation}\u0000${predicateText(entry.request) ?? ""}`,
+					() => []
+				)
+				.push(entry)
 		}
 		/** Every planned request, in the order the walk finds an index serving it: the order its reasons are added in. */
 		const landed: Array<Planned> = []
@@ -994,6 +1001,7 @@ const planOver = (
 				method: c.index.method,
 				keys: c.index.keys,
 				unique: c.index.unique,
+				...(c.index.predicate === undefined ? {} : { predicate: c.index.predicate }),
 				standing: c.standing,
 				ref: refOf(c.index)
 			})),
@@ -1031,13 +1039,14 @@ interface Candidate {
 	readonly requests: Array<IndexRequest>
 }
 
-/** The plan's order: by relation, wider requests first, then a fixed order, so the plan does not depend on request
- * order, nor on the order a request states the columns of a block in, which any order of serves alike: each block's
- * keys compared as a set, in keyOrder (`withinBlock`), where comparing them as stated ordered three lookups of
- * Event's (tenant, unrelated), (tenant, account) and (account, unrelated) by their statement, one plan for each
- * statement of a lookup's columns; each index's requests and reasons are merged in it. */
+/** The plan's order: by relation, then by predicate, none first, wider requests first, then a fixed order, so the plan
+ * does not depend on request order, nor on the order a request states the columns of a block in, which any order of
+ * serves alike: each block's keys compared as a set, in keyOrder (`withinBlock`), where comparing them as stated ordered
+ * three lookups of Event's (tenant, unrelated), (tenant, account) and (account, unrelated) by their statement, one plan
+ * for each statement of a lookup's columns; each index's requests and reasons are merged in it. */
 const canonical: Comparator<Planned> = combineAll([
 	mapInput(compareStrings, (x: Planned) => x.request.relation),
+	mapInput(compareStrings, (x: Planned) => predicateText(x.request) ?? ""),
 	mapInput(flip(compareNumbers), (x: Planned) => x.keys.length),
 	mapInput(listOrder(keyOrder), (x: Planned) =>
 		x.blocks.flatMap((block) => block.toSorted(keyOrder))
@@ -1196,9 +1205,9 @@ const chainsOf = (entries: ReadonlyArray<Chained>): ReadonlyArray<Chain> => {
  * A new index for an unserved request, as drafted for it (draftFor): the draft's method, and its keys in the order the
  * draft fixes, its entry judged against the access method's limit: one whose entry no index holds is refused in the installation's ledger (b
  * `keys`) as UnrepresentableKey and created over its proposed keys all the same, so the installation goes on to meet
- * every other such index. None where one of `others`, its relation's planned indexes, has its method and its keys
- * already, as two chains' indexes have once each entry leaves out the widest columns it cannot hold: that one serves
- * every request this one would.
+ * every other such index. None where one of `others`, its relation's planned indexes, has its method, its keys and its
+ * predicate already, as two chains' indexes have once each entry leaves out the widest columns it cannot hold: that one
+ * serves every request this one would.
  */
 const createIndex = (
 	b: InstallBuilder,
@@ -1210,6 +1219,9 @@ const createIndex = (
 ): PlannedIndex | undefined => {
 	const { request, label, target: o } = planned
 	const method = draft.method
+	/** The predicate of the partial index the request asks, an access request's that states one (requests.ts
+	 * AccessIndexRequest `predicate`): the index holds the rows it admits alone, created after the columns it reads. */
+	const predicate = request.role === "access" ? request.predicate : undefined
 	const targetField = (column: IndexColumn): TargetField =>
 		o.field(column) ??
 		fail("MalformedDescription", label, `a field ${keyTermText(column)} of ${request.relation}`)
@@ -1282,6 +1294,7 @@ const createIndex = (
 		others.some(
 			(c) =>
 				c.index.method === method &&
+				c.index.predicate === predicate?.text &&
 				c.index.keys.length === keys.length &&
 				c.index.keys.every((k, at) => {
 					const held = keys[at]
@@ -1293,7 +1306,13 @@ const createIndex = (
 	}
 	/** Every key a request this index serves binds and it leaves out, a filter its reads apply beside it: its own
 	 * proposed keys' and each of its relation's requests' it serves by their fitting columns (`serves`), in text order. */
-	const index: KeyedIndex = { relation: request.relation, method, keys, unique: false }
+	const index: KeyedIndex = {
+		relation: request.relation,
+		method,
+		keys,
+		unique: false,
+		...(predicate === undefined ? {} : { predicate: predicate.text })
+	}
 	const filtered = [
 		...new Set(
 			[
@@ -1306,7 +1325,8 @@ const createIndex = (
 		request.relation,
 		method,
 		keys.map((k) => ({ field: keyTermText(k.column), dir: k.dir, opclass: k.opclass.kind })),
-		filtered
+		filtered,
+		predicate?.text
 	)
 	const name = b.name(named)
 	/**
@@ -1383,7 +1403,7 @@ const createIndex = (
 		unique: false,
 		concurrently: false,
 		include: [],
-		where: undefined
+		where: predicate?.expr
 	}
 	const object = b.add(
 		{
@@ -1394,7 +1414,7 @@ const createIndex = (
 			phase: "indexes"
 		},
 		[
-			...o.after(keys.flatMap((k) => readColumns(k.column))),
+			...o.after([...keys.flatMap((k) => readColumns(k.column)), ...(predicate?.reads ?? [])]),
 			...(rowed === undefined ? [] : [rowed.node]),
 			...(method === "gist" && keys.some((k) => planned.columns.holds(k.column) !== "range")
 				? [b.provider("btree_gist")]
@@ -1402,11 +1422,8 @@ const createIndex = (
 		]
 	)
 	return {
+		...index,
 		index: { kind: "created", name },
-		relation: request.relation,
-		method,
-		keys,
-		unique: false,
 		object,
 		requests: [request]
 	}

@@ -432,6 +432,11 @@ export interface AccessPath {
 	 */
 	readonly fixed: number
 	readonly use: AccessUse
+	/**
+	 * The text of the predicate of the partial index the read asks (sql/requests.ts AccessIndexRequest `predicate`),
+	 * absent for an index of every row, so a path of none is recorded as before any had one.
+	 */
+	readonly predicate?: string
 }
 
 /**
@@ -568,7 +573,7 @@ export interface PhysicalObject<Ddl = unknown> {
 /**
  * A workload access request as a snapshot records it: each key's operator class as DDL spells it (indexOpclassText),
  * absent from the JSON for the column type's default, so the snapshot's text and fingerprint name a class only where an
- * index names one.
+ * index names one; and its partial index's predicate by its text (RowExpression `text`), absent where it asks none.
  */
 interface StoredRequestKey {
 	readonly expr: string
@@ -576,8 +581,9 @@ interface StoredRequestKey {
 	readonly opclass: string | undefined
 }
 
-export type StoredIndexRequest = Omit<AccessIndexRequest, "keys"> & {
+export type StoredIndexRequest = Omit<AccessIndexRequest, "keys" | "predicate"> & {
 	readonly keys: ReadonlyArray<StoredRequestKey>
+	readonly predicate?: string
 }
 
 /** Every installed object with its justification, and the dependencies between them. */

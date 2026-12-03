@@ -1925,19 +1925,28 @@ export const identity = Object.freeze({
 	/**
 	 * An index the engine creates: its relation, method and keys, and the columns its requests bind that its entry leaves
 	 * out as filters beside it (schema/representability.ts lookupEntry), which its display states, so the draft's comment
-	 * on the index says which lookups read past it.
+	 * on the index says which lookups read past it; and a partial index's predicate, by its text (sql/requests.ts
+	 * AccessIndexRequest `predicate`), a part of its identity and its display where it has one, so an index of every row
+	 * is minted as before any index had one.
 	 */
 	accessIndex: (
 		relation: string,
 		method: IndexMethod,
 		keys: ReadonlyArray<IndexKey>,
-		filtered: ReadonlyArray<string>
+		filtered: ReadonlyArray<string>,
+		predicate: string | undefined
 	): Identity<"accessIndex"> =>
 		mint(
 			"accessIndex",
-			[relation, method, keys.map((k) => [k.field, k.dir, k.opclass]), filtered],
+			[
+				relation,
+				method,
+				keys.map((k) => [k.field, k.dir, k.opclass]),
+				filtered,
+				...(predicate === undefined ? [] : [predicate])
+			],
 			[...nameSegments(relation), "ix", ...keys.flatMap((k) => nameSegments(k.field))],
-			`${method} index ${relation}(${keys.map((k) => `${k.field}${k.dir === "desc" ? " desc" : ""}${k.opclass === "default" ? "" : ` ${k.opclass}`}`).join(", ")})${filtered.length === 0 ? "" : `, ${filtered.join(", ")} filtered beside it, not indexed: no byte bound fits the entry`}`,
+			`${method} index ${relation}(${keys.map((k) => `${k.field}${k.dir === "desc" ? " desc" : ""}${k.opclass === "default" ? "" : ` ${k.opclass}`}`).join(", ")})${predicate === undefined ? "" : ` where ${predicate}`}${filtered.length === 0 ? "" : `, ${filtered.join(", ")} filtered beside it, not indexed: no byte bound fits the entry`}`,
 			hashed
 		),
 	/**

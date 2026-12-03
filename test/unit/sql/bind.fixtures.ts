@@ -46,8 +46,10 @@ import {
 	notExists,
 	objectName,
 	operandSelect,
+	or,
 	param,
 	provedCore,
+	row,
 	sameTypeRef,
 	select,
 	setOperation,
@@ -1635,6 +1637,96 @@ export const fencedTagsStatement = (): Select => {
 			],
 			undefined,
 			"a reader of a union of fenced tagged reads"
+		)
+	)
+}
+
+/**
+ * Where a read of T states an equality of two of its own columns beside what may join their class (sql/bind.ts
+ * derivedEquality): a = b alone (`alone`); beside b's equality with a value, stated (`valued`), or held by every arm of
+ * an OR as a NOT of `b <> $1` (`negated`) or as a row's item (`rowed`), which PostgreSQL lifts to the top as b = $1
+ * (clauses.c negate_clause, parse_expr.c make_row_comparison_op, prepqual.c find_duplicate_ors), where the binding
+ * reads a NOT or a row stated at the top as its equalities already (sql/bind.ts conjunctsOf); after b's equality with
+ * f, a third column of the row, stated (`chained`) or as `b IN (f, f)`, whose two equalities PostgreSQL makes one
+ * (parse_expr.c transformAExprIn, prepqual.c find_duplicate_ors) (`listed`); and in a probe of T at b by S's key, a = f
+ * (`probed`), or a = b, b the binding's (`bound`).
+ */
+export type OwnEquality =
+	| "alone"
+	| "valued"
+	| "negated"
+	| "rowed"
+	| "chained"
+	| "listed"
+	| "probed"
+	| "bound"
+
+export const ownEqualities: Arr.NonEmptyReadonlyArray<OwnEquality> = [
+	"alone",
+	"valued",
+	"negated",
+	"rowed",
+	"chained",
+	"listed",
+	"probed",
+	"bound"
+]
+
+/**
+ * The predicate T's read asks where `place` states its equality (`OwnEquality`), as printed: the equality, where its
+ * class holds its two columns alone, which PostgreSQL derives again as stated (the read's a = b, the probe's a = f);
+ * none where a value or a third column joins the class: PostgreSQL holds the first as each member's equality with the
+ * value, the second as a chain of the members in the order it meets them, here b = f then f = a, neither a = b.
+ */
+export const ownEqualityPredicate = (place: OwnEquality): string | undefined =>
+	place === "alone" ? '"a" = "b"' : place === "probed" ? '"a" = "f"' : undefined
+
+/** T read where `place` states an equality of its own columns (`OwnEquality`), S before it where it probes T. */
+export const ownEqualityStatement = (place: OwnEquality): Select => {
+	const ab = eq(col("t", "a"), col("t", "b"))
+	const atS = eq(col("t", "b"), col("s", "k"))
+	const where: Readonly<Record<OwnEquality, Arr.NonEmptyReadonlyArray<Expr>>> = {
+		alone: [ab],
+		valued: [ab, eq(col("t", "b"), param(1, types.integer))],
+		negated: [
+			ab,
+			or([
+				and([
+					not(binary("<>", col("t", "b"), param(1, types.integer))),
+					eq(col("t", "f"), param(2, types.integer))
+				]),
+				and([
+					not(binary("<>", col("t", "b"), param(1, types.integer))),
+					eq(col("t", "f"), param(3, types.integer))
+				])
+			])
+		],
+		rowed: [
+			ab,
+			or([
+				eq(
+					row([col("t", "b"), col("t", "f")]),
+					row([param(1, types.integer), param(2, types.integer)])
+				),
+				eq(
+					row([col("t", "b"), col("t", "f")]),
+					row([param(1, types.integer), param(3, types.integer)])
+				)
+			])
+		],
+		chained: [eq(col("t", "b"), col("t", "f")), ab],
+		listed: [isIn(col("t", "b"), [col("t", "f"), col("t", "f")]), ab],
+		probed: [atS, eq(col("t", "a"), col("t", "f"))],
+		bound: [atS, ab]
+	}
+	return select(
+		keyedSet(
+			[target(col("t", "a"))],
+			place === "probed" || place === "bound"
+				? [table("app", "s", "s"), table("app", "t", "t")]
+				: [table("app", "t", "t")],
+			and(where[place]),
+			"a read of T at an equality of its own columns"
 		)
 	)
 }

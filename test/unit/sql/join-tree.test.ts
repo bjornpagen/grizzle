@@ -231,6 +231,12 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 					"\t\t\t...components.filter((c) => !past(c)).toSorted(byPlace),\n\t\t\t...components.filter(past).toSorted(bySize)\n",
 				replacement: "\t\t\t...components.toSorted(byPlace)\n",
 				why: "A problem's components join in the FROM's order whatever they link past it: an entry linked to one of a later problem drives a cross product, a join PostgreSQL builds only of a set linked to nothing outside it (a level of nine CTE scans, the first compared with the ninth, joined (e0 e1 …))."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tcolumns.set(ref.column, value)\n\t\t\t\tdefining.add(c)\n",
+				replacement: "",
+				why: "A column its level fixes stays itself in the level's other equalities: a LATERAL derived table's equality with a CTE scan's column the level fixes to $1 reads the scan laterally and joins after it, where PostgreSQL reads the column as $1 pushed into the derived table, which then reads and links nothing at the level."
 			}
 		]
 	})

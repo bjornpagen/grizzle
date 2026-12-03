@@ -25,7 +25,10 @@
  * a level's item after S at S's k and w, a level's one item at literals, a DELETE's target using S at S's k and w.
  * Oracle: the specification of the binding: a form the normalization reads key by key binds T at its keys (columns and
  * computed keys), the plan asking an index of T at exactly them; a form it cannot is an internal compiler error naming
- * the missed index; a form that equates no key of T with a value reads T whole, asking no index of it.
+ * the missed index; a form that equates no key of T with a value reads T whole, asking no index of it, but for the
+ * equality of T's columns with each other, a condition of T's row alone, which a level's read of T reads whole through
+ * the partial B-tree of its first key the plan asks at that predicate (docs/limits.md "Keys and indexes"), and a
+ * DELETE's target, read as its WHERE states it, whole.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -77,18 +80,24 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 					return
 				}
 				const bound = bind()
-				const keys = Arr.map(
+				const asked = Arr.map(
 					Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
-					(r) =>
-						Arr.sort(
+					(r) => ({
+						keys: Arr.sort(
 							Arr.map(r.keys, (k) => keyTermText(k.column)),
 							Order.String
-						)
+						),
+						predicate: r.predicate?.text
+					})
 				)
 				assert.deepEqual(
-					keys,
-					outcome.kind === "keyed" ? [outcome.keys] : [],
-					`${drawn.form} at ${drawn.place}: T read ${outcome.kind === "keyed" ? `at ${Arr.join(outcome.keys, ", ")}` : "whole"}\n${printStatement(bound.statement)}`
+					asked,
+					outcome.kind === "keyed"
+						? [{ keys: outcome.keys, predicate: undefined }]
+						: outcome.kind === "predicate"
+							? [{ keys: outcome.keys, predicate: outcome.predicate }]
+							: [],
+					`${drawn.form} at ${drawn.place}: T read ${outcome.kind === "keyed" ? `at ${Arr.join(outcome.keys, ", ")}` : outcome.kind === "predicate" ? `through ${Arr.join(outcome.keys, ", ")} where ${outcome.predicate}` : "whole"}\n${printStatement(bound.statement)}`
 				)
 			}),
 		oracle: {
@@ -136,7 +145,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 				why: "A keyed read whole beside an equality no binding reads is planned as a sequential scan, silently: a row's membership reads T whole at each row of S, no index asked of it."
 			},
 			{
-				file: "packages/engine/src/sql/bind.ts",
+				file: "packages/engine/src/sql/requests.ts",
 				original: '\t"row",\n\t"subscript"\n])',
 				replacement: '\t"row",\n\t"subscript",\n\t"param"\n])',
 				why: "A side reading T beside a parameter is read as a computed key: the held `(strpos(b::text, $1) > 0) = true` asks an index of an expression holding $1, which no index holds, where it is a filter."

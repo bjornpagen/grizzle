@@ -65,12 +65,16 @@ export type EqualityForm = (typeof equalityForms)[number]
 /**
  * What the binder makes of a conjunct over T: a read of T bound at its keys, each a column or a computed key (a
  * function of T's columns alone, by its printed text in parentheses, as requests.ts keyTermText spells it), sorted
- * (`keyed`); an equality of a key of T with a value no binding reads, an internal compiler error (`refused`); or T read
- * whole, where the conjunct equates no key of T with a value (`whole`).
+ * (`keyed`); an equality of a key of T with a value no binding reads, an internal compiler error (`refused`); T read
+ * whole through the partial B-tree of its first key, a, whose predicate is the conjunct as printed, where the conjunct is
+ * an equality of two of T's columns, a condition of its row alone whose class holds the two alone (`predicate`;
+ * sql/bind.ts rowConjuncts, docs/limits.md "Keys and indexes"); or T read whole, where the conjunct equates no key of T
+ * with a value (`whole`).
  */
 export type EqualityOutcome =
 	| { readonly kind: "keyed"; readonly keys: Array<string> }
 	| { readonly kind: "refused" }
+	| { readonly kind: "predicate"; readonly keys: Array<string>; readonly predicate: string }
 	| { readonly kind: "whole" }
 
 /** Where the read of T stands, its values S's columns or literals. */
@@ -402,10 +406,35 @@ const keptKeys = (sides: ReadonlyArray<Expr>): Array<string> => {
 }
 
 /**
+ * The equality of two columns of T a conjunct is, where its equalities (equalitiesOf) are that one alone: a condition of
+ * T's row alone whose class holds its two columns alone, which PostgreSQL holds as stated (equivclass.c
+ * generate_base_implied_equalities_no_const), so T read whole at it reads the partial B-tree of its first key, a (T
+ * keyed by a, bind.fixtures.ts catalog), the equality that index's predicate, printed unqualified (computedPrinted);
+ * none for any other conjunct.
+ */
+const ownEquality = (
+	equalities: ReadonlyArray<readonly [Expr, Expr]> | undefined
+): Expr | undefined => {
+	const [first, ...rest] = equalities ?? []
+	if (first === undefined || rest.length > 0) {
+		return undefined
+	}
+	const [left, right] = first
+	return left.kind === "column" &&
+		right.kind === "column" &&
+		left.table === "t" &&
+		right.table === "t" &&
+		left.column !== right.column
+		? eq(left, right)
+		: undefined
+}
+
+/**
  * The binder's outcome at `conjunct`, by a reading of the conjunct apart from the binder's (sql/bind.ts): keyed where
  * it is a key of T's membership in a list of constants, at that key (a membership in a list of an earlier item's
  * columns, which no seek reads, is refused), or a conjunction of equalities, each binding a key of
- * T to a value (boundSide), at the keys it keeps (keptKeys); whole where no
+ * T to a value (boundSide), at the keys it keeps (keptKeys); T's own row's predicate where it is one equality of two
+ * columns of T (ownEquality); whole where no
  * equality's side is a key of T beside a value; refused otherwise. An equality of a set's value (setValued) is a filter
  * set aside first: it binds nothing and is no missed index, the read keyed at the others' keys or whole.
  */
@@ -432,6 +461,10 @@ const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 	if (bound !== undefined && Arr.every(bound, (side) => side !== undefined)) {
 		return { kind: "keyed", keys: keptKeys(bound) }
 	}
+	const own = ownEquality(equalities)
+	if (own !== undefined) {
+		return { kind: "predicate", keys: ["a"], predicate: computedPrinted(own) }
+	}
 	const keyed = Arr.some(
 		binding ?? [],
 		([l, r]) =>
@@ -442,13 +475,22 @@ const outcomeOf = (conjunct: Expr): EqualityOutcome => {
 		: { kind: "whole" }
 }
 
-/** The binder's outcome at a case's conjunct (outcomeOf), its values its place's: literals, or S's columns. */
-export const caseOutcome = (c: EqualityCase): EqualityOutcome =>
-	outcomeOf(
+/**
+ * The binder's outcome at a case's conjunct (outcomeOf), its values its place's: literals, or S's columns. A DELETE's
+ * target asks no predicate: a condition of a row alone is the predicate of the index a read reads (docs/limits.md "Keys
+ * and indexes"), and a write's target is read as its WHERE states it, at the keys its equalities bind or whole
+ * (sql/bind.ts Binder `written`).
+ */
+export const caseOutcome = (c: EqualityCase): EqualityOutcome => {
+	const outcome = outcomeOf(
 		c.place === "a level's one item at literals"
 			? conjunctOf(c.form, lit.int(1, types.integer), lit.int(2, types.integer))
 			: conjunctOf(c.form, col("s", "k"), col("s", "w"))
 	)
+	return outcome.kind === "predicate" && c.place === "a DELETE's target using S"
+		? { kind: "whole" }
+		: outcome
+}
 
 /** The forms the binder cannot read at a level's item after S: each an internal compiler error there, a missed index. */
 const missedForms: Arr.NonEmptyReadonlyArray<EqualityForm> = (() => {

@@ -175,13 +175,22 @@ const keyRoles = (
 export type Holds = "few" | "many" | "range"
 
 /** What serving reads of an index (see engine.ts `planIndexes`): its relation, access method, keys in index order, and whether it
- * holds at most one row per key. */
+ * holds at most one row per key; and, a partial index's, the text of its predicate (requests.ts AccessIndexRequest
+ * `predicate`), which serves only the requests of that predicate (`predicateText`), none for an index of every row. */
 export interface KeyedIndex {
 	readonly relation: string
 	readonly method: IndexMethod
 	readonly keys: ReadonlyArray<IndexKey>
 	readonly unique: boolean
+	readonly predicate?: string
 }
+
+/**
+ * The text of the predicate of the partial index that serves `r` (requests.ts AccessIndexRequest `predicate`): an
+ * access request's that states one; none for any other, a law's among them, which an index of every row serves.
+ */
+export const predicateText = (r: IndexRequest): string | undefined =>
+	r.role === "access" ? r.predicate?.text : undefined
 
 /**
  * What coverage reads of the table a relation's indexes are on (see engine.ts `planIndexes`): what each column an index of it may
@@ -232,8 +241,10 @@ export function fail(tag: ProseTag, label: string, capability: string): never {
 	return refuse(tag, SourceLoc(label, []), capability)
 }
 
-export const requestLabel = (r: IndexRequest): string =>
-	`${r.role} index request on ${r.relation}(${requestColumns(r).map(keyTermText).join(", ")}) for ${r.use}`
+export const requestLabel = (r: IndexRequest): string => {
+	const predicate = predicateText(r)
+	return `${r.role} index request on ${r.relation}(${requestColumns(r).map(keyTermText).join(", ")})${predicate === undefined ? "" : ` where ${predicate}`} for ${r.use}`
+}
 
 /** The keys a request states, in key order, each column by its arm: a law's blocks, flattened, or an access request's
  * own. */
@@ -503,7 +514,8 @@ const nearestPlacements = (keys: Keys): Placements => ({
 })
 
 /** What each workload use asks of a B-tree (`accessUses` names them): every column fixed by equality, or by membership
- * too, which a B-tree alone serves, an equality prefix and one range column, or an order; none of a range predicate, GiST's, or an approximate retrieval, HNSW's, which
+ * too, which a B-tree alone serves, an equality prefix and one range column, or an order, a predicate scan's its first
+ * key's, whose every entry it reads; none of a range predicate, GiST's, or an approximate retrieval, HNSW's, which
  * extraction never asks of a B-tree. */
 const btreeNeeds: Readonly<
 	Record<AccessUse, "lookup" | "membership" | "range" | "order" | "none">
@@ -521,7 +533,8 @@ const btreeNeeds: Readonly<
 	"approximate vector retrieval": "none",
 	"text search": "none",
 	"network containment": "none",
-	"row equality": "none"
+	"row equality": "none",
+	"predicate scan": "order"
 }
 
 /** A workload B-tree request's placements, by what its use asks of a B-tree (btreeNeeds), its first `fixed` keys bound
@@ -729,9 +742,11 @@ export const ownMethod = (planned: Covered): IndexMethod => methodOf(planned.pla
 
 /** Whether an index's relation, access method and keys serve a request (see engine.ts `planIndexes`): it holds one of the
  * request's placements, as an index of that placement's method, or one of them without the keys the request's entry
- * leaves out as filters (`leavingOut`). */
+ * leaves out as filters (`leavingOut`); and its predicate is the request's (`predicateText`), a partial index's rows
+ * those of its own predicate alone, an index of every row a request of none. */
 export const serves = (index: KeyedIndex, planned: Covered): boolean =>
 	index.relation === planned.request.relation &&
+	index.predicate === predicateText(planned.request) &&
 	[planned.placements.own, ...planned.placements.others].some((p) => {
 		const holds = (at: IndexPlacement): boolean =>
 			methodOf(at) === index.method && placed(index, at, planned.columns)

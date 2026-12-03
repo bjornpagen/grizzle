@@ -39,7 +39,7 @@ import {
 import { keyJoinNormalDag } from "#compiler/lower/optimize/eliminate/index.ts"
 import { allenNormalDag } from "#compiler/lower/optimize/simplify/allen.ts"
 import type { WorkloadPhysical } from "#compiler/physical/access/extension.ts"
-import { pathRequest, uniquePaths } from "#compiler/physical/access/paths.ts"
+import { uniquePaths, uniqueRequests } from "#compiler/physical/access/paths.ts"
 import { type RoleWorldViews, worldViewTypes } from "#compiler/physical/access/world-views.ts"
 import { type ServedTypes, servedTogether, servedTypesOf } from "#compiler/physical/ddl/domains.ts"
 import { namedRole } from "#compiler/physical/ddl/names.ts"
@@ -531,11 +531,12 @@ const changeSetIr = (
  * The access of an installation's served programs, what the snapshot records and `grizzle check` compares
  * (deploy/snapshot/build.ts DraftWorkload): each login's programs' paths, every read their bound statements make
  * (physical/install/compile.ts Installation `programAccess`), by login then program in code point order, each path once
- * in canonical order, every login the installation installs among them; and every program's paths once, in canonical
- * order, as the requests the installation's vector schema qualifies, which it asked an index for.
+ * in canonical order, every login the installation installs among them; and every program's requests once by their
+ * paths, in the paths' canonical order (physical/access/paths.ts uniqueRequests), each as the installation asked an
+ * index for it.
  */
 export const servedAccess = (
-	installation: Pick<Installation, "worlds" | "programAccess" | "names">
+	installation: Pick<Installation, "worlds" | "programAccess">
 ): { readonly access: WorkloadAccess; readonly requests: ReadonlyArray<AccessIndexRequest> } => {
 	const byLogin = new Map<string, Map<string, Array<AccessPath>>>(
 		installation.worlds.map((w) => [w.name, new Map()] as const)
@@ -564,9 +565,7 @@ export const servedAccess = (
 	)
 	return {
 		access,
-		requests: uniquePaths(installation.programAccess.flatMap((p) => p.paths)).map((path) =>
-			pathRequest(path, installation.names.vectorSchema)
-		)
+		requests: uniqueRequests(installation.programAccess.flatMap((p) => p.requests))
 	}
 }
 
@@ -1373,6 +1372,7 @@ const samePath = (a: AccessPath, b: AccessPath): boolean =>
 	a.method === b.method &&
 	a.use === b.use &&
 	a.fixed === b.fixed &&
+	a.predicate === b.predicate &&
 	sameList(a.keys, b.keys, (x, y) => x.field === y.field && x.dir === y.dir)
 
 const sameAccess = (a: ProgramAccess, b: ProgramAccess): boolean =>

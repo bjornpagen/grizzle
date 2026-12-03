@@ -62,7 +62,7 @@ import { printAdvice } from "#compiler/sql/advice.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
-import { printObjectName } from "#compiler/sql/print.ts"
+import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -93,9 +93,19 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
  * What a probe asks of its relation: every key equal to a value; an equality prefix and its last key bounded on both
  * sides (by its sampled value alone, by the half of the column's extent holding it after a prefix); an equality prefix,
  * a seek's fixed keys (AccessIndexRequest `fixed`), and the order of the keys after it; equality on each scalar key and
- * overlap on each range key; the nearest vectors; the documents a query matches; the networks a value contains.
+ * overlap on each range key; the nearest vectors; the documents a query matches; the networks a value contains; every
+ * row a partial index's predicate admits, by no key.
  */
-const shapes = ["equality", "range", "ordered", "overlap", "nearest", "match", "contain"] as const
+const shapes = [
+	"equality",
+	"range",
+	"ordered",
+	"overlap",
+	"nearest",
+	"match",
+	"contain",
+	"predicate"
+] as const
 export type Shape = (typeof shapes)[number]
 
 /** Each workload use's probe, as ir/products.ts accessUses defines the use. */
@@ -113,7 +123,8 @@ const accessShape: Readonly<Record<AccessUse, Shape>> = {
 	"approximate vector retrieval": "nearest",
 	"text search": "match",
 	"network containment": "contain",
-	"row equality": "equality"
+	"row equality": "equality",
+	"predicate scan": "predicate"
 }
 
 /**
@@ -173,13 +184,14 @@ const methodOfUse: Readonly<Record<AccessUse, AccessIndexRequest["method"]>> = {
 	"approximate vector retrieval": "hnsw",
 	"text search": "gin",
 	"network containment": "gist",
-	"row equality": "btree"
+	"row equality": "btree",
+	"predicate scan": "btree"
 }
 
 /**
  * How many of a spec's keys, from the first, a path of its use binds by equality (AccessPath `fixed`): every key but
  * the last of a range, a prefix search's and a range predicate's, every key of a lookup, none of a seek, which names no
- * fixed prefix here, nor of an approximate retrieval.
+ * fixed prefix here, nor of an approximate retrieval or a predicate scan.
  */
 const fixedOfUse = (use: AccessUse, keys: number): number => {
 	switch (use) {
@@ -199,6 +211,7 @@ const fixedOfUse = (use: AccessUse, keys: number): number => {
 		case "approximate vector retrieval":
 		case "text search":
 		case "network containment":
+		case "predicate scan":
 			return 0
 	}
 }
@@ -497,8 +510,10 @@ interface Tail {
 const plainTail: Tail = { text: () => "", values: [], ordered: [] }
 
 /**
- * The probe of `request` over `table` (see the header), read as `alias`, its values those of the middle row of its table
- * in physical order, read in the transaction `session` holds open.
+ * The probe of `request` over `table` (see the header), read as `alias`, its values those of the middle row in physical
+ * order of the rows its index holds, a partial index's those its predicate admits (AccessIndexRequest `predicate`), else
+ * of its table, read in the transaction `session` holds open; a request of a predicate's probe states it beside its
+ * conditions, as the read that asks it does, which PostgreSQL proves the index's predicate by.
  */
 const probeOf = (
 	session: BenchSession,
@@ -515,14 +530,26 @@ const probeOf = (
 		)}) by ${request.method}`
 		const shape = shapeOf(request)
 		const at = (column: string): string => `${quoteIdent(alias)}.${quoteIdent(column)}`
-		const sampled = yield* session.values(
-			`SELECT ${Arr.join(
-				Arr.map(keys, (k) => `${quoteIdent(k.column)}::text`),
-				", "
-			)} FROM ${table.quoted} ORDER BY ctid OFFSET (SELECT count(*) / 2 FROM ${table.quoted}) LIMIT 1`,
-			[]
-		)
-		const [sample] = textsOf(sampled)
+		const admitted =
+			request.role === "access" && request.predicate !== undefined
+				? [`(${printExpr(request.predicate.expr)})`]
+				: []
+		/** The middle row in physical order of the table's rows `where` admits, its keys' values. */
+		const middleOf = (where: ReadonlyArray<string>) => {
+			const rows = `${table.quoted}${where.length === 0 ? "" : ` WHERE ${Arr.join(where, " AND ")}`}`
+			return Effect.map(
+				session.values(
+					`SELECT ${Arr.join(
+						Arr.map(keys, (k) => `${quoteIdent(k.column)}::text`),
+						", "
+					)} FROM ${rows} ORDER BY ctid OFFSET (SELECT count(*) / 2 FROM ${rows}) LIMIT 1`,
+					[]
+				),
+				(sampled) => textsOf(sampled)[0]
+			)
+		}
+		const held = yield* middleOf(admitted)
+		const sample = held ?? (yield* middleOf([]))
 		if (sample === undefined) {
 			return assert.fail(`${label}: ${request.relation} holds no row to probe`)
 		}
@@ -637,13 +664,18 @@ const probeOf = (
 						return assert.fail(
 							`${label}: a network containment request, which no drawn field asks: no field kind is an inet or a cidr`
 						)
+					case "predicate":
+						return Effect.succeed({ conditions: [], tail: plainTail })
 				}
 			}
 		)
-		const stated = Arr.map(
-			conditions,
-			(c, index) => `${at(c.column)} ${operator(c.column, c.operator)} $${index + 1}`
-		)
+		const stated = [
+			...Arr.map(
+				conditions,
+				(c, index) => `${at(c.column)} ${operator(c.column, c.operator)} $${index + 1}`
+			),
+			...admitted
+		]
 		const conditioned = Arr.dedupe(Arr.map(conditions, (c) => c.column))
 		return {
 			label,

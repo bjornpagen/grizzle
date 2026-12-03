@@ -151,14 +151,15 @@ const byKey: Comparator<readonly [string, unknown]> = mapInput(
 const snapshotFingerprint = (value: unknown): Result.Result<SchemaFingerprint, CompileError> =>
 	Result.map(digest("snapshot", value, withoutSourceLocs), toSchemaFingerprint)
 
-/** A workload access request as the snapshot records it. */
-const storedRequest = (r: AccessIndexRequest): StoredIndexRequest => ({
+/** A workload access request as the snapshot records it, its partial index's predicate by its text. */
+const storedRequest = ({ predicate, ...r }: AccessIndexRequest): StoredIndexRequest => ({
 	...r,
 	keys: r.keys.map((k) => ({
 		expr: keyTermText(k.column),
 		dir: k.dir,
 		opclass: indexOpclassText(k.opclass)
-	}))
+	})),
+	...(predicate === undefined ? {} : { predicate: predicate.text })
 })
 
 export const isEmptySnapshot = (s: DeploySnapshot): boolean =>
@@ -1436,10 +1437,12 @@ const requestForm = (r: StoredIndexRequest): SnapshotForm => ({
 	method: r.method,
 	fixed: r.fixed,
 	role: r.role,
-	use: r.use
+	use: r.use,
+	...(r.predicate === undefined ? {} : { predicate: r.predicate })
 })
 
-/** The JSON form of a program's access: its paths, in their canonical order. */
+/** The JSON form of a program's access: its paths, in their canonical order, a partial index's predicate where one
+ * asks it. */
 const accessForm = (a: ProgramAccess): SnapshotForm => ({
 	paths: a.paths.map((p): SnapshotForm => ({
 		relation: p.relation,
@@ -1447,7 +1450,8 @@ const accessForm = (a: ProgramAccess): SnapshotForm => ({
 		method: p.method,
 		keys: p.keys.map((k): SnapshotForm => ({ field: k.field, dir: k.dir })),
 		fixed: p.fixed,
-		use: p.use
+		use: p.use,
+		...(p.predicate === undefined ? {} : { predicate: p.predicate })
 	}))
 })
 
@@ -1630,6 +1634,7 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 						: { kind: k.opclass.kind, schema: k.opclass.schema }
 			})),
 			unique: i.unique,
+			...(i.predicate === undefined ? {} : { predicate: i.predicate }),
 			standing:
 				i.standing.kind === "created"
 					? { kind: i.standing.kind, at: i.standing.at }

@@ -187,6 +187,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"a range read beside a membership on the GiST index both bind: TimestampSortsupport keyed (Order, Hashoidvectorextended), Bool a range4 and AnyrangeIn a closed handle, its nested attachment ToBin reading a second occurrence at `r.in(AnyrangeIn, [Green, Green])` beside `r.allen(Bool, before, <the first occurrence's Bool>)`, a range the level fixes, on the GiST index of (Bool, AnyrangeIn) its requests create: the read binds its Allen relation through that index and its membership as its filter, since GiST searches no array (sql/bind.ts classified `allen`, its equalities alone). Re-derived from the kill after the kept case of Overlaps' JsonbPretty no longer drew it: the property's own space drawn under 3,000 seeded choosers at 82b56871 (source.ts randomChooser of random.ts wordsOf 1 to 3,000), the binder instrumented at that equality filter, reached a non-equality binding beside an Allen read in this one case, seed 643 (TC21, 2026-12-01)",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.1.0.0.0.1.0.1.0.0.1.2.1.2.1.0.1.0.1.2.1.2.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"two rules of Rel0x0, keyed by Bool, each `r.pointIn(Bool, range40)`, a condition of its own row alone and of no parameter, read whole: its Seq Scan read 167 pages, past the 14 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (RED-D2). A whole read's conditions of its row alone are its request's predicate (sql/bind.ts rowConjuncts, sql/requests.ts AccessIndexRequest `predicate`), read through the partial B-tree of its table's key at that predicate (AccessUse `predicate scan`), whose every entry is a row the read admits",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -198,21 +206,9 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\tconstantFalse(where) ||\n",
-				replacement: "",
-				why: "A constant false arm is kept: Rel0x0's second rule, `Bool = true AND Bool = false` folded to `false`, stays its UNION's, its scans advised though PostgreSQL plans none (SEQ_SCAN(v1@r6) matched, failed)."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t(contradictoryClass(where) ||\n",
 				replacement: "\t\t\t\t(false ||\n",
 				why: "A contradictory class is kept: Rel0x0's arm of `Bool = 1 AND Bool = 0` stays its UNION's, whose scans PostgreSQL plans none of, the advice naming them failed and each read scanned 0 times (Laws 1 and 3)."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tcolumns.set(ref.column, value)\n\t\t\t\tdefining.add(c)\n",
-				replacement: "",
-				why: "A column its level fixes stays itself in the level's other equalities: SpgTextLeafConsistent's second probe's bool, equal to the first probe's, which the enclosing level's value fixes, is the Join Filter of the two probes, the first's bound bool read again in a join's condition (Law 2)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -227,6 +223,18 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				replacement:
 					'\t\t\t\teq: bindings.filter((b) => table.columns.get(b.column)?.column.kind !== "computed"),\n',
 				why: "A range's read binds a membership through its GiST index, which searches no array: TimestampSortsupport's ToBin read at its Allen relation bound `anyrange_in IN (Green, Green)` as an index condition of the GiST index of (bool, anyrange_in), where PostgreSQL read it in the Index Only Scan's filter (Law 2, the kept case of its ToBin attachment)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t\treturn predicate === undefined || key === undefined\n",
+				replacement: "\t\t\t\t\treturn true\n",
+				why: "A whole read of its row's own condition reads every row: Rel0x0 read at `r.pointIn(Bool, range40)` is a Seq Scan of 167 pages, past the 14 of a keyed read by its own conditions (the kept case of its pointIn, every pg_class state)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t(rowCondition(c, alias) || derivedEquality(c, alias, classes)) &&\n",
+				replacement: "\t\t\t(rowFunction(c, alias) || derivedEquality(c, alias, classes)) &&\n",
+				why: "An equality of a row's own columns in a class of a parameter is no predicate PostgreSQL proves: DatetimePl's membership lookup binds `bool = $n` beside `bool = jsonb_insert`, whose partial B-tree at `bool = jsonb_insert` PostgreSQL never planned its probe through, holding the class of bool, jsonb_insert and the parameter as `bool = $n` and `jsonb_insert = $n` alone (the kept case of Overlaps' JsonbPretty, which draws DatetimePl, every pg_class state)."
 			}
 		]
 	})
