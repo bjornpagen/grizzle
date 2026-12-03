@@ -199,8 +199,8 @@ export const adapterSessionPoolsReleaseReturnsOnceNoBackendOfItsIdleSessionsIsLe
 		kills: [
 			{
 				file: "packages/grizzle/src/adapter/wire/pool.ts",
-				original: "\t\t\t\tclosedAll(closing),",
-				replacement: "\t\t\t\tEffect.void,",
+				original: "\t\t\treturn closedAll(closing)",
+				replacement: "\t\t\treturn Effect.void",
 				why: "The end writes each idle session's Terminate and returns without waiting for its close: the backends are still dropping their temporary tables when the release returns, so pg_stat_activity still holds them, as edullm's DROP DATABASE found one (P5)."
 			}
 		]

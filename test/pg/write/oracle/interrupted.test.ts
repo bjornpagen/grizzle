@@ -115,9 +115,9 @@ export const anInterruptedWriteRunAWriteRunInterruptedMidCaseLeavesNoSessionOfIt
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/wire/pool.ts",
-					original: "\t\t\t\tclosedAll(closing),",
+					original: "\t\t\treturn closedAll(closing)",
 					replacement:
-						'\t\t\t\tEffect.interruptible(Effect.all(Arr.map(closing, (session) => session.closed), { concurrency: "unbounded", discard: true })),',
+						'\t\t\treturn Effect.interruptible(Effect.all(Arr.map(closing, (session) => session.closed), { concurrency: "unbounded", discard: true }))',
 					why: "A pool's release waits for each idle session's close in a fiber of its own, and in a fiber already interrupted every wait is interrupted before its fiber runs, so none reaches the destroy its session's close holds: the release returns with the idle sessions' connections open (5374a0575's red)."
 				}
 			]
