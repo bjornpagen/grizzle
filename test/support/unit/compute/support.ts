@@ -228,14 +228,18 @@ export const testPg = {
 
 /**
  * A term's expression as a Description states it: a variable `v` made spelled by its field, a parent variable by its
- * column and an interior stage by its id.
+ * column and an interior stage by its id, refused as the spelling of a rule refuses it (walk.ts spellExpr).
  */
 export const spelledExpr = (expr: OpenExpr): ExprDesc =>
-	spellExpr(expr, {
-		var: (ref) => ref.field,
-		parent: (ref) => ref.column,
-		interior: (ref) => ref.id
-	})
+	spellExpr(
+		expr,
+		{
+			var: (ref) => ref.field,
+			parent: (ref) => ref.column,
+			interior: (ref) => ref.id
+		},
+		SourceLoc("a test term", [])
+	)
 
 /**
  * A domain over a base with a predicate built from the value's comparisons, or none, declaring the facts its

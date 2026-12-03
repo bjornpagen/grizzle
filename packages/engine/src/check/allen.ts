@@ -280,8 +280,8 @@ export const pointHolder = (
  * A pair's two ranges are distinct operands of one carrier: two references to one column of one node, to one parameter
  * or to one literal range are one operand, and any other range expression is itself. A predicate over one range
  * (lower(a) < upper(a)) is over no pair. An r.allen of a range with itself is refused before it is spelled (core/causes.ts
- * Malformation selfComparison, check/checker.ts RuleCheck #selfCompared): a nonempty range relates to itself as equals
- * alone, so its mask decides it on every row.
+ * Malformation selfComparison, query/build/walk.ts spellExpr, where r.find spells its rule): a
+ * nonempty range relates to itself as equals alone, so its mask decides it on every row.
  *
  * It lives with the checker, which spells r.allen through allenExpr first; the physical analysis and the optimizer,
  * the layers above it, read the spelling back.

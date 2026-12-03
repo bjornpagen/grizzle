@@ -1197,7 +1197,8 @@ const literalOutsideText = (outside: LiteralOutside): string => {
  *   of one text: the matched fact is a negated one, so the arm holds no row (check/checker.ts RuleCheck #vacuous);
  * - `selfComparison`: a comparison of `term` with itself (SelfComparison), whose result its type decides on every row
  *   where the term is a value; `unheld`, the closed relations whose payload the term reads where it may be NULL, a C.at
- *   at a key no fact holds, none where it is a value on every row (check/checker.ts RuleCheck #selfCompared).
+ *   at a key no fact holds, none where it is a value on every row (query/build/self-comparison.ts selfComparison, read
+ *   where query/build/walk.ts spellExpr spells what its author wrote, so of none grizzle writes).
  */
 export type Malformation =
 	| { readonly kind: "prose"; readonly sentence: string }

@@ -328,7 +328,7 @@ export const chainRoundTrip =
 
 /**
  * Over the worked example's schema: matches, negations, parameter filters, between with parameter bounds (a bound that
- * is its argument is refused, check/checker.ts selfComparison), Type.cast, cond and
+ * is its argument is refused, query/build/self-comparison.ts selfComparison), Type.cast, cond and
  * base, in, an interior stage, a bound import, and aggregate heads. A cond's first branch is a term, never a literal
  * or a parameter, since it types the conditional (scalar/compute/builders.ts cond): condLiteral states its literal
  * second.

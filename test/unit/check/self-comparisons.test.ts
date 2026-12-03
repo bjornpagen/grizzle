@@ -1,6 +1,7 @@
 /**
- * A comparison of a term with itself, whose result the term's type decides on every row, is refused (core/causes.ts
- * Malformation selfComparison, check/checker.ts RuleCheck #selfCompared): an eq, ne, lt, le, gt or ge of one term, a
+ * A comparison of a term with itself, whose result the term's type decides on every row, is refused where the author
+ * spells it (core/causes.ts Malformation selfComparison, query/build/self-comparison.ts selfComparison, which r.find's
+ * spelling reads of each term of the rule it spells, walk.ts spellExpr): an eq, ne, lt, le, gt or ge of one term, a
  * between whose argument is its low or high bound, and an r.allen of one range under any mask; a comparison of two
  * terms is admitted. A closed relation's payload at one key is one term, NULL where no fact holds the key, and so is a
  * strict operation over it: its comparison true of every value states that the key is held, and its refusal names
@@ -100,31 +101,25 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/check/checker.ts",
-					original: "\t\tthis.#selfCompared()\n",
-					replacement: "",
+					file: "packages/engine/src/query/build/walk.ts",
+					original: "\tconst what = selfComparison(spelled)\n",
+					replacement: "\tconst what = undefined\n",
 					why: "A self-comparison is admitted: r.eq(x, x), true of every row, and r.allen(s, before, s), false of every row, compile as filters."
 				},
 				{
-					file: "packages/engine/src/check/checker.ts",
-					original: '\t\t\treturn b.kind === "param" && a.cell === b.cell\n',
+					file: "packages/engine/src/query/build/self-comparison.ts",
+					original: '\t\t\treturn b.kind === "param" && a.name === b.name\n',
 					replacement: "\t\t\treturn false\n",
 					why: "A parameter is no term with itself: r.lt(p, p), false of every value, is admitted."
 				},
 				{
-					file: "packages/engine/src/check/checker.ts",
-					original: "\t\t\t\tvisit(c.term, locBelow(at, c.at))\n",
-					replacement: "",
-					why: "Only a comparison at a conjunct of the where is read: r.or([r.le(x, x), r.eq(i, 0)]), true of every row, is admitted."
-				},
-				{
-					file: "packages/engine/src/check/checker.ts",
+					file: "packages/engine/src/query/build/self-comparison.ts",
 					original: '\t\t\t\t\t\tholds: (mask & allenBit("equals")) !== 0\n',
 					replacement: "\t\t\t\t\t\tholds: false\n",
 					why: "An r.allen of a range with itself under intersects, which holds equals and so every row, is refused as false of every row."
 				},
 				{
-					file: "packages/engine/src/check/checker.ts",
+					file: "packages/engine/src/query/build/self-comparison.ts",
 					original:
 						'\t\tcase "call":\n\t\tcase "absent":\n\t\tcase "exists":\n\t\t\treturn false\n',
 					replacement:
@@ -132,7 +127,7 @@ export const aComparisonOfATermWithItselfIsRefusedExactlyWhereItsOperandsAreOneT
 					why: "A closed relation's payload is no term with itself: r.eq(C.at(v, k), C.at(v, k)), NULL where C holds no fact at k and true elsewhere, is admitted."
 				},
 				{
-					file: "packages/engine/src/check/checker.ts",
+					file: "packages/engine/src/query/build/self-comparison.ts",
 					original: "\t\t\treturn [x.relation, ...x.args.flatMap(read)]\n",
 					replacement: "\t\t\treturn x.args.flatMap(read)\n",
 					why: "A payload read is a value on every row: r.ge(C.at(v, k), C.at(v, k)) is refused as true of every row, naming no C.has(k…)."

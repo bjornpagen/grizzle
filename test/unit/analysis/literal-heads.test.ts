@@ -10,7 +10,13 @@
  * column first with a literal or equating it with a column, a join of it to a stored column and a check comparing it
  * first each compile. The literal's type is its column's, never the type of what it meets: a selection equating the
  * text column `variable` with a bigint column is a TypeScript error at its spelling, as it is for any text column, and
- * compiled, the two types refuse it ("text never meets bigint"), never the literal's place.
+ * compiled, the two types refuse it ("text never meets bigint"), never the literal's place. A check reading a bool
+ * column its head fixes at false, qti-pie's ledger UnadmittedSave and its "Saved_with_admission", compiles too: its
+ * upkeep reads the relation at false, which navigation equates with the head's false, a comparison of one term grizzle
+ * writes, never one the author spelled, so never refused as one (query/build/self-comparison.ts, lane SELFCMP). So does
+ * a stored union a write of a person's email may withdraw a fact of, metis's EffectiveGrant, whose third rule fixes the
+ * capability at administerTests for the emails an IN list of one literal names: its upkeep reads the union's rules at
+ * the withdrawn fact, which navigation equates with the third rule's head literal.
  *
  * Oracle: the installation's own compile, against the rule the README states for a literal (it takes the type of the
  * term it stands for or meets, and only the user's spelling puts a term first).
@@ -86,6 +92,13 @@ export const aColumnARulesHeadFixesAtALiteralCompilesWhereverANavigatedRuleReads
 						"\t\t\t\t\tconst equation = equal(\n\t\t\t\t\t\tlift(atColumn(head, field, columns)),\n",
 					replacement: "\t\t\t\t\tconst equation = equal(\n\t\t\t\t\t\tlift(head),\n",
 					why: "An inlined import's head literal is equated bare with the variable its match binds, which the navigation then replaces by it, so a selection reading the variable first reads a bare literal first."
+				},
+				{
+					file: "packages/engine/src/check/checker.ts",
+					original: "\t\tthis.cx.carry(node, carries)\n\t\treturn node\n",
+					replacement:
+						'\t\tthis.cx.carry(node, carries)\n\t\tconst same = (e: ResolvedExpr): boolean => (e.kind === "compare" && e.left.kind === "literal" && e.right.kind === "literal" && canonicalEquals(e.left, e.right)) || exprChildren(e).some((c) => same(c.term))\n\t\tif (this.rule.where.some(same)) {\n\t\t\trefuse("MalformedDescription", this.loc, "a comparison of one term")\n\t\t}\n\t\treturn node\n',
+					why: "The checker refuses a comparison of one term in every rule it types, the rules grizzle writes too, as 0331f752 did: the upkeep of a check over a bool column its head fixes at false equates the head's false with the false it reads, and the upkeep of a stored union at a fact a write withdraws equates its third rule's head literal with the fact's, which navigation writes, so qti-pie's ledger shape and metis's EffectiveGrant are refused."
 				}
 			]
 		}

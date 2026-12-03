@@ -4,8 +4,8 @@
  * the second booking bound at its range alone. At main 3f4b1d38 the read joined the two bookings as a product under
  * DISTINCT, `CROSS JOIN booking r3 WHERE r3.during && r3.during`, and serving's GiST kept case (X37), 20,000 bookings
  * a side, ran 4 * 10^8 pairs in one backend for minutes, past its 60 s budget. That overlap of the range with itself
- * is refused since main's ruling of 2026-12-02 (check/checker.ts selfComparison), so the second booking's own overlap
- * is with a window parameter, one every booking's range overlaps.
+ * is refused since main's ruling of 2026-12-02 (query/build/self-comparison.ts selfComparison), so the second booking's
+ * own overlap is with a window parameter, one every booking's range overlaps.
  *
  * On PostgreSQL 19, over 400 to 1,000 bookings of 1 to 40 rooms, every table in each pg_class state (test/support/
  * advice.ts PgClassState), the read as a served Db of the full world runs it, under the advice it carries.

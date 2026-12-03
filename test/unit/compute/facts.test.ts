@@ -114,7 +114,7 @@ export const aDomainsFactsAreExactlyTheFactsItsProvesDeclaresEachOfWhichItsPredi
 							? column
 							: form === "parameter"
 								? param("x", domain)
-								: computeCore.cond(computeCore.eq(column, column), column, column)
+								: computeCore.cond(computeCore.eq(column, param("x", domain)), column, column)
 					const vars: Readonly<Record<string, LeafBinding>> = {
 						x: { kind: "column", type: domain.scalar }
 					}

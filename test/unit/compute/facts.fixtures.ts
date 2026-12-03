@@ -121,7 +121,8 @@ export const predicateOf =
 
 /**
  * Where the operation's operand is: a column of the domain, a parameter of it, bound as its base, or a conditional
- * between two readings of the column.
+ * between two readings of the column on whether it equals the parameter (a comparison of the column with itself is
+ * refused as its spelling, query/build/walk.ts spellExpr).
  */
 type Form = "column" | "parameter" | "conditional"
 

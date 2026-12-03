@@ -130,6 +130,13 @@ export const aWholeRulesStatementOverReadsOfAUnionReadsEachOfItsRulesOnceHowever
 				why: "A node the rules of a union read is placed in no region, inlined at each read (rule 3, as before), so a chain of unions spells the level below in each rule above it, and four deep reads Node sixteen times; the property fails."
 			},
 			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\tthis.cx.carry(node, carries)\n\t\treturn node\n",
+				replacement:
+					'\t\tthis.cx.carry(node, carries)\n\t\tconst same = (e: ResolvedExpr): boolean => (e.kind === "compare" && e.left.kind === "literal" && e.right.kind === "literal" && canonicalEquals(e.left, e.right)) || exprChildren(e).some((c) => same(c.term))\n\t\tif (this.rule.where.some(same)) {\n\t\t\trefuse("MalformedDescription", this.loc, "a comparison of one term")\n\t\t}\n\t\treturn node\n',
+				why: "The checker refuses a comparison of one term in every rule it types, the rules grizzle writes too, as 0331f752 did: union2's first rule matches union1 at kind 0, and navigation, reading union1's first rule there, equates the 0 it matches with the 0 that rule's head fixes, so every chain of unions two deep or more fails to compile; the property fails."
+			},
+			{
 				file: "packages/text/src/base/graph.ts",
 				original: "\t\tconst at = first === undefined ? undefined : rest.reduce(meet, first)\n",
 				replacement: "\t\tconst at = rest.length === 0 ? first : undefined\n",
@@ -246,6 +253,13 @@ export const aRulesCheckOverEveryRowReadsEachDefinitionOnceHoweverItsRuleMultipl
 				original: '\t\t\tdecision = decide("materialized", "sharedExpensive", statementScope)',
 				replacement: '\t\t\tdecision = decide("inline", "sharedExpensive", statementScope)',
 				why: "A union the check reads more than once, no parameter restricting it, is inlined at each read rather than computed once (rule 5), every level's union again inside the one above, so three reads of a union of three rules read Node 9 times and a chain of unions four deep, each rule reading the level below twice, 256; the property fails."
+			},
+			{
+				file: "packages/engine/src/check/checker.ts",
+				original: "\t\tthis.cx.carry(node, carries)\n\t\treturn node\n",
+				replacement:
+					'\t\tthis.cx.carry(node, carries)\n\t\tconst same = (e: ResolvedExpr): boolean => (e.kind === "compare" && e.left.kind === "literal" && e.right.kind === "literal" && canonicalEquals(e.left, e.right)) || exprChildren(e).some((c) => same(c.term))\n\t\tif (this.rule.where.some(same)) {\n\t\t\trefuse("MalformedDescription", this.loc, "a comparison of one term")\n\t\t}\n\t\treturn node\n',
+				why: "The checker refuses a comparison of one term in every rule it types, the rules grizzle writes too, as 0331f752 did: union2's first rule matches union1 at kind 0, and navigation, reading union1's first rule there, equates the 0 it matches with the 0 that rule's head fixes, so the check over every row of a chain of unions two deep or more fails to compile; the property fails."
 			}
 		]
 	})

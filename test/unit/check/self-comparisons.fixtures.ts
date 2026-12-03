@@ -1,7 +1,9 @@
 /** What the property of self-comparisons.test.ts reads: its box, its model and the compile of each case. */
 
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, String as Str } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
+import { catchCompileError } from "#compiler/core/canonical.ts"
 import { malformationText } from "#compiler/core/causes.ts"
 import { queryInput } from "#compiler/program/input.ts"
 import { ALLEN } from "#compiler/public/allen.ts"
@@ -142,52 +144,59 @@ const R = relation(
 const Comparisons = schema("Comparisons", [K, C, R], [])
 const checked = checking(Comparisons)
 
-/** The compile of `c`'s query under the box's schema, as the model states it (expected), or the refusal it met. */
+/**
+ * The compile of `c`'s query under the box's schema, as the model states it (expected), or the refusal it met: r.find's,
+ * which reads the rule the author spells (query/build/self-comparison.ts), or else the checker's.
+ */
 export const outcomeOf = (c: Comparison): string => {
-	const built = queryOver(Comparisons).rule((q: RuleValue) => {
-		const i = v(R, "i").id
-		const x = v(R, "x").a
-		const y = v(R, "y").b
-		const s = v(R, "s").s
-		const t = v(R, "t").t
-		const k = v(R, "k").k
-		/**
-		 * A term as a comparison led by `leading` reads it: the literal a bigint beside x + 1 and c + 1, whose sums are
-		 * wider than int4.
-		 */
-		const scalar = (term: ScalarTerm, leading: ScalarTerm): unknown =>
-			term === "x"
-				? x
-				: term === "y"
-					? y
-					: term === "p"
-						? q.param("p", int4)
-						: term === "x + 1"
-							? Num.add(x, 1)
-							: term === "c"
-								? C.at("v", k)
-								: term === "c + 1"
-									? Num.add(C.at("v", k), 1)
-									: leading === "x + 1" || leading === "c + 1"
-										? 1n
-										: term
-		const ranged = (term: RangeTerm): unknown =>
-			term === "s" ? s : term === "t" ? t : q.param("w", R.fields.s)
-		const compared =
-			c.kind === "compare"
-				? q[c.op](scalar(c.left, c.left), scalar(c.right, c.left))
-				: c.kind === "between"
-					? q.between(scalar(c.arg, c.arg), scalar(c.low, c.arg), scalar(c.high, c.arg))
-					: q.allen(ranged(c.left), ALLEN[c.mask], ranged(c.right))
-		return q
-			.match(R, { id: i, a: x, b: y, s, t, k })
-			.where(c.placed === "where" ? compared : q.or([compared, q.eq(i, 0)]))
-			.find({ i })
-	})
-	const result = checkQuery(
-		checked,
-		succeeded(queryInput(built), "the comparison's query").desc,
-		checkOptions("self-comparisons")
+	const built = catchCompileError(() =>
+		queryOver(Comparisons).rule((q: RuleValue) => {
+			const i = v(R, "i").id
+			const x = v(R, "x").a
+			const y = v(R, "y").b
+			const s = v(R, "s").s
+			const t = v(R, "t").t
+			const k = v(R, "k").k
+			/**
+			 * A term as a comparison led by `leading` reads it: the literal a bigint beside x + 1 and c + 1, whose sums are
+			 * wider than int4.
+			 */
+			const scalar = (term: ScalarTerm, leading: ScalarTerm): unknown =>
+				term === "x"
+					? x
+					: term === "y"
+						? y
+						: term === "p"
+							? q.param("p", int4)
+							: term === "x + 1"
+								? Num.add(x, 1)
+								: term === "c"
+									? C.at("v", k)
+									: term === "c + 1"
+										? Num.add(C.at("v", k), 1)
+										: leading === "x + 1" || leading === "c + 1"
+											? 1n
+											: term
+			const ranged = (term: RangeTerm): unknown =>
+				term === "s" ? s : term === "t" ? t : q.param("w", R.fields.s)
+			const compared =
+				c.kind === "compare"
+					? q[c.op](scalar(c.left, c.left), scalar(c.right, c.left))
+					: c.kind === "between"
+						? q.between(scalar(c.arg, c.arg), scalar(c.low, c.arg), scalar(c.high, c.arg))
+						: q.allen(ranged(c.left), ALLEN[c.mask], ranged(c.right))
+			return q
+				.match(R, { id: i, a: x, b: y, s, t, k })
+				.where(c.placed === "where" ? compared : q.or([compared, q.eq(i, 0)]))
+				.find({ i })
+		})
+	)
+	const result = Result.flatMap(built, (query) =>
+		checkQuery(
+			checked,
+			succeeded(queryInput(query), "the comparison's query").desc,
+			checkOptions("self-comparisons")
+		)
 	)
 	if (result.ok) {
 		return "admitted"

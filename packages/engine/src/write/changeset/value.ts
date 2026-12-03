@@ -1604,7 +1604,11 @@ const boundRows = (
 			throw malformed(label, "a bound query whose bind map reads no rule's variable")
 		}
 		return {
-			rows: spellRows(rows, { var: outside, parent: outside, interior: outside }),
+			rows: spellRows(
+				rows,
+				{ var: outside, parent: outside, interior: outside },
+				captureLoc(label, [])
+			),
 			over: info.scope.over
 		}
 	}
