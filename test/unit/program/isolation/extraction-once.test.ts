@@ -63,7 +63,10 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 						)
 						return {
 							roles: compiled,
-							certified: certification(login.artifacts.laws, new Map([["app", compiled]]))
+							certified: succeeded(
+								certification(login.artifacts.laws, new Map([["app", compiled]])),
+								"the login's certification"
+							)
 						}
 					}),
 					{
@@ -79,7 +82,11 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 				if (Arr.some(entries, (e) => Arr.isReadonlyArrayNonEmpty(e.compiled.locks.borrows))) {
 					c.note("a write that borrows a lock")
 				}
-				c.note(certified.ok ? "a login served" : "a member refused by the borrow rules")
+				c.note(
+					Arr.isReadonlyArrayNonEmpty(certified.refused)
+						? "a member refused by the borrow rules"
+						: "a login served"
+				)
 				assert.equal(
 					counts.extractions,
 					entries.length,
