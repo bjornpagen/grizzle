@@ -181,7 +181,7 @@ export const theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactly
 			kept: [
 				{
 					token: ReplayToken(
-						"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0"
+						"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsAcceptADrawnSchemasStatesExactlyWhenItsLawsHoldOverSelectionsOfTheWholePredicateLanguagePutsIncluded:-:0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0"
 					),
 					reason:
 						"Item keyed over (owner, code) beside a key over (owner, code) of its facts where code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); two Items of owner 9 and code 0 broke both, and the one UNIQUE refusing them held only the first's law, so the selected key's law had no constraint refusing the state (census X8, GREEN2's suite at 0ac7bde7)",
