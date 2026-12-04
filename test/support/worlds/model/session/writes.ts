@@ -476,6 +476,25 @@ interface WriteBorrow {
 	readonly outside: ReadonlyArray<string>
 }
 
+/**
+ * The keys at which a write's read of `relation` is held, the call borrowing the rows it reads there, in the order its
+ * borrow takes them: a relation some role writes (`written`), its lock keys (lockKeys); one no role writes, its declared
+ * unit's key alone (unitKeyOf), where grizzle borrows the unit shared whoever writes the relation, as it borrows any read
+ * binding a unit's whole key, and outside every declared unit none, the read sealed, as nothing changes its rows under
+ * the call (analysis/isolation/borrows.ts memberBorrows).
+ */
+const borrowKeys = (
+	base: BaseSpec,
+	relation: RelationSpec,
+	written: boolean
+): ReadonlyArray<ReadonlyArray<string>> => {
+	if (written) {
+		return lockKeys(base, relation)
+	}
+	const unit = unitKeyOf(base, relation)
+	return unit === undefined ? [] : [unit]
+}
+
 /** Whether a role holds a relation whole: through a whole entry of it, named by the relation (write/program/compile.ts). */
 const holdsWhole = (role: WritingRole, relation: string): boolean => {
 	const entry = Rec.has(role.entries, relation) ? role.entries[relation] : undefined
@@ -489,9 +508,10 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * relation's lock keys (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of
  * its fields a value the call is given where it is, else one it looks up; and the relations it looks up so, at each row
  * it holds the read at, with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the
- * role does not hold whole (holdsWhole). A whole entry reads nothing but its target, which the role holds whole; a
- * relation no role writes changes under no call, so no read of it needs a borrow; and an immutable target's write reads
- * its rule at no such row, so none of its reads does.
+ * role does not hold whole (holdsWhole). A read of a relation no role writes is no site, no call changing its rows, but
+ * grizzle holds it where it binds its declared unit's key all the same (borrowKeys), so the relations it looks up there
+ * are the write's lookups too. A whole entry reads nothing but its target, which the role holds whole; and an immutable
+ * target's write reads its rule at no such row, so none of its reads does.
  */
 const writeBorrows = (
 	base: BaseSpec,
@@ -520,10 +540,11 @@ const writeBorrows = (
 			const judged = Arr.flatMap(reads, (o) => {
 				const relation =
 					o.source.kind === "ordinary" ? relationSpecOf(base, o.source.name) : undefined
-				if (relation === undefined || !written.has(relation.name)) {
+				if (relation === undefined) {
 					return []
 				}
-				const keys = lockKeys(base, relation)
+				const site = written.has(relation.name)
+				const keys = borrowKeys(base, relation, site)
 				const at = Arr.map(rows, (held) => ({
 					held,
 					key: Option.getOrUndefined(Arr.findFirst(keys, (key) => bindsHeld(o, key, held)))
@@ -532,15 +553,19 @@ const writeBorrows = (
 				const unit = unitKeyOf(base, relation) ?? []
 				return [
 					{
-						site: {
-							role: role.name,
-							entry: w.entry,
-							relation: relation.name,
-							held: unheld.length === 0,
-							missing: Arr.filter(unit, (f) =>
-								Arr.some(unheld, (row) => !bindsHeld(o, [f], row.held))
-							)
-						},
+						sites: site
+							? [
+									{
+										role: role.name,
+										entry: w.entry,
+										relation: relation.name,
+										held: unheld.length === 0,
+										missing: Arr.filter(unit, (f) =>
+											Arr.some(unheld, (row) => !bindsHeld(o, [f], row.held))
+										)
+									}
+								]
+							: [],
 						lookups: Arr.flatMap(at, ({ held, key }) =>
 							key === undefined ? [] : [...lookupsAt(o, key, held)]
 						)
@@ -555,7 +580,7 @@ const writeBorrows = (
 				{
 					role: role.name,
 					entry: w.entry,
-					sites: Arr.map(judged, (j) => j.site),
+					sites: Arr.flatMap(judged, (j) => j.sites),
 					outside: Arr.filter([...lookups], (relation) => !holdsWhole(role, relation))
 				}
 			]

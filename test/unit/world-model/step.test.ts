@@ -378,6 +378,14 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				reason:
 					"alpha writes View1, a query entry over the immutable Org beside no Doc of the organization, and a lookout writes Doc through a query entry beside Share (0d000e21, rotating seed 0x15eb0264, case 239): View1's one write, an insert, reads Doc only in its precheck, which decides nothing, so grizzle borrows no read of it and refuses the lookout's reads of Share alone, where the model refused alpha's read of Doc too",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.1.3.0.0.0.0.0.1.1.1.0.3.0.1.0.0.0.7hh.1.1.1y.1.0.0.0.0.1.4.0.0.0.78c"
+				),
+				reason:
+					"alpha writes View0, a query entry over the open Doc at doc = a Tenant claim's org that negates Share at doc = its head's org, and holds Share whole, which no role writes, and Doc only through View0 (the installation of compile.test.ts's red, as drawn, before installGen leaves a write out): grizzle borrows Share's unit shared wherever a read binds its key, whoever writes it, so at the row Doc's primary key finds it holds that row's org by a lookup of Doc outside the role and refuses the installation, OutsideRole, where the model judged no read of a relation no role writes and drafted it, so installGen kept the write and the compile property drew an insert through View0 that grizzle does not compile",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -419,6 +427,12 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				original: '\treturn entry?.kind === "whole" && entry.relation === relation\n',
 				replacement: "\treturn true\n",
 				why: "Every role holds every relation whole, so no borrow statement looks one up outside its role: the model drafts, or refuses by its borrows, a write grizzle refuses, OutsideRole; this property fails."
+			},
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original: "\treturn unit === undefined ? [] : [unit]\n",
+				replacement: "\treturn []\n",
+				why: "A read of a relation no role writes is held at no key, as though grizzle borrowed none of it: the model passes over the lookup of Doc that holds alpha's read of Share at its unit's key and drafts the installation, where grizzle refuses it, OutsideRole (kept); this property fails."
 			}
 		]
 	})

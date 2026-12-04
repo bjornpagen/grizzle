@@ -575,7 +575,8 @@ const lookoutGen: Gen<InstallSpec> = (source) => {
  * (6 of the 54 over the four bases); a lawful one with a write whose reads it cannot borrow planted (plantedInstallGen,
  * install:unborrowable-write); or one with a lookout planted (lookoutGen). The model's three verdicts on its writes:
  * drafted, refused their borrows, rare as drawn (2 of 1,200 drawn installations over the four bases), and refused a
- * lookup outside its role, which no drawn installation reaches (none of 240), nor any of the box.
+ * lookup outside its role, rarer still (none of another 1,200, though compile.test.ts's run drew one, kept), and none
+ * of the box.
  */
 export const borrowGen: Gen<InstallSpec> = oneOf([
 	(source) => {

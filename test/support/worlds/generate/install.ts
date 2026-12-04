@@ -520,8 +520,8 @@ const resolveRole =
  * The roles as drawn, minus each write grizzle refuses as it compiles it (session/writes.ts refusedWrites): a role's
  * write list loses each query entry one of whose reads is held at no lock key, or whose borrow statement looks up a
  * relation the role does not hold whole, and the entry stays, read only, so every installation drawn is one grizzle
- * builds. A write left out can only make another's reads held, never unheld: a relation no role writes needs no
- * borrow, and one no role changes is found at its keys; but a read it makes held may be held by a lookup outside its
+ * builds. A write left out can only make another's reads held, never unheld: a read of a relation no role writes is no
+ * site, and one no role changes is found at its keys; but a read it makes held may be held by a lookup outside its
  * role, so the lists are judged again until none is refused, each round leaving one write out at least. An
  * installation whose write is unheld is reached through a migration to it (plantedInstall, install:unborrowable-write),
  * which grizzle refuses.
