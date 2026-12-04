@@ -242,7 +242,6 @@ export interface FillFact extends Joined {
  *   CONFLICT, one per object an ON CONFLICT with no target arbitrates, or a MERGE's NOT MATCHED), which meets a row
  *   whatever the snapshot sees, waiting for a conflicting writer in progress. PostgreSQL's unique check decides either
  *   (core/certificate.ts arbitrating) whatever the call read when its group binds a whole declared key;
- * - `own`: whether the read can see only rows the call's own earlier statements wrote;
  * - `group`: the group it binds (ReadGroup), or none where it reads the relation otherwise;
  * - `columns`: the columns of its relation its statement names of the rows it finds, each a field by its name and a law
  *   column by its identifier, sorted (program/isolation/extract.ts statementColumns), a column the statement names
@@ -259,7 +258,6 @@ export interface ReadFact {
 	readonly mode: ReadMode
 	readonly base: ReadMode
 	readonly probes: ReadonlyArray<number>
-	readonly own: boolean
 	readonly group: ReadGroup | undefined
 	readonly columns: ReadonlyArray<string>
 }

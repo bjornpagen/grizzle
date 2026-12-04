@@ -164,7 +164,6 @@ const member: MemberFacts = {
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: [{ field: "stage", by: { kind: "param", name: "stage" } }] }
 				}

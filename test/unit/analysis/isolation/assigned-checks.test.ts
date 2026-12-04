@@ -161,7 +161,6 @@ const memberOf = (a: Assigned): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: boundOf(a) }
 				}

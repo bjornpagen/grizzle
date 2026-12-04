@@ -1806,7 +1806,6 @@ type Polarity = "positive" | "negated" | "both"
 export interface Expected {
 	readonly relation: string
 	readonly mode: Mode
-	readonly own: boolean
 	readonly group: ReadonlyArray<string> | undefined
 	readonly binding: string | undefined
 	readonly rows: "one" | "many" | undefined
@@ -1824,7 +1823,6 @@ export const expectedOf = (
 ): Expected => ({
 	relation: r.relation,
 	mode: r.mode,
-	own: r.own,
 	group: r.group === undefined ? undefined : Arr.map(r.group.bound, (b) => b.field),
 	binding:
 		r.group === undefined
@@ -2417,7 +2415,6 @@ class Expect {
 			{
 				relation,
 				mode,
-				own: false,
 				group: Arr.isReadonlyArrayNonEmpty(sorted) ? Arr.map(sorted, (b) => b.field) : undefined,
 				binding: Arr.isReadonlyArrayNonEmpty(sorted)
 					? Arr.join(
@@ -2437,7 +2434,6 @@ class Expect {
 			{
 				relation,
 				mode: "negated",
-				own: false,
 				group: undefined,
 				binding: undefined,
 				rows: undefined
@@ -2997,7 +2993,6 @@ class Expect {
 						this.tail.push({
 							relation: target,
 							mode: "arbiter",
-							own: false,
 							group: Arr.isReadonlyArrayNonEmpty(sorted)
 								? Arr.map(sorted, (b) => b.field)
 								: undefined,
@@ -3158,7 +3153,6 @@ export const readKey = (r: Expected): string =>
 		[
 			r.relation,
 			r.mode,
-			`${r.own}`,
 			r.group === undefined ? "-" : Arr.join(r.group, ","),
 			r.binding ?? "-",
 			r.rows ?? "-"

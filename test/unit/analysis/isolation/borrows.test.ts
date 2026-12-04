@@ -276,14 +276,15 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t...(statement > firstFact &&\n",
-					replacement: "\t\t...(statement >= firstFact &&\n",
+					original: "\t\t...(statement > firstFact && !",
+					replacement: "\t\t...(statement >= firstFact && !",
 					why: "A write in the statement that first reads an immutable fact counted as after it (analysis/isolation/borrows.ts gateFaults): joined with that fact, it is refused as unowned, as though an earlier statement had read it."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)\n",
-					replacement: "\t\ttrue\n",
+					original:
+						"\t\t...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)\n",
+					replacement: "\t\t...(statement > firstFact && true\n",
 					why: "A carrier's rows never the call's own: a write after the gate's fact whose rows come only through the carrier a fact-joined fill filled refused as unowned (metis's admitStudent, its EmailHolder and PersonEmail puts read from the carrier its first statement filled from the admitting service account, lane GATE-PUT)."
 				},
 				{

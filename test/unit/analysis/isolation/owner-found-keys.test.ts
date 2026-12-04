@@ -119,7 +119,6 @@ const memberOf = (c: Case): MemberFacts => {
 						mode: "positive",
 						base: "positive",
 						probes: [],
-						own: false,
 						columns: [],
 						group: first === undefined ? undefined : { bound: [first, ...rest] }
 					}

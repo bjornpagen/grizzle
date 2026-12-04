@@ -102,7 +102,6 @@ const member: MemberFacts = {
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: [{ field: "number", by: { kind: "param", name: "number" } }] }
 				},
@@ -111,7 +110,6 @@ const member: MemberFacts = {
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: {
 						bound: [

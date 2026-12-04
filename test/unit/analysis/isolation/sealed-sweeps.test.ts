@@ -107,7 +107,6 @@ const read = (
 	mode,
 	base: mode,
 	probes: [],
-	own: false,
 	group: { bound },
 	columns: []
 })

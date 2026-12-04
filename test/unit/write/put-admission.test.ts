@@ -275,7 +275,7 @@ export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithA
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tconst owner = family ?? (p.read.own ? undefined : grouped())\n",
+				original: "\t\tconst owner = family ?? grouped()\n",
 				replacement: "\t\tconst owner = family\n",
 				why: "A read outside every unit that the gate does not judge takes no rows lock: the visit's absence is refused `absence` at the admission, the first statement to read it, and Shelf's insert's negated read likewise, its counts left to the gate alone."
 			}

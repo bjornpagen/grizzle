@@ -108,7 +108,6 @@ const placeRead = (bound: readonly [FieldBinding, ...Array<FieldBinding>]): Read
 	mode: "positive",
 	base: "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound }
 })

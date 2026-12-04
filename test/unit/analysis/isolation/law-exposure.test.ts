@@ -276,7 +276,6 @@ const read = (
 	mode,
 	base: mode,
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound: mapNonEmpty(bound, ([field, by]) => ({ field, by })) }
 })

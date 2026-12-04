@@ -83,7 +83,6 @@ const member: MemberFacts = {
 					mode: "arbiter",
 					base: "arbiter",
 					probes: [],
-					own: false,
 					columns: [],
 					group: {
 						bound: [

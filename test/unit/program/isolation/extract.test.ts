@@ -1,7 +1,7 @@
 /**
  * What a change member's statements read and write, as the borrow rules read them (program/isolation/extract.ts
- * memberFacts): every read with its mode, whether it is the call's own, the fields it is bound at and what binds them;
- * and every write with the positive reads that feed it.
+ * memberFacts): every read with its mode, the fields it is bound at and what binds them; and every write with the positive
+ * reads that feed it.
  *
  * Each case draws a member of one to three statements over W, R and S, stored relations of fields id, a and b whose
  * tables also hold a column no field is (a law column), and X, a table no relation names: a SELECT; an INSERT with ON

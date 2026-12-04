@@ -156,7 +156,6 @@ const markRead = (mode: ReadFact["mode"], fields: NonEmptyReadonlyArray<string>)
 	mode,
 	base: mode === "probe" || mode === "arbiter" ? mode : "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound: mapNonEmpty(fields, markBound) }
 })
@@ -207,7 +206,6 @@ const readingStatement = (c: Case): StatementFacts =>
 				mode: c.mode,
 				base: c.mode,
 				probes: [],
-				own: false,
 				columns: [],
 				group: {
 					bound: [

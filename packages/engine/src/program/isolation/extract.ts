@@ -4357,7 +4357,6 @@ const statementFacts = (
 					mode: "negated",
 					base: "negated",
 					probes: f.probes,
-					own: false,
 					group: undefined,
 					columns: []
 				},
@@ -4377,7 +4376,6 @@ const statementFacts = (
 				mode: modeOf(f.context, arbitration),
 				base: baseOf(arbitration),
 				probes: f.context.probes,
-				own: false,
 				group: boundGroup(fields(body, rel, boundAt(f), arbitration !== undefined)),
 				columns: readColumns(rel, f)
 			},
@@ -4410,7 +4408,6 @@ const statementFacts = (
 			mode: "arbiter",
 			base: "arbiter",
 			probes: [],
-			own: false,
 			columns: [],
 			group: boundGroup(
 				(a.columns ?? []).flatMap((column) => {

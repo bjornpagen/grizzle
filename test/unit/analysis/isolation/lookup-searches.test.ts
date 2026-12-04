@@ -121,7 +121,6 @@ const read = (relation: string, bound: NonEmptyReadonlyArray<FieldBinding>): Rea
 	mode: "positive",
 	base: "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound }
 })

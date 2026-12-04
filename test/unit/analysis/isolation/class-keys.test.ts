@@ -98,7 +98,6 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: [{ field: "number", by: { kind: "param", name: "number" } }] }
 				},
@@ -107,7 +106,6 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }] }
 				},
@@ -116,7 +114,6 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: {
 						bound: [

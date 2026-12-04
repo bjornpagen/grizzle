@@ -128,7 +128,6 @@ const readOf = (mode: Exclude<ReadMode, "probe" | "arbiter">, by: By): ReadFact 
 	mode,
 	base: mode,
 	probes: [],
-	own: false,
 	columns: [],
 	group:
 		by === "nothing"

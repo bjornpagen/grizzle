@@ -137,7 +137,6 @@ const ownerRead: ReadFact = {
 	mode: "positive",
 	base: "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound: [{ field: "id", by: { kind: "param", name: "o" } }] }
 }
@@ -192,7 +191,6 @@ const memberOf = (c: Case): MemberFacts => ({
 							mode: "arbiter",
 							base: "arbiter",
 							probes: [],
-							own: false,
 							columns: [],
 							group: {
 								bound: [
@@ -206,7 +204,6 @@ const memberOf = (c: Case): MemberFacts => ({
 							mode: "counted",
 							base: "positive",
 							probes: [],
-							own: false,
 							columns: [],
 							group:
 								c.member === "a group read"

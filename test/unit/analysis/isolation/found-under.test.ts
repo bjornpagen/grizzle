@@ -95,7 +95,6 @@ const learnerRead = (relation: string, at: readonly [StoredField, ...StoredField
 	mode: "positive",
 	base: "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: {
 		bound: [{ field: "child", by: { kind: "stored", at } }, NUMBER]
@@ -123,7 +122,6 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: { bound: [{ field: "clerk", by: { kind: "param", name: "clerk" } }] }
 				},
@@ -140,7 +138,6 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					mode: "positive",
 					base: "positive",
 					probes: [],
-					own: false,
 					columns: [],
 					group: {
 						bound: [

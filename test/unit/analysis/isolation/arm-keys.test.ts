@@ -149,7 +149,6 @@ const memberOf = (box: Box, first: boolean): MemberFacts => {
 		mode: "arbiter",
 		base: "arbiter",
 		probes: [],
-		own: false,
 		columns: [],
 		group: {
 			bound:
@@ -166,7 +165,6 @@ const memberOf = (box: Box, first: boolean): MemberFacts => {
 		mode: "positive",
 		base: "positive",
 		probes: [],
-		own: false,
 		columns: [],
 		group: { bound: keyed(keyFields(box)) }
 	}

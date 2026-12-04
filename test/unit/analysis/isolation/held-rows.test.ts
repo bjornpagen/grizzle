@@ -103,7 +103,6 @@ const readOf = (
 	mode: "positive",
 	base: "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: { bound: Arr.map(fields, ([field, name]) => ({ field, by: { kind: "param", name } })) }
 })
@@ -226,11 +225,12 @@ export const aWriteAfterAFactJoinedWithAHeldRowAloneIsRefused = property.exhaust
 	kept: [],
 	kills: [
 		{
-			file: "packages/engine/src/analysis/isolation/seals.ts",
-			original: '\t\t\t\town ||= seal.kind === "own" && modes.has("positive")\n',
+			file: "packages/engine/src/analysis/isolation/borrows.ts",
+			original:
+				"\t\t...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)\n",
 			replacement:
-				'\t\t\t\town ||= (seal.kind === "own" || seal.kind === "held") && modes.has("positive")\n',
-			why: "A row the call holds taken as one it wrote: a write after a fact joined with a unit's row at a key it borrows, or a series' row, which may have been committed before the call, lands where an earlier statement missed the fact and a later one sees it."
+				"\t\t...(statement > firstFact &&\n\t\t![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true) &&\n\t\tfed?.joined.size === 0\n",
+			why: "Any row a write is joined with taken as one its call wrote: a write after a fact joined with a unit's row at a key it borrows, or a series' row, which may have been committed before the call, lands where an earlier statement missed the fact and a later one sees it."
 		}
 	]
 })

@@ -140,7 +140,6 @@ const read = (
 		mode,
 		base: mode,
 		probes: [],
-		own: false,
 		columns: [],
 		group: first === undefined ? undefined : { bound: [first, ...rest] }
 	}
@@ -330,7 +329,7 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tconst owner = family ?? (p.read.own ? undefined : grouped())\n",
+				original: "\t\tconst owner = family ?? grouped()\n",
 				replacement: "\t\tconst owner = family\n",
 				why: "A count of a group outside every unit refused on its absence though every write of the group's rows borrows the referenced row's unit there: seat faults with Seat grouped at team."
 			},
@@ -342,7 +341,7 @@ export const aGroupReadAtAForeignKeyIsHeldUnderTheReferencedRowsUnitExactlyWhere
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\t\tfacts.add(p.read.relation)\n",
+				original: "\t\t\tfacts.add(p.read.relation)\n",
 				replacement: "",
 				why: "A member that names no relation of the immutable facts it reads keeps, under a regrouping of the relation, the gate's judgement its first compile made where the group's lock now holds the fact: check names no Seat."
 			}

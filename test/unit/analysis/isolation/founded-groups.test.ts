@@ -205,7 +205,6 @@ const insertOf = (relation: string, key: Arr.NonEmptyReadonlyArray<string>): Sta
 			mode: "arbiter",
 			base: "arbiter",
 			probes: [],
-			own: false,
 			columns: [],
 			group: {
 				bound: Arr.map(key, (field) => ({
@@ -244,7 +243,6 @@ const readingOf = (c: Case): StatementFacts => {
 		mode: c.mode,
 		base: c.mode,
 		probes: [],
-		own: false,
 		columns: [],
 		group: {
 			bound: [

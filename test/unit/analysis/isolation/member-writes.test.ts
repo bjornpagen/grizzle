@@ -107,7 +107,6 @@ const read = (relation: string, mode: ReadFact["mode"], bound: ReadFact["group"]
 	mode,
 	base: mode === "arbiter" ? "arbiter" : "positive",
 	probes: [],
-	own: false,
 	columns: [],
 	group: bound
 })

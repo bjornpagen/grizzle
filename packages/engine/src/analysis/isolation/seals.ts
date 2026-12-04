@@ -44,10 +44,9 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  *   unit, so the call's exclusive borrow holds it. An arbitration that binds no
  *   whole declared key is unsealed, since no unique check decides it, and so is one of a relation a role updates or
  *   deletes outside every unit, where the occupant it met may be replaced;
- * - `own`: it reads only rows the call itself wrote;
  * - `held`: it reads rows of a unit at a key the call borrows, or of a series the call holds (analysis/isolation/
  *   borrows.ts placementSeal): no other call writes them while the call holds the lock, but they may have been
- *   committed before the call, so unlike its own they tell nothing of what an earlier statement of the call read;
+ *   committed before the call, so they tell nothing of what an earlier statement of the call read;
  * - `unwritten`: no role writes the relation. The owner writes such a relation by its migrations only, and a migration
  *   takes the ledger's ACCESS EXCLUSIVE lock before any statement (deploy/ledger/ledger.ts ledgerStatements'
  *   `exclusive` and `fence`, grizzle adapter/migrate/apply.ts fenceOf), where every Db call holds it in ACCESS SHARE,
@@ -80,7 +79,6 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  */
 export type ReadSeal =
 	| { readonly kind: "arbiter"; readonly key: ReadonlyArray<string> }
-	| { readonly kind: "own" }
 	| { readonly kind: "held" }
 	| { readonly kind: "unwritten" }
 	| { readonly kind: "counted"; readonly key: ReadonlyArray<string> }
@@ -155,9 +153,6 @@ export const callGroup = (read: ReadFact): CallGroup | undefined => {
 
 /** A read's seal among `at`'s writers (ReadSeal), by its CallGroup. */
 export const sealOf = (at: SealView, read: ReadFact): ReadSeal => {
-	if (read.own) {
-		return { kind: "own" }
-	}
 	const facts = at.relations.get(read.relation)
 	if (facts === undefined) {
 		return { kind: "factless" }
@@ -272,7 +267,6 @@ const arbiterSeal = (facts: RelationFacts, group: ReadonlyArray<string> | undefi
 /** Whether a read's seal makes it an outside read: of rows another call can write. */
 const outside = (seal: ReadSeal): boolean =>
 	seal.kind !== "arbiter" &&
-	seal.kind !== "own" &&
 	seal.kind !== "held" &&
 	seal.kind !== "unwritten" &&
 	seal.kind !== "arbitrated" &&
@@ -908,9 +902,9 @@ const fixedFor = (
  * of the arbitrated key bound to what the arbitration bound it to, is arbitrated, whatever its mode and whatever else
  * it binds, since the row there is fixed and its other bindings only filter that row, where that insert proposes its
  * key for certain (facts.ts proposesItsKey), the call's values alone, and that statement and every one before it read
- * only the call's own rows, the rows it holds (ReadSeal `held`) and arbitrations, so the row at the key is the one its
- * arbitration inserted or met whatever the installation holds. An insert of the rows a read finds, held or own ones
- * among them, or one a probe gates may propose nothing, and the later read then meets another call's row (NEGATION's
+ * only the rows the call holds (ReadSeal `held`) and arbitrations, so the row at the key is the one its arbitration
+ * inserted or met whatever the installation holds. An insert of the rows a read finds, held ones among them, or one a
+ * probe gates may propose nothing, and the later read then meets another call's row (NEGATION's
  * claimStart, the publication case; an insert joined with a held row its unit holds none of). A raced relation's
  * arbitration fixes only the row at its race key (fixesAt). Reads come in the order statementReads finds them, each
  * read's modes in the order its reaches take them.
@@ -925,11 +919,7 @@ const placementsOf = (
 	const fixed: Array<Fixed> = []
 	for (const [statement, { s, reads }] of stated.entries()) {
 		const seals = reads.map(({ read, body }) => ({ read, seal: rules.seal(read, body) }))
-		if (
-			seals.some(
-				({ seal }) => seal.kind !== "own" && seal.kind !== "held" && seal.kind !== "arbiter"
-			)
-		) {
+		if (seals.some(({ seal }) => seal.kind !== "held" && seal.kind !== "arbiter")) {
 			break
 		}
 		for (const { read, seal } of seals) {
@@ -1003,14 +993,12 @@ export interface MemberReads {
 
 /**
  * What condition 5b reads of what one write's or one fill's rows are positively joined with (Joined), each read at the
- * instance it is read at: the groups they read (groupOf), whether one of them is a positive read of rows the call
- * itself wrote (ReadSeal `own`), and the carriers they come through (Joined `carriers`). A row the call holds (ReadSeal
- * `held`), a unit's at a key it borrows or a series' it holds, is not its own: it may have been committed before the
- * call, so a row joined with it tells nothing of what the call's earlier statements found.
+ * instance it is read at: the groups they read (groupOf), and the carriers they come through (Joined `carriers`). A row
+ * the call holds (ReadSeal `held`), a unit's at a key it borrows or a series' it holds, may have been committed before
+ * the call, so a row joined with it tells nothing of what the call's earlier statements found.
  */
 export interface Fed {
 	readonly joined: ReadonlySet<string>
-	readonly own: boolean
 	readonly carriers: ReadonlySet<string>
 }
 
@@ -1066,7 +1054,6 @@ export const readsUnder = (
 		}
 		const fedOf = (w: Joined): Fed => {
 			const joined = new Set<string>()
-			let own = false
 			for (const place of w.from) {
 				const body = bodyAt(s, place.cte)
 				const read = body?.reads[place.read]
@@ -1079,9 +1066,8 @@ export const readsUnder = (
 					continue
 				}
 				joined.add(rules.group(read, body.reads))
-				own ||= seal.kind === "own" && modes.has("positive")
 			}
-			return { joined, own, carriers: new Set(w.carriers) }
+			return { joined, carriers: new Set(w.carriers) }
 		}
 		fed.push(s.writes.map(fedOf))
 		filled.push(s.fills.map((f) => ({ carrier: f.carrier, fed: fedOf(f) })))

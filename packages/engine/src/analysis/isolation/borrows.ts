@@ -1809,10 +1809,9 @@ interface Gathered {
 	readonly keys: Map<string, KeySite>
 }
 
-/** Whether a placed read's seal needs no borrow: the call's own rows, rows it holds, a relation no role writes, an
- * arbitration, a row an arbitration fixed, or a row a containment fixed. */
+/** Whether a placed read's seal needs no borrow: rows the call holds, a relation no role writes, an arbitration, a row
+ * an arbitration fixed, or a row a containment fixed. */
 const sealed = (seal: ReadSeal): boolean =>
-	seal.kind === "own" ||
 	seal.kind === "held" ||
 	seal.kind === "unwritten" ||
 	seal.kind === "arbiter" ||
@@ -2297,12 +2296,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (findsKeptRows(member, at, p)) {
 			continue
 		}
-		if (
-			!p.read.own &&
-			p.seal.kind !== "unwritten" &&
-			p.seal.kind !== "arbiter" &&
-			p.seal.kind !== "arbitrated"
-		) {
+		if (p.seal.kind !== "unwritten" && p.seal.kind !== "arbiter" && p.seal.kind !== "arbitrated") {
 			for (const family of at.relations.get(p.read.relation)?.families ?? []) {
 				if (!p.read.columns.some((c) => family.kept.includes(c))) {
 					continue
@@ -2327,9 +2321,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 		}
 		const place = at.units.get(p.read.relation)
-		const family = p.read.own
-			? undefined
-			: ownerHeld(p, ownerPlaces(at, p.read.relation).map(unitKey))
+		const family = ownerHeld(p, ownerPlaces(at, p.read.relation).map(unitKey))
 		/** Where no unit key, family owner or seal holds the read: its group gathered (groupOf), and the group lock
 		 * that holds it there, none where no served member's read of that group is the installation's. */
 		const grouped = () => {
@@ -2340,9 +2332,6 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			return ownerHeld(p, groupPlaces(at, p.read.relation))
 		}
 		if (place !== undefined) {
-			if (p.read.own) {
-				continue
-			}
 			const key = keyOf(at, reach, siteOf(member, p), unitKey(place))
 			const owner =
 				key.kind === "site" ? undefined : (family ?? (sealed(p.seal) ? undefined : grouped()))
@@ -2370,13 +2359,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			continue
 		}
 		if (immutableFact(p)) {
-			if (!p.read.own) {
-				facts.add(p.read.relation)
-			}
+			facts.add(p.read.relation)
 			/** An immutable fact needs no borrow, the gate judging it (gateFaults), but where its group's lock holds it,
 			 * which every write of its rows there borrows exclusively since another read needs it (groupPlaces), the call
 			 * borrows the lock shared there and the fact is held: no row of it appears there while the call runs. */
-			const held = p.read.own ? undefined : ownerHeld(p, groupPlaces(at, p.read.relation))
+			const held = ownerHeld(p, groupPlaces(at, p.read.relation))
 			if (held !== undefined) {
 				for (const site of held.sites) {
 					take(held.lock, "shared", site)
@@ -2385,7 +2372,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			continue
 		}
-		const owner = family ?? (p.read.own ? undefined : grouped())
+		const owner = family ?? grouped()
 		if (owner !== undefined) {
 			for (const site of owner.sites) {
 				take(owner.lock, "shared", site)
@@ -2871,9 +2858,7 @@ const gateFaults = (
 		...(facts.some((p) => p.statement === statement && !(fed?.joined.has(groupAt(p)) ?? false))
 			? (["unjoined"] as const)
 			: []),
-		...(statement > firstFact &&
-		!(fed?.own ?? false) &&
-		![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)
+		...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)
 			? (["unowned"] as const)
 			: []),
 		...(lastFirst > statement ? (["early"] as const) : [])
