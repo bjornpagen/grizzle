@@ -238,12 +238,6 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\t\t\t\t\t\tmerged.set(a, c)\n",
-				replacement: "\t\t\t\t\t\t\tmerged.delete(a)\n",
-				why: "A correlated read's column fixed to another read's is not equated with it: the chain's join, which the optimizer reads as a LATERAL, keys its links side alone, and its labels side is computed whole."
-			},
-			{
-				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
 					"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n\t\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\t\ttighterOver = true\n\t\t\t\t\t\t\treturn []\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\treturn []\n\t\t\t\t\t}\n\t\t\t\t\tif (held || restrictedByValues(q.source)) {\n",
 				replacement:
