@@ -33,7 +33,12 @@
  *   (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key per row it finds; the
  *   lookup the arm's last item, after every item its key reads, so the binding makes it a probe (sql/bind.ts), one
  *   index probe of the relation for each key its sources drive, never a read of the relation whole joined to them,
- *   and a found key's lookup likewise after the items its own key reads;
+ *   and a found key's lookup likewise after the items its own key reads. A site's lookup reads its keys as a set
+ *   (ArmReader `keySet`), one derived table of its distinct keys: the arm keeps only the columns the lookup finds, so
+ *   the rows the sources hand it at one key, a unit's every member at its owner's key, are probed once, and the
+ *   lookup reads the rows its distinct keys find, linear in what it locks, where a probe for each source row reads
+ *   the unit once a member, its square. A found key's lookup stays at its source's row, whose other columns its key
+ *   pairs with;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
  *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
@@ -80,9 +85,11 @@ import {
 	col,
 	core,
 	derived,
+	distinctCore,
 	eq,
 	operandSelect,
 	operandUnionAll,
+	setOp,
 	table,
 	target
 } from "#compiler/sql/build.ts"
@@ -190,6 +197,9 @@ interface ArmReader {
 	readonly where: ReadonlyArray<Expr>
 	readonly value: (source: KeySource | FoundKey) => Expr
 	readonly keys: (keys: KeyTuples) => NonEmptyReadonlyArray<Expr>
+	/** A site's keys as a set (`keySet`): the columns of one derived table of its distinct keys, each read by an arm of
+	 * its own, UNION. */
+	readonly keySet: (keys: KeyTuples) => NonEmptyReadonlyArray<Expr>
 }
 
 /**
@@ -288,6 +298,17 @@ const keyReader = (
 			from.push(derived(namedQuery(operandSelect(operandUnionAll(arms)), names), alias, false))
 			return mapNonEmpty(names, (n) => col(alias, n))
 		}
+		const keySet = (all: KeyTuples): NonEmptyReadonlyArray<Expr> => {
+			const names = mapNonEmpty(all[0], () => cx.supply.column(internal("looked-up key field")))
+			const alias = cx.relationAlias(internal("looked-up keys"))
+			const arms = mapNonEmpty(all, (key) => {
+				const arm = reader()
+				const values = mapNonEmpty(key, (f) => arm.value(f.source))
+				return distinctCore(mapNonEmpty(values, target), arm.from, whereOf(arm.where))
+			})
+			from.push(derived(namedQuery(operandSelect(setOp("UNION", arms)), names), alias, false))
+			return mapNonEmpty(names, (n) => col(alias, n))
+		}
 		const value = (source: KeySource | FoundKey): Expr => {
 			switch (source.kind) {
 				case "param": {
@@ -334,7 +355,7 @@ const keyReader = (
 				}
 			}
 		}
-		return { from, where, value, keys }
+		return { from, where, value, keys, keySet }
 	}
 	return reader
 }
@@ -454,7 +475,7 @@ const siteValues = (lookupOf: LookupOf, reader: ArmReader, site: KeySite): SiteV
 		}
 		case "learned":
 		case "held": {
-			const made = lookupOf(site, () => reader.keys(site.keys))
+			const made = lookupOf(site, () => reader.keySet(site.keys))
 			return {
 				from: [...reader.from, made.item],
 				where: and(concatNonEmpty(reader.where, made.at)),

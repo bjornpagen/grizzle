@@ -34,10 +34,14 @@
  * here the unit's placements by their doc and by their assembly, 2n rows. A lookup read ahead of its sources reads its
  * relation whole, the second unit's rows beside the unit's, once for each key the sources hand it: the census's red
  * (replay 1.0.0) read 673,000, 1,373,200 and 2,893,600 rows by the borrow statement and 653,000, 1,293,200 and
- * 2,573,600 by its guard at 100, 200 and 400 rows a family, where each now reads 200, 400 and 800. The borrow statement
- * is ungrouped, so each aggregate of its arms' keys stands under a COALESCE whose last argument is the empty array of
- * its type, the array it hands the borrow function and records for the guard where its arms find no key, as the
- * structural audit asks of an aggregate an empty input makes NULL. The pages the statements read and
+ * 2,573,600 by its guard at 100, 200 and 400 rows a family, where each now reads 200, 400 and 800. A held or learned
+ * lookup driven by its keys' source rows, each of the unit's members carrying its owner's key, probes once a member and
+ * reads the unit at each probe, its square: the census's second red (replay 1.0.0, its first child changed in a
+ * complete tree) read 41,305, 162,605 and 645,205 rows by the borrow statement and guard together, where a lookup
+ * driven by its keys as a set (siteValues, ArmReader keySet), one probe a distinct key, reads 1,305, 2,605 and 5,205.
+ * The borrow statement is ungrouped, so each aggregate of its arms' keys stands under a COALESCE whose last argument is
+ * the empty array of its type, the array it hands the borrow function and records for the guard where its arms find no
+ * key, as the structural audit asks of an aggregate an empty input makes NULL. The pages the statements read and
  * the temp they wrote are reported beside the rows, unjudged. Every size is measured on a fresh installation that no
  * ANALYZE has run on when the write begins: autovacuum is off on each of its tables before the unit a case stores first
  * is committed, so no analyze races the write however long the case waits, and the case checks that the installation
