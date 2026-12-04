@@ -507,9 +507,14 @@ export const poolSizeOf = (ic: InductiveCase): number =>
  * - `op:direct-end:inside:absent:direct-role:law-refused` and `...:matching:...`: the editor as a direct writer under
  *   no claims or the tenant's, its transaction one insert in, a note of its own into a document no one holds
  *   (strayNote), which only its COMMIT refuses.
+ * - `op:apply:inside:not-matching:db:applied`: a Db of the member, the document's owner, open under its session's and
+ *   its tenant's claims (memberToken), where the box offers a delete through MyNote, whose head's author the session's
+ *   subject binds (a claim-fixed head field), of another author's note, which meets no stored note (constructedReality
+ *   holds none).
  * A drawn state offers them only where the editor's installation, a reality holding a free organization and the
- * editor's transaction or Db meet, so a search whose other draws move (a feature added, the box offering a fact once)
- * can lose them on every label-fixed stream.
+ * editor's transaction or Db meet, or a member's Db holding both its claims and a delete through MyNote meet, so a
+ * search whose other draws move (a feature added, the box offering a fact once, its run's draws spread as their
+ * generators ask) can lose them on every label-fixed stream.
  */
 type Constructed =
 	| "readback:beside"
@@ -518,6 +523,7 @@ type Constructed =
 	| "op:direct:outside-visible:matching:direct-role:law-refused"
 	| "op:direct-end:inside:absent:direct-role:law-refused"
 	| "op:direct-end:inside:matching:direct-role:law-refused"
+	| "op:apply:inside:not-matching:db:applied"
 
 const constructedFeatures: Arr.NonEmptyReadonlyArray<Constructed> = [
 	"readback:beside",
@@ -525,7 +531,8 @@ const constructedFeatures: Arr.NonEmptyReadonlyArray<Constructed> = [
 	"op:direct:outside-visible:absent:direct-role:law-refused",
 	"op:direct:outside-visible:matching:direct-role:law-refused",
 	"op:direct-end:inside:absent:direct-role:law-refused",
-	"op:direct-end:inside:matching:direct-role:law-refused"
+	"op:direct-end:inside:matching:direct-role:law-refused",
+	"op:apply:inside:not-matching:db:applied"
 ]
 
 /** The organization and the document of constructedReality: the uuid pool's first two tokens. */
@@ -550,6 +557,12 @@ const tenantClaims: ClaimsStart = {
 	kind: "set",
 	setting: { kind: "facts", facts: tenantFacts, scope: "transaction" }
 }
+
+/**
+ * The member's token under constructedReality: the session of the document's owner, and its tenant's claim object, so
+ * each entry of the member reads both its contexts.
+ */
+const memberToken: Token = { kind: "live", payload: { sub: "u_bg", t: tenantClaim } }
 
 /** The editor as a direct writer of the login `ops`, its transaction open under `claims`, `sent` sent in it. */
 const editorWriter = (claims: ClaimsStart, sent: ReadonlyArray<DirectStatement>): StatePlan => ({
@@ -601,6 +614,11 @@ const constructedPlan = (feature: Constructed): StatePlan => {
 			return editorWriter({ kind: "none" }, [strayNote])
 		case "op:direct-end:inside:matching:direct-role:law-refused":
 			return editorWriter(tenantClaims, [strayNote])
+		case "op:apply:inside:not-matching:db:applied":
+			return {
+				dbs: [{ role: "member", token: memberToken, reads: [], closed: false }],
+				after: { kind: "none" }
+			}
 	}
 }
 
