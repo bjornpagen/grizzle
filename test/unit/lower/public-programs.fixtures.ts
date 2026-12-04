@@ -19,8 +19,8 @@ import {
 	type OptimizedProgram
 } from "#compiler/lower/optimize/pipeline.ts"
 import { queryInput } from "#compiler/program/input.ts"
-import { closedId, int4 } from "#compiler/public/fields.ts"
-import { closed, relation, schema } from "#compiler/public/schema.ts"
+import { closedId, float8, int4, vector } from "#compiler/public/fields.ts"
+import { closed, key, on, relation, schema } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { costChosen } from "#compiler/sql/emit.ts"
@@ -44,10 +44,15 @@ export type RosterFeature =
 	| "an import bound to a variable only a roster match binds"
 	| "roster match dropped beside a plain binder"
 
-/** The readers of the input an identity projection was redirected onto that check the projection's evidence. */
-export type IdentityFeature =
+/**
+ * What a lowered read reaches that the properties steer to: a reader of the input an identity projection was redirected
+ * onto that checks the projection's evidence, and a take whose payload is fetched late through a key of its relation
+ * (lower/optimize/late-fetch), the rescan bound at every column of it the narrow stage carries.
+ */
+export type LoweringFeature =
 	| "an option or bare child over an identity projection's input"
 	| "a take over an identity projection's input"
+	| "a take's payload fetched late"
 
 /**
  * One read lowered as a template compiles it: refused before the optimized lowering (by the checker or the conservative
@@ -101,13 +106,13 @@ export const lowered = (schemaValue: FixtureSchema, read: unknown): Lowered => {
 }
 
 /**
- * Lowers one read of `schemaValue`, and notes the readers of a redirected identity projection's input; a DAG the
- * optimized lowering builds that breaks a rule is the defect the validator raises, which fails with `context`.
+ * Lowers one read of `schemaValue`, and notes the readers of a redirected identity projection's input and a late fetch;
+ * a DAG the optimized lowering builds that breaks a rule is the defect the validator raises, which fails with `context`.
  */
 export const lowersValid = (
 	schemaValue: FixtureSchema,
 	read: unknown,
-	n: Case<IdentityFeature>,
+	n: Case<LoweringFeature>,
 	context: () => string
 ): void => {
 	let l: Lowered
@@ -138,12 +143,15 @@ export const lowersValid = (
 			n.note("a take over an identity projection's input")
 		}
 	}
+	if (Arr.some(l.optimized.value.certificates, (cert) => cert.rule === "R06.lateFetch")) {
+		n.note("a take's payload fetched late")
+	}
 }
 
 /**
  * The reads the generator's orders over every column rarely bring to an identity: takes over a projection of Item the
  * demand pass narrows to an identity, and an attachment whose child projects nothing over its scans of Stop, the unit
- * relation per parent.
+ * relation per parent; and a take of probes ordered by a key's prefix, which they rarely state either.
  */
 const Item = relation("Item", { id: Id, x: int4, y: int4 }, ["id"])
 
@@ -156,9 +164,21 @@ const Stop = relation("Stop", { route: closedId(Route) }, ["route"])
 const Routes = schema("Routes", [Route, Stop], [])
 
 /**
+ * A probe's reading, a vector, the wide payload a take of probes fetches late, at its time on its route: keyed by its
+ * reading and time, and by its route alone.
+ */
+const Probe = relation("Probe", { reading: vector(3), at: float8, route: closedId(Route) }, [
+	"reading",
+	"at"
+])
+
+const Probes = schema("Probes", [Route, Probe], [key(on(Probe, "route"))])
+
+/**
  * A take of the first `k` items, each finding its id and x and y where drawn, filtered on x where drawn, ordered by the
  * `first`th column it finds in either direction, then by its key; or the routes, each with the child of `scans` scans
- * of Stop, the first on the parent's route, finding nothing.
+ * of Stop, the first on the parent's route, finding nothing; or a take of the first `k` probes by time and route, then
+ * ordered by reading and time.
  */
 type PlantedRead =
 	| {
@@ -171,6 +191,7 @@ type PlantedRead =
 			readonly k: number
 	  }
 	| { readonly kind: "child"; readonly scans: number }
+	| { readonly kind: "fetch"; readonly k: number }
 
 /** The columns a planted take finds: the key, then x and y where drawn. */
 const foundOf = (x: boolean, y: boolean): ReadonlyArray<"id" | "x" | "y"> => [
@@ -193,7 +214,8 @@ export const plantedGen: Gen<PlantedRead> = oneOf<PlantedRead>([
 			k: source.draw(int(1, 3))
 		}
 	},
-	(source) => ({ kind: "child", scans: source.draw(int(1, 3)) })
+	(source) => ({ kind: "child", scans: source.draw(int(1, 3)) }),
+	(source) => ({ kind: "fetch", k: source.draw(int(1, 3)) })
 ])
 
 /** A planted read and the schema it is built over. */
@@ -220,6 +242,19 @@ export const plantedRead = (
 						),
 					"array"
 				)
+		}
+	}
+	if (p.kind === "fetch") {
+		return {
+			schema: Probes,
+			read: queryOver(Probes)
+				.rule((r: RuleValue) => {
+					const { reading, at, route } = varsOver(Probe, "probe")
+					return r.match(Probe, { reading, at, route }).find({ reading, at, route })
+				})
+				.orderBy(["at", "asc"], ["route", "asc"])
+				.take(p.k)
+				.orderBy(["reading", "asc"], ["at", "asc"])
 		}
 	}
 	const found = foundOf(p.x, p.y)

@@ -10,18 +10,21 @@
  * may refuse a program otherwise, which is not this property's subject, nor are the checker and the conservative
  * lowering.
  *
- * The rewrite this guards: an identity projection redirected onto its input hands its readers an input the demand pass
+ * The rewrites this guards: an identity projection redirected onto its input hands its readers an input the demand pass
  * redefined, which states none of the projection's evidence unless it takes it over (lower/optimize/simplify/rules.ts
- * identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and a
- * take, by the keys that make its order total. The reads are generated public programs (oracle/public/generate.ts),
- * and planted ones beside them for the take, which the generator's orders over every column rarely bring to an
- * identity. A third search holds R07 (lower/optimize/closed) to its statement: a roster match a plain match also binds
- * is dropped, and one an import bound to its variable alone reads is lowered.
+ * identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and
+ * a take, by the keys that make its order total. And a take whose wide payload is fetched late through a key of its
+ * relation binds the rescan at every column of it the narrow stage carries, or the fetched rows prove no key its outer
+ * order covers (lower/optimize/late-fetch). The reads are generated public programs (oracle/public/generate.ts), and
+ * planted ones beside them for the take over an identity and the late fetch, which the generator's orders over every
+ * column rarely bring about. A third search holds R07 (lower/optimize/closed) to its statement: a roster match a plain
+ * match also binds is dropped, and one an import bound to its variable alone reads is lowered.
  *
  * Oracle: the strict DAG re-reader and the lowering's own audit (checkedLowering), a specification of a valid DAG; and
  * R07's statement, which no Closed occurrence may outlive.
  *
- * Features: an option or bare child, and a take, over an identity projection's input; each roster form.
+ * Features: an option or bare child, and a take, over an identity projection's input; a take's payload fetched late;
+ * each roster form.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -40,8 +43,8 @@ import { printCase } from "#test/support/oracle/public/print.ts"
 import {
 	type HandleName,
 	handleNames,
-	type IdentityFeature,
 	lowered,
+	type LoweringFeature,
 	lowersValid,
 	plantedGen,
 	plantedRead,
@@ -60,9 +63,9 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 		budget: { floor: 75, steered: 300 },
 		situations: [
 			"an option or bare child over an identity projection's input"
-		] satisfies ReadonlyArray<Reached<IdentityFeature>>,
+		] satisfies ReadonlyArray<Reached<LoweringFeature>>,
 		check:
-			(_, n: Case<IdentityFeature>) =>
+			(_, n: Case<LoweringFeature>) =>
 			([, c]) =>
 				Effect.sync(() => {
 					const built = buildSchema(c.schema)
@@ -121,14 +124,6 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			},
 			{
 				token: ReplayToken(
-					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.0.1.0.0.1.2.1.0.0.1.0.1.2.1.0.1.0.1.0.1.0.1.2.1.2.1.2.1.0.1.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.1.0.0.0.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.18y7.0.0.0.pa8.0.0.1.3.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.pa8.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.cn4.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0"
-				),
-				reason:
-					"a match of Rel2x0, keyed by [Bool, field0] and by field1, beside Rel0x0 and Rel1x0 at Bool = 0, found {Bool, column0, column1, column2}, its take(2) by (column0, column1, column2) ordered again by (column2, Bool, column0), the order the key (Bool, column0, column2) completes: R06 fetched the vector Bool through Rel2x0's key field1 and bound no other column of the rescan, so field0, which column0 carries, was free there, the fetched rows were keyed by (column1, column2) alone, and the outer order was no total order of what the DAG proves (census 6, rotating 0xcb62c8ef, case 69). The fetch binds every column of the rescan the narrow stage carries (lower/optimize/late-fetch alsoCarried)",
-				since: "2026-11-30"
-			},
-			{
-				token: ReplayToken(
 					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:2.0.1.0.0.1.0.1.0.1.2.1.0.1.2.0.1.0.1.2.1.2.1.0.1.0.1.0.0.1.0.0.1.0.0.1.0.1.0.1.2.1.0.1.0.1.2.1.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.mh4.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
 				),
 				reason:
@@ -142,13 +137,6 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				original: "\t\t\tconst needs = constant.get(c)\n",
 				replacement: "\t\t\tconst needs = varsAt.has(c) ? undefined : constant.get(c)\n",
 				why: "A column a constant fixes and a variable is bound to is given by the variable: the kept case's region, whose key Bool propagation states at $p1_0 beside its binding, proves no key once the projection reads Bool as $p1_0, and the take's order on Bool is no total order of what the DAG proves."
-			},
-			{
-				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
-				original:
-					"\t\t\t...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))\n",
-				replacement: "",
-				why: "A late fetch binds the rescan at its key and payload alone: the third kept case's fetched rows leave Rel2x0's field0 free, are keyed by (column1, column2) alone, and the outer order on (column2, Bool, column0) is no total order of what the DAG proves."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -201,9 +189,10 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 		needs: {},
 		situations: [
 			"an option or bare child over an identity projection's input",
-			"a take over an identity projection's input"
-		] satisfies ReadonlyArray<Reached<IdentityFeature>>,
-		check: (_, n: Case<IdentityFeature>) => (p) =>
+			"a take over an identity projection's input",
+			"a take's payload fetched late"
+		] satisfies ReadonlyArray<Reached<LoweringFeature>>,
+		check: (_, n: Case<LoweringFeature>) => (p) =>
 			Effect.sync(() => {
 				const { schema: planted, read } = plantedRead(p)
 				lowersValid(planted, read, n, () => Formatter.format(p))
@@ -212,7 +201,7 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			kind: "specification",
 			name: "the strict DAG re-reader and the lowering's audit (checkedLowering)"
 		},
-		box: "takes of the first one to three items over every found column set, filtered or not, ordered by each found column either way; and routes with one to three scans of Stop in a child that finds nothing",
+		box: "takes of the first one to three items over every found column set, filtered or not, ordered by each found column either way; routes with one to three scans of Stop in a child that finds nothing; and takes of the first one to three probes by time and route, ordered again by reading and time",
 		kept: [],
 		kills: [
 			{
@@ -222,6 +211,13 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				replacement:
 					"\t\tif (!exclusive(cx, inputCell)) {\n\t\t\treturn false\n\t\t}\n\t\tcertifyLocal(cx, simplifyRules.identityProjection, [inputCell.id], node.heading, [inputCell.id])\n\t\tcx.editor.redirect(cell, inputCell)\n\t\treturn true",
 				why: "An identity projection removed while its input keeps its own metadata, not the projection's evidence, so an option's child over it states no card; the public-programs-planted search fails."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
+				original:
+					"\t\t\t...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))\n",
+				replacement: "",
+				why: "A late fetch binds the rescan at its key and payload alone: a planted take of probes fetches the vector reading through Probe's key route and leaves at, which the narrow stage carries, free in the rescan, so the fetched rows are keyed by route alone and the outer order on (reading, at) is no total order of what the DAG proves."
 			}
 		]
 	})
