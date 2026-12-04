@@ -80,7 +80,11 @@ export type RowPredicate =
 
 export type ComparisonOp = "<" | "<=" | "=" | "<>" | ">=" | ">"
 
-/** A law as the base declares it, one arm per law family docs/schema.md "Rules" lists. */
+/**
+ * A law as the base declares it, one arm per law family docs/schema.md "Rules" lists: a unique key (`key`), none of
+ * whose fields is a range; a no-overlap key (`rangeKey`), a key with a range field; a row check; a foreign key; a
+ * coverage.
+ */
 export type LawSpec =
 	| {
 			readonly kind: "key"

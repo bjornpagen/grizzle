@@ -1321,6 +1321,16 @@ const singleLaw = (ids: LawIds, kind: LawSpec["kind"]): LawId => {
 const hostLaw = (base: BaseSpec, law: LawSpec, ids: LawIds): HostLaw => {
 	switch (law.kind) {
 		case "key":
+			if (
+				Arr.some(
+					relationNamed(base, law.relation).fields,
+					(f) => Arr.contains(law.fields, f.name) && f.domain.kind === "range"
+				)
+			) {
+				throw new Error(
+					`the key of ${law.relation} over ${Arr.join(law.fields, ", ")} holds a range, a no-overlap key the rangeKey arm states`
+				)
+			}
 			return {
 				kind: "key",
 				law: singleLaw(ids, law.kind),

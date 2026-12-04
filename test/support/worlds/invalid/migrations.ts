@@ -115,17 +115,28 @@ const newCheckName = (base: BaseSpec, relation: string, stem: "Below" | "AtMost"
 	`${stem}${Arr.filter(base.laws, (law) => law.kind === "check" && law.relation === relation).length}`
 
 /**
- * New laws over the base's relations, each of an identity no law of the base holds: a key over one field; a row check
- * holding an integer field below each value a fact holds there, which that fact fails, and at most the largest, which
- * every fact meets, each named by newCheckName; and a containment of one relation's field in another's single-field
- * key. At most one fact of a relation per fact of another is the key over one field (fin.md §6), among the keys.
+ * The key over one field of a relation, of the family docs/schema.md "Rules" states it in: a no-overlap key where the
+ * field is a range, a key with a range field, which no two facts whose ranges share a point keep; a unique key
+ * otherwise, which no two facts equal at the field keep.
+ */
+const keyOver = (relation: string, field: FieldSpec): LawSpec =>
+	field.domain.kind === "range"
+		? { kind: "rangeKey", relation, scalars: [], range: field.name, rangeAt: "last" }
+		: { kind: "key", relation, fields: [field.name] }
+
+/**
+ * New laws over the base's relations, each of an identity no law of the base holds: a key over one field (keyOver); a
+ * row check holding an integer field below each value a fact holds there, which that fact fails, and at most the
+ * largest, which every fact meets, each named by newCheckName; and a containment of one relation's field in another's
+ * single-field key. At most one fact of a relation per fact of another is the key over one field (fin.md §6), among
+ * the keys.
  */
 const newLaws = (state: ModelState): ReadonlyArray<LawSpec> => {
 	const base = state.install.base
 	const keys = Arr.flatMap(base.relations, (r) =>
 		Arr.map(
 			Arr.filter(r.fields, (f) => !r.key.includes(f.name) || r.key.length > 1),
-			(f): LawSpec => ({ kind: "key", relation: r.name, fields: [f.name] })
+			(f): LawSpec => keyOver(r.name, f)
 		)
 	)
 	const checks = Arr.flatMap(base.relations, (r) =>
