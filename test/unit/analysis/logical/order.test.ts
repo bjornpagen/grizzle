@@ -118,8 +118,8 @@ export const completingAnOrderIsThePolicysCompletionTheUsersFieldsTheLeastNarrow
 		kills: [
 			{
 				file: "packages/engine/src/logical/order.ts",
-				original: "\tconst keys: Array<OrderKey> = [...keyedPrefix(subject, stated)]\n",
-				replacement: "\tconst keys: Array<OrderKey> = [...stated]\n",
+				original: "\t\tcompleteFrom(subject, keyedPrefix(subject, keys))\n",
+				replacement: "\t\tcompleteFrom(subject, keys)\n",
 				why: "A stated order kept whole past its first prefix that holds a key, every key after it functionally determined and ordering nothing, so the index a page seeks by, the ORDER BY it prints and its row comparison hold columns the order never needed (the public oracle's paged read ordered by a key then a text of no byte bound, refused as UnrepresentableKey); the completion property fails."
 			},
 			{
@@ -230,8 +230,16 @@ export const completingAnOrderOverAUnionOfDifferentHeadingsOrdersEveryGroupByThe
 						)
 						const got = succeeded(completeGroups(s, user))
 						assert.equal(got.length, own.groups.length, "one order per heading group")
+						/**
+						 * A group's own order keeps the run whole, which alone tells its rows from another group's: the run where it
+						 * holds a key of the group, though a prefix of it does too, else the run completed over the group.
+						 */
+						const groupOrder = (group: OrderSubject) =>
+							holds(here(group), new Set(Arr.map(run, (k) => k.column)))
+								? { kind: "order" as const, keys: run }
+								: specOrder(here(group), run, unionColumnKind)
 						for (const [gi, group] of own.groups.entries()) {
-							const want = united ? common : specOrder(here(group), run, unionColumnKind)
+							const want = united ? common : groupOrder(group)
 							assert.ok(want.kind === "order", `heading group ${gi} completes`)
 							assert.deepEqual(defined(got[gi], "a group's order").keys, want.keys)
 						}

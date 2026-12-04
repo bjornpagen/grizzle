@@ -1,7 +1,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { followed } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { compiledPageRuntime } from "#adapter/served/forms.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -149,7 +149,16 @@ export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrdere
 			name: "totality: a page or a typed refusal of no malformed structure"
 		},
 		budget: { floor: 50, steered: 0 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/page/total.test.ts#thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrderedQueryOrRefuseItWithATypedCompileErrorOfNoMalformedStructure:-:0.1.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.2.2.1.8.9.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"a union of two heading groups over one relation: the first its first row by a take, the second two arms projected to no field, its rows and its one aggregate row, so each group holds at most one row, and the union, whose second group's two arms no literal tells apart, proves no key of its own (main c37f528e, rotating seed 0xc789fdbb, case 192): each group's order was its run, the discriminant, cut at the empty prefix, which holds the group's key, so the page compared rows of the two groups by no field and its retained group rows read that empty comparison as a heading of 0 columns, an ICE; each group's order is the discriminant, its run kept whole",
+				since: "2026-12-04"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/page/compile.ts",
@@ -158,6 +167,14 @@ export const thePageCompilerAndThePageRuntimeTemplateCompileEveryGeneratedOrdere
 				replacement:
 					'\t\t\t\treturn refuse(\n\t\t\t\t\t"MalformedDescription",\n\t\t\t\t\tnodeLabel(plan.union),\n\t\t\t\t\t"a page over a heterogeneous union delivered per heading group"\n\t\t\t\t)',
 				why: "A page of heading groups is refused as MalformedDescription; the totality property fails."
+			},
+			{
+				file: "packages/engine/src/logical/order.ts",
+				original:
+					"\t\t\t\t\t: Result.eachNonEmpty(subject.groups, (group) => completeFrom(group, run))",
+				replacement:
+					"\t\t\t\t\t: Result.eachNonEmpty(subject.groups, (group) => completeFrom(group, keyedPrefix(group, run)))",
+				why: "Each heading group of a union with no key of its own ordered by its run cut after the run's first prefix that holds the group's key (logical/order.ts completeGroups): two groups of at most one row each order by no field, so the page compares their rows by none, and its retained group rows read the empty comparison as a heading of 0 columns, an ICE; the kept case fails."
 			}
 		]
 	})

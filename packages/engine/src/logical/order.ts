@@ -145,7 +145,9 @@ export const completeOrder = (
 	subject: OrderSubject,
 	user: ReadonlyArray<OrderKey>
 ): Result.Result<CompletedOrder, CompileError> =>
-	Result.flatMap(statedKeys(subject, user), (keys) => completeFrom(subject, keys))
+	Result.flatMap(statedKeys(subject, user), (keys) =>
+		completeFrom(subject, keyedPrefix(subject, keys))
+	)
 
 /**
  * The completed orders of a delivered relation that begin with `user`, each cut after its first keyed prefix
@@ -155,11 +157,13 @@ export const completeOrder = (
  * fields every group holds, order rows across groups; where they hold no key of the union, two rows of different
  * groups may tie on them, and the discriminant follows them, ascending, a closed id's in its roster's order, so rows of
  * different groups never tie on the run. Where a key of the union lies within the fields every group holds, the union
- * has a result key, and its rows are ordered by it: the run completed over the union's own subject (`common`), its
- * key's fields appended, one comparator of every row, each group's order. Only a union with no such key orders each
- * group apart: the run completed over the group's own rows, by the group's key, its fields in declared key order, or
- * its whole heading, which no key of the union need complete, every group's heading being its rows' key. So rows of
- * two groups compare by the run, and a group's rows by its order.
+ * has a result key, and its rows are ordered by it: the run, cut after its first prefix that holds the union's key,
+ * completed over the union's own subject (`common`), its key's fields appended, one comparator of every row, each
+ * group's order. Only a union with no such key orders each group apart: the run completed over the group's own rows,
+ * by the group's key, its fields in declared key order, or its whole heading, which no key of the union need complete,
+ * every group's heading being its rows' key. The run is kept whole there, though a prefix of it holds the group's key
+ * (a group of at most one row holds it at the empty one): rows of another group may tie with the group's on that
+ * prefix, and only the run tells them apart. So rows of two groups compare by the run, and a group's rows by its order.
  */
 export const completeGroups = (
 	subject: GroupedSubject,
@@ -179,7 +183,7 @@ export const completeGroups = (
 								.filter((d) => !named.has(d) && !subject.common.fixed.includes(d))
 								.map((column): OrderKey => ({ column, dir: "asc" }))
 						]
-				const common = completeFrom(subject.common, run)
+				const common = completeFrom(subject.common, keyedPrefix(subject.common, run))
 				return common.ok && holdsKey(subject.common, common.value.keys)
 					? Result.ok(mapNonEmpty(subject.groups, () => common.value))
 					: Result.eachNonEmpty(subject.groups, (group) => completeFrom(group, run))
@@ -189,7 +193,7 @@ export const completeGroups = (
 
 /**
  * The completed total order of `subject`, rows of one heading group, that begins with the keys `stated`, columns of its
- * heading, each once; or why there is none.
+ * heading, each once, kept whole: a reader of its rows alone cuts them first (keyedPrefix); or why there is none.
  *
  * Completing a user order into a total order without changing the answer.
  *
@@ -224,7 +228,7 @@ const completeFrom = (
 	stated: ReadonlyArray<OrderKey>
 ): Result.Result<CompletedOrder, CompileError> => {
 	const columns = new Map(subject.heading.map((c) => [c.name, c]))
-	const keys: Array<OrderKey> = [...keyedPrefix(subject, stated)]
+	const keys: Array<OrderKey> = [...stated]
 	const ordered = new Set(keys.map((k) => k.column))
 	const fixed = new Set(subject.fixed)
 	const settled = (c: string) => ordered.has(c) || fixed.has(c)
