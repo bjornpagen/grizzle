@@ -269,7 +269,8 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * false on an inserted row, whose OLD is all NULL, and true on a met one, whose OLD is the stored row. These are the
  * verdict rows, each of one class (`verdictClass`): an inserted fact; a met fact equal to the request at every field it
  * states, an exact repeat; or one that differs there, which `occupantVerdict` judges: an insertion's conflict witness at
- * an occupied key, which raises the key law, its witness the key; a put's insert half's concurrent change. A verdict
+ * an occupied key, which raises the key law, witnessed by the key the request states, which each verdict row carries
+ * beside the fact (`requestedKey`); a put's insert half's concurrent change. A verdict
  * row that refuses the write is never returned: the statement raises it through the installation's refusal function, so
  * PostgreSQL aborts the transaction. The statement's own rows are the facts it inserted (class `inserted`), which its
  * outcome and counts read, and its Returning reads them as the added side and an insertion's met rows as the met side
@@ -334,7 +335,9 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * requested facts no stored row overlaps at the key (statement.ts Proposal `unstored`), with no ON CONFLICT, and each
  * stored row a request overlaps is a verdict row of its own, read by the probe at the key, its range overlapping the
  * request's (`arbiterAccess`): an exact repeat, a put's no-change, where it equals the request at every field the
- * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. Under a
+ * request states, its key's among them, else the key law's conflict witness, or a put's concurrent change. That
+ * conflict is witnessed by the request's key, the one the caller submitted, never the stored row's, whose range
+ * overlaps the request's and may differ from it. Under a
  * unit, the statement's snapshot holds every committed row at the key: the write borrows the relation's unit
  * exclusively at the key before its first statement, as every other writer of the unit does
  * (analysis/isolation/borrows.ts). Outside every unit, as from a writer outside every borrow, a row another call
@@ -440,6 +443,9 @@ export const buildInsert = <T extends StatementText>(
 		const r4 = sameKeyCheck ? supply.relation(internal("same-key check")) : undefined
 		const inputs = fieldColumns(fields, () => supply.column(internal("input column")))
 		const returned = fieldColumns(all, () => supply.column(internal("returned column")))
+		/** The requested key beside each verdict row, the request's value at every arbiter key field, which the key
+		 * law's conflict is witnessed by (see `buildInsert`). */
+		const requestedKey = fieldColumns(pk, () => supply.column(internal("requested key column")))
 		/** The verdict column (`verdictClass`), each verdict row's class. */
 		const cV = supply.column(internal("verdict"))
 		/** The met marker of the insert's RETURNING: whether OLD is a stored row, so the row is one the arbiter met. */
@@ -593,6 +599,9 @@ export const buildInsert = <T extends StatementText>(
 			outFields.map((f) => targetAs(col(alias, name(f)), retCol(f)))
 		const zero = cU === undefined ? [] : [targetAs(lit.int(0, types.integer), cU)]
 		const notPaired = c9 === undefined ? [] : [targetAs(lit.bool(false), c9)]
+		/** A verdict row's requested key (`requestedKey`), each arbiter key field's value read by `valueOf`. */
+		const keyRequested = (valueOf: (f: LawField) => Expr): ReadonlyArray<Target> =>
+			pk.map((f) => targetAs(valueOf(f), requestedKey.of(f)))
 		/** The class of a stored fact met for a request (`verdictClass`), its fields read by `stored`, beyond the classes `first`
 		 * settles: an exact repeat, equal to the request at every field of `payload`, is met, and any other is `differing`
 		 * (occupantVerdict). */
@@ -647,7 +656,8 @@ export const buildInsert = <T extends StatementText>(
 						...outFields.map((f) => targetAs(stored(f), retCol(f))),
 						targetAs(metClass(stored, []), cv),
 						...notPaired,
-						...zero
+						...zero,
+						...keyRequested(requested)
 					],
 					[cteRef(r1), owner.source],
 					conjunction(r4 === undefined ? [] : [noSharedKey(r4)])
@@ -668,7 +678,8 @@ export const buildInsert = <T extends StatementText>(
 						...outFields.map((f) => targetAs(requested(f), retCol(f))),
 						targetAs(integer(verdictClass.raised), cv),
 						targetAs(lit.bool(true), c9),
-						...zero
+						...zero,
+						...keyRequested(requested)
 					],
 					[
 						join(
@@ -699,7 +710,8 @@ export const buildInsert = <T extends StatementText>(
 						cv
 					),
 					...notPaired,
-					...zero
+					...zero,
+					...keyRequested(requested)
 				],
 				[
 					join(
@@ -726,7 +738,8 @@ export const buildInsert = <T extends StatementText>(
 								...outFields.map((f) => target(unique.probe.refusalValue(f))),
 								target(integer(verdictClass.raised)),
 								...(c9 === undefined ? [] : [target(lit.bool(false))]),
-								target(unique.probe.ordinal)
+								target(unique.probe.ordinal),
+								...pk.map((f) => target(unique.probe.refusalValue(f)))
 							],
 							[cteRef(unique.probe.refusal)],
 							undefined
@@ -788,11 +801,13 @@ export const buildInsert = <T extends StatementText>(
 			)
 		}
 		const classIs = (n: number): Expr => eq(verdict(cV), integer(n))
+		/** The key law's conflict, witnessed by the key the request states, never by the stored fact it met: at a range
+		 * key, an occupant whose range overlaps the request's (see `buildInsert`). */
 		const conflict: SourcedArm = {
 			from: fromVerdicts,
 			rank: refusalRank.conflict,
 			when: classIs(verdictClass.conflict),
-			refusal: keyLaw(pk, pkLaw, verdictAt)
+			refusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))
 		}
 		const after: Array<SourcedArm> = []
 		if (spec.of === "put") {

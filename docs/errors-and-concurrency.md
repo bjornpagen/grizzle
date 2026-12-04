@@ -341,8 +341,8 @@ fails with its `CallError`, by its `_tag`:
   it writes in the same statement, so an occupant its snapshot holds is a typed refusal by that key's law; only a fact
   committed after the snapshot reaches PostgreSQL's own check of the key, its 23505 or, at a range key, 23P01, which
   is `UnseenOccupant`, carrying the relation and the unique or exclusion object. The call run again reads that
-  occupant: it answers `no-change` where the occupant is the fact it inserts, and otherwise is refused by the key's law
-  with the occupant as witness, the outcome of the two writes run one after the other. grizzle never runs a call
+  occupant: it answers `no-change` where the occupant is the fact it inserts, and otherwise is refused by the key's law,
+  witnessed by the key it submitted, the outcome of the two writes run one after the other. grizzle never runs a call
   again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing, and a call
   run again starts past the work it met. A deadline is yours to put on the call, `Effect.timeout`.
 - **`commitUnknown`**: COMMIT was sent whole and no answer came, so the change may have committed. Read back before

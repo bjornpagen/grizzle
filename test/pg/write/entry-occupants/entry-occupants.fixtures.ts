@@ -12,9 +12,20 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
 import { ChangeSet } from "#compiler/public/changeset.ts"
-import { bool, int4 } from "#compiler/public/fields.ts"
+import { bool, int4, range } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
-import { context, key, login, on, relation, role, schema, select } from "#compiler/public/schema.ts"
+import {
+	context,
+	key,
+	login,
+	mutable,
+	on,
+	relation,
+	role,
+	schema,
+	select,
+	unit
+} from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { migratedOnceTemplate } from "#test/support/installed.ts"
@@ -282,6 +293,109 @@ export const seatsTemplate = migratedOnceTemplate({
 		first: (name) => {
 			const seats = seatsAt(name)
 			return { schema: seats.base, logins: [seats.desk] }
+		},
+		later: [],
+		apply: { kind: "noPlaceholders" },
+		declared: () => noDeclarations
+	}
+})
+
+/**
+ * A query entry's insert meets a stored fact at a range primary key, inside the entry or outside it, as the key's law,
+ * witnessed by the key it submitted (README, "Errors and outcomes"; docs/errors-and-concurrency.md).
+ *
+ * Stay(room, during, holder), keyed by its room and a range of nights, an exclusion constraint no two stays of one room
+ * overlap at, mutable in the unit of its room. The role `guest` writes MyStay, the stays of the session's subject. A
+ * case stores one stay of room 1 over [0, 4), carl's (outside ann's world) or ann's own (inside it), and ann inserts
+ * one stay of room 1 through MyStay: that stay again, one overlapping its end, one within it, or one beside it. A stay
+ * overlapping the stored one is refused by the key's law whichever world holds the stored one, witnessed by the room
+ * and the range ann submitted, never the stored stay's: outside the entry its precheck refuses it (insert/unique.ts
+ * RelationUniques.probes), inside it the INSERT's verdict at the key (write/insert/protocol.ts buildInsert), whose
+ * stored row's range is another than hers. Ann's own stay again changes nothing, and a stay beside the stored one is
+ * inserted.
+ */
+export const Stay = relation("Stay", { room: int4, during: range(int4), holder: Subject }, [
+	"room",
+	"during"
+])
+
+export const staysAt = (name: string) => {
+	const base = schema(name, [Stay], [unit("Room", { room: int4 }), mutable(Stay)])
+	const Session = context("Session", { sub: Subject })
+	const mine = query(base).rule((r) => {
+		const { room, during, holder } = v(Stay, "stay")
+		return r
+			.match(Stay, { room, during, holder })
+			.match(Session, { sub: holder })
+			.find({ room, during })
+	})
+	const guest = role(base, "guest", { MyStay: mine }, { insert: ["MyStay"], contexts: [Session] })
+	return {
+		base,
+		guest,
+		desk: login(base, "desk", [guest], {
+			workload: [
+				workload(guest, {
+					insertStay: ChangeSet.empty(guest).insert(guest.relations.MyStay, [])
+				})
+			]
+		})
+	}
+}
+
+/** A stay's nights, [start, end). */
+export interface Nights {
+	readonly start: number
+	readonly end: number
+}
+
+/** The nights of the stored stay, of room 1. */
+export const storedNights: Nights = { start: 0, end: 4 }
+
+/** Whose stay of room 1 over [0, 4) is stored, and the nights of room 1 ann inserts. */
+export interface StayCase {
+	readonly stored: "outside" | "inside"
+	readonly submitted: Nights
+}
+
+export const stayCases: Gen<StayCase> = (source) => ({
+	stored: source.draw(element(["outside", "inside"] as const)),
+	submitted: source.draw(
+		element([storedNights, { start: 2, end: 6 }, { start: 1, end: 3 }, { start: 4, end: 6 }])
+	)
+})
+
+/** What ann's insert answers, by the model: refused by the key's law at another range or at the stored one, no change,
+ * or accepted. */
+export type StayVerdict =
+	| "refused at another range"
+	| "refused at its own range"
+	| "no change"
+	| "accepted"
+
+export type StayFeature = `${StayCase["stored"]}: ${StayVerdict}`
+
+/** The model of a case: a stay overlapping the stored one is refused, unless it is ann's own stay again. */
+export const stayVerdictOf = (c: StayCase): StayVerdict => {
+	const same = c.submitted.start === storedNights.start && c.submitted.end === storedNights.end
+	if (c.submitted.start >= storedNights.end || storedNights.start >= c.submitted.end) {
+		return "accepted"
+	}
+	if (same) {
+		return c.stored === "inside" ? "no change" : "refused at its own range"
+	}
+	return "refused at another range"
+}
+
+/** The stays installed once per member through their generated migration, as `seatsTemplate` installs the seats. */
+export const staysTemplate = migratedOnceTemplate({
+	declaredIn: import.meta,
+	name: "entry occupants at a range key",
+	options: {
+		label: "stays",
+		first: (name) => {
+			const stays = staysAt(name)
+			return { schema: stays.base, logins: [stays.desk] }
 		},
 		later: [],
 		apply: { kind: "noPlaceholders" },

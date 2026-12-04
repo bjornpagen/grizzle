@@ -1048,8 +1048,8 @@ export class PutTargetConflict extends Data.TaggedError("PutTargetConflict")<{
  * test/schedules/ranges/candidate-key-race.test.ts
  * anInsertOrAPutInPlaceRacingADirectWriterAtACandidateKeyInsideItsPrimaryKeyMeetsItsCommitAsAnUnseenOccupantAndAnswersSerially
  * and test/pg/write/oracle/oracle.test.ts writeOracle among them). The call run again reads the occupant, and answers as it
- * would after that commit: a repeat where the occupant is the requested fact, else the object's law refused with the
- * occupant as its witness.
+ * would after that commit: a repeat where the occupant is the requested fact, else the object's law refused, witnessed
+ * by the key the call submitted.
  */
 export class UnseenOccupant extends Data.TaggedError("UnseenOccupant")<{
 	readonly relation: string

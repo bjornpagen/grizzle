@@ -1,11 +1,12 @@
 /**
  * A query entry's write meets every unique object of its target a stored fact at any unique object, inside the entry or outside it, is that object's law with the submitted key.
+ * And at a range primary key, a stored fact whose range overlaps the submitted one is the key's law with the submitted key, never the stored fact's.
  *
  * Its pre-conversion budget: runs 60, coverage cases 60 (test/pg/write/entry-occupants/entry-occupants.test.ts at 8e0978628).
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { steered } from "@bjornpagen/testing/gen"
+import { finite, steered } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec, Result } from "effect"
 import { Db } from "#adapter/public/db.ts"
@@ -22,7 +23,14 @@ import {
 	row,
 	same,
 	Seat,
-	seatsAt
+	seatsAt,
+	Stay,
+	type StayFeature,
+	stayCases,
+	staysAt,
+	staysTemplate,
+	stayVerdictOf,
+	storedNights
 } from "#test/pg/write/entry-occupants/entry-occupants.fixtures.ts"
 import { writeAnswerOf } from "#test/support/calls.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -198,4 +206,120 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 			}
 		],
 		kills: []
+	})
+
+/** A query entry's insert meeting a stored stay at a range key, inside the entry or outside it, is the key's law,
+ * witnessed by the room and the range ann submitted (entry-occupants.fixtures.ts Stay). */
+export const aQueryEntrysInsertMeetingAStoredFactAtARangeKeyInsideTheEntryOrOutsideItIsTheKeysLawWitnessedByTheSubmittedKey =
+	property.exhaust(finite(stayCases), {
+		needs: { stays: Substrate.fresh(staysTemplate) },
+		situations: [
+			"outside: refused at another range",
+			"outside: refused at its own range",
+			"outside: accepted",
+			"inside: refused at another range",
+			"inside: no change",
+			"inside: accepted"
+		] satisfies ReadonlyArray<Reached<StayFeature>>,
+		check:
+			({ stays }, cx: Case<StayFeature>) =>
+			(c) =>
+				Effect.scoped(
+					Effect.flatMap(stays, (taken) =>
+						Effect.provideService(
+							Effect.gen(function* () {
+								const m = taken.value
+								const { desk } = staysAt(m.declared)
+								const s = yield* Substrate
+								const owner = yield* s.session({ ...ownerSession(), label: "stays owner" })
+								const names = namesOf(m)
+								const table = names.table(Stay)
+								const [room, during, holder] = Arr.map(["room", "during", "holder"] as const, (f) =>
+									names.column(Stay, f)
+								)
+								const served = yield* servedFixture(m, desk)
+								return yield* Effect.gen(function* () {
+									const db = yield* Db.open(served.login.roles.guest, {
+										token: tokenOf({ sub: "u_ann" })
+									})
+									const storer = c.stored === "outside" ? "u_carl" : "u_ann"
+									yield* owner.query(
+										`INSERT INTO ${table} (${room}, ${during}, ${holder}) VALUES (1, '[${storedNights.start},${storedNights.end})', '${storer}')`,
+										[]
+									)
+									const read = `SELECT ${room}::text, lower(${during})::text, upper(${during})::text, ${holder} FROM ${table} ORDER BY 1, 2`
+									const before = yield* owner.values(read, [])
+									const submitted = { room: 1, during: c.submitted }
+									const applied = yield* Effect.result(
+										writeAnswerOf(
+											db.workload.insertStay.once({
+												params: {},
+												facts: { insert: { MyStay: [submitted] } }
+											})
+										)
+									)
+									if (Result.isFailure(applied)) {
+										return assert.fail(
+											`ann's insert of ${Formatter.format(submitted)} failed with ${applied.failure._tag}: ${applied.failure.message}`
+										)
+									}
+									const outcome = applied.success
+									const after = yield* owner.values(read, [])
+									const verdict = stayVerdictOf(c)
+									cx.note(`${c.stored}: ${verdict}`)
+									if (verdict === "accepted" || verdict === "no change") {
+										assert.equal(
+											outcome._tag,
+											verdict === "accepted" ? "accepted" : "unchanged",
+											"the outcome"
+										)
+										assert.deepEqual(
+											after,
+											verdict === "accepted"
+												? [
+														...before,
+														["1", String(c.submitted.start), String(c.submitted.end), "u_ann"]
+													]
+												: before,
+											"the stays stored after the insert"
+										)
+										return
+									}
+									if (outcome._tag !== "refused") {
+										return assert.fail(
+											`ann's insert of ${Formatter.format(submitted)} met ${storer}'s stay over [0, 4) and answered ${outcome._tag}`
+										)
+									}
+									assert.deepEqual(
+										Arr.map(refusedEntries(outcome.refused), (l) => names.reported(l)),
+										[names.primaryKeyLaw(Stay)],
+										"the refusal names the key's law alone"
+									)
+									assert.deepEqual(
+										outcome.witness,
+										{ kind: "key", relation: "MyStay", values: submitted },
+										`the witness of the key: the room and the range ann submitted, never ${storer}'s stored stay's`
+									)
+									assert.deepEqual(after, before, "a refused insert stores nothing")
+								}).pipe(Effect.scoped, withLayer(served.layer))
+							}).pipe(Effect.scoped),
+							Substrate,
+							taken.substrate
+						)
+					)
+				),
+		oracle: {
+			kind: "specification",
+			name: "a range key's law over one stored stay: an overlapping stay refused by it, witnessed by the submitted key"
+		},
+		box: "one stay of room 1 over [0, 4) stored, carl's or ann's; ann's insert through MyStay of room 1 over [0, 4), [2, 6), [1, 3) or [4, 6)",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/write/insert/protocol.ts",
+				original: "\t\t\trefusal: keyLaw(pk, pkLaw, (f) => verdict(requestedKey.of(f)))\n",
+				replacement: "\t\t\trefusal: keyLaw(pk, pkLaw, verdictAt)\n",
+				why: "The key law's conflict at a range key witnessed by the stored stay it met, its range another than the one ann submitted: inside the entry, her insert over [2, 6) or [1, 3) meeting her own stay over [0, 4) shows [0, 4)."
+			}
+		]
 	})

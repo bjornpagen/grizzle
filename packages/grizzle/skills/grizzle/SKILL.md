@@ -1066,7 +1066,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   `transient` whose `reason` is `LookupMoved`, and the call run again reads it under the lock; an insert may meet a fact a
   concurrent transaction committed at a key after its snapshot, PostgreSQL's 23505 or 23P01 at a key the statement
   probed and found free, a `transient` whose `reason` is `UnseenOccupant`, and the call run again answers `no-change`
-  where that occupant is the inserted fact, else the key's refusal with the occupant as witness. `compileServed` of other programs
+  where that occupant is the inserted fact, else the key's refusal, witnessed by the key it submitted. `compileServed` of other programs
   than the committed workload proves each write by the snapshot's borrow facts and its lock order, refusing one with a
   site no borrow proves (`BorrowRefused`) or a lock the order does not rank (`UnrankedLock`).
 - A claim of work races a key: `race(R)` among the rules makes R's primary key first come, first held, so an insertion

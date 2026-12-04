@@ -1569,7 +1569,7 @@ export type CodecFault = ValueFault | "nullValue"
  *   transaction committed after the statement's snapshot: the statement's probe of that object saw no occupant there,
  *   so its INSERT ran, and PostgreSQL's own check raised the object's 23505 or 23P01 (write/insert/statement.ts
  *   InsertResult `unseen`). The call run again reads the occupant, and answers as it would after that commit: a repeat
- *   where the occupant is the requested fact, else the object's law refused with the occupant as its witness.
+ *   where the occupant is the requested fact, else the object's law refused, witnessed by the key the call submitted.
  */
 export type TransientReason =
 	| { readonly _tag: "Deadlock" }

@@ -269,7 +269,7 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
  * relation (write/schedule/plan.ts realizationOf), so it meets no row a sibling write of the statement adds, one in no
  * snapshot of the statement. So a native 23505 or 23P01 there is always a fact a concurrent transaction committed after
  * the snapshot, and the call run again at READ COMMITTED reads it: a repeat answered as no change, or the object's law
- * refused with the occupant as its witness, either way the outcome of the two run one after the other. A pair the
+ * refused, witnessed by the key the call submitted, either way the outcome of the two run one after the other. A pair the
  * exhaustion missed would read as a commit no rerun ever sees, and the call would be retried without end: no retry
  * bound stands in for the exhaustion.
  *
