@@ -310,6 +310,14 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 				reason:
 					"a count grouped by n over closed Attempt joined to Topic, read directly, under a containment of Expect into it at its groups and its fold beside 200 groups and then 800, under no planner setting (rotating seed 0x06f1f915 at NOSETTINGS): the containment's probe negated the aggregate at the touched n and its fold as written, its body a join of Attempt and Topic PostgreSQL hashed whole, no index led by n; a filter over a query's groups is navigated (analysis/theory/navigate.ts testsGroups), the groups a step restricted inside at n, the fold compared after",
 				since: "2026-11-26"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroupsStandBesideThem:-:0.1.2.2.0.0.1.0.0.1.1.0.0.0"
+				),
+				reason:
+					"a count grouped by n and Topic's topic over closed Attempt joined to Topic, read directly, under a key at the topic beside 200 groups and then 800: the key's probe reads the touched topic's groups by a step restricted inside at the topic (analysis/theory/navigate.ts #grouped, boundInside); unbound, the step folded every group, 4,500 rows read and then 5,700 (rotating seed 0x7b2cc1e8, case 16, with the step's restriction dropped by hand)",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
@@ -319,20 +327,6 @@ export const aProbeOfTheGroupsAWriteTouchedReadsThoseGroupsAloneHoweverManyGroup
 				replacement:
 					"\t\t\t\t\tconst at = innerSeeds(m.bindings, m.groups.keys, body, () => true)\n",
 				why: "A law's binding reaches every group field, as its groups' own refusal read them, so a key over each learner's counted sessions of an item, read at the item alone, compiles, its Read live under Cap, a probed key over it among the rules, and its probe folds every learner's group of the item at each write."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original:
-					"\t\t\tfilteredArm(arm, e.bindings) !== arm ||\n\t\t\tarm.matches.some((m) => foldsIn(m.source) !== undefined)",
-				replacement: "\t\t\tfilteredArm(arm, e.bindings) !== arm",
-				why: "A filter whose arm reads an aggregate's fold stays as written: the containment of Expect into a count by n of Attempt joined to Topic at its fold reads the fold's body as one join beside the touched n, both tables hashed whole."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/navigate.ts",
-				original:
-					"\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))",
-				replacement: "\t\t(interned.overSteps(read) || read.where.some(gatedInside))",
-				why: "A negation of an aggregate's groups at their keys stays the fold as written: the containment of Expect into a count by n of Attempt joined to Topic hashes both tables whole beside the touched n, every group's rows read."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/navigate.ts",

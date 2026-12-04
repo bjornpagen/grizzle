@@ -1432,8 +1432,9 @@ export const refusedAcrossUnits =
  * whose groups range its units is refused. One whose key's terms leave a unit free is refused where its probe would fold
  * the aggregate again at the key, and installs where no probe folds it: Read stored, its key its table's own UNIQUE, or
  * the aggregate Read matches stored, which a probe reads by its table's index at the key. Which is stored is the
- * storage's decision (analysis/derived/storage.ts), which the model does not restate; an installed shape is held by
- * the property's own oracle, a history's verdicts or the touched group's work beside more groups.
+ * storage's decision (analysis/derived/storage.ts), which the model does not restate: such a shape installed, no
+ * statement of the judge's rules reads Attempt, the aggregate's body, so none folds it again; and an installed shape is
+ * held by the property's own oracle, a history's verdicts or the touched group's work beside more groups.
  */
 const installedWithinUnits = (
 	shape: Shape,
@@ -1454,7 +1455,15 @@ const installedWithinUnits = (
 				"bindUnit",
 				`${Formatter.format(shape)}: its groups leave ${across.value.free} free, so it is refused naming the remedy ${across.value.remedy}`
 			)
-			return Option.some(outcome.success)
+			const installed = outcome.success
+			const attempts = namesOf(installed).table(
+				defined(builtOf(shape, installed.schema).relations.get("Attempt"), "Attempt")
+			)
+			assert.ok(
+				!Arr.some(judgedDeltaReadsOf(installed.installation), (s) => s.stored.has(attempts)),
+				`${Formatter.format(shape)}: its laws leave ${across.value.free} free and it installs, so no probe folds the aggregate again: no rule's statement reads Attempt, its body's`
+			)
+			return Option.some(installed)
 		}
 		const refusal = outcome.failure
 		const why = `${Formatter.format(shape)}: refused when its schema compiles, its laws leaving ${across.value.free} free, naming the remedy ${across.value.remedy}`
@@ -1825,9 +1834,14 @@ const untouchedSql = (
 	]
 }
 
-/** The touched group's rows: its first attempt, its item's Topic, ItemMode and Cap rows and its Allowed row where read. */
-const touchedBase = (shape: Shape): Write =>
-	Arr.flatMap(storedOf(shape), (s): Write => {
+/**
+ * The touched group's rows: its first attempt, its item's Topic, ItemMode and Cap rows, its Allowed row where read,
+ * and, where the shape contains Expect into Read, Expect's rows at Read's facts over them (at the fold where the
+ * containment states it), lawful, so the containment's probe of the touched group negates Read at a row of Expect's
+ * and PostgreSQL reads Read there, where with no Expect row it reads nothing past the empty join.
+ */
+const touchedBase = (shape: Shape): Write => {
+	const rows = Arr.flatMap(storedOf(shape), (s): Write => {
 		switch (s.name) {
 			case "Attempt":
 				return [{ kind: "insert", relation: "Attempt", row: [1, 1, 1, 1, 0] }]
@@ -1844,6 +1858,20 @@ const touchedBase = (shape: Shape): Write =>
 				return []
 		}
 	})
+	const expected = Option.match(
+		Arr.findFirst(shape.laws, (l) => l.kind === "into"),
+		{
+			onNone: (): Write => [],
+			onSome: (law) =>
+				Arr.map(readOf(shape, appliedTo(shape, emptyState(shape), rows)), (f): Op => ({
+					kind: "insert",
+					relation: "Expect",
+					row: law.fact ? [...f.groups, f.folded] : f.groups
+				}))
+		}
+	)
+	return [...rows, ...expected]
+}
 
 /** An op's INSERT, by direct SQL as the owner. */
 const insertSql = (shape: Shape, installed: Installed, built: Built, op: Op): string => {
