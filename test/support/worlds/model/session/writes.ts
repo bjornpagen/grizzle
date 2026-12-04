@@ -135,7 +135,8 @@ export const refusedAtBuild = (install: InstallSpec): boolean =>
  * negated, of a relation some role of the installation writes, and whether grizzle's borrow rules hold it
  * (analysis/isolation/borrows.ts memberBorrows): `held` where, at every row a statement deciding the write reads the
  * entry's rule over (rowsRead), it binds every field of one of its relation's lock keys (lockKeys) to a value the call
- * holds there before it reads (heldBy), so the call borrows the rows it reads there; else grizzle refuses the
+ * holds there before it reads (heldBy), so the call borrows the rows it reads there, or reads the one row a containment
+ * fixes at a key the row another read finds carries (containedAt), sealed; else grizzle refuses the
  * installation, BorrowRefused at that relation, and `missing` is the fields of its declared unit's key (unitKeyOf) the
  * read leaves unheld at some such row, which the refusal's `key` faults name; none of a relation outside every
  * declared unit, whose rows a refusal names by a key of no unit's or by none.
@@ -495,6 +496,80 @@ const borrowKeys = (
 	return unit === undefined ? [] : [unit]
 }
 
+/**
+ * The declared keys at which a read of a relation finds one row at most (analysis/isolation/seals.ts keyIn, program/
+ * isolation/input.ts nativeKeys): its primary key where no field of it is a range, a PRIMARY KEY, and each key law's
+ * fields, a UNIQUE. A no-overlap key is an exclusion constraint, at which rows meet by overlap.
+ */
+const declaredKeys = (
+	base: BaseSpec,
+	relation: RelationSpec
+): ReadonlyArray<ReadonlyArray<string>> => [
+	...(Arr.some(relation.fields, (f) => relation.key.includes(f.name) && f.domain.kind === "range")
+		? []
+		: [relation.key]),
+	...Arr.flatMap(base.laws, (l) =>
+		l.kind === "key" && l.relation === relation.name ? [l.fields] : []
+	)
+]
+
+/**
+ * Whether a write's read `o` of an immutable relation, whose rows every role only inserts, is sealed at a row it reads
+ * the rule over (rowsRead), whatever lock the call holds there (analysis/isolation/borrows.ts containedSeal): another
+ * positive match of the rule, F, of an ordinary relation, finds a row whose fields carry a declared key of `o`'s relation
+ * (declaredKeys) through one whole containment of F's relation in it, its source side unselected, its target's any: at
+ * each of the key's fields, `o` binds a variable that F binds at the field the containment pairs with it, a value of
+ * F's row, not one the call holds before it reads (Holding, a value held through no lookup). The law held as F's row
+ * committed, its check finding the contained row at the key, so the snapshot holding F's row holds that one row there,
+ * which no call changes. F reads rows no earlier statement of the write writes: of a relation beside the target, which
+ * the write does not write; or, where the target is immutable, whose one write is its insert, no statement before it
+ * writing the target, the supplier or another read of the target too. Of an open target, whose put writes it as well as
+ * reading its rule, the model takes neither as F.
+ */
+const containedAt = (
+	base: BaseSpec,
+	supply: { readonly rule: Rule; readonly supplier: number },
+	target: RelationSpec,
+	o: Occurrence,
+	relation: RelationSpec,
+	held: Holding
+): boolean => {
+	if (relation.mutability !== "immutable") {
+		return false
+	}
+	const keys = declaredKeys(base, relation)
+	const stored = (term: Term | undefined): string | undefined =>
+		term?.kind === "var" && (held.get(term.name)?.size ?? 1) > 0 ? term.name : undefined
+	return Arr.some(supply.rule.matches, (f, i) => {
+		if (
+			f === o ||
+			f.source.kind !== "ordinary" ||
+			(target.mutability === "mutable" && (i === supply.supplier || f.source.name === target.name))
+		) {
+			return false
+		}
+		const from = f.source.name
+		return Arr.some(base.laws, (l) => {
+			if (
+				l.kind !== "contained" ||
+				l.source.relation !== from ||
+				l.target.relation !== relation.name ||
+				!Rec.isEmptyRecord(l.source.where)
+			) {
+				return false
+			}
+			const carried = Arr.flatMap(l.target.fields, (field, j) => {
+				const v = stored(termAt(o, field))
+				const column = l.source.fields[j]
+				return v !== undefined && column !== undefined && stored(termAt(f, column)) === v
+					? [field]
+					: []
+			})
+			return Arr.some(keys, (key) => covers(carried, key))
+		})
+	})
+}
+
 /** Whether a role holds a relation whole: through a whole entry of it, named by the relation (write/program/compile.ts). */
 const holdsWhole = (role: WritingRole, relation: string): boolean => {
 	const entry = Rec.has(role.entries, relation) ? role.entries[relation] : undefined
@@ -506,7 +581,8 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * rule beside its supplying occurrence (host.ts writableSupplier), matched or negated, of a relation some role writes,
  * held where, at every row a statement deciding the write reads the rule over (rowsRead), it binds one of the
  * relation's lock keys (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of
- * its fields a value the call is given where it is, else one it looks up; and the relations it looks up so, at each row
+ * its fields a value the call is given where it is, else one it looks up, or reads a row a containment seals there
+ * (containedAt), which it borrows at no key and looks nothing up for; and the relations it looks up so, at each row
  * it holds the read at, with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the
  * role does not hold whole (holdsWhole). A read of a relation no role writes is no site, no call changing its rows, but
  * grizzle holds it where it binds its declared unit's key all the same (borrowKeys), so the relations it looks up there
@@ -549,7 +625,11 @@ const writeBorrows = (
 					held,
 					key: Option.getOrUndefined(Arr.findFirst(keys, (key) => bindsHeld(o, key, held)))
 				}))
-				const unheld = Arr.filter(at, (row) => row.key === undefined)
+				const unheld = Arr.filter(
+					at,
+					(row) =>
+						row.key === undefined && !containedAt(base, supply, target, o, relation, row.held)
+				)
 				const unit = unitKeyOf(base, relation) ?? []
 				return [
 					{
