@@ -4458,7 +4458,9 @@ const statementFacts = (
 		body.carriers.flatMap((r) =>
 			r.mode === "positive" && fedAt(r.feeds, arrival).includes(sink) ? [r.carrier] : []
 		)
-	/** What every row `sink` makes is joined with (Joined). */
+	/** What every row `sink` makes is joined with (Joined): the positive reads feeding it, a read under two flips of
+	 * polarity among them, as a universal's read of a membership is (buildEntryAdmission), which finding nothing for a row
+	 * of the universal's input makes the universal false and the sink make nothing; and the carriers it reads positively. */
 	const joinedOf = (sink: number): Joined => ({
 		from: [
 			...feeding(undefined, reads, [], sink),
@@ -4671,7 +4673,10 @@ const probeAt = <Core extends SiteCore>(
  *   or a recursive CTE, or a core aggregating with no GROUP BY. A row source is reached by these steps alone, so no
  *   other row path can be stated.
  * - A write's rows are fed by the positive reads beneath it: an INSERT's source, an UPDATE's or a DELETE's target and
- *   FROM, a MERGE's source and target, and the query CTEs any of them read.
+ *   FROM, a MERGE's source and target, and the query CTEs any of them read. A read under two flips of polarity is
+ *   positive and feeds it too, as a universal's read of a membership does, `NOT EXISTS (SELECT FROM <input> y WHERE NOT
+ *   member(y))` (write/entry/precheck.ts buildEntryAdmission): where it finds nothing for a row of the input, the
+ *   universal is false and the write makes nothing.
  * - What the role's installation runs where a statement reaches it is read where it stands, as its owner (Reader), whose
  *   reads no row policy holds: a read of the role's view of a query entry as the view's definition under the read's
  *   conditions (ExtractNames `definitionOf`), a call of a world function as its body at its arguments (`bodyOf`), and a

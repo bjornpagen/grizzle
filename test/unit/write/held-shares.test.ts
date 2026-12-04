@@ -133,8 +133,8 @@ export const aShareCarriedMembersReadIsHeldInTheStratumsOneFillStatementAndReadO
 			},
 			{
 				file: "packages/engine/src/write/carriers/carriers.ts",
-				original: "\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
-				replacement: "\t\t\tast: isNonEmpty(rest) ? crossed() : stash(only),\n",
+				original: "\t\t\tast: withLeading(stashesOf(supply, origin, fills, stash), held),\n",
+				replacement: "\t\t\tast: stashesOf(supply, origin, fills, stash),\n",
 				why: "The fill statement's WITH leaves out its held shares' CTEs, which its fills read in their carriers' place: the statement reads the share from a name it never defines, and Account in none of its CTEs."
 			}
 		]

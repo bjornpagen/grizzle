@@ -91,8 +91,8 @@ export const aStratumReadsItsMembersOnceInItsFirstStatementAndSendsNoMoreStateme
 			},
 			{
 				file: "packages/engine/src/write/carriers/carriers.ts",
-				original: "\t\t\tast: withLeading(isNonEmpty(rest) ? crossed() : stash(only), held),\n",
-				replacement: "\t\t\tast: withLeading(stash(only), held),\n",
+				original: "\t\t\tast: withLeading(stashesOf(supply, origin, fills, stash), held),\n",
+				replacement: "\t\t\tast: withLeading(stash(fills[0]), held),\n",
 				why: "A fill statement fills its first carrier alone: every other carrier it fills is never filled, so the write reading it reads no row the call's gate held, and the gate refuses it."
 			}
 		]

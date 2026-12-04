@@ -1899,37 +1899,43 @@ const optimizedPlacement = (
 				break
 			}
 			case "admit": {
-				/** A put's admission: the facts of its input inside its checks, filling the carrier its writes read (plan.ts
-				 * PlanStep `admit`), after the statements of its action so far, its prechecks among them, and of the actions
-				 * it depends on. */
+				/** A stratum's admission: of each action it admits, the facts of its input inside its checks, where every
+				 * action's facts are inside every check of that action, filling the carrier its writes read (plan.ts
+				 * PlanStep `admit`), after the statements of its actions so far, their prechecks among them, and of the
+				 * actions they depend on. */
+				const { admits } = step
+				const inputs = admits.map((a) => a.input)
 				const deps = tracker.addAfter(
 					[
-						...inputReads([step.input]),
-						...describedReads([step.input]),
-						...step.checks.flatMap(checkReads)
+						...inputReads(inputs),
+						...describedReads(inputs),
+						...admits.flatMap((a) => a.checks.flatMap(checkReads))
 					],
-					[carrierAccess(step.carrier.name)],
-					actionDeps(step.action)
+					admits.map((a) => carrierAccess(a.carrier.name)),
+					admits.flatMap((a) => actionDeps(a.action))
 				)
 				const position = placed(
 					() =>
 						buildEntryAdmission(
 							w,
-							step.input,
-							mapNonEmpty(step.checks, (check) =>
-								actionEntryCheckOf(check, frontend, options.world)
-							),
-							step.carrier
+							mapNonEmpty(admits, (a) => ({
+								relation: a.relation,
+								input: a.input,
+								checks: a.checks.map((check) => actionEntryCheckOf(check, frontend, options.world)),
+								carrier: a.carrier
+							}))
 						),
 					deps,
 					() => ({
 						kind: "carrier",
-						carriers: [step.carrier.name],
+						carriers: mapNonEmpty(admits, (a) => a.carrier.name),
 						stratum: step.stratum,
 						casts: castsNothing
 					})
 				)
-				record(step.action, position)
+				for (const a of admits) {
+					record(a.action, position)
+				}
 				break
 			}
 			case "readBack": {

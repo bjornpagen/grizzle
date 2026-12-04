@@ -18,6 +18,7 @@ import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { BoundInput, ReadBack } from "#compiler/ir/write.ts"
 import { type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import type { CarriedShare } from "#compiler/lower/shapes/share/statements.ts"
+import { queryUses } from "#compiler/schema/walk.ts"
 import {
 	type CarriedRows,
 	type CarrierDeclaring,
@@ -148,9 +149,10 @@ export type PlannedWrite = {
  * - `readBack`, a read-back after the last stratum, each delta side a statement makes that it reads carried there
  *   (CarriedSide);
  * - `check`, a query entry's check of an addition's facts, `input`;
- * - `admit`, the admission of a put that writes in several statements (`putOps`), after its prechecks: the facts of
- *   `input` inside every check of `checks`, filled into `carrier`, which each later statement of the put reads in the
- *   input's place (`placedSteps`);
+ * - `admit`, an admission of a stratum where a put writes in several statements (`putOps`), after the prechecks of
+ *   every action it admits, `admits` (Admission): of each, the facts of its input inside every check of its own, where
+ *   every action's facts are inside every check of that action, filled into its carrier, which each later statement of
+ *   the action reads in its input's place (`sequentialSteps`);
  * - `family`, a family statement of the stratum (frontend/schedule.ts FamilyNode), where its schedule runs it among
  *   the stratum's writes. */
 export type PlanStep =
@@ -184,10 +186,7 @@ export type PlanStep =
 	| {
 			readonly kind: "admit"
 			readonly stratum: StratumAt
-			readonly action: PlanAction
-			readonly input: RereadInput
-			readonly checks: NonEmptyReadonlyArray<ActionCheck>
-			readonly carrier: WriteCarrier
+			readonly admits: NonEmptyReadonlyArray<Admission>
 	  }
 	| {
 			readonly kind: "family"
@@ -200,6 +199,17 @@ export type PlanStep =
 			 * into its carrier inside the statement from its insert's RETURNING (`placeReadBacks`); none for any other. */
 			readonly carries: ReadonlyArray<CarriedSide>
 	  }
+
+/** An action a stratum's admission admits (PlanStep `admit`, entry/precheck.ts buildEntryAdmission): the relation it
+ * writes, `input`, which its prechecks read, the checks they make, none for a write held to nothing, and the carrier of
+ * the input's heading its admitted facts fill, which each of its writes reads in the input's place. */
+export interface Admission {
+	readonly action: PlanAction
+	readonly relation: WrittenRelation
+	readonly input: RereadInput
+	readonly checks: ReadonlyArray<ActionCheck>
+	readonly carrier: WriteCarrier
+}
 
 /** A member's carrier, filled from its node: the facts its action writes into `relation`, cast into its columns'
  * types. */
@@ -265,12 +275,12 @@ type DraftCheck =
 
 /** One statement of an action before its stratum's inputs are placed: an exact deletion's excepted additions are
  * the actions its draft reads after its own, and whether it is anchored is decided once its input is placed; a put's
- * admission, whose carrier is made once its input is placed (PlanStep `admit`). */
+ * admission, the stratum's, made once every input is placed (PlanStep `admit`, `sequentialSteps`). */
 type DraftStep =
 	| Exclude<WriteOpStep, { readonly op: "exactDelete" | "anchoredDelete" }>
 	| { readonly op: "exactDelete" }
 	| { readonly op: "precheck"; readonly check: DraftCheck }
-	| { readonly op: "admit"; readonly checks: NonEmptyReadonlyArray<DraftCheck> }
+	| { readonly op: "admit" }
 
 /** A statement that writes its relation: every one but a query entry's precheck and a put's admission, which read its
  * input. */
@@ -374,8 +384,8 @@ const plannedWrite = (
 	}
 }
 
-/** A statement of action `draft` in a stratum realized one statement after another; a put's admission is placed with
- * the statements after it (`placedSteps`). */
+/** A statement of action `draft` in a stratum realized one statement after another; a put's admission is the
+ * stratum's, placed with every action it admits (`sequentialSteps`). */
 const statementStep = (
 	draft: ActionDraft,
 	step: DraftStep,
@@ -392,7 +402,7 @@ const statementStep = (
 				check: { ...step.check, addition: { kind: "action", action: draft.at }, relation }
 			}
 		case "admit":
-			return defect(`the admission of ${relation.name} placed apart from the writes it admits`)
+			return defect(`the admission of ${relation.name} placed apart from its stratum's`)
 		case "exactDelete":
 		case "insert":
 		case "putInsert":
@@ -403,54 +413,40 @@ const statementStep = (
 	}
 }
 
-/** The statements of a placed action in a stratum realized one statement after another; `except` the inputs of the
- * additions an exact deletion excepts. A put's admission reads the action's input, as its prechecks before it do, and
- * every statement after it reads the facts it admits, from a carrier of `supply` it fills (PlanStep `admit`), of the
- * input's heading: every fact it holds is one of the input's as the input states it, so it holds what the input's proof
- * proves. */
+/** The statements of a placed action in a stratum realized one statement after another, none admitted; `except` the
+ * inputs of the additions an exact deletion excepts. */
 const placedSteps = (
 	placed: PlacedAction,
-	except: ReadonlyArray<WriteInput>,
-	supply: CarrierSupply
+	except: ReadonlyArray<WriteInput>
 ): ReadonlyArray<PlanStep> => {
 	const { draft } = placed
 	switch (placed.kind) {
 		case "inline":
 			return [statementStep(draft, placed.step, placed.input, except)]
-		case "reread": {
-			const at = draft.steps.findIndex((step) => step.op === "admit")
-			const admission = draft.steps[at]
-			if (admission?.op !== "admit") {
-				return draft.steps.map((step) => statementStep(draft, step, placed.input, except))
-			}
-			const relation = draft.action.info.relation
-			const carrier = supply.next(inputStated(placed.input), {
-				ranks: [writtenRank(placed.input)],
-				rows: `a member of ${relation.name} admitted`
-			})
-			const admitted: WriteInput = {
-				kind: "carrier",
-				carrier,
-				proof: inputGuarantees(placed.input)
-			}
-			return [
-				...draft.steps.slice(0, at).map((step) => statementStep(draft, step, placed.input, except)),
-				{
-					kind: "admit",
-					stratum: draft.at.stratum,
-					action: draft.at,
-					input: placed.input,
-					checks: mapNonEmpty(admission.checks, (check) => ({
-						...check,
-						addition: { kind: "action", action: draft.at },
-						relation
-					})),
-					carrier
-				},
-				...draft.steps.slice(at + 1).map((step) => statementStep(draft, step, admitted, except))
-			]
-		}
+		case "reread":
+			return draft.steps.map((step) => statementStep(draft, step, placed.input, except))
 	}
+}
+
+/** A placed action a stratum's admission admits (`sequentialSteps`): one every statement of which reads its input, a
+ * relation parameter or a carrier, its prechecks before its every write; none whose upsert reads its slot's relation
+ * input itself, nor whose slot carries its family's counts and ends beside its facts, which its insert writes and a
+ * carrier of the facts it states does not hold (insert/input.ts RelationInput `family`): their statements are placed as
+ * if the stratum admitted nothing. */
+type AdmittedAction = Extract<PlacedAction, { readonly kind: "reread" }>
+
+const admittedAction = (placed: PlacedAction): placed is AdmittedAction => {
+	if (placed.kind !== "reread") {
+		return false
+	}
+	const { steps } = placed.draft
+	const first = steps.findIndex(isWriteStep)
+	return (
+		first >= 0 &&
+		steps.slice(first).every(isWriteStep) &&
+		!steps.some((step) => step.op === "upsert") &&
+		!(placed.input.kind === "relation" && isNonEmpty(placed.input.family))
+	)
 }
 
 /** The statements of one action, in order; a put's by the target its choice chose for it (see `planWrite`). */
@@ -530,7 +526,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		checked: ReadonlyArray<DraftStep>
 	): ReadonlyArray<DraftStep> =>
 		isNonEmpty(checks) && (reads.kind === "described" || !isNonEmpty(reads.slot.input.family))
-			? [...precheckOf(put), { op: "admit", checks }, ...writes]
+			? [...precheckOf(put), { op: "admit" }, ...writes]
 			: checked
 	switch (choice.target) {
 		case "deleteThenInsert": {
@@ -581,6 +577,22 @@ interface PlanEvidence {
 	readonly shares: (members: ReadonlyArray<RelNode>, single: boolean) => ReadonlyArray<CarriedShare>
 	/** How its carriers are declared, each column's type (write/carriers CarrierDeclaring). */
 	readonly carriers: CarrierDeclaring
+}
+
+/** The relations a precheck of `check` reads: its relation, and every relation its filter reads (write/program/compile.ts
+ * checkReads). */
+const checkedReads = (check: DraftCheck): ReadonlyArray<string> => {
+	switch (check.kind) {
+		case "claimed":
+			return [check.membership.target.name, ...queryUses(check.membership.filter).relations]
+		case "membership": {
+			const { entry } = check
+			return [
+				entry.target.name,
+				...(entry.filter.kind === "none" ? [] : queryUses(entry.filter.query).relations)
+			]
+		}
+	}
 }
 
 /** The stored relations a member reads itself, not through a carried sub-query, whose carrier holds the state before
@@ -753,8 +765,24 @@ const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedSha
  * fact outside every unit reads it there, where the gate decides the call once (analysis/isolation/borrows.ts
  * gateFaults), a later statement never reading it again after another call may have made it true. Carrying a member
  * read inline adds no statement: the one statement filling the rest fills its carrier too.
+ *
+ * A stratum where a put writes in several statements (`putOps`) reads no member inline, and is admitted at the turn
+ * of the first action it admits (`admittedAction`): the prechecks of every action that admission admits, in action
+ * order, then the admission, one statement filling a carrier of each such action's input's heading with the facts
+ * inside every check of the action, where every action's facts are inside every check of that action (PlanStep
+ * `admit`, entry/precheck.ts buildEntryAdmission), then each action's writes in its turn, reading its carrier in its
+ * input's place: every fact a carrier holds is one of its input's as the input states it, so it holds what the input's
+ * proof proves. So every write of an admitted action after the admission is joined through the carrier it filled, as
+ * the gate asks of every write after a statement that first reads a fact (analysis/isolation/borrows.ts gateFaults), an
+ * action's single write prechecked alone and one of no check among them, which a carrier filled before any fact was
+ * read would not join. An action's prechecks read the state the statements before its writes leave, as its writes'
+ * row policies do, so an action whose prechecks read a relation another statement of the stratum changes is not
+ * admitted with an earlier action: its prechecks stay at its own turn, where it opens an admission of its own, which
+ * later actions are admitted with. A stratum of one action places its statements as one admitting nothing does, the
+ * admission between its prechecks and its writes.
  */
 const sequentialSteps = (
+	frontend: WriteFrontend,
 	stratum: StratumAt,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
@@ -772,6 +800,8 @@ const sequentialSteps = (
 		share
 	}))
 	const carried = new Set(shares.flatMap((share) => share.copies))
+	/** Whether a put of the stratum writes in several statements, admitted with the stratum's actions (`putOps`). */
+	const admitting = drafted.some((draft) => draft.steps.some((step) => step.op === "admit"))
 	/** The relations the statements of the actions placed so far write. */
 	const written = new Set<string>()
 	/** The family statements that run before the action at `index`, which its member's statement then reads after. */
@@ -788,6 +818,7 @@ const sequentialSteps = (
 		const reads = draft.action.info.reads
 		const step = loneStep(draft.steps)
 		const inline =
+			!admitting &&
 			reads.kind === "described" &&
 			step !== undefined &&
 			!drafted.some((d) => d.excepts.includes(draft.at.index)) &&
@@ -846,12 +877,105 @@ const sequentialSteps = (
 			familyPlaced.add(f)
 			return familyStep(f)
 		})
+	const exceptOf = (p: PlacedAction): ReadonlyArray<WriteInput> =>
+		placed.filter((q) => p.draft.excepts.includes(q.draft.at.index)).map((q) => q.input)
+	/** The stored relations the statements of the stratum change but those of the action at `index`, each relation a
+	 * copy hop from one of them reaches among them (ir/copies.ts copiedInto): every other action's writes' and every
+	 * family statement's. */
+	const changedBesides = (index: number): ReadonlySet<string> =>
+		copiedInto(frontend.laws.copies, [
+			...drafted
+				.filter((d) => d.at.index !== index && d.steps.some(isWriteStep))
+				.map((d) => d.action.info.relation.name),
+			...family.flatMap((f) => familyNodeRelations(f.node))
+		])
+	/** The stored relations the prechecks of `draft` read (`checkedReads`), as the role's world holds them
+	 * (`storedReads`). */
+	const prechecked = (draft: ActionDraft): ReadonlyArray<string> =>
+		draft.steps.flatMap((step) =>
+			step.op === "precheck"
+				? checkedReads(step.check).flatMap((r) => [r, ...storedReads(frontend.schema.world, r)])
+				: []
+		)
+	/** The stratum's admissions, in order, each the admitted actions it admits: an action is admitted with the admission
+	 * before it, its prechecks moved to that admission's turn, unless a statement of the stratum but its own changes a
+	 * relation its prechecks read, which they then read at its own turn, as the statements before its writes leave it,
+	 * where it opens an admission of its own. */
+	const admissions: Array<Array<AdmittedAction>> = []
+	for (const q of admitting ? placed.filter(admittedAction) : []) {
+		const last = admissions.at(-1)
+		const changed = changedBesides(q.draft.at.index)
+		if (last !== undefined && !prechecked(q.draft).some((r) => changed.has(r))) {
+			last.push(q)
+		} else {
+			admissions.push([q])
+		}
+	}
+	/** Each admission by the index of the first action it admits, at whose turn it is placed. */
+	const admittedAt = new Map(
+		admissions.flatMap((admits) => {
+			const [first] = admits
+			return first === undefined ? [] : [[first.draft.at.index, admits] as const]
+		})
+	)
+	/** The admitted input of each admitted action, by its index: the carrier of its admission. */
+	const admittedInput = new Map<number, WriteInput>()
 	for (const p of placed) {
 		appendAll(steps, familySteps(p.draft.at.index))
-		const except = placed
-			.filter((q) => p.draft.excepts.includes(q.draft.at.index))
-			.map((q) => q.input)
-		appendAll(steps, placedSteps(p, except, supply))
+		if (!admitting || !admittedAction(p)) {
+			if (admitting && p.kind === "inline") {
+				defect(
+					`a member of ${p.draft.action.info.relation.name} read inline in an admitted stratum`
+				)
+			}
+			appendAll(steps, placedSteps(p, exceptOf(p)))
+			continue
+		}
+		const admitted = admittedAt.get(p.draft.at.index)
+		if (admitted !== undefined && isNonEmpty(admitted)) {
+			appendAll(
+				steps,
+				admitted.flatMap((q) =>
+					q.draft.steps
+						.filter((step) => step.op === "precheck")
+						.map((step) => statementStep(q.draft, step, q.input, exceptOf(q)))
+				)
+			)
+			const admits = mapNonEmpty(admitted, (q): Admission => {
+				const relation = q.draft.action.info.relation
+				const carrier = supply.next(inputStated(q.input), {
+					ranks: [writtenRank(q.input)],
+					rows: `a member of ${relation.name} admitted`
+				})
+				admittedInput.set(q.draft.at.index, {
+					kind: "carrier",
+					carrier,
+					proof: inputGuarantees(q.input)
+				})
+				return {
+					action: q.draft.at,
+					relation,
+					input: q.input,
+					checks: q.draft.steps.flatMap((step): ReadonlyArray<ActionCheck> =>
+						step.op === "precheck"
+							? [{ ...step.check, addition: { kind: "action", action: q.draft.at }, relation }]
+							: []
+					),
+					carrier
+				}
+			})
+			steps.push({ kind: "admit", stratum, admits })
+		}
+		const input = defined(
+			admittedInput.get(p.draft.at.index),
+			`the writes of ${p.draft.action.info.relation.name} placed before their admission`
+		)
+		appendAll(
+			steps,
+			p.draft.steps
+				.filter(isWriteStep)
+				.map((step) => statementStep(p.draft, step, input, exceptOf(p)))
+		)
 	}
 	appendAll(steps, familySteps(Number.POSITIVE_INFINITY))
 	return steps
@@ -1297,9 +1421,10 @@ const placeReadBacks = (
  * carrier of its own. A single statement reads its shared sub-queries as CTEs instead.
  *
  * A role's query entry adds checks. An addition into an entry is prechecked right before its insert statement, the
- * insert half of a put of one write included, so its input has two consumers and is carried; a put that writes in
- * several statements is admitted first instead, its every write reading the facts its admission fills (`putOps`); a
- * stratum with a precheck or an admission is realized sequentially. An addition into an entry the Db's claims leave
+ * insert half of a put of one write included, so its input has two consumers and is carried; in a stratum where a put
+ * writes in several statements, its actions are admitted instead, each prechecked before its admission and its every
+ * write reading the facts its admission fills (`putOps`, `sequentialSteps`); a stratum with a precheck or an
+ * admission is realized sequentially. An addition into an entry the Db's claims leave
  * outside the world is no action but a check of its source at the start of its stratum, before any of the stratum's
  * writes, where its source reads the stratum's starting state.
  *
@@ -1425,7 +1550,10 @@ export const planWrite = (
 				appendAll(strata, family.flatMap(familyStep))
 				break
 			case "sequential":
-				appendAll(strata, sequentialSteps(s, drafted, family, familyStep, shares, supply, evidence))
+				appendAll(
+					strata,
+					sequentialSteps(frontend, s, drafted, family, familyStep, shares, supply, evidence)
+				)
 				break
 		}
 	}
