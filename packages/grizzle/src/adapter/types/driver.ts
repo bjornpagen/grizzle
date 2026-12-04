@@ -166,21 +166,8 @@ interface PgConnection {
 	/**
 	 * Hears the server's ErrorResponse, or the connection's end, before the client does: a bearer client refused in its
 	 * exchange surfaces the server's error (wire/session.ts bearerClient) ahead of pg's reading of the FATAL after it.
-	 * Hears its AuthenticationOk before the client does: a WebSocket's client refuses one that came without SCRAM's
-	 * proof (wire/session.ts scramClient).
 	 */
-	prependOnceListener(
-		event: "errorMessage" | "end" | "authenticationOk",
-		listener: () => void
-	): unknown
-	/**
-	 * Hears the server's SASL requests before the client does: a WebSocket's client refuses a sign-in without
-	 * SCRAM-SHA-256, and marks the exchange's proof reached (wire/session.ts scramClient).
-	 */
-	prependListener(
-		event: "authenticationSASL" | "authenticationSASLFinal",
-		listener: (message: unknown) => void
-	): unknown
+	prependOnceListener(event: "errorMessage" | "end", listener: () => void): unknown
 }
 
 /**

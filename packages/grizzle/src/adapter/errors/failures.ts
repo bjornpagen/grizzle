@@ -192,14 +192,14 @@ export class DriverRefused extends Data.TaggedError("DriverRefused")<{ readonly 
 }
 
 /**
- * The server asked for a password over its Unix socket, where a connection carries none (types/layer.ts
- * UnixSocketConnection): its pg_hba.conf authenticates the connection's `local` line by a password method, where grizzle
- * expects the account the kernel names (`peer`). Nothing was sent in answer, and neither PGPASSWORD nor a password file
- * was read.
+ * The server asked for a password over its Unix socket or a WebSocket, where a connection carries none (types/layer.ts
+ * UnixSocketConnection, WebSocketConnection): its pg_hba.conf authenticates the connection's `local` line by a password
+ * method, where grizzle expects the operating-system account at the socket's end (`peer`), its own or the WebSocket's
+ * far end's. Nothing was sent in answer, and neither PGPASSWORD nor a password file was read.
  */
 export class PasswordAsked extends Data.TaggedError("PasswordAsked") {
 	override get message(): string {
-		return "the server asked for a password over its Unix socket, where grizzle sends none: its pg_hba.conf must authenticate the local connection by the operating-system account (peer)"
+		return "the server asked for a password over its Unix socket or a WebSocket, where grizzle sends none: its pg_hba.conf must authenticate the local connection by the operating-system account at the socket's end (peer)"
 	}
 }
 
@@ -248,20 +248,6 @@ export class BearerRefused extends Data.TaggedError("BearerRefused")<{ readonly 
 }
 
 /**
- * A WebSocket connection's server asked for a sign-in other than SCRAM-SHA-256 (types/layer.ts WebSocketTransport), or
- * ended the sign-in without SCRAM's proof that it holds the role's verifier: `asked` names what it asked for, the
- * password method, the SASL mechanisms it offered without SCRAM-SHA-256, or the AuthenticationOk that came without the
- * proof. Nothing was sent in answer, and nothing fell back to another method.
- */
-export class ScramRequired extends Data.TaggedError("ScramRequired")<{
-	readonly asked: ReadonlyArray<string>
-}> {
-	override get message(): string {
-		return `the server asked for ${Arr.join(this.asked, ", ")} where a WebSocket's connection signs in by SCRAM-SHA-256 alone, the server proving it holds the role's verifier: no password was sent`
-	}
-}
-
-/**
  * How a WebSocket's connection failed, as its runtime reported it: `closed`, the WebSocket closed before the connection
  * ended in good order (a failed open, a dropped connection), with the close's code and reason as the runtime gave them,
  * 1006 where it gives none; or `textFrame`, a text message, which carries no bytes of the server's stream, so grizzle
@@ -296,8 +282,7 @@ export class NoCancelKey extends Data.TaggedError("NoCancelKey") {
  * How a connection attempt failed, classified once, where pg reports it (adapter/wire/session.ts): the password Effect
  * failed; a socket error code, an unreachable host's ETIMEDOUT and a socket file that is not there (ENOENT) among
  * them; the server refused the startup; TLS; a connection closed before it was ready; pg's own refusal; a password asked
- * over a Unix socket; a sign-in other than SCRAM-SHA-256 over a WebSocket, or the WebSocket's own failure; or no
- * cancellation key. None carries a password.
+ * over a Unix socket or a WebSocket; the WebSocket's own failure; or no cancellation key. None carries a password.
  */
 export type ConnectRefusal =
 	| CredentialError
@@ -311,7 +296,6 @@ export type ConnectRefusal =
 	| BearerChannelUnverified
 	| BearerMalformed
 	| BearerRefused
-	| ScramRequired
 	| WebSocketFailed
 	| NoCancelKey
 
@@ -344,7 +328,6 @@ const acquireTags: { readonly [T in AcquireRefusal["_tag"]]: T } = {
 	BearerChannelUnverified: "BearerChannelUnverified",
 	BearerMalformed: "BearerMalformed",
 	BearerRefused: "BearerRefused",
-	ScramRequired: "ScramRequired",
 	WebSocketFailed: "WebSocketFailed",
 	NoCancelKey: "NoCancelKey",
 	LayerReleased: "LayerReleased"
@@ -370,7 +353,8 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  * - `nonemptyText`; `networkHost`: a name or an IP address, never a path, which node-postgres reads as a Unix socket's
  *   directory, over which PostgreSQL offers no TLS; `socketDirectory`: an absolute path, holding no NUL;
  * - `socketPassword`: absent, beside a Unix socket, over which the server authenticates the operating-system account;
- * - `webSocketBearer`: absent, beside a WebSocket, whose connection signs in with a password by SCRAM-SHA-256 alone;
+ * - `webSocketCredential`: absent, beside a WebSocket, whose far end admits the caller and whose server authenticates
+ *   the far end's operating-system account;
  * - `integer`: an integer from `least` to `most`, a port number, milliseconds or sessions; `integerFrom`: an integer
  *   from `least`;
  * - `certificates`: PEM certificate text or a nonempty list of them; `readableCertificates`: PEM text TLS reads as
@@ -398,7 +382,7 @@ export type SettingRule =
 	| { readonly kind: "socketPassword" }
 	| { readonly kind: "webSocketUrl" }
 	| { readonly kind: "webSocketOpener" }
-	| { readonly kind: "webSocketBearer" }
+	| { readonly kind: "webSocketCredential" }
 	| {
 			readonly kind: "integer"
 			readonly least: number
@@ -441,7 +425,7 @@ const ruleText = (rule: SettingRule): string => {
 		case "driver":
 			return 'must be node-postgres as imported (import pg from "pg"): its Client, Pool and DatabaseError classes'
 		case "transportKind":
-			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, "unixSocket", the server\'s Unix-domain socket on this machine, or "webSocket", a wss: WebSocket spliced to the server\'s socket, signed in by SCRAM-SHA-256 alone'
+			return 'must be "directTls", verify-full TLS 1.3 from the first byte under grizzle\'s TLS policy over a socket of the network, "unixSocket", the server\'s Unix-domain socket on this machine, or "webSocket", a wss: WebSocket spliced to the server\'s socket, whose far end admits the caller'
 		case "socketOpener":
 			return "must be a function returning a new, unconnected socket"
 		case "nonemptyText":
@@ -456,8 +440,8 @@ const ruleText = (rule: SettingRule): string => {
 			return "must be a wss: URL holding no user name, password or fragment: a WebSocket's connection is TLS its runtime makes"
 		case "webSocketOpener":
 			return "must be a function of a URL returning a new WebSocket to it: (url) => new WebSocket(url)"
-		case "webSocketBearer":
-			return "must be left out beside a WebSocket: its connection signs in with a password by SCRAM-SHA-256 alone, which never sends the password, where a bearer token would cross a channel grizzle does not verify"
+		case "webSocketCredential":
+			return "must be left out beside a WebSocket: its far end admits the caller, the server authenticates the far end's operating-system account (peer), and no password or token is ever sent"
 		case "integer":
 			return `must be an integer ${rule.unit === "port" ? "port number" : "number of milliseconds"} from ${rule.least} to ${rule.most}`
 		case "integerFrom":

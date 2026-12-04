@@ -353,7 +353,6 @@ const connectCallError = (refusal: AcquireRefusal, message: string): CallErrorIn
 		case "BearerChannelUnverified":
 		case "BearerMalformed":
 		case "BearerRefused":
-		case "ScramRequired":
 			return credentialRefused("driverRefused", message)
 		case "WebSocketFailed":
 			return unavailable("connectionClosed", message)

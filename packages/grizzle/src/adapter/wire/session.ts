@@ -32,24 +32,22 @@
  *   - Over a WebSocket (`webSocket`), the socket is a stream of grizzle's over a WebSocket the transport's `open` makes
  *     to its `wss:` URL (wire/websocket.ts), whose far end splices it to the server's socket. Its TLS is the
  *     WebSocket's, its runtime's, so pg is told `ssl: false` and sends no SSLRequest, which the server's Unix socket
- *     behind the splice would refuse; and the sign-in is SCRAM-SHA-256 alone, the server's proof of the role's verifier
- *     required (scramClient), so the hops between the WebSocket's ends neither learn the password nor pass for the
- *     server. A CancelRequest goes over a WebSocket of its own.
+ *     behind the splice would refuse; and it carries no password, as a Unix socket's connection carries none: the far
+ *     end admits the caller and the server authenticates the far end's account. A CancelRequest goes over a WebSocket
+ *     of its own.
  * - Bearer. A network connection whose credential is a bearer token signs in by SASL OAUTHBEARER alone (bearerClient):
  *   its token, from its function as a password's is, is fetched as its client is constructed, before the socket
  *   opens (fetchedNow), so the exchange never waits on a token fetch begun at sign-in; it is sent only in that exchange,
  *   only over verified TLS, and a server that asks for anything else is refused.
- * - SCRAM. A WebSocket's connection signs in by SCRAM-SHA-256 alone (scramClient): a server that asks for a password
- *   by another method, offers no SCRAM-SHA-256 or reaches AuthenticationOk without SCRAM's final message is refused,
- *   and nothing is sent in answer.
- * - Password. Over the network or a WebSocket, the configured function called with the session's role, and the Effect it returns
+ * - Password. Over the network, the configured function called with the session's role, and the Effect it returns
  *   run once per connection attempt, under the services of the lease it is opened for: pg is given a function either way (passwordOf), which it calls when the server asks for
  *   a password, since pg reads PGPASSWORD, then a password file, for any password it is given as a falsy value. A
  *   client holds those services only until its connection is set up, so one the server never asked for a password
  *   keeps no lease's context. Its CredentialError fails the attempt at the stage credential, as the failure's reason; a
  *   defect or an interruption of the Effect is the operation's defect. Over a Unix socket a connection carries no
- *   password: pg is given a function all the same, which fails the attempt with PasswordAsked whenever the server asks
- *   for one, by any method, so no password is ever sent, and pg reads no PGPASSWORD and no password file.
+ *   password, nor over a WebSocket: pg is given a function all the same, which fails the attempt with PasswordAsked
+ *   whenever the server asks for one, by any method, so no password is ever sent, and pg reads no PGPASSWORD and no
+ *   password file.
  * - Failure. A connection attempt that fails is classified once, here, from what pg reports (failures.ts
  *   ConnectRefusal): the CredentialError, a socket error code, the
  *   server's refusal of the startup with its ErrorResponse as it gave it, TLS, a connection closed before it was ready,
@@ -139,7 +137,6 @@ import {
 	NoCancelKey,
 	PasswordAsked,
 	ReplicationEnded,
-	ScramRequired,
 	type ServerError,
 	SocketFailed,
 	StartupRefused,
@@ -516,7 +513,6 @@ const connectRefusalOf = (
 		error instanceof BearerChannelUnverified ||
 		error instanceof BearerMalformed ||
 		error instanceof BearerRefused ||
-		error instanceof ScramRequired ||
 		error instanceof WebSocketFailed ||
 		error instanceof TlsRefused
 	) {
@@ -582,9 +578,9 @@ export interface AttemptServices {
 /**
  * The password of one connection attempt: a function pg calls when the server asks for one. pg is never given a text,
  * which it would read as unset when empty, falling back to PGPASSWORD and then to a password file; a function it calls,
- * whatever it yields. Over the network or a WebSocket it runs the password the configured function gives for the
- * session's role, under the services `current` holds then (networkPassword); over a Unix socket, where a connection carries no password, it rejects with PasswordAsked,
- * which fails the attempt with nothing sent.
+ * whatever it yields. Over the network it runs the password the configured function gives for the session's role,
+ * under the services `current` holds then (networkPassword); over a Unix socket or a WebSocket, where a connection
+ * carries no password, it rejects with PasswordAsked, which fails the attempt with nothing sent.
  */
 const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promise<string>) => {
 	const transport = spec.transport
@@ -592,9 +588,8 @@ const passwordOf = (spec: SessionSpec, services: AttemptServices): (() => Promis
 		case "directTls":
 			return networkPassword(credentialSecret(transport.credential), spec.role, services)
 		case "unixSocket":
-			return () => Promise.reject(new PasswordAsked())
 		case "webSocket":
-			return networkPassword(transport.credential.password, spec.role, services)
+			return () => Promise.reject(new PasswordAsked())
 	}
 }
 
@@ -1255,9 +1250,8 @@ export const sessionClient = (
 				? bearerClient(SessionClient)
 				: SessionClient
 		case "unixSocket":
-			return SessionClient
 		case "webSocket":
-			return scramClient(SessionClient)
+			return SessionClient
 	}
 }
 
@@ -1473,64 +1467,6 @@ const bearerClient = (
 
 		_handleAuthMD5Password(message: unknown): void {
 			this.#fail(new BearerUnoffered({ asked: [requestName(message)] }))
-		}
-	}
-
-/** The SASL mechanism a WebSocket's connection signs in by (RFC 7677), the one it accepts. */
-const scramSha256 = "SCRAM-SHA-256"
-
-/**
- * A client that signs in by SCRAM-SHA-256 alone, over a WebSocket, whose channel grizzle does not verify
- * (types/layer.ts WebSocketTransport). pg 8.23 runs the exchange and checks the server's final message against the
- * password (lib/crypto/sasl.js finalizeSession), failing the attempt where it does not prove the server holds the
- * role's verifier. The class hears the sign-in ahead of pg's handlers, which pg binds when it connects
- * (lib/client.js _attachListeners), and answers in place of pg's those that would sign in otherwise:
- * - AuthenticationSASL without SCRAM-SHA-256 among its mechanisms: refused (ScramRequired). Offered it, pg's own
- *   handler picks SCRAM-SHA-256, since the client binds no channel, and runs the exchange.
- * - AuthenticationSASLFinal: the exchange has reached the server's proof, which pg's own handler then verifies.
- * - AuthenticationOk before the exchange reached its proof, a server that signs the client in without proving itself:
- *   refused (ScramRequired).
- * - A password request by another method: refused (ScramRequired), in place of pg's handler, so nothing is sent, and
- *   nothing falls back.
- */
-const scramClient = (Base: new () => PgClient): new () => PgClient =>
-	class ScramClient extends Base {
-		#proved = false
-		#ended = false
-
-		constructor() {
-			super()
-			this.connection.prependListener("authenticationSASL", (message: unknown) => {
-				const offered = mechanismsOf(message)
-				if (!offered.includes(scramSha256)) {
-					this.#fail(new ScramRequired({ asked: ["SASL", ...offered] }))
-				}
-			})
-			this.connection.prependListener("authenticationSASLFinal", () => {
-				this.#proved = true
-			})
-			this.connection.prependOnceListener("authenticationOk", () => {
-				if (!this.#proved) {
-					this.#fail(new ScramRequired({ asked: ["AuthenticationOk"] }))
-				}
-			})
-		}
-
-		/** Ends the attempt with `error`, once: pg fails the startup with it, and the connection is destroyed. */
-		#fail(error: ScramRequired): void {
-			if (this.#ended) {
-				return
-			}
-			this.#ended = true
-			this.connection.emit("error", error)
-		}
-
-		_handleAuthCleartextPassword(): void {
-			this.#fail(new ScramRequired({ asked: ["AuthenticationCleartextPassword"] }))
-		}
-
-		_handleAuthMD5Password(message: unknown): void {
-			this.#fail(new ScramRequired({ asked: [requestName(message)] }))
 		}
 	}
 

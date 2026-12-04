@@ -52,14 +52,14 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  *
  * Over drawn configs of both transports (over the network: tricky hosts, never a path, servernames, databases and
  * passwords, the password a function of the role, a CA as one PEM text or a list; over a Unix socket: tricky absolute
- * directories and no password; pool bounds across their ranges, their ends included; a verify or none) for a login
+ * directories and no password; over a WebSocket: wss: URLs and no password; pool bounds across their ranges, their ends included; a verify or none) for a login
  * whose roles read no context, a valid one builds its layer, which opens no session until a Db is opened on it. The
  * same config with one fault injected, each a refusal the typed DbConfig already rules out but a JavaScript caller can
  * pass (a setting of another type, missing, empty or null; a driver that is no node-postgres; a transport of no kind; a
  * host that is a path, which node-postgres would read as a Unix socket's, over which PostgreSQL offers no TLS; a socket
  * directory that is no absolute path or holds a NUL; a port outside 1 to 65535 or no integer; a pool bound outside its
  * range, or no integer; an unknown key at the top, in the transport or in the pool, the settings the connection no
- * longer has among them, and every setting of the other transport's kind; a password beside a Unix socket; a transport
+ * longer has among them, and every setting of the other transport's kind; a password beside a Unix socket, or a credential beside a WebSocket; a transport
  * no verify-full connection can use; a login no served(...) built; a verify that is no function; no verify for a login
  * one of whose roles reads a context), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
  * faulty setting by its path (SettingFault), the rule an unknown key, a host that is a path, a socket directory and a
@@ -243,7 +243,7 @@ const webSocketUrlGen: Gen<string> = (source) => {
 	return `wss://${host}${port}/${path}`
 }
 
-/** A valid config over a WebSocket: a password, the transport's `open` a WebSocket's maker that is never called. */
+/** A valid config over a WebSocket: no password, the transport's `open` a WebSocket's maker that is never called. */
 const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Plain>>> = (
 	source
 ) => {
@@ -260,7 +260,6 @@ const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Pl
 			database,
 			pool: { max },
 			login: PlainServed,
-			password: () => Effect.succeed(Redacted.make(password)),
 			...(verify ? { verify: () => Effect.succeed({}) } : {})
 		}
 	}
@@ -296,7 +295,7 @@ type Setting =
 /**
  * What a run reaches: its valid config built, over any transport, and its fault refused at the setting it breaks, or
  * as an unknown key, a setting of another transport's among them; a host that is a path refused at the host; a
- * password beside a Unix socket refused at the password; a bearer token beside a WebSocket refused at the token.
+ * password beside a Unix socket refused at the password; a password or bearer token beside a WebSocket refused at it.
  */
 export type LayerFeature =
 	| "valid built"
@@ -307,7 +306,7 @@ export type LayerFeature =
 	| "refused a setting of the other transport"
 	| "refused a host that is a path"
 	| "refused a password beside a Unix socket"
-	| "refused a bearer token beside a WebSocket"
+	| "refused a credential beside a WebSocket"
 
 /** What a refusal must name: a setting of DbConfig, or an unknown key, quoted. */
 type Named =
@@ -359,7 +358,7 @@ export const settingOf = (f: Fault): ReadonlyArray<string> =>
 
 /**
  * The rule a fault's refusal must name where the fault decides it: an unknown key's, a host that is a path's, a socket
- * directory's, a password's beside a Unix socket, a WebSocket URL's and a bearer token's beside a WebSocket.
+ * directory's, a password's beside a Unix socket, a WebSocket URL's and a password's or bearer token's beside a WebSocket.
  */
 export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 	f.names.kind === "unknown"
@@ -372,8 +371,8 @@ export const ruleOf = (f: Fault): Option.Option<SettingRule["kind"]> =>
 					? Option.some("socketPassword")
 					: f.reaches === "refused DbConfig.transport.url"
 						? Option.some("webSocketUrl")
-						: f.reaches === "refused a bearer token beside a WebSocket"
-							? Option.some("webSocketBearer")
+						: f.reaches === "refused a credential beside a WebSocket"
+							? Option.some("webSocketCredential")
 							: Option.none()
 
 /** A setting of the other transport's kind, beside this one's: no setting of it, refused as an unknown key. */
@@ -527,13 +526,18 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 					)
 				],
 				[
-					"refused a bearer token beside a WebSocket",
-					(source) => ({
-						place: "top",
-						override: { bearer: () => Effect.succeed(Redacted.make(`pw-${source.draw(textGen)}`)) },
-						names: setting("bearer"),
-						reaches: "refused a bearer token beside a WebSocket"
-					})
+					"refused a credential beside a WebSocket",
+					(source) => {
+						const key = source.draw(element(["password", "bearer"] as const))
+						return {
+							place: "top",
+							override: {
+								[key]: () => Effect.succeed(Redacted.make(`pw-${source.draw(textGen)}`))
+							},
+							names: setting(key),
+							reaches: "refused a credential beside a WebSocket"
+						}
+					}
 				]
 			]
 	}
@@ -611,7 +615,7 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 			return fault(setting("database"), "top", { database: value })
 		}
 	],
-	...(kind !== "unixSocket"
+	...(kind === "directTls"
 		? [
 				[
 					"refused DbConfig.password",
@@ -752,7 +756,7 @@ export const configSpace = aimed(configCaseGen, {
 	"refused a setting of the other transport": configAt("refused a setting of the other transport"),
 	"refused a host that is a path": configAt("refused a host that is a path"),
 	"refused a password beside a Unix socket": configAt("refused a password beside a Unix socket"),
-	"refused a bearer token beside a WebSocket": configAt("refused a bearer token beside a WebSocket")
+	"refused a credential beside a WebSocket": configAt("refused a credential beside a WebSocket")
 })
 
 /** A layer, whatever it provides, built in a scope of its own and closed: its exit. */

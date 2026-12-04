@@ -104,7 +104,7 @@ const hostGen: Gen<string> = oneOf<string>([
 /**
  * A drawn connection's transport: over the network, with its host, servername and CA, signing in with the drawn
  * password, a function of the role; over a Unix socket, its directory an absolute path of tricky text, with no
- * password; or over a WebSocket, its URL `wss:` with a path of plain text, signing in with the drawn password.
+ * password; or over a WebSocket, its URL `wss:` with a path of plain text, with no password.
  */
 type DrawnTransport =
 	| {
@@ -201,8 +201,7 @@ export const typedReading = (
 		case "webSocket":
 			return {
 				...target,
-				transport: { kind: "webSocket", url: t.url, open: openWebSocket },
-				password: () => Effect.sync(() => Redacted.make(d.password))
+				transport: { kind: "webSocket", url: t.url, open: openWebSocket }
 			}
 	}
 }
@@ -210,7 +209,7 @@ export const typedReading = (
 /**
  * A transport's settings the agreement compares: over the network, whether its password and `open` are the given ones;
  * over a Unix socket, its directory and port, and nothing more, since it holds no credential; over a WebSocket, its URL
- * as the WHATWG parser serializes it, and whether its password and `open` are the given ones.
+ * as the WHATWG parser serializes it, and whether its `open` is the given one, since it holds no credential either.
  */
 type TransportFields =
 	| {
@@ -223,12 +222,7 @@ type TransportFields =
 			readonly password: boolean
 	  }
 	| { readonly kind: "unixSocket"; readonly directory: string; readonly port: number }
-	| {
-			readonly kind: "webSocket"
-			readonly url: string
-			readonly open: boolean
-			readonly password: boolean
-	  }
+	| { readonly kind: "webSocket"; readonly url: string; readonly open: boolean }
 
 /** The settings the agreement compares, and whether the driver's three classes are the given ones. */
 interface Fields {
@@ -275,8 +269,7 @@ const resolvedTransport = (
 			return {
 				kind: "webSocket",
 				url: t.url,
-				open: given.transport.kind === "webSocket" && t.open === given.transport.open,
-				password: given.password !== undefined && t.credential.password === given.password
+				open: given.transport.kind === "webSocket" && t.open === given.transport.open
 			}
 	}
 }
@@ -304,7 +297,7 @@ const givenTransport = (t: MigrationConnectionConfig["transport"]): TransportFie
 		case "unixSocket":
 			return { kind: "unixSocket", directory: t.directory, port: t.port }
 		case "webSocket":
-			return { kind: "webSocket", url: new URL(t.url).href, open: true, password: true }
+			return { kind: "webSocket", url: new URL(t.url).href, open: true }
 	}
 }
 

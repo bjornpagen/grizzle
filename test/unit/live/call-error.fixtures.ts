@@ -34,7 +34,6 @@ import {
 	NoCancelKey,
 	ParamRejected,
 	PasswordAsked,
-	ScramRequired,
 	ServerError,
 	SocketFailed,
 	StartupRefused,
@@ -348,8 +347,7 @@ type Ended =
 	| "the password Effect failed"
 	| "closed before ready"
 	| "pg ended the startup"
-	| "a password asked over a Unix socket"
-	| "a sign-in other than SCRAM-SHA-256 over a WebSocket"
+	| "a password asked over a Unix socket or a WebSocket"
 	| "the WebSocket closed before ready"
 	| "no cancellation key"
 	| "no TLS 1.3 offered"
@@ -360,8 +358,7 @@ const endedOracle: { readonly [E in Ended]: Expected } = {
 	"the password Effect failed": credential("passwordFailed"),
 	"closed before ready": unavailable("connectionClosed"),
 	"pg ended the startup": credential("driverRefused"),
-	"a password asked over a Unix socket": credential("driverRefused"),
-	"a sign-in other than SCRAM-SHA-256 over a WebSocket": credential("driverRefused"),
+	"a password asked over a Unix socket or a WebSocket": credential("driverRefused"),
 	"the WebSocket closed before ready": unavailable("connectionClosed"),
 	"no cancellation key": { kind: "failed" },
 	"no TLS 1.3 offered": credential("tlsUnverified"),
@@ -458,8 +455,7 @@ const endings: Arr.NonEmptyReadonlyArray<Ended> = [
 	"the password Effect failed",
 	"closed before ready",
 	"pg ended the startup",
-	"a password asked over a Unix socket",
-	"a sign-in other than SCRAM-SHA-256 over a WebSocket",
+	"a password asked over a Unix socket or a WebSocket",
 	"the WebSocket closed before ready",
 	"no cancellation key",
 	"no TLS 1.3 offered",
@@ -549,10 +545,8 @@ const endedRefusal = (ended: Ended): ConnectRefusal => {
 			return new DriverRefused({
 				said: "SASL: SCRAM-SERVER-FINAL-MESSAGE: server signature does not match"
 			})
-		case "a password asked over a Unix socket":
+		case "a password asked over a Unix socket or a WebSocket":
 			return new PasswordAsked()
-		case "a sign-in other than SCRAM-SHA-256 over a WebSocket":
-			return new ScramRequired({ asked: ["AuthenticationCleartextPassword"] })
 		case "the WebSocket closed before ready":
 			return new WebSocketFailed({ fault: { kind: "closed", code: 1006, reason: "" } })
 		case "no cancellation key":

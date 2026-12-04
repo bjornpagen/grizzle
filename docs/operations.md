@@ -81,7 +81,7 @@ Every setting is required, and nothing else is configurable:
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
   no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
   role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none. Its
-  over a WebSocket (`transport: { kind: "webSocket", url, open }`) it signs in by SCRAM-SHA-256 alone. Its
+  over a WebSocket (`transport: { kind: "webSocket", url, open }`) it takes none either. Its
   `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two
   installations on one cluster" below.
 
@@ -585,17 +585,17 @@ the same socket.
 
 **From a runtime that opens no socket.** A Cloudflare Worker connects over a WebSocket, `transport: { kind:
 "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) }`, whose far end (an origin of your own)
-splices each binary message's bytes to the server's Unix socket, both ways. It states a `password` and no `bearer`.
-The connection's TLS is the WebSocket's, its runtime's, which grizzle neither configures nor verifies, so it sends no
-SSLRequest; it signs in by SCRAM-SHA-256 alone and requires the server's final message, which proves the server holds
-the role's verifier: authenticate the spliced socket by `scram-sha-256` in `pg_hba.conf` (`local app app
-scram-sha-256`). A server that asks for a cleartext or salted-hash password, offers SASL without SCRAM-SHA-256, or
-signs the startup in without SCRAM's proof is refused at the connection, `ScramRequired`, which a `Db` call reads as
-`credentialRefused` (`driverRefused`), and nothing is sent in answer; a forged proof fails pg's check, `driverRefused`
-too. A WebSocket that fails or closes before the session is ready is `WebSocketFailed`, read as `unavailable`
-(`connectionClosed`); a text message, which carries no bytes of the server's stream, fails it alike. A CancelRequest
-goes over a WebSocket of its own to the same URL. SCRAM binds no channel there, so the far end, and whoever holds the
-runtime's account, carries the session's statements and rows: use the transport where that is accepted.
+splices each binary message's bytes to the server's Unix socket, both ways. It states no `password` and no `bearer`:
+the far end is the authenticator. It admits the caller by its own means (a secret in the upgrade request, which `open`
+sends), holds the startup to the role it admitted, and the server signs the session in by the far end's account:
+`local app app peer map=edge` in `pg_hba.conf`, `pg_ident.conf` mapping the far end's account to the role. The
+connection's TLS is the WebSocket's, its runtime's, which grizzle neither configures nor verifies, so it sends no
+SSLRequest. A server that asks for a password is refused at the connection, `PasswordAsked`, which a `Db` call reads
+as `credentialRefused` (`driverRefused`), and nothing is sent in answer. A WebSocket that fails or closes before the
+session is ready is `WebSocketFailed`, read as `unavailable` (`connectionClosed`); a text message, which carries no
+bytes of the server's stream, fails it alike. A CancelRequest goes over a WebSocket of its own to the same URL. The far
+end, and whoever holds the runtime's account, carries the session's statements and rows and stands for the server: use
+the transport where that is accepted.
 
 ## PostgreSQL known issues
 

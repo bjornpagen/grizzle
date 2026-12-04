@@ -256,7 +256,7 @@ const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 		: { login, config: { ...connection, login: servedOf.WebLogin, verify: verifyToken } }
 }
 
-/** A valid connection over a transport of `kind`: a password over the network or a WebSocket, none over a Unix socket. */
+/** A valid connection over a transport of `kind`: a password over the network, none over a Unix socket or a WebSocket. */
 const connectionOf = (kind: Kind): DbConnection => {
 	const password = () => Effect.succeed(Redacted.make("secret"))
 	switch (kind) {
@@ -270,12 +270,7 @@ const connectionOf = (kind: Kind): DbConnection => {
 		case "unixSocket":
 			return { driver: pgDriver, transport: transportOf.unixSocket.value, database: "work" }
 		case "webSocket":
-			return {
-				driver: pgDriver,
-				transport: transportOf.webSocket.value,
-				database: "work",
-				password
-			}
+			return { driver: pgDriver, transport: transportOf.webSocket.value, database: "work" }
 	}
 }
 

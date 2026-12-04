@@ -361,9 +361,7 @@ fails with its `CallError`, by its `_tag`:
   - `driverRefused`: pg ended the startup itself, with no SQLSTATE and no code: a SCRAM exchange whose server proof
     does not verify, a mechanism it does not support, a server that asks a password of a role given none; a bearer token the server refused (its error as the
     server sent it), a server that offered no OAUTHBEARER, or a token that is no b64token; or the
-    server asked for a password over its Unix socket, where grizzle sends none (`PasswordAsked`); or, over a
-    WebSocket, the server asked for a sign-in other than SCRAM-SHA-256 or signed the startup in without SCRAM's proof
-    (`ScramRequired`).
+    server asked for a password over its Unix socket or a WebSocket, where grizzle sends none (`PasswordAsked`).
 - **`unavailable`**: no session could be had for now, for a cause that may pass. Its `reason` is `{ _tag }`, a cause
   of a closed set read off the SQLSTATE or the socket's code, never off the message:
   - `connectionRefused`: nothing accepted the connection at its address, ECONNREFUSED or ENOENT (a Unix socket's file

@@ -23,7 +23,6 @@ declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
 declare const caPem: string
 declare const clerkJwtKey: string
 /** The database password a Worker's secret binding holds, which the Worker reads (README "Logins, connecting and RDS IAM"). */
-declare const dbPassword: string
 
 type Equals<A, B> =
 	(<X>(x: X) => X extends A ? 1 : 2) extends <X>(x: X) => X extends B ? 1 : 2 ? true : false
@@ -142,14 +141,13 @@ export const LocalIndexerLayer = gRuntime.DbLayer.make({
 	pool: { max: 2 }
 })
 
-/** A Worker signs in over a WebSocket that its own origin splices to the server's socket. */
+/** A Worker connects over a WebSocket whose far end admits it and splices it to the server's socket. */
 export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) },
 	database: "app",
 	login: IndexerServed,
-	pool: { max: 1 },
-	password: () => Effect.succeed(Redacted.make(dbPassword))
+	pool: { max: 1 }
 })
 
 /** A post as the client sends it, decoded with Effect Schema. */

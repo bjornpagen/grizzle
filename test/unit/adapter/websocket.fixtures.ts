@@ -1,7 +1,6 @@
 /** What the properties of websocket.test.ts read: its WebSocket, the server behind it, its box and its verdicts. */
 
 import { Buffer } from "node:buffer"
-import { createHash, createHmac, pbkdf2Sync } from "node:crypto"
 import { assert } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
 import type { PgWebSocket } from "#adapter/types/driver.ts"
@@ -14,27 +13,18 @@ import {
 } from "#test/unit/adapter/pool.fixtures.ts"
 
 /**
- * How the server behind the WebSocket signs a startup in: `scram`, SCRAM-SHA-256 with the role's real verifier, its
- * final message the proof the client checks; `forged proof`, SCRAM-SHA-256 whose final message is signed with another
- * key, as a server that does not hold the verifier signs it; `trust`, AuthenticationOk at once, as a server that asks
- * for nothing (or an impostor) answers; `cleartext` and `salted hash`, the requests for a password by those methods
- * (codes 3 and 5); and `sasl without scram`, AuthenticationSASL offering OAUTHBEARER alone.
+ * How the server behind the WebSocket signs a startup in: `peer`, AuthenticationOk at once, as PostgreSQL signs in the
+ * far end's operating-system account its pg_ident.conf maps to the role; `cleartext` and `salted hash`, the requests
+ * for a password by those methods (codes 3 and 5); and `scram`, AuthenticationSASL offering SCRAM-SHA-256, a server
+ * whose pg_hba.conf names a password method for the far end's line.
  */
-export type Authentication =
-	| "scram"
-	| "forged proof"
-	| "trust"
-	| "cleartext"
-	| "salted hash"
-	| "sasl without scram"
+export type Authentication = "peer" | "cleartext" | "salted hash" | "scram"
 
 export const authentications: Arr.NonEmptyReadonlyArray<Authentication> = [
-	"scram",
-	"forged proof",
-	"trust",
+	"peer",
 	"cleartext",
 	"salted hash",
-	"sasl without scram"
+	"scram"
 ]
 
 /**
@@ -45,12 +35,6 @@ export const authentications: Arr.NonEmptyReadonlyArray<Authentication> = [
 export type FarEnd = "splices" | "refuses" | "answers in text"
 
 export const farEnds: Arr.NonEmptyReadonlyArray<FarEnd> = ["splices", "refuses", "answers in text"]
-
-/** The role's password, which the server's verifier is derived from. */
-export const password = "pw-websocket"
-
-/** The SCRAM iteration count the server states: PostgreSQL's default scram_iterations. */
-const iterations = 4096
 
 /** The codes of the untyped first messages a client may send: SSLRequest, CancelRequest, protocol 3.0's startup. */
 const sslRequestCode = 80877103
@@ -66,27 +50,12 @@ const terminate = 0x58
 /** The Sync message's type, S, which ends each statement pg sends on the extended protocol. */
 const sync = 0x53
 
-/** A FATAL invalid_password, which the server sends a password it refuses, and then closes the connection. */
-const passwordRefused = frame(
-	"E",
-	Buffer.from("SFATAL\0VFATAL\0C28P01\0Mpassword authentication failed\0\0", "latin1")
-)
-
-/** The request each authentication opens with, but SCRAM's and trust's, which the server answers as they go. */
+/** The request each password method opens with, which a connection carrying no password refuses. */
 const passwordRequest = {
 	cleartext: frame("R", int32(3)),
 	"salted hash": frame("R", Buffer.concat([int32(5), Buffer.from([1, 2, 3, 4])])),
-	"sasl without scram": frame(
-		"R",
-		Buffer.concat([int32(10), Buffer.from("OAUTHBEARER\0\0", "latin1")])
-	)
+	scram: frame("R", Buffer.concat([int32(10), Buffer.from("SCRAM-SHA-256\0\0", "latin1")]))
 } as const
-
-/** AuthenticationSASL offering SCRAM-SHA-256 alone. */
-const scramOffer = frame(
-	"R",
-	Buffer.concat([int32(10), Buffer.from("SCRAM-SHA-256\0\0", "latin1")])
-)
 
 /**
  * What a connection's first message was, as the server read it: an SSLRequest; a CancelRequest, with the key it carries
@@ -130,22 +99,6 @@ const parametersOf = (body: Buffer): ReadonlyMap<string, string> => {
 	return parameters
 }
 
-const hmac = (key: Buffer, text: string): Buffer => createHmac("sha256", key).update(text).digest()
-
-/** A SCRAM exchange's state on the server: its client-first-message-bare and its server-first-message, once sent. */
-interface ScramState {
-	readonly salt: Buffer
-	readonly serverNonce: string
-	firstBare: string
-	serverFirst: string
-}
-
-/** A SASL attribute's value, `name=value` among the message's comma-separated attributes. */
-const attribute = (message: string, name: string): string => {
-	const found = Arr.findFirst(Str.split(message, ","), (part) => Str.startsWith(`${name}=`)(part))
-	return Option.isSome(found) ? Str.slice(name.length + 1)(found.value) : ""
-}
-
 /** The server: the far end's state and the connections it accepted, each answered by `authentication`. */
 export class WebSocketServer {
 	readonly accepted: Array<Accepted> = []
@@ -175,7 +128,7 @@ export class WebSocketServer {
 	}
 
 	/** Reads `message`, the connection's first or a typed one, and answers it on `socket`. */
-	receive(socket: FarWebSocket, accepted: Accepted, message: Buffer, scram: ScramState): void {
+	receive(socket: FarWebSocket, accepted: Accepted, message: Buffer): void {
 		if (Option.isNone(accepted.first)) {
 			this.#first(socket, accepted, message)
 			return
@@ -183,7 +136,7 @@ export class WebSocketServer {
 		const type = message[0] ?? 0
 		if (type === passwordMessage) {
 			accepted.passwordMessages += 1
-			this.#password(socket, accepted, message.subarray(5), scram)
+			socket.serverClose()
 		} else if (type === terminate) {
 			socket.serverClose()
 		} else if (type === sync) {
@@ -212,20 +165,12 @@ export class WebSocketServer {
 					kind: "startup",
 					parameters: parametersOf(message.subarray(8))
 				})
-				switch (this.#authentication) {
-					case "scram":
-					case "forged proof":
-						socket.deliver(scramOffer)
-						return
-					case "trust":
-						socket.deliver(this.#ready(accepted))
-						return
-					case "cleartext":
-					case "salted hash":
-					case "sasl without scram":
-						socket.deliver(passwordRequest[this.#authentication])
-						return
-				}
+				socket.deliver(
+					this.#authentication === "peer"
+						? this.#ready(accepted)
+						: passwordRequest[this.#authentication]
+				)
+				return
 			default:
 				socket.serverClose()
 		}
@@ -241,56 +186,6 @@ export class WebSocketServer {
 			frame("K", Buffer.concat([int32(key.processId), int32(key.secretKey)])),
 			readyForQuery
 		])
-	}
-
-	/**
-	 * A PasswordMessage: under SCRAM, the SASLInitialResponse, answered with the server-first-message, then the
-	 * client-final-message, whose proof the server checks against the verifier and answers with its signature, forged
-	 * under `forged proof`, then signed in; under any other method, refused.
-	 */
-	#password(socket: FarWebSocket, accepted: Accepted, body: Buffer, scram: ScramState): void {
-		if (this.#authentication !== "scram" && this.#authentication !== "forged proof") {
-			socket.deliver(passwordRefused)
-			socket.serverClose()
-			return
-		}
-		const salted = pbkdf2Sync(password, scram.salt, iterations, 32, "sha256")
-		if (scram.serverFirst === "") {
-			const nul = body.indexOf(0)
-			const data = body.subarray(nul + 5).toString("utf8")
-			scram.firstBare = Arr.join(Arr.drop(Str.split(data, ","), 2), ",")
-			const nonce = `${attribute(scram.firstBare, "r")}${scram.serverNonce}`
-			scram.serverFirst = `r=${nonce},s=${scram.salt.toString("base64")},i=${iterations}`
-			socket.deliver(frame("R", Buffer.concat([int32(11), Buffer.from(scram.serverFirst, "utf8")])))
-			return
-		}
-		const final = body.toString("utf8")
-		const withoutProof = Arr.join(
-			Arr.filter(Str.split(final, ","), (part) => !Str.startsWith("p=")(part)),
-			","
-		)
-		const authMessage = `${scram.firstBare},${scram.serverFirst},${withoutProof}`
-		const clientKey = hmac(salted, "Client Key")
-		const storedKey = createHash("sha256").update(clientKey).digest()
-		const signature = hmac(storedKey, authMessage)
-		const proof = Buffer.from(attribute(final, "p"), "base64")
-		const recovered = Buffer.from(Arr.map([...proof], (byte, at) => byte ^ (signature[at] ?? 0)))
-		if (!createHash("sha256").update(recovered).digest().equals(storedKey)) {
-			socket.deliver(passwordRefused)
-			socket.serverClose()
-			return
-		}
-		const serverKey = hmac(
-			this.#authentication === "scram" ? salted : Buffer.from("not the verifier"),
-			"Server Key"
-		)
-		const serverFinal = `v=${hmac(serverKey, authMessage).toString("base64")}`
-		socket.deliver(
-			Buffer.concat([
-				frame("R", Buffer.concat([int32(12), Buffer.from(serverFinal, "utf8")])),
-				this.#ready(accepted)
-			])
-		)
 	}
 
 	/** The connections the far end accepted, once every one has closed: a fact the server observes. */
@@ -315,12 +210,6 @@ class FarWebSocket implements PgWebSocket {
 	readonly #farEnd: FarEnd
 	readonly #server: WebSocketServer
 	readonly #accepted: Accepted | undefined
-	readonly #scram: ScramState = {
-		salt: Buffer.from("grizzle-salt-16b"),
-		serverNonce: "c2VydmVyLW5vbmNl",
-		firstBare: "",
-		serverFirst: ""
-	}
 	#read = Buffer.alloc(0)
 	#open = false
 	#closed = false
@@ -372,7 +261,7 @@ class FarWebSocket implements PgWebSocket {
 			}
 			const message = this.#read.subarray(0, length)
 			this.#read = this.#read.subarray(length)
-			this.#server.receive(this, accepted, message, this.#scram)
+			this.#server.receive(this, accepted, message)
 		}
 	}
 

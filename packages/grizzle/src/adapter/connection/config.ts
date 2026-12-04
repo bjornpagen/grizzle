@@ -215,9 +215,8 @@ const pemText = Brand.nominal<PemText>()
  * A transport as the parse admits it (parseTransport), the one a connection reaches its server through, with the
  * credential the connection signs in with over it: a network connection's TLS and its password or bearer token
  * (ParsedDirectTls); a Unix socket, over which the server authenticates the operating-system account the kernel names,
- * with none (ParsedUnixSocket); or a WebSocket and its password, which signs in by SCRAM-SHA-256 alone
- * (ParsedWebSocket). So no parsed connection holds a credential beside a Unix socket, or a bearer token beside a
- * WebSocket. Only the parse makes one.
+ * with none (ParsedUnixSocket); or a WebSocket, whose far end admits the caller, with none (ParsedWebSocket). So no
+ * parsed connection holds a credential beside a Unix socket or a WebSocket. Only the parse makes one.
  */
 export type ParsedTransport = ParsedDirectTls | ParsedUnixSocket | ParsedWebSocket
 
@@ -262,14 +261,13 @@ export interface ParsedUnixSocket {
 }
 
 /**
- * A WebSocket transport as the parse admits it: its URL `wss:`, holding no user name, password or fragment, the caller's
- * `open`, and the password it signs in with by SCRAM-SHA-256 alone (types/layer.ts WebSocketTransport).
+ * A WebSocket transport as the parse admits it: its URL `wss:`, holding no user name, password or fragment, and the
+ * caller's `open` (types/layer.ts WebSocketTransport).
  */
 export interface ParsedWebSocket {
 	readonly kind: "webSocket"
 	readonly url: WebSocketUrl
 	readonly open: (url: string) => PgWebSocket
-	readonly credential: { readonly kind: "password"; readonly password: ConnectionPassword }
 }
 
 /**
@@ -546,9 +544,8 @@ const parseWebSocket = (
 
 /**
  * A block's transport with the credential its kind signs in with: a network transport's password or bearer token, one
- * of which the block must give; a WebSocket's password, which the block must give, and no bearer token; and nothing
- * beside a Unix socket, over which the server authenticates the operating-system account, so a block that states a
- * password there is refused at it.
+ * of which the block must give; and nothing beside a Unix socket or a WebSocket, over which the server authenticates
+ * an operating-system account, so a block that states a credential there is refused at it.
  */
 const credentialed = (
 	transport: AdmittedTransport,
@@ -579,15 +576,12 @@ const credentialed = (
 				? Result.fail(faultAt(where, "bearer", { kind: "socketPassword" }))
 				: Result.succeed(transport)
 		case "webSocket":
-			if (keys.includes("bearer")) {
-				return Result.fail(faultAt(where, "bearer", { kind: "webSocketBearer" }))
+			if (keys.includes("password")) {
+				return Result.fail(faultAt(where, "password", { kind: "webSocketCredential" }))
 			}
-			return Option.isSome(password)
-				? Result.succeed({
-						...transport,
-						credential: { kind: "password", password: password.value }
-					})
-				: Result.fail(faultAt(where, "password", { kind: "password" }))
+			return keys.includes("bearer")
+				? Result.fail(faultAt(where, "bearer", { kind: "webSocketCredential" }))
+				: Result.succeed(transport)
 	}
 }
 

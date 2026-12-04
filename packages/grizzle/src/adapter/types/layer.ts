@@ -46,8 +46,7 @@ export type DbLayerOf<L> =
  * (UnixSocketTransport); or over a `wss:` WebSocket whose far end splices its bytes to the server's socket
  * (WebSocketTransport), for a runtime that may open no socket of its own. Nothing ever crosses a network in plaintext:
  * a direct connection negotiates nothing less than the policy, and a WebSocket's connection is TLS that its runtime
- * makes, under which grizzle signs in by SCRAM-SHA-256 alone and requires the server to prove it holds the role's
- * verifier.
+ * makes, to a far end that authenticates the caller itself.
  */
 export type Transport = DirectTlsTransport | UnixSocketTransport | WebSocketTransport
 
@@ -104,12 +103,12 @@ export interface UnixSocketTransport {
  *
  * The connection's TLS is the WebSocket's own, which its runtime makes and grizzle neither configures nor verifies, so
  * grizzle's TLS policy is no part of it, and PostgreSQL's own TLS is not negotiated inside it: the splice reaches the
- * server's Unix socket, over which PostgreSQL offers none. What grizzle verifies is the sign-in: SCRAM-SHA-256 alone
- * (RFC 7677), which never sends the password and whose final message proves the server holds the role's verifier, so
- * a hop between the WebSocket's ends neither learns the password nor passes for the server. A server that asks for a
- * password by another method, offers no SCRAM-SHA-256, or ends the sign-in without SCRAM's proof is refused,
- * ScramRequired, and nothing is sent in answer. SCRAM binds no channel here, so whoever holds the WebSocket's far end
- * still carries the session's statements and rows: the transport is for a far end the caller trusts with them.
+ * server's Unix socket, over which PostgreSQL offers none. The connection carries no password. Its far end is the
+ * authenticator: it admits the caller by its own means (a secret in the WebSocket's upgrade, which `open` sends),
+ * holds the startup to the role it admitted, and the server signs the session in by the far end's operating-system
+ * account, which pg_ident.conf maps to that role (`peer`), as over a Unix socket. A server that asks for a password
+ * anyway is refused, PasswordAsked, and nothing is sent in answer. The far end carries the session's statements and
+ * rows and stands for the server: the transport is for a far end the caller trusts with both.
  */
 export interface WebSocketTransport {
 	readonly kind: "webSocket"
@@ -200,13 +199,14 @@ export interface UnixSocketConnection extends ConnectionTarget {
 }
 
 /**
- * A connection over a WebSocket, which signs in with a password by SCRAM-SHA-256 alone (WebSocketTransport): never a
- * bearer token, which a sign-in sends as it is, across a channel grizzle does not verify.
+ * A connection over a WebSocket, which takes no credential (WebSocketTransport): the far end admits the caller, and the
+ * server authenticates the far end's operating-system account.
  */
 export interface WebSocketConnection extends ConnectionTarget {
 	readonly transport: WebSocketTransport
-	readonly password: ConnectionPassword
-	/** No bearer token: a WebSocket's connection signs in by SCRAM-SHA-256 alone. */
+	/** No password: a WebSocket connection that states one does not compile, and the parse refuses it. */
+	readonly password?: never
+	/** No bearer token: the far end admits the caller. */
 	readonly bearer?: never
 }
 

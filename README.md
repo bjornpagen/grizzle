@@ -26,8 +26,8 @@ hold for every writer, because PostgreSQL enforces them.
   login and per role.
 - TLS to the server, verified against your CA and the server's name: the only way grizzle connects over the network.
   A program on the server's own machine may connect over its Unix socket instead, with no TLS and no password; a
-  runtime that opens no socket of its own (a Cloudflare Worker) over a `wss:` WebSocket whose far end splices it to the
-  server's socket, signing in by SCRAM-SHA-256 alone.
+  runtime that opens no socket of its own (a Cloudflare Worker) over a `wss:` WebSocket whose far end admits it and
+  splices it to the server's socket, with no password either.
 - Node 26 or later, `effect` 4, and `pg` (node-postgres) 8.
 
 ## Install
@@ -994,25 +994,26 @@ A runtime that opens no socket of its own, a Cloudflare Worker, connects over a 
 opens `open(url)` for each session and each CancelRequest, and the WebSocket's far end splices each binary message's
 bytes to the server's socket, both ways, knowing nothing of the protocol. The URL is `wss:`, so the connection is TLS
 its runtime makes, which grizzle neither configures nor verifies: grizzle's TLS policy is no part of it, and no
-SSLRequest is sent. What grizzle verifies is the sign-in, SCRAM-SHA-256 alone with the server's proof that it holds the
-role's verifier, so a hop between the WebSocket's ends neither learns the password nor passes for the server; a server
-that asks for anything else, or signs the startup in without that proof, is refused (`ScramRequired`), and a bearer
-token beside a WebSocket is a type error. SCRAM binds no channel here: whoever holds the far end still carries the
-session's statements and rows, so the far end is one you trust with them.
+SSLRequest is sent. The connection carries no password: the far end is the authenticator. It admits the caller by its
+own means, a secret in the upgrade request that `open` sends, holds the startup to the role it admitted, and the server
+signs the session in by the far end's operating-system account, mapped to that role, as over a Unix socket. A server
+that asks for a password is refused (`PasswordAsked`), and a password or bearer token beside a WebSocket is a type
+error. The far end carries the session's statements and rows and stands for the server, so it is one you trust with
+both.
 
 ```ts
-/** A Worker signs in over a WebSocket that its own origin splices to the server's socket. */
+/** A Worker connects over a WebSocket whose far end admits it and splices it to the server's socket. */
 export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	driver: pgDriver,
 	transport: { kind: "webSocket", url: "wss://db.example.com/", open: (url) => new WebSocket(url) },
 	database: "app",
 	login: IndexerServed,
-	pool: { max: 1 },
-	password: () => Effect.succeed(Redacted.make(dbPassword))
+	pool: { max: 1 }
 })
 ```
 
-The server's `pg_hba.conf` authenticates the spliced socket by SCRAM: `local  app  indexer  scram-sha-256`.
+The server's `pg_hba.conf` authenticates the spliced socket by the far end's account: `local  app  indexer  peer
+map=edge`, its `pg_ident.conf` mapping the far end's account to the role (`edge  far-end  indexer`).
 
 ### Errors and outcomes with Effect
 

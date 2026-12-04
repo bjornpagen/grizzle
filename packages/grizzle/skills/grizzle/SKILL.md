@@ -215,9 +215,9 @@ export default g.defineConfig({
   server that asks for a password there is refused, `PasswordAsked`; nothing is sent.
 - In a runtime that opens no socket (a Cloudflare Worker), `transport` may be a WebSocket: `{ kind: "webSocket", url,
   open: (url) => new WebSocket(url) }`, `url` a `wss:` URL whose far end splices binary messages to the server's
-  socket. It takes a `password` and no `bearer`; its TLS is the runtime's, outside grizzle's TLS policy, and it signs in
-  by SCRAM-SHA-256 alone, requiring the server's proof (`pg_hba.conf`: `local <database> <role> scram-sha-256`). Any
-  other sign-in is refused, `ScramRequired`; a failed WebSocket is `WebSocketFailed`.
+  socket and admits the caller itself. It takes no `password` and no `bearer`; its TLS is the runtime's, outside
+  grizzle's TLS policy, and the server signs in the far end's account (`pg_hba.conf`: `local <database> <role> peer
+  map=<map>`). A password request is refused, `PasswordAsked`; a failed WebSocket is `WebSocketFailed`.
 - Never write a credential into the config file: read it where the config runs, as the password function does.
 - `connection` is an Effect, run under the command line's `FileSystem` and `Path` (read a CA file through them), its
   failure or defect refused as `ConnectionFailed`: only `migrate`, `drift`, `roles` and `uninstall` run it, so `generate`, `check` and `names` read no cluster
