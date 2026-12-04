@@ -282,8 +282,8 @@ export const aMemberThatWritesASeriesHoldsItsLockAndEveryReadOfTheSeriesIsHeld =
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\treturn serieses.has(read.relation) ||\n",
-				replacement: "\t\treturn false ||\n",
+				original: "\t\tif (serieses.has(read.relation)) {\n",
+				replacement: "\t\tif (false) {\n",
 				why: "A read of a series under the call's own lock judged as a read outside every unit: metis's assign refused at AssignmentNumber's greatest number (`it reads rows of no one group`), the absence of a greater one (`absence negated`) and their count (`absence counted`), 39 faults over 13 members (census L8); and a positive read at a whole key placed as an immutable fact, the write beside it refused by the gate."
 			},
 			{

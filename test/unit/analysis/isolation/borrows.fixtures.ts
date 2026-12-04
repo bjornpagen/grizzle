@@ -337,16 +337,16 @@ const groupText = (r: DrawnRead): string =>
 
 /**
  * The borrow rules over the drawn case, apart from the code (analysis/isolation/borrows.ts's doc): a read of a unit's
- * relation binding k to a parameter is held, shared, one of a relation no role writes or an arbitration of its whole
- * key while no role changes it needs no borrow, and any other is a fault; a write of a unit's relation is exclusive
- * at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault; outside
- * the unit, an update or delete is a fault, and an insert is its key index's to arbitrate; a read of a relation no role
- * writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed relation
- * is unborrowed; a positive or counted read binding a whole key to parameters is an immutable fact, a count of it its
- * presence, and any other negated, counted or arbitration read of an inserted one is an absence; the gate holds each
- * immutable fact: each write joined with every such fact its statement reads, joined after a statement that read one
- * with a row its call wrote, the carrier's where a gated fill filled it, never a unit's row it holds alone, and before
- * no statement that first reads one; any other read is unborrowed.
+ * relation no role writes, or an arbitration of its whole key, is sealed and takes no borrow whatever it binds k to;
+ * any other binding k to a parameter is held, shared, and any other is a fault; a write of a unit's relation is
+ * exclusive at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault;
+ * outside the unit, an update or delete is a fault, and an insert is its key index's to arbitrate; a read of a relation
+ * no role writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed
+ * relation is unborrowed; a positive or counted read binding a whole key to parameters is an immutable fact, a count of
+ * it its presence, and any other negated, counted or arbitration read of an inserted one is an absence; the gate holds
+ * each immutable fact: each write joined with every such fact its statement reads, joined after a statement that read
+ * one with a row its call wrote, the carrier's where a gated fill filled it, never a unit's row it holds alone, and
+ * before no statement that first reads one; any other read is unborrowed.
  */
 export const expectedOf = (d: Drawn): Expected => {
 	if (!Arr.some(d.statements, decides)) {
@@ -372,10 +372,10 @@ export const expectedOf = (d: Drawn): Expected => {
 	/** A whole key read once for the call: no field it binds is bound per own row (ReadGroup `one`). */
 	const point = (r: DrawnRead): boolean => present(r) && r.k !== "row.c" && r.n !== "row.c"
 	/**
-	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while every read of a
-	 * statement is sealed as a row the call holds, a unit's read at :k, or as an arbitration of a whole key of an
-	 * insert-only or a unit's relation, each such arbitration of a relation the statement inserts by a write that
-	 * proposes its key for certain (facts.ts proposesItsKey, over the WriteFact `certain` the drawn write states: an
+	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while no read of a
+	 * statement is an outside read, each sealed as a row the call holds, a unit's read at :k, as an arbitration of a
+	 * whole key of an insert-only or a unit's relation, or as a read of a relation no role writes, each such
+	 * arbitration of a relation the statement inserts by a write that proposes its key for certain (facts.ts proposesItsKey, over the WriteFact `certain` the drawn write states: an
 	 * insert joined with no read and through no carrier, one row of the call's values), binding the key to the call's
 	 * parameters alone, fixes the row at that key. An insert joined with L's row the call holds proposes nothing where L
 	 * holds no row there, so its arbitration fixes none.
@@ -395,19 +395,18 @@ export const expectedOf = (d: Drawn): Expected => {
 			r.mode === "arbiter" &&
 			present(r) &&
 			(!changed(r.rel) || d.inUnit.has(r.rel))
-		if (!Arr.every(s.reads, (r) => own(r) || arbitration(r))) {
+		if (!Arr.every(s.reads, (r) => own(r) || arbitration(r) || !written(r.rel))) {
 			break
 		}
 		for (const r of s.reads) {
 			if (
-				!own(r) &&
 				arbitration(r) &&
 				point(r) &&
 				s.write?.rel === r.rel &&
 				proposesItsKey(statementOf(s), 0)
 			) {
 				fixed.push({ statement, read: r })
-			} else if (!own(r) && arbitration(r) && point(r)) {
+			} else if (arbitration(r) && point(r)) {
 				unfixed.push({
 					statement,
 					read: r,
@@ -629,13 +628,13 @@ export const expectedOf = (d: Drawn): Expected => {
 				)
 			}
 			if (d.inUnit.has(r.rel)) {
-				if (param(r.k)) {
-					take(r, "shared")
-					features.add(r.mode === "positive" ? "a held positive read" : "a held absence read")
-				} else if (!written(r.rel)) {
+				if (!written(r.rel)) {
 					features.add("a read of a relation no role writes")
 				} else if (r.mode === "arbiter" && present(r)) {
 					features.add("an arbitration a unique check decides across units")
+				} else if (param(r.k)) {
+					take(r, "shared")
+					features.add(r.mode === "positive" ? "a held positive read" : "a held absence read")
 				} else {
 					faults.add(`${site}|key`)
 					features.add("a unit read at no key")

@@ -384,7 +384,7 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:0.0.0.0.0.0.1.0.0.0.0.1.0.1.0.1.3.0.0.0.0.0.1.1.1.0.3.0.1.0.0.0.7hh.1.1.1y.1.0.0.0.0.1.4.0.0.0.78c"
 				),
 				reason:
-					"alpha writes View0, a query entry over the open Doc at doc = a Tenant claim's org that negates Share at doc = its head's org, and holds Share whole, which no role writes, and Doc only through View0 (the installation of compile.test.ts's red, as drawn, before installGen leaves a write out): grizzle borrows Share's unit shared wherever a read binds its key, whoever writes it, so at the row Doc's primary key finds it holds that row's org by a lookup of Doc outside the role and refuses the installation, OutsideRole, where the model judged no read of a relation no role writes and drafted it, so installGen kept the write and the compile property drew an insert through View0 that grizzle does not compile",
+					"alpha writes View0, a query entry over the open Doc at doc = a Tenant claim's org that negates Share at doc = its head's org, and holds Share whole, which no role writes, and Doc only through View0 (the installation of compile.test.ts's red, as drawn, before installGen leaves a write out): the read of Share is sealed whatever lock the call holds, no call changing Share's rows, so grizzle borrows none of it and looks nothing up to key it (analysis/isolation/borrows.ts proven) and drafts the installation, as the model does; grizzle borrowed Share's unit shared wherever a read bound its key, whoever wrote it, so at the row Doc's primary key finds it held that row's org by a lookup of Doc outside the role and refused the installation, OutsideRole, where the model judged no read of a relation no role writes and drafted it, so installGen kept the write and the compile property drew an insert through View0 that grizzle did not compile (lane G-BORROWS)",
 				since: "2026-12-03"
 			},
 			{
@@ -443,9 +443,11 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original: "\treturn unit === undefined ? [] : [unit]\n",
-				replacement: "\treturn []\n",
-				why: "A read of a relation no role writes is held at no key, as though grizzle borrowed none of it: the model passes over the lookup of Doc that holds alpha's read of Share at its unit's key and drafts the installation, where grizzle refuses it, OutsideRole (kept); this property fails."
+				original:
+					"): ReadonlyArray<ReadonlyArray<string>> => (written ? lockKeys(base, relation) : [])\n",
+				replacement:
+					"): ReadonlyArray<ReadonlyArray<string>> => (written ? lockKeys(base, relation) : Arr.fromNullishOr(unitKeyOf(base, relation)))\n",
+				why: "A read of a relation no role writes held at its declared unit's key, as grizzle held it before it sealed such a read whatever lock the call holds: the model holds alpha's read of Share by a lookup of Doc outside the role and refuses the installation, OutsideRole, where grizzle drafts it (kept); this property fails."
 			}
 		]
 	})

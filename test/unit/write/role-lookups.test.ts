@@ -18,20 +18,28 @@
  * it; notes seen at visits, Visit an insert-only fact in no unit, the member holding Note whole beside the query entry
  * Visited of the notes whose visit is present or Visited alone, and putting a note through it, which looks the
  * occupant it displaces up at its key to learn the visit its payload field `seen` names, whose rows it locks (lane
- * G-PUT, main's ruling (2)); and a role holding and writing whole Item, under unit Holder by its id with a key over a
- * selection, whose insert looks an item up at the selection key's law column.
+ * G-PUT, main's ruling (2)); a role holding and writing whole Item, under unit Holder by its id with a key over a
+ * selection, whose insert looks an item up at the selection key's law column; and documents under Docs by their id,
+ * the member holding Doc through the query entry MyDocs alone of the documents no share names at their `org`, Share
+ * under Docs a relation no role writes, and putting or deleting a document at a key through it, whose read of Share
+ * binds Share's unit key to a field of the document the write finds, which the role cannot look up: the read is sealed
+ * whatever lock the call holds (analysis/isolation/seals.ts ReadSeal `unwritten`), so it takes no borrow and nothing is
+ * looked up to key it (analysis/isolation/borrows.ts proven), where its unit was borrowed at a key a lookup of Doc
+ * learned and the write refused beyond its role (lane G-BORROWS, the inductive world model's OutsideRole).
  *
  * Property, per case: the write compiles, its borrow statements naming each relation they read by the names the
- * specification gives: none for an insert of a note, which looks nothing up; the role's whole view of Note
- * (`__notes.note`, `__seen.note`) for a put or a delete under the whole holding; Item's table (`items.item`) for the
- * insert of Item; or the write is refused under the narrowed and named holdings, OutsideRole of role member, a lookup
- * of Note at (no), or of the seen note at (doc, no), its message naming the remedy, Note held whole in role member.
- * Oracle: specification, a lookup reads every row of its relation or is refused. Kills: a query entry's names read as
- * a whole one's, the refusal dropped, a column grant read as the table's, a law column read by the role's view, and
- * the remedy dropped from the refusal.
+ * specification gives: none for an insert of a note, which looks nothing up, nor for a document's put or delete, its
+ * sealed read of Share borrowing nothing and its own exclusive borrow of Docs at the key it binds naming no relation;
+ * the role's whole view of Note (`__notes.note`, `__seen.note`) for a put or a delete under the whole holding; Item's
+ * table (`items.item`) for the insert of Item; or the write is refused under the narrowed and named holdings,
+ * OutsideRole of role member, a lookup of Note at (no), or of the seen note at (doc, no), its message naming the
+ * remedy, Note held whole in role member. Oracle: specification, a lookup reads every row of its relation or is
+ * refused, and a read sealed whatever lock the call holds is looked up for no borrow. Kills: a query entry's names
+ * read as a whole one's, the refusal dropped, a column grant read as the table's, a law column read by the role's
+ * view, the remedy dropped from the refusal, a proven read borrowed, and a proven read's unit key asked for.
  *
- * Features: each holding and write; a put that learns its occupant's visit; a lookup by the whole view, by the table,
- * refused.
+ * Features: each holding and write; a put that learns its occupant's visit; a document's put and delete past a sealed
+ * read; a lookup by the whole view, by the table, refused.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -50,6 +58,7 @@ type Feature =
 	| `a note's ${Extract<LookupCase, { readonly world: "notes" }>["write"]}`
 	| "an insert of Item"
 	| "a put that learns its occupant's visit"
+	| `a document's ${Extract<LookupCase, { readonly world: "shares" }>["write"]} past a sealed read`
 	| "a lookup by the whole view"
 	| "a lookup by the table"
 	| "a lookup refused"
@@ -115,6 +124,9 @@ const expectedOf = (c: LookupCase): Outcome => {
 	if (c.world === "items") {
 		return { kind: "compiled", named: [{ schema: "items", name: "item" }] }
 	}
+	if (c.world === "shares") {
+		return { kind: "compiled", named: [] }
+	}
 	if (c.world === "seen") {
 		return c.holding === "whole"
 			? {
@@ -164,6 +176,8 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 			"a note's delete",
 			"an insert of Item",
 			"a put that learns its occupant's visit",
+			"a document's put past a sealed read",
+			"a document's delete past a sealed read",
 			"a lookup by the whole view",
 			"a lookup by the table",
 			"a lookup refused"
@@ -181,6 +195,9 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 						break
 					case "items":
 						k.note("an insert of Item")
+						break
+					case "shares":
+						k.note(`a document's ${c.write} past a sealed read`)
 				}
 				const expected = expectedOf(c)
 				assert.deepEqual(outcomeOf(c), expected, "the case's compile is the specification's")
@@ -194,10 +211,10 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 					}
 				}
 			}),
-		box: "notes on a tenant's documents under Docs, the member holding Note whole, narrowed away or named by its query entry, inserting, putting or deleting a note; a put of a note through a query entry of the notes whose visit, named by a payload field, is present, Note held whole beside it or narrowed away; and an insert of Item, held and written whole, at a selection key's law column",
+		box: "notes on a tenant's documents under Docs, the member holding Note whole, narrowed away or named by its query entry, inserting, putting or deleting a note; a put of a note through a query entry of the notes whose visit, named by a payload field, is present, Note held whole beside it or narrowed away; an insert of Item, held and written whole, at a selection key's law column; and a put or a delete of a document through a query entry of the documents no share names, Share a relation no role writes under Docs, Doc held through the entry alone",
 		oracle: {
 			kind: "specification",
-			name: "a borrow's lookup reads every row of its relation, by the role's whole view or its table, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup)"
+			name: "a borrow's lookup reads every row of its relation, by the role's whole view or its table, or the write is refused beyond its role (core/certificate.ts KeySite, core/errors.ts RoleAccess lookup); a read sealed whatever lock the call holds takes no borrow and is looked up for none (analysis/isolation/seals.ts ReadSeal)"
 		},
 		kept: [],
 		kills: [
@@ -232,6 +249,18 @@ export const aBorrowLooksUpOnlyARelationItsRoleReadsEveryRowOf = property.exhaus
 				original: `\t\t\treturn \`a lookup of every row a borrow statement of role \${role} can make: of a relation it holds whole, or, where it reads a law column, of one it writes whole; the write's borrow statement looks up \${access.relation} at (\${access.key.join(", ")}) to find the keys it locks, and \${role} holds \${access.relation} neither way: hold \${access.relation} whole in role \${role}, beside any query entry over it, or, where the lookup reads a law column, write it whole\`\n`,
 				replacement: `\t\t\treturn \`a lookup of every row a borrow statement of role \${role} can make: of a relation it holds whole, or, where it reads a law column, of one it writes whole; the write's borrow statement looks up \${access.relation} at (\${access.key.join(", ")}) to find the keys it locks, and \${role} holds \${access.relation} neither way\`\n`,
 				why: "The remedy dropped: the refusal says the member holds Note neither way, not that holding Note whole beside its query entry lets the borrow statement look the note up, where every refused put and delete names it."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\tif (proven(p.seal)) {\n",
+				replacement: "\t\tif (false) {\n",
+				why: "A proven read borrowed: the document's put and delete borrow Share's unit Docs shared at the key its read binds, a field of the document the write finds, which a lookup of Doc at its key must learn and the role, holding Doc through MyDocs alone, cannot make, so both are refused beyond their role, where the read is sealed as unwritten and both compile naming no relation."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\treturn proven(seal) ||\n",
+				replacement: "\t\treturn false ||\n",
+				why: "A proven read's unit key asked for: the read of Share, at a key site of Docs a lookup of Doc learns, seals as held, not unwritten, and is borrowed there, so the document's put and delete are refused beyond their role, where both compile naming no relation."
 			}
 		]
 	}

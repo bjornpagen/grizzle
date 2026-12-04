@@ -292,8 +292,8 @@ export const aFamilyMemberOutsideEveryUnitIsWrittenUnderItsOwnersUnitAtItsGroup 
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tif (sealed(p.seal) || ownerArbitrated(p)) {\n",
-				replacement: "\t\tif (sealed(p.seal)) {\n",
+				original: '\t\tif (p.seal.kind === "held" || ownerArbitrated(p)) {\n',
+				replacement: '\t\tif (p.seal.kind === "held") {\n',
 				why: "The probe of an append's key alone, of a member a role changes, faults `borrow` though the append is held at its group (contention.test.ts's family insert's arbiter probes at member): the append fails."
 			},
 			{

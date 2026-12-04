@@ -479,22 +479,15 @@ interface WriteBorrow {
 
 /**
  * The keys at which a write's read of `relation` is held, the call borrowing the rows it reads there, in the order its
- * borrow takes them: a relation some role writes (`written`), its lock keys (lockKeys); one no role writes, its declared
- * unit's key alone (unitKeyOf), where grizzle borrows the unit shared whoever writes the relation, as it borrows any read
- * binding a unit's whole key, and outside every declared unit none, the read sealed, as nothing changes its rows under
- * the call (analysis/isolation/borrows.ts memberBorrows).
+ * borrow takes them: a relation some role writes (`written`), its lock keys (lockKeys); one no role writes none, in a
+ * declared unit or outside every one, the read sealed, as nothing changes its rows under the call, so it takes no borrow
+ * and its key is never planned (analysis/isolation/borrows.ts proven).
  */
 const borrowKeys = (
 	base: BaseSpec,
 	relation: RelationSpec,
 	written: boolean
-): ReadonlyArray<ReadonlyArray<string>> => {
-	if (written) {
-		return lockKeys(base, relation)
-	}
-	const unit = unitKeyOf(base, relation)
-	return unit === undefined ? [] : [unit]
-}
+): ReadonlyArray<ReadonlyArray<string>> => (written ? lockKeys(base, relation) : [])
 
 /**
  * The declared keys at which a read of a relation finds one row at most (analysis/isolation/seals.ts keyIn, program/
@@ -584,10 +577,10 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * its fields a value the call is given where it is, else one it looks up, or reads a row a containment seals there
  * (containedAt), which it borrows at no key and looks nothing up for; and the relations it looks up so, at each row
  * it holds the read at, with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the
- * role does not hold whole (holdsWhole). A read of a relation no role writes is no site, no call changing its rows, but
- * grizzle holds it where it binds its declared unit's key all the same (borrowKeys), so the relations it looks up there
- * are the write's lookups too. A whole entry reads nothing but its target, which the role holds whole; and an immutable
- * target's write under no law's key reads its rule at no such row, so none of its reads does.
+ * role does not hold whole (holdsWhole). A read of a relation no role writes is no site, no call changing its rows,
+ * and takes no borrow (borrowKeys), so it looks nothing up. A whole entry reads nothing but its target, which the role
+ * holds whole; and an immutable target's write under no law's key reads its rule at no such row, so none of its reads
+ * does.
  */
 const writeBorrows = (
 	base: BaseSpec,

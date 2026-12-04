@@ -99,6 +99,35 @@ const Items = schema(
 )
 
 /**
+ * Documents and the shares over them that no role writes: Doc and Share both under unit Docs by their id, Share keyed
+ * by a document and a clerk. A query entry of the documents no share names at the document's own `org` reads Share
+ * at a field of the row a put or a delete finds at its key, which the role, holding Doc through the entry alone, could
+ * not look up: the read is sealed (analysis/isolation/seals.ts ReadSeal `unwritten`), no call changing Share's rows, so
+ * it takes no borrow and nothing is looked up to key it.
+ */
+const SharedDoc = relation("Doc", { id: int4, org: int4 }, ["id"])
+const Share = relation("Share", { id: int4, user: Clerk }, ["id", "user"])
+
+const Shares = schema(
+	"Shares",
+	[SharedDoc, Share],
+	[unit("Docs", { id: int4 }), mutable(SharedDoc)]
+)
+
+/**
+ * The documents no share names at their `org`: a query entry's rows, a narrowing of Doc's by a relation no role
+ * writes.
+ */
+const unsharedDocs = () =>
+	query(Shares).rule((r) => {
+		const { id, org } = v(SharedDoc, "doc")
+		return r
+			.match(SharedDoc, { id, org })
+			.where(r.not(Share, { id: org }))
+			.find({ id, org })
+	})
+
+/**
  * How the member role holds Note: whole beside the query entry MyNote it writes, MyNote alone, or the query entry
  * itself named Note, under its write list.
  */
@@ -108,13 +137,15 @@ export type Write = "insert" | "put" | "delete"
 
 /**
  * A case: a write of the member's notes under a holding; a put of a note seen at a visit, the member holding Note whole
- * beside the query entry it writes or the entry alone; or an insert of Item by a role that writes Item whole, whose
- * borrow looks an item up at its selection key's law column.
+ * beside the query entry it writes or the entry alone; an insert of Item by a role that writes Item whole, whose
+ * borrow looks an item up at its selection key's law column; or a put or a delete of a document through the query
+ * entry of the documents no share names, Doc held through it alone.
  */
 export type LookupCase =
 	| { readonly world: "notes"; readonly holding: Holding; readonly write: Write }
 	| { readonly world: "seen"; readonly holding: Extract<Holding, "whole" | "narrowed"> }
 	| { readonly world: "items" }
+	| { readonly world: "shares"; readonly write: Exclude<Write, "insert"> }
 
 /** Every case, the insert of Item first. */
 const cases: readonly [LookupCase, ...ReadonlyArray<LookupCase>] = [
@@ -126,7 +157,8 @@ const cases: readonly [LookupCase, ...ReadonlyArray<LookupCase>] = [
 			write
 		}))
 	),
-	...Arr.map(["whole", "narrowed"] as const, (holding): LookupCase => ({ world: "seen", holding }))
+	...Arr.map(["whole", "narrowed"] as const, (holding): LookupCase => ({ world: "seen", holding })),
+	...Arr.map(["put", "delete"] as const, (write): LookupCase => ({ world: "shares", write }))
 ]
 
 export const lookupGen: Gen<LookupCase> = (source) => source.draw(element(cases))
@@ -271,6 +303,23 @@ const itemsLogin = () => {
 	return login(Items, "items", [admin, member], { workload: [workload(member, { act })] })
 }
 
+/**
+ * The member's put of the stated document, or its delete at a key, through the query entry MyDocs, which it alone
+ * holds.
+ */
+const sharesLogin = (write: Exclude<Write, "insert">) => {
+	const member = role(Shares, "member", { MyDocs: unsharedDocs() }, { write: ["MyDocs"] })
+	const doc = query(member).rule((r) =>
+		r.find({ id: r.param("id", int4), org: r.param("org", int4) })
+	)
+	const empty = ChangeSet.empty(member)
+	const act =
+		write === "put"
+			? empty.put(member.relations.MyDocs, doc)
+			: empty.deleteWhere({ MyDocs: { id: param("id", int4) } })
+	return login(Shares, "shares", [member], { workload: [workload(member, { act })] })
+}
+
 /** The case's login, its member role's one program `act`. */
 export const loginOf = (c: LookupCase) => {
 	switch (c.world) {
@@ -280,5 +329,7 @@ export const loginOf = (c: LookupCase) => {
 			return seenLogin(c.holding)
 		case "items":
 			return itemsLogin()
+		case "shares":
+			return sharesLogin(c.write)
 	}
 }

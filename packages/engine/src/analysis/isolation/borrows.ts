@@ -25,11 +25,14 @@
  *   write of the relation's rows borrows it exclusively, at the group of each row it makes (groupPlaces): the
  *   referenced relation's declared unit, or, where it sits in none, its derived unit (core/certificate.ts BorrowLock
  *   `rows`, rowsPlace), an advisory lock at each key of its primary key.
- * - A read. A read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one
- *   group per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one
- *   binding no unit key is sealed as a read outside every unit is, or a fault: an arbitration of a whole declared key of
- *   an insert-only relation, a key across units such as a UNIQUE over no unit field, is decided by PostgreSQL's unique
- *   check whatever unit a writer holds, and a relation no role writes changes under no call. It
+ * - A read. A read whose seal is proven whatever lock the call holds (proven) takes no borrow, in a unit or outside
+ *   every one, and no key of it is planned: a read of a relation no role writes, which changes under no call; an
+ *   arbitration of a whole declared key, decided by PostgreSQL's unique check whatever unit a writer holds, a key across
+ *   units such as a UNIQUE over no unit field among them; a read of a row an arbitration fixed; and a read of the row a
+ *   containment fixes at a key the row another read finds carries (containedSeal), each sealed (seals.ts ReadSeal). Any
+ *   other read of a unit's rows binding the unit's whole key is held, whatever its shape: negated, counted, one group
+ *   per own row, the call borrowing the unit shared there (or exclusively, where it writes it at that key); one binding
+ *   no unit key is sealed as a read outside every unit is, or a fault. It
  *   binds the key by bindings the call holds before its first snapshot (core/certificate.ts KeySite `bound`), a stored
  *   row's field bound to one among them; or by the fields of the row one other read finds, in its body or a query CTE's
  *   its body reads (facts.ts Binding `stored` `uses`), a positive point lookup at a whole declared key bound so, or by
@@ -40,19 +43,18 @@
  *   holding the unit's key of every row it reads (determinedSite, `learned`). A read of a family's members at its group, binding the
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
  *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
- *   read of the call's own rows, of a relation no role writes, an arbitration, a read of a row an arbitration
- *   fixed and a read of the row a containment fixes at a key the row another read finds carries (containedSeal) are
- *   sealed (seals.ts ReadSeal). Outside every unit, a whole-key read of an insert-only relation, positive
- *   or counted, and a positive read of a family's counted members are immutable facts, gated (below), their keys bound
- *   to values the call holds once before its first snapshot: parameters, context fields, constants, or the fields of a
- *   learned lookup's row (factSeal). A count at a whole key counts one row at most, which is there or not and never
- *   changes once it is: it tells only the fact's presence. A read of a closed owner's family members, or of the owner,
- *   at the group of each member row its statement appends or owner the call inserts, reads what the owner's founding
- *   call wrote whole, in any mode (foundedGroups). A negated read, a count of no whole key, or an arbitration of no
- *   whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call
- *   can write reads them without a borrow. Where such a read binds a group of its rows (groupOf), whose lock every
- *   served write of them would borrow, but roles write them by direct SQL (WrittenBy `direct`), which borrows nothing,
- *   it is those roles' fault (BorrowFault `direct`): their writes run through a ChangeSet would hold it.
+ *   read of the call's own rows is sealed too (seals.ts ReadSeal). Outside every unit, a whole-key read of an
+ *   insert-only relation, positive or counted, and a positive read of a family's counted members are immutable facts,
+ *   gated (below), their keys bound to values the call holds once before its first snapshot: parameters, context
+ *   fields, constants, or the fields of a learned lookup's row (factSeal). A count at a whole key counts one row at
+ *   most, which is there or not and never changes once it is: it tells only the fact's presence. A read of a closed
+ *   owner's family members, or of the owner, at the group of each member row its statement appends or owner the call
+ *   inserts, reads what the owner's founding call wrote whole, in any mode (foundedGroups). A negated read, a count of
+ *   no whole key, or an arbitration of no whole key, of a relation a role inserts reads an absence no lock holds; and
+ *   any other read of rows another call can write reads them without a borrow. Where such a read binds a group of its
+ *   rows (groupOf), whose lock every served write of them would borrow, but roles write them by direct SQL (WrittenBy
+ *   `direct`), which borrows nothing, it is those roles' fault (BorrowFault `direct`): their writes run through a
+ *   ChangeSet would hold it.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
  *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
@@ -957,7 +959,8 @@ const onceAt = (
 }
 
 /**
- * A read outside every unit as the borrow rules seal it (seals.ts ReadSeal): its seal over the call's own values
+ * A read as the borrow rules seal it before its unit's key is asked for (placementSeal), as they seal a read outside
+ * every unit (seals.ts ReadSeal): its seal over the call's own values
  * (sealOf); and, where that leaves it unsealed, a point where it binds every field to one value for the call before
  * its first snapshot (onceAt), a learned lookup's field or a constant among them, and those fields hold a whole declared
  * key of an insert-only relation: its row there is an immutable fact, as at a key its parameters bind; else the row a
@@ -1810,14 +1813,22 @@ interface Gathered {
 	readonly keys: Map<string, KeySite>
 }
 
-/** Whether a placed read's seal needs no borrow: rows the call holds, a relation no role writes, an arbitration, a row
- * an arbitration fixed, or a row a containment fixed. */
-const sealed = (seal: ReadSeal): boolean =>
-	seal.kind === "held" ||
+/**
+ * Whether a read's seal is proven whatever lock the call holds: a relation no role writes, an arbitration, a row an
+ * arbitration fixed, or a row a containment fixed (seals.ts ReadSeal). Such a read takes no borrow, in a unit or
+ * outside every one, of its own rows, a family owner's or a group's, and no key of it is planned (memberBorrows'
+ * placementSeal): a borrow over it would hold nothing its seal does not, and would key the read by lookups its role may
+ * not make. memberBorrows passes it over before it plans any such borrow, so a read it plans one for is `held` or
+ * unsealed. `held` is no proven seal: it is the one a read's own borrow makes.
+ */
+const proven = (seal: ReadSeal): boolean =>
 	seal.kind === "unwritten" ||
 	seal.kind === "arbiter" ||
 	seal.kind === "arbitrated" ||
 	seal.kind === "contained"
+
+/** Whether a placed read's seal needs no borrow: rows the call holds, or a seal proven without one (proven). */
+const sealed = (seal: ReadSeal): boolean => seal.kind === "held" || proven(seal)
 
 /**
  * Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
@@ -1960,17 +1971,23 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		)
 	)
 	/**
-	 * A read of a unit's rows at a key site, or of a series the member holds, seals as held (seals.ts ReadSeal `held`):
-	 * no other call writes them while the call holds the lock, so no probe above it reads a write another call may make.
-	 * A series' read so needs no borrow but its lock, and is no fact the gate judges. Yet the rows may have been
-	 * committed before the call, so a write joined with them is joined with no row its call wrote (gateFaults).
+	 * A read of a series the member holds, or of a unit's rows at a key site that no seal proves (proven), seals as held
+	 * (seals.ts ReadSeal `held`): no other call writes them while the call holds the lock, so no probe above it reads a
+	 * write another call may make. A series' read so needs no borrow but its lock, and is no fact the gate judges. Yet
+	 * the rows may have been committed before the call, so a write joined with them is joined with no row its call wrote
+	 * (gateFaults). A proven read is sealed before its key is asked for: it takes no borrow, so its key is never planned.
 	 */
 	const placementSeal: SealOfRead = (read, reads) => {
+		if (serieses.has(read.relation)) {
+			return { kind: "held" }
+		}
+		const seal = factSeal(at, reach, view, read, reads)
 		const place = at.units.get(read.relation)
-		return serieses.has(read.relation) ||
-			(place !== undefined && keyOf(at, reach, { read, reads }, unitKey(place)).kind === "site")
-			? { kind: "held" }
-			: factSeal(at, reach, view, read, reads)
+		return proven(seal) ||
+			place === undefined ||
+			keyOf(at, reach, { read, reads }, unitKey(place)).kind !== "site"
+			? seal
+			: { kind: "held" }
 	}
 	const read = readsUnder({ seal: placementSeal, group: factGroup(reach) }, at.relations, member)
 	const placed = read.placed.filter((p) => {
@@ -2321,6 +2338,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				}
 			}
 		}
+		if (proven(p.seal)) {
+			continue
+		}
 		const place = at.units.get(p.read.relation)
 		const family = ownerHeld(p, ownerPlaces(at, p.read.relation).map(unitKey))
 		/** Where no unit key, family owner or seal holds the read: its group gathered (groupOf), and the group lock
@@ -2335,7 +2355,9 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		if (place !== undefined) {
 			const key = keyOf(at, reach, siteOf(member, p), unitKey(place))
 			const owner =
-				key.kind === "site" ? undefined : (family ?? (sealed(p.seal) ? undefined : grouped()))
+				key.kind === "site"
+					? undefined
+					: (family ?? (p.seal.kind === "held" ? undefined : grouped()))
 			if (key.kind === "site") {
 				for (const site of key.sites) {
 					take(unitKey(place).lock, "shared", site)
@@ -2344,7 +2366,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				for (const site of owner.sites) {
 					take(owner.lock, "shared", site)
 				}
-			} else if (!sealed(p.seal)) {
+			} else if (p.seal.kind !== "held") {
 				const site = { statement: p.statement, relation: p.read.relation, unit: place.unit }
 				if (!at.sealed.has(place.unit) || at.foundedDirectly.has(place.unit)) {
 					fault({ ...site, kind: "key", missing: key.fields, binds: key.binds })
@@ -2356,7 +2378,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			}
 			continue
 		}
-		if (sealed(p.seal) || ownerArbitrated(p)) {
+		if (p.seal.kind === "held" || ownerArbitrated(p)) {
 			continue
 		}
 		if (immutableFact(p)) {

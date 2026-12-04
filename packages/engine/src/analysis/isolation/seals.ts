@@ -44,9 +44,11 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  *   unit, so the call's exclusive borrow holds it. An arbitration that binds no
  *   whole declared key is unsealed, since no unique check decides it, and so is one of a relation a role updates or
  *   deletes outside every unit, where the occupant it met may be replaced;
- * - `held`: it reads rows of a unit at a key the call borrows, or of a series the call holds (analysis/isolation/
- *   borrows.ts placementSeal): no other call writes them while the call holds the lock, but they may have been
- *   committed before the call, so they tell nothing of what an earlier statement of the call read;
+ * - `held`: it reads rows of a unit at a key the call borrows, where no seal below that holds whatever lock the call
+ *   holds (`unwritten`, `arbiter`, `arbitrated`, `contained`, a read that takes no borrow) seals it, or of a series the
+ *   call holds (analysis/isolation/borrows.ts placementSeal): no other call writes them while the call holds the lock,
+ *   but they may have been committed before the call, so they tell nothing of what an earlier statement of the call
+ *   read;
  * - `unwritten`: no role writes the relation. The owner writes such a relation by its migrations only, and a migration
  *   takes the ledger's ACCESS EXCLUSIVE lock before any statement (deploy/ledger/ledger.ts ledgerStatements'
  *   `exclusive` and `fence`, grizzle adapter/migrate/apply.ts fenceOf), where every Db call holds it in ACCESS SHARE,
@@ -902,8 +904,9 @@ const fixedFor = (
  * of the arbitrated key bound to what the arbitration bound it to, is arbitrated, whatever its mode and whatever else
  * it binds, since the row there is fixed and its other bindings only filter that row, where that insert proposes its
  * key for certain (facts.ts proposesItsKey), the call's values alone, and that statement and every one before it read
- * only the rows the call holds (ReadSeal `held`) and arbitrations, so the row at the key is the one its arbitration
- * inserted or met whatever the installation holds. An insert of the rows a read finds, held ones among them, or one a
+ * no outside read (outside): only the rows the call holds (ReadSeal `held`), arbitrations, and rows no call changes
+ * under it (`unwritten`, `contained`), so the row at the key is the one its arbitration inserted or met whatever the
+ * installation holds. An insert of the rows a read finds, held ones among them, or one a
  * probe gates may propose nothing, and the later read then meets another call's row (NEGATION's
  * claimStart, the publication case; an insert joined with a held row its unit holds none of). A raced relation's
  * arbitration fixes only the row at its race key (fixesAt). Reads come in the order statementReads finds them, each
@@ -919,7 +922,7 @@ const placementsOf = (
 	const fixed: Array<Fixed> = []
 	for (const [statement, { s, reads }] of stated.entries()) {
 		const seals = reads.map(({ read, body }) => ({ read, seal: rules.seal(read, body) }))
-		if (seals.some(({ seal }) => seal.kind !== "held" && seal.kind !== "arbiter")) {
+		if (seals.some(({ seal }) => outside(seal))) {
 			break
 		}
 		for (const { read, seal } of seals) {

@@ -157,6 +157,14 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			kept: [
 				{
 					token: ReplayToken(
+						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:2.0.3.1.0.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.1.0.0.0.1.0.2.0.0.0.0.0.0.0.1.0"
+					),
+					reason:
+						"rotating seed 0x614bf89d, case 0, with seals.ts's kill of a unit's arbitration applied (lane G-BORROWS): an arbitration of L, a unit's relation a role updates and deletes, at k = :n beside a held read at :k, which takes no borrow at :n, its seal proven whatever lock the call holds; no witness reached it, and the kill survived",
+					since: "2026-12-04"
+				},
+				{
+					token: ReplayToken(
 						"test/unit/analysis/isolation/borrows.test.ts#aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheInstallations:-:0.0.1.2.2.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0"
 					),
 					reason:
@@ -214,7 +222,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 					original:
 						"\t\treturn at.writers.insertOnly(read.relation) || at.writers.inUnit(read.relation)\n",
 					replacement: "\t\treturn at.writers.insertOnly(read.relation)\n",
-					why: "An arbitration of a unit's relation a role updates or deletes taken as no unique check's: an insert under a UNIQUE across units of a mutable relation faulted for the unit key the probe binds none of."
+					why: "An arbitration of a unit's relation a role updates or deletes taken as no unique check's: an insert under a UNIQUE across units of a mutable relation faulted for the unit key the probe binds none of, and an arbitration binding the unit key borrowed there (kept)."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
@@ -251,8 +259,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\t\t} else if (!sealed(p.seal)) {\n",
-					replacement: "\t\t\t} else {\n",
+					original: "\t\tif (proven(p.seal)) {\n",
+					replacement: "\t\tif (false) {\n",
 					why: "A unit's relation read by an arbitration PostgreSQL's unique check decides, or one no role writes, faulted for the unit key it binds none of: every insert under a UNIQUE across packages refused."
 				},
 				{
