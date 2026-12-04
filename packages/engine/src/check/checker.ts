@@ -600,8 +600,7 @@ interface PendingFixing {
 
 /**
  * Two variables of the rule's region one class holds (RuleCheck `#equated`): a variable, and the hidden variable bound to
- * a column it meets at another refinement or typmod, or to a digested text a join splits off; or two variables its
- * where states equal.
+ * a column it meets at another refinement or typmod; or two variables its where states equal.
  */
 interface EquatedSlots {
 	readonly left: Slot
@@ -4160,7 +4159,7 @@ class RuleCheck {
 	readonly #fixings: Array<PendingFixing> = []
 	/**
 	 * Each variable and the hidden variable it equals: bound to a column it meets at another refinement or typmod
-	 * (`#rebind`), or to a digested text a join splits off (`#splitDigestedJoins`), or the hidden variable of a constant
+	 * (`#rebind`), or the hidden variable of a constant
 	 * binding's column and the imported parameter it is bound to (`#withConstants`); and each two variables of the region
 	 * an equality of the where states equal (`#variablePair`), a parent's column an attachment's child reads among them.
 	 * Each pair is one class of the region, its equality (`#defineRegion`), never a filter: every analysis of the region's
@@ -5192,11 +5191,12 @@ class RuleCheck {
 	 * The equalities the region's declared digests owe (docs/limits.md "Keys and indexes"): wherever the rule states a text equal
 	 * to a value, `T = X`, and T's relation declares a digest D of it, the rule states `D = sha256(X)` too, which the
 	 * generation of D makes true of every row that holds `T = X`, so a lookup that binds T by equality binds its digest,
-	 * which its index holds, and rechecks T on the rows of that digest. A constant that fixes T fixes D at its digest; a
-	 * filter of the rule, a scalar condition of its where or a value its hidden variables are fixed to, or a pair of
-	 * equated variables (`#equated`), that equates a variable bound to T with a term that does not read it (`#digestOf`)
-	 * is joined by the digest's equality, D bound to its own variable where the match leaves it unbound. Each filter is
-	 * lowered here, once, and the region's Filter reads it (`#filter`); the equated pairs are the region's equalities.
+	 * which its index holds, and rechecks T on the rows of that digest. A match's constant that fixes T is a conjunct of
+	 * T's own read, whose digest equality the binding derives (sql/bind.ts owedDigests); a filter of the rule, a scalar
+	 * condition of its where or a value its hidden variables are fixed to, or a pair of equated variables (`#equated`),
+	 * that equates a variable bound to T with a term that does not read it (`#digestOf`) is joined by the digest's
+	 * equality, D bound to its own variable where the match leaves it unbound. Each filter is lowered here, once, and the
+	 * region's Filter reads it (`#filter`); the equated pairs are the region's equalities.
 	 */
 	#stateDigests(): void {
 		const loc = this.at("where")
@@ -5217,28 +5217,6 @@ class RuleCheck {
 			...this.#fixings.map((f) => this.cx.opNamed("eq", [this.#slotExpr(f.hidden), f.value], loc))
 		]
 		const owed: Array<ScalarExpr> = []
-		this.#occurrences = this.#occurrences.map((occ) => {
-			const digests = this.#digestsOf(occ.source, occ.loc)
-			const constants = [...occ.constants]
-			for (const c of occ.constants) {
-				const digest = digests.get(c.column)
-				if (digest === undefined || constants.some((d) => d.column === digest)) {
-					continue
-				}
-				const value = this.cx.textDigest(c.expr, occ.loc)
-				const bound = occ.bindings.find((b) => b.column === digest)
-				if (bound === undefined) {
-					constants.push({
-						column: this.#column(occ.source, occ.heading, digest, occ.loc).name,
-						expr: value
-					})
-				} else {
-					owed.push(this.cx.opNamed("eq", [this.#slotExpr(bound.var), value], occ.loc))
-				}
-			}
-			return { ...occ, constants }
-		})
-		this.#splitDigestedJoins()
 		/** Each equated pair's equality, which owes its digests as a filter's would, and stands in the region. */
 		const joined = this.#equated.map((e) =>
 			this.cx.opNamed("eq", [this.#slotExpr(e.left), this.#slotExpr(e.right)], loc)
@@ -5285,47 +5263,6 @@ class RuleCheck {
 			firstOperand(native.operands) === baseOf(this.slotType(left)).carrier
 			? { left, right }
 			: undefined
-	}
-
-	/**
-	 * The equalities a join on a digested text becomes, so the digest's equality can be stated beside it
-	 * (`#stateDigests`): where one variable is bound to a text whose relation declares a digest of it, at one occurrence,
-	 * and to a column of another, that occurrence's text is bound to a hidden variable of its own instead, one class with
-	 * the variable (`#equated`), as a rebinding of another type is (`#rebind`); a variable bound to digested texts alone
-	 * keeps its first binding. The pair's equality then owes `D = sha256(x)`, x read from the other occurrence, which a
-	 * variable both bind could not state: its column at either occurrence is the one value. Its occurrences bind the same
-	 * rows as before.
-	 */
-	#splitDigestedJoins(): void {
-		const sites = new Map<BoundSlot, Array<{ readonly at: number; readonly column: string }>>()
-		for (const [at, occ] of this.#occurrences.entries()) {
-			for (const b of occ.bindings) {
-				sites.getOrInsertComputed(b.var, () => []).push({ at, column: b.column })
-			}
-		}
-		for (const [slot, bound] of sites) {
-			if (bound.length < 2) {
-				continue
-			}
-			const digested = bound.filter(({ at, column }) => {
-				const occ = defined(this.#occurrences[at], "an occurrence at its place")
-				const digest = this.#digestsOf(occ.source, occ.loc).get(column)
-				return digest !== undefined && !occ.constants.some((c) => c.column === digest)
-			})
-			for (const { at, column } of digested.length === bound.length
-				? digested.slice(1)
-				: digested) {
-				const occ = defined(this.#occurrences[at], "an occurrence at its place")
-				const hidden = this.#hidden(this.#column(occ.source, occ.heading, column, occ.loc))
-				this.#occurrences = this.#occurrences.with(at, {
-					...occ,
-					bindings: occ.bindings.map((b) =>
-						b.column === column && b.var === slot ? { column, var: hidden } : b
-					)
-				})
-				this.#equated.push({ left: slot, right: hidden })
-			}
-		}
 	}
 
 	/** A slot's column of the region, at its type. */
@@ -5647,11 +5584,7 @@ class RuleCheck {
 	): RelNode {
 		const source = this.#narrow(
 			this.cx.source(
-				this.#carrying(
-					filter.source,
-					entries(filter.bindings).map(([column]) => column),
-					loc
-				),
+				filter.source,
 				this.scope,
 				this.rule.interiors,
 				loc,
@@ -5672,69 +5605,11 @@ class RuleCheck {
 				correlate
 			)
 		)
-		/**
-		 * The digest each text a constant or a filter fixes owes (`#stateDigests`): fixed at the value's digest where the
-		 * negated relation declares one of the text and the negation binds it nowhere else.
-		 */
-		const digests = this.#digestsOf(source, loc)
-		const owed = placed.flatMap((p): ReadonlyArray<NegatedBinding> => {
-			const digest =
-				p.kind === "constant" || p.kind === "filtered" || p.kind === "computed"
-					? digests.get(p.column)
-					: undefined
-			if (digest === undefined || placed.some((q) => q.kind !== "none" && q.column === digest)) {
-				return []
-			}
-			if (p.kind === "constant") {
-				return [{ kind: "constant", column: digest, expr: this.cx.textDigest(p.expr, loc) }]
-			}
-			return p.kind === "filtered" || p.kind === "computed"
-				? [
-						{
-							kind: p.kind,
-							column: digest,
-							type: defined(columnOf(heading, digest), "a digest field of the negated relation")
-								.type,
-							value: this.cx.textDigest(p.value, loc)
-						}
-					]
-				: []
-		})
-		/**
-		 * The digest each text the negation correlates with a column of `left` owes: the negated relation's digest of it,
-		 * correlated with the SHA-256 of that column, where the negation binds it nowhere else (`#stateDigests`), so the
-		 * negated read seeks the digest of each row's text and rechecks the text on its rows.
-		 */
-		const correlatedDigests = placed.flatMap((p) => {
-			const digest = p.kind === "correlated" ? digests.get(p.column) : undefined
-			if (
-				p.kind !== "correlated" ||
-				digest === undefined ||
-				placed.some((q) => q.kind !== "none" && q.column === digest)
-			) {
-				return []
-			}
-			const text = defined(columnOf(left.heading, p.left), "the column a negation correlates with")
-			const decl: VarDecl = Object.freeze({
-				id: this.cx.b.ids.var(),
-				name: digest,
-				type: defined(columnOf(heading, digest), "a digest field of the negated relation").type
-			})
-			return [
-				{
-					var: decl,
-					expr: this.cx.textDigest(this.cx.emit(storedColumn(left.id, text.name, text.type)), loc)
-				}
-			]
-		})
-		const bindings: Array<{ readonly column: string; readonly var: VarDecl }> =
-			correlatedDigests.map((d) => ({ column: d.var.name, var: d.var }))
+		const bindings: Array<{ readonly column: string; readonly var: VarDecl }> = []
 		const constants: Array<{ readonly column: string; readonly expr: ScalarExpr }> = []
-		const vars: Array<VarDecl> = correlatedDigests.map((d) => d.var)
+		const vars: Array<VarDecl> = []
 		/** Columns fixed to a value computed from the row of `left`, each a variable the negated region correlates. */
-		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = [
-			...correlatedDigests
-		]
+		const correlated: Array<{ readonly var: VarDecl; readonly expr: ScalarExpr }> = []
 		const on: Array<{ readonly left: string; readonly right: string }> = []
 		/** Columns fixed to a value through a variable of the negated region and a filter over it. */
 		const filtered: Array<{
@@ -5742,7 +5617,7 @@ class RuleCheck {
 			readonly type: ScalarType
 			readonly value: ScalarExpr
 		}> = []
-		for (const p of [...placed, ...owed]) {
+		for (const p of placed) {
 			if (p.kind === "constant") {
 				constants.push({ column: p.column, expr: p.expr })
 				continue

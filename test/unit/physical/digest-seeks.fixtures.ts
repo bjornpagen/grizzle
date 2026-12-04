@@ -37,7 +37,10 @@ const forms = [
 	"a carried join of another text type",
 	"a correlated negation",
 	"a carried negation",
-	"a joined text of a whole match"
+	"a joined text of a whole match",
+	"a shared variable of a whole match",
+	"a carried joined text of a whole match",
+	"a carried shared variable of a whole match"
 ] as const
 
 export type Form = (typeof forms)[number]
@@ -244,6 +247,34 @@ const programOf = (
 					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t })
 					.where(r.eq(t, u))
 					.find({ g })
+			})
+		case "a shared variable of a whole match":
+			return reads.rule((r) => {
+				const { k, g } = v(T, "t")
+				const { s, u } = v(S, "s")
+				return r
+					.match(S, { s, u })
+					.match(T, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.find({ g, s })
+			})
+		case "a carried joined text of a whole match":
+			return reads.rule((r) => {
+				const { k, g, t } = v(Carried, "carried")
+				const { s, u } = v(S, "s")
+				return r
+					.match(S, { s, u })
+					.match(Carried, { k: c.keyed ? r.param("k", int4) : k, g, t })
+					.where(r.eq(t, u))
+					.find({ g })
+			})
+		case "a carried shared variable of a whole match":
+			return reads.rule((r) => {
+				const { k, g } = v(Carried, "carried")
+				const { s, u } = v(S, "s")
+				return r
+					.match(S, { s, u })
+					.match(Carried, { k: c.keyed ? r.param("k", int4) : k, g, t: u })
+					.find({ g, s })
 			})
 		case "a shared variable":
 			return reads.rule((r) => {

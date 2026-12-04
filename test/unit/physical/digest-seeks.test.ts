@@ -8,23 +8,26 @@
  * the text and its digest; and, by the digest's lineage, through queries that deliver the text and never its digest
  * (check/carry.ts): a parameter through one, a literal through one over a query that delivers both, one variable S's
  * text and two such queries bind, one variable S's text of another type and a chain of two such queries over one that
- * delivers both bind, and a negation's correlation of S's text with T's or with one such query's; and an equality with
- * the text of a match of S that binds no column of S from outside), binding T's key k besides where a case draws it:
+ * delivers both bind, and a negation's correlation of S's text with T's or with one such query's; and, of a match of S
+ * that binds no column of S from outside, an equality with its text and one variable its text binds, each of T's text
+ * or of one through two such queries), binding T's key k besides where a case draws it:
  *
  * - a read that binds k reads one row by T's key, its text rechecked on it: it installs, and no index is created on T;
- * - otherwise, where T declares h, the read binds h wherever it binds t (check/checker.ts RuleCheck `#stateDigests`,
- *   a join by one variable split into a region equality by `#splitDigestedJoins`, a negation's correlation by
- *   `#relational`, each query between them carrying h beside t, and a joined match whose text the digest equality reads
- *   staying a join operand, never the semi-join's existence test, lower/optimize/existence joinedAbove), and the one
- *   index created on T holds h and never t,
- *   which its comment names as filtered beside it;
+ * - otherwise, where T declares h, the read binds h wherever it binds t (a where's equality or membership by
+ *   check/checker.ts RuleCheck `#stateDigests`; a match's literal or parameter, one variable two matches bind and a
+ *   negation's literal, parameter or correlation, each an equality of t its read's level holds, by the binding,
+ *   sql/bind.ts owedDigests; each query between them carrying h beside t, check/carry.ts; and a joined match whose text
+ *   the digest equality reads staying a join operand, never the semi-join's existence test, lower/optimize/existence
+ *   joinedAbove), and the one index created on T holds h and never t, which its comment names as filtered beside it;
  * - where T declares no digest, the installation is refused as UnrepresentableKey (KeyFault `undigestedText`) naming t
  *   and no digest;
  * - S matched at its key by a parameter is read first, at that key, and T at S's text (lower/optimize/existence
  *   keyedOutside, lower/shapes/region chainOrder), never T whole with S tested at its key and T's text for each row;
  *   a match of S that binds none of its columns from outside drives where T declares h and T's key stays free, S read
- *   whole and T sought by its digest at each row of S (`joinedAbove`); where T is read first, its key bound or no
- *   digest of t declared, S is probed by its own text u, of no byte bound and no digest, and refused naming u.
+ *   whole and T sought by its digest at each row of S (`joinedAbove`); where T is read first, its key bound or, S an
+ *   existence test its where joins to T's text, no digest of t declared, S is probed by its own text u, of no byte bound
+ *   and no digest, and refused naming u; S whose key the read delivers, which one variable joins, is no existence test
+ *   and drives where T's key is free, T probed by t and refused naming t where T declares no digest.
  *
  * Oracle: the rule restated: no B-tree entry holds a text of no byte bound, a digest of 32 bytes is one any entry holds,
  * and a read by a key reads one row. Kept: the shapes of the consumer reads refused at 710c2d1d3, pantry's law probes
@@ -46,6 +49,16 @@ import {
 } from "#test/unit/physical/digest-seeks.fixtures.ts"
 
 type DigestFeature = Form | "sought by its digest" | "refused undigested" | "read by its key"
+
+/**
+ * Whether the case's read leads with T and probes S by its own text u at each row of T: S matched whole, and T's key
+ * bound, or S an existence test, its text joined to T's by the where and none of its columns delivered, where T
+ * declares no digest whose equality keeps S a join operand (lower/optimize/existence joinedAbove). S whose key the read
+ * delivers, one variable its text and T's bind, drives where T's key is free, and T is probed by t.
+ */
+const probesS = (s: DigestCase): boolean =>
+	Str.endsWith("of a whole match")(s.form) &&
+	(s.keyed || (!s.digest && Str.includes("joined text")(s.form)))
 
 /** Where a created index's comment ends with the keys it leaves out (core/identity.ts accessIndex). */
 const filteredTail = " filtered beside it, not indexed: no byte bound fits the entry"
@@ -73,6 +86,9 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			"a correlated negation",
 			"a carried negation",
 			"a joined text of a whole match",
+			"a shared variable of a whole match",
+			"a carried joined text of a whole match",
+			"a carried shared variable of a whole match",
 			"sought by its digest",
 			"refused undigested",
 			"read by its key"
@@ -80,7 +96,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 		check: (_, c: Case<DigestFeature>) => (s: DigestCase) =>
 			Effect.sync(() => {
 				const installed = installDigestCase(s)
-				if (s.form === "a joined text of a whole match" && (s.keyed || !s.digest)) {
+				if (probesS(s)) {
 					const keys = refusedKeys(refused(installed, "UnrepresentableKey"))
 					assert.ok(
 						Arr.some(
@@ -188,7 +204,7 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 					"test/unit/physical/digest-seeks.test.ts#aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDigestAndOneThatBindsNoDigestOfItIsRefused:-:6.0"
 				),
 				reason:
-					"S's text and T's one variable, split into a region equality (#splitDigestedJoins): the same semi-join, its digest equality read at T's own text, refused undigestedText on the merged tree",
+					"S's text and T's one variable, which the checker then split into a region equality to state the digest's equality beside it (the binding's since, sql/bind.ts owedDigests): the same semi-join, its digest equality read at T's own text, refused undigestedText on the merged tree",
 				since: "2026-11-27"
 			}
 		],
@@ -243,19 +259,6 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			{
 				file: "packages/engine/src/check/checker.ts",
 				original:
-					"\t\t\t\tif (digest === undefined || constants.some((d) => d.column === digest)) {",
-				replacement: "\t\t\t\tif (digest === undefined || true) {",
-				why: "A literal or a parameter a match fixes t by fixes no digest: the read binds t alone and is refused though T declares h."
-			},
-			{
-				file: "packages/engine/src/check/checker.ts",
-				original: "\t\tthis.#splitDigestedJoins()\n",
-				replacement: "",
-				why: "A join by one variable on a digested text states no digest: the variable's column is the one value at either match, so `h = sha256(x)` cannot be read from the other match, and the read binds t alone and is refused though T declares h."
-			},
-			{
-				file: "packages/engine/src/check/checker.ts",
-				original:
 					'\t\tif ((source.kind !== "query" && source.kind !== "step") || !isNonEmpty(equated)) {',
 				replacement: "\t\tif (true) {",
 				why: "No query carries the digest of the text it copies (check/carry.ts): a read that binds T's text through a query that delivers it without its digest binds the text alone, its parameter, literal, join or negation stating no digest, and is refused though T declares h."
@@ -266,13 +269,6 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 				replacement:
 					"\tconst carried = { query: source.query, digests: new Map<string, string>() }",
 				why: "A query carries the digest of a text it copies only from a stored relation, never through a query it matches: a read of T's text through two such queries binds the text alone and is refused though T declares h."
-			},
-			{
-				file: "packages/engine/src/check/checker.ts",
-				original:
-					'\t\t\tconst digest = p.kind === "correlated" ? digests.get(p.column) : undefined',
-				replacement: "\t\t\tconst digest = undefined",
-				why: "A negation that correlates T's text with a column of the rule's region states no digest: its negated read binds T's text alone, by the correlation, and is refused though T declares h."
 			},
 			{
 				file: "packages/engine/src/ir/law.ts",
