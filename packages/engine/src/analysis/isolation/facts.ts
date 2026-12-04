@@ -89,11 +89,24 @@ export interface FamilyGroup {
  * A law column generated from a field `field` of its row (ir/law.ts LawColumnValue `generated` over a field term), by
  * its identifier (`column`): `CASE WHEN φ THEN field END` under a guard φ, or the field itself under none. Where it
  * holds a value, the row's field holds that value; it holds none (NULL) only where φ fails, and no term of the
- * language is NULL, so a read that binds the column to a value the call holds binds the field to it too.
+ * language is NULL, so a read that binds the column to a value the call holds binds the field to it too. Where it holds
+ * a value φ holds, so the row holds each field a conjunct of φ equates with a constant at that constant (`pins`): a
+ * selected side's `select(R, (r) => r.eq(r.series, "test"))` holds `series` at `'test'` in every row it keys.
  */
 export interface GeneratedLawColumn {
 	readonly column: string
 	readonly field: string
+	readonly pins: ReadonlyArray<PinnedField>
+}
+
+/**
+ * A field a generated law column's guard holds at a constant (GeneratedLawColumn `pins`), with the constant as a
+ * statement spells it (core/certificate.ts KeySource `constant`), so a borrow keyed by it locks the key a read of the
+ * field at that literal locks.
+ */
+export interface PinnedField {
+	readonly field: string
+	readonly constant: Extract<KeySource, { readonly kind: "constant" }>
 }
 
 /**

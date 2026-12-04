@@ -356,16 +356,16 @@ export const regroupedChanges = <
 
 /**
  * The borrow rules' installation over `artifacts`, the installation's over every relation, and `writes`, what its roles
- * may write (installationWrites): each relation's facts from its law model (input.ts relationFacts); the writes; each
- * relation under a declared unit at its place there, a stored relation (D11) at the unit its holders sit in, its
- * theory's (Theory.stored `declared`), one map every reader reads membership from; the stored relations, each with the
- * sides of its holders' writes that can withdraw a row of it (StoredUpkeep `withdrawing`); the relations a series is
- * declared over; and each stored relation's holders' fields that hold its own (StoredUpkeep `lineage`). What
+ * may write (installationWrites): each relation's facts from its law model and its names (input.ts relationFacts); the
+ * writes; each relation under a declared unit at its place there, a stored relation (D11) at the unit its holders sit
+ * in, its theory's (Theory.stored `declared`), one map every reader reads membership from; the stored relations, each
+ * with the sides of its holders' writes that can withdraw a row of it (StoredUpkeep `withdrawing`); the relations a
+ * series is declared over; and each stored relation's holders' fields that hold its own (StoredUpkeep `lineage`). What
  * certification and each login's change compile build once and both read, so no member's verdict or lock plan reads
  * another member's compile.
  */
 export const installedBorrows = (
-	artifacts: Pick<SchemaArtifacts, "laws">,
+	artifacts: Pick<SchemaArtifacts, "laws" | "names">,
 	writes: ReadonlyArray<InstalledWrite>
 ): BorrowInstallation => {
 	const owned = artifacts.laws.owned
@@ -387,7 +387,7 @@ export const installedBorrows = (
 		units.set(r.name, placeIn(owned.units, r.declared.unit, r.declared.fields))
 	}
 	return borrowInstallation(
-		relationFacts(artifacts.laws, triggerLawsOver),
+		relationFacts(artifacts.laws, artifacts.names, triggerLawsOver),
 		[new Map(writes.map((w) => [w.relation, new Set<TablePrivilege>(w.privileges)] as const))],
 		units,
 		new Map(kept.map((r) => [r.name, r.withdrawing] as const)),

@@ -82,7 +82,8 @@
  *   its row and holds it, or refuses its call. A check of a unit's row some role updates or deletes, where a delete and
  *   an insert at one key in one transaction refuse a check that waited on the old row, is a read of the unit, held where
  *   the write holds that unit at the key the foreign key carries from the written row (writtenPlaces), its own unit or a
- *   family owner's, which the write borrows exclusively.
+ *   family owner's, which the write borrows exclusively; else borrowed shared at that key, or at the constants a
+ *   selected target's guards pin it at (pinnedSites).
  *
  * Every site a member reads, writes or checks takes a borrow, needs none, or is a fault (BorrowFault): memberBorrows
  * is total, so a write's compile places the borrows it proves and certification reports every fault, grouped by cause.
@@ -2504,7 +2505,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					continue
 				}
 				const referencing = referencingPlace(unitKey(place), r)
-				const sites =
+				const bound =
 					referencing === undefined
 						? []
 						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
@@ -2512,6 +2513,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 								const key = keyOf(at, reach, row, referencing)
 								return key.kind === "site" ? key.sites : []
 							})
+				const sites = isNonEmpty(bound) ? bound : pinnedSites(at, unitKey(place), stated)
 				if (isNonEmpty(sites)) {
 					for (const site of sites) {
 						take(unitKey(place).lock, "shared", site)
@@ -3466,13 +3468,14 @@ const writtenRow = (
 }
 
 /**
- * The place `place`, a referenced relation's in its unit, declared or derived (KeyPlace), as a foreign key `r` into it carries it to the referencing
- * relation: each of the unit's key fields at the referencing field that references the column holding it; none where a
- * key field's column is no column the key references. A foreign key check of a changed unit's row, which a delete and
- * an insert at one key in one transaction refuse where it waited on the old row, is held where the write holds that
- * unit at its written row's fields (heldCheck); else the call borrows the unit shared at the key the write's
- * referencing fields bind at this place (memberBorrows), so no other call changes the row while the check reads it, and
- * it is a fault only where the write binds no such key.
+ * The place `place`, a referenced relation's in its unit, declared or derived (KeyPlace), as a foreign key `r` into it
+ * carries it to the referencing relation: each of the unit's key fields at the referencing field that references the
+ * column holding it; none where a key field's column is no column the key references. A foreign key check of a changed
+ * unit's row, which a delete and an insert at one key in one transaction refuse where it waited on the old row, is held
+ * where the write holds that unit at its written row's fields (heldCheck); else the call borrows the unit shared at the
+ * key the write's referencing fields bind at this place (memberBorrows), or, where they bind none, at the constants its
+ * selected target's guards pin the key at (pinnedSites), so no other call changes the row while the check reads it, and
+ * it is a fault only where neither holds a key.
  */
 const referencingPlace = (place: KeyPlace, r: Reference): KeyPlace | undefined => {
 	const fields = place.fields.map((f): UnitField | undefined => {
@@ -3483,6 +3486,32 @@ const referencingPlace = (place: KeyPlace, r: Reference): KeyPlace | undefined =
 	return whole.length === fields.length && isNonEmpty(whole)
 		? { lock: place.lock, fields: whole }
 		: undefined
+}
+
+/**
+ * The key a foreign key `r` into a selected target, as stated (its columns law columns, facts.ts GeneratedLawColumn),
+ * finds its referenced row at in its unit's place `place`, where its referenced columns' guards pin each of the unit's
+ * key fields at a constant (GeneratedLawColumn `pins`): the check finds only a row whose referenced columns hold the
+ * referencing row's values, none NULL, so a row every guard holds, at those constants. The call borrows the unit
+ * shared there where the written row's referencing fields bind no key (memberBorrows), as drawn-types' tests do,
+ * contained in the numbers its Catalog unit holds at the selection's series `'test'` (metis's catalog). None where a
+ * key field is pinned by none.
+ */
+const pinnedSites = (
+	at: BorrowInstallation,
+	place: KeyPlace,
+	r: Reference
+): ReadonlyArray<KeySite> => {
+	const pins = (at.relations.get(r.relation)?.generated ?? []).flatMap((g) =>
+		r.columns.includes(g.column) ? g.pins : []
+	)
+	const fields = place.fields.flatMap((f): ReadonlyArray<KeyField> => {
+		const pin = pins.find((p) => p.field === f.field)
+		return pin === undefined ? [] : [{ field: f.key, source: pin.constant }]
+	})
+	return isNonEmpty(fields) && fields.length === place.fields.length
+		? [{ kind: "bound", keys: [fields] }]
+		: []
 }
 
 /**

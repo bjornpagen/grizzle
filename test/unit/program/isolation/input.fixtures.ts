@@ -217,6 +217,7 @@ export const run = (c: Case, note: (feature: Feature) => void) =>
 		}
 		const input = isolationInput({
 			model,
+			names: artifacts.names,
 			roles: Arr.map(c.roles, (role, r) => ({
 				login: "app",
 				role: `role${r}`,

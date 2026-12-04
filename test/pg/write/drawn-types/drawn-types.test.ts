@@ -353,6 +353,12 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 				original: '\tcarrier === "int2" || carrier === "int4" ? Number(value) : value',
 				replacement: "\tvalue",
 				why: "pred's 0 and 1 are bigints whatever the drawn type: a family over a domain over smallint or integer reads its last member at a literal its type refuses, so the schema installs no template and no case runs."
+			},
+			{
+				file: "packages/engine/src/program/isolation/input.ts",
+				original: "\t\t\tconst pins = o.value.guard.flatMap((g) => pinOf(names, fieldOf, g))\n",
+				replacement: "\t\t\tconst pins: ReadonlyArray<PinnedField> = []\n",
+				why: "A law column's guard pins none of its row's fields, as before: each kind's insert of a test checks its number against the held numbers, selected at series 'test', at no key of Catalog the call binds, so the served writes are refused (BorrowRefused, a foreign key check at referencing fields the call binds to none of its values), the schema installs no template and no case runs."
 			}
 		]
 	})

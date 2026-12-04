@@ -118,7 +118,7 @@ export const aStoredDerivedRelationStatesEveryKeyItsDefinitionProves = property.
 			Effect.sync(() => {
 				const label = `${c.stage}, Form ${c.contained ? "contained in Assignment" : "contained nowhere"}`
 				const artifacts = succeeded(testArtifacts(schemaOf(c), testCompile), label)
-				const facts = relationFacts(artifacts.laws, () => []).get("S")
+				const facts = relationFacts(artifacts.laws, artifacts.names, () => []).get("S")
 				assert.ok(facts !== undefined, `${label}: S's facts are stated`)
 				assertThat(minimal(facts.keys), setOf(expected(c)), `${label}: S's minimal keys`)
 			}),

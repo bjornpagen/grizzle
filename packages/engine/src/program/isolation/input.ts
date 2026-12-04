@@ -6,6 +6,7 @@ import type {
 	InsertsFact,
 	IsolationInput,
 	MemberFacts,
+	PinnedField,
 	Reference,
 	RelationFacts,
 	RoleFacts,
@@ -13,10 +14,15 @@ import type {
 } from "#compiler/analysis/isolation/facts.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { TablePrivilege } from "#compiler/core/privilege.ts"
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import { columnKey, type NativeColumn } from "#compiler/ir/law.ts"
+import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
+import { equalityOperands } from "#compiler/logical/props.ts"
+import { lowerLiteral } from "#compiler/lower/conservative/expr/index.ts"
 import type { OwnedRelation } from "#compiler/schema/own.ts"
+import { printExpr } from "#compiler/sql/print.ts"
 
 /**
  * One role of one login as the isolation facts read it: the login's and the role's names, what its grant plan is read
@@ -44,7 +50,7 @@ export type SourceMembers<Compiled> =
 	| { readonly kind: "none" }
 
 /**
- * What an installation's isolation facts are built from: its law model, over every relation, every
+ * What an installation's isolation facts are built from: its law model, over every relation, and its names, every
  * role of every login over its base, and the function that gives each part of the facts, each its owner's:
  *
  * - `triggerLawsOver` (laws/model/model.ts): the laws a relation's rule-over-query triggers still discharge, each with
@@ -59,6 +65,8 @@ export type SourceMembers<Compiled> =
  */
 export interface IsolationSources<Checked, Names, Compiled> {
 	readonly model: LawModel
+	/** The installation's names, which each law column's guard's constants are lowered over (generatedColumns). */
+	readonly names: PhysicalNames
 	readonly roles: ReadonlyArray<RoleSource<Checked, Names, Compiled>>
 	readonly triggerLawsOver: (model: LawModel, relation: string) => ReadonlyArray<TriggerLaw>
 	readonly grantedPrivileges: (
@@ -160,22 +168,51 @@ export const derivedUnitRelations = (model: LawModel): ReadonlyArray<string> => 
 /**
  * The law columns of each relation generated from one of its fields, by its declared name (RelationFacts
  * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
- * not.
+ * not, with each field its guard pins (pinOf).
  */
 const generatedColumns = (
-	model: LawModel
+	model: LawModel,
+	names: PhysicalNames
 ): ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>> =>
 	byRelation(
 		model.natives.flatMap(({ object: o }): ReadonlyArray<readonly [string, GeneratedLawColumn]> => {
 			if (o.kind !== "LawColumn" || o.value.kind !== "generated") {
 				return []
 			}
-			const term = o.value.term
-			return term.kind === "column" && o.relation.fields.some((f) => f.name === term.column.name)
-				? [[o.relation.name, { column: o.column, field: term.column.name }]]
-				: []
+			const fieldOf = (e: ScalarExpr): ReadonlyArray<string> =>
+				e.kind === "column" && o.relation.fields.some((f) => f.name === e.column.name)
+					? [e.column.name]
+					: []
+			const pins = o.value.guard.flatMap((g) => pinOf(names, fieldOf, g))
+			return fieldOf(o.value.term).map((field) => [
+				o.relation.name,
+				{ column: o.column, field, pins }
+			])
 		})
 	)
+
+/**
+ * The field a guard's conjunct `g` pins (facts.ts PinnedField): of `f = c` or `c = f`, a field `f` of the row
+ * (`fieldOf`) and a literal `c`, `f` at `c` lowered as a statement's literal is (lowerLiteral), the constant a read of
+ * `f` at `c` binds (program/isolation/extract.ts valueBinding); none of any other conjunct.
+ */
+const pinOf = (
+	names: PhysicalNames,
+	fieldOf: (e: ScalarExpr) => ReadonlyArray<string>,
+	g: ScalarExpr
+): ReadonlyArray<PinnedField> => {
+	const operands = equalityOperands(g)
+	const sides = operands === undefined ? [] : [operands, [operands[1], operands[0]] as const]
+	return sides.flatMap(([f, c]) => {
+		const e = c.kind === "literal" ? lowerLiteral(names, c.value, c.type) : undefined
+		return e?.kind === "literal"
+			? fieldOf(f).map((field) => ({
+					field,
+					constant: { kind: "constant", spelled: printExpr(e), value: e.value, type: e.type }
+				}))
+			: []
+	})
+}
 
 /**
  * The families each member relation is the member of, by its declared name (RelationFacts `families`): each family of
@@ -344,19 +381,21 @@ const derivedKeys = (model: LawModel): ReadonlyMap<string, ReadonlyArray<Readonl
  * <digest>`, whose table a write's upkeep keeps, a rule's witness reads by its name and a role reads through its whole
  * view (program/isolation/member-facts.ts extractNames), as a derived relation's: the laws its rule-over-query triggers
  * still discharge (`triggerLawsOver`), its declared keys and, of a derived relation, the keys its definition proves
- * (`derivedKeys`), its law columns generated from a field (`generatedColumns`), its primary key (`primaryKeys`), its
- * counted groups, the families it is the member of (`familyGroups`), its references, what an insertion into it meets,
- * and the stored relations a write of it keeps (`upkeptOf`). The relation half of isolationInput, which the borrow
- * rules' installation reads too (program/isolation/borrows.ts borrowInstallationOf).
+ * (`derivedKeys`), its law columns generated from a field, each guard's constants lowered over the installation's
+ * `names` (`generatedColumns`), its primary key (`primaryKeys`), its counted groups, the families it is the member of
+ * (`familyGroups`), its references, what an insertion into it meets, and the stored relations a write of it keeps
+ * (`upkeptOf`). The relation half of isolationInput, which the borrow rules' installation reads too
+ * (program/isolation/borrows.ts borrowInstallationOf).
  */
 export const relationFacts = (
 	model: LawModel,
+	names: PhysicalNames,
 	triggerLawsOver: (model: LawModel, relation: string) => ReadonlyArray<TriggerLaw>
 ): ReadonlyMap<string, RelationFacts> => {
 	const keys = nativeKeys(model)
 	const proven = derivedKeys(model)
 	const exclusions = nativeExclusions(model)
-	const generated = generatedColumns(model)
+	const generated = generatedColumns(model, names)
 	const families = familyGroups(model)
 	const counted = countedGroups(model)
 	const references = nativeReferences(model)
@@ -401,7 +440,7 @@ export const isolationInput = <Checked, Names, Compiled>(
 	sources: IsolationSources<Checked, Names, Compiled>
 ): IsolationInput => {
 	const { model } = sources
-	const relations = relationFacts(model, sources.triggerLawsOver)
+	const relations = relationFacts(model, sources.names, sources.triggerLawsOver)
 	const roles = sources.roles.map((role): RoleFacts => ({
 		login: role.login,
 		role: role.role,
