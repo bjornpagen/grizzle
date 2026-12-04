@@ -12,7 +12,7 @@ import {
 	weighted
 } from "@bjornpagen/testing/gen"
 import { bigint, double } from "@bjornpagen/testing/values"
-import { Array as Arr, Record as Rec, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
 import type { CompileError, PreconditionKind } from "#compiler/core/errors.ts"
 import { integerRanges } from "#compiler/ir/carriers.ts"
@@ -1006,8 +1006,10 @@ const isSpecial = (x: LiteralDesc): boolean =>
 	(x instanceof Numeric && !x.isFinite()) || (typeof x === "object" && "float" in x)
 
 /**
- * Whether a refusal is the operands' values': a nonzero precondition over a zero operand, a nonnegative one over a
- * negative operand, a finite one over NaN or an infinity. The others rest on magnitudes compilation bounds (a
+ * Whether a refusal is the operands' values': a nonzero precondition, which the registry states of a divisor alone
+ * (registry.ts `divisor`), every entry's last operand, over a zero divisor or one read through a typmod's rounding cast, whose type keeps
+ * every fact of its operand's but nonzero, since rounding may reach zero (typing.ts keptFacts); a nonnegative one over
+ * a negative operand, a finite one over NaN or an infinity. The others rest on magnitudes compilation bounds (a
  * narrowing's range, a power's, a bucket's, a digit bound, a scale), whose refusals are the residues it decides from
  * intervals.
  */
@@ -1017,7 +1019,9 @@ export const justified = (
 ): boolean => {
 	switch (precondition) {
 		case "nonzero":
-			return Arr.some(read, (o) => isZero(o.value))
+			return Arr.last(read).pipe(
+				Option.exists((divisor) => isZero(divisor.value) || divisor.spelling.kind === "padded")
+			)
 		case "nonnegative":
 			return Arr.some(read, (o) => isNegative(o.value))
 		case "finite":
