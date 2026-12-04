@@ -7,6 +7,7 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
+	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -40,7 +41,8 @@ import type {
 	Expr,
 	FromItem,
 	Select,
-	SetArm
+	SetArm,
+	UpdateRegion
 } from "#compiler/sql/ast.ts"
 import {
 	and,
@@ -49,16 +51,13 @@ import {
 	binary,
 	call,
 	col,
-	core,
 	countStar,
 	cte,
 	cteRef,
 	cteRefAs,
-	firstNonNull,
 	gt,
 	lit,
 	not,
-	operandSelect,
 	or,
 	provedCore,
 	select,
@@ -72,7 +71,14 @@ import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
 import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
-import { tableAs, written } from "#compiler/write/family/keyset.ts"
+import {
+	type MergedCell,
+	type MergedSource,
+	mergedSources,
+	storedKey,
+	tableAs,
+	written
+} from "#compiler/write/family/keyset.ts"
 import {
 	type GroupState,
 	type PerGroup,
@@ -94,7 +100,7 @@ import {
 	type WriteContext,
 	factHeading
 } from "#compiler/write/insert/statement.ts"
-import { bound, installed, probeKey } from "#compiler/write/probe.ts"
+import { bound, type HeldKey, installed, joinedAtKey, probeKey } from "#compiler/write/probe.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
 
 /** An update's rows: each fact after the update and before, a put's update's result. */
@@ -147,20 +153,6 @@ export const fieldsEq = (
 export const rowNumber = (partition: ReadonlyArray<Expr>, order: ReadonlyArray<Expr>): Expr => ({
 	...call("row_number", []),
 	over: windowOf(partition, order.map(asc))
-})
-
-/**
- * The scalar subquery of one aggregate `value` over one group: grouped by `group`, columns its WHERE holds at the group's
- * key, so an empty group yields no row rather than one row of NULL, and the subquery reads NULL there either way.
- */
-export const groupAggregate = (
-	value: Expr,
-	from: ReadonlyArray<FromItem>,
-	where: Expr,
-	group: NonEmptyReadonlyArray<Expr>
-): Expr => ({
-	kind: "subquery",
-	query: operandSelect({ ...core([target(value)], from, where), groupBy: group })
 })
 
 /** `count(*) OVER (PARTITION BY ...)`. */
@@ -413,8 +405,8 @@ export const taggedRows = (
 
 /**
  * The groups of a family a statement draws from a slot on, one row each (`seamUpdate`): its group columns, in the
- * family's group order, the first slot it draws, none where it draws no member, and its count as the statement leaves
- * it.
+ * family's group order, the first slot it draws, its count where it draws no member, and its count as the statement
+ * leaves it.
  */
 interface SeamGroups {
 	readonly name: string
@@ -512,16 +504,128 @@ export const seamParts = (
 }
 
 /**
+ * One family's seams whose successor changes (`SeamPart`): the CTE of them `shaped` names, each at its primary key beside
+ * its successor as the statement leaves its group, under `key`, its successor column's (`seamRows`).
+ */
+export interface SeamRows {
+	readonly part: SeamPart
+	readonly key: ColumnKey
+	readonly shaped: Shaped
+}
+
+/**
+ * One family's seams whose successor changes, a CTE pushed onto `ctes` (`SeamRows`): the family's groups joined to the
+ * stored members at their group and their seam's slot, each seam once, as one UPDATE of the relation's seams reads them
+ * at its key (`seamUpdate`) and a merged write of it does (write/family/removals.ts mergedWrite). One join, each group
+ * reaching its seam at its group and slot, whatever the length of the group.
+ */
+export const seamRows = (
+	w: WriteContext,
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	relation: RelationInfo,
+	p: SeamPart
+): SeamRows => {
+	const name = relation.name
+	const key = columnKey({ kind: "law", column: p.f.next })
+	const shaped = shapedCte(supply, "seam row", [
+		...relation.primaryFields.map((f) => columnKeyOf(f.name)),
+		key
+	])
+	const m = supply.relation(internal("seam member"))
+	const g = supply.relation(internal("seam group"))
+	ctes.push(
+		cte(
+			shaped.name,
+			select(
+				provedCore(
+					"keyed",
+					[
+						...relation.primaryFields.map((f) =>
+							targetAs(col(m, w.names.column(name, f.name)), columnAt(shaped, columnKeyOf(f.name)))
+						),
+						targetAs(p.successor(m, g), columnAt(shaped, key))
+					],
+					[cteRefAs(p.s.groups.name, g), tableAs(w, name, m)],
+					and([
+						...p.isSeam(m, g),
+						not(typedEq(p.f.count.type, col(m, p.next), p.successor(m, g), w.names))
+					])
+				)
+			)
+		)
+	)
+	return { part: p, key, shaped }
+}
+
+/** The source of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at the stored rows at that key
+ * (keyset.ts MergedSource), drawing the columns `draws` holds. */
+export const keyedSource = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	shaped: Shaped,
+	draws: ReadonlyMap<ColumnKey, string>
+): MergedSource => {
+	const r = supply.relation(internal("merged source"))
+	const s = supply.relation(internal("merged source row"))
+	return {
+		arm: {
+			held: { cte: shaped.name, alias: r },
+			hops: [
+				{
+					kind: "key",
+					relation,
+					alias: s,
+					at: (f) => col(r, columnAt(shaped, columnKeyOf(f.name)))
+				}
+			],
+			where: undefined,
+			key: storedKey(w, { kind: "key", relation }, s)
+		},
+		row: s,
+		draws
+	}
+}
+
+/** The source of a seam's rows (`SeamRows`) at their stored rows, drawing the family's successor. */
+export const seamSource = (
+	w: WriteContext,
+	supply: NameSupply,
+	relation: RelationInfo,
+	rows: SeamRows
+): MergedSource =>
+	keyedSource(
+		w,
+		supply,
+		relation,
+		rows.shaped,
+		new Map([[rows.key, columnAt(rows.shaped, rows.key)]])
+	)
+
+/**
+ * The rows one UPDATE of a member relation's seams reads at their key (`seamUpdate`), each successor column it sets
+ * under the column that holds its value, and the rows it changes (sql/ast.ts UpdateRegion).
+ */
+interface SeamsHeld {
+	readonly name: string
+	readonly keys: NonEmptyReadonlyArray<HeldKey>
+	readonly sets: NonEmptyReadonlyArray<{ readonly column: string; readonly value: string }>
+	readonly region: UpdateRegion
+}
+
+/**
  * The seams of one member relation's families in `seams`, each group's the stored member just before the slot the
  * statement draws from, its first drawn slot, or its count where it draws none, which the statement keeps: its
  * successor ‹s› becomes its successor as the statement leaves the group, the slot after its own below the group's count
  * and its own slot at the last, as the scan draws every member's (write/family/scan.ts). A group whose seam is slot 0
  * has none. One UPDATE of the relation, of no column but the successors, so it writes no fact and returns no row: the
- * seam members whose successor changes, each found at its group and slot by its family's key, at their primary keys,
- * one row each where a member is the seam of several of its families (PostgreSQL applies one change of a row a
- * statement's CTEs update twice, so one UPDATE sets each family's successor of the row, its own where the row is no
- * seam of that family). An append writes its owner, its appended members and these members, whatever the length of the
- * group.
+ * seam members whose successor changes (`seamRows`), at their primary keys, one family's read at their key, several's
+ * each once at its key by one GROUP BY (keyset.ts mergedSources), each family's successor of the row its own where the
+ * row is no seam of that family (PostgreSQL applies one change of a row a statement's CTEs update twice, so one UPDATE
+ * sets each family's successor of the row). Each seam is read once, joined to its stored row at its key, so an append
+ * writes its owner, its appended members and these members, whatever the length of the group, and the statement's
+ * work follows its seams and groups however many it writes.
  */
 export const seamUpdate = (
 	w: WriteContext,
@@ -531,37 +635,59 @@ export const seamUpdate = (
 ): void => {
 	const member = seams[0].family.member
 	const name = member.name
-	const parts = seamParts(w, seams)
-	const key = member.primaryFields
-	const keyColumns = mapNonEmpty(key, () => supply.column(internal("seam member key")))
-	const arms = mapNonEmpty(parts, (p) => {
-		const m = supply.relation(internal("seam member"))
-		const g = supply.relation(internal("seam group"))
-		return core(
-			mapNonEmpty(key, (k, i) =>
-				targetAs(col(m, w.names.column(name, k.name)), defined(keyColumns[i], "a seam key column"))
-			),
-			[cteRefAs(p.s.groups.name, g), tableAs(w, name, m)],
-			and([
-				...p.isSeam(m, g),
-				not(typedEq(p.f.count.type, col(m, p.next), p.successor(m, g), w.names))
-			])
-		)
-	})
-	const [firstArm, secondArm, ...restArms] = arms
-	const seamed = supply.relation(internal("seam members"))
-	ctes.push(
-		cte(
-			seamed,
-			operandSelect(
-				secondArm === undefined
-					? firstArm
-					: { kind: "setOp", op: "UNION", arms: [firstArm, secondArm, ...restArms] }
-			)
-		)
-	)
+	const rows = mapNonEmpty(seamParts(w, seams), (p) => seamRows(w, supply, ctes, member, p))
+	const [only, ...more] = rows
+	/** One family's seams, its slots' seam side; or several's, each once at its key (keyset.ts mergedSources), each
+	 * family's successor its own where the row is no seam of it, rows no region proves apart. */
+	const held: SeamsHeld = isNonEmpty(more)
+		? ((): SeamsHeld => {
+				const sources = mapNonEmpty(rows, (r) => ({
+					rows: r,
+					source: seamSource(w, supply, member, r)
+				}))
+				const cells = mapNonEmpty(sources, (s): MergedCell => ({
+					key: s.rows.key,
+					stored: s.rows.part.next,
+					type: s.rows.part.f.count.type,
+					by: [s.source],
+					value: supply.column(internal("merged source value")),
+					column: supply.column(internal("merged value"))
+				}))
+				const keyset = mergedSources(
+					w,
+					supply,
+					ctes,
+					member,
+					mapNonEmpty(sources, (s) => s.source),
+					cells,
+					undefined
+				)
+				return {
+					name: keyset.name,
+					keys: mapNonEmpty(member.primaryFields, (f, i) => ({
+						field: f,
+						column: defined(keyset.columns[i], "a merged sources key")
+					})),
+					sets: mapNonEmpty(cells, (c) => ({ column: c.stored, value: c.column })),
+					region: { kind: "rows", of: `the seams of ${name}'s families` }
+				}
+			})()
+		: {
+				name: only.shaped.name,
+				keys: mapNonEmpty(member.primaryFields, (f) => ({
+					field: f,
+					column: columnAt(only.shaped, columnKeyOf(f.name))
+				})),
+				sets: [{ column: only.part.next, value: columnAt(only.shaped, only.key) }],
+				region: {
+					kind: "slots",
+					family: familyKey(only.part.f.id),
+					groups: only.part.s.groups.name,
+					side: "seam"
+				}
+			}
 	const t = supply.relation(internal("seamed member"))
-	const k = supply.relation(internal("seamed key"))
+	const h = supply.relation(internal("seamed row"))
 	ctes.push(
 		cte(supply.relation(internal("family seam")), {
 			kind: "update",
@@ -571,46 +697,11 @@ export const seamUpdate = (
 			set: assignments(
 				w.generation(name),
 				t,
-				mapNonEmpty(parts, (p): Assignment => {
-					const g = supply.relation(internal("seam group"))
-					return {
-						column: p.next,
-						value: firstNonNull([
-							{
-								kind: "subquery",
-								query: operandSelect(
-									core(
-										[target(p.successor(t, g))],
-										[cteRefAs(p.s.groups.name, g)],
-										and(p.isSeam(t, g))
-									)
-								)
-							},
-							col(t, p.next)
-						])
-					}
-				})
+				mapNonEmpty(held.sets, (s): Assignment => ({ column: s.column, value: col(h, s.value) }))
 			),
-			region:
-				secondArm === undefined
-					? {
-							kind: "slots",
-							family: familyKey(seams[0].family.id),
-							groups: seams[0].groups.name,
-							side: "seam"
-						}
-					: { kind: "rows", of: `the seams of ${name}'s families` },
-			from: [cteRefAs(seamed, k)],
-			where: and(
-				mapNonEmpty(key, (f, i) =>
-					typedEq(
-						f.type,
-						col(t, w.names.column(name, f.name)),
-						col(k, defined(keyColumns[i], "a seam key column")),
-						w.names
-					)
-				)
-			),
+			region: held.region,
+			from: [cteRefAs(held.name, h)],
+			where: and(joinedAtKey(w, supply, name, t, { name: held.name, at: h }, held.keys)),
 			returning: []
 		})
 	)

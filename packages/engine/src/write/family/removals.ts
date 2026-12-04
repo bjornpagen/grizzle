@@ -18,7 +18,8 @@
  *
  * - counted: the kept count is the stored count less the group's removals; each slot a removal frees below it takes
  *   the highest kept member at or above it, the freed slots ascending and those members by slot descending, and every
- *   other kept member keeps its slot; `s` is the least freed slot or slot of a changed member;
+ *   other kept member keeps its slot; `s` is the least freed slot or slot of a changed member, the kept count where the
+ *   group has neither, its removals its last slots, and draws no member;
  * - ordered: the kept members from `s`, the least removed or changed slot, take the slots from `s` on in their order,
  *   re-placed, deleted and inserted again, since the family's predecessor axis is immediate.
  *
@@ -66,7 +67,7 @@ import {
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
-import type { Assignment, Cte, Expr, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
+import type { Assignment, Cte, Expr, FromSource, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
@@ -74,20 +75,24 @@ import {
 	cast,
 	col,
 	conjunction,
+	core,
 	countStar,
 	cte,
 	cteRef,
 	cteRefAs,
-	distinctCore,
+	derived,
 	eq,
 	exists,
 	firstNonNull,
 	ge,
+	grouped,
 	join,
 	lit,
 	lt,
 	not,
 	notExists,
+	operandSelect,
+	operandUnionAll,
 	or,
 	provedCore,
 	select,
@@ -98,7 +103,7 @@ import {
 	unionAll
 } from "#compiler/sql/build.ts"
 import { assignments } from "#compiler/sql/generation.ts"
-import { internal, NameSupply } from "#compiler/sql/naming.ts"
+import { internal, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import {
 	type CopyInto,
 	type CopyNode,
@@ -114,6 +119,7 @@ import {
 	memberCopies
 } from "#compiler/write/family/copies.ts"
 import {
+	firstByTag,
 	type Hop,
 	type KeyArm,
 	heldAmong,
@@ -156,8 +162,8 @@ import {
 	drawnScan,
 	deletedResult,
 	type FamilyWriteSql,
-	groupAggregate,
 	insertedResult,
+	keyedSource,
 	ownerReadsOf,
 	type FamilyReturning,
 	rowNumber,
@@ -168,6 +174,8 @@ import {
 	recountUpdate,
 	type Seam,
 	seamParts,
+	seamRows,
+	seamSource,
 	seamUpdate,
 	taggedRows,
 	updatedResult,
@@ -1327,7 +1335,11 @@ const redraw = (
 		return []
 	}
 	ctes.push(cte(touched.name, select(unionAll("disjoint", [firstTouched, ...restTouched]))))
-	/** The touched groups: each one's stored count, kept count and least changed slot. */
+	/**
+	 * The touched groups, each one row with its stored count, kept count and least changed slot: one GROUP BY over the
+	 * touched rows, each joined to its group's owner at the owner's key, its counts and slots aggregates of the group's
+	 * touched rows, so the statement reads each touched row once however many groups it touches.
+	 */
 	const groups = {
 		name: supply.relation(internal("touched group")),
 		group: mapNonEmpty(family.group, () => supply.column(internal("touched group column"))),
@@ -1339,49 +1351,27 @@ const redraw = (
 	}
 	const t0 = supply.relation(internal("touched row"))
 	const o0 = supply.relation(internal("touched owner"))
-	const tGroup = touched.group.map((c) => col(t0, c))
-	/** The touched rows of the row's group, read as `t1`. */
-	const inGroup = (t1: string): Expr => sameGroupExprs(w.names, family, tGroup, t1, touched.group)
-	const storedCount = col(o0, w.names.column(owner.name, family.count.name))
-	/** The group's kept count, its stored count less its removals, built apart wherever it is read. */
-	const keptCount = (): Expr => {
-		const t1 = supply.relation(internal("touched removed"))
-		return binary("-", storedCount, {
-			kind: "subquery",
-			query: simpleSelect(
-				[target(countStar())],
-				[cteRefAs(touched.name, t1)],
-				and([inGroup(t1), col(t1, touched.removed)])
-			)
-		})
-	}
-	/** The group's least touched slot among the rows `where` reads as `t1`. */
-	const leastOf = (where: (t1: string) => Expr): Expr => {
-		const t1 = supply.relation(internal("touched in group"))
-		return groupAggregate(
-			call("min", [col(t1, touched.slot)]),
-			[cteRefAs(touched.name, t1)],
-			and([inGroup(t1), where(t1)]),
-			mapNonEmpty(touched.group, (c) => col(t1, c))
-		)
-	}
+	const tGroup = mapNonEmpty(touched.group, (c) => col(t0, c))
+	const storedCount = cast(col(o0, w.names.column(owner.name, family.count.name)), bigint)
+	/** The group's kept count: its stored count less its removals, counted over its touched rows. */
+	const kept = binary("-", storedCount, { ...countStar(), filter: col(t0, touched.removed) })
+	/** The group's least touched slot, removed or changed. */
+	const leastTouched = call("min", [col(t0, touched.slot)])
 	const counted = !isSequence(family)
-	/** Where each touched group is drawn again from: slot 0 where the family has a settled copy (ir/fill.ts GroupStart
-	 * `whole`), which the edit changes on every member, else its least changed slot. */
+	/**
+	 * Where each touched group is drawn again from: slot 0 where the family has a settled copy (ir/fill.ts GroupStart
+	 * `whole`), which the edit changes on every member; else its least touched slot, a counted family's no further than
+	 * its kept count. Below the kept count, a counted family's least touched slot is its least removed slot there or its
+	 * least changed slot, whichever is less; at or past it, every removed slot is at or past it, so its removals are its
+	 * last slots and every member it keeps stands below it unchanged, and the group draws no member, its first slot its
+	 * kept count, its seam's (written.ts seamParts).
+	 */
 	const first: Expr =
 		start.kind === "whole"
 			? lit.int(0, bigint)
 			: counted
-				? {
-						kind: "least",
-						args: [
-							leastOf((t1) =>
-								and([col(t1, touched.removed), lt(col(t1, touched.slot), keptCount())])
-							),
-							leastOf((t1) => not(col(t1, touched.removed)))
-						]
-					}
-				: leastOf(() => lit.bool(true))
+				? { kind: "least", args: [leastTouched, kept] }
+				: leastTouched
 	const deferredHere = deferralOf(w, supply, member, family, deferred, tGroup)
 	const recounted: Expr =
 		!owner.mutable || isTree(family)
@@ -1393,42 +1383,47 @@ const redraw = (
 		cte(
 			groups.name,
 			select(
-				distinctCore(
-					[
-						...mapNonEmpty(groups.group, (c, i) => targetAs(defined(tGroup[i], "a group key"), c)),
-						targetAs(cast(storedCount, bigint), groups.stored),
-						targetAs(cast(keptCount(), bigint), groups.kept),
-						targetAs(cast(first, bigint), groups.first),
-						targetAs(recounted, groups.recounted)
-					],
-					[
-						join(
-							cteRefAs(touched.name, t0),
-							tableAs(w, owner.name, o0),
-							and([
-								...mapNonEmpty(family.group, (g, i) =>
-									typedEq(
-										g.owner.type,
-										col(o0, w.names.column(owner.name, g.owner.name)),
-										defined(tGroup[i], "a group key"),
-										w.names
+				grouped(
+					core(
+						[
+							...mapNonEmpty(groups.group, (c, i) =>
+								targetAs(defined(tGroup[i], "a group key"), c)
+							),
+							targetAs(storedCount, groups.stored),
+							targetAs(kept, groups.kept),
+							targetAs(cast(first, bigint), groups.first),
+							targetAs(recounted, groups.recounted)
+						],
+						[
+							join(
+								cteRefAs(touched.name, t0),
+								tableAs(w, owner.name, o0),
+								and([
+									...mapNonEmpty(family.group, (g, i) =>
+										typedEq(
+											g.owner.type,
+											col(o0, w.names.column(owner.name, g.owner.name)),
+											defined(tGroup[i], "a group key"),
+											w.names
+										)
+									),
+									...keyedAmong(
+										w,
+										supply,
+										owner.name,
+										o0,
+										touched.name,
+										mapNonEmpty(family.group, (g, i) => ({
+											field: g.owner,
+											column: defined(touched.group[i], "a touched group column")
+										}))
 									)
-								),
-								...keyedAmong(
-									w,
-									supply,
-									owner.name,
-									o0,
-									touched.name,
-									mapNonEmpty(family.group, (g, i) => ({
-										field: g.owner,
-										column: defined(touched.group[i], "a touched group column")
-									}))
-								)
-							])
-						)
-					],
-					undefined
+								])
+							)
+						],
+						undefined
+					),
+					[...tGroup, storedCount]
 				)
 			)
 		)
@@ -1534,21 +1529,28 @@ const redraw = (
 			stored
 		])
 	}
-	/** That the stored member read as `m` is no row the edit removes: a conjunct of each CTE of them, none where it
-	 * removes none. */
-	const notRemoved = (m: string): ReadonlyArray<Expr> =>
+	/**
+	 * That the stored member read as `m`, in the group read as `g`, is no row the edit removes: no removed row at its
+	 * group and key, a conjunct of each CTE of them, none where it removes none. A removed row holds every column as
+	 * stored, so its group is its member's; read at the group as well, the anti join's left side holds the group with the
+	 * member, and PostgreSQL reads the removed rows once against every group's members, never again for each group.
+	 */
+	const notRemoved = (m: string, g: string): ReadonlyArray<Expr> =>
 		read.removed.map((removed) => {
 			const x = supply.relation(internal("not removed"))
 			return notExists(
 				simpleSelect(
 					[target(one)],
 					[cteRefAs(removed.name, x)],
-					fieldsEq(
-						w,
-						member.relation.primaryFields,
-						(f) => col(x, columnAt(removed, columnKeyOf(f.name))),
-						(f) => col(m, w.names.column(name, f.name))
-					)
+					and([
+						sameGroupExprs(w.names, family, groupOf(x, removed), g, groups.group),
+						fieldsEq(
+							w,
+							member.relation.primaryFields,
+							(f) => col(x, columnAt(removed, columnKeyOf(f.name))),
+							(f) => col(m, w.names.column(name, f.name))
+						)
+					])
 				)
 			)
 		})
@@ -1613,7 +1615,7 @@ const redraw = (
 					and([
 						ge(col(m1, index), col(g1, groups.first)),
 						lt(col(m1, index), col(g1, groups.kept)),
-						...notRemoved(m1)
+						...notRemoved(m1, g1)
 					])
 				)
 				arms.push(inPlace)
@@ -1659,7 +1661,7 @@ const redraw = (
 									)
 								],
 								[join(cteRefAs(groups.name, g2), tableAs(w, name, m2), memberInGroup(m2, g2))],
-								and([ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2)])
+								and([ge(col(m2, index), col(g2, groups.kept)), ...notRemoved(m2, g2)])
 							)
 						)
 					)
@@ -1783,7 +1785,7 @@ const redraw = (
 							)
 						),
 						[join(cteRefAs(groups.name, g1), tableAs(w, name, m1), memberInGroup(m1, g1))],
-						and([ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1)])
+						and([ge(col(m1, index), col(g1, groups.first)), ...notRemoved(m1, g1)])
 					)
 				)
 			}
@@ -1796,6 +1798,13 @@ const redraw = (
 	})
 	return [{ family, member, groups, scan }]
 }
+
+/**
+ * The barrier of a statement's deletions, `barrier`, as one write after them reads it: under an alias of its own, as
+ * every read of a statement is, however many of its writes read the barrier.
+ */
+const afterDeletions = (supply: NameSupply, barrier: string): FromSource =>
+	cteRefAs(barrier, supply.relation(internal("after deletions")))
 
 /**
  * Which of a member relation's written rows the statement re-places, deleting them and inserting them again, rather
@@ -1910,92 +1919,111 @@ const barrierOf = (
 }
 
 /**
- * A member relation's written rows (`writesOf`): every redrawn member and every put-updated one, each key once, a CTE
- * pushed onto `ctes`; each one's final value of a column; and whether the statement re-places it.
+ * A member relation's written rows (`writtenOf`): every redrawn member and every put-updated one, each key once, at each
+ * column's final value, a CTE; and, where the statement re-places some of them (`Replacing`), the CTE's column of
+ * whether it re-places the row.
  */
 interface WrittenRows {
 	readonly written: Shaped
-	readonly finalOf: (a: string, key: ColumnKey) => Expr
-	readonly replacedAt: (a: string, scan: Shaped) => Expr
+	readonly replaced: string | undefined
 }
 
-/** The rows a member's edit writes, its own redraws `own` and its put-updated rows (`WrittenRows`). */
+/**
+ * The rows a member's edit writes, its own redraws `own` and its put-updated rows (`WrittenRows`): one GROUP BY of every
+ * source's rows at their key, each tagged by its source, the redraws' scans first, so the statement reads each row once
+ * however many sources hold it, never a source again for each row another holds. A column's final value is the one the
+ * scan of the family that draws it holds, where that scan redrew the row, else the first source's that holds it
+ * (keyset.ts firstByTag), a drawn value never NULL; a row is re-placed where the statement re-places every written row,
+ * or where the sequence's scan holds it.
+ */
 const writtenOf = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	read: Read,
-	own: ReadonlyArray<Redrawn>
+	own: ReadonlyArray<Redrawn>,
+	replacing: Replacing
 ): WrittenRows => {
 	const member = read.member
-	const relation = member.relation
-	const keys = layoutKeys(member.layout)
-	/** Whether the row `x` of `xs` and the row `y` of `ys` hold one key, each key field at its type. */
-	const sameKey = (x: string, xs: Shaped, y: string, ys: Shaped): Expr =>
-		fieldsEq(
-			w,
-			relation.primaryFields,
-			(f) => col(x, columnAt(xs, columnKeyOf(f.name))),
-			(f) => col(y, columnAt(ys, columnKeyOf(f.name)))
-		)
-	/** The rows written: every redrawn member and every put-updated one, each key once. */
-	const written_ = shapedCte(supply, "written member", keys)
-	const sources: ReadonlyArray<Shaped> = [...own.map((x) => x.scan), ...read.updated]
-	const keyed = sources.map((src, i) => {
-		const a = supply.relation(internal("written source"))
-		const earlier = sources.slice(0, i).map((e) => {
-			const b = supply.relation(internal("written earlier"))
-			return notExists(simpleSelect([target(one)], [cteRefAs(e.name, b)], sameKey(b, e, a, src)))
-		})
-		return provedCore(
-			"keyed",
-			keys.map((k) => targetAs(col(a, columnAt(src, k)), columnAt(written_, k))),
-			[cteRefAs(src.name, a)],
-			isNonEmpty(earlier) ? and(earlier) : undefined
-		)
-	})
-	const [firstKeyed, ...restKeyed] = keyed
-	if (firstKeyed === undefined) {
+	const columns = layoutColumns(member.layout)
+	const sources = [...own.map((x) => x.scan), ...read.updated]
+	if (!isNonEmpty(sources)) {
 		defect("a member's writes read its updates")
 	}
-	ctes.push(cte(written_.name, select(unionAll("disjoint", [firstKeyed, ...restKeyed]))))
-	/** A written row's final value of a column: the scan of the family that draws it where it redrew the row, else the
-	 * row's own as the edit leaves it, read as COALESCE since a drawn value is never NULL. */
-	const finalOf = (a: string, key: ColumnKey): Expr => {
-		const drawer = own.find((x) => {
-			const family = defined(
+	const written_ = shapedCte(
+		supply,
+		"written member",
+		columns.map((c) => c.key)
+	)
+	const replaced =
+		replacing.kind === "none" ? undefined : supply.column(internal("written re-placed"))
+	const d = supply.relation(internal("written source rows"))
+	const tag = supply.column(internal("written tag"))
+	const values = mapNonEmpty(columns, () => supply.column(internal("written source value")))
+	const arms = mapNonEmpty(sources, (src, i) => {
+		const a = supply.relation(internal("written source"))
+		return core(
+			[
+				...columns.map((c) => target(col(a, columnAt(src, c.key)))),
+				target(lit.int(i, types.integer))
+			],
+			[cteRefAs(src.name, a)],
+			undefined
+		)
+	})
+	/** The source whose value of a column a written row takes: the scan of the family that draws it, else none. */
+	const drawerOf = (key: ColumnKey): number =>
+		own.findIndex((x) =>
+			defined(
 				member.families.find((f) => f.family === x.family),
 				"a redrawn family"
-			)
-			return family.drawn.some((c) => columnKey(c.column) === key)
-		})
-		const ownValue = col(a, columnAt(written_, key))
-		if (drawer === undefined) {
-			return ownValue
-		}
-		/** The drawer's scan row of the written row, read as `s`. */
-		const at = (s: string): Expr => sameKey(s, drawer.scan, a, written_)
-		const s = supply.relation(internal("final drawn"))
-		return firstNonNull([
-			{
-				kind: "subquery",
-				query: simpleSelect(
-					[target(col(s, columnAt(drawer.scan, key)))],
-					[cteRefAs(drawer.scan.name, s)],
-					at(s)
-				)
-			},
-			ownValue
-		])
-	}
-	/** Whether the written row `a` is one the statement re-places, where its relation re-places only some. */
-	const replacedAt = (a: string, scan: Shaped): Expr => {
-		const s = supply.relation(internal("re-placed"))
-		return exists(
-			simpleSelect([target(one)], [cteRefAs(scan.name, s)], sameKey(s, scan, a, written_))
+			).drawn.some((c) => columnKey(c.column) === key)
 		)
+	/** The sources in the order a written row takes its value of a column from them, its drawer's first. */
+	const orderOf = (key: ColumnKey): NonEmptyReadonlyArray<number> => {
+		const drawer = drawerOf(key)
+		const all = mapNonEmpty(sources, (_, i) => i)
+		return drawer < 0 ? all : [drawer, ...all.filter((i) => i !== drawer)]
 	}
-	return { written: written_, finalOf, replacedAt }
+	const valueAt = (i: number): Expr => col(d, defined(values[i], "a written source value"))
+	const keyCount = member.layout.key.length
+	ctes.push(
+		cte(
+			written_.name,
+			select(
+				grouped(
+					core(
+						[
+							...columns.map((c, i) =>
+								targetAs(
+									i < keyCount
+										? valueAt(i)
+										: firstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type),
+									columnAt(written_, c.key)
+								)
+							),
+							...(replaced === undefined
+								? []
+								: [
+										targetAs(
+											replacing.kind === "sequence"
+												? call("bool_or", [
+														eq(col(d, tag), lit.int(sources.indexOf(replacing.scan), types.integer))
+													])
+												: lit.bool(true),
+											replaced
+										)
+									])
+						],
+						[derived(namedQuery(operandSelect(operandUnionAll(arms)), [...values, tag]), d, false)],
+						undefined
+					),
+					member.layout.key.map((_, i) => valueAt(i))
+				)
+			)
+		)
+	)
+	return { written: written_, replaced }
 }
 
 /**
@@ -2017,9 +2045,14 @@ const writesOf = (
 	const own = redrawn.filter((x) => x.member === member)
 	const replacing = replacingOf(read, redrawn)
 	const columns = layoutColumns(member.layout)
-	const { written: written_, finalOf, replacedAt } = writtenOf(w, supply, ctes, read, own)
+	const rows = writtenOf(w, supply, ctes, read, own, replacing)
+	const written_ = rows.written
+	/** A written row's final value of a column. */
+	const finalOf = (a: string, key: ColumnKey): Expr => col(a, columnAt(written_, key))
+	/** Whether the statement re-places the written row `a`, where it re-places some. */
+	const replacedAt = (a: string): Expr =>
+		col(a, defined(rows.replaced, "a written row's re-placing"))
 	const out: Array<FamilyReturning> = []
-	const b = supply.relation(internal("after deletions"))
 	if (replacing.kind !== "none") {
 		const a = supply.relation(internal("re-inserted row"))
 		const returned = keyFirst(relation).map((field) => ({
@@ -2051,10 +2084,10 @@ const writesOf = (
 								{
 									kind: "joins",
 									first: cteRefAs(written_.name, a),
-									steps: [{ kind: "cross", source: cteRefAs(barrier, b) }]
+									steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
 								}
 							],
-							replacing.kind === "sequence" ? replacedAt(a, replacing.scan) : undefined
+							replacing.kind === "sequence" ? replacedAt(a) : undefined
 						)
 					)
 				},
@@ -2105,7 +2138,7 @@ const writesOf = (
 					{
 						kind: "joins",
 						first: cteRefAs(written_.name, a),
-						steps: [{ kind: "cross", source: cteRefAs(barrier, b) }]
+						steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
 					}
 				],
 				where: and([
@@ -2118,7 +2151,7 @@ const writesOf = (
 						)
 					),
 					...keyedAmong(w, supply, name, t, written_.name, shapedHeld(relation, written_)),
-					...(replacing.kind === "sequence" ? [not(replacedAt(a, replacing.scan))] : []),
+					...(replacing.kind === "sequence" ? [not(replacedAt(a))] : []),
 					or(changed)
 				]),
 				returning: [...returning.returning, ...(copied?.returning ?? [])],
@@ -2620,61 +2653,6 @@ export const mergingOf = (
 }
 
 /**
- * A member's written rows as its relation's merged write reads them (`mergedWrite`): every row its edit writes
- * (`writtenOf`), each column at its final value, and, where the statement re-places some of its written rows, whether
- * it re-places the row.
- */
-interface OwnRows {
-	readonly shaped: Shaped
-	readonly replaced: string | undefined
-}
-
-/** A member's written rows (`OwnRows`), a CTE pushed onto `ctes`. */
-const ownRows = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	read: Read,
-	own: ReadonlyArray<Redrawn>,
-	replacing: Replacing
-): OwnRows => {
-	const layout = read.member.layout
-	const rows = writtenOf(w, supply, ctes, read, own)
-	const shaped = shapedCte(supply, "merged own", layoutKeys(layout))
-	const replaced =
-		replacing.kind === "none" ? undefined : supply.column(internal("merged re-placed"))
-	const a = supply.relation(internal("merged written"))
-	ctes.push(
-		cte(
-			shaped.name,
-			select(
-				provedCore(
-					"keyed",
-					[
-						...layoutColumns(layout).map((c) =>
-							targetAs(written(w, rows.finalOf(a, c.key), c.type), columnAt(shaped, c.key))
-						),
-						...(replaced === undefined
-							? []
-							: [
-									targetAs(
-										replacing.kind === "sequence"
-											? rows.replacedAt(a, replacing.scan)
-											: lit.bool(true),
-										replaced
-									)
-								])
-					],
-					[cteRefAs(rows.written.name, a)],
-					undefined
-				)
-			)
-		)
-	)
-	return { shaped, replaced }
-}
-
-/**
  * The arm of the stored members a redraw draws again (`WholeRedraw`), at their keys: each member of a group its scan
  * draws at the slot the scan drew it at, its own, by its family's group, as every other reach of a family's members is,
  * none an appended row's. A scan's rows are its union of stored and appended members, whose keys bind none of the
@@ -2701,35 +2679,6 @@ const redrawArm = (
 		],
 		where: eq(col(m, installed(w, relation.name, family.shape.index)), col(h, r.scan.slot)),
 		key: storedKey(w, { kind: "key", relation }, m)
-	}
-}
-
-/** The source of the rows of `shaped`, a CTE keyed by `relation`'s primary key, at the stored rows at that key. */
-const keyedSource = (
-	w: WriteContext,
-	supply: NameSupply,
-	relation: RelationInfo,
-	shaped: Shaped,
-	draws: ReadonlyMap<ColumnKey, string>
-): MergedSource => {
-	const r = supply.relation(internal("merged source"))
-	const s = supply.relation(internal("merged source row"))
-	return {
-		arm: {
-			held: { cte: shaped.name, alias: r },
-			hops: [
-				{
-					kind: "key",
-					relation,
-					alias: s,
-					at: (f) => col(r, columnAt(shaped, columnKeyOf(f.name)))
-				}
-			],
-			where: undefined,
-			key: storedKey(w, { kind: "key", relation }, s)
-		},
-		row: s,
-		draws
 	}
 }
 
@@ -2789,44 +2738,14 @@ const mergedWrite = (
 	const settable = read === undefined ? [] : ownSettable(read.member)
 	const own =
 		read !== undefined && (isNonEmpty(settable) || replacing.kind !== "none")
-			? ownRows(w, supply, ctes, read, x.own, replacing)
+			? writtenOf(w, supply, ctes, read, x.own, replacing)
 			: undefined
 	const reinserted =
 		read !== undefined && replacing.kind !== "none" ? read.member.layout : undefined
 	const pkKeys = mapNonEmpty(relation.primaryFields, (f) => columnKeyOf(f.name))
 	/** Each family's seams whose successor changes, a CTE each at the member's key and successor. */
 	const seams = isNonEmpty(x.seams)
-		? seamParts(w, x.seams).map((p) => {
-				const key = columnKey({ kind: "law", column: p.f.next })
-				const shaped = shapedCte(supply, "merged seam", [...pkKeys, key])
-				const m = supply.relation(internal("merged seam member"))
-				const g = supply.relation(internal("merged seam group"))
-				ctes.push(
-					cte(
-						shaped.name,
-						select(
-							provedCore(
-								"keyed",
-								[
-									...relation.primaryFields.map((f) =>
-										targetAs(
-											col(m, w.names.column(name, f.name)),
-											columnAt(shaped, columnKeyOf(f.name))
-										)
-									),
-									targetAs(p.successor(m, g), columnAt(shaped, key))
-								],
-								[cteRefAs(p.s.groups.name, g), tableAs(w, name, m)],
-								and([
-									...p.isSeam(m, g),
-									not(typedEq(p.f.count.type, col(m, p.next), p.successor(m, g), w.names))
-								])
-							)
-						)
-					)
-				)
-				return { part: p, key, shaped }
-			})
+		? seamParts(w, x.seams).map((p) => seamRows(w, supply, ctes, relation, p))
 		: []
 	const lasts: ReadonlyArray<Last> = [
 		...(isNonEmpty(x.recounted) ? recountLasts(w, supply, ctes, name, x.recounted) : []),
@@ -2836,10 +2755,8 @@ const mergedWrite = (
 		defect(`a merged write of ${name} that recounts a family twice`)
 	}
 	const ownSources =
-		own === undefined ? [] : [keyedSource(w, supply, relation, own.shaped, own.shaped.columns)]
-	const seamSources = seams.map((s) =>
-		keyedSource(w, supply, relation, s.shaped, new Map([[s.key, columnAt(s.shaped, s.key)]]))
-	)
+		own === undefined ? [] : [keyedSource(w, supply, relation, own.written, own.written.columns)]
+	const seamSources = seams.map((s) => seamSource(w, supply, relation, s))
 	const lastSources = lasts.map((l) =>
 		reachedSource(
 			recountArm(w, supply, relation, l),
@@ -3073,7 +2990,6 @@ const mergedWrite = (
 		)
 	)
 	const returnings: Array<FamilyReturning> = []
-	const b = supply.relation(internal("after deletions"))
 	if (reinserted !== undefined) {
 		const flag = defined(replacedFlag, `the re-placed rows of ${name}`)
 		const columns = layoutColumns(reinserted)
@@ -3107,7 +3023,7 @@ const mergedWrite = (
 								{
 									kind: "joins",
 									first: cteRefAs(rows.name, a),
-									steps: [{ kind: "cross", source: cteRefAs(barrier, b) }]
+									steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
 								}
 							],
 							col(a, flag.alias)
@@ -3184,7 +3100,7 @@ const mergedWrite = (
 				{
 					kind: "joins",
 					first: cteRefAs(rows.name, a2),
-					steps: [{ kind: "cross", source: cteRefAs(barrier, b) }]
+					steps: [{ kind: "cross", source: afterDeletions(supply, barrier) }]
 				}
 			],
 			where: and([

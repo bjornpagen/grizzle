@@ -664,13 +664,48 @@ export interface MergedCell {
 }
 
 /** Whether a merged write re-places a row: the column of the source of the member's written rows (write/family/removals.ts
- * OwnRows) that says it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
+ * WrittenRows) that says it, and the columns the sources' rows and their CTE hold it under (`mergedSources`). */
 export interface MergedReplaced {
 	readonly source: MergedSource
 	readonly held: string
 	readonly value: string
 	readonly column: string
 }
+
+/**
+ * The first of a group's values `value`, of `type`, its rows ordered by where their `tag` stands in `tags`, every other
+ * tag after them: one array_agg over the group's rows, a cell of a merged write's sources (`mergedSources`) and a column
+ * of a member's written rows (write/family/removals.ts writtenOf), each grouped row read once.
+ */
+export const firstByTag = (
+	w: WriteContext,
+	value: Expr,
+	tag: Expr,
+	tags: NonEmptyReadonlyArray<number>,
+	type: ScalarType
+): Expr =>
+	written(
+		w,
+		{
+			kind: "subscript",
+			array: {
+				...call("array_agg", [value]),
+				orderBy: [
+					asc({
+						kind: "case",
+						operand: undefined,
+						whens: mapNonEmpty(tags, (t, j) => ({
+							when: eq(tag, lit.int(t, types.integer)),
+							result: lit.int(j, types.integer)
+						})),
+						else: lit.int(tags.length, types.integer)
+					})
+				]
+			},
+			index: lit.int(1, types.integer)
+		},
+		type
+	)
 
 /**
  * The sources of a relation's merged write (`MergedSource`) at the stored rows they reach, a CTE pushed onto `ctes`:
@@ -700,12 +735,12 @@ export const mergedSources = (
 		supply.column(internal("merged source key"))
 	)
 	const tag = supply.column(internal("tag"))
-	const tagOf = (s: MergedSource): Expr => {
+	const tagOf = (s: MergedSource): number => {
 		const i = sources.indexOf(s)
 		if (i < 0) {
 			defect("a merged write's cell drawn by none of its sources")
 		}
-		return lit.int(i, types.integer)
+		return i
 	}
 	const arm = (s: MergedSource, i: number) =>
 		core(
@@ -732,30 +767,6 @@ export const mergedSources = (
 			s.arm.where
 		)
 	const keyExprs = mapNonEmpty(key, (c) => col(d, c))
-	/** A cell's value of the row: its sources' values ordered by their order in the cell, the stored one last, the first. */
-	const first = (c: MergedCell): Expr =>
-		written(
-			w,
-			{
-				kind: "subscript",
-				array: {
-					...call("array_agg", [col(d, c.value)]),
-					orderBy: [
-						asc({
-							kind: "case",
-							operand: undefined,
-							whens: mapNonEmpty(c.by, (s, j) => ({
-								when: eq(col(d, tag), tagOf(s)),
-								result: lit.int(j, types.integer)
-							})),
-							else: lit.int(c.by.length, types.integer)
-						})
-					]
-				},
-				index: lit.int(1, types.integer)
-			},
-			c.type
-		)
 	ctes.push(
 		cte(
 			name,
@@ -765,7 +776,11 @@ export const mergedSources = (
 						core(
 							[
 								...keyExprs.map((e) => target(e)),
-								...cells.map((c) => target(first(c))),
+								...cells.map((c) =>
+									target(
+										firstByTag(w, col(d, c.value), col(d, tag), mapNonEmpty(c.by, tagOf), c.type)
+									)
+								),
 								...(replaced === undefined
 									? []
 									: [target(call("bool_or", [col(d, replaced.value)]))])
