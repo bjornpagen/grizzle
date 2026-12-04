@@ -511,23 +511,34 @@ const claimedPrecheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> => {
  * statement to read the entry's filter's fact, through the policy it deletes under, and its insert read the input from
  * a carrier filled before the DELETE, joined with no row the call holds: the gate refused the insert (`unowned`),
  * wherever its precheck stood, since a precheck decides no row a statement makes. A form of one write keeps its
- * prechecks before it. A slot whose facts carry its family's counts and ends beside what they state (insert/input.ts
- * RelationInput `family`), which the insert writes and no check reads, is checked as before.
+ * prechecks before it, as does a form whose writes re-read no membership (`rereadsMembership`).
  */
+/**
+ * Whether a put of several writes is admitted (`putOps`): exactly where its writes re-read a membership, every check of
+ * it (`checksOf`) a membership, its claims' owner or its query entry's filter, that the row policy its writes run under
+ * reads again. A slot whose facts carry its family's counts and ends beside what they state (insert/input.ts
+ * RelationInput `family`) is not admitted: the carrier an admission fills holds the facts its slot states, not the
+ * counts and ends its insert writes, so its writes read the slot itself and its prechecks stand among them (FOUND
+ * PUT-FAMILY-CARRIER).
+ */
+const rereadsMembership = (put: Extract<ChosenAction, { readonly op: "put" }>): boolean => {
+	const reads = put.info.reads
+	return (
+		isNonEmpty(checksOf(put)) &&
+		(reads.kind === "described" || !isNonEmpty(reads.slot.input.family))
+	)
+}
+
 const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArray<DraftStep> => {
 	const { choice } = put
 	const relation = put.info.relation
-	const checks = checksOf(put)
-	const reads = put.info.reads
 	/** The statements of a form of several writes, `writes`: its prechecks, its admission, then its writes, where it is
 	 * admitted; otherwise `checked`, its writes with its prechecks among them. */
 	const admitted = (
 		writes: NonEmptyReadonlyArray<WriteStepDraft>,
 		checked: ReadonlyArray<DraftStep>
 	): ReadonlyArray<DraftStep> =>
-		isNonEmpty(checks) && (reads.kind === "described" || !isNonEmpty(reads.slot.input.family))
-			? [...precheckOf(put), { op: "admit" }, ...writes]
-			: checked
+		rereadsMembership(put) ? [...precheckOf(put), { op: "admit" }, ...writes] : checked
 	switch (choice.target) {
 		case "deleteThenInsert": {
 			const differing = differingOf(relation)
