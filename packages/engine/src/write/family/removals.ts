@@ -44,12 +44,14 @@ import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
+	concatNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import type { StoredRelationName } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
 import { fieldReads } from "#compiler/ir/expr.ts"
@@ -67,14 +69,22 @@ import {
 } from "#compiler/ir/law.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { WriteParams } from "#compiler/lower/conservative/context.ts"
-import type { Assignment, Cte, Expr, FromSource, SetArm, UpdateRegion } from "#compiler/sql/ast.ts"
+import type {
+	Assignment,
+	Cte,
+	Expr,
+	FromItem,
+	FromSource,
+	Select,
+	SetArm,
+	UpdateRegion
+} from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
 	call,
 	cast,
 	col,
-	conjunction,
 	core,
 	countStar,
 	cte,
@@ -82,8 +92,6 @@ import {
 	cteRefAs,
 	derived,
 	eq,
-	exists,
-	firstNonNull,
 	ge,
 	grouped,
 	join,
@@ -119,7 +127,9 @@ import {
 	memberCopies
 } from "#compiler/write/family/copies.ts"
 import {
+	atKeyset,
 	firstByTag,
+	firstOfTags,
 	type Hop,
 	type KeyArm,
 	heldAmong,
@@ -171,6 +181,7 @@ import {
 	type SlotReader,
 	slotReader,
 	recountFields,
+	recountedColumns,
 	recountUpdate,
 	type Seam,
 	seamParts,
@@ -263,10 +274,6 @@ interface Read {
 	readonly updated: ReadonlyArray<Shaped>
 }
 
-/** COALESCE(value, …, otherwise), or `otherwise` itself where there is no value before it. */
-const firstNonNullOr = (values: ReadonlyArray<Expr>, otherwise: Expr): Expr =>
-	isNonEmpty(values) ? firstNonNull(appendNonEmpty(values, otherwise)) : otherwise
-
 /** A family's redrawn groups: the touched groups with their counts and least changed slots, and its scan. */
 interface Redrawn {
 	readonly family: Family
@@ -314,6 +321,113 @@ const shapedArm = (supply: NameSupply, relation: RelationInfo, shaped: Shaped): 
 }
 
 /**
+ * Rows that overlay others (`overlaid`): the other's columns they set, the rows they are read from and which of them
+ * overlay, and each row's value of each of the other's columns by name: its own of each it sets, and of every other
+ * one of the column's type, which the overlaid row's precedes.
+ */
+interface Overlay {
+	readonly sets: ReadonlySet<string>
+	readonly from: FromItem
+	readonly where: Expr | undefined
+	readonly row: ReadonlyMap<string, Expr>
+}
+
+/**
+ * The rows `base.query` selects, its `columns` each of its type and one row at each value of its `key` columns, every
+ * row the first of `overlays` holds at its key taking that overlay's value of each column it sets, its own of every
+ * other: `base.query` itself where nothing overlays it; else one GROUP BY of the key over the base's rows, a CTE pushed
+ * onto `ctes`, and every overlay's, each key the base holds, each key column the value it groups by, which binds what
+ * the base's rows' binds, each other column the first of its rows' values by where
+ * their tag stands, the overlays that set it in their order and the base after them (keyset.ts firstOfTags). PostgreSQL
+ * holds no statistics of a CTE and may pair every row of one with every row of another in a join of two (keyset.ts
+ * tagged); the GROUP BY reads each row once, by one sort or hash, whatever it estimates.
+ */
+const overlaid = (
+	supply: NameSupply,
+	ctes: Array<Cte>,
+	base: {
+		readonly query: Select
+		readonly columns: NonEmptyReadonlyArray<{ readonly name: string; readonly type: TypeRef }>
+		readonly key: NonEmptyReadonlyArray<string>
+	},
+	overlays: ReadonlyArray<Overlay>
+): Select => {
+	if (!isNonEmpty(overlays)) {
+		return base.query
+	}
+	const name = supply.relation(internal("overlaid rows"))
+	ctes.push(cte(name, base.query))
+	const u = supply.relation(internal("overlay rows"))
+	const values = new Map(
+		base.columns.map((c) => [c.name, supply.column(internal("overlay value"))] as const)
+	)
+	const valueOf = (column: string): Expr =>
+		col(u, defined(values.get(column), "an overlaid column"))
+	const tag = supply.column(internal("tag"))
+	const own = overlays.length
+	/** The arm of the rows of `from` that `where` holds of, each column's value in `row`, tagged `i`. */
+	const arm = (from: FromItem, where: Expr | undefined, row: (column: string) => Expr, i: number) =>
+		core(
+			[...base.columns.map((c) => target(row(c.name))), target(lit.int(i, types.integer))],
+			[from],
+			where
+		)
+	const b = supply.relation(internal("overlaid row"))
+	const key = mapNonEmpty(base.key, valueOf)
+	return select({
+		...grouped(
+			core(
+				base.columns.map((c) =>
+					targetAs(
+						base.key.includes(c.name)
+							? valueOf(c.name)
+							: cast(
+									firstOfTags(
+										valueOf(c.name),
+										col(u, tag),
+										appendNonEmpty(
+											overlays.flatMap((o, j) => (o.sets.has(c.name) ? [j] : [])),
+											own
+										)
+									),
+									c.type
+								),
+						c.name
+					)
+				),
+				[
+					derived(
+						namedQuery(
+							operandSelect(
+								operandUnionAll(
+									appendNonEmpty(
+										overlays.map((o, j) =>
+											arm(
+												o.from,
+												o.where,
+												(column) => defined(o.row.get(column), "an overlay's column"),
+												j
+											)
+										),
+										arm(cteRefAs(name, b), undefined, (column) => col(b, column), own)
+									)
+								)
+							),
+							[...values.values(), tag]
+						),
+						u,
+						false
+					)
+				],
+				undefined
+			),
+			[...key]
+		),
+		having: call("bool_or", [eq(col(u, tag), lit.int(own, types.integer))])
+	})
+}
+
+/**
  * Where a family statement draws its member relations' rows: its statement's context and CTEs, its slots' facts, and
  * the slots of the stratum that leave a group's recount to its additions (`Deferring`), with their facts.
  */
@@ -339,9 +453,9 @@ const waysOf = (member: EditedMember): ReadonlyArray<RefillWay> =>
 	member.families.flatMap((f) => f.refills)
 
 /**
- * Each member's read and its families' redraws, its refills' rows cascaded from `rootFacts`, and the seams of its
- * families of mutable owners, each group's at its kept count: set by one UPDATE of the member's relation (`seamUpdate`),
- * or, where the statement is `merging` each relation's writes into one, by that write (`mergedWrite`).
+ * Each member's read and its families' redraws, its refills' rows drawn from `rootFacts` (`refilled`), and the seams of
+ * its families of mutable owners, each group's at its kept count: set by one UPDATE of the member's relation
+ * (`seamUpdate`), or, where the statement is `merging` each relation's writes into one, by that write (`mergedWrite`).
  */
 const drawnMembers = (
 	at: DrawIn,
@@ -353,18 +467,9 @@ const drawnMembers = (
 	const read = of.map((member): Read => {
 		const edit = readEdit(w, supply, ctes, member, at.slots)
 		const ways = waysOf(member)
-		if (!isNonEmpty(ways)) {
-			return edit
-		}
-		const reached = cascaded(w, supply, ctes, member, ways, rootFacts)
-		return {
-			...edit,
-			updated: [
-				member.puts === undefined && member.deletes === undefined
-					? reached
-					: merged(w, supply, ctes, member, edit, reached)
-			]
-		}
+		return isNonEmpty(ways)
+			? { ...edit, updated: [refilled(w, supply, ctes, edit, ways, rootFacts)] }
+			: edit
 	})
 	const seams = new Map<string, NonEmptyReadonlyArray<Seam>>()
 	return {
@@ -615,7 +720,7 @@ export const removalsSql = (
 /**
  * A put root's rows as the stratum leaves them: its facts, every caller field it states, and every field of `relation`
  * PostgreSQL generates as the put writes the row (scan.ts scannedValue), which an owner axis cascades into the members'
- * copies as it cascades a stated field. A refill reads a copy's new value from these rows (`cascaded`, a redraw's owner
+ * copies as it cascades a stated field. A refill reads a copy's new value from these rows (`refilled`, a redraw's owner
  * value), so a copy of a generated field takes the value the put's cascade will write, and the folds and checks over it
  * are drawn from that value, not the stored one. A generated field reads the put's caller fields and the row's every
  * other column as the put keeps it, each field grizzle draws or accumulates, the stored row's: a slot carries an
@@ -717,67 +822,57 @@ export interface RefillWay {
 }
 
 /**
- * A member relation's rows a refill reaches as the stratum's changes leave them (`RefillWay`): each row whose group a
- * row of the last hop's owner names, and so on back along the hops to a group a root's rows name, every column as
- * stored but each copy a hop's owner axis carries of a column the root's rows state, or of a copy the hop before it
- * changes, which takes that value, as the axes' cascades would. A put's refill writes them ahead of the put, so the
- * cascades find them changed, and each row check over a copy meets its redrawn values; an edit's, beside the edit's own
- * rows, whose redraw the root's rows are.
+ * Whether `key` is a field of the relation's primary key: a row a write reads at that key holds the stored row's value
+ * there, its own, so the value is the stored row's column, which binds whatever the read of that row binds, never a
+ * source's equal one read past it.
  */
-const cascaded = (
+const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
+	relation.primaryFields.some((f) => columnKeyOf(f.name) === key)
+
+/**
+ * A member relation's rows its refills reach (`RefillWay`), and its puts update in place, as the stratum leaves them:
+ * every row a put updates in place or a way reaches but those its edit removes, each field a put states the put's, each
+ * copy a hop's owner axis carries of a column a way's root's rows state, or of a copy the hop before it changes, the
+ * root's value, as the axes' cascades would, and every other column the stored row's, each field of its key among them
+ * (`isKeyColumn`). A way changes copies alone and a put states fields alone, so neither overwrites the other's. Every
+ * source's rows are read at their stored rows by one GROUP BY (keyset.ts mergedSources), a way's row reaching a member
+ * from the root's row through each hop's group, by index, so each column is read once whatever a way's length. A put's
+ * refill writes them ahead of the put, so the cascades find them changed, and each row check over a copy meets its
+ * redrawn values; an edit's, beside the edit's own rows, whose redraw the root's rows are. The redraw then runs from
+ * the least changed slot over them.
+ */
+const refilled = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
-	member: EditedMember,
+	edit: Read,
 	ways: NonEmptyReadonlyArray<RefillWay>,
 	rootFacts: ReadonlyMap<string, Shaped>
 ): Shaped => {
-	const name = member.relation.name
-	const keys = layoutKeys(member.layout)
-	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
-	const out = shapedCte(supply, "cascaded member", keys)
-	const s = supply.relation(internal("cascaded stored"))
+	const member = edit.member
+	const relation = member.relation
+	const name = relation.name
+	const columns = layoutColumns(member.layout)
 	const factsOf = (way: RefillWay): Shaped =>
 		defined(rootFacts.get(way.root.relation), `the rows of ${way.root.relation} a refill reads`)
 	/** The hop at `level` of a way: the family whose owner axis carries the change into that level's rows. */
 	const hopAt = (way: RefillWay, level: number): Family =>
 		defined(way.hops[level], `hop ${level} of a refill's way`)
-	/** Whether the rows at `level` of a way, its hop's members, hold `key` changed: a copy the hop's owner axis carries of
-	 * a column the root's rows state, at the first level, or of a column the level before it changes. */
-	/** The columns the owner axis of the way's hop at `level` carries from each owner row into its members: its pairs. */
-	const carried = (
-		way: RefillWay,
-		level: number
-	): ReadonlyArray<{ readonly from: NativeColumn; readonly to: NativeColumn }> =>
-		hopAt(way, level).axes.owner
-	const changes = (way: RefillWay, level: number, key: ColumnKey): boolean =>
-		carried(way, level).some(
-			(pair) =>
-				columnKey(pair.from) === key &&
-				(level === 0
-					? factsOf(way).columns.has(columnKey(pair.to))
-					: changes(way, level - 1, columnKey(pair.to)))
-		)
-	/** Whether the row at alias `at`, of the members of the way's hop at `level`, names in its group the owner row at
-	 * alias `o`: a root's row read from its facts, at the first level, or a stored row of the hop's owner. */
-	const naming = (way: RefillWay, level: number, at: string, o: string): Expr => {
-		const hop = hopAt(way, level)
-		return and(
-			mapNonEmpty(hop.group, (g) =>
-				typedEq(
-					g.member.type,
-					col(at, w.names.column(hop.member.name, g.member.name)),
-					level === 0
-						? col(o, columnAt(factsOf(way), columnKeyOf(g.owner.name)))
-						: col(o, w.names.column(hop.owner.name, g.owner.name)),
-					w.names
-				)
-			)
-		)
-	}
-	/** The rows of the owner of the way's hop at `level`, under alias `o`: the root's facts, or the owner's table. */
-	const ownerRows = (way: RefillWay, level: number, o: string) =>
-		level === 0 ? cteRefAs(factsOf(way).name, o) : tableAs(w, hopAt(way, level).owner.name, o)
+	/** The columns of a way's root's rows that hold the value its hops carry into `key` of the rows at `level`, its hop's
+	 * members: the root's column a pair of the hop's owner axis copies into `key`, at the first level, else the ones that
+	 * hold the value carried into the owner's column it copies; none where the way changes no value of `key`. */
+	const carriedFrom = (way: RefillWay, level: number, key: ColumnKey): ReadonlyArray<string> =>
+		hopAt(way, level).axes.owner.flatMap((pair): ReadonlyArray<string> => {
+			if (columnKey(pair.from) !== key) {
+				return []
+			}
+			const to = columnKey(pair.to)
+			if (level > 0) {
+				return carriedFrom(way, level - 1, to)
+			}
+			const put = factsOf(way).columns.get(to)
+			return put === undefined ? [] : [put]
+		})
 	/**
 	 * The arm of the rows a way reaches: its root's rows, each hop's members joined from the rows before them by the group
 	 * naming them, by index, the last hop's members the relation's rows it reaches, at their primary key.
@@ -798,159 +893,93 @@ const cascaded = (
 						: col(atLevel(level - 1), w.names.column(family.owner.name, g.owner.name))
 			})),
 			where: undefined,
-			key: storedKey(w, { kind: "key", relation: member.relation }, atLevel(way.hops.length - 1))
+			key: storedKey(w, { kind: "key", relation }, atLevel(way.hops.length - 1))
 		}
 	}
-	/** The value at `key` of a row of `level`'s members at alias `at` as the way leaves it: the value its owner holds at
-	 * the column a hop's pair copies into `key`, where `key` changes, else none. */
-	const leftAt = (way: RefillWay, level: number, at: string, key: ColumnKey): ReadonlyArray<Expr> =>
-		carried(way, level).flatMap((pair): ReadonlyArray<Expr> => {
-			const to = columnKey(pair.to)
-			if (columnKey(pair.from) !== key) {
-				return []
-			}
-			const o = supply.relation(internal("cascading owner"))
-			if (level === 0) {
-				const put = factsOf(way).columns.get(to)
-				return put === undefined
-					? []
-					: [
-							{
-								kind: "subquery",
-								query: simpleSelect(
-									[target(col(o, put))],
-									[ownerRows(way, 0, o)],
-									naming(way, 0, at, o)
-								)
-							}
-						]
-			}
-			if (!changes(way, level - 1, to)) {
-				return []
-			}
-			const owner = hopAt(way, level).owner.name
-			const [first, ...rest] = leftAt(way, level - 1, o, to)
-			if (first === undefined) {
-				return []
-			}
-			return [
-				{
-					kind: "subquery",
-					query: simpleSelect(
-						[target(firstNonNull([first, ...rest, col(o, installed(w, owner, pair.to))]))],
-						[ownerRows(way, level, o)],
-						naming(way, level, at, o)
+	const stated = new Set(
+		member.puts === undefined ? [] : member.puts.input.stated.map((c) => columnKeyOf(c.name))
+	)
+	const sources = concatNonEmpty(
+		edit.updated.map((u) =>
+			keyedSource(
+				w,
+				supply,
+				relation,
+				u,
+				new Map(
+					columns.flatMap((c) => (stated.has(c.key) ? [[c.key, columnAt(u, c.key)] as const] : []))
+				)
+			)
+		),
+		mapNonEmpty(ways, (way) =>
+			reachedSource(
+				wayArm(way),
+				new Map(
+					columns.flatMap((c) =>
+						carriedFrom(way, way.hops.length - 1, c.key).map((held) => [c.key, held] as const)
 					)
-				}
-			]
-		})
-	/** A column's value: what a way leaves it at, else the stored one. */
-	const valueOf = (key: ColumnKey): Expr =>
-		firstNonNullOr(
-			ways.flatMap((way) => leftAt(way, way.hops.length - 1, s, key)),
-			col(s, installed(w, name, columnOf(key)))
-		)
-	ctes.push(
-		cte(
-			out.name,
-			select(
-				provedCore(
-					"keyed",
-					keys.map((k) => targetAs(valueOf(k), columnAt(out, k))),
-					[storedAtKeys(w, supply, ctes, member.relation, s, mapNonEmpty(ways, wayArm))],
-					undefined
 				)
 			)
 		)
 	)
-	return out
-}
-
-/**
- * Whether `key` is a field of the relation's primary key: a row a write reads at that key holds the stored row's value
- * there, its own, so the value is the stored row's column, which binds whatever the read of that row binds, never a
- * source's equal one read past it.
- */
-const isKeyColumn = (relation: RelationInfo, key: ColumnKey): boolean =>
-	relation.primaryFields.some((f) => columnKeyOf(f.name) === key)
-
-/**
- * A member relation's rows both its edit and a refill reach, as the stratum leaves them: every row its puts update in
- * place or a refill's way reaches, but those the edit removes, each field of its key the stored row's own
- * (`isKeyColumn`), each field a put states the put's and every other column the way's, which is the stored one but a
- * copy a way changes. A way changes copies alone and a put states fields alone, so neither overwrites the other's. The
- * redraw then runs from the least changed slot over both.
- */
-const merged = (
-	w: WriteContext,
-	supply: NameSupply,
-	ctes: Array<Cte>,
-	member: EditedMember,
-	edit: Read,
-	reached: Shaped
-): Shaped => {
-	const name = member.relation.name
-	const keys = layoutKeys(member.layout)
-	const columnOf = (key: ColumnKey): NativeColumn => layoutColumn(member.layout, key).column
-	const stated = new Set(
-		member.puts === undefined ? [] : member.puts.input.stated.map((c) => columnKeyOf(c.name))
+	/** Each column but the key's some source draws, by key. */
+	const cells = new Map(
+		columns.flatMap((c) => {
+			const [first, ...rest] = sources.filter((source) => source.draws.has(c.key))
+			return first === undefined || isKeyColumn(relation, c.key)
+				? []
+				: [
+						[
+							c.key,
+							{
+								key: c.key,
+								stored: installed(w, name, c.column),
+								type: c.type,
+								by: [first, ...rest],
+								value: supply.column(internal("refilled source value")),
+								column: supply.column(internal("refilled value"))
+							} satisfies MergedCell
+						] as const
+					]
+		})
 	)
-	const out = shapedCte(supply, "edited and refilled member", keys)
-	const s = supply.relation(internal("edited and refilled stored row"))
-	/** Whether a row of `shaped`, read as `r`, is the stored row read as `s`, by its primary key. */
-	const atKey = (shaped: Shaped, r: string): Expr =>
-		fieldsEq(
-			w,
-			member.relation.primaryFields,
-			(f) => col(r, columnAt(shaped, columnKeyOf(f.name))),
-			(f) => col(s, w.names.column(name, f.name))
-		)
-	const holds = (shaped: Shaped): Expr => {
-		const r = supply.relation(internal("edited and refilled source"))
-		return exists(simpleSelect([target(one)], [cteRefAs(shaped.name, r)], atKey(shaped, r)))
-	}
-	const valueIn = (shaped: Shaped, key: ColumnKey): Expr => {
-		const r = supply.relation(internal("edited and refilled source"))
-		return {
-			kind: "subquery",
-			query: simpleSelect(
-				[target(col(r, columnAt(shaped, key)))],
-				[cteRefAs(shaped.name, r)],
-				atKey(shaped, r)
-			)
-		}
-	}
-	const stored = (key: ColumnKey): Expr => col(s, installed(w, name, columnOf(key)))
+	const keyset = mergedSources(
+		w,
+		supply,
+		ctes,
+		relation,
+		sources,
+		edit.removed.map((r) => keyedSource(w, supply, relation, r, new Map())),
+		[...cells.values()],
+		undefined
+	)
+	const out = shapedCte(
+		supply,
+		"refilled member",
+		columns.map((c) => c.key)
+	)
+	const k = supply.relation(internal("refilled key"))
+	const s = supply.relation(internal("refilled stored row"))
 	ctes.push(
 		cte(
 			out.name,
 			select(
 				provedCore(
 					"keyed",
-					keys.map((k) =>
-						targetAs(
-							isKeyColumn(member.relation, k)
-								? stored(k)
-								: firstNonNullOr(
-										(stated.has(k) ? edit.updated : [reached]).map((u) => valueIn(u, k)),
-										stored(k)
-									),
-							columnAt(out, k)
+					columns.map((c) => {
+						const cell = cells.get(c.key)
+						return targetAs(
+							cell === undefined ? col(s, installed(w, name, c.column)) : col(k, cell.column),
+							columnAt(out, c.key)
 						)
-					),
+					}),
 					[
-						storedAtKeys(
-							w,
-							supply,
-							ctes,
-							member.relation,
-							s,
-							mapNonEmpty(appendNonEmpty(edit.updated, reached), (u) =>
-								shapedArm(supply, member.relation, u)
-							)
-						)
+						reachFrom(w, supply, {
+							held: { cte: keyset.name, alias: k },
+							hops: [atKeyset(k, keyset, s)]
+						})
 					],
-					conjunction(edit.removed.map((r) => not(holds(r))))
+					undefined
 				)
 			)
 		)
@@ -1124,44 +1153,45 @@ const readEdit = (
 	}
 }
 
+/** The facts of a slot that names groups whose recount the stratum leaves to its additions (`deferringFacts`). */
+interface DeferringFacts {
+	/** The facts, under an alias of their own. */
+	readonly from: FromSource
+	/** Which of them name such a group, or none where every one does. */
+	readonly where: Expr | undefined
+	/** The key of the group each names, a value of each of the family's group fields. */
+	readonly keys: NonEmptyReadonlyArray<Expr>
+}
+
 /**
- * Whether the stratum leaves the recount of the group `groupKeys` names, in `family` of `member`, to its additions: some
- * insert into the member relation no stored row repeats exactly, or some put at no key a row stores in the same groups,
- * names the group; or the stratum puts or deletes its owner. None where no slot of the stratum can.
+ * The facts naming the groups of `family` of `member` whose recount the stratum leaves to its additions, of each
+ * deferring slot: each insert into the member relation no stored row repeats exactly, and each put at no key a row
+ * stores in the same groups, naming its group; each put or delete of the owner, its own. Each slot's are read once,
+ * whatever the groups touched (redraw, the groups' overlay). None where no slot of the stratum can defer a group.
  */
-const deferralOf = (
+const deferringFacts = (
 	w: WriteContext,
 	supply: NameSupply,
 	member: EditedMember,
 	family: Family,
-	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>,
-	groupKeys: ReadonlyArray<Expr>
-): Expr | undefined => {
+	deferred: ReadonlyArray<Deferring & { readonly facts: Shaped }>
+): ReadonlyArray<DeferringFacts> => {
 	const memberName = member.relation.name
 	const groupFields = [
 		...new Map(
 			member.families.flatMap((f) => f.family.group.map((g) => [g.member.name, g.member] as const))
 		).values()
 	]
-	const names = (keys: ReadonlyArray<Expr>): Expr =>
-		and(
-			mapNonEmpty(family.group, (g, i) =>
-				typedEq(
-					g.member.type,
-					defined(keys[i], "a fact's group key"),
-					defined(groupKeys[i], "a group key"),
-					w.names
-				)
-			)
-		)
-	const ways = deferred.flatMap((d): ReadonlyArray<Expr> => {
+	return deferred.flatMap((d): ReadonlyArray<DeferringFacts> => {
 		const x = supply.relation(internal("deferring fact"))
 		if (d.as === "owners") {
 			if (d.relation !== family.owner.name) {
 				return []
 			}
-			const keys = family.group.map((g) => col(x, columnAt(d.facts, columnKeyOf(g.owner.name))))
-			return [exists(simpleSelect([target(one)], [cteRefAs(d.facts.name, x)], names(keys)))]
+			const keys = mapNonEmpty(family.group, (g) =>
+				col(x, columnAt(d.facts, columnKeyOf(g.owner.name)))
+			)
+			return [{ from: cteRefAs(d.facts.name, x), where: undefined, keys }]
 		}
 		if (d.relation !== memberName) {
 			return []
@@ -1199,12 +1229,11 @@ const deferralOf = (
 				])
 			)
 		)
-		const keys = family.group.map((g) => col(x, columnAt(d.facts, columnKeyOf(g.member.name))))
-		return [
-			exists(simpleSelect([target(one)], [cteRefAs(d.facts.name, x)], and([names(keys), stored])))
-		]
+		const keys = mapNonEmpty(family.group, (g) =>
+			col(x, columnAt(d.facts, columnKeyOf(g.member.name)))
+		)
+		return [{ from: cteRefAs(d.facts.name, x), where: stored, keys }]
 	})
-	return isNonEmpty(ways) ? or(ways) : undefined
 }
 
 /**
@@ -1335,10 +1364,17 @@ const redraw = (
 		return []
 	}
 	ctes.push(cte(touched.name, select(unionAll("disjoint", [firstTouched, ...restTouched]))))
+	/** Whether a settled copy draws the owner column `to` (ir/fill.ts GroupStart `whole`), at each group's kept count. */
+	const settled = (to: NativeColumn): boolean =>
+		start.kind === "whole" && start.settled.includes(columnKey(to))
+	const ownerReads = ownerReadsOf(drawnColumns)
+	const facts = rootFacts.get(owner.name)
 	/**
-	 * The touched groups, each one row with its stored count, kept count and least changed slot: one GROUP BY over the
-	 * touched rows, each joined to its group's owner at the owner's key, its counts and slots aggregates of the group's
-	 * touched rows, so the statement reads each touched row once however many groups it touches.
+	 * The touched groups, each one row with its stored count, kept count and least changed slot, and each owner column a
+	 * refill's root puts that an owner copy no settled copy draws reads (`puts`), as the stratum leaves it: one GROUP BY
+	 * over the touched rows, each joined to its group's owner at the owner's key, its counts and slots aggregates of the
+	 * group's touched rows, so the statement reads each touched row once however many groups it touches, and its put
+	 * columns the stored owner's but where the root's rows put the group's owner (`overlaid`).
 	 */
 	const groups = {
 		name: supply.relation(internal("touched group")),
@@ -1347,6 +1383,22 @@ const redraw = (
 		kept: supply.column(internal("kept count")),
 		first: supply.column(internal("first changed slot")),
 		recounted: supply.column(internal("recounted here")),
+		puts: new Map(
+			[...ownerReads].flatMap(([k, owned]) =>
+				facts !== undefined && facts.columns.has(k) && !settled(owned.to)
+					? [
+							[
+								k,
+								{
+									to: owned.to,
+									type: owned.type,
+									column: supply.column(internal("put owner column"))
+								}
+							] as const
+						]
+					: []
+			)
+		),
 		columns: new Map<ColumnKey, string>()
 	}
 	const t0 = supply.relation(internal("touched row"))
@@ -1372,122 +1424,183 @@ const redraw = (
 			: counted
 				? { kind: "least", args: [leastTouched, kept] }
 				: leastTouched
-	const deferredHere = deferralOf(w, supply, member, family, deferred, tGroup)
-	const recounted: Expr =
+	/** Whether the group is recounted here: its owner is mutable and the family no tree, unless a deferring fact names
+	 * the group (`deferringFacts`), whose overlay of the groups sets it false. */
+	const recounted = lit.bool(owner.mutable && !isTree(family))
+	/** Each put column of the groups (`groups.puts`) and its stored value, the touched owner's. */
+	const storedPuts = [...groups.puts.values()].map((p) => ({
+		column: p.column,
+		type: p.type,
+		stored: col(o0, installed(w, owner.name, p.to))
+	}))
+	/** The overlay of the put owners' rows (`groups.puts`): each its group's key and put columns, its counts and slots
+	 * and whether the group is recounted ones the group's own precede; none where the groups read no put column. */
+	const putOverlays = (): ReadonlyArray<Overlay> => {
+		if (facts === undefined || groups.puts.size === 0) {
+			return []
+		}
+		const x = supply.relation(internal("put owner row"))
+		return [
+			{
+				sets: new Set(storedPuts.map((p) => p.column)),
+				from: cteRefAs(facts.name, x),
+				where: undefined,
+				row: new Map([
+					...mapNonEmpty(
+						family.group,
+						(g, i) =>
+							[
+								defined(groups.group[i], "a group column"),
+								col(x, columnAt(facts, columnKeyOf(g.owner.name)))
+							] as const
+					),
+					[groups.stored, lit.int(0, bigint)],
+					[groups.kept, lit.int(0, bigint)],
+					[groups.first, lit.int(0, bigint)],
+					[groups.recounted, lit.bool(false)],
+					...[...groups.puts].map(([k, p]) => [p.column, col(x, columnAt(facts, k))] as const)
+				])
+			}
+		]
+	}
+	/**
+	 * The overlays of the deferring facts (`deferringFacts`), none where the group is never recounted here: each its
+	 * group's key, joined to the group's owner at it, and that the group is not recounted here; its counts and slots
+	 * ones the group's own precede, and its put columns the owner's stored ones.
+	 */
+	const deferralOverlays: ReadonlyArray<Overlay> =
 		!owner.mutable || isTree(family)
-			? lit.bool(false)
-			: deferredHere === undefined
-				? lit.bool(true)
-				: not(deferredHere)
+			? []
+			: deferringFacts(w, supply, member, family, deferred).map((d) => {
+					const o = supply.relation(internal("deferring owner"))
+					return {
+						sets: new Set([groups.recounted]),
+						from: join(
+							d.from,
+							tableAs(w, owner.name, o),
+							and(
+								mapNonEmpty(family.group, (g, i) =>
+									typedEq(
+										g.owner.type,
+										col(o, w.names.column(owner.name, g.owner.name)),
+										defined(d.keys[i], "a deferring fact's group key"),
+										w.names
+									)
+								)
+							)
+						),
+						where: d.where,
+						row: new Map([
+							...mapNonEmpty(
+								family.group,
+								(_, i) =>
+									[
+										defined(groups.group[i], "a group column"),
+										defined(d.keys[i], "a deferring fact's group key")
+									] as const
+							),
+							[groups.stored, lit.int(0, bigint)],
+							[groups.kept, lit.int(0, bigint)],
+							[groups.first, lit.int(0, bigint)],
+							[groups.recounted, lit.bool(false)],
+							...[...groups.puts.values()].map(
+								(p) => [p.column, col(o, installed(w, owner.name, p.to))] as const
+							)
+						])
+					}
+				})
 	ctes.push(
 		cte(
 			groups.name,
-			select(
-				grouped(
-					core(
-						[
-							...mapNonEmpty(groups.group, (c, i) =>
-								targetAs(defined(tGroup[i], "a group key"), c)
-							),
-							targetAs(storedCount, groups.stored),
-							targetAs(kept, groups.kept),
-							targetAs(cast(first, bigint), groups.first),
-							targetAs(recounted, groups.recounted)
-						],
-						[
-							join(
-								cteRefAs(touched.name, t0),
-								tableAs(w, owner.name, o0),
-								and([
-									...mapNonEmpty(family.group, (g, i) =>
-										typedEq(
-											g.owner.type,
-											col(o0, w.names.column(owner.name, g.owner.name)),
-											defined(tGroup[i], "a group key"),
-											w.names
-										)
+			overlaid(
+				supply,
+				ctes,
+				{
+					query: select(
+						grouped(
+							core(
+								[
+									...mapNonEmpty(groups.group, (c, i) =>
+										targetAs(defined(tGroup[i], "a group key"), c)
 									),
-									...keyedAmong(
-										w,
-										supply,
-										owner.name,
-										o0,
-										touched.name,
-										mapNonEmpty(family.group, (g, i) => ({
-											field: g.owner,
-											column: defined(touched.group[i], "a touched group column")
-										}))
+									targetAs(storedCount, groups.stored),
+									targetAs(kept, groups.kept),
+									targetAs(cast(first, bigint), groups.first),
+									targetAs(recounted, groups.recounted),
+									...storedPuts.map((p) => targetAs(p.stored, p.column))
+								],
+								[
+									join(
+										cteRefAs(touched.name, t0),
+										tableAs(w, owner.name, o0),
+										and([
+											...mapNonEmpty(family.group, (g, i) =>
+												typedEq(
+													g.owner.type,
+													col(o0, w.names.column(owner.name, g.owner.name)),
+													defined(tGroup[i], "a group key"),
+													w.names
+												)
+											),
+											...keyedAmong(
+												w,
+												supply,
+												owner.name,
+												o0,
+												touched.name,
+												mapNonEmpty(family.group, (g, i) => ({
+													field: g.owner,
+													column: defined(touched.group[i], "a touched group column")
+												}))
+											)
+										])
 									)
-								])
-							)
-						],
-						undefined
+								],
+								undefined
+							),
+							[...tGroup, storedCount, ...storedPuts.map((p) => p.stored)]
+						)
 					),
-					[...tGroup, storedCount]
-				)
+					columns: [
+						...mapNonEmpty(family.group, (g, i) => ({
+							name: defined(groups.group[i], "a group column"),
+							type: w.cx.typeRef(g.member.type)
+						})),
+						{ name: groups.stored, type: bigint },
+						{ name: groups.kept, type: bigint },
+						{ name: groups.first, type: bigint },
+						{ name: groups.recounted, type: types.boolean },
+						...storedPuts.map((p) => ({ name: p.column, type: w.cx.typeRef(p.type) }))
+					],
+					key: groups.group
+				},
+				[...putOverlays(), ...deferralOverlays]
 			)
 		)
 	)
-	const ownerReads = ownerReadsOf(drawnColumns)
-	/**
-	 * A member's value of each column as the edit leaves it: the updated row's where the stratum updates the member, else
-	 * stored, read as COALESCE since a column is never NULL (rule 0). A field of its primary key is the stored one itself
-	 * (`isKeyColumn`): the update writes the member it holds at that key.
-	 */
-	const memberColumn = (m: string, k: ColumnKey): Expr => {
-		const stored = col(m, installed(w, name, layoutColumn(member.layout, k).column))
-		if (isKeyColumn(member.relation, k)) {
-			return stored
-		}
-		return firstNonNullOr(
-			read.updated.map((updated): Expr => {
-				const u = supply.relation(internal("put overlay"))
-				return {
-					kind: "subquery",
-					query: simpleSelect(
-						[target(col(u, columnAt(updated, k)))],
-						[cteRefAs(updated.name, u)],
-						fieldsEq(
-							w,
-							member.relation.primaryFields,
-							(f) => col(u, columnAt(updated, columnKeyOf(f.name))),
-							(f) => col(m, w.names.column(name, f.name))
-						)
-					)
-				}
-			}),
-			stored
-		)
-	}
+	/** A member's stored column of `k`, read as `m`. */
+	const storedColumn = (m: string, k: ColumnKey): Expr =>
+		col(m, installed(w, name, layoutColumn(member.layout, k).column))
 	/**
 	 * An owner's column `to` as the stratum leaves it, read for the member row `m` of the group `g`, which copies it into
 	 * `from`: a settled copy's at the group's kept count, its generation over the owner's stored fields (ir/fill.ts
-	 * GroupStart `whole`); a refill's root's put field where the put names the owner; else the member's copy as the edit
-	 * leaves it, a way's carried value where a refill carries the owner's change from further up its owner axes, and the
-	 * stored copy, the owner's stored column, otherwise.
+	 * GroupStart `whole`); the group's put column where a refill's root puts it (`groups.puts`); else the member's stored
+	 * copy, which the rows' overlay of the updated members sets where the stratum updates the member, to a way's carried
+	 * value where a refill carries the owner's change from further up its owner axes.
 	 */
 	const ownerColumn = (m: string, g: string, to: NativeColumn, from: ColumnKey): Expr => {
-		const o = supply.relation(internal("redrawn owner"))
-		const atGroup = (alias: string, key: (field: string) => string): Expr =>
-			and(
-				mapNonEmpty(family.group, (gr, i) =>
-					typedEq(
-						gr.owner.type,
-						col(alias, key(gr.owner.name)),
-						col(g, defined(groups.group[i], "a group column")),
-						w.names
+		if (settled(to)) {
+			const atGroup = (alias: string, key: (field: string) => string): Expr =>
+				and(
+					mapNonEmpty(family.group, (gr, i) =>
+						typedEq(
+							gr.owner.type,
+							col(alias, key(gr.owner.name)),
+							col(g, defined(groups.group[i], "a group column")),
+							w.names
+						)
 					)
 				)
-			)
-		const stored: Expr = {
-			kind: "subquery",
-			query: simpleSelect(
-				[target(col(o, installed(w, owner.name, to)))],
-				[tableAs(w, owner.name, o)],
-				atGroup(o, (field) => w.names.column(owner.name, field))
-			)
-		}
-		if (start.kind === "whole" && start.settled.includes(columnKey(to))) {
 			/** The owner's fields as the stored row holds them, but its count, which the group's kept count is. */
 			const atRow: ScanRead = (key) => {
 				if (key === columnKeyOf(family.count.name)) {
@@ -1511,23 +1624,8 @@ const redraw = (
 			}
 			return scannedValue(w, owner, atRow, to)
 		}
-		const facts = rootFacts.get(owner.name)
-		const put = facts?.columns.get(columnKey(to))
-		if (facts === undefined || put === undefined) {
-			return memberColumn(m, from)
-		}
-		const p = supply.relation(internal("redrawn owner put"))
-		return firstNonNull([
-			{
-				kind: "subquery",
-				query: simpleSelect(
-					[target(col(p, put))],
-					[cteRefAs(facts.name, p)],
-					atGroup(p, (field) => columnAt(facts, columnKeyOf(field)))
-				)
-			},
-			stored
-		])
+		const put = groups.puts.get(columnKey(to))
+		return put === undefined ? storedColumn(m, from) : col(g, put.column)
 	}
 	/**
 	 * That the stored member read as `m`, in the group read as `g`, is no row the edit removes: no removed row at its
@@ -1578,7 +1676,7 @@ const redraw = (
 				targetAs(cast(slot, bigint), rows.slot),
 				targetAs(col(g, groups.first), rows.first),
 				targetAs(col(g, groups.kept), rows.count),
-				...keys.map((k) => targetAs(memberColumn(m, k), columnAt(rows, k))),
+				...keys.map((k) => targetAs(storedColumn(m, k), columnAt(rows, k))),
 				...[...ownerReads].map(([k, owned]) =>
 					targetAs(
 						ownerColumn(m, g, owned.to, columnKey(owned.from)),
@@ -1793,7 +1891,67 @@ const redraw = (
 			if (firstArm === undefined) {
 				defect("a redraw of no rows")
 			}
-			return select(unionAll("disjoint", [firstArm, ...restArms]))
+			/** Each owner column of the rows, by key, with the read it is, and whether the rows' overlay of each updated
+			 * member sets it (`overlaid`): each member the stratum updates takes its updated row's every column, its key the
+			 * rows' key, which binds its stored row's (`overlaid`), its copies of the owner's among them but those the
+			 * group reads (`ownerColumn`). */
+			const owned = [...ownerReads].map(([k, ownerRead]) => ({
+				...ownerRead,
+				column: defined(rows.owner.get(k), "an owner column"),
+				drawn: !groups.puts.has(k) && !settled(ownerRead.to)
+			}))
+			return overlaid(
+				supply,
+				ctes,
+				{
+					query: select(unionAll("disjoint", [firstArm, ...restArms])),
+					columns: [
+						...mapNonEmpty(family.group, (g, i) => ({
+							name: defined(rows.group[i], "a drawn row's group column"),
+							type: w.cx.typeRef(g.member.type)
+						})),
+						{ name: rows.slot, type: bigint },
+						{ name: rows.first, type: bigint },
+						{ name: rows.count, type: bigint },
+						...keys.map((k) => ({
+							name: columnAt(rows, k),
+							type: w.cx.typeRef(layoutColumn(member.layout, k).type)
+						})),
+						...owned.map((o) => ({ name: o.column, type: w.cx.typeRef(o.type) }))
+					],
+					key: mapNonEmpty(member.relation.primaryFields, (f) =>
+						columnAt(rows, columnKeyOf(f.name))
+					)
+				},
+				read.updated.map((u): Overlay => {
+					const x = supply.relation(internal("updated member row"))
+					return {
+						sets: new Set([
+							...keys.map((k) => columnAt(rows, k)),
+							...owned.flatMap((o) => (o.drawn ? [o.column] : []))
+						]),
+						from: cteRefAs(u.name, x),
+						where: undefined,
+						/** The updated member's row: its group, key and every column as the stratum leaves it, its copy of
+						 * each owner column; its slot, its group's first slot and count ones the drawn row's precede. */
+						row: new Map([
+							...mapNonEmpty(
+								family.group,
+								(g, i) =>
+									[
+										defined(rows.group[i], "a drawn row's group column"),
+										col(x, columnAt(u, columnKeyOf(g.member.name)))
+									] as const
+							),
+							[rows.slot, lit.int(0, bigint)],
+							[rows.first, lit.int(0, bigint)],
+							[rows.count, lit.int(0, bigint)],
+							...keys.map((k) => [columnAt(rows, k), col(x, columnAt(u, k))] as const),
+							...owned.map((o) => [o.column, col(x, columnAt(u, columnKey(o.from)))] as const)
+						])
+					}
+				})
+			)
 		}
 	})
 	return [{ family, member, groups, scan }]
@@ -2310,14 +2468,6 @@ const recountLasts = (
 	})
 }
 
-/** The columns of the row of the owner relation `owner` at alias `alias` a family's group names. */
-const ownerKeyAt = (
-	w: WriteContext,
-	owner: string,
-	family: Family,
-	alias: string
-): ReadonlyArray<Expr> => family.group.map((gr) => col(alias, w.names.column(owner, gr.owner.name)))
-
 /** The arm of a family's recounted groups (`Last`): each group's owner row joined by the key its group names, by index. */
 const recountArm = (w: WriteContext, supply: NameSupply, owner: RelationInfo, x: Last): KeyArm => {
 	const l = supply.relation(internal("recount source"))
@@ -2344,10 +2494,25 @@ const recountArm = (w: WriteContext, supply: NameSupply, owner: RelationInfo, x:
 	}
 }
 
+/** The source of a family's last members (`Last`) at their owner rows (keyset.ts MergedSource), drawing its count and
+ * each end its last axis carries. */
+const lastSource = (
+	w: WriteContext,
+	supply: NameSupply,
+	owner: RelationInfo,
+	l: Last
+): MergedSource =>
+	reachedSource(
+		recountArm(w, supply, owner, l),
+		new Map([[columnKeyOf(l.family.count.name), l.last.count], ...l.last.columns])
+	)
+
 /**
  * The recount of a mutable owner relation's touched groups no later statement recounts (see the header): each
  * family's count, the kept count, and each end, its last member's column at the kept count less one (`recountLasts`);
- * one UPDATE of the owner rows whose count or an end changes.
+ * one UPDATE of the owner rows whose count or an end changes, each row's every recounted column read once from one
+ * GROUP BY of every family's last members at their owner rows (keyset.ts mergedSources), as a merged write reads them
+ * (`mergedWrite`): a family's own where it recounts a group of the row, else the stored column.
  */
 const recountOf = (
 	w: WriteContext,
@@ -2360,29 +2525,28 @@ const recountOf = (
 	const name = owner.name
 	const lasts = recountLasts(w, supply, ctes, name, list)
 	const o = supply.relation(internal("recounted owner"))
-	/** The recount source's row of the owner row's group, read as `l`. */
-	const at = (family: Family, last: PerGroup, l: string) =>
-		sameGroupExprs(w.names, family, ownerKeyAt(w, name, family, o), l, last.group)
-	const keyset = keysetOf(
-		w,
-		supply,
-		ctes,
-		{ kind: "key", relation: owner },
-		mapNonEmpty(lasts, (x) => recountArm(w, supply, owner, x)),
-		undefined
+	const sources = mapNonEmpty(lasts, (l) => lastSource(w, supply, owner, l))
+	/** Each owner column a family's last members set, a cell of their source, by the last members' column of it. */
+	const cells = new Map(
+		lasts.flatMap((l, i) =>
+			recountedColumns(name, l).map(
+				({ field, column }) =>
+					[
+						column,
+						{
+							key: columnKeyOf(field.name),
+							stored: w.names.column(name, field.name),
+							type: field.type,
+							by: [defined(sources[i], "a recounted family's source")],
+							value: supply.column(internal("merged source value")),
+							column: supply.column(internal("merged value"))
+						} satisfies MergedCell
+					] as const
+			)
+		)
 	)
+	const keyset = mergedSources(w, supply, ctes, owner, sources, [], [...cells.values()], undefined)
 	const k = supply.relation(internal("recounted key"))
-	/** A family's recounted value of an owner column, else its stored one: a recounted count or end is never NULL. */
-	const recounted = (family: Family, last: PerGroup, column: string, stored: Expr): Expr => {
-		const l = supply.relation(internal("recount value"))
-		return firstNonNull([
-			{
-				kind: "subquery",
-				query: simpleSelect([target(col(l, column))], [cteRefAs(last.name, l)], at(family, last, l))
-			},
-			stored
-		])
-	}
 	return recountUpdate(
 		w,
 		supply,
@@ -2390,7 +2554,7 @@ const recountOf = (
 		owner,
 		o,
 		lasts,
-		(x, column, stored) => recounted(x.family, x.last, column, stored),
+		(_, column) => col(k, defined(cells.get(column), "a recounted column's cell").column),
 		() => {
 			const b = supply.relation(internal("recount after deletions"))
 			return {
@@ -2461,7 +2625,7 @@ const ownSettable = (member: EditedMember): ReadonlyArray<RowColumn> =>
 
 /**
  * The columns a member's own update in place may change (`ownSettable`): a caller's or an instant field only where its
- * puts state it, since a refill changes copies alone and a redraw drawn and accumulated columns alone (`merged`).
+ * puts state it, since a refill changes copies alone and a redraw drawn and accumulated columns alone (`refilled`).
  */
 const ownChanging = (member: EditedMember): ReadonlyArray<RowColumn> => {
 	const stated = new Set(
@@ -2757,12 +2921,7 @@ const mergedWrite = (
 	const ownSources =
 		own === undefined ? [] : [keyedSource(w, supply, relation, own.written, own.written.columns)]
 	const seamSources = seams.map((s) => seamSource(w, supply, relation, s))
-	const lastSources = lasts.map((l) =>
-		reachedSource(
-			recountArm(w, supply, relation, l),
-			new Map([[columnKeyOf(l.family.count.name), l.last.count], ...l.last.columns])
-		)
-	)
+	const lastSources = lasts.map((l) => lastSource(w, supply, relation, l))
 	const copySources = x.copies.map((c) => copySource(w, supply, relation, c))
 	const redraws = x.redraws.map((r) => ({
 		columns: r.columns,
@@ -2795,16 +2954,7 @@ const mergedWrite = (
 	/** The owner columns the recounts set: each family's count and ends. */
 	const counted: Array<MergedColumn & { readonly key: ColumnKey }> = []
 	for (const l of lasts) {
-		const fields = [
-			l.family.count,
-			...[...l.last.columns.keys()].map((key) =>
-				defined(
-					endColumns(l.family).find((f) => columnKeyOf(f.name) === key),
-					`the end ${key} of ${name}`
-				)
-			)
-		]
-		for (const f of fields) {
+		for (const { field: f } of recountedColumns(name, l)) {
 			const key = columnKeyOf(f.name)
 			setAt(key, w.names.column(name, f.name), f.type)
 			if (!counted.some((c) => c.key === key)) {
@@ -2963,7 +3113,16 @@ const mergedWrite = (
 			: [targetAs(factsChanged, factsChange.alias)]),
 		...(countChange === undefined ? [] : [targetAs(countChange.value(), countChange.alias)])
 	]
-	const keyset = mergedSources(w, supply, ctes, relation, sources, [...cells.values()], replaced)
+	const keyset = mergedSources(
+		w,
+		supply,
+		ctes,
+		relation,
+		sources,
+		[],
+		[...cells.values()],
+		replaced
+	)
 	ctes.push(
 		cte(
 			rows.name,

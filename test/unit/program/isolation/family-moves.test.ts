@@ -173,9 +173,9 @@ export const aPutMovingAFamilysMemberBorrowsItsOldOwnerAtTheOwnerItsStoredRowHol
 			},
 			{
 				file: "packages/engine/src/write/family/removals.ts",
-				original: "\t\tif (isKeyColumn(member.relation, k)) {\n\t\t\treturn stored\n\t\t}\n",
-				replacement: "",
-				why: "A shifted member's key column is the COALESCE of the put's row at that key and the stored one, a value its own row computes, which binds no read: its delete and its write again key no unit, faults of the member's unit."
+				original: "\t\t\t\t\t\tbase.key.includes(c.name)\n",
+				replacement: "\t\t\t\t\t\tfalse\n",
+				why: "A shifted member's key column is the first of the put's row's value and the stored one by their tags, as it was once the COALESCE of the two, a value its own row computes, which binds no read: its delete and its write again key no unit, faults of the member's unit."
 			},
 			{
 				file: "packages/engine/src/write/family/removals.ts",

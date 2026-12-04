@@ -91,9 +91,23 @@ type Schema = ReturnType<typeof build>
  * The family whose members a case moves: items, a counted family whose members copy their owner's v; books, members of
  * two counted families at once, so the removals redraw two families of each book and the additions set the seams of
  * both, merged by one GROUP BY (write/family/keyset.ts mergedSources); or lines, a sequence, whose kept members past a
- * removed one are re-placed.
+ * removed one are re-placed. Past the moves, each owner's items edited in place, no member appended: items deleted,
+ * each group recounted by the removals alone (write/family/removals.ts recountOf); items put in place, each owner's
+ * member 2 put at its own group beside the deletion, so the redraw reads the put rows over the drawn ones (removals.ts
+ * overlaid); owners put, each owner's v put beside the deletion, so the redraw reads the put owner's v (removals.ts
+ * redraw), the stratum's additions recount the put owners' groups (removals.ts deferringFacts), and a refill carries v
+ * into every item of them (removals.ts refilled); and owners and items put, both puts at once, the refill's rows merged
+ * with the put items'.
  */
-const shapes = ["items moved", "books moved", "lines moved"] as const
+const shapes = [
+	"items moved",
+	"books moved",
+	"lines moved",
+	"items deleted",
+	"items put in place",
+	"owners put",
+	"owners and items put"
+] as const
 
 export type Shape = (typeof shapes)[number]
 
@@ -140,6 +154,10 @@ const seedOf = (s: Schema, shape: Shape) => {
 	)
 	switch (shape) {
 		case "items moved":
+		case "items deleted":
+		case "items put in place":
+		case "owners put":
+		case "owners and items put":
 			return stored.insert(
 				Item,
 				Arr.flatMap(all, (owner) => Arr.map(membersOf(owner), (id) => ({ id, owner })))
@@ -171,6 +189,7 @@ const writeOf = (s: Schema, shape: Shape, keys: number) => {
 	const named = indices(keys)
 	const removed = (o: number): number => memberOf(o, o % 2 === 0 ? 1 : 0)
 	const moved = (o: number): number => memberOf(o, 2)
+	const kept = (o: number): number => memberOf(o, 2)
 	switch (shape) {
 		case "items moved":
 			return ChangeSet.empty(s)
@@ -201,6 +220,45 @@ const writeOf = (s: Schema, shape: Shape, keys: number) => {
 				.put(
 					Line,
 					Arr.map(named, (o) => ({ line: moved(o), owner: o + half }))
+				)
+		case "items deleted":
+			return ChangeSet.empty(s).delete(
+				Item,
+				Arr.map(named, (owner) => ({ id: removed(owner), owner }))
+			)
+		case "items put in place":
+			return ChangeSet.empty(s)
+				.delete(
+					Item,
+					Arr.map(named, (owner) => ({ id: removed(owner), owner }))
+				)
+				.put(
+					Item,
+					Arr.map(named, (owner) => ({ id: kept(owner), owner }))
+				)
+		case "owners put":
+			return ChangeSet.empty(s)
+				.delete(
+					Item,
+					Arr.map(named, (owner) => ({ id: removed(owner), owner }))
+				)
+				.put(
+					Owner,
+					Arr.map(named, (owner) => ({ owner, v: BigInt(owner) + 1n }))
+				)
+		case "owners and items put":
+			return ChangeSet.empty(s)
+				.delete(
+					Item,
+					Arr.map(named, (owner) => ({ id: removed(owner), owner }))
+				)
+				.put(
+					Item,
+					Arr.map(named, (owner) => ({ id: kept(owner), owner }))
+				)
+				.put(
+					Owner,
+					Arr.map(named, (owner) => ({ owner, v: BigInt(owner) + 1n }))
 				)
 	}
 }

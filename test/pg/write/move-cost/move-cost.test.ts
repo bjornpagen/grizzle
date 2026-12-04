@@ -35,6 +35,21 @@
  * after the deletions reading their barrier under one alias, which the structural audit refuses; each reads it under its
  * own (write/family/removals.ts afterDeletions).
  *
+ * Past the moves, the shapes that edit each owner's items in place (move-cost.fixtures.ts shapes) reach the reads no
+ * move reached, each a correlated subquery once: a redrawn row read each column an updated member sets by COALESCE of a
+ * scalar subquery of the updated rows at its key (items put in place), and each owner column a put owner sets by one of
+ * the owner's put rows at its group (owners and items put); each touched group whether the stratum's additions recount
+ * it by an EXISTS of the deferring facts at its group (owners put); a put member's row merged with a refill's read each
+ * column by a subquery of the refill's rows at its key, and the refill each copy it carries by one of the root's rows
+ * at the owner's group (owners and items put); and the removals' recount each recounted column by COALESCE of a
+ * subquery of the last members at the owner's key (items deleted), each PostgreSQL's SubPlan at a loop per row. Each
+ * now reads its rows once: the redrawn rows and the touched groups one GROUP BY each of their own rows and the rows
+ * that overlay them, the updated members', the put owners' and the deferring facts', each column the first of its rows'
+ * by where they stand (write/family/removals.ts overlaid, deferringFacts); and the refilled and the recounted rows one
+ * GROUP BY of every source's rows at their stored rows (keyset.ts mergedSources). Owners put also found the appends'
+ * arms over the put owners reading them under one alias, which the structural audit refuses; each reads them under its
+ * own (write/family/additions.ts).
+ *
  * The box, exhausted: each shape at a smallest n of 128 and of 256 owners, 8,192 owners stored, three members each, so
  * a stored relation read whole is never the cheaper plan at any size the law measures. Every size is measured on a
  * fresh installation that no ANALYZE has run on when the write begins: autovacuum is off on each of its tables before
@@ -131,7 +146,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original:
 					"\t\t\t\t\t\t\t\t\t\t: firstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type),\n",
 				replacement:
-					'\t\t\t\t\t\t\t\t\t\t: ((s: string, first: Shaped): Expr =>\n\t\t\t\t\t\t\t\t\t\t\t\tfirstNonNull([\n\t\t\t\t\t\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(col(s, columnAt(first, c.key)))],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[cteRefAs(first.name, s)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tand(mapNonEmpty(member.layout.key, (k, j) => eq(col(s, columnAt(first, k.key)), valueAt(j))))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t\t},\n\t\t\t\t\t\t\t\t\t\t\t\t\tfirstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type)\n\t\t\t\t\t\t\t\t\t\t\t\t]))(supply.relation(internal("final drawn")), defined(sources[0], "a written source")),\n',
+					'\t\t\t\t\t\t\t\t\t\t: ((s: string, first: Shaped): Expr =>\n\t\t\t\t\t\t\t\t\t\t\t\t({ kind: "coalesce", args: [\n\t\t\t\t\t\t\t\t\t\t\t\t\t{\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(col(s, columnAt(first, c.key)))],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t[cteRefAs(first.name, s)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\tand(mapNonEmpty(member.layout.key, (k, j) => eq(col(s, columnAt(first, k.key)), valueAt(j))))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t\t},\n\t\t\t\t\t\t\t\t\t\t\t\t\tfirstByTag(w, valueAt(i), col(d, tag), orderOf(c.key), c.type)\n\t\t\t\t\t\t\t\t\t\t\t\t] }))(supply.relation(internal("final drawn")), defined(sources[0], "a written source")),\n',
 				why: "Each written row reads its value of each column it does not group by from the first source by a scalar subquery at its key, as its drawn values once were read from the drawing family's scan: PostgreSQL scans every row of that source again for each written row, the square of the members moved."
 			},
 			{
@@ -146,6 +161,56 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				original: '\tcteRefAs(barrier, supply.relation(internal("after deletions")))\n',
 				replacement: '\tcteRefAs(barrier, barrier + " after deletions")\n',
 				why: "Every write after a statement's deletions reads their barrier under one alias, as a member's re-insert and its update in place once did: lines moved defines the alias twice, which the structural audit refuses."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original:
+					"\t\t\t\t\t\t\t...keys.map((k) => [columnAt(rows, k), col(x, columnAt(u, k))] as const),\n",
+				replacement:
+					'\t\t\t\t\t\t\t...keys.map((k) => {\n\t\t\t\t\t\t\t\tconst y = supply.relation(internal("updated at key"))\n\t\t\t\t\t\t\t\tconst value: Expr = {\n\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t\t\t\t\t[target(col(y, columnAt(u, k)))],\n\t\t\t\t\t\t\t\t\t\t[cteRefAs(u.name, y)],\n\t\t\t\t\t\t\t\t\t\tand(\n\t\t\t\t\t\t\t\t\t\t\tmapNonEmpty(member.relation.primaryFields, (f) =>\n\t\t\t\t\t\t\t\t\t\t\t\teq(col(y, columnAt(u, columnKeyOf(f.name))), col(x, columnAt(u, columnKeyOf(f.name))))\n\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t}\n\t\t\t\t\t\t\t\treturn [columnAt(rows, k), value] as const\n\t\t\t\t\t\t\t}),\n',
+				why: "Each updated member's row reads its value of each column by a scalar subquery of the updated rows at its key, as a redrawn row once read each column it does not draw by COALESCE of such a subquery and the stored value: PostgreSQL scans every updated row again for each, the square of the members put in place (items put in place)."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\treturn put === undefined ? storedColumn(m, from) : col(g, put.column)\n",
+				replacement:
+					'\t\tif (put === undefined || facts === undefined) {\n\t\t\treturn storedColumn(m, from)\n\t\t}\n\t\tconst fx = supply.relation(internal("put owner fact"))\n\t\treturn {\n\t\t\tkind: "coalesce",\n\t\t\targs: [\n\t\t\t\t{\n\t\t\t\t\tkind: "subquery",\n\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t[target(col(fx, columnAt(facts, columnKey(to))))],\n\t\t\t\t\t\t[cteRefAs(facts.name, fx)],\n\t\t\t\t\t\tand(\n\t\t\t\t\t\t\tmapNonEmpty(family.group, (gr, i) =>\n\t\t\t\t\t\t\t\teq(\n\t\t\t\t\t\t\t\t\tcol(fx, columnAt(facts, columnKeyOf(gr.owner.name))),\n\t\t\t\t\t\t\t\t\tcol(g, defined(groups.group[i], "a group column"))\n\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t)\n\t\t\t\t\t\t)\n\t\t\t\t\t)\n\t\t\t\t},\n\t\t\t\tcol(g, put.column)\n\t\t\t]\n\t\t}\n',
+				why: "A redrawn row reads its put owner's column by a scalar subquery of the owner's put rows at its group, as it once read it by COALESCE of such a subquery and its stored copy: PostgreSQL scans every put owner again for each redrawn row, the square of the owners put (owners and items put)."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\t\t\t\t\t\t\t\ttargetAs(recounted, groups.recounted),\n",
+				replacement:
+					'\t\t\t\t\t\t\t\t\ttargetAs(\n\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\trecounted,\n\t\t\t\t\t\t\t\t\t\t\t...deferringFacts(w, supply, member, family, deferred).map((d) =>\n\t\t\t\t\t\t\t\t\t\t\t\tnotExists(\n\t\t\t\t\t\t\t\t\t\t\t\t\tsimpleSelect(\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[target(one)],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t[d.from],\n\t\t\t\t\t\t\t\t\t\t\t\t\t\tand([\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...(d.where === undefined ? [] : [d.where]),\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t\t...mapNonEmpty(d.keys, (key, i) => eq(key, defined(tGroup[i], "a group key")))\n\t\t\t\t\t\t\t\t\t\t\t\t\t\t])\n\t\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t\t)\n\t\t\t\t\t\t\t\t\t\t]),\n\t\t\t\t\t\t\t\t\t\tgroups.recounted\n\t\t\t\t\t\t\t\t\t),\n',
+				why: "Each touched group reads whether the stratum defers its recount by a NOT EXISTS of the deferring facts at its group, as it once read an EXISTS of them: PostgreSQL reads every deferring fact again for each group, the square of the owners put (owners put)."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original:
+					"\t\t\t\t\t\t\tcell === undefined ? col(s, installed(w, name, c.column)) : col(k, cell.column),\n",
+				replacement:
+					'\t\t\t\t\t\t\tcell === undefined\n\t\t\t\t\t\t\t\t? col(s, installed(w, name, c.column))\n\t\t\t\t\t\t\t\t: ((k2: string): Expr => ({\n\t\t\t\t\t\t\t\t\t\tkind: "subquery",\n\t\t\t\t\t\t\t\t\t\tquery: simpleSelect([target(col(k2, cell.column))], [cteRefAs(keyset.name, k2)], keyedAt(w, k2, keyset, s))\n\t\t\t\t\t\t\t\t\t}))(supply.relation(internal("refilled at key"))),\n',
+				why: "Each refilled row reads its value of each column a source draws by a scalar subquery of the merged sources at its key, as a merged row once read each by a subquery of its source: PostgreSQL scans every source row again for each refilled row, the square of the members a refill reaches (owners and items put)."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original:
+					'\t\t(_, column) => col(k, defined(cells.get(column), "a recounted column\'s cell").column),\n',
+				replacement:
+					'\t\t(_, column) =>\n\t\t\t((k2: string): Expr => ({\n\t\t\t\tkind: "subquery",\n\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t[target(col(k2, defined(cells.get(column), "a recounted column\'s cell").column))],\n\t\t\t\t\t[cteRefAs(keyset.name, k2)],\n\t\t\t\t\tkeyedAt(w, k2, keyset, o)\n\t\t\t\t)\n\t\t\t}))(supply.relation(internal("recounted at owner"))),\n',
+				why: "Each recounted owner reads each recounted column by a scalar subquery of its families' last members at its key, as it once read COALESCE of such a subquery and the stored column: PostgreSQL scans every last member again for each owner it recounts, the square of the groups recounted (items deleted)."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\t\treturn first === undefined || isKeyColumn(relation, c.key)\n",
+				replacement: "\t\t\treturn first === undefined\n",
+				why: "A refilled row reads each field of its key a put states as the first of its sources' values by their tags, the put's and the way's, not as the stored row's own, a value that binds no stored row's field: the rows the put and the refill both reach then bind no world, and the write of owners and items put fails, out of shared memory."
+			},
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: '\t\t\t\tconst p = supply.relation(internal("put owner"))\n',
+				replacement: '\t\t\t\tconst p = facts.name + " put owner"\n',
+				why: "Every arm over the put owners' rows reads them under one alias, as the appends' last members once did: owners put defines the alias twice, which the structural audit refuses."
 			}
 		]
 	})

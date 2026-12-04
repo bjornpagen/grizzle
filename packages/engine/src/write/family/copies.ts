@@ -519,6 +519,7 @@ const sourcesHeld = (
 		ctes,
 		relation,
 		mapNonEmpty(reaches, (r) => r.source),
+		[],
 		sets,
 		undefined
 	)

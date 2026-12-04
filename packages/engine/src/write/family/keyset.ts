@@ -47,6 +47,7 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	ge,
 	grouped,
 	lit,
 	not,
@@ -673,44 +674,43 @@ export interface MergedReplaced {
 }
 
 /**
- * The first of a group's values `value`, of `type`, its rows ordered by where their `tag` stands in `tags`, every other
- * tag after them: one array_agg over the group's rows, a cell of a merged write's sources (`mergedSources`) and a column
- * of a member's written rows (write/family/removals.ts writtenOf), each grouped row read once.
+ * The first of a group's values `value`, its rows ordered by where their `tag` stands in `tags`, every other tag after
+ * them: one array_agg over the group's rows, each grouped row read once.
  */
+export const firstOfTags = (value: Expr, tag: Expr, tags: NonEmptyReadonlyArray<number>): Expr => ({
+	kind: "subscript",
+	array: {
+		...call("array_agg", [value]),
+		orderBy: [
+			asc({
+				kind: "case",
+				operand: undefined,
+				whens: mapNonEmpty(tags, (t, j) => ({
+					when: eq(tag, lit.int(t, types.integer)),
+					result: lit.int(j, types.integer)
+				})),
+				else: lit.int(tags.length, types.integer)
+			})
+		]
+	},
+	index: lit.int(1, types.integer)
+})
+
+/** The first of a group's values `value` by its rows' tags (`firstOfTags`), of `type`: a cell of a merged write's
+ * sources (`mergedSources`) and a column of a member's written rows (write/family/removals.ts writtenOf). */
 export const firstByTag = (
 	w: WriteContext,
 	value: Expr,
 	tag: Expr,
 	tags: NonEmptyReadonlyArray<number>,
 	type: ScalarType
-): Expr =>
-	written(
-		w,
-		{
-			kind: "subscript",
-			array: {
-				...call("array_agg", [value]),
-				orderBy: [
-					asc({
-						kind: "case",
-						operand: undefined,
-						whens: mapNonEmpty(tags, (t, j) => ({
-							when: eq(tag, lit.int(t, types.integer)),
-							result: lit.int(j, types.integer)
-						})),
-						else: lit.int(tags.length, types.integer)
-					})
-				]
-			},
-			index: lit.int(1, types.integer)
-		},
-		type
-	)
+): Expr => written(w, firstOfTags(value, tag, tags), type)
 
 /**
  * The sources of a relation's merged write (`MergedSource`) at the stored rows they reach, a CTE pushed onto `ctes`:
- * each row once at its key, by one GROUP BY over every source's rows (`tagged`), with each cell's value
- * (`MergedCell`) and, where the write re-places some rows, whether it re-places the row. Each source's row holds its own
+ * each row once at its key, by one GROUP BY over every source's rows (`tagged`), with each cell's value (`MergedCell`)
+ * and, where the write re-places some rows, whether it re-places the row; every row a source of `absent` reaches left
+ * out, its rows read in the same GROUP BY, which keeps a key no row of theirs holds. Each source's row holds its own
  * value of each column it draws and the stored row's of every other, so the first of a cell's values ordered by its
  * sources, the stored one last, is the value it takes: one a source supplies, NULL as any other, never a NULL that
  * stands for a source that does not reach the row, as an outer join's would. A row of each source joins the stored row
@@ -723,6 +723,7 @@ export const mergedSources = (
 	ctes: Array<Cte>,
 	relation: RelationInfo,
 	sources: NonEmptyReadonlyArray<MergedSource>,
+	absent: ReadonlyArray<MergedSource>,
 	cells: ReadonlyArray<MergedCell>,
 	replaced: MergedReplaced | undefined
 ): Keyset => {
@@ -771,8 +772,8 @@ export const mergedSources = (
 		cte(
 			name,
 			namedBody(
-				select(
-					grouped(
+				select({
+					...grouped(
 						core(
 							[
 								...keyExprs.map((e) => target(e)),
@@ -787,12 +788,22 @@ export const mergedSources = (
 							],
 							[
 								derived(
-									namedQuery(operandSelect(operandUnionAll(mapNonEmpty(sources, arm))), [
-										...key,
-										tag,
-										...cells.map((c) => c.value),
-										...(replaced === undefined ? [] : [replaced.value])
-									]),
+									namedQuery(
+										operandSelect(
+											operandUnionAll(
+												extendNonEmpty(
+													mapNonEmpty(sources, arm),
+													absent.map((s, j) => arm(s, sources.length + j))
+												)
+											)
+										),
+										[
+											...key,
+											tag,
+											...cells.map((c) => c.value),
+											...(replaced === undefined ? [] : [replaced.value])
+										]
+									),
 									d,
 									false
 								)
@@ -800,8 +811,11 @@ export const mergedSources = (
 							undefined
 						),
 						[...keyExprs]
-					)
-				),
+					),
+					having: isNonEmpty(absent)
+						? not(call("bool_or", [ge(col(d, tag), lit.int(sources.length, types.integer))]))
+						: undefined
+				}),
 				[
 					...columns,
 					...cells.map((c) => c.column),

@@ -259,13 +259,6 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					why: "No family statement merges its writes of a relation: the follow-up of -:1 dies on the internal error of two updates of R1 that may meet at a row (sql/regions.ts disjointUpdates), the seams of R0's ordered family over R1 and R1's recount, each its own UPDATE."
 				},
 				{
-					file: "packages/engine/src/write/family/removals.ts",
-					original: "\t\t\t\t\t\t\t\t? stored(k)",
-					replacement:
-						"\t\t\t\t\t\t\t\t? firstNonNull([valueIn(stated.has(k) ? edit.updated : reached, k), stored(k)])",
-					why: "A key field of the member rows an edit and a refill both reach is read as the first of the way's value and the stored row's, a value that binds no stored row's field: the recounts of the families over the rows it holds then bind no world, and the follow-up of -:9, an owner's put beside a delete of its ordered member, is BorrowRefused (statement 2, R0 and R1, world unbound)."
-				},
-				{
 					file: "packages/engine/src/write/frontend/compile.ts",
 					original:
 						'\t\t\t\t\t\t\t!isSequence(f) &&\n\t\t\t\t\t\t\tfamilyDrawn(laws.theory.fill, f.member.name, f).some(\n\t\t\t\t\t\t\t\t(c) => c.rule.kind === "ownerCopy"\n\t\t\t\t\t\t\t)\n',

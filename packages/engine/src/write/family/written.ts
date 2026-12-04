@@ -659,6 +659,7 @@ export const seamUpdate = (
 					ctes,
 					member,
 					mapNonEmpty(sources, (s) => s.source),
+					[],
 					cells,
 					undefined
 				)
@@ -714,6 +715,22 @@ interface RecountedLast {
 	readonly last: { readonly count: string; readonly columns: ReadonlyMap<ColumnKey, string> }
 }
 
+/** The owner fields of `owner` a recounted family's last member sets (`RecountedLast`), each with the last member's
+ * column of it: the family's count, then each end its last axis carries. */
+export const recountedColumns = (
+	owner: string,
+	x: RecountedLast
+): NonEmptyReadonlyArray<{ readonly field: LawField; readonly column: string }> => [
+	{ field: x.family.count, column: x.last.count },
+	...[...x.last.columns].map(([key, column]) => ({
+		field: defined(
+			endColumns(x.family).find((f) => columnKeyOf(f.name) === key),
+			`the end ${key} of ${owner}`
+		),
+		column
+	}))
+]
+
 /**
  * The UPDATE of a mutable owner relation's rows a recount changes, as both recounts write it (write/family/additions.ts
  * and removals.ts recountOf): for each recounted family, its count and each end its last member carries set to `value`
@@ -738,23 +755,13 @@ export const recountUpdate = <L extends RecountedLast>(
 	const sets: Array<Assignment> = []
 	const changed: Array<Expr> = []
 	for (const x of lasts) {
-		const assign = (field: LawField, column: string): void => {
+		for (const { field, column } of recountedColumns(name, x)) {
 			const installedColumn = w.names.column(name, field.name)
 			/** The column's recounted value, built apart for the SET and for the WHERE that tests it changed. */
 			const recounted = (): Expr =>
 				written(w, value(x, column, col(o, installedColumn)), field.type)
 			sets.push({ column: installedColumn, value: recounted() })
 			changed.push(not(factFieldEq(field.type, col(o, installedColumn), recounted(), w.names)))
-		}
-		assign(x.family.count, x.last.count)
-		for (const [key, column] of x.last.columns) {
-			assign(
-				defined(
-					endColumns(x.family).find((f) => columnKeyOf(f.name) === key),
-					`the end ${key} of ${name}`
-				),
-				column
-			)
 		}
 	}
 	const [firstSet, ...restSets] = sets

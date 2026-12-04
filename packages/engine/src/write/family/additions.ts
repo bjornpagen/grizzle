@@ -2851,13 +2851,22 @@ const appendLasts = (
 			)
 		})
 		for (const facts of puts) {
-			const p = supply.relation(internal("put owner"))
-			const putKey = family.group.map((g) => col(p, columnAt(facts, columnKeyOf(g.owner.name))))
+			/**
+			 * An arm over the put owners' rows, under an alias of the arm's own, as every read of a statement is
+			 * (sql/scope.ts, the scope walk), with the group key each names there.
+			 */
+			const overPuts = (arm: (p: string, putKey: ReadonlyArray<Expr>) => SetArm): SetArm => {
+				const p = supply.relation(internal("put owner"))
+				return arm(
+					p,
+					family.group.map((g) => col(p, columnAt(facts, columnKeyOf(g.owner.name))))
+				)
+			}
 			/**
 			 * That no scan appended to the put owner's group, each arm's own: a subquery read in two places is two reads,
 			 * each of its own (sql/scope.ts, the scope walk).
 			 */
-			const appended = () =>
+			const appended = (putKey: ReadonlyArray<Expr>) =>
 				scans.map((scan) => {
 					const sc = supply.relation(internal("appended to"))
 					return notExists(
@@ -2869,7 +2878,7 @@ const appendLasts = (
 					)
 				})
 			/** The put owner's group's stored last member, read by the probe of its group's last member. */
-			const lastOf = () =>
+			const lastOf = (putKey: ReadonlyArray<Expr>) =>
 				probeGroup(
 					w,
 					supply,
@@ -2881,34 +2890,36 @@ const appendLasts = (
 					[index],
 					{ read: [index, ...ends.map((e) => installed(w, memberName, e.to))], filter: () => [] }
 				)
-			const stored = lastOf()
 			arms.push(
-				provedCore(
-					"keyed",
-					[
-						...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
-						targetAs(cast(binary("+", stored.at(index), lit.int(1, bigint)), bigint), last.count),
-						...ends.map((e) =>
-							targetAs(stored.at(installed(w, memberName, e.to)), columnAt(last, e.key))
-						)
-					],
-					[cteRefAs(facts.name, p), stored.source],
-					conjunction(appended())
-				)
-			)
-			arms.push(
-				provedCore(
-					"keyed",
-					[
-						...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
-						targetAs(lit.int(0, bigint), last.count),
-						...ends.map((e) => targetAs(endStart(w, family, e, name), columnAt(last, e.key)))
-					],
-					[cteRefAs(facts.name, p)],
-					and([
-						not(exists(simpleSelect([target(one)], [lastOf().source], undefined))),
-						...appended()
-					])
+				overPuts((p, putKey) => {
+					const stored = lastOf(putKey)
+					return provedCore(
+						"keyed",
+						[
+							...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
+							targetAs(cast(binary("+", stored.at(index), lit.int(1, bigint)), bigint), last.count),
+							...ends.map((e) =>
+								targetAs(stored.at(installed(w, memberName, e.to)), columnAt(last, e.key))
+							)
+						],
+						[cteRefAs(facts.name, p), stored.source],
+						conjunction(appended(putKey))
+					)
+				}),
+				overPuts((p, putKey) =>
+					provedCore(
+						"keyed",
+						[
+							...mapNonEmpty(last.group, (c, i) => targetAs(defined(putKey[i], "a group key"), c)),
+							targetAs(lit.int(0, bigint), last.count),
+							...ends.map((e) => targetAs(endStart(w, family, e, name), columnAt(last, e.key)))
+						],
+						[cteRefAs(facts.name, p)],
+						and([
+							not(exists(simpleSelect([target(one)], [lastOf(putKey).source], undefined))),
+							...appended(putKey)
+						])
+					)
 				)
 			)
 		}
