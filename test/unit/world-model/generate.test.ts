@@ -23,7 +23,8 @@ import {
 import { applicable } from "#test/support/worlds/generate/offered.ts"
 import { actionKinds } from "#test/support/worlds/generate/weights.ts"
 import { createdIndexes } from "#test/support/worlds/model/session/compiled.ts"
-import type { ActionKind } from "#test/support/worlds/model/types.ts"
+import { compiledByGrizzle } from "#test/support/worlds/model/session/writes.ts"
+import type { ActionKind, InstallSpec } from "#test/support/worlds/model/types.ts"
 import {
 	canonicalAction,
 	draftsReading,
@@ -114,9 +115,10 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
  *
  * Property: from every reality of the box, after drawn steps (walks), two enumerations of the state's migrations
  * offer one installation at each place, and once what grizzle compiles of the box's installations is read (the indexes
- * each creates, model/session/compiled.ts createdIndexes), reading it again, as a second enumeration offers them,
- * drafts none (draftsReading, V8's call counts of the model's draft). Oracle: the
- * specification, one object and one draft an installation.
+ * each creates, model/session/compiled.ts createdIndexes), of each it compiles (model/session/writes.ts
+ * compiledByGrizzle), as the model's migrations read it, reading it again, as a second enumeration offers them, drafts
+ * none (draftsReading, V8's call counts of the model's draft). Oracle: the specification, one object and one draft an
+ * installation.
  */
 export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIsDraftedOnce =
 	property.explore(walks, {
@@ -140,8 +142,10 @@ export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIs
 					)
 					c.note(migrationFeature(state, now))
 				})
-				Arr.forEach(enumerateInstalls(state.install.base, defaultScope), createdIndexes)
-				const drafts = yield* draftsReading(enumerateInstalls(state.install.base, defaultScope))
+				const compiled = (): ReadonlyArray<InstallSpec> =>
+					Arr.filter(enumerateInstalls(state.install.base, defaultScope), compiledByGrizzle)
+				Arr.forEach(compiled(), createdIndexes)
+				const drafts = yield* draftsReading(compiled())
 				assert.equal(drafts, 0, "a second read of the box's installations drafts them again")
 			}),
 		oracle: {

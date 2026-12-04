@@ -29,6 +29,7 @@ import {
 } from "#test/support/worlds/model/session/state.ts"
 import {
 	installedRoles,
+	outsideLookups,
 	refusedAtBuild,
 	unborrowedSites
 } from "#test/support/worlds/model/session/writes.ts"
@@ -640,8 +641,10 @@ const pendingFolders = (state: ModelState): ReadonlyArray<InstallSpec> =>
 /**
  * A migration (docs/operations.md "Migrations"). An installation grizzle refuses to build (refusedAtBuild), or one that declares a
  * roster out of its codes' order against the installation its folder is drafted from (reorderedRoster), is refused as
- * it is built, before any migration is drafted. One whose writes make a read the model holds at no lock key
- * (unborrowedSites) is refused as it is compiled, BorrowRefused, each such read named, before any migration is drafted
+ * it is built, before any migration is drafted. One a write of which looks a relation up for its borrow that its role
+ * does not hold whole (outsideLookups) is refused as that write is compiled, OutsideRole, before any borrow is
+ * certified (`compile-refused`); one whose writes make a read the model holds at no lock key (unborrowedSites) is
+ * refused as it is certified, BorrowRefused, each such read named, before any migration is drafted
  * (`borrow-refused`). A folder already applied that a person edited is refused before any file
  * runs; the new folder is discarded, the migrations as they were. Otherwise the new folder is drafted after the
  * directory's, and the runner runs every folder the migrations hold, the pending ones first and oldest first, one
@@ -676,7 +679,11 @@ export const migrateBranches = (
 	how: MigrationHow
 ): Arr.NonEmptyReadonlyArray<Allowed> => {
 	const stay = (observation: ActionOutcome): Allowed => ({ observation, next: state })
-	if (refusedAtBuild(to) || reorderedRoster(draftedFrom(state).base, to.base) !== undefined) {
+	if (
+		refusedAtBuild(to) ||
+		reorderedRoster(draftedFrom(state).base, to.base) !== undefined ||
+		outsideLookups(to).length > 0
+	) {
 		return [stay({ kind: "compile-refused" })]
 	}
 	const unborrowed = Arr.map(unborrowedSites(to), (s): BorrowRead => ({

@@ -12,7 +12,7 @@ import {
 	sameDomain
 } from "#test/support/worlds/generate/domain.ts"
 import { classifyEntry, impliedNegation, literalDefault } from "#test/support/worlds/model/host.ts"
-import { borrowSites, writtenOf } from "#test/support/worlds/model/session/writes.ts"
+import { borrowSites, refusedWrites, writtenOf } from "#test/support/worlds/model/session/writes.ts"
 import {
 	type BaseSpec,
 	type ComparisonOp,
@@ -517,25 +517,32 @@ const resolveRole =
 	}
 
 /**
- * The roles as drawn, minus each write whose reads grizzle cannot borrow (session/writes.ts borrowSites): a role's write
- * list loses each query entry one of whose reads is held at no lock key, and the entry stays, read only, so every
- * installation drawn is one grizzle builds. The relations written are the ones the drawn lists write, so a write left
- * out can only make another's reads held, never unheld: a relation no role writes needs no borrow, and one no role
- * changes is found at its keys. An installation whose write is unheld is reached through a migration to it
- * (plantedInstall, install:unborrowable-write), which grizzle refuses.
+ * The roles as drawn, minus each write grizzle refuses as it compiles it (session/writes.ts refusedWrites): a role's
+ * write list loses each query entry one of whose reads is held at no lock key, or whose borrow statement looks up a
+ * relation the role does not hold whole, and the entry stays, read only, so every installation drawn is one grizzle
+ * builds. A write left out can only make another's reads held, never unheld: a relation no role writes needs no
+ * borrow, and one no role changes is found at its keys; but a read it makes held may be held by a lookup outside its
+ * role, so the lists are judged again until none is refused, each round leaving one write out at least. An
+ * installation whose write is unheld is reached through a migration to it (plantedInstall, install:unborrowable-write),
+ * which grizzle refuses.
  */
 const borrowable = <R extends DrawnRole>(
 	base: BaseSpec,
 	roles: Arr.NonEmptyReadonlyArray<R>
 ): Arr.NonEmptyReadonlyArray<R> => {
-	const unheld = Arr.filter(borrowSites(base, roles), (s) => !s.held)
-	return Arr.map(roles, (r) => ({
-		...r,
-		write: Arr.filter(
-			r.write,
-			(name) => !Arr.some(unheld, (s) => s.role === r.name && s.entry === name)
-		)
-	}))
+	const refused = refusedWrites(base, roles)
+	return refused.length === 0
+		? roles
+		: borrowable(
+				base,
+				Arr.map(roles, (r) => ({
+					...r,
+					write: Arr.filter(
+						r.write,
+						(name) => !Arr.some(refused, (w) => w.role === r.name && w.entry === name)
+					)
+				}))
+			)
 }
 
 /** The logins of the roles: one holding them all, or two splitting them by drawn bits, neither empty. */

@@ -17,7 +17,7 @@ import { lawIdsOf } from "#test/support/worlds/invalid/catalog.ts"
 import type { Strata } from "#test/support/worlds/invalid/kinds.ts"
 import { classifyEntry, hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { draftedFrom, factsIn, samePlain } from "#test/support/worlds/model/session/state.ts"
-import { unborrowedSites } from "#test/support/worlds/model/session/writes.ts"
+import { outsideLookups, unborrowedSites } from "#test/support/worlds/model/session/writes.ts"
 import type {
 	BaseSpec,
 	FieldSpec,
@@ -197,12 +197,14 @@ const keptLaws = (state: ModelState): ReadonlyArray<LawSpec> =>
 
 /**
  * The invalid kinds of an installation's write lists: an entry the writable rule refuses, two entries over one
- * relation; or, of one grizzle builds, a write whose reads it cannot borrow (session/writes.ts unborrowedSites), which
- * its compile refuses.
+ * relation; or, of one grizzle builds, a write whose borrow it cannot make, which its compile refuses: one whose borrow
+ * statement looks up a relation its role does not hold whole (session/writes.ts outsideLookups), or one whose reads it
+ * cannot borrow (unborrowedSites).
  */
 const installKinds = (install: InstallSpec): ReadonlyArray<InvalidKind> => {
 	const built = [...new Set(Arr.flatMap(install.roles, (role) => writeListKinds(install, role)))]
-	return built.length === 0 && unborrowedSites(install).length > 0
+	return built.length === 0 &&
+		(outsideLookups(install).length > 0 || unborrowedSites(install).length > 0)
 		? ["install:unborrowable-write"]
 		: built
 }

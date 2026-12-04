@@ -2,7 +2,8 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, map, oneOf } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, Result } from "effect"
+import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { sameValues } from "#test/support/laws/model.ts"
 import { asDrafted, compile, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -11,7 +12,7 @@ import { draftRefusal, plannedVersion } from "#test/support/worlds/execute/catal
 import { installedNames } from "#test/support/worlds/execute/names.ts"
 import { actionGen } from "#test/support/worlds/generate/action.ts"
 import { knownNonEmpty, sameDomain } from "#test/support/worlds/generate/domain.ts"
-import { defaultScope } from "#test/support/worlds/generate/enumerate.ts"
+import { defaultScope, enumerateInstalls } from "#test/support/worlds/generate/enumerate.ts"
 import {
 	drawnInstallGen,
 	installGen,
@@ -24,7 +25,7 @@ import {
 	everyActionWorth,
 	weightsGen
 } from "#test/support/worlds/generate/weights.ts"
-import { takenIdentity } from "#test/support/worlds/invalid/migrations.ts"
+import { takenIdentity, withLawOf } from "#test/support/worlds/invalid/migrations.ts"
 import {
 	docsBase,
 	docsBases,
@@ -34,20 +35,29 @@ import {
 import { roomsBase } from "#test/support/worlds/model/bases/rooms.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { type FolderFile } from "#test/support/worlds/model/session/migrate.ts"
-import { initialState, observedNext, settle, step } from "#test/support/worlds/model/step.ts"
+import type { BorrowSite, OutsideLookup } from "#test/support/worlds/model/session/writes.ts"
+import {
+	initialState,
+	observedNext,
+	sameBorrowReads,
+	settle,
+	step
+} from "#test/support/worlds/model/step.ts"
 import {
 	type Action,
 	type ActionKind,
 	type ActionOutcome,
 	type BaseSpec,
 	type Branch,
+	type EntrySpec,
 	type HostFact,
 	type HostState,
 	type InstallSpec,
 	installSpec,
 	type LawSpec,
-	type Observation,
+	type Occurrence,
 	type RelationSpec,
+	type RoleSpec,
 	type Term
 } from "#test/support/worlds/model/types.ts"
 
@@ -433,34 +443,172 @@ export const migrationGen: Gen<{ readonly from: InstallSpec; readonly to: Instal
 /** Every base the worlds suites draw an installation over: the documents bases and the rooms base. */
 const drawnBases: Arr.NonEmptyReadonlyArray<BaseSpec> = [...docsBases, roomsBase]
 
-/**
- * An installation over a base the worlds suites draw over, as its worlds are drawn (generate/install.ts drawnInstallGen),
- * before installGen leaves out each write whose reads the model holds at no lock key; or a lawful one with such a write
- * planted (plantedInstallGen, install:unborrowable-write): the model's both verdicts on its borrows, the second rare as
- * drawn (2 of 1,200 drawn installations over the four bases).
- */
-export const borrowGen: Gen<InstallSpec> = (source) => {
-	const base = source.draw(element(drawnBases))
-	return source.draw(
-		oneOf([
-			map(drawnInstallGen(base), installSpec),
-			plantedInstallGen(base, "install:unborrowable-write")
-		])
-	)
+/** The role a write whose borrow statement may look up outside its role is planted in (lookouts), and its entry. */
+const lookout = { role: "lookout", entry: "Lookout" } as const
+
+/** A lookout's variable for a field, spelled apart from the drawn rules' own. */
+const lookoutVariable = (field: string): Term => ({ kind: "var", name: `v_${field}` })
+
+/** Each field of a relation bound to a lookout's variable for it. */
+const everyField = (relation: RelationSpec): Readonly<Record<string, Term>> =>
+	Rec.fromEntries(Arr.map(relation.fields, (f) => [f.name, lookoutVariable(f.name)] as const))
+
+/** A lookout's entry: a query over every field of `target`, beside `beside`. */
+const lookoutEntry = (target: RelationSpec, beside: ReadonlyArray<Occurrence>): EntrySpec => ({
+	kind: "query",
+	rules: [
+		{
+			matches: [
+				{ source: { kind: "ordinary", name: target.name }, fields: everyField(target) },
+				...beside
+			],
+			negations: [],
+			comparisons: [],
+			head: everyField(target)
+		}
+	]
+})
+
+/** A write planted over a base in a role of its own (lookouts), with the law it is planted under, if any. */
+interface Lookout {
+	readonly law: LawSpec | undefined
+	readonly role: RoleSpec
 }
 
-/** What a case of the borrows property reaches: grizzle drafting its installation, or refusing its borrows. */
-export type BorrowFeature = "grizzle drafts it" | "grizzle refuses its borrows"
+/**
+ * The writes over a base that read beside their target at another relation's lock key, or whose borrow statements may
+ * look a relation up outside their roles, each in a role of its own (`lookout`), through a query entry over a relation
+ * `target`, its every field in its head, the role holding nothing else of the target:
+ *
+ * - a put of an open target beside a match of another open relation at the first field of its primary key, its unit's,
+ *   bound to a field of the target's of its domain, that relation written whole beside it: at the row the put
+ *   replaces, which the call finds at the target's primary key, it holds a field outside that key by a lookup of the
+ *   target, and at the row a key law of the target's finds, a field outside the law's key by none, where that key
+ *   leaves out the target's unit's (over the documents bases a document beside a share or a note of its org, held by a
+ *   lookup of the document, or of its own, unheld at the row its (org, words) key finds);
+ * - an insert into an immutable target under a key added over one of its fields but the first of its primary key, as a
+ *   migration may add one (nativeLaws): where the target sits in a declared unit the key leaves out, the insert
+ *   arbitrates the key by a lookup of the target (over the rooms base a room by its seats, a label by its kind, a room
+ *   adjoining by the next).
+ *
+ * The model judges each (model/session/writes.ts): drafted, refused its borrows where a read is unheld at some row
+ * (unborrowedSites), or refused a lookup outside its role (outsideLookups), OutsideRole.
+ */
+const lookouts = (base: BaseSpec): ReadonlyArray<Lookout> => {
+	const open = Arr.filter(base.relations, (r) => r.mutability === "mutable")
+	const puts = Arr.flatMap(open, (target) => {
+		const others = Arr.filter(open, (r) => r.name !== target.name)
+		return Arr.flatMap(target.fields, (field) =>
+			Arr.flatMap(others, (read): ReadonlyArray<Lookout> => {
+				const [leading] = read.key
+				const domain = Arr.findFirst(read.fields, (g) => g.name === leading)
+				return Option.isSome(domain) && sameDomain(domain.value.domain, field.domain)
+					? [
+							{
+								law: undefined,
+								role: {
+									name: lookout.role,
+									entries: {
+										[read.name]: { kind: "whole", relation: read.name },
+										[lookout.entry]: lookoutEntry(target, [
+											{
+												source: { kind: "ordinary", name: read.name },
+												fields: { [leading]: lookoutVariable(field.name) }
+											}
+										])
+									},
+									write: [read.name, lookout.entry],
+									reads: []
+								}
+							}
+						]
+					: []
+			})
+		)
+	})
+	const shut = Arr.filter(base.relations, (r) => r.mutability === "immutable")
+	const inserts = Arr.flatMap(shut, (target) => {
+		const after = Arr.filter(target.fields, (f) => f.name !== target.key[0])
+		return Arr.flatMap(after, (field): ReadonlyArray<Lookout> => {
+			const law: LawSpec = { kind: "key", relation: target.name, fields: [field.name] }
+			return takenIdentity(base, law)
+				? []
+				: [
+						{
+							law,
+							role: {
+								name: lookout.role,
+								entries: { [lookout.entry]: lookoutEntry(target, []) },
+								write: [lookout.entry],
+								reads: []
+							}
+						}
+					]
+		})
+	})
+	return [...puts, ...inserts]
+}
+
+/**
+ * A lawful installation over a base the worlds suites draw over (installGen), with a lookout (lookouts) in its first
+ * login, under the law it is planted under: grizzle refuses it, OutsideRole, where the model finds the lookout's borrow
+ * statement, or another role's, looks up outside its role, the lookout's whole writes making another's reads need a
+ * borrow.
+ */
+const lookoutGen: Gen<InstallSpec> = (source) => {
+	const base = source.draw(element(drawnBases))
+	const install = source.draw(installGen(base))
+	const { law, role } = source.draw(element(knownNonEmpty(lookouts(base), "a base's lookouts")))
+	const [first, ...rest] = install.logins
+	const planted: InstallSpec = {
+		...install,
+		roles: [...install.roles, role],
+		logins: [{ ...first, roles: [...first.roles, role.name] }, ...rest]
+	}
+	return law === undefined ? planted : withLawOf(planted, law)
+}
+
+/**
+ * An installation over a base the worlds suites draw over: as its worlds are drawn (generate/install.ts
+ * drawnInstallGen), before installGen leaves out each write grizzle refuses as it compiles it; one of its box's
+ * (generate/enumerate.ts enumerateInstalls), the installations a walk migrates to, a few with a write grizzle refuses
+ * (6 of the 54 over the four bases); a lawful one with a write whose reads it cannot borrow planted (plantedInstallGen,
+ * install:unborrowable-write); or one with a lookout planted (lookoutGen). The model's three verdicts on its writes:
+ * drafted, refused their borrows, rare as drawn (2 of 1,200 drawn installations over the four bases), and refused a
+ * lookup outside its role, which no drawn installation reaches (none of 240), nor any of the box.
+ */
+export const borrowGen: Gen<InstallSpec> = oneOf([
+	(source) => {
+		const base = source.draw(element(drawnBases))
+		return source.draw(
+			oneOf([
+				map(drawnInstallGen(base), installSpec),
+				element(knownNonEmpty(enumerateInstalls(base, defaultScope), "a base's box")),
+				plantedInstallGen(base, "install:unborrowable-write")
+			])
+		)
+	},
+	lookoutGen
+])
+
+/**
+ * What a case of the borrows property reaches: grizzle drafting its installation, refusing its borrows, or refusing a
+ * lookup its borrow statement makes outside its role.
+ */
+export type BorrowFeature =
+	| "grizzle drafts it"
+	| "grizzle refuses its borrows"
+	| "grizzle refuses a lookup outside its role"
 
 /** The schema an installation's borrows are drafted under. */
 const borrowsSchema = "worlds_borrows"
 
 /**
  * What grizzle's generate makes of an installation's first version (execute/catalog.ts plannedVersion), built through
- * the public builders and drafted from the empty snapshot: its refusal as the model names one (draftRefusal), none where
- * it drafts it.
+ * the public builders and drafted from the empty snapshot: the error it refuses to compile it by, none where it drafts
+ * it.
  */
-export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Option<Observation>> =>
+export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Option<CompileError>> =>
 	Effect.map(
 		Effect.result(
 			Effect.gen(function* () {
@@ -474,6 +622,36 @@ export const draftedRefusal = (install: InstallSpec): Effect.Effect<Option.Optio
 				)
 			})
 		),
-		(drafted) =>
-			Result.isFailure(drafted) ? Option.some(draftRefusal(drafted.failure.refusal)) : Option.none()
+		(drafted) => (Result.isFailure(drafted) ? Option.some(drafted.failure.refusal) : Option.none())
 	)
+
+/**
+ * Whether grizzle refuses an installation for a lookup a write's borrow statement makes outside its role
+ * (core/errors.ts OutsideRole, RoleAccess `lookup`), one the model finds (model/session/writes.ts outsideLookups): the
+ * same relation looked up by the same role.
+ */
+export const refusedOutside = (
+	refusal: CompileError,
+	outside: ReadonlyArray<OutsideLookup>
+): boolean => {
+	const { reason } = refusal
+	if (reason._tag !== "OutsideRole" || reason.access.kind !== "lookup") {
+		return false
+	}
+	const { role } = reason
+	const { relation } = reason.access
+	return Arr.some(outside, (o) => o.role === role && o.relation === relation)
+}
+
+/**
+ * Whether grizzle refuses an installation for its writes' borrows, BorrowRefused, at the reads the model holds at no
+ * lock key (model/session/writes.ts unborrowedSites) and no others (model/step.ts sameBorrowReads), as the refusal a
+ * migration to it meets names them (execute/catalog.ts draftRefusal).
+ */
+export const refusedBorrows = (
+	refusal: CompileError,
+	unheld: ReadonlyArray<BorrowSite>
+): boolean => {
+	const shown = draftRefusal(refusal)
+	return shown.kind === "borrow-refused" && sameBorrowReads(unheld, shown.reads)
+}

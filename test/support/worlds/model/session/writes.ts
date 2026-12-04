@@ -1,8 +1,10 @@
 import { Array as Arr, Option, Record as Rec } from "effect"
+import { sameDomain } from "#test/support/worlds/generate/domain.ts"
 import { classifyEntry, writableSupplier } from "#test/support/worlds/model/host.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import type {
 	BaseSpec,
+	FieldDomain,
 	Fill,
 	HeadField,
 	InstalledRole,
@@ -129,13 +131,14 @@ export const refusedAtBuild = (install: InstallSpec): boolean =>
 	})
 
 /**
- * A read a put or a delete through a role's written query entry makes, beside the entry's supplying occurrence, matched
- * or negated, of a relation some role of the installation writes, and whether grizzle's borrow rules hold it
- * (analysis/isolation/borrows.ts memberBorrows): `held` where it binds every field of one of its relation's lock keys
- * (lockKeys) to a value the call holds before it reads (heldBy), so the call borrows the rows it reads there; else
- * grizzle refuses the installation, BorrowRefused at that relation, and `missing` is the fields of its unit's key the
- * read leaves unheld, an open relation's, which the refusal's `key` fault names; none of an immutable relation's, whose
- * rows a refusal names by a key or by none.
+ * A read a write through a role's written query entry makes, beside the entry's supplying occurrence, matched or
+ * negated, of a relation some role of the installation writes, and whether grizzle's borrow rules hold it
+ * (analysis/isolation/borrows.ts memberBorrows): `held` where, at every row the write reads the entry's rule over
+ * (rowsRead), it binds every field of one of its relation's lock keys (lockKeys) to a value the call holds there before
+ * it reads (heldBy), so the call borrows the rows it reads there; else grizzle refuses the installation, BorrowRefused at
+ * that relation, and `missing` is the fields of its declared unit's key (unitKeyOf) the read leaves unheld at some such
+ * row, which the refusal's `key` faults name; none of a relation outside every declared unit, whose rows a refusal names
+ * by a key of no unit's or by none.
  */
 export interface BorrowSite {
 	readonly role: string
@@ -145,30 +148,103 @@ export interface BorrowSite {
 	readonly missing: ReadonlyArray<string>
 }
 
+/**
+ * A relation a write's borrow statement looks up, every row of it at a key, to find the keys it locks (write/borrow/
+ * plan.ts lookupIn), which the writing role does not hold whole, through a whole entry of it: a query entry's view
+ * holds the rows its filter admits, not every row there, so grizzle refuses the installation as it compiles the write,
+ * OutsideRole (core/errors.ts RoleAccess `lookup`), before it certifies any borrow.
+ */
+export interface OutsideLookup {
+	readonly role: string
+	readonly entry: string
+	readonly relation: string
+}
+
+/**
+ * The values a call holds at a row before it reads, by variable, each with the relations its borrow statement looks up
+ * to hold it: none for a value it is given, a claim or one equated to such a value.
+ */
+type Holding = ReadonlyMap<string, ReadonlySet<string>>
+
+const noLookups: ReadonlySet<string> = new Set()
+
 /** Whether a term is a value a call holds before it reads: a literal, a handle, a claim, or a variable `held` holds. */
-const heldTerm = (term: Term, held: ReadonlySet<string>): boolean =>
-	term.kind !== "var" || held.has(term.name)
+const heldTerm = (term: Term, held: Holding): boolean => term.kind !== "var" || held.has(term.name)
+
+/** The term an occurrence binds a field to, or undefined where it binds none. */
+const termAt = (o: Occurrence, field: string): Term | undefined =>
+	Rec.has(o.fields, field) ? o.fields[field] : undefined
 
 /** Whether an occurrence binds every field of `key` to a value the call holds (heldTerm). */
-const bindsHeld = (o: Occurrence, key: ReadonlyArray<string>, held: ReadonlySet<string>): boolean =>
+const bindsHeld = (o: Occurrence, key: ReadonlyArray<string>, held: Holding): boolean =>
 	Arr.every(key, (field) => {
-		const term = Rec.has(o.fields, field) ? o.fields[field] : undefined
+		const term = termAt(o, field)
 		return term !== undefined && heldTerm(term, held)
 	})
+
+/** The relations the call looks up to hold the values an occurrence binds at `fields` (Holding). */
+const lookupsAt = (
+	o: Occurrence,
+	fields: ReadonlyArray<string>,
+	held: Holding
+): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(fields, (field) => {
+			const term = termAt(o, field)
+			return term?.kind === "var" ? [...(held.get(term.name) ?? noLookups)] : []
+		})
+	)
 
 /** Whether two lists of fields are one set. */
 const sameFields = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
 	a.length === b.length && Arr.every(a, (f) => b.includes(f))
 
+/** Whether `key` holds every field of `fields`. */
+const covers = (key: ReadonlyArray<string>, fields: ReadonlyArray<string>): boolean =>
+	Arr.every(fields, (f) => key.includes(f))
+
+/** The domain of the first field of a relation's primary key. */
+const leadingDomain = (relation: RelationSpec): FieldDomain | undefined =>
+	Option.getOrUndefined(Arr.findFirst(relation.fields, (f) => f.name === relation.key[0]))?.domain
+
+/**
+ * The key of the declared unit a relation's rows sit in (schema/own.ts ownUnits, leadingFields), the first field of its
+ * primary key: the installation declares a unit over the first field of each open relation's primary key, by its name
+ * and type (test/support/open.ts leadingHeadings), and every relation whose primary key leads with one of them, by name
+ * and type, sits in it, an immutable relation among them. Undefined for a relation that sits in none, an immutable one
+ * whose primary key leads with no open relation's field, whose rows each sit in a unit of their own, at the whole
+ * primary key (borrows.ts rowsPlace).
+ */
+const unitKeyOf = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<string> | undefined => {
+	const domain = leadingDomain(relation)
+	const declared = Arr.some(base.relations, (r) => {
+		const leading = leadingDomain(r)
+		return (
+			r.mutability === "mutable" &&
+			r.key[0] === relation.key[0] &&
+			leading !== undefined &&
+			domain !== undefined &&
+			sameDomain(leading, domain)
+		)
+	})
+	return declared ? relation.key.slice(0, 1) : undefined
+}
+
+/**
+ * The fields a relation's rows are locked by: its declared unit's key (unitKeyOf), or, outside every declared unit, its
+ * whole primary key, its rows' own lock (borrows.ts rowsPlace).
+ */
+const ownKey = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<string> =>
+	unitKeyOf(base, relation) ?? relation.key
+
 /**
  * The sets of a relation's fields a borrow holds its rows by, as a write through a written entry reads them
- * (borrows.ts keyAt, groupOf): an open relation's unit's key, the first field of its primary key (test/support/open.ts
- * leadingHeadings); an immutable relation's whole primary key, its rows' own lock; and the source fields of each
+ * (borrows.ts keyAt, groupOf), in the order the borrow takes them: its own key (ownKey); and the source fields of each
  * containment out of it into another relation's whole primary key, both sides unselected, the group of its rows every
  * write of them borrows the referenced row's lock at.
  */
 const lockKeys = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<ReadonlyArray<string>> => [
-	relation.mutability === "mutable" ? relation.key.slice(0, 1) : relation.key,
+	ownKey(base, relation),
 	...Arr.flatMap(base.laws, (l): ReadonlyArray<ReadonlyArray<string>> => {
 		const target = l.kind === "contained" ? relationSpecOf(base, l.target.relation) : undefined
 		return l.kind === "contained" &&
@@ -184,7 +260,7 @@ const lockKeys = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<Readonl
 
 /**
  * The sets of a relation's fields at which a read of it finds rows whose every field the call then holds
- * (borrows.ts lookupSite): its unit's key, an open relation's, under which every write of its rows borrows the unit
+ * (borrows.ts lookupSite): its declared unit's key (unitKeyOf), under which every write of its rows borrows the unit
  * exclusively; and, where no role puts or deletes its rows (`changed`), so a row found at a key never changes, its
  * primary key and each of its key laws' fields, an immutable relation's or an open one no role writes.
  */
@@ -192,117 +268,319 @@ const lookupKeys = (
 	base: BaseSpec,
 	relation: RelationSpec,
 	changed: boolean
-): ReadonlyArray<ReadonlyArray<string>> => [
-	...(relation.mutability === "mutable" ? [relation.key.slice(0, 1)] : []),
-	...(changed
-		? []
-		: [
-				relation.key,
-				...Arr.flatMap(base.laws, (l) =>
-					l.kind === "key" && l.relation === relation.name ? [l.fields] : []
-				)
-			])
-]
+): ReadonlyArray<ReadonlyArray<string>> => {
+	const unit = unitKeyOf(base, relation)
+	return [
+		...(unit === undefined ? [] : [unit]),
+		...(changed
+			? []
+			: [
+					relation.key,
+					...Arr.flatMap(base.laws, (l) =>
+						l.kind === "key" && l.relation === relation.name ? [l.fields] : []
+					)
+				])
+	]
+}
+
+/** The variables an occurrence binds at `fields`. */
+const variablesAt = (o: Occurrence, fields: ReadonlyArray<string>): ReadonlySet<string> =>
+	new Set(
+		Arr.flatMap(fields, (field) => {
+			const term = termAt(o, field)
+			return term?.kind === "var" ? [term.name] : []
+		})
+	)
 
 /**
- * The variables a put or a delete through a written rule holds before it reads (heldTerm): each its head binds, which
- * the call's rows carry; each a context's match binds, a claim; each a comparison equates to a value it holds; and each
- * of a positive match of an ordinary relation that binds one of the relation's lookup keys (lookupKeys) to values it
- * holds, the row found there fixed, so its every field is one the call holds: the least set closed under all four. A
- * variable bound by a held read is held, and any other is unheld.
+ * The fields at which each candidate key and range key a law declares on a relation finds its rows by equality: a
+ * candidate key's every field, a range key's scalars, its range meeting rows by overlap.
  */
-const heldBy = (base: BaseSpec, rule: Rule, changed: ReadonlySet<string>): ReadonlySet<string> => {
-	const held = new Set(
-		Arr.flatMap(
-			[
-				...Rec.values(rule.head),
-				...Arr.flatMap(rule.matches, (m) =>
-					m.source.kind === "context" ? Rec.values(m.fields) : []
-				)
-			],
-			(t: Term) => (t.kind === "var" ? [t.name] : [])
-		)
+const lawKeys = (base: BaseSpec, relation: string): ReadonlyArray<ReadonlyArray<string>> =>
+	Arr.flatMap(base.laws, (l) =>
+		l.kind === "key" && l.relation === relation
+			? [l.fields]
+			: l.kind === "rangeKey" && l.relation === relation
+				? [l.scalars]
+				: []
 	)
-	const found = Arr.flatMap(rule.matches, (o) => {
-		const relation = o.source.kind === "ordinary" ? relationSpecOf(base, o.source.name) : undefined
+
+/**
+ * Whether an insert into `target` looks it up to arbitrate a law's key: an immutable relation in a declared unit
+ * (unitKeyOf) whose candidate or range key leaves out the unit's key, so a row the key meets may sit in another unit,
+ * which the insert locks at the key every such row holds, found by a lookup of the target at the law's key, each found
+ * row an immutable fact. An open relation's key across units is arbitrated by its index, and a relation outside every
+ * declared unit locks the row it writes alone (borrows.ts memberBorrows).
+ */
+const arbitratedByLookup = (base: BaseSpec, target: RelationSpec): boolean => {
+	const unit = unitKeyOf(base, target)
+	return (
+		target.mutability === "immutable" &&
+		unit !== undefined &&
+		Arr.some(lawKeys(base, target.name), (key) => !covers(key, unit))
+	)
+}
+
+/**
+ * Each row a write through a written query entry reads the entry's rule over, as the variables of the rule's supplying
+ * occurrence the call holds there before it reads (Holding):
+ *
+ * - the row it writes, every one, the call's own values;
+ * - an open target's row its primary key finds, which a put replaces and a delete removes: those at the key's fields
+ *   the call's values, and every other one the found row's, by a lookup of the target under the unit's lock the call
+ *   holds exclusively (borrows.ts lookupSite);
+ * - the row each candidate or range key a law declares finds (lawKeys), which the write's key probe there meets
+ *   (keysOf, borrows.ts keyOf): those at the key's fields the call's values, and, where the key holds the target's own
+ *   key (ownKey), so the found row is under the lock the call holds, every other one the found row's, by a lookup of
+ *   the target there; else none other, the found row's other fields another lock's, under which another call may write
+ *   them unseen, even where an insert looks the target up at the key to arbitrate it (arbitratedByLookup), a lookup
+ *   that finds the units it locks and keys no read.
+ */
+const rowsRead = (
+	base: BaseSpec,
+	target: RelationSpec,
+	supplier: Occurrence
+): ReadonlyArray<Holding> => {
+	const every = variablesAt(supplier, Rec.keys(supplier.fields))
+	const at = (key: ReadonlyArray<string>, found: boolean): Holding => {
+		const given = variablesAt(supplier, key)
+		const looked: ReadonlySet<string> = new Set([target.name])
+		return new Map(
+			Arr.flatMap([...every], (v): ReadonlyArray<readonly [string, ReadonlySet<string>]> =>
+				given.has(v) ? [[v, noLookups]] : found ? [[v, looked]] : []
+			)
+		)
+	}
+	const own = ownKey(base, target)
+	return [
+		at(Rec.keys(supplier.fields), false),
+		...(target.mutability === "mutable" ? [at(target.key, true)] : []),
+		...Arr.map(lawKeys(base, target.name), (key) => at(key, covers(key, own)))
+	]
+}
+
+/**
+ * The variables a write through a written rule holds before it reads (heldTerm) at a row it reads the rule over, whose
+ * supplying occurrence binds `at` to values the call holds (rowsRead), each with the relations the call looks up to
+ * hold it (Holding): those `at` gives it; each a context's match binds, a claim; each a comparison equates to a value it
+ * holds; and each of another positive match of an ordinary relation that binds one of the relation's lookup keys
+ * (lookupKeys) to values it holds, the row found there fixed, so its every field is one the call holds, by a lookup of
+ * that relation beside those the key's values take: the least set closed under all four. A value is held as it is
+ * given before any lookup is made for it, and through the fewest lookups after (borrows.ts keyAt, a source before a
+ * lookup). A variable bound by a held read is held, and any other is unheld.
+ */
+const heldBy = (
+	base: BaseSpec,
+	supply: { readonly rule: Rule; readonly supplier: number },
+	changed: ReadonlySet<string>,
+	at: Holding
+): Holding => {
+	const { rule } = supply
+	const held = new Map<string, ReadonlySet<string>>()
+	const hold = (name: string, lookups: ReadonlySet<string>): boolean => {
+		if (held.has(name)) {
+			return false
+		}
+		held.set(name, lookups)
+		return true
+	}
+	const found = Arr.flatMap(rule.matches, (o, i) => {
+		const relation =
+			o.source.kind === "ordinary" && i !== supply.supplier
+				? relationSpecOf(base, o.source.name)
+				: undefined
 		return relation === undefined
 			? []
-			: [{ o, keys: lookupKeys(base, relation, changed.has(relation.name)) }]
+			: [
+					{
+						o,
+						relation: relation.name,
+						keys: lookupKeys(base, relation, changed.has(relation.name))
+					}
+				]
 	})
-	const hold = (terms: ReadonlyArray<Term>): boolean =>
-		Arr.reduce(terms, false, (grew, t) => {
-			if (t.kind !== "var" || held.has(t.name)) {
+	const equate = (): boolean =>
+		Arr.reduce(rule.comparisons, false, (grew, c) => {
+			if (c.op !== "=") {
 				return grew
 			}
-			held.add(t.name)
-			return true
+			const [from, to] = heldTerm(c.left, held)
+				? ([c.left, c.right] as const)
+				: ([c.right, c.left] as const)
+			return (
+				(heldTerm(from, held) &&
+					to.kind === "var" &&
+					hold(to.name, from.kind === "var" ? (held.get(from.name) ?? noLookups) : noLookups)) ||
+				grew
+			)
 		})
-	let grew = true
-	while (grew) {
-		const equated = Arr.map(rule.comparisons, (c) =>
-			c.op !== "="
-				? false
-				: heldTerm(c.left, held)
-					? hold([c.right])
-					: heldTerm(c.right, held) && hold([c.left])
-		)
-		const looked = Arr.map(found, ({ o, keys }) =>
-			Arr.some(keys, (key) => bindsHeld(o, key, held)) ? hold(Rec.values(o.fields)) : false
-		)
-		grew = Arr.some([...equated, ...looked], (g) => g)
+	const look = (): boolean =>
+		Arr.reduce(found, false, (grew, { o, relation, keys }) => {
+			const key = Option.getOrUndefined(Arr.findFirst(keys, (k) => bindsHeld(o, k, held)))
+			if (key === undefined) {
+				return grew
+			}
+			const lookups: ReadonlySet<string> = new Set([relation, ...lookupsAt(o, key, held)])
+			return Arr.reduce(
+				Rec.values(o.fields),
+				grew,
+				(g, t: Term) => (t.kind === "var" && hold(t.name, lookups)) || g
+			)
+		})
+	const close = (steps: ReadonlyArray<() => boolean>): void => {
+		let grew = true
+		while (grew) {
+			grew = Arr.reduce(steps, false, (g, step) => step() || g)
+		}
 	}
+	for (const [name, lookups] of at) {
+		if (lookups.size === 0) {
+			hold(name, noLookups)
+		}
+	}
+	for (const m of rule.matches) {
+		if (m.source.kind === "context") {
+			for (const t of Rec.values(m.fields)) {
+				if (t.kind === "var") {
+					hold(t.name, noLookups)
+				}
+			}
+		}
+	}
+	close([equate])
+	close([equate, look])
+	for (const [name, lookups] of at) {
+		hold(name, lookups)
+	}
+	close([equate, look])
 	return held
 }
 
 /**
- * The borrow sites of roles' writes over a base (BorrowSite): for each written query entry over an open relation, each
- * occurrence of its one rule beside its supplying occurrence (host.ts writableSupplier), matched or negated, of a
- * relation some role writes, held where it binds one of the relation's lock keys (lockKeys) to values the call holds
- * (heldBy). A whole entry reads nothing but its target, and nor does an entry over an immutable relation, written by
- * inserts alone; a relation no role writes changes under no call, so no read of it needs a borrow.
+ * Each written query entry's borrow (writeBorrows): the reads its writes make beside the entry's supplier (BorrowSite),
+ * and the relations its borrow statement looks up that the writing role does not hold whole (OutsideLookup).
  */
-export const borrowSites = (
+interface WriteBorrow {
+	readonly role: string
+	readonly entry: string
+	readonly sites: ReadonlyArray<BorrowSite>
+	readonly outside: ReadonlyArray<string>
+}
+
+/** Whether a role holds a relation whole: through a whole entry of it, named by the relation (write/program/compile.ts). */
+const holdsWhole = (role: WritingRole, relation: string): boolean => {
+	const entry = Rec.has(role.entries, relation) ? role.entries[relation] : undefined
+	return entry?.kind === "whole" && entry.relation === relation
+}
+
+/**
+ * The borrows of roles' writes over a base (WriteBorrow): for each written query entry, each occurrence of its one
+ * rule beside its supplying occurrence (host.ts writableSupplier), matched or negated, of a relation some role writes,
+ * held where, at every row the write reads the rule over (rowsRead), it binds one of the relation's lock keys
+ * (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of its fields a value the
+ * call is given where it is, else one it looks up; and the relations it looks up so, at each row it holds the read at,
+ * with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the role does not hold whole
+ * (holdsWhole). A whole entry reads nothing but its target, which the role holds whole; a relation no role writes
+ * changes under no call, so no read of it needs a borrow.
+ */
+const writeBorrows = (
 	base: BaseSpec,
 	roles: ReadonlyArray<WritingRole>
-): ReadonlyArray<BorrowSite> => {
-	const writes = Arr.map(roles, (role) => ({ role: role.name, written: writtenOf(base, role) }))
+): ReadonlyArray<WriteBorrow> => {
+	const writes = Arr.map(roles, (role) => ({ role, written: writtenOf(base, role) }))
 	const written = new Set(Arr.flatMap(writes, (r) => Arr.map(r.written, (w) => w.target)))
 	const changed = new Set(
 		Arr.filter([...written], (r) => relationSpecOf(base, r)?.mutability === "mutable")
 	)
 	return Arr.flatMap(writes, ({ role, written: ws }) =>
-		Arr.flatMap(ws, (w): ReadonlyArray<BorrowSite> => {
-			const supply =
-				w.kind === "query" && changed.has(w.target) ? writableSupplier(base, w.rules) : undefined
-			if (supply === undefined) {
+		Arr.flatMap(ws, (w): ReadonlyArray<WriteBorrow> => {
+			const supply = w.kind === "query" ? writableSupplier(base, w.rules) : undefined
+			const target = relationSpecOf(base, w.target)
+			const supplier = supply?.rule.matches[supply.supplier]
+			if (supply === undefined || target === undefined || supplier === undefined) {
 				return []
 			}
-			const held = heldBy(base, supply.rule, changed)
+			const rows = Arr.map(rowsRead(base, target, supplier), (at) =>
+				heldBy(base, supply, changed, at)
+			)
 			const reads = [
 				...Arr.filter(supply.rule.matches, (_, i) => i !== supply.supplier),
 				...supply.rule.negations.flat()
 			]
-			return Arr.flatMap(reads, (o): ReadonlyArray<BorrowSite> => {
+			const judged = Arr.flatMap(reads, (o) => {
 				const relation =
 					o.source.kind === "ordinary" ? relationSpecOf(base, o.source.name) : undefined
 				if (relation === undefined || !written.has(relation.name)) {
 					return []
 				}
-				const isHeld = Arr.some(lockKeys(base, relation), (key) => bindsHeld(o, key, held))
-				const unit = relation.mutability === "mutable" ? relation.key.slice(0, 1) : []
+				const keys = lockKeys(base, relation)
+				const at = Arr.map(rows, (held) => ({
+					held,
+					key: Option.getOrUndefined(Arr.findFirst(keys, (key) => bindsHeld(o, key, held)))
+				}))
+				const unheld = Arr.filter(at, (row) => row.key === undefined)
+				const unit = unitKeyOf(base, relation) ?? []
 				return [
 					{
-						role,
-						entry: w.entry,
-						relation: relation.name,
-						held: isHeld,
-						missing: isHeld ? [] : Arr.filter(unit, (f) => !bindsHeld(o, [f], held))
+						site: {
+							role: role.name,
+							entry: w.entry,
+							relation: relation.name,
+							held: unheld.length === 0,
+							missing: Arr.filter(unit, (f) =>
+								Arr.some(unheld, (row) => !bindsHeld(o, [f], row.held))
+							)
+						},
+						lookups: Arr.flatMap(at, ({ held, key }) =>
+							key === undefined ? [] : [...lookupsAt(o, key, held)]
+						)
 					}
 				]
 			})
+			const lookups = new Set([
+				...(arbitratedByLookup(base, target) ? [target.name] : []),
+				...Arr.flatMap(judged, (j) => j.lookups)
+			])
+			return [
+				{
+					role: role.name,
+					entry: w.entry,
+					sites: Arr.map(judged, (j) => j.site),
+					outside: Arr.filter([...lookups], (relation) => !holdsWhole(role, relation))
+				}
+			]
 		})
 	)
 }
+
+/** The borrow sites of roles' writes over a base (BorrowSite, writeBorrows). */
+export const borrowSites = (
+	base: BaseSpec,
+	roles: ReadonlyArray<WritingRole>
+): ReadonlyArray<BorrowSite> => Arr.flatMap(writeBorrows(base, roles), (w) => w.sites)
+
+/**
+ * The writes of roles over a base grizzle refuses as it compiles them (writeBorrows): each whose borrow statement looks
+ * up a relation its role does not hold whole (OutsideLookup), or one of whose reads it cannot borrow (BorrowSite
+ * `held`). The others compile.
+ */
+export const refusedWrites = (
+	base: BaseSpec,
+	roles: ReadonlyArray<WritingRole>
+): ReadonlyArray<{ readonly role: string; readonly entry: string }> =>
+	Arr.filter(
+		writeBorrows(base, roles),
+		(w) => w.outside.length > 0 || Arr.some(w.sites, (s) => !s.held)
+	)
+
+/**
+ * The lookups an installation's writes' borrow statements make outside their roles (OutsideLookup), at the first of
+ * which grizzle refuses to compile it, OutsideRole: none where each role holds whole every relation it looks up.
+ */
+export const outsideLookups = (install: InstallSpec): ReadonlyArray<OutsideLookup> =>
+	Arr.flatMap(writeBorrows(install.base, install.roles), (w) =>
+		Arr.map(w.outside, (relation) => ({ role: w.role, entry: w.entry, relation }))
+	)
 
 /**
  * The reads an installation's writes make at no lock key the call holds (BorrowSite `held`), at each of which grizzle
@@ -310,6 +588,16 @@ export const borrowSites = (
  */
 export const unborrowedSites = (install: InstallSpec): ReadonlyArray<BorrowSite> =>
 	Arr.filter(borrowSites(install.base, install.roles), (s) => !s.held)
+
+/**
+ * Whether grizzle compiles an installation: no role's write list refuses it as it is built (refusedAtBuild), no write's
+ * borrow statement looks up a relation outside its role (outsideLookups), and its compile borrows every read its writes
+ * make (unborrowedSites). It refuses any other before drafting anything of it.
+ */
+export const compiledByGrizzle = (install: InstallSpec): boolean =>
+	!refusedAtBuild(install) &&
+	outsideLookups(install).length === 0 &&
+	unborrowedSites(install).length === 0
 
 /** The role relation a role writes a base relation through, or undefined when it writes none of it. */
 export const writtenAt = (base: BaseSpec, role: RoleSpec, relation: string): Written | undefined =>
