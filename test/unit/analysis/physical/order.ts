@@ -1,6 +1,7 @@
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Formatter, Order, String as Str } from "effect"
-import { analyzePhysical, type PhysicalEnv } from "#compiler/analysis/physical/analyze.ts"
+import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
+import { Array as Arr, Formatter, Option, Order, String as Str } from "effect"
+import { analyzePhysical, type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { ExprId, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { relNode, topoOrder, unchangedEdges } from "#compiler/ir/dag.ts"
@@ -10,6 +11,8 @@ import { analyzeLogical, everyNode, queryEvidence } from "#compiler/logical/anno
 import { conjuncts, type Fixed, type NamedValue } from "#compiler/logical/props.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 import { rebuildDag } from "#test/support/dag.ts"
+import { Ir } from "#test/support/fixtures/ir/build.ts"
+import { workModel } from "#test/support/fixtures/ir/work.ts"
 import { andOp } from "#test/support/oracle/gen/ops.ts"
 import { provedKeys } from "#test/support/unit/analysis/physical/support.ts"
 
@@ -171,5 +174,95 @@ export const fixedTwice = (dag: RelDag, env: PhysicalEnv): boolean => {
 	const analysis = analyzePhysical(dag, env)
 	return Arr.some(analysis.order, (node) =>
 		Arr.some([...analysis.of(node).props.fixed.values()], (facts) => facts.length > 1)
+	)
+}
+
+/**
+ * A filter's values cross its equalities of columns in any order too: a column equated with one fixed to a value is
+ * fixed to that value, through a chain of equalities, whichever conjunct is written first (rules.ts closeFixed). A
+ * chain: rows of three uuid columns a, b and c, a fixed to a literal or a parameter and each next column equated with
+ * the one before, `length` equalities long, the conjuncts written in `order` (0 the value's, i the equality of the i-th
+ * column with the one before), each equality its columns either way (`flipped`).
+ */
+export interface Chain {
+	readonly length: 1 | 2
+	readonly value: "literal" | "param"
+	readonly order: ReadonlyArray<number>
+	readonly flipped: ReadonlyArray<boolean>
+}
+
+/** What the chain property reaches. */
+export type ChainFeature =
+	| "a value carried across an equality of columns"
+	| "a value carried through two equalities"
+	| "an equality written before the value it carries"
+
+const chainColumns = ["a", "b", "c"] as const
+
+/** Every order of the indices below `n`: each order of those below n - 1, with n - 1 put at each place in it. */
+const ordersBelow = (n: number): Arr.NonEmptyReadonlyArray<ReadonlyArray<number>> =>
+	n === 0
+		? [[]]
+		: Arr.flatMap(ordersBelow(n - 1), (rest) =>
+				Arr.prepend(
+					Array.from({ length: n - 1 }, (_, at) => [
+						...rest.slice(0, at + 1),
+						n - 1,
+						...rest.slice(at + 1)
+					]),
+					[n - 1, ...rest]
+				)
+			)
+
+export const chainGen: Gen<Chain> = (source) => {
+	const length = source.draw(element([1, 2] as const))
+	return {
+		length,
+		value: source.draw(element(["literal", "param"] as const)),
+		order: source.draw(element(ordersBelow(length + 1))),
+		flipped: Array.from({ length }, () => source.draw(boolean))
+	}
+}
+
+/** The values the physical analysis fixes each of the chain's columns to over its filter, as text, by column. */
+export const chainFixed = (chain: Chain): ReadonlyArray<readonly [string, string]> => {
+	const model = workModel()
+	const uuid = model.type("Task", "id")
+	const q = new Ir(model)
+	const rows = q.input(
+		"rows",
+		Arr.map(chainColumns, (name) => [name, uuid] as const)
+	)
+	const value =
+		chain.value === "literal"
+			? q.lit("5eeda101-7c3e-4a1b-9d2f-0e5c7a9b3d1f", uuid)
+			: q.param("p", uuid, "compare")
+	const columnAt = (i: number): ScalarExpr =>
+		q.col(rows, defined(chainColumns[i], "a chain column"))
+	const conjunct = (i: number): ScalarExpr =>
+		i === 0
+			? q.eq(q.col(rows, "a"), value)
+			: chain.flipped[i - 1] === true
+				? q.eq(columnAt(i - 1), columnAt(i))
+				: q.eq(columnAt(i), columnAt(i - 1))
+	const [first, ...rest] = Arr.map(chain.order, conjunct)
+	const pred = Arr.reduce(rest, defined(first, "the first conjunct"), (written, c) =>
+		q.op("and", [written, c])
+	)
+	const analysis = analyzePhysical(q.build(q.filter(rows, pred)).dag, {
+		context: "snapshot",
+		catalog: model.fixture.catalog,
+		realization: unplaced,
+		roots: "result"
+	})
+	const filter = defined(
+		Arr.findFirst(analysis.order, (node) => node.kind === "Filter").pipe(Option.getOrUndefined),
+		"the chain's filter"
+	)
+	const fixed = analysis.of(filter).props.fixed
+	return Arr.map(
+		chainColumns.slice(0, chain.length + 1),
+		(column) =>
+			[column, sortedText(Arr.map(fixed.get(column) ?? [], (f) => valueText(f.fixed)))] as const
 	)
 }

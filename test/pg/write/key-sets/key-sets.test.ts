@@ -243,13 +243,6 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 				why: "A correlated read's column fixed to another read's is not equated with it: the chain's join, which the optimizer reads as a LATERAL, keys its links side alone, and its labels side is computed whole."
 			},
 			{
-				file: "packages/engine/src/analysis/physical/rules.ts",
-				original:
-					"\t\t\t\t\t\trecordFact(fixed, to, { fixed: f.fixed, just: joinJustifications([f.just, just]) })\n\t\t\t\t\t\tgrew = true\n",
-				replacement: "\t\t\t\t\t\tvoid to\n",
-				why: "A filter's column equated to an outer-fixed column is fixed to a computation, not to that outer column: the chain's LATERAL equates nothing, and its labels side is computed whole."
-			},
-			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
 					"\t\t\t\t\tif (valuesBind(q.source, columns, this.#fixed) || (held && unitAtValues(region, q))) {\n\t\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\t\ttighterOver = true\n\t\t\t\t\t\t\treturn []\n\t\t\t\t\t\t}\n\t\t\t\t\t\treturn [{ slots, seeds: [atom], steps: [] }]\n\t\t\t\t\t}\n\t\t\t\t\tif (over.has(q.source)) {\n\t\t\t\t\t\treturn []\n\t\t\t\t\t}\n\t\t\t\t\tif (held || restrictedByValues(q.source)) {\n",

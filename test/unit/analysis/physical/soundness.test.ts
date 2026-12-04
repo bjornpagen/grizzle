@@ -10,19 +10,21 @@
  *
  * Suites: plain and distinct realizations over generated cases, the mutant suite's population, its rooted cases, and
  * noninjective key expressions (k % 2, k % 3 and abs(k) over a key, test/support/oracle/mutants/cases.ts), each against
- * the fragment evaluator; and the order of a filter's conjuncts, which
- * neither analysis reads, a metamorphic relation.
+ * the fragment evaluator; the order of a filter's conjuncts, which neither analysis reads, a metamorphic relation; and
+ * the values a filter's equalities of columns carry from a column it fixes, through a chain of them in every order of
+ * its conjuncts, a specification of their closure (analysis/physical/rules.ts closeFixed).
  *
  * Features: each claim checked (a key, nothing owed, an obligation discharged, a bound), each node kind evaluated, a
  * correlated node evaluated per outer tuple, a node read by two consumers, a constant read laterally; a filter of two
- * conjuncts and a column fixed to two values for the conjunct order.
+ * conjuncts and a column fixed to two values for the conjunct order; a value carried across an equality of columns,
+ * through two, and an equality written before the value it carries.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { aimed, boolean, steeredAtList } from "@bjornpagen/testing/gen"
+import { aimed, boolean, finite, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { type PhysicalEnv, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import {
@@ -32,6 +34,9 @@ import {
 } from "#test/support/oracle/gen/case.ts"
 import { noninjectiveKeyCaseGen } from "#test/support/oracle/mutants/cases.ts"
 import {
+	type ChainFeature,
+	chainFixed,
+	chainGen,
 	claimsOf,
 	fixedTwice,
 	hasTwoConjuncts,
@@ -385,3 +390,51 @@ export const neitherAnalysisReadsTheOrderOfAFiltersConjunctsGeneratedCasesEveryF
 			]
 		}
 	)
+
+/**
+ * A filter fixes each column a chain of its equalities joins to a column it fixes to that column's value, whatever
+ * order its conjuncts are written in and whichever way each equality reads.
+ */
+export const aFilterFixesEachColumnAChainOfItsEqualitiesJoinsToAFixedColumnToItsValueInAnyConjunctOrder =
+	property.exhaust(finite(chainGen), {
+		needs: {},
+		situations: [
+			"a value carried across an equality of columns",
+			"a value carried through two equalities",
+			"an equality written before the value it carries"
+		] satisfies ReadonlyArray<Reached<ChainFeature>>,
+		check: (_, c: Case<ChainFeature>) => (chain) =>
+			Effect.sync(() => {
+				c.note("a value carried across an equality of columns")
+				if (chain.length === 2) {
+					c.note("a value carried through two equalities")
+				}
+				if (chain.order[0] !== 0) {
+					c.note("an equality written before the value it carries")
+				}
+				const [fixedA, ...carried] = chainFixed(chain)
+				const [, value] = defined(fixedA, "a's fixed values")
+				assert.ok(
+					Str.startsWith(`${chain.value} `)(value) && !Str.includes(";")(value),
+					`a is fixed to its ${chain.value} alone`
+				)
+				for (const [column, values] of carried) {
+					assert.equal(values, value, `${column} is fixed to a's value`)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the closure of what a filter fixes under its equalities of columns (analysis/physical/rules.ts closeFixed)"
+		},
+		box: "filters over rows of three uuid columns fixing a to a literal or a parameter and equating b with a, and c with b where drawn, each equality either way, in every order of their conjuncts",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/physical/rules.ts",
+				original:
+					"\t\t\t\t\t\trecordFact(fixed, to, { fixed: f.fixed, just: joinJustifications([f.just, just]) })\n\t\t\t\t\t\tgrew = true\n",
+				replacement: "\t\t\t\t\t\tvoid to\n",
+				why: "A filter's equality of columns carries no value across it: of a = 0 and b = a, b is fixed to nothing."
+			}
+		]
+	})
