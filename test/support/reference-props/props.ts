@@ -141,6 +141,7 @@ import {
 	rowsOf,
 	stepsOf
 } from "#test/support/reference-props/closure.ts"
+import { onlyPairsOf, pairsOf } from "#test/support/reference-props/join-condition.ts"
 
 /** What a column is fixed to per evaluation. */
 type Fixed =
@@ -1193,7 +1194,9 @@ const stepSource = (
 			}
 			const derived = new Set([...rule.input.from, ...rule.input.steps.flatMap((s) => s.to)])
 			const pair = defined(
-				node.on.find((p) => p.left === column && derived.has(p.right)),
+				pairsOf(node.on, node.left.node.id, node.right.node.id).find(
+					(p) => p.left === column && derived.has(p.right)
+				),
 				"a paired column's pair with a right column the right side's derivation reaches"
 			)
 			return {
@@ -2893,7 +2896,7 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 			const right = reading.right
 			const deps: Array<Dependency> = [...carried(left, sameName, rowsKeep)]
 			if (reading.kind === "SemiJoin") {
-				appendAll(deps, pairedDependencies(reading.on, right))
+				appendAll(deps, pairedDependencies(pairsOf(reading.on, left.node.id, right.node.id), right))
 			}
 			return finish(
 				subject,
@@ -3853,8 +3856,9 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 /**
  * The absences a node's rows hold, the reference's reading: for each anti-join on the spine of nodes keeping some of
  * their input's rows, in input order, the relation its right side reads whole, a region of one occurrence of a Base
- * that fixes, equates and correlates nothing, under projections that copy its columns, paired column by column, each
- * left column renamed by the projections above it and dropped with the absence where one does not copy it.
+ * that fixes, equates and correlates nothing, under projections that copy its columns, its condition column pairs alone
+ * (test/support/reference-props/join-condition.ts onlyPairsOf), paired column by column, each left column renamed by
+ * the projections above it and dropped with the absence where one does not copy it.
  */
 const excludedAt = (
 	node: RelNode
@@ -3904,7 +3908,8 @@ const excludedAt = (
 	switch (node.kind) {
 		case "AntiJoin": {
 			const right = whole(node.right)
-			const pairs = node.on.flatMap((p) => {
+			const condition = onlyPairsOf(node.on, node.left.id, node.right.id) ?? []
+			const pairs = condition.flatMap((p) => {
 				const field = right?.field(p.right)
 				return field === undefined ? [] : [{ column: p.left, field }]
 			})

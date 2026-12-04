@@ -1,6 +1,7 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isOperandBinding } from "#compiler/lower/conservative/expr/total.ts"
 import {
+	type Among,
 	type CoreProjection,
 	type Expr,
 	type FromSource,
@@ -246,24 +247,37 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
 		c.targets.some((t) => holds(t.expr, aggregates))
 	const binder = new CoreBinder(supply, grouped, originals)
 	const place: Place = grouped ? "group" : "row"
-	const bound = (): readonly [CoreProjection, Expr | undefined, Expr | undefined] => [
+	const bound = (): readonly [
+		CoreProjection,
+		Expr | undefined,
+		ReadonlyArray<Among>,
+		Expr | undefined
+	] => [
 		projected(c, (t) => {
 			const expr = binder.expr(t.expr, place)
 			return expr === t.expr ? t : { ...t, expr }
 		}),
 		c.where === undefined ? undefined : binder.expr(c.where, "row"),
+		c.among.map((a) => ({
+			...a,
+			columns: mapNonEmpty(a.columns, (column) => ({
+				...column,
+				expr: binder.expr(column.expr, "row")
+			}))
+		})),
 		c.having === undefined ? undefined : binder.expr(c.having, "group")
 	]
 	bound()
 	if (binder.laterals.length === 0) {
 		return c
 	}
-	const [projection, where, having] = bound()
+	const [projection, where, among, having] = bound()
 	return {
 		kind: "core",
 		...projection,
 		from: [...c.from, ...binder.laterals],
 		where,
+		among,
 		groupBy: c.groupBy,
 		having
 	}

@@ -83,10 +83,11 @@ export const aHeldSetsRowsDriveEveryStoredReadTheyBindOnAKey = property.exhaust(
 			why: "No step is fenced: the chain prints the flat join, and a relation the call's rows bind is joined to them by PostgreSQL's estimates, read whole beside them where it hashes."
 		},
 		{
-			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original: "const computedApart = (node: RelNode): boolean => {\n\tswitch (node.kind) {\n",
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original:
+				"export const computedApart = (node: RelNode): boolean => {\n\tswitch (node.kind) {\n",
 			replacement:
-				'const computedApart = (node: RelNode): boolean => {\n\tif (node.kind !== "Base") {\n\t\treturn false\n\t}\n\tswitch (node.kind) {\n',
+				'export const computedApart = (node: RelNode): boolean => {\n\tif (node.kind !== "Base") {\n\t\treturn false\n\t}\n\tswitch (node.kind) {\n',
 			why: "A region holding a fold is fenced like a stored relation, evaluated again at each seat's values: two seats of one stage each read the stage's attempts, twice the attempts of the stages the call names."
 		},
 		{

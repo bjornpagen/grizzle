@@ -30,6 +30,7 @@ import {
 	storedColumn
 } from "#compiler/ir/expr.ts"
 import { checkerEvidence } from "#compiler/logical/annotate.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { noExtension } from "#test/support/compute.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -871,7 +872,12 @@ class Translation {
 				negated,
 				[]
 			)
-			const on = Arr.map(n.bindings, (b, i) => ({ left: declOf(b.var.id).name, right: `n${i}` }))
+			const on = pairConjuncts(
+				(spec) => this.b.expr(spec),
+				current.node,
+				right.node,
+				Arr.map(n.bindings, (b, i) => ({ left: declOf(b.var.id).name, right: `n${i}` }))
+			)
 			current = {
 				node: this.b.node({
 					loc: undefined,

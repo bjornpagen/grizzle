@@ -60,6 +60,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { checkerEvidence } from "#compiler/logical/annotate.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { normalizeDag } from "#test/support/dag.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
@@ -1538,7 +1539,10 @@ class QueryResolver {
 			case "semi":
 			case "anti": {
 				const left = this.semiSourced(this.query(s.left))
-				const right = Option.getOrElse(this.shared(s.shared), () => this.query(s.right))
+				const right = Option.getOrElse(
+					Option.filter(this.shared(s.shared), (b) => b.node !== left.node),
+					() => this.query(s.right)
+				)
 				return this.semi(s.tag === "semi" ? "SemiJoin" : "AntiJoin", left, right, s.on)
 			}
 			case "union":
@@ -2111,6 +2115,10 @@ class QueryResolver {
 		)
 	}
 
+	/**
+	 * A semi- or anti-join of `left` and `right` on the column pairs `on` picks, each a conjunct of the two columns'
+	 * native equality (logical/join-condition.ts pairConjuncts).
+	 */
 	semi(kind: "SemiJoin" | "AntiJoin", left: Built, right: Built, on: ReadonlyArray<number>): Built {
 		const candidates = this.pairs(left, right)
 		const chosen: Array<{ left: string; right: string }> = []
@@ -2124,7 +2132,7 @@ class QueryResolver {
 			loc: undefined,
 			meta: conservativeMeta,
 			left: left.node,
-			on: chosen,
+			on: pairConjuncts((spec) => this.b.expr(spec), left.node, right.node, chosen),
 			heading: left.heading
 		}
 		return {
@@ -2564,7 +2572,8 @@ class QueryResolver {
 	 * A node built earlier that a semi- or anti-join's right side reads instead of its own, where the soundness
 	 * population and its swarm share one. Never one holding a node the subtree being built may read by column (a lateral
 	 * source's earlier sources, an attachment child's parent): that node would then be read both as the enclosing tuple
-	 * and as a relation of its own.
+	 * and as a relation of its own. The join's left itself is drawn but read as no right side: a condition over two sides
+	 * that are one node names neither (ir/dag.ts relNode), so the right side is then its own.
 	 */
 	shared(pick: Drawn<number>): Option.Option<Built> {
 		const read = [...Arr.map(this.#lateral, (l) => l.node), ...this.#parent]

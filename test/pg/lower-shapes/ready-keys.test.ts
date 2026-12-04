@@ -5,7 +5,7 @@
  * number, which its assignment's key names, hold its learner); its Clerk user read by its key, its person's assignments
  * by their learner, each sitting's status, a union derived from its events, read at the sitting's number as a row site
  * of the chain (share/sites.ts chainSites, lower/shapes/region keyedChain), and each existence test under them, the
- * valid sittings' and each status arm's, reading its right side at each left row's values (cte-policy rightPerLeftRow,
+ * valid sittings' and each status arm's, reading its right side at its left side's values (cte-policy rightAtLeft,
  * conservative/semi-join/exists.ts existenceTest), never derived whole. metis's student_app
  * myAssignments, before: the claims were an existence test over the whole list, and the status union and the valid
  * sittings were each derived whole for every learner, 269k pages a call at 41,249 sittings for a learner holding one.

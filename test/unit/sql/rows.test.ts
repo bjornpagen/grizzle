@@ -141,7 +141,7 @@ export const theRowsAuditOracleVerifyRowsTsRefusesABoundThatCountsRepeatedRowsLI
 					original:
 						"\tq.limit !== undefined || (q.offset !== undefined && !isLiteralZero(q.offset))",
 					replacement: "\tq.limit !== undefined || q.offset !== undefined",
-					why: "OFFSET 0, the fence a step read per row carries (lower/conservative/step fencedRead), counts the rows of a body that may repeat them, so the audit refuses every existence test read per left row."
+					why: "OFFSET 0, the fence a step read per row carries (lower/conservative/step fencedRead), counts the rows of a body that may repeat them, so the audit refuses every step read apart per driving row, a region's seek at its lead's values (lower/shapes/region) and a driven semi-join's left side at each key (lower/shapes/semi-join)."
 				},
 				{
 					file: "packages/engine/src/sql/ast.ts",

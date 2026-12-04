@@ -74,6 +74,7 @@ import {
 	overlapReaders,
 	type OwnRead,
 	ownConditioned,
+	ownTests,
 	type PostingSource,
 	type Reader,
 	rewritten,
@@ -632,16 +633,24 @@ export const aCorrelatedSourceReadsTheKeptMemberOfAClassItsRewriteReplacesAndBin
 	)
 
 /**
- * An occurrence whose own variable only a condition over it alone reads is an existence test, the condition with it
- * (existence/index.ts shapedExistence, ownConditions): a posting beside a posting bound at its amount alone, which no
- * other occurrence binds, under a filter over that amount alone, alone or beside a condition of the other's, becomes an
- * uncorrelated semi-join, an EXISTS PostgreSQL reads once, where as a join operand under the region's DISTINCT it was
- * a product of the two (X37: serving's GiST kept case spent 2.5 min in one backend on 20,000 rows a side). The condition
- * beside it stays over the region. A condition relating the amount to the other posting, or a reader that delivers it,
- * keeps it a join operand: the amount is a contribution then, which no semi-join delivers. Every rewritten query
- * delivers what its original does, by the reference evaluator, on every database of the ledger's facts.
+ * An occurrence whose own variable only conditions over it and the rest of its region read is an existence test, those
+ * conditions with it (existence/index.ts shapedExistence, ownConditions): a posting beside a posting bound at its
+ * amount alone, which no other occurrence binds, under a filter over that amount alone, alone or beside a condition of
+ * the other's, becomes an uncorrelated semi-join, an EXISTS PostgreSQL reads once, where as a join operand under the
+ * region's DISTINCT it was a product of the two (X37: serving's GiST kept case spent 2.5 min in one backend on 20,000
+ * rows a side). The condition beside it stays over the region. A condition relating the amount to the other posting,
+ * `m > amount`, is the semi-join's own condition, one conjunct over its two sides, an EXISTS read for each row of the
+ * region until a posting meets it, where it kept the posting a join operand, the same product (RED-D2: serving's hang,
+ * a range matched alone beside one it intersects). A disjunction of a condition reading the amount and one of the other
+ * posting's alone, `m > 6 or amount > 4` or `m > amount or amount > 4`, is such a condition too, and so is each of two
+ * of them: the test stays one semi-join, its region one rule's, which a search ranks and a take reads, the disjunction
+ * one conjunct of its condition, which the lowering spells as an EXISTS for each side of it (lower/conservative/
+ * semi-join/exists.ts existenceOf; test/pg/lower-shapes/own-condition.test.ts holds the bound on PostgreSQL). A reader
+ * that delivers the amount keeps it a join operand: the amount is a contribution then, which no semi-join delivers.
+ * Every rewritten query delivers what its original does, by the reference evaluator, on every database of the ledger's
+ * facts.
  */
-export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTestTheConditionWithIt =
+export const anOccurrenceWhoseOwnVariableOnlyItsConditionsReadIsAnExistenceTestTheConditionsWithIt =
 	property.exhaust(
 		finite((source) => ({
 			own: source.draw(
@@ -649,6 +658,9 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
 					"its own condition",
 					"its own condition beside another",
 					"a condition relating it to the rest",
+					"its own condition or another",
+					"a condition relating it to the rest or another",
+					"two disjunctions of its own condition and another",
 					"the reader"
 				])
 			),
@@ -660,6 +672,9 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
 				"read by its own condition",
 				"read by its own condition beside another",
 				"read by a condition relating it to the rest",
+				"read by its own condition or another",
+				"read by a condition relating it to the rest or another",
+				"read by two disjunctions of its own condition and another",
 				"read by the reader",
 				"tested from a scan",
 				"tested from its own rule"
@@ -676,32 +691,45 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
 							ran.certificates,
 							(x) => x.rule === "R02.semiJoin" && x.inputs[0] === shape.tested.id
 						)
-						const conditioned =
-							own === "its own condition" || own === "its own condition beside another"
 						assert.equal(
 							tested,
-							conditioned,
+							own !== "the reader",
 							`${own}: the posting matched at its amount alone ${tested ? "became" : "stayed out of"} an existence test`
 						)
-						if (!conditioned) {
+						if (own === "the reader") {
 							return
 						}
 						const nodes = topoOrder(ran.query.dag)
+						const expected = ownTests[own]
+						const [semiJoin, ...more] = Arr.filter(nodes, (n) => n.kind === "SemiJoin")
 						assert.ok(
-							Arr.some(nodes, (n) => n.kind === "SemiJoin" && n.on.length === 0),
-							`${own}: the existence test reads nothing of the region, an uncorrelated EXISTS`
+							semiJoin?.kind === "SemiJoin" && more.length === 0,
+							`${own}: the existence test is one semi-join, where it is ${more.length + (semiJoin === undefined ? 0 : 1)}`
+						)
+						assert.equal(semiJoin.on.length, expected.conditions, `${own}: ${expected.why}`)
+						assert.ok(
+							Arr.every(semiJoin.on, (x) =>
+								Arr.every([semiJoin.left.id, semiJoin.right.id], (side) =>
+									x.deps.nodes.includes(side)
+								)
+							),
+							`${own}: each of the existence test's own conditions is one conjunct over its two sides`
+						)
+						assert.ok(
+							!Arr.some(nodes, (n) => n.kind === "Union"),
+							`${own}: the region stays one rule's, no union of tests`
 						)
 						assert.equal(
 							Arr.filter(nodes, (n) => n.kind === "Filter").length,
-							own === "its own condition beside another" ? 2 : 1,
-							`${own}: the condition over the amount went with the test, and the other's stayed over the region`
+							expected.filters,
+							`${own}: ${expected.why}`
 						)
 					}),
 			oracle: {
 				kind: "specification",
-				name: "an occurrence whose own variable only its own condition reads becomes an uncorrelated semi-join under that condition; one whose variable the rest or the reader reads stays; the reference's delivery on every database"
+				name: "an occurrence whose own variable only its own condition reads becomes an uncorrelated semi-join under that condition; one a condition relating it to the rest reads, a disjunction with a condition of the rest's alone among them, one semi-join whose own conditions those are, and no union; one the reader reads stays; the reference's delivery on every database"
 			},
-			box: "a posting beside a posting bound at its amount alone, the amount read by its own condition, that condition beside the other's, a condition relating it to the other, or the reader; the second posting scanned or from a rule of its own",
+			box: "a posting beside a posting bound at its amount alone, the amount read by its own condition, that condition beside the other's, a condition relating it to the other, either in a disjunction with a condition of the other's alone, two such disjunctions, or the reader; the second posting scanned or from a rule of its own",
 			kept: [],
 			kills: [
 				{
@@ -722,6 +750,19 @@ export const anOccurrenceWhoseOwnVariableOnlyItsOwnConditionReadsIsAnExistenceTe
 					original: ") <= whole\n",
 					replacement: ") === whole - (o.bindings.length === 0 ? 1 : 0)\n",
 					why: "An occurrence alone in its group that binds variables of its own counts as disconnecting the region, as before X37: the rewrite is refused and the product stays."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: "\t\t\t} else {\n\t\t\t\tjoining.push(part)\n\t\t\t}\n",
+					replacement: "\t\t\t} else {\n\t\t\t\treturn undefined\n\t\t\t}\n",
+					why: "A condition relating an occurrence's own variable to the rest of its region refuses the rewrite, as before RED-D2: the posting compared with the other's amount stays a join operand, the product under the region's DISTINCT."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original:
+						"\t\t...leaving.filters.flatMap((f) => f.joining.map((part) => across.of(part)))\n",
+					replacement: "",
+					why: "The conditions relating the occurrence to the rest of its region are dropped where the filters lose them: the semi-join reads nothing of the region, and the rewritten query delivers each posting beside some posting, where the original delivers those another posting's amount exceeds."
 				}
 			]
 		}

@@ -1,9 +1,9 @@
 /**
- * metis's assign on PostgreSQL 19 (its statement 6): a write admits a sitting and its origin where the call's user holds
- * no active sitting of the test and none of its subject and grade, each read through a view that tests each of the
- * user's sittings against the standing invalidations, and reads the same rows of the invalidations and reinstatements
- * however many other sittings are invalidated. Each test reads its right side once per left row, at the sitting's key,
- * inside its fence (lower/optimize/cte-policy rightPerLeftRow, lower/shapes/semi-join atRowWalk), where the statement
+ * metis's assign on PostgreSQL 19 (its statement 6): a write admits a sitting and its origin where the call's user
+ * holds no active sitting of the test and none of its subject and grade, each read through a view that tests each of
+ * the user's sittings against the standing invalidations, and reads the same rows of the invalidations and
+ * reinstatements however many other sittings are invalidated. Each test reads its right side at its left side's values,
+ * the sittings' keys (lower/optimize/cte-policy rightAtLeft, lower/shapes/semi-join atRowWalk), where the statement
  * carried the standing invalidations as joins two views read, four MATERIALIZED copies of every invalidation the store
  * holds that the tests read whole: metis's assign read 1,118 pages a call in that statement for the user's one sitting.
  *
@@ -223,14 +223,15 @@ export const aSittingsTestOfTheStandingInvalidationsReadsTheSameRowsHoweverManyA
 		kills: [
 			{
 				file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-				original: "\t\tconst placed = atLeftRow(\n",
-				replacement: "\t\tconst placed = asItStands(\n",
-				why: "A right side read per left row is lowered where it stands, so the test reads the set the statement carries, the standing invalidations derived whole for both views, and the rows read grow with every invalidation stored."
+				original: '\tplace: AtLeft\n): Select => {\n\tconst negated = node.kind === "AntiJoin"\n',
+				replacement:
+					'\t_place: AtLeft\n): Select => {\n\tconst place = asItStands\n\tconst negated = node.kind === "AntiJoin"\n',
+				why: "A right side read at its left side's values is lowered where it stands, in either form, so the test reads the set the statement carries, the standing invalidations derived whole for both views, and the rows read grow with every invalidation stored."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t(!restrictedWithin(node.right, node) || leftLeads(node)) &&\n",
-				replacement: "\t\tleftLeads(node) &&\n",
+				original: "\t\t(restrictedWithin(node.right, node) && !leftLeads(node)) ||\n",
+				replacement: "\t\t!leftLeads(node) ||\n",
 				why: "A right side no value of the statement restricts is tested as a set where the left side leads it at no rank: a bare EXISTS over the standing invalidations the statement carries, derived whole, and the rows read grow with every invalidation stored."
 			}
 		]

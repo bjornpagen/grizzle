@@ -279,7 +279,7 @@ const printBody = (n: RelNode, printer: ExprPrinter): string => {
 			return `ProjectSet ${n.input.id} ${list(Arr.map(n.out, (o) => `${o.name}=${e(o.expr)}`))}`
 		case "SemiJoin":
 		case "AntiJoin":
-			return `${n.kind} ${n.left.id} ${n.right.id} on${list(Arr.map(n.on, (p) => `${p.left}=${p.right}`))}`
+			return `${n.kind} ${n.left.id} ${n.right.id} on${list(Arr.map(n.on, e))}`
 		case "Union":
 			return `Union ${Arr.join(
 				Arr.map(

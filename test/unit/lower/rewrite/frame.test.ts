@@ -334,9 +334,9 @@ export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComput
 		kills: [
 			{
 				file: "packages/engine/src/ir/rel.ts",
-				original: "\t\tif (exprsOf(node).some((e) => e.deps.nodes.includes(read))) {",
-				replacement: "\t\tif (exprsOf(node).some((e) => true)) {",
-				why: "Operator mutant (boolean-return) at packages/engine/src/ir/rel.ts:550 in semiJoinRight: `e.deps.nodes.includes(read)` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				original: "\t\t\texprsOf(node).some((e) => e.deps.nodes.includes(read))\n",
+				replacement: "\t\t\texprsOf(node).some((e) => true)\n",
+				why: "Operator mutant (boolean-return) at packages/engine/src/ir/rel.ts:835 in semiJoinRight: `e.deps.nodes.includes(read)` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6)."
 			}
 		]
 	})

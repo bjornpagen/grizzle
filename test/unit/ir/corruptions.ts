@@ -346,6 +346,36 @@ const columnsRead = (
 		return e?.kind === "column" && e.column.node === input ? [e.column.name] : []
 	})
 
+/** The column of `node` an expression reads, where it is a column reference to it. */
+const columnReadOf = (
+	dag: DagTable,
+	id: ExprId | undefined,
+	node: NodeId
+): Option.Option<string> => {
+	const e = id === undefined ? undefined : exprAt(dag, id)
+	return e?.kind === "column" && e.column.node === node ? Option.some(e.column.name) : Option.none()
+}
+
+/**
+ * The columns a semi- or anti-join's first conjunct of a column of each side equates: an operation of two operands, a
+ * column of its left side and one of its right in either order, as an equality of the two is (logical/join-condition.ts
+ * pairOf); none where no conjunct is one.
+ */
+const firstPair = (
+	dag: DagTable,
+	j: TableOf<"SemiJoin" | "AntiJoin">
+): Option.Option<{ readonly left: string; readonly right: string }> =>
+	Arr.findFirst(j.on, (id) => {
+		const e = exprAt(dag, id)
+		if (e?.kind !== "op" || e.args.length !== 2) {
+			return Option.none()
+		}
+		const [a, b] = e.args
+		const sided = (l: ExprId | undefined, r: ExprId | undefined) =>
+			Option.all({ left: columnReadOf(dag, l, j.left), right: columnReadOf(dag, r, j.right) })
+		return Option.orElse(sided(a, b), () => sided(b, a))
+	})
+
 /**
  * The first expression of the DAG reading a column of `input` of another type than `t`, or any type when `t` is none.
  */
@@ -954,8 +984,8 @@ const attachments: ReadonlyArray<DagCorruption> = [
 		weight: 1,
 		/**
 		 * A new root semi-joins the delivery node's own input with the delivery node itself, which the new root reads
-		 * as its right side: off its delivered rows. Every other rule holds (one heading, the right side's columns the
-		 * left's, the meta the left's with its structural fields the computed ones).
+		 * as its right side: off its delivered rows. Every other rule holds (one heading, a condition of no conjunct,
+		 * the meta the left's with its structural fields the computed ones).
 		 */
 		sites: (dag) => {
 			const deliveries: ReadonlyArray<
@@ -966,8 +996,7 @@ const attachments: ReadonlyArray<DagCorruption> = [
 			]
 			return Arr.flatMap(deliveries, ([delivery, input]) => {
 				const left = nodeAt(dag, input)
-				const [first] = delivery.heading
-				if (left === undefined || first === undefined) {
+				if (left === undefined) {
 					return []
 				}
 				const id = NodeId("n-reader")
@@ -976,7 +1005,7 @@ const attachments: ReadonlyArray<DagCorruption> = [
 					kind: "SemiJoin",
 					left: input,
 					right: delivery.id,
-					on: [{ left: first.name, right: first.name }],
+					on: [],
 					heading: left.heading,
 					/** Its structural fields lexical (dag.ts relNode): its left input's and the delivery's. */
 					meta: {
@@ -1079,37 +1108,68 @@ const kinds: ReadonlyArray<DagCorruption> = [
 			})
 	},
 	{
-		rule: "join columns exist on both sides at one base type",
+		rule: "a semi- or anti-join's condition is boolean, over its two sides alone",
 		from: "wild",
 		weight: 1,
+		/**
+		 * A conjunct of another type than boolean, a column of the left side's or a literal; a boolean conjunct reading a
+		 * column of a node neither side is; or, where the condition holds a conjunct, its right side its left, so a column
+		 * a conjunct reads names no one side.
+		 */
 		sites: (dag) =>
-			Arr.flatMap([...ofKind(dag, "SemiJoin"), ...ofKind(dag, "AntiJoin")], (n) =>
-				Arr.flatMap(n.on, (pair, i) => {
-					const right = nodeAt(dag, n.right)
-					const left = columnWhere(nodeAt(dag, n.left), (c) => c.name === pair.left)
-					const mismatched = Option.flatMap(left, (l) =>
-						columnWhere(right, (c) => !sameScalarType(baseOf(c.type), baseOf(l.type)))
-					)
-					const on = (replacement: string) =>
-						Arr.map(n.on, (p, j) => (j === i ? { ...p, right: replacement } : p))
+			Arr.flatMap([...ofKind(dag, "SemiJoin"), ...ofKind(dag, "AntiJoin")], (n) => {
+				const foreign = foreignNode(
+					NodeId("n-foreign"),
+					[{ name: "ghost", type: scalarTypes.bool }],
+					n.meta
+				)
+				const read: TableExpr = {
+					kind: "column",
+					column: { node: foreign.id, name: "ghost" },
+					args: [],
+					type: scalarTypes.bool,
+					nonNull: "storage",
+					volatility: "immutable",
+					id: ExprId("e-foreign"),
+					deps: { params: [], nodes: [foreign.id] }
+				}
+				const conjuncts = Arr.flatMap(n.on, (_, i) => {
+					const on = (conjunct: ExprId) => Arr.map(n.on, (c, j) => (j === i ? conjunct : c))
 					return [
-						site(
-							withNode(dag, n.id, { ...n, on: on(freshName(right?.heading ?? [], "ghost")) }),
-							atNode(n.id, "on", i),
-							"absent column"
+						...Arr.map(
+							Arr.getSomes([
+								columnOfOtherType(dag, n.left, scalarTypes.bool),
+								literalOfOtherType(dag, scalarTypes.bool)
+							]),
+							(nonBoolean) =>
+								site(
+									withNode(dag, n.id, { ...n, on: on(nonBoolean) }),
+									atNode(n.id, "on", i),
+									"a conjunct of another type"
+								)
 						),
-						...(Option.isNone(mismatched)
-							? []
-							: [
-									site(
-										withNode(dag, n.id, { ...n, on: on(mismatched.value.name) }),
-										atNode(n.id, "on", i),
-										"another base type"
-									)
-								])
+						site(
+							{
+								roots: dag.roots,
+								nodes: { ...dag.nodes, [foreign.id]: foreign, [n.id]: { ...n, on: on(read.id) } },
+								exprs: { ...dag.exprs, [read.id]: read }
+							},
+							atNode(n.id, "on", i),
+							"a conjunct of a third node"
+						)
 					]
 				})
-			)
+				return n.on.length === 0
+					? conjuncts
+					: [
+							...conjuncts,
+							site(
+								withNode(dag, n.id, { ...n, right: n.left }),
+								atNode(n.id, "right"),
+								"a right side its left"
+							)
+						]
+			})
 	},
 	{
 		rule: "a producer has its arity",
@@ -1267,16 +1327,17 @@ const scope: ReadonlyArray<DagCorruption> = [
 	},
 	{
 		/**
-		 * A semi-join's right side read through a take correlated on the left column its first pair joins: the take is
-		 * evaluated per left row, so a column it fixes holds one value per left row, not per evaluation of the semi-join.
-		 * The left binds the reference, so no other rule refuses it.
+		 * A semi-join's right side read through a take correlated on the left column its first pair equates (firstPair):
+		 * the take is evaluated per left row, so a column it fixes holds one value per left row, not per evaluation of the
+		 * semi-join. The left binds the reference, so no rule but its own and its condition's refuses it, the conjunct
+		 * then reading the right side the take reads, no side of the semi-join.
 		 */
 		rule: "a semi-join's right side reads nothing of its left",
 		from: "stale",
 		weight: 1,
 		sites: (dag) =>
 			Arr.flatMap(ofKind(dag, "SemiJoin"), (j) => {
-				const [pair] = j.on
+				const pair = Option.getOrUndefined(firstPair(dag, j))
 				const right = nodeAt(dag, j.right)
 				const joined =
 					pair === undefined

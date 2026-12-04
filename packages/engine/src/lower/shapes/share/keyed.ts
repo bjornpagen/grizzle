@@ -23,6 +23,8 @@ import {
 	type Env,
 	envOf,
 	equalitiesOver,
+	equalitiesTo,
+	equalTo,
 	freshCtes,
 	heldEnv,
 	type InputSource,
@@ -336,13 +338,14 @@ export class KeyedLowering {
 				headingTargetsOf(heading, rows.map),
 				rows.item,
 				conjunction(
-					equalitiesOver(
+					equalitiesTo(
 						cx,
 						heading,
 						rows.map,
 						keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
 					)
-				)
+				),
+				[]
 			),
 			heading,
 			origin,
@@ -371,7 +374,7 @@ export class KeyedLowering {
 		const keyRows = this.#keyRows(node, keys, scope)
 		const equalities: ColumnEqualities = keyRows.named.map((n) => ({
 			column: n.name,
-			value: col(keyRows.alias, n.column)
+			value: equalTo(col(keyRows.alias, n.column))
 		}))
 		const placed = pushedInto(node, equalities, "once", freshCtes())
 		const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
@@ -723,10 +726,13 @@ export class KeyedLowering {
 		 * before it binds at that slot's value.
 		 */
 		const lookups = (atom: ReadAtom): ColumnEqualities => [
-			...atom.constants.map((c) => ({ column: c.column, value: lowerExpr(cx, c.expr, emptyEnv) })),
+			...atom.constants.map((c) => ({
+				column: c.column,
+				value: equalTo(lowerExpr(cx, c.expr, emptyEnv))
+			})),
 			...atom.bindings.flatMap((b) => {
 				const known = atSlot.get(b.slot)
-				return known === undefined ? [] : [{ column: b.column, value: known.expr }]
+				return known === undefined ? [] : [{ column: b.column, value: equalTo(known.expr) }]
 			})
 		]
 		for (const atom of source.seeds) {
@@ -749,13 +755,15 @@ export class KeyedLowering {
 			const heading = cx.narrowing.heading(node)
 			const names = outputNames(heading)
 			const named = cx.freshColumns(names, origin)
+			const kept = equalitiesOver(cx, heading, r.map, at)
 			from.push(
 				derived(
 					namedQuery(
 						fencedRead(
 							mapNonEmpty(names, (c) => target(columnIn(r.map, c))),
 							r.item,
-							conjunction(equalitiesOver(cx, heading, r.map, at))
+							conjunction(kept.conditions),
+							kept.among
 						),
 						named.map((n) => n.column)
 					),

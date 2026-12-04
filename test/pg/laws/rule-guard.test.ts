@@ -188,8 +188,8 @@ export const aProbesGuardReadsOneRowOfItsRelationHoweverManyStandAtTheWrittenUni
 			{
 				file: "packages/engine/src/lower/conservative/step/index.ts",
 				original:
-					'\t\t: {\n\t\t\t\t...operandSelect(provedCore("oneRow", unitTargets, [input], where)),\n\t\t\t\tlimit: lit.int(1, types.integer)\n\t\t\t}\n',
-				replacement: "\t\t: fencedRead(unitTargets, input, where)\n",
+					'\t\t: {\n\t\t\t\t...operandSelect(withAmong(provedCore("oneRow", unitTargets, [input], where), among)),\n\t\t\t\tlimit: lit.int(1, types.integer)\n\t\t\t}\n',
+				replacement: "\t\t: fencedRead(unitTargets, input, where, among)\n",
 				why: "A read of no column reads every row of its input, as the fence of a step does: the guard's read of Value at each written package is planned for every value there, no Limit of one row over its scan, which PostgreSQL may read by a bitmap of every index entry before the EXISTS takes the first, where here its index-only scan streams and stops at the first."
 			},
 			{

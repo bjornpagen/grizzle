@@ -21,17 +21,20 @@ import type {
 import {
 	and,
 	conjunction,
+	core as coreOf,
 	exists,
 	lit,
-	simpleSelect,
+	operandSelect,
 	target,
 	types,
+	withAmong,
 	withArms
 } from "#compiler/sql/build.ts"
 import type { QueryCase } from "#test/support/oracle/gen/case.ts"
 import { opMeaning } from "#test/support/oracle/gen/ops.ts"
 import {
 	aliasOrigins,
+	amongReads,
 	conjuncts,
 	identityVisitor,
 	readsAlias,
@@ -353,10 +356,12 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 				}
 				const moved = Arr.filter(conjuncts(core.where), (e) => readsAlias(e, witness.alias))
 				const kept = Arr.filter(conjuncts(core.where), (e) => !readsAlias(e, witness.alias))
-				const probe = simpleSelect(
-					[target(lit.int(1, types.integer))],
-					[witness],
-					conjunction(moved)
+				/** A membership over the witness's columns restricts its rows, so it moves into the probe with them. */
+				const probe = operandSelect(
+					withAmong(
+						coreOf([target(lit.int(1, types.integer))], [witness], conjunction(moved)),
+						Arr.filter(core.among, (m) => amongReads(m, witness.alias))
+					)
 				)
 				count()
 				/** The occurrences left hold a key of the region's rows (witnessOf), so its rows stay a set. */
@@ -370,7 +375,8 @@ const witnessVisitor = (analysis: KeyAnalysis): StatementVisitor => {
 						groupBy: core.groupBy,
 						having: core.having,
 						from: others,
-						where: and(Arr.append(kept, exists(probe)))
+						where: and(Arr.append(kept, exists(probe))),
+						among: Arr.filter(core.among, (m) => !amongReads(m, witness.alias))
 					}
 				}
 			}

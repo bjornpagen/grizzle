@@ -577,10 +577,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					"const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> => distinctConjuncts(conjunctsIn(e))\n",
-				replacement:
-					"const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> => conjunctsIn(e)\n",
+				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
+				replacement: "\tconjunctsIn(e)\n",
 				why: "A conjunct a lowering states twice binds a read twice: PostgreSQL makes one an index condition and the other a filter of the same column (LAWS' Law 2 on ready-keys: `v1.number is bound, read outside its index condition`)."
 			},
 			{

@@ -13,7 +13,8 @@ import {
 	type ColumnMap,
 	correlationEqualities,
 	type Env,
-	equalitiesOver,
+	equalitiesTo,
+	equalTo,
 	envOf,
 	headingTargets,
 	holdsInside,
@@ -286,7 +287,7 @@ export const attachmentOrder =
 
 /**
  * The child's rows for one parent key, its values fixed inside: the child at the correlation, pair for pair
- * (context.ts correlatedColumns, the conservative lowering's equalities: a key the Attach pairs with two parent columns
+ * (context.ts equalitiesTo, the conservative lowering's equalities: a key the Attach pairs with two parent columns
  * is restricted to both), each value carried into the nodes under it that read it (share/keyed.ts restrictionWalk), a
  * fold's keys below its aggregate and a union's in each arm, read as a LATERAL derived table PostgreSQL never pulls up:
  * a fold grouped, any other child under DISTINCT. So it runs once per parent key, each relation it reads restricted by
@@ -301,18 +302,32 @@ const keyedRows = (
 	pairs: NodeOf<"Attach">["correlation"]
 ): OperandSelect => {
 	const child = attach.child
-	const correlation = pairs.map((c) => ({ column: c.child, value: columnIn(parentMap, c.parent) }))
-	/**
-	 * A child that holds the restriction itself (context.ts restrictsInside): a union in each arm, a region at the
-	 * occurrence its chain leads with, a fold by every column the Attach correlates below its aggregate.
-	 */
-	const inside = holdsInside(child, correlation)
-	const { env: within, ctes } = atRowWalk(child, env, correlation)
-	if (inside && child.kind === "Group") {
+	/** Each correlated child column, equal to its parent column's value, and its entry of the restriction. */
+	const correlated = pairs.map((c) => {
+		const value = columnIn(parentMap, c.parent)
+		return {
+			equality: { column: c.child, value },
+			entry: { column: c.child, value: equalTo(value) }
+		}
+	})
+	const restriction = correlated.map((c) => c.entry)
+	const { env: within, held, ctes } = atRowWalk(child, env, restriction)
+	/** Whether the child is a fold by every column the Attach correlates, which holds them below its aggregate. */
+	const foldHolds = child.kind === "Group" && holdsInside(child, restriction)
+	if (foldHolds) {
 		return withLeading(cx.lower(child, within), ctes)
 	}
 	const source = cx.source(child, within)
-	const where = inside ? [] : equalitiesOver(cx, child.heading, source.map, correlation)
+	/**
+	 * What the child holds itself (context.ts heldUnder) it is read at already, so its read restates none of it: a union
+	 * in each arm, a region at the occurrence its chain leads with, a step's input inside its fence.
+	 */
+	const where = equalitiesTo(
+		cx,
+		child.heading,
+		source.map,
+		correlated.flatMap((c) => (held.includes(c.entry) ? [] : [c.equality]))
+	)
 	return withLeading(
 		select(
 			distinctCore(headingTargets(child.heading, source.map), [source.item], conjunction(where))

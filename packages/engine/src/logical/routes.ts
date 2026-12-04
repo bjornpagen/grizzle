@@ -11,6 +11,7 @@ import {
 	unionArms
 } from "#compiler/ir/rel.ts"
 import { routable } from "#compiler/ir/scalar.ts"
+import { pairsOf } from "#compiler/logical/join-condition.ts"
 import type { Props } from "#compiler/logical/props.ts"
 
 /**
@@ -220,7 +221,10 @@ const reads = (node: RelNode, r: Restriction): ReadonlyArray<readonly [RelNode, 
 					node.right,
 					carried(
 						r,
-						node.on.map((p) => ({ from: p.left, to: p.right }))
+						pairsOf(node.on, node.left.id, node.right.id).map((p) => ({
+							from: p.left,
+							to: p.right
+						}))
 					)
 				]
 			]

@@ -204,8 +204,8 @@ export const aKeysetsHavingCarriesWhatAKeptKeysetCarries = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\tconst named = this.#heldNames(body.having, sources, ctes, scope)\n",
-				replacement: "\t\t\t\tconst named = namedAfter(sources, ctes, this, scope)\n",
+				original: "\t\t\t\tconst held = this.#heldNames(body.having, sources, ctes, scope)\n",
+				replacement: "\t\t\t\tconst held = namedAfter(sources, ctes, this, scope)\n",
 				why: "The kept key carries a UNION of every keyset's binding, `none`'s too, as before: replace-cost's replace binds no `doc` of Doc and is refused at Body; the property fails where a keyset reads every row or two read W at different placeholders."
 			},
 			{

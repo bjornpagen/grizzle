@@ -5,7 +5,7 @@ import { Array as Arr } from "effect"
 import { ALLEN } from "#compiler/allen/mask.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
-import { exprClosure, type TypedLiteral } from "#compiler/ir/expr.ts"
+import { exprClosure, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
@@ -659,13 +659,61 @@ export type CorrelatedReader = keyof typeof correlatedReaders
 /**
  * What reads the variable a posting's match binds of its own beside a posting, its amount: a condition over it alone
  * (`m > 6`), that condition in a conjunction with one over the other posting (`m > 6 and amount > 4`), a condition
- * relating it to the other posting (`m > amount`), or the reader, the query delivering it beside the other's id.
+ * relating it to the other posting (`m > amount`), a disjunction of its own condition and the other's (`m > 6 or
+ * amount > 4`), a disjunction of the relating condition and the other's (`m > amount or amount > 4`), two disjunctions
+ * of its own condition and the other's (`(m > 6 or amount > 4) and (m > 3 or amount > 2)`), or the reader, the query
+ * delivering it beside the other's id.
  */
 export type OwnRead =
 	| "its own condition"
 	| "its own condition beside another"
 	| "a condition relating it to the rest"
+	| "its own condition or another"
+	| "a condition relating it to the rest or another"
+	| "two disjunctions of its own condition and another"
 	| "the reader"
+
+/**
+ * The existence test each OwnRead but the reader's makes of the posting (ownConditioned), one semi-join: the number of
+ * its own conditions, each a conjunct over its two sides, and the filters left, over the region and over the test.
+ */
+export const ownTests: Readonly<
+	Record<
+		Exclude<OwnRead, "the reader">,
+		{ readonly conditions: number; readonly filters: number; readonly why: string }
+	>
+> = {
+	"its own condition": {
+		conditions: 0,
+		filters: 1,
+		why: "the condition over the amount went with the test, an uncorrelated EXISTS"
+	},
+	"its own condition beside another": {
+		conditions: 0,
+		filters: 2,
+		why: "the condition over the amount went with the test, an uncorrelated EXISTS, and the other's stayed over the region"
+	},
+	"a condition relating it to the rest": {
+		conditions: 1,
+		filters: 0,
+		why: "the condition relating the amount to the other posting is the existence test's own, and no filter stayed over the region"
+	},
+	"its own condition or another": {
+		conditions: 1,
+		filters: 0,
+		why: "the disjunction is the existence test's own condition, one conjunct over its two sides, and no filter stayed over the region"
+	},
+	"a condition relating it to the rest or another": {
+		conditions: 1,
+		filters: 0,
+		why: "the disjunction is the existence test's own condition, one conjunct over its two sides, and no filter stayed over the region"
+	},
+	"two disjunctions of its own condition and another": {
+		conditions: 2,
+		filters: 0,
+		why: "each disjunction is a condition of the existence test's own, a conjunct over its two sides, and no filter stayed over the region"
+	}
+}
 
 /**
  * A posting matched beside a posting bound at its amount alone, `m`, which no other occurrence binds, under a filter
@@ -707,12 +755,25 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 			[q.col(region, a), typeof b === "number" ? q.lit(i8(b), T.int8) : q.col(region, b)],
 			T.bool
 		)
-	const pred =
-		own === "its own condition beside another"
-			? q.op("and", [gt("m", 6), gt("amount", 4)], T.bool)
-			: own === "a condition relating it to the rest"
-				? gt("m", "amount")
-				: gt("m", 6)
+	const preds: Readonly<Record<OwnRead, () => ScalarExpr>> = {
+		"its own condition": () => gt("m", 6),
+		"its own condition beside another": () => q.op("and", [gt("m", 6), gt("amount", 4)], T.bool),
+		"a condition relating it to the rest": () => gt("m", "amount"),
+		"its own condition or another": () => q.op("or", [gt("m", 6), gt("amount", 4)], T.bool),
+		"a condition relating it to the rest or another": () =>
+			q.op("or", [gt("m", "amount"), gt("amount", 4)], T.bool),
+		"two disjunctions of its own condition and another": () =>
+			q.op(
+				"and",
+				[
+					q.op("or", [gt("m", 6), gt("amount", 4)], T.bool),
+					q.op("or", [gt("m", 3), gt("amount", 2)], T.bool)
+				],
+				T.bool
+			),
+		"the reader": () => gt("m", 6)
+	}
+	const pred = preds[own]()
 	const delivered: ReadonlyArray<readonly [string, string]> =
 		own === "the reader"
 			? [

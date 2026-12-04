@@ -15,6 +15,7 @@ const verificationRules = [
 	"statementRoles",
 	"statementAudit",
 	"statementRows",
+	"statementPlan",
 	"statementText",
 	"placeholders",
 	"paramTypes",

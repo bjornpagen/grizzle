@@ -20,6 +20,7 @@ import {
 	unionArms,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
+import { pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import { queryInputs, restrictsInside } from "#compiler/lower/conservative/context.ts"
 import {
@@ -422,7 +423,12 @@ export class KeyAnalysis {
 			case "AntiJoin": {
 				if (reader.left !== node) {
 					return reader.right === node
-						? this.#atLeftRows(reader, reader.left, reader.on, wanted)
+						? this.#atLeftRows(
+								reader,
+								reader.left,
+								pairsOf(reader.on, reader.left.id, reader.right.id),
+								wanted
+							)
 						: whole
 				}
 				return this.keysOf(reader)
@@ -477,17 +483,18 @@ export class KeyAnalysis {
 
 	/**
 	 * The keys of a node read per row of `left` by `reader` at its pairs `on`: an existence test's right side, a left
-	 * row's verdict reading it at that row's pair values alone, or an attachment's child, a parent row's attachment
-	 * reading it at the correlated values; the pairs of the `wanted` right columns alone where given. Each pair's right
-	 * column is keyed at its left column's value, seeded by whichever rows bind it: a correlated `left`'s outer rows
-	 * (#atFixedLeft); `reader`'s own keys, `left` read at them, where a lookup reads `left`; `reader`'s keys alone at the
-	 * pairs whose left column is one of them, where no lookup reads `left` and its values leave those columns free
-	 * (valuesBind), as read whole `left` would hold every unit's rows at them, which only the reader's keys narrow, a pair
-	 * at a column the reader keeps no key at left out, each right row there read at every value of it; else `left`'s
-	 * rows, at `reader`'s keys. metis's start (statement 6) read the parts' ends of a learner's sessions, PartEnd joined
-	 * to TestSession, for the visits of the response snapshots at the call's stage that no suspension holds, an anti join
-	 * over a region of a projection that the stage alone restricts, each read at its row's child and stage: keyed at
-	 * that region read whole, the key set held every learner's sittings at the stage.
+	 * row's verdict reading it at that row's values of the pairs its condition equates (logical/join-condition.ts
+	 * pairsOf), a theta conjunct keying none, or an attachment's child, a parent row's attachment reading it at the
+	 * correlated values; the pairs of the `wanted` right columns alone where given. Each pair's right column is keyed at
+	 * its left column's value, seeded by whichever rows bind it: a correlated `left`'s outer rows (#atFixedLeft);
+	 * `reader`'s own keys, `left` read at them, where a lookup reads `left`; `reader`'s keys alone at the pairs whose
+	 * left column is one of them, where no lookup reads `left` and its values leave those columns free (valuesBind), as
+	 * read whole `left` would hold every unit's rows at them, which only the reader's keys narrow, a pair at a column the
+	 * reader keeps no key at left out, each right row there read at every value of it; else `left`'s rows, at `reader`'s
+	 * keys. metis's start (statement 6) read the parts' ends of a learner's sessions, PartEnd joined to TestSession, for
+	 * the visits of the response snapshots at the call's stage that no suspension holds, an anti join over a region of a
+	 * projection that the stage alone restricts, each read at its row's child and stage: keyed at that region read whole,
+	 * the key set held every learner's sittings at the stage.
 	 */
 	#atLeftRows(
 		reader: RelNode,
@@ -1331,7 +1338,12 @@ const structurallyBound = (
 			return [...inner(node.input)]
 		case "SemiJoin": {
 			const right = inner(node.right)
-			return [...inner(node.left), ...node.on.flatMap((p) => (right.has(p.right) ? [p.left] : []))]
+			return [
+				...inner(node.left),
+				...pairsOf(node.on, node.left.id, node.right.id).flatMap((p) =>
+					right.has(p.right) ? [p.left] : []
+				)
+			]
 		}
 		case "Intersect":
 			return [...inner(node.left), ...inner(node.right)]
@@ -1912,7 +1924,9 @@ export const restrictionWalk = <V>(
 					at,
 					at.right,
 					equalities.flatMap((e) =>
-						at.on.flatMap((p) => (p.left === e.column ? [{ column: p.right, value: e.value }] : []))
+						pairsOf(at.on, at.left.id, at.right.id).flatMap((p) =>
+							p.left === e.column ? [{ column: p.right, value: e.value }] : []
+						)
 					),
 					false
 				)

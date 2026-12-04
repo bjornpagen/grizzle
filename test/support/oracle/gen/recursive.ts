@@ -24,6 +24,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { castOf } from "#compiler/scalar/compute/registry.ts"
 import { exactType } from "#compiler/scalar/compute/types.ts"
 import { foldInputOf, keyedFoldInput } from "#test/support/fixtures/ir/fold.ts"
@@ -1049,6 +1050,10 @@ class GraphQueryBuilder {
 		)
 	}
 
+	/**
+	 * An anti-join of `left` and `right` on the column pairs `on`, each a conjunct of the two columns' native equality
+	 * (logical/join-condition.ts pairConjuncts).
+	 */
 	anti(left: Built, right: Built, on: ReadonlyArray<readonly [string, string]>): Built {
 		const id = this.b.node({
 			loc: undefined,
@@ -1056,7 +1061,12 @@ class GraphQueryBuilder {
 			kind: "AntiJoin",
 			left: left.node,
 			right: right.node,
-			on: Arr.map(on, ([l, r]) => ({ left: l, right: r })),
+			on: pairConjuncts(
+				(spec) => this.b.expr(spec),
+				left.node,
+				right.node,
+				Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+			),
 			heading: left.heading
 		})
 		return { node: id, heading: left.heading }

@@ -34,6 +34,7 @@ import {
 	baseOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import {
 	binaryCoercion,
@@ -598,7 +599,12 @@ export class ViolationBuilder {
 			kind: "AntiJoin",
 			left,
 			right,
-			on: on.map((m) => ({ left: m.left.name, right: m.right.name })),
+			on: pairConjuncts(
+				(spec) => this.expr(spec),
+				left,
+				right,
+				on.map((m) => ({ left: m.left.name, right: m.right.name }))
+			),
 			heading: left.heading,
 			loc: undefined,
 			meta: conservativeMeta

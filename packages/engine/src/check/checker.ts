@@ -93,6 +93,7 @@ import {
 	type VarDesc
 } from "#compiler/ir/desc.ts"
 import { isInstantType } from "#compiler/ir/instant.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { OwnedFunction } from "#compiler/schema/function-own.ts"
 
 import { int4Max } from "#compiler/core/canonical.ts"
@@ -4841,10 +4842,15 @@ class RuleCheck {
 			if (arms === source.input) {
 				return source
 			}
-			const on = source.heading.map((c) => ({ left: c.name, right: c.name }))
 			const right = defined(
 				semiJoinRight(builtSides, arms, source),
 				"the narrowed arms are built after the take they narrow, so no expression of the take reads them"
+			)
+			const on = pairConjuncts(
+				(spec) => this.cx.emit(spec),
+				arms,
+				right,
+				source.heading.map((c) => ({ left: c.name, right: c.name }))
 			)
 			const back = this.cx.node(
 				{ kind: "SemiJoin", left: arms, right, on, heading: arms.heading },
@@ -5688,9 +5694,10 @@ class RuleCheck {
 			},
 			loc
 		)
+		const condition = pairConjuncts((spec) => this.cx.emit(spec), left, right, on)
 		const node = this.cx.node(
 			filter.kind === "absent"
-				? { kind: "AntiJoin", left, right, on, heading: left.heading }
+				? { kind: "AntiJoin", left, right, on: condition, heading: left.heading }
 				: {
 						kind: "SemiJoin",
 						left,
@@ -5701,7 +5708,7 @@ class RuleCheck {
 								loc,
 								"an existence whose source reads the rule's region beyond the columns it binds"
 							),
-						on,
+						on: condition,
 						heading: left.heading
 					},
 			loc

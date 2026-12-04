@@ -6,7 +6,7 @@ import {
 	type Lowerers,
 	type NodeLowerer
 } from "#compiler/lower/conservative/context.ts"
-import type { Expr, FromItem, OperandSelect, Target } from "#compiler/sql/ast.ts"
+import type { Among, Expr, FromItem, OperandSelect, Target } from "#compiler/sql/ast.ts"
 import {
 	keyedRead,
 	lit,
@@ -14,14 +14,17 @@ import {
 	provedCore,
 	target,
 	types,
-	unitTargets
+	unitTargets,
+	withAmong
 } from "#compiler/sql/build.ts"
 
 /**
- * A step's rows: `input`'s rows where `where` holds, read apart, as a subquery with OFFSET 0. This is the one printer of
- * a read of columns PostgreSQL plans apart from the query that reads it: a Step node's (lowerStep, headingRead), and an
- * existence test's right side read per left row, its join's equalities inside it as outer references
- * (semi-join/exists.ts); a read of no column is `headingRead`'s.
+ * A step's rows: `input`'s rows where `where` holds and its columns are among `among`'s rows (sql/ast.ts Among), read
+ * apart, as a subquery with OFFSET 0. This is the one printer of
+ * a read of columns PostgreSQL plans apart from the query that reads it: a Step node's (lowerStep, headingRead), and a
+ * node read once per row of the items before it, its restriction inside it as outer references (a driven semi-join's
+ * left side and a page's rows, lower/shapes/semi-join readPerDrivingRow; a region's fenced steps, lower/shapes/region
+ * and share/keyed.ts); a read of no column is `headingRead`'s.
  *
  *   SELECT r2.c1, r2.c2 FROM (<input>) AS r2(c1, c2) [WHERE <where>] OFFSET 0
  *
@@ -35,15 +38,17 @@ import {
 export const fencedRead = (
 	targets: ReadonlyArray<Target>,
 	input: FromItem,
-	where: Expr | undefined
+	where: Expr | undefined,
+	among: ReadonlyArray<Among>
 ): OperandSelect => ({
-	...operandSelect(keyedRead(targets, [input], where)),
+	...operandSelect(withAmong(keyedRead(targets, [input], where), among)),
 	offset: lit.int(0, types.integer)
 })
 
 /**
- * A read of `input` where `where` holds, apart, of the columns of `heading` read through `map`: their rows (fencedRead),
- * or, where `heading` holds no column, the one row of no column, which stands where any row of the input stands:
+ * A read of `input` where `where` holds and its columns are among `among`'s rows, apart, of the columns of `heading`
+ * read through `map`: their rows (fencedRead), or, where `heading` holds no column, the one row of no column, which
+ * stands where any row of the input stands:
  *
  *   SELECT true FROM (<input>) AS r2 [WHERE <where>] LIMIT 1
  *
@@ -58,16 +63,18 @@ export const headingRead = (
 	heading: Heading,
 	map: ColumnMap,
 	input: FromItem,
-	where: Expr | undefined
+	where: Expr | undefined,
+	among: ReadonlyArray<Among>
 ): OperandSelect =>
 	isNonEmpty(heading)
 		? fencedRead(
 				mapNonEmpty(heading, (c) => target(columnIn(map, c.name))),
 				input,
-				where
+				where,
+				among
 			)
 		: {
-				...operandSelect(provedCore("oneRow", unitTargets, [input], where)),
+				...operandSelect(withAmong(provedCore("oneRow", unitTargets, [input], where), among)),
 				limit: lit.int(1, types.integer)
 			}
 
@@ -78,7 +85,7 @@ export const headingRead = (
  */
 const lowerStep: NodeLowerer<"Step"> = (node, cx, env) => {
 	const input = cx.source(node.input, env)
-	return headingRead(node.heading, input.map, input.item, undefined)
+	return headingRead(node.heading, input.map, input.item, undefined, [])
 }
 
 /** This kind's entry of the conservative kind table (dispatch.ts). */

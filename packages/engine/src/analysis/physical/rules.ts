@@ -28,6 +28,7 @@ import type {
 	Uniqueness
 } from "#compiler/analysis/physical/props.ts"
 import { castIdentity, castInjective, comparedValue } from "#compiler/ir/injective.ts"
+import { pairsOf } from "#compiler/logical/join-condition.ts"
 
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -880,8 +881,8 @@ const filterProps = (node: NodeOf<"Filter">, cx: RuleContext): PhysicalProps => 
 
 /**
  * A semi-join or anti-join keeps the left's keys and multiplicity. A right column fixed per evaluation fixes the left
- * column a semi-join equates it with, unless it varies with a row of the semi-join's own inputs (a correlated EXISTS):
- * it is then fixed only per left row.
+ * column a semi-join's condition equates it with (logical/join-condition.ts pairsOf), whatever else it conditions,
+ * unless it varies with a row of the semi-join's own inputs (a correlated EXISTS): it is then fixed only per left row.
  */
 const semiProps = (
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
@@ -902,7 +903,7 @@ const semiProps = (
 
 const fixFromRight = (node: NodeOf<"SemiJoin">, cx: RuleContext, s: FixedState): void => {
 	const right = cx.props(node.right)
-	for (const pair of node.on) {
+	for (const pair of pairsOf(node.on, node.left.id, node.right.id)) {
 		const [first, ...others] = (right.fixed.get(pair.right) ?? []).filter(
 			(f) => resolveOuter(f.just, (n) => holdsLabel(node, n)).bound.length === 0
 		)

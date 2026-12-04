@@ -64,6 +64,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import { uuidIn } from "#compiler/scalar/values/uuid.ts"
 import {
 	type AccessTag,
+	type Among,
 	type BinaryOperator,
 	closedSearchPath,
 	bodyPositionNames,
@@ -115,6 +116,7 @@ import {
 	type With
 } from "#compiler/sql/ast.ts"
 import {
+	amongCondition,
 	and,
 	asc,
 	binary,
@@ -124,7 +126,9 @@ import {
 	conjunction,
 	core,
 	derived,
+	distinctConjuncts,
 	eq,
+	exprText,
 	keyedRead,
 	lit,
 	operandSelect,
@@ -133,7 +137,8 @@ import {
 	sameTypeRef,
 	target,
 	targetAs,
-	types
+	types,
+	withAmong
 } from "#compiler/sql/build.ts"
 import {
 	type Alias,
@@ -536,38 +541,6 @@ const asRead = (e: Expr): Expr => {
 }
 
 /**
- * Each expression's structural text (`exprText`), written once per expression: an AST is immutable, so the text is a fact
- * of the expression, where every conjunct of a level was written again at each of the binding's many reads of its
- * conditions (`conjunctsOf`).
- */
-const exprTexts = new WeakMap<Expr, string>()
-
-/** An expression's structural text: two expressions of one text are one expression. */
-const exprText = (e: Expr): string =>
-	exprTexts.getOrInsertComputed(e, (x) =>
-		JSON.stringify(x, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v))
-	)
-
-/**
- * Each of `conjuncts` once, the first of each text (`exprText`), in order: AND holds one conjunct twice as once, but
- * for one that holds a sublink or a VOLATILE call (`opaque`), each evaluation of which may differ, kept every time.
- */
-const distinctConjuncts = (conjuncts: ReadonlyArray<Expr>): ReadonlyArray<Expr> => {
-	const seen = new Set<string>()
-	return conjuncts.filter((c) => {
-		if (opaque(c)) {
-			return true
-		}
-		const text = exprText(c)
-		if (seen.has(text)) {
-			return false
-		}
-		seen.add(text)
-		return true
-	})
-}
-
-/**
  * The conjuncts a conjunct is, column by column, as a qualification reads it, so no binding meets an equality it states
  * of a row's columns whole (Binder `#keyedWhole`):
  * - `(a, b) = (c, d)`, two rows of one arity, is `a = c AND b = d` through the row's operator (parse_expr.c
@@ -690,10 +663,11 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
 
 /**
  * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
- * (`distinctConjuncts`): a conjunct a lowering states twice binds one read once, never an index condition and a filter
- * of one column beside it (Law 2).
+ * (sql/build.ts distinctConjuncts, one that holds a sublink or a VOLATILE call, `opaque`, every time): a conjunct a
+ * lowering states twice binds one read once, never an index condition and a filter of one column beside it (Law 2).
  */
-const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> => distinctConjuncts(conjunctsIn(e))
+const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
+	distinctConjuncts(conjunctsIn(e), opaque)
 
 /**
  * A column of `alias`, read in `table`, a side of a comparison is as PostgreSQL reads it: through a collation, which
@@ -1534,6 +1508,7 @@ const impliedMembership = (b: Binding, by: Binding, written: string, here: Env):
 		body.kind !== "core" ||
 		(body.distinct !== true && body.distinct !== false) ||
 		body.where !== undefined ||
+		body.among.length > 0 ||
 		body.groupBy.length > 0 ||
 		body.having !== undefined
 	) {
@@ -2242,6 +2217,59 @@ const innerHoisted = (entries: ReadonlyArray<Entry>, where: Array<Expr>): Readon
 	})
 
 /**
+ * The written alias of a membership of several columns the binding reads as an item (`amongEntries`), the item bound
+ * under `bound`, the alias its scope mints it: one no lowering writes, as a wrapper's (`wrapperAlias`), and no other
+ * item of the statement's, since the scope mints each alias once. A conjunct equating a column with an item's output
+ * moves into a query beneath the item's level (Binder `derivedEntry`, `pushedInto`), a LATERAL step whose own level may
+ * hold items too, and reads the item there by its written alias, which no item beneath it writes again.
+ */
+const amongAlias = (bound: Alias): string => `__among_${bound}`
+
+/**
+ * A level's entries with each membership it holds (sql/ast.ts Among) read as the binding reads it, each condition it
+ * states pushed onto `where`, so a bound statement holds none. One of one column is its `= ANY (ARRAY(<rows>))`
+ * (sql/build.ts amongCondition), a binding of its read's index where one serves it. One of several is an item of the
+ * level, `(<rows>) AS __among_<alias>` (`amongAlias`), its outputs `c1` … `ck`, each column equal to its output at the
+ * column's equality, before every other entry, so it drives the read its columns are of: the read seeks its index once
+ * per distinct row of `rows`, its advice stating the item first, the read's nested loop and its index scan, where an
+ * `= ANY` of each column alone admits every combination of their values (sql/build.ts amongCondition). Under a level's
+ * index order (`ordered`, OrderIntent) the first entry stays first, so each such item follows every entry, joined to
+ * them as a set. Each item is bound under the alias its scope mints it here (`mint`), which `minted` holds at its
+ * written alias.
+ */
+const amongEntries = (
+	entries: ReadonlyArray<Entry>,
+	among: ReadonlyArray<Among>,
+	where: Array<Expr>,
+	ordered: boolean,
+	mint: () => Alias
+): { readonly entries: ReadonlyArray<Entry>; readonly minted: ReadonlyMap<string, Alias> } => {
+	const items: Array<Entry> = []
+	const minted = new Map<string, Alias>()
+	for (const a of among) {
+		if (a.columns.length === 1) {
+			where.push(amongCondition(a))
+			continue
+		}
+		const bound = mint()
+		const alias = amongAlias(bound)
+		minted.set(alias, bound)
+		const names = a.columns.map((_, i) => `c${i + 1}`)
+		items.push({ join: "item", source: derived(namedQuery(a.rows, names), alias, false) })
+		for (const [i, column] of a.columns.entries()) {
+			where.push({
+				kind: "binary",
+				op: "=",
+				left: column.expr,
+				right: col(alias, defined(names[i], "an output name per column")),
+				schema: column.schema
+			})
+		}
+	}
+	return { entries: ordered ? [...entries, ...items] : [...items, ...entries], minted }
+}
+
+/**
  * A derived table's output columns its own query fixes to a value from outside it, each by its output name: a column
  * of its core's FROM it delivers as itself, which its WHERE equates by the builtin `=` with a value reading none of
  * that FROM's relations, an earlier entry's column, an enclosing level's, a parameter or a literal. Within every row its
@@ -2941,8 +2969,11 @@ const foldOf = (
 		e.kind === "column" && e.table === alias && columns.has(e.column) ? e.column : undefined
 	const delivered = new Set(taken.targets.map((t) => own(t.expr)))
 	const whereReads: Array<string> = []
-	if (taken.where !== undefined) {
-		eachColumn(taken.where, (table, column) => {
+	for (const condition of [
+		...(taken.where === undefined ? [] : [taken.where]),
+		...taken.among.flatMap((a) => a.columns.map((c) => c.expr))
+	]) {
+		eachColumn(condition, (table, column) => {
 			if (table === alias) {
 				whereReads.push(column)
 			}
@@ -3082,11 +3113,22 @@ const takenThrough = (
 	if (taken.where !== undefined && where === undefined) {
 		return undefined
 	}
+	const among: Array<Among> = []
+	for (const a of taken.among) {
+		const read = a.columns.map((c) => {
+			const expr = through(c.expr)
+			return expr === undefined ? undefined : { ...c, expr }
+		})
+		if (!isDefinedEach(read) || !isNonEmpty(read)) {
+			return undefined
+		}
+		among.push({ ...a, columns: read })
+	}
 	const conditions = conjunction([
 		...(body.where === undefined ? [] : [body.where]),
 		...(where === undefined ? [] : [where])
 	])
-	const folded = projectionFolded(body, fold, targets, conditions)
+	const folded = withAmong(projectionFolded(body, fold, targets, conditions), among)
 	return takenThrough(folded, ordered, one) ?? { core: folded, orderBy: ordered }
 }
 
@@ -3099,8 +3141,9 @@ const wrapperAlias = "__wrapped"
 
 /**
  * Whether a query reads its relations at its own level where that level is one PostgreSQL names itself, a sublink's or a
- * set operation's arm's: a core reading two items or more, or a stored table or a view; any other query reads through
- * one item already planned apart under the scope's alias, or reads none.
+ * set operation's arm's: a core reading two items or more, a membership of several columns its binding reads as an item
+ * among them (Binder `core`), or a stored table or a view; any other query reads through one item already planned apart
+ * under the scope's alias, or reads none.
  */
 const readsAtOwnLevel = (q: OperandSelect): boolean => {
 	const body = q.body
@@ -3108,7 +3151,10 @@ const readsAtOwnLevel = (q: OperandSelect): boolean => {
 		return false
 	}
 	const entries = entriesOf(body.from)
-	return entries.length > 1 || entries.some((e) => e.source.kind === "table")
+	return (
+		entries.length + body.among.filter((a) => a.columns.length > 1).length > 1 ||
+		entries.some((e) => e.source.kind === "table")
+	)
 }
 
 /**
@@ -3133,7 +3179,7 @@ const appendMember = (q: OperandSelect): boolean => {
 		return false
 	}
 	const body = foldedCore(q.body, true)
-	if (!simpleQuery({ ...q, body }) || body.where !== undefined) {
+	if (!simpleQuery({ ...q, body }) || body.where !== undefined || body.among.length > 0) {
 		return false
 	}
 	const [entry, ...others] = entriesOf(body.from)
@@ -3697,6 +3743,7 @@ const distinctOf = (arm: SetOperand): SetOperand => {
 				kind: "core",
 				from: arm.from,
 				where: arm.where,
+				among: arm.among,
 				groupBy: arm.groupBy,
 				having: arm.having,
 				distinct: true,
@@ -3779,7 +3826,7 @@ const pushedCore = (
 	}
 	const pushed: SelectCore = {
 		...body,
-		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted]))
+		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted], opaque))
 	}
 	/**
 	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made: pruned,
@@ -4274,7 +4321,6 @@ class Binder {
 	 * first.
 	 */
 	readonly #missed = new Set<string>()
-
 	constructor(scope: Scope, catalog: ReadCatalog, reads: BinderReads) {
 		this.#scope = scope
 		this.#catalog = catalog
@@ -4900,7 +4946,14 @@ class Binder {
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
 		const viewed = name?.kind === "top" ? this.#scope.topViews : new Set<Alias>()
-		const entries = innerHoisted(entriesOf(c.from), where)
+		const among = amongEntries(
+			entriesOf(c.from),
+			empty ? [] : c.among,
+			where,
+			order !== undefined,
+			() => this.#alias("among")
+		)
+		const entries = innerHoisted(among.entries, where)
 		fixedThrough(entries, where)
 		for (const [at, conjunct] of where.entries()) {
 			where[at] = transformExpr(conjunct, this.#compare)
@@ -4909,7 +4962,8 @@ class Binder {
 		for (const [place, logical] of driven.entries()) {
 			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
 			const written = writtenOf(entry.source)
-			const alias = this.#alias(written)
+			const alias =
+				(written === undefined ? undefined : among.minted.get(written)) ?? this.#alias(written)
 			const read = this.entry(
 				entry,
 				place,
@@ -4948,6 +5002,7 @@ class Binder {
 			kind: "core",
 			from: fromOf(bound),
 			where: !empty ? conjunction(conjuncts) : emptyWhere(c.where),
+			among: [],
 			groupBy: rename.exprs(c.groupBy),
 			having: c.having === undefined ? undefined : rename.expr(c.having)
 		} as const
@@ -5016,6 +5071,7 @@ class Binder {
 			body.distinct !== false ||
 			body.groupBy.length > 0 ||
 			body.having !== undefined ||
+			body.among.some((a) => a.columns.length > 1) ||
 			!body.targets.every((t) => overRowsOf(t.expr) === undefined && !returnsSet(t.expr))
 		) {
 			return undefined
@@ -5028,7 +5084,7 @@ class Binder {
 		if ([...namedBy((t) => t.fromItem(entry.source)).keys()].some(outer)) {
 			return undefined
 		}
-		const conjuncts = conjunctsOf(body.where)
+		const conjuncts = [...conjunctsOf(body.where), ...body.among.map(amongCondition)]
 		const level = (a: string) => here.relations.get(a)?.depth === here.depth
 		return conjuncts.some((c) => [...qualifiersOf(c)].some(level)) && !conjuncts.some(opaque)
 			? entry

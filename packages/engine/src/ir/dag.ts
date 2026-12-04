@@ -59,6 +59,7 @@ import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	type Cell,
 	closedCell,
+	conditionOf,
 	type DagTable,
 	type EditNode,
 	type EditRefs,
@@ -134,6 +135,29 @@ export const relNode = (id: NodeId, spec: NodeSpec): RelNode => {
 					malformed(
 						["nodes", id],
 						`a ${spec.kind}'s expression reading its input ${rows.input.id} alone, not ${outside}: outer values enter a node only through a take's correlation or a region's constants and correlated variables`
+					)
+				)
+			}
+		}
+	}
+	const condition = conditionOf(spec)
+	if (condition !== undefined) {
+		const sides = [condition.left.id, condition.right.id]
+		if (condition.on.length > 0 && condition.left.id === condition.right.id) {
+			throw new Refusal(
+				malformed(
+					["nodes", id],
+					`a ${spec.kind}'s condition over two sides that are one node, ${condition.left.id}, whose columns name neither side`
+				)
+			)
+		}
+		for (const e of condition.on) {
+			const outside = e.deps.nodes.find((n) => !sides.includes(n))
+			if (outside !== undefined) {
+				throw new Refusal(
+					malformed(
+						["nodes", id],
+						`a ${spec.kind}'s condition reading its left ${condition.left.id} and its right ${condition.right.id} alone, not ${outside}: a value from outside enters it only through its right side`
 					)
 				)
 			}

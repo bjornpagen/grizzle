@@ -130,8 +130,10 @@ export const aNodesRowExpressionsReadItsInputAloneOneThatReadsAnyOtherNodeIsRefu
 		kills: [
 			{
 				file: "packages/engine/src/ir/dag.ts",
-				original: "\t\t\tif (outside !== undefined) {\n",
-				replacement: "\t\t\tif (outside === rows.input.id) {\n",
+				original:
+					"\t\t\tconst outside = e.deps.nodes.find((n) => n !== rows.input.id)\n\t\t\tif (outside !== undefined) {\n",
+				replacement:
+					"\t\t\tconst outside = e.deps.nodes.find((n) => n !== rows.input.id)\n\t\t\tif (outside === rows.input.id) {\n",
 				why: "The constructor refuses no row expression: a filter comparing its column with its region's is built, and its analysis dies on a determinant that is no attribute of the filter (logical/closure.ts rowsOf)."
 			}
 		]

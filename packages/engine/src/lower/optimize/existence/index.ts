@@ -6,11 +6,12 @@ import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
-import { drive } from "#compiler/ir/fold.ts"
+import { drive, type Fold } from "#compiler/ir/fold.ts"
 import {
 	type Cell,
 	type EditRefs,
 	exprsOf,
+	type Heading,
 	keptRefs,
 	type KindOver,
 	mapNode,
@@ -20,6 +21,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, sameScalarType } from "#compiler/ir/scalar.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import {
 	cellGraph,
@@ -309,24 +311,32 @@ const readOf = (e: ScalarExpr, node: NodeId): ReadonlyArray<string> =>
 
 /**
  * How an existence-only occurrence leaves its region (ownConditions): the filters stacked over the region, nearest
- * first, each with its conjuncts that read the occurrence's own variables, which go with it into the existence test. An
- * occurrence with no variable of its own takes no filter.
+ * first, each with its conjuncts that read the occurrence's own variables, which go with it: those that read nothing
+ * else of the region into the existence test (`moving`), and those that read the rest of the region too, which join the
+ * test to it, into the semi-join's condition (`joining`). An occurrence with no variable of its own takes no filter.
  */
 interface Leaving {
 	readonly existential: Existential
-	readonly filters: ReadonlyArray<Above & { readonly moving: ReadonlyArray<ScalarExpr> }>
+	readonly filters: ReadonlyArray<Leaves>
+}
+
+/** A filter over a region an occurrence leaves, and its conjuncts that go with it (Leaving). */
+interface Leaves extends Above {
+	readonly moving: ReadonlyArray<ScalarExpr>
+	readonly joining: ReadonlyArray<ScalarExpr>
 }
 
 /**
  * How `e` leaves the region `cell`, or undefined where its own variables are what the region delivers: each must be
- * read, past the region, only by conjuncts of the filters stacked over it (filtersAbove) that read nothing but its own
- * variables, constants and parameters, and by nothing that reads the topmost of them (the region where none is), which
+ * read, past the region, only by conjuncts of the filters stacked over it (filtersAbove) that read nothing outside the
+ * region but constants and parameters, and by nothing that reads the topmost of them (the region where none is), which
  * no root may stand at nor any scope expression read. What a reader reads of it is what it needs given its whole heading
  * and every variable of a region bound (analysis/demand readerNeeds), at least what its readers demand. Such a variable
- * is a witness only its conditions read, `b.during` matched beside a room and read by `b.during && b.during` alone:
- * the occurrence and those conditions are one existence test, an EXISTS read once, where as a join operand under the
- * region's DISTINCT it made a product of the region's rows with the occurrence's (serving's GiST kept case, X37: 20,000
- * rows each side, 4 * 10^8 pairs).
+ * is a witness only its conditions read, `b.during` matched beside a room and read by `b.during && b.during` alone, or
+ * by `r.allen(b.during, ALLEN.intersects, a.during)` beside another occurrence's `a.during`: the occurrence and those
+ * conditions are one existence test, an EXISTS read once, the conditions that read the rest of the region its
+ * correlation, where as a join operand under the region's DISTINCT it made a product of the region's rows with the
+ * occurrence's (serving's GiST kept case, X37: 20,000 rows each side, 4 * 10^8 pairs).
  */
 const ownConditions = (cx: RewriteCx, cell: Cell, e: Existential): Leaving | undefined => {
 	if (e.own.length === 0) {
@@ -334,20 +344,25 @@ const ownConditions = (cx: RewriteCx, cell: Cell, e: Existential): Leaving | und
 	}
 	const own = new Set(e.own.map((v) => v.name))
 	const chain = filtersAbove(cx, cell)
-	const filters: Array<Above & { readonly moving: ReadonlyArray<ScalarExpr> }> = []
+	const filters: Array<Leaves> = []
 	for (const f of chain) {
 		const moving: Array<ScalarExpr> = []
+		const joining: Array<ScalarExpr> = []
 		for (const part of conjuncts(f.pred)) {
 			const read = readOf(part, f.below.id)
 			if (!read.some((n) => own.has(n))) {
 				continue
 			}
-			if (!read.every((n) => own.has(n)) || part.deps.nodes.some((n) => n !== f.below.id)) {
+			if (part.deps.nodes.some((n) => n !== f.below.id)) {
 				return undefined
 			}
-			moving.push(part)
+			if (read.every((n) => own.has(n))) {
+				moving.push(part)
+			} else {
+				joining.push(part)
+			}
 		}
-		filters.push({ ...f, moving })
+		filters.push({ ...f, moving, joining })
 	}
 	const top = chain.at(-1)?.at ?? cell
 	if (cx.editor.isRoot(top) || [cell, ...chain.map((f) => f.at)].some((c) => cx.cells.lateral(c))) {
@@ -368,21 +383,25 @@ const ownConditions = (cx: RewriteCx, cell: Cell, e: Existential): Leaving | und
 }
 
 /**
- * Whether a conjunct of a filter over `region` (`filtersAbove`) reads a variable `o` alone binds beside a variable of a
- * class none of `o`'s bindings is in: a condition that joins `o` to the rest of the region past the class equality, as
- * the digest equality a join of a digested text states joins the text's digest to the other side's text, `h =
- * sha256(u)` beside `t = u` (check/checker.ts #stateDigests); conjuncts that each read one side join nothing. A
- * semi-join's column pairs carry no such condition, so the rewrite reads it at the class's other binder, `h =
- * sha256(t)`, which reads `o` no longer: the read of T then binds its text by `o`'s row alone, seeks by no digest and
- * is refused as undigested (test/unit/physical/digest-seeks, "a joined text" and "a shared variable"). Such an `o`
- * stays a join operand, read where its rows drive the condition.
+ * Whether a conjunct of a filter over `region` (`filtersAbove`) reads a variable `o` alone binds, one a class equality
+ * ties to the rest of the region and so none of its own (shapedExistence), beside a variable of a class none of `o`'s
+ * bindings is in: a condition that joins `o` to the rest of the region past the class equality, as the digest equality
+ * a join of a digested text states joins the text's digest to the other side's text, `h = sha256(u)` beside `t = u`
+ * (check/checker.ts #stateDigests); conjuncts that each read one side join nothing. Such a variable leaves the region
+ * for its class's other binder, so the rewrite reads the condition there, `h = sha256(t)`, which reads `o` no longer:
+ * the read of T then binds its text by `o`'s row alone, seeks by no digest and is refused as undigested
+ * (test/unit/physical/digest-seeks, "a joined text" and "a shared variable"). Such an `o` stays a join operand, read
+ * where its rows drive the condition. A condition over `o`'s own variables and the rest of the region is the
+ * semi-join's own (ownConditions), read where `o`'s rows are.
  */
-const joinedAbove = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): boolean => {
+const joinedAbove = (cx: RewriteCx, cell: Cell, region: Region, e: Existential): boolean => {
+	const o = e.occurrence
 	const classOf = boundClasses(region)
 	const own = new Set(
 		o.bindings
 			.filter(
 				(b) =>
+					!e.own.some((v) => v.id === b.var.id) &&
 					!region.occurrences.some(
 						(x) => x.id !== o.id && x.bindings.some((q) => q.var.id === b.var.id)
 					)
@@ -606,6 +625,60 @@ const existenceTest = (
 	})
 }
 
+/** A cell as a side of a semi-join's condition reads it (logical/join-condition.ts): its label and its heading. */
+const sideOf = (cell: Cell): { readonly id: NodeId; readonly heading: Heading } => ({
+	id: cell.id,
+	heading: cell.current.heading
+})
+
+/**
+ * A copy of conditions over the inputs `below` of the filters over a region an occurrence `o` left (ownConditions),
+ * reading each of `o`'s variables, by their `names`, at `test`, the existence test, whose variables bear them, and every
+ * other variable of the region at `region`, a side of the region `o` left, which still delivers it.
+ */
+const sidesCopy = (
+	ed: DagEditor,
+	below: ReadonlySet<NodeId>,
+	names: ReadonlySet<string>,
+	region: Cell,
+	test: Cell
+): Fold<ScalarExpr, ScalarExpr> =>
+	ed.copier((ref, expr) =>
+		below.has(ref.node)
+			? ed.expr({
+					kind: "column",
+					column: { node: (names.has(ref.name) ? test : region).id, name: ref.name },
+					args: [],
+					type: expr.type,
+					nonNull: expr.nonNull
+				})
+			: undefined
+	)
+
+/**
+ * The condition of the semi-join of `left`, a side of the region the occurrence `leaving` takes out of it, and `test`,
+ * the existence test it becomes: the pairs of their shared variables (`pairs`), then the conditions joining them
+ * (ownConditions `joining`), each reading the occurrence's variables, by their `names`, at the test and every other
+ * variable at the region (sidesCopy). A joining condition that is a disjunction of one reading the occurrence's
+ * variables and one reading none of them, A(o) ∨ B, is a conjunct of it like any other: the semi-join is one, so the
+ * region stays one rule's, which a search ranks and a take reads, and the lowering spells the disjunction as an EXISTS
+ * for each of its sides (lower/conservative/semi-join/exists.ts splitOf).
+ */
+const semiJoinOn = (
+	ed: DagEditor,
+	leaving: Leaving,
+	names: ReadonlySet<string>,
+	left: Cell,
+	test: Cell,
+	pairs: ReadonlyArray<{ readonly left: string; readonly right: string }>
+): ReadonlyArray<ScalarExpr> => {
+	const across = sidesCopy(ed, new Set(leaving.filters.map((f) => f.below.id)), names, left, test)
+	return [
+		...pairConjuncts((spec) => ed.expr(spec), sideOf(left), sideOf(test), pairs),
+		...leaving.filters.flatMap((f) => f.joining.map((part) => across.of(part)))
+	]
+}
+
 /**
  * Each filter over a region `o` left (ownConditions), which reads what the region became: it delivers that, keeping the
  * conjuncts that read none of `o`'s own variables `own`, and one left with none is its input. The filters it set.
@@ -745,10 +818,13 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 		loc: undefined
 	})
 	const test = existenceTest(ed, region, right, leaving, ownNames)
-	const on = [...fresh.values()].map(({ shared, witness }) => ({
+	/** Each shared variable the semi-join equates, at the binder of its class the region keeps, and its witness. */
+	const pairs = [...fresh.values()].map(({ shared, witness }) => ({
 		left: shared.name,
 		right: witness.name
 	}))
+	/** `o`'s variables by their names, which the conditions joining its test to the rest of the region read. */
+	const names = new Set(o.bindings.map((b) => b.var.name))
 	/**
 	 * The semi-join reads the shared variables as columns of the remaining region: one the region does not deliver
 	 * (a join variable outside its heading) widens it, a variable `o` alone bound leaves it for its class's (`kept`),
@@ -791,7 +867,7 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 				semiJoinRight(cellGraph, left, test),
 				"an existence-only occurrence's source reads nothing outside it (shapedExistence), so none of its region"
 			),
-			on,
+			on: semiJoinOn(ed, leaving, names, left, test, pairs),
 			heading,
 			meta: restored === undefined ? restrictMeta(region.meta, heading) : derivedMeta(region.meta),
 			loc: undefined
@@ -844,7 +920,7 @@ const existenceRule: Rule = {
 		}
 		const candidates = shapedOf(cx, cell, node).flatMap((e) => {
 			const o = e.occurrence
-			if (cx.cells.lateral(o.source) || joinedAbove(cx, cell, node, o)) {
+			if (cx.cells.lateral(o.source) || joinedAbove(cx, cell, node, e)) {
 				return []
 			}
 			const leaving = ownConditions(cx, cell, e)
@@ -892,7 +968,8 @@ const existenceRule: Rule = {
  * is admitted only with a multiplicity proof: a physical key of the left input on the heading,
  * proved in the artifact's evidence context and not merely per outer row, so the left side has one row per tuple and
  * the semi- or anti-join has the set operator's 0/1 result whatever the right side repeats. The key's premises and
- * context are the certificate's. Otherwise the set form stays.
+ * context are the certificate's. Otherwise the set form stays, as it does for a node compared with itself, whose rows
+ * are its own or none: a condition over two sides that are one node names neither (ir/dag.ts relNode).
  */
 const antiJoinRule = "R02.antiJoin"
 
@@ -908,7 +985,7 @@ const setComparison: Rule = {
 			return false
 		}
 		const { left, right } = node
-		return cx.cells.lateral(right)
+		return cx.cells.lateral(right) || left === right
 			? false
 			: overPhysical(({ physical }) => {
 					const equality = node.heading.map((c) => carrierEquality(baseOf(c.type).carrier))
@@ -919,7 +996,12 @@ const setComparison: Rule = {
 					if (unique === undefined || unique.just.outer.length > 0) {
 						return false
 					}
-					const on = node.heading.map((c) => ({ left: c.name, right: c.name }))
+					const on = pairConjuncts(
+						(spec) => ed.expr(spec),
+						sideOf(left),
+						sideOf(right),
+						node.heading.map((c) => ({ left: c.name, right: c.name }))
+					)
 					cx.certify({
 						rule: node.kind === "Intersect" ? semiJoinRule : antiJoinRule,
 						inputs: [node.left.id, node.right.id],
@@ -997,9 +1079,14 @@ export const existencePotential: Potential = (cx) => {
  * for `w` Ok's own and `p` reading `w` alone (ownConditions); an occurrence binding nothing it shares is an EXISTS that
  * reads nothing of the region, which PostgreSQL evaluates once, where the join was a product of the region with it
  * under the region's DISTINCT (X37, serving's GiST kept case: one backend for minutes over 20,000 rows a side). A
- * correlated source,
- * a source some expression reads laterally (another occurrence's constant included), a constant that reads another
- * node, and a region on a recursive step are refused: the semi-join's right side is evaluated in another scope.
+ * conjunct that reads the witness's variables and the rest of the region is the semi-join's own condition, read where
+ * the witness's rows are. One that is a disjunction of a condition reading the witness's variables and one reading
+ * none of them, A(w) ∨ B, is such a condition too, and the semi-join stays one, so the region stays one rule's, which a
+ * search ranks and a take reads (semiJoinOn): the lowering spells it as an EXISTS for each side of the disjunction,
+ * ∃w (A(w) ∨ B) as ∃w A(w) ∨ (B ∧ ∃w), neither reading a pair of a witness row and a region row
+ * (lower/conservative/semi-join/exists.ts splitOf). A correlated source, a
+ * source some expression reads laterally (another occurrence's constant included), a constant that reads another node,
+ * and a region on a recursive step are refused: the semi-join's right side is evaluated in another scope.
  *
  * An intersection or a difference is likewise an existence test on every column, and becomes a SemiJoin or an AntiJoin
  * (R02.antiJoin), lowered as EXISTS or NOT EXISTS, when its left input is proved physically unique.

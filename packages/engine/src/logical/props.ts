@@ -23,6 +23,7 @@ import {
 } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import { comparedValue } from "#compiler/ir/injective.ts"
+import { pairsOf } from "#compiler/logical/join-condition.ts"
 
 import {
 	armsAgree,
@@ -533,12 +534,12 @@ const refsTo = (refs: OuterRefs, locals: ReadonlySet<NodeId>): ReadonlyArray<Nod
 }
 
 /**
- * The conjuncts of a predicate: the operands of its top-level `and`s, each distinct one once in the order it first
- * appears, or the predicate itself. A conjunction is the set of its conjuncts, so one an expression shares in several
- * places is one conjunct, and a predicate has no more conjuncts than distinct expressions. The operands wait on a heap
- * stack, pushed last to first so the first is popped first, so a conjunction nests to any depth.
+ * The operands of a predicate's top-level connectives `fn`, each distinct one once in the order it first appears, or the
+ * predicate itself. A conjunction is the set of its conjuncts and a disjunction of its disjuncts, so one an expression
+ * shares in several places is one operand, and a predicate has no more operands than distinct expressions. The operands
+ * wait on a heap stack, pushed last to first so the first is popped first, so a connective nests to any depth.
  */
-export const conjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => {
+const connectiveOperands = (e: ScalarExpr, fn: "and" | "or"): ReadonlyArray<ScalarExpr> => {
 	const out: Array<ScalarExpr> = []
 	const seen = new Set<ScalarExpr>()
 	const stack = [e]
@@ -547,7 +548,7 @@ export const conjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => {
 			continue
 		}
 		seen.add(x)
-		if (x.kind === "op" && nativeOp(x.op)?.fn === "and") {
+		if (x.kind === "op" && nativeOp(x.op)?.fn === fn) {
 			appendAll(stack, x.args.toReversed())
 		} else {
 			out.push(x)
@@ -555,6 +556,12 @@ export const conjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => {
 	}
 	return out
 }
+
+/** The conjuncts of a predicate: the operands of its top-level `and`s (connectiveOperands). */
+export const conjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => connectiveOperands(e, "and")
+
+/** The disjuncts of a predicate: the operands of its top-level `or`s (connectiveOperands). */
+export const disjuncts = (e: ScalarExpr): ReadonlyArray<ScalarExpr> => connectiveOperands(e, "or")
 
 /** The two operands of a binary native equality, or undefined when the expression is not one. */
 export const equalityOperands = (e: ScalarExpr): readonly [ScalarExpr, ScalarExpr] | undefined => {
@@ -1238,7 +1245,9 @@ const stepSource = (
 			}
 			const derived = new Set([...rule.input.from, ...rule.input.steps.flatMap((s) => s.to)])
 			const pair = defined(
-				node.on.find((p) => p.left === column && derived.has(p.right)),
+				pairsOf(node.on, node.left.node.id, node.right.node.id).find(
+					(p) => p.left === column && derived.has(p.right)
+				),
 				"a paired column's pair with a right column the right side's derivation reaches"
 			)
 			return {
@@ -3046,7 +3055,7 @@ export const logicalPropsOf = (node: RelNode, reading: PropsReading, env: PropsE
 			const right = reading.right
 			const deps: Array<Dependency> = [...carried(left, sameName, rowsKeep)]
 			if (reading.kind === "SemiJoin") {
-				appendAll(deps, pairedDependencies(reading.on, right))
+				appendAll(deps, pairedDependencies(pairsOf(reading.on, left.node.id, right.node.id), right))
 			}
 			return finish(
 				subject,

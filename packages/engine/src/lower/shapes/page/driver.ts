@@ -20,6 +20,7 @@ import {
 	regionVarClasses,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
+import { conditionColumns } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import {
 	type ChainStep,
@@ -209,7 +210,9 @@ export interface ColumnTest {
 
 /**
  * The region D reads, each column of a node on the spine as the region reads it, the filters' fixings and comparisons
- * of the region's columns to statement values, and the region's columns an existence test D passes through tests.
+ * of the region's columns to statement values, and the region's columns an existence test D passes through tests: every
+ * column of its left side its condition reads (logical/join-condition.ts conditionColumns), an equality's or a theta
+ * conjunct's.
  */
 interface Spine {
 	readonly region: NodeOf<"MatchRegion">
@@ -328,11 +331,12 @@ const spineOf = (node: RelNode): Spine | undefined => {
 			if (below === undefined) {
 				return undefined
 			}
-			const tested = node.on.flatMap((p) => {
-				const column = regionColumn(below, p.left)
+			const reads = conditionColumns(node.on, node.left.id)
+			const tested = reads.flatMap((c) => {
+				const column = regionColumn(below, c)
 				return column === undefined ? [] : [column]
 			})
-			return tested.length === node.on.length
+			return tested.length === reads.length
 				? { ...below, tested: [...below.tested, ...tested] }
 				: undefined
 		}

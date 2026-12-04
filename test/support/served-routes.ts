@@ -5,6 +5,7 @@ import { topoOrder } from "#compiler/ir/dag.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import { type NodeOf, type RelNode, unionArms } from "#compiler/ir/rel.ts"
 import { routable } from "#compiler/ir/scalar.ts"
+import { pairsOf } from "#compiler/logical/join-condition.ts"
 import type { Footprint } from "#compiler/logical/routes.ts"
 import type { AnalyzedQuery } from "#compiler/program/workload/compile.ts"
 import type { ServedFootprint } from "#compiler/served/forms.ts"
@@ -94,7 +95,7 @@ const climbsOf = (node: RelNode): ReadonlyArray<readonly [RelNode, Climb]> => {
 				climb(node.left, same),
 				climb(node.right, (column) =>
 					Arr.map(
-						Arr.filter(node.on, (p) => p.right === column),
+						Arr.filter(pairsOf(node.on, node.left.id, node.right.id), (p) => p.right === column),
 						(p) => p.left
 					)
 				)

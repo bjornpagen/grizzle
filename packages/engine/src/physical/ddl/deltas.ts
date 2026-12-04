@@ -996,6 +996,7 @@ const passThrough = (
 		query.offset !== undefined ||
 		core.kind !== "core" ||
 		core.where !== undefined ||
+		core.among.length > 0 ||
 		core.groupBy.length > 0 ||
 		core.having !== undefined ||
 		(core.distinct !== false && core.distinct !== true)

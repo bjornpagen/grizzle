@@ -176,7 +176,10 @@ const sharedOf = (
 	}
 	/**
 	 * Copies of one sub-query (cte-policy copyClassesOf), each lowered once, are one node lowered as often as all of them
-	 * are: shared here where every copy may be, one CTE of the class (sharedRead), the first copy's lowering its body.
+	 * are: shared here where every copy may be and no frame around this one shares it, one CTE of the class (sharedRead),
+	 * the first copy's lowering its body. A copy a frame around this one shares is read from that frame's CTE, as any node
+	 * is: held again here, the frame of an existence test's right side read at its left row held the one CTE of a stored
+	 * relation a union reads in each arm as a WITH inside the test, a subplan PostgreSQL rescans per left row.
 	 */
 	const firstOf = copyClassesOf(cx.dag, cx.narrowing)
 	const copies = new Map<RelNode, Array<RelNode>>()
@@ -186,7 +189,13 @@ const sharedOf = (
 	for (const all of copies.values()) {
 		if (
 			all.length > 1 &&
-			all.every((c) => c !== root && lowered.get(c) !== undefined && holdable(c))
+			all.every(
+				(c) =>
+					c !== root &&
+					lowered.get(c) !== undefined &&
+					holdable(c) &&
+					frameSharing(outer, c) === undefined
+			)
 		) {
 			for (const c of all) {
 				shared.add(c)

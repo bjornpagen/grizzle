@@ -15,6 +15,7 @@ import type {
 import type {
 	QualifiedFunctionRef,
 	AccessTag,
+	Among,
 	ArrayCheck,
 	ArraysSource,
 	BinaryOperator,
@@ -638,6 +639,7 @@ export const core = (
 	targets,
 	from,
 	where,
+	among: [],
 	groupBy: [],
 	having: undefined
 })
@@ -658,6 +660,7 @@ export const provedCore = (
 	targets,
 	from,
 	where,
+	among: [],
 	groupBy: [],
 	having: undefined
 })
@@ -671,6 +674,194 @@ export const grouped = (c: OperandCore, groupBy: ReadonlyArray<Expr>): SetCore =
 	rows: "grouped",
 	groupBy
 })
+
+/**
+ * Each expression's structural text (`exprText`), written once per expression: an AST is immutable, so the text is a
+ * fact of the expression, where every conjunct of a level was written again at each of the binding's many reads of its
+ * conditions (sql/bind.ts conjunctsOf).
+ */
+const exprTexts = new WeakMap<Expr, string>()
+
+/** An expression's structural text: two expressions of one text are one expression. */
+export const exprText = (e: Expr): string =>
+	exprTexts.getOrInsertComputed(e, (x) =>
+		JSON.stringify(x, (_, v: unknown) => (typeof v === "bigint" ? `${v}n` : v))
+	)
+
+/**
+ * Each of `conjuncts` once, the first of each text (`exprText`), in order: AND holds one conjunct twice as once, but
+ * for one that holds a sublink or a VOLATILE call (`opaque`), each evaluation of which may differ, kept every time.
+ */
+export const distinctConjuncts = (
+	conjuncts: ReadonlyArray<Expr>,
+	opaque: (e: Expr) => boolean
+): ReadonlyArray<Expr> => {
+	const seen = new Set<string>()
+	return conjuncts.filter((c) => {
+		if (opaque(c)) {
+			return true
+		}
+		const text = exprText(c)
+		if (seen.has(text)) {
+			return false
+		}
+		seen.add(text)
+		return true
+	})
+}
+
+/** Each kind of FROM source (sql/ast.ts FromSource), every one of which declares the alias its level reads it under. */
+const fromSourceKinds: Readonly<Record<FromSource["kind"], true>> = {
+	table: true,
+	read: true,
+	probe: true,
+	cte: true,
+	transition: true,
+	enclosing: true,
+	derived: true,
+	function: true,
+	arrays: true,
+	values: true,
+	context: true
+}
+
+/** The alias `v` declares where it is a FROM source (sql/ast.ts FromSource), undefined for any other value. */
+const declaredAlias = (v: unknown): string | undefined =>
+	typeof v === "object" &&
+	v !== null &&
+	"kind" in v &&
+	typeof v.kind === "string" &&
+	Object.hasOwn(fromSourceKinds, v.kind) &&
+	"alias" in v &&
+	typeof v.alias === "string"
+		? v.alias
+		: undefined
+
+/** Each membership's identity (`amongIdentity`), written once per membership, which no pass alters. */
+const amongIdentities = new WeakMap<Among, string>()
+
+/**
+ * A membership's identity (sql/ast.ts Among): its columns' texts and operators' schemas, in order, and its rows' text
+ * with each alias its rows declare written as its place among them. A lowering reads each statement of a membership's
+ * rows under an alias of its own (lower/conservative/context.ts restrictedBy), which no reference outside the rows
+ * names, so two statements of one membership, the same columns among the same rows, are one identity, and any two that
+ * differ elsewhere two.
+ */
+export const amongIdentity = (among: Among): string =>
+	amongIdentities.getOrInsertComputed(among, (a) => {
+		const places = new Map<string, string>()
+		JSON.stringify(a.rows, (_, v: unknown) => {
+			const alias = declaredAlias(v)
+			if (alias !== undefined && !places.has(alias)) {
+				places.set(alias, `#${places.size}`)
+			}
+			return typeof v === "bigint" ? `${v}n` : v
+		})
+		const rows = JSON.stringify(a.rows, (_, v: unknown) => {
+			if (typeof v === "bigint") {
+				return `${v}n`
+			}
+			if (typeof v !== "object" || v === null || !("kind" in v)) {
+				return v
+			}
+			if (v.kind === "column" && "table" in v && typeof v.table === "string") {
+				const place = places.get(v.table)
+				return place === undefined ? v : { ...v, table: place }
+			}
+			const alias = declaredAlias(v)
+			return alias === undefined ? v : { ...v, alias: places.get(alias) }
+		})
+		return JSON.stringify([a.columns.map((c) => [exprText(c.expr), c.schema ?? null]), rows])
+	})
+
+/**
+ * Each of `among` once, the first of each identity (`amongIdentity`), in order. A level's memberships are a set: a
+ * membership restricts a row to the rows it reads, which one statement reads alike wherever it reads them (a CTE whose
+ * query holds a VOLATILE call PostgreSQL computes once, subselect.c SS_process_ctes), so a second statement of one
+ * restricts nothing the first does not.
+ */
+export const distinctAmong = (among: ReadonlyArray<Among>): ReadonlyArray<Among> => {
+	const seen = new Set<string>()
+	return among.filter((a) => {
+		const identity = amongIdentity(a)
+		if (seen.has(identity)) {
+			return false
+		}
+		seen.add(identity)
+		return true
+	})
+}
+
+/**
+ * The core `c` restricted by the memberships `among` too (sql/ast.ts Among), each a conjunct of its level after the
+ * ones it holds, a set (`distinctAmong`): one it holds already it holds once. `c` itself where `among` is none.
+ */
+export const withAmong = <C extends SelectCore>(c: C, among: ReadonlyArray<Among>): C =>
+	among.length === 0 ? c : { ...c, among: distinctAmong([...c.among, ...among]) }
+
+/** The membership `among` with each column's expression mapped by `f`, its rows as they stand. */
+export const amongColumnsMapped = (among: Among, f: (e: Expr) => Expr): Among => ({
+	...among,
+	columns: mapNonEmpty(among.columns, (c) => ({ ...c, expr: f(c.expr) }))
+})
+
+/**
+ * The condition a membership states (sql/ast.ts Among), the one place its SQL is spelled, by its arity.
+ *
+ * - One column: `<column> = ANY (ARRAY(<rows>))`. PostgreSQL's B-tree takes a scalar array as one index condition, so
+ *   an index on the column seeks each of the array's values, the array read once.
+ * - Several: PostgreSQL has no indexable row `= ANY`. An `= ANY` of each column alone admits every combination of
+ *   their values, a cross product of what each admits: 90,000 rows where 300 pairs hold, where the joint test reads
+ *   300. So it is `EXISTS (SELECT 1 FROM <rows' FROM> WHERE <rows' i-th target> = <i-th column> AND …)`, which
+ *   PostgreSQL plans as a semi-join. Only a statement no advice holds (sql/emit.ts Emitting `costChosen`) prints this
+ *   form.
+ *
+ * A bound statement holds no membership (sql/bind.ts Binder `core`). The binding states one of one column as this
+ * `= ANY`, a binding of the read's index where one serves it. It states one of several as its level's driving item,
+ * `(<rows>) AS <alias>` equal to the row at each column, which its advice states, the index searched once per distinct
+ * row of `rows`.
+ */
+export const amongCondition = (among: Among): Expr => {
+	const [only, ...more] = among.columns
+	if (more.length === 0) {
+		return {
+			kind: "equalsAny",
+			expr: only.expr,
+			array: { kind: "array", query: among.rows },
+			schema: only.schema
+		}
+	}
+	const rows = among.rows
+	const body = rows.body
+	if (
+		body.kind !== "core" ||
+		body.groupBy.length > 0 ||
+		body.having !== undefined ||
+		body.among.length > 0 ||
+		body.targets.length !== among.columns.length ||
+		rows.with !== undefined ||
+		rows.orderBy.length > 0 ||
+		rows.limit !== undefined ||
+		rows.offset !== undefined
+	) {
+		return defect("a membership's rows one core of a target per column")
+	}
+	const matched = mapNonEmpty(among.columns, (c, i): Expr => {
+		const key = body.targets[i]
+		return key === undefined
+			? defect("a membership's rows one target per column")
+			: { kind: "binary", op: "=", left: key.expr, right: c.expr, schema: c.schema }
+	})
+	return exists(
+		operandSelect(
+			core(
+				[target(lit.int(1, types.integer))],
+				body.from,
+				and(body.where === undefined ? matched : [body.where, ...matched])
+			)
+		)
+	)
+}
 
 /**
  * The core with each target mapped by `f`, position by position, its projection kept: under DISTINCT still at least one
@@ -695,6 +886,7 @@ export const distinctCore = (
 	targets,
 	from,
 	where,
+	among: [],
 	groupBy: [],
 	having: undefined
 })
@@ -711,6 +903,7 @@ export const distinctOnCore = (
 	targets,
 	from,
 	where,
+	among: [],
 	groupBy: [],
 	having: undefined
 })

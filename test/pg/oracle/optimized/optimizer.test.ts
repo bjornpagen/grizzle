@@ -87,10 +87,9 @@ export const optimizer = differentialProperty(
 			},
 			{
 				file: "packages/engine/src/lower/shapes/attach/index.ts",
-				original:
-					"\tconst correlation = pairs.map((c) => ({ column: c.child, value: columnIn(parentMap, c.parent) }))\n",
+				original: "\tconst correlated = pairs.map((c) => {\n",
 				replacement:
-					'\tconst correlation = (\n\t\tchild.kind === "Group" ? [...new Map(pairs.map((c) => [c.child, c] as const)).values()] : pairs\n\t).map((c) => ({ column: c.child, value: columnIn(parentMap, c.parent) }))\n',
+					'\tconst correlated = (\n\t\tchild.kind === "Group" ? [...new Map(pairs.map((c) => [c.child, c] as const)).values()] : pairs\n\t).map((c) => {\n',
 				why: "The fold an attachment restricts by its parent's values keeps one equality per key column (lower/shapes/attach/index.ts keyedRows), so a key paired with two parent columns is restricted by one of them and a parent whose two columns differ receives a group."
 			}
 		]

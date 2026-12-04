@@ -174,9 +174,9 @@ const readOf = (plan: PlanNode, table: string): { readonly rows: number; readonl
 	)
 
 /**
- * The most rows the read's scans of Held may read: for a right side read per left row, the facts at each asked key,
- * and one more for the witness's index probe of a key it does not hold; for the fold by its count, whose count stops
- * every key's restriction, the whole fold, once.
+ * The most rows the read's scans of Held may read: for a right side read at the left side's keys, the facts at each
+ * asked key, and one more for the witness's index probe of a key it does not hold; for the fold by its count, whose
+ * count stops every key's restriction, the whole fold, once.
  */
 const boundOf = (c: Witness): number =>
 	c.shape === "the fold by its count" ? c.keys * c.each : c.asked * (c.each + 1)
@@ -190,11 +190,11 @@ const rowOf = (row: ReadonlyArray<unknown>): string =>
 
 /**
  * One case in its one transaction, which the case's end rolls back: the store and the asked keys stored, every table
- * stood in the case's pg_class state (test/support/advice.ts standIn), then the read of the asked keys the shape's right
- * side does not match as a served Db of the full world runs it (servedRead), run under its carried advice once the plan
- * laws hold over it (servedRun), and read. It answers the host's keys, and its scans of Held read at most the facts at
- * the asked keys where the right side is read per left row, however many keys the store holds, and the whole fold once,
- * never once per asked key, where a count is bound.
+ * stood in the case's pg_class state (test/support/advice.ts standIn), then the read of the asked keys the shape's
+ * right side does not match as a served Db of the full world runs it (servedRead), run under its carried advice once
+ * the plan laws hold over it (servedRun), and read. It answers the host's keys, and its scans of Held read at most the
+ * facts at the asked keys where the right side is read at the left side's keys, however many keys the store holds, and
+ * the whole fold once, never once per asked key, where a count is bound.
  */
 export const runWitness = (clone: RolledBack<Generated>, c: Witness, k: Case<WitnessFeature>) =>
 	Effect.gen(function* () {

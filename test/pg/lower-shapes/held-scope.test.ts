@@ -75,7 +75,7 @@ export const aHeldNodeRestrictedBelowAtAChainStepsValuesIsReadInPlace = property
 			{
 				file: "packages/engine/src/lower/conservative/context.ts",
 				original:
-					"\t\t\t\t\t\t\t\t(!subtreeOf(node).has(under.id) ||\n\t\t\t\t\t\t\t\t\tnow.every((e) => [...relationsRead(e.value)].every((r) => held.inScope.has(r))))\n",
+					"\t\t\t\t\t\t\t\t(!subtreeOf(node).has(under.id) ||\n\t\t\t\t\t\t\t\t\tnow.every((e) => [...valueRelations(e.value)].every((r) => held.inScope.has(r))))\n",
 				replacement: "\t\t\t\t\t\t\t\ttrue\n",
 				why: "A restriction of a node under the held one never releases it, as before, only the held node's own does: the join, a projection held at the sitting, stays held while the chain step's row site restricts the relations under it at the session's place, its CTE takes those values, and PostgreSQL refuses the read (42P01, a relation of the attachment's FROM read in its WITH)."
 			}

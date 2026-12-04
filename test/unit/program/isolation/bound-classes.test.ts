@@ -117,9 +117,8 @@ export const aReadBindsEachColumnByItsClassOfEqualitiesWhateverTheirOrderTheirRo
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\treturn left.kind === "row" && right.kind === "row" && left.items.length === right.items.length\n',
-				replacement:
-					'\treturn left.kind === "row" && right.kind === "row" && left.items.length < 0\n',
+					'\t\t\tleft.kind === "row" && right.kind === "row" && left.items.length === right.items.length\n',
+				replacement: '\t\t\tleft.kind === "row" && right.kind === "row" && left.items.length < 0\n',
 				why: "A row equality states no equality of its items: `(t.c_a, t.c_id) = (o.x, d.v)` binds neither column (places.test's clearNotes: the DELETE of a Note at `(child, item, w) = (r1.c1, r1.c2, r1.c3)` bound no unit key of Item)."
 			}
 		]
