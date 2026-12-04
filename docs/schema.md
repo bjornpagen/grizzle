@@ -228,7 +228,7 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   only a value's SHA-256 digest, which is how the host knows it: two values of one digest that differ are a SHA-256
   collision, refused as an `EncodingFailure` (`byteaCollision`) rather than taken as one. grizzle reads your array
   where it is and copies it once, into its column's binary array, as the call is sent, checking the copy against the
-  digest: an array you change or detach after passing it to a write's `apply`, before the call is sent, is an
+  digest: an array you change or detach after passing it to a write member's `once`, before the call is sent, is an
   `EncodingFailure` (`byteaChanged`) rather than sent unlike the value the write was worked out from. Its bound,
   1,073,741,819 bytes (`byteaMaxLength`), is PostgreSQL's longest bytea: a longer value is an `EncodingFailure` naming
   its field, before any SQL. An attachment whose rows hold a bytea field is a statement of its own, so one under rows
@@ -1146,7 +1146,7 @@ index is the one the window gives it, and a migration that draws a family over s
   before.
 - **A replace is a delete and an insert in one stratum**: `ChangeSet.empty(S).delete(Node, roots).insertAll(rows)`.
   The delete runs first, as one statement, so the inserts meet no stored row at a key it removed, and the outcome is
-  the difference of the two states: an identical replace answers `no-change`, and the counts are the rows each
+  the difference of the two states: an identical replace answers `unchanged`, and the counts are the rows each
   relation lost and gained. A row the replace adds again unchanged is never written: the delete keeps it where every
   column grizzle draws on it is the same, every owner of it is kept, a counted family's group is the same set of rows,
   and every row before it in its sequence, and every node on its tree path and before one of those among its

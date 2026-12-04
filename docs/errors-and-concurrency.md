@@ -341,7 +341,7 @@ fails with its `CallError`, by its `_tag`:
   it writes in the same statement, so an occupant its snapshot holds is a typed refusal by that key's law; only a fact
   committed after the snapshot reaches PostgreSQL's own check of the key, its 23505 or, at a range key, 23P01, which
   is `UnseenOccupant`, carrying the relation and the unique or exclusion object. The call run again reads that
-  occupant: it answers `no-change` where the occupant is the fact it inserts, and otherwise is refused by the key's law,
+  occupant: it answers `unchanged` where the occupant is the fact it inserts, and otherwise is refused by the key's law,
   witnessed by the key it submitted, the outcome of the two writes run one after the other. grizzle never runs a call
   again: running it again is the caller's (a den step runs again past one). Each refusal changed nothing, and a call
   run again starts past the work it met. A deadline is yours to put on the call, `Effect.timeout`.
@@ -551,18 +551,23 @@ relation. Each site takes a borrow, needs none, or is a fault:
 - **A write.** An update or a delete is admitted only inside a unit: the statement reads the rows it changes at the
   unit's whole key, bound to the call, so the call borrows the unit exclusively there; `mutable(R)` is admitted only
   where R's key leads with a unit's heading. An insert into a unit's relation borrows the unit exclusively at the key it
-  binds. An insert outside every unit is an append to a relation no role updates or deletes, arbitrated at a whole
-  declared key, which PostgreSQL's unique check decides. An insert into a relation outside every unit whose primary key
-  holds a range has no such key: no borrow holds the stored rows its range overlaps against another call's insert, so
-  declare the relation in a unit whose key the write binds.
+  binds. A family member outside every unit is written under its owner's unit at its group: every write of a member
+  there writes its owner there, exclusively. Any other insert outside every unit is an append to a relation no role
+  updates or deletes, arbitrated at a whole declared key, which PostgreSQL's unique check decides, or at a primary key
+  holding a range by its exclusion constraint, whose 23P01 at a row another call committed after the statement's
+  snapshot is `UnseenOccupant`, which the call run again reads.
 - **A read.** A read of a unit's rows at the unit's whole key is held, whatever its shape, negated, counted or grouped:
   the key bound to the call's parameters, input or context, or to the fields of a row a point lookup finds at a whole
-  declared key, the call borrowing the unit shared there. Outside every unit, a read is sealed where it reads the
-  call's own rows, a relation no role writes, an arbitration, or the row an arbitration fixed; a positive read at a
-  whole declared key of a relation every role only inserts into is an immutable fact, gated: every row the write
-  writes is joined with each such fact its statement reads, so a call that finds nothing writes nothing. Any other read
-  of rows another call can write, and any read of the absence or a count of a relation a role inserts outside every
-  unit, is a fault. A stored derived relation is one every role only inserts into exactly where its upkeep only
+  declared key, the call borrowing the unit shared there. Outside every unit, a read is sealed where it reads a
+  relation no role writes, an arbitration, the row an arbitration fixed, or the one row a declared containment carries
+  from the row another read of its statement finds; a positive read at a whole declared key of a relation every role
+  only inserts into is an immutable fact, gated: every row the write writes is joined with each such fact its
+  statement reads, so a call that finds nothing writes nothing, and a write after a statement that read one is joined
+  with a row its call wrote, which a row it holds under a unit or a series is not, since that row may have been
+  committed before the call. Any other read of rows another call can write, and any read of the absence or a count of
+  a relation a role inserts outside every unit, is a fault; where such a read binds a group of a relation that roles
+  write by direct SQL, which borrows no lock where a ChangeSet's write of the group would, the fault is those roles',
+  `direct`. A stored derived relation is one every role only inserts into exactly where its upkeep only
   inserts: its unit sealed, or its definition monotone, negating and folding nothing a write can change, over closed
   relations, so no served write withdraws a fact of it ([Derived tables](schema.md#derived-tables)).
 - **A law a trigger holds.** A rule over a query is judged at COMMIT. Of each way a write can break it, every row it
@@ -587,18 +592,18 @@ no commit raced is never so refused. A ChangeSet compiled outside generate (a te
 **Reading a refusal.** `BorrowRefused` names the ChangeSet by its login, role and name, and each fault by the
 statement it sits in, by its place among the statements a call sends, and the relation it reads, writes or checks:
 
-| Fault             | What fails                                                                                                   | Fix                                                                                     |
-| ----------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| `update`, `delete` | an update or a delete of a relation outside every unit, which another call can change at once              | declare the relation mutable in a unit whose key the write binds                        |
-| `insert`          | an insert into a relation outside every unit that a role updates or deletes, so its key alone decides no append | declare the relation in a unit                                                       |
-| `range`           | an insert into a relation outside every unit whose primary key holds a range                                 | declare the relation in a unit whose key the write binds                                |
-| `key`             | a read or write of a unit's rows that binds no key of it, the unit's fields it leaves unbound                | bind them to the call's parameters, input or context                                    |
-| `borrow`          | a read of rows another call can write, outside every unit, at no whole key of an immutable fact               | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
-| `absence`         | a negated or counted read of a relation a role inserts, outside every unit                                   | read it inside a unit the call borrows, or arbitrate a whole declared key               |
-| `gate`            | a write not joined with an immutable fact its statement reads, or a fact first read after a write             | join the write with the fact in one statement                                           |
-| `law`             | a rule a trigger holds reads a row another call can make true unseen, joined to the written row at the fields it names, a group no single row both reference holds | declare a unit holding both relations at those fields; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row |
-| `check`           | a foreign key check of a unit's row a role changes, at no key the call borrows                               | write the referencing relation in that unit, keyed by its key                           |
-| `facts`           | a table or function the ChangeSet names that is no relation of the installation                              | name only the installation's relations; where grizzle named it, report the line          |
+| Fault              | What fails                                                                                                   | Fix                                                                                     |
+| ------------------ | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| `update`, `delete` | an update or a delete of a relation outside every unit at no whole key of its primary key the call binds, so no lock holds the rows it changes | bind its primary key to the call's parameters, input or context, or declare the relation mutable in a unit whose key the write binds |
+| `key`              | a read or write of a unit's rows that binds no key of it, the unit's fields it leaves unbound                | bind them to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over those fields of an insert-only relation that holds them, the relation itself or one a chain of its declared containments reaches |
+| `borrow`           | a read of rows another call can write, outside every unit, at no whole key of an immutable fact               | read it inside a unit the call borrows, or at a whole declared key of an insert-only relation |
+| `direct`           | a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock | write the relation in those roles through a ChangeSet, whose writes borrow the group's lock |
+| `absence`          | a negated or counted read of a relation a role inserts, outside every unit                                   | read it inside a unit the call borrows, or arbitrate a whole declared key               |
+| `gate`             | a write not joined with an immutable fact its statement reads (`unjoined`), one after a statement that read such a fact, joined with no row its call wrote (`unowned`), or one before the statement that first reads it (`early`) | join the write with the fact in one statement                                           |
+| `law`              | a rule a trigger holds reads a row another call can make true unseen, joined to the written row at the fields it names, a group no single row both reference holds | declare a unit holding both relations at those fields; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row |
+| `check`            | a foreign key check of a unit's row a role changes, at referencing fields the call binds to none of its values | bind the referencing fields to the call's parameters, input or context                 |
+| `sweep`            | a read of a sealed unit's rows at no key of it, where a change member that founds the unit reads a relation this one writes | bind the unit's key, or found the unit with no read of that relation                    |
+| `facts`            | a table or function the ChangeSet names that is no relation of the installation                              | name only the installation's relations; where grizzle named it, report the line          |
 
 **Reads.** A query, a key and a window run READ COMMITTED READ ONLY, each one statement, one snapshot. A ChangeSet's
 read-backs run in its own transaction, after its writes or inside the statement that makes what they read.
@@ -664,7 +669,7 @@ borrows it exclusively, never runs beside the check; anywhere else the check is 
 
 `race(R)` among a schema's rules makes R's primary key first come, first held. The first insertion at a key holds it,
 and every later insertion at that key meets the row that holds it, whatever that row holds: nothing is refused, the row
-it met is in `delta.met(R)`, and the call's outcome is `accepted` or `no-change` as its other members decide. Without
+it met is in `delta.met(R)`, and the call's outcome is `accepted` or `unchanged` as its other members decide. Without
 `race`, a row another insertion holds is an exact repeat, which changes nothing, or that key's refusal.
 
 - **Which tables race.** An ordinary table whose primary key has a field beside it and holds no range and no field the

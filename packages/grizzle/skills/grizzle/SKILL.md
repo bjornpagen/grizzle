@@ -398,7 +398,7 @@ breaking change may briefly break older application instances that are still run
   derived relation) that is new, or whose rule or definition changed, is checked here once every row the migration
   writes is written: a DO block running the rule's judge over every stored row, one chain of index lookups from each,
   raising 23000 with the rule's name where a row breaks it. A check's identity is its rule's meaning over what it reads, never its SQL, and the query
-  reads only the columns its rule reads and each table's key: a draft whose grizzle upgrade only lowers a rule
+  reads only the columns its rule reads and each table's key: a draft a newer grizzle makes that only lowers a rule
   differently, or which drops or renames a column no rule reads, proves as it is generated that each rule means what
   it meant, so the proof its earlier check made of the rows still stands. A closed relation's facts a rule reads by
   `C.at`, `C.has` or `C.row`, its key set and each payload field a `C.at` reads, are of that meaning, so a migration
@@ -769,9 +769,12 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   verify-full, `{ kind: "unixSocket", directory, port }` on the database's machine, or `{ kind: "webSocket", url,
   open }` from a runtime that opens no socket) and the `database`.
   Its `password` is the installation's one function of the role, which grizzle calls with the login's role
-  (`roleNameOf(WebServed, connection)`), none over a Unix socket, so every login of the installation spreads the same
-  value; `pool` is `{ max }`:
-  each session is kept open once opened, for the layer's life, never closed for being idle.
+  (`roleNameOf(WebServed, connection)`), none over a Unix socket or a WebSocket, so every login of the installation
+  spreads the same value; `pool` is `{ max }`, each session kept open once opened, for the layer's life, never closed
+  for being idle, or `{ max, attach }` in a process its platform freezes between requests (a serverless function's):
+  each session closes once idle for its server's reap window (`idle_session_timeout` where set and shorter, else its
+  keepalive's), and `attach` is handed the driver's pool as it is made, for the platform's hook that keeps the process
+  up until they have closed (Vercel's `attachDatabasePool`).
   grizzle states no number of its own: a `Db` call waits for a session until it gets one or is interrupted, a
   connection attempt for the server's answer or the operating system's failure, and an interrupted statement ends once
   the server has stopped it, a CancelRequest sent at the interruption and again at each answer of the server until it
@@ -860,7 +863,9 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   everywhere, first operand included. An unproved
   divisor is a type error naming the guard; an unproved narrowing or power is `CompileError` reason
   `PartialOperation`, whose `guard` is the code to write. A domain's facts are exactly its `proves`: a fact its
-  predicate implies but `proves` leaves out is refused, and the refusal names the declaration to add. A numeric
+  predicate implies but `proves` leaves out is refused, and the refusal names the declaration to add. A cast that
+  rounds, into `numeric(p, s)` or a domain over one (even from a value already of that typmod), from a numeric or a
+  float into an integer or money, or from a float into numeric, keeps no `nonzero`: guard a divisor after it. A numeric
   domain's interval is its predicate's top-level comparisons with literals (`(v) => Logic.between(v, 0n, 10n ** 18n)`):
   every term of the domain lies in it, so a cast or a partial operation the interval fits needs no guard; type a
   bounded quantity by such a domain rather than guard each use. Narrow an exact
@@ -1045,15 +1050,15 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   ChangeSet sends and proves each site it reads, writes or checks; a ChangeSet with a site no borrow proves is refused,
   `BorrowRefused`, naming the login, role and member and, for each fault, `statement N, relation R: <what fails>:
   <fix>`. The faults and their fixes:
-  - `update`, `delete`: an update or delete of a relation outside every unit: declare the relation mutable in a unit whose key the write binds
-  - `insert`: an insert into a relation outside every unit that a role updates or deletes: declare the relation in a unit
-  - `range`: an insert into a relation outside every unit whose primary key holds a range (WITHOUT OVERLAPS): declare the relation in a unit whose key the write binds
-  - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context
+  - `update`, `delete`: an update or delete of a relation outside every unit at no whole key of its primary key the call binds: bind its primary key to the call's parameters, input or context, or declare the relation mutable in a unit whose key the write binds
+  - `key`: a read or write of a unit's rows that binds no key of it: bind the unit's fields to the call's parameters, input or context, or, where it binds other fields, declare that those determine them: a key over them of an insert-only relation that holds the unit's fields
   - `borrow`: a read of rows another call can write, outside every unit: read it inside a unit the call borrows, or at a whole declared key of an insert-only relation
+  - `direct`: a read of rows at a group, outside every unit, that the roles it names write by direct SQL, which borrows no lock: write the relation in those roles through a ChangeSet, whose writes borrow the group's lock
   - `absence`: a negated or counted read of a relation a role inserts, outside every unit: read it inside a unit the call borrows, or arbitrate a whole declared key
-  - `gate`: a write not joined with an immutable fact its statement reads: join the write with the fact in one statement
-  - `law`: a rule a trigger holds reads a row another call can make true unseen: hold it in the unit that holds the rule's rows, or key it to the written row
-  - `check`: a foreign key check of a unit's row a role changes, at no key the call borrows: write the referencing relation in that unit, keyed by its key
+  - `gate`: a write not joined with an immutable fact its statement reads, one after a statement that read such a fact joined with no row its call wrote (a row it holds under a unit or a series is none: it may have been committed before the call), or one before the statement that first reads the fact: join the write with the fact in one statement
+  - `law`: a rule a trigger holds reads a row another call can make true unseen: declare a unit holding both relations at the fields it names; where it names none, hold it in the unit that holds the rule's rows, or key it to the written row
+  - `check`: a foreign key check of a unit's row a role changes, at referencing fields the call binds to none of its values: bind the referencing fields to the call's parameters, input or context
+  - `sweep`: a read of a sealed unit's rows at no key of it, where a change member that founds the unit reads a relation this one writes: bind the unit's key, or found the unit with no read of that relation
   - `facts`: a table or function the ChangeSet names that is no relation of the installation: name only its relations; where grizzle named it (a function of its own, named __), report the line to grizzle
 
   Clear one by changing the schema or the workload, never by a flag: there is none. Borrows whose locks need an order
@@ -1065,7 +1070,7 @@ to fix, or the compiler's refusal of a schema or login with its fix, and no line
   a row held under one of them may find, once it holds them all, that a concurrent transaction moved that row first, a
   `transient` whose `reason` is `LookupMoved`, and the call run again reads it under the lock; an insert may meet a fact a
   concurrent transaction committed at a key after its snapshot, PostgreSQL's 23505 or 23P01 at a key the statement
-  probed and found free, a `transient` whose `reason` is `UnseenOccupant`, and the call run again answers `no-change`
+  probed and found free, a `transient` whose `reason` is `UnseenOccupant`, and the call run again answers `unchanged`
   where that occupant is the inserted fact, else the key's refusal, witnessed by the key it submitted. `compileServed` of other programs
   than the committed workload proves each write by the snapshot's borrow facts and its lock order, refusing one with a
   site no borrow proves (`BorrowRefused`) or a lock the order does not rank (`UnrankedLock`).

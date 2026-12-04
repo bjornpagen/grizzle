@@ -14,8 +14,8 @@ The reference grizzle's source and tests cite by heading (test/unit/dev/referenc
 
 It owns the schema and the database, and has CREATEROLE to create the PostgreSQL roles of your logins and roles. It needs no superuser. A role without CREATE on the database fails the first migration with 42501 ("permission denied for database") at its first statement, the CREATE SCHEMA of the installed schema: the database's owner holds CREATE on it, and another role only where it is granted. A migration that creates `btree_gist`, a trusted extension, needs it too. It also holds `pg_signal_backend` (`GRANT pg_signal_backend TO <migration role>`, which a superuser gives, or a role holding it WITH ADMIN): a migration that drops a role first ends the sessions holding that role's temporary tables ([Deploying](#deploying)), and PostgreSQL lets a role end a session only where it holds the privileges of the session's login or pg_signal_backend's. Without it, such a migration fails with 42501 ("permission denied to terminate process") and rolls back, as it fails with 2BP01 when nothing ends them.
 
-- **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, connection)` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names (Deploying).
-- **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and the sign-in is SCRAM-SHA-256 alone with the server's proof (Deploying).
+- **A password for each login role**, which you set, or, for RDS IAM authentication, membership in `rds_iam`, and one for the installation's decoder login where a login serves a read: the role a reading login's served file names, `roleNameOf(WebServed.decoder, connection)` (Connecting). Each connection authenticates with exactly the password its configuration names: node-postgres never reads `PGPASSWORD` or `~/.pgpass` for one. A connection over the server's Unix socket or a WebSocket takes none: `pg_hba.conf` authenticates it by the operating-system account the kernel names, the far end's over a WebSocket (Deploying).
+- **TLS with verify-full**, the only mode over the network. Plaintext is refused. Over the server's Unix socket there is no TLS: PostgreSQL offers none there, and nothing crosses a network. Over a WebSocket the TLS is the `wss:` URL's, its runtime's, and no password is sent: the far end admits the caller, and the server signs the session in by the far end's operating-system account (Deploying).
 - **A direct connection.** PgBouncer is not supported.
 
 ## Plan advice
@@ -181,7 +181,9 @@ deploy.
   application imports whole by its path, are never split: `generate` refuses one larger than 50 MiB, `FileTooLarge`,
   before writing anything.
 - **Every file grizzle reads back records its format**: `snapshot.json` and each served file as their `format`
-  member, and `manifest.json`'s seal digests both snapshot files under it. A pair whose `snapshot.json` records another
+  member, grizzle's format number and the digest of the file's shape, `<number>:<digest>`, and `manifest.json`'s seal
+  digests both snapshot files under it. The shape is the structure of the file's type, a snapshot's record and the
+  facts derived beside it alike, so a grizzle that changes what a file can hold reads and writes a new format. A pair whose `snapshot.json` records another
   format, or none, is read no further: `check` reports it with the format it records and the one this grizzle reads
   and writes, and `generate`, `migrate`, `drift` and `names` refuse it at stage `format`, writing nothing. No grizzle
   reads, converts or carries forward another format's records, and no installation crosses a format: purge and
@@ -507,7 +509,7 @@ one checks the snapshot and takes on the role and the claims for that transactio
 carries one request's role or claims into the next. An apply with nothing to write still sends BEGIN, those two
 statements and COMMIT, so a stale `Db` never answers `unchanged`.
 
-**Sessions on the server.** A pool keeps every session it opened until the session fails or the layer's scope closes,
+**Sessions on the server.** A pool of `{ max }` keeps every session it opened until the session fails or the layer's scope closes,
 so a deployment holds at most its processes times their pools' `max` sessions open on the server, each process the
 most its calls ever needed at once. A platform that suspends an instance between requests, as Vercel's Fluid compute
 does, suspends its sessions with it: an instance that resumes reuses them warm, and the server ends those of an
@@ -525,8 +527,11 @@ reads its window from its server at its first call, beside its connection, and a
 sends nothing more. Silence is counted from the call that last took the session, on the process's monotonic clock and
 its wall clock, the larger reading kept: a freeze neither counts goes unseen (a Firecracker microVM's guest clocks
 continue from the pause until the guest sets its wall clock), and then the first call on a dead session answers
-`commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. grizzle depends on
-no platform's package.
+`commitUnknown` for a write, its COMMIT gone out with no answer back, and `transport` for a read. A pool of `{ max,
+attach }`, for a platform that freezes its process between requests, closes each session instead once it has been idle
+for that window, cleanly, where its server would have ended it unseen, and hands the driver's pool to `attach` once, as
+it is made and before any call, for the platform's hook that keeps the process up past each request until its idle
+sessions have closed (Vercel's `attachDatabasePool`). grizzle depends on no platform's package.
 
 **RDS with IAM authentication.** The password is a function of the role grizzle signs in as, returning an Effect
 that signs a token for that role at each connection attempt; `@aws-sdk/rds-signer` signs locally, without a network

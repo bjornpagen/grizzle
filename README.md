@@ -28,7 +28,7 @@ hold for every writer, because PostgreSQL enforces them.
   A program on the server's own machine may connect over its Unix socket instead, with no TLS and no password; a
   runtime that opens no socket of its own (a Cloudflare Worker) over a `wss:` WebSocket whose far end admits it and
   splices it to the server's socket, with no password either.
-- Node 26 or later, `effect` 4, and `pg` (node-postgres) 8.
+- Node 26 or later, `effect` 4.1, and `pg` (node-postgres) 8.
 
 ## Install
 
@@ -225,8 +225,8 @@ pnpm exec grizzle migrate grizzle.config.ts
 ```
 
 `generate` writes `migrations/blog/19700101000000_init/`, a few numbered SQL files and their `meta.json`, beside
-`snapshot.json`, `manifest.json`, `served/web.json`, the web login's compiled programs, and `served/web.ts`, the
-module the app imports them by. Read the SQL, edit it if you need to, and commit it all. Here is the start of `02-structure.sql`:
+`snapshot.json`, `manifest.json`, `served/web.json`, the web login's compiled programs, `served/web.ts`, the
+module the app imports them by, and `openapi/web.json`, the login's OpenAPI document. Read the SQL, edit it if you need to, and commit it all. Here is the start of `02-structure.sql`:
 
 ```sql
 CREATE TABLE "blog"."post" (
@@ -957,7 +957,7 @@ of the role returning the token, run once per connection, sent only as a SASL OA
 PostgreSQL 18's `oauth` method) over a connection that passed the policy. A server that offers any other mechanism is
 refused (`BearerUnoffered`), and its refusal of the token surfaces as it sent it (`BearerRefused`). On a platform that
 freezes an idle function, give the pool `attach`: each idle session closes once idle for its server's reap window (its
-`idle_session_timeout` where set, else its keepalive's), where the server would end it unseen, and `attach` is handed
+`idle_session_timeout` where set and shorter, else its keepalive's), where the server would end it unseen, and `attach` is handed
 the driver's pool as it is made, for the platform's hook that keeps the function alive until they have (Vercel's
 `attachDatabasePool`, say). The token is fetched as each connection is begun, before its socket opens, so sign-in never
 waits for the exchange that mints it.
@@ -1097,7 +1097,7 @@ For everything else, run your tests against a real PostgreSQL 19: `grizzle migra
 | --- | --- |
 | `pgTable("posts", { ... })` | `relation("Post", { ... }, ["org", "slug"])` |
 | `serial()`, `uuid().defaultRandom()` | natural keys, `instant`, `sha256` |
-| `.references(() => posts.id)` | `contained(on(Comment, "post"), on(Post, "slug"))` |
+| `.references(() => posts.id)` | `contained(on(Comment, "org", "post"), on(Post, "org", "slug"))` |
 | `check("name", sql\`...\`)` | `check("Name", Post, (p) => ...)`, or a typed field |
 | `db.select().from(posts).where(...)` | `query(Blog).rule((r) => r.match(Post, ...).where(...).find(...))` |
 | `db.transaction(async (tx) => ...)` | a `ChangeSet`: one write, judged whole at commit |
@@ -1107,7 +1107,11 @@ For everything else, run your tests against a real PostgreSQL 19: `grizzle migra
 ## Learn more
 
 - [CONTRIBUTING.md](CONTRIBUTING.md): how grizzle is built and tested.
-- [docs/multi-schema-design.md](docs/multi-schema-design.md): levels and installations in depth.
+- [docs/schema.md](docs/schema.md), [docs/reads-and-writes.md](docs/reads-and-writes.md),
+  [docs/access.md](docs/access.md), [docs/errors-and-concurrency.md](docs/errors-and-concurrency.md),
+  [docs/operations.md](docs/operations.md) and [docs/limits.md](docs/limits.md): the reference, rule by rule.
+- [docs/multi-schema-design.md](docs/multi-schema-design.md): the design record of levels and installations, whose
+  rules as built are docs/schema.md's "Levels".
 - [packages/grizzle/skills/grizzle/SKILL.md](packages/grizzle/skills/grizzle/SKILL.md): the agent guide to the
   migration loop, every refusal and its fix.
 
