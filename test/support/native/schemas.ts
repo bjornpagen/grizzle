@@ -383,7 +383,10 @@ const fieldsForm = (op: CompareOp, left: string, right: string): string => {
 /**
  * A predicate as ownership's canonical form reads it: a conjunction's and a disjunction's operands unordered, nested
  * ones kept; a field and a literal read field first; two fields read by fieldsForm; an IN list the set of its values,
- * and one of one value the equality with it, which it means (schema/own.ts canonicalizer `inOfOne`).
+ * and one of one value the equality with it, which it means. Each is a rule of the canonicalizer this form states again
+ * on its own, the last its `inOfOne` (schema/own.ts), which test/unit/schema/membership.test.ts's
+ * aMembershipOfOneValueIsItsEqualityOneStatementLawsAndScriptAndOneOfTwoValuesStaysAnInList holds: a change of the
+ * canonicalizer's rules is a change of this form and of that property's.
  */
 const phiForm = (phi: Phi): string => {
 	switch (phi.kind) {
