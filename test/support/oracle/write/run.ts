@@ -14,11 +14,12 @@ import type { ServedRefusal } from "#adapter/public/compile.ts"
 import { type CompiledEntry, type CompiledProgram, compiledWrite } from "#adapter/served/forms.ts"
 import type { RoleContext } from "#adapter/served/role.ts"
 import type { ApplyOutcome } from "#adapter/types/db.ts"
-import type { Session } from "#adapter/wire/session.ts"
+import type { Session, WireQuery } from "#adapter/wire/session.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteString } from "#compiler/core/text.ts"
+import type { WriteImmediate } from "#compiler/plan/change.ts"
 import { workload } from "#compiler/program/workload/value.ts"
 import { login, role, wholeEntriesOf, wholeWritesOf } from "#compiler/public/schema.ts"
 import { factIdentity } from "#compiler/scalar/values/identity.ts"
@@ -433,8 +434,23 @@ export const programOf = (
 	changes: unknown
 ): Result.Result<CompiledProgram, CompileError> => compiledWrite(t.ctx, changes, t.ctx.claims)
 
-/** A session that logs every flight it sends, and what the server answered, into `log`. */
-const loggedSession = (session: Session, log: Array<Flight>): Session => ({
+/**
+ * Whether `query` is the statement of `immediate`, the write's SET CONSTRAINTS ... IMMEDIATE, which the frame sends
+ * last before COMMIT and whose refusal is a deferred constraint's, as COMMIT's is (adapter/wire/batch.ts Immediate).
+ */
+const sendsImmediate = (query: WireQuery | undefined, immediate: WriteImmediate): boolean =>
+	query?._tag === "prepared" && immediate.kind === "set" && query.text === immediate.text
+
+/**
+ * A session that logs every flight it sends, and what the server answered, into `log`. A flight's first refusal is the
+ * one it failed for, PostgreSQL refusing every query after it for it, and a refusal at COMMIT where it is its COMMIT's
+ * or `immediate`'s (sendsImmediate).
+ */
+const loggedSession = (
+	session: Session,
+	log: Array<Flight>,
+	immediate: WriteImmediate
+): Session => ({
 	...session,
 	send: (pipeline, onAnswer, onEnd, onCut) => {
 		const last = pipeline[pipeline.length - 1]
@@ -448,8 +464,8 @@ const loggedSession = (session: Session, log: Array<Flight>): Session => ({
 			(index, answer) => {
 				const atCommit = index === pipeline.length - 1 && ends === "COMMIT"
 				if (answer._tag !== "result") {
+					commitRefused ||= !refused && (atCommit || sendsImmediate(pipeline[index], immediate))
 					refused = true
-					commitRefused = atCommit
 				} else if (atCommit) {
 					committed = answer.outcome.command === "COMMIT"
 				}
@@ -464,12 +480,16 @@ const loggedSession = (session: Session, log: Array<Flight>): Session => ({
 	}
 })
 
-/** A context whose sessions log their flights into `log`, each an attempt's. */
-const loggedContext = (ctx: OracleContext, log: Array<Flight>): OracleContext => ({
+/** A context whose sessions log their flights into `log`, each an attempt's of a write sending `immediate`. */
+const loggedContext = (
+	ctx: OracleContext,
+	log: Array<Flight>,
+	immediate: WriteImmediate
+): OracleContext => ({
 	...ctx,
 	pool: {
 		...ctx.pool,
-		lease: Effect.map(ctx.pool.lease, (session) => loggedSession(session, log))
+		lease: Effect.map(ctx.pool.lease, (session) => loggedSession(session, log, immediate))
 	}
 })
 
@@ -501,7 +521,9 @@ export const applyWith = (
 	const log: Array<Flight> = []
 	/** The attempt logs its own flights and is held to the single-flight property (see the header). */
 	const once = Effect.suspend(() =>
-		Effect.result(runEntry(loggedContext(perturbed, log), entry, params, changes.reads)).pipe(
+		Effect.result(
+			runEntry(loggedContext(perturbed, log, entry.program.immediate), entry, params, changes.reads)
+		).pipe(
 			Effect.flatMap((result) => {
 				const problems = batchProblems(log, result)
 				if (problems.length > 0) {

@@ -95,6 +95,14 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"a put of no fact beside the deletion of its scope's absent keys, `put G0R1 $rp0` and `delete G0R1 scoped where a = $p1 and key not in $rp0` over G0R1 {0}, rp0 empty and p1 0: the deletion removes {0}, which the MERGE absorbing it left, sent only where its put input held a fact, the optimized program answering no-change where the conservative one deletes",
 			since: "2026-12-02"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:20000008004000.1b:1.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.pa8.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"an insert of G0R1 {0} over no fact of G0R0, contained(G0R1(a), G0R0(a)) deferred: the write's SET CONSTRAINTS ... IMMEDIATE, sent last before COMMIT, is refused with 23503, a refusal at COMMIT the runtime diagnoses in a second flight that ends ROLLBACK; the single-flight property, which counted only a refusal of COMMIT itself as one, read the diagnosis as the attempt's second flight (lane G-WRITE)",
+			since: "2026-12-04"
 		}
 	],
 	kills: [
@@ -171,6 +179,12 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			original: "\t\t\t\t...statements,\n",
 			replacement: "\t\t\t\t...statements.slice(0, -1),\n",
 			why: "The diagnosis of a refusal at COMMIT sends the write's statements before its last one, not through it: its witness query reads a state the write's last statement never reached, so a deferred containment the final state breaks is witnessed by no row or by another, where the expectation is the primary key of a source fact naming no target fact."
+		},
+		{
+			file: "test/support/oracle/write/run.ts",
+			original: "(atCommit || sendsImmediate(pipeline[index], immediate))",
+			replacement: "atCommit",
+			why: "The single-flight property counts only a refusal of COMMIT itself as one at COMMIT, not one of the write's SET CONSTRAINTS ... IMMEDIATE before it (run.ts sendsImmediate): a deferred containment that statement refuses is diagnosed in a second flight ending ROLLBACK, which the property reads as the attempt's second flight, failing the kept insert of G0R1 {0} over no fact of G0R0."
 		}
 	]
 })

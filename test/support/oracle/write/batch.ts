@@ -4,8 +4,9 @@ import type { ApplyOutcome } from "#adapter/types/db.ts"
 
 /**
  * One flight an attempt's session sent: how many statements it carried besides BEGIN, COMMIT and ROLLBACK, how it ended
- * the transaction, whether the server refused any of its queries, whether it refused its COMMIT, and whether its COMMIT
- * answered COMMIT.
+ * the transaction, whether the server refused any of its queries, whether its first refusal was at COMMIT (its
+ * COMMIT's, or the write's SET CONSTRAINTS ... IMMEDIATE's before it, a deferred constraint's as COMMIT's is: run.ts
+ * loggedSession), and whether its COMMIT answered COMMIT.
  */
 export interface Flight {
 	readonly statements: number
@@ -18,12 +19,12 @@ export interface Flight {
 /**
  * The single-flight property of a write attempt (run.ts applyWith): the client never decides between COMMIT and
  * ROLLBACK from rows. Every statement of the attempt, its read-backs' attachments included, and its COMMIT are sent
- * without waiting for any result, in one flight; so a refusal, an abort or a law's violation must come from a
- * statement or the COMMIT that PostgreSQL failed, the client sends nothing after it but the diagnosis of a refusal at
- * COMMIT, and an applied outcome is every statement succeeding, then a COMMIT that committed. The diagnosis
- * (packages/grizzle/src/adapter/apply/run.ts unmatchedWitness) is one flight after a flight whose COMMIT PostgreSQL
- * refused, ending ROLLBACK, the attempt's outcome a law's refusal: sent whole as the first was, it decides nothing from
- * rows either, it commits nothing, and its rows choose only the refusal's witness.
+ * without waiting for any result, in one flight; so a refusal, an abort or a law's violation must come from a statement
+ * or the COMMIT that PostgreSQL failed, the client sends nothing after it but the diagnosis of a refusal at COMMIT, and
+ * an applied outcome is every statement succeeding, then a COMMIT that committed. The diagnosis
+ * (packages/grizzle/src/adapter/apply/run.ts unmatchedWitness) is one flight after a flight PostgreSQL refused at
+ * COMMIT (Flight), ending ROLLBACK, the attempt's outcome a law's refusal: sent whole as the first was, it decides
+ * nothing from rows either, it commits nothing, and its rows choose only the refusal's witness.
  *
  * Why an attempt's flights show a decision taken from rows (see the header); none when it holds.
  */
