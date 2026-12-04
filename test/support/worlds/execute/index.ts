@@ -48,6 +48,8 @@ import { succeeded } from "#test/support/assert.ts"
 import type { TestCompileOptions } from "#test/support/compile.ts"
 import {
 	appliedGenerated,
+	type FreshCatalog,
+	freshCatalog,
 	generatedDraft,
 	generatedDrafting,
 	type Installed,
@@ -64,6 +66,7 @@ import { fromEmpty, generate, noDeclarations } from "#test/support/migrate/kit.t
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { clusterConnection, clusterPool, type SqlError } from "#test/support/pg.ts"
+import type { CatalogImage } from "#test/support/pg/migrate/support.ts"
 import { snapshotJson, snapshotValue } from "#test/support/snapshot-json.ts"
 import type { PsqlWriter } from "#test/support/substrate/psql.ts"
 import { installationGroup, replaceRows } from "#test/support/substrate/replace.ts"
@@ -550,8 +553,9 @@ export const worldPlanOf = (
 /**
  * Realizes `installSpec` in the substrate, its own install under the ambient session `ambient`, built under its
  * allocated name and drafted with its logins as `grizzle generate` drafts it (draftedWorld), applied by the real runner
- * (install-migrate.ts appliedGenerated), planned after it (worldPlanOf), its decoder logins issued by the substrate as a layer first asks
- * (live-layer.ts decodersIn), every login's pool `poolSize` connections or the cluster pool's (worldOver).
+ * (install-migrate.ts appliedGenerated) and held to its fresh install (freshOf), planned after it (worldPlanOf), its
+ * decoder logins issued by the substrate as a layer first asks (live-layer.ts decodersIn), every login's pool
+ * `poolSize` connections or the cluster pool's (worldOver).
  */
 const realizeWith = (
 	installSpec: InstallSpec,
@@ -562,9 +566,7 @@ const realizeWith = (
 		const substrate = yield* Substrate
 		const name = yield* substrate.schema({ create: false, label: "worlds" })
 		const { installed } = yield* Effect.flatMap(draftedWorld(installSpec, name), (drafted) =>
-			appliedGenerated([drafted], name, ambient, (fresh) =>
-				Effect.map(Effect.orDie(draftedWorld(installSpec, fresh)), (again) => again.plan)
-			)
+			appliedGenerated([drafted], name, ambient, freshOf(installSpec))
 		).pipe(
 			Effect.catchTags({
 				CompileError: (refusal) =>
@@ -576,6 +578,36 @@ const realizeWith = (
 		const scope = yield* Effect.scope
 		const decoderOf = yield* decodersIn(substrate, scope)
 		return yield* worldOver(plan, installed, decoderOf, poolSize)
+	})
+
+/**
+ * The catalog image of a fresh install of each installation (install-migrate.ts freshCatalog), by the installation,
+ * kept for the worker's life: the installation alone decides it, since it is drafted under an allocated name its image
+ * leaves out and run by the substrate's admin, whose session pins every setting, before any action of a case. A world's
+ * migrated catalog, under whatever ambient session its case drew, is held to it (appliedGenerated). Read again for
+ * every case that realized its own world, it was a second draft of the installation, as costly as the case's own: 2.6 s
+ * of an education laws case's 11 s of CPU (test/pg/education/education.test.ts), whose installation is one.
+ */
+const freshImages = new WeakMap<InstallSpec, CatalogImage>()
+
+/**
+ * The fresh install a world of `install` is held to (install-migrate.ts FreshCatalog): the image of it a realization
+ * of this worker read (freshImages), or one read now, drafted under another allocated name (draftedWorld), and kept.
+ */
+export const freshOf = (install: InstallSpec): FreshCatalog =>
+	Effect.suspend(() => {
+		const kept = freshImages.get(install)
+		return kept === undefined
+			? Effect.tap(
+					freshCatalog((fresh) =>
+						Effect.map(Effect.orDie(draftedWorld(install, fresh)), (again) => again.plan)
+					),
+					(image) =>
+						Effect.sync(() => {
+							freshImages.set(install, image)
+						})
+				)
+			: Effect.succeed(kept)
 	})
 
 /**

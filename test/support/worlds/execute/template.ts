@@ -15,6 +15,7 @@ import {
 } from "#test/support/substrate/substrate.ts"
 import {
 	draftedWorld,
+	freshOf,
 	type RacingWorld,
 	realizeInstalled,
 	type WorldPlan,
@@ -71,11 +72,7 @@ export const worldTemplate = (spec: {
 				return { names, drafted, world }
 			}),
 		install: ({ names, drafted }) =>
-			Effect.asVoid(
-				appliedGenerated([drafted], names.schema, spec.ambient, (fresh) =>
-					Effect.map(Effect.orDie(draftedWorld(spec.install, fresh)), (again) => again.plan)
-				)
-			),
+			Effect.asVoid(appliedGenerated([drafted], names.schema, spec.ambient, freshOf(spec.install))),
 		bind: ({ names, drafted, world }, binding) => ({
 			installed: templateGenerated(names, [drafted], spec.ambient, binding).installed,
 			plan: world

@@ -617,10 +617,60 @@ const presentCatalog = (installation: Installation) =>
 		return installed.catalog
 	})
 
-/** Asserts that two installations hold one catalog, its definitions included, the ledger aside (comparable): `actual`,
- * such as a migrated schema, against `expected`, such as a fresh install of the same version. */
-/** The catalogs of two installations of one schema, `actual` and `expected`, are equal under each one's installation
- * abstraction (installationAbstraction). */
+/**
+ * An installation's catalog as two installations of one schema are compared (sameCatalog): every part of it the ledger
+ * aside, ordered and with its names replaced under its own installation abstraction (comparable), and its definitions
+ * (definitions). It holds no name of its installation's own, so it is the same image under any allocated name: a fresh
+ * install's, read once, stands for every fresh install of the same installation (install-migrate.ts freshCatalog).
+ */
+export interface CatalogImage {
+	readonly parts: { readonly [Part in keyof Catalog]: unknown }
+	readonly definitions: ReadonlyArray<ReadonlyArray<string>>
+}
+
+/** `installation`'s catalog image (CatalogImage), its definitions read on the session `s`. */
+const imageOn = (
+	s: RawSession,
+	installation: Installation
+): Effect.Effect<CatalogImage, SqlError, Substrate> =>
+	Effect.gen(function* () {
+		const abstract = installationAbstraction(installation)
+		const catalog = yield* presentCatalog(installation)
+		return {
+			parts: comparable(catalog, installation.names.schema, abstract),
+			definitions: yield* definitions(s, installation, abstract)
+		}
+	})
+
+/** `installation`'s catalog image (CatalogImage), its definitions read on an owner session of its own. */
+export const catalogImage = (
+	installation: Installation
+): Effect.Effect<CatalogImage, SqlError, Substrate> =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const s = yield* substrate.session({
+			...ownerSession(),
+			label: `definitions of ${installation.names.schema}`
+		})
+		return yield* imageOn(s, installation)
+	}).pipe(Effect.scoped)
+
+/**
+ * Asserts that two catalog images are one (CatalogImage), part by part and then their definitions: `actual`, such as a
+ * migrated schema's, against `expected`, such as a fresh install's of the same version.
+ */
+export const sameImage = (actual: CatalogImage, expected: CatalogImage, what: string): void => {
+	for (const part of Rec.keys(expected.parts)) {
+		assert.deepEqual(actual.parts[part], expected.parts[part], `${what}: catalog ${part}`)
+	}
+	assert.deepEqual(actual.definitions, expected.definitions, `${what}: definitions`)
+}
+
+/**
+ * Asserts that two installations of one schema hold one catalog, its definitions included, the ledger aside: their
+ * catalog images (CatalogImage), each under its own installation abstraction (installationAbstraction), `actual`, such
+ * as a migrated schema, against `expected`, such as a fresh install of the same version.
+ */
 export const sameCatalog = (
 	actual: Installation,
 	expected: Installation,
@@ -628,19 +678,10 @@ export const sameCatalog = (
 ): Effect.Effect<void, SqlError, Substrate> =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const ofExpected = installationAbstraction(expected)
-		const ofActual = installationAbstraction(actual)
-		const expectedCatalog = yield* presentCatalog(expected)
-		const a = comparable(expectedCatalog, expected.names.schema, ofExpected)
-		const actualCatalog = yield* presentCatalog(actual)
-		const b = comparable(actualCatalog, actual.names.schema, ofActual)
-		for (const part of Rec.keys(a)) {
-			assert.deepEqual(b[part], a[part], `${what}: catalog ${part}`)
-		}
 		const s = yield* substrate.session({ ...ownerSession(), label: `definitions ${what}` })
-		const actualDefinitions = yield* definitions(s, actual, ofActual)
-		const expectedDefinitions = yield* definitions(s, expected, ofExpected)
-		assert.deepEqual(actualDefinitions, expectedDefinitions, `${what}: definitions`)
+		const expectedImage = yield* imageOn(s, expected)
+		const actualImage = yield* imageOn(s, actual)
+		sameImage(actualImage, expectedImage, what)
 	}).pipe(Effect.scoped)
 
 /** A version of a generated path with where its names came from. */

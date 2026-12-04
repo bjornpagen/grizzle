@@ -16,6 +16,7 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { templateNeedBudget } from "#test/support/budgets.ts"
 import {
 	appliedGenerated,
+	freshCatalog,
 	generatedDraft,
 	type Installed,
 	noPlaceholders,
@@ -150,8 +151,13 @@ export const shapeTemplate = (
 			})),
 		install: ({ names, plan }) =>
 			Effect.asVoid(
-				appliedGenerated([plan.drafted], names.schema, ordinarySession, (fresh) =>
-					Effect.map(shapeDraft(build(fresh), fresh), (again) => again.plan)
+				appliedGenerated(
+					[plan.drafted],
+					names.schema,
+					ordinarySession,
+					freshCatalog((fresh) =>
+						Effect.map(shapeDraft(build(fresh), fresh), (again) => again.plan)
+					)
 				)
 			),
 		bind: ({ names, plan }, binding) =>

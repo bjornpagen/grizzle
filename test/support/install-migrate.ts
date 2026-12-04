@@ -63,7 +63,7 @@ import {
 import { transaction } from "#test/support/oracle/install/transaction.ts"
 import { type SqlError, wireSession } from "#test/support/pg.ts"
 import { offlineOwner } from "#test/support/pg/cli/support.ts"
-import { sameCatalog } from "#test/support/pg/migrate/support.ts"
+import { type CatalogImage, catalogImage, sameImage } from "#test/support/pg/migrate/support.ts"
 import { schemaDescIn } from "#test/support/policy.ts"
 import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
@@ -184,28 +184,56 @@ const installName = "install"
 type VersionPlanner = (fresh: string) => Effect.Effect<RealInstallPlan, CompileError>
 
 /**
- * Asserts that the migrated schema holds the catalog the fresh-install script of the same installation, planned with
- * the codes its migrations drafted, produces: the script runs under another allocated name, and the two catalogs,
- * function bodies, trigger events and view queries included, must be equal, the ledger aside, because the two paths
- * must produce identical catalogs (test/support/pg/migrate/support.ts sameCatalog). PostgreSQL's catalog is the judge
- * of every installation, never the statements' text. The fresh schema and its roles are dropped as soon as they are
- * compared.
+ * The catalog image (test/support/pg/migrate/support.ts CatalogImage) of the fresh install a migrated catalog is held
+ * to (expectFreshCatalog): one installed and read for it (freshCatalog), or one kept from such a read.
  */
-export const expectFreshCatalog = (
-	migrated: Installation,
-	planned: VersionPlanner
-): Effect.Effect<void, CompileError | SqlError | TransactionRolledBack, Substrate> =>
+export type FreshCatalog = Effect.Effect<
+	CatalogImage,
+	CompileError | SqlError | TransactionRolledBack,
+	Substrate
+>
+
+/**
+ * The catalog image of the fresh-install script of the installation `planned` plans, with the codes its migrations
+ * drafted: the script runs under another allocated name, and its schema and roles are dropped as soon as the image is
+ * read. The image holds no name of its own, so it is the same under any allocated name.
+ */
+export const freshCatalog = (planned: VersionPlanner): FreshCatalog =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
 		const fresh = yield* substrate.schema({ create: false, label: "fresh" })
 		const plan = yield* planned(fresh)
 		yield* transaction(substrate.admin, filledSql(plan.drafted, substrate.database))
-		yield* sameCatalog(
-			migrated,
-			plan.installation,
+		return yield* catalogImage(plan.installation)
+	}).pipe(Effect.scoped)
+
+/**
+ * Asserts that the migrated schema holds the catalog the fresh-install script of the same installation, planned with
+ * the codes its migrations drafted, produces (freshCatalog): the two catalogs, function bodies, trigger events and view
+ * queries included, must be equal, the ledger aside, because the two paths must produce identical catalogs
+ * (test/support/pg/migrate/support.ts sameImage). PostgreSQL's catalog is the judge of every installation, never the
+ * statements' text.
+ */
+export const expectFreshCatalog = (
+	migrated: Installation,
+	planned: VersionPlanner
+): Effect.Effect<void, CompileError | SqlError | TransactionRolledBack, Substrate> =>
+	heldToFresh(migrated, freshCatalog(planned))
+
+/** Asserts that the migrated schema's catalog image is `fresh`'s (expectFreshCatalog). */
+const heldToFresh = (
+	migrated: Installation,
+	fresh: FreshCatalog
+): Effect.Effect<void, CompileError | SqlError | TransactionRolledBack, Substrate> =>
+	Effect.gen(function* () {
+		const expected = yield* fresh
+		const actual = yield* catalogImage(migrated)
+		sameImage(
+			actual,
+			expected,
 			`the migration of ${migrated.names.schema} against its fresh install`
 		)
-	}).pipe(Effect.scoped)
+	})
 
 /** A refused apply is a defect of the test's setup, reported with its message, which names its stage. */
 const applied = <R>(
@@ -1163,10 +1191,15 @@ const generatedTemplateOf = <E>(
 			})),
 		install: ({ names, history }) =>
 			Effect.flatMap(
-				appliedGenerated(history, names.schema, spec.ambient, (fresh) =>
-					Effect.map(
-						generatedHistory(versions, fresh, noPlaceholders),
-						(again) => Arr.lastNonEmpty(again).plan
+				appliedGenerated(
+					history,
+					names.schema,
+					spec.ambient,
+					freshCatalog((fresh) =>
+						Effect.map(
+							generatedHistory(versions, fresh, noPlaceholders),
+							(again) => Arr.lastNonEmpty(again).plan
+						)
 					)
 				),
 				(generated) => seed(generated.installed)
@@ -1180,15 +1213,16 @@ const generatedTemplateOf = <E>(
  * database as installGenerated applies it and migrates it on: its first version's migration, then each later version's
  * in turn, by the real runner as an owner
  * login of its own whose sessions start under `ambient`; the catalog the last reached held to the fresh install of it
- * `planned` plans under another allocated name (expectFreshCatalog); every login and the decoder login the last
- * version's served files name given a password in the scope (loginCredentials); and the installed-catalog posture
- * checked, at the last version. A template's build installs its draft so (generatedTemplate).
+ * `fresh` reads (expectFreshCatalog), one under another allocated name (freshCatalog) or one kept from such a read;
+ * every login and the decoder login the last version's served files name given a password in the scope
+ * (loginCredentials); and the installed-catalog posture checked, at the last version. A template's build installs its
+ * draft so (generatedTemplate).
  */
 export const appliedGenerated = (
 	history: Arr.NonEmptyReadonlyArray<GeneratedDraft>,
 	declared: string,
 	ambient: AmbientSession,
-	planned: VersionPlanner
+	fresh: FreshCatalog
 ): Effect.Effect<
 	Generated,
 	CompileError | SqlError | TransactionRolledBack,
@@ -1202,7 +1236,7 @@ export const appliedGenerated = (
 		for (const [step, draft] of history.entries()) {
 			yield* applyFolders(owner, substrate.database, draft.snapshot, Arr.take(folders, step + 1))
 		}
-		yield* expectFreshCatalog(last.plan.installation, planned)
+		yield* heldToFresh(last.plan.installation, fresh)
 		const credentials = yield* loginCredentials(last.plan, last.served, new Map())
 		return yield* generatedAt(last, { declared, folders, ambientOwner: owner, credentials })
 	})

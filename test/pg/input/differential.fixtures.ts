@@ -33,7 +33,12 @@ import { templateNeedBudget } from "#test/support/budgets.ts"
 import { compileTemplate, testArtifacts, testCompile } from "#test/support/compile.ts"
 import type { OracleTemplate } from "#test/support/conservative.ts"
 import { Id } from "#test/support/ids.ts"
-import { appliedGenerated, generatedDraft, noPlaceholders } from "#test/support/install-migrate.ts"
+import {
+	appliedGenerated,
+	freshCatalog,
+	generatedDraft,
+	noPlaceholders
+} from "#test/support/install-migrate.ts"
 import { fullVersion } from "#test/support/installed.ts"
 import { parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
@@ -300,8 +305,11 @@ export const shopTemplate = installTemplate({
 		}),
 	install: ({ names, drafted }) =>
 		Effect.asVoid(
-			appliedGenerated([drafted], names.schema, ordinarySession, (fresh) =>
-				Effect.map(shopDraft(fresh), (again) => again.plan)
+			appliedGenerated(
+				[drafted],
+				names.schema,
+				ordinarySession,
+				freshCatalog((fresh) => Effect.map(shopDraft(fresh), (again) => again.plan))
 			)
 		),
 	bind: ({ templates, witness }) => ({ templates, witness })
