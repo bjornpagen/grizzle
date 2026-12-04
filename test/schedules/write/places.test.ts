@@ -450,8 +450,9 @@ export const aDeleteOfAPlacesWholeGroupsDeletesTheirHeadsSoEachClearedGroupStamp
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\treturn named === undefined ? [] : identifiedFields(named)\n",
-				replacement: "\t\t\treturn []\n",
+				original:
+					"\t\tconst identified = bound.flatMap((b) => identifiedBy(body, rel, b).flatMap(identifiedFields))\n",
+				replacement: "\t\tconst identified: ReadonlyArray<FieldBinding> = []\n",
 				why: "A read at the ctid another read of its table found binds nothing: clearer.clear's DELETE of each Session at the ctid its lookup at the call's child and item found binds no key of unit Item, so generate refuses the role (BorrowRefused) and the rig never installs."
 			},
 			{

@@ -25,14 +25,17 @@ import {
 	type InputSource,
 	type Env,
 	equalitiesOver,
+	equalTo,
 	extendEnv,
 	freshCtes,
 	heldEnv,
+	heldUnder,
 	holdsInside,
 	type LowerContext,
 	type NodeLowerer,
 	noRestriction,
 	outputNames,
+	restrictedBy,
 	restrictedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -48,6 +51,7 @@ import { fencedRead, headingRead } from "#compiler/lower/conservative/step/index
 import {
 	type ChainStep,
 	type CorrelatedSite,
+	computedApart,
 	correlatedSites,
 	heldSet,
 	chainPrefix
@@ -63,6 +67,7 @@ import {
 } from "#compiler/lower/shapes/share/sites.ts"
 import { type NativeOp, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import {
+	type Among,
 	type Expr,
 	type FromItem,
 	type OperandBody,
@@ -70,6 +75,7 @@ import {
 	selectColumns
 } from "#compiler/sql/ast.ts"
 import {
+	amongColumnsMapped,
 	col,
 	conjunction,
 	core,
@@ -82,7 +88,8 @@ import {
 	select,
 	target,
 	targetAs,
-	types
+	types,
+	withAmong
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
 import {
@@ -509,20 +516,28 @@ const regionSelect = (
 	 */
 	const parts = restrictedParts(cx, node, env, lowered)
 	if (plan !== undefined && parts.from.length === parts.occurrences.length) {
-		return chainedSelect(cx, node, parts, plan, keySets, holding, (from, where, rename) =>
+		return chainedSelect(cx, node, parts, plan, keySets, holding, (from, where, among, rename) =>
 			select(
-				cx.setOf(
-					node,
-					mapNonEmpty(parts.targets, (t) => ({ ...t, expr: rename(t.expr) })),
-					from,
-					where
+				withAmong(
+					cx.setOf(
+						node,
+						mapNonEmpty(parts.targets, (t) => ({ ...t, expr: rename(t.expr) })),
+						from,
+						where
+					),
+					among
 				)
 			)
 		)
 	}
 	const [first, ...others] = parts.occurrences
 	if (first === undefined || !isNonEmpty(others) || parts.from.length > parts.occurrences.length) {
-		return select(cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)))
+		return select(
+			withAmong(
+				cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)),
+				parts.among
+			)
+		)
 	}
 	const within = new Set(parts.occurrences.map((o) => o.alias))
 	const termsIn = (aliases: ReadonlyArray<string>): ReadonlyArray<Term> =>
@@ -541,11 +556,14 @@ const regionSelect = (
 	)
 	const steps = [start, ...rest]
 	return select(
-		cx.setOf(
-			node,
-			parts.targets,
-			steps.map((o) => o.item),
-			conjunction(termsIn(steps.map((o) => o.alias)).map((t) => t.expr))
+		withAmong(
+			cx.setOf(
+				node,
+				parts.targets,
+				steps.map((o) => o.item),
+				conjunction(termsIn(steps.map((o) => o.alias)).map((t) => t.expr))
+			),
+			parts.among
 		)
 	)
 }
@@ -568,7 +586,7 @@ const atSites = (
 	const placed = sites.map((site) => {
 		const equalities = site.restriction.map((r) => ({
 			column: r.column,
-			value: lowerExpr(cx, r.expr, env)
+			value: equalTo(lowerExpr(cx, r.expr, env))
 		}))
 		return {
 			site,
@@ -718,66 +736,17 @@ const keyScope = (
 }
 
 /**
- * Whether a source is a derivation PostgreSQL computes apart from its reader, which a fence read per row would derive
- * again for each row: a union, a fold, a take, a window, an ordered or nearest result, a recursion, a difference, an
- * intersection, a production, a call of anything but values, an attachment or a guard, or a projection, a filter, a
- * step, a region or an existence test's left side over one. Such a source is read at its key set, each key once
- * (share/keys.ts KeyAnalysis: in place at its keys, or its statement CTE), and joins the chain free, never fenced: the
- * one way a node is read at a held set's keys. Pages: a key set derives each distinct key once, where a fence derives it
- * once for each row before it, as often again as rows share a key; planning: the node stands once in its statement,
- * where read per row it stands at each site that reads it. Every other source (a stored relation, and a projection, a
- * filter, a step, a region or an existence test of stored relations alone) is so many seeks per row, fenced at the
- * values the steps before it bind.
- */
-const computedApart = (node: RelNode): boolean => {
-	switch (node.kind) {
-		case "Base":
-		case "InputSet":
-		case "Delta":
-		case "Context":
-		case "Closed":
-			return false
-		case "ProjectSet":
-		case "Filter":
-		case "Step":
-			return computedApart(node.input)
-		case "SemiJoin":
-		case "AntiJoin":
-			return computedApart(node.left)
-		case "MatchRegion":
-			return node.occurrences.some((o) => computedApart(o.source))
-		case "Call":
-			return !node.args.every((a) => a.kind === "value")
-		case "Union":
-		case "Group":
-		case "Take":
-		case "Window":
-		case "OrderedResult":
-		case "OrderedSetAggregate":
-		case "ApproximateNearest":
-		case "Recursive":
-		case "SelfRef":
-		case "Difference":
-		case "Intersect":
-		case "Produce":
-		case "Attach":
-		case "Forbid":
-			return true
-	}
-}
-
-/**
  * How a region's chain reads each step (HeldChain): the first where it stands; a held set (cte-policy heldSet), whose
  * rows no index reads, a source its statement computes once at its key set (LowerContext computedAt, its key set's columns: a share it
  * holds at keys, or a union or a fold in place at its key set), and a source computed apart its statement computes once
  * whole, each where no restriction walked into it reads it at values instead, read free, never inside a fence, where
  * read per row it would be scanned or derived again for each; a share of every row that is no computation apart (a join,
  * a projection, a filter of stored relations) read per row at the values the steps before it bind, so its whole is
- * derived for no reader that binds it; a source computed apart (`computedApart`) free where the restriction the
- * region's reader walks into it (`env`'s) already holds every column the steps before it bind of it, its key set the
- * walk's; else at the key set of the rows before it (`keyset`), each distinct key derived once, or, where those columns
- * hold one key for each evaluation of the region (fixed once for it, or bound by a step of rank `key`, one row), in place
- * at that one key, fenced; every other step fenced at the values the steps before it bind. qti-pie's
+ * derived for no reader that binds it; a source computed apart (cte-policy computedApart) free where the restriction
+ * the region's reader walks into it (`env`'s) already holds every column the steps before it bind of it, its key set
+ * the walk's; else at the key set of the rows before it (`keyset`), each distinct key derived once, or, where those
+ * columns hold one key for each evaluation of the region (fixed once for it, or bound by a step of rank `key`, one
+ * row), in place at that one key, fenced; every other step fenced at the values the steps before it bind. qti-pie's
  * ItemSessionControl, read per session under metis's sitting, reads the attempts in force at the place of the member its
  * session's item is, a union and a fold the restriction reaching the session carries at the package alone: at the key
  * set of the members its chain reads, never every member of the test. A row site of the chain (`sites`, share/sites.ts
@@ -969,7 +938,7 @@ const chainKeySets = (
 						...held,
 						...keyed.map((k, j) => ({
 							column: k.bound,
-							value: defined(at[j], "a key set's column for each key")
+							value: equalTo(defined(at[j], "a key set's column for each key"))
 						}))
 					]
 					const scope = step.key.scope(within, at)
@@ -1030,7 +999,7 @@ const siteReads = (
 						...held,
 						...site.columns.map((c) => ({
 							column: c.column,
-							value: columnIn(columnsAt(c.occurrence), c.at)
+							value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
 						}))
 					])
 			}
@@ -1051,13 +1020,9 @@ const fencedAt = (
 ): InputSource => {
 	const rows = cx.sourceAs(source, scope, true)
 	const heading = cx.narrowing.heading(source)
+	const kept = equalitiesOver(cx, heading, rows.map, equalities)
 	return cx.wrapAs(
-		headingRead(
-			heading,
-			rows.map,
-			rows.item,
-			conjunction(equalitiesOver(cx, heading, rows.map, equalities))
-		),
+		headingRead(heading, rows.map, rows.item, conjunction(kept.conditions), kept.among),
 		heading,
 		{ kind: "node", node: source.id },
 		true
@@ -1155,19 +1120,23 @@ const readableOrder = (
  * call's answered items, a carried share no index reads, are read at each answer's key, never hashed whole. An
  * occurrence the region's parts read as no derived table of named columns is a defect of the lowering that placed it.
  * The chain is all of the region's occurrences (regionSelect) or some (chainSelect), the set `rows` makes of its FROM
- * items and its WHERE, each column read through `rename` where a key set's CTE carries it; a term that reads an
- * occurrence the chain leaves out stands with that occurrence, outside it.
+ * items, its WHERE and its memberships, each column read through `rename` where a key set's CTE carries it; a term
+ * that reads an occurrence the chain leaves out stands with that occurrence, outside it. Each membership the region
+ * holds (RestrictedParts `among`) stands as a term does, at the step that brings in the last occurrence its columns
+ * read: in a fenced step's own level, where an index of the step's relation searches the rows' distinct tuples at
+ * the values the steps before it bind, and at the level of every other step's terms, a key set's CTE or the region's.
  */
 const chainedSelect = (
 	cx: LowerContext,
 	node: NodeOf<"MatchRegion">,
-	parts: ReturnType<typeof regionParts>,
+	parts: RestrictedParts,
 	plan: HeldChain,
 	keySets: ReadonlyMap<NodeOf<"MatchRegion">["occurrences"][number], KeySet>,
 	holding: CteTable<RelNode>,
 	rows: (
 		from: ReadonlyArray<FromItem>,
 		where: Expr | undefined,
+		among: ReadonlyArray<Among>,
 		rename: (e: Expr) => Expr
 	) => Select
 ): Select => {
@@ -1194,10 +1163,19 @@ const chainedSelect = (
 		.flatMap(sqlConjuncts)
 		.map((e) => termOf(e, region))
 		.filter((t) => [...t.reads].every((alias) => within.has(alias)))
-	const stepOf = (t: Term): number =>
+	const stepOf = (t: { readonly reads: ReadonlySet<string> }): number =>
 		placed.reduce((at, p, i) => (t.reads.has(p.part.alias) ? i : at), 0)
 	const inside = (step: number): ReadonlyArray<Expr> =>
 		terms.flatMap((t) => (stepOf(t) === step ? [t.expr] : []))
+	/** The region's memberships its chain reads, each with the occurrences its columns read, as a term's (termOf). */
+	const memberships = parts.among
+		.map((among) => ({
+			among,
+			reads: new Set(among.columns.flatMap((c) => [...exprReads(c.expr, region)]))
+		}))
+		.filter((m) => [...m.reads].every((alias) => within.has(alias)))
+	const amongAt = (step: number): ReadonlyArray<Among> =>
+		memberships.flatMap((m) => (stepOf(m) === step ? [m.among] : []))
 	const itemOf = (p: (typeof placed)[number], i: number): FromItem => {
 		if (p.read !== "fenced") {
 			return p.part.item
@@ -1236,10 +1214,13 @@ const chainedSelect = (
 			return derived(
 				{
 					...query,
-					body: {
-						...body,
-						where: conjunction([...(body.where === undefined ? [] : [body.where]), ...fenced])
-					},
+					body: withAmong(
+						{
+							...body,
+							where: conjunction([...(body.where === undefined ? [] : [body.where]), ...fenced])
+						},
+						amongAt(i).map((a) => amongColumnsMapped(a, (e) => transformExpr(e, inPlace)))
+					),
 					offset: lit.int(0, types.integer)
 				},
 				p.part.alias,
@@ -1256,7 +1237,8 @@ const chainedSelect = (
 			fencedRead(
 				mapNonEmpty(columns, (c) => target(col(inner, c))),
 				{ ...item, alias: inner },
-				conjunction(inside(i).map((e) => transformExpr(e, renamed)))
+				conjunction(inside(i).map((e) => transformExpr(e, renamed))),
+				amongAt(i).map((a) => amongColumnsMapped(a, (e) => transformExpr(e, renamed)))
 			),
 			p.part.alias,
 			true
@@ -1297,6 +1279,7 @@ const chainedSelect = (
 		readonly columns: ReadonlyArray<string>
 	}> = []
 	let pending: Array<Expr> = []
+	let pendingAmong: Array<Among> = []
 	for (const [i, p] of placed.entries()) {
 		const keySet = p.read === "keyset" ? keySets.get(p.occurrence) : undefined
 		if (keySet !== undefined) {
@@ -1315,10 +1298,13 @@ const chainedSelect = (
 				materialized: "MATERIALIZED",
 				query: namedQuery(
 					operandSelect(
-						keyedRead(
-							mapNonEmpty([first, ...more], (c) => target(col(c.alias, c.column))),
-							from.map((f) => renameItem(f.item)),
-							conjunction(pending.map(rename))
+						withAmong(
+							keyedRead(
+								mapNonEmpty([first, ...more], (c) => target(col(c.alias, c.column))),
+								from.map((f) => renameItem(f.item)),
+								conjunction(pending.map(rename))
+							),
+							pendingAmong.map((a) => amongColumnsMapped(a, rename))
 						)
 					),
 					carried.map((c) => c.as)
@@ -1374,6 +1360,7 @@ const chainedSelect = (
 			})
 			from = [{ item: cteRefAs(held, alias), alias, columns: carried.map((c) => c.as) }]
 			pending = []
+			pendingAmong = []
 		}
 		const item = itemOf(p, i)
 		const columns = item.kind === "derived" ? selectColumns(item.query) : []
@@ -1384,47 +1371,84 @@ const chainedSelect = (
 				stepOf(t) === i && placed[stepOf(t)]?.read !== "fenced" ? [t.expr] : []
 			)
 		)
+		appendAll(pendingAmong, p.read === "fenced" ? [] : amongAt(i))
 	}
 	return rows(
 		from.map((f) => renameItem(f.item)),
 		conjunction(pending.map(rename)),
+		pendingAmong.map((a) => amongColumnsMapped(a, rename)),
 		rename
 	)
+}
+
+/**
+ * A region's parts at the restriction it holds (`restrictedParts`), its conditions in an order stated at it and its
+ * memberships (sql/ast.ts Among) beside them.
+ */
+type RestrictedParts = Omit<ReturnType<typeof regionParts>, "conditionsIn"> & {
+	readonly conditionsIn: (aliases: ReadonlyArray<string>) => ReadonlyArray<Expr>
+	readonly among: ReadonlyArray<Among>
 }
 
 /**
  * A region's parts read at the restriction it holds in `env` (context.ts restrictsInside), each restricted variable at
  * its value in every occurrence that binds it or one its equalities join, so each relation a chain reads seeks the value
  * itself, and at the bounds its reader implies (`impliedBounds`), both after the region's own conditions in whichever
- * order states them (RegionParts conditionsIn).
+ * order states them (RegionParts conditionsIn); the columns of one occurrence among a restriction's rows one
+ * membership of their tuple (context.ts restrictedBy), which its level holds beside its conditions (`among`). An
+ * occurrence whose source holds the value itself (context.ts heldUnder), a union or a region the walk restricted
+ * there, is read at it already, so the region states none of it there. A class of variables the restriction holds
+ * at one value (ColumnValue `equal`) has each of its bindings at it, stated or held, so the region equates no two of
+ * them (RegionParts conditionsIn `fixed`), as PostgreSQL states a class holding a constant as each member's equality
+ * with it, never one of two members (equivclass.c generate_base_implied_equalities_const): member-control's region
+ * of a member's places and the attempts in force at their key set, each held at the package beneath it, joined the
+ * two at the package again, a hash join's condition reading the stated scope's bound package (Law 2). A class among
+ * a restriction's rows is no one value, two of its bindings among them each at a row of its own, so they stay equated.
  */
 const restrictedParts = (
 	cx: LowerContext,
 	node: NodeOf<"MatchRegion">,
 	env: Env,
 	lowered: ReturnType<typeof regionParts>
-): ReturnType<typeof regionParts> => {
+): RestrictedParts => {
 	const restriction = env.restricted.get(node) ?? noRestriction
 	const classOf = regionVarClasses(node)
-	const held = restriction.flatMap((e) => {
-		const v = node.vars.find((x) => x.name === e.column)
-		return v === undefined
-			? []
-			: lowered.occurrences.flatMap((p) =>
-					p.occurrence.bindings.flatMap((b) => {
-						const x = classOf(b.var) === classOf(v) ? p.map.get(b.column) : undefined
-						return x === undefined ? [] : [cx.equal(v.type, x, e.value)]
-					})
-				)
-	})
-	const extra = [...held, ...impliedBounds(node, cx, env, lowered)]
+	const fixedClasses = new Set(
+		restriction.flatMap((e) => {
+			const v = node.vars.find((x) => x.name === e.column)
+			return v === undefined || e.value.kind !== "equal" ? [] : [classOf(v)]
+		})
+	)
+	const fixed = new Set(node.vars.filter((v) => fixedClasses.has(classOf(v))))
+	const held = restrictedBy(
+		cx,
+		restriction.flatMap((e) => {
+			const v = node.vars.find((x) => x.name === e.column)
+			return v === undefined
+				? []
+				: lowered.occurrences.flatMap((p) =>
+						p.occurrence.bindings.flatMap((b) => {
+							const x =
+								classOf(b.var) === classOf(v) &&
+								heldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])
+									.length === 0
+									? p.map.get(b.column)
+									: undefined
+							return x === undefined ? [] : [{ type: v.type, column: x, at: e.value }]
+						})
+					)
+		})
+	)
+	const extra = [...held.conditions, ...impliedBounds(node, cx, env, lowered)]
+	const conditionsIn = (aliases: ReadonlyArray<string>): ReadonlyArray<Expr> => [
+		...lowered.conditionsIn(aliases, fixed),
+		...extra
+	]
 	return {
 		...lowered,
-		conditions: [...lowered.conditions, ...extra],
-		conditionsIn: (aliases: ReadonlyArray<string>): ReadonlyArray<Expr> => [
-			...lowered.conditionsIn(aliases),
-			...extra
-		]
+		conditions: conditionsIn(lowered.occurrences.map((p) => p.alias)),
+		conditionsIn,
+		among: held.among
 	}
 }
 
@@ -1480,15 +1504,18 @@ export const chainSelect = (
 		plan,
 		noKeySets,
 		freshCtes<RelNode>(),
-		(from, where, rename) =>
+		(from, where, among, rename) =>
 			select(
-				distinctCore(
-					mapNonEmpty(targets, (_, i) => {
-						const t = defined(read[i], "a target's column")
-						return { ...t, expr: rename(t.expr) }
-					}),
-					from,
-					where
+				withAmong(
+					distinctCore(
+						mapNonEmpty(targets, (_, i) => {
+							const t = defined(read[i], "a target's column")
+							return { ...t, expr: rename(t.expr) }
+						}),
+						from,
+						where
+					),
+					among
 				)
 			)
 	)

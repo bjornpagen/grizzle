@@ -1,21 +1,23 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import type { ColumnPair, NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import {
 	type ColumnEqualities,
 	columnIn,
 	type Env,
 	equalitiesOver,
+	equalTo,
 	freshCtes,
 	headingTargets,
 	heldEnv,
+	heldUnder,
+	holdsInside,
 	type InputSource,
 	type LowerContext,
 	noRestriction,
-	holdsInside,
 	restrictedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
-import type { AtLeftRow } from "#compiler/lower/conservative/semi-join/exists.ts"
+import type { AtLeft } from "#compiler/lower/conservative/semi-join/exists.ts"
 import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import { pushedInto } from "#compiler/lower/shapes/share/keyed.ts"
 import type { Select } from "#compiler/sql/ast.ts"
@@ -23,10 +25,11 @@ import { col, conjunction, derived, distinctCore, select, targetAs } from "#comp
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 /**
- * A semi-join its right side drives at `on` (cte-policy semiJoinDriven): the right side's DISTINCT keys at those pairs, and
- * for each key the left side at its values, read apart (step fencedRead, a LATERAL subquery with an OFFSET PostgreSQL
- * neither pulls up nor reorders), each value carried into the nodes under the left side that read it
- * (share/keyed.ts pushedInto), its region's chain led by the longest declared-key prefix the key binds:
+ * A semi-join its right side drives at `on`, the column pairs its condition is (cte-policy semiJoinDriven): the right
+ * side's DISTINCT keys at those pairs, and for each key the left side at its values, read apart (step fencedRead, a
+ * LATERAL subquery with an OFFSET PostgreSQL neither pulls up nor reorders), each value carried into the nodes under
+ * the left side that read it (share/keyed.ts pushedInto), its region's chain led by the longest declared-key prefix
+ * the key binds:
  *
  *   SELECT l.* FROM (SELECT DISTINCT r.k1, ... FROM <right> AS r) AS k,
  *     LATERAL (SELECT ... FROM <left at k> AS l WHERE l.k1 = k.k1 ... OFFSET 0) AS l
@@ -40,7 +43,7 @@ export const drivenSemiJoin = (
 	cx: LowerContext,
 	env: Env,
 	node: NodeOf<"SemiJoin">,
-	on: NonEmptyReadonlyArray<NodeOf<"SemiJoin">["on"][number]>
+	on: NonEmptyReadonlyArray<ColumnPair>
 ): Select => {
 	const origin = { kind: "node", node: node.id } as const
 	const right = cx.source(node.right, env)
@@ -61,7 +64,7 @@ export const drivenSemiJoin = (
 		cx,
 		env,
 		node.left,
-		pairs.map((p) => ({ column: p.left, value: col(keysAlias, p.column) })),
+		pairs.map((p) => ({ column: p.left, value: equalTo(col(keysAlias, p.column)) })),
 		origin
 	)
 	return select(
@@ -83,18 +86,18 @@ export const readPerDrivingRow = (
 	restriction: ColumnEqualities,
 	origin: NameOrigin
 ): InputSource => {
-	const inside = holdsInside(node, restriction)
 	const placed = atRowWalk(node, env, restriction)
 	const source = cx.source(node, placed.env)
 	const heading = cx.narrowing.heading(node)
+	const kept = equalitiesOver(
+		cx,
+		heading,
+		source.map,
+		restriction.filter((e) => !placed.held.includes(e))
+	)
 	return cx.wrapAs(
 		withLeading(
-			headingRead(
-				heading,
-				source.map,
-				source.item,
-				conjunction(inside ? [] : equalitiesOver(cx, heading, source.map, restriction))
-			),
+			headingRead(heading, source.map, source.item, conjunction(kept.conditions), kept.among),
 			placed.ctes
 		),
 		heading,
@@ -104,27 +107,27 @@ export const readPerDrivingRow = (
 }
 
 /**
- * A node read once per row of a driver at `restriction`, the row's values of its columns, as a row site reads it: `env`
- * with the node at them, held inside it where its lowering places a restriction there (context.ts holdsInside), and
- * every node under it the restriction reaches (share/keyed.ts pushedInto) lowered there at them, never read from a set
- * the statement derives once; and the CTEs the site's query holds for the nodes under it read twice at them, defined at
- * their first read (context.ts restrictedRead). A driven semi-join's left side per right-side key, and an existence
- * test's right side per left row (semi-join/exists.ts AtLeftRow), are read so.
+ * A node read at `restriction` as a row site reads it, each column at its value or among its values: `env` with the
+ * node at them, held inside it where its lowering places a restriction there (context.ts holdsInside), and every node
+ * under it the restriction reaches (share/keyed.ts pushedInto) lowered there at them, never read from a set the
+ * statement derives once; the entries the node or a node under it holds so (context.ts heldUnder, `held`), which the
+ * site then states no more; and the CTEs the site's query holds for the nodes under it read twice at them, defined at
+ * their first read (context.ts restrictedRead). A driven semi-join's left side per right-side key, a page's rows per
+ * driver row, and an existence test's right side at its left side's values (semi-join/exists.ts AtLeft), are read
+ * so.
  */
-export const atRowWalk: AtLeftRow = (node, env, restriction) => {
-	const held = freshCtes<RelNode>()
-	const placed = pushedInto(node, restriction, "held", held)
-	return {
-		env: heldEnv(
-			restrictedEnv(
-				env,
-				new Map([
-					[node, holdsInside(node, restriction) ? restriction : noRestriction],
-					...placed.restricted
-				])
-			),
-			placed.held
+export const atRowWalk: AtLeft = (node, env, restriction) => {
+	const holding = freshCtes<RelNode>()
+	const placed = pushedInto(node, restriction, "held", holding)
+	const within = heldEnv(
+		restrictedEnv(
+			env,
+			new Map([
+				[node, holdsInside(node, restriction) ? restriction : noRestriction],
+				...placed.restricted
+			])
 		),
-		ctes: held.ctes
-	}
+		placed.held
+	)
+	return { env: within, held: heldUnder(within, node, restriction), ctes: holding.ctes }
 }

@@ -8,6 +8,7 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import { traverseTree } from "#compiler/runtime/lower/tree.ts"
 import type {
+	Among,
 	CoreProjection,
 	Expr,
 	FromItem,
@@ -132,6 +133,7 @@ class Rewriter {
 	core(c: SelectCore, ctx: VisitContext): SelectCore {
 		const from = mapArray(c.from, (f) => this.from(f, ctx))
 		const where = c.where === undefined ? undefined : this.expr(c.where, ctx)
+		const among = mapArray(c.among, (m) => this.among(m, ctx))
 		const having = c.having === undefined ? undefined : this.expr(c.having, ctx)
 		const target = (t: Target): Target => {
 			const e = this.expr(t.expr, ctx)
@@ -147,12 +149,24 @@ class Rewriter {
 		if (
 			from !== c.from ||
 			where !== c.where ||
+			among !== c.among ||
 			having !== c.having ||
 			projection.targets !== c.targets
 		) {
-			next = { kind: "core", from, where, groupBy: c.groupBy, having, ...projection }
+			next = { kind: "core", from, where, among, groupBy: c.groupBy, having, ...projection }
 		}
 		return this.visitor.core(next, ctx)
+	}
+
+	/** A membership's columns and rows, as an ARRAY's query is visited (sql/ast.ts Among). */
+	among(m: Among, ctx: VisitContext): Among {
+		const columns = mapNonEmptyArray(m.columns, (c) => {
+			const expr = this.expr(c.expr, ctx)
+			return expr === c.expr ? c : { ...c, expr }
+		})
+		const q = this.select(m.rows, ctx)
+		const rows = q === m.rows ? m.rows : setQueryOf(q, "a mutant's rewrite of a membership's rows")
+		return columns === m.columns && rows === m.rows ? m : { ...m, columns, rows }
 	}
 
 	from(f: FromItem, ctx: VisitContext): FromItem {
@@ -374,6 +388,10 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 	}
 }
 
+/** Whether a membership (sql/ast.ts Among) reads a column of `alias`: a column's expression or its rows. */
+export const amongReads = (m: Among, alias: string): boolean =>
+	Arr.some(m.columns, (c) => readsAlias(c.expr, alias)) || selectReads(m.rows, alias)
+
 const fromReads = (f: FromItem, alias: string): boolean => {
 	switch (f.kind) {
 		case "derived":
@@ -422,6 +440,7 @@ const bodyReads = (b: OperandBody, alias: string): boolean => {
 				Arr.some(b.targets, (t) => readsAlias(t.expr, alias)) ||
 				Arr.some(b.from, (f) => fromReads(f, alias)) ||
 				(b.where !== undefined && readsAlias(b.where, alias)) ||
+				Arr.some(b.among, (m) => amongReads(m, alias)) ||
 				Arr.some(b.groupBy, (g) => readsAlias(g, alias)) ||
 				(b.having !== undefined && readsAlias(b.having, alias))
 			)

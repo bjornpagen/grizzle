@@ -26,7 +26,9 @@ import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
+	type ColumnPair,
 	deliveredInput,
+	edgesOf,
 	emptiedBy,
 	inputsOf,
 	keptRowsOf,
@@ -42,6 +44,7 @@ import {
 } from "#compiler/ir/rel.ts"
 import { baseOf, fewValued, type ScalarType } from "#compiler/ir/scalar.ts"
 import { closedUnder, coversUnit, unitBound } from "#compiler/ir/unit-bound.ts"
+import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/editor.ts"
 import { roots as regionRoots } from "#compiler/lower/optimize/demand/restriction.ts"
@@ -298,7 +301,7 @@ const restrictedLeaves: ReadonlyArray<RelKind> = ["Base", "Closed", "Context", "
  * region, each column a variable some occurrence binds whose source the column restricts so, PostgreSQL carrying a fixed
  * value through the region's equalities to every occurrence that binds it: no fixed value stops at a fold's aggregate, a
  * bound, a window or a recursion, past which PostgreSQL derives the rows whole for each value (an existence test's right
- * side read per left row, lower/conservative/semi-join/exists.ts).
+ * side read at its left side's values, lower/conservative/semi-join/exists.ts).
  */
 const restrictedByKeys = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
 	if (restrictedLeaves.includes(node.kind)) {
@@ -959,9 +962,9 @@ const projectedRegion = (
  * the relation it is; and the columns of the relation at whose every value the node holds every row the relation holds
  * there, `every` where it holds them all. A stored relation read as it stands, or a region that reads one occurrence of
  * it as it stands, holds it all; a projection, an attachment (its parent's rows) and the rows a semi-join keeps of its
- * left side carry what their input holds, the semi-join at the columns its pairs test, whose every value it keeps whole
- * or drops; a node its statement computes at a key set (`computedAt`) holds what it holds at that set's columns.
- * undefined for any other node.
+ * left side carry what their input holds, the semi-join at the left columns its condition reads
+ * (logical/join-condition.ts conditionColumns), whose every value it keeps whole or drops; a node its statement
+ * computes at a key set (`computedAt`) holds what it holds at that set's columns. undefined for any other node.
  */
 const heldWhole = (
 	node: RelNode,
@@ -1006,7 +1009,7 @@ const heldWhole = (
 				return heldWhole(node.parent, computedAt)
 			case "SemiJoin": {
 				const below = heldWhole(node.left, computedAt)
-				const tested = node.on.map((p) => below?.columnOf(p.left))
+				const tested = conditionColumns(node.on, node.left.id).map((c) => below?.columnOf(c))
 				if (below === undefined || !tested.every((c) => c !== undefined)) {
 					return undefined
 				}
@@ -1125,12 +1128,13 @@ const keyPrefixBound = (node: RelNode, columns: ReadonlyArray<string>): boolean 
  * the shortest of the prefixes those columns bind of the stored relations it reads, each a stored relation's own
  * measure (boundPrefix), through the rows a node keeps of its input as keyPrefixBound walks them, a region's the
  * shortest of its chain's steps' (a cross step, which reads its relation whole for each row before it and binds no
- * prefix, is none of the shortest), a union's of its arms'; a fold's at the columns of its keys, its groups its input's
- * rows at them, a bound aggregate beside them filtering those groups alone; a take's at the columns of its partition,
- * its rows at a key of it its input's rows at that key, ranked (take/partition.ts); a set the statement holds, and a
- * projection's key every column of which it holds at a value, read from no store, every column held; 0 where some
- * relation is bound on none. A chain compares a derived step with a stored one by it (`leads`), never by how many
- * columns either binds.
+ * prefix, is none of the shortest), a union's of its arms', a semi- or anti-join's the shorter of its left's and its
+ * right's at the right columns its condition's equalities pair (logical/join-condition.ts pairsOf), a theta conjunct
+ * binding none; a fold's at the columns of its keys, its groups its input's rows at them, a bound aggregate beside them
+ * filtering those groups alone; a take's at the columns of its partition, its rows at a key of it its input's rows at
+ * that key, ranked (take/partition.ts); a set the statement holds, and a projection's key every column of which it
+ * holds at a value, read from no store, every column held; 0 where some relation is bound on none. A chain compares a
+ * derived step with a stored one by it (`leads`), never by how many columns either binds.
  */
 const keyPrefixLength = (node: RelNode, columns: ReadonlyArray<string>): number => {
 	if (columns.length === 0) {
@@ -1202,7 +1206,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
 				keyPrefixLength(node.left, columns),
 				keyPrefixLength(
 					node.right,
-					node.on.map((p) => p.right)
+					pairsOf(node.on, node.left.id, node.right.id).map((p) => p.right)
 				)
 			)
 		case "MatchRegion": {
@@ -1589,23 +1593,25 @@ export const correlatedSites = (region: NodeOf<"MatchRegion">): ReadonlyArray<Co
 }
 
 /**
- * The pairs a semi-join's right side drives it at, none where it is not driven: the right side's rows are the
- * statement's own (restrictedByValues,
- * a sitting read by its key, the call's items), and its pairs bind every stored relation the left side reads on a
- * declared-key prefix (keyPrefixBound), and the values fixed where the left side is evaluated bind it no tighter than
- * the right side's bind it (`leadOf`, Rank). The left side is then read once per DISTINCT right-side key, at the key's
- * values, a row site (lower/shapes semiJoinShape, keys.ts rowReads), its chain led by the longest prefix the key binds,
- * where a key that entered the left side only as an existence test left PostgreSQL to read it by whatever its
- * estimates chose: a stage's latest attempts beside the sitting's existence test, every attempt of the child read
- * first. A left side its own values bind at a better rank is read at them, and the test per row of it: a child's seats
- * of a grade, the grade a parameter's, read every child's seats of the grade at its keys, where the child's own seats,
- * one unit's rows, are the read. An anti-join, whose test keeps the left rows no right row meets, is never driven.
+ * The pairs a semi-join's right side drives it at, none where it is not driven: its condition is column pairs alone
+ * (logical/join-condition.ts onlyPairsOf), as the right side's keys carry no column a theta conjunct reads, the right
+ * side's rows are the statement's own (restrictedByValues, a sitting read by its key, the call's items), and its pairs
+ * bind every stored relation the left side reads on a declared-key prefix (keyPrefixBound), and the values fixed where
+ * the left side is evaluated bind it no tighter than the right side's bind it (`leadOf`, Rank). The left side is then
+ * read once per DISTINCT right-side key, at the key's values, a row site (lower/shapes semiJoinShape, keys.ts
+ * rowReads), its chain led by the longest prefix the key binds, where a key that entered the left side only as an
+ * existence test left PostgreSQL to read it by whatever its estimates chose: a stage's latest attempts beside the
+ * sitting's existence test, every attempt of the child read first. A left side its own values bind at a better rank is
+ * read at them, and the test per row of it: a child's seats of a grade, the grade a parameter's, read every child's
+ * seats of the grade at its keys, where the child's own seats, one unit's rows, are the read. An anti-join, whose test
+ * keeps the left rows no right row meets, is never driven.
  */
 export const semiJoinDriven = (
 	node: NodeOf<"SemiJoin">
-): NonEmptyReadonlyArray<NodeOf<"SemiJoin">["on"][number]> | undefined => {
-	const on = node.on
-	return isNonEmpty(on) &&
+): NonEmptyReadonlyArray<ColumnPair> | undefined => {
+	const on = onlyPairsOf(node.on, node.left.id, node.right.id)
+	return on !== undefined &&
+		isNonEmpty(on) &&
 		restrictedByValues(node.right) &&
 		keyPrefixBound(
 			node.left,
@@ -1619,7 +1625,7 @@ export const semiJoinDriven = (
 /**
  * Whether the values fixed where an existence test is evaluated bind its left side at a better rank than its right
  * side (`leadOf`, Rank): the left side is then read at them, one unit's rows or one row, and the test per row of it
- * (semiJoinDriven, rightPerLeftRow), never the right side's rows first, which grow with the store
+ * (semiJoinDriven, rightAtLeft), never the right side's rows first, which grow with the store
  * where its rank is a prefix's: a child's seats at the child's user beside a grade's seats. An anti-join's left side
  * leads wherever they bind it at all: an anti-join is never driven (semiJoinDriven), and a right side read as a set,
  * however few its rows, meets a left side so bound only in a join's condition over the columns the left side's scan
@@ -1644,36 +1650,139 @@ const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
 }
 
 /**
- * The pairs an existence test reads its right side at once per left row, none where it reads it as a set: a right side
- * that reads a stored relation (`readsStored`), whose join columns each restrict every relation it reads
- * (restrictedByKeys), the right side one no value fixed where the test is evaluated restricts (restrictedWithin), the
- * statement's or an outer row's, its own left row's aside, or one the left side's own values bind at a better rank, an
- * anti-join's at any (leftLeads). The right side is then lowered at the left row's values, each pushed into the nodes
- * under it the
- * restriction reaches (keys.ts restrictionWalk), never read from a set the statement derives once, and its stored
- * relations are read at those values alone, through the index the test's join columns request (physical/access
- * extract.ts), whatever PostgreSQL estimates of either side, never the set a statement carries or derives once, which
- * the read of it then derives whole. metis's assign carried the standing invalidations, every invalidation the store
- * holds, for the two tests of its user's active sittings against them, and tested each sitting in a bare EXISTS over
- * that set, 1,118 pages a call where the user's few sittings read a few. A right side so restricted is small, derived
- * once where the test stands and read as a set, beside a left side read no tighter; a right side that reads no stored
- * relation, only the statement's own
- * sets, is one too. Every lowering reads a unit's rows but a law's full violation query, whose tests a hash join of
+ * Where an existence test reads its right side at its left side's values, none where it reads it as a set: at the
+ * column pairs its condition equates (logical/join-condition.ts pairsOf), its other conjuncts evaluated beside them at
+ * each right row so read, of a right side that reads a stored relation (`readsStored`), whose join columns each
+ * restrict every relation it reads (restrictedByKeys), the right side one no value fixed where the test is evaluated
+ * restricts (restrictedWithin), the statement's or an outer row's, its own left row's aside, or one the left side's own
+ * values bind at a better rank, an anti-join's at any (leftLeads). The right side is then lowered at those values, each
+ * pushed into the nodes under it the restriction reaches (keys.ts restrictionWalk), and its stored relations are read
+ * at them alone, through the index the test's join columns request (physical/access extract.ts), whatever PostgreSQL
+ * estimates of either side, never the set a statement carries or derives once whole, which the read of it then derives
+ * whole. metis's assign carried the standing invalidations, every invalidation the store holds, for the two tests of
+ * its user's active sittings against them, and tested each sitting in a bare EXISTS over that set, 1,118 pages a call
+ * where the user's few sittings read a few. A right side so restricted is small, derived once where the test stands and
+ * read as a set, beside a left side read no tighter; a right side that reads no stored relation, only the statement's
+ * own sets, is one too. Every lowering reads a unit's rows but a law's full violation query, whose tests a hash join of
  * both sides reads once (semi-join/exists.ts readsWhole).
+ *
+ * The values are each left row's (`row`), the right side a probe PostgreSQL runs once per left row, where it holds no
+ * set at the row (`holdsAtRow`); else the DISTINCT values the left side's rows hold (`keys`), the right side derived
+ * once at all of them (semi-join/exists.ts atLeftKeys), and one that reads its left row, an anti-join's negation of the
+ * rule's variables (ir/rel.ts SemiJoinRight), at the DISTINCT values of the left columns it reads beside them, derived
+ * once at each such tuple (semi-join/exists.ts perKey). Each form is bounded where the other is not. A probe derives
+ * nothing a WITH would hold, so it reads its index's few pages for each left row its reader reads and stops where that
+ * reader stops: the head of a queue of 10,000 rows, a take of the first row in order no test excludes, the 11th, read
+ * 38 buffers where the right side at the keys of every left row read about 9,000 (PostgreSQL 19). A right side that
+ * holds a set derives it again at each left row: an EXISTS whose query holds a WITH is never pulled up into a join
+ * (src/backend/optimizer/plan/subselect.c convert_EXISTS_sublink_to_join refuses a query with a cteList), so it is a
+ * subplan PostgreSQL rescans per left row, each CTE of its WITH that reads the row derived again at each
+ * (src/backend/executor/nodeSubplan.c ExecScanSubPlan); qti-pie's views held 21 CTEs in one such test, 12 of them at
+ * the left row. At the keys the set is derived once, and a right side that reads its left row holds its WITH at each
+ * tuple of the left columns it reads, never inside a probe its left rows rescan.
  */
-export const rightPerLeftRow = (
+export const rightAtLeft = (
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">
-): NonEmptyReadonlyArray<NodeOf<"SemiJoin">["on"][number]> | undefined => {
-	const on = node.on
-	return isNonEmpty(on) &&
-		(!restrictedWithin(node.right, node) || leftLeads(node)) &&
-		readsStored(node.right) &&
-		restrictedByKeys(
+): RightAtLeft | undefined => {
+	const on = pairsOf(node.on, node.left.id, node.right.id)
+	if (
+		!isNonEmpty(on) ||
+		(restrictedWithin(node.right, node) && !leftLeads(node)) ||
+		!readsStored(node.right) ||
+		!restrictedByKeys(
 			node.right,
 			on.map((p) => p.right)
 		)
-		? on
-		: undefined
+	) {
+		return undefined
+	}
+	return { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }
+}
+
+/** An existence test's read of its right side at its left side's values (rightAtLeft): the form, at the join pairs. */
+export interface RightAtLeft {
+	readonly at: "row" | "keys"
+	readonly pairs: NonEmptyReadonlyArray<ColumnPair>
+}
+
+/**
+ * Whether a right side holds a set where it is read at its left row, a WITH at some depth of the query that reads it
+ * there: where it reads a node more than once, held once for its reads (share/keyed.ts pushedInto, lower/conservative
+ * dispatch.ts sharedOf); holds a recursion, a WITH of its own; or chains an occurrence with another in a region, a
+ * computation apart (`computedApart`) read at the key set of the rows before it (lower/shapes/region heldChain
+ * `keyset`), or a stored relation read at a prefix of the key set of the rows before it (chainPrefix). A computation
+ * apart read where it stands, a region's one occurrence or a node no region reads (a union, a fold, a take), holds no
+ * WITH: the restriction walk carries the row's values into it (share/keys.ts restrictionWalk), and each stored relation
+ * under it is read by a probe of its own at them, as a right side of none of these reads each. take-partition's held
+ * read of a union under a one-occurrence region read 416.88 rows at its keys, the keys' CTE read again in each arm,
+ * where read at its row it reads 232.92.
+ */
+const holdsAtRow = (node: RelNode): boolean => {
+	const nodes = postorder([node], inputsOf)
+	const reads = new Map<RelNode, number>()
+	for (const n of nodes) {
+		for (const input of edgesOf(n)) {
+			reads.set(input, (reads.get(input) ?? 0) + 1)
+		}
+	}
+	return nodes.some(
+		(n) =>
+			(reads.get(n) ?? 0) > 1 ||
+			n.kind === "Recursive" ||
+			(n.kind === "MatchRegion" &&
+				n.occurrences.length > 1 &&
+				(n.occurrences.some((o) => computedApart(o.source)) ||
+					n.occurrences.filter((o) => o.source.kind === "Base").length > 1))
+	)
+}
+
+/**
+ * Whether a source is a derivation PostgreSQL computes apart from its reader, which a fence read per row would derive
+ * again for each row: a union, a fold, a take, a window, an ordered or nearest result, a recursion, a difference, an
+ * intersection, a production, a call of anything but values, an attachment or a guard, or a projection, a filter, a
+ * step, a region or an existence test's left side over one. Such a source is read at its key set, each key once
+ * (share/keys.ts KeyAnalysis: in place at its keys, or its statement CTE), and joins the chain free, never fenced: the
+ * one way a node is read at a held set's keys (lower/shapes/region heldChain). Pages: a key set derives each distinct
+ * key once, where a fence derives it once for each row before it, as often again as rows share a key; planning: the
+ * node stands once in its statement, where read per row it stands at each site that reads it. Every other source (a
+ * stored relation, and a projection, a filter, a step, a region or an existence test of stored relations alone) is so
+ * many seeks per row, fenced at the values the steps before it bind.
+ */
+export const computedApart = (node: RelNode): boolean => {
+	switch (node.kind) {
+		case "Base":
+		case "InputSet":
+		case "Delta":
+		case "Context":
+		case "Closed":
+			return false
+		case "ProjectSet":
+		case "Filter":
+		case "Step":
+			return computedApart(node.input)
+		case "SemiJoin":
+		case "AntiJoin":
+			return computedApart(node.left)
+		case "MatchRegion":
+			return node.occurrences.some((o) => computedApart(o.source))
+		case "Call":
+			return !node.args.every((a) => a.kind === "value")
+		case "Union":
+		case "Group":
+		case "Take":
+		case "Window":
+		case "OrderedResult":
+		case "OrderedSetAggregate":
+		case "ApproximateNearest":
+		case "Recursive":
+		case "SelfRef":
+		case "Difference":
+		case "Intersect":
+		case "Produce":
+		case "Attach":
+		case "Forbid":
+			return true
+	}
 }
 
 /** Whether a node reads a stored relation, a Base, which an index reads at a test's join columns. */

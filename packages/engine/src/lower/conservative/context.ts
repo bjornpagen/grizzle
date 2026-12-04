@@ -16,7 +16,7 @@ import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { TextsMap } from "#compiler/core/text.ts"
-import { factSet, typedEq } from "#compiler/ir/compare.ts"
+import { factSet, operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type NodeScope, nodeScopes, type OuterRefs } from "#compiler/ir/dag.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
@@ -60,9 +60,12 @@ import type {
 	RelationParamSlot,
 	ScalarParamSlot
 } from "#compiler/lower/conservative/types.ts"
+import { semiJoinDriven } from "#compiler/lower/optimize/cte-policy/index.ts"
+import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 import { columnType, namedColumn } from "#compiler/runtime/lower/columns.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
 import {
+	type Among,
 	type ArrayCheck,
 	type ArraysSource,
 	type ClockInstant,
@@ -86,6 +89,7 @@ import {
 	core,
 	conjunction,
 	cteRead,
+	cteRefAs,
 	type DefinedCte,
 	derived,
 	distinctCore,
@@ -102,10 +106,12 @@ import {
 	slotParam,
 	target,
 	types,
-	unitTargets
+	unitTargets,
+	withAmong
 } from "#compiler/sql/build.ts"
 import {
 	freshNames,
+	internal,
 	namedQuery,
 	type NameOrigin,
 	NameSupply,
@@ -186,18 +192,69 @@ export const holdsInside = (node: RelNode, equalities: ColumnEqualities): boolea
 	(node.kind !== "Group" || equalities.every((e) => node.keys.includes(e.column)))
 
 /**
- * Whether `node`'s rows reach a reader in `env` already at every value of `restriction`, the reader's: the node holds
- * a restriction of its own (`restrictedEnv`) at each of those columns, which its lowering places inside it
- * (`restrictsInside`), so a fold over it or a union of it restricts nothing again. A fold holds its grouping keys alone
- * (share/keys.ts restrictionWalk), so a reader restricted at a value of its aggregate keeps that value itself.
+ * The entries of `restriction`, a reader's restriction of `node`'s rows in `env`, that `node` or a node under it holds
+ * already where `env` lowers it: each the restriction walk placed there as it stands (`restrictedEnv`; share/keys.ts
+ * restrictionWalk carries an entry's one value to the column each node names it by), on a node whose lowering keeps it
+ * (LowerContext keptAt) or holds it inside (`restrictsInside`), reached through inputs whose rows hold `node`'s
+ * (`heldThrough`). The reader states the rest alone, so each entry is stated once, by the lowest node it reaches that
+ * keeps it: a fold or a union over a node that holds the values, a fenced node over a region that does, and a read
+ * per row whose right side holds the left row's values inside restate none of them (the per-row existence probe's
+ * pairs stood three times in one fence, its holder's, its fence's and its condition's).
  */
-export const heldIn = (env: Env, node: RelNode, restriction: ColumnEqualities): boolean => {
-	const held = env.restricted.get(node) ?? []
-	return (
-		restrictsInside(node) &&
-		held.length > 0 &&
-		restriction.every((e) => held.some((h) => h.column === e.column))
+export const heldUnder = (
+	env: Env,
+	node: RelNode,
+	restriction: ColumnEqualities
+): ColumnEqualities => restriction.filter((e) => holdsEntry(env, node, e.column, e.value))
+
+/** The entries of `restriction`, `node`'s own in `env`, a node under it holds already (`heldUnder`). */
+const heldBelow = (env: Env, node: RelNode, restriction: ColumnEqualities): ColumnEqualities =>
+	restriction.filter((e) =>
+		heldThrough(node, e.column).some((i) => holdsEntry(env, i.input, i.column, e.value))
 	)
+
+/** Whether `node`, or a node under it through inputs whose rows hold its own, holds `column` at `value` in `env`. */
+const holdsEntry = (env: Env, node: RelNode, column: string, value: ColumnValue): boolean => {
+	const placed = env.restricted.get(node)
+	return (
+		placed !== undefined &&
+		(placed.some((p) => p.column === column && p.value === value) ||
+			heldThrough(node, column).some((i) => holdsEntry(env, i.input, i.column, value)))
+	)
+}
+
+/**
+ * The inputs of `node` whose rows hold its own at `column`, each with the column it has there, whose lowering reads
+ * the input in `node`'s own scope (LowerContext source), so what the input holds there `node` holds: a filter's and a
+ * step's input by the same name, an existence test's left side, which it reads so (semi-join/exists.ts existenceTest),
+ * a take's at a column of its partition alone (take/partition.ts inPartition), and a projection's at a column it reads
+ * as it stands. None else: a semi-join's left side is read again at its own walk where its right side drives it
+ * (cte-policy semiJoinDriven, lower/shapes/semi-join drivenSemiJoin), which restricts it in a scope of its own, as an
+ * attachment's parent, a set operation's arms and a region's sources are each read in their lowering's own scopes.
+ */
+const heldThrough = (
+	node: RelNode,
+	column: string
+): ReadonlyArray<{ readonly input: RelNode; readonly column: string }> => {
+	if (node.kind === "Filter" || node.kind === "Step") {
+		return [{ input: node.input, column }]
+	}
+	if (
+		node.kind === "AntiJoin" ||
+		(node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)
+	) {
+		return [{ input: node.left, column }]
+	}
+	if (node.kind === "Take") {
+		return inPartition(node, column) ? [{ input: node.input, column }] : []
+	}
+	if (node.kind === "ProjectSet") {
+		const x = node.out.find((o) => o.name === column)?.expr
+		return x?.kind === "column" && x.column.node === node.input.id
+			? [{ input: node.input, column: x.column.name }]
+			: []
+	}
+	return []
 }
 
 /** A scope of `entries` alone, no node restricted in it. */
@@ -256,7 +313,7 @@ export const restrictedEnv = (env: Env, restricted: ReadonlyMap<RelNode, ColumnE
 							([under, now]) =>
 								under !== node &&
 								(!subtreeOf(node).has(under.id) ||
-									now.every((e) => [...relationsRead(e.value)].every((r) => held.inScope.has(r))))
+									now.every((e) => [...valueRelations(e.value)].every((r) => held.inScope.has(r))))
 						)
 					)
 				)
@@ -720,9 +777,37 @@ export interface CteTable<K> {
 export const freshCtes = <K>(): CteTable<K> => ({ defined: new Map(), ctes: new Set() })
 
 /**
- * A read of the CTE `table` holds for `node` at `key`, defined at its first use: `body()`, its query, lowered once, its
- * name and columns `cx`'s, `materialized` as given, entered last among `table`'s WITH entries.
+ * The CTE `table` holds for `node` at `key`, defined at its first use: `body()`, its query, lowered once, its name and
+ * columns `cx`'s, one per output name of `node`'s heading and then one per name `carried` holds, the columns its rows
+ * carry beside the heading (semi-join/exists.ts perKey), `materialized` as given, entered last among `table`'s WITH
+ * entries.
  */
+export const definedAtFirstUse = <K>(
+	cx: LowerContext,
+	node: RelNode,
+	table: CteTable<K>,
+	key: K,
+	materialized: NonNullable<Cte["materialized"]>,
+	body: () => OperandSelect,
+	carried: ReadonlyArray<string>
+): DefinedCte => {
+	const known = table.defined.get(key)
+	if (known !== undefined) {
+		return known
+	}
+	const origin = { kind: "node", node: node.id } as const
+	const query = body()
+	const name = cx.relationAlias(origin)
+	const columns = cx.supply.columns(
+		[...outputNames(cx.narrowing.heading(node)), ...carried].map(() => origin)
+	)
+	table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
+	const cte = { name, columns, set: isSetQuery(query) }
+	table.defined.set(key, cte)
+	return cte
+}
+
+/** A read of the CTE `table` holds for `node` at `key` (definedAtFirstUse), under a fresh alias. */
 export const cteAtFirstUse = <K>(
 	cx: LowerContext,
 	node: RelNode,
@@ -731,17 +816,8 @@ export const cteAtFirstUse = <K>(
 	materialized: NonNullable<Cte["materialized"]>,
 	body: () => OperandSelect
 ): OperandSelect => {
-	const origin = { kind: "node", node: node.id } as const
-	let cte = table.defined.get(key)
-	if (cte === undefined) {
-		const query = body()
-		const name = cx.relationAlias(origin)
-		const columns = cx.supply.columns(outputNames(cx.narrowing.heading(node)).map(() => origin))
-		table.ctes.add({ name, materialized, query: namedQuery(query, columns) })
-		cte = { name, columns, set: isSetQuery(query) }
-		table.defined.set(key, cte)
-	}
-	return cteRead(cx.relationAlias(origin), cte)
+	const cte = definedAtFirstUse(cx, node, table, key, materialized, body, [])
+	return cteRead(cx.relationAlias({ kind: "node", node: node.id }), cte)
 }
 
 /** `query` with `ctes` leading its WITH, before the entries it already holds. */
@@ -1368,21 +1444,28 @@ export class LowerContext {
 
 	/**
 	 * `query`, `node`'s rows, kept at the values `env` restricts it to where its lowering holds none of them itself
-	 * (`restrictsInside`): read apart and filtered; as it is where `env` restricts it to none. A node held once
-	 * (`restrictedRead`) is kept so inside its CTE too, which its every read reads, whatever dispatch reads it.
+	 * (`restrictsInside`) and no node under it holds them already (`heldUnder`): read apart and filtered; as it is
+	 * where `env` restricts it to none, or to none a node under it leaves to it. A node held once (`restrictedRead`) is
+	 * kept so inside its CTE too, which its every read reads, whatever dispatch reads it.
 	 */
 	keptAt(node: RelNode, query: OperandSelect, env: Env): OperandSelect {
-		const restriction = env.restricted.get(node)
-		if (restriction === undefined || restriction.length === 0 || restrictsInside(node)) {
+		const placed = env.restricted.get(node)
+		if (placed === undefined || restrictsInside(node)) {
+			return query
+		}
+		/** What a node under it holds already it holds, so its fence restates none of it (heldUnder). */
+		const held = heldBelow(env, node, placed)
+		const restriction = placed.filter((e) => !held.includes(e))
+		if (restriction.length === 0) {
 			return query
 		}
 		const heading = this.narrowing.heading(node)
 		const rows = this.wrap(query, heading, { kind: "node", node: node.id })
+		const r = equalitiesOver(this, heading, rows.map, restriction)
 		return operandSelect(
-			keyedRead(
-				headingTargets(heading, rows.map),
-				[rows.item],
-				conjunction(equalitiesOver(this, heading, rows.map, restriction))
+			withAmong(
+				keyedRead(headingTargets(heading, rows.map), [rows.item], conjunction(r.conditions)),
+				r.among
 			)
 		)
 	}
@@ -1673,25 +1756,152 @@ export const headingTargets = (heading: Heading, map: ColumnMap): NonEmptyReadon
 	isNonEmpty(heading) ? mapNonEmpty(heading, (c) => target(columnIn(map, c.name))) : unitTargets
 
 /**
- * Columns each equal to a value, one equality per entry. It is a list, never a map from column to value, as an
- * attachment's correlation is a list of pairs (ir/rel.ts Attach): a child column the correlation pairs with two parent
- * columns is equal to both, which holds only for a parent whose two columns agree.
+ * What a restricted column equals: one value (`equal`), a row's, a parameter's, a constant's, an expression over what
+ * is in scope where the column is read; or a value of its key column `key` in one of the rows a CTE the statement holds
+ * (`among`), together with the restriction's every other column among the same rows (AmongRows): an existence test's
+ * right side at its left side's key tuples (semi-join/exists.ts atLeftKeys), each right column among the left side's
+ * values of the column it is paired with, the pairs of one left row together. A walk of the restriction (share/keys.ts
+ * restrictionWalk) carries it to the columns it reaches as it is, so a column among the rows is among them wherever it
+ * is read, every node it reaches read at those rows alone, and the level that reads it holds the membership of its
+ * columns' tuple in the rows' DISTINCT key tuples (restrictedBy), one computation of the statement, never one per row.
  */
-export type ColumnEqualities = ReadonlyArray<{ readonly column: string; readonly value: Expr }>
+export type ColumnValue =
+	| { readonly kind: "equal"; readonly value: Expr }
+	| { readonly kind: "among"; readonly rows: AmongRows; readonly key: string }
+
+/**
+ * The rows a restriction's columns are among together (ColumnValue `among`): those of the CTE `cte` names. A
+ * restriction holds one, shared by its every column, so the columns of one restriction a level reads are one membership
+ * of their tuple (restrictedBy), and those of two restrictions over the same CTE two.
+ */
+export interface AmongRows {
+	readonly cte: string
+}
+
+/** A column equal to `value` (ColumnValue `equal`). */
+export const equalTo = (value: Expr): ColumnValue => ({ kind: "equal", value })
+
+/**
+ * The relations a column's restriction reads: its value's, or the CTE whose rows it is among, which the query that
+ * holds it defines, in scope at no WITH around that query.
+ */
+const valueRelations = (at: ColumnValue): ReadonlySet<string> =>
+	at.kind === "equal" ? relationsRead(at.value) : new Set([at.rows.cte])
+
+/**
+ * Columns each equal to a value or among a CTE's rows (ColumnValue), one condition per entry. It is a list, never a map
+ * from column to value, as an attachment's correlation is a list of pairs (ir/rel.ts Attach): a child column the
+ * correlation pairs with two parent columns is equal to both, which holds only for a parent whose two columns agree.
+ */
+export type ColumnEqualities = ReadonlyArray<{
+	readonly column: string
+	readonly value: ColumnValue
+}>
 
 /** No equality: a node read with every row (a fold's every group, a union's every row). */
 export const noRestriction: ColumnEqualities = []
 
-/** An attachment's correlation over its parent's columns read through `parent`: each pair one equality. */
-const correlatedColumns = (attach: NodeOf<"Attach">, parent: ColumnMap): ColumnEqualities =>
-	attach.correlation.map((c) => ({ column: c.child, value: columnIn(parent, c.parent) }))
+/**
+ * A level's restriction (restrictedBy): the conditions its WHERE conjoins, and the memberships it holds beside them
+ * (sql/ast.ts Among), which a core carries in its own field (sql/build.ts withAmong), never as a condition.
+ */
+export interface LevelRestriction {
+	readonly conditions: ReadonlyArray<Expr>
+	readonly among: ReadonlyArray<Among>
+}
 
-/** The equalities over columns of `heading`, each column read through `source`. */
+/** A column of `type`, read as `column` where a level reads it, at its restriction `at` (restrictedBy). */
+export interface RestrictedColumn {
+	readonly type: ScalarType
+	readonly column: Expr
+	readonly at: ColumnValue
+}
+
+/**
+ * The restriction of a level that reads the columns `entries` names (LevelRestriction): each column equal to its value
+ * a condition at the operator its type resolves (LowerContext equal), in entry order; and the columns among one
+ * restriction's rows (AmongRows) that read the same relations one membership, in the order of its first entry, of
+ * their tuple in the DISTINCT tuples of their key columns the CTE holds, read under a fresh alias, each column
+ * compared at its type's operator (ir/compare.ts operatorSchemaOf). The columns of two relations are two memberships,
+ * each a search of its own relation at the rows' distinct values of its columns, a superset of the restriction's
+ * tuples where it splits one, which the condition the restriction serves then meets exactly (semi-join/exists.ts
+ * atLeftKeys).
+ */
+export const restrictedBy = (
+	cx: LowerContext,
+	entries: ReadonlyArray<RestrictedColumn>
+): LevelRestriction => {
+	interface Member {
+		readonly column: RestrictedColumn
+		readonly key: string
+	}
+	const conditions: Expr[] = []
+	const groups: Array<{
+		readonly rows: AmongRows
+		readonly relations: string
+		readonly first: Member
+		readonly more: Member[]
+	}> = []
+	for (const e of entries) {
+		const at = e.at
+		if (at.kind === "equal") {
+			conditions.push(cx.equal(e.type, e.column, at.value))
+			continue
+		}
+		const relations = JSON.stringify([...relationsRead(e.column)].toSorted())
+		const member = { column: e, key: at.key }
+		const group = groups.find((g) => g.rows === at.rows && g.relations === relations)
+		if (group === undefined) {
+			groups.push({ rows: at.rows, relations, first: member, more: [] })
+		} else {
+			group.more.push(member)
+		}
+	}
+	const among = groups.map((g): Among => {
+		const members: NonEmptyReadonlyArray<Member> = [g.first, ...g.more]
+		const h = cx.relationAlias(internal("among key"))
+		return {
+			columns: mapNonEmpty(members, (m) => ({
+				expr: m.column.column,
+				schema: operatorSchemaOf(cx.names, m.column.type)
+			})),
+			rows: select(
+				distinctCore(
+					mapNonEmpty(members, (m) => target(col(h, m.key))),
+					[cteRefAs(g.rows.cte, h)],
+					undefined
+				)
+			)
+		}
+	})
+	return { conditions, among }
+}
+
+/** The restriction of columns of `heading`, each column read through `source` at its value (restrictedBy). */
 export const equalitiesOver = (
 	cx: LowerContext,
 	heading: Heading,
 	source: ColumnMap,
 	equalities: ColumnEqualities
+): LevelRestriction =>
+	restrictedBy(
+		cx,
+		equalities.map((e) => ({
+			type: columnType(heading, e.column),
+			column: columnIn(source, e.column),
+			at: e.value
+		}))
+	)
+
+/**
+ * The equalities of columns of `heading`, each read through `source` and equal to its value at the operator its type
+ * resolves (LowerContext equal): a restriction of no membership, a level's conditions alone.
+ */
+export const equalitiesTo = (
+	cx: LowerContext,
+	heading: Heading,
+	source: ColumnMap,
+	equalities: ReadonlyArray<{ readonly column: string; readonly value: Expr }>
 ): ReadonlyArray<Expr> =>
 	equalities.map((e) =>
 		cx.equal(columnType(heading, e.column), columnIn(source, e.column), e.value)
@@ -1707,7 +1917,13 @@ export const correlationEqualities = (
 	child: Heading,
 	source: ColumnMap,
 	parent: ColumnMap
-): ReadonlyArray<Expr> => equalitiesOver(cx, child, source, correlatedColumns(attach, parent))
+): ReadonlyArray<Expr> =>
+	equalitiesTo(
+		cx,
+		child,
+		source,
+		attach.correlation.map((c) => ({ column: c.child, value: columnIn(parent, c.parent) }))
+	)
 
 /**
  * SELECT DISTINCT over one or more FROM items: the conservative set boundary, restricted by the conjunction of

@@ -10,7 +10,7 @@ import {
 	type Env,
 	equalitiesOver,
 	headingTargets,
-	heldIn,
+	heldUnder,
 	type LowerContext,
 	type NodeLowerer,
 	noRestriction
@@ -23,6 +23,7 @@ import {
 } from "#compiler/lower/conservative/union/arms.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import {
+	type Among,
 	isSetBody,
 	type Expr,
 	type OperandBody,
@@ -44,12 +45,17 @@ import {
 	select,
 	setBodyOf,
 	setOp,
-	unionAll
+	unionAll,
+	withAmong
 } from "#compiler/sql/build.ts"
 
-/** One arm of a union as its statement reads it (ArmSource), and the condition its rows are those of. */
+/**
+ * One arm of a union as its statement reads it (ArmSource), and the condition and memberships (sql/ast.ts Among) its
+ * rows are those of.
+ */
 interface RestrictedArm extends ArmSource {
 	readonly where: Expr | undefined
+	readonly among: ReadonlyArray<Among>
 }
 
 /**
@@ -64,11 +70,15 @@ const restrictedArm = (
 	restriction: ColumnEqualities
 ): RestrictedArm => {
 	const source = cx.source(node, env)
-	/** An arm that holds the restriction itself (context.ts heldIn) is read at the values already. */
-	const where = heldIn(env, node, restriction)
-		? undefined
-		: conjunction(equalitiesOver(cx, heading, source.map, restriction))
-	return { node, source, where }
+	/** What the arm holds itself (context.ts heldUnder) it is read at already, so the arm restates none of it. */
+	const held = heldUnder(env, node, restriction)
+	const kept = equalitiesOver(
+		cx,
+		heading,
+		source.map,
+		restriction.filter((e) => !held.includes(e))
+	)
+	return { node, source, where: conjunction(kept.conditions), among: kept.among }
 }
 
 /**
@@ -81,9 +91,12 @@ const armBody = (
 	form: ArmForm
 ): SelectCore => {
 	const { targets } = columns(arm)
-	return form === "certified"
-		? provedCore("certified", targets, [arm.source.item], arm.where)
-		: core(targets, [arm.source.item], arm.where)
+	return withAmong(
+		form === "certified"
+			? provedCore("certified", targets, [arm.source.item], arm.where)
+			: core(targets, [arm.source.item], arm.where),
+		arm.among
+	)
 }
 
 /**
@@ -196,11 +209,14 @@ export const keyedUnion = (
 			node.groups.length > 1 ? columns(only).targets : headingTargets(node.heading, only.source.map)
 		switch (form) {
 			case "union":
-				return distinctCore(targets, [only.source.item], only.where)
+				return withAmong(distinctCore(targets, [only.source.item], only.where), only.among)
 			case "certified":
-				return provedCore("certified", targets, [only.source.item], only.where)
+				return withAmong(
+					provedCore("certified", targets, [only.source.item], only.where),
+					only.among
+				)
 			case "operand":
-				return core(targets, [only.source.item], only.where)
+				return withAmong(core(targets, [only.source.item], only.where), only.among)
 		}
 	}
 	return groupsConcatenated(mapNonEmpty(groups, group))

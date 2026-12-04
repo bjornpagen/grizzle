@@ -284,10 +284,18 @@ interface RegionParts {
 	 * step's terms bind every variable an earlier step bound, where comparing each binding with the one placement put
 	 * first left a variable the chain bound early unequated until the step that read that binding, last in the chain: three
 	 * derivations a sitting read at a member's package and test, their member's place equated only to the member's own
-	 * read after them, joined as a product of 34 rows each per item.
+	 * read after them, joined as a product of 34 rows each per item. A variable of `fixed`, whose every binding is at
+	 * one value its reader's restriction holds (shapes/region restrictedParts), has its bindings equated with none
+	 * other: each equal to the value, two of them equal already.
 	 */
-	readonly conditionsIn: (aliases: ReadonlyArray<string>) => ReadonlyArray<Expr>
+	readonly conditionsIn: (
+		aliases: ReadonlyArray<string>,
+		fixed: ReadonlySet<VarDecl>
+	) => ReadonlyArray<Expr>
 }
+
+/** No variable fixed (RegionParts conditionsIn): every binding equated with its variable's first. */
+const noneFixed: ReadonlySet<VarDecl> = new Set()
 
 /**
  * The calls a region's occurrences read the fields of that it evaluates once for them, by the occurrences that read
@@ -577,10 +585,14 @@ export const regionParts = (
 	/**
 	 * The conditions with each variable's bindings equated in the order `aliases` reads the occurrences (RegionParts
 	 * conditionsIn): the bindings first, each compared with its variable's first binding in that order, then the
-	 * constants, then each equality of two variables and each correlation of a bound one at the first binding of each.
-	 * Placement order, the default, states them as each occurrence is placed.
+	 * constants, then each equality of two variables and each correlation of a bound one at the first binding of each,
+	 * but a binding or an equality of variables of `fixed` alone. Placement order, the default, states them as each
+	 * occurrence is placed.
 	 */
-	const conditionsIn = (aliases: ReadonlyArray<string>): ReadonlyArray<Expr> => {
+	const conditionsIn = (
+		aliases: ReadonlyArray<string>,
+		fixed: ReadonlySet<VarDecl>
+	): ReadonlyArray<Expr> => {
 		const rank = new Map(aliases.map((alias, i) => [alias, i] as const))
 		const ordered = placedBindings.toSorted(
 			(a, b) => (rank.get(a.alias) ?? aliases.length) - (rank.get(b.alias) ?? aliases.length)
@@ -592,7 +604,7 @@ export const regionParts = (
 				const prior = first.get(b.v)
 				if (prior === undefined) {
 					first.set(b.v, b.e)
-				} else {
+				} else if (!fixed.has(b.v)) {
 					terms.push(equal(b.v, prior, b.e))
 				}
 			}
@@ -609,7 +621,9 @@ export const regionParts = (
 		return [
 			...terms,
 			...where,
-			...equated.map(([a, b]) => equal(a, firstOf(a), firstOf(b))),
+			...equated.flatMap(([a, b]) =>
+				fixed.has(a) && fixed.has(b) ? [] : [equal(a, firstOf(a), firstOf(b))]
+			),
 			...correlatedBound.map((c) => equal(c.v, firstOf(c.v), c.e))
 		]
 	}
@@ -632,7 +646,10 @@ export const regionParts = (
 		columns,
 		occurrences: from,
 		from: items,
-		conditions: conditionsIn(placedBindings.map((p) => p.alias)),
+		conditions: conditionsIn(
+			placedBindings.map((p) => p.alias),
+			noneFixed
+		),
 		conditionsIn
 	}
 }

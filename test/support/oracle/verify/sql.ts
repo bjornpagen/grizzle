@@ -15,6 +15,7 @@ import {
 	numericMinScale
 } from "#compiler/scalar/values/fault.ts"
 import {
+	type Among,
 	bodyPositionNames,
 	builtinFunctions,
 	type Call,
@@ -1163,6 +1164,13 @@ class StatementAuditor {
 				this.expr(where, exprCtx)
 			})
 		}
+		this.at("among", () => {
+			for (const [i, among] of core.among.entries()) {
+				this.at(i, () => {
+					this.among(among, exprCtx)
+				})
+			}
+		})
 		this.exprs(core.groupBy, exprCtx, "groupBy")
 		if (core.having !== undefined) {
 			const having = core.having
@@ -1182,6 +1190,22 @@ class StatementAuditor {
 				this.ungroupedAggregates(core.having, "having")
 			}
 		}
+	}
+
+	/**
+	 * A membership of a core (sql/ast.ts Among), a conjunct of its WHERE that the printer prints after it (sql/print.ts
+	 * coreWhere): each column's value an expression of the core's, its rows a query nested in it, as sql/build.ts
+	 * amongCondition prints them, an `= ANY (ARRAY(...))` or an EXISTS over the rows' FROM.
+	 */
+	among(among: Among, ctx: ExprContext): void {
+		this.exprs(
+			Arr.map(among.columns, (c) => c.expr),
+			ctx,
+			"columns"
+		)
+		this.at("rows", () => {
+			this.subquery(among.rows, ctx)
+		})
 	}
 
 	/**

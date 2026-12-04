@@ -36,6 +36,7 @@ import {
 	soleOrder
 } from "#compiler/ir/rel.ts"
 import { type RegexRef, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
+import { onlyPairsOf } from "#compiler/logical/join-condition.ts"
 import type { PatternAutomata } from "#compiler/scalar/regex/patterns.ts"
 import { AnalyzedPatterns } from "#compiler/text/refinement.ts"
 import {
@@ -801,8 +802,9 @@ export const sortRows = (
 }
 
 /**
- * An existence test's column pairs by position, when both sides' headings name each column once and hold the
- * pair's columns; the type is the left column's, which the test compares at.
+ * An existence test's column pairs by position, where its condition is column pairs alone (logical/join-condition.ts
+ * onlyPairsOf) and both sides' headings name each column once and hold the pair's columns; the type is the left
+ * column's, which the test compares at.
  */
 export interface ExistencePlan {
 	readonly rightWidth: number
@@ -818,11 +820,12 @@ const planExistence = (
 	left: Layout,
 	right: Layout
 ): Option.Option<ExistencePlan> => {
-	if (!distinctNames(left) || !distinctNames(right)) {
+	const columns = onlyPairsOf(node.on, node.left.id, node.right.id)
+	if (columns === undefined || !distinctNames(left) || !distinctNames(right)) {
 		return Option.none()
 	}
 	const pairs: Array<ExistencePlan["pairs"][number]> = []
-	for (const p of node.on) {
+	for (const p of columns) {
 		const l = left.positions.get(p.left)
 		const r = right.positions.get(p.right)
 		const column = l === undefined ? undefined : left.heading[l]
@@ -2039,18 +2042,11 @@ export class Reference {
 			const tuple = tupleOf(left, row)
 			const right = this.eval(node.right, bind(scope, [[node.left.id, tuple]]))
 			const found = Arr.some(right.rows, (r) => {
-				const other = tupleOf(right, r)
-				return Arr.every(node.on, (p) => {
-					const column = Arr.findFirst(left.heading, (c) => c.name === p.left)
-					if (Option.isNone(column)) {
-						referenceUnsupported(`a join column ${p.left}`)
-					}
-					return equal(
-						lookup(tuple, p.left, `a join column ${p.left}`),
-						lookup(other, p.right, `a join column ${p.right}`),
-						column.value.type
-					)
-				})
+				const both = bind(scope, [
+					[node.left.id, tuple],
+					[node.right.id, tupleOf(right, r)]
+				])
+				return Arr.every(node.on, (conjunct) => this.truth(conjunct, both))
 			})
 			return found === keep
 		})

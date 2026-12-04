@@ -15,6 +15,7 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import { array, boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
 import type {
+	Among,
 	Expr,
 	FromItem,
 	OperandSelect,
@@ -29,9 +30,11 @@ import {
 	col,
 	conjunction,
 	core,
+	cteRefAs,
 	derived,
 	distinctCore,
 	eq,
+	exists,
 	grouped,
 	lit,
 	operandSelect,
@@ -42,7 +45,8 @@ import {
 	table,
 	target,
 	targetAs,
-	types
+	types,
+	withAmong
 } from "#compiler/sql/build.ts"
 
 /** What a FROM item of a drawn reader is (the module header). */
@@ -499,4 +503,129 @@ export const readerFeaturesOf = (shape: ReaderShape): ReadonlyArray<PullUpFeatur
 			? (["a reader's ORDER BY read through a flattened sub-query"] as const)
 			: [])
 	])
+}
+
+/**
+ * How a level comes to state one condition twice: a membership (sql/ast.ts Among) two builders state of one core, the
+ * rows of each read under an alias of its own, as each statement of one is (lower/conservative/context.ts
+ * restrictedBy); a membership or an equality a flatten brings into a reader that states it of the column the
+ * sub-query computes; or a condition holding a sub-link or a VOLATILE call a flatten brings in beside its reader's own.
+ */
+export const twiceShapes = [
+	"a membership two builders state",
+	"a membership a flatten brings in",
+	"an equality a flatten brings in",
+	"a sub-link a flatten brings in",
+	"a VOLATILE call a flatten brings in"
+] as const
+
+export type TwiceShape = (typeof twiceShapes)[number]
+
+/** The keys a membership reads, `"l"`'s rows under `alias`: `SELECT DISTINCT "<alias>"."k" FROM "l" AS "<alias>"`. */
+const keysUnder = (alias: string): Select =>
+	select(distinctCore([targetAs(col(alias, "k"), "k")], [cteRefAs("l", alias)], undefined))
+
+/** The membership of `expr` among the keys read under `alias`. */
+const amongKeys = (expr: Expr, alias: string): Among => ({
+	columns: [{ expr, schema: undefined }],
+	rows: keysUnder(alias)
+})
+
+/**
+ * The condition a flatten's shape states of `column` at the sub-query and again at its reader: an equality, an EXISTS
+ * correlated with it, or a comparison with a VOLATILE call; none for a membership's shape, which states a membership.
+ */
+const twiceCondition = (shape: TwiceShape, column: Expr): Expr | undefined => {
+	switch (shape) {
+		case "an equality a flatten brings in":
+			return eq(column, one)
+		case "a sub-link a flatten brings in":
+			return exists(operandSelect(core([], [table("s", "u", "w")], eq(col("w", "k"), column))))
+		case "a VOLATILE call a flatten brings in":
+			return binary("<", qualifiedCall(random, []), column)
+		case "a membership two builders state":
+		case "a membership a flatten brings in":
+			return undefined
+	}
+}
+
+/**
+ * The statement of `shape`, `WITH "l" AS MATERIALIZED (SELECT "v"."k" FROM "s"."u" AS "v")`, the keys held once as
+ * an existence test's left side's are (lower/conservative/semi-join/exists.ts atLeftKeys), and then: for two builders,
+ * `SELECT DISTINCT "t"."k" FROM "s"."t" AS "t"`, the membership of `"t"."k"` stated of it twice; for a flatten,
+ * `SELECT DISTINCT "p"."k" FROM (SELECT "t"."k" AS "k" FROM "s"."t" AS "t" <c of "t"."k">) AS "p" <c of "p"."k">`,
+ * each `<c>` the shape's condition, or its membership, of the column.
+ */
+export const twiceStatementOf = (shape: TwiceShape): Select => {
+	const keyed = (column: Expr, alias: string) =>
+		shape === "a membership two builders state" || shape === "a membership a flatten brings in"
+			? [amongKeys(column, alias)]
+			: []
+	const level =
+		shape === "a membership two builders state"
+			? withAmong(
+					withAmong(
+						distinctCore([target(col("t", "k"))], [table("s", "t", "t")], undefined),
+						keyed(col("t", "k"), "l1")
+					),
+					keyed(col("t", "k"), "l2")
+				)
+			: withAmong(
+					distinctCore(
+						[target(col("p", "k"))],
+						[
+							derived(
+								operandSelect(
+									withAmong(
+										core(
+											[targetAs(col("t", "k"), "k")],
+											[table("s", "t", "t")],
+											twiceCondition(shape, col("t", "k"))
+										),
+										keyed(col("t", "k"), "l1")
+									)
+								),
+								"p",
+								false
+							)
+						],
+						twiceCondition(shape, col("p", "k"))
+					),
+					keyed(col("p", "k"), "l2")
+				)
+	return {
+		...select(level),
+		with: {
+			recursive: false,
+			ctes: [
+				{
+					name: "l",
+					materialized: "MATERIALIZED",
+					query: operandSelect(
+						core([targetAs(col("v", "k"), "k")], [table("s", "u", "v")], undefined)
+					)
+				}
+			]
+		}
+	}
+}
+
+/**
+ * What the level a shape's statement pulls up into states: one membership where two paths state one, one conjunct
+ * where they state one equality, and both where the condition holds a sub-link or a VOLATILE call, each evaluation of
+ * which may differ and each printing of which print once counts the CTEs it reads by (sql/print-once.ts).
+ */
+export const statedOf = (
+	shape: TwiceShape
+): { readonly memberships: number; readonly conjuncts: number } => {
+	switch (shape) {
+		case "a membership two builders state":
+		case "a membership a flatten brings in":
+			return { memberships: 1, conjuncts: 0 }
+		case "an equality a flatten brings in":
+			return { memberships: 0, conjuncts: 1 }
+		case "a sub-link a flatten brings in":
+		case "a VOLATILE call a flatten brings in":
+			return { memberships: 0, conjuncts: 2 }
+	}
 }

@@ -232,7 +232,8 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\t\t\t\t\t? this.#atLeftRows(reader, reader.left, reader.on, wanted)\n",
+				original:
+					"\t\t\t\t\t\t? this.#atLeftRows(\n\t\t\t\t\t\t\t\treader,\n\t\t\t\t\t\t\t\treader.left,\n\t\t\t\t\t\t\t\tpairsOf(reader.on, reader.left.id, reader.right.id),\n\t\t\t\t\t\t\t\twanted\n\t\t\t\t\t\t\t)\n",
 				replacement: "\t\t\t\t\t\t? this.keysOf(reader)\n",
 				why: "An existence test's right side is keyed as its left, by the test's own readers, not by its left rows through its pairs: the labels on the anti-join's right are whole, and the content rows read grow with the content."
 			},

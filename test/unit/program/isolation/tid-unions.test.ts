@@ -327,9 +327,8 @@ export const aReadAtAUnionsCtidBindsWhatEveryArmsReadHolds = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\t\t\t\t\t\t\t...identified.filter((i) => i.field === field).map((i) => i.by)\n",
-				replacement: "",
+				original: "\t\t\t\t: [{ field, by: leastBinding([by, ...namedAt(field)]) ?? by }]\n",
+				replacement: "\t\t\t\t: [{ field, by }]\n",
 				why: "A field a read's own column binds stands at that column's binding alone, the row its ctid names dropped: d, joined to R, binds `id` at R's row where b reads every row or at c_a, where the call holds a's; the property fails there, read directly."
 			},
 

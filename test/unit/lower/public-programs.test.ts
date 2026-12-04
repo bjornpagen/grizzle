@@ -146,7 +146,8 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\tappendAll(deps, pairedDependencies(reading.on, right))\n",
+				original:
+					"\t\t\t\tappendAll(deps, pairedDependencies(pairsOf(reading.on, left.node.id, right.node.id), right))\n",
 				replacement: "",
 				why: "A semi-join keeps none of its right side's dependencies: the kept union's arms, whose relation R02 reads as an existence test, are keyed by (column0, column1), and its order on (column0, side0) is no total order of what the DAG proves."
 			},

@@ -27,6 +27,7 @@ import type {
 } from "#compiler/ir/rel.ts"
 import { builtSides, conservativeMeta, headingOrder, semiJoinRight } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { Uuid } from "#compiler/public/fields.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { closed, f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
@@ -440,14 +441,19 @@ export class Q {
 		})
 	}
 
+	/** The left rows with a right row natively equal at each pair of `on`. */
 	semi(left: RelNode, right: RelNode, on: ReadonlyArray<readonly [string, string]>): RelNode {
 		return this.#join("SemiJoin", left, right, on)
 	}
 
+	/** The left rows with no right row natively equal at each pair of `on`. */
 	anti(left: RelNode, right: RelNode, on: ReadonlyArray<readonly [string, string]>): RelNode {
 		return this.#join("AntiJoin", left, right, on)
 	}
 
+	/**
+	 * A semi- or anti-join whose condition is the native equality of each pair's columns (logical/join-condition.ts).
+	 */
 	#join(
 		kind: "SemiJoin" | "AntiJoin",
 		left: RelNode,
@@ -456,7 +462,12 @@ export class Q {
 	): RelNode {
 		const sides = {
 			left,
-			on: Arr.map(on, ([l, r]) => ({ left: l, right: r })),
+			on: pairConjuncts(
+				(spec) => this.b.expr(spec),
+				left,
+				right,
+				Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+			),
 			heading: left.heading,
 			loc: undefined,
 			meta: conservativeMeta

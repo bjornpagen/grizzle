@@ -33,6 +33,7 @@ import {
 	type RelNode
 } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
+import { onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
 /**
@@ -42,11 +43,11 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  * rule's side condition off the DAG alone (the Base declares the key, the witness conjunct is an equality of the column
  * and a value reading no column of the Filter's input, the occurrence binds the source columns, the output copies the
  * input column, the arms' literals differ), checks that each derivation's steps chain (a step's determinants known
- * before it), that the basis covers the node's heading or the inner key, recursively through every sub-derivation,
- * and that the proof's premises and context are exactly its derivation's. A proof's members each derive the key column
- * they stand for from their own column, so the key with any of them in its column's place is a key too. It imports
- * nothing of the search: only the IR, the naming door that names a key's constraint, and the native operator table. An
- * empty list is a valid proof.
+ * before it), that the basis covers the node's heading or the inner key, recursively through every sub-derivation, and
+ * that the proof's premises and context are exactly its derivation's. A proof's members each derive the key column they
+ * stand for from their own column, so the key with any of them in its column's place is a key too. It imports nothing
+ * of the search: only the IR (a semi- or anti-join's pairs read off its condition by logical/join-condition.ts), the
+ * naming door that names a key's constraint, and the native operator table. An empty list is a valid proof.
  */
 
 /** What the kernel knows of the environment the proof was found in: whether a view's Base rests on the keys stamped on
@@ -854,9 +855,10 @@ export class KeyKernel {
 					return ["a paired dependency outside a semi-join"]
 				}
 				const derived = this.#derived(r.input)
+				const pairs = pairsOf(n.on, n.left.id, n.right.id)
 				return Arr.every(r.input.from, (x) =>
-					Arr.some(n.on, (p) => p.right === x && d.from.includes(p.left))
-				) && Arr.every(d.to, (l) => Arr.some(n.on, (p) => p.left === l && derived.has(p.right)))
+					Arr.some(pairs, (p) => p.right === x && d.from.includes(p.left))
+				) && Arr.every(d.to, (l) => Arr.some(pairs, (p) => p.left === l && derived.has(p.right)))
 					? [...checked.implication(r.input, n.right)]
 					: [
 							"not a dependency of the right side among the semi-join's pairs, at their left columns"
@@ -1578,7 +1580,10 @@ export class KeyKernel {
 				const pair =
 					n.kind === "SemiJoin"
 						? Option.getOrUndefined(
-								Arr.findFirst(n.on, (p) => p.left === column && derived.has(p.right))
+								Arr.findFirst(
+									pairsOf(n.on, n.left.id, n.right.id),
+									(p) => p.left === column && derived.has(p.right)
+								)
 							)
 						: undefined
 				return n.kind !== "SemiJoin" || pair === undefined
@@ -1860,9 +1865,10 @@ const drawnAt = (
 
 /**
  * Whether no row of `node` holds, at each column of `at`, the value a row of `relation` holds at every field `at` maps
- * the column to: some anti-join on the spine of nodes keeping some of their input's rows, its every pair a column of
- * `at` against one of that column's fields, of a read of every row of the relation (`wholeOf`), so a relation row
- * agreeing with all of `at` agrees with all its pairs; a projection read at the columns it copies.
+ * the column to: some anti-join on the spine of nodes keeping some of their input's rows, its condition pairs alone
+ * (logical/join-condition.ts onlyPairsOf), each a column of `at` against one of that column's fields, of a read of
+ * every row of the relation (`wholeOf`), so a relation row agreeing with all of `at` meets its whole condition; a
+ * projection read at the columns it copies.
  */
 const excludedAt = (
 	node: RelNode,
@@ -1872,10 +1878,12 @@ const excludedAt = (
 	switch (node.kind) {
 		case "AntiJoin": {
 			const whole = wholeOf(node.right, relation)
+			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id)
 			return (
 				(whole !== undefined &&
-					node.on.length > 0 &&
-					Arr.every(node.on, (p) => {
+					pairs !== undefined &&
+					pairs.length > 0 &&
+					Arr.every(pairs, (p) => {
 						const field = whole.get(p.right)
 						return field !== undefined && (at.get(p.left) ?? []).includes(field)
 					})) ||

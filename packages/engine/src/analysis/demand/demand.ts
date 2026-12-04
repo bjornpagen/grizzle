@@ -211,12 +211,11 @@ export const readerNeeds = <R extends RefKinds & { readonly expr: ScalarExpr }>(
 			)
 		}
 		case "SemiJoin":
-		case "AntiJoin": {
+		case "AntiJoin":
 			return new Set([
-				...(reader.left === input.node ? [...demanded, ...reader.on.map((p) => p.left)] : []),
-				...(reader.right === input.node ? reader.on.map((p) => p.right) : [])
+				...(reader.left === input.node ? demanded : []),
+				...exprColumns(reader.on, input.label)
 			])
-		}
 		case "Union":
 			return reader.groups.length === 1
 				? new Set([...demanded, ...reader.discriminant].filter((c) => whole().has(c)))

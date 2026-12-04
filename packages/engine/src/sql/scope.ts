@@ -29,6 +29,7 @@ import {
 	type Update,
 	type With
 } from "#compiler/sql/ast.ts"
+import { amongCondition } from "#compiler/sql/build.ts"
 
 /**
  * Print scope: every name a statement the printer prints reads is bound where it reads it.
@@ -782,6 +783,13 @@ class ScopeWalk {
 				this.#expr(where, query)
 			})
 		}
+		this.#at("among", () => {
+			for (const [i, among] of core.among.entries()) {
+				this.#at(i, () => {
+					this.#expr(amongCondition(among), query)
+				})
+			}
+		})
 		this.#levelReads(core.from, "from")
 		this.#exprs(core.groupBy, query, "groupBy")
 		if (core.having !== undefined) {

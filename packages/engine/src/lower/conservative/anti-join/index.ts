@@ -1,6 +1,6 @@
 import type { Lowerers, NodeLowerer } from "#compiler/lower/conservative/context.ts"
 import {
-	type AtLeftRow,
+	type AtLeft,
 	asItStands,
 	existenceTest
 } from "#compiler/lower/conservative/semi-join/exists.ts"
@@ -15,12 +15,12 @@ import {
  * NOT NULL, so the correlation is two-valued and NOT EXISTS is exactly the anti-join.
  */
 export const lowerAntiJoinAt =
-	(atLeftRow: AtLeftRow): NodeLowerer<"AntiJoin"> =>
+	(place: AtLeft): NodeLowerer<"AntiJoin"> =>
 	(node, cx, env) =>
-		existenceTest(cx, env, node, atLeftRow)
+		existenceTest(cx, env, node, place)
 
 /**
- * This kind's entry of the conservative kind table (dispatch.ts): a right side read per left row lowered where it
- * stands, the conservative lowering deriving no set once.
+ * This kind's entry of the conservative kind table (dispatch.ts): a right side read at its left side's values lowered
+ * where it stands, the conservative lowering deriving no set once.
  */
 export const antiJoinLowering: Lowerers<"AntiJoin"> = { AntiJoin: lowerAntiJoinAt(asItStands) }

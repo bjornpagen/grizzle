@@ -120,7 +120,10 @@ const lateralConstantCase = (tested: (r0: RelNode) => OccurrenceSpec): QueryCase
 	)
 }
 
-/** R0 grouped by (a, b), each group counted, semi-joined with itself on a = b. */
+/**
+ * R0 grouped by (a, b), each group counted, semi-joined with the same grouping on a = b: two nodes of one grouping, since
+ * a semi-join's condition over one node as both sides names neither (ir/dag.ts relNode, RED-D2).
+ */
 const selfSemiJoinCase = (): QueryCase => {
 	const r0 = integers("R0", ["k", "a", "b"], ["k"])
 	const count: AggregateSpec = {
@@ -143,8 +146,9 @@ const selfSemiJoinCase = (): QueryCase => {
 			]
 		],
 		(q, base) => {
-			const groups = q.group(base(r0), ["k", "a", "b"], ["a", "b"], [count], conservativeMeta)
-			return q.semi(groups, groups, [["a", "b"]])
+			const grouped = () =>
+				q.group(base(r0), ["k", "a", "b"], ["a", "b"], [count], conservativeMeta)
+			return q.semi(grouped(), grouped(), [["a", "b"]])
 		}
 	)
 }

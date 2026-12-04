@@ -62,6 +62,7 @@ import {
 	rangeCarrierOf,
 	subsumes
 } from "#compiler/ir/scalar.ts"
+import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { type AggregateName, countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
 import {
 	definedIdOf,
@@ -795,25 +796,39 @@ export class Ir {
 		})
 	}
 
-	/** The left rows with a matching right row. */
+	/** The left rows with a right row natively equal at each pair of `on`. */
 	semi(left: RelNode, right: RelNode, on: ReadonlyArray<readonly [string, string]>): RelNode {
-		return this.#join("SemiJoin", left, right, on)
+		return this.#join("SemiJoin", left, right, this.#pairs(left, right, on))
 	}
 
-	/** The left rows with no matching right row. */
+	/** The left rows with no right row natively equal at each pair of `on`. */
 	anti(left: RelNode, right: RelNode, on: ReadonlyArray<readonly [string, string]>): RelNode {
-		return this.#join("AntiJoin", left, right, on)
+		return this.#join("AntiJoin", left, right, this.#pairs(left, right, on))
+	}
+
+	/** The conjuncts of the native equality of each pair's columns (logical/join-condition.ts pairConjuncts). */
+	#pairs(
+		left: RelNode,
+		right: RelNode,
+		on: ReadonlyArray<readonly [string, string]>
+	): ReadonlyArray<ScalarExpr> {
+		return pairConjuncts(
+			(spec) => this.b.expr(spec),
+			left,
+			right,
+			Arr.map(on, ([l, r]) => ({ left: l, right: r }))
+		)
 	}
 
 	#join(
 		kind: "SemiJoin" | "AntiJoin",
 		left: RelNode,
 		right: RelNode,
-		on: ReadonlyArray<readonly [string, string]>
+		on: ReadonlyArray<ScalarExpr>
 	): RelNode {
 		const sides = {
 			left,
-			on: Arr.map(on, ([l, r]) => ({ left: l, right: r })),
+			on,
 			heading: left.heading,
 			loc: undefined,
 			meta: conservativeMeta

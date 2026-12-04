@@ -12,7 +12,7 @@ import {
 	type Env,
 	equalitiesOver,
 	extendEnv,
-	heldIn,
+	heldUnder,
 	type LowerContext,
 	type NodeLowerer,
 	nodeLabel,
@@ -38,7 +38,8 @@ import {
 	sameTypeRef,
 	select,
 	target,
-	types
+	types,
+	withAmong
 } from "#compiler/sql/build.ts"
 
 /**
@@ -198,15 +199,22 @@ export const keyedGroup = (
 			defect(`a restriction of ${e.column}, a key of the fold ${at}`)
 		}
 	}
-	/** An input that holds the restriction itself (context.ts heldIn) is read at the keys already. */
-	const restricted = heldIn(env, node.input, restriction)
-		? []
-		: equalitiesOver(cx, node.heading, bound, restriction)
+	/** What the input holds itself (context.ts heldUnder) it is read at already, so the fold restates none of it. */
+	const held = heldUnder(env, node.input, restriction)
+	const restricted = equalitiesOver(
+		cx,
+		node.heading,
+		bound,
+		restriction.filter((e) => !held.includes(e))
+	)
 	return select({
-		...core(
-			targets.length === 0 ? [target(lit.bool(true))] : targets,
-			[read.from],
-			conjunction(restricted)
+		...withAmong(
+			core(
+				targets.length === 0 ? [target(lit.bool(true))] : targets,
+				[read.from],
+				conjunction(restricted.conditions)
+			),
+			restricted.among
 		),
 		...groupingOf(node, read)
 	})

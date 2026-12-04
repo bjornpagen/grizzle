@@ -70,9 +70,10 @@ export const theBuilderAndTheCheckerGiveEveryGeneratedQueryReadTheMeaningItsProg
 		kills: [
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: '\t\t\t\t? { kind: "AntiJoin", left, right, on, heading: left.heading }',
+				original:
+					'\t\t\t\t? { kind: "AntiJoin", left, right, on: condition, heading: left.heading }',
 				replacement:
-					'\t\t\t\t? { kind: "AntiJoin", left, right, on: on.slice(1), heading: left.heading }',
+					'\t\t\t\t? { kind: "AntiJoin", left, right, on: condition.slice(1), heading: left.heading }',
 				why: "A negation's join drops its first equated column (check/checker.ts relational); the property fails."
 			},
 			{

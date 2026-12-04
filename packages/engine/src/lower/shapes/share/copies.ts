@@ -198,8 +198,9 @@ const drivenBy = (
  * grouped by their positional forms, their realizations and the rows they deliver as realized (`facts`), their drivers'
  * forms, realizations and rows and the driver's column each place reads, each class of two sites at least; classes
  * highest first, none with a site under a site of a class taken before it, which that class's one evaluation reads
- * once. A node of no column is an existence test's right side, which its test reads where it stands, per left row
- * through the index its join columns request (lower/optimize/cte-policy rightPerLeftRow), and carries nothing.
+ * once. A node of no column is an existence test's right side, which its test reads where it stands, at its left
+ * side's values through the index its join columns request (lower/optimize/cte-policy rightAtLeft), and carries
+ * nothing.
  */
 export const copyPlan = (
 	dag: ValidDag,

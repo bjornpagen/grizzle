@@ -338,8 +338,8 @@ const gradedSeats = query(Ledger)
 
 /**
  * A child's seats of one grade, at the parameters, the grade's seats a union (`gradedSeats`) the read keeps none of:
- * its existence test's right side, which the grade and track parameters restrict, is read per left row, at each of the
- * child's seats, the union's arms each at the seat (cte-policy rightPerLeftRow, its left side leading), the child's rows
+ * its existence test's right side, which the grade and track parameters restrict, is read at the left side's values,
+ * the child's seats, the union's arms each at them (cte-policy rightAtLeft, its left side leading), the child's rows
  * alone however many children's seats the grade holds, never the union derived at the grade for every child's seats of
  * it and tested as a set.
  */

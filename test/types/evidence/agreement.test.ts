@@ -150,6 +150,14 @@ export const evidence = agreement(
 				reason:
 					"an approximate search over Slot's embedding, Item matched at its id and owner at slot.item, Owned bound at slot.item and matched at its id at it, Slot at its item at item.id, and the Tones union, where slot.item = item.id: Slot binds the class without reading it, so the semi-join rewrite took Item out, and counted Owned's binding of slot.item, the variable it reads, as the class's binder, so slot.item stayed Owned's own, read by itself, and the region had no order in which Owned follows what it reads (StrayRefusal, UnsupportedOperation at the lowering); a correlated source's binding of a variable it reads binds none of it, so the rewrite replaces slot.item by item.id, Slot's, at Owned's binding as at its read (lower/optimize/existence rewrite boundBy; red on its replay at 2f80b28a, not shrunk)",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/evidence/agreement.test.ts#evidence:-:1.0.0.0.1.1.0.0.0.1.0.0.0.1.0.0.3.0.0.3.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.1.1.1.0.1.1.1.1.0.0.0.1.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.1.3.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"an approximate search over Slot's embedding, Item matched at its id and owner at tag.item, its n at tag.label and its m at item.n, and Slot at its item at tag.item, under `slot.during = p1 or tag.label < 0`: Item's own variables are read by that disjunction alone, which joins Item to Slot, so the semi-join rewrite takes Item out as an existence test, the disjunction its semi-join's own condition; RED-D2's change split the test there into two semi-joins and their union, which the lowering's trace of the search stopped at, refusing a search the checker admitted (StrayRefusal, UnsupportedOperation: the ranked vector from a union of rules); the semi-join stays one, the region one rule's, and the lowering spells the disjunction as an EXISTS for each side of it (lower/conservative/semi-join/exists.ts existenceOf; rotating seed 0x0ef571dd, case 550, shrunk, red on RED-D2's change while it split the test in the IR)",
+				since: "2026-12-04"
 			}
 		],
 		kills: [

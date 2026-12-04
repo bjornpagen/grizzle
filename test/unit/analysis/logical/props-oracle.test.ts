@@ -45,7 +45,8 @@ export const aNodesLogicalPropertiesDecideAsTheReferencesDoOverGeneratedQueries 
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\tappendAll(deps, pairedDependencies(reading.on, right))\n",
+				original:
+					"\t\t\t\tappendAll(deps, pairedDependencies(pairsOf(reading.on, left.node.id, right.node.id), right))\n",
 				replacement: "",
 				why: "A semi-join keeps none of its right side's dependencies (logical/props.ts pairedDependencies), where the reference keeps those among its paired columns."
 			},

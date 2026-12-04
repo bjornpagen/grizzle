@@ -186,7 +186,11 @@ export type TakeBound =
 	| { readonly kind: "literal"; readonly k: bigint }
 	| { readonly kind: "param"; readonly param: ParamId }
 
-interface ColumnPair {
+/**
+ * A column of a semi- or anti-join's left paired with one of its right by the native equality of the left's carrier: a
+ * conjunct of its condition (logical/join-condition.ts pairOf) read as the two columns it equates.
+ */
+export interface ColumnPair {
 	readonly left: string
 	readonly right: string
 }
@@ -766,21 +770,31 @@ export interface ProjectSet<R extends RefKinds> extends NodeCommon<R> {
 	readonly out: ReadonlyArray<{ readonly name: string; readonly expr: R["expr"] }>
 }
 
+/**
+ * The rows of `left` some row of `right` meets, each as often as `left` holds it: a row meets it where a row of `right`
+ * holds every conjunct of `on` beside it. Its condition is one predicate over both sides, as its conjuncts: each reads
+ * columns of `left` and of `right` alone (dag.ts relNode), an equality of a column of each among them as any other
+ * (logical/join-condition.ts pairOf), so a theta conjunct, `r.allen(b.during, ALLEN.intersects, a.during)`, conditions
+ * it as an equality does; none meets every row. It costs an EXISTS's work, never a join's: at most one row for each
+ * left row, the right read for each only until a row meets it, and no pair of rows kept.
+ */
 export interface SemiJoin<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "SemiJoin"
 	readonly left: R["node"]
 	readonly right: SemiJoinRight<R["node"]>
-	readonly on: ReadonlyArray<ColumnPair>
+	readonly on: ReadonlyArray<R["expr"]>
 }
 
 /**
- * A semi-join's right side: a node no expression of whose subtree reads a column of the semi-join's left, so the right
- * side is one relation per evaluation of the semi-join and its dependencies hold there, at the left columns paired with
- * theirs too (ir/keys.ts pairedKeeps, logical/props.ts and the key kernel's paired rule). semiJoinRight mints it, reading the subtree, and a structural map keeps it (mapNode): its image
- * of a node is a form of the same node, which reads what the node reads. An anti-join's right side is a plain node,
- * which may read its left: a negation reads the rule's variables (check/checker.ts #negation). In the outside form a
- * node is its label (TableRefs), which holds no brand: a table is read back whole, and the tests' validator checks the
- * rule over it ("a semi-join's right side reads nothing of its left").
+ * A semi-join's right side: a node no expression of whose subtree reads a column of the semi-join's left from outside,
+ * a node that reads the left as its own input reading its rows whole, so the right side is one relation per evaluation
+ * of the semi-join and its dependencies hold there, at the left columns paired with theirs too (ir/keys.ts pairedKeeps,
+ * logical/props.ts and the key kernel's paired rule). semiJoinRight mints it, reading the subtree, and a structural map
+ * keeps it (mapNode): its image of a node is a form of the same node, which reads what the node reads. An anti-join's
+ * right side is a plain node, which may read its left: a negation reads the rule's variables
+ * (check/checker.ts #negation). In the outside form a node is its label (TableRefs), which holds no brand: a table is
+ * read back whole, and the tests' validator checks the rule over it ("a semi-join's right side reads nothing of its
+ * left").
  */
 export type SemiJoinRight<N> = N extends NodeId ? N : N & { readonly [semiJoinRightBrand]: true }
 declare const semiJoinRightBrand: unique symbol
@@ -803,8 +817,10 @@ export interface SideReading<V> {
 export const builtSides: SideReading<RelNode> = { node: (n) => n, label: (n) => n.id }
 
 /**
- * `right` as the right side of a semi-join of `left`, where no expression of its subtree reads a column of `left`
- * (SemiJoinRight); undefined where one does.
+ * `right` as the right side of a semi-join of `left`, where no expression of its subtree reads a column of `left` from
+ * outside (SemiJoinRight), as a correlated read does; undefined where one does. A node of the subtree that reads `left`
+ * as its own input reads its rows, the relation it is, as a semi-join's condition reads its two sides: that reads no
+ * left row of the semi-join.
  */
 export const semiJoinRight = <V>(
 	reading: SideReading<V>,
@@ -815,21 +831,29 @@ export const semiJoinRight = <V>(
 	const seen = new Set<V>([right])
 	for (const vertex of seen) {
 		const node = reading.node(vertex)
-		if (exprsOf(node).some((e) => e.deps.nodes.includes(read))) {
+		const inputs = inputsOf(node)
+		if (
+			!inputs.some((input) => reading.label(input) === read) &&
+			exprsOf(node).some((e) => e.deps.nodes.includes(read))
+		) {
 			return undefined
 		}
-		for (const input of inputsOf(node)) {
+		for (const input of inputs) {
 			seen.add(input)
 		}
 	}
 	return keptRight(right)
 }
 
+/**
+ * The rows of `left` no row of `right` meets: a semi-join's opposite, its condition the same one predicate over both
+ * sides as its conjuncts (SemiJoin), each reading columns of `left` and of `right` alone.
+ */
 export interface AntiJoin<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "AntiJoin"
 	readonly left: R["node"]
 	readonly right: R["node"]
-	readonly on: ReadonlyArray<ColumnPair>
+	readonly on: ReadonlyArray<R["expr"]>
 }
 
 export interface Union<R extends RefKinds> extends NodeCommon<R> {
@@ -1511,9 +1535,15 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 		case "SemiJoin": {
 			const left: S["node"] = yield n.left
 			const right: S["node"] = yield n.right
-			return { ...n, left, right: keptRight(right), meta: m.meta(n.meta) }
+			const on = n.on.map((e) => m.expr(e))
+			return { ...n, left, right: keptRight(right), on, meta: m.meta(n.meta) }
 		}
-		case "AntiJoin":
+		case "AntiJoin": {
+			const left: S["node"] = yield n.left
+			const right: S["node"] = yield n.right
+			const on = n.on.map((e) => m.expr(e))
+			return { ...n, left, right, on, meta: m.meta(n.meta) }
+		}
 		case "Intersect":
 		case "Difference": {
 			const left: S["node"] = yield n.left
@@ -1822,13 +1852,34 @@ const regionExprs = <E>(
 }
 
 /**
- * The expressions a node holds itself, in structural order (mapNode's), repeats kept: its scope expressions or its row
- * expressions, since no kind holds both (scopeExprs, rowExprsOf).
+ * The expressions a node holds itself, in structural order (mapNode's), repeats kept: its scope expressions, its row
+ * expressions or its condition's conjuncts, since no kind holds two of them (scopeExprs, rowExprsOf, conditionOf).
  */
 export const exprsOf = <E>(n: NodeOver<ExprRefs<E>>): ReadonlyArray<E> => {
 	const scope = scopeExprs(n)
-	return scope.length > 0 ? scope : (rowExprsOf(n)?.exprs ?? noScopeExprs)
+	if (scope.length > 0) {
+		return scope
+	}
+	const rows = rowExprsOf(n)
+	return rows !== undefined ? rows.exprs : (conditionOf(n)?.on ?? noScopeExprs)
 }
+
+/** A semi- or anti-join's two sides and its condition's conjuncts, each over those sides' columns alone (SemiJoin). */
+export interface Condition<N, E> {
+	readonly left: N
+	readonly right: N
+	readonly on: ReadonlyArray<E>
+}
+
+/**
+ * The condition a semi- or anti-join holds over its two sides, with them; none for a kind that holds no such condition.
+ * Each conjunct reads columns of the two sides alone: the one constructor refuses any other (dag.ts relNode), so a
+ * conjunct's column of neither side is no node's.
+ */
+export const conditionOf = <N, E>(n: NodeOver<EdgeExprRefs<N, E>>): Condition<N, E> | undefined =>
+	n.kind === "SemiJoin" || n.kind === "AntiJoin"
+		? { left: n.left, right: n.right, on: n.on }
+		: undefined
 
 /** A node of any form read for its data edges and its expressions both (EdgeRefs, ExprRefs). */
 interface EdgeExprRefs<N, E> extends RefKinds {

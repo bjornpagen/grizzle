@@ -41,6 +41,7 @@ import {
 	guardedTermsOf,
 	type StatementAudit
 } from "#test/support/oracle/verify/sql.ts"
+import { sublinkViolations } from "#test/support/oracle/verify/sublinks.ts"
 
 /** The array of a column's type, as an input array's placeholder is cast; bit(n) has no array TypeRef, so none. */
 const arrayOf = (type: TypeRef): TypeRef | undefined =>
@@ -89,6 +90,9 @@ const statementSql = (
 	}
 	for (const v of rowsViolations(s.ast)) {
 		out.push(problem("statementRows", where, v))
+	}
+	for (const v of sublinkViolations(s.ast)) {
+		out.push(problem("statementPlan", where, v))
 	}
 	if (s.sql.source !== s.ast) {
 		out.push(problem("statementText", where, "the text emitted from the AST it holds"))

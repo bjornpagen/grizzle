@@ -14,6 +14,7 @@ import {
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { AbsentSeparation } from "#compiler/ir/keys.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
+import { onlyPairsOf } from "#compiler/logical/join-condition.ts"
 
 /**
  * That no row of `relation` holds, at each field of an entry of `at`, the value a row of the node holds at the entry's
@@ -133,15 +134,17 @@ const projectedFields = <T>(
 
 /**
  * Every Absence `node`'s rows hold, inputs first: an anti-join's of its left side, and its own where its right side is
- * a complete read of a relation (`completeRead`) holding a field at each column it pairs; a filter's, a step's, a
- * semi-join's and a take's of their input's rows, some of them; and a projection's of its input's, each whose every
- * column it copies, under the copy's name. Every other node holds none.
+ * a complete read of a relation (`completeRead`) and its condition is column pairs alone (logical/join-condition.ts
+ * onlyPairsOf), each holding a field of it, as a theta conjunct leaves a fact at the row's columns that fails it; a
+ * filter's, a step's, a semi-join's and a take's of their input's rows, some of them; and a projection's of its
+ * input's, each whose every column it copies, under the copy's name. Every other node holds none.
  */
 export const absencesOf = (node: RelNode): ReadonlyArray<Absence> => {
 	switch (node.kind) {
 		case "AntiJoin": {
 			const right = completeRead(node.right)
-			const paired = node.on.flatMap((p) => {
+			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id) ?? []
+			const paired = pairs.flatMap((p) => {
 				const field = right?.fieldOf.get(p.right)
 				return field === undefined ? [] : [{ column: p.left, field }]
 			})

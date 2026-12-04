@@ -24,6 +24,7 @@ import {
 	type ScalarType,
 	sameScalarType
 } from "#compiler/ir/scalar.ts"
+import { pairOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import {
@@ -388,7 +389,7 @@ const valuesOf = (
 			carry(node.left, undefined)
 			if (holds === "joined") {
 				const right = of(node.right)
-				for (const p of node.on) {
+				for (const p of pairsOf(node.on, node.left.id, node.right.id)) {
 					const value = right.get(p.right)
 					if (value !== undefined) {
 						put(p.left, value, true)
@@ -670,12 +671,13 @@ const keptBy = (
 		case "SemiJoin":
 		case "AntiJoin": {
 			const out: Array<Values> = []
+			const pairs = pairsOf(node.on, node.left.id, node.right.id)
 			if (node.left === input) {
 				const right = node.kind === "SemiJoin" ? of(node.right) : none
 				out.push(
 					new Map([
 						...kept,
-						...node.on.flatMap((p) => {
+						...pairs.flatMap((p) => {
 							const value = right.get(p.right)
 							return value === undefined ? [] : [[p.left, value] as const]
 						})
@@ -686,7 +688,7 @@ const keptBy = (
 				const left = of(node.left)
 				out.push(
 					new Map(
-						node.on.flatMap((p) => {
+						pairs.flatMap((p) => {
 							const value = kept.get(p.left) ?? left.get(p.left)
 							return value === undefined ? [] : [[p.right, value] as const]
 						})
@@ -915,7 +917,8 @@ const propagate =
 			})
 			/**
 			 * A filter's conjunct that fixes its input's column at a value keeps the column and reads the value as it is held,
-			 * so the equality that holds the column states the value on it, never the value compared with itself.
+			 * so the equality that holds the column states the value on it, never the value compared with itself; a semi- or
+			 * anti-join's equality of a column of each side is kept whole (keptPair).
 			 */
 			const readFilter = (e: ScalarExpr): ScalarExpr =>
 				node.kind === "Filter" && e === node.pred
@@ -939,7 +942,9 @@ const propagate =
 							}),
 							e
 						)
-					: copy.of(e)
+					: keptPair(node, e)
+						? e
+						: copy.of(e)
 			const next = drive(
 				mapNode<EditRefs, EditRefs>(node, { ...keptRefs, expr: readFilter }),
 				(input) => input
@@ -952,6 +957,17 @@ const propagate =
 			}
 		}
 	}
+
+/**
+ * Whether `e` is a conjunct of `node`'s condition that equates a column of its left side with one of its right
+ * (logical/join-condition.ts pairOf), which the substitution keeps whole: a value either column holds reaches the other
+ * side through it already (keptBy), and the pair is what a seek of one side by the other reads, where the value in its
+ * place would leave a comparison of one side to the value and no pair.
+ */
+const keptPair = (node: EditNode, e: ScalarExpr): boolean =>
+	(node.kind === "SemiJoin" || node.kind === "AntiJoin") &&
+	node.on.includes(e) &&
+	pairOf(e, node.left.id, node.right.id) !== undefined
 
 /** The constant-column pass (propagate), one traversal of a query's DAG, which has no producer. */
 export const propagatePass = traversalPass({ name: "propagate", step: propagate(noProducers) })

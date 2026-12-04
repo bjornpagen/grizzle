@@ -24,6 +24,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { pairConjunct } from "#compiler/logical/join-condition.ts"
 import { castOf } from "#compiler/scalar/compute/registry.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
@@ -327,16 +328,24 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			semiJoinRight(builtSides, project, inputIds),
 			"the input set reads nothing, so none of the projection"
 		),
-		on: [{ left: "account", right: "id" }],
+		on: [pairConjunct((spec) => x.spec(spec), project, "account", inputIds, "id")],
 		heading: accountAmount,
 		loc: undefined,
 		meta: conservativeMeta
 	})
+	/** An anti-join on a pair and a theta conjunct: no added task of the account holds a larger amount. */
 	const anti = b.node({
 		kind: "AntiJoin",
 		left: project,
 		right: delta,
-		on: [{ left: "account", right: "account" }],
+		on: [
+			pairConjunct((spec) => x.spec(spec), project, "account", delta, "account"),
+			x.op(
+				"int8lt",
+				[x.col(project, "amount", scalarTypes.int8), x.col(delta, "amount", scalarTypes.int8)],
+				scalarTypes.bool
+			)
+		],
 		heading: accountAmount,
 		loc: undefined,
 		meta: conservativeMeta

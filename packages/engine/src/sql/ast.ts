@@ -1104,13 +1104,41 @@ export interface ContextColumn {
  */
 export type RowsProof = "oneRow" | "grouped" | "keyed" | "certified" | "input" | "facts"
 
-/** What every core holds besides its projection. An empty FROM or GROUP BY is none, an undefined WHERE or HAVING none. */
+/**
+ * What every core holds besides its projection. An empty FROM, GROUP BY or `among` is none, an undefined WHERE or
+ * HAVING none. Each membership of `among` (Among) is a conjunct of its WHERE. `among` is a set, each membership once by
+ * its identity (sql/build.ts distinctAmong), as every builder of one makes it (sql/build.ts withAmong, sql/pull-up.ts
+ * flattened), so no level restates a membership it holds.
+ */
 interface CoreFrame {
 	readonly kind: "core"
 	readonly from: ReadonlyArray<FromItem>
 	readonly where: Expr | undefined
+	readonly among: ReadonlyArray<Among>
 	readonly groupBy: ReadonlyArray<Expr>
 	readonly having: Expr | undefined
+}
+
+/**
+ * One column of a level's membership (Among): its value, an expression over the level's items, and the schema of the
+ * equality its type resolves where it names one (ir/compare.ts operatorSchemaOf), as an `= ANY` names its operator.
+ */
+export interface AmongColumn {
+	readonly expr: Expr
+	readonly schema: string | undefined
+}
+
+/**
+ * A membership a level restricts its rows by (CoreFrame `among`): it keeps a row whose columns, taken together, are one
+ * row of `rows`, a query of as many columns, in order, each compared with its own by its type's equality. The lowering
+ * states one where a read of an existence test's right side is restricted to its left side's keys
+ * (lower/conservative/context.ts restrictedBy). There `rows` is the DISTINCT projection of the left side's CTE on the
+ * keys the columns pair with. It is a field of its level beside the WHERE, so no OR, NOT or CASE holds one: it
+ * restricts the level's rows and nothing else. Its SQL is sql/build.ts amongCondition's.
+ */
+export interface Among {
+	readonly columns: NonEmptyReadonlyArray<AmongColumn>
+	readonly rows: Select
 }
 
 /**

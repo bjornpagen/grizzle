@@ -38,6 +38,7 @@ import {
 	type ColumnMap,
 	distinctSelect,
 	emptyEnv,
+	equalTo,
 	evaluatedAsItStands,
 	headingTargets,
 	LowerContext,
@@ -622,7 +623,7 @@ const driverValues = (
 				region,
 				driver.values.restriction.map((r) => ({
 					column: r.column,
-					value: lowerExpr(cx, r.value, emptyEnv)
+					value: equalTo(lowerExpr(cx, r.value, emptyEnv))
 				}))
 			]
 		])
@@ -684,7 +685,7 @@ const requestProgram = <F extends PageFill, S, P>(
 						cx,
 						emptyEnv,
 						driver.rows,
-						driver.key.map((column) => ({ column, value: columnIn(keys, column) })),
+						driver.key.map((column) => ({ column, value: equalTo(columnIn(keys, column)) })),
 						{ kind: "node", node: driver.rows.id }
 					)
 			})

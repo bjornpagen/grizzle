@@ -1,6 +1,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import {
+	type Among,
 	type Expr,
 	type FromItem,
 	type FromSource,
@@ -15,7 +16,7 @@ import {
 	type Target,
 	targetColumnName
 } from "#compiler/sql/ast.ts"
-import { conjunction } from "#compiler/sql/build.ts"
+import { conjunction, distinctAmong, distinctConjuncts } from "#compiler/sql/build.ts"
 import {
 	type AstHooks,
 	holdsPlaceholder,
@@ -140,17 +141,26 @@ const factsBy = (walk: (hooks: AstHooks) => unknown): Facts => {
  * no VOLATILE call at any level, sub-links' included, as contain_volatile_functions reads a target list.
  */
 const simpleTarget = (e: Expr): boolean => {
+	if (holdsVolatile(e)) {
+		return false
+	}
 	let simple = true
 	visitLevelExpr(e, (x) => {
 		simple &&= overRowsOf(x) === undefined && !returnsSet(x)
 	})
+	return simple
+}
+
+/** Whether an expression holds a VOLATILE call at any level, sub-links' included (contain_volatile_functions). */
+const holdsVolatile = (e: Expr): boolean => {
+	let holds = false
 	visitExpr(e, {
 		...inertVisitor,
 		expr: (x) => {
-			simple &&= !isVolatileCall(x)
+			holds ||= isVolatileCall(x)
 		}
 	})
-	return simple
+	return holds
 }
 
 /**
@@ -384,10 +394,10 @@ interface Reader {
 
 /**
  * `reader`'s core with every flattenable sub-query of its FROM list flattened into it: the sub-query's FROM items in
- * its place, its WHERE conjoined before the core's, and every reference to its columns, at any depth and in its
- * query's clauses, its target; with the substitution it made. None where no sub-query of its FROM list is
- * flattenable. Its sub-queries are flattened first (a transform rewrites children first), so a flattened target
- * already reads through every level below it.
+ * its place, its WHERE conjoined before the core's and its memberships (sql/ast.ts Among) before the core's, each a
+ * set (`asSet`), and every reference to its columns, at any depth and in its query's clauses, its target; with the
+ * substitution it made. None where no sub-query of its FROM list is flattenable. Its sub-queries are flattened first
+ * (a transform rewrites children first), so a flattened target already reads through every level below it.
  */
 const flattened = (
 	{ core, clauses }: Reader,
@@ -398,6 +408,7 @@ const flattened = (
 	const by = new Map<string, ReadonlyMap<string, Expr>>()
 	const from: Array<FromItem> = []
 	const wheres: Array<Expr> = []
+	const amongs: Array<Among> = []
 	for (const item of core.from) {
 		const flat =
 			item.kind === "derived" ? flattenable(item, pinned, references, declared) : undefined
@@ -416,6 +427,9 @@ const flattened = (
 		for (const conjunct of flat.core.where === undefined ? [] : conjuncts(flat.core.where)) {
 			wheres.push(conjunct)
 		}
+		for (const among of flat.core.among) {
+			amongs.push(among)
+		}
 	}
 	if (by.size === 0) {
 		return undefined
@@ -424,11 +438,45 @@ const flattened = (
 	const substitution = new Transform(substitutionHooks(by))
 	return {
 		reader: {
-			core: namesKept(substitution.coreChildren({ ...core, from, where }), core),
+			core: namesKept(
+				asSet(
+					substitution.coreChildren({ ...core, from, where, among: [...amongs, ...core.among] })
+				),
+				core
+			),
 			clauses: clauses.map((clause) => substitution.expr(clause))
 		},
 		by
 	}
+}
+
+/** Each conjunct's opacity (`opaque`), read once per conjunct, which no flatten alters. */
+const opacities = new WeakMap<Expr, boolean>()
+
+/**
+ * Whether a conjunct holds a sub-query or a VOLATILE call, each evaluation of which may differ and each printing of
+ * which print once counts the CTEs it reads by (sql/print-once.ts): a level keeps each statement of one, as the
+ * binding does (sql/bind.ts opaque).
+ */
+const opaque = (e: Expr): boolean =>
+	opacities.getOrInsertComputed(e, (x) => holdsSubquery(x) || holdsVolatile(x))
+
+/**
+ * `core` with its WHERE's conjuncts and its memberships each a set (sql/build.ts distinctConjuncts, distinctAmong;
+ * sql/ast.ts CoreFrame), as a flatten makes them: it conjoins a sub-query's WHERE and memberships with its reader's,
+ * each read through the substitution, and where both state one condition or one membership the level they make states
+ * it once, a restatement no path leaves in the text. A membership it merges reads a CTE the one it keeps reads, as does
+ * the read of the side whose keys it holds (lower/conservative/semi-join/exists.ts atLeftKeys), so print once's CTE
+ * stays read twice (assertPrintedOnce holds the printed statement to it). `core` itself where each is once already, so
+ * a level that restates nothing keeps its text.
+ */
+const asSet = (core: SelectCore): SelectCore => {
+	const all = core.where === undefined ? [] : conjuncts(core.where)
+	const where = distinctConjuncts(all, opaque)
+	const among = distinctAmong(core.among)
+	return where.length === all.length && among.length === core.among.length
+		? core
+		: { ...core, where: conjunction(where), among }
 }
 
 /**

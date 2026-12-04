@@ -188,23 +188,20 @@ export const aParameterThatDeterminesNoUnitDrivesNoUnitsRead = stageProperty("gr
 /**
  * A child's seats of one grade, at the parameters, whose existence test reads the grade's seats through a union of two
  * rules: the parameters restrict the test's right side, and the child's user binds its left side at a better rank, so
- * the right side is read per left row, each arm at the child's seat (cte-policy rightPerLeftRow), the child's rows alone
- * however many children's seats the grade holds, never the union derived at the grade and tested as a set.
+ * the right side is read at the left side's values, each arm at the child's seats (cte-policy rightAtLeft), the child's
+ * rows alone however many children's seats the grade holds, never the union derived at the grade and tested as a set.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aRightSideItsParametersRestrictIsReadPerLeftRowWhereTheLeftSideLeads = stageProperty(
-	"gradeUnion",
-	boundOracle,
-	[
+export const aRightSideItsParametersRestrictIsReadAtTheLeftSidesValuesWhereTheLeftSideLeads =
+	stageProperty("gradeUnion", boundOracle, [
 		{
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-			original: "\t\t(!restrictedWithin(node.right, node) || leftLeads(node)) &&\n",
-			replacement: "\t\t!restrictedWithin(node.right, node) &&\n",
+			original: "\t\t(restrictedWithin(node.right, node) && !leftLeads(node)) ||\n",
+			replacement: "\t\trestrictedWithin(node.right, node) ||\n",
 			why: "A right side its parameters restrict is read as a set whatever its left side's values bind: the union of the grade's seats is derived at the grade for every child's seats of it and the child's seats tested against it, 900 rows of the stage's 8 beside ten children, past three times its rows."
 		}
-	]
-)
+	])
 
 /**
  * The open ones of a range of seats, at the parameters: the flag a parameter holds is a code, a boolean every child's

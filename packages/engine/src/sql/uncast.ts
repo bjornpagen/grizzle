@@ -34,6 +34,7 @@
  * Applied to a statement after its logical rewrites, before its binding (sql/bind.ts), so the binding binds, and the
  * printer prints, the bare column.
  */
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { BinaryOperator, Expr, FromSource, OperandBody } from "#compiler/sql/ast.ts"
 import { nameKey, selectColumns } from "#compiler/sql/ast.ts"
@@ -222,6 +223,17 @@ const uncastHooks = (
 	}
 	return {
 		...identityHooks,
+		/** A membership's columns (sql/ast.ts Among), each compared bare as an `= ANY`'s is. */
+		core: (c) => {
+			const among = c.among.map((a) => {
+				const columns = mapNonEmpty(a.columns, (column) => {
+					const expr = side(column.expr, undefined)
+					return expr === column.expr ? column : { ...column, expr }
+				})
+				return columns.every((column, i) => column === a.columns[i]) ? a : { ...a, columns }
+			})
+			return among.every((a, i) => a === c.among[i]) ? c : { ...c, among }
+		},
 		expr: (e) => {
 			if (e.kind === "inList") {
 				const expr = side(e.expr, e.not ? undefined : e.list)

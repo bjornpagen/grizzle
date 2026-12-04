@@ -33,6 +33,7 @@ import {
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
+import { existenceOf, noPair, type Witness } from "#compiler/lower/conservative/semi-join/exists.ts"
 import { fencedScan } from "#compiler/lower/shapes/share/fence.ts"
 import type { ShapeFacts, Unique } from "#compiler/lower/shapes/share/physical.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
@@ -55,9 +56,7 @@ import {
 	conjunction,
 	derived,
 	distinctCore,
-	exists,
 	lit,
-	notExists,
 	provedCore,
 	provedSelect,
 	select,
@@ -649,7 +648,8 @@ const queryVectorSql = (
 /**
  * The rule's filters and negations above its projection, bottom-up, as conditions of the search's own WHERE over the
  * projected terms `outputs`: a Filter's predicate, and a SemiJoin's EXISTS or an AntiJoin's NOT EXISTS over its right
- * side correlated on its join columns (conservative/filter, conservative/semi-join/exists.ts).
+ * side under its condition, as their lowering spells them (conservative/filter, conservative/semi-join/exists.ts
+ * existenceOf).
  */
 const eligibility = (
 	cx: LowerContext,
@@ -672,21 +672,17 @@ const eligibility = (
 		if (u.kind === "Filter") {
 			conditions.push(lowerExpr(cx, u.pred, scope))
 		} else {
-			/** The right side is lowered inside its EXISTS. */
-			const right = cx.inSublink().source(u.right, scope)
-			const on = u.on.map((p) =>
-				cx.equal(
-					columnType(u.heading, p.left),
-					columnIn(right.map, p.right),
-					columnIn(outputs, p.left)
+			/** The right side is lowered inside its EXISTS, under its condition over the projected terms. */
+			const witness: Witness = (condition) => {
+				const inside = cx.inSublink()
+				const right = inside.source(u.right, scope)
+				return simpleSelect(
+					[target(lit.int(1, types.integer))],
+					[right.item],
+					conjunction(condition(inside, right.map, noPair))
 				)
-			)
-			const witness = simpleSelect(
-				[target(lit.int(1, types.integer))],
-				[right.item],
-				conjunction(on)
-			)
-			conditions.push(u.kind === "AntiJoin" ? notExists(witness) : exists(witness))
+			}
+			conditions.push(existenceOf(cx, env, u, outputs, witness))
 		}
 		below = u
 	}

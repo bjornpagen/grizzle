@@ -274,6 +274,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 		q.offset === undefined &&
 		body.kind === "core" &&
 		body.where === undefined &&
+		body.among.length === 0 &&
 		body.groupBy.length === 0 &&
 		body.having === undefined &&
 		(body.distinct === false || body.distinct === true) &&
@@ -295,6 +296,7 @@ const subqueryForm = (q: OperandSelect): "read" | "pulled" | "derivation" => {
 		body.from.length === 0 &&
 		q.with === undefined &&
 		body.where === undefined &&
+		body.among.length === 0 &&
 		body.targets.every((t) => plainTarget(t.expr))
 	) {
 		return "read"

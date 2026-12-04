@@ -25,10 +25,10 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { boolean, finite, type Gen } from "@bjornpagen/testing/gen"
+import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
-import type { FromSource, Select, SelectCore } from "#compiler/sql/ast.ts"
+import type { Expr, FromSource, Select, SelectCore } from "#compiler/sql/ast.ts"
 import {
 	col,
 	core,
@@ -54,7 +54,11 @@ import {
 	readerFeaturesOf,
 	readerGen,
 	readerStatementOf,
-	refusesUnqualified
+	refusesUnqualified,
+	statedOf,
+	type TwiceShape,
+	twiceShapes,
+	twiceStatementOf
 } from "#test/unit/sql/pull-up.fixtures.ts"
 
 /** Exactly the sub-queries PostgreSQL pulls up are printed flattened, and a statement holding one is refused. */
@@ -123,8 +127,8 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
-				original: "\t\t\tsimple &&= !isVolatileCall(x)\n",
-				replacement: "\t\t\tsimple &&= true\n",
+				original: "\tif (holdsVolatile(e)) {\n\t\treturn false\n\t}\n",
+				replacement: "",
 				why: "A sub-query of a VOLATILE target flattened: the call evaluated once per reference to its column, never once per row of the sub-query."
 			},
 			{
@@ -184,8 +188,9 @@ export const everySimpleSubQueryOfAFromListIsPrintedFlattenedIntoItsReaderExactl
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
 				original:
-					"\t\t\tcore: namesKept(substitution.coreChildren({ ...core, from, where }), core),\n",
-				replacement: "\t\t\tcore: substitution.coreChildren({ ...core, from, where }),\n",
+					"\t\t\tcore: namesKept(\n\t\t\t\tasSet(\n\t\t\t\t\tsubstitution.coreChildren({ ...core, from, where, among: [...amongs, ...core.among] })\n\t\t\t\t),\n\t\t\t\tcore\n\t\t\t),\n",
+				replacement:
+					"\t\t\tcore: asSet(\n\t\t\t\tsubstitution.coreChildren({ ...core, from, where, among: [...amongs, ...core.among] })\n\t\t\t),\n",
 				why: "A kept sub-query's bare target rewritten by the flatten of the one it reads renamed: its column, named by the bare column, takes the substituted column's name, and its reader's reference names a column the query no longer delivers (42703, rule-aggregate's lateral key read at train C's tip)."
 			},
 			{
@@ -322,3 +327,98 @@ export const noFlattenPrintsOneNameTwiceInOneFromListTwoCopiesOfACtesQueryAmongT
 			}
 		]
 	})
+
+/** The conjuncts of a level's WHERE, an AND's each; none where it has none. */
+const conjunctsOf = (where: Expr | undefined): ReadonlyArray<Expr> =>
+	where === undefined ? [] : where.kind === "and" ? where.args : [where]
+
+/**
+ * A level's memberships and its WHERE's conjuncts are sets (sql/ast.ts CoreFrame; sql/build.ts withAmong,
+ * distinctConjuncts): one membership two builders state, its rows read under an alias of each's own, or a membership or
+ * an equality a flatten brings into a reader that states it, it states once; a conjunct holding a sub-link or a
+ * VOLATILE call it states each time.
+ */
+export const aLevelStatesOnceAMembershipOrAnEqualityTwoPathsStateButASubLinkOrAVolatileCallEachTime =
+	property.exhaust(
+		finite((source) => source.draw(element(twiceShapes))),
+		{
+			needs: {},
+			situations: twiceShapes,
+			check: (_, k: Case<TwiceShape>) => (shape: TwiceShape) =>
+				Effect.sync(() => {
+					k.note(shape)
+					const statement = twiceStatementOf(shape)
+					const pulled = pulledUpStatement(statement)
+					const at = printStatement(pulled)
+					const level =
+						pulled.kind === "select" && pulled.body.kind === "core" ? pulled.body : undefined
+					assert.ok(level !== undefined, `${shape}: the statement pulls up into one level, ${at}`)
+					assert.deepEqual(
+						Arr.map(level.from, (item) => (item.kind === "joins" ? item.first.kind : item.kind)),
+						["table"],
+						`${shape}: the sub-query flattened into its reader, ${at}`
+					)
+					assert.deepEqual(
+						{ memberships: level.among.length, conjuncts: conjunctsOf(level.where).length },
+						statedOf(shape),
+						`${shape}: each membership and each condition stated once, a sub-link or a VOLATILE call each time, ${at}`
+					)
+					assertPulledUp(printedOnce(statement))
+				}),
+			oracle: {
+				kind: "specification",
+				name: "a level's memberships and conjuncts are sets, by the membership's identity (its columns and its rows, each alias they declare at its place) and the conjunct's text, but for a conjunct holding a sub-link or a VOLATILE call, kept each time"
+			},
+			box: "one membership two builders state of a level under two aliases of its rows, and a membership, an equality, a correlated EXISTS and a comparison with a VOLATILE call a flatten brings into a reader that states it of the same column",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original:
+						"\tamong.length === 0 ? c : { ...c, among: distinctAmong([...c.among, ...among]) }\n",
+					replacement: "\tamong.length === 0 ? c : { ...c, among: [...c.among, ...among] }\n",
+					why: "A level's memberships a list: the second builder's statement of one membership stands beside the first, which a membership of several columns binds as a second identical DISTINCT driving item CROSS JOINed with the first, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: "\t\tif (seen.has(identity)) {\n\t\t\treturn false\n\t\t}\n",
+					replacement: "",
+					why: "No membership merges into one a level holds: both builders' statements and the flattened sub-query's beside its reader's stand, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: "\t\t\treturn alias === undefined ? v : { ...v, alias: places.get(alias) }\n",
+					replacement: "\t\t\treturn v\n",
+					why: "A membership's identity reads its rows' aliases as they are written: each statement of one, its rows read under an alias of its own, is a membership apart, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/pull-up.ts",
+					original:
+						"\t\t\t\tasSet(\n\t\t\t\t\tsubstitution.coreChildren({ ...core, from, where, among: [...amongs, ...core.among] })\n\t\t\t\t),\n",
+					replacement:
+						"\t\t\t\tsubstitution.coreChildren({ ...core, from, where, among: [...amongs, ...core.among] }),\n",
+					why: "A flatten conjoins a sub-query's WHERE and memberships with its reader's as lists: the membership and the equality both state, read through the substitution, stand twice in the level it makes, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/build.ts",
+					original: "\t\tif (seen.has(text)) {\n\t\t\treturn false\n\t\t}\n",
+					replacement: "",
+					why: "No conjunct merges into one a level holds: the equality the sub-query and its reader both state stands twice in the flattened level, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/pull-up.ts",
+					original:
+						"\topacities.getOrInsertComputed(e, (x) => holdsSubquery(x) || holdsVolatile(x))\n",
+					replacement: "\topacities.getOrInsertComputed(e, (x) => holdsVolatile(x))\n",
+					why: "A conjunct holding a sub-link merges into one of its text: the correlated EXISTS the sub-query and its reader both state is printed once, which print once counts the CTEs it reads by, and the property fails."
+				},
+				{
+					file: "packages/engine/src/sql/pull-up.ts",
+					original:
+						"\topacities.getOrInsertComputed(e, (x) => holdsSubquery(x) || holdsVolatile(x))\n",
+					replacement: "\topacities.getOrInsertComputed(e, (x) => holdsSubquery(x))\n",
+					why: "A conjunct holding a VOLATILE call merges into one of its text: the comparison with random() the sub-query and its reader both state, two draws of it, is one draw, which keeps rows the two would not, and the property fails."
+				}
+			]
+		}
+	)

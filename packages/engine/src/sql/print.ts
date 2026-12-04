@@ -104,7 +104,13 @@ import {
 	type With,
 	liveSecretColumn
 } from "#compiler/sql/ast.ts"
-import { conjunction, cUtf8Collation, mapTargets, types } from "#compiler/sql/build.ts"
+import {
+	amongCondition,
+	conjunction,
+	cUtf8Collation,
+	mapTargets,
+	types
+} from "#compiler/sql/build.ts"
 import {
 	type CatalogCall,
 	type CatalogCast,
@@ -1186,6 +1192,17 @@ const stepCondition = (source: FromSource, on: Expr): Expr =>
 const levelWhere = (from: ReadonlyArray<FromItem>, where: Expr | undefined): Expr | undefined =>
 	conjunction([...levelConditions(from), ...(where === undefined ? [] : [where])])
 
+/**
+ * The WHERE of a core: its level's (`levelWhere`), then the condition of each membership it holds (sql/build.ts
+ * amongCondition), in order.
+ */
+const coreWhere = (core: SelectCore): Expr | undefined =>
+	conjunction([
+		...levelConditions(core.from),
+		...(core.where === undefined ? [] : [core.where]),
+		...core.among.map(amongCondition)
+	])
+
 /** A probed key bound to its driving row's value: `"<inner>"."<column>" = <value>`, or its computed key's expression
  * under `inner` (`probedKeyAt`), at its operator. */
 const boundColumn = (inner: string, c: ProbeColumn): Expr => ({
@@ -1287,6 +1304,7 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 		source?.kind !== "derived" ||
 		more.length > 0 ||
 		core.where !== undefined ||
+		core.among.length > 0 ||
 		core.groupBy.length > 0 ||
 		core.having !== undefined ||
 		typeof core.distinct === "object"
@@ -1338,6 +1356,7 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 		kind: "core",
 		from: body.from,
 		where: body.where,
+		among: body.among,
 		groupBy: body.groupBy,
 		having: body.having
 	} as const
@@ -1401,7 +1420,7 @@ const coreClauses = (
 	if (core.from.length > 0) {
 		out.line(`FROM ${printFrom(core.from)}`)
 	}
-	const where = levelWhere(core.from, core.where)
+	const where = coreWhere(core)
 	if (where !== undefined) {
 		out.line(`WHERE ${printExpr(where)}`)
 	}

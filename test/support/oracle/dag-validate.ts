@@ -154,7 +154,7 @@ export type DagRule =
 	| "an approximate search is sealed and scored by a double precision column"
 	| "a take's bound is positive"
 	| "set operation inputs have equal headings"
-	| "join columns exist on both sides at one base type"
+	| "a semi- or anti-join's condition is boolean, over its two sides alone"
 	| "a producer has its arity"
 	| "a closed row has the heading's width"
 	| "closed facts are distinct under native equality"
@@ -1391,7 +1391,7 @@ class Checker {
 			}
 			case "SemiJoin":
 			case "AntiJoin":
-				this.checkCorrelated(node, path)
+				this.checkCondition(node, path)
 				return
 			case "Union":
 				this.checkUnion(node, path, heading)
@@ -1687,29 +1687,34 @@ class Checker {
 		}
 	}
 
-	/** A semi- or anti-join's correlated column pairs: one column of each input, of one base type. */
-	checkCorrelated(
+	/**
+	 * A semi- or anti-join's condition (ir/rel.ts SemiJoin): its conjuncts, each boolean and reading columns of its left
+	 * and its right input alone, over two inputs that are two nodes wherever it holds a conjunct, so each column a
+	 * conjunct reads names one side. Each column it reads names a column of its side at its type as every column
+	 * reference does, and an equality of two of them is an overload the registry holds as every operation is.
+	 */
+	checkCondition(
 		node: TableOf<"SemiJoin" | "AntiJoin">,
 		path: ReadonlyArray<string | number>
 	): void {
-		const left = this.headingOf(node.left)
-		const right = this.headingOf(node.right)
-		this.requireHeading(node, left, "its left input")
-		for (const [i, p] of node.on.entries()) {
-			const l = columnIn(left, p.left)
-			const r = columnIn(right, p.right)
-			if (l === undefined || r === undefined) {
-				this.report(
-					"join columns exist on both sides at one base type",
-					[...path, "on", i],
-					`columns ${p.left} and ${p.right} of the two inputs`
-				)
-			} else if (!sameScalarType(baseOf(l.type), baseOf(r.type))) {
-				this.report(
-					"join columns exist on both sides at one base type",
-					[...path, "on", i],
-					"correlated columns of one base type"
-				)
+		this.requireHeading(node, this.headingOf(node.left), "its left input")
+		const rule = "a semi- or anti-join's condition is boolean, over its two sides alone"
+		if (node.on.length > 0 && node.left === node.right) {
+			this.report(rule, [...path, "right"], `a right input other than its left, ${node.left}`)
+		}
+		for (const [i, e] of node.on.entries()) {
+			const t = this.exprType(e)
+			if (t !== undefined && !isBool(t)) {
+				this.report(rule, [...path, "on", i], "a boolean conjunct")
+			}
+			for (const x of closureOf(this.table, [e])) {
+				if (x.kind === "column" && x.column.node !== node.left && x.column.node !== node.right) {
+					this.report(
+						rule,
+						[...path, "on", i],
+						`a conjunct reading ${node.left} and ${node.right} alone, not ${x.column.node}.${x.column.name}`
+					)
+				}
 			}
 		}
 	}
@@ -2483,7 +2488,6 @@ const frameShape: S.Shape<WindowFrame> = S.refine(
 	"a ROWS frame whose start does not lie after its end"
 )
 
-const columnPairsShape = S.array(S.struct({ left: S.nonEmptyString, right: S.nonEmptyString }))
 const correlationShape = S.array(S.struct({ column: S.nonEmptyString, expr: exprIdShape }))
 
 const terminationShape: S.Shape<TerminationCert> = S.struct({
@@ -2634,12 +2638,12 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 		{}
 	),
 	SemiJoin: S.structStated(
-		{ ...common, left: nodeIdShape, right: nodeIdShape, on: columnPairsShape },
+		{ ...common, left: nodeIdShape, right: nodeIdShape, on: S.array(exprIdShape) },
 		commonStated,
 		{}
 	),
 	AntiJoin: S.structStated(
-		{ ...common, left: nodeIdShape, right: nodeIdShape, on: columnPairsShape },
+		{ ...common, left: nodeIdShape, right: nodeIdShape, on: S.array(exprIdShape) },
 		commonStated,
 		{}
 	),

@@ -8,6 +8,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type {
 	ProbedKey,
 	AlterDomain,
+	Among,
 	AlterDomainAction,
 	AlterTable,
 	AlterTableAction,
@@ -650,6 +651,7 @@ export class Transform {
 		const projection = this.#projection(c)
 		const from = this.fromItems(c.from)
 		const where = c.where === undefined ? undefined : this.expr(c.where)
+		const among = mapList(c.among, (a) => this.among(a))
 		const groupBy = this.exprs(c.groupBy)
 		const having = c.having === undefined ? undefined : this.expr(c.having)
 		if (
@@ -657,12 +659,26 @@ export class Transform {
 			projection.targets === c.targets &&
 			from === c.from &&
 			where === c.where &&
+			among === c.among &&
 			groupBy === c.groupBy &&
 			having === c.having
 		) {
 			return c
 		}
-		return { kind: "core", ...projection, from, where, groupBy, having }
+		return { kind: "core", ...projection, from, where, among, groupBy, having }
+	}
+
+	/**
+	 * A level's membership (sql/ast.ts Among) rebuilt: each column's value at the level, its rows as a set query, as an
+	 * `= ANY (ARRAY(...))`'s are (`expr`).
+	 */
+	among(a: Among): Among {
+		const columns = mapNonEmptyKept(a.columns, (c) => {
+			const expr = this.expr(c.expr)
+			return expr === c.expr ? c : { ...c, expr }
+		})
+		const rows = this.setQuery(a.rows)
+		return columns === a.columns && rows === a.rows ? a : { columns, rows }
 	}
 
 	/** A core's projection as its children rebuilt it, distinct by distinct. */
@@ -2104,6 +2120,25 @@ class Visit {
 				"where",
 				maybe(c.where, (e) => {
 					this.expr(e)
+				})
+			],
+			[
+				"among",
+				each(c.among, (a) => {
+					inKeyOrder(a, [
+						[
+							"columns",
+							each(a.columns, (column) => {
+								this.expr(column.expr)
+							})
+						],
+						[
+							"rows",
+							() => {
+								this.#subquery(a.rows)
+							}
+						]
+					])
 				})
 			],
 			["groupBy", this.exprs(c.groupBy)],
