@@ -39,6 +39,9 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
+	acrossGen,
+	acrossOf,
+	type AcrossOrder,
 	admitted,
 	compiledOf,
 	countedGen,
@@ -278,6 +281,90 @@ export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithA
 				original: "\t\tconst owner = family ?? grouped()\n",
 				replacement: "\t\tconst owner = family\n",
 				why: "A read outside every unit that the gate does not judge takes no rows lock: the visit's absence is refused `absence` at the admission, the first statement to read it, and Shelf's insert's negated read likewise, its counts left to the gate alone."
+			}
+		]
+	})
+
+type AcrossFeature = "the put stated first" | "the insert stated first"
+
+/**
+ * One change of two entries' writes, Note's put through its entry at visit 0 and Tag's insert through its entry at visit
+ * 1, is refused by the gate at Tag's insert, whichever it states first (analysis/isolation/borrows.ts gateFaults). The
+ * gate chains every write after a statement that first reads a fact to a carrier filled where every fact its statement
+ * read was found (`unowned`): Note's admission, the change's first statement to read the visit, fills Note's carrier
+ * alone, and Tag's insert, a single write prechecked alone (write/schedule/plan.ts putOps), reads its input's carrier,
+ * filled at the change's first statement, before any fact was read (`early`). Under the gate as it stands a carrier is
+ * joined with a fact only through a positive read of it (program/isolation/extract.ts joinedOf), so the lowering that
+ * admits Tag's facts beside Note's, joined with Note's membership, reads that membership over Note's facts, which an
+ * array of no note leaves empty: Tag's facts, its precheck passed, would be dropped, and the call would succeed writing
+ * none of them, which no order of the change and another call's does; a refusal, not a silent drop (main's ruling, lane
+ * G-PUT). The lowering that serves it is its own item: each admission's carrier filled where, beside its own
+ * membership, every action's input is a member, `NOT EXISTS (SELECT FROM <input> y WHERE NOT member(y))`, whose read
+ * of the membership is under two negations, so positive, and joined. The refusal is conservative and never a race: no
+ * role but the admin writes Visit, which only gains rows, and Tag's insert is checked by its entry's policy at the
+ * visit it reads.
+ *
+ * The box: put-admission.fixtures.ts's, one change of Note's put and Tag's insert, each from an array, Note's entry at
+ * visit 0 and Tag's at visit 1, a fact group of its own (borrows.ts factGroup): 2 cases, one for each order.
+ *
+ * Oracle: the specification: in either order, Note's put is admitted once and each of its writes reads its admission's
+ * carrier; Tag's insert, after that admission, reads a carrier no admission filled; and the change's one borrow fault is
+ * the gate's `unowned` at Tag's insert.
+ *
+ * Features: the put stated first; the insert stated first.
+ */
+export const aChangeOfAnEntrysPutAndAnotherEntrysInsertIsRefusedByTheGateAtTheInsertAfterThePutsAdmissionInEitherOrder =
+	property.exhaust(finite(acrossGen), {
+		box: "put-admission's box: one change of Note's put through its entry at visit 0 and Tag's insert through its entry at visit 1, each from an array, stated in either order",
+		needs: {},
+		situations: ["the put stated first", "the insert stated first"] satisfies ReadonlyArray<
+			Reached<AcrossFeature>
+		>,
+		check: (_, run: Case<AcrossFeature>) => (order: AcrossOrder) =>
+			Effect.sync(() => {
+				run.note(order === "the put first" ? "the put stated first" : "the insert stated first")
+				const { steps, faults } = acrossOf(order)
+				const admissions = Arr.flatMap(steps, (s, at) => (s.kind === "admit" ? [{ s, at }] : []))
+				const writes = Arr.flatMap(steps, (s, at) => (s.kind === "write" ? [{ s, at }] : []))
+				const at = `${order} (${Arr.join(
+					Arr.map(steps, (s) => (s.kind === "write" ? `${s.op} ${s.relation.name}` : s.kind)),
+					", "
+				)})`
+				assert.equal(admissions.length, 1, `${at}: the change's admissions, Note's alone`)
+				const admission = defined(admissions[0], "the change's admission")
+				const carried = (w: (typeof writes)[number]): string | undefined =>
+					w.s.input.kind === "carrier" ? w.s.input.carrier.name : undefined
+				const notes = Arr.filter(writes, (w) => w.s.relation.name === "Note")
+				const tags = Arr.filter(writes, (w) => w.s.relation.name === "Tag")
+				assert.ok(notes.length >= 2, `${at}: Note's writes, several`)
+				assert.ok(
+					Arr.every(notes, (w) => w.at > admission.at && carried(w) === admission.s.carrier.name),
+					`${at}: each of Note's writes, after its admission and reading the carrier it filled`
+				)
+				assert.equal(tags.length, 1, `${at}: Tag's writes, its insert alone`)
+				const tag = defined(tags[0], "Tag's insert")
+				assert.ok(
+					tag.at > admission.at && carried(tag) !== admission.s.carrier.name,
+					`${at}: Tag's insert, after Note's admission and reading a carrier no admission filled`
+				)
+				assert.deepEqual(
+					faults,
+					[`Tag|gate|unowned@${tag.at}`],
+					`${at}: the change's borrow faults, the gate's at Tag's insert`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "in either order Note's put admitted once, each of its writes reading the admission's carrier; Tag's insert after it reading a carrier no admission filled; the one borrow fault the gate's `unowned` at Tag's insert"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\t\t\tgated.set(fill.carrier, gateOf(statement, fill.fed).length === 0)\n",
+				replacement:
+					'\t\t\tgated.set(fill.carrier, !gateOf(statement, fill.fed).includes("unjoined"))\n',
+				why: "A carrier filled before any fact was read, `early`, is taken as the call's own rows: Tag's input carrier, filled at the change's first statement, gates Tag's insert after Note's admission first read the visit, and the change is served though no fact the admission found joins Tag's facts."
 			}
 		]
 	})

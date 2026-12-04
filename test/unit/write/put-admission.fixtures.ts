@@ -1,8 +1,9 @@
-/** What put-admission.test.ts reads: its drawn puts, each compiled for READ COMMITTED as generate compiles it. */
+/** What put-admission.test.ts reads: its drawn puts and its change of two entries' writes, each compiled for READ
+ * COMMITTED as generate compiles it. */
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Record as Rec } from "effect"
 import { drawn, int4, natural } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
 import {
@@ -214,18 +215,53 @@ export interface Compiled {
 	readonly borrows: ReadonlyArray<string>
 }
 
-export const compiledOf = (c: Drawn): Compiled => {
-	const entry = entryOf(c.form)
-	const base = schemaOf(`PutAdmission_${entry}_${c.input}_${readsName(c.reads)}`)
-	const entries: Readonly<Record<string, EntryValue>> = {
-		[entry]: entryValueOf(base, c.form, c.reads)
-	}
-	const write: ReadonlyArray<string> = [entry]
-	const writer = role(base, "writer", entries, { write })
+/** A case's writer: a role of `entries`, writing each through it. */
+const writerOf = (base: AnySchema, entries: Readonly<Record<string, EntryValue>>) => {
+	const write: ReadonlyArray<string> = Rec.keys(entries)
+	return role(base, "writer", entries, { write })
+}
+
+/** What the writer's member `change` compiles to (Compiled), beside the admin's record of visits, which makes the fact
+ * each filter reads true, and the keeper's writes of flags, which change or delete the row a filter reads. */
+const compiledChange = (
+	base: AnySchema,
+	writer: ReturnType<typeof writerOf>,
+	change: ChangeSetValue
+): Compiled => {
 	/** Who records visits: the role inserting Visit, so another call can make the fact each filter reads true. */
 	const admin = role(base, "admin", { Visit }, { insert: ["Visit"] })
 	/** Who keeps flags: the role writing Flag whole, so another call can change or delete the row a filter reads. */
 	const keeper = role(base, "keeper", { Flag }, { write: ["Flag"] })
+	const record = changeSetOver.empty(admin).insert(Visit, [])
+	const members = compiledMembers(
+		changeLogin(
+			login(base, "app", [writer, admin, keeper], {
+				workload: [workload(writer, { change }), workload(admin, { record })]
+			})
+		)
+	)
+	const { compiled } = defined(
+		Option.getOrUndefined(Arr.findFirst(members, (m) => m.member === "change")),
+		"the case's member"
+	).entry
+	return {
+		steps: compiled.plan.steps,
+		faults: Arr.map(
+			compiled.locks.faults,
+			(f) => `${f.relation}|${f.kind}${f.kind === "gate" ? `|${f.why}` : ""}@${f.statement}`
+		),
+		faultsAt: Arr.map(compiled.locks.faults, (f) => f.statement),
+		borrows: Arr.map(
+			compiled.locks.borrows,
+			(b) => `${b.lock.kind} ${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation}|${b.mode}`
+		)
+	}
+}
+
+export const compiledOf = (c: Drawn): Compiled => {
+	const entry = entryOf(c.form)
+	const base = schemaOf(`PutAdmission_${entry}_${c.input}_${readsName(c.reads)}`)
+	const writer = writerOf(base, { [entry]: entryValueOf(base, c.form, c.reads) })
 	const target = defined(writer.relations[entry], "the writer's entry")
 	const empty = changeSetOver.empty(writer)
 	/** The put of the case's query: one fact of its entry, each field a parameter. */
@@ -256,29 +292,42 @@ export const compiledOf = (c: Drawn): Compiled => {
 				)
 		}
 	}
-	const change: ChangeSetValue = c.input === "enumerated" ? empty.put(target, []) : described()
-	const record = changeSetOver.empty(admin).insert(Visit, [])
-	const members = compiledMembers(
-		changeLogin(
-			login(base, "app", [writer, admin, keeper], {
-				workload: [workload(writer, { change }), workload(admin, { record })]
-			})
-		)
+	return compiledChange(
+		base,
+		writer,
+		c.input === "enumerated" ? empty.put(target, []) : described()
 	)
-	const { compiled } = defined(
-		Option.getOrUndefined(Arr.findFirst(members, (m) => m.member === "change")),
-		"the case's member"
-	).entry
-	return {
-		steps: compiled.plan.steps,
-		faults: Arr.map(
-			compiled.locks.faults,
-			(f) => `${f.relation}|${f.kind}${f.kind === "gate" ? `|${f.why}` : ""}@${f.statement}`
-		),
-		faultsAt: Arr.map(compiled.locks.faults, (f) => f.statement),
-		borrows: Arr.map(
-			compiled.locks.borrows,
-			(b) => `${b.lock.kind} ${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation}|${b.mode}`
-		)
-	}
+}
+
+/** The order a change of Note's put and Tag's insert states its two writes in (acrossOf). */
+export type AcrossOrder = "the put first" | "the insert first"
+
+export const acrossGen: Gen<AcrossOrder> = element(["the put first", "the insert first"] as const)
+
+/**
+ * What one change compiles to that puts Note through its entry at visit 0 and inserts Tag through an entry of its own
+ * at visit 1, a fact group apart from Note's (analysis/isolation/borrows.ts factGroup), each from an array, its two
+ * writes stated in `order` (Compiled).
+ */
+export const acrossOf = (order: AcrossOrder): Compiled => {
+	const base = schemaOf(`PutAdmission_Across_${order === "the put first" ? "put" : "insert"}_first`)
+	/** Tag's entry: its facts while the visit at no 1 is recorded. */
+	const tags = queryOver(base).rule((r: RuleValue) => {
+		const t = varsOver(Tag, "tag")
+		return r
+			.match(Tag, { doc: t["doc"], no: t["no"] })
+			.match(Visit, { no: 1 })
+			.find({ doc: t["doc"], no: t["no"] })
+	})
+	const writer = writerOf(base, { Notes: entryValueOf(base, "displacing", "visit"), Tags: tags })
+	const notes = defined(writer.relations["Notes"], "the writer's Notes")
+	const tagged = defined(writer.relations["Tags"], "the writer's Tags")
+	const empty = changeSetOver.empty(writer)
+	return compiledChange(
+		base,
+		writer,
+		order === "the put first"
+			? empty.put(notes, []).insert(tagged, [])
+			: empty.insert(tagged, []).put(notes, [])
+	)
 }
