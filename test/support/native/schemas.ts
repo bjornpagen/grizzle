@@ -382,7 +382,8 @@ const fieldsForm = (op: CompareOp, left: string, right: string): string => {
 
 /**
  * A predicate as ownership's canonical form reads it: a conjunction's and a disjunction's operands unordered, nested
- * ones kept; a field and a literal read field first; two fields read by fieldsForm; an IN list the set of its values.
+ * ones kept; a field and a literal read field first; two fields read by fieldsForm; an IN list the set of its values,
+ * and one of one value the equality with it, which it means (schema/own.ts canonicalizer `inOfOne`).
  */
 const phiForm = (phi: Phi): string => {
 	switch (phi.kind) {
@@ -396,8 +397,12 @@ const phiForm = (phi: Phi): string => {
 			return `(${phi.field} is ${String(phi.value)})`
 		case "between":
 			return `(${phi.field} between ${phi.low} and ${phi.high})`
-		case "in":
-			return `(${phi.field} in [${setText(Arr.map(phi.values, String))}])`
+		case "in": {
+			const [only, ...others] = Arr.dedupe(phi.values)
+			return others.length === 0
+				? `(${phi.field} ${SYMBOLS.eq} ${only})`
+				: `(${phi.field} in [${setText(Arr.map(phi.values, String))}])`
+		}
 		case "and":
 		case "or":
 			return `${phi.kind}(${Arr.join(sortedTexts([phiForm(phi.left), phiForm(phi.right)]), ", ")})`

@@ -443,6 +443,14 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 				reason:
 					"Two keys over (owner, code) of Items, one where not live, the other where not live, not live again and code = 0, which the first implies, so the second places no UNIQUE (laws/model/plan.ts impliedKeysOf); the first's UNIQUE held only the first's law, so the second's law, which no state breaks without the first's, had no constraint at all (census X8, GREEN2's suite at 0ac7bde7)",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw:-:1.0.0.0.5.1.1.2.0.0.1.0.1.0"
+				),
+				reason:
+					"Two range keys of Visit over (owner, during) stated apart, one where id in [1], the other where id = 1: one law, a membership of one value canonical as the equality with it (schema/own.ts inOfOne), where the pair judge's canonical form read the list as the set of its values and judged the two statements two laws (lawForms; rotating seed 0x0d6e449b at main d44cc238)",
+				since: "2026-12-04"
 			}
 		],
 		kills: [
