@@ -682,7 +682,8 @@ export interface CarriedColumn {
  * column of that row, an expression over a row in scope where the arrays are read (lower/shapes/share/keyed.ts
  * KeyedLowering carried: a sub-query's rows at each row of what drives it, its one evaluation there); or a write
  * carrier's rows (`setting`), each array a transaction-local setting's text cast to its column's array type
- * (sql/carriers.ts carrierReading), read as one function scan PostgreSQL evaluates once a statement.
+ * (sql/carriers.ts carrierReading), or the locks a borrow statement recorded, as its guard reads them
+ * (write/borrow/statement.ts buildGuard), read as one function scan PostgreSQL evaluates once a statement.
  */
 export type ArraysSource =
 	| {

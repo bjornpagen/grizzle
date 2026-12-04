@@ -201,9 +201,10 @@ export interface RefusalArm {
 	readonly refusal: ArmRefusal
 }
 
-/** One arm as the refusal CTE reads it: the rows of `from` that `when` holds of. */
-export interface SourcedArm extends RefusalArm {
+/** One arm as the refusal CTE reads it: the rows of `from` that `when` holds of, every row of it where `when` is none. */
+export interface SourcedArm extends Omit<RefusalArm, "when"> {
 	readonly from: FromItem
+	readonly when: Expr | undefined
 }
 
 const breachTag = "d"

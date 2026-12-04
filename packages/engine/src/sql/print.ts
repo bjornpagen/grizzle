@@ -1076,8 +1076,8 @@ const printArrays = (source: ArraysSource, alias: string): string => {
 }
 
 /**
- * A write carrier's rows (sql/ast.ts ArraysSource `setting`), every array unnested in lockstep in one function scan,
- * each column typed as its definition states:
+ * A write carrier's rows, or the locks a borrow statement recorded (sql/ast.ts ArraysSource `setting`), every array
+ * unnested in lockstep in one function scan, each column typed as its definition states:
  *
  *   (SELECT "u"."c1"::uuid AS "c1", "u"."c2"::numeric(10, 2) AS "c2"
  *     FROM ROWS FROM (pg_catalog.unnest(pg_catalog.current_setting('grizzle.__carrier_1_c1')::text[]),
@@ -1088,9 +1088,9 @@ const printArrays = (source: ArraysSource, alias: string): string => {
  * calls changes (nodeFunctionscan.c), and a carrier's calls read no row's value, so no plan shape, a nested loop's
  * inner side or a SubPlan per row of another, parses a carrier's text more than once a statement, where a select
  * list's unnest under a ProjectSet is evaluated again at every rescan. Every array is read as text[] (sql/carriers.ts
- * carrierReading), whose unnest returns no composite a function scan would expand, and the outer select, a simple one
- * PostgreSQL pulls up, casts each element's text into its column's type, its typmod and a set's bit(n) included, a
- * text column's collation stated inside its call.
+ * carrierReading, write/borrow/statement.ts borrowedText), whose unnest returns no composite a function scan would
+ * expand, and the outer select, a simple one PostgreSQL pulls up, casts each element's text into its column's type, its
+ * typmod and a set's bit(n) included, a text column's collation stated inside its call.
  */
 const printSettingRows = (columns: NonEmptyReadonlyArray<CarriedColumn>, alias: string): string => {
 	const scan = quoteIdent("u")

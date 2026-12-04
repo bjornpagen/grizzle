@@ -20,8 +20,9 @@ export const queueRaces = raceSuite(
 	[
 		{
 			file: "packages/engine/src/write/borrow/statement.ts",
-			original: "\t\t\t\twhen: a.exclusive\n\t\t\t\t\t? not(\n",
-			replacement: "\t\t\t\twhen: a.exclusive\n\t\t\t\t\t? (\n",
+			original: "\t\t\t\ta.exclusive ? col(borrowed, exclusive) : undefined\n",
+			replacement:
+				'\t\t\t\ta.exclusive ? { kind: "not", expr: col(borrowed, exclusive) } : undefined\n',
 			why: "The guard refuses an exclusive borrow's site where its row keys a lock the call holds exclusively, and passes one it does not: every put of a lease whose row its borrow statement found is refused as a LookupMoved no other call made, and run again meets it again, while a lease a concurrent put moved goes unseen."
 		}
 	]

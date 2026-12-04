@@ -39,16 +39,24 @@
  * names a lock the borrow statement did not take, or took shared where the site's borrow is exclusive (`buildGuard`,
  * write/refusal.ts sourcedRefusalGuard):
  *
- *   WITH "r3"("c5", "c6", "c7", "c8") AS (
+ *   WITH "r1"("c1", "c2") AS (
+ *     SELECT "r2"."c1", "r2"."c2" FROM (SELECT "u"."c1"::bigint AS "c1", "u"."c2"::boolean AS "c2" FROM ROWS FROM (
+ *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__borrowed')::text[]),
+ *       pg_catalog.unnest(pg_catalog.current_setting('grizzle.__borrowed_exclusive')::text[])) AS "u"("c1", "c2")) AS "r2"),
+ *   "r3"("c5", "c6", "c7", "c8") AS (
  *     SELECT 4, '40Z01', '<relation>', 'a["LookupMoved","<relation>",[],[]]'
- *     FROM (SELECT <lockId> AS "c1" FROM <its keys' source> [WHERE …]) AS "r1"
- *     WHERE NOT ("r1"."c1" = ANY (pg_catalog.current_setting('grizzle.__borrowed')::bigint[]))
+ *     FROM (SELECT <lockId> AS "c1" FROM <its keys' source> [WHERE …]
+ *           EXCEPT SELECT "r4"."c1" FROM "r1" AS "r4" [WHERE "r4"."c2"]) AS "r5"("c1")
  *     UNION ALL … ORDER BY "c5", "c8" LIMIT 1)
  *   SELECT 'true' AS "c9" WHERE NOT EXISTS (SELECT 1 FROM "r3" WHERE "<schema>"."__refuse"("r3"."c6", "r3"."c7", "r3"."c8"))
  *
- * an exclusive borrow's site's arm refusing where the id's mode is not exclusive, `NOT COALESCE((current_setting(
- * 'grizzle.__borrowed_exclusive')::boolean[])[array_position(current_setting('grizzle.__borrowed')::bigint[], "r1"."c1")],
- * false)`, NULL where the id is none of the borrowed. Its one row carries nothing to decode.
+ * an exclusive borrow's site's arm subtracting only the locks taken exclusive, `WHERE "r4"."c2"`. A guard over k keys,
+ * whose borrow statement recorded b locks, does O(k + b) work where PostgreSQL hashes its set differences, and
+ * O((k + b) log(k + b)) where it sorts them (PostgreSQL 19 documentation, "Combining Queries"): each setting is parsed
+ * once, in the recorded locks' one function scan, which the statement evaluates once however many arms read it, and
+ * each arm is one set difference of its keys and those locks. No key reads the arrays, as a filter over them per key,
+ * `= ANY` or array_position, would, in O(k·b). grizzle has no NULL (ir/scalar.ts), so EXCEPT's distinctness is the
+ * ids' equality. Its one row carries nothing to decode.
  */
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -59,20 +67,24 @@ import type { WriteParams } from "#compiler/lower/conservative/context.ts"
 import type { EmittedSql, Expr, FromItem, Select, SetCore, SetOperand } from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
+	arrays,
 	call,
 	cast,
 	col,
 	core,
+	cte,
+	cteRef,
 	derived,
 	firstNonNull,
 	grouped,
 	lit,
-	not,
 	operandSelect,
 	operandUnionAll,
 	provedSelect,
 	qualifiedCall,
 	select,
+	setOp,
+	simpleSelect,
 	target,
 	targetAs,
 	types
@@ -322,14 +334,52 @@ export const buildBorrow = (
  */
 export type GuardArm = { readonly exclusive: boolean; readonly relation: string } & KeyedArm
 
-/** The setting `setting` of `borrowedSettings`, as an array of `element`. */
-const borrowedArray = (setting: string, element: TypeRef): Expr =>
-	cast(call("current_setting", [lit.text(setting, types.text)]), arrayType(element))
+/**
+ * The setting `setting` of `borrowedSettings` as text[], each element an id's or a mode's output text, as a carrier's
+ * column is read (sql/carriers.ts carrierReading), which the reader casts into its column's type (sql/print.ts
+ * printSettingRows).
+ */
+const borrowedText = (setting: string): Expr =>
+	cast(call("current_setting", [lit.text(setting, types.text)]), arrayType(types.text))
+
+/**
+ * The locks a guarded flight's borrow statement recorded (`borrowedSettings`), as its guard reads them (see the module's
+ * header): the CTE `name` of one row per lock, its id under `id` and whether it was taken exclusive under `exclusive`,
+ * both settings' arrays unnested in lockstep in one function scan (sql/print.ts printSettingRows), which the statement
+ * evaluates once, read under `alias`.
+ */
+const borrowedRows = (name: string, alias: string, id: string, exclusive: string) =>
+	cte(
+		name,
+		simpleSelect(
+			[target(col(alias, id)), target(col(alias, exclusive))],
+			[
+				arrays(
+					{
+						kind: "setting",
+						columns: [
+							{
+								definition: { name: id, type: types.bigint, collation: undefined },
+								array: borrowedText(borrowedSettings.ids)
+							},
+							{
+								definition: { name: exclusive, type: types.boolean, collation: undefined },
+								array: borrowedText(borrowedSettings.exclusive)
+							}
+						]
+					},
+					alias
+				)
+			],
+			undefined
+		)
+	)
 
 /**
  * A guarded flight's guard over the arms `arms` gives (see the module's header), right after its borrow statement
  * (`buildBorrow` `recorded`): `arms` lowers them inside the statement, whose names and placeholders they take, each
- * lock kind's rank its placeholder, as the borrow statement's.
+ * lock kind's rank its placeholder, as the borrow statement's. Each arm's rows are its site's lock ids EXCEPT the
+ * recorded ones its borrow's mode admits, the recorded locks read once (`borrowedRows`).
  */
 export const buildGuard = (
 	w: StatementWriting<EmittedSql>,
@@ -337,40 +387,35 @@ export const buildGuard = (
 ): WriteStatement<BorrowResult> =>
 	buildStatement(w, ownBuild, (supply: NameSupply, params: WriteParams) => {
 		const id = supply.column(internal("lock id"))
-		const ids = borrowedArray(borrowedSettings.ids, types.bigint)
+		const exclusive = supply.column(internal("exclusive"))
+		const borrowed = supply.relation(internal("borrowed locks"))
+		const recorded = borrowedRows(
+			borrowed,
+			supply.relation(internal("recorded locks")),
+			id,
+			exclusive
+		)
 		const arm = (a: GuardArm): SourcedArm => {
 			const at = supply.relation(internal("guarded keys"))
-			const read = col(at, id)
+			const site = core(
+				[
+					targetAs(
+						keyedId(a, (lock) => params.rank(lock)),
+						id
+					)
+				],
+				a.keys.from,
+				a.keys.where
+			)
+			const held = core(
+				[target(col(borrowed, id))],
+				[cteRef(borrowed)],
+				a.exclusive ? col(borrowed, exclusive) : undefined
+			)
 			return {
 				rank: refusalRank.change,
-				from: derived(
-					operandSelect(
-						core(
-							[
-								targetAs(
-									keyedId(a, (lock) => params.rank(lock)),
-									id
-								)
-							],
-							a.keys.from,
-							a.keys.where
-						)
-					),
-					at,
-					false
-				),
-				when: a.exclusive
-					? not(
-							firstNonNull([
-								{
-									kind: "subscript",
-									array: borrowedArray(borrowedSettings.exclusive, types.boolean),
-									index: call("array_position", [ids, read])
-								},
-								lit.bool(false)
-							])
-						)
-					: not({ kind: "equalsAny", expr: read, array: ids, schema: undefined }),
+				from: derived(operandSelect(setOp("EXCEPT", [site, held])), at, false),
+				when: undefined,
 				refusal: { kind: "lookupMoved", relation: a.relation }
 			}
 		}
@@ -383,7 +428,7 @@ export const buildGuard = (
 					[],
 					guarded.guard()
 				),
-				with: { ctes: [guarded.cte], recursive: false }
+				with: { ctes: [recorded, guarded.cte], recursive: false }
 			},
 			role: "call",
 			result: { kind: "borrow" },

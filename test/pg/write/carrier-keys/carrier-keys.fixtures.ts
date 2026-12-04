@@ -131,6 +131,32 @@ export const onceSituations: ReadonlyArray<OnceSituation> = Arr.map(
 )
 
 /**
+ * The shapes whose write guards (write/borrow/statement.ts buildGuard), those that delete items: each reads a deleted
+ * item's owner at the item's key and locks the owner's unit, a key a concurrent call that moves the item changes.
+ */
+const guardedShapes = [
+	"items moved",
+	"owners put and items deleted"
+] as const satisfies ReadonlyArray<Shape>
+
+type GuardedShape = (typeof guardedShapes)[number]
+
+/** A case of the guard's property: a shape whose write guards, its write naming `onceKeys` keys. */
+export const guardGen: Gen<Sketch<typeof onceKeys> & { readonly shape: GuardedShape }> = (
+	source
+) => ({
+	shape: source.draw(element(guardedShapes)),
+	keys: onceKeys
+})
+
+export type GuardSituation = `${GuardedShape} at ${typeof onceKeys}`
+
+export const guardSituations: ReadonlyArray<GuardSituation> = Arr.map(
+	guardedShapes,
+	(shape): GuardSituation => `${shape} at ${onceKeys}`
+)
+
+/**
  * The owners stored before a case's write, twice the most keys it names, so a stored relation read whole is never the
  * cheaper read of the keys a write names, and each owner's items.
  */
@@ -219,22 +245,35 @@ const conditionsOf = (n: PlanNode): ReadonlyArray<string> => [
 ]
 
 /**
+ * A read of the locks a guard's borrow statement recorded, the settings of write/borrow/statement.ts borrowedSettings,
+ * as a statement's text prints it, `"pg_catalog"."current_setting"('grizzle.__borrowed'…`, and as PostgreSQL 19 prints a
+ * condition calling it, `current_setting('grizzle.__borrowed'::text)`, either setting: a call that parses the setting's
+ * text into its array again at each evaluation.
+ */
+const recordedLocks = regex("current_setting\"?\\('grizzle\\.__borrowed")
+
+/**
  * What a case's write planned: every scan of a stored relation of the box that reads no key; every node run more than
  * once whose own conditions read the held keys' array (`heldArray`), so it reads the array's every element again at each
  * of its loops, a btree scan sorting and deduplicating it again at each rescan (nbtutils.c _bt_preprocess_array_keys);
- * each named by its statement, node and relation; and how many of its statements read a carrier
- * (test/support/carrier-reads.ts).
+ * every node whose own conditions, its hash's and merge's among them, read the locks a borrow statement recorded
+ * (`recordedLocks`), so it parses them again at each row it tests; each named by its statement, node and relation; how
+ * many of its statements read a carrier (test/support/carrier-reads.ts); and how many read the recorded locks, its
+ * guards (write/borrow/statement.ts buildGuard).
  */
 interface Planned {
 	readonly unkeyed: ReadonlyArray<string>
 	readonly rescanned: ReadonlyArray<string>
+	readonly parsed: ReadonlyArray<string>
 	readonly carriers: number
+	readonly guards: number
 }
 
 /**
  * A case's write on a fresh installation holding the stored state: its statements each run under EXPLAIN ANALYZE in its
  * place, its carriers filled as the call fills them (bench/write/support/writes.ts explainedChange), every scan of a box
- * relation that reads no key, and every node that reads the held keys' array at more than one loop.
+ * relation that reads no key, every node that reads the held keys' array at more than one loop, and every node that
+ * parses the recorded locks in its conditions.
  */
 export const plannedOf = (sketch: Sketch) =>
 	Effect.scoped(
@@ -285,8 +324,24 @@ export const plannedOf = (sketch: Sketch) =>
 						: []
 				)
 			)
+			const parsed = Arr.flatMap(plans, (p, i) =>
+				Arr.flatMap([...planNodes(p.plan)], (n) =>
+					Arr.some(
+						[...conditionsOf(n), ...Option.toArray(n.hashCond), ...Option.toArray(n.mergeCond)],
+						(cond) => recordedLocks.test(cond)
+					)
+						? [
+								`statement ${i}: ${n.nodeType}${Option.match(n.relation, {
+									onNone: () => "",
+									onSome: (table) => ` of ${names.get(table) ?? table}`
+								})} at ${n.actualLoops} loops of ${n.actualRows} rows`
+							]
+						: []
+				)
+			)
 			const written = yield* observedChange(db, writeOf(s, sketch), attemptLabel, { kind: "none" })
 			const carriers = Arr.filter(written.statements, (st) => carrierReads(st.ast).size > 0).length
-			return { unkeyed, rescanned, carriers } satisfies Planned
+			const guards = Arr.filter(written.statements, (st) => recordedLocks.test(st.sql)).length
+			return { unkeyed, rescanned, parsed, carriers, guards } satisfies Planned
 		})
 	)
