@@ -2161,17 +2161,26 @@ const keysOf = (
 		}
 		/**
 		 * Another minimal key of a factor, with its derivation of every attribute of the factor from it and the key columns
-		 * `before` of the factors before it that the derivation reads: none for a factor no dependency of an earlier one
-		 * reaches. So a parent closing over it reaches what the factor's key does.
+		 * `before` of the factors before it that the derivation reads: none for a factor leaning on no other set
+		 * (independentFactors alone), derived from its own columns and those given within it alone. Nothing outside such a
+		 * factor determines any of it, yet a dependency reading an earlier factor's key column beside its own may still
+		 * reach it, one irredundant states nothing of there, and a closure from that column too may fire it first and read
+		 * the column, a premise the factor never needs. So a parent closing over it reaches what the factor's key does.
 		 */
-		const alternativeOf = (other: Bits, factor: Bits, before: Bits): KeyAlternative => {
+		const alternativeOf = (
+			other: Bits,
+			factor: Bits,
+			before: Bits,
+			alone: boolean
+		): KeyAlternative => {
+			const given = alone ? intersect(before, factor) : before
 			const read = noBits(attributes)
-			for (const row of derivationRows(closes(other, before), positions(factor))) {
+			for (const row of derivationRows(closes(other, given), positions(factor))) {
 				orInto(read, row.from)
 			}
 			return keyAlternative(
 				attributeNames(attributes, other),
-				derivation(closes(other, intersect(before, read)), positions(factor))
+				derivation(closes(other, intersect(given, read)), positions(factor))
 			)
 		}
 		/**
@@ -2190,12 +2199,16 @@ const keysOf = (
 			).map((k) => k.key)
 		const chosen = noBits(attributes)
 		const found: Array<KeyFactor> = []
-		/** A factor's keys `keys` among its columns, given `before`: the first chosen, the others its alternatives. */
+		/**
+		 * A factor's keys `keys` among its columns, given `before`: the first chosen, the others its alternatives, a factor
+		 * leaning on no other set `alone`.
+		 */
 		const choose = (
 			keys: ReadonlyArray<Bits>,
 			fallback: Bits,
 			factor: Bits,
-			before: Bits
+			before: Bits,
+			alone: boolean
 		): void => {
 			const [first, ...others] = keys
 			/** Every factor's delivered columns determine it, so its search finds a key: the first, or those columns. */
@@ -2206,12 +2219,13 @@ const keysOf = (
 				found.push(
 					keyFactor(
 						named,
-						others.map((other) => alternativeOf(other, factor, before))
+						others.map((other) => alternativeOf(other, factor, before, alone))
 					)
 				)
 			}
 		}
-		for (const factor of search.factors) {
+		for (const [i, factor] of search.factors.entries()) {
+			const alone = search.alone[i] === true
 			const before = copyBits(chosen)
 			const delivered = intersect(factor, heading)
 			const remaining = copyBits(delivered)
@@ -2227,7 +2241,8 @@ const keysOf = (
 						members.map((m) => bitsAt(attributes, [m])),
 						ofClass,
 						ofClass,
-						before
+						before,
+						alone
 					)
 					for (const m of members) {
 						dropFrom(remaining, m)
@@ -2235,7 +2250,7 @@ const keysOf = (
 					addTo(given, members[0])
 				}
 			}
-			choose(keysAmong(remaining, factor, given), remaining, factor, given)
+			choose(keysAmong(remaining, factor, given), remaining, factor, given, alone)
 		}
 		const key = attributeNames(attributes, intersect(chosen, heading))
 		return rowsKey(

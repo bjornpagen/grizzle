@@ -1063,7 +1063,7 @@ interface Part {
 const connectedSets = (
 	columns: ReadonlyArray<number>,
 	next: (column: number) => ReadonlyArray<number>
-): ReadonlyArray<NonEmptyReadonlyArray<number>> => {
+): ReadonlyArray<Part> => {
 	const partOf = new Map<number, Part>()
 	for (const members of stronglyConnected(columns, next)) {
 		const part: Part = {
@@ -1085,7 +1085,7 @@ const connectedSets = (
 	return postorder(
 		columns.map((c) => defined(partOf.get(c), `the strongly connected set of position ${c}`)),
 		(part) => [...part.leansOn]
-	).map((part) => part.columns)
+	)
 }
 
 /**
@@ -1113,6 +1113,11 @@ const connectedSets = (
  */
 interface FactorSearch {
 	readonly factors: ReadonlyArray<Bits>
+	/**
+	 * Whether each factor leans on no other set (connectedSets Part leansOn): no dependency reading a position outside it
+	 * determines one of its positions as irredundant left them, so nothing outside it determines any of it.
+	 */
+	readonly alone: ReadonlyArray<boolean>
 	/**
 	 * Whether `start` determines every position of `targets` under the table's dependencies: a closure of the search's
 	 * engine (factorClosures) asked for them, which stops as soon as it holds every one, and none where a target outside
@@ -1149,13 +1154,16 @@ export const independentFactors = (
 	closures.begin(-1)
 	closures.add([])
 	const factors: Array<Bits> = []
-	for (const set of connectedSets(positions(columns), next)) {
+	const alone: Array<boolean> = []
+	for (const part of connectedSets(positions(columns), next)) {
+		const set = part.columns
 		if (isNonEmpty(set) && !set.every((c) => holdsAt(closures.known, c))) {
 			const factor = emptyLike(columns)
 			for (const c of set) {
 				addTo(factor, c)
 			}
 			factors.push(factor)
+			alone.push(part.leansOn.size === 0)
 		}
 		closures.add(set)
 	}
@@ -1168,6 +1176,7 @@ export const independentFactors = (
 	}
 	return {
 		factors,
+		alone,
 		covers: (start, targets) => {
 			if (read(targets).some((t) => !holdsAt(start, t) && (table.determiners[t] ?? 0) === 0)) {
 				return false

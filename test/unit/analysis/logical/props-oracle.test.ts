@@ -15,6 +15,7 @@
  * named, a node of several heading groups and a node reading columns from outside it.
  */
 
+import { ReplayToken } from "@bjornpagen/testing/property"
 import { defaultGenConfig, soundnessGenConfig } from "#test/support/oracle/gen/case.ts"
 import { decidesAsTheReferenceOn } from "#test/unit/analysis/logical/props-oracle.fixtures.ts"
 
@@ -67,7 +68,16 @@ export const aNodesLogicalPropertiesDecideAsTheReferencesDoOverQueriesWithLatera
 			"a fixed column named",
 			"a node reading columns from outside it"
 		],
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/analysis/logical/props-oracle.test.ts#aNodesLogicalPropertiesDecideAsTheReferencesDoOverQueriesWithLateralSourcesSharedNodesAndWindows:-:2.0.7.1.0.0.3.4.0.0.0.4.i.0.1.4.0.0.0.3.2.0.7.0.1.0.0.1.0.1.0.0.1.0.0.0.0.0.0.0.0.0.5.2.2.8.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.2.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.iyo.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.1.1"
+				),
+				reason:
+					"a ProjectSet over a lateral source keyed by (a, b, b_2), its key of two factors, a and (b, b_2), the second leaning on no other set: its alternative key (a_2, b_2, b_3) the engine derives from its own columns (logical/props.ts keysOf, a factor `alone` given nothing before it), where the reference's derivation read the first factor's key column a beside them, a premise the factor never needs (rotating seed 0xe2499057, red at main a28034d6 alike); the reference now derives a factor leaning on no other set from its own columns and those given within it (reference-props/closure.ts independentFactors `alone`, props.ts alternativeOf)",
+				since: "2026-12-04"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -82,6 +92,13 @@ export const aNodesLogicalPropertiesDecideAsTheReferencesDoOverQueriesWithLatera
 				original: "\t\touter: env.scope(node).outer,\n",
 				replacement: "\t\touter: new Map(),\n",
 				why: "A node's properties name no column it reads from outside it (logical/props.ts logicalPropsOf), so a fixed column's outer name names no value of the node."
+			},
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original:
+					"\t\t\tconst before = search.alone[i] === true ? noBits(attributes) : copyBits(chosen)\n",
+				replacement: "\t\t\tconst before = copyBits(chosen)\n",
+				why: "A factor leaning on no other set is given the key columns chosen before it (logical/props.ts keysOf): its alternative key's derivation reads an earlier factor's key column, a premise it never needs, where the reference derives it from its own columns."
 			}
 		]
 	})
