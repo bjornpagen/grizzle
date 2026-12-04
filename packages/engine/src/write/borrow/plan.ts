@@ -28,17 +28,16 @@
  * arm (ArmReader `keys`), so its lookup or its lock takes every key. Each key's fields:
  *
  * - `bound`: each unit key field from its source, the arm's rows its inputs' rows, one key per distinct row;
- * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it or
- *   by its table where a column it reads is a law column, refused where the member's role reads it neither way
- *   (`lookupIn`), each unit key field the lookup's column at its place in `columns`, one key per row it finds; the
- *   lookup the arm's last item, after every item its key reads, so the binding makes it a probe (sql/bind.ts), one
- *   index probe of the relation for each key its sources drive, never a read of the relation whole joined to them,
- *   and a found key's lookup likewise after the items its own key reads. A site's lookup reads its keys as a set
- *   (ArmReader `keySet`), one derived table of its distinct keys: the arm keeps only the columns the lookup finds, so
- *   the rows the sources hand it at one key, a unit's every member at its owner's key, are probed once, and the
- *   lookup reads the rows its distinct keys find, linear in what it locks, where a probe for each source row reads
- *   the unit once a member, its square. A found key's lookup stays at its source's row, whose other columns its key
- *   pairs with;
+ * - `learned`, `held`: a lookup of every row of the relation at its key's sources, as the member's queries read it,
+ *   refused where the member's role does not hold it whole (`lookupIn`), each unit key field the lookup's column at its
+ *   place in `columns`, one key per row it finds; the lookup the arm's last item, after every item its key reads, so
+ *   the binding makes it a probe (sql/bind.ts), one index probe of the relation for each key its sources drive, never a
+ *   read of the relation whole joined to them, and a found key's lookup likewise after the items its own key reads. A
+ *   site's lookup reads its keys as a set (ArmReader `keySet`), one derived table of its distinct keys: the arm keeps
+ *   only the columns the lookup finds, so the rows the sources hand it at one key, a unit's every member at its owner's
+ *   key, are probed once, and the lookup reads the rows its distinct keys find, linear in what it locks, where a probe
+ *   for each source row reads the unit once a member, its square. A found key's lookup stays at its source's row, whose
+ *   other columns its key pairs with;
  * - a declared parameter is its placeholder, cast to its base type; a context field its column of the session's claims
  *   (lower/conservative/claims contextSourceOf); an input's field its column of the input's arrays, a member slot's, a
  *   relation parameter's or a stratum's host-filled rows', allocated once for the statement, a member slot's over every
@@ -68,7 +67,7 @@ import {
 	siteTuples
 } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
-import type { ColumnIdent, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import type { FilledRows, ScalarParamDecl } from "#compiler/ir/products.ts"
@@ -147,26 +146,26 @@ export interface KeyBindings {
 	readonly input: (parameter: ParamId) => KeyInput
 	/** A context the session's claims hold, by its name: its heading, every field it declares. */
 	readonly context: (context: string) => NonEmptyReadonlyArray<HeadingColumn>
-	/** Where a lookup of `relation` reading the columns `columns` of its row (ir/law.ts ColumnKey) reads it (LookupSource). */
-	readonly lookup: (relation: string, columns: ReadonlySet<string>) => LookupSource
+	/** Where a lookup of `relation` reads it (LookupSource). */
+	readonly lookup: (relation: string) => LookupSource
 }
 
 /**
  * Where a key site's lookup reads its relation, which it reads every row of at its key (`lookupIn`):
  *
  * - `member`: by the names the member's queries read it by, reality's table or a role's whole view of a relation it
- *   holds whole, where every column the lookup reads is a field;
- * - `table`: by its table, as the write's own probe at a key of a law column reads it (write/probe.ts installed), each
- *   field at its installed column and each law column the lookup reads at its identifier in `law`, by its key, which no
- *   view holds (physical/ddl/names.ts roleReadNames): reality's, or the table of a relation a role writes whole, which
- *   it holds every row of (physical/ddl/roles.ts entryGrants);
+ *   holds whole;
  * - `outside`: nowhere the role `role`, declared at `at`, reads every row of the relation (core/errors.ts RoleAccess
- *   `lookup`): it holds the relation through a query entry, whose view and grants narrow its rows, or not at all, or
- *   the lookup reads a law column of a relation the role does not write whole.
+ *   `lookup`): it holds the relation through a query entry, whose view and grants narrow its rows, or not at all.
+ *
+ * Every column a lookup reads is a field, which those names hold, never a law column, which no view holds
+ * (physical/ddl/names.ts roleReadNames): only an arbitration's read binds one (program/isolation/extract.ts
+ * lawColumnsBound), a probe's, as an arbiter's binds the primary key; a probe at a whole key is sealed, and no path to
+ * the keys of the rows a write writes looks its relation up at what a probe binds (analysis/isolation/borrows.ts
+ * memberBorrows looksUpWritten); and a chain of containments pairs fields alone.
  */
 export type LookupSource =
 	| { readonly kind: "member" }
-	| { readonly kind: "table"; readonly law: ReadonlyMap<string, ColumnIdent> }
 	| { readonly kind: "outside"; readonly role: string; readonly at: SourceLoc }
 
 /** The held sites a site reads a row under: itself where it is held, and every held site its found keys read, at each
@@ -363,11 +362,10 @@ const keyReader = (
 /**
  * A lookup of a point or held site's relation in an arm, under an alias of the arm's, at its key: each key field's
  * column equal to the value `value` reads of its source there. It reads every row of the relation at that key, where
- * `bindings` says (KeyBindings `lookup`, LookupSource): by the names the member's queries read it by, or by its table,
- * each law column at its identifier, the key's UNIQUE index serving the lookup there. A lookup a role cannot make so
- * is refused (core/errors.ts OutsideRole, RoleAccess `lookup`): the borrow rules prove a site's keys over every row of
- * its relation (core/certificate.ts KeySite), so a lookup of the rows a role's query entry narrows to would lock no key
- * of a row it hides.
+ * `bindings` says (KeyBindings `lookup`, LookupSource): by the names the member's queries read it by. A lookup a role
+ * cannot make so is refused (core/errors.ts OutsideRole, RoleAccess `lookup`): the borrow rules prove a site's keys
+ * over every row of its relation (core/certificate.ts KeySite), so a lookup of the rows a role's query entry narrows to
+ * would lock no key of a row it hides.
  */
 const lookupIn =
 	(
@@ -380,7 +378,7 @@ const lookupIn =
 			read.get(site),
 			`the columns the borrow statement reads of a lookup of ${site.relation}`
 		)
-		const source = bindings.lookup(site.relation, columns)
+		const source = bindings.lookup(site.relation)
 		if (source.kind === "outside") {
 			return refuseWith({
 				_tag: "OutsideRole",
@@ -393,14 +391,12 @@ const lookupIn =
 				}
 			})
 		}
-		const names = source.kind === "table" ? w.names : w.cx.names
-		const law = (c: string): ColumnIdent | undefined =>
-			source.kind === "table" ? source.law.get(c) : undefined
+		const names = w.cx.names
 		const alias = w.cx.relationAlias({ kind: "internal", purpose: "learned key" })
 		const at = names.relation(site.relation)
 		const column = (c: string): Expr =>
 			columns.has(c)
-				? col(alias, law(c) ?? names.column(site.relation, c))
+				? col(alias, names.column(site.relation, c))
 				: defect(`the column ${c} of a lookup of ${site.relation} no key reads`)
 		const values = key()
 		return {

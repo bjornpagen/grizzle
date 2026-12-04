@@ -35,7 +35,7 @@
  */
 
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	type AloneFeature,
@@ -95,13 +95,28 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			name: "the serial model (model.ts judgeRun): a real-time serial order of the calls explains every answer and the state, each call answered on its first try or after one unseen occupant, a call meeting the other at no law on its first try, waiting on it only at an Id they share"
 		},
 		budget: { floor: Math.ceil(inserterRuns / 4), steered: inserterRuns },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/schedules/write/races.test.ts#writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMITTEDInsertersRacingAtBadgeEveryRunSerialEveryCallAnsweredOnItsFirstTryOrAfterOneUnseenOccupantAndIndependentCallsOnTheirFirstTryWaitingOnEachOtherOnlyAtAnIdTheyShare:-:2.1.0.0.0.0.1.2.1.1.0.1.1.0.0.1"
+				),
+				reason:
+					"an inserter's Badge at the code of a stored Badge whose id the other inserter's Gate holds",
+				since: "2026-12-04"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/write/borrow/lock.ts",
 				original: '\t\t(acc, key) => binary("||", acc, lengthPrefixed(keyImage(key))),',
 				replacement: "\t\t(acc) => acc,",
 				why: "A unit's lock is taken at its name alone, whatever its key: two inserters stating no Id in common share one lock of Id, and the one its gate holds holds the other, which waits on it where the two never wait."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: '\tconst looksUpWritten = (p: PlacedRead): boolean => p.mode !== "probe"',
+				replacement: "\tconst looksUpWritten = (_p: PlacedRead): boolean => true",
+				why: "A write's probe of the relation it writes keys its rows through a lookup of that relation at the key it probes: the inserter's probe of Badge at code locks Id exclusively at the id of the Badge stored at that code, which the other inserter's gate holds for its Gate there, so two inserters apart at the Ids they write wait on each other."
 			}
 		]
 	})

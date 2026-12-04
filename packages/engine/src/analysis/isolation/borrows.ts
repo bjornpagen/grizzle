@@ -1350,18 +1350,28 @@ const siteOf = (member: MemberFacts, p: PlacedRead): SiteRead => {
  * the fields at one UNION's rows holding one arm's together (Choice), so the read binds its key where every choice
  * does, at each choice's sites (keyAt).
  */
-const keyOf = (
+const keyOf = (at: BorrowInstallation, reach: Reach, site: SiteRead, place: KeyPlace): KeyBinding =>
+	keyFrom(at, reach, site, place, "itself")
+
+/**
+ * The unit key a read binds at `place` (keyOf), where its bindings bind none the one determinedSite finds from the
+ * read's relation: through a point lookup of the relation itself or a chain of its containments (`itself`), or through
+ * such a chain alone (`contained`), as a write's probe of the relation it writes keys the rows its insert proposes
+ * (memberBorrows looksUpWritten).
+ */
+const keyFrom = (
 	at: BorrowInstallation,
 	reach: Reach,
 	site: SiteRead,
-	place: KeyPlace
+	place: KeyPlace,
+	from: "itself" | "contained"
 ): KeyBinding => {
 	const key = choicesKey(at, reach, site, place)
 	if (key.kind === "site") {
 		return key
 	}
 	const values = heldValues(at, reach, site)
-	const determined = determinedSite(at, site.read.relation, values, place)
+	const determined = determinedSite(at, site.read.relation, values, place, from)
 	return determined === undefined
 		? { kind: "missing", fields: key.fields, binds: [...values.keys()].toSorted(compareStrings) }
 		: { kind: "site", sites: [determined] }
@@ -1408,23 +1418,24 @@ const heldValues = (
 
 /**
  * The unit key a read's rows hold where its bindings bind none, as the fields it binds determine it through declared
- * keys and containments (a functional dependency): of `relation`, or of a relation a chain of its declared containments
- * reaches (facts.ts RelationFacts `containments`, a foreign key's or a law's alike), each through the fields the one
- * before it carries, one insert-only (no role updates or deletes it), whose whole declared key the fields bound to
- * values the call holds (`values`) are carried onto, and which holds every one of the unit's key fields at a field the
- * chain carries it to. Every committed row's contained fields are one of the target's rows', so each row the read finds
- * holds, through the chain, a row of that relation at the key its bound fields carry, the one row there, which no call
- * changes once committed: its fields are the unit's key of every such row. So the read's rows lie at the key a point
- * lookup of that relation finds (`learned`, core/certificate.ts KeySite), whatever else the read binds them by: metis's
- * sitting facts, each contained in Assignment(child, number), read at `number` alone are Learner's rows at the child
- * Assignment's key(number) holds. A containment that selects its contained side reads some facts alone and carries
- * nothing. None where no chain reaches such a relation.
+ * keys and containments (a functional dependency): of `relation` itself, where `from` is `itself`, or of another
+ * relation a chain of its declared containments reaches (facts.ts RelationFacts `containments`, a foreign key's or a
+ * law's alike), each through the fields the one before it carries, one insert-only (no role updates or deletes it),
+ * whose whole declared key the fields bound to values the call holds (`values`) are carried onto, and which holds every
+ * one of the unit's key fields at a field the chain carries it to. Every committed row's contained fields are one of
+ * the target's rows', so each row the read finds holds, through the chain, a row of that relation at the key its bound
+ * fields carry, the one row there, which no call changes once committed: its fields are the unit's key of every such
+ * row. So the read's rows lie at the key a point lookup of that relation finds (`learned`, core/certificate.ts
+ * KeySite), whatever else the read binds them by: metis's sitting facts, each contained in Assignment(child, number),
+ * read at `number` alone are Learner's rows at the child Assignment's key(number) holds. A containment that selects its
+ * contained side reads some facts alone and carries nothing. None where no chain reaches such a relation.
  */
 const determinedSite = (
 	at: BorrowInstallation,
 	relation: string,
 	values: ReadonlyMap<string, KeySource | FoundKey>,
-	place: KeyPlace
+	place: KeyPlace,
+	from: "itself" | "contained"
 ): LookupSite | undefined => {
 	const start = new Map<string, string>(
 		[...place.fields.map((f) => f.field), ...values.keys()].map((f) => [f, f])
@@ -1464,7 +1475,12 @@ const determinedSite = (
 				held.map((h) => h.field)
 			)
 			const unitColumns = columns.flatMap((c) => (c === undefined ? [] : [c]))
-			if (key !== undefined && unitColumns.length === columns.length && isNonEmpty(unitColumns)) {
+			if (
+				key !== undefined &&
+				(from === "itself" || one.relation !== relation) &&
+				unitColumns.length === columns.length &&
+				isNonEmpty(unitColumns)
+			) {
 				const fields = key.flatMap((k) => held.filter((h) => h.field === k).slice(0, 1))
 				if (isNonEmpty(fields)) {
 					return { kind: "learned", relation: one.relation, keys: [fields], columns: unitColumns }
@@ -2092,6 +2108,36 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				(keyedBy === "arbiter") === arbitrating(p.mode)
 		)
 	/**
+	 * Whether a path to the keys of the rows a write writes looks the written relation itself up at what its statement's
+	 * read `p` binds: a point lookup where the read's bindings bind no key (writtenKey), or a held lookup at a whole key
+	 * where no read binds one (writtenLookup). Never at a probe: a probe binds what its statement's INSERTs propose
+	 * (facts.ts ReadFact `probe`), and a lookup of the relation at a key it binds there finds the committed row at that
+	 * key, an occupant the write never writes: one at another key of the unit refuses the call or drops the row the
+	 * insert proposes (seals.ts ReadSeal `arbiter`), and one at the proposed row's own key is the row the arbitration
+	 * meets, which the arbitration's own key holds. A probe keys the rows it proposes through its bindings and chains of
+	 * containments into other relations alone, which pair fields (keyFrom `contained`), so no such lookup reads a law
+	 * column, which a probe binds where the key it probes is over one (program/isolation/extract.ts lawColumnsBound).
+	 */
+	const looksUpWritten = (p: PlacedRead): boolean => p.mode !== "probe"
+	/**
+	 * The key at `place` of the rows a write writes as `site` holds them, its statement's read `p` that finds them
+	 * (writtenKeys) or the row it makes there (writtenRow): the key the read binds (keyOf), through a point lookup of the
+	 * written relation itself where the path looks it up (looksUpWritten), else through its bindings and chains of
+	 * containments into other relations alone (keyFrom `contained`).
+	 */
+	const writtenKey = (p: PlacedRead, site: SiteRead, place: KeyPlace): KeyBinding =>
+		keyFrom(at, reach, site, place, looksUpWritten(p) ? "itself" : "contained")
+	/**
+	 * The held lookups of the written relation itself at a whole key its statement's read `p` binds, which find the keys
+	 * at `columns` of the rows a write writes where no read binds them (lookupSite), none where the path does not look it
+	 * up (looksUpWritten).
+	 */
+	const writtenLookup = (
+		p: PlacedRead,
+		columns: NonEmptyReadonlyArray<string>
+	): NonEmptyReadonlyArray<LookupSite> | undefined =>
+		looksUpWritten(p) ? lookupSite(at, reach, siteOf(member, p), columns) : undefined
+	/**
 	 * The key at the place `place` of the rows the insert `w` of statement `statement` makes (keyAt): each of the
 	 * place's fields at the value the insert sets it to (WriteFact `sets`), read in the statement's own body, where it
 	 * sets it to a binding.
@@ -2126,11 +2172,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			/**
 			 * Each group its rows hold that a served member reads (groupPlaces), the referenced row's place, borrowed
 			 * exclusively at the group of each row the write makes or changes: an insert's rows at the fields it sets them
-			 * to (madeKey); and the rows its reads find, at the key its reads bind there, or the keys the rows its reads
-			 * find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as a write of a
-			 * unit's rows finds them below, for an update, a delete, or an insert of a relation a role changes, whose
-			 * arbitration's occupant an upsert changes. An insert whose row binds no group key, or a write whose reads bind
-			 * none, is a fault.
+			 * to (madeKey); and the rows its reads find, at the key its reads bind there (writtenKey), or the keys the rows
+			 * its reads find hold, each such read a held lookup of the written relation at a whole key (lookupSite), as
+			 * a write of a unit's rows finds them below, for an update, a delete, or an insert of a relation a role
+			 * changes, whose arbitration's occupant an upsert changes. An insert whose row binds no group key, or a write
+			 * whose reads bind none, is a fault.
 			 */
 			const groupedPlaces = groupPlaces(at, w.relation)
 			for (const grouped of groupedPlaces) {
@@ -2139,11 +2185,11 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 					made === undefined || at.changed.has(w.relation)
 						? writtenKeys(statement, w.relation, w.keyedBy)
 						: []
-				const keys = reads.map((p) => keyOf(at, reach, siteOf(member, p), grouped))
+				const keys = reads.map((p) => writtenKey(p, siteOf(member, p), grouped))
 				const stated = keys.flatMap((key) => (key.kind === "site" ? key.sites : []))
 				const found = isNonEmpty(stated)
 					? stated
-					: reads.flatMap((p) => lookupSite(at, reach, siteOf(member, p), heldBy(grouped)) ?? [])
+					: reads.flatMap((p) => writtenLookup(p, heldBy(grouped)) ?? [])
 				const sites = [...(made?.kind === "site" ? made.sites : []), ...found]
 				if (made?.kind !== "missing" && isNonEmpty(sites)) {
 					for (const site of sites) {
@@ -2194,7 +2240,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				continue
 			}
 			const keys = writtenKeys(statement, w.relation, w.keyedBy).map((p) =>
-				keyOf(at, reach, siteOf(member, p), unitKey(place))
+				writtenKey(p, siteOf(member, p), unitKey(place))
 			)
 			const stated = keys.flatMap((k) => (k.kind === "site" ? k.sites : []))
 			/**
@@ -2206,7 +2252,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			const bound = isNonEmpty(stated)
 				? stated
 				: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
-						const found = lookupSite(at, reach, siteOf(member, p), heldBy(place))
+						const found = writtenLookup(p, heldBy(place))
 						return found === undefined || found.some((site) => site.kind !== "held") ? [] : found
 					})
 			if (!isNonEmpty(bound)) {
@@ -2452,7 +2498,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 	/**
 	 * The keys write `w` of statement `statement` binds at `through`, a place as the row it makes `makes` holds it in its
 	 * own fields (writtenRow): at each read that finds the rows it writes (writtenKeys), the key that row's fields bind
-	 * there (keyOf), but at a read of a CTE where it makes its row present, which finds no row it inserts.
+	 * there (writtenKey), but at a read of a CTE where it makes its row present, which finds no row it inserts.
 	 */
 	const rowSites = (
 		statement: number,
@@ -2465,7 +2511,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				return []
 			}
 			const row = writtenRow(at, w, makes, siteOf(member, p), heldBy(through))
-			const key = keyOf(at, reach, row, through)
+			const key = writtenKey(p, row, through)
 			return key.kind === "site" ? key.sites : []
 		})
 	/**
@@ -2545,7 +2591,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 						? []
 						: writtenKeys(statement, w.relation, w.keyedBy).flatMap((p) => {
 								const row = writtenRow(at, w, "present", siteOf(member, p), heldBy(referencing))
-								const key = keyOf(at, reach, row, referencing)
+								const key = writtenKey(p, row, referencing)
 								return key.kind === "site" ? key.sites : []
 							})
 				const sites = isNonEmpty(bound) ? bound : pinnedSites(at, unitKey(place), stated)

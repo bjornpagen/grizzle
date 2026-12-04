@@ -18,7 +18,7 @@ import { canonicalEquals, catchRefusal, unwrap } from "#compiler/core/canonical.
 import type { Borrow, BorrowFault, GroupRead, SweepFacts } from "#compiler/core/certificate.ts"
 import { CompileError } from "#compiler/core/errors.ts"
 import { identifierOf } from "#compiler/core/identity.ts"
-import type { ColumnIdent, ParamId } from "#compiler/core/ids.ts"
+import type { ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { prepared } from "#compiler/core/prepared.ts"
@@ -1177,7 +1177,7 @@ const optimizedArtifact = (
 	})
 	const borrows = borrowStatements(
 		lowering.w,
-		keyBindings(frontend, options.world, options.locks.installation),
+		keyBindings(frontend, options.locks.installation),
 		locks.borrows
 	)
 	return {
@@ -1324,18 +1324,7 @@ const filledInput = (frontend: WriteFrontend, parameter: ParamId): KeyInput | un
  * What the lock plan reads of a write's front end, its world and its installation's units to lower its keys
  * (KeyBindings).
  */
-const keyBindings = (
-	frontend: WriteFrontend,
-	world: WriteWorld,
-	installation: BorrowInstallation
-): KeyBindings => {
-	/** Each law column the write's laws add to a relation's table, by the relation's name and the column's identifier. */
-	const lawColumns = new Map<string, Map<string, ColumnIdent>>()
-	for (const { object: o } of frontend.laws.natives) {
-		if (o.kind === "LawColumn") {
-			lawColumns.getOrInsertComputed(o.relation.name, () => new Map()).set(o.column, o.column)
-		}
-	}
+const keyBindings = (frontend: WriteFrontend, installation: BorrowInstallation): KeyBindings => {
 	const field = (relationName: string, name: string): ScalarType =>
 		defined(
 			defined(
@@ -1404,37 +1393,22 @@ const keyBindings = (
 			return isNonEmpty(heading) ? heading : defect(`the context ${context} of no field`)
 		},
 		/**
-		 * Reality looks a relation up as its queries read it, or by its table where the lookup reads a law column, which
-		 * the table alone holds. A role looks one up by its names where they read every row of it, a whole entry's whole
-		 * view, a stored derived relation's it reads in full or an anonymous canonical relation's whole view
-		 * (physical/ddl/names.ts roleReadNames), and the lookup reads no law column; else by its table where it holds
-		 * every row of that, a relation it writes whole, whose table grant and TRUE policy hold every row
-		 * (physical/ddl/roles.ts entryGrants); and nowhere else: a query entry's view and its column grants hold the rows
-		 * its filter admits.
+		 * Reality looks a relation up as its queries read it. A role looks one up by its names where they read every row
+		 * of it, a whole entry's whole view, a stored derived relation's it reads in full or an anonymous canonical
+		 * relation's whole view (physical/ddl/names.ts roleReadNames), and nowhere else: a query entry's view and its
+		 * column grants hold the rows its filter admits.
 		 */
-		lookup: (relation, columns) => {
-			const law = new Map(
-				[...columns].flatMap((c) => {
-					const identifier = lawColumns.get(relation)?.get(c)
-					return identifier === undefined ? [] : [[c, identifier] as const]
-				})
-			)
-			const table = { kind: "table", law } as const
+		lookup: (relation) => {
 			const read = frontend.schema.world
 			if (read.kind !== "role") {
-				return law.size === 0 ? { kind: "member" } : table
+				return { kind: "member" }
 			}
 			const role = read.role
 			const whole =
 				(Object.hasOwn(role.relations, relation) && role.relations[relation]?.kind === "whole") ||
 				role.wholeDerived.includes(relation) ||
 				!Object.hasOwn(role.base.relations, relation)
-			if (whole && law.size === 0) {
-				return { kind: "member" }
-			}
-			return world.kind === "role" && world.grants.get(relation)?.get("SELECT")?.kind === "table"
-				? table
-				: { kind: "outside", role: role.name, at: role.loc }
+			return whole ? { kind: "member" } : { kind: "outside", role: role.name, at: role.loc }
 		}
 	}
 }

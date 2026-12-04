@@ -81,7 +81,10 @@ const visitedNotes = () =>
 			.find({ doc, no, author, seen })
 	})
 
-/** Items under unit Holder by their id, at most one selected item of each `n`: a key over a law column. */
+/**
+ * Items under unit Holder by their id, at most one selected item of each `n`: a key over a selection, a UNIQUE over the
+ * law column the selection fills, which the insert's probe binds.
+ */
 const Item = relation("Item", { id: int4, n: int4, on: bool }, ["id"])
 
 const Items = schema(
@@ -97,6 +100,40 @@ const Items = schema(
 		unit("Holder", { id: int4 })
 	]
 )
+
+/**
+ * Items under unit Holder by their holder, each on a crew contained in Team's team, at most one selected item of each
+ * holder's `n`: a key over a selection, whose law column a probe at the key's fields binds beside them
+ * (program/isolation/extract.ts lawColumnsBound). A role updates or deletes Item, so no row of it is an immutable fact.
+ */
+const Team = relation("Team", { team: int4 }, ["team"])
+const CrewItem = relation("Item", { id: int4, h: int4, crew: int4, n: int4, on: bool }, ["h", "id"])
+
+const Crews = schema(
+	"Crews",
+	[Team, CrewItem],
+	[
+		unit("Holder", { h: int4 }),
+		contained(on(CrewItem, "crew"), on(Team, "team")),
+		key(
+			on(
+				select(CrewItem, (r) => r.on),
+				"h",
+				"n"
+			)
+		),
+		mutable(CrewItem)
+	]
+)
+
+/** Every item: a query entry's rows, all of Item's, whose write probes Item's keys at the fields the role holds. */
+const everyItem = () =>
+	query(Crews).rule((r) => {
+		const { id, h, crew, n, on: selected } = v(CrewItem, "item")
+		return r
+			.match(CrewItem, { id, h, crew, n, on: selected })
+			.find({ id, h, crew, n, on: selected })
+	})
 
 /**
  * Documents and the shares over them that no role writes: Doc and Share both under unit Docs by their id, Share keyed
@@ -137,14 +174,16 @@ export type Write = "insert" | "put" | "delete"
 
 /**
  * A case: a write of the member's notes under a holding; a put of a note seen at a visit, the member holding Note whole
- * beside the query entry it writes or the entry alone; an insert of Item by a role that writes Item whole, whose
- * borrow looks an item up at its selection key's law column; or a put or a delete of a document through the query
- * entry of the documents no share names, Doc held through it alone.
+ * beside the query entry it writes or the entry alone; an insert of Item by a role that writes Item whole, whose probe
+ * binds its selection key's law column; an insert of a crew's item through the query entry of every item, the member
+ * holding Item whole beside it or the entry alone, which counts the crew's items; or a put or a delete of a document
+ * through the query entry of the documents no share names, Doc held through it alone.
  */
 export type LookupCase =
 	| { readonly world: "notes"; readonly holding: Holding; readonly write: Write }
 	| { readonly world: "seen"; readonly holding: Extract<Holding, "whole" | "narrowed"> }
 	| { readonly world: "items" }
+	| { readonly world: "crews"; readonly holding: Extract<Holding, "whole" | "narrowed"> }
 	| { readonly world: "shares"; readonly write: Exclude<Write, "insert"> }
 
 /** Every case, the insert of Item first. */
@@ -158,6 +197,10 @@ const cases: readonly [LookupCase, ...ReadonlyArray<LookupCase>] = [
 		}))
 	),
 	...Arr.map(["whole", "narrowed"] as const, (holding): LookupCase => ({ world: "seen", holding })),
+	...Arr.map(["whole", "narrowed"] as const, (holding): LookupCase => ({
+		world: "crews",
+		holding
+	})),
 	...Arr.map(["put", "delete"] as const, (write): LookupCase => ({ world: "shares", write }))
 ]
 
@@ -304,6 +347,75 @@ const itemsLogin = () => {
 }
 
 /**
+ * The member's insert of the stated item through the query entry MyItem of every item, holding Item whole beside it or
+ * the entry alone, where the item's crew holds fewer than two items: a count of the group Item(crew) -> Team(team), so
+ * the insert borrows Team at the crew of each row it writes.
+ */
+const crewsLogin = (holding: Extract<Holding, "whole" | "narrowed">) => {
+	switch (holding) {
+		case "whole": {
+			const member = role(
+				Crews,
+				"member",
+				{ Team, Item: CrewItem, MyItem: everyItem() },
+				{ write: ["MyItem"] }
+			)
+			const counted = query(member).rule((r) => {
+				const { id, h } = v(member.relations.MyItem, "item")
+				return r
+					.match(member.relations.MyItem, { id, h, crew: r.param("crew", int4) })
+					.find({ items: r.count() })
+			})
+			const act = ChangeSet.empty(member).insert(
+				member.relations.MyItem,
+				query(member).rule((r) => {
+					const count = counted.bind({ crew: r.param("crew", int4) })
+					const { items } = v(count, "count")
+					return r
+						.match(count, { items })
+						.where(r.lt(items, 2n))
+						.find({
+							id: r.param("id", int4),
+							h: r.param("h", int4),
+							crew: r.param("crew", int4),
+							n: r.param("n", int4),
+							on: r.param("on", bool)
+						})
+				})
+			)
+			return login(Crews, "crews", [member], { workload: [workload(member, { act })] })
+		}
+		case "narrowed": {
+			const member = role(Crews, "member", { Team, MyItem: everyItem() }, { write: ["MyItem"] })
+			const counted = query(member).rule((r) => {
+				const { id, h } = v(member.relations.MyItem, "item")
+				return r
+					.match(member.relations.MyItem, { id, h, crew: r.param("crew", int4) })
+					.find({ items: r.count() })
+			})
+			const act = ChangeSet.empty(member).insert(
+				member.relations.MyItem,
+				query(member).rule((r) => {
+					const count = counted.bind({ crew: r.param("crew", int4) })
+					const { items } = v(count, "count")
+					return r
+						.match(count, { items })
+						.where(r.lt(items, 2n))
+						.find({
+							id: r.param("id", int4),
+							h: r.param("h", int4),
+							crew: r.param("crew", int4),
+							n: r.param("n", int4),
+							on: r.param("on", bool)
+						})
+				})
+			)
+			return login(Crews, "crews", [member], { workload: [workload(member, { act })] })
+		}
+	}
+}
+
+/**
  * The member's put of the stated document, or its delete at a key, through the query entry MyDocs, which it alone
  * holds.
  */
@@ -329,6 +441,8 @@ export const loginOf = (c: LookupCase) => {
 			return seenLogin(c.holding)
 		case "items":
 			return itemsLogin()
+		case "crews":
+			return crewsLogin(c.holding)
 		case "shares":
 			return sharesLogin(c.write)
 	}
