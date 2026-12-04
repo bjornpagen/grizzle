@@ -159,9 +159,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original:
-					'\t\tisNonEmpty(checks) && (reads.kind === "described" || !isNonEmpty(reads.slot.input.family))\n',
-				replacement: "\t\tfalse\n",
+				original: "\t\tisNonEmpty(checksOf(put)) &&\n",
+				replacement: "\t\tfalse &&\n",
 				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`, the worlds model's View0 put; its precheck, between them, decides no row."
 			},
 			{
