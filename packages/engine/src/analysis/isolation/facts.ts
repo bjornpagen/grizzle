@@ -576,6 +576,29 @@ export interface StatementFacts extends BodyFacts<number | undefined> {
 	readonly stashes: boolean
 }
 
+/**
+ * Whether a statement's write, by its place in the statement's `writes`, proposes its key for certain: an insert of the
+ * call's values, joined with no read and no carrier (Joined), which no probe of the statement or of a query CTE it
+ * reads gates (ProbeFact `gates`), each field it sets bound to one value for the call (bindingRows `one`) or to none it
+ * states. It proposes exactly one row, at the key those values bind, however the installation's rows stand, so its
+ * arbitration there inserts the row or meets it (seals.ts placementsOf). An insert of the rows a read finds, the call's
+ * own or the rows it holds among them, of a carrier's, of a relation input's, or past a probe, proposes none where they
+ * are none.
+ */
+export const proposesItsKey = (s: StatementFacts, write: number): boolean => {
+	const w = s.writes[write]
+	return (
+		w?.op === "insert" &&
+		!isNonEmpty(w.from) &&
+		!isNonEmpty(w.carriers) &&
+		![...s.probes, ...s.ctes.flatMap((c) => c.probes)].some((p) => p.gates.includes(write)) &&
+		w.sets.every(
+			(f) =>
+				f.by.kind === "unbound" || (f.by.kind === "bound" && bindingRows(f.by.binding) === "one")
+		)
+	)
+}
+
 /** One change member of a role, by its name, with its statements in flight order: a change sends one at least. */
 export interface MemberFacts {
 	readonly name: string

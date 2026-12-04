@@ -79,6 +79,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a point read of a row an earlier statement's arbitration fixed": arbitratedGen,
 			"a point read at a key an arbitration of a statement inserting nothing there read":
 				arbitratedGen,
+			"a point read at a key an arbitration of an insert joined with a held row read":
+				arbitratedGen,
 			"a sealed unit's row a write outside it reads at its own field's key": sealedGen,
 			"a write after a fact, joined with a carrier a gated fill filled": carriedGen,
 			"a write after a fact, through a carrier its fill filled apart from it": carriedGen,
@@ -124,6 +126,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"an observation beside a decision, its reads unborrowed",
 				"a statement that writes nothing but stashes, its reads borrowed",
 				"a point read at a key an arbitration of a statement inserting nothing there read",
+				"a point read at a key an arbitration of an insert joined with a held row read",
 				"a sealed unit's row a write outside it reads at its own field's key",
 				"a law's occurrence in another unit borrowed shared at the written row's key",
 				"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared",
@@ -194,9 +197,17 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",
 					original:
-						'\t\t\t\ts.writes.some((w) => w.relation === read.relation && w.op === "insert") &&\n',
+						"\t\t\t\ts.writes.some((w, place) => w.relation === read.relation && proposesItsKey(s, place)) &&\n",
 					replacement: "",
 					why: "A probe of a relation its statement inserts nothing into taken as an arbitration that fixes the row: a later point read of an insert-only fact at that key read as arbitrated, and the write it gates before it is no gate."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/seals.ts",
+					original:
+						"\t\t\t\ts.writes.some((w, place) => w.relation === read.relation && proposesItsKey(s, place)) &&\n",
+					replacement:
+						'\t\t\t\ts.writes.some((w) => w.relation === read.relation && w.op === "insert") &&\n',
+					why: "Any insert of the relation taken as proposing its key for certain: one joined with L's row the call holds proposes nothing where L holds none, yet a later read of F at that key, absent or present, is read as arbitrated, neither refused as an absence nor gated, and meets whatever another call commits there."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",

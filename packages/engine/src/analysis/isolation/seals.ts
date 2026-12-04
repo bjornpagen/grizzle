@@ -14,6 +14,7 @@ import {
 	type Joined,
 	groupFields,
 	type MemberFacts,
+	proposesItsKey,
 	type ReadAt,
 	type ReadFact,
 	type RelationFacts,
@@ -57,11 +58,11 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  * - `point`: an outside read binding every field of a declared key of an insert-only relation, so one row at most,
  *   which no later call changes;
  * - `arbitrated`: a point read of an insert-only relation that binds each field of a key the call's own earlier
- *   statement arbitrated in it to what that arbitration bound it to, by its parameters, whatever else it binds: once
- *   that statement inserted the row or met it, DO SELECT waiting for its writer's commit, the row at the key is the
- *   call's own or committed and never changes, so the read sees exactly it, filtered by its other bindings, and misses
- *   no write. A raced relation's arbitration fixes only the row at its race key, the one it met there whatever it holds
- *   at its other keys;
+ *   statement arbitrated in it, by an insert that proposes the key for certain (facts.ts proposesItsKey), to what that
+ *   arbitration bound it to, by its parameters, whatever else it binds: once that statement inserted the row or met it,
+ *   DO SELECT waiting for its writer's commit, the row at the key is the call's own or committed and never changes, so
+ *   the read sees exactly it, filtered by its other bindings, and misses no write. A raced relation's arbitration fixes
+ *   only the row at its race key, the one it met there whatever it holds at its other keys;
  * - `contained`: a read of an insert-only relation that binds each field of a declared key (`key`) to the field of the
  *   row another read of its statement finds (facts.ts ReadBinding `stored`) that a declared containment of that read's
  *   relation carries into that very column (RelationFacts `containments`), whatever else it binds, where that read is
@@ -905,12 +906,14 @@ const fixedFor = (
  * reaches it (reachesOf), its base mode where every probe above it there is neutral, else the mode it composes. A point
  * read of a row an earlier statement of the member fixed by the arbitration of its insert of the relation, each field
  * of the arbitrated key bound to what the arbitration bound it to, is arbitrated, whatever its mode and whatever else
- * it binds, since the row there is fixed and its other bindings only filter that row, where that statement and every
- * one before it read only the call's own rows, the rows it holds (ReadSeal `held`) and arbitrations, so the row it
- * proposes at the key is the call's whatever the installation holds: an insert an outside read gates may propose
- * nothing, and the later read then meets another call's row (NEGATION's claimStart, the publication case). A raced
- * relation's arbitration fixes only the row at its race key (fixesAt). Reads come in the order statementReads finds
- * them, each read's modes in the order its reaches take them.
+ * it binds, since the row there is fixed and its other bindings only filter that row, where that insert proposes its
+ * key for certain (facts.ts proposesItsKey), the call's values alone, and that statement and every one before it read
+ * only the call's own rows, the rows it holds (ReadSeal `held`) and arbitrations, so the row at the key is the one its
+ * arbitration inserted or met whatever the installation holds. An insert of the rows a read finds, held or own ones
+ * among them, or one a probe gates may propose nothing, and the later read then meets another call's row (NEGATION's
+ * claimStart, the publication case; an insert joined with a held row its unit holds none of). A raced relation's
+ * arbitration fixes only the row at its race key (fixesAt). Reads come in the order statementReads finds them, each
+ * read's modes in the order its reaches take them.
  */
 const placementsOf = (
 	rules: ReadRules,
@@ -934,7 +937,7 @@ const placementsOf = (
 			if (
 				arbitrating(read.mode) &&
 				seal.kind === "arbiter" &&
-				s.writes.some((w) => w.relation === read.relation && w.op === "insert") &&
+				s.writes.some((w, place) => w.relation === read.relation && proposesItsKey(s, place)) &&
 				group?.rows === "one" &&
 				fixesAt(relations.get(read.relation), seal.key)
 			) {

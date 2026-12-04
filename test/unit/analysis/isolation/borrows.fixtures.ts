@@ -8,14 +8,15 @@ import {
 	borrowInstallation,
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
-import type {
-	ReadAt,
-	ReadBinding,
-	MemberFacts,
-	ReadFact,
-	RelationFacts,
-	StatementFacts,
-	WriteFact
+import {
+	type ReadAt,
+	type ReadBinding,
+	type MemberFacts,
+	proposesItsKey,
+	type ReadFact,
+	type RelationFacts,
+	type StatementFacts,
+	type WriteFact
 } from "#compiler/analysis/isolation/facts.ts"
 import type { Witness, WitnessOccurrence } from "#compiler/analysis/theory/query.ts"
 import type { Borrow, BorrowFault, ReadMode } from "#compiler/core/certificate.ts"
@@ -324,6 +325,7 @@ export type BorrowFeature =
 	| "an observation beside a decision, its reads unborrowed"
 	| "a statement that writes nothing but stashes, its reads borrowed"
 	| "a point read at a key an arbitration of a statement inserting nothing there read"
+	| "a point read at a key an arbitration of an insert joined with a held row read"
 	| "a sealed unit's row a write outside it reads at its own field's key"
 	| "a law's occurrence in another unit borrowed shared at the written row's key"
 	| "a crossed foreign key check from a row its write's unit holds at another key, borrowed shared"
@@ -372,12 +374,19 @@ export const expectedOf = (d: Drawn): Expected => {
 	/**
 	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while every read of a
 	 * statement is sealed as a row the call holds, a unit's read at :k, or as an arbitration of a whole key of an
-	 * insert-only or a unit's relation, each such arbitration of a relation the statement inserts into, binding the key to the
-	 * call's parameters alone, fixes the row at that key.
+	 * insert-only or a unit's relation, each such arbitration of a relation the statement inserts by a write that
+	 * proposes its key for certain (facts.ts proposesItsKey, over the facts the drawn write states: an insert joined with
+	 * no read), binding the key to the call's parameters alone, fixes the row at that key. An insert joined with L's row
+	 * the call holds proposes nothing where L holds no row there, so its arbitration fixes none.
 	 */
 	const fixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
-	/** The arbitrations of those statements that fix no row, their statement inserting nothing into the relation. */
-	const unfixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
+	/** The arbitrations of those statements that fix no row, their statement proposing no row there for certain: one
+	 * inserting nothing into the relation, or an insert of it joined with a held row (`joined`). */
+	const unfixed: Array<{
+		readonly statement: number
+		readonly read: DrawnRead
+		readonly joined: boolean
+	}> = []
 	for (const [statement, s] of d.statements.entries()) {
 		const own = (r: DrawnRead): boolean => d.inUnit.has(r.rel) && param(r.k)
 		const arbitration = (r: DrawnRead): boolean =>
@@ -394,11 +403,15 @@ export const expectedOf = (d: Drawn): Expected => {
 				arbitration(r) &&
 				point(r) &&
 				s.write?.rel === r.rel &&
-				s.write.op === "insert"
+				proposesItsKey(statementOf(s), 0)
 			) {
 				fixed.push({ statement, read: r })
 			} else if (!own(r) && arbitration(r) && point(r)) {
-				unfixed.push({ statement, read: r })
+				unfixed.push({
+					statement,
+					read: r,
+					joined: s.write?.rel === r.rel && s.write.op === "insert"
+				})
 			}
 		}
 	}
@@ -602,9 +615,16 @@ export const expectedOf = (d: Drawn): Expected => {
 		}
 		for (const r of decides(s) ? s.reads : []) {
 			const site = `${statement}|${r.rel}`
-			if (pointOutside(r) && !arbitrated(r, statement) && Arr.some(unfixed, atRow(r, statement))) {
+			const missed =
+				pointOutside(r) && !arbitrated(r, statement) ? Arr.filter(unfixed, atRow(r, statement)) : []
+			if (Arr.some(missed, (u) => !u.joined)) {
 				features.add(
 					"a point read at a key an arbitration of a statement inserting nothing there read"
+				)
+			}
+			if (Arr.some(missed, (u) => u.joined)) {
+				features.add(
+					"a point read at a key an arbitration of an insert joined with a held row read"
 				)
 			}
 			if (d.inUnit.has(r.rel)) {
@@ -979,40 +999,47 @@ export const shownGen: Gen<Drawn> = () => {
 	}
 }
 
-/** A case aimed at an arbitration's fixed row: F's arbitration at :k in the first statement, beside an insert of F or of
- * M, and a positive read of F at :k or :n in the second, beside an insert of M. */
-export const arbitratedGen: Gen<Drawn> = (s) => ({
-	inUnit: new Set(),
-	grants: new Map([
-		["L", new Set<TablePrivilege>()],
-		["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
-		["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
-	]),
-	law: { shape: "none", tied: false, held: "probed" },
-	sealed: false,
-	references: "none",
-	statements: [
-		{
-			reads: [{ rel: "F", mode: "arbiter", k: ":k", n: undefined }],
-			write: {
-				rel: s.draw(element(["F", "M"] as const)),
-				op: "insert",
-				joined: false,
-				carried: false
+/**
+ * A case aimed at an arbitration's fixed row: F's arbitration at :k in the first statement, beside an insert of F or of
+ * M, of the call's values or joined with L's row at (:k, :n), which Learner holds at :k (`held`), and a positive or
+ * negated read of F at :k or :n in the second, beside an insert of M. The insert joined with L's row proposes nothing
+ * where L holds no row there, so its arbitration fixes none and the later read meets whatever another call commits.
+ */
+export const arbitratedGen: Gen<Drawn> = (s) => {
+	const rel = s.draw(element(["F", "M"] as const))
+	const k = s.draw(element([":k", ":n"] as const))
+	const joined = s.draw(boolean)
+	const held = s.draw(boolean)
+	const mode = s.draw(element(["positive", "negated"] as const))
+	const holding: ReadonlyArray<DrawnRead> = held
+		? [{ rel: "L", mode: "positive", k: ":k", n: ":n" }]
+		: []
+	return {
+		inUnit: new Set<Rel>(held ? ["L"] : []),
+		grants: new Map([
+			["L", new Set<TablePrivilege>(held ? ["SELECT", "INSERT", "UPDATE", "DELETE"] : [])],
+			["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
+		statements: [
+			{
+				reads: [...holding, { rel: "F", mode: "arbiter", k: ":k", n: undefined }],
+				write: { rel, op: "insert", joined: held, carried: false },
+				stashes: false,
+				fillJoined: false
 			},
-			stashes: false,
-			fillJoined: false
-		},
-		{
-			reads: [
-				{ rel: "F", mode: "positive", k: s.draw(element([":k", ":n"] as const)), n: undefined }
-			],
-			write: { rel: "M", op: "insert", joined: s.draw(boolean), carried: false },
-			stashes: false,
-			fillJoined: false
-		}
-	]
-})
+			{
+				reads: [{ rel: "F", mode, k, n: undefined }],
+				write: { rel: "M", op: "insert", joined, carried: false },
+				stashes: false,
+				fillJoined: false
+			}
+		]
+	}
+}
 
 /** A case aimed at an arbitration of a unit's relation a role changes, read where no write of it stands: M in Learner,
  * granted every change, its arbitration at k bound to an own column and n to :n, beside an insert of F or none. */
