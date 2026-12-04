@@ -35,7 +35,7 @@ import {
 	type TypeKind,
 	typeInfo,
 	typmodRange,
-	valueIdentity
+	valueEquality
 } from "#test/support/oracle/write/domain.ts"
 
 import {
@@ -1677,9 +1677,13 @@ const attachedReadBack = (
 		)
 }
 
+/**
+ * Whether `a` and `b`, values of `relation`'s `column`, are equal under PostgreSQL's `=`, which a filter, a scope and a
+ * field-equality deletion read (domain.ts valueEquality): a float's -0 equals 0, though the two are two facts.
+ */
 const equalOn = (relation: WRelation, column: string, a: unknown, b: unknown): boolean => {
 	const kind = columnOf(relation, column).kind
-	return valueIdentity(kind, a) === valueIdentity(kind, b)
+	return valueEquality(kind, a) === valueEquality(kind, b)
 }
 
 /** Whether the read-back `read` of `c` reads `fact` of its source: any, or one at its filter's owner (WRead filter). */

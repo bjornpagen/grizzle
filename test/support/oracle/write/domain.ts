@@ -12,7 +12,7 @@ import {
 	normalizeNumeric
 } from "#compiler/scalar/values/decimal.ts"
 import { floatText } from "#compiler/scalar/values/float.ts"
-import type { CarrierSpec } from "#compiler/scalar/values/identity.ts"
+import { type CarrierSpec, keyText } from "#compiler/scalar/values/identity.ts"
 import type { ParamValue } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { Id, type IdValue, toId } from "#test/support/ids.ts"
@@ -334,11 +334,12 @@ export const fieldOf = (kind: TypeKind, roster: AnyRoster): FieldBase => {
 }
 
 /**
- * The identity of one value of a column of `kind`: equal exactly under PostgreSQL's equality. A value of the kind's
- * host type has its canonical text (scalar/values canonicalText). A case also holds values outside it, and compares
- * their keys as that text spells them: an integer or
- * boolean carrier as String does, a float carrier likewise, a text carrier as the value itself (as String spells
- * another value, an omitted field's undefined among them).
+ * The identity of one value of a column of `kind`, a fact's: equal exactly under PostgreSQL's equality, but a float's
+ * -0 and 0, which a fact's identity holds apart (docs/reads-and-writes.md; valueEquality holds them one). A value of
+ * the kind's host type has its canonical text (scalar/values canonicalText). A case also holds values outside it, and
+ * compares their keys as that text spells them: an integer or boolean carrier as String does, a float carrier
+ * likewise, a text carrier as the value itself (as String spells another value, an omitted field's undefined among
+ * them).
  */
 export const valueIdentity = (kind: TypeKind, value: unknown): string => {
 	switch (kind) {
@@ -372,6 +373,14 @@ export const valueIdentity = (kind: TypeKind, value: unknown): string => {
 			return typeof value === "string" ? value : String(value)
 	}
 }
+
+/**
+ * The class of one value of a column of `kind` under PostgreSQL's equality, the one `=` reads (a field-equality
+ * deletion's fields, a scope, a filter): its identity (valueIdentity) as a key compares it (values/identity.ts
+ * keyText), a float's -0 and 0 one class, as `=`, DISTINCT and a key hold them, where a fact's identity holds two.
+ */
+export const valueEquality = (kind: TypeKind, value: unknown): string =>
+	keyText(typeInfo[kind].spec, valueIdentity(kind, value))
 
 /**
  * A host value of a column of `kind` as the IR's literal, which the twin table reads (gen/domain.ts carrierTwins): a

@@ -103,6 +103,14 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"an insert of G0R1 {0} over no fact of G0R0, contained(G0R1(a), G0R0(a)) deferred: the write's SET CONSTRAINTS ... IMMEDIATE, sent last before COMMIT, is refused with 23503, a refusal at COMMIT the runtime diagnoses in a second flight that ends ROLLBACK; the single-flight property, which counted only a refusal of COMMIT itself as one, read the diagnosis as the attempt's second flight (lane G-WRITE)",
 			since: "2026-12-04"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.cn4.0.1652.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.1.1.0.5.0.0.0.0.0.0.2.14gd.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"a field-equality deletion `delete G0R2 where { a: $p0, b: $p1 }` over G0R2 {0, 0}, b float8, p0 0 and p1 -0: deleteWhere is `=`, under which -0 equals 0, so both realizations delete {0, 0}, as PostgreSQL does; the expectation matched each field by a fact's identity, -0 apart from 0, and answered no-change (lane G-WRITE)",
+			since: "2026-12-04"
 		}
 	],
 	kills: [
