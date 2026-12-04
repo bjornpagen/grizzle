@@ -166,6 +166,7 @@ const memberOf = (c: Case): MemberFacts => {
 							op: "insert",
 							keyedBy: "arbiter",
 							sets: [],
+							certain: true,
 							from: [],
 							carriers: []
 						}

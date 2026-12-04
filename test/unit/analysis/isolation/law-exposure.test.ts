@@ -308,10 +308,19 @@ const memberOf = (c: Case): MemberFacts => {
 							op: "insert",
 							keyedBy: "arbiter",
 							sets: [],
+							certain: true,
 							carriers: [],
 							from: []
 						},
-						{ relation: "Hold", op: "insert", keyedBy: "arbiter", sets: [], carriers: [], from: [] }
+						{
+							relation: "Hold",
+							op: "insert",
+							keyedBy: "arbiter",
+							sets: [],
+							certain: true,
+							carriers: [],
+							from: []
+						}
 					],
 					[
 						read("Claim", "arbiter", [
@@ -342,6 +351,7 @@ const memberOf = (c: Case): MemberFacts => {
 						keyedBy: "reads",
 						carriers: [],
 						sets: [],
+						certain: false,
 						from: [{ cte: undefined, read: 0 }]
 					},
 					...(deletesClaim
@@ -352,6 +362,7 @@ const memberOf = (c: Case): MemberFacts => {
 									keyedBy: "reads",
 									carriers: [],
 									sets: [],
+									certain: false,
 									from: [{ cte: undefined, read: 1 }]
 								} as const
 							]

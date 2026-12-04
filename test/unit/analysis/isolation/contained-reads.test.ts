@@ -167,6 +167,7 @@ const insertMarks = {
 	op: "insert",
 	keyedBy: "arbiter",
 	sets: [],
+	certain: true,
 	from: [],
 	carriers: []
 } as const

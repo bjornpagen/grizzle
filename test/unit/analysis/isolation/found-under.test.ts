@@ -113,6 +113,7 @@ const memberOf = (personFirst: boolean): MemberFacts => ({
 					keyedBy: "reads",
 					carriers: [],
 					sets: [],
+					certain: false,
 					from: [{ cte: undefined, read: 4 }]
 				}
 			],

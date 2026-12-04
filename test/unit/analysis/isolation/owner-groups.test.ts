@@ -170,10 +170,19 @@ const memberOf = (c: Case): MemberFacts => ({
 							op: "insert",
 							keyedBy: "arbiter",
 							sets: [],
+							certain: true,
 							carriers: [],
 							from: []
 						}
-					: { relation: "Owner", op: "update", keyedBy: "reads", sets: [], carriers: [], from: [] }
+					: {
+							relation: "Owner",
+							op: "update",
+							keyedBy: "reads",
+							sets: [],
+							certain: false,
+							carriers: [],
+							from: []
+						}
 			],
 			reads: [
 				...(c.member === "an insert" ? [] : [ownerRead]),

@@ -136,7 +136,17 @@ const lister: MemberFacts = {
 	name: "list",
 	statements: [
 		statementOf(
-			[{ relation: "Listed", op: "insert", keyedBy: "arbiter", from: [], carriers: [], sets: [] }],
+			[
+				{
+					relation: "Listed",
+					op: "insert",
+					keyedBy: "arbiter",
+					from: [],
+					carriers: [],
+					sets: [],
+					certain: true
+				}
+			],
 			[
 				read("Lesson", "positive", [param("entry")]),
 				read("Listed", "arbiter", [param("catalog"), param("entry")])
@@ -150,7 +160,17 @@ const publisherOf = (reading: boolean): MemberFacts => ({
 	name: "publish",
 	statements: [
 		statementOf(
-			[{ relation: "Lesson", op: "insert", keyedBy: "arbiter", from: [], carriers: [], sets: [] }],
+			[
+				{
+					relation: "Lesson",
+					op: "insert",
+					keyedBy: "arbiter",
+					from: [],
+					carriers: [],
+					sets: [],
+					certain: true
+				}
+			],
 			[
 				read("Lesson", "arbiter", [param("package"), param("entry")]),
 				...(reading ? [read("Listed", "positive", [param("catalog"), param("entry")])] : [])

@@ -151,7 +151,8 @@ const memberOf = (a: Assigned): MemberFacts => ({
 					keyedBy: "reads",
 					carriers: [],
 					from: [{ cte: undefined, read: 0 }],
-					sets: setsOf(a)
+					sets: setsOf(a),
+					certain: false
 				}
 			],
 			reads: [

@@ -180,7 +180,15 @@ const requestKey: MemberFacts = {
 	statements: [
 		{
 			writes: [
-				{ relation: "Key", op: "insert", keyedBy: "arbiter", sets: [], from: [], carriers: [] }
+				{
+					relation: "Key",
+					op: "insert",
+					keyedBy: "arbiter",
+					sets: [],
+					certain: true,
+					from: [],
+					carriers: []
+				}
 			],
 			reads: [
 				{

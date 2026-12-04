@@ -108,6 +108,7 @@ const memberOf = (c: Case): MemberFacts => {
 						op: "delete",
 						keyedBy: "reads",
 						sets: [],
+						certain: false,
 						carriers: [],
 						from: [{ cte: undefined, read: 0 }]
 					}

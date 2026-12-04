@@ -127,6 +127,7 @@ const memberOf = ({ needFirst, needAt }: Drawn): MemberFacts => ({
 					op: "delete",
 					keyedBy: "reads",
 					sets: [],
+					certain: false,
 					carriers: [],
 					from: [{ cte: undefined, read: 3 }]
 				}

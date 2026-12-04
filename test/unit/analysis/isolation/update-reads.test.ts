@@ -167,6 +167,7 @@ const memberOf = (c: Case): MemberFacts => {
 		op: "update",
 		keyedBy: "reads",
 		sets: setsOf(c),
+		certain: false,
 		from: [],
 		carriers: []
 	}

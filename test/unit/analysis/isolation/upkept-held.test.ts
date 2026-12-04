@@ -305,13 +305,16 @@ const statement = (write: WriteFact, reads: ReadonlyArray<ReadFact>): StatementF
 
 /** An insert of `relation`, arbitrated at its key by its input. */
 const insertOf = (relation: "Mode" | "Total" | "Extra", bound: boolean): StatementFacts =>
-	statement({ relation, op: "insert", keyedBy: "arbiter", sets: [], carriers: [], from: [] }, [
-		read(
-			relation,
-			"arbiter",
-			mapNonEmpty(boundOf(relation, bound), (f) => [f, input(relation, f)] as const)
-		)
-	])
+	statement(
+		{ relation, op: "insert", keyedBy: "arbiter", sets: [], certain: true, carriers: [], from: [] },
+		[
+			read(
+				relation,
+				"arbiter",
+				mapNonEmpty(boundOf(relation, bound), (f) => [f, input(relation, f)] as const)
+			)
+		]
+	)
 
 /** A write of `relation`'s rows its read finds at its parameters. */
 const keyedWrite = (
@@ -325,6 +328,7 @@ const keyedWrite = (
 			op,
 			keyedBy: "reads",
 			sets: op === "update" ? [{ field: "mode", by: { kind: "bound", binding: param("to") } }] : [],
+			certain: false,
 			carriers: [],
 			from: [{ cte: undefined, read: 0 }]
 		},

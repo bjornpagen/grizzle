@@ -212,6 +212,7 @@ const memberOf = (c: Case): MemberFacts => {
 		op: c.write.op,
 		keyedBy: c.write.op === "insert" ? "arbiter" : "reads",
 		sets,
+		certain: c.write.op === "insert",
 		carriers: [],
 		from: c.write.op === "insert" ? [] : [{ cte: undefined, read: 0 }]
 	}
@@ -319,6 +320,7 @@ const otherWriter = (c: Case): MemberFacts => {
 						op: "delete",
 						keyedBy: "reads",
 						sets: [],
+						certain: false,
 						carriers: [],
 						from: [{ cte: undefined, read: 0 }]
 					}

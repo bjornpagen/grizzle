@@ -1,17 +1,20 @@
 /**
- * An insert proposes its key for certain (analysis/isolation/facts.ts proposesItsKey) only where it inserts the call's
- * values alone: joined with no read and no carrier, gated by no probe of its statement or of a query CTE it reads, each
- * field it sets bound to one value for the call or to none it states. Only such an insert's arbitration fixes the row
- * at its key for a later point read (seals.ts placementsOf, ReadSeal `arbitrated`): an insert of the rows a read finds,
- * held ones among them, of a carrier's, of an input's, or past a probe proposes none where those rows are none, and the
+ * An insert proposes its key for certain (analysis/isolation/facts.ts proposesItsKey) only where its source is one row
+ * of the call's values (program/isolation/extract.ts oneRowOf, WriteFact `certain`): a VALUES list of one row, or a
+ * query of one core with no FROM, WHERE, HAVING, LIMIT or OFFSET, no target calling a function that may return a set.
+ * Only such an insert's arbitration fixes the row at its key for a later point read (seals.ts placementsOf, ReadSeal
+ * `arbitrated`): any other source yields the rows its sources, filters and sets let through, which may be none, and the
  * later read then meets whatever another call committed there (lane G-PUT, hole 5 HELD-ARBITER).
  *
- * The box: one member whose last statement inserts app.w's c_id: $1; $1 and $2 + 1 into c_a; $1 from app.r at c_id =
- * $1; $2 from a carrier statement 0 filled; $1 where no row of app.r is at $1; a query CTE's $1 where no row of app.r
- * is at $1; an input's rows: 7 cases, each extracted from its SQL (program/isolation/extract.ts memberFacts).
+ * The box: one member whose last statement inserts into app.w's c_id: $1; $1 and $2 + 1 into c_a; VALUES ($1); VALUES
+ * ($1), ($2); $1 from app.r at c_id = $1; $2 from a carrier statement 0 filled; $1 where no row of app.r is at $1; a
+ * query CTE's $1 where no row of app.r is at $1; an input's rows; $1 where $2 > 0; generate_series(1, $2)'s rows; its
+ * values in a target; app.ids($2); $1 having $2 > 0; $1 limited to $2 rows; $1 past $2 rows; $1 except app.r's c_id at
+ * $1: 17 cases, each extracted from its SQL (program/isolation/extract.ts memberFacts).
  *
- * Oracle: a model: the first two propose their key for certain, the call's values alone; each other one by the one
- * clause it fails, a read's rows, a carrier's, a probe of the statement's own body, one of a CTE's, a value per row.
+ * Oracle: a model: the first three propose their key for certain, one row of the call's values; each other one by the
+ * one clause it fails: more VALUES rows, a FROM's rows, a filter in WHERE or HAVING, a set-returning call or a schema
+ * function's in a target, a LIMIT, an OFFSET, or a set operation.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -23,7 +26,7 @@ import { proposesItsKey } from "#compiler/analysis/isolation/facts.ts"
 import { inputField } from "#compiler/core/certificate.ts"
 import { ParamId } from "#compiler/core/ids.ts"
 import { memberFacts, type SlotFill } from "#compiler/program/isolation/extract.ts"
-import type { Expr, Insert, Select, With } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, Insert, Select, ValuesTarget, With } from "#compiler/sql/ast.ts"
 import {
 	arrays,
 	baseCheck,
@@ -38,6 +41,7 @@ import {
 	derived,
 	eq,
 	firstNonNull,
+	gt,
 	lit,
 	notExists,
 	objectName,
@@ -45,7 +49,9 @@ import {
 	param,
 	positionalValue,
 	proved,
+	qualifiedCall,
 	select,
+	setOperation,
 	table,
 	target,
 	targetAs,
@@ -59,20 +65,40 @@ import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 type Source =
 	| "the call's value"
 	| "the call's values, one an expression"
+	| "one VALUES row of the call's value"
+	| "two VALUES rows"
 	| "a read's row"
 	| "a carrier's row"
 	| "past NOT EXISTS"
 	| "a CTE's row past NOT EXISTS"
 	| "an input's rows"
+	| "past a filter of the call's values"
+	| "a set-returning function's rows"
+	| "a set-returning function's values"
+	| "a schema function's value"
+	| "past HAVING"
+	| "past LIMIT"
+	| "past OFFSET"
+	| "past EXCEPT"
 
 const SOURCES = [
 	"the call's value",
 	"the call's values, one an expression",
+	"one VALUES row of the call's value",
+	"two VALUES rows",
 	"a read's row",
 	"a carrier's row",
 	"past NOT EXISTS",
 	"a CTE's row past NOT EXISTS",
-	"an input's rows"
+	"an input's rows",
+	"past a filter of the call's values",
+	"a set-returning function's rows",
+	"a set-returning function's values",
+	"a schema function's value",
+	"past HAVING",
+	"past LIMIT",
+	"past OFFSET",
+	"past EXCEPT"
 ] as const satisfies ReadonlyArray<Source>
 
 const CARRIER = carrierName(0)
@@ -141,13 +167,119 @@ const insertOf = (columns: ReadonlyArray<string>, query: Select, w: With | undef
 	source: { kind: "query", query }
 })
 
+/** The insert of the VALUES list `rows` into app.w's c_id. */
+const valuesOf = (rows: ValuesTarget["source"]["rows"]): Insert => ({
+	kind: "insert",
+	with: undefined,
+	table: objectName("app", "w"),
+	alias: undefined,
+	onConflict: undefined,
+	returning: [],
+	columns: ["c_id"],
+	source: { kind: "values", rows }
+})
+
+/** `$1` as app.w's c_id, one row of no FROM. */
+const callsValue = core([targetAs(param(1, types.bigint), "c_id")], [], undefined)
+
+/** `$2 > 0`, a filter of the call's values alone. */
+const positive: Expr = gt(param(2, types.bigint), lit.int(0, types.integer))
+
+/** `generate_series(1, $2)`, a set-returning builtin's call: $2 rows, none where $2 < 1. */
+const series = call("generate_series", [lit.int(1, types.bigint), param(2, types.bigint)])
+
+/** `generate_series(1, $2) AS g(x)`, its rows as a FROM item. */
+const seriesRows: FromItem = {
+	kind: "function",
+	call: series,
+	alias: "g",
+	columns: { kind: "named", names: ["x"], ordinality: false },
+	lateral: false
+}
+
 /** The insert of `source` into app.w. */
 const insertingOf = (source: Source): Insert => {
 	switch (source) {
 		case "the call's value":
+			return insertOf(["c_id"], select(proved("oneRow", callsValue)), undefined)
+		case "one VALUES row of the call's value":
+			return valuesOf([[param(1, types.bigint)]])
+		case "two VALUES rows":
+			return valuesOf([[param(1, types.bigint)], [param(2, types.bigint)]])
+		case "past a filter of the call's values":
 			return insertOf(
 				["c_id"],
-				select(proved("oneRow", core([targetAs(param(1, types.bigint), "c_id")], [], undefined))),
+				select(proved("oneRow", core(callsValue.targets, [], positive))),
+				undefined
+			)
+		case "a set-returning function's rows":
+			return insertOf(
+				["c_id"],
+				select(proved("keyed", core([targetAs(col("g", "x"), "c_id")], [seriesRows], undefined))),
+				undefined
+			)
+		case "a set-returning function's values":
+			return insertOf(
+				["c_id"],
+				select(
+					proved("keyed", core([targetAs(cast(series, types.bigint), "c_id")], [], undefined))
+				),
+				undefined
+			)
+		case "a schema function's value":
+			return insertOf(
+				["c_id"],
+				select(
+					proved(
+						"oneRow",
+						core(
+							[
+								targetAs(
+									qualifiedCall(
+										{ kind: "qualified", schema: "app", name: "ids", volatility: "STABLE" },
+										[param(2, types.bigint)]
+									),
+									"c_id"
+								)
+							],
+							[],
+							undefined
+						)
+					)
+				),
+				undefined
+			)
+		case "past HAVING":
+			return insertOf(
+				["c_id"],
+				select(proved("oneRow", { ...callsValue, having: positive })),
+				undefined
+			)
+		case "past LIMIT":
+			return insertOf(
+				["c_id"],
+				{ ...select(proved("oneRow", callsValue)), limit: param(2, types.bigint) },
+				undefined
+			)
+		case "past OFFSET":
+			return insertOf(
+				["c_id"],
+				{ ...select(proved("oneRow", callsValue)), offset: param(2, types.bigint) },
+				undefined
+			)
+		case "past EXCEPT":
+			return insertOf(
+				["c_id"],
+				select(
+					setOperation("EXCEPT", [
+						callsValue,
+						core(
+							[targetAs(col("r", "c_id"), "c_id")],
+							[table("app", "r", "r")],
+							eq(col("r", "c_id"), param(1, types.integer))
+						)
+					])
+				),
 				undefined
 			)
 		case "the call's values, one an expression":
@@ -261,25 +393,37 @@ const slotsOf =
 			? inputField(ParamId("rows"), { kind: "parameter" }, "x")
 			: { kind: "param", name: `p${n}` }
 
-/** Whether the model says `source`'s insert proposes its key for certain: the call's values alone. */
+/** Whether the model says `source`'s insert proposes its key for certain: one row of the call's values. */
 const certain = (source: Source): boolean =>
-	source === "the call's value" || source === "the call's values, one an expression"
+	source === "the call's value" ||
+	source === "the call's values, one an expression" ||
+	source === "one VALUES row of the call's value"
 
-/** An insert proposes its key for certain only where it inserts the call's values alone. */
-export const anInsertProposesItsKeyForCertainOnlyWhereItInsertsTheCallsValuesAlone =
+/** An insert proposes its key for certain only where its source is one row of the call's values. */
+export const anInsertProposesItsKeyForCertainOnlyWhereItsSourceIsOneRowOfTheCallsValues =
 	property.exhaust(
 		finite((s) => s.draw(element(SOURCES))),
 		{
-			box: "one member whose last statement inserts app.w's c_id from $1, $1 and $2 + 1, $1 joined with app.r at $1, $2 through a carrier statement 0 filled, $1 past NOT EXISTS app.r at $1, a query CTE's $1 past it, or an input's rows",
+			box: "one member whose last statement inserts app.w's c_id from $1, $1 and $2 + 1, VALUES ($1), VALUES ($1), ($2), $1 joined with app.r at $1, $2 through a carrier statement 0 filled, $1 past NOT EXISTS app.r at $1, a query CTE's $1 past it, an input's rows, $1 where $2 > 0, generate_series(1, $2)'s rows, its values in a target, app.ids($2), $1 having $2 > 0, $1 limited to $2 rows, $1 past $2 rows, or $1 except app.r's c_id at $1",
 			needs: {},
 			situations: [
 				"the call's value",
 				"the call's values, one an expression",
+				"one VALUES row of the call's value",
+				"two VALUES rows",
 				"a read's row",
 				"a carrier's row",
 				"past NOT EXISTS",
 				"a CTE's row past NOT EXISTS",
-				"an input's rows"
+				"an input's rows",
+				"past a filter of the call's values",
+				"a set-returning function's rows",
+				"a set-returning function's values",
+				"a schema function's value",
+				"past HAVING",
+				"past LIMIT",
+				"past OFFSET",
+				"past EXCEPT"
 			] satisfies ReadonlyArray<Reached<Source>>,
 			check: (_, k: PropertyCase<Source>) => (source: Source) =>
 				Effect.sync(() => {
@@ -301,45 +445,81 @@ export const anInsertProposesItsKeyForCertainOnlyWhereItInsertsTheCallsValuesAlo
 				}),
 			oracle: {
 				kind: "second-implementation",
-				name: "a model: the call's values alone propose their key for certain; a read's rows, a carrier's, a probe's gate in the body or a CTE, or a value per row may propose none"
+				name: "a model: one row of the call's values proposes its key for certain; more VALUES rows, a FROM's rows, a filter in WHERE or HAVING, a set-returning call or a schema function's in a target, a LIMIT, an OFFSET, or a set operation may propose none"
 			},
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: "\t\t!isNonEmpty(w.from) &&\n",
+					original: "s.writes[write]?.certain ?? false",
+					replacement: 's.writes[write]?.op === "insert"',
+					why: "Every insert proposes its key for certain whatever its source: an insert of a read's rows, held ones among them, proposes none where its group is empty, and a later point read at the key sealed arbitrated meets another call's row (hole 5)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tthis.#certain(at[0], oneRowOf(s))\n",
 					replacement: "",
-					why: "An insert joined with a read proposes its key for certain: a held row's group empty, it proposes none, and a later point read at the key sealed arbitrated meets another call's row (hole 5)."
+					why: "No insert's certainty recorded: every arbitration of the call's values loses its seal, and a later point read at its key needs a borrow it never did."
 				},
 				{
-					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: "\t\t!isNonEmpty(w.carriers) &&\n",
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\treturn !isNonEmpty(more)\n",
+					replacement: "\t\treturn true\n",
+					why: "A VALUES list of more rows taken for one: the insert claims exactly one row at the key its sets bind, though it makes one a row and binds none of their fields."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: '\tif (body.kind !== "core") {\n\t\treturn false\n',
+					replacement: '\tif (body.kind !== "core") {\n\t\treturn true\n',
+					why: "A set operation taken for one row: `SELECT $1 EXCEPT SELECT c_id FROM app.r WHERE c_id = $1` proposes its key for certain, and proposes none where app.r holds $1."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tq.limit === undefined &&\n",
 					replacement: "",
-					why: "An insert through a carrier proposes its key for certain: the carrier empty, it proposes none, and the later read meets another call's row."
+					why: "A LIMIT taken for none: `SELECT $1 LIMIT $2` proposes its key for certain, and proposes none where $2 is 0."
 				},
 				{
-					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: "![...s.probes, ...s.ctes.flatMap((c) => c.probes)]",
-					replacement: "![...s.ctes.flatMap((c) => c.probes)]",
-					why: "A probe of the statement's own body gates nothing: an insert past NOT EXISTS proposes its key for certain, and where the row it probes stands it proposes none (NEGATION's claimStart, the publication case)."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: "![...s.probes, ...s.ctes.flatMap((c) => c.probes)]",
-					replacement: "![...s.probes]",
-					why: "A probe a query CTE opens gates nothing: an insert of a CTE's row past NOT EXISTS proposes its key for certain, though the CTE yields none where the row it probes stands."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: 'bindingRows(f.by.binding) === "one"',
-					replacement: 'bindingRows(f.by.binding) !== "stored"',
-					why: "A value per row taken as the call's one: an insert of an input's rows proposes its key for certain, and an empty input proposes none."
-				},
-				{
-					file: "packages/engine/src/analysis/isolation/facts.ts",
-					original: 'f.by.kind === "unbound" || ',
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tq.offset === undefined &&\n",
 					replacement: "",
-					why: "A field set to a value bound to nothing the statement states, an expression of the call's values, makes the insert uncertain: every insert of a computed column loses its arbitration's seal, and a later read at its key needs a borrow it never did."
+					why: "An OFFSET taken for none: `SELECT $1 OFFSET $2` proposes its key for certain, and proposes none where $2 is 1 or more."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\t!isNonEmpty(body.from) &&\n",
+					replacement: "",
+					why: "A FROM's rows taken for one: an insert of a read's row, a carrier's, a CTE's, an input's or generate_series(1, $2)'s proposes its key for certain, and proposes none where they are none, the held row's group empty among them (hole 5)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tbody.where === undefined &&\n",
+					replacement: "",
+					why: "A WHERE taken for none: `SELECT $1 WHERE $2 > 0` proposes its key for certain and proposes none where $2 is 0, and so does one past NOT EXISTS where the row it probes stands (NEGATION's claimStart, the publication case)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tbody.having === undefined &&\n",
+					replacement: "",
+					why: "A HAVING taken for none: `SELECT $1 HAVING $2 > 0` proposes its key for certain, and its one group proposes none where $2 is 0."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\treturnsSet(e) || ",
+					replacement: "\t",
+					why: "A set-returning builtin's values taken for one: `SELECT generate_series(1, $2)::bigint` proposes its key for certain, and proposes none where $2 < 1."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: '(e.kind === "call" && e.fn.kind === "qualified") || ',
+					replacement: "",
+					why: "A schema function's value taken for one: `SELECT app.ids($2)` proposes its key for certain, though the call does not state its declaration, which may return a set, none for an empty one."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: " || operandsOf(e).some(yieldsSet)",
+					replacement: "",
+					why: "A set-returning call under a cast taken for one value: `SELECT generate_series(1, $2)::bigint` proposes its key for certain, and proposes none where $2 < 1."
 				}
 			]
 		}

@@ -88,6 +88,7 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					keyedBy: "reads",
 					carriers: [],
 					sets: [],
+					certain: false,
 					from: [{ cte: undefined, read: 2 }]
 				}
 			],

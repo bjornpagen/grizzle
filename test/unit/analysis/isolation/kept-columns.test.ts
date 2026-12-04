@@ -119,6 +119,7 @@ const memberOf = (c: Case): MemberFacts => ({
 						field,
 						by: { kind: "unbound" }
 					})),
+					certain: false,
 					keyedBy: "reads",
 					carriers: [],
 					from: [

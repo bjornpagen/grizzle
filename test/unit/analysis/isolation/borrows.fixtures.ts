@@ -255,6 +255,7 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 						op: s.write.op,
 						keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
 						sets: [],
+						certain: s.write.op === "insert" && !s.write.joined && !s.write.carried,
 						from: s.write.joined ? firstJoined(s) : [],
 						carriers: s.write.carried ? ["c"] : []
 					}
@@ -375,9 +376,10 @@ export const expectedOf = (d: Drawn): Expected => {
 	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while every read of a
 	 * statement is sealed as a row the call holds, a unit's read at :k, or as an arbitration of a whole key of an
 	 * insert-only or a unit's relation, each such arbitration of a relation the statement inserts by a write that
-	 * proposes its key for certain (facts.ts proposesItsKey, over the facts the drawn write states: an insert joined with
-	 * no read), binding the key to the call's parameters alone, fixes the row at that key. An insert joined with L's row
-	 * the call holds proposes nothing where L holds no row there, so its arbitration fixes none.
+	 * proposes its key for certain (facts.ts proposesItsKey, over the WriteFact `certain` the drawn write states: an
+	 * insert joined with no read and through no carrier, one row of the call's values), binding the key to the call's
+	 * parameters alone, fixes the row at that key. An insert joined with L's row the call holds proposes nothing where L
+	 * holds no row there, so its arbitration fixes none.
 	 */
 	const fixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
 	/** The arbitrations of those statements that fix no row, their statement proposing no row there for certain: one

@@ -193,6 +193,15 @@ export interface WriteFact extends Joined {
 	 * updated row's. None for a delete.
 	 */
 	readonly sets: ReadonlyArray<FieldAssigned>
+	/**
+	 * Whether the write makes exactly one row whatever the installation holds, by its statement's shape alone: an
+	 * INSERT whose source is one row of values, a VALUES list of one row or a SELECT of one core with no FROM, WHERE,
+	 * HAVING, LIMIT or OFFSET, calling outside its subqueries no set-returning function and no schema function, which
+	 * may return a set (program/isolation/extract.ts oneRowOf). Its arbitration then proposes that row at the key its
+	 * values bind, and inserts it or meets the one there (proposesItsKey). Any other INSERT makes the rows its source
+	 * yields, which may be none, and an UPDATE, a DELETE, an ON CONFLICT DO UPDATE and a MERGE the rows their reads find.
+	 */
+	readonly certain: boolean
 }
 
 /** A field a write sets, and what the value it sets is bound to (WriteFact `sets`). */
@@ -577,27 +586,14 @@ export interface StatementFacts extends BodyFacts<number | undefined> {
 }
 
 /**
- * Whether a statement's write, by its place in the statement's `writes`, proposes its key for certain: an insert of the
- * call's values, joined with no read and no carrier (Joined), which no probe of the statement or of a query CTE it
- * reads gates (ProbeFact `gates`), each field it sets bound to one value for the call (bindingRows `one`) or to none it
- * states. It proposes exactly one row, at the key those values bind, however the installation's rows stand, so its
- * arbitration there inserts the row or meets it (seals.ts placementsOf). An insert of the rows a read finds, the call's
- * own or the rows it holds among them, of a carrier's, of a relation input's, or past a probe, proposes none where they
- * are none.
+ * Whether a statement's write, by its place in the statement's `writes`, proposes its key for certain: it makes exactly
+ * one row whatever the installation holds (WriteFact `certain`), so its arbitration inserts the row at the key its
+ * values bind or meets the one there (seals.ts placementsOf). An insert of the rows a read finds, the call's own or the
+ * rows it holds among them, of a carrier's, of a relation input's or a set-returning function's, or past a filter or a
+ * probe, proposes none where they are none.
  */
-export const proposesItsKey = (s: StatementFacts, write: number): boolean => {
-	const w = s.writes[write]
-	return (
-		w?.op === "insert" &&
-		!isNonEmpty(w.from) &&
-		!isNonEmpty(w.carriers) &&
-		![...s.probes, ...s.ctes.flatMap((c) => c.probes)].some((p) => p.gates.includes(write)) &&
-		w.sets.every(
-			(f) =>
-				f.by.kind === "unbound" || (f.by.kind === "bound" && bindingRows(f.by.binding) === "one")
-		)
-	)
-}
+export const proposesItsKey = (s: StatementFacts, write: number): boolean =>
+	s.writes[write]?.certain ?? false
 
 /** One change member of a role, by its name, with its statements in flight order: a change sends one at least. */
 export interface MemberFacts {

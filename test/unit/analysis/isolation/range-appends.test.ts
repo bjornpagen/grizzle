@@ -67,7 +67,15 @@ const member: MemberFacts = {
 	statements: [
 		{
 			writes: [
-				{ relation: "Slot", op: "insert", keyedBy: "arbiter", from: [], carriers: [], sets: [] }
+				{
+					relation: "Slot",
+					op: "insert",
+					keyedBy: "arbiter",
+					from: [],
+					carriers: [],
+					sets: [],
+					certain: true
+				}
 			],
 			reads: [
 				{

@@ -129,6 +129,7 @@ const memberOf = (c: Case): MemberFacts => ({
 						{ field: "nextA", by: setOf(c.keyedA, { field: "a", by: param("a") }) },
 						{ field: "nextI", by: setOf(c.keyedI, { field: "t", by: param("t") }) }
 					],
+					certain: false,
 					from: [
 						{ cte: undefined, read: 2 },
 						{ cte: undefined, read: 0 },

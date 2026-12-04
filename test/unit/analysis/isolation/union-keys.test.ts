@@ -123,7 +123,15 @@ const memberOf = (pair: readonly [Member, Member]): MemberFacts => ({
 	statements: [
 		{
 			writes: [
-				{ relation: "Attr", op: "insert", keyedBy: "arbiter", sets: [], carriers: [], from: [] }
+				{
+					relation: "Attr",
+					op: "insert",
+					keyedBy: "arbiter",
+					sets: [],
+					certain: true,
+					carriers: [],
+					from: []
+				}
 			],
 			reads: [
 				{

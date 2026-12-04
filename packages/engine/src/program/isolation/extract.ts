@@ -54,6 +54,7 @@ import {
 	overRowsOf,
 	type ProbeColumn,
 	type QualifiedFunctionRef,
+	returnsSet,
 	cteColumns,
 	selectColumns,
 	type SetOperand,
@@ -767,6 +768,41 @@ const holdsRows = (e: Expr): boolean => overRowsOf(e) !== undefined || operandsO
 /** Whether an expression aggregates rows in its own operands (overRowsOf), a subquery's aggregates its own. */
 const aggregating = (e: Expr): boolean =>
 	overRowsOf(e) === "aggregate" || operandsOf(e).some(aggregating)
+
+/**
+ * Whether an expression calls, in its own operands, a function that may return a set, which makes its core's one row
+ * as many rows as the set holds, none for an empty one: a set-returning builtin (sql/ast.ts returnsSet), or a schema
+ * function, whose declaration the call does not state. A subquery's calls are its own, and it yields one value.
+ */
+const yieldsSet = (e: Expr): boolean =>
+	returnsSet(e) || (e.kind === "call" && e.fn.kind === "qualified") || operandsOf(e).some(yieldsSet)
+
+/**
+ * Whether an INSERT's source is one row of values, which yields exactly one row whatever the installation holds
+ * (analysis/isolation/facts.ts WriteFact `certain`): a VALUES list of one row, PostgreSQL refusing a set-returning
+ * function in VALUES; or a query of one core with no FROM, WHERE, HAVING, LIMIT or OFFSET, no target calling a function
+ * that may return a set (yieldsSet). A GROUP BY of that one row is one group. Any other source yields the rows its
+ * sources, filters, sets and set operations let through, which may be none: `SELECT $1 EXCEPT SELECT ...` among them.
+ */
+const oneRowOf = (s: Insert): boolean => {
+	if (s.source.kind === "values") {
+		const [, ...more] = s.source.rows
+		return !isNonEmpty(more)
+	}
+	const q = s.source.query
+	const body = q.body
+	if (body.kind !== "core") {
+		return false
+	}
+	return (
+		q.limit === undefined &&
+		q.offset === undefined &&
+		!isNonEmpty(body.from) &&
+		body.where === undefined &&
+		body.having === undefined &&
+		!body.targets.some((t) => yieldsSet(t.expr))
+	)
+}
 
 /**
  * A FROM source with its join: `inner`, the first source, an inner join's with its ON condition or a cross join's with
@@ -2286,7 +2322,14 @@ export class Walk<Top extends Arrival> {
 		op: WriteFact["op"],
 		keyedBy: WriteFact["keyedBy"]
 	): ReadonlyArray<number> {
-		this.#statement.sinks.push({ kind: "write", table, op, keyedBy, sets: new Map() })
+		this.#statement.sinks.push({
+			kind: "write",
+			table,
+			op,
+			keyedBy,
+			sets: new Map(),
+			certain: false
+		})
 		return [this.#statement.sinks.length - 1]
 	}
 
@@ -2338,6 +2381,15 @@ export class Walk<Top extends Arrival> {
 		this.#statement.sinks[at] = { ...w, sets }
 	}
 
+	/** Whether the write `at` makes exactly one row whatever the installation holds (WriteFact `certain`). */
+	#certain(at: number | undefined, certain: boolean): void {
+		const w = at === undefined ? undefined : this.#statement.sinks[at]
+		if (at === undefined || w?.kind !== "write") {
+			return
+		}
+		this.#statement.sinks[at] = { ...w, certain }
+	}
+
 	#feedingWrites(at: ReadonlyArray<number>, f: () => void): void {
 		this.#feeding.push(at)
 		f()
@@ -2386,6 +2438,7 @@ export class Walk<Top extends Arrival> {
 		})
 		const values = insertValues(s, inner.ctes, this.#statement)
 		this.#sets(at[0], new Map(s.columns.map((column) => [column, values.get(column)] as const)))
+		this.#certain(at[0], oneRowOf(s))
 		if (typeof s.table !== "string") {
 			this.#statement.arbitrations.push({
 				table: s.table,
@@ -3093,6 +3146,8 @@ export class Statement {
 				readonly op: WriteFact["op"]
 				readonly keyedBy: WriteFact["keyedBy"]
 				readonly sets: ReadonlyMap<string, SetBinding | undefined>
+				/** Whether it makes exactly one row whatever the installation holds (WriteFact `certain`). */
+				readonly certain: boolean
 		  }
 		| { readonly kind: "fill"; readonly carrier: string }
 	> = []
@@ -4435,6 +4490,7 @@ const statementFacts = (
 			op: w.op,
 			keyedBy: w.keyedBy,
 			sets: assigned(relation(w.table), w.sets),
+			certain: w.certain,
 			...joinedOf(w.at)
 		})),
 		fills: fills.map((f): FillFact => ({ carrier: f.carrier, ...joinedOf(f.at) })),

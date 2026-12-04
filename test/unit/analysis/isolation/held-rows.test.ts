@@ -114,7 +114,15 @@ const insertOf = (
 	relation: string,
 	from: ReadonlyArray<ReadAt>,
 	carriers: ReadonlyArray<string>
-): WriteFact => ({ relation, op: "insert", keyedBy: "arbiter", sets: [], from, carriers })
+): WriteFact => ({
+	relation,
+	op: "insert",
+	keyedBy: "arbiter",
+	sets: [],
+	certain: false,
+	from,
+	carriers
+})
 
 const statementOf = (
 	reads: ReadonlyArray<ReadFact>,

@@ -123,7 +123,8 @@ const write = (relation: string, op: WriteFact["op"], read: number): WriteFact =
 	keyedBy: op === "insert" ? "arbiter" : "reads",
 	from: [{ cte: undefined, read }],
 	carriers: [],
-	sets: []
+	sets: [],
+	certain: false
 })
 
 /** The member's reads of Member, after Owner's (read 0), and its write of Member. */

@@ -92,6 +92,7 @@ const member: MemberFacts = {
 					keyedBy: "reads",
 					carriers: [],
 					sets: [],
+					certain: false,
 					from: [{ cte: undefined, read: 1 }]
 				}
 			],
