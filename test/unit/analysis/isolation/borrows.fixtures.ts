@@ -305,7 +305,8 @@ export type BorrowFeature =
 	| "a count of an immutable fact"
 	| "an unborrowed read"
 	| "a write not joined with a fact its statement reads"
-	| "a write after a fact, joined with no held row"
+	| "a write after a fact, joined with no row its call wrote"
+	| "a write after a fact, joined with a held row alone"
 	| "a write after a fact, joined with a carrier a gated fill filled"
 	| "a write after a fact, through a carrier its fill filled apart from it"
 	| "a write before a fact read only later"
@@ -341,9 +342,9 @@ const groupText = (r: DrawnRead): string =>
  * writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed relation
  * is unborrowed; a positive or counted read binding a whole key to parameters is an immutable fact, a count of it its
  * presence, and any other negated, counted or arbitration read of an inserted one is an absence; the gate holds each
- * immutable fact: each write joined with every such fact its
- * statement reads, joined with a held row after a statement that read one, and before no statement that first reads
- * one; any other read is unborrowed.
+ * immutable fact: each write joined with every such fact its statement reads, joined after a statement that read one
+ * with a row its call wrote, the carrier's where a gated fill filled it, never a unit's row it holds alone, and before
+ * no statement that first reads one; any other read is unborrowed.
  */
 export const expectedOf = (d: Drawn): Expected => {
 	if (!Arr.some(d.statements, decides)) {
@@ -370,8 +371,8 @@ export const expectedOf = (d: Drawn): Expected => {
 	const point = (r: DrawnRead): boolean => present(r) && r.k !== "row.c" && r.n !== "row.c"
 	/**
 	 * The rows the member's leading statements fix by their arbitrations (seals.ts placementsOf): while every read of a
-	 * statement is sealed as the call's own, a unit's read at :k, or as an arbitration of a whole key of an insert-only
-	 * or a unit's relation, each such arbitration of a relation the statement inserts into, binding the key to the
+	 * statement is sealed as a row the call holds, a unit's read at :k, or as an arbitration of a whole key of an
+	 * insert-only or a unit's relation, each such arbitration of a relation the statement inserts into, binding the key to the
 	 * call's parameters alone, fixes the row at that key.
 	 */
 	const fixed: Array<{ readonly statement: number; readonly read: DrawnRead }> = []
@@ -433,12 +434,13 @@ export const expectedOf = (d: Drawn): Expected => {
 		Math.min(least, s)
 	)
 	const lastFirst = maxOf(firsts.values(), Number.NEGATIVE_INFINITY)
-	/** Whether the carrier c's last fill before each statement met none of the gate's faults: its rows are held. */
-	const heldBefore: Array<boolean> = []
+	/** Whether the carrier c's last fill before each statement met none of the gate's faults: its rows are the call's
+	 * own, found only where every fact was. */
+	const gatedBefore: Array<boolean> = []
 	/**
 	 * The gate over rows statement `statement` makes, joined with its first read where `joined` says so and coming
-	 * through c where `carried` does: unjoined from a fact it reads, unowned after a fact where it joins no held row and
-	 * no held carrier, early before a fact read first later.
+	 * through c where `carried` does: unjoined from a fact it reads, unowned after a fact where c is not gated, whatever
+	 * unit's row it holds it joins (`heldRow`), and early before a fact read first later.
 	 */
 	const gateOf = (
 		s: DrawnStatement,
@@ -449,25 +451,24 @@ export const expectedOf = (d: Drawn): Expected => {
 		readonly unjoined: boolean
 		readonly unowned: boolean
 		readonly early: boolean
-		readonly ownRow: boolean
+		readonly heldRow: boolean
 	} => {
 		const [first] = s.reads
 		const at = joined && first?.mode === "positive" ? first : undefined
-		const own = at !== undefined && d.inUnit.has(at.rel) && param(at.k)
-		const held = carried && heldBefore[statement] === true
+		const gated = carried && gatedBefore[statement] === true
 		return {
 			unjoined: Arr.some(
 				s.reads,
 				(r) => fact(r, statement) && (at === undefined || groupText(at) !== groupText(r))
 			),
-			unowned: statement > firstFact && !own && !held,
+			unowned: statement > firstFact && !gated,
 			early: lastFirst > statement,
-			ownRow: own
+			heldRow: at !== undefined && d.inUnit.has(at.rel) && param(at.k)
 		}
 	}
 	let filled = false
 	for (const [statement, s] of d.statements.entries()) {
-		heldBefore.push(filled)
+		gatedBefore.push(filled)
 		if (s.stashes) {
 			const gate = gateOf(s, statement, s.fillJoined, false)
 			filled = !gate.unjoined && !gate.unowned && !gate.early
@@ -508,9 +509,12 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add(
 					w.carried
 						? "a write after a fact, through a carrier its fill filled apart from it"
-						: "a write after a fact, joined with no held row"
+						: "a write after a fact, joined with no row its call wrote"
 				)
-			} else if (statement > firstFact && w.carried && !gate.ownRow) {
+				if (gate.heldRow && !w.carried) {
+					features.add("a write after a fact, joined with a held row alone")
+				}
+			} else if (statement > firstFact && w.carried) {
 				features.add("a write after a fact, joined with a carrier a gated fill filled")
 			}
 			if (gate.early) {
@@ -820,6 +824,43 @@ export const carriedGen: Gen<Drawn> = (s) => {
 	}
 }
 
+/**
+ * A case aimed at a row the call holds after a fact: statement 0 reads F's immutable fact and inserts M joined with it;
+ * statement 1 reads L's row at (:k, :n), which Learner holds at :k, F's fact again or not, and inserts M joined with
+ * L's row alone, which may have been committed before the call, so it tells nothing of what statement 0 found
+ * (held-rows.test.ts); M in Learner or not.
+ */
+export const heldGen: Gen<Drawn> = (s) => {
+	const fact: DrawnRead = { rel: "F", mode: "positive", k: ":k", n: undefined }
+	const arbiter: DrawnRead = { rel: "M", mode: "arbiter", k: ":k", n: ":n" }
+	const held: DrawnRead = { rel: "L", mode: "positive", k: ":k", n: ":n" }
+	return {
+		inUnit: new Set(s.draw(boolean) ? ["L" as const, "M" as const] : ["L" as const]),
+		grants: new Map([
+			["L", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
+		statements: [
+			{
+				reads: [fact, arbiter],
+				write: { rel: "M", op: "insert", joined: true, carried: false },
+				stashes: false,
+				fillJoined: false
+			},
+			{
+				reads: s.draw(boolean) ? [held, arbiter, fact] : [held, arbiter],
+				write: { rel: "M", op: "insert", joined: true, carried: false },
+				stashes: false,
+				fillJoined: false
+			}
+		]
+	}
+}
+
 /** A case aimed at a foreign key check: a write of M into Learner beside L, which a role changes, M's foreign key into
  * L aligned at the unit key or crossed, M in Learner or not, its arbitration at a drawn key. */
 export const checkGen: Gen<Drawn> = (s) => {
@@ -912,20 +953,20 @@ export const lawGen: Gen<Drawn> = (s) => {
 	}
 }
 
-/** A case aimed at an open unit's row a present row shows: an insert of M, outside Learner or in it, under a tied pair
- * over M and L in Learner, no foreign key of M's borrowing Learner beside the law, Learner open or sealed, L granted
- * every change. */
-export const shownGen: Gen<Drawn> = (s) => {
+/** A case aimed at an open unit's row a present row shows: an insert of M outside Learner, under a tied pair over M and
+ * L in Learner, no foreign key of M's borrowing Learner beside the law, Learner open, L granted every change; M in
+ * Learner holds L's row at the written row's key, and a sealed Learner founds it, so neither reaches the situation. */
+export const shownGen: Gen<Drawn> = () => {
 	const all = new Set<TablePrivilege>(["SELECT", "INSERT", "UPDATE", "DELETE"])
 	return {
-		inUnit: new Set(s.draw(boolean) ? ["L", "M"] : ["L"]),
+		inUnit: new Set(["L"]),
 		grants: new Map([
 			["L", all],
 			["M", all],
 			["F", new Set<TablePrivilege>()]
 		]),
 		law: { shape: "pair", tied: true, held: "probed" },
-		sealed: s.draw(boolean),
+		sealed: false,
 		references: "none",
 		statements: [
 			{

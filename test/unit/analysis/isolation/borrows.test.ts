@@ -26,14 +26,15 @@
  * Features: a unit written under its exclusive borrow and at no key, a held positive and a held absence read, a unit
  * read at no key, a change outside every unit, an insert into a relation a role changes, a read of a relation no role
  * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, an
- * immutable fact, an unborrowed read, each of the gate's three faults, a law's occurrence held by a whole rule's unit
- * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, a
- * crossed foreign key check from a row its write's unit holds at another key, and one at the field of a held row of the
- * write's unit, found under the unit itself. Aims: the gate's case at its two faults, a
- * foreign key check's into a changed L, crossed from a row its write's unit holds too, an update's crossed check at the
- * field of the row it holds, an arbitration across units where no write of it stands, an open unit's row a present row
- * shows, a sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every
- * change, and an arbitration's fixed row read again, beside one that fixes nothing.
+ * immutable fact, an unborrowed read, each of the gate's three faults, a write after a fact joined with a row of the
+ * unit it holds alone, which may have been committed before the call, a law's occurrence held by a whole rule's unit
+ * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, a crossed
+ * foreign key check from a row its write's unit holds at another key, and one at the field of a held row of the write's
+ * unit, found under the unit itself. Aims: the gate's case at its two faults, a foreign key check's into a changed L,
+ * crossed from a row its write's unit holds too, an update's crossed check at the field of the row it holds, a held row
+ * after a fact, an arbitration across units where no write of it stands, an open unit's row a present row shows, a
+ * sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every change, and
+ * an arbitration's fixed row read again, beside one that fixes nothing.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -52,6 +53,7 @@ import {
 	faultKey,
 	gateGen,
 	carriedGen,
+	heldGen,
 	lawGen,
 	drawnInstallation,
 	memberOf,
@@ -80,6 +82,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a sealed unit's row a write outside it reads at its own field's key": sealedGen,
 			"a write after a fact, joined with a carrier a gated fill filled": carriedGen,
 			"a write after a fact, through a carrier its fill filled apart from it": carriedGen,
+			"a write after a fact, joined with a held row alone": heldGen,
 			"a foreign key crossed from a row of the write's unit": checkGen,
 			"a crossed foreign key check at the field of a held row of the write's unit, found under the unit itself":
 				foundGen
@@ -102,7 +105,8 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a count of an immutable fact",
 				"an unborrowed read",
 				"a write not joined with a fact its statement reads",
-				"a write after a fact, joined with no held row",
+				"a write after a fact, joined with no row its call wrote",
+				"a write after a fact, joined with a held row alone",
 				"a write after a fact, joined with a carrier a gated fill filled",
 				"a write after a fact, through a carrier its fill filled apart from it",
 				"a write before a fact read only later",

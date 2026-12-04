@@ -44,6 +44,9 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
  *   whole declared key is unsealed, since no unique check decides it, and so is one of a relation a role updates or
  *   deletes outside every unit, where the occupant it met may be replaced;
  * - `own`: it reads only rows the call itself wrote;
+ * - `held`: it reads rows of a unit at a key the call borrows, or of a series the call holds (analysis/isolation/
+ *   borrows.ts placementSeal): no other call writes them while the call holds the lock, but they may have been
+ *   committed before the call, so unlike its own they tell nothing of what an earlier statement of the call read;
  * - `unwritten`: no role writes the relation. The owner writes such a relation by its migrations only, and a migration
  *   takes the ledger's ACCESS EXCLUSIVE lock before any statement (deploy/ledger/ledger.ts ledgerStatements'
  *   `exclusive` and `fence`, grizzle adapter/migrate/apply.ts fenceOf), where every Db call holds it in ACCESS SHARE,
@@ -77,6 +80,7 @@ import type { TablePrivilege } from "#compiler/core/privilege.ts"
 export type ReadSeal =
 	| { readonly kind: "arbiter"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "own" }
+	| { readonly kind: "held" }
 	| { readonly kind: "unwritten" }
 	| { readonly kind: "counted"; readonly key: ReadonlyArray<string> }
 	| { readonly kind: "point"; readonly key: ReadonlyArray<string> }
@@ -268,6 +272,7 @@ const arbiterSeal = (facts: RelationFacts, group: ReadonlyArray<string> | undefi
 const outside = (seal: ReadSeal): boolean =>
 	seal.kind !== "arbiter" &&
 	seal.kind !== "own" &&
+	seal.kind !== "held" &&
 	seal.kind !== "unwritten" &&
 	seal.kind !== "arbitrated" &&
 	seal.kind !== "contained"
@@ -896,15 +901,16 @@ const fixedFor = (
 }
 
 /**
- * Every read of a member some site reaches, each placed, sealed, and with each mode it takes: at each way a site reaches
- * it (reachesOf), its base mode where every probe above it there is neutral, else the mode it composes. A point read of
- * a row an earlier statement of the member fixed by the arbitration of its insert of the relation, each field of the arbitrated key bound to what the
- * arbitration bound it to, is arbitrated, whatever its mode and whatever else it binds, since the row there is fixed and
- * its other bindings only filter that row, where that statement and every one before it read only the call's own rows
- * and arbitrations, so the row it proposes at the key is the call's whatever the installation holds: an insert an
- * outside read gates may propose nothing, and the later read then meets another call's row (NEGATION's claimStart, the
- * publication case). A raced relation's arbitration fixes only the row at its race key (fixesAt). Reads come in the order
- * statementReads finds them, each read's modes in the order its reaches take them.
+ * Every read of a member some site reaches, each placed, sealed, and with each mode it takes: at each way a site
+ * reaches it (reachesOf), its base mode where every probe above it there is neutral, else the mode it composes. A point
+ * read of a row an earlier statement of the member fixed by the arbitration of its insert of the relation, each field
+ * of the arbitrated key bound to what the arbitration bound it to, is arbitrated, whatever its mode and whatever else
+ * it binds, since the row there is fixed and its other bindings only filter that row, where that statement and every
+ * one before it read only the call's own rows, the rows it holds (ReadSeal `held`) and arbitrations, so the row it
+ * proposes at the key is the call's whatever the installation holds: an insert an outside read gates may propose
+ * nothing, and the later read then meets another call's row (NEGATION's claimStart, the publication case). A raced
+ * relation's arbitration fixes only the row at its race key (fixesAt). Reads come in the order statementReads finds
+ * them, each read's modes in the order its reaches take them.
  */
 const placementsOf = (
 	rules: ReadRules,
@@ -916,7 +922,11 @@ const placementsOf = (
 	const fixed: Array<Fixed> = []
 	for (const [statement, { s, reads }] of stated.entries()) {
 		const seals = reads.map(({ read, body }) => ({ read, seal: rules.seal(read, body) }))
-		if (seals.some(({ seal }) => seal.kind !== "own" && seal.kind !== "arbiter")) {
+		if (
+			seals.some(
+				({ seal }) => seal.kind !== "own" && seal.kind !== "held" && seal.kind !== "arbiter"
+			)
+		) {
 			break
 		}
 		for (const { read, seal } of seals) {
@@ -990,8 +1000,10 @@ export interface MemberReads {
 
 /**
  * What condition 5b reads of what one write's or one fill's rows are positively joined with (Joined), each read at the
- * instance it is read at: the groups they read (groupOf), whether one of them is the call's own row read positively,
- * and the carriers they come through (Joined `carriers`).
+ * instance it is read at: the groups they read (groupOf), whether one of them is a positive read of rows the call
+ * itself wrote (ReadSeal `own`), and the carriers they come through (Joined `carriers`). A row the call holds (ReadSeal
+ * `held`), a unit's at a key it borrows or a series' it holds, is not its own: it may have been committed before the
+ * call, so a row joined with it tells nothing of what the call's earlier statements found.
  */
 export interface Fed {
 	readonly joined: ReadonlySet<string>

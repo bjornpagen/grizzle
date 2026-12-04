@@ -56,9 +56,10 @@
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
  *   holds the lock. A member that only reads it takes no lock, its reads judged as any read outside every unit is.
  * - The gate, for the immutable facts a member reads outside every unit: every row a write writes is joined with each
- *   such fact its statement reads, and, after a statement that read one, with a row its call wrote; and no such fact is
- *   first read after a write. A fact it misses then makes it write nothing, so its history is the one where it ran
- *   before the fact's writer, whatever later statement saw that writer's commit.
+ *   such fact its statement reads, and, after a statement that read one, with a row its call wrote, which a row of a
+ *   unit or a series it holds is not, perhaps committed before it; and no such fact is first read after a write. A
+ *   fact it misses then makes it write nothing, so its history is the one where it ran before the fact's writer,
+ *   whatever later statement saw that writer's commit.
  * - A law a trigger holds. Of every witness a write breaks (seals.ts breaksAt), every occurrence but the written row
  *   is one no role's write can make true (seals.ts madeBy), one no writer's whole write can make the law's view gain a
  *   row through (lawFaults' exposed: its net effect on the view, core/certificate.ts WrittenBy), a row of the call's own
@@ -1806,10 +1807,11 @@ interface Gathered {
 	readonly keys: Map<string, KeySite>
 }
 
-/** Whether a placed read's seal needs no borrow: the call's own rows, a relation no role writes, an arbitration, a
- * row an arbitration fixed, or a row a containment fixed. */
+/** Whether a placed read's seal needs no borrow: the call's own rows, rows it holds, a relation no role writes, an
+ * arbitration, a row an arbitration fixed, or a row a containment fixed. */
 const sealed = (seal: ReadSeal): boolean =>
 	seal.kind === "own" ||
+	seal.kind === "held" ||
 	seal.kind === "unwritten" ||
 	seal.kind === "arbiter" ||
 	seal.kind === "arbitrated" ||
@@ -1956,15 +1958,16 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 		)
 	)
 	/**
-	 * A read of a unit's rows at a key site, or of a series the member holds, seals as the call's own for placement: no
-	 * other call writes them while the call holds the lock, so no probe above it reads a write another call may make.
-	 * A series' read so needs no borrow but its lock, and is no fact the gate judges.
+	 * A read of a unit's rows at a key site, or of a series the member holds, seals as held (seals.ts ReadSeal `held`):
+	 * no other call writes them while the call holds the lock, so no probe above it reads a write another call may make.
+	 * A series' read so needs no borrow but its lock, and is no fact the gate judges. Yet the rows may have been
+	 * committed before the call, so a write joined with them is joined with no row its call wrote (gateFaults).
 	 */
 	const placementSeal: SealOfRead = (read, reads) => {
 		const place = at.units.get(read.relation)
 		return serieses.has(read.relation) ||
 			(place !== undefined && keyOf(at, reach, { read, reads }, unitKey(place)).kind === "site")
-			? { kind: "own" }
+			? { kind: "held" }
 			: factSeal(at, reach, view, read, reads)
 	}
 	const read = readsUnder({ seal: placementSeal, group: factGroup(reach) }, at.relations, member)
@@ -2822,10 +2825,13 @@ const cycleAmong = (
 
 /**
  * The gate's faults (the module's doc), over the immutable facts outside every unit a member reads: each write not
- * joined with such a fact its statement reads (`unjoined`), each after a statement that read one joined with no row the
- * call holds (`unowned`), and each before a statement that first reads one (`early`). A carrier's rows are the call's
+ * joined with such a fact its statement reads (`unjoined`), each after a statement that read one joined with no row its
+ * call wrote (`unowned`), and each before a statement that first reads one (`early`). A carrier's rows are the call's
  * own where the fill that last filled it before met none of the three, as a write would: its rows then exist only where
- * every such fact was found, so a write joined with them is joined with a row the call holds.
+ * every such fact was found, so a write joined with them is joined with a row its call wrote. A row the call holds, a
+ * unit's at a key it borrows or a series' it holds (seals.ts ReadSeal `held`), is none: it may have been committed
+ * before the call, so a write joined with it alone lands where an earlier statement missed a fact that a later one
+ * sees (test/unit/analysis/isolation/held-rows.test.ts).
  */
 /** Why the gate refuses a write (BorrowFault `gate`). */
 type GateWhy = Extract<BorrowFault, { readonly kind: "gate" }>["why"]
