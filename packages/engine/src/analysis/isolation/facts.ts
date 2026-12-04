@@ -166,9 +166,10 @@ export interface ReadAt {
 
 /**
  * What every row a statement makes, a write's or a carrier fill's, is positively joined with: `from`, the statement's
- * reads, by their bodies and places (ReadAt), so a read that finds nothing makes it make nothing; and `carriers`, the
- * carriers an earlier statement filled whose rows it comes through (sql/carriers.ts carrierReading, by their names), so
- * an empty carrier makes it make nothing too.
+ * reads, by their bodies and places (ReadAt), so a read that finds nothing makes it make nothing, a read under two
+ * negations among them, a universal's of a membership, wherever it finds nothing for a row of the universal's input
+ * (program/isolation/extract.ts joinedOf); and `carriers`, the carriers an earlier statement filled whose rows it comes
+ * through (sql/carriers.ts carrierReading, by their names), so an empty carrier makes it make nothing too.
  */
 export interface Joined {
 	readonly from: ReadonlyArray<ReadAt>

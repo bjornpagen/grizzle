@@ -206,13 +206,16 @@ const entryValueOf = (base: AnySchema, form: Form, reads: Reads): EntryValue => 
 }
 
 /** What a case compiles to: its plan's steps, its member's borrow faults, each `relation|kind@statement`, a gate
- * fault's why after its kind, and the statement each is at, in the same order; and its borrows, each `lock|mode`, a
- * unit's lock by its unit, a relation's by its relation. */
+ * fault's why after its kind, and the statement each is at, in the same order; its borrows, each `lock|mode`, a
+ * unit's lock by its unit, a relation's by its relation; and, by the carrier it fills, the reads each carrier fill is
+ * joined with (analysis/isolation/facts.ts Joined `from`), each `relation|mode|probes`, the count of the probes it
+ * stands beneath, one flip of polarity or count each, each once. */
 export interface Compiled {
 	readonly steps: ReadonlyArray<PlanStep>
 	readonly faults: ReadonlyArray<string>
 	readonly faultsAt: ReadonlyArray<number>
 	readonly borrows: ReadonlyArray<string>
+	readonly filled: ReadonlyMap<string, ReadonlyArray<string>>
 }
 
 /** A case's writer: a role of `entries`, writing each through it. */
@@ -240,10 +243,15 @@ const compiledChange = (
 			})
 		)
 	)
-	const { compiled } = defined(
+	const member = defined(
 		Option.getOrUndefined(Arr.findFirst(members, (m) => m.member === "change")),
 		"the case's member"
-	).entry
+	)
+	const { compiled } = member.entry
+	const facts = defined(
+		Option.getOrUndefined(Arr.findFirst(member.facts, (f) => f.name === "change")),
+		"the case's member's facts"
+	)
 	return {
 		steps: compiled.plan.steps,
 		faults: Arr.map(
@@ -254,6 +262,23 @@ const compiledChange = (
 		borrows: Arr.map(
 			compiled.locks.borrows,
 			(b) => `${b.lock.kind} ${b.lock.kind === "unit" ? b.lock.unit : b.lock.relation}|${b.mode}`
+		),
+		filled: new Map(
+			Arr.flatMap(facts.statements, (statement) =>
+				Arr.map(statement.fills, (fill) => [
+					fill.carrier,
+					Arr.dedupe(
+						Arr.flatMap(fill.from, (at) => {
+							const read = (at.cte === undefined ? statement : statement.ctes[at.cte])?.reads[
+								at.read
+							]
+							return read === undefined
+								? []
+								: [`${read.relation}|${read.mode}|${read.probes.length}`]
+						})
+					)
+				])
+			)
 		)
 	}
 }
@@ -299,6 +324,30 @@ export const compiledOf = (c: Drawn): Compiled => {
 	)
 }
 
+/** The field of the note's key whose value its entry's filter finds the visit at (ownOf). */
+export type OwnField = "no" | "doc"
+
+export const ownFieldGen: Gen<OwnField> = element(["no", "doc"] as const)
+
+/**
+ * What Note's put from an array compiles to through an entry over its facts whose visit at their own `field` is
+ * recorded, a membership of the row: its filter reads the note's `field` (write/entry/precheck.ts Membership `reads`)
+ * (Compiled).
+ */
+export const ownOf = (field: OwnField): Compiled => {
+	const base = schemaOf(`PutAdmission_Own_${field}`)
+	const notes = queryOver(base).rule((r: RuleValue) => {
+		const n = varsOver(Note, "note")
+		return r
+			.match(Note, { doc: n["doc"], no: n["no"], author: n["author"] })
+			.match(Visit, { no: n[field] })
+			.find({ doc: n["doc"], no: n["no"], author: n["author"] })
+	})
+	const writer = writerOf(base, { Notes: notes })
+	const target = defined(writer.relations["Notes"], "the writer's Notes")
+	return compiledChange(base, writer, changeSetOver.empty(writer).put(target, []))
+}
+
 /** The order a change of Note's put and Tag's insert states its two writes in (acrossOf). */
 export type AcrossOrder = "the put first" | "the insert first"
 
@@ -329,5 +378,40 @@ export const acrossOf = (order: AcrossOrder): Compiled => {
 		order === "the put first"
 			? empty.put(notes, []).insert(tagged, [])
 			: empty.insert(tagged, []).put(notes, [])
+	)
+}
+
+/**
+ * What one change compiles to that puts Note through its entry at visit 0, deletes Tag's facts from an array and
+ * inserts Tag's from an array, both through an entry over the tags of a doc that has a tag at no 0, a read of Tag
+ * itself, which the deletion changes, the put stated first or the insert (Compiled).
+ */
+export const selfReadOf = (order: AcrossOrder): Compiled => {
+	const base = schemaOf(
+		`PutAdmission_SelfRead_${order === "the put first" ? "put" : "insert"}_first`
+	)
+	/** The docs of a tag at no 0. */
+	const firsts = queryOver(base).rule((r: RuleValue) => {
+		const t = varsOver(Tag, "tag")
+		return r.match(Tag, { doc: t["doc"], no: 0 }).find({ doc: t["doc"] })
+	})
+	/** Tag's entry: the tags of a doc that has a tag at no 0. */
+	const tags = queryOver(base).rule((r: RuleValue) => {
+		const t = varsOver(Tag, "tag")
+		return r
+			.match(Tag, { doc: t["doc"], no: t["no"] })
+			.match(firsts, { doc: t["doc"] })
+			.find({ doc: t["doc"], no: t["no"] })
+	})
+	const writer = writerOf(base, { Notes: entryValueOf(base, "displacing", "visit"), Tags: tags })
+	const notes = defined(writer.relations["Notes"], "the writer's Notes")
+	const tagged = defined(writer.relations["Tags"], "the writer's Tags")
+	const empty = changeSetOver.empty(writer)
+	return compiledChange(
+		base,
+		writer,
+		order === "the put first"
+			? empty.put(notes, []).delete(tagged, []).insert(tagged, [])
+			: empty.insert(tagged, []).delete(tagged, []).put(notes, [])
 	)
 }

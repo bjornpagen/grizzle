@@ -391,6 +391,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					replacement:
 						'\tconst bound = (read.group?.bound ?? []).filter((b) => b.by.kind !== "stored")\n',
 					why: "A read's call group keeps every binding but a stored row field's, a union over one among them, so a read bound to the union of a constant and a stored row's field reads a group per own row where it binds no value of the call (the kept MERGE case)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						'\t\t\tr.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+					replacement:
+						'\t\t\t(r.read.mode === "positive" || r.read.mode === "negated") && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+					why: "A read under one negation joins the write it feeds, as one under none or two does: a row the write makes where a read beneath a NOT EXISTS finds nothing is taken as joined with that read, which finding nothing makes it make every row; a statement's writes fail."
 				}
 			]
 		}
