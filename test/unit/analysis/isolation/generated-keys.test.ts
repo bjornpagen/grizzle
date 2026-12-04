@@ -73,7 +73,7 @@ const attr: RelationFacts = {
 	keys: [["package", "path"]],
 	primary: ["package", "path"],
 	exclusions: [],
-	generated: [{ column: "__package_sel", field: "package", pins: [] }],
+	generated: [{ column: "__package_sel", field: "package", pins: [], pinned: false }],
 	countedGroups: [],
 	families: [],
 	references: [],

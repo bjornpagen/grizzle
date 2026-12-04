@@ -356,8 +356,9 @@ export const aFamilyDrawnOverADomainOverAnIntegerCountsAndIndexesByItsTypeAndIsR
 			},
 			{
 				file: "packages/engine/src/program/isolation/input.ts",
-				original: "\t\t\tconst pins = o.value.guard.flatMap((g) => pinOf(names, fieldOf, g))\n",
-				replacement: "\t\t\tconst pins: ReadonlyArray<PinnedField> = []\n",
+				original: "\t\t\tconst conjuncts = o.value.guard.map((g) => pinOf(names, fieldOf, g))\n",
+				replacement:
+					"\t\t\tconst conjuncts = o.value.guard.map((): ReadonlyArray<PinnedField> => [])\n",
 				why: "A law column's guard pins none of its row's fields, as before: each kind's insert of a test checks its number against the held numbers, selected at series 'test', at no key of Catalog the call binds, so the served writes are refused (BorrowRefused, a foreign key check at referencing fields the call binds to none of its values), the schema installs no template and no case runs."
 			}
 		]

@@ -24,6 +24,7 @@ import {
 	type ReadGroup,
 	type CoreSource,
 	type FillFact,
+	type GeneratedLawColumn,
 	type Joined,
 	type SiteCore,
 	type StatementFacts,
@@ -105,6 +106,11 @@ export interface ExtractNames {
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
 	/** Each stored generated column of a relation's table, by the relation's name (Generation); none of another. */
 	readonly generatedOf: (relation: string) => ReadonlyArray<Generation>
+	/**
+	 * Each law column of a relation generated from one of its fields (analysis/isolation/facts.ts GeneratedLawColumn), by
+	 * the relation's name; none of another.
+	 */
+	readonly generatedLawColumnsOf: (relation: string) => ReadonlyArray<GeneratedLawColumn>
 }
 
 /**
@@ -4349,6 +4355,42 @@ const statementFacts = (
 			)
 		)
 	}
+	/**
+	 * The law columns of `rel` an arbitration's fields `bound` bind through the field each is generated from
+	 * (GeneratedLawColumn): each whose pins state its guard whole (`pinned`), where `bound` binds its field and each pin
+	 * at its constant and not the column itself, bound at the field's binding (`columns`), since the rows the read finds,
+	 * holding the guard and the field's value, are exactly the rows whose column holds that value; and the pinned fields
+	 * (`guards`), but one such column is generated from, which are the guard and no value the INSERT proposes
+	 * (agreesWithProposals). An arbitration spelled over the fields a query entry's role holds, no privilege on a law
+	 * column among them (write/insert/unique.ts entryUniques), so arbitrates a UNIQUE over the column as one at the
+	 * column does.
+	 */
+	const lawColumnsBound = (
+		rel: string,
+		bound: ReadonlyArray<FieldBinding>
+	): { readonly columns: ReadonlyArray<FieldBinding>; readonly guards: ReadonlySet<string> } => {
+		const at = (field: string): ReadBinding | undefined => bound.find((b) => b.field === field)?.by
+		const keyed = names.generatedLawColumnsOf(rel).flatMap((g) => {
+			const by = at(g.field)
+			return g.pinned &&
+				by !== undefined &&
+				at(g.column) === undefined &&
+				g.pins.every((p) => {
+					const pin = at(p.field)
+					return pin !== undefined && sameBinding(pin, p.constant)
+				})
+				? [{ field: g.field, column: { field: g.column, by }, pins: g.pins }]
+				: []
+		})
+		return {
+			columns: keyed.map((k) => k.column),
+			guards: new Set(
+				keyed
+					.flatMap((k) => k.pins.map((p) => p.field))
+					.filter((f) => !keyed.some((k) => k.field === f))
+			)
+		}
+	}
 	const readOf = (body: Body, f: Found): Placed => {
 		if (f.kind === "opaque") {
 			return {
@@ -4364,10 +4406,15 @@ const statementFacts = (
 			}
 		}
 		const rel = relation(f.table)
+		const arbitrated = fields(body, rel, boundAt(f), true)
+		const law = lawColumnsBound(rel, arbitrated)
 		const arbitration =
 			f.context.probe?.reader === "role" &&
 			written.has(rel) &&
-			agreesWithProposals(rel, fields(body, rel, boundAt(f), true))
+			agreesWithProposals(
+				rel,
+				arbitrated.filter((b) => !law.guards.has(b.field))
+			)
 				? f.context.probe.mode
 				: undefined
 		return {
@@ -4376,7 +4423,11 @@ const statementFacts = (
 				mode: modeOf(f.context, arbitration),
 				base: baseOf(arbitration),
 				probes: f.context.probes,
-				group: boundGroup(fields(body, rel, boundAt(f), arbitration !== undefined)),
+				group: boundGroup(
+					arbitration === undefined
+						? fields(body, rel, boundAt(f), false)
+						: [...arbitrated, ...law.columns]
+				),
 				columns: readColumns(rel, f)
 			},
 			feeds: f.feeds

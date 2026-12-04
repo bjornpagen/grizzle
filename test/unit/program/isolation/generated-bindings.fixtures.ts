@@ -180,7 +180,8 @@ export const SIDE_NAMES: ExtractNames = {
 	bodyOf: () => undefined,
 	policyOf: () => undefined,
 	definitionOf: () => undefined,
-	generatedOf: (relation) => (relation === "W" ? GENERATIONS : [])
+	generatedOf: (relation) => (relation === "W" ? GENERATIONS : []),
+	generatedLawColumnsOf: () => []
 }
 
 /**

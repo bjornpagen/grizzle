@@ -1,4 +1,4 @@
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { isCanonicalName } from "#compiler/analysis/derived/canonical.ts"
 import type {
 	FamilyGroup,
@@ -168,9 +168,9 @@ export const derivedUnitRelations = (model: LawModel): ReadonlyArray<string> => 
 /**
  * The law columns of each relation generated from one of its fields, by its declared name (RelationFacts
  * `generated`): every LawColumn native whose value is generated from a term that is a field of its relation, guarded or
- * not, with each field its guard pins (pinOf).
+ * not, with each field its guard pins (pinOf), and whether every conjunct of its guard pins one (`pinned`).
  */
-const generatedColumns = (
+export const generatedColumns = (
 	model: LawModel,
 	names: PhysicalNames
 ): ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>> =>
@@ -183,10 +183,11 @@ const generatedColumns = (
 				e.kind === "column" && o.relation.fields.some((f) => f.name === e.column.name)
 					? [e.column.name]
 					: []
-			const pins = o.value.guard.flatMap((g) => pinOf(names, fieldOf, g))
+			const conjuncts = o.value.guard.map((g) => pinOf(names, fieldOf, g))
+			const pinned = conjuncts.every(isNonEmpty)
 			return fieldOf(o.value.term).map((field) => [
 				o.relation.name,
-				{ column: o.column, field, pins }
+				{ column: o.column, field, pins: conjuncts.flat(), pinned }
 			])
 		})
 	)

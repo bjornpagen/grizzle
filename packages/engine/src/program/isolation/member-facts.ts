@@ -13,7 +13,7 @@ import {
 	TupleMap,
 	TupleSet
 } from "@bjornpagen/grizzle-text/base/tuple-map"
-import type { MemberFacts } from "#compiler/analysis/isolation/facts.ts"
+import type { GeneratedLawColumn, MemberFacts } from "#compiler/analysis/isolation/facts.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { inputField, type InputRows } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -51,6 +51,7 @@ import {
 	policyRow,
 	type SlotFill
 } from "#compiler/program/isolation/extract.ts"
+import { generatedColumns } from "#compiler/program/isolation/input.ts"
 import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.ts"
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
@@ -220,7 +221,7 @@ export const extractNames = (
 			viewed.set([identifierOf(view.schema), identifierOf(view.name)], view.relation)
 		}
 	}
-	const { relations, columns, noTable, generations } = installed
+	const { relations, columns, noTable, generations, lawColumns } = installed
 	return Result.ok({
 		relationOf: (table) =>
 			relations.get([table.schema, table.name]) ?? viewed.get([table.schema, table.name]),
@@ -229,16 +230,17 @@ export const extractNames = (
 		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
 		policyOf: (table) => policies.get([table.schema, table.name]),
 		definitionOf: (view) => definitions.get([view.schema, view.name]),
-		generatedOf: (relation) => generations.get(relation) ?? []
+		generatedOf: (relation) => generations.get(relation) ?? [],
+		generatedLawColumnsOf: (relation) => lawColumns.get(relation) ?? []
 	})
 }
 
 /**
  * What extractNames reads off an installation, whatever world reads it (ExtractNames): its relations' tables and its
  * heads' tables, each the relation it is (`relations`), the stored relations among them (`tabled`), its relations'
- * columns each the field it is, the functions that read no table, and each relation's generations, stated once per
- * installation (installedOf). PostgreSQL names no table and no view alike in one schema (pg_class's unique
- * (relname, relnamespace)), so a world's views name none of these tables.
+ * columns each the field it is, the functions that read no table, and each relation's generations and law columns
+ * generated from a field (`lawColumns`), stated once per installation (installedOf). PostgreSQL names no table and no
+ * view alike in one schema (pg_class's unique (relname, relnamespace)), so a world's views name none of these tables.
  */
 interface InstalledNames {
 	readonly tabled: ReadonlySet<string>
@@ -246,6 +248,7 @@ interface InstalledNames {
 	readonly columns: ReadonlyTupleMap<Qualified, string>
 	readonly noTable: ReadonlyTupleSet<Qualified>
 	readonly generations: ReadonlyMap<string, ReadonlyArray<Generation>>
+	readonly lawColumns: ReadonlyMap<string, ReadonlyArray<GeneratedLawColumn>>
 }
 
 /** Each installation's InstalledNames, by the objects it is read from: its names, owned schema, laws and derived
@@ -334,7 +337,14 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 			relations.set([table.schema, table.name], named.relation)
 		}
 	}
-	return { tabled, relations, columns, noTable, generations }
+	return {
+		tabled,
+		relations,
+		columns,
+		noTable,
+		generations,
+		lawColumns: generatedColumns(artifacts.laws, names)
+	}
 }
 
 /** An installed object by its schema and its name. */

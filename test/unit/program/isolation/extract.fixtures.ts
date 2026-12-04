@@ -134,7 +134,8 @@ export const NAMES: ExtractNames = {
 	bodyOf: () => undefined,
 	policyOf: () => undefined,
 	definitionOf: () => undefined,
-	generatedOf: () => []
+	generatedOf: () => [],
+	generatedLawColumnsOf: () => []
 }
 
 /**

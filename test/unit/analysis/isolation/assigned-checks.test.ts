@@ -78,7 +78,7 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 				keys: [["site"]],
 				primary: ["site"],
 				generated: target
-					? [{ column: "__r", field: "site", pins: [] }]
+					? [{ column: "__r", field: "site", pins: [], pinned: false }]
 					: pinned
 						? [
 								{
@@ -94,7 +94,8 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 												type: types.text
 											}
 										}
-									]
+									],
+									pinned: true
 								}
 							]
 						: [],
@@ -107,7 +108,7 @@ const relations = (a: Assigned): ReadonlyMap<string, RelationFacts> => {
 				...base,
 				keys: [["id"]],
 				primary: ["id"],
-				generated: law ? [{ column: "__g", field: "site", pins: [] }] : [],
+				generated: law ? [{ column: "__g", field: "site", pins: [], pinned: false }] : [],
 				references: [
 					{
 						relation: "Rota",
