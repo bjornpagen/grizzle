@@ -209,14 +209,17 @@ export const membershipOf = (
 /**
  * A world object: what kind it is (a query entry's view, a relation's whole view, a policy or a world function), the role
  * whose names name it (its own, or, for a whole view, the first role holding its relation whole, whose names name the one
- * whole view every holder reads), where it stands among the installation's statements, and the relations its statement
- * reads, of which it waits for each.
+ * whole view every holder reads), where it stands among the installation's statements, the relations its statement
+ * reads, of which it waits for each, and the world objects of its installation its statement names, of which it waits
+ * for each too (packages/engine/src/physical/obligations/graph.ts namedEdges): a policy the filter function its
+ * predicate calls (packages/engine/src/physical/ddl/roles.ts entryMembership), and nothing else.
  */
 interface WorldObject {
 	readonly kind: "view" | "whole" | "policy" | "function"
 	readonly role: string
 	readonly locus: WorldLocus
 	readonly reads: ReadonlyArray<string>
+	readonly waits: ReadonlyArray<WorldObject>
 }
 
 /**
@@ -255,12 +258,15 @@ const readsOf = (
 
 /**
  * A world object as an installation installs it, which a migration creates again exactly where it changes: the
- * statement PostgreSQL holds of it (compiled.ts heldStatement), which says whatever its compile proves, and what it
- * waits for of each relation it reads (readOf), by name.
+ * statement PostgreSQL holds of it (compiled.ts heldStatement), which says whatever its compile proves, what it
+ * waits for of each relation it reads (readOf), by name, and each world object it waits for as the installation
+ * installs it, so it is created again wherever one of them is (packages/engine/src/deploy/diff/diff.ts worldChangesOf):
+ * a policy whose statement prints alike over a filter function whose body changes.
  */
 const definitionOf = (install: InstallSpec, o: WorldObject): unknown => ({
 	statement: heldStatement(install, o.role, o.locus),
-	reads: Arr.map(o.reads, (name) => [name, readOf(install.base, name)])
+	reads: Arr.map(o.reads, (name) => [name, readOf(install.base, name)]),
+	waits: Arr.map(o.waits, (w) => definitionOf(install, w))
 })
 
 /** Whether a world object an installation and its next both hold is installed alike in each (definitionOf). */
@@ -283,17 +289,25 @@ const holdsQuery = (install: InstallSpec, role: string): boolean =>
  * what the entry reads, and each instance of that view past the first its workload reads (compiled.ts viewInstances),
  * named by the entry and its place, reading what the entry reads, a view of its own in the role's schema; its policy on
  * each table it writes that has row security (rowSecured), named by the table, reading what the entry it writes through
- * reads and the table; the key probe of a written query entry for each key of its target, named by the entry and the
- * key's fields and typed by their base types; and the filter function of a written query entry whose membership reads
- * a stored relation besides its target's row, typed by the target fields the membership reads; each function reading
- * what its entry reads and its target. A migration's Structure file drops the ones it changes or removes and creates
- * the changed ones again with their grants, each where its schema or role stood before (standsWithin), and creates
- * every new world function (the others wait for their schema or role, in Publish). The installation alone decides
- * them, and a state's migrations read them again for every target on every branch and every candidate an aim reads
- * (healedBy, departedAt), so each installation's are read once (objectsRead).
+ * reads and the table, and waiting for that entry's filter function where it has one; the key probe of a written query
+ * entry for each key of its target, named by the entry and the key's fields and typed by their base types; and the
+ * filter function of a written query entry whose membership reads a stored relation besides its target's row, typed by
+ * the target fields the membership reads; each function reading what its entry reads and its target. A migration's
+ * Structure file drops the ones it changes or removes and creates the changed ones again with their grants, each where
+ * its schema or role stood before (standsWithin), and creates every new world function (the others wait for their
+ * schema or role, in Publish). The installation alone decides them, and a state's migrations read them again for every
+ * target on every branch and every candidate an aim reads (healedBy, departedAt), so each installation's are read once
+ * (objectsRead).
  */
 const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> =>
 	objectsRead.getOrInsertComputed(install, objectsAnew)
+
+/** A written entry's world functions (worldObjects), each with its identity: the key probe of each key of its target,
+ * and its filter function where it has one. */
+interface EntryFunctions {
+	readonly probes: ReadonlyArray<readonly [string, WorldObject]>
+	readonly filter: readonly [string, WorldObject] | undefined
+}
 
 /** The world objects of each installation read so far (worldObjects), by the installation. */
 const objectsRead = new WeakMap<InstallSpec, ReadonlyMap<string, WorldObject>>()
@@ -313,7 +327,8 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 					kind: "whole",
 					role: r.name,
 					locus: { kind: "view", relation: entry.relation },
-					reads: readsOf(entry, [])
+					reads: readsOf(entry, []),
+					waits: []
 				})
 			}
 		}
@@ -333,7 +348,8 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 										kind: "view",
 										role,
 										locus: { kind: "view", relation: name },
-										reads: readsOf(entry, [])
+										reads: readsOf(entry, []),
+										waits: []
 									}
 								],
 								...Arr.map(
@@ -344,7 +360,8 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 											kind: "view",
 											role,
 											locus: { kind: "instance", entry: name, k },
-											reads: readsOf(entry, [])
+											reads: readsOf(entry, []),
+											waits: []
 										}
 									]
 								)
@@ -352,22 +369,10 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 						: []
 			)
 			const written = writtenOf(base, spec)
-			const policies = Arr.map(
-				Arr.filter(written, (w) => rowSecured(install, w.target)),
-				(w): readonly [string, WorldObject] => [
-					`${role} policy ${w.target}`,
-					{
-						kind: "policy",
-						role,
-						locus: { kind: "policy", target: w.target },
-						reads: readsOf(spec.entries[w.entry], [w.target])
-					}
-				]
-			)
-			const functions = Arr.flatMap(written, (w): ReadonlyArray<readonly [string, WorldObject]> => {
+			const functions = Arr.map(written, (w): EntryFunctions => {
 				const target = relationSpecOf(base, w.target)
 				if (w.kind !== "query" || target === undefined) {
-					return []
+					return { probes: [], filter: undefined }
 				}
 				const typed = (fields: ReadonlyArray<string>): string =>
 					Arr.join(
@@ -380,22 +385,61 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 				const reads = readsOf(spec.entries[w.entry], [w.target])
 				const probes = Arr.map(keysOf(base, w.target), (key): readonly [string, WorldObject] => [
 					`${role} probe ${w.entry} ${Arr.join(key, ",")} (${typed(key)})`,
-					{ kind: "function", role, locus: { kind: "key-probe", entry: w.entry, key }, reads }
+					{
+						kind: "function",
+						role,
+						locus: { kind: "key-probe", entry: w.entry, key },
+						reads,
+						waits: []
+					}
 				])
 				const membership = membershipOf(base, w.rules, target)
-				return [
-					...probes,
-					...(membership !== undefined && filterReadsStored(w.rules)
+				return {
+					probes,
+					filter:
+						membership !== undefined && filterReadsStored(w.rules)
+							? [
+									`${role} filter ${w.entry} (${typed(membership)})`,
+									{
+										kind: "function",
+										role,
+										locus: { kind: "filter", entry: w.entry },
+										reads,
+										waits: []
+									}
+								]
+							: undefined
+				}
+			})
+			const policies = Arr.flatMap(
+				Arr.zip(written, functions),
+				([w, { filter }]: readonly [Written, EntryFunctions]): ReadonlyArray<
+					readonly [string, WorldObject]
+				> =>
+					rowSecured(install, w.target)
 						? [
 								[
-									`${role} filter ${w.entry} (${typed(membership)})`,
-									{ kind: "function", role, locus: { kind: "filter", entry: w.entry }, reads }
-								] as const
+									`${role} policy ${w.target}`,
+									{
+										kind: "policy",
+										role,
+										locus: { kind: "policy", target: w.target },
+										reads: readsOf(spec.entries[w.entry], [w.target]),
+										waits: filter === undefined ? [] : [filter[1]]
+									}
+								]
 							]
-						: [])
-				]
-			})
-			return [...views, ...policies, ...functions]
+						: []
+			)
+			return [
+				...views,
+				...policies,
+				...Arr.flatMap(
+					functions,
+					({ probes, filter }): ReadonlyArray<readonly [string, WorldObject]> =>
+						filter === undefined ? probes : [...probes, filter]
+				)
+			]
 		}
 	)
 	return new Map([...wholes, ...roles])
