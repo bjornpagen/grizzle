@@ -386,14 +386,28 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				reason:
 					"alpha writes View0, a query entry over the open Doc at doc = a Tenant claim's org that negates Share at doc = its head's org, and holds Share whole, which no role writes, and Doc only through View0 (the installation of compile.test.ts's red, as drawn, before installGen leaves a write out): grizzle borrows Share's unit shared wherever a read binds its key, whoever writes it, so at the row Doc's primary key finds it holds that row's org by a lookup of Doc outside the role and refuses the installation, OutsideRole, where the model judged no read of a relation no role writes and drafted it, so installGen kept the write and the compile property drew an insert through View0 that grizzle does not compile",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.1.0.1.0.1.4.0.0.0.0.0.1.20.0.1.0.9"
+				),
+				reason:
+					"alpha writes View0, a query entry over the immutable Visit, which sits in no unit, at seq 0 beside no Note of its number, and a lookout's insert into Visit plants a key over its seq (90a3af67, rotating seed 0x806401df, case 220): under that key Visit's INSERT probes it, through the entry, at its primary key and at seq, so it reads the entry's rule at the rows they meet, where alpha's read of Note binds no doc, and grizzle refuses it, BorrowRefused, where the model read an immutable target's rule at no row and drafted the installation",
+				since: "2026-12-03"
 			}
 		],
 		kills: [
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original: '\tif (target.mutability === "immutable") {\n\t\treturn []\n\t}\n',
+				original: "\tif (!open && laws.length === 0) {\n\t\treturn []\n\t}\n",
 				replacement: "",
-				why: "An immutable target's insert reads its entry's rule in a statement that decides, as an open target's writes do: the model refuses a read of Doc beside a write of the immutable Org, where grizzle reads it only in the insert's precheck and drafts the write (kept); this property fails."
+				why: "An immutable target's insert under no law's key reads its entry's rule at the row its primary key finds, as though its INSERT probed the target there: the model refuses a read of Doc beside a write of the immutable Org, where grizzle reads it only in the insert's precheck and drafts the write (kept); this property fails."
+			},
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original: "\tif (!open && laws.length === 0) {\n",
+				replacement: "\tif (!open) {\n",
+				why: "An immutable target's insert under a law's key reads its entry's rule at no row its key probes meet: the model holds alpha's read of Note beside an insert into Visit under its key over seq, where grizzle's INSERT probes Visit there through the entry and refuses the read, BorrowRefused (kept); this property fails."
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
@@ -404,16 +418,15 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original:
-					"\t\t...Arr.map(lawKeys(base, target.name), (key) => at(key, covers(key, own)))\n",
-				replacement: "\t\t...Arr.map(lawKeys(base, target.name), (key) => at(key, true))\n",
-				why: "A row a write finds by a key law over fields its own lock key does not cover holds its other fields, as though the found row were under the call's lock: the model drafts a write grizzle refuses, BorrowRefused; this property fails."
+				original: "\t\t...Arr.map(laws, (key) => at(key, held(key)))\n",
+				replacement: "\t\t...Arr.map(laws, (key) => at(key, true))\n",
+				why: "A row a write finds by a key law that leaves out its target's unit's key holds its other fields, as though the found row were under the call's lock: the model drafts a write grizzle refuses, BorrowRefused; this property fails."
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original: "\t\tat(target.key, true),\n",
+				original: "\t\tat(target.key, held(target.key)),\n",
 				replacement: "\t\tat(target.key, false),\n",
-				why: "The row an open relation's write finds by its primary key holds no field it was not given, as though no lookup found it: the model refuses a write grizzle borrows by that lookup, or misses the lookup outside the role grizzle refuses; this property fails."
+				why: "The row a write finds by its target's primary key holds no field it was not given, as though no lookup found it: the model refuses a write grizzle borrows by that lookup, or misses the lookup outside the role grizzle refuses; this property fails."
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",

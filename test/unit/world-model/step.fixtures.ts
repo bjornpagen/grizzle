@@ -487,9 +487,12 @@ interface Lookout {
  *   leaves out the target's unit's (over the documents bases a document beside a share or a note of its org, held by a
  *   lookup of the document, or of its own, unheld at the row its (org, words) key finds);
  * - an insert into an immutable target under a key added over one of its fields but the first of its primary key, as a
- *   migration may add one (nativeLaws): where the target sits in a declared unit the key leaves out, the insert
- *   arbitrates the key by a lookup of the target (over the rooms base a room by its seats, a label by its kind, a room
- *   adjoining by the next).
+ *   migration may add one (nativeLaws), under which every insert into the target probes it, through its entry, at its
+ *   primary key and at the key, reading the entry's rule at the rows they meet: at the row the primary key finds, where
+ *   the target sits in a declared unit, a field outside that key by a lookup of the target under the unit's lock, and
+ *   at the row the added key finds, which leaves out that unit's key, by none; and where the target sits in a declared
+ *   unit, the insert arbitrates the added key by a lookup of the target (over the rooms base a room by its seats, a
+ *   label by its kind, a room adjoining by the next).
  *
  * The model judges each (model/session/writes.ts): drafted, refused its borrows where a read is unheld at some row
  * (unborrowedSites), or refused a lookup outside its role (outsideLookups), OutsideRole.
