@@ -163,6 +163,11 @@ export type Left = Readonly<{
 	exitCode: Option.Option<number>
 	sent: number
 	stdout: string
+	/**
+	 * Whether the usage error that reads an invalid variable shows its value. The variable is read only where no flag
+	 * is given, so that refusal's words are the one place the value could show; elsewhere stderr carries other text,
+	 * a status such as 500 among it, which can hold a drawn value like `0` by chance.
+	 */
 	valueShown: boolean
 	names: ReadonlyArray<string>
 	target: Option.Option<string>
@@ -320,6 +325,7 @@ const played = (dir: ScratchDir, run: IdleRun) =>
 			stdout: sent.stdout,
 			valueShown:
 				run.settings.variable.kind === "invalid" &&
+				Str.startsWith("UsageError")(endedOf(sent)) &&
 				Str.includes(run.settings.variable.text)(sent.stderr),
 			names: Arr.sort(names, Order.String),
 			target: exists ? Option.some(content) : Option.none()
