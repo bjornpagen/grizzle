@@ -388,7 +388,9 @@ const preconditionText = (kind: PreconditionKind, operand: string): string => {
  * so its Db's claims hold no fact of it; a program over the role's base, which is one only for a role holding every
  * relation of it whole; or a lookup of `relation` at the fields `key` its write's borrow statement makes to find the
  * keys it locks (write/borrow/plan.ts lookupIn), which reads every row there, where the role reads `relation` through a
- * query entry or not at all, or the lookup reads a law column of a relation the role does not write whole (`lookup`).
+ * query entry or not at all, or the lookup reads a law column of a relation the role does not write whole (`lookup`),
+ * whose message names the remedy: hold `relation` whole beside any query entry over it, or, where the lookup reads a
+ * law column, write it whole.
  */
 export type RoleAccess =
 	| { readonly kind: "read"; readonly relation: string; readonly base: string }
@@ -419,7 +421,7 @@ const accessText = (role: string, access: RoleAccess): string => {
 		case "wholeBase":
 			return `a program over a level of role ${role}; its base ${access.base} is one only for a role holding every relation of it whole, and ${role} does not`
 		case "lookup":
-			return `a lookup of every row a borrow statement of role ${role} can make: of a relation it holds whole, or, where it reads a law column, of one it writes whole; the write's borrow statement looks up ${access.relation} at (${access.key.join(", ")}) to find the keys it locks, and ${role} holds ${access.relation} neither way`
+			return `a lookup of every row a borrow statement of role ${role} can make: of a relation it holds whole, or, where it reads a law column, of one it writes whole; the write's borrow statement looks up ${access.relation} at (${access.key.join(", ")}) to find the keys it locks, and ${role} holds ${access.relation} neither way: hold ${access.relation} whole in role ${role}, beside any query entry over it, or, where the lookup reads a law column, write it whole`
 	}
 }
 
