@@ -9,9 +9,11 @@ import { lexemesOf } from "#compiler/sql/lexer.ts"
 import type { Observed } from "#test/pg/plan-bounds/observed.ts"
 import {
 	carriedWrite,
+	learnsHeldSite,
 	type ShapeSketch,
 	strataWrite,
-	wholeWrite
+	wholeWrite,
+	writeCalls
 } from "#test/pg/plan-bounds/shapes.ts"
 
 /** The strata a write orders: the one-stratum writes' one, the two-strata and carried writes' two. */
@@ -27,6 +29,14 @@ const carriedCount = (write: string): number => (write === carriedWrite ? 1 : 0)
  * another borrow.
  */
 const borrowCount = 1
+
+/**
+ * The guards write `program` of shape `s` sends after its borrow statement (write/borrow/plan.ts guardedSites): one
+ * where its borrow has a site learned by a lookup held under a borrow (shapes.ts learnsHeldSite), which the guard reads
+ * again once every lock is taken, none where it has none; one borrow statement, one guard at most.
+ */
+const guardCount = (s: ShapeSketch, program: string): number =>
+	Arr.some(writeCalls(s), (w) => w.program === program && learnsHeldSite(s, w)) ? 1 : 0
 
 /** Whether a statement's text names a temporary object: `pg_temp`, or a session's own temporary schema, as a word or quoted. */
 const namesTemporary = (text: string): boolean =>
@@ -71,19 +81,23 @@ export const planOnce = (o: Observed): ReadonlyArray<string> =>
 
 /**
  * C6, statements per action: a call sends the statements its action's shape needs and no more: its Db's prologue (the
- * ledger's fence and the snapshot's guard), a write's borrow statement, one statement per stratum its program orders,
- * and one fill for each binding it carries past its stratum, a read one statement in all. A stand-up is a session's,
+ * ledger's fence and the snapshot's guard), a write's borrow statement and its guard where the borrow has a site
+ * learned by a lookup held under a borrow (`guardCount`), one statement per stratum its program orders, and one fill
+ * for each binding it carries past its stratum, a read one statement in all. A stand-up is a session's,
  * sent at its first call of a write alone; a delta's bookkeeping and a judge run inside the statements and the COMMIT,
  * never as statements of their own; and a borrow reads the facts' keys through arrays of its own, so no member's facts
  * are staged for it (write/program/slot-carriers.ts).
  */
-export const statementsPerAction = (o: Observed): ReadonlyArray<string> =>
+export const statementsPerAction = (s: ShapeSketch, o: Observed): ReadonlyArray<string> =>
 	Arr.flatMap(o.calls, (call) => {
 		const bound =
 			2 +
 			(call.kind === "read"
 				? 1
-				: borrowCount + strataCount(call.program) + carriedCount(call.program))
+				: borrowCount +
+					guardCount(s, call.program) +
+					strataCount(call.program) +
+					carriedCount(call.program))
 		const sent = call.prologue + call.sent.length
 		return [
 			...(call.sent.length === call.stated

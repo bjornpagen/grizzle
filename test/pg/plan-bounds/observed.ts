@@ -40,6 +40,7 @@ import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { carrierSetting, settingCarrier } from "#compiler/sql/carriers.ts"
 import { lexemesOf } from "#compiler/sql/lexer.ts"
+import { recordedSettings } from "#compiler/write/borrow/statement.ts"
 import {
 	bindsDoc,
 	bindsKey,
@@ -307,15 +308,15 @@ const observed = (
 		}
 		/**
 		 * Each judged call's statements planned in a transaction its Db's own frame opens and rolls back, its prologue
-		 * setting the call's advice: the carriers its statements read emptied, the advice in force read, then `planning`'s
-		 * statements, each answering one plan.
+		 * setting the call's advice: the settings its statements read emptied (`settingsEmptied`), the advice in force
+		 * read, then `planning`'s statements, each answering one plan.
 		 */
 		const framed = (planning: (j: Judged) => ReadonlyArray<OneShotStatement>) =>
 			Effect.scoped(
 				Effect.flatMap(Effect.orDie(pool.lease), (session) =>
 					Effect.forEach(judged, (j) =>
 						Effect.gen(function* () {
-							const emptied = carriersEmptied(j.sent)
+							const emptied = settingsEmptied(j.sent)
 							const outcomes = yield* Effect.orDie(
 								runFramed(
 									session,
@@ -368,12 +369,15 @@ const observed = (
 	})
 
 /**
- * The statement that sets each carrier setting `executed` reads (write/carriers/carriers.ts) to a carrier of no row,
- * inside the rolled-back frame its plans are read in, none where none reads one: a carrier lives in its call's
- * transaction alone, so a plan PostgreSQL makes again there, its cached one invalidated meanwhile, reads the setting
- * as it plans.
+ * The statement that sets each setting a flight writes that `executed` reads to its value over nothing, inside the
+ * rolled-back frame its plans are read in, none where none reads one: a carrier's (write/carriers/carriers.ts) to a
+ * carrier of no row, and those a guarded flight's borrow statement writes (write/borrow/statement.ts recordedSettings)
+ * to the empty arrays of no lock taken. Each lives in its call's transaction alone, so a plan PostgreSQL makes again
+ * there, its cached one invalidated meanwhile, reads the setting as it plans, folding it to estimate a scan of its
+ * array, and one the frame never set reads as none, or as the empty text an earlier transaction's leaves, which no
+ * array's text is: `''::text[]` is refused as malformed (SQLSTATE 22P02).
  */
-const carriersEmptied = (executed: ReadonlyArray<Sent>): ReadonlyArray<OneShotStatement> => {
+const settingsEmptied = (executed: ReadonlyArray<Sent>): ReadonlyArray<OneShotStatement> => {
 	const settings = [
 		...new Set(
 			Arr.flatMap(executed, (e) =>
@@ -382,7 +386,7 @@ const carriersEmptied = (executed: ReadonlyArray<Sent>): ReadonlyArray<OneShotSt
 						return []
 					}
 					const text = Str.startsWith("'")(l.text) ? Str.slice(1, -1)(l.text) : l.text
-					return settingCarrier(text) === undefined ? [] : [text]
+					return settingCarrier(text) !== undefined || recordedSettings.includes(text) ? [text] : []
 				})
 			)
 		)

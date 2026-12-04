@@ -152,6 +152,16 @@ const borrowedSettings = {
 	exclusive: "grizzle.__borrowed_exclusive"
 } as const
 
+/**
+ * Every setting a guarded flight's borrow statement writes (`borrowedSettings`), each an array's text, `{}` where it
+ * takes no lock (`recordedBorrowQuery`): what a statement of the flight reads, set before it runs, wherever it is
+ * planned apart from its flight, as test/pg/plan-bounds/observed.ts plans each in a frame of its own.
+ */
+export const recordedSettings: NonEmptyReadonlyArray<string> = [
+	borrowedSettings.ids,
+	borrowedSettings.exclusive
+]
+
 /** An array of a builtin type with one. */
 const arrayType = (element: TypeRef): TypeRef =>
 	defined(arrayOf(element), "an array of a builtin type")

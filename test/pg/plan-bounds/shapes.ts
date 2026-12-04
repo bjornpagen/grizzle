@@ -374,6 +374,22 @@ const carriedTarget = (s: ShapeSketch): number =>
 	)
 
 /**
+ * The members keyed apart from Doc, by a declared key that holds no field of Doc, `k0` alone: the first, where the
+ * shape declares a global key (`globalKey`), as `number` is Assignment's.
+ */
+const globallyKeyed = (s: ShapeSketch): ReadonlyArray<number> => (s.globalKey ? [0] : [])
+
+/**
+ * Whether write `write`'s borrow has a site learned by a lookup held under a borrow (write/borrow/plan.ts
+ * guardedSites), which its guard reads again once every lock is taken: where it inserts a member at a key that holds no
+ * field of Doc (`globallyKeyed`), the document of the stored row its insert may meet there, the unit it borrows, is
+ * learned by a lookup of that row, a row every write of the member borrows Doc to change, so the lookup is held under
+ * that borrow. Every other key a write of the space binds holds `doc`, a fact's or a parameter's.
+ */
+export const learnsHeldSite = (s: ShapeSketch, write: WriteCall): boolean =>
+	Arr.some(write.inserted, (at) => globallyKeyed(s).includes(at))
+
+/**
  * What the model says a read asks of each relation it scans: the fields of each whose columns its binding fixes, and
  * the occurrences of each its definition reads. A relation the installation stores is read as its table, once at each
  * occurrence; a live one as its definition, each relation it reads at each of their occurrences, a negation's among
@@ -556,7 +572,7 @@ export const built = (s: ShapeSketch, name: string) => {
 			unit("Doc", { doc: int8 }),
 			...(s.content ? [sealed(unit("Pkg", { pkg: int8 }))] : []),
 			...Arr.flatMap(s.members, (m, at) => (m.mutable ? [mutable(member(at))] : [])),
-			...(s.globalKey ? [key(on(member(0), "k0"))] : []),
+			...Arr.map(globallyKeyed(s), (at) => key(on(member(at), "k0"))),
 			...Arr.flatMap(s.members, (m, at) =>
 				Option.match(m.parent, {
 					onNone: () => [],
@@ -755,9 +771,13 @@ export const built = (s: ShapeSketch, name: string) => {
 /** The facts a write's call gives, under each op and then each relation. */
 type CallFacts = Readonly<Record<string, Readonly<Record<string, ReadonlyArray<unknown>>>>>
 
-/** One write, by its program's name: the facts its call `call` gives, and the parameters it binds. */
+/**
+ * One write, by its program's name: the members whose rows it inserts (see the header), the facts its call `call`
+ * gives, and the parameters it binds.
+ */
 interface WriteCall {
 	readonly program: string
+	readonly inserted: ReadonlyArray<number>
 	readonly facts: (call: number) => CallFacts
 	readonly params: (call: number) => Readonly<Record<string, unknown>>
 }
@@ -792,15 +812,21 @@ export const writeCalls = (s: ShapeSketch): ReadonlyArray<WriteCall> => {
 		})
 	const none = () => ({})
 	return [
-		{ program: wholeWrite, facts: facts(everyMember(s)), params: none },
+		{ program: wholeWrite, inserted: everyMember(s), facts: facts(everyMember(s)), params: none },
 		...Option.match(strataOf(s), {
 			onNone: () => [],
 			onSome: ([parents, children]) => [
-				{ program: strataWrite, facts: facts([...parents, ...children]), params: none }
+				{
+					program: strataWrite,
+					inserted: [...parents, ...children],
+					facts: facts([...parents, ...children]),
+					params: none
+				}
 			]
 		}),
 		{
 			program: carriedWrite,
+			inserted: Arr.dedupe([0, carriedTarget(s)]),
 			facts: facts([0]),
 			params: (call: number) => ({ doc: BigInt(100 + call - (call % 2)) })
 		},
@@ -808,6 +834,7 @@ export const writeCalls = (s: ShapeSketch): ReadonlyArray<WriteCall> => {
 			? [
 					{
 						program: publishWrite,
+						inserted: [],
 						facts: (call: number): CallFacts => ({
 							insert: {
 								[contentNames.items]: [rowAt(["pkg", "item", "kind"], "pkg", BigInt(100 + call))],
@@ -818,6 +845,7 @@ export const writeCalls = (s: ShapeSketch): ReadonlyArray<WriteCall> => {
 					},
 					{
 						program: seenWrite,
+						inserted: [],
 						facts: (call: number): CallFacts => ({
 							insert: {
 								[contentNames.seen]: [rowAt(["doc", "n", "pkg", "item"], "doc", BigInt(100 + call))]
