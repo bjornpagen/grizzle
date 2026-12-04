@@ -12,6 +12,8 @@ import {
 	oneOf,
 	option,
 	shuffled,
+	type Steered,
+	steeredAtList,
 	subarray,
 	weighted
 } from "@bjornpagen/testing/gen"
@@ -1398,43 +1400,62 @@ interface InserterCase {
 	readonly held: boolean
 }
 
-/** The candidate key race: ins1 inserts a code held at its gate, ins2 another id at the same code. */
+/** An id other than `id`, drawn. */
+const idOtherThan = (id: string): Gen<string> =>
+	element(
+		nonEmptyList(
+			Arr.filter(ids, (other) => other !== id),
+			`an id other than ${id}`
+		)
+	)
+
+/**
+ * The candidate key race: ins1 inserts a code held at its gate, ins2 another id at the same code. The gate is drawn
+ * first and ins2's id is another, so the two share no Id (apartAtId) and ins2 runs while ins1 waits at its gate,
+ * meeting ins1's code in flight: an unseen occupant once ins1 commits, and on its retry the code's refusal.
+ */
 const candidateKeyRaceGen: Gen<InserterCase> = (source) => {
-	const [k1, k2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
+	const gate = source.draw(element(blockers))
+	const k2 = source.draw(idOtherThan(gate))
+	const k1 = source.draw(idOtherThan(k2))
 	const code = source.draw(idGen)
 	return {
 		origin: "planted candidate key race",
 		initial: [],
 		calls: [
-			{ badges: [[k1 ?? "1", code]], gates: [[source.draw(element(blockers))]] },
-			{ badges: [[k2 ?? "2", code]], gates: [] }
+			{ badges: [[k1, code]], gates: [[gate]] },
+			{ badges: [[k2, code]], gates: [] }
 		],
 		held: true
 	}
 }
 
 /**
- * Independent children: ins1 held at its gate, ins2 at another id and another code. Where ins2's id is not ins1's gate,
- * the two state no Id in common and ins2 runs while ins1 waits; where it is, they share that Id (apartAtId), and ins2
- * waits there for ins1's commit.
+ * Independent children: ins1 held at its gate, ins2 at another id and another code, its id ins1's gate where `atGate`
+ * says. There the two share that Id (apartAtId) and ins2 waits there for ins1's commit; elsewhere they state no Id in
+ * common and ins2 runs while ins1 waits.
  */
-const independentChildrenGen: Gen<InserterCase> = (source) => {
-	const [k1, k2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
-	const [c1, c2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
-	return {
-		origin: "planted independent children",
-		initial: [],
-		calls: [
-			{ badges: [[k1 ?? "1", c1 ?? "1"]], gates: [[source.draw(element(blockers))]] },
-			{ badges: [[k2 ?? "2", c2 ?? "2"]], gates: [] }
-		],
-		held: true
+const independentChildrenGen =
+	(atGate: boolean): Gen<InserterCase> =>
+	(source) => {
+		const gate = source.draw(element(blockers))
+		const k2 = atGate ? gate : source.draw(idOtherThan(gate))
+		const k1 = source.draw(idOtherThan(k2))
+		const [c1, c2] = source.draw(shuffled(ids, { min: 2, max: 2 }))
+		return {
+			origin: "planted independent children",
+			initial: [],
+			calls: [
+				{ badges: [[k1, c1 ?? "1"]], gates: [[gate]] },
+				{ badges: [[k2, c2 ?? "2"]], gates: [] }
+			],
+			held: true
+		}
 	}
-}
 
-export const inserterCaseGen: Gen<InserterCase> = weighted([
+const inserterCases: Gen<InserterCase> = weighted([
 	[1, candidateKeyRaceGen],
-	[1, independentChildrenGen],
+	[1, (source) => source.draw(independentChildrenGen(source.draw(boolean)))],
 	[
 		1,
 		(source) => ({
@@ -1445,6 +1466,26 @@ export const inserterCaseGen: Gen<InserterCase> = weighted([
 		})
 	]
 ])
+
+/**
+ * The inserter cases, aimed at what the race's judgment reaches while it is pending: the candidate key race at the
+ * unseen occupant, the wait on the other's insert and the code's refusal; independent children at their shared Id at
+ * a wait there, and apart at Id at two calls running at once, which never wait on each other.
+ */
+export const inserterCaseGen: Steered<InserterCase, InserterFeature> = steeredAtList(
+	inserterCases,
+	[
+		["planted candidate key race", candidateKeyRaceGen],
+		["an inserter answered after an unseen occupant", candidateKeyRaceGen],
+		["an inserter waited on the other's insert", candidateKeyRaceGen],
+		["inserter refused", candidateKeyRaceGen],
+		["inserter witness reported", candidateKeyRaceGen],
+		["an inserter held at its gate", candidateKeyRaceGen],
+		["independent inserters waited at an Id they share", independentChildrenGen(true)],
+		["independent inserters ran at once", independentChildrenGen(false)],
+		["planted independent children", independentChildrenGen(false)]
+	]
+)
 
 /**
  * Whether two calls state no Badge id, no Badge code and no Gate fact in common: independent children, which meet at no
@@ -1595,6 +1636,7 @@ export type InserterFeature =
 	| "an inserter answered after an unseen occupant"
 	| "an inserter held at its gate"
 	| "independent inserters ran at once"
+	| "independent inserters waited at an Id they share"
 	| "planted candidate key race"
 	| "planted independent children"
 
@@ -1779,6 +1821,9 @@ export const runInserters = (
 								})
 							]),
 							...(crossed ? ["an inserter waited on the other's insert" as const] : []),
+							...(crossed && independent(first, second)
+								? ["independent inserters waited at an Id they share" as const]
+								: []),
 							...(waitedOn("gate") ? ["an inserter held at its gate" as const] : []),
 							...(apartAtId(first, second) &&
 							Arr.some(observed, (x) =>

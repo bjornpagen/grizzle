@@ -61,7 +61,9 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  *
  * Badge and Gate both sit under the unit Id at their id (support.ts), so one call's Gate fact and another's Badge fact at
  * one id share Id's lock: two calls meeting at no law may wait there, the second to take it until the first commits, and
- * two calls apart at Id and at code never wait on each other (races.fixtures.ts apartAtId).
+ * two calls apart at Id and at code never wait on each other (races.fixtures.ts apartAtId). Its space is aimed
+ * (inserterCaseGen): the candidate key race at an unseen occupant, independent children at a wait at the Id they share
+ * and, apart at Id, at two calls running at once.
  *
  * Its pre-conversion budget: runs inserterRuns, coverage cases inserterRuns (test/schedules/write/races.test.ts at d8eed1786).
  */
@@ -76,6 +78,7 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 			"an inserter answered after an unseen occupant",
 			"an inserter held at its gate",
 			"independent inserters ran at once",
+			"independent inserters waited at an Id they share",
 			"planted candidate key race",
 			"planted independent children"
 		] satisfies ReadonlyArray<Reached<InserterFeature>>,
@@ -95,10 +98,10 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfCertifiedREADCOMMI
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/program/session.ts",
-				original: '\t\twrite: begin("readWrite", "statement"),\n',
-				replacement: '\t\twrite: begin("readWrite", "transaction"),\n',
-				why: "Every served write begins REPEATABLE READ, one snapshot for its whole flight, where it runs READ COMMITTED: an inserter whose call meets a Badge another committed after its snapshot fails with a serialization failure, where it answers on its one try."
+				file: "packages/engine/src/write/borrow/lock.ts",
+				original: '\t\t(acc, key) => binary("||", acc, lengthPrefixed(keyImage(key))),',
+				replacement: "\t\t(acc) => acc,",
+				why: "A unit's lock is taken at its name alone, whatever its key: two inserters stating no Id in common share one lock of Id, and the one its gate holds holds the other, which waits on it where the two never wait."
 			}
 		]
 	})
@@ -175,6 +178,12 @@ export const writeRacesJudgedByASerialModelInserterRunsCasesOfAnInserterCallAlon
 				original: '\tstatement: "READ COMMITTED",\n',
 				replacement: '\tstatement: "REPEATABLE READ",\n',
 				why: "A READ COMMITTED change opens its flight at REPEATABLE READ: the call's one try begins at another level than generate certified."
+			},
+			{
+				file: "packages/engine/src/program/session.ts",
+				original: '\t\twrite: begin("readWrite", "statement"),\n',
+				replacement: '\t\twrite: begin("readWrite", "transaction"),\n',
+				why: "A served session begins a write with the BEGIN of one snapshot for its whole flight, REPEATABLE READ, where its call runs READ COMMITTED: the call's one try opens its flight at another level than generate certified."
 			}
 		]
 	})
