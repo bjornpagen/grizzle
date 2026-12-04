@@ -288,9 +288,18 @@ const holdsQuery = (install: InstallSpec, role: string): boolean =>
  * a stored relation besides its target's row, typed by the target fields the membership reads; each function reading
  * what its entry reads and its target. A migration's Structure file drops the ones it changes or removes and creates
  * the changed ones again with their grants, each where its schema or role stood before (standsWithin), and creates
- * every new world function (the others wait for their schema or role, in Publish).
+ * every new world function (the others wait for their schema or role, in Publish). The installation alone decides
+ * them, and a state's migrations read them again for every target on every branch and every candidate an aim reads
+ * (healedBy, departedAt), so each installation's are read once (objectsRead).
  */
-const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> => {
+const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> =>
+	objectsRead.getOrInsertComputed(install, objectsAnew)
+
+/** The world objects of each installation read so far (worldObjects), by the installation. */
+const objectsRead = new WeakMap<InstallSpec, ReadonlyMap<string, WorldObject>>()
+
+/** The world objects of an installation (worldObjects), read anew. */
+const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => {
 	const base = install.base
 	const wholes = new Map<string, WorldObject>()
 	for (const r of install.roles) {
