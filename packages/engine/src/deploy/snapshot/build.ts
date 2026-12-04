@@ -1184,7 +1184,7 @@ class CompactLine {
  * record. */
 const writtenByForm = (by: WrittenBy): FormOf<never> => {
 	if (by.kind === "direct") {
-		return { kind: by.kind }
+		return { kind: by.kind, roles: by.roles }
 	}
 	const fields = (fs: ReadonlyArray<EqualedField>): FormOf<never> =>
 		fs.map((f) => ({ field: f.field, value: f.value }))

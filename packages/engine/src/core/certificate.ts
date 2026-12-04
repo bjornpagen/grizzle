@@ -210,6 +210,9 @@ export interface FaultSite {
  *   call's bindings (`missing`, the unit's fields it does not bind), nor determined by a declared key from the fields it
  *   binds to them (`binds`, analysis/isolation/borrows.ts determinedSite);
  * - `borrow`: it reads rows another call can write, outside every unit, by no whole key of an immutable fact;
+ * - `direct`: it reads rows outside every unit at a group whose lock every served write of them would borrow (WrittenBy
+ *   `grouped`), but roles write them by direct SQL (`roles`, WrittenBy `direct`), whose writes borrow nothing (`mode`,
+ *   the read's);
  * - `absence`: it reads the absence or a count of a relation a role inserts, outside every unit, or arbitrates no
  *   whole declared key of it (`mode`);
  * - `gate`: a write of it is not joined with an immutable fact its statement reads, or follows a statement that read
@@ -232,6 +235,11 @@ export type BorrowFault = FaultSite &
 		  }
 		| { readonly kind: "facts" }
 		| { readonly kind: "borrow"; readonly detail: string }
+		| {
+				readonly kind: "direct"
+				readonly mode: ReadMode
+				readonly roles: NonEmptyReadonlyArray<string>
+		  }
 		| { readonly kind: "absence"; readonly mode: ReadMode }
 		| { readonly kind: "gate"; readonly why: "unjoined" | "unowned" | "early" }
 		| {
@@ -330,16 +338,16 @@ export interface InstalledWrite {
 
 /**
  * How an installation's calls write one relation: `direct`, where a role with no change member holds a privilege that
- * writes it, so any write that privilege permits, by SQL grizzle never sees; or `served`, every write of it a served
- * change member's ChangeSet states, each family write it implies among them: whether one inserts a row of it
- * (`inserts`, an insert of it or of an owner of a family it is the member of, whose rows travel with the owner's),
- * whether one updates one (`updates`, a put of it or of such an owner, or any write of a member of a family it owns,
- * which writes its row at the member's group), each deletion of it (ServedDeletion), and each foreign key of it at
- * whose groups some served member reads its rows (`grouped`, GroupedReference), which every served write of it borrows
- * the referenced row's unit at.
+ * writes it, so any write that privilege permits, by SQL grizzle never sees, each such role by name (`roles`, in code
+ * point order); or `served`, every write of it a served change member's ChangeSet states, each family write it implies
+ * among them: whether one inserts a row of it (`inserts`, an insert of it or of an owner of a family it is the member
+ * of, whose rows travel with the owner's), whether one updates one (`updates`, a put of it or of such an owner, or any
+ * write of a member of a family it owns, which writes its row at the member's group), each deletion of it
+ * (ServedDeletion), and each foreign key of it at whose groups some served member reads its rows (`grouped`,
+ * GroupedReference), which every served write of it borrows the referenced row's unit at.
  */
 export type WrittenBy =
-	| { readonly kind: "direct" }
+	| { readonly kind: "direct"; readonly roles: NonEmptyReadonlyArray<string> }
 	| {
 			readonly kind: "served"
 			readonly inserts: boolean

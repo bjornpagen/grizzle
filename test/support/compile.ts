@@ -425,7 +425,13 @@ export const writeLocks = (artifacts: SchemaArtifacts): LockPlan => {
 	}
 	const writes = Arr.flatMap(Rec.values(artifacts.owned.relations), (r) =>
 		r.kind === "relation"
-			? [{ relation: r.name, privileges: writePrivileges, by: { kind: "direct" as const } }]
+			? [
+					{
+						relation: r.name,
+						privileges: writePrivileges,
+						by: { kind: "direct" as const, roles: ["(a test's writer)"] as const }
+					}
+				]
 			: []
 	)
 	return {

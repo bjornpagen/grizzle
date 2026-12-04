@@ -149,7 +149,7 @@ const writesOf = (c: Case): ReadonlyArray<InstalledWrite> =>
 	Arr.map(["Assignment", "Form", "Withdrawn", "Note", "Session"], (relation) => ({
 		relation,
 		privileges: relation === "Form" && c.updated ? ["INSERT", "UPDATE"] : ["INSERT"],
-		by: { kind: "direct" }
+		by: { kind: "direct", roles: ["writer"] }
 	}))
 
 /** The member: one statement reading Session at `stage = :stage` alone, stashing what it read. */

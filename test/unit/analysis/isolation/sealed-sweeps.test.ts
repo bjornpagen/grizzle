@@ -92,7 +92,7 @@ const installationOf = (c: Case) =>
 		new Set(c.sealed ? ["Package"] : []),
 		new Set(),
 		new Map<string, WrittenBy>([
-			["Lesson", c.founder === "direct" ? { kind: "direct" } : served],
+			["Lesson", c.founder === "direct" ? { kind: "direct", roles: ["founder"] } : served],
 			["Listed", { kind: "served", inserts: true, updates: true, deletes: [], grouped: [] }]
 		]),
 		new Map()
@@ -233,7 +233,7 @@ export const aReadOfSealedUnitsAtNoKeyIsAdmittedWhereNoFounderReadsWhatItWrites 
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t\t(by.get(relation) ?? direct).kind === "direct"\n',
+				original: '\t\t\tby.get(relation)?.kind !== "served"\n',
 				replacement: "\t\t\tfalse\n",
 				why: "A unit a role founds by direct SQL is judged by its members' founders alone, who are none: the lister is proved though no fact says what the direct founding reads; the property fails."
 			},

@@ -516,14 +516,14 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '(at.by(o.relation).kind === "direct"',
+				original: '(at.by(o.relation)?.kind !== "served"',
 				replacement: "(true",
 				why: "A served relation read as no holder of its own: a Total every call writes served, each borrowing Item shared at its row, is not upkept, so a write of Mode that binds Item faults on it."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'\t...(at.lineage.has(relation) || at.by(relation).kind === "direct" ? [] : [relation])\n',
+					'\t...(at.lineage.has(relation) || at.by(relation)?.kind !== "served" ? [] : [relation])\n',
 				replacement: "",
 				why: "A served relation's own writes upheld by nothing: a served write of Total that makes the row a Mode's law needs, under Mode's updates where the law reads Mode's item alone (which expose nothing the reference-style borrow sees), borrows no Item, though the write of Mode holds Total by that borrow."
 			},
@@ -575,7 +575,7 @@ export const aLawsRowItsHoldersServedWritesUpkeepIsHeldAtAUnitsWriteWhereEveryHo
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					'![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h).kind !== "direct")',
+					'![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h)?.kind === "served")',
 				replacement: "false",
 				why: "A stored relation upkept through a holder some call writes by direct SQL: that write borrows nothing, yet the write of Mode holds Total as though every holder's write borrowed Item."
 			},

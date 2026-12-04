@@ -49,18 +49,19 @@ import type { LockProof } from "#compiler/write/program/compile.ts"
  * What every role of every login an installation serves may write, by relation, in code point order: the privileges
  * that write (INSERT, UPDATE, DELETE) any role holds on it, as its grant plan holds them over its checked world
  * (physical/ddl/roles.ts grantedPrivileges), and how its calls write it (core/certificate.ts WrittenBy): `direct` where
- * a role none of whose programs is a ChangeSet holds such a privilege, else every write of it the ChangeSets of the
- * logins' workloads state (servedWrites). What the borrow rules read of the logins (installedBorrows), which the
- * snapshot records (deploy/snapshot/types.ts SnapshotDerived `borrows`), so a served compile from the snapshot alone,
- * of one login, proves its members over every login's writes as generate did. A role whose world does not check is the
- * CompileError its check refuses with.
+ * a role none of whose programs is a ChangeSet holds such a privilege, naming each such role in code point order, else
+ * every write of it the ChangeSets of the logins' workloads state (servedWrites). What the borrow rules read of the
+ * logins (installedBorrows), which the snapshot records (deploy/snapshot/types.ts SnapshotDerived `borrows`), so a
+ * served compile from the snapshot alone, of one login, proves its members over every login's writes as generate did.
+ * A role whose world does not check is the CompileError its check refuses with.
  */
 export const installationWrites = <S extends ParamSource>(
 	artifacts: SchemaArtifacts,
 	logins: ReadonlyArray<ChangeLogin<S>>
 ): Result.Result<ReadonlyArray<InstalledWrite>, CompileError> => {
 	const writes = new Map<string, Set<TablePrivilege>>()
-	const direct = new Set<string>()
+	/** Each relation's writers by direct SQL: the roles none of whose programs is a ChangeSet, by name. */
+	const direct = new Map<string, Set<string>>()
 	const served = new ServedWrites(artifacts.laws.families, rangeKeyed(artifacts.laws))
 	for (const login of logins) {
 		for (const role of login.named.roles) {
@@ -85,7 +86,7 @@ export const installationWrites = <S extends ParamSource>(
 					if (p !== "SELECT") {
 						at.add(p)
 						if (changes.length === 0) {
-							direct.add(relation)
+							direct.getOrInsertComputed(relation, () => new Set<string>()).add(role.owned.name)
 						}
 					}
 				}
@@ -96,11 +97,14 @@ export const installationWrites = <S extends ParamSource>(
 		[...writes]
 			.filter(([, held]) => held.size > 0)
 			.toSorted(([a], [b]) => compareStrings(a, b))
-			.map(([relation, held]) => ({
-				relation,
-				privileges: writePrivileges.filter((p) => held.has(p)),
-				by: direct.has(relation) ? { kind: "direct" as const } : served.of(relation)
-			}))
+			.map(([relation, held]): InstalledWrite => {
+				const roles = [...(direct.get(relation) ?? [])].toSorted(compareStrings)
+				return {
+					relation,
+					privileges: writePrivileges.filter((p) => held.has(p)),
+					by: isNonEmpty(roles) ? { kind: "direct", roles } : served.of(relation)
+				}
+			})
 	)
 }
 

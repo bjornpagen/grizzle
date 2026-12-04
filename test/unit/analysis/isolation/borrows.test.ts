@@ -252,8 +252,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t\t\tp.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)\n',
-					replacement: "\t\t\t\tfalse\n",
+					original:
+						'\t\t\t\t\t: p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)\n',
+					replacement: "\t\t\t\t\t: false\n",
 					why: "An absence outside every unit read as unborrowed and so the same fault, never the absence the help names; and a negated read of a whole key of an inserted relation read as an immutable fact."
 				},
 				{

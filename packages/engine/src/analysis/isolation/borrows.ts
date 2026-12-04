@@ -50,7 +50,9 @@
  *   at the group of each member row its statement appends or owner the call inserts, reads what the owner's founding
  *   call wrote whole, in any mode (foundedGroups). A negated read, a count of no whole key, or an arbitration of no
  *   whole key, of a relation a role inserts reads an absence no lock holds; and any other read of rows another call
- *   can write reads them without a borrow.
+ *   can write reads them without a borrow. Where such a read binds a group of its rows (groupOf), whose lock every
+ *   served write of them would borrow, but roles write them by direct SQL (WrittenBy `direct`), which borrows nothing,
+ *   it is those roles' fault (BorrowFault `direct`): their writes run through a ChangeSet would hold it.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
  *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
@@ -233,7 +235,7 @@ const writtenPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<
  */
 const groupPlaces = (at: BorrowInstallation, relation: string): ReadonlyArray<KeyPlace> => {
 	const by = at.by(relation)
-	return by.kind === "served"
+	return by?.kind === "served"
 		? by.grouped.flatMap((g): ReadonlyArray<KeyPlace> => {
 				const place = parentPlace(at, relation, { ...g, checked: "immediate" })
 				return place === undefined ? [] : [place]
@@ -436,8 +438,8 @@ export interface BorrowInstallation {
 	readonly sealed: ReadonlySet<string>
 	/**
 	 * The sealed units a role founds by direct SQL: a relation under one, no stored relation its founding's upkeep writes,
-	 * that a role writes as `by` says, by direct SQL (WrittenBy `direct`, as for one `by` names no write of), so no
-	 * member's facts say what its founding reads.
+	 * that a role writes as `by` says, by direct SQL (WrittenBy `direct`, as for one `by` names none of), so no member's
+	 * facts say what its founding reads.
 	 */
 	readonly foundedDirectly: ReadonlySet<string>
 	/**
@@ -447,10 +449,11 @@ export interface BorrowInstallation {
 	readonly series: ReadonlySet<string>
 	/**
 	 * How the installation's calls write each relation (core/certificate.ts WrittenBy), by name: `direct` for one a role
-	 * with no change member writes, for a stored relation, which the judge's upkeep writes, and for one it names no fact
-	 * of. What a law's occurrence is judged by where no borrow holds it (lawFaults' exposed).
+	 * with no change member writes, naming those roles; none for a stored relation, which the judge's upkeep writes, or
+	 * for one it names no fact of, each judged as one written by direct SQL. What a law's occurrence is judged by where
+	 * no borrow holds it (lawFaults' exposed).
 	 */
-	readonly by: (relation: string) => WrittenBy
+	readonly by: (relation: string) => WrittenBy | undefined
 	/**
 	 * Each stored relation's holders, by the stored relation's name, each with the field of it that holds each of the
 	 * stored relation's fields in every derivation (analysis/theory/unit.ts StoredUpkeep `lineage`): the field a served
@@ -468,9 +471,9 @@ export interface BorrowInstallation {
  * holders, but one under a sealed unit (`sealed`), which its founding's upkeep alone writes, once, by inserts. The
  * upkeep deletes only the stored rows its definition no longer derives (physical/ddl/rules.ts), so a stored relation no
  * such side reaches keeps every row it commits, and a witness's need of one absent no other call can meet. Then the
- * relations a series is declared over (`series`); how the installation's calls write each relation (`by`), every one it
- * names no fact of `direct`; and each stored relation's lineage (`lineage`, StoredUpkeep `lineage`), none where it
- * names none.
+ * relations a series is declared over (`series`); how the installation's calls write each relation (`by`), none of a
+ * stored one or one it names no fact of; and each stored relation's lineage (`lineage`, StoredUpkeep `lineage`), none
+ * where it names none.
  */
 export const borrowInstallation = (
 	relations: ReadonlyMap<string, RelationFacts>,
@@ -522,13 +525,12 @@ export const borrowInstallation = (
 			}
 		}
 	}
-	const direct: WrittenBy = { kind: "direct" }
 	const foundedDirectly = new Set(
 		[...units].flatMap(([relation, place]) =>
 			sealed.has(place.unit) &&
 			!stored.has(relation) &&
 			made.has(relation) &&
-			(by.get(relation) ?? direct).kind === "direct"
+			by.get(relation)?.kind !== "served"
 				? [place.unit]
 				: []
 		)
@@ -541,7 +543,7 @@ export const borrowInstallation = (
 		sealed,
 		foundedDirectly,
 		series,
-		by: (relation) => (stored.has(relation) ? direct : (by.get(relation) ?? direct)),
+		by: (relation) => (stored.has(relation) ? undefined : by.get(relation)),
 		lineage
 	}
 }
@@ -2400,14 +2402,18 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				detail: "a role updates or deletes it outside every unit"
 			})
 		} else if (!foundedGroups(member, p, at)) {
+			const by = at.by(p.read.relation)
 			fault(
-				p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)
-					? { ...site, kind: "absence", mode: p.mode }
-					: {
-							...site,
-							kind: "borrow",
-							detail: p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
-						}
+				by?.kind === "direct" && groupOf(at, reach, siteOf(member, p)) !== undefined
+					? { ...site, kind: "direct", mode: p.mode, roles: by.roles }
+					: p.mode === "negated" || p.mode === "counted" || arbitrating(p.mode)
+						? { ...site, kind: "absence", mode: p.mode }
+						: {
+								...site,
+								kind: "borrow",
+								detail:
+									p.seal.kind === "unsealed" ? p.seal.detail : `it reads the relation ${p.mode}`
+							}
 			)
 		}
 	}
@@ -3105,7 +3111,7 @@ const ownRows = (
 const exposed = (at: BorrowInstallation, needs: ReadonlyArray<Need>, i: number): boolean => {
 	const n = defined(needs[i], "an occurrence of the witness")
 	const by = at.by(n.occurrence.relation)
-	if (by.kind === "direct") {
+	if (by === undefined || by.kind === "direct") {
 		return true
 	}
 	const primary = at.relations.get(n.occurrence.relation)?.primary ?? []
@@ -3255,7 +3261,7 @@ const witnessAt = (
  */
 const lineageAt = (at: BorrowInstallation, o: WitnessOccurrence): Lineage | undefined =>
 	at.lineage.get(o.relation) ??
-	(at.by(o.relation).kind === "direct"
+	(at.by(o.relation)?.kind !== "served"
 		? undefined
 		: new Map([[o.relation, new Map([...o.fields.keys()].map((f) => [f, f] as const))]]))
 
@@ -3265,7 +3271,7 @@ const lineageAt = (at: BorrowInstallation, o: WitnessOccurrence): Lineage | unde
  */
 const upheldBy = (at: BorrowInstallation, relation: string): ReadonlyArray<string> => [
 	...[...at.lineage].flatMap(([stored, lineage]) => (lineage.has(relation) ? [stored] : [])),
-	...(at.lineage.has(relation) || at.by(relation).kind === "direct" ? [] : [relation])
+	...(at.lineage.has(relation) || at.by(relation)?.kind !== "served" ? [] : [relation])
 ]
 
 /**
@@ -3317,7 +3323,7 @@ const upkeptPlaces = (
 		place === undefined ||
 		lineage === undefined ||
 		lineage.size === 0 ||
-		![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h).kind !== "direct")
+		![...lineage.keys()].every((h) => !at.made.has(h) || at.by(h)?.kind === "served")
 	) {
 		return undefined
 	}

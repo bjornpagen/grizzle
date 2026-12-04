@@ -1126,6 +1126,11 @@ const borrowFaultText = (fault: BorrowFault): string => {
 			return `${at}: a read of rows another call can write, outside every unit, at no whole key of an immutable fact (${fault.detail}): read it inside a unit the call borrows, or at a whole declared key of an insert-only relation`
 		case "absence":
 			return `${at}: a ${fault.mode} read of a relation a role inserts, outside every unit, which another call's insert can change: read it inside a unit the call borrows, or arbitrate a whole declared key`
+		case "direct": {
+			const several = fault.roles.length > 1
+			const roles = `${several ? "roles" : "role"} ${fault.roles.join(", ")}`
+			return `${at}: a ${fault.mode} read of rows at a group, outside every unit, that ${roles} ${several ? "write" : "writes"} by direct SQL, which borrows no lock, so another call's write of the group can change what the read found: write ${fault.relation} in ${roles} through a ChangeSet, whose writes borrow the group's lock`
+		}
 		case "gate":
 			return `${at}: a write ${fault.why === "unjoined" ? "not joined with an immutable fact its statement reads" : fault.why === "unowned" ? "after a statement that read an immutable fact, joined with no row its call wrote" : "before a statement that first reads an immutable fact"}: join the write with the fact in one statement`
 		case "law":

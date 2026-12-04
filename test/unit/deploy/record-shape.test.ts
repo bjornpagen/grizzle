@@ -50,7 +50,7 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 					file: "test/support/record-shape.ts",
 					original: 'name: "SnapshotFile"',
 					replacement: 'name: "DeploySnapshot"',
-					why: "A snapshot's shape rooted at its record alone (DeploySnapshot), as it was at 07be658d: the record reaches none of the derived runtime facts snapshot.json records beside it (SnapshotDerived), so a member added under them, or one whose type changed there, changed no digest and no format, and a served compile read a snapshot.json written before the change as holding it (the shell's adapter/served/compile.ts reads `derived.borrows`). Rooted at what the files hold (SnapshotFile), every member under the derived facts is part of the shape, and a field added to SnapshotDerived moves the digest (958cbb37 for an added string, against f94e07bd); the record's root resolves to another digest than the one the constant states."
+					why: "A snapshot's shape rooted at its record alone (DeploySnapshot), as it was at 07be658d: the record reaches none of the derived runtime facts snapshot.json records beside it (SnapshotDerived), so a member added under them, or one whose type changed there, changed no digest and no format, and a served compile read a snapshot.json written before the change as holding it (the shell's adapter/served/compile.ts reads `derived.borrows`). Rooted at what the files hold (SnapshotFile), every member under the derived facts is part of the shape, and a field added to SnapshotDerived moves the digest (at b38b7bee, from f94e07bd to 958cbb37 for an added string); the record's root resolves to another digest than the one the constant states."
 				}
 			]
 		}
