@@ -46,7 +46,7 @@ export const emptySnapshot = (input: {
 
 /**
  * The seal of a committed snapshot's JSON value, both its files joined (joinedSnapshot): the digest of every property
- * of it, in the domain `manifest-` and its format, the record's shape among it (core/format.ts formatOf), its
+ * of it, in the domain `manifest-` and its format, its files' shape among it (core/format.ts formatOf), its
  * fingerprint included, over the value JSON gave: so a seal holds only over a record written under this grizzle's
  * shape, and one relabelled with this format is refused as a hand edit is. manifest.json carries it, since
  * no reader can digest its fingerprint again from a record, which holds a PL/pgSQL function's and a constant's body

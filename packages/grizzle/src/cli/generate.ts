@@ -119,6 +119,7 @@ import {
 	noWorkload,
 	recordHolds,
 	rosterFates,
+	type SnapshotFile,
 	snapshotFileName,
 	type SnapshotFiles,
 	spellingsOf,
@@ -864,18 +865,13 @@ interface PlannedSchema {
 	readonly served: ServedBasis
 }
 
-/** What a draft's snapshot files are written from: its snapshot and the derived runtime facts snapshot.json records. */
-type DraftSnapshot = Pick<MigrationDraft, "snapshot" | "derived">
-
-/** The texts of a draft's snapshot files, which generate writes. */
+/** The texts of a draft's snapshot files, which generate writes, of what they hold (SnapshotFile): the draft's snapshot
+ * and the derived runtime facts snapshot.json records. */
 export const snapshotFilesOf = (
 	schema: CompiledSchema,
-	draft: DraftSnapshot
+	draft: SnapshotFile
 ): Effect.Effect<SnapshotFiles, CliError> =>
-	Effect.mapError(
-		fromEngine(writeSnapshot(draft.snapshot, draft.derived)),
-		draftRefused(schema.declared, "draft")
-	)
+	Effect.mapError(fromEngine(writeSnapshot(draft)), draftRefused(schema.declared, "draft"))
 
 /**
  * Stages a draft's snapshot files (snapshotFilesOf, files.ts stageSnapshotFiles), refused where snapshot.json, which an
@@ -885,7 +881,7 @@ export const snapshotFilesOf = (
 const stagedSnapshotFiles = Effect.fn("stagedSnapshotFiles")(function* (
 	compiled: CompiledSchema,
 	staging: Staging,
-	draft: DraftSnapshot
+	draft: SnapshotFile
 ): Effect.fn.Return<ReadonlyArray<string>, CliError, FileSystem.FileSystem | Path.Path> {
 	const files = yield* snapshotFilesOf(compiled, draft)
 	yield* unsplitWithin(
@@ -937,7 +933,7 @@ const stagedFolder = Effect.fn("stagedFolder")(function* (
  * facts, what it changes, with the folder it staged where it changes the schema (stagedFolder), its login files' writes,
  * It holds no text, no plan and nothing the served files compiled over.
  */
-interface DraftStaged extends DraftSnapshot {
+interface DraftStaged extends SnapshotFile {
 	readonly drafted:
 		| { readonly kind: "none" }
 		| { readonly kind: "schema"; readonly folder: StagedFolder }
@@ -1020,9 +1016,9 @@ const stagedOver =
  */
 const runtimeSnapshot = (
 	schema: CompiledSchema,
-	draft: DraftSnapshot
+	draft: SnapshotFile
 ): Effect.Effect<DecodedSnapshot, CliError> =>
-	Effect.mapBoth(fromEngine(writeRuntimeSnapshot(draft.snapshot, draft.derived)), {
+	Effect.mapBoth(fromEngine(writeRuntimeSnapshot(draft)), {
 		onFailure: draftRefused(schema.declared, "draft"),
 		onSuccess: (text) => {
 			const read = readJson(text)
@@ -1058,7 +1054,7 @@ const runtimeSnapshot = (
  */
 export const eachServedFile = <A, E, R>(
 	schema: CompiledSchema,
-	draft: DraftSnapshot,
+	draft: SnapshotFile,
 	served: ServedBasis,
 	phases: Phases,
 	sink: (entry: ServedEntry) => Effect.Effect<A, E, R>
@@ -1072,7 +1068,7 @@ export const eachServedFile = <A, E, R>(
 /** Each login's served file handed to `sink` (eachServedFile), each login's compile a phase reported to `phases`. */
 const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 	schema: CompiledSchema,
-	draft: DraftSnapshot,
+	draft: SnapshotFile,
 	served: ServedBasis,
 	phases: Phases,
 	sink: (entry: ServedEntry) => Effect.Effect<A, E, R>
@@ -1233,7 +1229,7 @@ const stageServed =
 const stagedServed = Effect.fn("stagedServed")(function* (
 	configured: ConfiguredSchema,
 	compiled: CompiledSchema,
-	draft: DraftSnapshot,
+	draft: SnapshotFile,
 	served: ServedBasis,
 	staging: Staging,
 	committed: LoginPaths,

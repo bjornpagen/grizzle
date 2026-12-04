@@ -343,9 +343,7 @@ export const migrates = (h: History) =>
 			const credentials = yield* substrate.login(installedLogin.role)
 			const file = yield* compileServed(
 				login,
-				snapshotJson(
-					succeeded(writeRuntimeSnapshot(committed.snapshot, committed.derived), "snapshot.json")
-				),
+				snapshotJson(succeeded(writeRuntimeSnapshot(committed), "snapshot.json")),
 				login.workload
 			)
 			const loginLayer = servedSourcedLayer(decoderOf, {

@@ -302,7 +302,7 @@ export const viewDrafts = (
 	)
 	const one = defined(first, "the first migration")
 	/** The first snapshot as the next draft reads it, from the files generate wrote. */
-	const committed = succeeded(readSnapshot(succeeded(writeSnapshot(one.snapshot, one.derived))))
+	const committed = succeeded(readSnapshot(succeeded(writeSnapshot(one))))
 	const previous =
 		change === "lowering" || change === "gone"
 			? relowered(committed.snapshot, change)

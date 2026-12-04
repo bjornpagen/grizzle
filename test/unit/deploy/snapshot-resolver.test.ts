@@ -75,10 +75,10 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 			Effect.sync(() => {
 				const installation = succeeded(install(requestsOf(sketch)))
 				const text = succeeded(
-					writeRuntimeSnapshot(
-						emptySnapshot({ schemaName: "Indexed", schema: installation.names.schema }),
-						derivedOf(installation)
-					),
+					writeRuntimeSnapshot({
+						snapshot: emptySnapshot({ schemaName: "Indexed", schema: installation.names.schema }),
+						derived: derivedOf(installation)
+					}),
 					"the runtime snapshot writes"
 				)
 				const served = succeeded(servedSnapshot(jsonOf(text), 0), "the runtime snapshot reads")

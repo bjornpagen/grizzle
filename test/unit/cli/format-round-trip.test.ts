@@ -174,9 +174,7 @@ export const aGeneratedSnapshotReadsBackAsItWasWrittenAndASecondGenerateOverItDr
 						)
 					const first = draft(fromEmpty, 0)
 					const read = succeeded(
-						readSnapshot(
-							succeeded(writeSnapshot(first.snapshot, first.derived), "the snapshot files write")
-						),
+						readSnapshot(succeeded(writeSnapshot(first), "the snapshot files write")),
 						"the snapshot files the generate wrote read back"
 					)
 					assert.ok(

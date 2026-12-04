@@ -66,7 +66,7 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
 						)
 					)
 				)
-				const files = succeeded(writeSnapshot(snapshot, derivedOf(installation)))
+				const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(installation) }))
 				const committed = succeeded(readSnapshot(files))
 				const read = committed.snapshot
 				assert.ok(

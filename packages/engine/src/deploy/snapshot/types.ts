@@ -41,7 +41,8 @@ export const manifestFileName = "manifest.json"
  * The texts of a snapshot's two files as `grizzle generate` writes them (build.ts writeSnapshot) and every reader reads
  * them, each as its chunks (grizzle-text TextChunks): snapshot.json and manifest.json, which hold each member of the
  * committed snapshot (DeploySnapshot) once between them, under the one fingerprint snapshot.json records of its content
- * and the one seal manifest.json carries over both.
+ * and the one seal manifest.json carries over both, and snapshot.json the derived facts beside it: what the files hold
+ * is SnapshotFile.
  */
 export interface SnapshotFiles {
 	readonly snapshot: TextChunks
@@ -238,6 +239,19 @@ export interface DeploySnapshot extends SnapshotMembers<RecordedManifest> {
 }
 
 /**
+ * What a committed snapshot's two files hold, whose texts are SnapshotFiles: the committed snapshot (DeploySnapshot),
+ * the record manifest.json's seal holds, and the installation's derived runtime facts snapshot.json records beside it,
+ * outside the seal and the fingerprint (SnapshotDerived). It is the one type `grizzle generate` writes the files from
+ * (build.ts writeSnapshot) and a layer reads snapshot.json's facts as (served.ts servedSnapshot), and the type whose
+ * shape core/format.ts recordShapes states for the files: so a fact added to the derived facts, as a member added to the
+ * record, is a change of their format, and a snapshot.json written before it is refused, never read as holding it.
+ */
+export interface SnapshotFile {
+	readonly snapshot: DeploySnapshot
+	readonly derived: SnapshotDerived
+}
+
+/**
  * What an application's DbLayer and the Dbs it serves read of the committed snapshot, parsed once where the layer is
  * built from snapshot.json alone (served.ts servedSnapshot): the recorded fingerprint, which every Db's prologue guards
  * the database's ledger with; every level's PostgreSQL schema, the levels above the one the layer serves with the laws
@@ -257,7 +271,7 @@ export interface ServedSnapshot {
 	readonly constraintToLaw: ConstraintLaws
 	readonly codes: Codebook
 	/** The installation's derived runtime facts, as snapshot.json records them beside its content. */
-	readonly derived: SnapshotDerived
+	readonly derived: SnapshotFile["derived"]
 }
 
 /**
@@ -366,7 +380,8 @@ export type SnapshotTables = Readonly<Record<string, Readonly<Record<string, Sna
 
 /**
  * The facts snapshot.json records beside the snapshot's content for DbLayer.make, derived from the installation's
- * compile and no part of the content its fingerprint digests, so they change no fingerprint and no database's ledger:
+ * compile and no part of the content its fingerprint digests, so they change no fingerprint and no database's ledger,
+ * though a change of what they hold is one of the files' format (SnapshotFile):
  * `grizzle generate` writes them from the compile it drafts from (build.ts derivedOf), and the served compile reads them
  * instead of compiling them again: the facts a level's artifacts compile under (CompileFacts), and every table and
  * stored table the installation installs with its indexes (`tables`), which a login's served file cuts to its

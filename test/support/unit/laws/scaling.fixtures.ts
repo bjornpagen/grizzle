@@ -465,7 +465,7 @@ export const sizesOf = (installation: Installation) => {
 			)
 		)
 	)
-	const files = succeeded(writeSnapshot(snapshot, derivedOf(installation)))
+	const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(installation) }))
 	return {
 		total: Arr.reduce(sizes, 0, (n, x) => n + x),
 		snapshot: nodes(jsonOf(files.snapshot)) + nodes(jsonOf(files.manifest))

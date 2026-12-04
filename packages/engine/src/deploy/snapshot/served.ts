@@ -12,7 +12,7 @@ import type {
 	LiveDerived,
 	ProvedRelation,
 	ServedSnapshot,
-	SnapshotDerived,
+	SnapshotFile,
 	SnapshotIndex,
 	SnapshotTables
 } from "#compiler/deploy/snapshot/types.ts"
@@ -73,10 +73,11 @@ const revived = (value: unknown, path: Path): Result.Result<unknown, CompileErro
 /**
  * The derived runtime facts snapshot.json records, as one required record of required members, its canonical tags
  * revived as every member of snapshot.json the layer reads is (servedRead): refused at the first member it does not
- * record, so no partial record is ever served. It returns SnapshotDerived whole, so a fact added to it is no fact the
- * layer reads until it is read here too.
+ * record, so no partial record is ever served. It returns the files' derived facts whole (SnapshotFile `derived`), so a
+ * fact added to them is no fact the layer reads until it is read here too, and is a change of the files' format, so no
+ * snapshot.json written before it is read here.
  */
-const servedDerived = (recorded: unknown): Result.Result<SnapshotDerived, CompileError> => {
+const servedDerived = (recorded: unknown): Result.Result<SnapshotFile["derived"], CompileError> => {
 	if (!isRecord(recorded)) {
 		return Result.err(underived(["derived"]))
 	}

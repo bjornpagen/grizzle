@@ -406,7 +406,7 @@ export const everyLawCarriesTheCatalogEntryItsDeclarationStatesToEveryPlaceThatN
 								)
 							)
 						)
-						const files = succeeded(writeSnapshot(snapshot, derivedOf(whole)))
+						const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(whole) }))
 						const served = succeeded(parseSnapshot(snapshotJson(files.snapshot), 0))
 						const above = lawsAbove(served)
 						for (const aboveLaw of above.laws.values()) {

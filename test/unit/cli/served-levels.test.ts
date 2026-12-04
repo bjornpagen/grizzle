@@ -113,9 +113,7 @@ export const aLoginsServedFileIsTheSameTextFromTheDraftsWorkloadPlanAndFromTheCo
 					silentPhases,
 					Effect.succeed
 				)
-				const snapshot = jsonOf(
-					succeeded(writeRuntimeSnapshot(draft.snapshot, draft.derived), "snapshot.json")
-				)
+				const snapshot = jsonOf(succeeded(writeRuntimeSnapshot(draft), "snapshot.json"))
 				assert.equal(entries.length, compiled.logins.length, "a served file for each login")
 				for (const [i, l] of compiled.logins.entries()) {
 					const planned = defined(entries[i], `the planned file of login ${i}`)

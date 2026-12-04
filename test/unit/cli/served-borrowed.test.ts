@@ -214,10 +214,7 @@ export const everyServedWriteRunsReadCommittedWithTheBorrowsItsProofNamesAndNoth
 						`login ${e.login}: its served file names no SERIALIZABLE`
 					)
 				}
-				const runtime = succeeded(
-					writeRuntimeSnapshot(draft.snapshot, draft.derived),
-					"snapshot.json"
-				)
+				const runtime = succeeded(writeRuntimeSnapshot(draft), "snapshot.json")
 				assert.ok(!namesSerializable(joined(runtime)), "snapshot.json names no SERIALIZABLE")
 				assert.deepEqual(
 					draft.derived.borrows,

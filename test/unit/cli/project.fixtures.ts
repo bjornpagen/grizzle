@@ -1302,11 +1302,7 @@ const runGenerate = (
 			yield* confirmFolder(dir, draft.folder)
 			assert.deepEqual(
 				Option.map(text, textsOf),
-				Option.some(
-					textsOf(
-						succeeded(writeSnapshot(draft.snapshot, draft.derived), "the draft's snapshot files")
-					)
-				),
+				Option.some(textsOf(succeeded(writeSnapshot(draft), "the draft's snapshot files"))),
 				"the snapshot's files are the draft's"
 			)
 			const placeholders = Arr.flatMap(draft.folder.files, (f) =>

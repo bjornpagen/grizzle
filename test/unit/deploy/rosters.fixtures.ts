@@ -862,9 +862,7 @@ const judged = (
 
 /** A snapshot as the next draft reads it: its written files read back, as `grizzle generate` reads them. */
 const readBack = (draft: MigrationDraft, at: string): DeploySnapshot => {
-	const read = readSnapshot(
-		succeeded(writeSnapshot(draft.snapshot, draft.derived), `${at}: its files`)
-	)
+	const read = readSnapshot(succeeded(writeSnapshot(draft), `${at}: its files`))
 	if (Result.isFailure(read)) {
 		return assert.fail(`${at}: the written snapshot reads back: ${read.failure.message}`)
 	}

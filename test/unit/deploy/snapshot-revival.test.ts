@@ -41,10 +41,10 @@ export const aSnapshotsDerivedFactsReadBackAreTheFactsWrittenEveryClosedRelation
 					c.note(closed.key.kind === "dependent" ? "a dependent-sum key" : "a product key")
 				}
 				const text = succeeded(
-					writeRuntimeSnapshot(
-						emptySnapshot({ schemaName: "Fin", schema: installation.names.schema }),
+					writeRuntimeSnapshot({
+						snapshot: emptySnapshot({ schemaName: "Fin", schema: installation.names.schema }),
 						derived
-					),
+					}),
 					"the runtime snapshot writes"
 				)
 				const served = succeeded(servedSnapshot(jsonOf(text), 0), "the runtime snapshot reads")

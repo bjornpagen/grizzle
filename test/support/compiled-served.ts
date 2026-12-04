@@ -200,8 +200,10 @@ export const compiledSnapshots = (
 		return {
 			snapshot,
 			json: jsonOf(
-				succeeded(writeSnapshot(snapshot, derivedOf(installation)), "the base's snapshot files")
-					.snapshot
+				succeeded(
+					writeSnapshot({ snapshot, derived: derivedOf(installation) }),
+					"the base's snapshot files"
+				).snapshot
 			)
 		}
 	})

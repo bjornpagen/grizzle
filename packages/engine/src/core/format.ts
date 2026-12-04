@@ -26,21 +26,25 @@ export type FormattedFile = (typeof formattedFiles)[number]
 
 /**
  * The shape of what each file grizzle reads back holds: the SHA-256 digest of the structure of its type, a committed
- * snapshot's the record its seal holds (deploy/snapshot/types.ts DeploySnapshot), a served file's served/forms.ts
- * ServedFile, every object, member and statement kind it holds resolved, names, comments and order aside
- * (test/support/record-shape.ts recordShapeOf, which the unit test record-shape.test.ts holds these to). A kind of
+ * snapshot's what its two files hold (deploy/snapshot/types.ts SnapshotFile), the record its seal holds and the derived
+ * runtime facts snapshot.json records beside it, a served file's served/forms.ts ServedFile, every object, member and
+ * statement kind it holds resolved, names, comments and order aside (test/support/record-shape.ts recordShapeOf, which
+ * the unit test record-shape.test.ts holds these to). A kind of
  * object a snapshot may hold is one of its type's members, so the shape digests the roster of them, and a kind's
  * removal is a change of this format. A change of
  * what a file holds changes its shape in the same change, under this format's number: so a file written under another
  * shape is refused by its format (formatOf) before any reader meets a member it has no reading of, where a file of one
  * format's number was read whatever shape it held, and a read could fail inside grizzle (qti-pie's pantry, drafted at
  * d76a61066 before a declared statistic recorded its dependencies, failed `grizzle check` at 8b75446f4 reading one:
- * TypeError: Cannot read properties of undefined (reading 'map')).
+ * TypeError: Cannot read properties of undefined (reading 'map')). A snapshot's shape at 07be658d was its record's
+ * alone (DeploySnapshot), which reaches none of the derived facts, so a change of one changed no format, and a served
+ * compile read a snapshot.json written before it as holding the new fact (the shell's adapter/served/compile.ts reads
+ * `derived.borrows`).
  *
  * @formatConstant each file's shape: the digest of its type, by test/support/record-shape.ts
  */
 export const recordShapes: { readonly [F in FormattedFile]: string } = {
-	snapshot: "eae3568c796e83204dd4acd8faf0192856d709fcfd94eb692cb0439fb511c32e",
+	snapshot: "f94e07bd4082cd8772acec90c9b98703b292878c66d3d81bad14b207d9a53378",
 	served: "fe4ffef9563a5037e7ecfa3bed42aa0fb459bedeb7c7421ba7494a852e232b05"
 }
 

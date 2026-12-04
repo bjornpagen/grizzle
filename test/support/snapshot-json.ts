@@ -20,6 +20,8 @@ export const snapshotValue = (
 	installation: Installation
 ): { readonly fingerprint: string } =>
 	snapshotJson(
-		succeeded(writeSnapshot(snapshot, derivedOf(installation)), "the installation's snapshot files")
-			.snapshot
+		succeeded(
+			writeSnapshot({ snapshot, derived: derivedOf(installation) }),
+			"the installation's snapshot files"
+		).snapshot
 	)

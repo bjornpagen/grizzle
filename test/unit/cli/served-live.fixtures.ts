@@ -181,7 +181,7 @@ export const liveIsTheUnion = (
 			`the drafted snapshot's live plan is the union of its served reads' footprints\n${printed()}`
 		)
 		const written = jsonOf(
-			succeeded(writeRuntimeSnapshot(snapshot, draft.success.derived), "snapshot.json")
+			succeeded(writeRuntimeSnapshot({ snapshot, derived: draft.success.derived }), "snapshot.json")
 		)
 		assert.deepEqual(
 			isRecord(written) ? written["live"] : undefined,

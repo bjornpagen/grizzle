@@ -17,10 +17,10 @@ import type { DeploySnapshot, ServedSnapshot, SnapshotFiles } from "#compiler/pl
  * value. The generator writes snapshot.json and manifest.json as exactly the record it seals, laid out over the two, so
  * a value whose seal holds is a record a generator of this format wrote, and one whose seal does not (either file
  * hand-edited, corrupted or merged, or one from another snapshot than the other) is refused before anything reads it as
- * a snapshot. The seal digests the record under this grizzle's format, whose shape is the digest of DeploySnapshot's
- * type, the roster of every object kind among it (core/format.ts recordShapes), so a sealed record holds only kinds
- * this grizzle installs: a kind's removal is a change of the format, refused before the record is read
- * (build.ts joinedSnapshot).
+ * a snapshot. The seal digests the record under this grizzle's format, whose shape is the digest of the type of what
+ * the files hold (SnapshotFile), DeploySnapshot's and the derived facts', the roster of every object kind among it
+ * (core/format.ts recordShapes), so a sealed record holds only kinds this grizzle installs: a kind's removal is a change
+ * of the format, refused before the record is read (build.ts joinedSnapshot).
  */
 const sealedSnapshot = (
 	value: Readonly<Record<string, unknown>>,

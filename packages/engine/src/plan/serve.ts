@@ -49,6 +49,7 @@ export {
 	type ServedSnapshot,
 	type SnapshotContent,
 	type SnapshotDerived,
+	type SnapshotFile,
 	type SnapshotFiles,
 	snapshotFileName,
 	type SnapshotIndex,

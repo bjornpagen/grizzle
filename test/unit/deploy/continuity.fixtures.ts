@@ -528,9 +528,7 @@ const drafted = (
 			`${at}: a step that declares what it drops and renames drafts: ${g.error.message}`
 		)
 	}
-	const read = readSnapshot(
-		succeeded(writeSnapshot(g.value.snapshot, g.value.derived), `${at}: the snapshot's files`)
-	)
+	const read = readSnapshot(succeeded(writeSnapshot(g.value), `${at}: the snapshot's files`))
 	if (Result.isFailure(read)) {
 		return assert.fail(`${at}: the written snapshot reads back: ${read.failure.message}`)
 	}

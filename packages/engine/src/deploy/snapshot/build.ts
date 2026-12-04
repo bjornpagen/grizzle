@@ -67,6 +67,7 @@ import type {
 	ProvedCover,
 	ProvedRelation,
 	SnapshotDerived,
+	SnapshotFile,
 	SnapshotFiles,
 	SnapshotField,
 	SnapshotIndex,
@@ -1801,15 +1802,11 @@ const liveForm = (plan: LivePlan): SnapshotForm =>
 				tables: plan.tables.map((t): SnapshotForm => ({ relation: t.relation, routes: t.routes }))
 			}
 
-/** snapshot.json's form: the members DbLayer.make reads (ServedSnapshot), its fingerprint, every level, the
- * constraint-to-law map, the live plan (`live`), each roster's codes (`rosters`), which manifest.json's theory records
- * without, and the installation's derived runtime facts (`derived`), which the content and its fingerprint hold none
- * of. */
-const runtimeForm = <S>(
-	s: DeploySnapshot,
-	derived: SnapshotDerived,
-	units: Units<S>
-): RecordOf<S> => ({
+/** snapshot.json's form, of a committed snapshot's files (SnapshotFile): the members DbLayer.make reads (ServedSnapshot),
+ * the snapshot's fingerprint, every level, the constraint-to-law map, the live plan (`live`), each roster's codes
+ * (`rosters`), which manifest.json's theory records without, and the installation's derived runtime facts (`derived`),
+ * which the content and its fingerprint hold none of. */
+const runtimeForm = <S>({ snapshot: s, derived }: SnapshotFile, units: Units<S>): RecordOf<S> => ({
 	[formatKey]: formatOf.snapshot,
 	fingerprint: s.fingerprint,
 	levels: levelsForm(s.levels, units),
@@ -1858,22 +1855,19 @@ const fileText = (form: RecordOf<CompactLine>): TextChunks =>
 		out.line("")
 	})
 
-/** The texts of a snapshot's two files in `migrations/<schema>/`: snapshot.json, what an application imports
- * (runtimeForm), and manifest.json, every other member as it lays them out (migrationForm, laidOutMembers), each member in one
- * of them, and the seal of the whole (snapshotSeal). Together they are the committed snapshot's canonical JSON form laid
- * out for review, so a changed statement or dependency is one changed line and the same snapshot is the same bytes on
- * every machine. The layout is the
+/** The texts of a snapshot's two files in `migrations/<schema>/`, of what they hold (SnapshotFile): snapshot.json, what
+ * an application imports (runtimeForm), and manifest.json, every other member of the snapshot as it lays them out
+ * (migrationForm, laidOutMembers), each member in one of them, and the seal of the whole (snapshotSeal). Together they
+ * are the committed snapshot's canonical JSON form laid out for review, so a changed statement or dependency is one
+ * changed line and the same snapshot is the same bytes on every machine. The layout is the
  * writer's: the seal digests the record's canonical text (recordForm) and the fingerprint the content's (contentForm),
  * which no layout changes, and joinedSnapshot puts the two files back together. */
-export const writeSnapshot = (
-	snapshot: DeploySnapshot,
-	derived: SnapshotDerived
-): Result.Result<SnapshotFiles, CompileError> =>
+export const writeSnapshot = (file: SnapshotFile): Result.Result<SnapshotFiles, CompileError> =>
 	catchRefusal(() => ({
-		snapshot: fileText(runtimeForm(snapshot, derived, asLines)),
+		snapshot: fileText(runtimeForm(file, asLines)),
 		manifest: fileText({
-			...migrationForm(snapshot, asLines, laidOutMembers),
-			seal: unwrap(snapshotSeal(recordForm(snapshot, asValues)))
+			...migrationForm(file.snapshot, asLines, laidOutMembers),
+			seal: unwrap(snapshotSeal(recordForm(file.snapshot, asValues)))
 		})
 	}))
 
@@ -1881,11 +1875,8 @@ export const writeSnapshot = (
  * snapshot.json's text alone (writeSnapshot's `snapshot`): what a reader that compiles under the snapshot as an
  * application imports it reads, without manifest.json's, which only a writer of the files needs.
  */
-export const writeRuntimeSnapshot = (
-	snapshot: DeploySnapshot,
-	derived: SnapshotDerived
-): Result.Result<TextChunks, CompileError> =>
-	catchRefusal(() => fileText(runtimeForm(snapshot, derived, asLines)))
+export const writeRuntimeSnapshot = (file: SnapshotFile): Result.Result<TextChunks, CompileError> =>
+	catchRefusal(() => fileText(runtimeForm(file, asLines)))
 
 /**
  * Whether the derived runtime facts snapshot.json records, as read (JoinedSnapshot.derived), are `computed`, the facts the

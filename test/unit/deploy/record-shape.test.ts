@@ -1,9 +1,10 @@
 /**
  * The shape each file grizzle reads back is stated by (core/format.ts recordShapes) is the shape of the type this
- * grizzle writes it from: a committed snapshot's record (deploy/snapshot/types.ts DeploySnapshot) and a served file
- * (served/forms.ts ServedFile), each resolved by the TypeScript compiler's checker and minimized
- * (test/support/record-shape.ts recordShapeOf). So a change of what a file holds fails this test until the constant
- * states the new shape in the same change, and every file of the old shape is refused by its format.
+ * grizzle writes it from: what a committed snapshot's files hold (deploy/snapshot/types.ts SnapshotFile), its record and
+ * the derived runtime facts snapshot.json records beside it, and a served file (served/forms.ts ServedFile), each
+ * resolved by the TypeScript compiler's checker and minimized (test/support/record-shape.ts recordShapeOf). So a change
+ * of what a file holds fails this test until the constant states the new shape in the same change, and every file of
+ * the old shape is refused by its format.
  *
  * Oracle: second implementation, the TypeScript checker's resolution of each file's type over the engine's project.
  */
@@ -36,7 +37,7 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 				kind: "second-implementation",
 				name: "the TypeScript checker's resolution of each file's type over the engine's project (test/support/record-shape.ts)"
 			},
-			box: "a committed snapshot's record and a served file, over the engine's project as it stands",
+			box: "what a committed snapshot's files hold and a served file, over the engine's project as it stands",
 			kept: [],
 			kills: [
 				{
@@ -44,6 +45,12 @@ export const theShapeEachFilesFormatStatesIsTheShapeOfTheTypeThisGrizzleWritesIt
 					original: '\tsnapshot: "',
 					replacement: '\tsnapshot: "0',
 					why: "A record's shape changed without the constant stating it: the shape the format states is not the one the checker resolves. The kill states another shape, since the mutation runner rewrites a module as it loads and the checker reads the record's types from disk, where a mutated type never reaches it. It prefixes the stated digest rather than quoting it, so it stands at the constant whatever shape the constant states, which every change of the record moves."
+				},
+				{
+					file: "test/support/record-shape.ts",
+					original: 'name: "SnapshotFile"',
+					replacement: 'name: "DeploySnapshot"',
+					why: "A snapshot's shape rooted at its record alone (DeploySnapshot), as it was at 07be658d: the record reaches none of the derived runtime facts snapshot.json records beside it (SnapshotDerived), so a member added under them, or one whose type changed there, changed no digest and no format, and a served compile read a snapshot.json written before the change as holding it (the shell's adapter/served/compile.ts reads `derived.borrows`). Rooted at what the files hold (SnapshotFile), every member under the derived facts is part of the shape, and a field added to SnapshotDerived moves the digest (958cbb37 for an added string, against f94e07bd); the record's root resolves to another digest than the one the constant states."
 				}
 			]
 		}

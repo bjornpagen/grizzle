@@ -85,7 +85,7 @@ export const indexesOfNamesEachIndexsReasonsAndKeyColumnsInOrderAndMappedThrough
 					})
 				)
 				const snapshot = succeeded(finishSnapshot(content))
-				const files = succeeded(writeSnapshot(snapshot, derivedOf(installation)))
+				const files = succeeded(writeSnapshot({ snapshot, derived: derivedOf(installation) }))
 				const read = succeeded(readSnapshot(files)).snapshot
 				const laws = lawColumnLaws(content)
 				const expected = Arr.map(manifestIndexes(content), (index): Compared => {

@@ -57,7 +57,7 @@ import {
 import type {
 	DeploySnapshot,
 	SnapshotContent,
-	SnapshotDerived
+	SnapshotFile
 } from "#compiler/deploy/snapshot/types.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
 import { hashedNames } from "#compiler/physical/install/comments.ts"
@@ -92,17 +92,15 @@ interface GenerateInput extends DraftInput {
  * workload. */
 type DraftChange = "none" | "schema"
 
-/** A draft whose folder is `F`: what it changes, its folder, the folder's decision record, the new snapshot, the
- * installation's derived runtime facts snapshot.json records beside it, and the plan the folder's files render. The
- * snapshot's files are written from the snapshot and its facts where they are written (deploy/snapshot/build.ts
- * writeSnapshot), and snapshot.json alone where it is read (writeRuntimeSnapshot). */
-interface DraftOf<F> {
+/** A draft whose folder is `F`: what it changes, its folder, the folder's decision record, what the new snapshot's
+ * files hold (SnapshotFile), the snapshot and the installation's derived runtime facts snapshot.json records beside it,
+ * and the plan the folder's files render. The snapshot's files are written from them where they are written
+ * (deploy/snapshot/build.ts writeSnapshot), and snapshot.json alone where it is read (writeRuntimeSnapshot). */
+interface DraftOf<F> extends SnapshotFile {
 	readonly change: DraftChange
 	readonly folder: F
 	/** The folder's meta.json files, read as `grizzle check` reads them (decisionRecord), once proved (provedRecord). */
 	readonly record: DecisionRecord
-	readonly snapshot: DeploySnapshot
-	readonly derived: SnapshotDerived
 	readonly plan: MigrationPlan
 	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under, which meta.json
 	 * records (render/advise.ts AdvisedFile): the plans the advice is printed of, every data step's bound. */
@@ -291,18 +289,16 @@ interface FolderInput {
 }
 
 /**
- * A draft before its folder is rendered (planMigration): what it changes, the new snapshot, the
- * installation's derived runtime facts snapshot.json records beside it, the plan its folder's files render, and what the
- * rendering reads beside them (FolderInput). It holds no installation. The snapshot is all a login's served file reads
+ * A draft before its folder is rendered (planMigration): what it changes, what the new snapshot's files hold
+ * (SnapshotFile), the snapshot and the installation's derived runtime facts snapshot.json records beside it, the plan
+ * its folder's files render, and what the rendering reads beside them (FolderInput). It holds no installation. The snapshot is all a login's served file reads
  * of the draft, and of the snapshot's facts the plan decides one alone, its fingerprint, over the content's attribute
  * numbers and installed views (snapshot/build.ts withAttnums, withInstalledViews); the rest is the installation's. So the
  * served files compile between the plan and the folder's rendering (renderMigration), neither the installation nor what
  * the rendering makes held beside what they compile over, and the rendering runs once they are written.
  */
-export interface PlannedDraft {
+export interface PlannedDraft extends SnapshotFile {
 	readonly change: DraftChange
-	readonly snapshot: DeploySnapshot
-	readonly derived: SnapshotDerived
 	readonly plan: MigrationPlan
 	/** The plan's files, each as it writes its drafts and with the advice its transaction runs under (render/advise.ts). */
 	readonly files: ReadonlyArray<AdvisedFile>

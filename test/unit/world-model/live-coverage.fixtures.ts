@@ -260,9 +260,7 @@ export const coveredWhereMigrated = (install: InstallSpec, routing: Routing, c: 
 				`generate serves every login of an installation migrated with its workloads: ${Formatter.format(entries.failure.reason)}\n${printed}`
 			)
 		}
-		const snapshot = jsonOf(
-			succeeded(writeRuntimeSnapshot(draft.snapshot, draft.derived), "snapshot.json")
-		)
+		const snapshot = jsonOf(succeeded(writeRuntimeSnapshot(draft), "snapshot.json"))
 		for (const value of logins) {
 			const entry = defined(
 				Arr.findFirst(entries.success, (e) => e.login === value.name).pipe(Option.getOrUndefined),

@@ -492,14 +492,7 @@ const releaseDraft = (
 		declared: noDeclarations
 	})
 	return draft.ok
-		? Effect.sync(() =>
-				snapshotJson(
-					succeeded(
-						writeRuntimeSnapshot(draft.value.snapshot, draft.value.derived),
-						"snapshot.json"
-					)
-				)
-			)
+		? Effect.sync(() => snapshotJson(succeeded(writeRuntimeSnapshot(draft.value), "snapshot.json")))
 		: Effect.die(draft.error)
 }
 
