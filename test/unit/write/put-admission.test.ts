@@ -192,11 +192,13 @@ type CountedFeature =
  * so no count is 0 (lower/conservative/group groupingOf), and a whole key holds one row at most, so the count is 1 once
  * the visit is committed and no row before; a counted read feeds no write's `from` (program/isolation/extract.ts
  * joinedOf). So the gate refuses Note's pair, whose filter reads the visit only counted, at its writes after its
- * admission: the DELETE `unjoined`, and the insert, which reads the carrier the admission filled joined with no fact,
- * `unowned`, a refusal a positive read of the visit spares and never a race. Shelf's owner's put reads the visit negated
- * at its insert of each shelf no row holds, so the visit's rows lock, which every insert of the visit borrows
- * exclusively, holds every read of it there, borrowed shared before the call's first statement, and the put is served.
- * The visit's absence, the zero no fold yields, is a negated read that lock holds likewise, in both forms.
+ * admission, which reads the visit first: the DELETE `unjoined`, and `unowned` too, joined only with Note's rows, which
+ * the call holds at the doc it borrows but which may have been committed before it (held-rows.test.ts); and the insert,
+ * which reads the carrier the admission filled joined with no fact, `unowned`; a refusal a positive read of the visit
+ * spares, and never a race. Shelf's owner's put reads the visit negated at its insert of each shelf no row holds, so
+ * the visit's rows lock, which every insert of the visit borrows exclusively, holds every read of it there, borrowed
+ * shared before the call's first statement, and the put is served. The visit's absence, the zero no fold yields, is a
+ * negated read that lock holds likewise, in both forms.
  *
  * The box: put-admission.fixtures.ts's, Note's pair and Shelf's owner's put from an array, their entry's filter the
  * visit's count at no 0 at most, exactly or at least 0, 1 or 2, or the visit's absence: 20 cases.
@@ -237,7 +239,11 @@ export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithA
 					run.note("a count read alone refused by the gate at the pair's writes")
 					assert.deepEqual(
 						faults,
-						[`Note|gate|unjoined@${admission + 1}`, `Note|gate|unowned@${admission + 2}`],
+						[
+							`Note|gate|unjoined@${admission + 1}`,
+							`Note|gate|unowned@${admission + 1}`,
+							`Note|gate|unowned@${admission + 2}`
+						],
 						`${at}: the put's borrow faults, the gate's at the DELETE and the insert after its admission`
 					)
 					assert.ok(!held, `${lock}, the visit's rows lock not among them`)
