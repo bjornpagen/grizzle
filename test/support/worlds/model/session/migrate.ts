@@ -299,8 +299,21 @@ const builtOn = (base: BaseSpec, law: LawSpec): ReadonlyArray<string> => {
 /** Whether a native law is built as a unique index: a key's or a range key's. */
 const uniqueIndexed = (law: LawSpec): boolean => law.kind === "key" || law.kind === "rangeKey"
 
+/**
+ * The files of each folder drafted, by the installation it is drafted from and the one it is drafted to: a state's
+ * migrations meet each pair again on every branch and every candidate an aim reads (drive/suite.ts afterTampering), and
+ * the pair alone decides its files, so each is drafted once.
+ */
+const foldersDrafted = new WeakMap<InstallSpec, WeakMap<InstallSpec, ReadonlyArray<FolderFile>>>()
+
 /** The files of a folder drafted from one installation to another, in the order the runner runs them (FolderFile). */
-export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderFile> => {
+export const folderFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderFile> =>
+	foldersDrafted
+		.getOrInsertComputed(from, () => new WeakMap())
+		.getOrInsertComputed(to, () => draftedFiles(from, to))
+
+/** The files of a folder drafted from one installation to another (folderFiles), drafted anew. */
+const draftedFiles = (from: InstallSpec, to: InstallSpec): ReadonlyArray<FolderFile> => {
 	const was = from.base
 	const now = to.base
 	const held = (relation: string): boolean => Arr.some(was.relations, (r) => r.name === relation)
