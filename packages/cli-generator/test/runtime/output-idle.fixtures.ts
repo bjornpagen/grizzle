@@ -318,8 +318,12 @@ const played = (dir: ScratchDir, run: IdleRun) =>
 			exitCode: exitCodeOf(sent),
 			sent: sent.requests.length,
 			stdout: sent.stdout,
+			// The variable is read only where no flag is given, and its one reading of an invalid value is the usage
+			// error: that refusal's words are where the value could show. Elsewhere stderr carries other text, a status
+			// such as 500 among it, which holds a drawn value like `0` by chance.
 			valueShown:
 				run.settings.variable.kind === "invalid" &&
+				Str.startsWith("UsageError")(endedOf(sent)) &&
 				Str.includes(run.settings.variable.text)(sent.stderr),
 			names: Arr.sort(names, Order.String),
 			target: exists ? Option.some(content) : Option.none()

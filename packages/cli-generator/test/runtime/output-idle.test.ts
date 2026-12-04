@@ -10,7 +10,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
 import {
@@ -52,7 +52,14 @@ export const idleBound = property.explore(aimedRuns, {
 		kind: "specification",
 		name: "design 9 I5: the idle timeout's sources and precedence, and each read's end under it"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken("packages/cli-generator/test/runtime/output-idle.test.ts#idleBound:-:1.0.2.0.0.1.0.0.0.0"),
+			reason:
+				"--idle-timeout 1 beside an invalid prefixed variable `0`, the API answering 500: the flag wins, so the variable is never read, but the observation found `0` in stderr's `ApiResponseError 500` and called the value shown; a value can show only in the usage error that reads it (full suite at main 99cb05d0)",
+			since: "2026-12-04"
+		}
+	],
 	budget: { floor: 4, steered: 30 },
 	kills: [
 		{
