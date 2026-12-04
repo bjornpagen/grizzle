@@ -133,12 +133,12 @@ export const refusedAtBuild = (install: InstallSpec): boolean =>
 /**
  * A read a write through a role's written query entry makes, beside the entry's supplying occurrence, matched or
  * negated, of a relation some role of the installation writes, and whether grizzle's borrow rules hold it
- * (analysis/isolation/borrows.ts memberBorrows): `held` where, at every row the write reads the entry's rule over
- * (rowsRead), it binds every field of one of its relation's lock keys (lockKeys) to a value the call holds there before
- * it reads (heldBy), so the call borrows the rows it reads there; else grizzle refuses the installation, BorrowRefused at
- * that relation, and `missing` is the fields of its declared unit's key (unitKeyOf) the read leaves unheld at some such
- * row, which the refusal's `key` faults name; none of a relation outside every declared unit, whose rows a refusal names
- * by a key of no unit's or by none.
+ * (analysis/isolation/borrows.ts memberBorrows): `held` where, at every row a statement deciding the write reads the
+ * entry's rule over (rowsRead), none of an immutable target's, it binds every field of one of its relation's lock keys
+ * (lockKeys) to a value the call holds there before it reads (heldBy), so the call borrows the rows it reads there;
+ * else grizzle refuses the installation, BorrowRefused at that relation, and `missing` is the fields of its declared
+ * unit's key (unitKeyOf) the read leaves unheld at some such row, which the refusal's `key` faults name; none of a
+ * relation outside every declared unit, whose rows a refusal names by a key of no unit's or by none.
  */
 export interface BorrowSite {
 	readonly role: string
@@ -322,25 +322,34 @@ const arbitratedByLookup = (base: BaseSpec, target: RelationSpec): boolean => {
 }
 
 /**
- * Each row a write through a written query entry reads the entry's rule over, as the variables of the rule's supplying
- * occurrence the call holds there before it reads (Holding):
+ * Each row a statement that decides a write through a written query entry (borrows.ts decides) reads the entry's rule
+ * over, as the variables of the rule's supplying occurrence the call holds there before it reads (Holding).
+ *
+ * An immutable target's are none. Its one write is an insert (deletable, updatableFields). That insert reads the rule
+ * only in its precheck, a statement that refuses a fact outside the entry and decides nothing (write/entry/precheck.ts
+ * buildEntryCheck). Its INSERT reads the target alone, at its arbitration, and also where it arbitrates a key law by a
+ * lookup of the target (arbitratedByLookup), a lookup that finds the units it locks and keys no read.
+ *
+ * An open target's are:
  *
  * - the row it writes, every one, the call's own values;
- * - an open target's row its primary key finds, which a put replaces and a delete removes: those at the key's fields
- *   the call's values, and every other one the found row's, by a lookup of the target under the unit's lock the call
- *   holds exclusively (borrows.ts lookupSite);
+ * - its row its primary key finds, which a put replaces and a delete removes: those at the key's fields the call's
+ *   values, and every other one the found row's, by a lookup of the target under the unit's lock the call holds
+ *   exclusively (borrows.ts lookupSite);
  * - the row each candidate or range key a law declares finds (lawKeys), which the write's key probe there meets
  *   (keysOf, borrows.ts keyOf): those at the key's fields the call's values, and, where the key holds the target's own
  *   key (ownKey), so the found row is under the lock the call holds, every other one the found row's, by a lookup of
  *   the target there; else none other, the found row's other fields another lock's, under which another call may write
- *   them unseen, even where an insert looks the target up at the key to arbitrate it (arbitratedByLookup), a lookup
- *   that finds the units it locks and keys no read.
+ *   them unseen.
  */
 const rowsRead = (
 	base: BaseSpec,
 	target: RelationSpec,
 	supplier: Occurrence
 ): ReadonlyArray<Holding> => {
+	if (target.mutability === "immutable") {
+		return []
+	}
 	const every = variablesAt(supplier, Rec.keys(supplier.fields))
 	const at = (key: ReadonlyArray<string>, found: boolean): Holding => {
 		const given = variablesAt(supplier, key)
@@ -354,7 +363,7 @@ const rowsRead = (
 	const own = ownKey(base, target)
 	return [
 		at(Rec.keys(supplier.fields), false),
-		...(target.mutability === "mutable" ? [at(target.key, true)] : []),
+		at(target.key, true),
 		...Arr.map(lawKeys(base, target.name), (key) => at(key, covers(key, own)))
 	]
 }
@@ -476,12 +485,13 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
 /**
  * The borrows of roles' writes over a base (WriteBorrow): for each written query entry, each occurrence of its one
  * rule beside its supplying occurrence (host.ts writableSupplier), matched or negated, of a relation some role writes,
- * held where, at every row the write reads the rule over (rowsRead), it binds one of the relation's lock keys
- * (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of its fields a value the
- * call is given where it is, else one it looks up; and the relations it looks up so, at each row it holds the read at,
- * with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the role does not hold whole
- * (holdsWhole). A whole entry reads nothing but its target, which the role holds whole; a relation no role writes
- * changes under no call, so no read of it needs a borrow.
+ * held where, at every row a statement deciding the write reads the rule over (rowsRead), it binds one of the
+ * relation's lock keys (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of
+ * its fields a value the call is given where it is, else one it looks up; and the relations it looks up so, at each row
+ * it holds the read at, with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the
+ * role does not hold whole (holdsWhole). A whole entry reads nothing but its target, which the role holds whole; a
+ * relation no role writes changes under no call, so no read of it needs a borrow; and an immutable target's write reads
+ * its rule at no such row, so none of its reads does.
  */
 const writeBorrows = (
 	base: BaseSpec,

@@ -370,8 +370,23 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			name: "grizzle's borrow rules, as its generate refuses an installation by them"
 		},
 		budget: { floor: 24, steered: 0 },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:1.0.2.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.0.9r.2.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.1.0.0.10lg.0"
+				),
+				reason:
+					"alpha writes View1, a query entry over the immutable Org beside no Doc of the organization, and a lookout writes Doc through a query entry beside Share (0d000e21, rotating seed 0x15eb0264, case 239): View1's one write, an insert, reads Doc only in its precheck, which decides nothing, so grizzle borrows no read of it and refuses the lookout's reads of Share alone, where the model refused alpha's read of Doc too",
+				since: "2026-12-03"
+			}
+		],
 		kills: [
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original: '\tif (target.mutability === "immutable") {\n\t\treturn []\n\t}\n',
+				replacement: "",
+				why: "An immutable target's insert reads its entry's rule in a statement that decides, as an open target's writes do: the model refuses a read of Doc beside a write of the immutable Org, where grizzle reads it only in the insert's precheck and drafts the write (kept); this property fails."
+			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
 				original: "\treturn declared ? relation.key.slice(0, 1) : undefined\n",
@@ -388,8 +403,8 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original: '\t\t...(target.mutability === "mutable" ? [at(target.key, true)] : []),\n',
-				replacement: '\t\t...(target.mutability === "mutable" ? [at(target.key, false)] : []),\n',
+				original: "\t\tat(target.key, true),\n",
+				replacement: "\t\tat(target.key, false),\n",
 				why: "The row an open relation's write finds by its primary key holds no field it was not given, as though no lookup found it: the model refuses a write grizzle borrows by that lookup, or misses the lookup outside the role grizzle refuses; this property fails."
 			},
 			{
