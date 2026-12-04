@@ -37,6 +37,7 @@ import {
 	target,
 	withArms
 } from "#compiler/sql/build.ts"
+import { freshNames, type NameSupply } from "#compiler/sql/naming.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 import { withinRow } from "#compiler/write/probe.ts"
 
@@ -53,6 +54,13 @@ export interface MembershipOptions {
 	/** The value of each field of T the filter reads, at the row whose membership is asked: the field, and its position
 	 * among the fields the filter reads (filterFields). */
 	readonly row: (field: LawField, position: number) => Expr
+	/**
+	 * The names of the statement that composes the membership, where its row reads that statement's aliases: the
+	 * membership names past them and its names become that statement's (sql/naming.ts NameSupply `composed`), so no FROM
+	 * item inside it takes an alias its row reads. None where the row reads no alias a lowering mints: a policy's
+	 * columns, a filter function's arguments, a probe's r0 (`probeRow`).
+	 */
+	readonly composing: NameSupply | undefined
 }
 
 /** The fields of T an entry's membership reads, in T's canonical field order: a filter function's parameters. */
@@ -155,15 +163,17 @@ export const renderFilter = (
 	if (!annotated.ok) {
 		return annotated
 	}
-	const read = new Map(fields.map((field, position) => [field.name, { field, position }] as const))
+	/** Each field's value at the row, made before the lowering names anything, so a name a value takes from the composing
+	 * statement's supply is past none the lowering takes. */
+	const read = new Map(
+		fields.map((field, position) => [field.name, options.row(field, position)] as const)
+	)
 	const program = lowerComposed(annotated.value, {
 		names: options.names,
 		subject: {
 			kind: "membership",
-			row: (name) => {
-				const { field, position } = columnIn(read, name)
-				return options.row(field, position)
-			}
+			row: (name) => columnIn(read, name),
+			start: options.composing?.past() ?? freshNames
 		},
 		context: "transaction",
 		catalog: options.catalog
@@ -189,6 +199,7 @@ export const renderFilter = (
 			)
 		)
 	}
+	options.composing?.composed(parts.delivered.sql.nameMap)
 	return Result.ok(exists(unaliased(parts.delivered.ast)))
 }
 

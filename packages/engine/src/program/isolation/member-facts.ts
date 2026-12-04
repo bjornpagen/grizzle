@@ -428,7 +428,8 @@ const roleWorld = (
 						schema: cx.checked,
 						names,
 						catalog: cx.catalog,
-						row: (_, position) => argument(position)
+						row: (_, position) => argument(position),
+						composing: undefined
 					})
 				)
 			)
@@ -440,7 +441,8 @@ const roleWorld = (
 				catalog: cx.catalog,
 				dag: model.theory.dag,
 				table: names.relation(relation),
-				column: (f) => names.column(relation, f.name)
+				column: (f) => names.column(relation, f.name),
+				composing: undefined
 			})
 		)
 		for (const probe of entryProbes(model, { write: e, relation: w.relation })) {

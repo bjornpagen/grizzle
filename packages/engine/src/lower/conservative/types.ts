@@ -186,6 +186,13 @@ export interface RegionLowering {
 export interface MembershipLowering {
 	readonly kind: "membership"
 	readonly row: (field: string) => Expr
+	/**
+	 * Where its statement's names start: r1 and c1 for a membership whose row reads no alias a lowering mints, a policy's
+	 * columns, a function's arguments or a probe's r0 (write/entry/render.ts probeRow); past every name the statement
+	 * that composes it has defined where its row reads that statement's aliases, so no FROM item inside the membership
+	 * takes an alias its row reads (sql/naming.ts: a name is defined once and never shadowed).
+	 */
+	readonly start: NameSupplyStart
 }
 
 /**

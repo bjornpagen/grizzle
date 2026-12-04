@@ -117,6 +117,14 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 				reason:
 					"an insert of one Doc that reads View0 back, View0 a union over the closed Tier, so its view's definition holds each id's decoded name beside its code, a target of no column name of its own: the isolation facts read the view as a derived table of its definition by the view's column names, and died an ICE, a derived table's query naming every output it delivers (census I7, lane LOWER-ICE at main 0a6e28ed)",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/compile.test.ts#theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile:-:0.0.0.1.0.0.0.1.1.0.0.0.0.0.0.0.1.0.1.0.0.1.1.1.0.1.1.0.1.0.0.1.11y4.3.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.1.0.0.0.0.1.0.0.0.1.7.0.0.0.0.0.0.1.0.0.0.1.0.1.0.1.0.9f.0.0.2.0.0.0.0.1.0.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.0.0.0.0.2.2.0.0.0.0"
+				),
+				reason:
+					"a put of one Doc through View2, the docs at words 0 whose owner is the session's sub while Tier holds Free, beside an insert of a Share: the admission reads each row of the put's input under an alias of its statement's, and the entry's membership of the row, inlined under it, named its own FROM items from r1 and took that alias, so the row it read was its own subquery's and the printer's scope check died an ICE (lane G-BORROWS at main 99cb05d0, first bad 262c3d6e)",
+				since: "2026-12-04"
 			}
 		],
 		kills: [
@@ -132,6 +140,14 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 				original: '\t\t\t\t\t\treturn primary.kind === "key" && !deltaRead.has(action.relation)\n',
 				replacement: '\t\t\t\t\t\treturn primary.kind === "key"\n',
 				why: "A put of a relation a read-back reads a delta of is split by its unique values: its added rows are its update's and its insert half's, two statements', and the compile refuses the read-back Doc's put serves."
+			},
+			{
+				file: "packages/engine/src/write/entry/precheck.ts",
+				original:
+					"\t\t\t\t\tnames: w.names,\n\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\trow: value,\n\t\t\t\t\tcomposing: w.cx.supply\n",
+				replacement:
+					"\t\t\t\t\tnames: w.names,\n\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\trow: value,\n\t\t\t\t\tcomposing: undefined\n",
+				why: "An entry's membership inlined into its admission's statement composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and View2's admitted put is an ICE at the printer's scope check (sql/scope.ts)."
 			},
 			{
 				file: "packages/engine/src/core/errors.ts",

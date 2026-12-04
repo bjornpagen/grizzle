@@ -183,7 +183,8 @@ const membershipOf = (
 					schema: check.base,
 					names: w.cx.options.names,
 					catalog: check.catalog,
-					row: value
+					row: value,
+					composing: w.cx.supply
 				})
 			),
 			reads
@@ -198,7 +199,8 @@ const membershipOf = (
 					schema: check.base,
 					names: w.names,
 					catalog: check.catalog,
-					row: value
+					row: value,
+					composing: w.cx.supply
 				})
 			),
 			reads

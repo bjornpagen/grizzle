@@ -156,6 +156,23 @@ export class NameSupply {
 	past(): NameSupplyStart {
 		return { relationStart: this.#relation, columnStart: this.#column }
 	}
+
+	/**
+	 * Takes as this statement's the names `map` holds, a part's this statement composes that a lowering named from this
+	 * supply's `past()` (lower/conservative/types.ts MembershipLowering `start`): each is recorded, and every name minted
+	 * after them is past them, so the statement defines each once.
+	 */
+	composed(map: NameMap): void {
+		for (const entry of map) {
+			const next = Number(entry.name.slice(1)) + 1
+			if (entry.role === "relation") {
+				this.#relation = Math.max(this.#relation, next)
+			} else {
+				this.#column = Math.max(this.#column, next)
+			}
+			this.#entries.push(entry)
+		}
+	}
 }
 
 declare const aliasBrand: unique symbol

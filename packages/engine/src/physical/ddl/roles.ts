@@ -678,7 +678,8 @@ export const entryMembership = (
 						schema: cx.checked,
 						names,
 						catalog: cx.catalog,
-						row: (f) => row(f)
+						row: (f) => row(f),
+						composing: undefined
 					})
 				)
 	return {
@@ -888,7 +889,8 @@ const writePlan = (
 			catalog: cx.catalog,
 			dag: b.model.theory.dag,
 			table: tableName,
-			column
+			column,
+			composing: undefined
 		})
 	)
 	/** A probe by its identity of its parameters (write/insert/unique.ts probeIdentity, probeParams), each at its base
@@ -931,7 +933,8 @@ const writePlan = (
 			schema: cx.checked,
 			names: b.names,
 			catalog: cx.catalog,
-			row: (f, position) => param(position + 1, baseTypeRef(b.names, f.type))
+			row: (f, position) => param(position + 1, baseTypeRef(b.names, f.type)),
+			composing: undefined
 		})
 	)
 	const filter = worldFunction(

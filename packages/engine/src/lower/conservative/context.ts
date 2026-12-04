@@ -914,9 +914,12 @@ const templatesOf = (subject: ConservativeOptions["subject"]): DagTemplates => {
 	}
 }
 
-/** Where a lowering's first statement starts naming: a read-back's start, every other statement's r1 and c1. */
+/** Where a lowering's first statement starts naming: a read-back's start and a membership's, every other statement's
+ * r1 and c1. */
 const firstStart = (options: ConservativeOptions): NameSupplyStart =>
-	options.subject.kind === "readBack" ? options.subject.start : freshNames
+	options.subject.kind === "readBack" || options.subject.kind === "membership"
+		? options.subject.start
+		: freshNames
 
 /**
  * The state one conservative lowering threads through its per-kind plug-ins.
