@@ -483,7 +483,7 @@ const checks = ["at COMMIT", "before COMMIT"] as const
  * A race's writers, all of one kind: grizzle writers, or direct writers with how each transaction's laws are checked,
  * by its place in the race. Every platform race's writes share a law pairwise, and a direct writer takes no borrow, so
  * nothing orders it against a served call beyond the locks PostgreSQL itself takes (docs/errors-and-concurrency.md
- * "Direct SQL"): in a race of both kinds the oracle would predict an order the engine does not promise, as where a
+ * "READ COMMITTED writes", Direct SQL): in a race of both kinds the oracle would predict an order the engine does not promise, as where a
  * direct append to a counted family takes the slot a served call drew from its snapshot.
  */
 export type Writers =
@@ -800,7 +800,7 @@ interface DirectSql {
  * committed and look for the member before them at the snapshot from before it did, and miss it. So concurrent
  * appenders serialize on the owner's row, and every statement after the hold reads at a snapshot taken once its rows
  * are held, as a served call's statements read after its borrow, though the hold borrows no unit
- * (docs/errors-and-concurrency.md "Direct SQL"). A row no transaction has stored yet is held by none, and a transaction
+ * (docs/errors-and-concurrency.md "READ COMMITTED writes", Direct SQL). A row no transaction has stored yet is held by none, and a transaction
  * that updates nothing in place, a load among them, holds nothing.
  */
 const directSql = (

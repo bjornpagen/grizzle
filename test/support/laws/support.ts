@@ -100,7 +100,7 @@ const stepWrites = (base: AnySchema): Readonly<Record<string, ChangeSetValue>> =
  * (UninstalledIndex).
  *
  * Every writer is served. A direct SQL writer takes no borrow, so nothing orders it against the served calls beyond the
- * locks PostgreSQL takes (docs/errors-and-concurrency.md "Direct SQL"): a write that must be ordered against them is a
+ * locks PostgreSQL takes (docs/errors-and-concurrency.md "READ COMMITTED writes", Direct SQL): a write that must be ordered against them is a
  * served call.
  */
 const familyWriters = (base: AnySchema) => {

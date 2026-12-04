@@ -27,8 +27,8 @@ const planDomain: FieldDomain = { kind: "domain", name: "Plan", bits: 32, min: 0
  * The documents base: organizations, their documents, the shares of a document with a user, the notes on a document,
  * and visits, each nothing but its two numbers, its own and its sequence; with laws of each kind a refusal under a
  * world reaches. A note's document exists (a containment into Doc, which is open, so the containment's own deferred row
- * trigger holds it at COMMIT, not a foreign key: docs/schema.md "A containment into an open relation is its own row
- * trigger's"); an organization's documents differ in their word counts (a candidate key, a unique index); a
+ * trigger holds it at COMMIT, not a foreign key: docs/schema.md "Rules over queries", A containment into an open relation
+ * is its own row trigger's); an organization's documents differ in their word counts (a candidate key, a unique index); a
  * plan is at most five (a row check), and lies in 0..9 by its domain Plan (a domain
  * CHECK), so a plan of six to nine breaks the check and one past nine the domain. Doc, Share and Note are open, each
  * keyed first by its document `doc` (a note by its document and its number `no`), so all three sit in the one unit
