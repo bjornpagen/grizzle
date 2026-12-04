@@ -11,7 +11,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
 import {
@@ -91,7 +91,16 @@ export const bodyMerge = property.explore(
 			kind: "specification",
 			name: "the merge model: source conflict and read, verbatim without fields, pointer overrides in order, schema check, one stdin claimant"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"packages/cli-generator/test/runtime/body-fields.test.ts#bodyMerge:-:2.0.0.0.2.0.0.4.2.0.0.0.0.4.1.0.0.0.0"
+				),
+				reason:
+					"Two secret files, name `pw\\n\\n` (recorded `pw\\n`) and count `pw\\r\\n` (recorded `pw`): the scrub takes a secret also without its line ends, so `pw` is a form of both, and an echo of `pw` scrubs to the first recorded, `<redacted:name>`; the model read the two as distinct values and expected `<redacted:count>` (full suite at main 99cb05d0)",
+				since: "2026-12-04"
+			}
+		],
 		budget: { floor: 8, steered: 48 },
 		kills: [
 			{
