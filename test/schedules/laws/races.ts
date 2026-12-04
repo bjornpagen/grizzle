@@ -9,8 +9,8 @@
  * Timing is a drawn input: a race of few moves runs every order, a longer one a PCT schedule drawn on the case's tape.
  * Features: each population's required situations (its threats, its shapes, a served call waiting on another's borrow,
  * its write skew), each paired with its mode. Every writer is a grizzle writer, each transaction a served call: a
- * direct SQL writer takes no borrow, so nothing orders it against a served call (docs/errors-and-concurrency.md "Direct
- * SQL"), and a write that must be ordered against them is served. A blocker, a session of the owner, holds every table
+ * direct SQL writer takes no borrow, so nothing orders it against a served call (docs/errors-and-concurrency.md "READ
+ * COMMITTED writes", Direct SQL), and a write that must be ordered against them is served. A blocker, a session of the owner, holds every table
  * IN SHARE MODE and writes nothing, so the calls overlap. The test of each family runs this suite.
  */
 import { indices } from "@bjornpagen/grizzle-text/base/array"
@@ -1190,7 +1190,7 @@ const runRace = <P>(
  *
  * Each transaction runs as a served call on a grizzle writer of its own (`g`, `h` or `i`). No direct SQL writer takes
  * part: it takes no borrow, so nothing orders it against a served call beyond the locks PostgreSQL takes
- * (docs/errors-and-concurrency.md "Direct SQL"). Each call is one move of the explorer, so beside them runs a blocker
+ * (docs/errors-and-concurrency.md "READ COMMITTED writes", Direct SQL). Each call is one move of the explorer, so beside them runs a blocker
  * (history/interleave.ts lawBlocker), a session of the owner that holds every table of the family IN SHARE MODE until
  * it commits and writes nothing: a call issued under it waits inside its flight holding its borrows, and one issued then
  * meets them, so some interleaving shows a call waiting on another's borrow. Every interleaving is a history: no law

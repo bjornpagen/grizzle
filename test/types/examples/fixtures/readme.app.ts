@@ -19,10 +19,10 @@ declare const webFile: unknown
 declare const TrackerServed: gRuntime.ServedLogin<typeof TrackerApp>
 declare const UsageServed: gRuntime.ServedLogin<typeof UsageApi>
 declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
-/** The CA bundle and Clerk's public key the README's ./certs.ts exports. */
+/** The CA bundle and Clerk's public key ./certs.ts exports (README "4. The config"). */
 declare const caPem: string
 declare const clerkJwtKey: string
-/** The database password a Worker's secret binding holds, which the README's Worker reads. */
+/** The database password a Worker's secret binding holds, which the Worker reads (README "Logins, connecting and RDS IAM"). */
 declare const dbPassword: string
 
 type Equals<A, B> =

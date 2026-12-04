@@ -5,7 +5,7 @@
  * exclusively, as a served write of the owner's count and its member does. The blocker, a session of the owner, takes
  * Member IN SHARE MODE and commits, writing nothing, so an append issued while it holds waits inside its flight on its
  * member insert with its borrow held, and an append issued then waits on that borrow. A direct SQL writer of the family
- * takes no borrow and is unordered against them (docs/errors-and-concurrency.md "Direct SQL"), so every append is
+ * takes no borrow and is unordered against them (docs/errors-and-concurrency.md "READ COMMITTED writes", Direct SQL), so every append is
  * served. Either append is lawful before or after the other.
  *
  * - **The interleaving model:** a run is allowed exactly when both appends answer accepted on their first try and the

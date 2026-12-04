@@ -512,7 +512,7 @@ const textTypeBytes = (term: NullTerm): number | undefined => {
 
 /**
  * A value of an IN's list over `a`: a JavaScript value, which takes the type of the term it meets, so a value of
- * `a`'s type (docs/reads-and-writes.md "A JavaScript value takes the type of what it meets"), a text within the bytes
+ * `a`'s type (docs/reads-and-writes.md "Differences from SQL", A JavaScript value takes the type of what it meets), a text within the bytes
  * `a`'s type holds (textTypeBytes), as one of more bytes than a concatenation's parts take together is refused at
  * compile, DomainLiteral, in an IN list as in an equation (Text.concat).
  */
