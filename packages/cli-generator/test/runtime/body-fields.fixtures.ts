@@ -1121,10 +1121,24 @@ export const observed = (dir: ScratchDir, drawn: Merge, entry: "merge" | "struct
 		})
 	})
 
+/** The four encodings a server echoes a value in: as given, JSON-escaped, percent-encoded and form-encoded. */
+const echoedForms = (value: string): ReadonlyArray<string> =>
+	Arr.dedupe([
+		value,
+		Str.slice(1, -1)(quoted(value)),
+		encodeURIComponent(value),
+		Str.replaceAll("%20", "+")(encodeURIComponent(value))
+	])
+
+/** Every trailing CR and LF removed: what a server reading the value as a line keeps. */
+const withoutLineEnds = (text: string): string =>
+	Str.endsWith("\n")(text) || Str.endsWith("\r")(text) ? withoutLineEnds(Str.slice(0, -1)(text)) : text
+
 /**
- * The echoes a server could make of each secret value the model records, as given, JSON-escaped, percent-encoded and
- * form-encoded, each inside a line, with the line each must scrub to: the value's placeholder in its place. Two
- * secrets holding one value are one value to the scrub, whose echo takes the placeholder of the first recorded.
+ * The echoes a server could make of each secret value the model records, in each of its `echoedForms`, each inside a
+ * line, with the line each must scrub to: the placeholder of the first recorded secret the echo is a form of. A secret
+ * is scrubbed as given and as a line reader keeps it, its line ends removed, so an echo of `pw` is a form of a secret
+ * `pw\n` too, and takes the placeholder of whichever of the two was recorded first.
  */
 const echoesOf = (drawn: Merge): ReadonlyArray<readonly [string, string]> => {
 	const settled = settledOf(drawn)
@@ -1132,17 +1146,17 @@ const echoesOf = (drawn: Merge): ReadonlyArray<readonly [string, string]> => {
 		settled.kind === "text"
 			? Arr.dedupeWith(settled.secrets, ([, left], [, right]) => left === right)
 			: []
-	return Arr.flatMap(secrets, ([label, value]): ReadonlyArray<readonly [string, string]> =>
+	const isFormOf = (form: string, value: string): boolean =>
+		Arr.some([value, withoutLineEnds(value)], (base) => Arr.contains(echoedForms(base), form))
+	return Arr.flatMap(secrets, ([label, value], index): ReadonlyArray<readonly [string, string]> =>
 		value.length > 1
-			? Arr.map(
-					Arr.dedupe([
-						value,
-						Str.slice(1, -1)(quoted(value)),
-						encodeURIComponent(value),
-						Str.replaceAll("%20", "+")(encodeURIComponent(value))
-					]),
-					(form) => [`echo=${form};`, `echo=<redacted:${label}>;`] as const
-				)
+			? Arr.map(echoedForms(value), (form) => {
+					const [first] = Arr.append(
+						Arr.filter(Arr.take(secrets, index), ([, earlier]) => isFormOf(form, earlier)),
+						[label, value] as const
+					)
+					return [`echo=${form};`, `echo=<redacted:${first[0]}>;`] as const
+				})
 			: []
 	)
 }
