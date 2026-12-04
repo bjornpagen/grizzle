@@ -42,14 +42,16 @@
  *   every field they carry, an owner's counts and ends among them;
  * - every owner of it in the unit is kept, and for a member of a counted family, its group is the stratum's whole: every
  *   stored member of it is added again, and every added member of it is stored, so its hidden slots are one valid
- *   placement of the same set; and for a member of two counted families or more, no doomed row of any group of any of
- *   them is removed, across the crossing they make (`wholeAcross`), since an insert again appends after a group's
+ *   placement of the same set; and no doomed row of its group is removed, since an insert again appends after a group's
  *   greatest kept slot and would leave a removed member's slot empty;
  * - for a sequence's member, every member before it in its group is kept, and for a tree's node, every node on its path
  *   from its root and every node before one of those among its siblings, since the predecessor and owner axes are
  *   immediate between this statement and the inserts after it.
- * The stratum's inserts then meet each kept row as an exact repeat, which writes nothing, so a unit added again
- * identically is never written, and a changed one is written only from its first changed row on.
+ * The kept rows are the one fixpoint of every rule that applies to their relation, the most doomed rows each rule
+ * holds of together: a row one rule removes takes the rows another ties to it, a counted group's, a sequence's or a
+ * tree's, and those theirs, across the crossing the rules make (`wholeAcross`). The stratum's inserts then meet each
+ * kept row as an exact repeat, which writes nothing, so a unit added again identically is never written, and a changed
+ * one is written only from its first changed row on.
  *
  * Each rule is one set computation over the relation's rows, linear in them, never a read per row of its group, its
  * earlier members, its path or its siblings: the stored rows added again unchanged are found from the added rows, at
@@ -57,7 +59,10 @@
  * nowhere, is a keyset of owner keys whose members a keyed hop reaches; the base of kept rows, the doomed rows added
  * again outside every such group, and the removed rows are each one GROUP BY over keysets (write/family/keyset.ts
  * keysetWhere); and a sequence's or a tree's prefix is a window over the rows of the groups or trees concerned, each
- * flagged where it is in the base (`orderedKept`, `treeKept`). A relation the stratum adds nothing of keeps nothing.
+ * flagged where it is in the base (`orderedKept`, `treeKept`). Each rule's own pass is its fixpoint, so a relation one
+ * rule applies to is kept by that pass alone; where several apply, one recursive read walks from their passes what each
+ * breaks of the others, visiting each broken group and row once (`wholeAcross`). A relation the stratum adds nothing of
+ * keeps nothing.
  *
  * Every SELECT reads the snapshot the statement starts from, so a removed owner still finds its members, and PostgreSQL
  * checks every immediate foreign key at the statement's end, when no member of a removed group remains. The stratum's
@@ -83,6 +88,7 @@ import type { Cte, Expr, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
 	asc,
+	binary,
 	call,
 	col,
 	conjunction,
@@ -243,6 +249,15 @@ interface TreeOf {
 /** The shape of a tree's family, which its member's tree is: its root fields, its drawn parent, start and end. */
 const treeOf = (tree: Family | undefined): TreeOf | undefined =>
 	tree?.shape.kind === "tree" ? { tree, shape: tree.shape } : undefined
+
+/**
+ * The prefix rule a relation's kept rows hold (see the header), where one applies: a tree's relation's, its own tree
+ * (`treeKept`), or a sequence's member's, its ordered family at its index field (`orderedKept`), a relation being a
+ * member of at most one sequence.
+ */
+type Prefix =
+	| { readonly kind: "tree"; readonly tree: TreeOf }
+	| { readonly kind: "ordered"; readonly family: Family; readonly index: LawField }
 
 /** The statement of a stratum's unit deletes (see the header): `added` gives each relation's rows the stratum adds. */
 export const unitSql = (
@@ -628,19 +643,82 @@ export const unitSql = (
 		)
 	}
 	/**
-	 * The rows of `kept`, kept rows of `relation`, a member of two counted families or more, `counted`, outside every group
-	 * of them a doomed row the stratum does not keep reaches, across the crossing its families make: a counted group is
-	 * the stratum's whole or none of it (see the header), and a row one family's group excludes takes each group of every
-	 * other family it is in, and those groups' rows take theirs, transitively, as far as doomed rows reach. Without it a
-	 * group a member left by another family's exclusion keeps its other members at their slots, and the stratum's insert
-	 * of the excluded member again appends it after the group's greatest kept slot, leaving the excluded member's slot
-	 * empty, which the family's predecessor key refuses at commit (CO-PG: qti-pie's crossing shape over mutable owners,
-	 * a test replaced identically beside a new test placing one of its assemblies).
+	 * How each row after the row under alias `n` in `prefix`, rows of `relation`, is found at alias `c` by its key: a
+	 * sequence's next member, at its index plus one in its group; a tree's node's first child, starting one past its start
+	 * under it (T3), and its next sibling, starting at its end beside it (T4). Every row after a row, each member after it
+	 * in its group or each node of its subtree and of its later siblings', follows from it by these, transitively.
+	 */
+	const successors = (
+		relation: RelationInfo,
+		prefix: Prefix
+	): NonEmptyReadonlyArray<(n: string, c: string) => Expr> => {
+		/** The field `field` of the row at `c` equals `at` of the row at `n`. */
+		const same = (field: LawField, c: string, n: string, at: LawField): Expr =>
+			typedEq(field.type, stored(c, relation, field), stored(n, relation, at), w.names)
+		/** The field `field` of the row at `c` is one past `at` of the row at `n`. */
+		const past = (field: LawField, c: string, n: string, at: LawField): Expr =>
+			typedEq(
+				field.type,
+				stored(c, relation, field),
+				binary("+", stored(n, relation, at), lit.int(1, types.bigint)),
+				w.names
+			)
+		if (prefix.kind === "ordered") {
+			const { family, index } = prefix
+			return [
+				(n, c) =>
+					and([
+						...mapNonEmpty(family.group, (g) => same(g.member, c, n, g.member)),
+						past(index, c, n, index)
+					])
+			]
+		}
+		const { shape } = prefix.tree
+		const inTree = (n: string, c: string) => mapNonEmpty(shape.root, (r) => same(r, c, n, r))
+		return [
+			(n, c) =>
+				and([
+					...inTree(n, c),
+					same(shape.parent, c, n, shape.start),
+					past(shape.start, c, n, shape.start)
+				]),
+			(n, c) =>
+				and([
+					...inTree(n, c),
+					same(shape.parent, c, n, shape.parent),
+					same(shape.start, c, n, shape.end)
+				])
+		]
+	}
+	/**
+	 * The rows of `kept`, the doomed rows of `relation` each rule that applies to it keeps by its own pass, that every
+	 * one of them keeps together (see the header), the one fixpoint of them all: each group of each counted family of it,
+	 * `counted`, the stratum's whole or none of it, and, where `prefix` applies, the prefix of each kept row kept. A row
+	 * one rule removes takes the rows another ties to it, as far as doomed rows reach: a broken counted group each group
+	 * of every other counted family its doomed members are in, and each of them in the prefix; a broken row of the
+	 * prefix each row after it, and each counted group it is in. Each rule's own pass is its fixpoint, so where one rule
+	 * applies `kept` is the kept set already (its base for a counted family, whose exclusion takes each group whole,
+	 * `excludedGroups`; its prefix's pass, `treeKept` or `orderedKept`). Where rules cross, a row one rule removes would
+	 * leave another's partial: a counted group a member left by another counted family's exclusion or by its prefix keeps
+	 * its other members at their slots, and the stratum's insert of the excluded member again appends it after the
+	 * group's greatest kept slot, leaving the excluded member's slot empty, which the family's predecessor key refuses at
+	 * commit (CO-PG: qti-pie's crossing shape over mutable owners, a test replaced identically beside a new test placing
+	 * one of its assemblies; reinsert's #88, a tree's node excluded by its root's counted group beside a node of its own
+	 * group in another tree); and a row after a row a counted group takes stays without its predecessor, which the
+	 * prefix's immediate predecessor key refuses at the delete.
 	 *
-	 * One recursive read over the broken GROUPS, each its owner's row: its family's place among `counted` and the owner's
-	 * tid, UNION visiting each group once. The seed is the groups of the doomed rows the stratum does not keep, each the
-	 * owner its group fields name in each family; a step fetches a broken group's owner at its tid, reads the group's
-	 * doomed members once at the group's key, and names each member's owner in every other family, by its key:
+	 * One recursive read over the broken ENTRIES of the rules, each its rule's place, the counted families in order and
+	 * then the prefix, and a tid: a counted family's broken group's, its owner's row, and the prefix's broken row's own,
+	 * UNION visiting each once. The seed is the groups of the doomed rows `kept` does not hold, each the owner its group
+	 * fields name in each counted family; the prefix seeds none, since every row after a row `kept` does not hold is
+	 * outside it too, and seeds its own groups. A step fetches a broken entry's row at its tid and reads, by its key, each
+	 * entry it breaks: a counted group's doomed members once at the group's key, naming each member's owner in every
+	 * other counted family, and each member `kept` holds as the prefix's, whose other groups those owners are; a broken
+	 * row of the prefix, each row after it `kept` holds, as the prefix's and as its owner in each counted family: a
+	 * sequence's next member, at its index plus one in its group, and a tree's node's first child, starting one past its
+	 * start under it (T3), and its next sibling, starting at its end beside it (T4), from which the rest of its subtree
+	 * and siblings follow. Each read past the broken entry's own row is named by `kept` or found at a key from it, so it
+	 * binds what the doomed rows bind:
 	 *
 	 *   WITH RECURSIVE "b"("f", "t") AS (
 	 *       SELECT <i>, o.ctid FROM <doomed> AS d JOIN <relation> AS r ON r.ctid = d.<tid>
@@ -648,26 +726,40 @@ export const unitSql = (
 	 *     UNION SELECT s.f, s.t FROM "b" AS x CROSS JOIN LATERAL (
 	 *       SELECT <j>, p.ctid FROM <owner i> AS o JOIN <relation> AS m ON m.<group i> = o.<key>
 	 *         JOIN <doomed> AS e ON e.<tid> = m.ctid JOIN <owner j> AS p ON p.<key> = m.<group j>
-	 *         WHERE x.f = <i> AND o.ctid = x.t UNION ALL …) AS s("f", "t"))
+	 *         WHERE x.f = <i> AND o.ctid = x.t UNION ALL …
+	 *       SELECT <prefix>, m.ctid FROM <owner i> AS o JOIN <relation> AS m ON m.<group i> = o.<key>
+	 *         JOIN <kept> AS k ON k.<tid> = m.ctid WHERE x.f = <i> AND o.ctid = x.t UNION ALL …
+	 *       SELECT <prefix>, c.ctid FROM <relation> AS n JOIN <relation> AS c ON <c after n>
+	 *         JOIN <kept> AS k ON k.<tid> = c.ctid WHERE x.f = <prefix> AND n.ctid = x.t UNION ALL …
+	 *       SELECT <j>, p.ctid FROM <relation> AS n JOIN <relation> AS c ON <c after n>
+	 *         JOIN <kept> AS k ON k.<tid> = c.ctid JOIN <owner j> AS p ON p.<key> = c.<group j>
+	 *         WHERE x.f = <prefix> AND n.ctid = x.t UNION ALL …) AS s("f", "t"))
 	 *   SELECT k.<key…>, k.<tid> FROM <kept> AS k JOIN <relation> AS r ON r.ctid = k.<tid>
 	 *     JOIN <owner i> AS q ON q.<key> = r.<group i> …
 	 *     WHERE NOT EXISTS (SELECT 1 FROM "b" AS y WHERE y.f = <i> AND y.t = q.ctid) AND …
+	 *       AND NOT EXISTS (SELECT 1 FROM "b" AS y WHERE y.f = <prefix> AND y.t = r.ctid)
 	 *
-	 * Each group is read once and each doomed member once per group it is in, so the closure reads the crossing's rows a
-	 * bounded number of times however large its groups, where a walk over the broken rows read each row's whole group
-	 * again for every row of it (test/pg/write/replace-cost: n² rows for a group of n). Every stored member's owner
-	 * stands, by its family's foreign key.
+	 * Each group is read once and each doomed member once per group it is in, and each row of the prefix once with the
+	 * rows after it, so the closure reads the crossing's rows a bounded number of times however large its groups, where
+	 * a walk over the broken rows read each row's whole group again for every row of it (test/pg/write/replace-cost: n²
+	 * rows for a group of n). Every stored member's owner stands, by its family's foreign key.
 	 */
 	const wholeAcross = (
 		relation: RelationInfo,
-		counted: readonly [Family, Family, ...Array<Family>],
+		prefix: Prefix | undefined,
+		counted: ReadonlyArray<Family>,
 		doomedKeys: RowKeyset,
 		kept: RowKeyset
 	): RowKeyset => {
+		if (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {
+			return kept
+		}
 		const broken = supply.relation(internal(`broken groups of ${relation.name}`))
 		const f = supply.column(internal("broken family"))
 		const t = supply.column(internal("broken owner"))
 		const tagOf = (i: number): Expr => lit.int(i, types.integer)
+		/** The prefix's place among the rules, after every counted family's. */
+		const prefixTag = counted.length
 		/** The member at `m` in the group of `family` whose owner is at `o`, at the owner's key. */
 		const inGroup = (family: Family, m: string, o: string): Expr =>
 			and(
@@ -711,6 +803,11 @@ export const unitSql = (
 			)
 		})
 		const x = supply.relation(internal(`broken group of ${relation.name}`))
+		/** Whether the step's broken entry is rule `tag`'s at the tid of the row under alias `at`. */
+		const brokenAt = (tag: number, at: string): Expr =>
+			and([eq(col(x, f), tagOf(tag)), eq(rowOf(at), col(x, t))])
+		/** The row under alias `m` is one `kept` holds, under alias `k`. */
+		const keptAt = (m: string, k: string): Expr => eq(col(k, kept.row), rowOf(m))
 		const reaches = counted.flatMap((family, i) =>
 			counted.flatMap((other, j) => {
 				if (j === i) {
@@ -738,12 +835,86 @@ export const unitSql = (
 								]
 							}
 						],
-						and([eq(col(x, f), tagOf(i)), eq(rowOf(o), col(x, t))])
+						brokenAt(i, o)
 					)
 				]
 			})
 		)
-		const [r0, ...rs] = reaches
+		/**
+		 * The arm naming, for each row `after` finds after the step's broken row of the prefix that `kept` holds, an entry it
+		 * breaks: the row itself in the prefix, or its group in counted family `family`, at its owner's row, `tag` its rule's
+		 * place. The row after is found at its key from the broken row and named by `kept`, so each read binds what the
+		 * doomed rows bind.
+		 */
+		const afterArm = (
+			after: (n: string, c: string) => Expr,
+			family: Family | undefined,
+			tag: number
+		) => {
+			const n = supply.relation(internal(`broken row ${relation.name}`))
+			const c = supply.relation(internal(`row after ${relation.name}`))
+			const k = supply.relation(internal(`kept after ${relation.name}`))
+			const owner =
+				family === undefined
+					? undefined
+					: { family, alias: supply.relation(internal(`reached owner ${family.owner.name}`)) }
+			return core(
+				[targetAs(tagOf(tag), f), targetAs(rowOf(owner?.alias ?? c), t)],
+				[
+					{
+						kind: "joins",
+						first: tableAs(w, relation.name, n),
+						steps: [
+							{ kind: "on", source: tableAs(w, relation.name, c), on: after(n, c) },
+							{ kind: "on", source: cteRefAs(kept.name, k), on: keptAt(c, k) },
+							...(owner === undefined
+								? []
+								: [
+										{
+											kind: "on" as const,
+											source: tableAs(w, owner.family.owner.name, owner.alias),
+											on: inGroup(owner.family, c, owner.alias)
+										}
+									])
+						]
+					}
+				],
+				brokenAt(prefixTag, n)
+			)
+		}
+		const prefixReaches =
+			prefix === undefined
+				? []
+				: [
+						...counted.map((family, i) => {
+							const o = supply.relation(internal(`broken owner ${family.owner.name}`))
+							const m = supply.relation(internal(`broken member ${relation.name}`))
+							const k = supply.relation(internal(`kept member ${relation.name}`))
+							return core(
+								[targetAs(tagOf(prefixTag), f), targetAs(rowOf(m), t)],
+								[
+									{
+										kind: "joins",
+										first: tableAs(w, family.owner.name, o),
+										steps: [
+											{
+												kind: "on",
+												source: tableAs(w, relation.name, m),
+												on: inGroup(family, m, o)
+											},
+											{ kind: "on", source: cteRefAs(kept.name, k), on: keptAt(m, k) }
+										]
+									}
+								],
+								brokenAt(i, o)
+							)
+						}),
+						...successors(relation, prefix).flatMap((after) => [
+							afterArm(after, undefined, prefixTag),
+							...counted.map((family, j) => afterArm(after, family, j))
+						])
+					]
+		const [r0, ...rs] = [...reaches, ...prefixReaches]
 		const s = supply.relation(internal(`reached groups of ${relation.name}`))
 		const step = core(
 			[targetAs(col(s, f), f), targetAs(col(s, t), t)],
@@ -756,9 +927,7 @@ export const unitSql = (
 							kind: "on",
 							source: derived(
 								namedQuery(
-									operandSelect(
-										operandUnionAll([defined(r0, "a reach across two families"), ...rs])
-									),
+									operandSelect(operandUnionAll([defined(r0, "a reach across two rules"), ...rs])),
 									[f, t]
 								),
 								s,
@@ -780,6 +949,17 @@ export const unitSql = (
 		const name = supply.relation(internal(`whole ${relation.name}`))
 		const columns = mapNonEmpty(kept.columns, () => supply.column(internal("whole key")))
 		const row = supply.column(internal("whole row"))
+		/** No entry of rule `tag` is broken at the tid of the row under alias `at`. */
+		const unbrokenAt = (tag: number, at: string): Expr => {
+			const y = supply.relation(internal(`broken kept ${relation.name}`))
+			return notExists(
+				simpleSelect(
+					[target(lit.int(1, types.integer))],
+					[cteRefAs(broken, y)],
+					and([eq(col(y, f), tagOf(tag)), eq(col(y, t), rowOf(at))])
+				)
+			)
+		}
 		ctes.push({
 			...cte(name, {
 				...select(
@@ -809,18 +989,10 @@ export const unitSql = (
 								]
 							}
 						],
-						and(
-							mapNonEmpty(owners, ({ alias }, i) => {
-								const y = supply.relation(internal(`broken kept ${relation.name}`))
-								return notExists(
-									simpleSelect(
-										[target(lit.int(1, types.integer))],
-										[cteRefAs(broken, y)],
-										and([eq(col(y, f), tagOf(i)), eq(col(y, t), rowOf(alias))])
-									)
-								)
-							})
-						)
+						and([
+							...mapNonEmpty(owners, ({ alias }, i) => unbrokenAt(i, alias)),
+							...(prefix === undefined ? [] : [unbrokenAt(prefixTag, r)])
+						])
 					)
 				),
 				with: {
@@ -840,10 +1012,12 @@ export const unitSql = (
 	}
 	/**
 	 * The doomed rows of `relation`, the rows its arms reach (`reached`); and of them the ones the stratum removes, those
-	 * it does not keep (see the header), each a materialized row keyset. The kept rows are the doomed rows added again
-	 * unchanged outside every excluded group of a family whose member `relation` is (`excludedGroups`), less, for a tree's
-	 * relation or an ordered family's member, those behind a row not so kept (`treeKept`, `orderedKept`), each set relation
-	 * one GROUP BY over row keysets and never a join of two (keyset.ts rowsWhere).
+	 * it does not keep (see the header), each a materialized row keyset. The kept rows are the one fixpoint of every rule
+	 * that applies to `relation`, each from its own pass: the doomed rows added again unchanged outside every excluded
+	 * group of a family whose member `relation` is (`excludedGroups`), its base; less, for a tree's relation or an ordered
+	 * family's member, those behind a row not so kept (`treeKept`, `orderedKept`), its prefix's pass; less what each rule
+	 * breaks of the others across them (`wholeAcross`), none where one rule applies. Each set relation is one GROUP BY
+	 * over row keysets and never a join of two (keyset.ts rowsWhere).
 	 */
 	const doom = (
 		relation: RelationInfo,
@@ -872,19 +1046,25 @@ export const unitSql = (
 		)
 		const sequence = families.find(isSequence)
 		const index = sequence?.shape.index
-		const prefixed =
+		const prefix: Prefix | undefined =
 			tree !== undefined
-				? treeKept(relation, tree, doomedKeys, base)
+				? { kind: "tree", tree }
 				: sequence !== undefined && index?.kind === "field"
-					? orderedKept(relation, sequence, index.field, base)
-					: base
-		const [firstCounted, secondCounted, ...moreCounted] = families.filter(
-			(f) => f.shape.kind === "counted"
+					? { kind: "ordered", family: sequence, index: index.field }
+					: undefined
+		const prefixed =
+			prefix === undefined
+				? base
+				: prefix.kind === "tree"
+					? treeKept(relation, prefix.tree, doomedKeys, base)
+					: orderedKept(relation, prefix.family, prefix.index, base)
+		const kept = wholeAcross(
+			relation,
+			prefix,
+			families.filter((f) => f.shape.kind === "counted"),
+			doomedKeys,
+			prefixed
 		)
-		const kept =
-			firstCounted !== undefined && secondCounted !== undefined
-				? wholeAcross(relation, [firstCounted, secondCounted, ...moreCounted], doomedKeys, prefixed)
-				: prefixed
 		doomed.set(relation.name, {
 			doomed: doomedKeys,
 			removed: rowsWhere(supply, ctes, { all: [doomedKeys], none: [kept] }, "MATERIALIZED")

@@ -157,8 +157,8 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 		kills: [
 			{
 				file: "packages/engine/src/write/delete/unit.ts",
-				original: "and([eq(col(x, f), tagOf(i)), eq(rowOf(o), col(x, t))])",
-				replacement: "eq(col(x, f), tagOf(i))",
+				original: "and([eq(col(x, f), tagOf(tag)), eq(rowOf(at), col(x, t))])",
+				replacement: "eq(col(x, f), tagOf(tag))",
 				why: "The walk of the broken groups fetches every owner of a family at each broken group of it, where it fetches the group's own at its tuple id: each step pairs every broken group with every owner and every owner's members, so the crossing's unit delete reads the square of the unit."
 			},
 			{

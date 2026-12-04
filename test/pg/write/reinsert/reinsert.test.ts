@@ -271,6 +271,30 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				reason:
 					"a counted member of a closed owner renamed: R1 a member of three counted families of the closed R0, member 2 stored at slot 0 of owner 1's groups, inserted again as member 3 beside owner 1 restated, which the host draws at slot 0 with the stored count. The oracle accepted it, adding member 3, where the README refuses a member joining a stored closed owner's family on the family's rule alone, witnessed by the member's key; the slot key refused it with no witness, the host's facts naming no drawn slot. At grizzle 01719b22 it is refused, witnessed by member 3's key, but by the deferred foreign key __r_1_fk_o_0_predecessor_n_0_index_n_0 at the SET CONSTRAINTS IMMEDIATE before COMMIT, and diagnosed in a second flight, where member 3's own statement refuses it in the call's one flight, which the one-flight judge asserts (test/support/one-flight.ts RefusedBy `statement`): write/family/additions.ts draws member 3 past stored member 2 at the closed owner's kept count, and nothing in its statement refused a member joining a group that holds stored members. Its inserts' gate now refuses it there, ranked with its probe's arms, on the first such family's law, witnessed by member 3's key (additions.ts joinedArms), in the one flight",
 				since: "2026-11-26"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:0.0.0.1.1.1.0.0.0.0.0.0.3.3.1.0.2.2.1.0.3.1.1.0.1.0.0.1.0.2.0.0.3.0.0.0.2.0.1.0.0.0.2.0.0.0.0.1.0.0.0.1.1.0.0.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.2.1.0.0.0.1.0.1.2.0"
+				),
+				reason:
+					"a tree's node in a counted group beside a node of another tree, replaced: R3 a tree's relation and a member of R2's counted family, R2 a counted member of the unit R1. The replace of both units states R2 id 3 and R1 id 2 with new values, so the unit delete keeps none of owner 3's group, nodes 6, 9 and 10 (write/delete/unit.ts excludedGroups), and none of 6's subtree, node 7 (treeKept); 7 is in owner 4's group with node 8, a root, which both passes keep. At grizzle 283baf4f the kept set was each rule's own pass unless two counted families crossed, so owner 4's group was kept partially: 8 kept at slot 1, 7 deleted and appended again at slot 2, the group's slot 0 empty, and the family's deferred predecessor key __r_3_fk_world_o_0_predecessor_n_0_index_n_0 refused the replace at COMMIT, witnessed by 8, where the README accepts it. The kept set is now the one fixpoint of every rule that applies (unit.ts wholeAcross): 7 takes its group whole, 8 with it, and the replace is accepted",
+				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:0.0.0.1.1.1.0.0.0.0.0.0.2.3.1.0.0.0.0.0.0.1.1.0.1.0.1.2.0.2.0.0.0.2.0.0.3.0.0.0.0.0.1.0.1.1.2.1.0.0.0.0.0.0.0.0.1.1.0.0.1.2.0"
+				),
+				reason:
+					"an ordered member counted too, replaced: R2 a member of R0's ordered family and of R1's counted family, R1 a counted member of the unit R0. The replace of both units states member 2, at index 0 of owner 1's sequence, with a new value, so the unit delete keeps neither it nor member 3 after it (write/delete/unit.ts orderedKept); 3 is in owner 8's counted group with member 5, at index 0 of owner 4's sequence before member 6, which is in owner 9's group. 3 takes its group whole, 5 with it, and 5 member 6 after it, at its index plus one in its group (unit.ts successors), and 6 its own group: kept, 6 is left without its predecessor 5, which the ordered family's immediate predecessor key refuses at the delete",
+				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:0.0.0.1.1.1.0.0.0.0.0.0.2.4.1.0.1.2.0.2.1.0.0.0.1.0.1.0.1.1.0.3.0.0.0.3.0.0.0.0.0.1.0.0.0.0.1.0.1.1.2.2.1.0.0.0.0.0.0.0.0.1.2.0.0.1.0"
+				),
+				reason:
+					"a tree's node in two counted families, replaced: R2 a tree's relation and a member of two counted families of R1, R1 a counted member of the unit R0. The replace states node 5 with a new value, so the unit delete keeps none of its groups, owner 2's in each family, node 6 in the second's among them; 6 is in owner 3's group of the first with node 7, a root whose one child, node 8, is in neither. 6 takes that group whole, 7 with it, which the two counted families' crossing alone reaches, and 7 its child 8, the tree's prefix: each counted group broken names each member the kept set holds as the prefix's (unit.ts wholeAcross). Kept, 8 is left under its deleted parent 7, which the tree's immediate owner key refuses at the delete",
+				since: "2026-12-04"
 			}
 		],
 		kills: [
@@ -291,6 +315,25 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				original: "\t\t: source.walked.has(key) || computes(source.stamps, key)",
 				replacement: "\t\t: true",
 				why: "A nested row states every column, the counts and ends of the counted families it owns among them, which a nested write never states and its stored group holds: a stored tree node inserted again beside a new member of the counted family it owns meets its stored row at its count and is refused on its key where it appends (1ad6e4df9, the defect KEYSTRESS's G4, this property, found)."
+			},
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original:
+					"\t\tif (!isNonEmpty(counted) || (prefix === undefined && counted.length === 1)) {\n",
+				replacement: "\t\tif (!isNonEmpty(counted) || counted.length === 1) {\n",
+				why: "The kept set closed over a crossing of two counted families alone, each rule's own pass where one counted family and a tree or a sequence apply: the #88 case's owner-4 group kept partially, node 8 kept at slot 1 beside node 7 appended again at slot 2, which the family's deferred predecessor key refuses at the commit."
+			},
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original: "past(index, c, n, index)",
+				replacement: "same(index, c, n, index)",
+				why: "A sequence's broken member names itself where it names the member after it, so a member after one a counted group takes stays: the ordered-member case's member 6, kept where its predecessor 5 is deleted, which the ordered family's immediate predecessor key refuses at the delete."
+			},
+			{
+				file: "packages/engine/src/write/delete/unit.ts",
+				original: "[targetAs(tagOf(prefixTag), f), targetAs(rowOf(m), t)]",
+				replacement: "[targetAs(tagOf(i), f), targetAs(rowOf(o), t)]",
+				why: "A broken counted group names none of its members as the prefix's, so the rows after a member the crossing takes stay: the two-counted case's node 8, kept under its parent 7, which the tree's immediate owner key refuses at the delete."
 			}
 		]
 	})
