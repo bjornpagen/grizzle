@@ -154,8 +154,13 @@ interface MutatedProgram {
 	readonly sites: number
 }
 
+/** A core with its duplicate elimination removed, a DISTINCT or a set of facts' grouping (ir/compare.ts factSet): an operand. */
 const dropDistinct = (core: SelectCore): SelectCore =>
-	core.distinct === false ? core : { ...core, distinct: false, rows: "operand" }
+	core.distinct !== false
+		? { ...core, distinct: false, rows: "operand" }
+		: core.rows === "facts"
+			? { ...core, rows: "operand", groupBy: [] }
+			: core
 
 /** A UNION made UNION ALL, an operand: a recursive CTE's rows may repeat where its readers deduplicate them. */
 const feedbackAll = (body: OperandBody): OperandBody =>

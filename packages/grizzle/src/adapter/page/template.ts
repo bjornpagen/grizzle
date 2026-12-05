@@ -21,7 +21,8 @@ import type {
 } from "#compiler/plan/read.ts"
 import {
 	columnPosition,
-	compareValues,
+	compareFacts,
+	defined,
 	rowCell,
 	scalarCodec,
 	scalarReader
@@ -88,28 +89,26 @@ export interface RunProgram<V extends PageVariant = PageVariant> {
 }
 
 /**
- * The fetch order of a request's comparison tuples: the comparators in order, each by its carrier's B-tree order
- * (scalar/values/identity.ts compareValues) in its direction, all reversed for a backward request. The comparators
- * are the completed order's keys, a key of the result, so the rows a request fetches strictly increase under it.
+ * The fetch order of a request's comparison tuples: the comparators' values in order, each by its carrier's B-tree
+ * order in its direction, and then their floats' zero signs (scalar/values/identity.ts compareFacts), the order the
+ * window's ORDER BY gives its facts, all reversed for a backward request. The comparators are the completed order's
+ * keys, a key of the result, so the rows a request fetches strictly increase under it.
  */
 const fetchComparison = (
 	comparators: ReadonlyArray<readonly [PageComparator, ScalarReader]>,
 	direction: PageDirection
 ): ((a: ComparisonTuple, b: ComparisonTuple) => number) => {
-	const fetched = direction === "backward" ? -1 : 1
+	const backward = direction === "backward"
 	const keys = Arr.map(comparators, ([c, value]) => ({
 		spec: value.spec,
-		sign: (c.direction === "desc" ? -1 : 1) * fetched
+		sign: (c.direction === "desc") === backward ? (1 as const) : (-1 as const)
 	}))
-	return (a, b) => {
-		for (const [k, [x, y]] of Arr.zip(keys, Arr.zip(a, b))) {
-			const c = compareValues(k.spec, x, y)
-			if (c !== 0) {
-				return c * k.sign
-			}
-		}
-		return 0
-	}
+	return (a, b) =>
+		compareFacts(
+			keys,
+			(at) => defined(a[at], "a comparison tuple's value"),
+			(at) => defined(b[at], "a comparison tuple's value")
+		)
 }
 
 interface RunArtifact {

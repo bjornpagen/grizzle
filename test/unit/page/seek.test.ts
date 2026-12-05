@@ -185,10 +185,8 @@ export const windowVariantsReverseEveryDirectionOfAnOrderForABackwardFetchAndRev
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/page/seek.ts",
-				original:
-					'\titems.map((item) => (item.direction === "DESC" ? asc(item.expr) : desc(item.expr)))',
-				replacement:
-					'\titems.map((item, i) =>\n\t\ti > 0 ? item : item.direction === "DESC" ? asc(item.expr) : desc(item.expr)\n\t)',
+				original: "\titems.map(reversedItem)",
+				replacement: "\titems.map((item, i) => (i > 0 ? item : reversedItem(item)))",
 				why: "reversedOrder reverses the first key alone; the reversal property fails."
 			}
 		]

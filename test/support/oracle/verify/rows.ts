@@ -12,7 +12,7 @@ import {
 	type SelectCore,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
-import { negativeZero } from "#compiler/sql/build.ts"
+import { negativeZero, noNegativeZero } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 
@@ -237,12 +237,17 @@ const groupedShape = (c: SelectCore): boolean => {
 
 /**
  * Whether a core claiming its facts (sql/ast.ts RowsProof `facts`) is grouped by each of its targets and by nothing but a
- * target or a target's being -0 (sql/build.ts negativeZero), of either float carrier.
+ * target or a target's being -0 (sql/build.ts negativeZero), of either float carrier, a target that may be -0: one in
+ * a float's canonical form is no -0 in any row (sql/build.ts noNegativeZero), so its sign splits nothing.
  */
 const factsShape = (c: SelectCore): boolean => {
 	const targets = Arr.map(c.targets, (t) => printExpr(t.expr))
 	const signs = Arr.flatMap(c.targets, (t) =>
-		Arr.map(["float4", "float8"] as const, (carrier) => printExpr(negativeZero(t.expr, carrier)))
+		noNegativeZero(t.expr)
+			? []
+			: Arr.map(["float4", "float8"] as const, (carrier) =>
+					printExpr(negativeZero(t.expr, carrier))
+				)
 	)
 	const grouped = new Set(Arr.map(c.groupBy, printExpr))
 	return (
@@ -335,7 +340,7 @@ export const rowsViolations = (statement: SqlStatement): ReadonlyArray<string> =
 			}
 			if (c.distinct === false && c.rows === "facts" && !factsShape(c)) {
 				out.push(
-					"a core claims its facts, and it is not grouped by each of its targets and by nothing but them and their zeros' signs"
+					"a core claims its facts, and it is not grouped by each of its targets and by nothing but them and the zero signs of those that may be -0"
 				)
 			}
 			return c

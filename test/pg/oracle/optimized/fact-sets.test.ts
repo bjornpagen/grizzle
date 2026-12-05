@@ -2,15 +2,18 @@
  * A relation parameter's facts that differ in a real column's zero's sign alone, (0, 1) and (-0, 1), are two facts every
  * lowering delivers as two: counted, bounded or delivered by a region that reads them whole, the optimized lowering
  * agrees with the conservative one, which reads the parameter as its set of facts by their identity
- * (lower/conservative/input-set), and both count both facts, 2, and deliver both as the result. A bound's own duplicate
- * elimination compares under PostgreSQL's equality in both lowerings, so only their agreement is asked of it.
+ * (lower/conservative/input-set), and both count both facts, 2, and deliver both as the result and as a bound of 2,
+ * whose own duplicate elimination forms a set of facts by their identity in both lowerings (ir/compare.ts factSet), as
+ * every set boundary does.
  *
  * The region over them proves no native key, since PostgreSQL's equality holds -0 and +0 equal
  * (analysis/physical/rules.ts InputSet), but its rows are distinct facts (PhysicalProps facts), which discharges each
- * observer: placement puts no DISTINCT on it, which would merge the two facts into one, a count of 1, as the optimized
- * lowering did at 59d57455f.
+ * observer: placement puts no set boundary on it, and the optimized artifact records no R17.placement. One placed as a
+ * DISTINCT merged the two facts into one, a count of 1, as the optimized lowering did at 59d57455f; one placed now is a
+ * set of facts, which keeps both, so its certificate alone tells a boundary nothing owes from none.
  *
- * Oracle: the conservative lowering on the same installation and facts, and the facts' own count.
+ * Oracle: the conservative lowering on the same installation and facts, the facts' own count, and the optimized
+ * artifact's certificates, no placement among them.
  *
  * Features: each observer over each real carrier.
  */
@@ -54,7 +57,7 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 		perturb: "planner",
 		oracle: {
 			kind: "second-implementation",
-			name: "the conservative lowering on the same installation and facts, and the facts' own count"
+			name: "the conservative lowering on the same installation and facts, the facts' own count, and the optimized artifact's certificates, no placement among them"
 		},
 		kept: [
 			{
@@ -79,8 +82,10 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 		 *   factSetCaseGen, the one case of each observer over each carrier), and the runner's turns aim a window's cases at
 		 *   distinct pending situations (the toolchain's features.ts Turns), so none is pending after as many steered
 		 *   cases as there are situations, where it was 24 and the floor's size the lever. Each kill's witness is a
-		 *   situation's case: the count over either carrier, which a DISTINCT placed over the parameter, or a fact set
-		 *   grouped without its zeros' signs, counts 1
+		 *   situation's case: each observer over either carrier, over which a native key alone owes a set boundary the
+		 *   facts owe none, R17.placement recorded; the count over either carrier, which a fact set grouped without its
+		 *   zeros' signs counts 1; the bound over either carrier, which a set boundary of SELECT DISTINCT (context.ts
+		 *   factSetCore) makes one row
 		 */
 		budget: { floor: 4, steered: factSetSituations.length },
 		kills: [
@@ -88,13 +93,21 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 				file: "packages/engine/src/analysis/physical/analyze.ts",
 				original: "\t\tconst found = input.facts\n",
 				replacement: "\t\tconst found = input.dependencies.proof(heading)\n",
-				why: "An observer is discharged by a native key alone (analysis/physical/analyze.ts obligations), as at 59d57455f: placement puts a DISTINCT on the region over the parameter, which merges (0, 1) and (-0, 1), and the count is 1."
+				why: "An observer is discharged by a native key alone (analysis/physical/analyze.ts obligations), as at 59d57455f: the region over the parameter proves none, so placement puts a set boundary on it that nothing owes, R17.placement among the optimized artifact's certificates; at 59d57455f that boundary was a DISTINCT, which merged (0, 1) and (-0, 1) and counted 1."
 			},
 			{
 				file: "packages/engine/src/ir/compare.ts",
 				original: "\t\tgroupBy: [...targets.map((t) => t.expr), ...signs]\n",
 				replacement: "\t\tgroupBy: targets.map((t) => t.expr)\n",
 				why: "A set of facts grouped under PostgreSQL's equality alone (ir/compare.ts factSet), its zeros' signs left out: the parameter's (0, 1) and (-0, 1) are one row of the result."
+			},
+			{
+				file: "packages/engine/src/lower/conservative/context.ts",
+				original:
+					"\tisNonEmpty(columns) ? factSet(columns, from, where) : distinctCore(unitTargets, from, where)\n",
+				replacement:
+					"\tisNonEmpty(columns) ? distinctCore(mapNonEmpty(columns, (c) => c.target), from, where) : distinctCore(unitTargets, from, where)\n",
+				why: "Each set boundary that forms a set of facts (lower/conservative/context.ts factSetCore) a SELECT DISTINCT under PostgreSQL's equality, as a take's was in both lowerings before PAGE-NEGZERO-DISTINCT: the bound of 2 over the parameter's (0, 1) and (-0, 1) delivers one of them, the one its plan meets first."
 			}
 		],
 		show: Formatter.format,
@@ -105,12 +118,15 @@ export const twoFactsApartInAZerosSignAreTwoRowsUnderBothLoweringsCountedTwo = o
 				const o = yield* differentialCase(factSetCase(c), { ...plainDifferential, placement })
 				const rows = Arr.flatMap(o.conservative.statements, (s) => s.rows)
 				const expected = deliveredRows(c.observer)
-				const decided =
-					expected === undefined ||
-					canonicalTextOf(asSet(rows)) === canonicalTextOf(asSet(expected))
+				const decided = canonicalTextOf(asSet(rows)) === canonicalTextOf(asSet(expected))
 				if (!agrees(o) || !decided) {
 					return yield* new PropertyFailed({
 						report: `two facts apart in a zero's sign are not two rows under both lowerings\n${printDifferential(o)}`
+					})
+				}
+				if (Arr.some(o.certificates, (cert) => cert.rule === "R17.placement")) {
+					return yield* new PropertyFailed({
+						report: `a set boundary is placed over two facts apart in a zero's sign, whose rows are distinct facts and owe none\n${printDifferential(o)}`
 					})
 				}
 			})

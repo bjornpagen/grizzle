@@ -3,6 +3,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
+import { factFieldEq } from "#compiler/ir/compare.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
 import {
 	type ColumnMap,
@@ -19,6 +20,7 @@ import {
 	type PageDirection,
 	rangePredicate,
 	fetchOrder,
+	seekKeysOf,
 	seekPredicate,
 	seekRanges,
 	type WindowStart
@@ -307,12 +309,13 @@ export const retainedGroupRows = (cx: LowerContext, spec: RetainedGroupSpec): Se
 	const { kept, all } = groupsByComparators(cx, spec)
 	/** Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward one. */
 	const precedes = seekPredicate(
-		spec.comparators.map((c) => ({
-			direction: c.direction,
-			type: c.type,
-			column: comparatorColumn(all.map, c),
-			boundary: comparatorColumn(kept.map, c)
-		})),
+		seekKeysOf(
+			spec.comparators.map((comparator) => ({
+				comparator,
+				column: comparatorColumn(all.map, comparator),
+				boundary: comparatorColumn(kept.map, comparator)
+			}))
+		),
 		{ side: spec.direction === "forward" ? "precedes" : "follows" },
 		cx.names
 	)
@@ -357,8 +360,9 @@ interface PositionedGroupSpec {
  * The first n tuples of the union lie among the first n of each group, so the window's tuples, the union's [o, o+k),
  * are the [o, o+k) of the union of each group's first o+k comparator tuples, ordered by the completed order, which those
  * tuples are a key of and the discriminant among them tells the groups apart: the subquery `w`, PostgreSQL's own OFFSET
- * over that union. A group's rows of the window are its first o+k rows whose tuple `w` holds, compared at each
- * comparator's own equality (lower/conservative/context.ts equal), the equality its order ties by. Each group's part
+ * over that union. A group's rows of the window are its first o+k rows whose tuple `w` holds, compared as facts' fields
+ * (ir/compare.ts factFieldEq): each comparator's own equality, and a float's zero of one sign, since the order tells -0
+ * and +0 apart (seek.ts Seek), so the zero `w` holds is no other's. Each group's part
  * delivers exactly its rows of the window, so a positioned window's groups, merged on the order, are the window, which
  * the runtime's merge and cut keep whole (union/index.ts mergeHeadingGroups). Its cost grows with its position, each
  * group's first o+k read and the union's sorted, as a positioned window's OFFSET does over one relation.
@@ -386,7 +390,7 @@ export const positionedGroupRows = (cx: LowerContext, spec: PositionedGroupSpec)
 			[w.item],
 			conjunction(
 				spec.comparators.map((c) =>
-					cx.equal(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c))
+					factFieldEq(c.type, comparatorColumn(w.map, c), comparatorColumn(kept.map, c), cx.names)
 				)
 			)
 		)

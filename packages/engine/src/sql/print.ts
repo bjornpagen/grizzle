@@ -110,7 +110,8 @@ import {
 	conjunction,
 	cUtf8Collation,
 	mapTargets,
-	types
+	types,
+	zeroSignTerm
 } from "#compiler/sql/build.ts"
 import {
 	type CatalogCall,
@@ -756,7 +757,12 @@ const wrapTighter = (child: Printed, level: Level): string =>
 const directed = (text: string, direction: OrderItem["direction"]): string =>
 	direction === "ASC" ? text : `${text} ${direction}`
 
-const printOrderItem = (item: OrderItem): string => directed(printExpr(item.expr), item.direction)
+/** What an ORDER BY key orders by: its expression's value, or a float's zero-sign term (sql/ast.ts OrderItem). */
+const orderedExpr = (item: OrderItem): Expr =>
+	item.zeroSign === undefined ? item.expr : zeroSignTerm(item.expr, item.zeroSign)
+
+const printOrderItem = (item: OrderItem): string =>
+	directed(printExpr(orderedExpr(item)), item.direction)
 
 const printOrderBy = (items: ReadonlyArray<OrderItem>): string =>
 	items.map(printOrderItem).join(", ")
@@ -1472,16 +1478,41 @@ const distinctOnOf = (body: OperandBody): ReadonlyArray<Expr> => {
 }
 
 /**
+ * Whether a query's ORDER BY may carry a float's zero-sign key (sql/ast.ts OrderItem), whose term is no target:
+ * not a SELECT DISTINCT's, whose ORDER BY PostgreSQL limits to its targets (parse_clause.c transformDistinctClause,
+ * 42P10) and whose rows hold one zero of each value anyway, nor a set operation's, whose ORDER BY names its output
+ * columns only (analyze.c transformSetOperationStatement); a parenthesized body's clauses merge with those that follow
+ * it, as distinctOnOf reads them.
+ */
+const ordersZeroSigns = (body: OperandBody): boolean => {
+	switch (body.kind) {
+		case "core":
+			return body.distinct !== true
+		case "select":
+			return ordersZeroSigns(body.body)
+		case "setOp":
+			return false
+	}
+}
+
+/**
  * A query's ORDER BY items. A constant orders nothing, and PostgreSQL refuses even a typed one over a set operation and
  * under a SELECT DISTINCT whose targets lack it (analyze.c transformSetOperationStatement, parse_clause.c
  * transformDistinctClause), so it is left out; but one a DISTINCT ON names prints typed, as that item does, since
- * ORDER BY must begin with DISTINCT ON's items.
+ * ORDER BY must begin with DISTINCT ON's items. A zero-sign key where ordersZeroSigns refuses it is a defect of the
+ * lowering that put it there; a constant's zero sign orders nothing.
  */
 const queryOrder = (tail: Tail): ReadonlyArray<string> => {
 	const named = new Set(distinctOnOf(tail.body).map((e) => clauseItem(e).text))
 	return tail.orderBy.flatMap((item) => {
+		if (item.zeroSign !== undefined && !ordersZeroSigns(tail.body)) {
+			defect("a zero-sign order key over rows no SELECT DISTINCT or set operation made")
+		}
 		if (!isConstant(item.expr)) {
 			return [printOrderItem(item)]
+		}
+		if (item.zeroSign !== undefined) {
+			return []
 		}
 		const text = clauseItem(item.expr).text
 		return named.has(text) ? [directed(text, item.direction)] : []

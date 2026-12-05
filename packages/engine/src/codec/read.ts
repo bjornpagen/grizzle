@@ -16,7 +16,7 @@
  * | --- | --- |
  * | int2, int4, int8 | int2out/int4out/int8out text |
  * | numeric | numeric_out text, read into the one form |
- * | float4, float8 | float4out/float8out text, read exactly, -0 as 0 |
+ * | float4, float8 | float4out/float8out text, read exactly, -0 its own |
  * | money | money::numeric text |
  * | bool | true, false (bool::text), t, f (boolout) |
  * | uuid | uuid_out text |

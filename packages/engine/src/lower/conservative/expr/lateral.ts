@@ -36,11 +36,12 @@ const aggregates: ReadonlySet<OverRows> = new Set(["aggregate"])
 const overRows: ReadonlySet<OverRows> = new Set(["aggregate", "window"])
 
 /**
- * Where a core evaluates an expression: for every row of its FROM (`row`); for some of those rows, as a CASE evaluates
- * its later conditions and its results (`some`), the row in scope; or once per group, a grouped core's targets and
- * HAVING and an ordered-set aggregate's direct arguments (`group`), where no row of the FROM is.
+ * Where a core evaluates an expression: for every row of its FROM (`row`); for every row of its FROM as the key of the
+ * row's group, a grouped core's GROUP BY items (`key`); for some of those rows, as a CASE evaluates its later conditions
+ * and its results (`some`), the row in scope; or once per group, a grouped core's targets and HAVING and an ordered-set
+ * aggregate's direct arguments (`group`), where no row of the FROM is but the group's key is.
  */
-type Place = "row" | "some" | "group"
+type Place = "row" | "key" | "some" | "group"
 
 const bindingOrigin: NameOrigin = { kind: "internal", purpose: "an operand binding read laterally" }
 
@@ -56,6 +57,7 @@ class CoreBinder {
 	readonly #grouped: boolean
 	readonly #originals: Originals
 	readonly #bound = new Map<OperandSelect, Expr>()
+	readonly #keys = new Set<OperandSelect>()
 	readonly laterals: Array<FromSource> = []
 
 	constructor(supply: NameSupply, grouped: boolean, originals: Originals) {
@@ -105,6 +107,24 @@ class CoreBinder {
 		return this.#bound.get(this.#originals.get(query) ?? query)
 	}
 
+	/** The column of a binding a GROUP BY item names (`key`): bound for every row, and a key of the row's group. */
+	#key(query: OperandSelect): Expr {
+		const read = this.#column(query)
+		this.#keys.add(this.#originals.get(query) ?? query)
+		return read
+	}
+
+	/**
+	 * A binding a grouped core evaluates once per group, read from its LATERAL item where a GROUP BY item binds it
+	 * (`#keys`): the column is a key of the group, which the group's targets may read, and a scalar subquery would compute
+	 * it again in a SubPlan for every row, where the facts' grouping (ir/compare.ts factSet) names a target's binding in
+	 * its zero sign too. Undefined for any other binding, whose LATERAL column no group holds one value of.
+	 */
+	#keyRead(query: OperandSelect): Expr | undefined {
+		const original = this.#originals.get(query) ?? query
+		return this.#keys.has(original) ? this.#bound.get(original) : undefined
+	}
+
 	readonly expr = (e: Expr, place: Place): Expr => {
 		const at = (x: Expr): Expr => this.expr(x, place)
 		switch (e.kind) {
@@ -115,10 +135,12 @@ class CoreBinder {
 				switch (place) {
 					case "row":
 						return this.#column(e.query)
+					case "key":
+						return this.#key(e.query)
 					case "some":
 						return this.#boundRead(e.query) ?? e
 					case "group":
-						return e
+						return this.#keyRead(e.query) ?? e
 				}
 			case "cast":
 			case "access":
@@ -180,7 +202,8 @@ class CoreBinder {
 				return record === e.record ? e : { ...e, record }
 			}
 			case "case": {
-				const branch = (x: Expr): Expr => this.expr(x, place === "row" ? "some" : place)
+				const branch = (x: Expr): Expr =>
+					this.expr(x, place === "row" || place === "key" ? "some" : place)
 				const operand = e.operand === undefined ? undefined : at(e.operand)
 				const whens = mapNonEmpty(e.whens, (w, i) => {
 					const when = i === 0 ? at(w.when) : branch(w.when)
@@ -234,11 +257,12 @@ const projected = (c: SelectCore, target: (t: Target) => Target): CoreProjection
 
 /**
  * A core whose own expressions' operand bindings that it evaluates for every row of its FROM are LATERAL items of that
- * FROM: its WHERE's; its targets' where it does not group; and the arguments of each call over rows, an aggregate's
- * where it groups and a window call's where it does not; and each of those bindings is read from its item wherever
- * else the core evaluates it for some rows. Its expressions are walked twice: the first walk binds what the core
- * evaluates for every row (CoreBinder `#bound`), so the second reads each such binding's column at every place it is
- * named for some rows, one named in a target before the WHERE binds it among them.
+ * FROM: its WHERE's; its GROUP BY's; its targets' where it does not group; and the arguments of each call over rows, an
+ * aggregate's where it groups and a window call's where it does not; and each of those bindings is read from its item
+ * wherever else the core evaluates it for some rows, and a GROUP BY's wherever the core evaluates it once per group.
+ * Its expressions are walked twice: the first walk binds what the core evaluates for every row (CoreBinder `#bound`),
+ * so the second reads each such binding's column at every place it is named for some rows or for each group, one named
+ * in a target before the WHERE or the GROUP BY binds it among them.
  */
 const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): SelectCore => {
 	const grouped =
@@ -251,6 +275,7 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
 		CoreProjection,
 		Expr | undefined,
 		ReadonlyArray<Among>,
+		ReadonlyArray<Expr>,
 		Expr | undefined
 	] => [
 		projected(c, (t) => {
@@ -265,20 +290,21 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
 				expr: binder.expr(column.expr, "row")
 			}))
 		})),
+		c.groupBy.map((g) => binder.expr(g, "key")),
 		c.having === undefined ? undefined : binder.expr(c.having, "group")
 	]
 	bound()
 	if (binder.laterals.length === 0) {
 		return c
 	}
-	const [projection, where, among, having] = bound()
+	const [projection, where, among, groupBy, having] = bound()
 	return {
 		kind: "core",
 		...projection,
 		from: [...c.from, ...binder.laterals],
 		where,
 		among,
-		groupBy: c.groupBy,
+		groupBy,
 		having
 	}
 }
@@ -291,8 +317,11 @@ const bindCore = (c: SelectCore, supply: NameSupply, originals: Originals): Sele
  * the core, so the operation's form is computed in the core's own row, and the operand row, which OFFSET 0 keeps a
  * subquery, is read once per row.
  *
- * A core evaluates an expression for every row of its FROM in its WHERE, in its targets where it does not group, and in
- * the arguments of a call over those rows (bindCore). A CASE evaluates its operand and its first condition for every
+ * A core evaluates an expression for every row of its FROM in its WHERE, in its GROUP BY, in its targets where it does
+ * not group, and in the arguments of a call over those rows (bindCore). A grouped core evaluates its targets and its
+ * HAVING once per group, where a binding a GROUP BY item binds is the group's key, so they read its column: a set of
+ * facts groups by each target and by each float target's zero sign (ir/compare.ts factSet), which names the target's
+ * binding again, and without its column both would compute it in a SubPlan for every row. A CASE evaluates its operand and its first condition for every
  * row, and its later conditions and its results only for the rows that reach them, so a binding there stays a scalar
  * subquery, run only where its branch is taken: the exact path of a guarded form above all, which its fast test spares
  * nearly every row, and whose evaluation a branch it does not reach may never ask for. A binding the core evaluates for

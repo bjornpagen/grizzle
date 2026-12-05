@@ -852,6 +852,47 @@ export const compareValues = <C extends Carrier>(
 	return compare(a, b, own)
 }
 
+/** One key of an order over facts (compareFacts): its carrier's order, and -1 where it descends. */
+export interface FactKey {
+	readonly spec: OrderSpec
+	readonly sign: 1 | -1
+}
+
+/**
+ * A float's zero sign as an ORDER BY over facts reads it (sql/build.ts zeroSignTerm): 0 for -0 and 1 for every other
+ * value, so -0 first ascending.
+ */
+const zeroSignOf = (value: HostValue): 0 | 1 => (Object.is(value, -0) ? 0 : 1)
+
+/**
+ * Two facts in the order an ORDER BY over facts gives them (ir/compare.ts factOrderItems), each fact's value at a key's
+ * position read by `a(at)` and `b(at)`, no further than the facts differ: by every key's value, PostgreSQL's order
+ * (compareValues), in the key's direction; then, where every value ties, by every float key's zero sign, -0 first
+ * ascending, in the key's direction. So two facts whose values tie at every key, -0 and +0 at a float, are ordered,
+ * and only facts equal as a fact's identity reads them tie.
+ */
+export const compareFacts = (
+	keys: ReadonlyArray<FactKey>,
+	a: (at: number) => HostValue,
+	b: (at: number) => HostValue
+): number => {
+	for (const [at, k] of keys.entries()) {
+		const c = compareValues(k.spec, a(at), b(at))
+		if (c !== 0) {
+			return c * k.sign
+		}
+	}
+	for (const [at, k] of keys.entries()) {
+		if (k.spec.carrier === "float4" || k.spec.carrier === "float8") {
+			const c = zeroSignOf(a(at)) - zeroSignOf(b(at))
+			if (c !== 0) {
+				return c * k.sign
+			}
+		}
+	}
+	return 0
+}
+
 /**
  * A value of a carrier's host type, which a value grizzle admitted or computed at a type of that carrier is: the one site
  * of the fact "a value held at a type holds its carrier's host value". An admitted fact is a record keyed by its

@@ -129,7 +129,7 @@ export {
 } from "#compiler/runtime/write/witness.ts"
 export { ServedPatterns } from "#compiler/scalar/regex/matcher.ts"
 export { sameBytes } from "#compiler/scalar/values/bytes.ts"
-export { compareValues } from "#compiler/scalar/values/identity.ts"
+export { compareFacts, compareValues } from "#compiler/scalar/values/identity.ts"
 export { servedFile } from "#compiler/served/json.ts"
 export { carried, servedTree } from "#compiler/served/read.ts"
 export {

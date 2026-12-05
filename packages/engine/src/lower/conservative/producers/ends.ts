@@ -42,6 +42,7 @@ export const endsQuery = (
 	} = endpointArguments(cx, node, scope, at)
 	return producedQuery(
 		form.produced,
+		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(call(constructor, [start, end]))),
 		[input.item],
 		binary("<", start, end)

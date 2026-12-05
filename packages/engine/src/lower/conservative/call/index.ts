@@ -33,11 +33,11 @@ import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
 	type ColumnMap,
-	distinctSelect,
 	emptyEnv,
 	type Env,
 	envOf,
 	type EvaluationLookup,
+	factSetCore,
 	type LowerContext,
 	type Lowerers,
 	type NodeLowerer
@@ -155,8 +155,8 @@ const refusingNull = (
  * A call's rows, a set, each value of its declared type: the columns `columns` of the sources `from` where `where`
  * holds, each cast to the type its field's values are stored as (ir/physical.ts fieldColumnType): a domain's, a
  * pattern's or a closed id's roster's domain, which PostgreSQL checks the value at, raising where it is none of the
- * type, a code no handle of the roster holds among them, so the call's value is the field's typed; and DISTINCT makes
- * them a set.
+ * type, a code no handle of the roster holds among them, so the call's value is the field's typed; a set of facts by
+ * their identity (context.ts factSetCore).
  */
 const calledRows = (
 	node: NodeOf<"Call">,
@@ -169,17 +169,20 @@ const calledRows = (
 	if (!isNonEmpty(heading)) {
 		defect("a call's heading, its result's fields, of at least one field")
 	}
-	return distinctSelect(
-		mapNonEmpty(heading, (c, i) =>
-			target(
-				cast(
-					defined(columns[i], "a column of the call per field of its heading"),
-					fieldColumnType(cx.names, c.type).type
-				)
-			)
-		),
-		from,
-		where
+	return select(
+		factSetCore(
+			heading.map((c, i) => ({
+				target: target(
+					cast(
+						defined(columns[i], "a column of the call per field of its heading"),
+						fieldColumnType(cx.names, c.type).type
+					)
+				),
+				type: c.type
+			})),
+			from,
+			conjunction(where)
+		)
 	)
 }
 

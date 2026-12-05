@@ -56,6 +56,7 @@ export const differenceQuery = (
 	}
 	return producedQuery(
 		form.produced,
+		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(col(alias, piece))),
 		[input.item, pieces],
 		undefined

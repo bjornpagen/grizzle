@@ -1,5 +1,5 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { carrierSpecOf } from "#compiler/codec/scalar.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
@@ -10,7 +10,7 @@ import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import {
 	type CarrierHost,
 	type CarrierSpec,
-	compareValues
+	compareFacts
 } from "#compiler/scalar/values/identity.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
 import type { RangeValue } from "#compiler/scalar/values/range.ts"
@@ -51,7 +51,8 @@ const isHostValue = (value: unknown): value is CarrierHost[keyof CarrierHost] =>
 /**
  * The comparator of decoded rows under a completed order: PostgreSQL's B-tree order per column (values/identity.ts
  * compareValues: numeric and float with NaN last, text in code point order, enums in roster order), reversed for a
- * descending key. A row whose ordered value is no host value fails the test.
+ * descending key, and rows whose values tie then by their floats' zero signs (values/identity.ts compareFacts), as an
+ * ORDER BY over facts orders them. A row whose ordered value is no host value fails the test.
  */
 export const mergeComparator = (
 	spec: MergeSpec
@@ -77,19 +78,14 @@ export const mergeComparator = (
 			spec: carrierSpecOf(type, spec.codes)
 		})
 	}
-	return Result.ok((a, b) => {
-		for (const k of keys) {
-			const x = a[k.column]
-			const y = b[k.column]
-			assert.ok(
-				isHostValue(x) && isHostValue(y),
-				`a decoded value of the ordered column ${k.column}`
-			)
-			const c = compareValues(k.spec, x, y)
-			if (c !== 0) {
-				return c * k.sign
-			}
+	/** A decoded row's value of the ordered column at `at`. */
+	const valueOf =
+		(row: DecodedRow) =>
+		(at: number): CarrierHost[keyof CarrierHost] => {
+			const { column } = defined(keys[at], "an ordered column")
+			const value = row[column]
+			assert.ok(isHostValue(value), `a decoded value of the ordered column ${column}`)
+			return value
 		}
-		return 0
-	})
+	return Result.ok((a, b) => compareFacts(keys, valueOf(a), valueOf(b)))
 }

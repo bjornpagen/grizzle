@@ -1,5 +1,6 @@
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import { regroupedFacts } from "#compiler/ir/compare.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { Heading, HeadingColumn } from "#compiler/ir/rel.ts"
 import { isRefined, regexRefOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -445,7 +446,8 @@ export const storedColumns = (cx: LowerContext): ReadonlyMap<StoredColumnKey, Sc
 
 /**
  * The delivered targets with the domain casts at `casts` (position to domain), in every arm of a set operation: a cast
- * of targets keeps a set's rows a set.
+ * of targets keeps a set's rows a set, and a set of facts is grouped by its targets as cast (ir/compare.ts
+ * regroupedFacts).
  */
 export const castBody = (body: OperandBody, casts: ReadonlyMap<number, TypeRef>): OperandBody => {
 	switch (body.kind) {
@@ -466,10 +468,13 @@ export const castBody = (body: OperandBody, casts: ReadonlyMap<number, TypeRef>)
 
 const castOperand = (operand: SetOperand, casts: ReadonlyMap<number, TypeRef>): SetOperand =>
 	operand.kind === "core"
-		? mapTargets(operand, (t, i): Target => {
-				const domain = casts.get(i)
-				return domain === undefined ? t : { ...t, expr: cast(t.expr, domain) }
-			})
+		? regroupedFacts(
+				operand,
+				mapTargets(operand, (t, i): Target => {
+					const domain = casts.get(i)
+					return domain === undefined ? t : { ...t, expr: cast(t.expr, domain) }
+				})
+			)
 		: { ...operand, body: castBody(operand.body, casts) }
 
 /** The claim one refined column is traced against. */

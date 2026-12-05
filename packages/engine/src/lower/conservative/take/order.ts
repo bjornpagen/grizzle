@@ -1,5 +1,6 @@
 import type { Identification } from "#compiler/analysis/physical/fds.ts"
 import type { Direction } from "#compiler/core/order.ts"
+import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import {
 	type CompletedOrder,
 	type GroupOrders,
@@ -13,8 +14,8 @@ import {
 	nodeLabel,
 	refuseStep
 } from "#compiler/lower/conservative/context.ts"
+import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { OrderItem } from "#compiler/sql/ast.ts"
-import { asc, desc } from "#compiler/sql/build.ts"
 
 /**
  * Whether a completed order's own keys are total over the rows it orders, and why: the rows have no column, or the
@@ -44,7 +45,11 @@ export interface OrderOptions {
 
 /**
  * A completed order as ORDER BY items: the leading columns, then the order's keys, then, unless its keys are total, every
- * remaining heading column, ascending; each column once, and none `options` fixes.
+ * remaining heading column, ascending; each column once, and none `options` fixes. The rows are facts, a set by their
+ * identity, -0 and +0 at otherwise equal columns two of them (conservative/context.ts factSetCore), so each of the
+ * three is a segment, its columns' values and then their floats' zero signs (ir/compare.ts factOrderItems): an order
+ * total over the facts' columns is total over the facts, the order's keys order the rows as a page's comparators read
+ * them (lower/shapes/page/seek.ts seekKeysOf), and the completion orders only rows they tie.
  */
 export const orderItemsOf = (
 	order: CompletedOrder,
@@ -53,31 +58,29 @@ export const orderItemsOf = (
 	options: OrderOptions
 ): ReadonlyArray<OrderItem> => {
 	const used = new Set<string>(options.fixed)
-	const items: Array<OrderItem> = []
-	const push = (column: string, dir: Direction): void => {
-		if (used.has(column)) {
-			return
+	const segment = (
+		keys: ReadonlyArray<{ readonly column: string; readonly dir: Direction }>
+	): ReadonlyArray<OrderItem> => {
+		const columns: Array<FactOrderColumn> = []
+		for (const { column, dir } of keys) {
+			if (!used.has(column)) {
+				used.add(column)
+				columns.push({
+					expr: columnIn(map, column),
+					type: columnType(heading, column),
+					direction: dir
+				})
+			}
 		}
-		used.add(column)
-		const e = columnIn(map, column)
-		items.push(dir === "asc" ? asc(e) : desc(e))
+		return factOrderItems(columns)
 	}
-	for (const column of options.leading) {
-		push(column, "asc")
-	}
-	for (const key of order.keys) {
-		push(key.column, key.dir)
-	}
-	if (options.total.kind === "partial") {
-		for (const c of heading) {
-			push(c.name, "asc")
-		}
-	}
-	return items
+	const ascending = (column: string) => ({ column, dir: "asc" as const })
+	return [
+		...segment(options.leading.map(ascending)),
+		...segment(order.keys),
+		...(options.total.kind === "partial" ? segment(heading.map((c) => ascending(c.name))) : [])
+	]
 }
-
-/** A plain order the reading context may not prove total: its keys, then every remaining heading column. */
-const baseline: OrderOptions = { leading: [], total: partialOrder, fixed: [] }
 
 /**
  * Completed orders as ORDER BY items.
@@ -91,7 +94,8 @@ export const completedOrderItems = (
 	order: CompletedOrder,
 	heading: Heading,
 	map: ColumnMap
-): ReadonlyArray<OrderItem> => orderItemsOf(order, heading, map, baseline)
+): ReadonlyArray<OrderItem> =>
+	orderItemsOf(order, heading, map, { leading: [], total: partialOrder, fixed: [] })
 
 /**
  * The one order rows of `orders`' heading groups are read in as one relation, through `heading`, the fields every group

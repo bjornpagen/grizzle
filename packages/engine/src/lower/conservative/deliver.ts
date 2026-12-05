@@ -22,15 +22,17 @@ import {
 	type ColumnMap,
 	columnIn,
 	correlationEqualities,
-	distinctSelect,
 	emptyEnv,
 	type Env,
 	envOf,
+	factSetCore,
+	headingFacts,
 	headingTargets,
 	type LowerContext,
 	nodeLabel,
 	refuseStep,
-	StatementParams
+	StatementParams,
+	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { bindLaterally } from "#compiler/lower/conservative/expr/lateral.ts"
@@ -89,6 +91,7 @@ import {
 	simpleSelect,
 	target,
 	types,
+	unitTargets,
 	windowOf
 } from "#compiler/sql/build.ts"
 import { costChosen, emit } from "#compiler/sql/emit.ts"
@@ -386,7 +389,8 @@ export const parentKeysSource = (
 /**
  * The distinct values of `demand`'s columns of the rows `query` delivers under `heading` (ParentRows keys): read as they
  * are where `keys` proves the rows a set over those columns (keys.ts DeliveredKey), so no value repeats, and through
- * DISTINCT where it proves nothing.
+ * DISTINCT where it proves nothing, under PostgreSQL's equality, as the host meets a parent and its children
+ * (adapter/reader/execution.ts keyOf, a float's -0 and +0 one key): a key set, never delivered as facts.
  */
 const keysOf = (
 	cx: LowerContext,
@@ -826,13 +830,14 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 				plan,
 				setOperation("UNION", armCores(this.cx, group.arms, group.heading, emptyEnv)),
 				group.heading,
-				(targets, from, where) => distinctSelect(targets, [from], [where])
+				(targets, from, where) =>
+					select(factSetCore(targetFacts(group.heading, targets), [from], where))
 			)
 			if (take !== undefined) {
 				const bounded = this.cx.wrap(rows, group.heading, { kind: "node", node: take.id })
 				rows = {
 					...select(
-						distinctCore(headingTargets(group.heading, bounded.map), [bounded.item], undefined)
+						factSetCore(headingFacts(group.heading, bounded.map), [bounded.item], undefined)
 					),
 					orderBy: completedOrderItems(
 						defined(take.orders[gi], "a heading group's order"),
@@ -913,7 +918,11 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 		const child = attach.child
 		const parentKey = parentColumnsOf(cx, attach, spine.nodes, rows.heading)
 		const parent = parentKeysSource(cx, rows, parentKey, { kind: "node", node: attach.id })
-		const parentExprs = parentKey.map((c) => ({ name: c.name, expr: parent.column(c.name) }))
+		const parentExprs = parentKey.map((c) => ({
+			name: c.name,
+			type: c.type,
+			expr: parent.column(c.name)
+		}))
 		const parentMap = new Map<string, Expr>(parentExprs.map((p) => [p.name, p.expr]))
 		const env: Env = envOf(spine.nodes.map((n) => [n.id, parentMap] as const))
 		const source = cx.sourceAs(attach.child, env, true)
@@ -921,8 +930,7 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 			correlationEqualities(cx, attach, child.heading, source.map, parentMap)
 		)
 		const from = [parent.item, source.item]
-		const parentTargets = parentExprs.map((p) => target(p.expr))
-		const childTargets = headingTargets(child.heading, source.map)
+		const parentFacts = parentExprs.map((p) => ({ target: target(p.expr), type: p.type }))
 		const orderBy: ReadonlyArray<OrderItem> =
 			attach.order === undefined
 				? []
@@ -930,11 +938,22 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 						...parentExprs.map((p) => asc(p.expr)),
 						...completedOrderItems(attach.order, child.heading, source.map)
 					]
+		/**
+		 * The parent keys, one zero of each value as their key set holds them (keysOf), each with its child's facts, a set
+		 * of them by their identity; a child of no column, the parent keys beside the unit relation's column.
+		 */
+		const delivered = isNonEmpty(child.heading)
+			? factSetCore([...parentFacts, ...headingFacts(child.heading, source.map)], from, where)
+			: distinctCore(
+					concatNonEmpty(
+						parentFacts.map((p) => p.target),
+						unitTargets
+					),
+					from,
+					where
+				)
 		return {
-			delivered: {
-				...select(distinctCore(concatNonEmpty(parentTargets, childTargets), from, where)),
-				orderBy
-			},
+			delivered: { ...select(delivered), orderBy },
 			keys: (demand) => select(distinctCore(headingTargets(demand, source.map), from, where)),
 			parentKey
 		}

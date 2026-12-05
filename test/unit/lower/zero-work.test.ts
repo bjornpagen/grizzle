@@ -1,10 +1,10 @@
 /**
  * A float's zero costs work only where a value is a float (check/merge.ts, scalar/aggregate.ts, ir/compare.ts): over
  * every field type a merge, an aggregate or a write branches on, real and double precision, the integers, numeric,
- * money and text, each statement a value of the type reaches, a projection that drops its key, a union of two keyed
- * heads, a group keyed by it, a join variable bound by two relations' fields, each aggregate the type has, a put, an
- * insert and an exact deletion, holds the work its shape asks at a float, a canonical zero, a sum of the zeros or a
- * zero's sign byte, and at every other type none of any kind, under both lowerings.
+ * money and text, each statement a value of the type reaches, a projection that drops its key, a take of it ordered by
+ * the value, a union of two keyed heads, a group keyed by it, a join variable bound by two relations' fields, each
+ * aggregate the type has, a put, an insert and an exact deletion, holds the work its shape asks at a float, a canonical
+ * zero, a sum of the zeros or a zero's sign byte, and at every other type none of any kind, under both lowerings.
  *
  * A float's min, max, sum and mean do the zero's work exactly where their argument may hold -0: none where its own form
  * proves it holds none (lower/conservative/group/index.ts argumentZeros), a domain that excludes zero, an integer's
@@ -78,6 +78,13 @@ export const aFloatsZeroCostsAStatementWorkExactlyWhereItsValueIsAFloatTheWorkIt
 				original: "\t!equalityIsIdentityOf[carrier]",
 				replacement: "\ttrue",
 				why: "Every carrier's equality reads as no identity, as a float's does: every merged value takes the canonical form, and a merge of any other type asks a canonical form no type but a float's has, and the property fails."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\tif (o.zeroSign === undefined || !noNegativeZero(expr)) {\n\t\t\tordered.push({ ...o, expr })\n\t\t}\n",
+				replacement: "\t\tordered.push({ ...o, expr })\n",
+				why: "A take's fold keeps the zero-sign key of a float in its canonical form: the ordered take of a projection's merged float folds into the projection's SELECT DISTINCT with its ORDER BY keyed by that float's zero sign, an expression no target of the DISTINCT is, the print refuses it, and the take compiles to no program."
 			}
 		]
 	})

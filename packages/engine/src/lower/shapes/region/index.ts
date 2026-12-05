@@ -29,14 +29,15 @@ import {
 	equalitiesOver,
 	equalTo,
 	extendEnv,
+	factSetCore,
 	freshCtes,
+	headingFacts,
 	heldEnv,
 	heldUnder,
 	holdsInside,
 	type LowerContext,
 	type NodeLowerer,
 	noRestriction,
-	outputNames,
 	restrictedBy,
 	restrictedEnv,
 	withLeading
@@ -939,8 +940,9 @@ const noKeySets: ReadonlyMap<NodeOf<"MatchRegion">["occurrences"][number], KeySe
 /**
  * Each `keyset` step's key set (HeldChain): the columns of its source the steps before it bind, each at the column of
  * the first step before it that binds the same variable class, named a MATERIALIZED CTE of the region's query (its body
- * the DISTINCT of those columns over the rows before it, chainedSelect), and its row site, `SELECT DISTINCT s.* FROM
- * <the key set> AS k, LATERAL (<the source at k's columns and the restriction's values>) AS s`, the source lowered at
+ * the DISTINCT of those columns over the rows before it, under PostgreSQL's equality, a key set the site reads at and
+ * never delivers, chainedSelect), and its row site, the set of facts `s.*` (context.ts factSetCore) over `<the key set>
+ * AS k, LATERAL (<the source at k's columns and the restriction's values>) AS s`, the source lowered at
  * each key's values (`restrictedAt`), a union's arms and a fold's groups each at the key, derived once for each key, in
  * the scope of its key (StepKey `scope`): every row of the region its correlation reads is read at k, so the site reads
  * no row before it and stands beside them, never LATERAL to them.
@@ -994,8 +996,8 @@ const chainKeySets = (
 					const heading = cx.narrowing.heading(source)
 					return cx.wrapAs(
 						select(
-							distinctCore(
-								mapNonEmpty(outputNames(heading), (n) => target(columnIn(rows.map, n))),
+							factSetCore(
+								headingFacts(heading, rows.map),
 								[cteRefAs(name, alias), rows.item],
 								undefined
 							)
@@ -1500,7 +1502,8 @@ const restrictedParts = (
 /**
  * The rows of a chain over some of a region's occurrences (cte-policy keyedRegionChain over them), printed as the
  * region's own chain is (chainedSelect), its lead where it stands and each next step fenced at the values those before
- * it bind: SELECT DISTINCT of each target's variable, read at a column its chain binds, over the chain's occurrences and
+ * it bind: SELECT DISTINCT of each target's variable, under PostgreSQL's equality, a value set its reader reads rows at
+ * and never delivers (page/rows.ts drivenRows), read at a column its chain binds, over the chain's occurrences and
  * the terms that read them alone, each variable the region is restricted at in `env` (restrictedEnv, a column of the
  * region's heading at its value) at that value at each occurrence binding it, as a region read at a restriction it
  * holds is (`restrictedParts`). A page's value set is one: the window's region but its driver, chained from the call's

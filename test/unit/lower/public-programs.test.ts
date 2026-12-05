@@ -129,9 +129,31 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a match of Rel0x0, keyed by Bool, a text of the pattern ^.{0,2}$, and by its handle field0, at Bool = $p0_0, finding {Bool, column0, column1} taken first by all three and paged by one: constant propagation read the found Bool as the parameter at Bool's refined text, a copy of the filter's parameter under its label e2, so the projection and the filter held two expressions labelled e2, and a comparison parameter stood at a refined text: the DAG broke its rules of one expression under each label and of a comparison parameter at its base type (rotating 0x89ec980f, case 82). A parameter read at a column's refined text is held (ir/expr.ts ParamRole), an expression of its own built under a fresh label (lower/optimize/propagate heldAs)",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:1.0:2.1.0.0.1.0.1.0.1.0.0.1.0.1.2.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.2.0.1.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.cn4.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"a match of Rel0x0, keyed by Bool and by its float8 field0, finding {Bool, column0, column1, column2} with column0 its field0 and column1 its handle field1, named stage0, an array attachment counting Rel0x0 at field0 = p.column0, ordered by all four and paged by one: the conservative statement's set boundary, its rows a set of facts, is grouped by each target and by column0's zero sign (ir/compare.ts factSet), and the refined output's domain cast (conservative/refined.ts castBody) cast its handle target column1 where the GROUP BY read column1 uncast, so the core claimed its facts and was grouped by an expression none of its targets is (G-LAWS, PAGE-NEGZERO-DISTINCT). A core edited target by target is grouped as it now reads, its targets and each zero sign of a target as it now reads (ir/compare.ts regroupedFacts)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/ir/compare.ts",
+				original:
+					"\treturn { ...edited, groupBy: [...edited.targets.map((t) => t.expr), ...signs] }\n",
+				replacement: "\treturn edited\n",
+				why: "A core edited target by target keeps its GROUP BY: the last kept case's set boundary, whose handle target column1 the refined output's domain cast casts, is grouped by column1 uncast, and the audit refuses a core that claims its facts and is grouped by an expression none of its targets is."
+			},
+			{
+				file: "packages/engine/src/ir/compare.ts",
+				original:
+					"\tconst signs = zeroSigns(columns.filter((c) => !noNegativeZero(c.target.expr)))\n",
+				replacement: "\tconst signs = zeroSigns(columns)\n",
+				why: "A float in its canonical form keeps its zero sign as a term of a set of facts: a read whose head merges a float, its canonical zero +0 in every row, is grouped by that zero's sign, which splits nothing, and the audit refuses a core grouped by the sign of a target that is no -0 in any row."
+			},
 			{
 				file: "packages/engine/src/logical/props.ts",
 				original: "\t\t\tconst needs = constant.get(c)\n",

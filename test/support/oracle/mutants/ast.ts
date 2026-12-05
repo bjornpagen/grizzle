@@ -313,14 +313,21 @@ export const rewriteOperand = (
 ): OperandSelect => new Rewriter(origins, visitor).select(select, ctx)
 
 /**
- * A query whose body is a DISTINCT core, with the DISTINCT removed under a multiplicity certificate the analysis never
- * issued, the claim a wrong certificate makes; undefined when it has no DISTINCT to remove.
+ * A query whose body is a core that eliminates duplicates, a DISTINCT or a set of facts grouped by its targets and their
+ * zeros' signs (ir/compare.ts factSet), with that elimination removed under a multiplicity certificate the analysis
+ * never issued, the claim a wrong certificate makes; undefined when it has none to remove.
  */
 export const withoutDistinct = (query: OperandSelect): OperandSelect | undefined => {
-	if (query.body.kind !== "core" || query.body.distinct !== true) {
+	const body = query.body
+	if (body.kind !== "core") {
 		return undefined
 	}
-	return { ...query, body: { ...query.body, distinct: false, rows: "certified" } }
+	if (body.distinct === true) {
+		return { ...query, body: { ...body, distinct: false, rows: "certified" } }
+	}
+	return body.distinct === false && body.rows === "facts"
+		? { ...query, body: { ...body, rows: "certified", groupBy: [] } }
+		: undefined
 }
 
 /** The conjuncts of a WHERE: the operands of a top-level AND, or the condition itself. */

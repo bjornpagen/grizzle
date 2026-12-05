@@ -19,6 +19,7 @@ import {
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
 import { type CertificateRule, makeCertificate } from "#compiler/ir/certificate.ts"
+import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import { readsNoRelation } from "#compiler/ir/expr.ts"
 import type { NodeOf, RelNode } from "#compiler/ir/rel.ts"
 import {
@@ -26,6 +27,7 @@ import {
 	type ColumnMap,
 	type Env,
 	extendEnv,
+	factSetCore,
 	type InputSource,
 	type LowerContext,
 	nodeLabel,
@@ -55,7 +57,6 @@ import {
 	col,
 	conjunction,
 	derived,
-	distinctCore,
 	lit,
 	provedCore,
 	provedSelect,
@@ -106,8 +107,9 @@ const uniqueSource = (
 		: facts.unique(node.source)
 
 /**
- * The order columns after the distance: with a proved key, the fewest leading heading columns that determine one; with
- * a DISTINCT, the whole heading, so the order is total over the deduplicated rows. A column the projection holds
+ * The order columns after the distance: with a proved key, the fewest leading heading columns that determine one; over
+ * the deduplicated facts, the whole heading, which with each float's zero sign after it orders them totally (ir/compare.ts
+ * factOrderItems). A column the projection holds
  * constant, a head literal or a parameter, is one value in every row, so it settles no tie and is no order item: a
  * literal there would be a positional reference.
  */
@@ -533,19 +535,38 @@ export const approximateLowerer =
 		const constant = new Set(
 			projection.out.filter((o) => readsNoRelation(o.expr)).map((o) => o.name)
 		)
-		const orderBy: ReadonlyArray<OrderItem> = [
-			asc(distanceAt()),
-			...tieColumns(facts, node, unique, constant).map((c) => asc(expr(c)))
-		]
+		const ties = tieColumns(facts, node, unique, constant)
+		/**
+		 * By the distance, then the tie columns: a proved key's, whose values tell its rows apart, or, over the
+		 * deduplicated facts, every column's, then each float's zero sign, a fact order (ir/compare.ts factOrderItems).
+		 */
+		const orderBy: ReadonlyArray<OrderItem> =
+			unique === undefined
+				? factOrderItems(
+						[node.score, ...ties].map((name): FactOrderColumn => ({
+							expr: expr(name),
+							type: columnType(node.heading, name),
+							direction: "asc"
+						}))
+					)
+				: [asc(distanceAt()), ...ties.map((c) => asc(expr(c)))]
 		certify(facts, node, unique === undefined ? "deduplicated" : "indexed")
-		const targets = isNonEmpty(node.heading)
-			? mapNonEmpty(node.heading, (c) => target(expr(c.name)))
-			: unitTargets
 		return {
 			...select(
 				unique === undefined
-					? distinctCore(targets, [input.item], conjunction(where))
-					: provedCore("certified", targets, [input.item], conjunction(where))
+					? factSetCore(
+							node.heading.map((c) => ({ target: target(expr(c.name)), type: c.type })),
+							[input.item],
+							conjunction(where)
+						)
+					: provedCore(
+							"certified",
+							isNonEmpty(node.heading)
+								? mapNonEmpty(node.heading, (c) => target(expr(c.name)))
+								: unitTargets,
+							[input.item],
+							conjunction(where)
+						)
 			),
 			orderBy,
 			limit: cx.boundExpr({ kind: "literal", k: node.take })
