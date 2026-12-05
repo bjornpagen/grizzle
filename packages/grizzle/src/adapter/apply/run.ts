@@ -635,7 +635,11 @@ const readBackRows = (
 		backs.read(outcomes),
 		(unreadable) =>
 			new ExecutionFailure({
-				reason: new UnreadableAnswer({ index: offset + unreadable.index, fate: unreadable.fate })
+				reason: new UnreadableAnswer({
+					index: offset + unreadable.index,
+					what: unreadable.what,
+					fate: unreadable.fate
+				})
 			})
 	)
 

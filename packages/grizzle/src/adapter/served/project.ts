@@ -102,18 +102,40 @@ export interface CompiledServed {
 }
 
 /**
- * The installed tables of the relations in `footprint` (deploy/snapshot/types.ts SnapshotTables),
- * each with the name of every index PostgreSQL holds on it, in code-unit order, by schema and name (ServedTables): what
- * an explain of the login's members names a plan by. The planner may scan any of a footprint table's indexes, whatever
- * level's law or access asked for it, and no table outside the footprint: a relation the statements name, read through a
- * role's views, stands for the base relations its entry reads, and a derived one for what its definition reads
- * (schema/reach.ts footprintOf). Each index's reasons stay in snapshot.json, which generate reads and no layer loads.
+ * The relations whose tables a login's statements can read, over its footprint `footprint`: each relation of the
+ * footprint, and each canonical relation of its installation (analysis/derived/canonical.ts) whose holders, the
+ * ordinary relations its definition reads at any depth, all lie in the footprint. The lowering reads a stored canonical
+ * relation's table wherever its form stands in a statement (ir/derived.ts servedDag), an anonymous import's and a
+ * derived relation's definition spelled in place among them, and a form the statements hold reads only relations they
+ * name, so its holders are the footprint's.
  */
-const tablesOf = (installed: SnapshotTables, footprint: ReadonlySet<string>): ServedTables => {
+const readableOf = (
+	canonical: SchemaArtifacts["derived"]["schema"]["canonical"],
+	footprint: ReadonlySet<string>
+): ReadonlySet<string> => {
+	const out = new Set(footprint)
+	for (const c of canonical.values()) {
+		if (Arr.every(c.holders, (holder) => footprint.has(holder))) {
+			out.add(c.subject.name)
+		}
+	}
+	return out
+}
+
+/**
+ * The installed tables of the relations in `readable` (deploy/snapshot/types.ts SnapshotTables, readableOf), each with
+ * the name of every index PostgreSQL holds on it, in code-unit order, by schema and name (ServedTables): what an explain
+ * of the login's members names a plan by. The planner may scan any of a readable table's indexes, whatever level's law
+ * or access asked for it, and no table outside them: a relation the statements name, read through a role's views,
+ * stands for the base relations its entry reads, a derived one for what its definition reads (schema/reach.ts
+ * footprintOf), and a stored canonical relation's table is read where its form stands. Each index's reasons stay in
+ * snapshot.json, which generate reads and no layer loads.
+ */
+const tablesOf = (installed: SnapshotTables, readable: ReadonlySet<string>): ServedTables => {
 	const out: Record<string, Readonly<Record<string, ServedTable>>> = {}
 	for (const [schema, tables] of Rec.toEntries(installed)) {
 		const kept = Arr.filterMap(Rec.toEntries(tables), ([name, table]) =>
-			footprint.has(table.relation)
+			readable.has(table.relation)
 				? Result.succeed([
 						name,
 						{ relation: table.relation, indexes: Arr.sort(Rec.keys(table.indexes), Order.String) }
@@ -573,7 +595,10 @@ export const servedFileOf = (
 			matchers: servedMatchers(roles),
 			closed: closedOfLogin(compiled.roles),
 			above: servedAbove(lawsAbove(snapshot)),
-			tables: tablesOf(snapshot.derived.tables, compiled.footprint),
+			tables: tablesOf(
+				snapshot.derived.tables,
+				readableOf(first.artifacts.derived.schema.canonical, compiled.footprint)
+			),
 			roles,
 			records: compiled.records
 		}

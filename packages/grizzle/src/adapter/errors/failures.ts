@@ -797,20 +797,25 @@ const fateText: Readonly<Record<TransactionFate, string>> = {
 }
 
 /**
- * Statement `index` answered rows grizzle cannot read: a NULL cell, or a cell that is no text (only a catalog change
- * since the migration makes one, such as a dropped NOT NULL), a plan that is no plan, or rows its compiled proof says it
- * cannot deliver (a second row of a query proved at most one row, more rows than its LIMIT binds, a window's rows out
- * of its fetch order). The server ran it, so it decided nothing; `fate` is what the flight's transaction then did,
- * "committed" for a statement alone, which commits at its own Sync.
+ * Statement `index` answered rows grizzle cannot read, `what` saying what it could not read of them: a NULL cell, or a
+ * cell that is no text (only a catalog change since the migration makes one, such as a dropped NOT NULL), a plan that
+ * names what the served file does not, or rows its compiled proof says it cannot deliver (a second row of a query
+ * proved at most one row, more rows than its LIMIT binds, a window's rows out of its fetch order). The server ran it,
+ * so it decided nothing; `fate` is what the flight's transaction then did, "committed" for a statement alone, which
+ * commits at its own Sync.
  */
 export class UnreadableAnswer extends Data.TaggedError("UnreadableAnswer")<{
 	readonly index: number
+	readonly what: string
 	readonly fate: TransactionFate
 }> {
 	override get message(): string {
-		return `statement ${this.index} answered rows grizzle cannot read, and ${fateText[this.fate]}`
+		return `statement ${this.index} answered rows grizzle cannot read (${this.what}), and ${fateText[this.fate]}`
 	}
 }
+
+/** What a row is unreadable for where a cell of it is (UnreadableAnswer `what`), which only a catalog change makes. */
+export const unreadableCells = "a NULL cell, or a cell that is no text"
 
 /** How many laws `refused` names: an above refusal's laws of the levels above and, where its `own` is `every`, its own. */
 const namedLaws = (refused: BrokenLaws): number =>

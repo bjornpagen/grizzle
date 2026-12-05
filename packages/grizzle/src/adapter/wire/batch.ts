@@ -46,7 +46,8 @@ import {
 	ServerError,
 	type StaleReason,
 	type TransactionFate,
-	UnreadableAnswer
+	UnreadableAnswer,
+	unreadableCells
 } from "#adapter/errors/failures.ts"
 
 import {
@@ -675,7 +676,11 @@ const outcomesOf = <P, F>(
 	for (const answer of decided.slice(from, from + plan.statements)) {
 		if (answer._tag === "unreadable") {
 			return Result.fail(
-				new UnreadableAnswer({ index: outcomes.length, fate: transactionFate(plan, answers) })
+				new UnreadableAnswer({
+					index: outcomes.length,
+					what: unreadableCells,
+					fate: transactionFate(plan, answers)
+				})
 			)
 		}
 		outcomes.push(answer.outcome)
@@ -954,7 +959,7 @@ const apartAnswer = (
 		case "result":
 			return Result.succeed(Result.succeed(answer.outcome))
 		case "unreadable":
-			return Result.fail(new UnreadableAnswer({ index, fate: "committed" }))
+			return Result.fail(new UnreadableAnswer({ index, what: unreadableCells, fate: "committed" }))
 		case "refused":
 			return answer.error.pipe(Result.fail, Result.succeed)
 		case "terminated":
@@ -1426,6 +1431,7 @@ export const runAlongside = <A, E>(
 								? closed.failure
 								: new UnreadableAnswer({
 										index: next.failure.index,
+										what: next.failure.what,
 										fate: transactionFate(plan, sent.answers)
 									})
 						)
@@ -1834,7 +1840,11 @@ export const joinFlights = <A>(
 				Effect.mapError(
 					part.read(outcomes.slice(from, from + part.statements.length)),
 					(unreadable) =>
-						new UnreadableAnswer({ index: from + unreadable.index, fate: unreadable.fate })
+						new UnreadableAnswer({
+							index: from + unreadable.index,
+							what: unreadable.what,
+							fate: unreadable.fate
+						})
 				)
 			)
 	}

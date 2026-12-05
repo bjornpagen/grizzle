@@ -65,7 +65,8 @@ const changeFrame: Transaction = { access: "readWrite", snapshot: "statement", e
 
 /**
  * The plan of each planned statement of `explained` by `decode`, one outcome each in order, under the statement's
- * name: a planned statement whose answer `decode` refuses is UnreadableAnswer at its index.
+ * name: a planned statement whose answer `decode` refuses is UnreadableAnswer at its index, saying what `decode` could
+ * not read.
  */
 const decodedPlans = <P>(
 	explained: ReadonlyArray<Explained>,
@@ -80,7 +81,9 @@ const decodedPlans = <P>(
 		const plan = decode(e.name, outcome.rows[0]?.[0])
 		if (Result.isFailure(plan)) {
 			return Result.fail(
-				new ReadFailure({ reason: new UnreadableAnswer({ index, fate: "rolledBack" }) })
+				new ReadFailure({
+					reason: new UnreadableAnswer({ index, what: plan.failure, fate: "rolledBack" })
+				})
 			)
 		}
 		plans.push(plan.success)

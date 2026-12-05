@@ -538,7 +538,12 @@ const repeats = (rows: AssembledRows, identity: RowIdentity): boolean =>
  * The server's answer holding a row twice, which its compiled proof says it cannot deliver: UnreadableAnswer at the
  * program's one statement, after the read committed.
  */
-const repeated = (): UnreadableAnswer => new UnreadableAnswer({ index: 0, fate: "committed" })
+const repeated = (): UnreadableAnswer =>
+	new UnreadableAnswer({
+		index: 0,
+		what: "a row twice, which its proof says it cannot deliver",
+		fate: "committed"
+	})
 
 /** An attachment statement's Rows under a statement's rows, by their parent key (recordRowsOf). */
 interface Grouped {

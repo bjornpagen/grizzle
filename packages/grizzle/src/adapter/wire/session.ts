@@ -143,6 +143,7 @@ import {
 	StartupRefused,
 	TlsRefused,
 	UnreadableAnswer,
+	unreadableCells,
 	WebSocketFailed
 } from "#adapter/errors/failures.ts"
 import type {
@@ -1723,7 +1724,7 @@ const replicationOf = (
 		Effect.flatMap(completed(client, spec, text), (answer) =>
 			answer._tag === "result"
 				? Effect.succeed(answer.outcome.rows)
-				: Effect.fail(new UnreadableAnswer({ index: 0, fate: "committed" }))
+				: Effect.fail(new UnreadableAnswer({ index: 0, what: unreadableCells, fate: "committed" }))
 		),
 	stream: (start, data) =>
 		Effect.callback<never, ReplicationFailure | ReplicationEnded>((resume) => {

@@ -145,5 +145,5 @@ export const riddenRows = (
 			partRuns(run.program.parts, taggedRun(rows, run.riding.tag, run.riding.part)),
 			params
 		),
-		(unreadable) => new UnreadableAnswer({ index, fate: unreadable.fate })
+		(unreadable) => new UnreadableAnswer({ index, what: unreadable.what, fate: unreadable.fate })
 	)

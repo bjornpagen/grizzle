@@ -179,9 +179,9 @@ interface Candidate {
 	readonly tuple: ComparisonTuple
 }
 
-/** The server's answer contradicting what statement `index` is proved to deliver, after the read committed. */
-const contradicted = (index: number): UnreadableAnswer =>
-	new UnreadableAnswer({ index, fate: "committed" })
+/** The server's answer contradicting what statement `index` is proved to deliver, by `what`, after the read committed. */
+const contradicted = (index: number, what: string): UnreadableAnswer =>
+	new UnreadableAnswer({ index, what, fate: "committed" })
 
 /**
  * The candidates in fetch order: each rows statement's of a rows delivery, which its LIMIT bounds by `limit`, the size;
@@ -200,7 +200,7 @@ const fetchOrder = (
 	for (const [group, rows] of delivery.groups.entries()) {
 		const candidates = candidatesOf(rows, group, sent)
 		if (candidates.length > limit) {
-			return Result.fail(contradicted(0))
+			return Result.fail(contradicted(0, "more rows than its LIMIT binds"))
 		}
 		for (const candidate of candidates) {
 			out.push(candidate)
@@ -240,7 +240,7 @@ const windowEdges = (
 	Result.flatMap(fetchOrder(program.delivery, sent, size), (candidates) => {
 		const stray = outOfOrder(candidates, program.fetch)
 		if (stray !== undefined) {
-			return Result.fail(contradicted(0))
+			return Result.fail(contradicted(0, "a window's rows out of its fetch order"))
 		}
 		const delivery = program.delivery
 		const statements: ReadonlyArray<RowsStatement> =
