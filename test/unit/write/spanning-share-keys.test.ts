@@ -134,9 +134,8 @@ export const aShareSomeStatementReadsAfterAChangeToWhatItsKeySetReadsIsComputedW
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original:
-					"\t\t\t\t\t: writtenBefore(frontend.laws.copies, drafted, family, draft.at.index)\n",
-				replacement: "\t\t\t\t\t: new Set<string>()\n",
+				original: "\t\t\t\t\t: changedBefore(frontend, drafted, family, draft.at.index)\n",
+				replacement: "\t\t\t\t\t: () => false\n",
 				why: "No statement of the stratum is taken to change a relation before an inline reader: the laps' statement, read inline after the put, reads the share at keys computed before the put changed Clock."
 			}
 		]

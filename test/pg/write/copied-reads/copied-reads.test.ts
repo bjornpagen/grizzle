@@ -2,7 +2,7 @@
  * A member a stratum reads after the statement of its own that changes the member's owner is read as the stratum found
  * it, on PostgreSQL 19, where that statement rewrites the member's copy of the owner's column itself (ir/copies.ts,
  * write/family/copies.ts): a statement that would read the member inline after it, one the copy hop changed, reads it
- * from a carrier its stratum's first statement fills instead (write/schedule/plan.ts writtenBefore, inlineSteps).
+ * from a carrier its stratum's first statement fills instead (write/schedule/plan.ts changedBefore, inlineSteps).
  *
  * Schema: Team(id, color, size), size the count of its players; Player(id, team, color), its color its team's, carried
  * by the containment riding the count's axis; and two sheets, Roster(id, color) and Uniform(id, color); all mutable,
@@ -63,8 +63,8 @@ export const aMemberReadAfterItsOwnersStatementRewroteItsCopiesIsReadAsItsStratu
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\tcopiedInto(copies, [\n",
-				replacement: "\tnew Set([\n",
+				original: "\tconst written = copiedInto(frontend.laws.copies, [\n",
+				replacement: "\tconst written = new Set([\n",
 				why: "The members a copy hop reaches left out of what the statements before an inline reader change: Uniform beside a put given as an array is read inline after the put's update rewrote team 1's players, 10 and 11 of color 7."
 			}
 		]

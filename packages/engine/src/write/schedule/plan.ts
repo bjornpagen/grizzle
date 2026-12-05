@@ -10,7 +10,7 @@ import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, type NamedSide } from "#compiler/core/errors.ts"
 import type { EntryName, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import { childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { copiedInto, type CopyHops } from "#compiler/ir/copies.ts"
+import { copiedInto } from "#compiler/ir/copies.ts"
 import { headStamped, type Stamped } from "#compiler/ir/instant.ts"
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
@@ -792,16 +792,16 @@ const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedSha
 /**
  * The steps of stratum `stratum` realized one statement after another: each shared sub-query carried from the start of
  * the stratum; each described member carried from the start of the stratum too, but one read inline by the one
- * statement that reads it, which no earlier statement of the stratum changes a relation it reads directly, through a
- * copy hop either (`writtenBefore`), where the stratum fills no carrier, or where the member reads a share's carrier;
- * then each action's statements. Every carrier filled from the stratum's start is filled by its first statement, the
- * shares' fills first, in fill order, then the members': a share a later fill reads a copy of is held there, evaluated
- * once as a MATERIALIZED CTE that its own fill and every later one read in its carrier's place (`heldShares`), so a
- * member that reads a share's carrier is filled beside it, no statement of its own: the stratum reads its members once,
- * in one statement, and a member that reads a fact outside every unit reads it there, where the gate decides the call
- * once (analysis/isolation/borrows.ts gateFaults), a later statement never reading it again after another call may have
- * made it true. Carrying a member read inline adds no statement: the one statement filling the rest fills its carrier
- * too.
+ * statement that reads it, which no earlier statement of the stratum changes what it reads directly, through a copy
+ * hop or a role's view either (`changedBefore`), where the stratum fills no carrier, or where the member reads a
+ * share's carrier; then each action's statements. Every carrier filled from the stratum's start is filled by its first
+ * statement, the shares' fills first, in fill order, then the members': a share a later fill reads a copy of is held
+ * there, evaluated once as a MATERIALIZED CTE that its own fill and every later one read in its carrier's place
+ * (`heldShares`), so a member that reads a share's carrier is filled beside it, no statement of its own: the stratum
+ * reads its members once, in one statement, and a member that reads a fact outside every unit reads it there, where the
+ * gate decides the call once (analysis/isolation/borrows.ts gateFaults), a later statement never reading it again after
+ * another call may have made it true. Carrying a member read inline adds no statement: the one statement filling the
+ * rest fills its carrier too.
  *
  * A stratum where a put writes in several statements (`putOps`) reads no member inline, and is admitted at the turn
  * of the first action it admits (`admittedAction`): the prechecks of every action that admission admits, in action
@@ -839,7 +839,7 @@ const sequentialSteps = (
 	const carried = new Set(shares.flatMap((share) => share.copies))
 	/** Whether a put of the stratum writes in several statements, admitted with the stratum's actions (`putOps`). */
 	const admitting = drafted.some((draft) => draft.steps.some((step) => step.op === "admit"))
-	const inlineAt = inlineSteps(frontend.laws.copies, drafted, family, carried)
+	const inlineAt = inlineSteps(frontend, drafted, family, carried)
 	/** Whether the stratum fills a carrier from its start whatever its members are read by: a share's, or a member's no
 	 * statement of it may read inline. */
 	const filling =
@@ -991,33 +991,40 @@ const sequentialSteps = (
 	return steps
 }
 
+/** Whether some statements change what a reading of one of the relations `reads` reads. */
+type ChangesReads = (reads: ReadonlyArray<string>) => boolean
+
 /**
- * The stored relations the statements of a stratum realized one after another (`sequentialSteps`) change before the
- * statement of its action at `index` reads that action's member inline: its turn's family statements' and every earlier
- * action's writes', and each member a copy hop from one of them reaches (ir/copies.ts copiedInto), which the statement
- * changing its owner rewrites itself.
+ * Whether the statements of a stratum realized one after another (`sequentialSteps`) before the statement of its action
+ * at `index` change what a reading reads: they change their turn's family statements' and every earlier action's
+ * writes' relations, and each member a copy hop from one of them reaches (ir/copies.ts copiedInto), which the
+ * statement changing its owner rewrites itself; a reading of a relation reads it and, in a role's program, the stored
+ * relations its view reads (`storedReads`), which a write through the view writes.
  */
-const writtenBefore = (
-	copies: CopyHops,
+const changedBefore = (
+	frontend: WriteFrontend,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
 	index: number
-): ReadonlySet<string> =>
-	copiedInto(copies, [
+): ChangesReads => {
+	const written = copiedInto(frontend.laws.copies, [
 		...family.filter((f) => f.at <= index).flatMap((f) => familyNodeRelations(f.node)),
 		...drafted
 			.filter((d) => d.at.index < index && d.steps.some(isWriteStep))
 			.map((d) => d.action.info.relation.name)
 	])
+	return (reads) =>
+		reads.some((r) => [r, ...storedReads(frontend.schema.world, r)].some((s) => written.has(s)))
+}
 
 /**
  * Each action's statement of a stratum realized one after another that may read its described member inline, by the
  * action's index: its one statement, in a stratum that admits nothing, where no addition of it is excepted and no
- * statement before it changes a relation it reads directly (`writtenBefore`), a copy hop's member among them, through
- * no copy of `carried`, which the stratum's first statement fills.
+ * statement before it changes what it reads directly (`changedBefore`), through no copy of `carried`, which the
+ * stratum's first statement fills.
  */
 const inlineSteps = (
-	copies: CopyHops,
+	frontend: WriteFrontend,
 	drafted: ReadonlyArray<ActionDraft>,
 	family: ReadonlyArray<FamilyAt>,
 	carried: ReadonlySet<RelNode>
@@ -1034,17 +1041,16 @@ const inlineSteps = (
 		) {
 			return undefined
 		}
-		const written = writtenBefore(copies, drafted, family, draft.at.index)
-		return directReads(reads.node, carried).some((r) => written.has(r)) ? undefined : step
+		const changed = changedBefore(frontend, drafted, family, draft.at.index)
+		return changed(directReads(reads.node, carried)) ? undefined : step
 	})
 }
 
 /**
- * Whether a statement of a stratum realized one after another (`sequentialSteps`) changes a stored relation reading
- * `relation` reads (`storedReads`), or one a copy hop from what it writes reaches (ir/copies.ts copiedInto), after the
- * stratum's first statement and before the statement that reads the stratum's member at index `root` among its
- * described members, its shares' copies `carried`: an action's one statement that reads its member inline
- * (`inlineSteps`) runs after the stratum's writes before it (`writtenBefore`); every other member is read by the first
+ * Whether a statement of a stratum realized one after another (`sequentialSteps`) changes what a reading of `relation`
+ * reads after the stratum's first statement and before the statement that reads the stratum's member at index `root`
+ * among its described members, its shares' copies `carried`: an action's one statement that reads its member inline
+ * (`inlineSteps`) runs after the stratum's writes before it (`changedBefore`); every other member is read by the first
  * statement, filling its carrier beside the shares'.
  */
 const sequentialChanges =
@@ -1054,22 +1060,20 @@ const sequentialChanges =
 		family: ReadonlyArray<FamilyAt>
 	): ChangedBefore =>
 	(carried) => {
-		const inline = inlineSteps(frontend.laws.copies, drafted, family, carried)
-		/** The stored relations changed before each member's statement, by its index among the described members. */
-		const before = drafted.flatMap((draft, i): ReadonlyArray<ReadonlySet<string>> => {
+		const inline = inlineSteps(frontend, drafted, family, carried)
+		/** Whether the statements before each member's statement change what a reading reads, by its index among the
+		 * described members. */
+		const before = drafted.flatMap((draft, i): ReadonlyArray<ChangesReads> => {
 			if (draft.action.info.reads.kind !== "described") {
 				return []
 			}
 			return [
 				inline[i] === undefined
-					? new Set()
-					: writtenBefore(frontend.laws.copies, drafted, family, draft.at.index)
+					? () => false
+					: changedBefore(frontend, drafted, family, draft.at.index)
 			]
 		})
-		return (root, relation) => {
-			const changed = defined(before[root], "a described member's statement")
-			return [relation, ...storedReads(frontend.schema.world, relation)].some((r) => changed.has(r))
-		}
+		return (root, relation) => defined(before[root], "a described member's statement")([relation])
 	}
 
 /** The stored relations reading `relation` in `world` reads: in a role's program, a world relation's definition's (its
