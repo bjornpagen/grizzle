@@ -490,6 +490,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"CO-PG's case at grizzle 9653f3d5c: R1 owns counted, ordered and counted families of R2 and the owner-into-members law of the first, and a plain insert of one R1 row with no member is refused at COMMIT by that law's deferred foreign key, so the shell sends the diagnosis flight (adapter/apply/run.ts unmatchedWitness) and the call takes two round trips, which the one-flight judge refused as `round trips on the wire 2 !== 1` until it admitted a diagnosis after a refusal at COMMIT by a deferred foreign key. Since a write sets the deferrable keys its rows touch IMMEDIATE before its COMMIT (engine runtime/write/flight.ts WriteImmediate), the key refuses it at that SET CONSTRAINTS instead, its COMMIT answered with no error, which the judge read as no deferred refusal, `round trips on the wire 2 !== 1` again at grizzle 01719b22, until it read a refusal at the SET CONSTRAINTS IMMEDIATE as a deferred check's too (test/support/wire-tap.ts flightRefusal)",
 				since: "2026-11-23"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.0.0.0.1.0.3.0.3.1.1.0.0.0.0.0.0.0.1.1.1.1.1.1.1.1.0.0.0.0.0.0.1.0.0.1.0.0.1.3.0.0.0.1.0.3.0.1.0.3.4.1.0.2.1.1.0.0.0.0.0.1.1.1.0.0.0.0.1.1.0.1.3.4.0.4.0.1.0.1.1.1.2.0.0.0.3.0.1.0.2.0.0.0.2.0.0.2.0.0.0.1.0.0.0.0.0.0.1.1.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.1.0.0.0"
+				),
+				reason:
+					"the census's swarm/families red at grizzle f571698f: R3 owns the ordered n0 of R4 and the counted n1 of R2, whose members copy n0 along their owner axis, both mutable; a follow-up puts R3's stored row 3, its n0 group of one member, and inserts the first R2 member of its n1 group. The put's slot carries R3's counts and ends at their starts for its insert half, so the host filled its row as a fresh owner's and drew the n1 group with it, the member's copy at n0's start 0, which the additions statement took as the group holding no stored member, the owner stored: refused by R2(world, o1, c0) in R3(world, id, n0), where the reference writer stores the copy at the stored count 1",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -520,6 +528,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				original: "\t\treturn isNonEmpty(changes) ? [arm(or(changes))] : []\n",
 				replacement: "\t\treturn [arm(isNonEmpty(changes) ? or(changes) : lit.bool(false))]\n",
 				why: "A family's touched slots take an arm of a member relation's updated rows where the rows hold none of the family's inputs, at WHERE false, so the family is drawn again from no rows and its owner recounted from none: the follow-up of the kept `:-:h`, an ordered owner's put whose members' copy of its v a counted sum steps, is refused when it compiles as BorrowRefused (statement 2, R2, world unbound), the ordered family's recount of R2 binding no world."
+			},
+			{
+				file: "packages/engine/src/runtime/write/bind.ts",
+				original: "\t\t\t\t\tif (!puts.has(slot)) {\n",
+				replacement: "\t\t\t\t\tif (true) {\n",
+				why: "The host offers the members of a put's groups to their families' additions statements, as an inserted owner's, where the put's row may be a stored one whose counts and ends the fill never read: the kept follow-up putting R3's stored row 3 beside the first member of its counted n1 group, whose members copy its ordered n0, is refused by R2(world, o1, c0) in R3(world, id, n0), the member's copy drawn at n0's start 0 where the stored count is 1."
 			}
 		]
 	})

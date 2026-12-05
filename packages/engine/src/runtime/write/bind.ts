@@ -173,11 +173,11 @@ export interface BoundWrite extends BoundRows {
  * the host gives it, as cells of its relation's columns (cells.ts Cells), its caller's fields, the counts and ends the
  * stratum's appends draw on an owner, the fields a nesting's walk draws, each counted family's columns where a fresh
  * fill drew its group, and the law columns among them; and what the SQL gives it instead. `scanned` is each counted
- * family it is a member of whose group no fresh fill drew, the stratum inserting none of its owner, so the family's
- * statement draws its columns past the group's stored members (write/family/additions.ts). A row the host filled whole
- * has none. A group a fresh fill drew that holds stored members is the scan's as the statement runs (additions.ts
- * HostDrawn), so where no row is stored, as in a fresh installation, a row the host filled whole is the row the write
- * stores.
+ * family it is a member of whose group no fresh fill drew, the stratum inserting none of its owner or putting it, so the
+ * family's statement draws its columns past the group's stored members (write/family/additions.ts). A row the host
+ * filled whole has none. A group a fresh fill drew that holds stored members is the scan's as the statement runs
+ * (additions.ts HostDrawn), so where no row is stored, as in a fresh installation, a row the host filled whole is the
+ * row the write stores.
  */
 export interface InsertedRow {
 	readonly values: Cells
@@ -657,13 +657,20 @@ const hostRows = (
 	 * counts and ends of each counted family the stratum appends to as the stratum's own appends to the owner draw them,
 	 * the owner fresh (`freshOwners`). An owner stored at the fact's key is the insert's exact repeat or its conflict,
 	 * which the insert proposes nothing of (insert/statement.ts Proposal), so its stored families are the statement's to
-	 * draw.
+	 * draw; a put's groups are always the statement's, its row perhaps a stored one.
 	 */
 	const freshlyCounted = freshOwners(
 		ctx,
 		prepared.fill,
 		binding.fresh,
 		normalRows,
+		new Set(
+			binding.groups.flatMap((g) =>
+				g.inputs.flatMap((input) =>
+					input.kind === "single" && input.act.op === "put" ? [input.slot.slot] : []
+				)
+			)
+		),
 		(stratum, relation) =>
 			cellsReader(
 				codes,
@@ -1272,6 +1279,10 @@ interface FreshCounts {
  * The fill draws each such group whole, its members with it, and its members are inserted as it drew them: the family's
  * additions statement takes them where the group holds no stored member, and its scan draws every other group
  * (write/family/additions.ts FreshGroups), so each group is drawn by one engine of the one rule (ir/fill.ts FillColumn).
+ * A put's facts are filled as an insert's, the counts and ends its insert half carries where no row holds its key, but
+ * none of its groups' members is offered (`puts`): its row may be a stored one, whose UPDATE keeps its stored counts
+ * and ends, and a member's copy of one is the stored row's, which the fill never read, so the scan draws its groups
+ * past the put, at the owner's row as it then stands, where the group holds no stored member as where it holds some.
  * A group's members are walked in key order, each key field by its carrier's order (scalar/values/identity.ts
  * compareValues), PostgreSQL's ORDER BY of the member key the scan's slots follow, so the slots, the successors and
  * the folds' planes the host draws are the scan's from slot 0 (test/pg/values/order.test.ts holds the order).
@@ -1285,6 +1296,7 @@ const freshOwners = (
 	fill: Filler,
 	fresh: ReadonlyArray<FreshStratum>,
 	normal: WriteRows,
+	puts: ReadonlySet<ParamId>,
 	cellsOf: (
 		stratum: StratumAt,
 		relation: StoredRelationName
@@ -1435,9 +1447,6 @@ const freshOwners = (
 					position,
 					left
 				)
-				if (filled.ok) {
-					keepMembers(filled.value, inputs)
-				}
 				return filled
 			}
 			const refused = (stop: Parameters<typeof fillRefusal>[0]) => {
@@ -1452,9 +1461,13 @@ const freshOwners = (
 				const filledFacts = new Map<Fact, Fact>()
 				for (const fact of current.facts) {
 					const row: CellRow = { values: factCells(ownerColumns, fact), texts: [] }
-					const filled = filledOf(row, { kind: "top" }, inputsOf(row))
+					const inputs = inputsOf(row)
+					const filled = filledOf(row, { kind: "top" }, inputs)
 					if (!filled.ok) {
 						return refused(filled.error.stop)
+					}
+					if (!puts.has(slot)) {
+						keepMembers(filled.value, inputs)
 					}
 					const drawn = filled.value.values
 					filledFacts.set(
@@ -1489,6 +1502,7 @@ const freshOwners = (
 					if (!filled.ok) {
 						return refused(filled.error.stop)
 					}
+					keepMembers(filled.value, inputs)
 					const { values: drawn, texts } = filled.value
 					rows.push({ ...row, values: drawn, texts, cells: ownerCells(drawn, texts) })
 				}
