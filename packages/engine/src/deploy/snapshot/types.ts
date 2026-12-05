@@ -421,10 +421,11 @@ export interface SnapshotDerived extends CompileFacts {
 	 */
 	readonly planned: PlannedGraph
 	/**
-	 * The installation's indexes as coverage reads them, with the table of every relation one is on
-	 * (physical/indexes/coverage.ts IndexSet): what a served compile from the snapshot alone resolves every read of its
-	 * programs by (coverage.ts resolverOf), as generate's compile resolves them, so a read lands on one index whichever
-	 * compile binds it, and a read no index serves is the asker's internal compiler error, never an index guessed.
+	 * The installation's indexes as coverage reads them, in their one order (physical/indexes/coverage.ts indexOrder), with
+	 * the table of every relation one is on (coverage.ts IndexSet): what a served compile from the snapshot alone resolves
+	 * every read of its programs by (coverage.ts resolverOf), as generate's compile resolves them, so a read lands on one
+	 * index whichever compile binds it, and a read no index serves is the asker's internal compiler error, never an index
+	 * guessed.
 	 */
 	readonly indexSet: IndexSet
 	/**

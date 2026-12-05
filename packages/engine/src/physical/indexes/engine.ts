@@ -66,6 +66,7 @@ import {
 	hostIn,
 	indexColumnOf,
 	indexHosts,
+	indexOrder,
 	keyDatum,
 	keyIdentity,
 	keyOrder,
@@ -173,8 +174,9 @@ const coveredRelationOf = (
 
 /**
  * What index planning gives the installation (see `planIndexes`): every index it holds, a key's or enforcement's and
- * each the engine created, with the requests each serves; the set they are as coverage reads them, which the snapshot
- * records; and the resolver of that set and its partial form (`resolverOf`, `servingOf`).
+ * each the engine created, with the requests each serves, in their one order (coverage.ts indexOrder); the set they are
+ * as coverage reads them, in it, which the snapshot records; and the resolver of that set and its partial form
+ * (`resolverOf`, `servingOf`).
  */
 export interface IndexPlan {
 	readonly indexes: ReadonlyArray<PlannedIndex>
@@ -567,10 +569,11 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
 	return b.role === "lawMaintenance" ? 1 : 0
 }
 
-/** The planned indexes: every key and enforcement index, then each new index the requests need, every request merged
- * into the index that serves it; the set they are as coverage reads them (IndexSet), with the table of every relation
- * one is on; and its resolver (IndexPlan `resolve`, `resolverOf`), which sends every request, planned here or asked by
- * any compile after, to the index it lands on among them, named by its reference (physical/indexes/ref.ts IndexRef):
+/** The planned indexes: every key and enforcement index and each new index the requests need, in their one order
+ * (coverage.ts indexOrder), every request merged into the index that serves it; the set they are as coverage reads them
+ * (IndexSet), with the table of every relation one is on; and its resolver (IndexPlan `resolve`, `resolverOf`), which
+ * sends every request, planned here or asked by any compile after, to the index it lands on among them, named by its
+ * reference (physical/indexes/ref.ts IndexRef):
  * one function of the set and the request, so planning and every served compile resolve a read alike, and a request no
  * index serves is an internal compiler error wherever it is asked, every request planned here landing by construction
  * of the walk below, on the index resolution sends it to (`hostIn`), its reasons added to that index's object; and the
@@ -679,10 +682,10 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * A served request adds its justification to the serving object's reasons; a constraint index can serve it (a primary
  * key serves the reverse lookup of a self-reference, a range key's GiST index the reverse probe of a PERIOD foreign
  * key). Of the indexes that serve a request, it lands on a key or enforcement index before a created one, then on one
- * of its own access method before one standing in for it, then on its relation's primary key before another key, then
- * on the key of fewest keys, then by its keys and name, what it is and not where its statement stands, and of created
- * indexes on the first the plan created (`hostOrder`), among every index the plan holds once the walk is done, which
- * is where resolution sends it (`hostIn`). An unserved request becomes a new index
+ * of its own access method before one standing in for it, then on its relation's primary key before another key, then,
+ * of created indexes as of keys, on the index of fewest keys, then by its keys and name, what it is and never where its
+ * statement stands nor when the plan created it (`hostOrder`), among every index the plan holds once the walk is done,
+ * which is where resolution sends it (`hostIn`). An unserved request becomes a new index
  * `<table>__ix__<col>[__<col>...]`. The B-tree requests whose own placement is blocks, an equality lookup's, a range's,
  * a law's probe's, its suffix seek's or an order's, that no key serves once every other request of their relation has
  * landed or created its index, are planned together (`chainsOf`): each needs a chain of sets its index must lead with,
@@ -705,7 +708,10 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * states first among those left leads: a range predicate on `(a, b, c, range)` beside one on `(b, c, range)` and an
  * equality lookup on `(c)` creates `(c, ...)`, which serves all three, where choosing `b` at the second would have
  * refused the third. Within a block the columns take the heading's order (`withinBlock`). Since the draft looks ahead,
- * the plan's order only fixes the outcome: it is canonical, so the plan does not depend on the order requests arrive
+ * the plan's order only fixes the outcome: it is canonical, and of requests it holds equal, two take seeks of
+ * `(c desc, d desc)` and `(d desc, c desc)`, each block a set, the order they arrive in fixes only the order the walk
+ * creates their indexes in, which reaches nothing it plans: the set stands in its one order (coverage.ts indexOrder) and
+ * a request lands by what each index is (coverage.ts hostOrder), so the plan does not depend on the order requests arrive
  * in. Its keys are canonical under reversal: the first ascends, and a key
  * no ordered request directs takes the direction of the key before it (`directionsOf`), so an order and its exact
  * reverse are one index. Its identity is its columns, the canonical directions and each key's operator class,
@@ -945,7 +951,7 @@ const planOver = (
 					return undefined
 				}
 				const created: Candidate = {
-					standing: { kind: "created", at: candidates.length },
+					standing: { kind: "created" },
 					index,
 					requests: []
 				}
@@ -1012,17 +1018,25 @@ const planOver = (
 				)
 			})
 		}
-		/** The planned indexes as coverage reads them, in the walk's order, with the table of every relation one is on. */
+		/** Each planned index with what coverage reads of it, in the set's one order (coverage.ts indexOrder), never the
+		 * order the walk created them in, which a request's arrival or a read planned beside it moves. */
+		const placed = candidates
+			.map((c): { readonly candidate: Candidate; readonly installed: InstalledIndex } => ({
+				candidate: c,
+				installed: {
+					relation: c.index.relation,
+					method: c.index.method,
+					keys: c.index.keys,
+					unique: c.index.unique,
+					...(c.index.predicate === undefined ? {} : { predicate: c.index.predicate }),
+					standing: c.standing,
+					ref: refOf(c.index)
+				}
+			}))
+			.toSorted((x, y) => indexOrder(x.installed, y.installed))
+		/** The planned indexes as coverage reads them, in their one order, with the table of every relation one is on. */
 		const set: IndexSet = {
-			indexes: candidates.map((c): InstalledIndex => ({
-				relation: c.index.relation,
-				method: c.index.method,
-				keys: c.index.keys,
-				unique: c.index.unique,
-				...(c.index.predicate === undefined ? {} : { predicate: c.index.predicate }),
-				standing: c.standing,
-				ref: refOf(c.index)
-			})),
+			indexes: placed.map((p) => p.installed),
 			relations: Object.fromEntries(
 				[...new Set(candidates.map((c) => c.index.relation))]
 					.toSorted(compareStrings)
@@ -1035,7 +1049,7 @@ const planOver = (
 		const hosts = indexHosts(set)
 		for (const entry of landed) {
 			const host = hostIn(hosts, entry)
-			const candidate = host === undefined ? undefined : candidates[host.at]
+			const candidate = host === undefined ? undefined : placed[host.at]?.candidate
 			if (candidate === undefined) {
 				return defect(
 					`a missed index: the ${entry.label} landed on no index of ${entry.request.relation}, which every planned request lands on`
@@ -1045,7 +1059,10 @@ const planOver = (
 			b.graph.addReasons(candidate.index.object, [reasonOf(entry.request)])
 		}
 		return {
-			indexes: candidates.map((c): PlannedIndex => ({ ...c.index, requests: c.requests })),
+			indexes: placed.map(({ candidate: c }): PlannedIndex => ({
+				...c.index,
+				requests: c.requests
+			})),
 			set
 		}
 	})

@@ -1635,10 +1635,7 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 			})),
 			unique: i.unique,
 			...(i.predicate === undefined ? {} : { predicate: i.predicate }),
-			standing:
-				i.standing.kind === "created"
-					? { kind: i.standing.kind, at: i.standing.at }
-					: { kind: i.standing.kind },
+			standing: { kind: i.standing.kind },
 			ref: {
 				name: { schema: i.ref.name.schema, name: i.ref.name.name },
 				method: i.ref.method,

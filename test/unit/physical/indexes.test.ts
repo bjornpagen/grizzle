@@ -37,6 +37,7 @@ import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
+import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
@@ -49,10 +50,13 @@ import {
 	expectedRefusal,
 	type IndexFeature,
 	install,
+	installRack,
 	installShelf,
 	keyField,
 	leadsWithBlocks,
 	plantedRequests,
+	rackGen,
+	rackReads,
 	requestsOf,
 	type ResolveFeature,
 	restated,
@@ -314,6 +318,14 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				),
 				reason: "a GiST request on (live, tenant, account), live a boolean stated before two uuids",
 				since: "2026-11-15"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/physical/indexes.test.ts#theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeInAnyArrivalOrderAndRefusesWhatItCannotCreate:-:2.1.2.0.1.1.1.0.7.1.0.1.2.1.1.0.1.0.7.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Booking's take seeks of (room desc, id desc) and (id desc, room desc), arriving in the reverse order (seed 0x465d4349, case 475): the plan holds the two equal, each block a set, so the walk created their indexes in the order they arrived in, and the installation listed them in it, the statements alike; the planned set stands in its one order (physical/indexes/coverage.ts indexOrder)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -340,6 +352,12 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				original: "\t\t\t\t: [rowed.key],\n\t\tunique: false,",
 				replacement: "\t\t\t\t: [rowed.key],\n\t\tunique: true,",
 				why: "A created index is unique."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/engine.ts",
+				original: "\t\t\t.toSorted((x, y) => indexOrder(x.installed, y.installed))\n",
+				replacement: "\t\t\t.toSorted(() => 0)\n",
+				why: "The planned indexes stand in the order the walk created them in, as they did before the kept case of Booking's two seeks: arriving in the reverse order, they list their indexes in the reverse order."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/engine.ts",
@@ -446,9 +464,133 @@ export const aRequestTwoKeysServeLandsOnTheKeyItsContentPutsFirstWhicheverOrderT
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\tmapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),\n\t\tmapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),\n\t\tmapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)\n",
+					"\tmapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),\n\tmapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),\n\tmapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)\n",
 				replacement: "",
-				why: "The request lands on the first serving key in the order the keys' statements stand in, their identity digests', so which of two keys hosts it is no matter of what either is."
+				why: "A planned set's one order is its indexes' relations alone (physical/indexes/coverage.ts indexOrder), so the keys stand in the order the plan met them in and the request lands on the first serving key in the order the keys' statements stand in, their identity digests', so which of two keys hosts it is no matter of what either is."
+			}
+		]
+	})
+
+type RackFeature =
+	| "seeks ascending on both columns"
+	| "seeks descending on both columns"
+	| "seeks in opposite directions on their two columns"
+
+/**
+ * A plan stands its indexes in one order and lands a request on one of them whatever order it created them in
+ * (physical/indexes/coverage.ts indexOrder, hostOrder): over a rack's two take seeks of one pair of columns in opposite
+ * orders, which the plan holds equal, so the walk creates their indexes in the order the seeks arrive in, and an equality
+ * lookup on the pair, which both indexes serve, the installation of the three reads in one order and in its reverse plans
+ * the same statements and the same indexes in the same order, each with the same reads, the index set the snapshot
+ * records alike, and the lookup lands on the index its content puts first, led by the lesser column, in both. By the
+ * order the walk created them in, the installation listed its indexes and the snapshot recorded them in the order two
+ * such seeks of Booking arrived in (the arrival-order property's seed 0x465d4349, case 475), and a request two created
+ * indexes served landed on the one created first, so an unrelated read installed beside them moved 52 of Node's index
+ * scans in 38 law functions of qti-pie's to another index of Node's, its indexes and reads unchanged (census FOUND
+ * ADVICE-ORDER).
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aPlanStandsItsIndexesInOneOrderAndLandsALookupTwoOfThemServeOnOneWhicheverOfTheSeeksCreatingThemArrivesFirst =
+	property.explore(rackGen, {
+		needs: {},
+		situations: [
+			"seeks ascending on both columns",
+			"seeks descending on both columns",
+			"seeks in opposite directions on their two columns"
+		] satisfies ReadonlyArray<Reached<RackFeature>>,
+		check: (_, c: Case<RackFeature>) => (rack) =>
+			Effect.sync(() => {
+				const [xDir, yDir] = rack.dirs
+				c.note(
+					xDir !== yDir
+						? "seeks in opposite directions on their two columns"
+						: xDir === "asc"
+							? "seeks ascending on both columns"
+							: "seeks descending on both columns"
+				)
+				const { seeks, lookup } = rackReads(rack)
+				const reads = [...seeks, lookup]
+				const names = ["the first seek", "the second seek", "the lookup"] as const
+				const arrived = Arr.map(
+					Arr.sort(
+						Arr.map(reads, (r, i) => ({ r, place: defined(rack.arrival[i]) })),
+						Order.mapInput(Order.Number, (x: { readonly place: number }) => x.place)
+					),
+					({ r }) => r
+				)
+				const [lesser, greater] = Arr.sort(rack.pair, Order.String)
+				const keysOf = (x: PlannedIndex) => Arr.map(x.keys, keyField)
+				const planned = (requests: ReadonlyArray<IndexRequest>): Installation => {
+					const installation: Installation = succeeded(installRack(requests))
+					unorderedEqual(
+						Arr.map(
+							Arr.filter(installation.indexes, (x) => x.index.kind === "created"),
+							keysOf
+						),
+						[
+							[defined(lesser), defined(greater)],
+							[defined(greater), defined(lesser)]
+						]
+					)
+					assert.deepEqual(
+						Arr.map(
+							Arr.filter(installation.indexes, (x) => x.requests.includes(lookup)),
+							keysOf
+						),
+						[[defined(lesser), defined(greater)]],
+						`the lookup on (${lesser}, ${greater}) lands on the index led by ${lesser}, the reads arriving as ${Arr.join(
+							Arr.map(requests, (r) => names[reads.indexOf(r)] ?? "another read"),
+							", "
+						)}`
+					)
+					return installation
+				}
+				const once = planned(arrived)
+				const again = planned(Arr.reverse(arrived))
+				assert.deepEqual(again.statements, once.statements)
+				const listed = (installation: Installation) =>
+					Arr.map(installation.indexes, (x) => [
+						x.index.name,
+						keysOf(x),
+						Arr.sort(
+							Arr.map(x.requests, (r) => reads.indexOf(r)),
+							Order.Number
+						)
+					])
+				assert.deepEqual(
+					listed(again),
+					listed(once),
+					"the indexes stand in one order, each with the same reads, whichever seek arrives first"
+				)
+				assert.deepEqual(
+					Arr.map(again.indexSet.indexes, (x) => x.ref.name.name),
+					Arr.map(once.indexSet.indexes, (x) => x.ref.name.name),
+					"the index set the snapshot records stands in one order whichever seek arrives first"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "one plan, its indexes in one order, in an arrival order and its reverse, and the lookup on the index led by the lesser column"
+		},
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/physical/indexes.test.ts#aPlanStandsItsIndexesInOneOrderAndLandsALookupTwoOfThemServeOnOneWhicheverOfTheSeeksCreatingThemArrivesFirst:7.0:0.0.0.0.0.0"
+				),
+				reason:
+					"seeks of (c asc, d asc) and (d asc, c asc) and a lookup on (c, d), installed in that order and in its reverse (the floor stream, seed 0x62a165eb, case 0): the walk created the seeks' indexes in the order they arrived in and the lookup landed on the one created first, (d, c) in the reverse order; a request two created indexes serve lands on the one their one order puts first (physical/indexes/coverage.ts hostOrder)",
+				since: "2026-12-05"
+			}
+		],
+		kills: [
+			{
+				file: "packages/engine/src/physical/indexes/engine.ts",
+				original:
+					"\t\t\tconst candidate = host === undefined ? undefined : placed[host.at]?.candidate\n",
+				replacement:
+					"\t\t\tconst candidate =\n\t\t\t\thost === undefined ? undefined : candidates.find((c) => serves(c.index, entry))\n",
+				why: "A request lands on the serving index the plan created first, as it did before this property: the lookup lands on the index of the seek that arrived first, in one arrival order on the pair and in its reverse on its reverse."
 			}
 		]
 	})

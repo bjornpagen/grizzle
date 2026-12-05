@@ -209,12 +209,10 @@ export interface IndexedTable {
 
 /**
  * What an index stands as among the indexes that serve a request (`hostOrder`): its relation's primary key's or another
- * key's, which the schema's statements state, or one the engine created, `at` its place among the installation's
- * indexes when it was created, the plan's canonical order (`canonical`).
+ * key's, which the schema's statements state, or one the engine created. Never when the plan created it: a request lands
+ * by what each index is (`indexOrder`), so its landing is a function of the request and the index set alone.
  */
-export type Standing =
-	| { readonly kind: KeyRole }
-	| { readonly kind: "created"; readonly at: number }
+export type Standing = { readonly kind: KeyRole } | { readonly kind: "created" }
 
 /** An index the installation holds as coverage reads it: what serving reads of it, how it stands, and the reference a plan
  * names it by. */
@@ -224,10 +222,10 @@ export interface InstalledIndex extends KeyedIndex {
 }
 
 /**
- * The installation's indexes as coverage reads them, with the table of every relation one is on (see engine.ts `planIndexes`):
- * the one input of resolution (`resolverOf`), planning's over the indexes it planned and every served compile's over the
- * ones its snapshot records (deploy/snapshot/types.ts SnapshotDerived `indexSet`), so a read resolves to one index
- * whichever compile binds it.
+ * The installation's indexes as coverage reads them, in their one order (`indexOrder`), with the table of every relation
+ * one is on (see engine.ts `planIndexes`): the one input of resolution (`resolverOf`), planning's over the indexes it
+ * planned and every served compile's over the ones its snapshot records (deploy/snapshot/types.ts SnapshotDerived
+ * `indexSet`), so a read resolves to one index whichever compile binds it.
  */
 export interface IndexSet {
 	readonly indexes: ReadonlyArray<InstalledIndex>
@@ -810,22 +808,31 @@ export const keyOrder: Comparator<IndexKey> = combineAll([
 	mapInput(opclassOrder, (k: IndexKey) => k.opclass)
 ])
 
+/**
+ * The one order of a planned index set (IndexSet `indexes`), by what each index is: its relation, then its keys with
+ * their directions, the fewest first, then in key order (listOrder), then its name, which its content mints and no two
+ * indexes of a relation share. Planning orders its set by it (engine.ts `planIndexes`), the snapshot records the set in
+ * it (deploy/snapshot/build.ts), and a request's landing breaks its last ties by it (`hostOrder`), so neither the order
+ * the plan created its indexes in nor the order its requests arrived in reaches the set, its snapshot or a landing.
+ */
+export const indexOrder: Comparator<InstalledIndex> = combineAll([
+	mapInput(compareStrings, (c: InstalledIndex) => c.relation),
+	mapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),
+	mapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),
+	mapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)
+])
+
 /** The serving indexes a request lands on first (see engine.ts `planIndexes`): a key or enforcement index before a created one, so
  * a request a key serves adds nothing; then one of the request's own access method before one standing in for it; then
- * its relation's primary key before another key; then of created indexes the first the plan created, and of keys by what
- * the key is, never by the order its statement stands in: the fewest keys, then its keys (listOrder), then its name,
- * which its content mints. */
+ * its relation's primary key before another key; then, of created indexes as of keys, by what the index is (`indexOrder`),
+ * never by the order the plan created it in nor the order its statement stands in. So a request lands alike in every
+ * installation that holds the same indexes, whatever order the plan created them in. */
 const hostOrder = (entry: Covered): Comparator<InstalledIndex> =>
 	combineAll([
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind === "created"),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.method !== ownMethod(entry)),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind !== "primary"),
-		mapInput(compareNumbers, (c: InstalledIndex) =>
-			c.standing.kind === "created" ? c.standing.at : 0
-		),
-		mapInput(compareNumbers, (c: InstalledIndex) => c.keys.length),
-		mapInput(listOrder(keyOrder), (c: InstalledIndex) => c.keys),
-		mapInput(compareStrings, (c: InstalledIndex) => c.ref.name.name)
+		indexOrder
 	])
 
 /** An index of an IndexSet with its place among the set's indexes. */

@@ -19,13 +19,19 @@ import { regex } from "arkregex"
 import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
+import { type Direction, directions } from "#compiler/core/order.ts"
 import type { LawIndexKey, NativeColumn } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
-import { type AccessIndexRequest, type AccessUse, keyTermText } from "#compiler/sql/requests.ts"
+import {
+	type AccessIndexRequest,
+	type AccessUse,
+	type IndexKey,
+	keyTermText
+} from "#compiler/sql/requests.ts"
 import { contained, f, key, on, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { lawNamesOf, wild } from "#test/support/kernel/naming.ts"
 import { owning } from "#test/support/policy.ts"
@@ -620,6 +626,90 @@ export const installShelf = (shelf: Shelf) => {
 	return compileInstallation(owned, {
 		...installOptions(owned),
 		extensions: [requesting([shelfLookup])]
+	})
+}
+
+/** Rack's columns a rack's reads seek and look up by (`rackGen`), every field of it but its key id, in its heading's
+ * order, which is their names' order. */
+const rackColumns = ["c", "d", "e", "f", "g", "h"] as const
+
+/**
+ * A rack: Rack, keyed by id, read by two take seeks over the two columns of `pair`, the first ordering by `pair[0]`
+ * then `pair[1]`, the second by `pair[1]` then `pair[0]`, each column in its direction of `dirs` in both, and by an
+ * equality lookup on the two; the three arriving in the order of their places in `arrival`. The plan holds the two seeks
+ * equal, each its one block, a set of the same keys (physical/indexes/engine.ts `canonical`), so the order they arrive
+ * in is the order the walk creates their indexes in: `pair` and its reverse, no one index reading both orders, each of
+ * which serves the lookup alike.
+ */
+export interface Rack {
+	readonly pair: readonly [string, string]
+	readonly dirs: readonly [Direction, Direction]
+	readonly arrival: ReadonlyArray<number>
+}
+
+export const rackGen: Gen<Rack> = (source) => {
+	const [x, y] = source.draw(shuffled(rackColumns, { min: 2, max: 2 }))
+	return {
+		pair: [defined(x, "a seek's column"), defined(y, "a seek's column")],
+		dirs: [source.draw(element(directions)), source.draw(element(directions))],
+		arrival: source.draw(shuffled([0, 1, 2], { min: 3, max: 3 }))
+	}
+}
+
+/** A key of Rack's `field` in direction `dir`, under its default operator class. */
+const rackKey = (field: string, dir: Direction) => ({
+	column: { kind: "field" as const, field },
+	dir,
+	opclass: defaultOpclass
+})
+
+/** A rack's reads: its two seeks, then its lookup. */
+export const rackReads = (
+	rack: Rack
+): {
+	readonly seeks: readonly [IndexRequest, IndexRequest]
+	readonly lookup: IndexRequest
+} => {
+	const [x, y] = rack.pair
+	const [xDir, yDir] = rack.dirs
+	const seek = (keys: Arr.NonEmptyReadonlyArray<IndexKey>): IndexRequest => ({
+		relation: "Rack",
+		keys,
+		method: "btree",
+		fixed: 0,
+		role: "access",
+		use: "take seek"
+	})
+	return {
+		seeks: [seek([rackKey(x, xDir), rackKey(y, yDir)]), seek([rackKey(y, yDir), rackKey(x, xDir)])],
+		lookup: {
+			relation: "Rack",
+			keys: [rackKey(x, "asc"), rackKey(y, "asc")],
+			method: "btree",
+			fixed: 2,
+			role: "access",
+			use: "equality lookup"
+		}
+	}
+}
+
+/** Rack's installation with `requests` requested. */
+export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
+	const owned = owning({
+		name: "Racked",
+		relations: [
+			relation(
+				"Rack",
+				{ id: f.uuid, c: f.uuid, d: f.uuid, e: f.uuid, f: f.uuid, g: f.uuid, h: f.uuid },
+				["id"]
+			)
+		],
+		statements: [],
+		bases: []
+	})
+	return compileInstallation(owned, {
+		...installOptions(owned),
+		extensions: [requesting(requests)]
 	})
 }
 
