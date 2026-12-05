@@ -458,11 +458,11 @@ export interface AdmittedFacts {
  * every unit no role updates or deletes a row (schema/own.ts refuses `mutable` there), so a read is served only of an
  * immutable fact, a whole key's row, which a committed row keeps (borrows.ts immutableFact), or under its relation's
  * rows lock, borrowed before its first precheck at the group it reads, which every insert of the relation there
- * borrows exclusively (borrows.ts groupPlaces), an absence among them; any other read of rows a role inserts is refused
- * (`absence`). put-admission.test.ts states it over a flag of a unit read at none of its keys: the admission is refused
- * `key`, a single write's precheck, which decides nothing, served, and its kills of `decides` and of the `key` fault
- * survive nowhere; and over the visit's absence, held under the visit's rows lock, and its count at its whole key,
- * which joins no write. Each fact is filled as the input states it, the carrier of the input's heading, so each write
+ * borrows exclusively (borrows.ts groupPlaces), an absence or a count among them; any other read of rows a role inserts
+ * is refused (`absence`). put-admission.test.ts states it over a flag of a unit read at none of its keys: the admission
+ * is refused `key`, a single write's precheck, which decides nothing, served, and its kills of `decides` and of the
+ * `key` fault survive nowhere; and over the visit's absence and its count at its whole key, each held under the visit's
+ * rows lock. Each fact is filled as the input states it, the carrier of the input's heading, so each write
  * after it reads the very values it would read of the input and casts them where it would.
  *
  * Each carrier is filled in every call, since every write of its action reads it: a slot of no fact fills it empty.

@@ -17,10 +17,10 @@
  *
  * Oracle: the specification. The read is held, and the member proves no fault, exactly where each group field is
  * bound to the stated rows' own field (a stated Owner's id among them) or a parameter, one at least to the stated
- * rows', and its statement inserts Member. Any other read is a fault: `absence` for a counted or a negated one,
- * `borrow` for a positive one, which reads one group per row of the call's own, or, at parameters alone, an immutable
- * fact, the gate's to judge (`gate` faults): the family's counted group read positively, or the owner's whole key read
- * positively or counted.
+ * rows', and its statement inserts Member. Any other read is a fault: `absence` for a counted or a negated one, the
+ * owner's whole key counted at parameters among them (analysis/isolation/borrows.ts immutableFact), `borrow` for a
+ * positive one, which reads one group per row of the call's own, or, at parameters alone, an immutable fact, the gate's
+ * to judge (`gate` faults): the family's counted group or the owner's whole key, read positively.
  *
  * Features: each placement of the owner's statement, each shape of the reading statement, each relation read, each
  * mode, each binding.
@@ -295,19 +295,17 @@ const held = (c: Case): boolean =>
 	c.shape !== "inserting Other, Member next"
 
 /**
- * The fault a case's member is refused by, none where it is held. A read at parameters alone reads an immutable fact,
- * which the gate judges (`gate`): positively, the family's counted group or the owner's whole key; counted, the
- * owner's whole key, one row at most. Any other is an absence fault, negated or counted, or a borrow fault, positive.
+ * The fault a case's member is refused by, none where it is held. A positive read at parameters alone reads an
+ * immutable fact, which the gate judges (`gate`): the family's counted group or the owner's whole key. Any other is an
+ * absence fault, negated or counted, the owner's whole key counted at parameters among them, or a borrow fault,
+ * positive.
  */
 const expectedOf = (c: Case): ReadonlyArray<BorrowFault["kind"]> => {
 	if (held(c)) {
 		return []
 	}
 	const once = c.binding === "a parameter's owner" && c.pkg === "a parameter's pkg"
-	if (
-		once &&
-		(c.mode === "positive" || (c.mode === "counted" && c.reader === "a read of the owner"))
-	) {
+	if (once && c.mode === "positive") {
 		return ["gate"]
 	}
 	return [c.mode === "positive" ? "borrow" : "absence"]

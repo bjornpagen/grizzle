@@ -193,42 +193,37 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 	})
 
 type CountedFeature =
-	| "a count read alone refused by the gate at the pair's writes"
+	| "a count held by the visit's rows lock at the pair"
 	| "a count held by the visit's rows lock at the owner's put"
 	| "the visit's absence held by its rows lock"
 
 /**
- * A count of the visit at its whole key in an entry's filter tells only its presence, whatever it is compared with, and
- * joins no write (analysis/isolation/borrows.ts immutableFact): a fold of no group field yields no row over no input,
- * so no count is 0 (lower/conservative/group groupingOf), and a whole key holds one row at most, so the count is 1 once
- * the visit is committed and no row before; a counted read feeds no write's `from` (program/isolation/extract.ts
- * joinedOf). So the gate refuses Note's pair, whose filter reads the visit only counted, at its writes after its
- * admission, which reads the visit first: the DELETE `unjoined`, and `unowned` too, joined only with Note's rows, which
- * the call holds at the doc it borrows but which may have been committed before it (held-rows.test.ts); and the insert,
- * which reads the carrier the admission filled joined with no fact, `unowned`; a refusal a positive read of the visit
- * spares, and never a race. Shelf's owner's put reads the visit negated at its insert of each shelf no row holds, so
- * the visit's rows lock, which every insert of the visit borrows exclusively, holds every read of it there, borrowed
- * shared before the call's first statement, and the put is served. The visit's absence, the zero no fold yields, is a
- * negated read that lock holds likewise, in both forms.
+ * A count of the visit at its whole key in an entry's filter is read as the visit's absence is, whatever it is compared
+ * with, and judged by no gate (analysis/isolation/borrows.ts immutableFact): a counted read feeds no write's `from`
+ * (program/isolation/extract.ts joinedOf), so the gate, which passes a write only joined with each fact its statement
+ * reads, would refuse Note's pair, whose filter reads the visit only counted, at its writes after its admission, the
+ * DELETE `unjoined` and `unowned` and the insert `unowned`, a refusal a positive read of the visit spares and never a
+ * race. The visit's rows lock, which every insert of the visit borrows exclusively at its key, holds every read of it
+ * there, borrowed shared before the call's first statement (groupPlaces): Note's pair and Shelf's owner's put are each
+ * served under it, whatever the count is compared with, as the visit's absence, a negated read, is in both.
  *
  * The box: put-admission.fixtures.ts's, Note's pair and Shelf's owner's put from an array, their entry's filter the
  * visit's count at no 0 at most, exactly or at least 0, 1 or 2, or the visit's absence: 20 cases.
  *
- * Oracle: the specification (main's ruling, lane G-PUT: a count over a closed relation outside every unit is monotone
- * at least, not at most nor exactly, unless no count is 0 and every whole-key count is 1): every comparison of the count
- * is judged alike; Note's pair is refused by the gate alone at its DELETE and its insert, the two statements after its
- * admission, the visit under no lock; Shelf's put is served under the visit's rows lock, borrowed shared; and the
- * absence is served under that lock in both.
+ * Oracle: the specification (main's ruling, the counted-drop: a count of a relation a role inserts, outside every unit,
+ * is read as its absence is, never an immutable fact, as docs/errors-and-concurrency.md states): every comparison of
+ * the count is judged alike, and every case is admitted once and served, with no borrow fault, the gate's among them,
+ * its borrows the visit's rows lock shared among them.
  *
- * Features: a count read alone refused by the gate at the pair's writes; a count held by the visit's rows lock at the
- * owner's put; the visit's absence held by its rows lock.
+ * Features: a count held by the visit's rows lock at the pair; a count held by the visit's rows lock at the owner's put;
+ * the visit's absence held by its rows lock.
  */
-export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithAndIsServedWhereItsRowsLockHoldsItAsItsAbsenceIs =
+export const aWholeKeyCountInAnEntrysFilterIsReadAsTheVisitsAbsenceIsServedWhereItsRowsLockHoldsItAndJudgedByNoGate =
 	property.exhaust(finite(countedGen), {
 		box: "put-admission's box: Note's pair and Shelf's owner's put from an array, through an entry over their facts where the visit's count at no 0 is at most, exactly or at least 0, 1 or 2, or where the visit is absent",
 		needs: {},
 		situations: [
-			"a count read alone refused by the gate at the pair's writes",
+			"a count held by the visit's rows lock at the pair",
 			"a count held by the visit's rows lock at the owner's put",
 			"the visit's absence held by its rows lock"
 		] satisfies ReadonlyArray<Reached<CountedFeature>>,
@@ -237,57 +232,39 @@ export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithA
 				const { steps, faults, borrows } = compiledOf(c)
 				const admission = Arr.map(steps, (s) => s.kind).indexOf("admit")
 				const at = `${c.form} over ${readsName(c.reads)}, admitted at statement ${admission}`
+				run.note(
+					c.reads === "absent"
+						? "the visit's absence held by its rows lock"
+						: c.form === "displacing"
+							? "a count held by the visit's rows lock at the pair"
+							: "a count held by the visit's rows lock at the owner's put"
+				)
 				assert.ok(admission >= 0, `${at}: the put's admission`)
-				const held = borrows.includes("rows Visit|shared")
-				const lock = `${at}: the put's borrows, ${Arr.join(borrows, ", ")}`
-				if (c.reads === "absent") {
-					run.note("the visit's absence held by its rows lock")
-					assert.deepEqual(faults, [], `${at}: the put's borrow faults, none`)
-					assert.ok(held, `${lock}, the visit's rows lock shared among them`)
-					return
-				}
-				if (c.form === "displacing") {
-					run.note("a count read alone refused by the gate at the pair's writes")
-					assert.deepEqual(
-						faults,
-						[
-							`Note|gate|unjoined@${admission + 1}`,
-							`Note|gate|unowned@${admission + 1}`,
-							`Note|gate|unowned@${admission + 2}`
-						],
-						`${at}: the put's borrow faults, the gate's at the DELETE and the insert after its admission`
-					)
-					assert.ok(!held, `${lock}, the visit's rows lock not among them`)
-					return
-				}
-				run.note("a count held by the visit's rows lock at the owner's put")
 				assert.deepEqual(faults, [], `${at}: the put's borrow faults, none`)
-				assert.ok(held, `${lock}, the visit's rows lock shared among them`)
+				assert.ok(
+					borrows.includes("rows Visit|shared"),
+					`${at}: the put's borrows, ${Arr.join(borrows, ", ")}, the visit's rows lock shared among them`
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a whole-key count of an immutable fact, compared at most, exactly or at least with any k, judged alike: read alone by Note's pair, refused by the gate at its DELETE and insert after its admission, under no lock of the visit; read by Shelf's put, whose insert reads the visit negated, served under the visit's rows lock; the visit's absence served under that lock in both"
+			name: "a whole-key count of the visit, compared at most, exactly or at least with any k, read as its absence is: Note's pair and Shelf's put each admitted once and served under the visit's rows lock, borrowed shared, with no borrow fault, as the visit's absence is in both"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\t? p.mode === "positive" || p.mode === "counted"\n',
-				replacement: '\t\t? p.mode === "positive"\n',
-				why: "A whole-key count is no immutable fact, the gate judging none of it: the visit's rows lock holds it, borrowed shared, as it holds the absence, so Note's pair is served under the lock where the gate refused it."
-			},
-			{
-				file: "packages/engine/src/program/isolation/extract.ts",
-				original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
+				original:
+					'\tp.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")\n',
 				replacement:
-					'\t\t\t\treturn (r?.read.mode === "positive" || r?.read.mode === "counted") && feeds(r.feeds)\n',
-				why: "A counted read joins the write it feeds, as a positive read does: the gate holds Note's pair by the count alone, its DELETE joined and the admission's carrier gated, and the pair is served with no fault and no lock of the visit."
+					'\tp.seal.kind === "point"\n\t\t? p.mode === "positive" || p.mode === "counted"\n\t\t: p.mode === "positive" && p.seal.kind === "counted"\n',
+				why: "A whole-key count read as an immutable fact, as before the counted-drop: the gate judges it, so Note's pair, whose filter reads the visit only counted, joined with no write by it, is refused at its DELETE (`unjoined`, `unowned`) and its insert (`unowned`) after its admission, under no lock of the visit."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original: "\t\tconst owner = family ?? grouped()\n",
 				replacement: "\t\tconst owner = family\n",
-				why: "A read outside every unit that the gate does not judge takes no rows lock: the visit's absence is refused `absence` at the admission, the first statement to read it, and Shelf's insert's negated read likewise, its counts left to the gate alone."
+				why: "A read outside every unit that the gate does not judge takes no rows lock: the visit's count and its absence are refused `absence` at each statement that reads them, the admission first, Shelf's insert's negated read among them."
 			}
 		]
 	})

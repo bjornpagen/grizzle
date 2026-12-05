@@ -25,16 +25,17 @@
  *
  * Features: a unit written under its exclusive borrow and at no key, a held positive and a held absence read, a unit
  * read at no key, a change outside every unit, an insert into a relation a role changes, a read of a relation no role
- * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, an
- * immutable fact, an unborrowed read, each of the gate's three faults, a write after a fact joined with a row of the
- * unit it holds alone, which may have been committed before the call, a law's occurrence held by a whole rule's unit
- * alone, one an open unit's present row shows at its key and one borrowed shared at the written row's key, a crossed
- * foreign key check from a row its write's unit holds at another key, and one at the field of a held row of the write's
- * unit, found under the unit itself. Aims: the gate's case at its two faults, a foreign key check's into a changed L,
- * crossed from a row its write's unit holds too, an update's crossed check at the field of the row it holds, a held row
- * after a fact, an arbitration across units where no write of it stands, an open unit's row a present row shows, a
- * sealed unit's row a write outside it reads, a law's at an insert of L or M beside the other granted every change, and
- * an arbitration's fixed row read again, beside one that fixes nothing.
+ * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, a
+ * whole-key count outside every unit read as an absence, an immutable fact, an unborrowed read, each of the gate's
+ * three faults, a write after a fact joined with a row of the unit it holds alone, which may have been committed before
+ * the call, a law's occurrence held by a whole rule's unit alone, one an open unit's present row shows at its key and
+ * one borrowed shared at the written row's key, a crossed foreign key check from a row its write's unit holds at
+ * another key, and one at the field of a held row of the write's unit, found under the unit itself. Aims: the gate's
+ * case at its two faults, a foreign key check's into a changed L, crossed from a row its write's unit holds too, an
+ * update's crossed check at the field of the row it holds, a held row after a fact, an arbitration across units where
+ * no write of it stands, an open unit's row a present row shows, a sealed unit's row a write outside it reads, a law's
+ * at an insert of L or M beside the other granted every change, and an arbitration's fixed row read again, beside one
+ * that fixes nothing.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -104,7 +105,7 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"an arbitration a unique check decides",
 				"an absence outside every unit",
 				"an immutable fact",
-				"a count of an immutable fact",
+				"a whole-key count outside every unit, read as an absence",
 				"an unborrowed read",
 				"a write not joined with a fact its statement reads",
 				"a write after a fact, joined with no row its call wrote",
@@ -278,9 +279,11 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: '\t\t? p.mode === "positive" || p.mode === "counted"\n',
-					replacement: '\t\t? p.mode === "positive"\n',
-					why: "A count at a whole key of an insert-only relation read as an absence no lock holds, where it tells only the immutable fact's presence: metis admitStudent#0 and #3, `ServiceAccount absence counted`, the put protocol's carrier fill and key restriction over `admitting` (census L10)."
+					original:
+						'\tp.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")\n',
+					replacement:
+						'\tp.seal.kind === "point"\n\t\t? p.mode === "positive" || p.mode === "counted"\n\t\t: p.mode === "positive" && p.seal.kind === "counted"\n',
+					why: "A count at a whole key of an insert-only relation outside every unit read as an immutable fact, the gate's, as before the counted-drop: no absence fault at it, where no group's lock holds it, and a write it alone reads refused by the gate, the count joining no write."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",

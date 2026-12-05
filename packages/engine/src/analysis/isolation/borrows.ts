@@ -43,18 +43,17 @@
  *   holding the unit's key of every row it reads (determinedSite, `learned`). A read of a family's members at its group, binding the
  *   owner's unit key there (ownerPlaces), is held under the owner's unit shared, whatever unit the members sit in:
  *   every write of a member at a group writes its owner there, under the owner's unit borrowed exclusively. A
- *   read of the call's own rows is sealed too (seals.ts ReadSeal). Outside every unit, a whole-key read of an
- *   insert-only relation, positive or counted, and a positive read of a family's counted members are immutable facts,
- *   gated (below), their keys bound to values the call holds once before its first snapshot: parameters, context
- *   fields, constants, or the fields of a learned lookup's row (factSeal). A count at a whole key counts one row at
- *   most, which is there or not and never changes once it is: it tells only the fact's presence. A read of a closed
- *   owner's family members, or of the owner, at the group of each member row its statement appends or owner the call
- *   inserts, reads what the owner's founding call wrote whole, in any mode (foundedGroups). A negated read, a count of
- *   no whole key, or an arbitration of no whole key, of a relation a role inserts reads an absence no lock holds; and
- *   any other read of rows another call can write reads them without a borrow. Where such a read binds a group of its
- *   rows (groupOf), whose lock every served write of them would borrow, but roles write them by direct SQL (WrittenBy
- *   `direct`), which borrows nothing, it is those roles' fault (BorrowFault `direct`): their writes run through a
- *   ChangeSet would hold it.
+ *   read of the call's own rows is sealed too (seals.ts ReadSeal). Outside every unit, a positive whole-key read of an
+ *   insert-only relation and a positive read of a family's counted members are immutable facts, gated (below), their
+ *   keys bound to values the call holds once before its first snapshot: parameters, context fields, constants, or the
+ *   fields of a learned lookup's row (factSeal). A read of a closed owner's family members, or of the owner, at the
+ *   group of each member row its statement appends or owner the call inserts, reads what the owner's founding call
+ *   wrote whole, in any mode (foundedGroups). A negated read, a count, at a whole key too, or an arbitration of no
+ *   whole key, of a relation a role inserts reads an absence no lock holds: a count joins no write, so the gate judges
+ *   none (immutableFact); and any other read of rows another call can write reads them without a borrow. Where such a
+ *   read binds a group of its rows (groupOf), whose lock every served write of them would borrow, but roles write them
+ *   by direct SQL (WrittenBy `direct`), which borrows nothing, it is those roles' fault (BorrowFault `direct`): their
+ *   writes run through a ChangeSet would hold it.
  * - A series. A member that writes a relation a series is declared over borrows the series' one lock exclusively in
  *   flight, at no key, before its first statement (docs/schema.md "Units", its series), and every read it makes of the
  *   relation, positive, negated or counted, at any key or none, is held: no other call writes the relation while it
@@ -586,7 +585,8 @@ export interface MemberBorrows extends Omit<SweepFacts, "written"> {
 	 * Each relation whose immutable facts its reads read outside every unit (immutableFact), each once in code point
 	 * order: where a group's lock holds such a fact the call borrows it there (groupPlaces), and where none does the gate
 	 * judges it (gateFaults), so a regrouping that groups the relation anew may hold it, and the member is compiled again
-	 * over it (program/isolation/borrows.ts regroupedChanges).
+	 * over it (program/isolation/borrows.ts regroupedChanges). A count names none, at a whole key too: its group is
+	 * gathered in `groups`, as a negated read's is.
 	 */
 	readonly facts: ReadonlyArray<string>
 }
@@ -1867,24 +1867,17 @@ const proven = (seal: ReadSeal): boolean =>
 const sealed = (seal: ReadSeal): boolean => seal.kind === "held" || proven(seal)
 
 /**
- * Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, read
- * positively or counted; or a family's counted group, read positively. A count there tells only the group's presence,
- * whatever it is compared with. A fold of no group field is grouped by a constant its every row carries
- * (lower/conservative/group groupingOf), so a group of no row yields no row and no count is 0: a rule states that zero
- * only by negating the relation, a negated read, which the group's lock holds (groupPlaces) or which is refused
- * (`absence`). A whole key holds one row at most, so its count is 1 once the row commits and yields no row before:
- * each comparison of it is decided at that presence and never changes after, as a positive read's row is. A counted
- * read joins no write (program/isolation/extract.ts joinedOf takes positive reads alone), so the gate (gateFaults)
- * passes a count only beside a positive read of its group in its statement, which joins every row the write makes,
- * the count's rows existing only where that row does; a statement that reads the fact only counted is refused,
- * `unjoined` at its writes and `unowned` at a write reading a carrier it filled, a refusal a positive read would spare,
- * never a race; and a count the group's lock holds (ownerHeld) is not the gate's (test/unit/write/put-admission.test.ts
- * aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithAndIsServedWhereItsRowsLockHoldsItAsItsAbsenceIs).
+ * Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, or a
+ * family's counted group, read positively. Its row, once committed, never changes, and every row a write of its
+ * statement makes is joined with it (program/isolation/extract.ts joinedOf), so the gate (gateFaults) judges it. A
+ * count is none, at a whole key too: it joins no write, joinedOf taking positive reads alone, so the gate could pass a
+ * statement that reads it only beside a positive read of its group. It is read as an absence is: held where its
+ * group's lock holds it (groupPlaces), borrowed shared there, which every insert of its rows there borrows
+ * exclusively, and refused `absence` where none does (test/unit/write/put-admission.test.ts
+ * aWholeKeyCountInAnEntrysFilterIsReadAsTheVisitsAbsenceIsServedWhereItsRowsLockHoldsItAndJudgedByNoGate).
  */
 const immutableFact = (p: PlacedRead): boolean =>
-	p.seal.kind === "point"
-		? p.mode === "positive" || p.mode === "counted"
-		: p.mode === "positive" && p.seal.kind === "counted"
+	p.mode === "positive" && (p.seal.kind === "point" || p.seal.kind === "counted")
 
 /**
  * Whether a read outside every unit reads only what a family append's founding fixes: in a statement that inserts a
