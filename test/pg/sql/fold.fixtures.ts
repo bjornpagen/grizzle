@@ -53,8 +53,9 @@ import type { PgConnection } from "#test/support/pg.ts"
  * through (a pass-through projection has no WHERE) and which keeps every row: what the statement meant before the
  * fold, which PostgreSQL computes. The printer pulls the twin up as it pulls the statement up (sql/pull-up.ts,
  * bcb057d552, lane PRINTONCE4): a guarded core's simple sub-query is flattened into it, its WHERE conjoined before the
- * guard, so the twin is the statement pulled up and not folded, and each guard prints as TRUE after a WHERE of its own
- * or after an AND.
+ * guard, so the twin is the statement pulled up and not folded. A level's conjuncts are a set (sql/pull-up.ts asSet),
+ * so the guards of the cores a flatten makes one are one TRUE, and each core of the twin states its guard once, a TRUE
+ * after a WHERE of its own or after an AND.
  */
 export type Term =
 	| Readonly<{ kind: "column"; at: number }>
@@ -442,18 +443,15 @@ const scaffolding: ReadonlySet<string> = new Set([
 
 /**
  * What the folded text breaks of the fold's rules against its twin's: it adds no token beyond its scaffolding and a copy
- * of a name or a number its twin holds (a column or a literal read twice), its twin's guards set apart, one TRUE after a
- * WHERE or an AND for each core over a derived table (`guards`); it calls exactly what its twin calls; and it holds its
- * twin's placeholders in their order.
+ * of a name or a number its twin holds (a column or a literal read twice), its twin's guards set apart, each TRUE the
+ * twin states and the WHERE or AND before it (nothing else a sketch draws prints TRUE: its terms are integers, its
+ * filter a `<>`); it calls exactly what its twin calls; and it holds its twin's placeholders in their order.
  */
-export const tokenViolations = (
-	folded: string,
-	twin: string,
-	guards: number
-): ReadonlyArray<string> => {
+export const tokenViolations = (folded: string, twin: string): ReadonlyArray<string> => {
 	const a = tokensOf(folded)
 	const b = tokensOf(twin)
 	const had = counts(b)
+	const guards = had.get("word TRUE") ?? 0
 	for (const key of ["word WHERE or AND", "word TRUE"]) {
 		had.set(key, (had.get(key) ?? 0) - guards)
 	}
@@ -479,9 +477,6 @@ export const tokenViolations = (
 		...(params === twinParams ? [] : [`placeholders ${params} where its twin's are ${twinParams}`])
 	]
 }
-
-/** The guards a sketch's twin holds: one for each level over another, and one for the reader's core over the top. */
-export const guardsOf = (sketch: FoldSketch): number => sketch.levels.length
 
 /** How many SELECTs a text holds: a fold takes one away. */
 export const selects = (text: string): number =>
