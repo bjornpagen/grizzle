@@ -198,9 +198,10 @@ requests and no git hooks: the gate is a script, and the land queue runs it.
   its own change (`jj abandon`) and starts again from `jj new main@origin`.
 - **The land gate** (`land-gate.sh`), one systemd unit, passes a stack only when every check does: every project's
   typecheck; every test module loaded apart (`toolchain-test load`); the record-shape, old-names and references
-  properties; every package's oxlint and the root's; the workspace gate; `pnpm dedupe --check`; the CLI generator's
+  properties, and the README's (test/types/examples blocks, generates and examples), so the README cannot drift from
+  the code; every package's oxlint and the root's; the workspace gate; `pnpm dedupe --check`; the CLI generator's
   runtime gate and benchmark; oxfmt's check; and fallow's dead-code and architecture. That is all of `pnpm check`,
-  and three properties beside it.
+  and those properties beside it.
 - **The push is fast-forward only** (`land-push.sh`): the gated commit goes to origin's `main`, then the same commit to
   the hub's (`~/.local/var/hub/grizzle.git`), never with `--force`, so the two never hold a commit the other lacks. A
   push `main` has moved past is refused, and the change is fetched, rebased and submitted again.
