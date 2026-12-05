@@ -975,10 +975,39 @@ export const draftRefusal = (refusal: CompileError): Observation =>
 		: { kind: "compile-refused" }
 
 /**
+ * The next version of an installation under `schema`, its values built under that name, drafted over the directory's
+ * snapshot `previous` as `grizzle generate` drafts it (plannedVersion), no rename declared and every drop declared
+ * (dropsOf), at `step`: its plan and the draft as generate wrote it, every loss and placeholder still the reviewer's.
+ */
+export const nextVersion = (
+	declared: AnySchema,
+	logins: ReadonlyArray<AnyLogin>,
+	schema: string,
+	previous: DeploySnapshot,
+	step: number
+): Effect.Effect<
+	{ readonly plan: RealInstallPlan; readonly generated: GenerateResult },
+	RealizeRefused
+> =>
+	Effect.gen(function* () {
+		const owned = yield* Effect.orDie(fromEngine(ownedInput(declared)))
+		const drops = dropsOf(
+			previous,
+			owned,
+			Arr.map(logins, (l) => l.name)
+		)
+		const { plan, generated } = yield* plannedVersion(declared, logins, schema, previous, {
+			step,
+			declarations: drops
+		})
+		return { plan, generated }
+	})
+
+/**
  * The next migration of an installation under `schema`, its values built under that name, drafted from the directory's
- * snapshot as `grizzle generate` drafts it (plannedVersion), no rename declared, every drop declared (dropsOf) and
- * every loss written in, at the step after every folder applied. A version whose plan is refused is refused before
- * anything is drafted. A draft that needs a placeholder value is a defect of the drawn spec.
+ * snapshot as `grizzle generate` drafts it (nextVersion), every loss written in, at the step after every folder
+ * applied. A version whose plan is refused is refused before anything is drafted. A draft that needs a placeholder
+ * value is a defect of the drawn spec.
  */
 export const draftNext = (
 	declared: AnySchema,
@@ -987,21 +1016,12 @@ export const draftNext = (
 	previous: Continued
 ): Effect.Effect<Drafted, RealizeRefused> =>
 	Effect.gen(function* () {
-		const owned = yield* Effect.orDie(fromEngine(ownedInput(declared)))
-		const drops = dropsOf(
-			previous.snapshot,
-			owned,
-			Arr.map(logins, (l) => l.name)
-		)
-		const { plan, generated: g } = yield* plannedVersion(
+		const { plan, generated: g } = yield* nextVersion(
 			declared,
 			logins,
 			schema,
 			previous.snapshot,
-			{
-				step: previous.folders.length,
-				declarations: drops
-			}
+			previous.folders.length
 		)
 		const reviewed = review(g, {
 			losses: "written",

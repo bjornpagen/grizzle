@@ -8,6 +8,7 @@ import {
 	type DepartedFile,
 	departedAt,
 	driftOf,
+	forcedRead,
 	healedBy,
 	revokesAnew,
 	sameNames
@@ -553,18 +554,23 @@ interface Departs {
 
 /**
  * The place among a folder's files, from a state's installation to `to`, of the first that runs a statement over what a
- * perturbation of the state removed or made (catalog.ts departedAt), which stops there and rolls back, with what the
- * departures there report; none where no statement of the folder departs. Structure's precedes every statement over the
- * folder's data, which runs in Validate and in the concurrent indexes after it; Publish's follows them.
+ * perturbation of the state removed or made (catalog.ts departedAt), or that reads a table whose row security was
+ * forced (forcedRead), which stops there and rolls back, with what the departures there report; none where no
+ * statement of the folder departs. Structure's precedes every statement over the folder's data, which runs in Validate
+ * and in the concurrent indexes after it; Publish's follows them.
  */
 const departedOnto = (
 	state: Pick<Unnamed, "install" | "tampered">,
 	to: InstallSpec
 ): Departs | undefined => {
-	const found = Arr.flatMap(state.tampered, (p) => {
-		const departure = departedAt(state.install, to, p)
-		return departure === undefined ? [] : [departure]
-	})
+	const forced = forcedRead(state.install, to, state.tampered)
+	const found = [
+		...Arr.flatMap(state.tampered, (p) => {
+			const departure = departedAt(state.install, to, p)
+			return departure === undefined ? [] : [departure]
+		}),
+		...(forced === undefined ? [] : [forced])
+	]
 	if (!Arr.isReadonlyArrayNonEmpty(found)) {
 		return undefined
 	}
@@ -582,8 +588,16 @@ const departedOnto = (
 }
 
 /** The place of a departed file among a folder's files (folderFiles), which a folder that drops or creates again a world
- * object runs (Structure) or that drops a role (Publish). */
+ * object runs (Structure) or that drops a role (Publish), or the place the departure names. */
 const fileAt = (files: ReadonlyArray<FolderFile>, file: DepartedFile): number => {
+	if (typeof file === "object") {
+		if (file.at >= files.length) {
+			throw new Error(
+				`the worlds model: a folder that departs at its file ${file.at + 1} runs ${files.length} files`
+			)
+		}
+		return file.at
+	}
 	const at = files.indexOf(file)
 	if (at < 0) {
 		throw new Error(`the worlds model: a folder that departs at ${file} runs no ${file} file`)
@@ -667,8 +681,9 @@ const pendingFolders = (state: ModelState): ReadonlyArray<InstallSpec> =>
  *   come first: its file rolled back, the files before it committed, the folder and every later one pending
  *   (departedStanding), and the report says the installation may have drifted, with `grizzle drift` to see what
  *   changed (`migration-drifted`); one that grants, revokes or drops a role given SUPERUSER outside any migration stops
- *   at that statement in Publish, refused 42501, the rest alike; a half-applied run meets either where its session
- *   ends past that file;
+ *   at that statement in Publish, refused 42501, the rest alike; one that reads a table whose row security is on and
+ *   was forced outside any migration stops at that statement, refused 42501 (catalog.ts forcedRead), the rest alike; a
+ *   half-applied run meets either where its session ends past that file;
  * - else the installation becomes the new one (landedOn), and the run ends by refusing drift, so a catalog tampered
  *   with beforehand is migrated and then refused, unless the folder rewrote what was tampered with.
  * A direct writer's open transaction would block the migration, which a serial run never does.

@@ -36,7 +36,7 @@ export const resolveConnection = (
  * The process environment the migration identity's sessions would start in, read where pg reads it, never through the
  * ConfigProvider: refused when it sets a startup variable that reaches an owner's session (connection/environment.ts),
  * PGREPLICATION, which pg would send at the startup of each; PGOPTIONS reaches none, since an owner's session sets its
- * own options, generic plans (physical/ddl/startup.ts ownerStartupOptions).
+ * own options, generic plans among them (physical/ddl/startup.ts ownerStartupOptions).
  */
 export const ownerEnvironment: Effect.Effect<void, CliError> = Effect.flatMap(
 	Effect.sync(() => startupVariableSet()),

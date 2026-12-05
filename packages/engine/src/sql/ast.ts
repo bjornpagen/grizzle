@@ -2200,11 +2200,14 @@ export const liveSecretColumn = "secret"
  * plan_cache_mode, at force_generic_plan, under which a session plans each statement it prepares once, generically, and
  * keeps that plan, where PostgreSQL's auto mode plans its first five calls with their values and may go on doing so for
  * good (physical/ddl/startup.ts genericPlans). An `hnsw.*` name is a placeholder until the vector library is loaded in the
- * session that stores it. Every other setting is the database owner's.
+ * session that stores it. Two more no login stores, which an owner's session alone starts under (physical/ddl/startup.ts
+ * ownerStartupOptions): default_transaction_isolation at READ COMMITTED, and row_security off. Every other setting is
+ * the database owner's.
  */
 const textParameters = [
 	"plan_cache_mode",
 	"default_transaction_isolation",
+	"row_security",
 	"extra_float_digits",
 	"DateStyle",
 	"bytea_output",

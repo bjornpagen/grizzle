@@ -55,9 +55,23 @@ const readCommittedDefault = {
 } as const satisfies RoleSetting
 
 /**
+ * Row security off in an owner's session, as pg_dump runs: a statement a table's policies would narrow fails (42501,
+ * "query would be affected by row-level security policy for table") where it would read or write only the rows they
+ * leave it. No policy applies to a table's owner, and an owner owns every table it touches, but a table changed by hand
+ * to FORCE ROW LEVEL SECURITY applies its policies to its owner too: a migration file's statement over it, a law's
+ * check or a fill among them, would see only the rows they leave the migration identity, so a law could hold over rows
+ * that break it. A superuser or a BYPASSRLS role meets no policy, row security off or on.
+ */
+const rowSecurityOff = { parameter: "row_security", value: "off" } as const satisfies RoleSetting
+
+/**
  * The startup packet's `options` of every owner's session (wire/session.ts): the migration identity's, every command
  * line's, the drift check's, the live leader's and a listener's. An owner stores none of a login's defaults and states
  * none of them; it starts under generic plans (genericPlans), the one setting every session grizzle opens starts under,
- * and READ COMMITTED as its default level (readCommittedDefault).
+ * READ COMMITTED as its default level (readCommittedDefault), and row security off (rowSecurityOff).
  */
-export const ownerStartupOptions: string = printStartupOptions([genericPlans, readCommittedDefault])
+export const ownerStartupOptions: string = printStartupOptions([
+	genericPlans,
+	readCommittedDefault,
+	rowSecurityOff
+])

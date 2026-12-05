@@ -5,15 +5,18 @@
  * what the lowering proves (a DISTINCT dropped where a key makes the rows a set), which the model has no lowering of its
  * own to restate: it reads the statement, and states only which objects there are and what each reads. How many
  * instances of a query entry's view the role's workload reads (viewInstances) is its reads' lowering's as well, so the
- * model reads those off the compile too.
+ * model reads those off the compile too, as it reads which tables a migration's files read off its draft (rowSteps).
  */
 
 import { Array as Arr, Effect, Option, Order } from "effect"
 import { fromEngine } from "#adapter/engine.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { heldOf } from "#compiler/deploy/diff/privileges.ts"
+import type { BoundDraft } from "#compiler/deploy/render/advise.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
 import { recordedObject, sameRecord, samePrinted } from "#compiler/deploy/snapshot/recorded.ts"
+import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import {
 	type NamedRole,
 	namedRole,
@@ -23,13 +26,14 @@ import {
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { ownRole } from "#compiler/schema/own.ts"
 import { roleDescOf } from "#compiler/schema/world.ts"
-import type { ObjectName, SqlStatement } from "#compiler/sql/ast.ts"
+import { nameKey, type ObjectName, type SqlStatement } from "#compiler/sql/ast.ts"
 import { printStatement } from "#compiler/sql/print.ts"
+import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installationNamesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
 import { buildInstall, type Built } from "#test/support/worlds/execute/build.ts"
-import { plannedVersion } from "#test/support/worlds/execute/catalog.ts"
+import { nextVersion, plannedVersion } from "#test/support/worlds/execute/catalog.ts"
 import type { InstallSpec } from "#test/support/worlds/model/types.ts"
 
 /**
@@ -47,10 +51,14 @@ export type WorldLocus =
 /** The schema every installation is compiled under to be read here: one name, so two versions' statements compare. */
 const compiledSchema = "worlds_model"
 
-/** An installation compiled as `grizzle generate` compiles a first version (execute/catalog.ts plannedVersion). */
+/**
+ * An installation compiled as `grizzle generate` compiles a first version (execute/catalog.ts plannedVersion), and the
+ * snapshot its folder leaves, which a folder to another installation is drafted over (rowSteps).
+ */
 interface Compiled {
 	readonly built: Built
 	readonly installation: Installation
+	readonly snapshot: DeploySnapshot
 }
 
 /** Each installation's compile, made once per InstallSpec value, as baseBuild builds it once. */
@@ -65,14 +73,14 @@ const compiledOf = (install: InstallSpec): Compiled => {
 		Effect.orDie(
 			Effect.gen(function* () {
 				const built = yield* buildInstall(install, compiledSchema)
-				const { plan } = yield* plannedVersion(
+				const { plan, generated } = yield* plannedVersion(
 					built.base,
 					built.drafting,
 					compiledSchema,
 					emptySnapshot({ schemaName: compiledSchema, schema: compiledSchema }),
 					{ step: 0, declarations: noDeclarations }
 				)
-				return { built, installation: plan.installation }
+				return { built, installation: plan.installation, snapshot: generated.snapshot }
 			})
 		)
 	)
@@ -328,4 +336,143 @@ export const keepsRecordOnlyChange = (from: InstallSpec, to: InstallSpec): boole
 		const recorded = recordedObject(was.value)
 		return samePrinted(recorded, now) && !sameRecord(recorded, now)
 	})
+}
+
+/**
+ * What a statement of a migration's file does that row security judges, by the relation it does it to: reads its rows
+ * (`reads`), or turns its row security on or off (`row-security`).
+ */
+export type RowStep =
+	| { readonly kind: "reads"; readonly relation: string }
+	| { readonly kind: "row-security"; readonly relation: string; readonly enabled: boolean }
+
+/** The row steps of each folder's files (rowSteps), by the installations it is drafted from and to, drafted once. */
+const rowStepsDrafted = new WeakMap<
+	InstallSpec,
+	WeakMap<InstallSpec, ReadonlyArray<ReadonlyArray<RowStep>>>
+>()
+
+/**
+ * The row steps of each file of the folder `grizzle generate` drafts from one installation to another, in the files'
+ * order, each file's in its own, read off the files as generate writes them (deploy/render/advise.ts AdvisedFile), the
+ * folder drafted over the first installation's snapshot (execute/catalog.ts nextVersion):
+ * - a data step, a query (`step`) or a law's violation check, reads each table it reads FROM, at any depth: PostgreSQL
+ *   applies row security to each table a query reads (rewriteHandler.c fireRIRrules);
+ * - an ALTER TABLE that enables or disables a table's row security turns it on or off.
+ * Every other statement runs no query over a table's rows that row security judges: DDL, a CREATE INDEX's or a
+ * VALIDATE's scan of a table, a foreign key's validation (ri_triggers.c, run as the table's owner under
+ * SECURITY_NOFORCE_RLS), a grant. A data step that writes rows, which would run the table's triggers, or reads a table
+ * no relation of either installation is, a view's among them, is one no world drafts, and a defect of the model here.
+ */
+export const rowSteps = (
+	from: InstallSpec,
+	to: InstallSpec
+): ReadonlyArray<ReadonlyArray<RowStep>> =>
+	rowStepsDrafted
+		.getOrInsertComputed(from, () => new WeakMap())
+		.getOrInsertComputed(to, () => draftedRowSteps(from, to))
+
+/** The row steps of each file of a folder (rowSteps), drafted anew. */
+const draftedRowSteps = (
+	from: InstallSpec,
+	to: InstallSpec
+): ReadonlyArray<ReadonlyArray<RowStep>> => {
+	const before = compiledOf(from)
+	const after = compiledOf(to)
+	const { generated } = Effect.runSync(
+		Effect.orDie(
+			nextVersion(after.built.base, after.built.drafting, compiledSchema, before.snapshot, 1)
+		)
+	)
+	const tables = new Map(
+		Arr.flatMap(
+			[
+				[from, before],
+				[to, after]
+			] as const,
+			([install, compiled]) =>
+				Arr.map(
+					install.base.relations,
+					(r) => [nameKey(compiled.installation.names.relation(r.name)), r.name] as const
+				)
+		)
+	)
+	return Arr.map(generated.files, (advised) => {
+		const relationOf = (table: ObjectName): string => {
+			const relation = tables.get(nameKey(table))
+			if (relation === undefined) {
+				throw new Error(
+					`the worlds model: ${advised.file.name} names ${table.schema}.${table.name}, no relation of either installation`
+				)
+			}
+			return relation
+		}
+		return Arr.flatMap(advised.drafts, (draft) =>
+			draftRowSteps(draft, advised.file.name, relationOf)
+		)
+	})
+}
+
+/** The row steps of a draft as its file `file` writes it (rowSteps), each table named by its relation. */
+const draftRowSteps = (
+	draft: BoundDraft,
+	file: string,
+	relationOf: (table: ObjectName) => string
+): ReadonlyArray<RowStep> => {
+	switch (draft.kind) {
+		case "step":
+			if (draft.statement.kind !== "select") {
+				throw new Error(
+					`the worlds model: ${file} drafts a ${draft.statement.kind}, which writes rows and runs their triggers`
+				)
+			}
+			return readsOf((t) => t.statement(draft.statement), relationOf)
+		case "violation":
+			return readsOf((t) => t.plBlock(draft.block), relationOf)
+		case "fill":
+			throw new Error(
+				`the worlds model: ${file} drafts a fill, which writes rows and runs their triggers`
+			)
+		case "statement":
+		case "alteration":
+		case "loss":
+		case "confirm":
+			return Arr.flatMap(draftedStatements(draft), (s) =>
+				s.kind === "alterTable"
+					? Arr.flatMap(s.actions, (a): ReadonlyArray<RowStep> =>
+							a.kind === "enableRowSecurity" || a.kind === "disableRowSecurity"
+								? [
+										{
+											kind: "row-security",
+											relation: relationOf(s.table),
+											enabled: a.kind === "enableRowSecurity"
+										}
+									]
+								: []
+						)
+					: []
+			)
+		case "zones":
+			return []
+	}
+}
+
+/** Each table a statement reads FROM, at any depth, by its relation, met by a walk of the statement (sql/transform.ts). */
+const readsOf = (
+	walk: (t: Transform) => unknown,
+	relationOf: (table: ObjectName) => string
+): ReadonlyArray<RowStep> => {
+	const read: Array<RowStep> = []
+	walk(
+		new Transform({
+			...identityHooks,
+			fromSource: (source) => {
+				if (source.kind === "table" || source.kind === "read" || source.kind === "probe") {
+					read.push({ kind: "reads", relation: relationOf(source.table) })
+				}
+				return source
+			}
+		})
+	)
+	return read
 }
