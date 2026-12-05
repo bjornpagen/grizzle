@@ -9,7 +9,7 @@
  * left row's keys read about 9,000 (PostgreSQL 19). A right side that holds a set, which a probe would derive again at
  * each left row (an EXISTS whose query holds a WITH is a subplan PostgreSQL rescans per left row, each CTE of it that
  * reads the row derived again at each, src/backend/executor/nodeSubplan.c ExecScanSubPlan; a query it reads twice a
- * probe holds so, a WITH inside the test the plan contract every lowering is checked against refuses,
+ * probe holds so, a WITH inside the test the plan check every lowering is held to refuses,
  * test/support/oracle/verify/sublinks.ts), is held at the left side's keys (exists.ts atLeftKeys), three reads of sets,
  * none correlated with a row: the left side held once, a MATERIALIZED CTE; the right side held once at the DISTINCT
  * values the left side's rows hold of its join columns, taken together (sql/ast.ts Among), `SELECT DISTINCT … FROM <the
@@ -443,14 +443,14 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 					file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 					original: '\treturn { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }\n',
 					replacement: '\treturn { at: "row", pairs: on }\n',
-					why: "A right side that holds a set is probed per left row too: the query read twice is held as a WITH inside the NOT EXISTS at the left row, a test PostgreSQL rescans at each left row deriving it again for each, which the plan contract every lowering is checked against refuses (test/support/oracle/verify/sublinks.ts); the join of two stored relations is probed per left row, and the property fails."
+					why: "A right side that holds a set is probed per left row too: the query read twice is held as a WITH inside the NOT EXISTS at the left row, a test PostgreSQL rescans at each left row deriving it again for each, which the plan check every lowering is held to refuses (test/support/oracle/verify/sublinks.ts); the join of two stored relations is probed per left row, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 					original: '\treturn { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }\n',
 					replacement:
 						'\treturn { at: outerOf(node.right).some((c) => c.node === node.left.id) || !holdsAtRow(node.right) ? "row" : "keys", pairs: on }\n',
-					why: "A right side that reads its left row is probed per left row though it holds a set, as RED-D2 first had it: the query bound at the left row's k2 over B read twice holds its shared read of B as a WITH inside the NOT EXISTS, which PostgreSQL rescans at each left row deriving it again for each (public-programs.test.ts at rotating seed 0x1a38779f, case 211), the plan contract refuses it, and the property fails."
+					why: "A right side that reads its left row is probed per left row though it holds a set, as RED-D2 first had it: the query bound at the left row's k2 over B read twice holds its shared read of B as a WITH inside the NOT EXISTS, which PostgreSQL rescans at each left row deriving it again for each (public-programs.test.ts at rotating seed 0x1a38779f, case 211), the plan check refuses it, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
@@ -499,7 +499,7 @@ export const anExistenceTestProbesARightSideThatHoldsNoSetPerLeftRowAndHoldsOneT
 					file: "packages/engine/src/lower/conservative/dispatch.ts",
 					original: "\t\t\t\t\tframeSharing(outer, c) === undefined\n",
 					replacement: "\t\t\t\t\ttrue\n",
-					why: "A frame holds again a class of copies a frame around it holds: the probe of the union reading B in each arm at the left row's k1 holds B's one CTE as a WITH inside the NOT EXISTS, which PostgreSQL rescans at each left row (public-programs.test.ts at rotating seed 0x6580172d, case 65; public.test.ts at floor seed 0x39a851bd, case 30), the plan contract refuses it, and the property fails."
+					why: "A frame holds again a class of copies a frame around it holds: the probe of the union reading B in each arm at the left row's k1 holds B's one CTE as a WITH inside the NOT EXISTS, which PostgreSQL rescans at each left row (public-programs.test.ts at rotating seed 0x6580172d, case 65; public.test.ts at floor seed 0x39a851bd, case 30), the plan check refuses it, and the property fails."
 				}
 			]
 		}

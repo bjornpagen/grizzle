@@ -1,5 +1,5 @@
 /**
- * What the properties of spanning-share-keys.test.ts read: their schema, their boxes, a case's ChangeSet, its faults
+ * What the properties of sequential-share-keys.test.ts read: their schema, their boxes, a case's ChangeSet, its faults
  * and its reads of Win.
  */
 
@@ -117,7 +117,7 @@ const lapHeading = { child: int8, stage: natural, part: natural, banked: natural
 const Bank = relation("Bank", lapHeading, ["child", "stage", "part"])
 const Lap = relation("Lap", lapHeading, ["child", "stage", "part"])
 const Base = schema(
-	"spanning_share_keys",
+	"sequential_share_keys",
 	[Account, Clock, Budget, Win, Stretch, Bank, Lap],
 	[
 		unit("Learner", { child: int8 }),
@@ -157,7 +157,7 @@ const Late = derived(
 			.find({ child, stage, part, n })
 	})
 )
-const School = schema.extend([Base], "spanning_share_keys_school", [RunOut, Late], [])
+const School = schema.extend([Base], "sequential_share_keys_school", [RunOut, Late], [])
 const sittingHeading = { child: int8, stage: natural } as const
 
 /**

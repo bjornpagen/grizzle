@@ -158,7 +158,7 @@ export const perEvaluation = differentialProperty(
 				original:
 					'\t(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||\n\trightAtLeft(node) !== undefined ||\n\t!holdsAtRow(node.right)',
 				replacement: "\tnode.kind === node.kind",
-				why: "A row's values reach every existence test's right side: the tenth kept case's step reads its base's right side, a region holding two CTEs, at the working table's row inside the EXISTS, and the plan contract refuses the correlated sub-link that holds them."
+				why: "A row's values reach every existence test's right side: the tenth kept case's step reads its base's right side, a region holding two CTEs, at the working table's row inside the EXISTS, and the plan check refuses the correlated sub-link that holds them."
 			}
 		]
 	}

@@ -92,7 +92,7 @@ import type { CarrierName } from "#compiler/sql/naming.ts"
  * What a shared node holds: its rows at the keys every read of it reads it at, where every read restricts it (keys.ts,
  * magic sets), a key set a MATERIALIZED DISTINCT CTE of the statement that reads what the statement fixes; a carrier
  * the first statement of a stratum fills holds them only where no later statement reading it reads a relation its key
- * set reads after a write of the stratum changed it (spannedShares); and a union
+ * set reads after a write of the stratum changed it (sequentialShares); and a union
  * or a fold a statement lowers in place is read at its keys too, every arm at them or the keys below its aggregate. The rows a carrier
  * or a CTE holds are exactly the rows the copy's lowering delivers, repeats included where the placement realized it
  * plain, so every reader sees what its inline copy would deliver.
@@ -290,16 +290,16 @@ export interface CarriedShare {
 /**
  * How a planning carries its shares at their keys (keyedShares), each column's fixings read from `fixed`: a single
  * statement's, whose parts every later part reads in its one snapshot, each share at its keys and each join two reads
- * read carried at its keys too (`byKeys`); or the statements of a stratum realized one after another (`spanning`),
+ * read carried at its keys too (`byKeys`); or the statements of a stratum realized one after another (`sequential`),
  * whose first statement computes every share's key set and fills its carrier, a later one reading the carrier after
  * the stratum's writes before it, each share at its keys only where no statement between the two changes a relation
- * its key set reads (`changed`, spannedShares), and no share carried that a statement outside the stratum reaches
+ * its key set reads (`changed`, sequentialShares), and no share carried that a statement outside the stratum reaches
  * (`outside`).
  */
 export type Restricting =
 	| { readonly kind: "byKeys"; readonly fixed: FixedOf }
 	| {
-			readonly kind: "spanning"
+			readonly kind: "sequential"
 			readonly fixed: FixedOf
 			readonly changed: ChangedBefore
 			readonly outside: (node: RelNode) => boolean
@@ -362,7 +362,7 @@ export const noneHeld: HeldEvaluation = () => undefined
  * every read of it reads it at where `restricting` carries it so, in fill order, past every carried sub-query its fill
  * reads: in a single statement every share its reads key, and each join no value of the statement restricts that two
  * reads or more read (keyedShares); across statements each share no statement reads after a change to what its key set
- * reads (spannedShares).
+ * reads (sequentialShares).
  */
 export const planStatementShares = (
 	index: ShareIndex,
@@ -382,9 +382,9 @@ export const planStatementShares = (
 					[]
 				)
 			}
-			case "spanning": {
+			case "sequential": {
 				const choice = unwrap(chooseShares(index, roots, held, (node) => index.key(node)))
-				return spannedShares(
+				return sequentialShares(
 					index,
 					roots,
 					choice.shares.filter((share) => !share.copies.some(restricting.outside)),
@@ -638,7 +638,7 @@ const keyedShares = (
 }
 
 /**
- * The carried sub-queries `whole` of a stratum realized one after another (Restricting `spanning`), each held at its
+ * The carried sub-queries `whole` of a stratum realized one after another (Restricting `sequential`), each held at its
  * keys (keyedShares) where every statement that reads a copy of it reads the relations its key set reads as the
  * stratum's first statement does, which computes the key set and fills the carrier: a member's statement reads the
  * carrier at the keys its own reads bind there, which the key set holds only where no statement between the two
@@ -648,7 +648,7 @@ const keyedShares = (
  * whole, until none is; each member's root read whole by its statement. In fill order: past every carried sub-query its
  * fill reads, its key set's among them.
  */
-const spannedShares = (
+const sequentialShares = (
 	index: ShareIndex,
 	roots: ReadonlyArray<RelNode>,
 	whole: ReadonlyArray<CarriedShare>,

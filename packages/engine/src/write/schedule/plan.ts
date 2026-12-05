@@ -593,7 +593,7 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
  * before the statement reading a member where `changed` says so (`sequentialChanges`), and no share carried that a
  * statement outside the stratum reaches (`outside`): a carrier holds its stratum's starting state.
  */
-type ShareSpan =
+type ShareRealization =
 	| { readonly kind: "single" }
 	| {
 			readonly kind: "sequential"
@@ -606,10 +606,13 @@ type ShareSpan =
 interface PlanEvidence {
 	readonly distinct: (node: RelNode, relation: RelationInfo) => boolean
 	/** The sub-queries several of a stratum's member statements read, each statement rooted at one member's node, to be
-	 * carried across them (`planStatementShares`) as the stratum's statements realize it (`span`); where one statement
+	 * carried across them (`planStatementShares`) as the stratum's statements realize it (`realizing`); where one statement
 	 * does, each evaluation it holds as a part of its own is a statement of the planning, the only one that reads its
 	 * call's arguments. */
-	readonly shares: (members: ReadonlyArray<RelNode>, span: ShareSpan) => ReadonlyArray<CarriedShare>
+	readonly shares: (
+		members: ReadonlyArray<RelNode>,
+		realizing: ShareRealization
+	) => ReadonlyArray<CarriedShare>
 	/** How its carriers are declared, each column's type (write/carriers CarrierDeclaring). */
 	readonly carriers: CarrierDeclaring
 }
@@ -1621,7 +1624,7 @@ export const planWrite = (
 		const members = drafted.flatMap(({ action }) =>
 			action.info.reads.kind === "described" ? [action.info.reads.node] : []
 		)
-		const span: ShareSpan =
+		const realizing: ShareRealization =
 			realization.kind === "single"
 				? { kind: "single" }
 				: {
@@ -1629,7 +1632,7 @@ export const planWrite = (
 						changed: sequentialChanges(frontend, drafted, family),
 						outside: (copy) => reached.some((nodes, t) => t !== s && nodes.has(copy))
 					}
-		const shares = members.length < 2 ? [] : evidence.shares(members, span)
+		const shares = members.length < 2 ? [] : evidence.shares(members, realizing)
 		const familyStep = familyStepsOf(s, checks, supply, sources)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(

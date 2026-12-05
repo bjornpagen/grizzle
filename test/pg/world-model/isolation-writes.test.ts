@@ -55,7 +55,7 @@ export const isolationWrites = programProperty({
 				"test/pg/world-model/isolation-writes.test.ts#isolationWrites:-:1.0.g.0.1.1.0.0.0.0.1.1.1.0.1.1.0.0.0.0.0.1.1.0.0.1.0.0.0.0.0.7.1.2.0.0.0.0.1.1.0.0.1.4.0.heg.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"alpha's View0 key probe (physical/ddl/roles.ts writePlan), an EXISTS over Share at the probed doc and user whose NOT EXISTS reads the membership of View0's filter at that Share row: the membership held the Session claims, which it reads twice, in its match and under its negation, as a MATERIALIZED CTE inside that sub-link, which PostgreSQL runs again for every Share row it is read at, so the plan contract refused the installation (main's red at 6a84bf56, from RED-D2's sub-link contract 47eea4ef)",
+				"alpha's View0 key probe (physical/ddl/roles.ts writePlan), an EXISTS over Share at the probed doc and user whose NOT EXISTS reads the membership of View0's filter at that Share row: the membership held the Session claims, which it reads twice, in its match and under its negation, as a MATERIALIZED CTE inside that sub-link, which PostgreSQL runs again for every Share row it is read at, so the plan check refused the installation (main's red at 6a84bf56, from RED-D2's sub-link check 47eea4ef)",
 			since: "2026-12-05"
 		}
 	],
@@ -77,7 +77,7 @@ export const isolationWrites = programProperty({
 			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 			original: '\t\t} else if (reads === "atRow") {\n',
 			replacement: "\t\t} else if (reads !== reads) {\n",
-			why: "A membership holds a part it reads twice as a CTE: the fourth kept case's View0 key probe holds the Session claims as a MATERIALIZED CTE inside the NOT EXISTS correlated with the probed Share row, and the plan contract refuses the installation."
+			why: "A membership holds a part it reads twice as a CTE: the fourth kept case's View0 key probe holds the Session claims as a MATERIALIZED CTE inside the NOT EXISTS correlated with the probed Share row, and the plan check refuses the installation."
 		}
 	]
 })

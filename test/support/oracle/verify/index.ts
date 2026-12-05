@@ -88,7 +88,7 @@ export const loweringViolations = (lowering: LoweringUnderCheck): ReadonlyArray<
  * - the plan's obligations, recomputed from the DAG under the execution context and the catalog the template is
  *   compiled for, every certificate rebuilt and compared whole (multiplicity.ts);
  * - the sent statement's channels and structural audit, in the optimized artifact and in the conservative artifact as
- *   one statement of parts (channels.ts, sql.ts), its sub-links' plan contract among them, no correlated one holding a
+ *   one statement of parts (channels.ts, sql.ts), its sub-links' plan check among them, no correlated one holding a
  *   WITH in a query that reads the row it is correlated with (sublinks.ts);
  * - the two artifacts decode to the same public result (channels.ts artifactProblems), unless the optimized one is a
  *   read-back, whose conservative artifact is realized with its write and compared by the write oracle.
@@ -128,7 +128,7 @@ const auditedText = (s: SqlStatement): string =>
 
 /**
  * Asserts every statement passes the structural audit, the statement audit on its AST and the text audit on its
- * printed text (sql.ts), and keeps its sub-links' plan contract (sublinks.ts). `label` names the statements in a
+ * printed text (sql.ts), and passes its sub-links' plan check (sublinks.ts). `label` names the statements in a
  * failure.
  */
 export const checkedStatements = (statements: ReadonlyArray<SqlStatement>, label: string): void => {

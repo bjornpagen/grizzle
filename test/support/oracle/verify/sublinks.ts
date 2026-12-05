@@ -93,7 +93,7 @@ const readsAround = (q: OperandSelect, outer: ReadonlySet<string>): boolean => {
 }
 
 /**
- * The plan contract of a sent statement's sub-links: no correlated sub-link, one reading a column of a query around it,
+ * The plan check of a sent statement's sub-links: no correlated sub-link, one reading a column of a query around it,
  * holds a WITH in a query that reads it, its own query or any query inside it reading a column of a query around the
  * sub-link. Each one that does is a line.
  *

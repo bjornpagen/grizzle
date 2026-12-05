@@ -357,7 +357,7 @@ const storedInt = (value: number): SpelledValue =>
  * restricted within by p (cte-policy rightAtLeft none). The closure's step reads its base at the working table's row,
  * and the restriction walk carried the row's value through the test's pair into its right side, so the step's EXISTS
  * held both CTEs at the row's value, a subplan PostgreSQL runs again for each row of the working table, which the plan
- * contract refuses (verify/sublinks.ts; the per-evaluation population's rotating stream at seed 0x61837f8b, case 457,
+ * check refuses (verify/sublinks.ts; the per-evaluation population's rotating stream at seed 0x61837f8b, case 457,
  * R0 empty there). A right side that holds a set is reached by no row's values (cte-policy rightAtRow). R0 holds (1, 2),
  * (2, 2), (2, 5) and (3, 3) at p = 1: the region reads R0's (1, 2), whose first take at a = 2 is (2, 2), so the test
  * keeps (2, 2) of the rows whose a is their b and excludes (3, 3), and the closure is (2, 2).

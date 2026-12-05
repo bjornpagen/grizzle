@@ -127,7 +127,7 @@ export const aUnitLocalRuleIsJudgedWholeOverTheUnitsATransactionWroteAsItsWholeC
 				original:
 					"\treturn outside.size > 0 && !outside.has(node.left.id) && holdsAtRow(node.right)\n",
 				replacement: "\treturn false\n",
-				why: "An existence test whose right side holds a set at the row and reads a row of a query around it, none of its left side's, is read as a set where it stands: the judge of Reached holds the walk in a WITH inside the NOT EXISTS of each expression, correlated with the unit's row, which the plan contract every lowering is checked against refuses (a correlated EXISTS holding a CTE, run again for every row it is read at; test/support/oracle/verify/sublinks.ts), and the judge's install fails."
+				why: "An existence test whose right side holds a set at the row and reads a row of a query around it, none of its left side's, is read as a set where it stands: the judge of Reached holds the walk in a WITH inside the NOT EXISTS of each expression, correlated with the unit's row, which the plan check every lowering is held to refuses (a correlated EXISTS holding a CTE, run again for every row it is read at; test/support/oracle/verify/sublinks.ts), and the judge's install fails."
 			}
 		]
 	})

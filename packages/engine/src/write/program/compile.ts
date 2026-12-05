@@ -2293,10 +2293,10 @@ const compileAt = (
 	}
 	const plan = planWrite(restated, chosenIn(chosen, frontend.restate), {
 		distinct: (node, relation) => distinctByEvidence(placed.facts, node, relation),
-		shares: (members, span) => {
+		shares: (members, realizing) => {
 			const fixed = placed.facts.fixed
 			const shares = unwrap(
-				span.kind === "single"
+				realizing.kind === "single"
 					? planStatementShares(
 							sharing.index,
 							members,
@@ -2304,10 +2304,10 @@ const compileAt = (
 							{ kind: "byKeys", fixed }
 						)
 					: planStatementShares(sharing.index, members, noneHeld, {
-							kind: "spanning",
+							kind: "sequential",
 							fixed,
-							changed: span.changed,
-							outside: span.outside
+							changed: realizing.changed,
+							outside: realizing.outside
 						})
 			)
 			for (const planned of shares) {

@@ -1,7 +1,7 @@
 /**
  * A share of a stratum its statements realize one after another is held at its keys where the stored relations its key
  * set reads are unchanged between the stratum's first statement, which computes the key set and fills the carrier, and
- * every statement that reads it (lower/shapes/share/statements.ts spannedShares, write/schedule/plan.ts
+ * every statement that reads it (lower/shapes/share/statements.ts sequentialShares, write/schedule/plan.ts
  * sequentialChanges): a member's statement reads the carrier at the keys its own reads bind at its turn, which the key
  * set holds only so. A share some statement reads past a change to them is computed whole. Before, every share of such
  * a stratum was computed whole (Restricting `never`, which its note gave no reason for), its stored reads restricted by
@@ -55,7 +55,7 @@ import {
 	lateGen,
 	lateWinReadsOf,
 	type Sittings
-} from "#test/unit/write/spanning-share-keys.fixtures.ts"
+} from "#test/unit/write/sequential-share-keys.fixtures.ts"
 
 /** A share statements realized one after another read, at the call's sittings, binds the child, however bound. */
 export const aShareOfStatementsRealizedOneAfterAnotherIsHeldAtItsKeysWhereNoStatementChangesWhatItsKeySetReads =
