@@ -663,8 +663,8 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				},
 				{
 					file: "packages/engine/src/lower/conservative/semi-join/exists.ts",
-					original: "\t\t\trestriction.filter((e) => !placed.held.includes(e))\n",
-					replacement: "\t\t\trestriction\n",
+					original: "\t\trows.map,\n\t\trestriction.filter((e) => !placed.held.includes(e))\n",
+					replacement: "\t\trows.map,\n\t\trestriction\n",
 					why: "The right side held at the left side's keys restates their membership over a node that holds it: its CTE states the membership again over the union, the query read twice or the fold, each of which holds it inside, and the property fails."
 				},
 				{

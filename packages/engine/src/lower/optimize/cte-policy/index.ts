@@ -1706,6 +1706,18 @@ export interface RightAtLeft {
 }
 
 /**
+ * Whether an existence test is read at its left side's keys (`rightAtLeft` keys) wherever it is lowered as a test: an
+ * anti-join, or a semi-join its right side does not drive (`semiJoinDriven`, which reads its left side per right-side
+ * key instead). Its left side is held once, a MATERIALIZED CTE of the test's own (semi-join/exists.ts atLeftKeys), a
+ * fence no condition over the test's rows crosses, so the test holds a restriction of its rows inside that CTE
+ * (context.ts restrictsInside), its left side's rows those the restriction keeps before the right side is read at
+ * their keys.
+ */
+export const heldAtLeftKeys = (node: RelNode): node is NodeOf<"SemiJoin"> | NodeOf<"AntiJoin"> =>
+	(node.kind === "AntiJoin" || (node.kind === "SemiJoin" && semiJoinDriven(node) === undefined)) &&
+	rightAtLeft(node)?.at === "keys"
+
+/**
  * Whether a right side holds a set where it is read at its left row, a WITH at some depth of the query that reads it
  * there: where it reads a node more than once, held once for its reads (share/keyed.ts pushedInto, lower/conservative
  * dispatch.ts sharedOf); holds a recursion, a WITH of its own; or chains an occurrence with another in a region, a

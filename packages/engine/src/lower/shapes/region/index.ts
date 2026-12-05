@@ -41,8 +41,10 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import {
+	chainReads,
 	noRowSites,
 	type PlacedOccurrence,
+	placementReads,
 	regionParts,
 	type RowSite,
 	type RowSites
@@ -504,11 +506,13 @@ const regionSelect = (
 		cx,
 		atSites(cx, env, sites, holding),
 		plan === undefined
-			? noRowSites
-			: new Map([
-					...siteReads(cx, plan, rowSites, restriction),
-					...[...keySets].map(([o, k]) => [o, k.site] as const)
-				])
+			? placementReads
+			: chainReads(
+					new Map([
+						...siteReads(cx, plan, rowSites, restriction),
+						...[...keySets].map(([o, k]) => [o, k.site] as const)
+					])
+				)
 	)
 	/**
 	 * The region at the restriction it holds and the bounds its reader implies (`restrictedParts`); the chain reads its
@@ -1470,7 +1474,12 @@ export const chainSelect = (
 	steps: NonEmptyReadonlyArray<ChainStep>,
 	targets: NonEmptyReadonlyArray<{ readonly name: string; readonly var: VarDecl }>
 ): Select | undefined => {
-	const parts = restrictedParts(cx, region, env, regionParts(region, cx, env, noRowSites))
+	const parts = restrictedParts(
+		cx,
+		region,
+		env,
+		regionParts(region, cx, env, chainReads(noRowSites))
+	)
 	const chain = steps.map((s) => s.occurrence)
 	const placed = parts.occurrences.filter((p) => chain.includes(p.occurrence))
 	const classOf = regionVarClasses(region)

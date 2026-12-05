@@ -12,7 +12,7 @@ import type { Needs } from "#compiler/ir/needs.ts"
 import { needsOf } from "#compiler/logical/needs.ts"
 import { emptyEnv, extendEnv } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
-import { noRowSites, regionParts } from "#compiler/lower/conservative/match-region/index.ts"
+import { placementReads, regionParts } from "#compiler/lower/conservative/match-region/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type {
 	Cte,
@@ -452,7 +452,7 @@ export const buildAnchoredDelete = <T extends StatementText>(
 			occurrences: others,
 			heading: region.heading.filter((c) => !alone.has(c.name))
 		}
-		const parts = regionParts(rest, w.cx, emptyEnv, noRowSites)
+		const parts = regionParts(rest, w.cx, emptyEnv, placementReads)
 		/** The region's columns as the Filters and the constants read them: the rest's from its parts, and each variable
 		 * the occurrence alone binds from the stored column its first binding names. */
 		const columns = new Map<string, Expr>(parts.columns.map((c) => [c.column.name, c.value]))

@@ -14,6 +14,7 @@ import {
 	type NodeOf,
 	type Occurrence,
 	regionLocals,
+	regionVarClasses,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { sameScalarType } from "#compiler/ir/scalar.ts"
@@ -26,15 +27,20 @@ import {
 import {
 	columnIn,
 	type ColumnMap,
+	type ColumnValue,
 	type Env,
 	type EvaluationLookup,
+	equalTo,
 	extendEnv,
+	heldInside,
 	type InputSource,
 	type LowerContext,
 	type Lowerers,
 	nodeLabel,
 	type NodeLowerer,
+	noRestriction,
 	refuseStep,
+	restrictedEnv,
 	wholeSelect
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -262,6 +268,113 @@ export type RowSites = ReadonlyMap<Occurrence, RowSite>
 export const noRowSites: RowSites = new Map()
 
 /**
+ * How a region reads its occurrences at the values other occurrences' rows bind (regionParts): as its placement reads
+ * them (`placement`), each source holding a fence read at the rows of the occurrences placed before it (`atFixedValues`)
+ * and placed after an occurrence its fence waits for (`fenceWaits`), its FROM list in placement order; or as a chain
+ * reads them (`chain`, lower/shapes/region heldChain, chainSelect), at its row sites alone (`sites`), since the chain
+ * orders its steps itself and a read at a row placement put before it would order them again: a fenced test read
+ * LATERAL to a later step's row made that step the chain's first, read whole.
+ */
+export type RowReads =
+	| { readonly kind: "placement" }
+	| { readonly kind: "chain"; readonly sites: RowSites }
+
+export const placementReads: RowReads = { kind: "placement" }
+
+export const chainReads = (sites: RowSites): RowReads => ({ kind: "chain", sites })
+
+/**
+ * The value a region fixes a constant's expression at where it is evaluated, none of one that reads anything local to
+ * the region (`free`), lowered once, in the region's scope `env`, where a test holds it alone (`atFixedValues`). A value
+ * the region's reader restricts it at reaches no further: the walk that restricts the region carries it on into its
+ * sources itself (share/keys.ts restrictionWalk).
+ */
+type FixedValue = (x: ScalarExpr) => (() => ColumnValue) | undefined
+
+const fixedValues = (cx: LowerContext, env: Env, free: (e: ScalarExpr) => boolean): FixedValue => {
+	const lowered = new Map<ScalarExpr, ColumnValue>()
+	return (x) =>
+		free(x) ? () => lowered.getOrInsertComputed(x, () => equalTo(lowerExpr(cx, x, env))) : undefined
+}
+
+/**
+ * `scope` with each existence test held at its left side's keys (cte-policy heldAtLeftKeys) that occurrence `o`'s
+ * source is or reads where a restriction of its rows holds (context.ts heldInside: a projection's or a filter's input, a
+ * region's sources, a union's arms, a fold's input at its keys) restricted at the values the region fixes the source's
+ * columns at: each constant of the occurrence's, at its value where the region is evaluated (`fixed`, FixedValue), and
+ * each column it binds to a variable of a class an occurrence placed before it binds, at the placed row's column
+ * (`placed`), the source then read LATERAL to that row (`correlated`), as regionParts reads every source that reads a
+ * variable of the region. The test holds them inside its left side's CTE (context.ts restrictsInside,
+ * semi-join/exists.ts atLeftKeys), a fence the region's conditions, which state them as well, stop at: read whole
+ * there, the left side read every unit's rows where the region reads one unit's, its key bound by no condition inside
+ * the fence (metis's networks in force of the organization a constant or the row of an organization the learner holds
+ * a role in fixes, BorrowRefused on the organization's unit). A column `scope` restricts a node at already stays at
+ * that value; every other source is read as it stands.
+ */
+const atFixedValues = (
+	o: Occurrence,
+	scope: Env,
+	fixed: FixedValue,
+	placed: (v: VarDecl) => Expr | undefined
+): { readonly env: Env; readonly correlated: boolean } => {
+	const entries = [
+		...o.constants.flatMap((k) => {
+			const at = fixed(k.expr)
+			return at === undefined ? [] : [{ column: k.column, value: { at, row: false } }]
+		}),
+		...o.bindings.flatMap((b) => {
+			const row = placed(b.var)
+			return row === undefined
+				? []
+				: [{ column: b.column, value: { at: () => equalTo(row), row: true } }]
+		})
+	]
+	const added = [...heldInside(o.source, entries)].map(([at, held]) => {
+		const before = scope.restricted.get(at) ?? noRestriction
+		return {
+			at,
+			before,
+			held: held.filter((e) => !before.some((h) => h.column === e.column))
+		}
+	})
+	return {
+		env: restrictedEnv(
+			scope,
+			new Map(
+				added.map(
+					(a) =>
+						[
+							a.at,
+							[...a.before, ...a.held.map((e) => ({ column: e.column, value: e.value.at() }))]
+						] as const
+				)
+			)
+		),
+		correlated: added.some((a) => a.held.some((e) => e.value.row))
+	}
+}
+
+/**
+ * Whether occurrence `o`'s source holds a fence a restriction at a column it binds reaches (`atFixedValues`, context.ts
+ * heldInside) that waits for another occurrence: a column of a class no occurrence placed yet binds (`placed`), which
+ * an occurrence still `pending` binds, so placed after it the fence reads the class at its row's column.
+ */
+const fenceWaits = (
+	node: Region,
+	o: Occurrence,
+	pending: ReadonlyArray<Occurrence>,
+	placed: (v: VarDecl) => Expr | undefined
+): boolean => {
+	const classOf = regionVarClasses(node)
+	return o.bindings.some(
+		(b) =>
+			placed(b.var) === undefined &&
+			pending.some((q) => q !== o && q.bindings.some((c) => classOf(c.var) === classOf(b.var))) &&
+			heldInside(o.source, [{ column: b.column, value: b }]).size > 0
+	)
+}
+
+/**
  * A region lowered to its parts: the targets over its variables, its occurrences' derived tables in placement order
  * (each correlated one after what it reads), its FROM list, those tables in that order and before the first of the
  * occurrences that read one the evaluation of a call it hosts (regionEvaluations), and the conditions over them. The
@@ -355,7 +468,7 @@ const regionEvaluations = (
  * does not say which of them it reads, and is refused as MalformedDescription.
  */
 const lowerMatchRegion: NodeLowerer<"MatchRegion"> = (node, cx, env) => {
-	const parts = regionParts(node, cx, env, noRowSites)
+	const parts = regionParts(node, cx, env, placementReads)
 	return bindsEveryColumn(cx, node)
 		? wholeSelect(cx, node, parts.from, parts.targets, parts.conditions)
 		: select(cx.setOf(node, parts.targets, parts.from, conjunction(parts.conditions)))
@@ -383,15 +496,16 @@ const bindsEveryColumn = (cx: LowerContext, node: Region): boolean => {
 /**
  * Constants fix source columns; they are evaluated with the whole region in scope. Every variable a binding, an
  * equality or a correlation names is one the region declares, and every column a binding or a constant names is one of
- * its source's heading (valid DAG). A row site (`sites`) is placed once every occurrence it reads values from is, and
- * read as its site reads it, LATERAL.
+ * its source's heading (valid DAG). Its occurrences are read at other occurrences' rows as `rows` reads them: a chain's
+ * row site is placed once every occurrence it reads values from is, and read as its site reads it, LATERAL.
  */
 export const regionParts = (
 	node: Region,
 	cx: LowerContext,
 	env: Env,
-	sites: RowSites
+	rows: RowReads
 ): RegionParts => {
+	const sites = rows.kind === "chain" ? rows.sites : noRowSites
 	const at = nodeLabel(node)
 	const local = regionLocals(node)
 	const varOf = new Map(node.vars.map((v) => [v.name, v]))
@@ -468,10 +582,38 @@ export const regionParts = (
 		}
 	}
 
-	/** Place occurrences in declared order, each once everything it reads is in scope. */
+	const classOf = regionVarClasses(node)
+	const regionValues = fixedValues(cx, env, (e) => !readsLocal(node, e, local, shared))
+	/**
+	 * The value of a variable's class an occurrence placed so far binds, none before one does, and none where a chain
+	 * reads the region's rows (RowReads).
+	 */
+	const placedValue = (v: VarDecl): Expr | undefined =>
+		rows.kind === "chain"
+			? undefined
+			: node.vars.flatMap((w) => {
+					const e = classOf(w) === classOf(v) ? value.get(w) : undefined
+					return e === undefined ? [] : [e]
+				})[0]
+	/** Whether an occurrence is read at the values the region fixes (`atFixedValues`): no row site, no hosted call. */
+	const atValues = (o: Occurrence): boolean =>
+		sites.get(o) === undefined && (evaluating.get(o) === undefined || o.source.kind !== "Call")
+	/** Whether placement puts an occurrence after one its fence waits for (`fenceWaits`, RowReads `placement`). */
+	const waits = (o: Occurrence, unplaced: ReadonlyArray<Occurrence>): boolean =>
+		rows.kind === "placement" && atValues(o) && fenceWaits(node, o, unplaced, placedValue)
+	/** An occurrence's source read at the values the region fixes (`atFixedValues`), LATERAL where they read a row. */
+	const readAtValues = (o: Occurrence, correlated: boolean): InputSource => {
+		const held = atFixedValues(o, scope(), regionValues, placedValue)
+		return cx.sourceAs(o.source, held.env, correlated || held.correlated)
+	}
+
+	/**
+	 * Place occurrences in declared order, each once everything it reads is in scope, and, where some occurrence can be,
+	 * each whose fence waits for an occurrence still pending after it (`waits`).
+	 */
 	const pending = [...node.occurrences]
 	while (pending.length > 0) {
-		const ready = firstReady(pending, (o) => {
+		const readable = (o: Occurrence): boolean => {
 			const needs = occurrenceNeeds(cx, node, o, shared)
 			const varsReady = [...needs.vars].every((name) => {
 				const v = varOf.get(name)
@@ -480,7 +622,9 @@ export const regionParts = (
 			const sourcesReady = [...needs.sources].every((s) => placedSources.has(s))
 			const siteReady = (sites.get(o)?.after ?? []).every((a) => placedOf.has(a))
 			return varsReady && sourcesReady && siteReady
-		})
+		}
+		const ready =
+			firstReady(pending, (o) => readable(o) && !waits(o, pending)) ?? firstReady(pending, readable)
 		if (ready === undefined) {
 			return refuseStep(
 				"UnsupportedOperation",
@@ -498,7 +642,7 @@ export const regionParts = (
 			site !== undefined
 				? site.read((a) => defined(placedOf.get(a), "a row site's value read after it"), scope())
 				: key === undefined || o.source.kind !== "Call"
-					? cx.sourceAs(o.source, scope(), correlated)
+					? readAtValues(o, correlated)
 					: cx
 							.withEvaluations(placedEvaluation(cx, o.source, key, scope(), evaluated, items))
 							.sourceAs(o.source, scope(), correlated)

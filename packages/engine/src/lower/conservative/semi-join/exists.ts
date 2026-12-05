@@ -22,13 +22,13 @@ import {
 	extendEnv,
 	freshCtes,
 	headingTargets,
-	type InputSource,
 	type LowerContext,
 	namedMap,
 	nodeLabel,
 	outputNames,
 	noRestriction,
 	refuseStep,
+	restrictsInside,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
@@ -111,25 +111,41 @@ export const existenceTest = (
 			"positive linear feedback: an anti-join whose negated side reads the feedback"
 		)
 	}
+	const at = feedback || readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
+	if (at?.at === "keys") {
+		return atLeftKeys(cx, env, node, at.pairs, place)
+	}
 	const left = cx.source(node.left, env)
 	/** The right side sees the left's columns too: it may be correlated with them through outer references. */
 	const rightEnv = extendEnv(env, [[node.left.id, left.map]])
 	const targets = headingTargets(node.heading, left.map)
+	/**
+	 * The restriction a reader placed on a test its lowering holds at its left side's keys elsewhere (context.ts
+	 * restrictsInside), kept here over the left side's rows, which this lowering reads whole or joins to the feedback.
+	 */
+	const kept = equalitiesOver(
+		cx,
+		cx.narrowing.heading(node.left),
+		left.map,
+		restrictsInside(node) ? (env.restricted.get(node) ?? noRestriction) : noRestriction
+	)
 	if (feedback) {
 		/** Over the feedback the right side is joined. */
 		const right = cx.sourceAs(node.right, rightEnv, cx.freeRefs(node.right).has(node.left.id))
 		return select(
-			cx.setOf(
-				node,
-				targets,
-				[left.item, right.item],
-				conjunction(conditionAt(cx, env, node, left.map, right.map, node.on, noPair))
+			withAmong(
+				cx.setOf(
+					node,
+					targets,
+					[left.item, right.item],
+					conjunction([
+						...conditionAt(cx, env, node, left.map, right.map, node.on, noPair),
+						...kept.conditions
+					])
+				),
+				kept.among
 			)
 		)
-	}
-	const at = readsWhole(cx.options.subject) ? undefined : rightAtLeft(node)
-	if (at?.at === "keys") {
-		return atLeftKeys(cx, env, node, at.pairs, left, place)
 	}
 	const witness: Witness = (condition) => {
 		if (at === undefined) {
@@ -176,7 +192,17 @@ export const existenceTest = (
 			placed.ctes
 		)
 	}
-	return select(cx.setOf(node, targets, [left.item], existenceOf(cx, env, node, left.map, witness)))
+	return select(
+		withAmong(
+			cx.setOf(
+				node,
+				targets,
+				[left.item],
+				conjunction([existenceOf(cx, env, node, left.map, witness), ...kept.conditions])
+			),
+			kept.among
+		)
+	)
 }
 
 /**
@@ -187,7 +213,9 @@ export const existenceTest = (
  *     r AS MATERIALIZED (SELECT … FROM <right> WHERE r.k = ANY (ARRAY(SELECT DISTINCT k FROM l)) …)
  *   SELECT DISTINCT l.* FROM l WHERE [NOT] EXISTS (SELECT 1 FROM r WHERE r.k = l.k AND <the rest of the condition>)
  *
- * the left side `left`, its rows read in `env`, held once (L); the right side at the DISTINCT key tuples L holds of its
+ * the left side, its rows read in `env` at the restriction a reader placed on the test (context.ts restrictsInside, the
+ * values the level that reads it fixes its columns at), held once (L, `heldAt`); the right side at the DISTINCT key
+ * tuples L holds of its
  * join columns, each right column among L's values of the left column it is paired with, the pairs of one left row
  * together (context.ts ColumnValue `among`, the restriction's one AmongRows), lowered where `place` places it at them
  * (R'), each node under it the restriction reaches read there at them alone (the optimized lowering's restriction walk,
@@ -221,18 +249,21 @@ const atLeftKeys = (
 	env: Env,
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">,
 	pairs: NonEmptyReadonlyArray<ColumnPair>,
-	left: InputSource,
 	place: AtLeft
 ): Select => {
-	const table = freshCtes<"left" | "right">()
 	const leftHeading = cx.narrowing.heading(node.left)
+	const placed = env.restricted.get(node) ?? noRestriction
+	const leftRows = isNonEmpty(placed)
+		? heldAt(cx, env, node.left, placed, place)
+		: wholeRead(cx, env, node.left)
+	const table = freshCtes<"left" | "right">()
 	const leftCte = definedAtFirstUse(
 		cx,
 		node.left,
 		table,
 		"left",
 		"MATERIALIZED",
-		() => operandSelect(keyedRead(headingTargets(leftHeading, left.map), [left.item], undefined)),
+		() => leftRows,
 		[]
 	)
 	const keyColumn = (column: string): string =>
@@ -241,9 +272,9 @@ const atLeftKeys = (
 			"a column of the left side's CTE for each of its join columns"
 		)
 	const rows: AmongRows = { cte: leftCte.name }
-	const restriction: ColumnEqualities = pairs.map((p) => ({
+	const restriction = mapNonEmpty(pairs, (p) => ({
 		column: p.right,
-		value: { kind: "among", rows, key: keyColumn(p.left) }
+		value: { kind: "among", rows, key: keyColumn(p.left) } as const
 	}))
 	const rightHeading = cx.narrowing.heading(node.right)
 	const read = [...(cx.freeRefs(node.right).get(node.left.id) ?? [])]
@@ -260,32 +291,10 @@ const atLeftKeys = (
 		table,
 		"right",
 		"MATERIALIZED",
-		() => {
-			if (isNonEmpty(read)) {
-				return perKey(cx, env, node, pairs, place, { cte: leftCte.name, keyed, key: keyColumn })
-			}
-			const placed = place(node.right, env, restriction)
-			const right = cx.source(node.right, placed.env)
-			const kept = equalitiesOver(
-				cx,
-				rightHeading,
-				right.map,
-				restriction.filter((e) => !placed.held.includes(e))
-			)
-			return withLeading(
-				operandSelect(
-					withAmong(
-						keyedRead(
-							headingTargets(rightHeading, right.map),
-							[right.item],
-							conjunction(kept.conditions)
-						),
-						kept.among
-					)
-				),
-				placed.ctes
-			)
-		},
+		() =>
+			isNonEmpty(read)
+				? perKey(cx, env, node, pairs, place, { cte: leftCte.name, keyed, key: keyColumn })
+				: heldAt(cx, env, node.right, restriction, place),
 		carried
 	)
 	const l = heldRead(cx, node.left, leftCte)
@@ -320,6 +329,51 @@ const atLeftKeys = (
 			)
 		),
 		table.ctes
+	)
+}
+
+/**
+ * A side of an existence test held at its left side's keys (atLeftKeys) read at `restriction`: L at the restriction a
+ * reader placed on the test, the values the level that reads it fixes its columns at (context.ts restrictsInside), and
+ * R' at L's DISTINCT key tuples, each right column among L's values of its left column, so R' holds the level's values
+ * too, through L's. Lowered where `place` places the restriction, each node under it the restriction reaches read there
+ * at it (the optimized lowering's restriction walk, lower/shapes/semi-join atRowWalk; the conservative lowering's, where
+ * it stands), and kept at the entries no node under it holds (AtLeft `held`), inside the side's CTE: a fence no
+ * condition over the test's rows crosses, where L read whole read every unit's rows, its key bound by none (metis's
+ * networks in force of an organization, the organization a correlation of the region that read them, BorrowRefused).
+ */
+const heldAt = (
+	cx: LowerContext,
+	env: Env,
+	node: RelNode,
+	restriction: NonEmptyReadonlyArray<ColumnEqualities[number]>,
+	place: AtLeft
+): OperandSelect => {
+	const placed = place(node, env, restriction)
+	const rows = cx.source(node, placed.env)
+	const heading = cx.narrowing.heading(node)
+	const kept = equalitiesOver(
+		cx,
+		heading,
+		rows.map,
+		restriction.filter((e) => !placed.held.includes(e))
+	)
+	return withLeading(
+		operandSelect(
+			withAmong(
+				keyedRead(headingTargets(heading, rows.map), [rows.item], conjunction(kept.conditions)),
+				kept.among
+			)
+		),
+		placed.ctes
+	)
+}
+
+/** An existence test's left side held at its keys (atLeftKeys) where no reader restricts the test: its rows in `env`. */
+const wholeRead = (cx: LowerContext, env: Env, node: RelNode): OperandSelect => {
+	const rows = cx.source(node, env)
+	return operandSelect(
+		keyedRead(headingTargets(cx.narrowing.heading(node), rows.map), [rows.item], undefined)
 	)
 }
 

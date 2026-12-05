@@ -29,6 +29,7 @@ import {
 } from "#compiler/ir/physical.ts"
 import { type FilledRows, filledRowsKey, type ScalarParamDecl } from "#compiler/ir/products.ts"
 import {
+	edgesOf,
 	exprsOf,
 	type Heading,
 	type HeadingColumn,
@@ -36,6 +37,7 @@ import {
 	type NodeOf,
 	type RelKind,
 	type RelNode,
+	regionVarClasses,
 	type TakeBound,
 	unionArms,
 	type ValidDag
@@ -60,7 +62,7 @@ import type {
 	RelationParamSlot,
 	ScalarParamSlot
 } from "#compiler/lower/conservative/types.ts"
-import { semiJoinDriven } from "#compiler/lower/optimize/cte-policy/index.ts"
+import { heldAtLeftKeys, semiJoinDriven } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 import { columnType, namedColumn } from "#compiler/runtime/lower/columns.ts"
 import { namesOrUnit } from "#compiler/runtime/lower/tree.ts"
@@ -176,11 +178,17 @@ export const emptyEnv: Env = { columns: new Map(), restricted: new Map(), held: 
 /**
  * Whether a node restricted in a scope (`restrictedEnv`) restricts its own rows inside: a union, each arm at the values
  * (lower/shapes/union keyedUnion), a fold, its keys below its aggregate (lower/shapes/aggregate keyedGroup), where a
- * restriction over either reaches no arm and no group, and a region, at the occurrence its chain leads with
- * (lower/shapes/region keyedChain), whose order a restriction over it would leave to PostgreSQL's estimates.
+ * restriction over either reaches no arm and no group, a region, at the occurrence its chain leads with
+ * (lower/shapes/region keyedChain), whose order a restriction over it would leave to PostgreSQL's estimates, and an
+ * existence test held at its left side's keys (cte-policy heldAtLeftKeys), its left side at the values inside the CTE
+ * that holds it (semi-join/exists.ts atLeftKeys), a fence a restriction over the test would stop at, its left side read
+ * whole and its right side at every key of it.
  */
 export const restrictsInside = (node: RelNode): boolean =>
-	node.kind === "Union" || node.kind === "Group" || node.kind === "MatchRegion"
+	node.kind === "Union" ||
+	node.kind === "Group" ||
+	node.kind === "MatchRegion" ||
+	heldAtLeftKeys(node)
 
 /**
  * Whether a root holds a restriction of its rows at `equalities` itself (`restrictsInside`): a union and a region at
@@ -255,6 +263,88 @@ const heldThrough = (
 			: []
 	}
 	return []
+}
+
+/**
+ * The inputs of `node` a restriction of its rows at `column` holds in, each with the column it has there, as a
+ * restriction is carried into a fenced read (`heldInside`): those whose rows hold `node`'s own (`heldThrough`); a
+ * region's sources but a base relation's, each at every column an occurrence binds to a variable of the class of the
+ * variable `column` names, the region's every row at the value only where each of those columns is; a union's arms
+ * that carry the column; and a fold's input at a column of its keys, each group's rows at its key's value.
+ */
+const carriedThrough = (
+	node: RelNode,
+	column: string
+): ReadonlyArray<{ readonly input: RelNode; readonly column: string }> => {
+	if (node.kind === "MatchRegion") {
+		const classOf = regionVarClasses(node)
+		const v = node.vars.find((x) => x.name === column)
+		return v === undefined
+			? []
+			: node.occurrences.flatMap((o) =>
+					o.source.kind === "Base"
+						? []
+						: o.bindings.flatMap((b) =>
+								classOf(b.var) === classOf(v) ? [{ input: o.source, column: b.column }] : []
+							)
+				)
+	}
+	if (node.kind === "Union") {
+		return unionArms(node.groups).flatMap((arm) =>
+			arm.heading.some((c) => c.name === column) ? [{ input: arm, column }] : []
+		)
+	}
+	if (node.kind === "Group") {
+		return node.keys.includes(column) ? [{ input: node.input, column }] : []
+	}
+	return heldThrough(node, column)
+}
+
+/**
+ * `restriction`, of `node`'s rows, where it stands inside the scope `node` is read in: on each existence test held at
+ * its left side's keys (cte-policy heldAtLeftKeys) that `node` is or that the inputs a restriction of its rows holds in
+ * carry a column of it to (`carriedThrough`), the first on each path, each entry at the column it has there, and on each
+ * node on the way at none, read where it is read (`restrictedEnv`) and passing the values on. The test's left side, a
+ * MATERIALIZED CTE of its own (semi-join/exists.ts atLeftKeys), is a fence no condition over its rows crosses, so the
+ * values hold inside it (`restrictsInside`), carried on to what it reads, its right side at its keys among them; a
+ * condition the reader states over the rows reaches the test's own rows alone, its left side read whole: metis's
+ * networks in force of an organization, a test inside a region over a region over a test that a region at a constant
+ * organization reads, the organization's restriction in force (RestrictedOrg), read whole held every organization's.
+ * A node is entered only where `node`'s subtree reads it once, the read on the path the one the scope restricts: two
+ * reads of one node read one lowering of it, which a value one read fixes would hold for the other too, a fold at a
+ * constant over a region that reads a test twice its second read's column forced to the constant.
+ */
+export const heldInside = <V>(
+	node: RelNode,
+	restriction: ReadonlyArray<{ readonly column: string; readonly value: V }>
+): ReadonlyMap<RelNode, ReadonlyArray<{ readonly column: string; readonly value: V }>> => {
+	const reads = new Map<RelNode, number>()
+	for (const at of postorder([node], inputsOf)) {
+		for (const input of edgesOf(at)) {
+			reads.set(input, (reads.get(input) ?? 0) + 1)
+		}
+	}
+	const placed = new Map<RelNode, ReadonlyArray<{ readonly column: string; readonly value: V }>>()
+	const carry = (at: RelNode, entry: { readonly column: string; readonly value: V }): boolean => {
+		if (at !== node && reads.get(at) !== 1) {
+			return false
+		}
+		if (heldAtLeftKeys(at)) {
+			placed.set(at, [...(placed.get(at) ?? []), entry])
+			return true
+		}
+		const reached = carriedThrough(at, entry.column)
+			.map((i) => carry(i.input, { column: i.column, value: entry.value }))
+			.includes(true)
+		if (reached) {
+			placed.set(at, placed.get(at) ?? [])
+		}
+		return reached
+	}
+	for (const entry of restriction) {
+		carry(node, entry)
+	}
+	return placed
 }
 
 /** A scope of `entries` alone, no node restricted in it. */
