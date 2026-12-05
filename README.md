@@ -16,28 +16,40 @@ hold for every writer, because PostgreSQL enforces them.
 
 ## Requirements
 
-- PostgreSQL 19, with `pg_plan_advice` loaded in every session: a superuser runs
+- **PostgreSQL 19, with `pg_plan_advice` loaded in every session.** A superuser runs
   `ALTER DATABASE <database> SET session_preload_libraries = 'pg_plan_advice'` once, or sets
-  `shared_preload_libraries = 'pg_plan_advice'` on the server. grizzle carries each statement's plan to PostgreSQL, and
-  `grizzle migrate` refuses a database that does not load it.
-- A server built with PostgreSQL's default page size, `block_size` 8192, from which grizzle derives the bound of every
-  key and row it admits; `grizzle migrate` refuses any other.
-- A migration role that owns the database and may create roles: the first migration creates one PostgreSQL role per
-  login and per role.
-- TLS to the server, verified against your CA and the server's name: the only way grizzle connects over the network.
-  A program on the server's own machine may connect over its Unix socket instead, with no TLS and no password; a
-  runtime that opens no socket of its own (a Cloudflare Worker) over a `wss:` WebSocket whose far end admits it and
-  splices it to the server's socket, with no password either.
-- Node 26 or later, `effect` 4.1, and `pg` (node-postgres) 8.
+  `shared_preload_libraries = 'pg_plan_advice'` on the server. grizzle carries each statement's plan to PostgreSQL as
+  plan advice, and `grizzle migrate` refuses a session that has not loaded it.
+- **Server settings `grizzle migrate` checks before it runs anything.** `block_size` 8192, PostgreSQL's default,
+  fixed when the server is built, from which grizzle derives the bound of every key and row it admits;
+  `max_stack_depth` at least 2MB, its default; `wal_level` `replica`, its default, or `logical`, never `minimal`, where
+  an installation has a live source; and a lock table, sized by `max_locks_per_transaction`, that holds what a
+  migration's one transaction locks.
+- **A UTF8 database with the builtin `C.UTF-8` locale**, on a host that has the `C.UTF-8` operating-system locale.
+  `btree_gist` must be available; pgvector 0.8.7 is needed only for vector fields.
+- **A migration role** that owns the database, has `CREATEROLE` and holds `pg_signal_backend`; it needs no superuser.
+  The first migration creates one PostgreSQL role per login and per role.
+- **A direct connection over TLS**, verified against your CA and the server's name: the only way grizzle connects over
+  the network. PgBouncer is not supported. A program on the server's own machine may connect over its Unix socket
+  instead, with no TLS and no password; a runtime that opens no socket of its own (a Cloudflare Worker) over a `wss:`
+  WebSocket whose far end admits it and splices it to the server's socket, with no password either.
+- **Node 26 or later**, with `effect` 4.1.2 or a later 4.x and `pg` (node-postgres) 8.23.1 or a later 8.x, one copy
+  of each beside grizzle.
+
+[docs/operations.md "Requirements in full"](docs/operations.md#requirements-in-full) has the detail of each.
 
 ## Install
 
-grizzle is taken as a git submodule, pinned by commit, and added to your pnpm workspace. Node runs its TypeScript
-source directly, so there is no build step.
+grizzle is taken as a git submodule, pinned by commit, and four of its packages join your pnpm workspace. Node runs
+their TypeScript source directly, by type stripping, so there is no build step: Node strips types only outside
+`node_modules`, and a workspace package's real path is in `vendor/grizzle`.
 
 ```sh
 git submodule add -b main https://github.com/bjornpagen/grizzle.git vendor/grizzle
 ```
+
+Your `pnpm-workspace.yaml` lists the four packages, and a `catalog` of the dependencies they take by `catalog:`, at
+the versions `vendor/grizzle/pnpm-workspace.yaml` pins:
 
 ```yaml
 # pnpm-workspace.yaml
@@ -46,14 +58,60 @@ packages:
   - vendor/grizzle/packages/grizzle
   - vendor/grizzle/packages/openapi
   - vendor/grizzle/packages/text
+catalog:
+  "@effect/platform-node": 4.1.4
+  "@types/pg": 8.23.1
+  arkregex: 0.0.15
+  effect: 4.1.4
+  pg: 8.23.1
 ```
 
-Then depend on `"@bjornpagen/grizzle": "workspace:*"`, beside `effect` and `pg`. Schemas and the config import
-`@bjornpagen/grizzle`; a running app imports `@bjornpagen/grizzle/runtime`, which loads no compiler.
+Your `package.json` depends on grizzle beside `effect` and `pg`, and `pnpm install` links the `grizzle` command:
+
+```json
+{
+  "type": "module",
+  "dependencies": {
+    "@bjornpagen/grizzle": "workspace:*",
+    "effect": "catalog:",
+    "pg": "catalog:"
+  },
+  "devDependencies": {
+    "@types/pg": "catalog:"
+  }
+}
+```
+
+Your tsconfig typechecks grizzle's source as part of your program, so it needs `allowImportingTsExtensions`, since
+grizzle's modules import each other by their `.ts` paths, and `moduleResolution` `nodenext` or `bundler`, which read
+the packages' `exports` and `imports`. Node runs the source, so TypeScript emits nothing:
+
+```json
+{
+  "compilerOptions": {
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  }
+}
+```
+
+### Entry points
 
 Each entry is imported whole, under one name: `import * as g from "@bjornpagen/grizzle"`, and each subpath as `g` and
-its name, `gRuntime` for `/runtime`, `gCompile` for `/compile` and so on. So every grizzle name in your code reads off
-its entry: `g.relation`, `gRuntime.Db`.
+its name. So every grizzle name in your code reads off its entry: `g.relation`, `gRuntime.Db`.
+
+| Import | As | What it holds |
+| --- | --- | --- |
+| `@bjornpagen/grizzle` | `g` | Everything a schema, its logins and its workloads are written with, `defineConfig` and `CredentialError`. It loads no compiler. |
+| `@bjornpagen/grizzle/runtime` | `gRuntime` | What a running app loads: `DbLayer`, `Db`, `LiveSource`, `roleNameOf`, every runtime error, and `servedLogin`, which a served module calls. It loads no compiler and no schema. |
+| `@bjornpagen/grizzle/domain` | `gDomain` | `schemaOf`, the Effect Schema that decodes a field's values from outside, and `digestOf`, a variant's digest computed on the host. |
+| `@bjornpagen/grizzle/client` | `gClient` | A login's programs over HTTP, for a browser or any runtime with `fetch`: `clientOf`, `handlerClient`. |
+| `@bjornpagen/grizzle/http` | `gHttp` | A login's programs served over HTTP: `httpHandler`, `nodeListener`, `httpRoutes`. |
+| `@bjornpagen/grizzle/compile` | `gCompile` | Compiles for your tests, on the host, with no SQL sent: `insertPreview`, `rowEvaluator`, `lawsOf`, `compileServed`, `indexesOf` and their kin. |
+| `@bjornpagen/grizzle/dynamic` | `gDynamic` | Relations and rosters whose names are known only at run time. |
+| `@bjornpagen/grizzle/locks` | `gLocks` | `migrationLocks`: the locks a migration holds, to size a test cluster's `max_locks_per_transaction`. |
 
 ## Quick start
 
@@ -86,8 +144,9 @@ export const Post = g.relation(
 export const Blog = g.schema("Blog", [Status, Post], [])
 ```
 
-`str.regex` types a text by a pattern, which PostgreSQL checks on every write. `closed.ordered` declares a fixed list
-of values. `Post` is keyed by `["org", "slug"]`: a post is identified by what it is, so there is no `id` column.
+`g.str.regex` types a text by a pattern, which PostgreSQL checks on every write. `g.closed.ordered` declares a fixed,
+ordered list of values. `Post` is keyed by `["org", "slug"]`: a post is identified by what it is, so there is no `id`
+column.
 
 ### 2. Who can do what
 
@@ -123,9 +182,10 @@ export const Member = g.role(
 )
 ```
 
-A role sees the schema through the entries you give it. `Member` reads `Post` as its organization's posts, and writes
-through `MyPost`, whose `org` and `author` come from the caller's token, so a member can't write a post into another
-organization or under another user's name.
+`g.context` declares what a caller's verified token says: `Session` its `sub`, and `Org` the `id` in its nested object
+`o`. A role sees the schema through the entries you give it. `Member` reads `Post` as its organization's posts, and
+writes through `MyPost`, whose `org` and `author` come from the caller's token, so a member can't write a post into
+another organization or under another user's name.
 
 ### 3. The programs your app runs
 
@@ -149,8 +209,9 @@ export const Web = g.login(Blog, "web", [Member], {
 ```
 
 `feed`'s rows are `{ slug, author, title }`, each a `string`, and `status` is `"draft" | "published"` everywhere it is
-read or written. `answered` marks a read your app calls once per request; a read without it can also be watched live, which needs
-the installation's live source. Writing through `Post`, which `Member` only reads, doesn't compile:
+read or written. `g.answered` marks a read answered once per call and never watched, so a login whose reads are all
+answered needs no live source; a read without it can also be watched live, which needs the installation's live source.
+Writing through `Post`, which `Member` only reads, doesn't compile:
 
 ```ts
 // @ts-expect-error -- refusal: a ChangeSet writes only the ordinary relations of its schema and the world relations its role writes
@@ -207,14 +268,14 @@ export const logins = [Web] as const
 committed migrations directory, so they load no schema. Keep the config file free of static imports of your schemas:
 `./certs.ts` exports your database's CA bundle as a string, and imports nothing of the schemas. Only `grizzle migrate`,
 `grizzle drift`, `grizzle roles` and `grizzle uninstall` run `connection`, an Effect run under the command line's
-`FileSystem` and `Path`, so `generate` and `check` run in CI with
-no database in reach.
+`FileSystem` and `Path`, so `generate` and `check` run in CI with no database in reach. Every setting is required, and
+there are no others ([Configuration](#configuration)).
 
 The migrations directory holds a directory for exactly the configured installations. To remove an installation, run
 `grizzle uninstall` where it is installed and delete its directory; editing the config alone leaves the directory,
-which `grizzle check` refuses. A schema renamed in code is a new installation: run `grizzle generate`, decide the old
-one's data loss in its folder, delete the old directory, then `grizzle check` and `grizzle migrate`, which refuses a
-directory another installation's chain records as abandoned.
+which `grizzle check` refuses. A schema given a new name in code is a new installation: run `grizzle generate`, decide
+the old one's data loss in its folder, delete the old directory, then `grizzle check` and `grizzle migrate`, which
+refuses a directory another installation's chain records as abandoned.
 
 ### 5. Generate, review, migrate
 
@@ -224,9 +285,10 @@ pnpm exec grizzle check grizzle.config.ts
 pnpm exec grizzle migrate grizzle.config.ts
 ```
 
-`generate` writes `migrations/blog/19700101000000_init/`, a few numbered SQL files and their `meta.json`, beside
-`snapshot.json`, `manifest.json`, `served/web.json`, the web login's compiled programs, `served/web.ts`, the
-module the app imports them by, and `openapi/web.json`, the login's OpenAPI document. Read the SQL, edit it if you need to, and commit it all. Here is the start of `02-structure.sql`:
+`generate` writes `migrations/blog/19700101000000_init/`, its numbered SQL files and their `meta.json`, beside
+`snapshot.json` and `manifest.json`, the committed snapshot; `served/web.json`, the web login's compiled programs;
+`served/web.ts`, the module the app imports them by; and `openapi/web.json`, the login's OpenAPI document. Read the
+SQL, edit it if you need to, and commit it all. Here is the start of `02-structure.sql`:
 
 ```sql
 CREATE TABLE "blog"."post" (
@@ -240,12 +302,14 @@ CREATE TABLE "blog"."post" (
 );
 ```
 
-Each pattern is a domain, so the database refuses a bad slug however it is written. `check` fails in CI when someone
-changes the schema and forgets to generate; `migrate` applies what is pending, then compares the database with
-`snapshot.json`.
+Each pattern is a domain, so the database refuses a bad slug however it is written. The hashed names are grizzle's;
+`grizzle names grizzle.config.ts` says what each one is. `check` fails in CI when someone changes the schema and
+forgets to generate; `migrate` applies what is pending, then compares the database with `snapshot.json`.
 
-The first migration creates the web login's PostgreSQL role without a password. Set one as the owner, or grant it
-`rds_iam` ([Logins](#logins-connecting-and-rds-iam)).
+The first migration creates the web login's PostgreSQL role, `blog__web`, without a password, and the member role it
+serves, `blog__member`, which no one logs in as; `grizzle roles grizzle.config.ts` lists them, and
+`gRuntime.roleNameOf` computes each in code. Set a password on `blog__web` as the owner, or grant it `rds_iam`
+([Logins](#logins-connecting-and-rds-iam)).
 
 ### 6. A route handler
 
@@ -310,12 +374,95 @@ export const GET = (request: Request) =>
 	)
 ```
 
-The app imports the web login's served module, which `grizzle generate` writes beside its served file: it serves the
-file as the configuration's login of its name, the configuration imported as a type alone, so no schema code runs in
-production. The module is TypeScript, which Node runs as it is, and it states its own type; it imports the served file
-by a specifier its login's name computes, which TypeScript resolves no module for, so no program that holds it parses
-the served file's JSON. `Db.open`
-verifies the token and opens a handle for one role; `db.workload` holds the programs the login serves that role.
+The app imports the web login's served module, `served/web.ts`, which `grizzle generate` writes beside its served
+file. It types the file as the configuration's login of its name, importing the configuration as a type alone, so no
+schema code runs in production; Node runs it as it is. It imports the served file by a specifier its login's name
+computes, which TypeScript resolves no module for, so no program that holds it parses the file's JSON.
+`gRuntime.Db.open` verifies the token and opens a handle for one role; `db.workload` holds the programs the login
+serves that role.
+
+## The command line
+
+```text
+grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
+                 [--writes <Relation>(<field>, ...)]... [--phases]
+grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
+grizzle draft-key <config> [generate's options]
+grizzle check <config> [--phases]
+grizzle migrate <config>
+grizzle drift <config>
+grizzle names <config>
+grizzle roles <config>
+grizzle uninstall <config>
+```
+
+| Command | What it does |
+| --- | --- |
+| `generate` | Drafts the next migration from the schemas' changes against the committed snapshot, never the live database; `--custom` makes an empty folder for data steps. |
+| `draft-key` | Prints the key of the draft `generate` makes with the same options: the SHA-256 of every input it reads. |
+| `check` | Offline: is everything generated, every marker resolved, and nothing edited that may not be? |
+| `migrate` | Applies the pending migrations, then checks the database against the snapshot as `drift` does. |
+| `drift` | Does the database match the snapshot? It applies nothing. |
+| `names` | Each hashed object's PostgreSQL name and what it is. |
+| `roles` | The installation's PostgreSQL roles in the cluster. |
+| `uninstall` | Drops the installation's schemas, with every row they hold, and its roles. |
+
+`<config>` is absolute or relative to the directory grizzle runs in. Only `migrate`, `drift`, `roles` and
+`uninstall` connect, with the config's `connection`. Options are `--flag value` or `--flag=value`, anywhere after the
+command, and only `generate` and `draft-key` take any but `--phases`, which reports each phase's time and memory on
+stderr. `--name` is lowercase words joined by `_` or `-`; without it a drafted folder is named after its change.
+`--schema` picks one configured schema, accepted only when the config lists several and required there with
+`--custom`, `--rename`, `--drop` or `--writes`. `--rename` and `--drop` declare the draft's renames and drops, since
+`generate` guesses none, and `--writes` the fields of a relation the draft's data steps rewrite in place. `--help`,
+`-h` or no argument prints the usage. Exit codes: 0 ok, 1 refused, 2 usage error, 130 interrupted. The loop, every
+option and every marker are [docs/operations.md "Migrations"](docs/operations.md#migrations).
+
+## Configuration
+
+`g.defineConfig` takes exactly four settings, each required:
+
+- **`installations`**: a function that imports the module exporting `schemas`, at least one, and `logins`. Only
+  `generate`, `check` and `draft-key` call it.
+- **`migrations`**: the migrations directory, absolute or relative to the config file's directory.
+- **`rolePrefixBytes`**: the bytes of the longest role prefix any installation of the config runs under, `0` where
+  roles take no prefix, as a production database's alone on its cluster. Every command refuses a login or role whose
+  PostgreSQL role would pass PostgreSQL's 63 bytes under a prefix that long.
+- **`connection`**: an Effect yielding where `migrate`, `drift`, `roles` and `uninstall` connect, and as which `role`,
+  the one that owns the schemas.
+
+A connection, the config's and each `gRuntime.DbLayer.make`'s alike, names a `driver`, the `pg` you import, a
+`database`, a `transport` and its credential:
+
+| `transport.kind` | Takes | Credential |
+| --- | --- | --- |
+| `directTls` | `host`, `port`, `open` (a new socket), `ca`, `servername` | `password`, a function of the role signed in as returning an Effect of a `Redacted`, or `bearer`, a function of the role returning a token for the server's `oauth` method |
+| `unixSocket` | `directory`, `port`: the server's own machine | none: `pg_hba.conf` authenticates the operating-system account, `peer` |
+| `webSocket` | `url` (`wss:`), `open`: a runtime that opens no socket | none: the far end admits the caller |
+
+`gRuntime.DbLayer.make` takes the login's served module as `login`, a `pool` (`{ max }`, or `{ max, attach }` on a
+platform that freezes idle functions), and `verify`, which turns a session token into its claims, required where one
+of the login's roles reads the token. Both take an optional `rolePrefix`, for two installations on one cluster. See
+[Logins, connecting and RDS IAM](#logins-connecting-and-rds-iam).
+
+## Core concepts
+
+- **Fields** are sets of values: `g.int8`, `g.natural`, `g.str.regex(...)`, `g.closedId(...)`, `g.range(...)`,
+  `g.domain(...)`, `g.variant(...)` and the rest, named as PostgreSQL's types are. PostgreSQL holds every row to them.
+  ([docs/schema.md](docs/schema.md#tables-and-types))
+- **Relations** are tables keyed by what identifies a row; grizzle never mints an id. A relation is closed, its rows
+  only inserted, unless `g.mutable` opens it inside a `g.unit`. ([Identity](docs/schema.md#identity-natural-keys))
+- **Rules** are laws every writer meets: `g.key`, `g.contained` (a reference), `g.check`, and `g.counted` and
+  `g.fold`, the counts and totals grizzle keeps. Each becomes a constraint or a kept column. ([Rules](docs/schema.md#rules))
+- **Schemas** gather relations and rules. `g.schema.extend` builds a level over other schemas; each level installs in
+  its own PostgreSQL schema, and each configured schema is an installation. ([Levels](docs/schema.md#levels))
+- **Queries** are rules over relations, `g.query(schema).rule((r) => r.match(...).where(...).find(...))`, with
+  aggregates, `.attach`, `.recursive`, `.orderBy` and `.take`. **ChangeSets** are writes, `g.ChangeSet.empty(schema)`
+  and its `insert`, `put` and `delete`, each call one transaction judged whole. ([docs/reads-and-writes.md](docs/reads-and-writes.md))
+- **Roles** see a schema through the entries you give them, with `contexts`, what the caller's token says, and
+  `scope`, the units it binds. **Logins** are the PostgreSQL roles your app connects as, each serving roles and a
+  `g.workload` of named programs per role. ([docs/access.md](docs/access.md))
+- **Served files**: `grizzle generate` compiles each login's workloads into `served/<login>.json` and the module
+  `served/<login>.ts` your app passes to `gRuntime.DbLayer.make`.
 
 ## Cookbook
 
@@ -357,7 +504,7 @@ export const openTasks = g.query(Tracker).rule((r) => {
 })
 ```
 
-`unit("Org", { org: OrgId })` says every table keyed by `org` first belongs to an organization. The role's `scope`
+`g.unit("Org", { org: OrgId })` says every table keyed by `org` first belongs to an organization. The role's `scope`
 binds the caller's organization from their token, so `openTasks` reads only the caller's tasks without naming an
 organization, and a write of another organization's rows is refused as `outsideWorld` before anything is stored.
 The scope holds what the role's programs mean; the login's password is the boundary, so it stays on your server.
@@ -425,7 +572,7 @@ export const topModels = g
 	)
 ```
 
-Its rows are typed exactly, nested array included, as `HeadOf<typeof topModels>`:
+Its rows are typed exactly, nested array included, as `g.HeadOf<typeof topModels>`:
 
 ```ts
 type TopModelsRow = {
@@ -439,7 +586,7 @@ type TopModelsRow = {
 }
 ```
 
-A count is a `bigint` and a sum a `Numeric`, so no total ever loses precision. `domain` makes `Micros` a type of its
+A count is a `bigint` and a sum a `Numeric`, so no total ever loses precision. `g.domain` makes `Micros` a type of its
 own: a plain `2_500_000n` doesn't typecheck where a `Micros` is expected.
 
 A sum over a join can count a row twice, so grizzle refuses an aggregate whose rule doesn't bind the key of what it
@@ -550,7 +697,7 @@ export const Rooms = g.schema(
 )
 ```
 
-A key over a `range` is a no-overlap key, and a reference from a range must be covered by the ranges it references.
+A key over a `g.range` is a no-overlap key, and a reference from a range must be covered by the ranges it references.
 grizzle writes both as PostgreSQL 19's temporal constraints:
 
 ```sql
@@ -729,15 +876,15 @@ export const signIn = g.ChangeSet.empty(Auth).insert(
 )
 ```
 
-`at` is an `instant` the database stamps when the row is inserted, increasing for each user in commit order. `digest`
-is a `Sha256`, the raw 32 bytes, so the secret itself is never stored, and `key(on(ApiKey, "digest"))` makes it unique
-across organizations.
+`at` is a `g.instant` the database stamps when the row is inserted, increasing for each user in commit order.
+`digest` is a `Sha256`, the raw 32 bytes, so the secret itself is never stored, and `g.key(g.on(ApiKey, "digest"))`
+makes it unique across organizations.
 
 ### Closed relations: facts you only add
 
 A relation is closed unless you say otherwise: its rows are inserted, never updated or deleted, and the role that writes
 it gets `INSERT` but no `UPDATE` or `DELETE`. Record a change as a new fact and derive the current state. Open a
-relation with `mutable`, inside the unit its key leads with.
+relation with `g.mutable`, inside the unit its key leads with.
 
 ```ts
 const OrderId = g.str.regex("^ord_[0-9A-Za-z]{1,32}$")
@@ -827,7 +974,7 @@ export const UsageApi = g.login(Reporting, "usage_api", [Analyst], {
 })
 ```
 
-`paged` serves the log a window at a time. `ModelSpend` is a derived relation: a query you read like a table, always
+`g.paged` serves the log a window at a time. `ModelSpend` is a derived relation: a query you read like a table, always
 equal to its definition. The index the log needs comes from the workload; nobody wrote it:
 
 ```sql
@@ -863,18 +1010,18 @@ export const calls = (workspace: string) =>
 
 ### Domains and schemas that build on each other
 
-`Micros` above is a `domain`, PostgreSQL's DOMAIN: a type of its own over `int8`, with a check, whose values only the
-holder of `microsKey` can make, through `mintOf(microsKey)`. Two systems' ids, or cents and micros, never mix.
+`Micros` above is a `g.domain`, PostgreSQL's DOMAIN: a type of its own over `int8`, with a check, whose values only the
+holder of `microsKey` can make, through `g.mintOf(microsKey)`. Two systems' ids, or cents and micros, never mix.
 
-`schemaOf(Micros, microsKey)`, from `@bjornpagen/grizzle/domain`, is the checked mint, an Effect Schema: it decodes a
-value from outside, a request's, a step input's or a wire's, and refuses one PostgreSQL would refuse to store. It
-takes any field, a closed id or a refined text with no key, and derives its checker from the field where it is built,
-so no generated file holds one. `digestOf(Variant)` beside it computes a variant's `digest` of a host value, byte for
-byte as PostgreSQL does. Your
-configuration never imports a file `grizzle generate` writes: one that does is refused (`ConfigReadsGenerated`), since
-it would stop loading when that file next changed format.
+`gDomain.schemaOf(Micros, microsKey)`, from `@bjornpagen/grizzle/domain`, is the checked mint, an Effect Schema: it
+decodes a value from outside, a request's, a step input's or a wire's, and refuses one PostgreSQL would refuse to
+store. It takes any field a relation declares, a domain with the keys of its mint and a closed id or a refined text
+with none, and derives its checker from the field where it is built, so no generated file holds one.
+`gDomain.digestOf(variant)` beside it computes a variant's `digest` of a host value, byte for byte as PostgreSQL does.
+Your configuration never imports a file `grizzle generate` writes: one that does is refused (`ConfigReadsGenerated`),
+since it would stop loading when that file next changed format.
 
-`schema.extend` builds a level over another schema. Each level installs in its own PostgreSQL schema, and a level
+`g.schema.extend` builds a level over another schema. Each level installs in its own PostgreSQL schema, and a level
 references the one below it by plain containment:
 
 ```ts
@@ -948,19 +1095,19 @@ export const IndexerLayer = gRuntime.DbLayer.make({
 Every network connection, cancel requests included, negotiates TLS directly from its first byte under one policy no
 setting weakens: TLS 1.3 alone, the key exchange X25519MLKEM768 alone, the ciphersuites TLS_AES_256_GCM_SHA384 and
 TLS_CHACHA20_POLY1305_SHA256 alone, the ALPN protocol `postgresql`, and verify-full against `ca` and `servername`.
-The server must be PostgreSQL 18 or later built against OpenSSL 3.5 or later, with `ssl_min_protocol_version`,
-`ssl_groups` and `ssl_tls13_ciphers` set to match; a server that cannot meet the policy is refused (`TlsRefused`),
-naming what it lacks.
+The server must be built against OpenSSL 3.5 or later, with `ssl_min_protocol_version`, `ssl_groups` and
+`ssl_tls13_ciphers` set to match; a server that cannot meet the policy is refused (`TlsRefused`), naming what it
+lacks.
 
 A login that signs in with a short-lived token rather than a password takes `bearer` in place of `password`: a function
 of the role returning the token, run once per connection, sent only as a SASL OAUTHBEARER initial response (RFC 7628,
-PostgreSQL 18's `oauth` method) over a connection that passed the policy. A server that offers any other mechanism is
-refused (`BearerUnoffered`), and its refusal of the token surfaces as it sent it (`BearerRefused`). On a platform that
-freezes an idle function, give the pool `attach`: each idle session closes once idle for its server's reap window (its
-`idle_session_timeout` where set and shorter, else its keepalive's), where the server would end it unseen, and `attach` is handed
-the driver's pool as it is made, for the platform's hook that keeps the function alive until they have (Vercel's
-`attachDatabasePool`, say). The token is fetched as each connection is begun, before its socket opens, so sign-in never
-waits for the exchange that mints it.
+PostgreSQL's `oauth` authentication method) over a connection that passed the policy. A server that offers any other
+mechanism is refused (`BearerUnoffered`), and its refusal of the token surfaces as it sent it (`BearerRefused`). On a
+platform that freezes an idle function, give the pool `attach`: each idle session closes once idle for its server's
+reap window (its `idle_session_timeout` where set and shorter, else its keepalive's), where the server would end it
+unseen, and `attach` is handed the driver's pool as it is made, for the platform's hook that keeps the function alive
+until they have (Vercel's `attachDatabasePool`, say). The token is fetched as each connection is begun, before its
+socket opens, so sign-in never waits for the exchange that mints it.
 
 A program on the database's own machine can leave the network out: the `unixSocket` transport connects to the
 server's Unix-domain socket, the file `<directory>/.s.PGSQL.<port>` named by PostgreSQL's `unix_socket_directories`
@@ -1071,8 +1218,8 @@ deploy the new served files right after.
 
 ### Testing without a database
 
-`@bjornpagen/grizzle/compile` reads a schema the way the database would, with no SQL sent. `insertPreview` shows what a
-write would store, the values grizzle keeps included:
+`@bjornpagen/grizzle/compile` reads a schema the way the database would, with no SQL sent. `gCompile.insertPreview`
+shows what a write would store, the values grizzle keeps included:
 
 ```ts
 const preview = Result.getOrThrow(gCompile.insertPreview(Books))
@@ -1091,17 +1238,31 @@ assert.deepEqual(stored.Entry, [{ id: "JE-1", memo: "Rent", postings: 2n, total:
 For everything else, run your tests against a real PostgreSQL 19: `grizzle migrate` into a fresh database, then open
 `Db`s exactly as production does.
 
+## Testing
+
+grizzle's own checks come in two weights.
+
+- **Every change** passes the light checks: `pnpm types`, the typecheck; `pnpm oxlint`; `pnpm format`; `pnpm
+  dead-code`; and the test files the change touches, `pnpm test:properties <paths>`.
+- **Once, at the end, on trunk**, the heavy suites run: every property of the unit and types tiers (`pnpm test`) and
+  the database tier against the local PostgreSQL 19 cluster (`pnpm test:network`), both at once under the release
+  seed in `pnpm release`. They do not run for each change.
+
+This README is part of the suite: each `ts` block is mirrored in `test/types/examples/fixtures/` and compiled there,
+and each `sql` block is lines of the SQL `grizzle generate` drafts for those fixtures. [CONTRIBUTING.md](CONTRIBUTING.md)
+has every command and how a property is written.
+
 ## Coming from Drizzle
 
 | Drizzle | grizzle |
 | --- | --- |
-| `pgTable("posts", { ... })` | `relation("Post", { ... }, ["org", "slug"])` |
-| `serial()`, `uuid().defaultRandom()` | natural keys, `instant`, `sha256` |
-| `.references(() => posts.id)` | `contained(on(Comment, "org", "post"), on(Post, "org", "slug"))` |
-| `check("name", sql\`...\`)` | `check("Name", Post, (p) => ...)`, or a typed field |
-| `db.select().from(posts).where(...)` | `query(Blog).rule((r) => r.match(Post, ...).where(...).find(...))` |
-| `db.transaction(async (tx) => ...)` | a `ChangeSet`: one write, judged whole at commit |
-| `pgPolicy(...)` | a `role` with `contexts` and `scope` |
+| `pgTable("posts", { ... })` | `g.relation("Post", { ... }, ["org", "slug"])` |
+| `serial()`, `uuid().defaultRandom()` | natural keys, `g.instant`, `g.sha256` |
+| `.references(() => posts.id)` | `g.contained(g.on(Comment, "org", "post"), g.on(Post, "org", "slug"))` |
+| `check("name", sql\`...\`)` | `g.check("Name", Post, (p) => ...)`, or a typed field |
+| `db.select().from(posts).where(...)` | `g.query(Blog).rule((r) => r.match(Post, ...).where(...).find(...))` |
+| `db.transaction(async (tx) => ...)` | a `g.ChangeSet`: one write, judged whole at commit |
+| `pgPolicy(...)` | a `g.role` with `contexts` and `scope` |
 | `drizzle-kit generate`, `migrate` | `grizzle generate`, `grizzle migrate` |
 
 ## Learn more

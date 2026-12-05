@@ -21,7 +21,7 @@
  *
  * Property, per case: the call is accepted; the sheet holds the fruits ripe before the call, 1 and 2; and Fruit holds 1
  * of size 0 and 4 of size 6. Oracle: specification, every action of a stratum reads the state before it
- * (docs/reads-and-writes.md "Strata"). Kills: a read taken for its name alone, not the stored relations a role's view
+ * (docs/reads-and-writes.md "Writes"). Kills: a read taken for its name alone, not the stored relations a role's view
  * reads, so Tray read through Ripe inline after the writes of Fruit holds fruit 4 alone; and the key carried into a
  * view's definition left as it is, so RipeIds's definition, naming a source as its reader names one of its own, reads
  * Fruit at no key and the call is refused.

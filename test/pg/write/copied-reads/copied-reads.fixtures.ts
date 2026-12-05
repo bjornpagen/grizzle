@@ -144,7 +144,7 @@ const applied = (db: OpenedDb, changes: unknown, params: ParamMap, what: string)
 
 /**
  * One case on a fresh installation: the teams and players stored, then the case's ChangeSet applied once. Every action
- * of a stratum reads the state before it (docs/reads-and-writes.md "Strata"), so the sheet holds each player with the
+ * of a stratum reads the state before it (docs/reads-and-writes.md "Writes"), so the sheet holds each player with the
  * color it had before the call, wherever its statement runs; and the put leaves Team holding the teams put and the one
  * it states not, each its count of players, and Player each player with its team's color as the call leaves it.
  */

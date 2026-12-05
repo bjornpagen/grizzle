@@ -19,7 +19,7 @@ export const argumentsStart = 2
 /** What `--help` prints: the usage of every command and option. */
 export const helpText = `Usage:
   grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
-                   [--phases]
+                   [--writes <Relation>(<field>, ...)]... [--phases]
       draft the next migration from the schemas' changes
   grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
       an empty migration for data steps
@@ -48,7 +48,7 @@ Options of generate and draft-key, as --flag value or --flag=value, anywhere aft
                     without it a drafted folder is named after its change
   --schema <name>   only this configured schema (its declared name or PostgreSQL schema);
                     accepted only when the configuration declares several schemas, and required
-                    there with --custom, --rename or --drop
+                    there with --custom, --rename, --drop or --writes
   --rename <old>=<new>
                     a rename the draft makes, once per name: Relation=Relation,
                     Relation.field=Relation.field, Roster#handle=Roster#handle or @login=@login;
@@ -56,7 +56,11 @@ Options of generate and draft-key, as --flag value or --flag=value, anywhere aft
   --drop <old>      a drop the draft makes, once per name: Relation, Relation.field, Roster#handle or
                     @login; every drop of a name the schema no longer holds is declared, by --rename
                     or --drop
-  --phases          report each phase on stderr as it starts and ends, a line each:
+  --writes <Relation>(<field>, ...)
+                    the fields of a relation the data steps written in the draft's Structure
+                    rewrite in place, once per relation: the draft drops each foreign key whose
+                    referenced columns they are before those steps, and adds it again after them
+  --phases         report each phase on stderr as it starts and ends, a line each:
                     grizzle phase <phase> <start|end> t=<s> cpu=<s> heapUsed=<MB> heapTotal=<MB>
                     rss=<MB> external=<MB>, then grizzle phase done ... peakHeapUsed=<MB>;
                     check takes it too`

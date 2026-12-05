@@ -155,7 +155,7 @@ const applied = (db: OpenedDb, changes: unknown, params: ParamMap, what: string)
 
 /**
  * One case on a fresh installation: the fruits stored through the role, then the case's ChangeSet applied once,
- * picking fruits 1 to 4. Every action of a stratum reads the state before it (docs/reads-and-writes.md "Strata"), so
+ * picking fruits 1 to 4. Every action of a stratum reads the state before it (docs/reads-and-writes.md "Writes"), so
  * the sheet holds the fruits ripe before the call, 1 and 2, whether its statement runs before the writes of Fruit or
  * after them, and whether it reads them through either of the role's views or Fruit itself; and Fruit holds 1 of size 0
  * and 4 of size 6, as the writes leave it.

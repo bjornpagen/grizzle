@@ -19,7 +19,7 @@
  * Property, per case: the call is accepted; the sheet holds each player with the color it had before the call, 10 and
  * 11 of 5 and 20 of 6; Team holds teams 1 of 7, 2 of 6 and 3 of 8, of 2, 1 and 0 players; and Player holds 10 and 11
  * of color 7 and 20 of 6. Oracle: specification, every action of a stratum reads the state before it
- * (docs/reads-and-writes.md "Strata"). Kill: the members a copy hop reaches left out of what the statements before an
+ * (docs/reads-and-writes.md "Writes"). Kill: the members a copy hop reaches left out of what the statements before an
  * inline reader change, so Uniform beside a put given as an array, read inline after the put's update, holds players
  * 10 and 11 of color 7.
  *

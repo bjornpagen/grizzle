@@ -80,23 +80,23 @@ Every setting is required, and nothing else is configurable:
   role that owns the schemas, run under the command line's `FileSystem` and `Path`, so it reads a CA file as any Effect
   does; a failure or defect is refused as `ConnectionFailed`. Only they run it, so `generate`, `check` and `names` read
   no cluster setting and no CA file, and run in CI where no cluster is reachable. Its password is a function of the
-  role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none. Its
-  over a WebSocket (`transport: { kind: "webSocket", url, open }`) it takes none either. Its
-  `rolePrefix`, which `DbLayer.make` takes too, is the installation's own, optional: see "Two
-  installations on one cluster" below.
+  role signed in as, `(role) => Effect<Redacted, CredentialError>`, called for each connection attempt; over the
+  server's Unix socket (`transport: { kind: "unixSocket", directory, port }`) it takes none, and over a WebSocket
+  (`transport: { kind: "webSocket", url, open }`) none either. Its `rolePrefix`, which `DbLayer.make` takes too, is the
+  installation's own, optional: see "Two installations on one cluster" below.
 
 grizzle reads no file you don't name and no environment variable for where to connect: the config reads its own
 credentials.
 
 ```text
 grizzle generate <config> [--name <name>] [--schema <schema>] [--rename <old>=<new>]... [--drop <old>]...
-        [--writes <Relation>(<field>, ...)]...
+        [--writes <Relation>(<field>, ...)]... [--phases]
     draft the next migration from the schemas' changes
-grizzle generate <config> --custom --name <name> [--schema <schema>]
+grizzle generate <config> --custom --name <name> [--schema <schema>] [--phases]
     an empty migration for data steps
 grizzle draft-key <config> [generate's options]
     the key of the draft generate makes with these options: the SHA-256 of every input it reads
-grizzle check <config>
+grizzle check <config> [--phases]
     generated, resolved and untampered? (offline)
 grizzle migrate <config>
     apply pending migrations, then check the database against the snapshot as drift does
@@ -115,7 +115,9 @@ one file name (NAME_MAX, 255 bytes); without it, a drafted folder is named after
 committed chain's, never a clock's: a schema's first folder is `19700101000000`, each later one the second after the
 newest folder's, so two drafts on one chain (two lines of work merged) share a timestamp, which `generate`, `check` and
 `migrate` refuse as a forked chain. `--schema` is accepted only when the config lists several schemas, and required
-there with `--custom`, `--rename`, `--drop` or `--writes`. Exit codes: 0 ok, 1 refused, 2 usage error, 130 interrupted.
+there with `--custom`, `--rename`, `--drop` or `--writes`. `--phases`, which `check` takes too, reports each phase of
+the run on stderr as it starts and ends, and changes nothing else the command writes or prints. Exit codes: 0 ok, 1
+refused, 2 usage error, 130 interrupted.
 
 The loop: change the schema in code, run `grizzle generate grizzle.config.ts`, read the SQL it drafts and resolve its
 markers, run `grizzle check grizzle.config.ts`, commit, and run `grizzle migrate grizzle.config.ts` from CI or the
