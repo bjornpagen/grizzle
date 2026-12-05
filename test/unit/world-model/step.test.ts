@@ -402,6 +402,14 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				reason:
 					"a lookout inserts into the immutable Room, which sits in Event's unit over its id, through a query entry over every field of Room, under a key planted over its seats (6c693bc0, rotating seed 0x028ca7f1, case 14, FOUND's STEP-LOOKUP-ROLES): grizzle's insert leaves that key across units to PostgreSQL's unique check and looks Room up nowhere, as no write's borrow looks its target up at a key its probe binds (analysis/isolation/borrows.ts memberBorrows looksUpWritten, 7ce38a1d), so it drafts the installation, where the model looked Room up at its seats to arbitrate the key and refused the lookout's insert, OutsideRole (lane G-BORROWS)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:0.0.0.1.0.0.0.0.0.1.1.0.1.0.0.0.0.0.1.0.0.3.0.0.0.1.0.3.1.0.0.0.1.0.6.1.0.0.0.0.2.1.0.0.0.1"
+				),
+				reason:
+					"alpha writes View0, a query entry joining the immutable Org at v_id to Share at doc v_id and user w_user, beside a second Share at doc v_id and a Session claim (a8281c04, rotating seed 0xe92ff972, case 245): View0's exact delete of Share reads Share under its row policy, a filter function of the row's doc (write/entry/render.ts renderFilter) that holds Org to its argument by an existence test of a VALUES row of it and reads the second Share at Org's id; the facts read no existence test, so the function's read of Org bound no key and its read of Share, bound to Org's id alone, bound none, and grizzle refused the delete, BorrowRefused (its fields doc unbound), where the model holds each read at the deleted row's doc and drafts the installation; an existence test now holds a column outside it that it equates with its own rows' among them (program/isolation/extract.ts Statement existence), so Org's read is bound to the argument, the deleted row's doc (lane G-LAWS, STEP-BORROW-SHARE)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [

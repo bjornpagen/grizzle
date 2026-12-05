@@ -59,6 +59,7 @@ import {
 	returnsSet,
 	cteColumns,
 	selectColumns,
+	type SelectCore,
 	type SetOperand,
 	type SetOperation,
 	type SqlStatement,
@@ -685,6 +686,9 @@ type DerivedSource = Extract<FromSource, { readonly kind: "derived" }>
 
 /** A conjunct `x = ANY (<array>)` (sql/ast.ts Expr `equalsAny`). */
 type EqualsAny = Extract<Expr, { readonly kind: "equalsAny" }>
+
+/** An existence test, `[NOT] EXISTS (<query>)` (sql/ast.ts Expr `exists`). */
+type Exists = Extract<Expr, { readonly kind: "exists" }>
 
 /**
  * The alias a read of a query entry's view reads its definition's rows by (Walk #defined), in a core of its own over the
@@ -1513,6 +1517,17 @@ interface Stated {
 const statesNothing: Stated = { equalities: [], named: [] }
 
 /**
+ * The rows an existence test finds as the columns outside it that it equates with its own read them (Statement
+ * existence): those columns (`outer`), the tuple of them among the rows (`rows`, an own source of many) at their
+ * columns (amongElement), under a name of their own (`alias`).
+ */
+interface Existence {
+	readonly alias: string
+	readonly outer: NonEmptyReadonlyArray<Expr>
+	readonly rows: OwnRows
+}
+
+/**
  * The column of the rows a membership's `i`-th column is among, as its conditions name it (equalitiesOf,
  * amongConditions): `?element` for an array's one column and a membership's first, `?element:<i>` for each after it,
  * names no SQL column is.
@@ -1532,7 +1547,10 @@ const amongElement = (i: number): string => (i === 0 ? "?element" : `?element:${
  * some row the query yields, so a key among a CTE's values of its column is as bound as that column is, to a field of
  * the call's input where every row's is that field's, to a stored row's where every row's is that row's, and to
  * nothing where the column carries nothing (an existence test's right side read at its left side's keys,
- * write/probe.ts amongHeld's keys among a held CTE's). None for any other conjunct. A level's membership (sql/ast.ts
+ * write/probe.ts amongHeld's keys among a held CTE's); or, an existence test `EXISTS (<core>)`, each column outside the
+ * core its conditions equate with a column of an own source of it among the rows the core finds, as a column of them
+ * (amongElement) under a name of their own (Statement existence), the columns of one test one row of its rows, as a
+ * membership's are. None for any other conjunct. A level's membership (sql/ast.ts
  * Among) is no conjunct: its columns' equalities are amongStated's, one row of its rows for them all.
  */
 const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
@@ -1545,20 +1563,73 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
 					named: [[among.alias, among.rows]]
 				}
 	}
+	if (e.kind === "exists") {
+		const existence = statement.existence(e, ctes, scope)
+		return existence === undefined
+			? statesNothing
+			: {
+					equalities: existence.outer.map((o, i): readonly [Expr, Expr] => [
+						o,
+						col(existence.alias, amongElement(i))
+					]),
+					named: [[existence.alias, existence.rows]]
+				}
+	}
+	return { equalities: equalPairs(e), named: [] }
+}
+
+/**
+ * The pairs of values a conjunct holds equal by PostgreSQL's equality alone (equalitiesOf): an `=`'s two sides, a row
+ * equality's each pair of its items, in their order; none for any other conjunct.
+ */
+const equalPairs = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
 	if (e.kind !== "binary" || e.op !== "=") {
-		return statesNothing
+		return []
 	}
 	const { left, right } = e
-	return {
-		equalities:
-			left.kind === "row" && right.kind === "row" && left.items.length === right.items.length
-				? left.items.flatMap((l, i): ReadonlyArray<readonly [Expr, Expr]> => {
-						const r = right.items[i]
-						return r === undefined ? [] : [[l, r]]
-					})
-				: [[left, right]],
-		named: []
+	return left.kind === "row" && right.kind === "row" && left.items.length === right.items.length
+		? left.items.flatMap((l, i): ReadonlyArray<readonly [Expr, Expr]> => {
+				const r = right.items[i]
+				return r === undefined ? [] : [[l, r]]
+			})
+		: [[left, right]]
+}
+
+/**
+ * The columns outside an existence test's one core its conditions hold equal to columns of its own sources (Statement
+ * existence), each pair with the outer column first: each pair of a conjunct of the core's WHERE or of an inner join's
+ * condition (equalPairs) whose one side is a column of a source of the core that is the call's own rows (nameOf, not a
+ * stored table's), through casts, and whose other is a column naming none of the core's sources, which so names a source
+ * of a level around it. A stored table's column on the inner side is the column of a read the test makes, which its own
+ * conditions key (bindingsOf), and no pair of it.
+ */
+const existencePairs = (core: SelectCore): ReadonlyArray<readonly [Expr, Expr]> => {
+	const sources = sourcesOf(core.from)
+	const names = new Map(sources.map(({ source }) => nameOf(source)))
+	const tableOf = (e: Expr): string | undefined => {
+		const u = uncast(e)
+		return u.kind === "column" ? u.table : undefined
 	}
+	const own = (e: Expr): boolean => {
+		const table = tableOf(e)
+		const rows = table === undefined ? undefined : names.get(table)
+		return rows !== undefined && rows !== "table"
+	}
+	const outside = (e: Expr): boolean => {
+		const table = tableOf(e)
+		return table !== undefined && !names.has(table)
+	}
+	return [...conjunctsOf(core.where), ...innerConditions(sources)]
+		.flatMap(equalPairs)
+		.flatMap(([l, r]): ReadonlyArray<readonly [Expr, Expr]> => {
+			if (own(l) && outside(r)) {
+				return [[r, l]]
+			}
+			if (own(r) && outside(l)) {
+				return [[l, r]]
+			}
+			return []
+		})
 }
 
 /**
@@ -3556,6 +3627,10 @@ export class Statement {
 	 * have, by the conjunct or the membership.
 	 */
 	readonly #amongs = new Map<EqualsAny | Among, string>()
+	/** The rows each existence test holding as a conjunct finds (`existence`), none where they key nothing, by the test. */
+	readonly #existences = new Map<Exists, Existence | undefined>()
+	/** The names those rows take (`existence`), one more each. */
+	#existenceNames = 0
 	/** The names the sides of conditions carried into a core are renamed apart by (`apart`), one more each. */
 	#aparts = 0
 
@@ -3705,6 +3780,67 @@ export class Statement {
 			ctes,
 			scope
 		)
+	}
+
+	/**
+	 * The rows an existence test `EXISTS (<query>)` that holds as a conjunct finds (equalitiesOf), as a membership's are
+	 * (`membership`), where its query is one core under no WITH that neither groups nor aggregates, so each row it finds
+	 * is a row of the core's sources its conditions hold: each column outside the core that they hold equal to a column
+	 * of an own source of it (existencePairs) holds, in every row the conjunct admits, that column's value in one row the
+	 * core finds, the outer columns (Existence `outer`) together one tuple of a row; under a name of their own (`alias`,
+	 * `?exists:<n>`, in the order the statement's reads meet them), an own source of many rows whose column of each outer
+	 * column (amongElement) carries the binding its own column carries in every row the core yields (columnBindings, the
+	 * core seeing `ctes` and `scope`). Sound as a semi-join of the conjunct's rows to the core's at those columns is,
+	 * and as `among` an array's values is (equalitiesOf): a row policy's filter function holds its relation's rows to
+	 * its argument by such a test of a VALUES row of it (write/entry/render.ts renderFilter), and a read the function
+	 * makes at the column so equated is bound to the argument, the policed row's field. None for a negated test, a
+	 * test of any other query, or one whose conditions equate no outer column with an own one.
+	 */
+	existence(e: Exists, ctes: Ctes, scope: Scope): Existence | undefined {
+		if (this.#existences.has(e)) {
+			return this.#existences.get(e)
+		}
+		const found = this.#existenceOf(e, ctes, scope)
+		this.#existences.set(e, found)
+		return found
+	}
+
+	/** The rows an existence test finds (`existence`), found the first time the statement's reads meet it. */
+	#existenceOf(e: Exists, ctes: Ctes, scope: Scope): Existence | undefined {
+		const q = e.query
+		const core = q.body
+		if (
+			e.not ||
+			q.with !== undefined ||
+			core.kind !== "core" ||
+			isNonEmpty(core.groupBy) ||
+			core.having !== undefined ||
+			core.targets.some((target) => aggregating(target.expr))
+		) {
+			return undefined
+		}
+		const pairs = existencePairs(core)
+		if (!isNonEmpty(pairs)) {
+			return undefined
+		}
+		const rows: OperandSelect = {
+			...q,
+			body: { ...core, targets: mapNonEmpty(pairs, ([, own]) => ({ expr: own, alias: undefined })) }
+		}
+		return {
+			alias: `?exists:${this.#existenceNames++}`,
+			outer: mapNonEmpty(pairs, ([outer]) => outer),
+			rows: {
+				kind: "own",
+				rows: "many",
+				bound: this.columnBindings(
+					rows,
+					pairs.map((_, i) => amongElement(i)),
+					ctes,
+					scope
+				)
+			}
+		}
 	}
 
 	/** The own rows of `query` under the name `key`'s rows have (`#amongs`), its columns `elements` (`among`). */

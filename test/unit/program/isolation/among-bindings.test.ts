@@ -6,17 +6,22 @@
  * its left side's keys by a membership (lower/conservative/semi-join/exists.ts atLeftKeys, context.ts restrictedBy), L
  * a CTE of its own; a write's keys among a held CTE's values are an array's (write/probe.ts amongHeld). Before, the
  * facts read only `=`, so every right side the decorrelation restricted bound no key, and den's slice and qti-pie's
- * ledger refused their change members (BorrowRefused, lane G-SERVING).
+ * ledger refused their change members (BorrowRefused, lane G-SERVING). And an existence test, `EXISTS (SELECT 1 FROM
+ * (<rows>) AS j WHERE j.v = w.c_a)`, holds W's a among the rows it finds (extract.ts Statement existence), as a row
+ * policy's filter function holds its relation's rows to its argument (write/entry/render.ts renderFilter); before, the
+ * facts read no existence test, so a read the function made at its argument's column bound no key, and the worlds
+ * model's alpha refused a delete of Share it allows (FOUND's STEP-BORROW-SHARE).
  *
  * The box: `WITH k AS (<held>) SELECT w.c_id FROM app.w AS w <keyed>`, the held query `SELECT DISTINCT $1 AS v, $2 AS
  * u` or `SELECT DISTINCT r.c_a AS v, r.c_b AS u FROM app.r AS r WHERE r.c_id = $1`, the rows `SELECT DISTINCT h.v[,
  * h.u] FROM k AS h` or their computed `h.v + 1[, h.u + 1]`, and W keyed among them by an ARRAY, by a membership of its
- * a or of its a and b, or by the join `FROM app.w AS w, (<rows>) AS j WHERE w.c_a = j.v[ AND w.c_b = j.u]`: 12 cases,
- * each read both ways.
+ * a or of its a and b, by an existence test of the rows at its a or at its a and b, or by the join `FROM app.w AS w,
+ * (<rows>) AS j WHERE w.c_a = j.v[ AND w.c_b = j.u]`: 20 cases, each read both ways.
  *
  * Oracle: a second implementation, the join form, which the facts read through `=` alone: W's keyed columns are bound
  * among the rows exactly as they are by the join, the rows and their columns under names of their own where the join's
- * are `j.v` and `j.u`, a membership's two columns under one name as the join's are; bound to $1 and $2 or R's a and b
+ * are `j.v` and `j.u`, a membership's or an existence test's two columns under one name as the join's are; bound to
+ * $1 and $2 or R's a and b
  * where the rows read `h.v` and `h.u`, and to the rows' own columns alone, which key nothing, where they are computed.
  */
 
@@ -35,10 +40,12 @@ import {
 	derived,
 	distinctCore,
 	eq,
+	exists,
 	lit,
 	operandSelect,
 	param,
 	select,
+	simpleSelect,
 	table,
 	targetAs,
 	types,
@@ -47,10 +54,17 @@ import {
 import { NAMES } from "#test/unit/program/isolation/extract.fixtures.ts"
 
 /**
- * How W is keyed among the rows: an `= ANY` of their ARRAY (write/probe.ts amongHeld's), or its level's membership
- * (sql/ast.ts Among) of its a alone or of its a and b together, the rows' two columns one row of them.
+ * How W is keyed among the rows: an `= ANY` of their ARRAY (write/probe.ts amongHeld's), its level's membership
+ * (sql/ast.ts Among) of its a alone or of its a and b together, the rows' two columns one row of them, or an existence
+ * test of the rows at its a alone or at its a and b together, `EXISTS (SELECT 1 FROM (<rows>) AS j WHERE j.v = w.c_a[
+ * AND j.u = w.c_b])`.
  */
-type Form = "an array" | "a membership of a" | "a membership of a and b"
+type Form =
+	| "an array"
+	| "a membership of a"
+	| "a membership of a and b"
+	| "an existence test at a"
+	| "an existence test at a and b"
 
 interface Case {
 	/** Whether the held query reads R at c_id = $1, else states $1 and $2 itself. */
@@ -63,12 +77,20 @@ interface Case {
 const caseGen: Gen<Case> = (s) => ({
 	stored: s.draw(boolean),
 	computed: s.draw(boolean),
-	form: s.draw(element<Form>(["an array", "a membership of a", "a membership of a and b"]))
+	form: s.draw(
+		element<Form>([
+			"an array",
+			"a membership of a",
+			"a membership of a and b",
+			"an existence test at a",
+			"an existence test at a and b"
+		])
+	)
 })
 
 /** W's columns the form keys, each with the rows' column it is among: a's `v`, b's `u`. */
 const keyedColumns = (form: Form): Arr.NonEmptyReadonlyArray<readonly ["c_a" | "c_b", "v" | "u"]> =>
-	form === "a membership of a and b"
+	form === "a membership of a and b" || form === "an existence test at a and b"
 		? [
 				["c_a", "v"],
 				["c_b", "u"]
@@ -112,12 +134,27 @@ const statementOf = (c: Case, joined: boolean): Select => {
 					array: { kind: "array", query: values },
 					schema: undefined
 				})
-			: withAmong(distinctCore(target, [table("app", "w", "w")], undefined), [
-					{
-						columns: Arr.map(keyed, ([column]) => ({ expr: col("w", column), schema: undefined })),
-						rows: values
-					}
-				])
+			: c.form === "an existence test at a" || c.form === "an existence test at a and b"
+				? distinctCore(
+						target,
+						[table("app", "w", "w")],
+						exists(
+							simpleSelect(
+								[targetAs(lit.int(1, types.integer), "one")],
+								[derived(values, "j", false)],
+								and(Arr.map(keyed, ([column, at]) => eq(col("j", at), col("w", column))))
+							)
+						)
+					)
+				: withAmong(distinctCore(target, [table("app", "w", "w")], undefined), [
+						{
+							columns: Arr.map(keyed, ([column]) => ({
+								expr: col("w", column),
+								schema: undefined
+							})),
+							rows: values
+						}
+					])
 	return {
 		...select(body),
 		with: {
@@ -168,7 +205,7 @@ const asJoined = (bindings: ReadonlyMap<string, ReadBinding>): ReadonlyMap<strin
 export const aColumnAmongAnArraysValuesIsBoundAsTheJoinAtThemBindsIt = property.exhaust(
 	finite(caseGen),
 	{
-		box: "WITH k AS ($1, $2 | R's a, b at c_id = $1) SELECT w.c_id FROM app.w AS w, keyed among SELECT DISTINCT (h.v | h.v + 1)[, (h.u | h.u + 1)] FROM k AS h by an ARRAY, a membership of a, or of a and b, or joined to it",
+		box: "WITH k AS ($1, $2 | R's a, b at c_id = $1) SELECT w.c_id FROM app.w AS w, keyed among SELECT DISTINCT (h.v | h.v + 1)[, (h.u | h.u + 1)] FROM k AS h by an ARRAY, a membership of a, or of a and b, an existence test at a, or at a and b, or joined to it",
 		needs: {},
 		situations: [],
 		check: () => (c: Case) =>
@@ -188,7 +225,7 @@ export const aColumnAmongAnArraysValuesIsBoundAsTheJoinAtThemBindsIt = property.
 				)
 				assert.equal(
 					joined.has("b"),
-					c.form === "a membership of a and b",
+					c.form === "a membership of a and b" || c.form === "an existence test at a and b",
 					`${where}: W's b keyed by the join`
 				)
 			}),
@@ -217,6 +254,19 @@ export const aColumnAmongAnArraysValuesIsBoundAsTheJoinAtThemBindsIt = property.
 					"\t\tequalities: among.columns.map((c, i) => [c.expr, col(own.alias, amongElement(i))] as const),\n\t\tnamed: [[own.alias, own.rows]]\n",
 				replacement: `\t\tequalities: among.columns.map((c, i) => [c.expr, col(\`\${own.alias}:\${i}\`, amongElement(i))] as const),\n\t\tnamed: among.columns.map((_, i) => [\`\${own.alias}:\${i}\`, own.rows] as const)\n`,
 				why: "Each column of a membership is among the rows apart, as an `= ANY` of each column states: W's a and b are bound to two rows of them, where the join binds them to one, a cross product of what each admits; the property fails."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original: "\t\tconst existence = statement.existence(e, ctes, scope)\n",
+				replacement: "\t\tconst existence = statement.existence(e, ctes, scope) && undefined\n",
+				why: "An existence test states no equality, as before: W's a at the rows an existence test finds of $1 or of R's a is unbound, as a policy's filter function's read at its argument was; the property fails."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					"\t\t\t\tbound: this.columnBindings(\n\t\t\t\t\trows,\n\t\t\t\t\tpairs.map((_, i) => amongElement(i)),\n\t\t\t\t\tctes,\n\t\t\t\t\tscope\n\t\t\t\t)\n",
+				replacement: "\t\t\t\tbound: new Map()\n",
+				why: "The rows an existence test finds carry no binding: W's a among them holds one value per row of them, keying nothing, where the join binds it to $1 or R's a; the property fails."
 			}
 		]
 	}
