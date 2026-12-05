@@ -1,4 +1,4 @@
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -11,7 +11,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
 import type { BinaryOperator, Expr, OrderItem } from "#compiler/sql/ast.ts"
-import { and, asc, distinctCore, lit, or, qualifiedCall, select } from "#compiler/sql/build.ts"
+import { and, arrayOf, asc, distinctCore, lit, qualifiedCall, select } from "#compiler/sql/build.ts"
 
 /**
  * The extension's functions this lowering emits, by scalar operation.
@@ -31,10 +31,13 @@ import { and, asc, distinctCore, lit, or, qualifiedCall, select } from "#compile
  *   identical native arithmetic and no index can order by it. Both operands are vectors of one dimension count,
  *   which the builder checks and this lowering checks again for a Description from a JavaScript caller.
  * - The comparisons are the extension's operators, `a OPERATOR("vector_ext".=) b`, its B-tree equality and order of
- *   stored float32 components. BETWEEN and IN resolve their operators by name through the search_path,
- *   so over vectors they are spelled by the comparisons they stand for: `a >= lo AND a <= hi` and `a = x OR a = y`,
- *   each qualified. LEAST and GREATEST compare through the type's default B-tree opclass, which needs no name lookup,
- *   and stay one construct.
+ *   stored float32 components. BETWEEN and IN resolve their operators by name through the search_path, so over
+ *   vectors BETWEEN is spelled by the comparisons it stands for, `a >= lo AND a <= hi`, each qualified, and IN as the
+ *   `= ANY` PostgreSQL parses an IN list of constants into (parse_expr.c transformAExprIn), at the qualified operator
+ *   (`memberArray`): `a OPERATOR("vector_ext".=) ANY ('{"[0,1]","[1,0]"}'::"vector_ext"."vector"(2)[])`, a membership
+ *   as a builtin IN list is one (sql/bind.ts bindingBy), which an index on `a` seeks each member of, and an IN of one
+ *   member the equality with it. LEAST and GREATEST compare through the type's default B-tree opclass, which needs no
+ *   name lookup, and stay one construct.
  *
  * The ApproximateNearest node, whose conservative form is the exact top-k of its sealed source: the source is
  * deduplicated, then ordered by the score column ascending, the cosine distance the checker traced `by` to, and then by
@@ -52,6 +55,30 @@ const qualifiedBinary = (op: BinaryOperator, left: Expr, right: Expr, schema: st
 	right,
 	schema
 })
+
+/**
+ * The array of an IN's members over vectors (lowerVectorOp `in`), each a vector literal (lower/conservative/expr
+ * lowerLiteral, pgvector's input text): one text-format array literal of their texts, each between double quotes, a
+ * backslash or double quote inside after a backslash (array_in), cast to the array of their type, so `vector_in` reads
+ * each text as its literal reads it. An IN's members are literals (ir/desc.ts `in`), so a member of any other form is a
+ * malformed description.
+ */
+const memberArray = (members: NonEmptyReadonlyArray<Expr>, at: SourceLoc): Expr => {
+	const texts = members.map((m) =>
+		m.kind === "literal" && m.value.kind === "text" ? m.value.value : undefined
+	)
+	const [first] = members
+	const type = first.kind === "literal" ? arrayOf(first.type) : undefined
+	if (type === undefined || !texts.every((t) => t !== undefined)) {
+		return refuse(
+			"MalformedDescription",
+			at,
+			"the members of an IN over vectors, each a vector literal"
+		)
+	}
+	const elements = texts.map((t) => `"${t.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`)
+	return lit.text(`{${elements.join(",")}}`, type)
+}
 
 /** The dimension count of a vector-valued type, or undefined for a type of any other carrier. */
 const vectorDims = (t: ScalarType): number | undefined => {
@@ -139,9 +166,13 @@ export const lowerVectorOp = (
 			if (x === undefined) {
 				return refuse("MalformedDescription", at, "the operand of an IN")
 			}
-			return isNonEmpty(list)
-				? or(mapNonEmpty(list, (item) => qualifiedBinary("=", x, item, vectorSchema)))
-				: lit.bool(false)
+			if (!isNonEmpty(list)) {
+				return lit.bool(false)
+			}
+			const [only, second] = list
+			return second === undefined
+				? qualifiedBinary("=", x, only, vectorSchema)
+				: { kind: "equalsAny", expr: x, array: memberArray(list, at), schema: vectorSchema }
 		}
 		case "least":
 		case "greatest": {

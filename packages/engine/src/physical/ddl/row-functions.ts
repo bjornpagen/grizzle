@@ -273,11 +273,11 @@ const literalRead = (e: Expr): boolean =>
 const comparisons: ReadonlySet<string> = new Set(["=", "<>", "<", "<=", ">", ">="])
 
 /**
- * Whether an operand is a selector: a column compared with a literal, or a member of a list of literals, or a NOT, an
- * AND or an OR of selectors. A selector is the cheapest test a statement can plan, its column and its literals alone,
- * so one stands inline before the call of its expression's row function, deciding the rows outside a selection's
- * kinds; any other operand a row function plans, every function it calls among them, stays in it, so the statement
- * plans no more of the expression than its selectors.
+ * Whether an operand is a selector: a column compared with a literal, or a member of a list of literals or of a literal
+ * array (a vector's IN, lower/conservative/vector lowerVectorOp), or a NOT, an AND or an OR of selectors. A selector is
+ * the cheapest test a statement can plan, its column and its literals alone, so one stands inline before the call of its
+ * expression's row function, deciding the rows outside a selection's kinds; any other operand a row function plans,
+ * every function it calls among them, stays in it, so the statement plans no more of the expression than its selectors.
  */
 const selects = (e: Expr): boolean =>
 	(e.kind === "binary" &&
@@ -285,6 +285,7 @@ const selects = (e: Expr): boolean =>
 		((columnRead(e.left) && literalRead(e.right)) ||
 			(literalRead(e.left) && columnRead(e.right)))) ||
 	(e.kind === "inList" && columnRead(e.expr) && e.list.every(literalRead)) ||
+	(e.kind === "equalsAny" && columnRead(e.expr) && literalRead(e.array)) ||
 	(e.kind === "not" && selects(e.expr)) ||
 	((e.kind === "and" || e.kind === "or") && e.args.every(selects))
 
