@@ -913,7 +913,12 @@ const fieldAts = (reach: Reach, standing: Standing): ReadonlyArray<FieldAt> => {
 
 /**
  * What a field holds (fieldAts) where every UNION a choice takes an arm of holds that arm's (Choice): a field with no
- * source that holds such a UNION holds what that arm's binding holds, in turn.
+ * source that holds such a UNION holds what that arm's binding holds, in turn, each such UNION's once, and beside it
+ * every lookup and UNION of its own, the arms' first of each kind. Each holds the field's one value, the chosen UNION
+ * the arm's, so none is dropped for it: two reads of a UNION's rows put the UNION in each one's class, so a lookup of a
+ * relation the arm reads finds the second read and the UNION again, whose arm, its chain cut at the reads it passed,
+ * holds nothing more, and a field that held that arm alone held nothing: a part both Clock and Budget are probed at,
+ * each at a row of the parts a learned sitting's Clock or Budget holds (test/unit/write/union-part-keys).
  */
 const chosenAts = (
 	reach: Reach,
@@ -927,13 +932,21 @@ const chosenAts = (
 	if (ats.some((a) => a.kind === "source")) {
 		return ats
 	}
-	for (const a of ats) {
+	const chosen = new Set<string>()
+	const arms = ats.flatMap((a): ReadonlyArray<FieldAt> => {
 		const arm = a.kind === "union" ? choice.get(a.rows) : undefined
-		if (a.kind === "union" && arm !== undefined) {
-			return chosenAts(reach, armAt(a, arm), choice)
+		if (a.kind !== "union" || arm === undefined || chosen.has(a.rows)) {
+			return []
 		}
-	}
-	return ats
+		chosen.add(a.rows)
+		return chosenAts(reach, armAt(a, arm), choice)
+	})
+	const all = [...arms, ...ats.filter((a) => a.kind !== "union" || !choice.has(a.rows))]
+	return [
+		...all.filter((a) => a.kind === "source"),
+		...all.filter((a) => a.kind === "lookup"),
+		...all.filter((a) => a.kind === "union")
+	]
 }
 
 /**

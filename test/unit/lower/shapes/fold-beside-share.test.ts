@@ -76,8 +76,8 @@ export const aShareReadThroughItsFoldAndBesideItIsReadAtEachSittingsChildNeverAt
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\tif (!done() && !tighterOver) {\n",
-				replacement: "\t\tif (!done()) {\n",
+				original: "\t\tif (!done() && !tighterOver && !unitAtValues(region, o)) {\n",
+				replacement: "\t\tif (!done() && !unitAtValues(region, o)) {\n",
 				why: "The loose seeds seed past a fold over the share that the call's values bind to one row: the share is keyed at the visit's last sign's rows, a fold of every child's signs computed whole at the call's stage, its answers and marks read at the call's stage alone."
 			},
 			{
