@@ -191,20 +191,3 @@ const definitionsClosed = (base: Owned, names: Iterable<string>): ReadonlySet<st
 	}
 	return out
 }
-
-/**
- * The relations of the base whose facts a read of the names `read` depends on: each name's relations of the base, a
- * role's entry's (`entryReads`) where the read is `role`'s, none for reality's, closed under what a derived one's
- * definition reads (`definitionsClosed`). A read of them in two states agrees wherever no write between the two writes
- * one of them (`writesOf`): the facts of every other relation, the call's inputs, its claims and its clock are the
- * same in every state of one call.
- */
-export const readsThrough = (
-	base: Owned,
-	role: OwnedRole | undefined,
-	read: Iterable<string>
-): ReadonlySet<string> =>
-	definitionsClosed(
-		base,
-		[...read].flatMap((name) => (role === undefined ? [name] : entryReads(base, role, name)))
-	)

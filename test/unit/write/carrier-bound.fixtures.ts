@@ -37,7 +37,8 @@ export const expectedBound = (reach: Reach): "key" | "unit" | "unbounded" =>
 
 /**
  * The query `target` is bound to: the items at its reach that no mark holds, so it reads Mark, which the first stratum
- * writes, and the second stratum's reader reads another state (write/frontend/compile.ts `agrees`): it is carried.
+ * writes, and the second stratum's reader reads it in that later state (write/frontend/compile.ts `later`): it is
+ * carried.
  */
 const targetOf = (reach: Reach): QueryValue =>
 	queryOver(Bounded).rule((r: RuleValue) => {

@@ -1,6 +1,15 @@
 /** What the property of bound-rows.test.ts reads: its levels, its programs, its space and its oracle. */
 
-import { aimed, array, constant, type Gen, int, map, weighted } from "@bjornpagen/testing/gen"
+import {
+	aimed,
+	array,
+	constant,
+	element,
+	type Gen,
+	int,
+	map,
+	weighted
+} from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
@@ -22,7 +31,9 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
  *   visit no suspension and no end of its sitting holds), and `suspendTest`, a ChangeSet of two inserts, each matching
  *   `openVisit` bound to the importing rule's own `sittings` (qti-pie's sitting-programs); `recordValue`, the sequence
  *   of `valued`, an insert of each awaiting item of a child scored by each scorer its relation parameter `scorers`
- *   names, which its rule matches directly, and `settled`, the scored items graded (GRADING-SQL's personValueOf).
+ *   names, which its rule matches directly, and `settled`, the items of the child those scorers scored, graded
+ *   (GRADING-SQL's personValueOf); and `recordAll`, whose grade, `settledAll`, reads no `scorers`, grading every scored
+ *   item of the child whoever scored it, which no serial order of two calls admits (`unconditionedOf`).
  * - The app, over Installed, a level above Delivery: `appSittings`, the child's own stages, and `admittedScorer`, the
  *   operator its token names where Admin holds them (a context's read).
  * - Bound three ways: the ChangeSet-level bind (`suspendTest.bind({ sittings: appSittings })`, `child` the program's
@@ -116,6 +127,19 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 	const settled = ChangeSet.empty(delivery).insert(
 		Graded,
 		query(delivery).rule((r) => {
+			const scorers = r.relation("scorers", { scorer: Scored.fields.scorer })
+			const { scorer } = v(scorers, "scorer")
+			const { child, n } = v(Scored, "scored")
+			return r
+				.match(scorers, { scorer })
+				.match(Scored, { child, n, scorer })
+				.where(r.eq(child, r.param("child", int4)))
+				.find({ child, n })
+		})
+	)
+	const settledAll = ChangeSet.empty(delivery).insert(
+		Graded,
+		query(delivery).rule((r) => {
 			const { child, n } = v(Scored, "scored")
 			return r
 				.match(Scored, { child, n })
@@ -131,7 +155,13 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 			return r.match(taken, { child, stage }).find({ child, stage, k: 1 })
 		})
 	)
-	return { openVisit, suspendTest, recordValue: ChangeSet.sequence(valued, settled), takeTest }
+	return {
+		openVisit,
+		suspendTest,
+		recordValue: ChangeSet.sequence(valued, settled),
+		recordAll: ChangeSet.sequence(valued, settledAll),
+		takeTest
+	}
 }
 
 /** The app's guards over Installed: the child's own stages, and the admitted operator. */
@@ -194,7 +224,8 @@ const programsOf = (name: string) => {
 		openFed: ledger.openVisit,
 		/** The child's own sittings, the rows the fed forms are given. */
 		sittingsOf: app.appSittings,
-		/** The scorers' write across a sequence, its scorers the admitted operator. */
+		/** The scorers' write across a sequence, its scorers the admitted operator, which both its strata read: carried,
+		 * evaluated once before the first (write/frontend/compile.ts `later`). */
 		evaluate: ledger.recordValue.bind({ scorers: app.admittedScorer }),
 		/** The app decides a stage of the child, then the ledger's take opens a visit of each of the child's sittings, its
 		 * `taken` the app's guard read after the decision, in the take's own statement. */
@@ -210,14 +241,13 @@ const programsOf = (name: string) => {
 	}
 }
 
-/** The served world of a case of `name`: a login whose one role reads the token's operator and holds the programs. */
-export const worldOf = (name: string) => {
-	const { installed } = levelsOf(name)
+/** The role of a case's login over Installed: it reads the token's operator, and inserts into every relation. */
+const appRoleOf = (installed: ReturnType<typeof levelsOf>["installed"]) => {
 	const operator = query(installed).rule((r) => {
 		const { sub } = v(OperatorToken, "token")
 		return r.match(OperatorToken, { sub }).find({ sub })
 	})
-	const app = role(
+	return role(
 		installed,
 		"app",
 		{
@@ -247,6 +277,12 @@ export const worldOf = (name: string) => {
 			contexts: [OperatorToken]
 		}
 	)
+}
+
+/** The served world of a case of `name`: a login whose one role reads the token's operator and holds the programs. */
+export const worldOf = (name: string) => {
+	const { installed } = levelsOf(name)
+	const app = appRoleOf(installed)
 	const programs = programsOf(name)
 	return {
 		app,
@@ -254,6 +290,43 @@ export const worldOf = (name: string) => {
 		server: login(installed, "server", [app], { workload: [workload(app, programs)] })
 	}
 }
+
+/**
+ * The login of `name` whose one program is `recordAll` bound to the admitted operator: the guard a part of `valued`'s
+ * statement alone, its one reader, and `settledAll`'s grade, a statement after it, of every scored item of the child.
+ * The role inserts Admin and reads Graded, so a call T' of it can insert the operator's admission and read the child's
+ * grades while this call T runs: T's first statement, its snapshot taken before T' commits, misses the admission and
+ * scores nothing, so T precedes T'; its grade, of the child's items an earlier call scored, which it grades whatever
+ * the guard read, is one T' read before T committed, so T' precedes T. No serial order has both: the grade reads after
+ * a statement that read Admin, an immutable fact outside every unit, joined with no row its call wrote, and the gate
+ * refuses it (BorrowFault `gate`, `unowned`; analysis/isolation/borrows.ts gateFaults), however the guard is spelled
+ * (`GuardSpelling`). `settled` joins its grade with the guard's one evaluation, so a T that misses the admission grades
+ * nothing.
+ */
+export const unconditionedOf = (name: string, spelling: GuardSpelling) => {
+	const { delivery, installed } = levelsOf(name)
+	const app = appRoleOf(installed)
+	const { recordAll } = ledgerOf(delivery)
+	const scorersBack = query(delivery).rule((r) => {
+		const scorers = r.relation("scorers", { scorer: Scored.fields.scorer })
+		const { scorer } = v(scorers, "scorerBack")
+		return r.match(scorers, { scorer }).find({ scorer })
+	})
+	const evaluate = (
+		spelling === "carried" ? recordAll.read("scorers", () => scorersBack) : recordAll
+	).bind({ scorers: appOf(installed).admittedScorer })
+	return login(installed, "server", [app], { workload: [workload(app, { evaluate })] })
+}
+
+/**
+ * How the guard of `unconditionedOf`'s write is spelled (write/frontend/compile.ts `later`): a part of the score's
+ * statement, its one reader, or carried, filled once in a statement before it, where the call reads the guard back too.
+ */
+export type GuardSpelling = "a part of the score" | "carried"
+
+/** The guard's two spellings. */
+export const guardSpellingGen: Gen<GuardSpelling> = (source) =>
+	source.draw(element(["a part of the score", "carried"] as const))
 
 /** The installation of a case's levels as a template, which every case clones. */
 export const boundRowsTemplate: SubstrateTemplate<Generated> = generatedTemplate({

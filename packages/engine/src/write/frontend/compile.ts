@@ -103,7 +103,7 @@ import {
 	hostEvaluator
 } from "#compiler/runtime/write/fill.ts"
 import { sentLayout } from "#compiler/runtime/write/nesting.ts"
-import { readsThrough, writesOf } from "#compiler/schema/reach.ts"
+import { writesOf } from "#compiler/schema/reach.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import type { RecordedLaw } from "#compiler/types/changeset/changeset.ts"
 import { groupBy } from "#compiler/write/defined.ts"
@@ -1248,17 +1248,17 @@ const compile = (
 	const stateBefore = (s: number): number => occupiedStrata.filter(([, place]) => place < s).length
 	/**
 	 * 0. The call's bound rows (ChangeSetDesc `boundRows`): each relation parameter ChangeSet.bind closed with a query is
-	 * one input of the call, its rows in the state before the first stratum of the part it was bound on (BoundRowsDesc
-	 * `stratum`, ir/write.ts BoundInput). Its readers are the members that read it, each in the state before its own
-	 * stratum, the read-backs, in the state after the last, and the inputs whose rows read it, each in the state it is
-	 * evaluated in. One whose every reader reads a state that agrees with the one it is evaluated in on everything its
-	 * rows read (`agrees`) reads the same rows in its own state, so it is a part of their queries, as any import of a
-	 * query is (`inlined`): metis's assign binds its target test to a read of the catalog the assign never writes, so the
-	 * stratum after the first and the read-backs read the catalog themselves, keyed by the call's test. Any other is
-	 * carried (`later`): checked once, after the carried inputs its own rows read,
-	 * its query a root of the write DAG evaluated right before the statements of the first stratum at or after its own
-	 * that writes (write/schedule/plan.ts), every reader's use of it read as its InputSet (CheckSession `bound`). Its
-	 * query's own parameters join the ChangeSet's.
+	 * one input of the call, its rows evaluated once, in the state before the first stratum of the part it was bound on
+	 * (BoundRowsDesc `stratum`, ir/write.ts BoundInput). Its readers are the strata whose members read it, each in the
+	 * state before it, as its members read any sub-query they share, the read-backs, each in the state after the last,
+	 * and the inputs whose rows read it, each in the state it is evaluated in. One evaluation has two spellings: where at
+	 * most one reader reads it, in the state it is evaluated in, it is a part of that reader's query, as any import of a
+	 * query is (`inlined`); where more than one does, or one in a later state, it is carried (`later`), checked once,
+	 * after the carried inputs its own rows read, its query a root of the write DAG evaluated right before the statements
+	 * of the first stratum at or after its own that writes (write/schedule/plan.ts), every reader's use of it read as its
+	 * InputSet (CheckSession `bound`). No statement evaluates it again: READ COMMITTED gives each statement a snapshot of
+	 * its own, and a second evaluation could see a fact the first missed (test/pg/served/bound-rows.test.ts). Its query's
+	 * own parameters join the ChangeSet's.
 	 */
 	const readerStates = (name: string): ReadonlyArray<number> => [
 		...desc.strata.flatMap((stratum, s) =>
@@ -1271,52 +1271,12 @@ const compile = (
 			rowsParamNames(other.rows).has(name) ? [stateBefore(other.stratum)] : []
 		)
 	]
-	/** The relations each writing stratum writes, by its place among them (`occupiedStrata`), closed under what a write
-	 * of one writes of another (schema/reach.ts writesOf). */
-	const occupiedWrites = occupiedStrata.map(([, place]) =>
-		writesOf(
-			checked.owned,
-			defined(strataWrites[place], "a writing stratum's members").flatMap((m) =>
-				baseWritten(checked.world, m.relation)
-			)
-		)
-	)
-	/** The relations of the base whose facts a binding's rows depend on (schema/reach.ts readsThrough): what its query
-	 * reads, at any depth of its imports, and what each binding its rows read depends on in turn. */
-	const footprints = new Map<string, ReadonlySet<string>>()
-	const footprintOf = (name: string): ReadonlySet<string> => {
-		const known = footprints.get(name)
-		if (known !== undefined) {
-			return known
-		}
-		const { rows } = defined(desc.boundRows[name], "a binding of the ChangeSet's bound rows")
-		const uses = queryUses(boundRowsQuery(name, rows, boundRowsLoc(name)))
-		const own = readsThrough(
-			checked.owned,
-			checked.world.kind === "role" ? checked.world.role : undefined,
-			[...uses.relations, ...uses.deltas]
-		)
-		const footprint = new Set([
-			...own,
-			...[...rowsParamNames(rows)].flatMap((read) =>
-				desc.boundRows[read] === undefined ? [] : [...footprintOf(read)]
-			)
-		])
-		footprints.set(name, footprint)
-		return footprint
-	}
-	/** Whether a binding evaluated in the state `from` reads the same rows in the state `to`, a later one: no stratum
-	 * between them writes a relation its rows depend on. */
-	const agrees = (name: string, from: number, to: number): boolean => {
-		const footprint = footprintOf(name)
-		return occupiedWrites
-			.slice(from, to)
-			.every((written) => ![...footprint].some((relation) => written.has(relation)))
-	}
 	const later = new Set(
-		Object.entries(desc.boundRows).flatMap(([name, { stratum }]) =>
-			readerStates(name).every((state) => agrees(name, stateBefore(stratum), state)) ? [] : [name]
-		)
+		Object.entries(desc.boundRows).flatMap(([name, { stratum }]) => {
+			const states = readerStates(name)
+			const inline = states.length <= 1 && states.every((state) => state === stateBefore(stratum))
+			return inline ? [] : [name]
+		})
 	)
 	const inlined = new Map(
 		Object.entries(desc.boundRows).flatMap(([name, { rows }]) =>
@@ -1405,12 +1365,9 @@ const compile = (
 		}
 		const node = merger.add(query)
 		session.bound.set(name, node.heading)
-		/** Some reader reads another state than the one the input is evaluated in, so that state is before a stratum
-		 * that writes: a read-back's alone, after the last, has every reader in it. */
-		const [before] = defined(
-			occupiedStrata[stateBefore(stratum)],
-			"a writing stratum at or after a carried input's"
-		)
+		/** Evaluated before the first stratum at or after its own that writes, or, where none does, after the last,
+		 * before the read-backs, its readers then the read-backs and the inputs evaluated with it. */
+		const before = occupiedStrata[stateBefore(stratum)]?.[0]
 		boundInputs.push(Object.freeze({ param: ParamId(name), stratum: before, node }))
 	}
 	for (const name of later) {

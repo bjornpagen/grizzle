@@ -1,43 +1,53 @@
 /**
  * A lower level's relation parameter bound to a query of a higher level reads the query's rows inside the lower level's
- * write, in its one statement, with no read before it, and writes what today's form writes when fed those rows.
+ * write, with no read before it, evaluated once, and writes what today's form writes when fed those rows.
  *
  * - **Property:** a case draws Delivery's visits, suspensions, ends and awaiting items, the app's stages and admins, the
  *   child it acts for, the operator its token names and a score. The open visits read through the import's bind of the
- *   app's guard (`openBound`) are the ledger's `openVisit` fed the rows the guard returns (`openFed`). The ChangeSet-level
- *   bind of the ledger's `suspendTest` to the guard (`suspendBound`, the program's one parameter `child`) explains as
- *   one statement after the borrow of the child's unit every write here sends first, both members and the guard they share in it (one node of the write's DAG: test/unit/write/
- *   bound-rows); applied, it writes a
+ *   app's guard (`openBound`) are the ledger's `openVisit` fed the rows the guard returns (`openFed`). The
+ *   ChangeSet-level bind of the ledger's `suspendTest` to the guard (`suspendBound`, the program's one parameter
+ *   `child`) explains as one statement after the borrow of the child's unit every write here sends first, both members
+ *   and the guard they share in it (one node of the write's DAG: test/unit/write/bound-rows); applied, it writes a
  *   moment and a suspension of each open visit of the child's own sittings, exactly what the fed form writes. The
- *   scorers' write bound to the admitted operator, a context's read, across its sequence (`evaluate`), whose first
- *   stratum alone reads the scorers, explains as its two strata's two statements, the guard a part of the first, and
- *   writes the child's awaiting items scored by the operator where Admin holds them, and grades them. The app's
- *   decision of a stage sequenced before the ledger's take bound to the guard (`decideTake`, `child` one parameter of
- *   the app's member and of the guard's) is two statements, the take reading the guard after the decision, a part of
- *   its own statement: a visit of each of the child's sittings, the decided one among them (docs/reads-and-writes.md "Writes": a
- *   relation parameter bound to a query is evaluated once before the first stratum of the part it is bound on).
+ *   scorers' write bound to the admitted operator, a context's read, across its sequence (`evaluate`), both of whose
+ *   strata read the scorers, its grade of the items they scored, explains as the guard's one evaluation into a carrier
+ *   and its two strata's two statements, each reading the carrier, and writes the child's awaiting items scored by the
+ *   operator where Admin holds them, and grades them. The app's decision of a stage sequenced before the ledger's take
+ *   bound to the guard (`decideTake`, `child` one parameter of the app's member and of the guard's) is two statements,
+ *   the take reading the guard after the decision, a part of its own statement, its one reader: a visit of each of the
+ *   child's sittings, the decided one among them (docs/reads-and-writes.md "Writes": a relation parameter bound to a
+ *   query is evaluated once before the first stratum of the part it is bound on).
+ * - **Refusal:** the scorers' write whose grade reads no `scorers`, grading every scored item of the child whoever
+ *   scored it (`unconditionedOf`), is refused at its grade (BorrowFault `gate`, `unowned`): no serial order of two
+ *   calls admits it, however the guard is evaluated.
  * - **Oracle:** second implementation: today's form, the ledger's own programs fed the guard's rows, and its writes as
- *   their specification states them (`suspendedOf`, `evaluatedOf`).
+ *   their specification states them (`suspendedOf`, `evaluatedOf`); the refusal's, the gate's specification.
  * - **Features:** a child with open visits, a child none of whose sittings is open, an admitted operator, an operator
  *   Admin does not hold.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
+import { assert, defined } from "@bjornpagen/testing/assert"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { memberCalls, memberExplains } from "#adapter/db/handles.ts"
+import type { Plan } from "#adapter/types/db.ts"
 import {
 	type BoundCase,
 	type BoundFeature,
 	boundCaseGen,
 	boundRowsTemplate,
 	factsOf,
+	type GuardSpelling,
+	guardSpellingGen,
 	sittingsOfCase,
 	textsOf,
+	unconditionedOf,
 	worldOf,
 	writtenOf
 } from "#test/pg/served/bound-rows.fixtures.ts"
 import { readOnce, writeOnce } from "#test/support/calls.ts"
+import { changeLogin, membersOrRefused } from "#test/support/change-login.ts"
 import { loadMigrated } from "#test/support/install-migrate.ts"
 import { member, withServedDb } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
@@ -45,6 +55,12 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 /** The statement each write here sends before its first read: its borrow of the child's unit, Learner, which every
  * relation it reads and writes sits under (write/borrow/statement.ts). */
 const borrowStatements = 1
+
+/** Whether a node of `plan` reads `relation`, whole or by an index. A carrier's fill is run as EXPLAIN plans the rest
+ * (adapter/served/explain.ts), so no plan is of a fill. */
+const readsRelation = (plan: Plan, relation: string): boolean =>
+	((plan.on.kind === "relation" || plan.on.kind === "index") && plan.on.relation === relation) ||
+	Arr.some(plan.children, (child) => readsRelation(child, relation))
 
 /** The open visits of the child's own sittings: no suspension of the visit and no end of its sitting holds. */
 const openOf = (c: BoundCase) =>
@@ -188,6 +204,10 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 											borrowStatements + 2,
 											"the bound sequence is its two strata's statements after its borrow, no read before"
 										)
+										assert.ok(
+											Arr.every(strata, (s) => !readsRelation(s.plan, "Admin")),
+											"no planned statement reads Admin: the guard's one evaluation is its carrier's fill, run before the strata, which read the carrier"
+										)
 										const evaluated = yield* Effect.result(writeOnce(call("evaluate"))(evaluation))
 										if (Result.isFailure(evaluated)) {
 											return assert.fail(`evaluate applies: ${Formatter.format(evaluated.failure)}`)
@@ -237,6 +257,72 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 				replacement:
 					'\t\t\t\treturn this.node({ kind: "InputSet", input: { kind: "declared", param: src.cell.relationUse(heading, loc) }, heading }, loc)\n',
 				why: "A relation parameter bound to a query reads the caller's rows of its name anyway, which no caller gives: the bound programs read and write nothing of the child's sittings, or are refused for the rows they lack."
+			},
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original: "\t\t\treturn inline ? [] : [name]",
+				replacement: "\t\t\treturn []",
+				why: "Every binding a part of each reader's query, as the rule before left one whose readers' states agree on what it reads, here the guard over OperatorToken and Admin, which no stratum writes: both strata of `evaluate` evaluate the guard, each statement in a snapshot of its own, the grade's after the score's read of Admin and joined with no row the call wrote, and generate refuses it (BorrowRefused, gate `unowned` at Graded)."
 			}
 		]
 	})
+
+/** The scorers' write whose grade reads no `scorers`, grading every scored item of the child whoever scored it, is
+ * refused at its grade however its guard is spelled: no serial order of two calls admits it (bound-rows.fixtures.ts
+ * unconditionedOf). */
+export const aGradeOfEveryScoredItemOfTheChildAfterTheGuardsReadIsRefused = property.exhaust(
+	finite(guardSpellingGen),
+	{
+		box: "the one grade of every scored item of the child, sequenced after the scores the admitted operator's guard gates, the guard a part of the score's statement or carried",
+		needs: {},
+		situations: ["a part of the score", "carried"] satisfies ReadonlyArray<GuardSpelling>,
+		check: (_, k: Case<GuardSpelling>) => (spelling) =>
+			Effect.sync(() => {
+				k.note(spelling)
+				const compiled = membersOrRefused(changeLogin(unconditionedOf("BoundRowsAll", spelling)))
+				if (!compiled.ok) {
+					return assert.fail(
+						`the login compiles, its member's faults stated: ${Formatter.format(compiled.error)}`
+					)
+				}
+				const evaluate = defined(
+					Option.getOrUndefined(Arr.findFirst(compiled.value, (m) => m.member === "evaluate")),
+					"the member evaluate"
+				)
+				const carried = [...evaluate.entry.compiled.plan.bound.keys()]
+				assert.ok(
+					spelling === "carried"
+						? carried.length === 1 && carried[0] === "scorers"
+						: carried.length === 0,
+					`the guard carried where the call reads it back too, a part of the score's statement where not: ${Formatter.format(carried)}`
+				)
+				assert.deepEqual(
+					evaluate.entry.compiled.locks.faults,
+					[
+						{
+							statement: spelling === "carried" ? 2 : 1,
+							relation: "Graded",
+							kind: "gate",
+							why: "unowned"
+						}
+					],
+					"the grade, after the statement that read Admin, is joined with no row its call wrote"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the gate: a write after a statement that read an immutable fact outside every unit is joined with a row its call wrote (analysis/isolation/borrows.ts gateFaults)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original:
+					"\t\t...(statement > firstFact && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)",
+				replacement:
+					"\t\t...(false && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)",
+				why: "A write after a statement that read an immutable fact is never unowned: the grade of every scored item of the child, which a call that missed the operator's admission lands, is admitted."
+			}
+		]
+	}
+)

@@ -5,9 +5,10 @@
  * rows whole in its transaction's settings, at most 1 GB a column, so the stated rank is what bounds a call's residue.
  *
  * The box, exhausted: a ChangeSet that marks the items of `target`, a relation parameter bound to the unmarked items,
- * then, sequenced after the marks, logs them, so the log reads `target` past the marks it depends on and the program
- * carries it (write/frontend/compile.ts `agrees`); `target` reads one item (its key), one child's items (its unit) or
- * every item; and the call reads back the marks it added after the log, their delta carried there, or nothing.
+ * then, sequenced after the marks, logs them, so the log reads `target` in a later state than the one it is evaluated
+ * in and the program carries it (write/frontend/compile.ts `later`); `target` reads one item (its key), one child's
+ * items (its unit) or every item; and the call reads back the marks it added after the log, their delta carried there,
+ * or nothing.
  *
  * Property, per case: the target's carrier states `key` for one item, `unit` for one child's and an unbounded rank
  * (prefix, cross or none) for every item; every delta carrier states `held`, the call's own rows. Oracle:

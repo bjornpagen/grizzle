@@ -80,17 +80,19 @@ export interface WriteIR<Info> {
 /**
  * A relation parameter a ChangeSet binds to a query (ChangeSetDesc `boundRows`), an input of the call: one value,
  * evaluated once in the state before the first stratum of the part it was bound on (BoundRowsDesc `stratum`), which
- * every member and read-back that reads it reads. Where every reader reads that state, members of the first stratum at
- * or after it that writes, or read-backs where none does, the parameter's query is a part of theirs, as any import's is
- * (write/frontend/compile.ts), and no BoundInput names it. Where a reader reads another state, a later stratum's member
- * or a read-back, it is carried: `node`, its query, is evaluated once, right before the statements of `stratum`, into a
- * carrier (write/schedule/plan.ts, step `bound`), after every write of the strata before it, and every reader's
- * InputSet of it (ir/rel.ts InputSetInput `bound`) reads that carrier. The two realize one meaning, the parameter's rows
- * in the state before its part, as a CTE inlined or held does one query.
+ * every member and read-back that reads it reads. Where at most one reader reads it, a stratum's members, a read-back
+ * or another binding's rows, in that state, the parameter's query is a part of that reader's, as any import's is
+ * (write/frontend/compile.ts), and no BoundInput names it. Where more than one reads it, or one in a later state, it is
+ * carried: `node`, its query, is evaluated once, right before the statements of `stratum`, into a carrier
+ * (write/schedule/plan.ts, step `bound`), after every write of the strata before it, and every reader's InputSet of it
+ * (ir/rel.ts InputSetInput `bound`) reads that carrier. Either is the one evaluation of the parameter's rows in the
+ * state before its part: no second statement evaluates it over a snapshot of its own.
  */
 export interface BoundInput {
 	readonly param: ParamId
-	/** The stratum before whose statements it is evaluated: the first that writes at or after the part's first. */
-	readonly stratum: StratumAt
+	/** The stratum before whose statements it is evaluated: the first that writes at or after the part's first; none
+	 * where no stratum at or after it writes, its readers the read-backs and the inputs evaluated with it, before which
+	 * it is evaluated, after the last stratum. */
+	readonly stratum: StratumAt | undefined
 	readonly node: RelNode
 }

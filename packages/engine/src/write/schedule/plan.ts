@@ -133,9 +133,9 @@ export type PlannedWrite = {
 } & WriteOpStep
 
 /** One step of a write plan:
- * - `bound`, a relation parameter the ChangeSet binds to a query that a reader in another state reads (ir/write.ts
- *   BoundInput): its carrier, filled from its query first among its stratum's steps, every reader's InputSet of it
- *   reading that carrier;
+ * - `bound`, a relation parameter the ChangeSet binds to a query that more than one reader reads, or one in another
+ *   state (ir/write.ts BoundInput): its carrier, filled from its query first among its stratum's steps, or after the
+ *   last stratum's where none at or after its own writes, every reader's InputSet of it reading that carrier;
  * - `fill`, one statement filling carriers of the stratum from the state it is in, `fills` (CarrierFill), none of which
  *   reads a carrier the statement fills: each share a later fill of it reads a copy of is `held`, evaluated once as a
  *   MATERIALIZED CTE of the statement, which its own fill and every later one read in its carrier's place
@@ -1521,11 +1521,12 @@ const placeReadBacks = (
  * outside the world is no action but a check of its source at the start of its stratum, before any of the stratum's
  * writes, where its source reads the stratum's starting state.
  *
- * A relation parameter the ChangeSet binds to a query that a reader in another state reads (ir/write.ts BoundInput) is
- * evaluated first among its stratum's steps, before its outside checks and its statements, after every statement of
- * the strata before it, into a carrier every statement after it reads (step `bound`), so no later stratum's statement
- * and no read-back evaluates it over the state it reads; one whose every reader reads the state it is evaluated in is a
- * part of their queries.
+ * A relation parameter the ChangeSet binds to a query that more than one reader reads, or one in another state
+ * (ir/write.ts BoundInput), is evaluated first among its stratum's steps, before its outside checks and its statements,
+ * after every statement of the strata before it, or after the last stratum's where no stratum at or after its own
+ * writes, into a carrier every statement after it reads (step `bound`), so no other statement and no read-back
+ * evaluates it again over a snapshot of its own; one that at most one reader reads, in the state it is evaluated in, is
+ * a part of its query.
  *
  * Read-backs are placed by what they read (`placeReadBacks`): a read-back whose deltas one statement makes whole, and
  * whose state reads that statement and every later one leave alone, rides that statement, evaluated in it over its
@@ -1653,6 +1654,9 @@ export const planWrite = (
 		}
 	}
 
+	for (const { input, carrier } of bound.filter((b) => b.input.stratum === undefined)) {
+		strata.push({ kind: "bound", input, carrier })
+	}
 	const placement = placeReadBacks(frontend, strata, supply)
 	const steps: Array<PlanStep> = [...placement.strata]
 	for (const read of placement.after) {

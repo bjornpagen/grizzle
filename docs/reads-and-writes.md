@@ -683,15 +683,17 @@ ChangeSet.empty(Blog)               a write over a schema, or over a role: Chang
   edullm's take, `ChangeSet.sequence(decide, ChangeSet.union(take, grants).bind({ taken: mine }))`, takes the sittings
   `mine` holds once `decide` has written its decision. ChangeSet.union keeps each part's binding where it was. Contrast
   a member's own query, which reads the state before *its* stratum, and a read-back's, which reads the tables after the
-  change: a bound parameter reads the state before its part, and no stratum or read-back reads it again. Where every
-  reader reads a state that agrees with that one on every relation the parameter's query reads, through derived
-  definitions and a role's entries (no stratum between writes one), its query is a part of theirs, as an import's is:
-  metis's assign binds its target test to a read of the catalog, which no stratum of the assign writes, so each
-  statement reads the catalog itself, keyed by the call's test; otherwise it is filled into a carrier first among that
-  stratum's statements, every reader reading the carrier. The two realize one meaning, as a
-  CTE inlined or held does one query; a read-back over such a parameter reads no table the change writes, so it rides
-  the statement making the delta it reads, unless that statement comes before the part that bound it, where its rows
-  are not yet read: then it runs after the change, over its delta carried there (below, "Where a read-back runs").
+  change: a bound parameter reads the state before its part, and no stratum or read-back reads it again. Where one
+  reader alone reads it, one stratum's members, one read-back or another bound parameter's query, in the state it is
+  evaluated in, its query is a part of that reader's, as an import's is; where more than one does, or one in a later
+  state, it is filled into a carrier once, first among the statements of the first stratum at or after its part's that
+  writes, or, where none writes, after the change and before the read-backs, and every reader reads the carrier. The two
+  spell one evaluation, as a CTE inlined or held does one query, and no statement evaluates it again: each statement
+  reads a snapshot of its own, so a second evaluation could see a fact the first missed. metis's assignment reads
+  `target` in `assigned` and in its read-back, so `picked` fills its carrier once, before `held` writes. A read-back
+  over a bound parameter rides the statement making the delta it reads, unless that statement comes before the part that
+  bound it, where its rows are not yet read: then it runs after the change, over its delta carried there (below, "Where
+  a read-back runs").
 - **`insertAll`**'s rows at each key are what `insert` takes for that relation, typed and checked as that insert and
   refused at their key. Its keys are required, and their order means nothing. `insertableNamesOf(schema)` names, in the
   schema's order, every table a ChangeSet over it inserts at the top level: all that `writableNamesOf` names but an

@@ -55,8 +55,8 @@ export type Bound = "on the whole" | "on each part"
 
 /**
  * What `target`'s query reads: the items no mark holds, Item and Mark, which the call's marks change; or the items
- * alone, which no stratum of the call writes, so every state of the call reads one target (write/frontend/compile.ts
- * `agrees`).
+ * alone, which no stratum of the call writes, so every state of the call reads one target, carried all the same where
+ * a reader after its state or a second reader reads it (write/frontend/compile.ts `later`).
  */
 export type Over = "the unmarked items" | "the items"
 
@@ -281,23 +281,20 @@ const firstTakes = (c: OnceCase): boolean =>
 
 /**
  * The bindings of `target` the call carries, filled first among their stratum's statements (write/schedule/plan.ts
- * step `bound`): a binding over the items is read the same in every state of the call, so it is a part of every
- * reader's query; one over the unmarked items is carried where a reader reads a state after the first stratum's
- * marks: on the whole, where the second part or a read-back reads it; on each part, the first part's where the
- * read-back of the one part reads it after the marks, and the second part's where it marks its own target before it
- * logs it, its log reading the state after its own mark; never the second part's otherwise, whose readers, its log
- * and the read-back, read the state after the marks, which only the log's insert into Log follows.
+ * step `bound`): each read by more than one reader, a stratum whose members read it or a read-back, or by one in a
+ * state after its own, whatever it reads; one read by one reader in its own state is a part of that reader's query
+ * (write/frontend/compile.ts `later`). On the whole, where the second part or a read-back reads it, each after the
+ * first stratum; on each part, the first part's where the read-back of the one part reads it, after the marks, and the
+ * second part's where it marks its own target before it logs it, its log a stratum after its own, or where the
+ * read-back reads it beside its log; never the first part's of two, read by its one stratum, nor the second's read by
+ * its log alone.
  */
 export const carriedBindings = (c: OnceCase): number => {
-	if (c.over === "the items") {
-		return 0
-	}
+	const read = c.read !== "no read-back"
 	if (c.bound === "on the whole") {
-		return twoParts(c) || c.read !== "no read-back" ? 1 : 0
+		return twoParts(c) || read ? 1 : 0
 	}
-	return (
-		(firstReads(c) && !twoParts(c) && c.read !== "no read-back" ? 1 : 0) + (marksAgain(c) ? 1 : 0)
-	)
+	return (!twoParts(c) && read ? 1 : 0) + (twoParts(c) && (marksAgain(c) || read) ? 1 : 0)
 }
 
 /**
@@ -320,6 +317,77 @@ export const reevaluationDiffers = (c: OnceCase): boolean =>
 	(c.bound === "on the whole"
 		? twoParts(c) || c.read !== "no read-back"
 		: !twoParts(c) && c.read !== "no read-back")
+
+/** The read-backs of `target` a part of read-backs alone declares: one, `picked`, or two, `picked` and `again`. */
+export type ReadBacks = "one read-back" | "two read-backs"
+
+/**
+ * A case of a binding no stratum at or after its part writes: the stored items and marks, the drawn ids a first part
+ * marks, the read-backs of a second part sequenced after it, which writes nothing, `target` bound on it, and what
+ * `target` reads.
+ */
+export interface AfterCase {
+	readonly items: ReadonlyArray<number>
+	readonly marks: ReadonlyArray<number>
+	readonly drawn: ReadonlyArray<number>
+	readonly reads: ReadBacks
+	readonly over: Over
+}
+
+export const afterGen: Gen<AfterCase> = (source) => ({
+	items: source.draw(subset(ids, { min: 1, max: 4 })),
+	marks: source.draw(subset(ids, { min: 0, max: 3 })),
+	drawn: source.draw(subset(ids, { min: 1, max: 4 })),
+	reads: source.draw(element(["one read-back", "two read-backs"] as const)),
+	over: source.draw(element(["the unmarked items", "the items"] as const))
+})
+
+export const afterSituations = [
+	"one read-back",
+	"two read-backs",
+	"the unmarked items",
+	"the items",
+	"a mark taking an item out of the target"
+] as const
+
+export type AfterSituation = (typeof afterSituations)[number]
+
+/**
+ * The case's ChangeSet: the drawn ids marked, then, sequenced after them, the read-backs of `target`, `target` bound on
+ * that second part, so no stratum at or after the part it is bound on writes: it is evaluated once after the marks,
+ * before the read-backs, a part of the one read-back's query, carried where two read it (write/schedule/plan.ts step
+ * `bound`, after the last stratum).
+ */
+export const afterChangeOf = (c: AfterCase): ChangeSetValue => {
+	const picked = ChangeSet.empty(Once).read("picked", () => fromTarget())
+	return ChangeSet.sequence(
+		ChangeSet.empty(Once).insert(Mark, Arr.map(c.drawn, boxed)),
+		(c.reads === "two read-backs" ? picked.read("again", () => fromTarget()) : picked).bind({
+			target: targetOf(c.over)
+		})
+	)
+}
+
+/** The facts a call of the case's served ChangeSet gives its array member, the drawn ids' marks. */
+export const afterFactsOf = (c: AfterCase): Readonly<Record<string, unknown>> => ({
+	insert: { Mark: Arr.map(c.drawn, boxed) }
+})
+
+/** Mark after the marks: the stored marks and the drawn ids. */
+export const afterMarks = (c: AfterCase): ReadonlyArray<number> => sorted([...c.marks, ...c.drawn])
+
+/** The target each read-back reads, the binding's one evaluation after the marks: the items no mark holds then, or
+ * every item. */
+export const targetAfter = (c: AfterCase): ReadonlyArray<number> =>
+	c.over === "the items"
+		? sorted(c.items)
+		: sorted(Arr.filter(c.items, (id) => !afterMarks(c).includes(id)))
+
+/** Whether the marks take an item out of the target before them, so a binding evaluated before them would read
+ * another target than the one after them. */
+export const afterTakes = (c: AfterCase): boolean =>
+	c.over === "the unmarked items" &&
+	Arr.some(c.items, (id) => !c.marks.includes(id) && c.drawn.includes(id))
 
 /**
  * The composite a case binds `target` on: a union of the mark and the log of the target, a sequence of them, or a

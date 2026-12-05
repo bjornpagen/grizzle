@@ -1,51 +1,73 @@
 /**
- * A relation parameter a ChangeSet binds to a query is an input of the call scoped to the ChangeSet it was bound on, as a
- * let is to its body: evaluated once in the state before that ChangeSet's first stratum, and every member and read-back
- * of it that reads it reads that one evaluation (docs/reads-and-writes.md "Writes", ChangeSetDesc `boundRows`, ir/write.ts BoundInput),
- * on PostgreSQL 19: bound on the whole call, a later stratum and a read-back read the rows the bound query had before
- * the change, never the query evaluated again over the state they run in; bound on a part sequenced after another, its
- * rows are the query's after the earlier part's writes.
+ * A relation parameter a ChangeSet binds to a query is an input of the call scoped to the ChangeSet it was bound on, as
+ * a let is to its body: evaluated once in the state before that ChangeSet's first stratum, and every member and
+ * read-back of it that reads it reads that one evaluation (docs/reads-and-writes.md "Writes", ChangeSetDesc
+ * `boundRows`, ir/write.ts BoundInput), on PostgreSQL 19: bound on the whole call, a later stratum and a read-back read
+ * the rows the bound query had before the change, never the query evaluated again over the state they run in; bound on
+ * a part sequenced after another, its rows are the query's after the earlier part's writes.
  *
  * Schema: Item(box, id), Mark(box, id), Log(box, id), each keyed by its box, the unit Box, then its id, every row in
  * one box. `target` is bound to the items no mark holds, so a mark the call adds takes its item out of the target.
  *
  * The space, drawn: the stored items, a nonempty subset of 1..4, and marks, a subset; the first stratum marks the
- * target's items or drawn ids; the target logged in the first stratum, in a second one sequenced after it, in a second part that marks its own target first, or nowhere;
- * a read-back `picked`, declared by the last part, of the target alone, of the target's items the change marked
- * (delta.added(Mark) joined to `target`, riding the first stratum's statement that makes it), or none; and `target`
- * bound once on the whole ChangeSet, or by each sequenced part that reads it. Read only by members of the stratum it is
- * evaluated before, a binding is a part of their queries; read by a later stratum or a read-back, it is carried, filled
- * once into a carrier first among that stratum's statements: both arms are drawn, at the first stratum and at the
+ * target's items or drawn ids; the target logged in the first stratum, in a second one sequenced after it, in a second
+ * part that marks its own target first, or nowhere; a read-back `picked`, declared by the last part, of the target
+ * alone, of the target's items the change marked (delta.added(Mark) joined to `target`, riding the first stratum's
+ * statement that makes it), or none; `target` bound once on the whole ChangeSet, or by each sequenced part that reads
+ * it; and `target` over the unmarked items, or over the items alone, which no stratum of the call writes. Read by one
+ * reader in the state it is evaluated in, a stratum's members or a read-back, a binding is a part of that reader's
+ * query; read by more than one, or by one in a later state, a later stratum or a read-back after a write, it is
+ * carried, filled once into a carrier first among the statements of the first stratum at or after its part's that
+ * writes, whatever it reads (write/frontend/compile.ts `later`): both arms are drawn, at the first stratum and at the
  * second. Each case loads its state on a clone of the template and applies its ChangeSet once.
  *
  * Property, per case: the Description holds one binding of `target` on the whole, at stratum 0, and one for each part
- * that reads it on each part, the second's at stratum 1; the call commits and Mark, Log and `picked` are the model's
- * (bound-once.fixtures.ts modelOf), where the last part's read-back of the first stratum's delta reads the second
- * part's binding, not yet evaluated where the delta is made, among them: it runs after the writes, its delta carried out
- * of the first stratum's statement (write/schedule/plan.ts placeReadBacks). Oracle: specification, the model, each binding evaluated once, before its
- * part's first stratum. Kills: each sequenced part's binding evaluated before the call's first stratum, by the
- * ChangeSet (sequence placing it at the combination's stratum 0) and by the plan (every fill before the first
- * stratum), so the second part reads the target before the first stratum's marks; and each reader reading its own copy
- * of every binding, so a later stratum and a read-back evaluate it again over the state they run in.
+ * that reads it on each part, the second's at stratum 1; the program fills a carrier of `target` for each binding it
+ * carries and no other (bound-once.fixtures.ts carriedBindings); the call commits and Mark, Log and `picked` are the
+ * model's (bound-once.fixtures.ts modelOf), where the last part's read-back of the first stratum's delta reads the
+ * second part's binding, not yet evaluated where the delta is made, among them: it runs after the writes, its delta
+ * carried out of the first stratum's statement (write/schedule/plan.ts placeReadBacks). Oracle: specification, the
+ * model, each binding evaluated once, before its part's first stratum. Kills: each sequenced part's binding evaluated
+ * before the call's first stratum, by the ChangeSet (sequence placing it at the combination's stratum 0) and by the
+ * plan (every fill before the first stratum), so the second part reads the target before the first stratum's marks; a
+ * binding one reader reads a part of its query whatever state it reads, so a later stratum or a read-back alone
+ * evaluates it again over the state it runs in; and each reader reading its own copy of every binding, so every later
+ * one does.
  *
- * And `target` over the items alone, which no stratum of the call writes, every state of the call reading one target:
- * such a binding is a part of every reader's query, carried in no carrier, where a binding over the unmarked items is
- * carried at most where a reader reads a state after the marks (bound-once.fixtures.ts carriedBindings; write/frontend/
- * compile.ts `agrees`): metis's assign's target test, a read of the catalog the assign never writes (edullm Q14).
+ * A binding over the items alone, which no stratum writes, so every state of the call reads one target, is carried as
+ * one over the unmarked items is: READ COMMITTED gives each statement a snapshot of its own, so two statements that
+ * evaluated it could read two targets wherever another call can change what it reads, which the gate refuses where a
+ * write follows the first (test/pg/served/bound-rows.test.ts). metis's assign's target test, a read of the catalog the
+ * assign never writes, read by its second stratum and its read-backs, is carried so (edullm Q14).
+ *
+ * And a binding no stratum at or after its part writes, `target` bound on a part of read-backs alone sequenced after
+ * the drawn ids' marks: one read-back reads it in its own query; two read its one evaluation, carried after the last
+ * stratum, before them (write/schedule/plan.ts step `bound`). Property, per case: the flight fills a carrier after its
+ * writes only for two; each read-back reads the target after the marks, Mark the stored marks and the drawn ids.
+ * Oracle: specification. Kills: two read-backs reading their own evaluations; the carrier never filled; and the
+ * binding evaluated before the call's first stratum, before the marks.
  *
  * Features: each way of marking, logging, reading and binding; each target; a later part's binding that reads the
  * earlier part's writes; a binding read after the first stratum whose re-evaluation reads another target; the
- * read-back carried past its part's later binding; a binding read where the call writes none of what it reads.
+ * read-back carried past its part's later binding; a binding read where the call writes none of what it reads; and,
+ * after the writes, one read-back and two, each target, a mark taking an item out of the target.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { assertThat, atMost, multisetOf } from "@bjornpagen/testing/matcher"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Record as Rec, Result } from "effect"
 import { changeApplication, variantOf } from "#adapter/db/handles.ts"
 import { hasProperties } from "#compiler/core/record.ts"
 import { changeSetDesc } from "#compiler/write/changeset/value.ts"
 import {
+	type AfterSituation,
+	afterChangeOf,
+	afterFactsOf,
+	afterGen,
+	afterMarks,
+	afterSituations,
+	afterTakes,
 	boundStrata,
 	boxed,
 	callFactsOf,
@@ -70,6 +92,7 @@ import {
 	skipModelOf,
 	type SkipSituation,
 	skipSituations,
+	targetAfter,
 	twoParts as twoPartsOf,
 	unskippedTarget
 } from "#test/pg/write/bound-once/bound-once.fixtures.ts"
@@ -154,15 +177,16 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 									const variant = variantOf(ctx, loaded.variants)
 									/** The carriers filled within the call's strata, a binding's among them; a carrier around
 									 * the strata holds a member slot's facts, the call's own input, staged where two statements
-									 * read them (write/program/slot-carriers.ts), never a binding's. */
+									 * read them (write/program/slot-carriers.ts), never a binding's here, where every part
+									 * writes. */
 									const carriers = Arr.filter(
 										variant.entry.program.statements,
 										(s) => s.step.kind === "carrier" && s.step.stratum !== undefined
 									).length
-									assertThat(
+									assert.equal(
 										carriers,
-										atMost(carriedBindings(c)),
-										"the program fills a carrier of target at most where a reader reads a state the call changed on what target reads, and none for a binding every state of the call reads alike: a carrier read nowhere else is a statement the call needs none of"
+										carriedBindings(c),
+										"the program fills a carrier of target for each binding more than one reader or a later one reads, and none for one its one reader reads in its own state, whatever it reads"
 									)
 									const applied = yield* changeApplication(
 										ctx,
@@ -230,23 +254,138 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original:
-					"\t\t\treaderStates(name).every((state) => agrees(name, stateBefore(stratum), state)) ? [] : [name]",
-				replacement:
-					"\t\t\treaderStates(name).every((state) => state === stateBefore(stratum)) ? [] : [name]",
-				why: "A binding is a part of its readers' queries only where each reads the very state it is evaluated in, as format 8 asked: a binding over the items, which no stratum writes, is carried past the marks, a statement and a carrier the call needs none of."
-			},
-			{
-				file: "packages/engine/src/write/frontend/compile.ts",
-				original:
-					"\t\t\t.every((written) => ![...footprint].some((relation) => written.has(relation)))",
-				replacement: "\t\t\t.every(() => true)",
-				why: "Every binding is read the same in every state, whatever the strata between write: the second part's log and the read-back read the unmarked items again after the marks, another target than the binding's."
+					"\t\t\tconst inline = states.length <= 1 && states.every((state) => state === stateBefore(stratum))",
+				replacement: "\t\t\tconst inline = states.length <= 1",
+				why: "A binding one reader reads is a part of its query whatever state it reads: the second part's log, or the read-back alone, evaluates the unmarked items again after the marks, another target than the binding's, and no carrier of it is filled."
 			},
 			{
 				file: "packages/engine/src/write/frontend/compile.ts",
 				original: "\t\t\tlater.has(name) ? [] : [[name, rows] as const]",
 				replacement: "\t\t\t[[name, rows] as const]",
 				why: "Each reader reads its own copy of every binding: the second stratum's log and the read-back evaluate the target again over the state they run in, after the first stratum's marks."
+			}
+		]
+	})
+
+/** The carriers a flight fills after its first write, a binding's evaluated after the last stratum (write/schedule/
+ * plan.ts step `bound`) among them; the carriers around the strata, a member slot's facts staged from the call's own
+ * arrays, lead every write (write/program/compile.ts borrowsLead). */
+const carriersAfterWrites = (
+	statements: ReadonlyArray<{ readonly step: { readonly kind: string } }>
+): number => {
+	const first = Option.getOrElse(
+		Arr.findFirstIndex(statements, (s) => s.step.kind === "write" || s.step.kind === "single"),
+		() => statements.length
+	)
+	return Arr.filter(Arr.drop(statements, first), (s) => s.step.kind === "carrier").length
+}
+
+/**
+ * A binding no stratum at or after its part writes is evaluated once after the writes, before every read-back of it.
+ */
+export const aBindingNoStratumAtOrAfterItsPartWritesIsEvaluatedOnceAfterTheWritesBeforeEveryReadBackOfIt =
+	property.explore(afterGen, {
+		needs: { fixture: Substrate.fresh(onceTemplate) },
+		situations: afterSituations satisfies ReadonlyArray<Reached<AfterSituation>>,
+		check:
+			({ fixture }, k: Case<AfterSituation>) =>
+			(c) =>
+				Effect.scoped(
+					Effect.gen(function* () {
+						k.note(c.reads)
+						k.note(c.over)
+						if (afterTakes(c)) {
+							k.note("a mark taking an item out of the target")
+						}
+						const seat = yield* fixture
+						const opened = yield* openedIn(
+							Once,
+							{ Item: Arr.map(c.items, boxed), Mark: Arr.map(c.marks, boxed), Log: [] },
+							onceInstall,
+							seat
+						)
+						const admin = seat.substrate.admin
+						const names = namesOf(opened.installed)
+						const applied = yield* withServedDb(
+							opened.installed,
+							opened.server.roles.app,
+							{},
+							({ ctx, load }) =>
+								Effect.gen(function* () {
+									const served = yield* load({ bound: afterChangeOf(c) })
+									const loaded = member(served, "bound")
+									if (loaded.kind !== "change") {
+										return yield* Effect.die(new Error("the ChangeSet loads as a change"))
+									}
+									const variant = variantOf(ctx, loaded.variants)
+									assert.equal(
+										carriersAfterWrites(variant.entry.program.statements),
+										c.reads === "two read-backs" ? 1 : 0,
+										"the flight fills target's carrier after its writes where two read-backs read it, and none where one does"
+									)
+									return yield* changeApplication(
+										ctx,
+										variant
+									)({ params: {}, facts: afterFactsOf(c) })
+								})
+						)
+						const reads =
+							applied.kind === "accepted" || applied.kind === "no-change"
+								? applied.reads
+								: assert.fail(`the call commits, not ${applied.kind}`)
+						const marks = yield* Effect.map(
+							admin.query(`SELECT id FROM ${names.table(Mark)} ORDER BY id`, []),
+							(result) => Arr.map(result.rows, (row) => Number(row["id"]))
+						)
+						assert.deepEqual<ReadonlyArray<number>>(
+							marks,
+							afterMarks(c),
+							"Mark is the stored marks and the drawn ids"
+						)
+						const readBack = (name: string): ReadonlyArray<number> | undefined => {
+							const rows = hasProperties(reads) ? reads[name] : undefined
+							return Arr.isArray(rows) ? Arr.map(rows, pickedId) : undefined
+						}
+						assertThat(
+							defined(readBack("picked"), "picked's rows"),
+							multisetOf(targetAfter(c)),
+							"picked reads the target after the marks"
+						)
+						if (c.reads === "two read-backs") {
+							assertThat(
+								defined(readBack("again"), "again's rows"),
+								multisetOf(targetAfter(c)),
+								"again reads the one evaluation picked reads"
+							)
+						}
+					})
+				),
+		oracle: {
+			kind: "specification",
+			name: "the binding evaluated once after the marks: each read-back the items no mark holds then, or every item"
+		},
+		show: Formatter.format,
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original:
+					"\t\t\tconst inline = states.length <= 1 && states.every((state) => state === stateBefore(stratum))",
+				replacement: "\t\t\tconst inline = states.every((state) => state === stateBefore(stratum))",
+				why: "Two read-backs in the state a binding is evaluated in each read it in its own query: each evaluates the target in a snapshot of its own, and no carrier of it is filled."
+			},
+			{
+				file: "packages/engine/src/write/schedule/plan.ts",
+				original:
+					"\tfor (const { input, carrier } of bound.filter((b) => b.input.stratum === undefined)) {",
+				replacement: "\tfor (const { input, carrier } of bound.filter(() => false)) {",
+				why: "A carried binding no stratum at or after its part writes is never filled: the two read-backs read a carrier nothing filled."
+			},
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original: "\t\tconst before = occupiedStrata[stateBefore(stratum)]?.[0]",
+				replacement: "\t\tconst before = occupiedStrata[0]?.[0]",
+				why: "A carried binding is evaluated before the call's first stratum, whatever part it is bound on: the read-backs read the target before the marks, which held the items the marks took out of it."
 			}
 		]
 	})
