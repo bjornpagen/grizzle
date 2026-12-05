@@ -271,7 +271,7 @@ import {
 import {
 	type ActionCheck,
 	type CarriedSide,
-	fillNode,
+	fillReads,
 	type PlanAction,
 	type PlannedCheck,
 	type PlannedWrite,
@@ -1684,9 +1684,11 @@ const optimizedPlacement = (
 			case "fill": {
 				const { fills, held } = step
 				const reads = [
-					...fills.flatMap((f) => fillNode(f).meta.reads.map(relationAccess)),
 					...fills.flatMap((f) =>
-						f.kind === "share" ? boundReads(plan.bound, [f.share.node]) : sharedReads(f.node)
+						fillReads(f).flatMap((node) => node.meta.reads.map(relationAccess))
+					),
+					...fills.flatMap((f) =>
+						f.kind === "share" ? boundReads(plan.bound, fillReads(f)) : sharedReads(f.node)
 					)
 				]
 				const deps = tracker.add(
@@ -2483,14 +2485,22 @@ const compileAt = (
 	}
 	const plan = planWrite(restated, chosenIn(chosen, frontend.restate), {
 		distinct: (node, relation) => distinctByEvidence(placed.facts, node, relation),
-		shares: (members, single) => {
+		shares: (members, span) => {
+			const fixed = placed.facts.fixed
 			const shares = unwrap(
-				planStatementShares(
-					sharing.index,
-					members,
-					single ? (node) => heldEvaluationKey(lowering.w.cx, node) : noneHeld,
-					single ? { kind: "byKeys", fixed: placed.facts.fixed } : { kind: "never" }
-				)
+				span.kind === "single"
+					? planStatementShares(
+							sharing.index,
+							members,
+							(node) => heldEvaluationKey(lowering.w.cx, node),
+							{ kind: "byKeys", fixed }
+						)
+					: planStatementShares(sharing.index, members, noneHeld, {
+							kind: "spanning",
+							fixed,
+							changed: span.changed,
+							outside: span.outside
+						})
 			)
 			for (const planned of shares) {
 				certifyRestriction(placed.facts, planned)

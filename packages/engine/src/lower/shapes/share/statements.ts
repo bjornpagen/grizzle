@@ -43,6 +43,7 @@ import {
 	keyPlan,
 	type Keys,
 	type KeyRestriction,
+	keySetReads,
 	Lookups,
 	noPagedReads,
 	readAtKeys,
@@ -89,7 +90,9 @@ import type { CarrierName } from "#compiler/sql/naming.ts"
  * statement's parts carry such a join that two reads or more read at keys, at those keys (keyedShares).
  *
  * What a shared node holds: its rows at the keys every read of it reads it at, where every read restricts it (keys.ts,
- * magic sets), a key set a MATERIALIZED DISTINCT CTE of the statement that reads what the statement fixes; and a union
+ * magic sets), a key set a MATERIALIZED DISTINCT CTE of the statement that reads what the statement fixes; a carrier
+ * the first statement of a stratum fills holds them only where no later statement reading it reads a relation its key
+ * set reads after a write of the stratum changed it (spannedShares); and a union
  * or a fold a statement lowers in place is read at its keys too, every arm at them or the keys below its aggregate. The rows a carrier
  * or a CTE holds are exactly the rows the copy's lowering delivers, repeats included where the placement realized it
  * plain, so every reader sees what its inline copy would deliver.
@@ -285,12 +288,32 @@ export interface CarriedShare {
 }
 
 /**
- * Whether a planning carries its shares at their keys (keyedShares), each column's fixings read from `fixed`: a single
- * statement's, whose parts every later part reads; never across statements realized one after another.
+ * How a planning carries its shares at their keys (keyedShares), each column's fixings read from `fixed`: a single
+ * statement's, whose parts every later part reads in its one snapshot, each share at its keys and each join two reads
+ * read carried at its keys too (`byKeys`); or the statements of a stratum realized one after another (`spanning`),
+ * whose first statement computes every share's key set and fills its carrier, a later one reading the carrier after
+ * the stratum's writes before it, each share at its keys only where no statement between the two changes a relation
+ * its key set reads (`changed`, spannedShares), and no share carried that a statement outside the stratum reaches
+ * (`outside`).
  */
 export type Restricting =
 	| { readonly kind: "byKeys"; readonly fixed: FixedOf }
-	| { readonly kind: "never" }
+	| {
+			readonly kind: "spanning"
+			readonly fixed: FixedOf
+			readonly changed: ChangedBefore
+			readonly outside: (node: RelNode) => boolean
+	  }
+
+/**
+ * Whether a statement of a stratum realized one after another changes the stored relation `relation`, read where a key
+ * set stands, after the stratum's first statement and before the statement that reads the member at index `root` of
+ * the planning's roots, the copies `carried` carried from the first statement, which decide which member a later
+ * statement reads inline: never where the first statement reads the member, filling its carrier beside the shares'.
+ */
+export type ChangedBefore = (
+	carried: ReadonlySet<RelNode>
+) => (root: number, relation: string) => boolean
 
 /** No node is opaque to a reach: it enters every node's inputs. */
 export const noneOpaque = (_node: RelNode): boolean => false
@@ -332,14 +355,14 @@ export type HeldEvaluation = (node: RelNode) => string | undefined
 export const noneHeld: HeldEvaluation = () => undefined
 
 /**
- * The sub-queries more than one of `roots` reads, each statement rooted at one root, to carry across them.
- * The highest shared sub-query is chosen first; a sub-query inside it is then read by the carrier's fill instead of by
- * the statements, and is carried too only when enough statements, that fill among them, still read it. The result is
- * in fill order: a carried sub-query before every carried sub-query that reads it.
- *
- * Every copy of each carried key the statements and the fills reach; filled lowest first. Where `restricting` carries
- * them so, each is carried at the keys every read of it reads it at, and each join no value of the statement restricts
- * that two reads or more read is carried at its keys too (keyedShares).
+ * The sub-queries more than one of `roots` reads, carried across the statements each rooted at one root (chooseShares),
+ * each chosen by its key: a single statement's parts are CTEs of the one statement, so a closed derivation two of them
+ * read is one part too (ShareIndex cteKey); statements realized one after another carry what a carrier holds alone,
+ * each printing the closed derivations it reads itself (statementCtes, ShareIndex key). Each is carried at the keys
+ * every read of it reads it at where `restricting` carries it so, in fill order, past every carried sub-query its fill
+ * reads: in a single statement every share its reads key, and each join no value of the statement restricts that two
+ * reads or more read (keyedShares); across statements each share no statement reads after a change to what its key set
+ * reads (spannedShares).
  */
 export const planStatementShares = (
 	index: ShareIndex,
@@ -348,13 +371,55 @@ export const planStatementShares = (
 	restricting: Restricting
 ): Result.Result<ReadonlyArray<CarriedShare>, CompileError> =>
 	catchRefusal(() => {
-		/**
-		 * The key a share of the planning is chosen by: a single statement's parts are CTEs of the one statement, so a closed
-		 * derivation two of them read is one part too (ShareIndex cteKey); statements realized one after another carry what
-		 * a carrier holds alone, each printing the closed derivations it reads itself (statementCtes).
-		 */
-		const keyOf = (node: RelNode): string | undefined =>
-			restricting.kind === "byKeys" ? index.cteKey(node) : index.key(node)
+		switch (restricting.kind) {
+			case "byKeys": {
+				const choice = unwrap(chooseShares(index, roots, held, (node) => index.cteKey(node)))
+				return keyedShares(
+					index,
+					choice.shares,
+					joinedShares(index, choice.reads, choice.shares),
+					restricting.fixed,
+					[]
+				)
+			}
+			case "spanning": {
+				const choice = unwrap(chooseShares(index, roots, held, (node) => index.key(node)))
+				return spannedShares(
+					index,
+					roots,
+					choice.shares.filter((share) => !share.copies.some(restricting.outside)),
+					restricting.fixed,
+					restricting.changed
+				)
+			}
+		}
+	})
+
+/**
+ * The sub-queries a planning chose to carry (chooseShares), each whole, in fill order, and the nodes each statement of
+ * the planning reads itself (reach), a statement's root first where it reads its root: the roots', the evaluations'
+ * the statement holds, and the fills'.
+ */
+export interface ShareChoice {
+	readonly shares: ReadonlyArray<CarriedShare>
+	readonly reads: ReadonlyArray<ReadonlyArray<RelNode>>
+}
+
+/**
+ * The sub-queries more than one of `roots` reads, each statement rooted at one root, to carry across them, each of the
+ * share key `keyOf` names. The highest shared sub-query is chosen first; a sub-query inside it is then read by the
+ * carrier's fill instead of by the statements, and is carried too only when enough statements, that fill among them,
+ * still read it. The result is in fill order: a carried sub-query before every carried sub-query that reads it.
+ *
+ * Every copy of each carried key the statements and the fills reach; filled lowest first, each holding every row.
+ */
+export const chooseShares = (
+	index: ShareIndex,
+	roots: ReadonlyArray<RelNode>,
+	held: HeldEvaluation,
+	keyOf: (node: RelNode) => string | undefined
+): Result.Result<ShareChoice, CompileError> =>
+	catchRefusal(() => {
 		const chosen: Array<{ readonly key: string; readonly node: RelNode }> = []
 		const carriedKeys = new Set<string>()
 		/** Each node the statements have read that may be shared, carried by no key then, in the order they first read it,
@@ -469,7 +534,7 @@ export const planStatementShares = (
 		}
 		/** Each carried key's copies: the nodes of its key the statements read before it was carried. */
 		const roundOf = new Map(chosen.map((c, i) => [c.key, i] as const))
-		const whole = chosen
+		const shares = chosen
 			.map((c): CarriedShare => {
 				const round = defined(roundOf.get(c.key), "a carried key's round")
 				const copies = [...seen].flatMap(([node, at]) =>
@@ -478,39 +543,18 @@ export const planStatementShares = (
 				return { ...c, copies, restriction: wholeKeys, height: index.height(c.node) }
 			})
 			.toSorted((a, b) => a.height - b.height)
-		switch (restricting.kind) {
-			case "never":
-				return whole
-			case "byKeys":
-				return keyedShares(
-					index,
-					units.map((u) => u.nodes),
-					whole,
-					restricting.fixed
-				)
-		}
+		return { shares, reads: units.map((u) => u.nodes) }
 	})
 
 /**
- * The carried sub-queries of a single statement, each held at the keys every read of its copies reads them at
- * (keys.ts KeyAnalysis over the program's DAG, its roots whole: magic sets, each share's copies one computation) where
- * its reads key it at a column the statement's values leave free (keys.ts beyondValues), every read restricts it, and
- * no cycle closes (keyedOrder):
- * computed once at its key set's rows, a union's each arm at them, a fold's below its aggregate, a join's LATERAL per
- * key into it (keyed.ts KeyedLowering body); and each join no value of the
- * statement restricts (ShareIndex restrictable) that the statements read twice or more, its copies one share key's,
- * carried so at its keys, where each read restated it whole; one no read restricts stays inline at each. Each is
- * filled past every carried sub-query its computation reads, its key set's among them. metis's assign derived the
- * status of every assignment, a union of five rules over 100,028 assignments, for two guards that read the statuses of
- * the assigned test's assignments alone; edullm's ledger grade read every item's response declarations, a join of four
- * reads of the attributes, 36 times, each joined to the gradable runs by the item, 934 MB of the grade's 1,186 MB of
- * planning.
+ * Each join no value of the statement restricts (ShareIndex restrictable) that the statements' reads `read` read twice
+ * or more, its copies one share key's, none a statement's root nor a copy of `whole`, carried whole, which keyedShares
+ * carries at its keys where each read restated it whole, or leaves inline at each read where no read restricts it.
  */
-const keyedShares = (
+const joinedShares = (
 	index: ShareIndex,
 	read: ReadonlyArray<ReadonlyArray<RelNode>>,
-	whole: ReadonlyArray<CarriedShare>,
-	fixed: FixedOf
+	whole: ReadonlyArray<CarriedShare>
 ): ReadonlyArray<CarriedShare> => {
 	const carried = new Set(whole.flatMap((share) => share.copies))
 	const roots = new Set(read.flatMap((statement) => statement.slice(0, 1)))
@@ -531,7 +575,7 @@ const keyedShares = (
 			join.reads += 1
 		}
 	}
-	const joined = [...joins]
+	return [...joins]
 		.toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
 		.flatMap(([key, { copies, reads }]): ReadonlyArray<CarriedShare> => {
 			const [node] = copies
@@ -539,10 +583,33 @@ const keyedShares = (
 				? []
 				: [{ key, node, copies, restriction: wholeKeys, height: index.height(node) }]
 		})
+}
+
+/**
+ * The carried sub-queries of a planning, `whole` and the joins `joined` (joinedShares), each held at the keys every
+ * read of its copies reads them at (keys.ts KeyAnalysis over the program's DAG, its roots and `computedWhole` whole:
+ * magic sets, each share's copies one computation) where its reads key it at a column the statement's values leave free
+ * (keys.ts beyondValues), every read restricts it, and no cycle closes (keyedOrder):
+ * computed once at its key set's rows, a union's each arm at them, a fold's below its aggregate, a join's LATERAL per
+ * key into it (keyed.ts KeyedLowering body); a join of `joined` so carried at its keys, where each read restated it
+ * whole, and one no read restricts left inline at each. Each is filled past every carried sub-query its computation
+ * reads, its key set's among them. metis's assign derived the status of every assignment, a union of five rules over
+ * 100,028 assignments, for two guards that read the statuses of the assigned test's assignments alone; edullm's ledger
+ * grade read every item's response declarations, a join of four reads of the attributes, 36 times, each joined to the
+ * gradable runs by the item, 934 MB of the grade's 1,186 MB of planning.
+ */
+const keyedShares = (
+	index: ShareIndex,
+	whole: ReadonlyArray<CarriedShare>,
+	joined: ReadonlyArray<CarriedShare>,
+	fixed: FixedOf,
+	computedWhole: ReadonlyArray<RelNode>
+): ReadonlyArray<CarriedShare> => {
+	const carried = new Set(whole.flatMap((share) => share.copies))
 	const shares = [...whole, ...joined]
 	const analysis = new KeyAnalysis(
 		topoOrder(index.dag),
-		new Map(index.dag.roots.map((r) => [r, wholeKeys] as const)),
+		new Map([...index.dag.roots, ...computedWhole].map((r) => [r, wholeKeys] as const)),
 		shares.map((share) => share.copies),
 		fixed,
 		new Lookups((node) => carried.has(node)),
@@ -568,6 +635,70 @@ const keyedShares = (
 				: []
 			: [{ ...share, restriction: at.keys, height: at.height }]
 	})
+}
+
+/**
+ * The carried sub-queries `whole` of a stratum realized one after another (Restricting `spanning`), each held at its
+ * keys (keyedShares) where every statement that reads a copy of it reads the relations its key set reads as the
+ * stratum's first statement does, which computes the key set and fills the carrier: a member's statement reads the
+ * carrier at the keys its own reads bind there, which the key set holds only where no statement between the two
+ * changed a stored relation the key set reads (`changed`), through no carrier, whose rows hold the stratum's starting
+ * state. A fill reads where the key set is computed; a member's statement reads at its turn, never earlier. A share
+ * some statement reads past such a change is computed whole, and the planning keyed again, the share's copies read
+ * whole, until none is; each member's root read whole by its statement. In fill order: past every carried sub-query its
+ * fill reads, its key set's among them.
+ */
+const spannedShares = (
+	index: ShareIndex,
+	roots: ReadonlyArray<RelNode>,
+	whole: ReadonlyArray<CarriedShare>,
+	fixed: FixedOf,
+	changed: ChangedBefore
+): ReadonlyArray<CarriedShare> => {
+	const carried = new Set(whole.flatMap((share) => share.copies))
+	const changedAt = changed(carried)
+	const stop = (node: RelNode): boolean => carried.has(node)
+	/** The nodes each member's statement reads itself, none where a carrier holds its root. */
+	const reads = roots.map((root) => (carried.has(root) ? [] : reach(index, root, stop, noneOpaque)))
+	/** The members whose statements read a copy of `share` from its carrier, by their indices among the roots. */
+	const readers = (share: CarriedShare): ReadonlyArray<number> => {
+		const copies = new Set(share.copies)
+		return reads.flatMap((nodes, root) =>
+			nodes.some((node) => index.inputs(node).some((input) => copies.has(input))) ? [root] : []
+		)
+	}
+	/** The stored relations the key set `keys` reads where it stands, through no carrier. */
+	const relationsOf = (keys: Keys): ReadonlyArray<string> => {
+		const relations = new Set<string>()
+		for (const from of keySetReads(keys)) {
+			for (const node of carried.has(from) ? [] : reach(index, from, stop, noneOpaque)) {
+				if (node.kind === "Base") {
+					relations.add(node.relation)
+				}
+			}
+		}
+		return [...relations]
+	}
+	const computedWhole = new Set<RelNode>(roots)
+	for (;;) {
+		const shares = keyedShares(index, whole, [], fixed, [...computedWhole])
+		const changing = shares.filter((share) => {
+			const { restriction } = share
+			if (restriction.kind !== "keys") {
+				return false
+			}
+			const relations = relationsOf(restriction)
+			return readers(share).some((root) => relations.some((relation) => changedAt(root, relation)))
+		})
+		if (!isNonEmpty(changing)) {
+			return shares.toSorted((a, b) => a.height - b.height)
+		}
+		for (const share of changing) {
+			for (const copy of share.copies) {
+				computedWhole.add(copy)
+			}
+		}
+	}
 }
 
 /**

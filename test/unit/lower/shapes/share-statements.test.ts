@@ -31,10 +31,10 @@ import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import {
 	type CarriedShare,
+	chooseShares,
 	decidingClasses,
 	noneHeld,
 	noneOpaque,
-	planStatementShares,
 	reach,
 	ShareIndex,
 	statementCtes
@@ -66,7 +66,9 @@ export const subQueriesCarriedAcrossAStratumsStatementsCarryPickOnceEveryCopyThr
 			Effect.sync(() => {
 				const p = program(statements)
 				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
-				const shares = succeeded(planStatementShares(index, p.roots, noneHeld, { kind: "never" }))
+				const shares = succeeded(
+					chooseShares(index, p.roots, noneHeld, (node) => index.key(node))
+				).shares
 				if (statements < 2) {
 					assert.deepEqual(shares, [])
 					c.note("inline")
@@ -252,16 +254,15 @@ export const twoCallsOfAVolatileFunctionAreNeverOneCarrierOrOneCteWhereOneCallRe
 			({ volatility, twice }) =>
 				Effect.sync(() => {
 					const p = drawnCalls(volatility, twice)
-					const shares = succeeded(
-						planStatementShares(
-							new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
-							p.roots,
-							noneHeld,
-							{
-								kind: "never"
-							}
-						)
+					const index = new ShareIndex(
+						p.dag,
+						unnarrowed,
+						new DagTemplates("derivation"),
+						placedPlain
 					)
+					const shares = succeeded(
+						chooseShares(index, p.roots, noneHeld, (node) => index.key(node))
+					).shares
 					const ctes = statementCtes(
 						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 						p.root,
@@ -445,8 +446,8 @@ export const theCarriedSharesPlanningReadsAStatementAgainOnlyInARoundWhoseKeyItR
 						placedPlain
 					)
 					const shares = succeeded(
-						planStatementShares(counting, p.roots, noneHeld, { kind: "never" })
-					)
+						chooseShares(counting, p.roots, noneHeld, (node) => counting.key(node))
+					).shares
 					const reference = new CountingIndex(
 						p.dag,
 						unnarrowed,

@@ -17,7 +17,8 @@ import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compil
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { BoundInput, ReadBack } from "#compiler/ir/write.ts"
 import { type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
-import type { CarriedShare } from "#compiler/lower/shapes/share/statements.ts"
+import { keySetReads } from "#compiler/lower/shapes/share/keys.ts"
+import type { CarriedShare, ChangedBefore } from "#compiler/lower/shapes/share/statements.ts"
 import { queryUses } from "#compiler/schema/walk.ts"
 import {
 	type CarriedRows,
@@ -578,14 +579,29 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 	}
 }
 
+/**
+ * How a stratum's statements realize it, as the planning of its shares reads it (PlanEvidence `shares`): one statement
+ * (`single`); or one after another (`sequential`), the first filling every carrier, a relation a key set reads changed
+ * before the statement reading a member where `changed` says so (`sequentialChanges`), and no share carried that a
+ * statement outside the stratum reaches (`outside`): a carrier holds its stratum's starting state.
+ */
+type ShareSpan =
+	| { readonly kind: "single" }
+	| {
+			readonly kind: "sequential"
+			readonly changed: ChangedBefore
+			readonly outside: (node: RelNode) => boolean
+	  }
+
 /** What the plan may rely on about a described member beyond the write DAG's own evidence: whether its rows, as the
  * artifact lowers them, are distinct (`distinctByEvidence`). */
 interface PlanEvidence {
 	readonly distinct: (node: RelNode, relation: RelationInfo) => boolean
 	/** The sub-queries several of a stratum's member statements read, each statement rooted at one member's node, to be
-	 * carried across them (`planStatementShares`); where one statement realizes the stratum (`single`), each evaluation
-	 * it holds as a part of its own is a statement of the planning, the only one that reads its call's arguments. */
-	readonly shares: (members: ReadonlyArray<RelNode>, single: boolean) => ReadonlyArray<CarriedShare>
+	 * carried across them (`planStatementShares`) as the stratum's statements realize it (`span`); where one statement
+	 * does, each evaluation it holds as a part of its own is a statement of the planning, the only one that reads its
+	 * call's arguments. */
+	readonly shares: (members: ReadonlyArray<RelNode>, span: ShareSpan) => ReadonlyArray<CarriedShare>
 	/** How its carriers are declared, each column's type (write/carriers CarrierDeclaring). */
 	readonly carriers: CarrierDeclaring
 }
@@ -745,13 +761,20 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
 	return false
 }
 
-/** The node a fill evaluates: a member's, or the copy of a share its carrier holds. */
-export const fillNode = (fill: CarrierFill): RelNode =>
-	fill.kind === "member" ? fill.node : fill.share.node
+/** The nodes a fill evaluates: a member's; or the copy of a share its carrier holds and, where it holds the share at
+ * its keys, the nodes its key set reads (keys.ts keySetReads), which the fill's statement computes the key set from. */
+export const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
+	fill.kind === "member"
+		? [fill.node]
+		: [
+				fill.share.node,
+				...(fill.share.restriction.kind === "keys" ? keySetReads(fill.share.restriction) : [])
+			]
 
 /**
  * The shares a fill statement of `fills`, in their order, holds as MATERIALIZED CTEs of its own (PlanStep `fill`): each a
- * fill after its own reads a copy of, which that fill could not read from the carrier the statement fills.
+ * fill after its own reads a copy of, its key set's reads among what it reads (`fillReads`), which that fill could not
+ * read from the carrier the statement fills.
  */
 const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedShare> =>
 	fills.flatMap((fill, i) => {
@@ -759,7 +782,9 @@ const heldShares = (fills: ReadonlyArray<CarrierFill>): ReadonlyArray<CarriedSha
 			return []
 		}
 		const copies = new Set(fill.share.copies)
-		return fills.slice(i + 1).some((later) => readsCarried(fillNode(later), copies))
+		return fills
+			.slice(i + 1)
+			.some((later) => fillReads(later).some((node) => readsCarried(node, copies)))
 			? [fill.share]
 			: []
 	})
@@ -813,34 +838,7 @@ const sequentialSteps = (
 	const carried = new Set(shares.flatMap((share) => share.copies))
 	/** Whether a put of the stratum writes in several statements, admitted with the stratum's actions (`putOps`). */
 	const admitting = drafted.some((draft) => draft.steps.some((step) => step.op === "admit"))
-	/** The relations the statements of the actions placed so far write. */
-	const written = new Set<string>()
-	/** The family statements that run before the action at `index`, which its member's statement then reads after. */
-	const familyBefore = (index: number): ReadonlyArray<FamilyAt> =>
-		family.filter((f) => f.at <= index)
-	/** Each action's statement that may read its described member inline, by the action's index: its one statement, where
-	 * no addition of it is excepted and no earlier statement of the stratum writes a relation it reads directly. */
-	const inlineAt = drafted.map((draft): DraftStep | undefined => {
-		for (const f of familyBefore(draft.at.index)) {
-			for (const relation of familyNodeRelations(f.node)) {
-				written.add(relation)
-			}
-		}
-		const reads = draft.action.info.reads
-		const step = loneStep(draft.steps)
-		const inline =
-			!admitting &&
-			reads.kind === "described" &&
-			step !== undefined &&
-			!drafted.some((d) => d.excepts.includes(draft.at.index)) &&
-			!directReads(reads.node, carried).some((r) => written.has(r))
-				? step
-				: undefined
-		if (draft.steps.some(isWriteStep)) {
-			written.add(draft.action.info.relation.name)
-		}
-		return inline
-	})
+	const inlineAt = inlineSteps(drafted, family, carried)
 	/** Whether the stratum fills a carrier from its start whatever its members are read by: a share's, or a member's no
 	 * statement of it may read inline. */
 	const filling =
@@ -991,6 +989,83 @@ const sequentialSteps = (
 	appendAll(steps, familySteps(Number.POSITIVE_INFINITY))
 	return steps
 }
+
+/**
+ * The stored relations the statements of a stratum realized one after another (`sequentialSteps`) write before the
+ * statement of its action at `index` reads that action's member inline: its turn's family statements' and every earlier
+ * action's writes'.
+ */
+const writtenBefore = (
+	drafted: ReadonlyArray<ActionDraft>,
+	family: ReadonlyArray<FamilyAt>,
+	index: number
+): ReadonlyArray<string> => [
+	...family.filter((f) => f.at <= index).flatMap((f) => familyNodeRelations(f.node)),
+	...drafted
+		.filter((d) => d.at.index < index && d.steps.some(isWriteStep))
+		.map((d) => d.action.info.relation.name)
+]
+
+/**
+ * Each action's statement of a stratum realized one after another that may read its described member inline, by the
+ * action's index: its one statement, in a stratum that admits nothing, where no addition of it is excepted and no
+ * statement before it writes a relation it reads directly (`writtenBefore`), through no copy of `carried`, which the
+ * stratum's first statement fills.
+ */
+const inlineSteps = (
+	drafted: ReadonlyArray<ActionDraft>,
+	family: ReadonlyArray<FamilyAt>,
+	carried: ReadonlySet<RelNode>
+): ReadonlyArray<DraftStep | undefined> => {
+	const admitting = drafted.some((draft) => draft.steps.some((step) => step.op === "admit"))
+	return drafted.map((draft): DraftStep | undefined => {
+		const reads = draft.action.info.reads
+		const step = loneStep(draft.steps)
+		if (
+			admitting ||
+			reads.kind !== "described" ||
+			step === undefined ||
+			drafted.some((d) => d.excepts.includes(draft.at.index))
+		) {
+			return undefined
+		}
+		const written = new Set(writtenBefore(drafted, family, draft.at.index))
+		return directReads(reads.node, carried).some((r) => written.has(r)) ? undefined : step
+	})
+}
+
+/**
+ * Whether a statement of a stratum realized one after another (`sequentialSteps`) changes a stored relation reading
+ * `relation` reads (`storedReads`), or one a copy hop from what it writes reaches (ir/copies.ts copiedInto), after the
+ * stratum's first statement and before the statement that reads the stratum's member at index `root` among its
+ * described members, its shares' copies `carried`: an action's one statement that reads its member inline
+ * (`inlineSteps`) runs after the stratum's writes before it (`writtenBefore`); every other member is read by the first
+ * statement, filling its carrier beside the shares'.
+ */
+const sequentialChanges =
+	(
+		frontend: WriteFrontend,
+		drafted: ReadonlyArray<ActionDraft>,
+		family: ReadonlyArray<FamilyAt>
+	): ChangedBefore =>
+	(carried) => {
+		const inline = inlineSteps(drafted, family, carried)
+		/** The stored relations changed before each member's statement, by its index among the described members. */
+		const before = drafted.flatMap((draft, i): ReadonlyArray<ReadonlySet<string>> => {
+			if (draft.action.info.reads.kind !== "described") {
+				return []
+			}
+			return [
+				inline[i] === undefined
+					? new Set()
+					: copiedInto(frontend.laws.copies, writtenBefore(drafted, family, draft.at.index))
+			]
+		})
+		return (root, relation) => {
+			const changed = defined(before[root], "a described member's statement")
+			return [relation, ...storedReads(frontend.schema.world, relation)].some((r) => changed.has(r))
+		}
+	}
 
 /** The stored relations reading `relation` in `world` reads: in a role's program, a world relation's definition's (its
  * view's), a relation it holds whole itself; in reality's, the relation itself, a derived relation's view changing
@@ -1528,13 +1603,15 @@ export const planWrite = (
 		const members = drafted.flatMap(({ action }) =>
 			action.info.reads.kind === "described" ? [action.info.reads.node] : []
 		)
-		const shares = (
-			members.length < 2 ? [] : evidence.shares(members, realization.kind === "single")
-		).filter(
-			(share) =>
-				realization.kind === "single" ||
-				!share.copies.some((copy) => reached.some((nodes, t) => t !== s && nodes.has(copy)))
-		)
+		const span: ShareSpan =
+			realization.kind === "single"
+				? { kind: "single" }
+				: {
+						kind: "sequential",
+						changed: sequentialChanges(frontend, drafted, family),
+						outside: (copy) => reached.some((nodes, t) => t !== s && nodes.has(copy))
+					}
+		const shares = members.length < 2 ? [] : evidence.shares(members, span)
 		const familyStep = familyStepsOf(s, checks, supply, sources)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(

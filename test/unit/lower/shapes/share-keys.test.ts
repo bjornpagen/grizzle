@@ -33,8 +33,8 @@ import { edgesOf } from "#compiler/ir/rel.ts"
 import { shareKey } from "#compiler/lower/shapes/share/index.ts"
 import {
 	type CarriedShare,
+	chooseShares,
 	noneHeld,
-	planStatementShares,
 	ShareIndex
 } from "#compiler/lower/shapes/share/statements.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -69,16 +69,10 @@ export const theSharePlanningKeyedByBlocksCarriesWhatThePlanningKeyedByEachNodes
 		check: (_, c: Case<Planned>) => (sketch) =>
 			Effect.sync(() => {
 				const p = programOf(sketch)
+				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
 				const shares = succeeded(
-					planStatementShares(
-						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
-						p.roots,
-						noneHeld,
-						{
-							kind: "never"
-						}
-					)
-				)
+					chooseShares(index, p.roots, noneHeld, (node) => index.key(node))
+				).shares
 				const reference = referenceShares(
 					new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
 					p.dag,
@@ -134,24 +128,29 @@ export const theCarriedSharesDoNotDependOnTheOrderTheMembersStandIn = property.e
 							byCodePoints
 						)
 					}))
+				const ordered = new ShareIndex(
+					p.dag,
+					unnarrowed,
+					new DagTemplates("derivation"),
+					placedPlain
+				)
 				const inOrder = succeeded(
-					planStatementShares(
-						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
-						p.roots,
-						noneHeld,
-						{
-							kind: "never"
-						}
-					)
+					chooseShares(ordered, p.roots, noneHeld, (node) => ordered.key(node))
+				).shares
+				const reordered = new ShareIndex(
+					p.dag,
+					unnarrowed,
+					new DagTemplates("derivation"),
+					placedPlain
 				)
 				const permuted = succeeded(
-					planStatementShares(
-						new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain),
+					chooseShares(
+						reordered,
 						Arr.map(order, (i) => present(p.roots[i], "a statement")),
 						noneHeld,
-						{ kind: "never" }
+						(node) => reordered.key(node)
 					)
-				)
+				).shares
 				assert.equal(inOrder.length, 2, "both classes carried")
 				assert.deepEqual(
 					view(permuted),
@@ -244,7 +243,9 @@ export const anAttachmentsChildReadingBelowItsSealedParentNamesItsPlaceSoCopiesB
 			Effect.sync(() => {
 				const p = attachedBelowItsParent(same)
 				const index = new ShareIndex(p.dag, unnarrowed, new DagTemplates("derivation"), placedPlain)
-				const shares = succeeded(planStatementShares(index, p.roots, noneHeld, { kind: "never" }))
+				const shares = succeeded(
+					chooseShares(index, p.roots, noneHeld, (node) => index.key(node))
+				).shares
 				const [first, second] = p.copies
 				assert.equal(
 					index.key(first) === index.key(second),

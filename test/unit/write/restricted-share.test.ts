@@ -76,8 +76,9 @@ export const aJoinTheStatementsPartsReadJoinedToACarriedPartIsComputedOnceAtTheK
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/statements.ts",
-				original: '\t\t\tcase "byKeys":\n',
-				replacement: '\t\t\tcase "byKeys":\n\t\t\t\treturn whole\n',
+				original: '\t\t\tcase "byKeys": {\n',
+				replacement:
+					'\t\t\tcase "byKeys": {\n\t\t\t\treturn unwrap(chooseShares(index, roots, held, (node) => index.cteKey(node))).shares\n',
 				why: "No share is carried at its keys, as before: each argument that reads the labels restates the join of Tag and Label, and Tag is scanned once per argument."
 			},
 			{
