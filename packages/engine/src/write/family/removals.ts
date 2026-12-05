@@ -671,7 +671,7 @@ export const removalsSql = (
 			(r) =>
 				[
 					r.relation.name,
-					leftByPut(w, supply, ctes, r.relation, slots(r.relation.name, r.slot))
+					leftByPut(w, supply, ctes, r.relation, r.slot, slots(r.relation.name, r.slot))
 				] as const
 		)
 	)
@@ -718,23 +718,31 @@ export const removalsSql = (
 }
 
 /**
- * A put root's rows as the stratum leaves them: its facts, every caller field it states, and every field of `relation`
- * PostgreSQL generates as the put writes the row (scan.ts scannedValue), which an owner axis cascades into the members'
- * copies as it cascades a stated field. A refill reads a copy's new value from these rows (`refilled`, a redraw's owner
- * value), so a copy of a generated field takes the value the put's cascade will write, and the folds and checks over it
- * are drawn from that value, not the stored one. A generated field reads the put's caller fields and the row's every
- * other column as the put keeps it, each field grizzle draws or accumulates, the stored row's: a slot carries an
- * owner's counts and ends at their starts, which a put leaves as stored on a row it updates in place, and a refill
- * reaches only stored rows. So where one reads such a field, the facts are joined to the stored rows at their keys,
- * and a fact of a new row, which no stored member names, is left out.
+ * A put root's rows as the stratum leaves them: the fields its slot states (insert/input.ts RelationInput `stated`), its
+ * key and its caller's, and every field of `relation` PostgreSQL generates as the put writes the row (scan.ts
+ * scannedValue), which an owner axis cascades into the members' copies as it cascades a stated field. A refill reads a
+ * copy's new value from these rows (`refilled`, a redraw's owner value), so a copy of a generated field takes the value
+ * the put's cascade will write, and the folds and checks over it are drawn from that value, not the stored one. Every
+ * other column is the row's as the put keeps it, each field grizzle draws or accumulates, the stored row's: a slot
+ * carries an owner's counts and ends at their starts (RelationInput `family`), which a put leaves as stored on a row it
+ * updates in place, and a refill reaches only stored rows, so these rows hold none of them, and a copy of one, or a
+ * redraw's owner value of one, is the stored row's. A generated field reads them too, so where one does, the facts are
+ * joined to the stored rows at their keys, and a fact of a new row, which no stored member names, is left out.
  */
 const leftByPut = (
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	relation: RelationInfo,
-	facts: Shaped
+	slot: MemberSlot,
+	slotFacts: Shaped
 ): Shaped => {
+	const states = new Set(slot.input.stated.map((c) => columnKeyOf(c.name)))
+	/** The slot's facts at the fields it states. */
+	const facts: Shaped = {
+		name: slotFacts.name,
+		columns: new Map([...slotFacts.columns].filter(([key]) => states.has(key)))
+	}
 	const generated = relation.fields.filter(
 		(f) => generationOf(f) !== undefined && !facts.columns.has(columnKeyOf(f.name))
 	)

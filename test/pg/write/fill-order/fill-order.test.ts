@@ -264,6 +264,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					reason:
 						"a put of an owner whose copies reach R2 from it and through R1, its ordered member, which R2's counted family over R1 copies again, the hop into R2 first in the schema's order: one UPDATE of R2, after R1's, at every member either reaches",
 					since: "2026-12-03"
+				},
+				{
+					token: ReplayToken(
+						"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirstInsertStoresTheReferenceWritersRows:-:0.0.0.0.1.1.3.0.0.0.0.3.1.3.2.1.1.2.0.1.2.2.0.1.1.1.0.0.2.0.0.2.0.0.1.0.2.0.0.0.1.0.0.0.0.0"
+					),
+					reason:
+						"a put of a mutable owner whose counted members copy its ordered family's count, their fold stepping their copy of v: the refill draws the copy from the count the put keeps, not from the start its slot carries",
+					since: "2026-12-05"
 				}
 			],
 			kills: [
@@ -299,6 +307,13 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 					original: "\t\t\t(e) => !pending.some((p) => p !== e && firesInto(p, e.relation.name))\n",
 					replacement: "\t\t\t() => true\n",
 					why: "A copy flow's relations are written in the order the writes reach them, not each after every relation that copies into it: the follow-up of the kept `:-:f`, a put of R0, whose hop into R2 comes before its hop into R1 and R1's into R2, writes R2 before R1's write exists, the internal error `the write of R1, which fires copies`."
+				},
+				{
+					file: "packages/engine/src/write/family/removals.ts",
+					original:
+						"\t\tcolumns: new Map([...slotFacts.columns].filter(([key]) => states.has(key)))\n",
+					replacement: "\t\tcolumns: slotFacts.columns\n",
+					why: "A put root's rows carry its slot's every fact, its family part's counts at their starts among them: the follow-up of the kept `:-:0.0.0.0.1…`, a put of R2, refills its counted members' copy of its ordered family's count from the slot's 0, not the count the put keeps, and the containment of the copy in the owner (R3(world, o0, c0) in R2(world, id, n1)) refuses it at COMMIT."
 				}
 			]
 		}
