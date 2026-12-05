@@ -2,6 +2,7 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
 	isNonEmpty,
+	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { SourceLoc } from "#compiler/core/loc.ts"
@@ -145,31 +146,50 @@ export const pickFree = (
 }
 
 /**
+ * A key of a matched source (declaredKeys): its fields, and whether PostgreSQL's equality tells the source's rows apart
+ * by them (`native`), as a unique index does, under which -0 and +0 are one key, or only the rows' identity does, as a
+ * set of facts tells its members apart by its whole heading: two facts that differ in a float zero's sign alone are
+ * equal under PostgreSQL's equality, so such a key is native exactly where no field is a float, each field's equality
+ * its identity (ir/scalar.ts equalityIsIdentity).
+ */
+export interface SourceKey {
+	readonly fields: KeySet
+	readonly native: boolean
+}
+
+/**
  * The keys of a matched source, narrowest first as its declaration states them: a relation's primary key and every
- * further key, a view's proved keys then its whole heading, a closed relation's key (`closedKey` of its name, undefined
- * for one no schema holds), a delta's relation's keys, the empty key of a context's one fact, and the whole heading of
- * any other source (a relation parameter, a matched query or stage, a recursion's feedback), which is a set keyed by
- * its heading.
+ * further key, each a unique index's, a view's proved keys then its whole heading, a closed relation's key
+ * (`closedKey` of its name, undefined for one no schema holds), a delta's relation's keys, the empty key of a
+ * context's one fact, and the whole heading of any other source (a relation parameter, a matched query or stage, a
+ * recursion's feedback), which is a set of facts keyed by its heading, and of a view, a closed relation or a delta that
+ * states no key. A heading keys its rows by their identity, every other key natively (SourceKey).
  */
 export const declaredKeys = (
 	source: RelNode,
 	closedKey: (closed: string) => KeySet | undefined
-): NonEmptyReadonlyArray<KeySet> => {
-	const heading = source.heading.map((c) => c.name)
+): NonEmptyReadonlyArray<SourceKey> => {
+	const heading: SourceKey = {
+		fields: source.heading.map((c) => c.name),
+		native: source.heading.every((c) => equalityIsIdentity(c.type))
+	}
+	const native = (fields: KeySet): SourceKey => ({ fields, native: true })
 	switch (source.kind) {
 		case "Base":
 			return source.relationKind === "relation"
-				? [source.primaryKey, ...source.keys]
-				: appendNonEmpty<KeySet>(
-						source.view.map((k) => k.fields),
+				? [native(source.primaryKey), ...source.keys.map(native)]
+				: appendNonEmpty(
+						source.view.map((k) => native(k.fields)),
 						heading
 					)
-		case "Closed":
-			return [closedKey(source.closed) ?? heading]
+		case "Closed": {
+			const key = closedKey(source.closed)
+			return [key === undefined ? heading : native(key)]
+		}
 		case "Context":
-			return [[]]
+			return [native([])]
 		case "Delta":
-			return isNonEmpty(source.keys) ? source.keys : [heading]
+			return isNonEmpty(source.keys) ? mapNonEmpty(source.keys, native) : [heading]
 		case "InputSet":
 		case "MatchRegion":
 		case "Filter":
@@ -199,18 +219,22 @@ export const declaredKeys = (
 /**
  * Which floats a grouped head delivers as their canonical zero, where a group may take one as one of several equal
  * ones: a key whose variable is no one fact's field across the rows of its group (pickFree, the group's keys
- * `groupKeys` determining the variables, each match's declared keys, `keysOf`, judging its fields), a computed key, a
- * column `input` does not hold, and every float where a float variable is of two equal values. A correlation's key is
- * the parent's value its stitch compares by its equality, which delivers no value, and keeps its column.
+ * `groupKeys` determining the variables, each match's native keys among its declared ones, `keysOf`, judging its
+ * fields), a computed key, a column `input` does not hold, and every float where a float variable is of two equal
+ * values. A group compares its keys by PostgreSQL's equality, so only a key that equality tells the source's rows apart
+ * by holds one fact in a group: a relation parameter's whole heading tells its facts apart by their identity, and its
+ * facts -0 and +0 at otherwise equal fields are two facts of one group, its key either zero (SourceKey). A
+ * correlation's key is the parent's value its stitch compares by its equality, which delivers no value, and keeps its
+ * column.
  */
 export const groupedZeroed = (
 	region: RegionMatches,
 	input: ReadonlyArray<HeadingColumn>,
 	groupKeys: ReadonlySet<string>,
-	keysOf: (source: RelNode) => NonEmptyReadonlyArray<KeySet>
+	keysOf: (source: RelNode) => NonEmptyReadonlyArray<SourceKey>
 ): ((c: HeadingColumn, delivered: "correlation" | "key" | "result") => boolean) => {
 	const keyedBy = (source: RelNode, fields: ReadonlyArray<string>): boolean =>
-		keysOf(source).some((k) => k.every((f) => fields.includes(f)))
+		keysOf(source).some((k) => k.native && k.fields.every((f) => fields.includes(f)))
 	const oneFact = (c: HeadingColumn): boolean =>
 		input.some((h) => h.name === c.name) && pickFree(region, groupKeys, keyedBy, c.name)
 	return (c, delivered) =>

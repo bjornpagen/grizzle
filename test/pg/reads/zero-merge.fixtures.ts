@@ -22,7 +22,9 @@ const F = relation("F", { k: int8, g: int8, x: float8 }, ["k"])
 
 const G = relation("G", { k: int8, x: float8 }, ["k"])
 
-export const Merges = schema("Merges", [F, G], [])
+const K = relation("K", { x: float8 }, ["x"])
+
+export const Merges = schema("Merges", [F, G, K], [])
 
 /** F's rows and G's at F's keys, the recursion's state, which its recursive UNION merges across its iterations. */
 const reach = query(Merges).recursive("Reach", {
@@ -44,7 +46,7 @@ const reach = query(Merges).recursive("Reach", {
 
 /** The reads a case holds to the model, each under its name in the workload, beside the load of its facts. */
 const programs = Object.freeze({
-	load: ChangeSet.empty(Merges).insert(F, []).insert(G, []),
+	load: ChangeSet.empty(Merges).insert(F, []).insert(G, []).insert(K, []),
 	keyed: query(Merges).rule((r) => {
 		const { k, g, x } = v(F, "f")
 		return r.match(F, { k, g, x }).find({ k, x })
@@ -56,6 +58,15 @@ const programs = Object.freeze({
 	grouped: query(Merges).rule((r) => {
 		const { k, g, x } = v(F, "f")
 		return r.match(F, { k, g, x }).find({ x, n: r.count() })
+	}),
+	parameterGrouped: query(Merges).rule((r) => {
+		const zs = r.relation("zs", { x: float8 })
+		const { x } = v(zs, "zs")
+		return r.match(zs, { x }).find({ x, n: r.count() })
+	}),
+	keyGrouped: query(Merges).rule((r) => {
+		const { x } = v(K, "k")
+		return r.match(K, { x }).find({ x, n: r.count() })
 	}),
 	extremes: query(Merges).rule((r) => {
 		const { k, g, x } = v(F, "f")
@@ -90,6 +101,8 @@ export const reads = [
 	"keyed",
 	"projected",
 	"grouped",
+	"parameterGrouped",
+	"keyGrouped",
 	"extremes",
 	"totals",
 	"united",
@@ -129,8 +142,13 @@ export const sketchGen: Gen<Sketch> = (source) => {
 /** F's facts and G's of a case. */
 export const factsOf = (s: Sketch) => ({
 	F: Arr.map(s.f, (x, i) => ({ k: BigInt(i + 1), g: group, x })),
-	G: Arr.map(s.g, (x, i) => ({ k: BigInt(i + 1), x }))
+	G: Arr.map(s.g, (x, i) => ({ k: BigInt(i + 1), x })),
+	K: [{ x: Arr.headNonEmpty(s.f) }]
 })
+
+/** The facts of the relation parameter `zs` of a case: F's zeros, a set of facts by their identity. */
+export const parameterOf = (s: Sketch): ReadonlyArray<{ readonly x: number }> =>
+	Arr.map(s.f, (x) => ({ x }))
 
 /** A merged float: +0 for either zero, IEEE 754's x + 0. */
 const merged = (x: number): number => x + 0
@@ -170,6 +188,10 @@ export const expected = (s: Sketch, read: Read): ReadonlyArray<string> => {
 			return setText(Arr.map(f, ({ x }) => ({ x: merged(x) })))
 		case "grouped":
 			return setText([{ x: 0, n: BigInt(f.length) }])
+		case "parameterGrouped":
+			return setText([{ x: 0, n: BigInt(Arr.dedupeWith(s.f, Object.is).length) }])
+		case "keyGrouped":
+			return setText([{ x: Arr.headNonEmpty(s.f), n: 1n }])
 		case "extremes":
 			return setText([
 				{

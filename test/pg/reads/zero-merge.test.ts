@@ -1,9 +1,10 @@
 /**
  * A float's two zeros under every operation that takes one value for several equal ones (check/merge.ts,
  * scalar/aggregate.ts), on PostgreSQL 19 under hash, sort, index and parallel plans: a keyed read delivers each
- * fact's own zero; a projection, a group key, a union of keyed rows, a join variable and a recursion's state deliver
- * +0 for either zero, a lone -0 among them; a min and a max are IEEE 754-2019's, -0 below +0, and a sum and a mean of
- * zeros are -0 exactly when each zero is.
+ * fact's own zero; a projection, a group key, a group of a relation parameter by its whole heading, whose facts -0 and
+ * +0 are two facts of one group, a union of keyed rows, a join variable and a recursion's state deliver +0 for either
+ * zero, a lone -0 among them; a group of a relation by its float key keeps its key's zero; a min and a max are IEEE
+ * 754-2019's, -0 below +0, and a sum and a mean of zeros are -0 exactly when each zero is.
  *
  * Oracle: the specification, the merged zero and IEEE 754-2019's aggregates over the stored facts
  * (zero-merge.fixtures.ts expected).
@@ -14,7 +15,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import {
@@ -25,6 +26,7 @@ import {
 	Merges,
 	mergesInstall,
 	mergesTemplate,
+	parameterOf,
 	reads,
 	type Sketch,
 	setText,
@@ -63,6 +65,11 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 									const keyed = yield* db.workload.keyed.once(none)
 									const projected = yield* db.workload.projected.once(none)
 									const grouped = yield* db.workload.grouped.once(none)
+									const parameterGrouped = yield* db.workload.parameterGrouped.once({
+										params: { zs: parameterOf(s) },
+										facts: {}
+									})
+									const keyGrouped = yield* db.workload.keyGrouped.once(none)
 									const extremes = yield* db.workload.extremes.once(none)
 									const totals = yield* db.workload.totals.once(none)
 									const united = yield* db.workload.united.once(none)
@@ -72,6 +79,8 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 										keyed: setText(keyed),
 										projected: setText(projected),
 										grouped: setText(grouped),
+										parameterGrouped: setText(parameterGrouped),
+										keyGrouped: setText(keyGrouped),
 										extremes: setText(extremes),
 										totals: setText(totals),
 										united: setText(united),
@@ -97,8 +106,17 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 			kind: "specification",
 			name: "the merged zero, +0, and IEEE 754-2019's min, max, sum and mean over the stored facts (zero-merge.fixtures.ts expected)"
 		},
-		box: "F of one or two zeros in each order and G of none or one zero, under each plan shape",
-		kept: [],
+		box: "F of one or two zeros in each order, the parameter zs of F's zeros and K of F's first, and G of none or one zero, under each plan shape",
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/reads/zero-merge.test.ts#aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAndIEEE7542019sToEveryAggregateUnderEveryPlanShape:-:0.0.0.0"
+				),
+				reason:
+					"F [-0] and G [] under the hash plan: zs, the parameter relation of F's zeros, grouped by its float, its whole heading, delivered x=-0, the zero its plan met first, where a group compares its key by = and holds a parameter's facts -0 and +0 in one group, which takes +0: check/merge.ts counted the parameter's whole heading a key that holds one fact a group (GROUP-KEY-NEGZERO, lane G-LAWS)",
+				since: "2026-12-05"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/check/merge.ts",
@@ -117,6 +135,19 @@ export const aFloatsTwoZerosAreOneValueToEveryMergeWhichDeliversPlus0ForEitherAn
 				original: '\t\t(region.joined.length > 0 || (delivered === "key" && !oneFact(c)))',
 				replacement: "\t\tfalse",
 				why: "A group keyed by a float keeps the zero its plan meets first, so a group of a lone -0 is keyed -0."
+			},
+			{
+				file: "packages/engine/src/check/merge.ts",
+				original:
+					"\t\tkeysOf(source).some((k) => k.native && k.fields.every((f) => fields.includes(f)))",
+				replacement: "\t\tkeysOf(source).some((k) => k.fields.every((f) => fields.includes(f)))",
+				why: "A group's one-fact proof counts a relation parameter's whole heading, which tells its facts apart by their identity alone, so a group of zs by its float keeps the zero its plan meets first, -0 for a lone -0, and either of -0 and +0."
+			},
+			{
+				file: "packages/engine/src/check/merge.ts",
+				original: "\t\tnative: source.heading.every((c) => equalityIsIdentity(c.type))",
+				replacement: "\t\tnative: true",
+				why: "A whole heading with a float is native, so a group of zs by its float claims each group one fact and keeps the zero its plan meets first."
 			},
 			{
 				file: "packages/engine/src/check/merge.ts",

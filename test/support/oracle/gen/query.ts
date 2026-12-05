@@ -1658,7 +1658,7 @@ class QueryResolver {
 		const keyed = (source: RelNode, fields: ReadonlyArray<string>): boolean =>
 			Arr.some(
 				declaredKeys(source, () => undefined),
-				(k) => Arr.every(k, (f) => fields.includes(f))
+				(k) => Arr.every(k.fields, (f) => fields.includes(f))
 			)
 		return this.#zeroedOver(
 			region,

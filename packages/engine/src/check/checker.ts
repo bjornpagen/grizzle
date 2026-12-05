@@ -13,6 +13,7 @@ import {
 	type MergeRule,
 	type RegionMatches,
 	regionMatches,
+	type SourceKey,
 	type StatedMerge
 } from "#compiler/check/merge.ts"
 import type { StatedOrder } from "#compiler/check/order.ts"
@@ -6101,23 +6102,23 @@ class RuleCheck {
 				...occurrence.constants.map((c) => c.column)
 			])
 			const keys = this.#sourceKeys(occurrence.source)
-			const key = keys.find((k) => k.every((f) => bound.has(f)))
+			const key = keys.find((k) => k.fields.every((f) => bound.has(f)))
 			if (key === undefined) {
 				return refuseWith({
 					_tag: "FoldOverProjection",
 					at: pending.loc,
 					aggregate,
 					source: sourceLabel(pending.match.source),
-					key: keys[0]
+					key: keys[0].fields
 				})
 			}
-			return { occurrence: occurrence.id, key }
+			return { occurrence: occurrence.id, key: key.fields }
 		})
 		return { columns, keyed }
 	}
 
 	/** The keys of a matched source as its declaration states them (check/merge.ts declaredKeys). */
-	#sourceKeys(source: RelNode): NonEmptyReadonlyArray<KeySet> {
+	#sourceKeys(source: RelNode): NonEmptyReadonlyArray<SourceKey> {
 		return declaredKeys(source, (name) => this.cx.schema.closed.get(name)?.relation.primaryKey)
 	}
 

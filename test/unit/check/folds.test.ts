@@ -105,8 +105,8 @@ export const aFoldReadsEachFactItMatchesOnceByAKeyIsRefusedExactlyWhereAMatchBin
 			},
 			{
 				file: "packages/engine/src/check/checker.ts",
-				original: "\t\t\tconst key = keys.find((k) => k.every((f) => bound.has(f)))",
-				replacement: "\t\t\tconst key = keys.find((k) => k.some((f) => bound.has(f)))",
+				original: "\t\t\tconst key = keys.find((k) => k.fields.every((f) => bound.has(f)))",
+				replacement: "\t\t\tconst key = keys.find((k) => k.fields.some((f) => bound.has(f)))",
 				why: "A match binding part of a key is read as keyed (check/checker.ts foldInput); the refusal oracle fails."
 			},
 			{
