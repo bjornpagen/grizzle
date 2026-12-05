@@ -114,8 +114,8 @@ export const aWritesBorrowsLeadEveryStatementOfItsFlightThatReadsAStoredRow = pr
 		kills: [
 			{
 				file: "packages/engine/src/write/program/compile.ts",
-				original: "\treturn [...own, ...moved]\n",
-				replacement: "\treturn [...moved, ...own]\n",
+				original: "\treturn [...own, ...placed]\n",
+				replacement: "\treturn [...placed, ...own]\n",
 				why: "The borrows placed after the statements they hold: the call reads the box's items and marks, and writes its marks, before it takes Box, so another call's mark may land between the read and the lock."
 			}
 		]

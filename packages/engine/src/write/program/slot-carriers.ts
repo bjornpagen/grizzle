@@ -69,7 +69,6 @@ import {
 } from "#compiler/write/carriers/carriers.ts"
 import {
 	castsNothing,
-	dependingOn,
 	type SettlingStatement,
 	resultHeading,
 	rewritten,
@@ -246,8 +245,7 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 				}))
 			),
 			heading: resultHeading({ kind: "carrier", carriers: [carrier.name] }),
-			role: "carrier",
-			dependsOn: []
+			role: "carrier"
 		}),
 		ast,
 		text: Object.freeze({ kind: "whole" }),
@@ -471,8 +469,8 @@ const restaged = (
 
 /**
  * The statements `placed` with every member slot two or more of them read staged into a carrier (see the header), the
- * carriers numbered after the program's own, `carriers`: each carrier filled first in the flight, every position moved
- * past them, and every reader depending on the fills of the slots it reads.
+ * carriers numbered after the program's own, `carriers`: each carrier filled first in the flight, before every
+ * statement that reads it.
  */
 export const withStagedSlots = (
 	placed: ReadonlyArray<SettlingStatement>,
@@ -484,33 +482,18 @@ export const withStagedSlots = (
 		return { statements: placed, carriers }
 	}
 	const bySlot = new Map(staged.map((s) => [s.first.slot, s] as const))
-	const inserted = staged.length
-	const move = (position: number): number => position + inserted
-	const fillAt = new Map(staged.map((s, i) => [s.first.slot, i] as const))
 	const carrierSteps = staged.map((s) => fillOf(s))
-	const moved = placed.map((p): SettlingStatement => {
-		if (p.kind === "readBack") {
-			return dependingOn(p, p.spec.dependsOn.map(move))
-		}
-		if (p.step.kind === "borrow") {
-			return dependingOn(p, p.spec.dependsOn.map(move))
+	const restagedStatements = placed.map((p): SettlingStatement => {
+		if (p.kind === "readBack" || p.step.kind === "borrow") {
+			return p
 		}
 		const own = restaged({ ast: p.ast, params: p.spec.paramSlots }, bySlot)
-		const fills = own.reads.map((slot) =>
-			defined(fillAt.get(slot), `the fill of member slot ${slot}`)
-		)
-		const dependsOn = Object.freeze(
-			[...new Set([...p.spec.dependsOn.map(move), ...fills])].toSorted((x, y) => x - y)
-		)
-		return dependingOn(
-			own.reads.length === 0
-				? p
-				: rewritten(p, own.form.ast, [...p.names, ...own.names], own.form.params, p.text),
-			dependsOn
-		)
+		return own.reads.length === 0
+			? p
+			: rewritten(p, own.form.ast, [...p.names, ...own.names], own.form.params, p.text)
 	})
 	return {
-		statements: [...carrierSteps, ...moved],
+		statements: [...carrierSteps, ...restagedStatements],
 		carriers: [...carriers, ...staged.map((s) => s.carrier)]
 	}
 }

@@ -280,8 +280,7 @@ export const sentSpec = <Slot extends ConservativeParamSlot, P>(
 	plan: statement.sql.plan,
 	paramSlots: statement.params.map(slotOf),
 	heading: sentHeading(parts, roots),
-	role: "main",
-	dependsOn: []
+	role: "main"
 })
 
 /** An optimized program as the runtime runs it: its statement with its spec. */

@@ -5,12 +5,6 @@ import * as Order from "#compiler/core/order.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitMember, unitRelations } from "#compiler/write/delete/unit.ts"
 
-/** An action in execution order, with the positions of the earlier actions it depends on. */
-interface ScheduledAction<A> {
-	readonly scheduled: A
-	readonly dependsOn: ReadonlyArray<number>
-}
-
 /**
  * One of a stratum's family statements, as the schedule orders it among the stratum's actions: its deletes of whole
  * units, or one member relation's family additions or removals.
@@ -233,7 +227,7 @@ export type Write<A> =
 export type Schedule<A> =
 	| {
 			readonly kind: "ordered"
-			readonly actions: ReadonlyArray<ScheduledAction<A>>
+			readonly actions: ReadonlyArray<A>
 			readonly family: ReadonlyArray<FamilyAt>
 	  }
 	| { readonly kind: "cycle"; readonly cycle: NonEmptyReadonlyArray<Write<A>> }
@@ -308,10 +302,10 @@ export const canonicalActionOrder = <A extends Scheduled>(
 	deltas: ReadonlySet<string>
 ): ReadonlyArray<A> => actions.toSorted(scheduledOrder(deltas))
 
-/** Orders one stratum's actions, given in canonical order (canonicalActionOrder): each in execution order with the
- * positions of the earlier actions it depends on. Each action is a vertex holding the actions an edge orders before it;
- * the next action is the first in canonical order whose predecessors are all placed. Where none is, the remaining
- * actions hold a cycle no order keeps, and the schedule is that cycle: no edge is ever dropped.
+/** Orders one stratum's actions, given in canonical order (canonicalActionOrder), in execution order. Each action is a
+ * vertex holding the actions an edge orders before it; the next action is the first in canonical order whose
+ * predecessors are all placed. Where none is, the remaining actions hold a cycle no order keeps, and the schedule is
+ * that cycle: no edge is ever dropped.
  *
  * b references a: a's additions before b's, b's removals before a's.
  *
@@ -346,9 +340,8 @@ export const canonicalActionOrder = <A extends Scheduled>(
  * Against an action, a family additions or removals is ordered as `orderFamilyWrite` says.
  *
  * The actions are numbered in a canonical order (the relations the caller names last, then relation, the phases above,
- * then member order: canonicalActionOrder), sorted topologically with that order breaking ties, and each
- * action's dependsOn lists the earlier actions an edge orders before it; family statements follow the actions in the
- * order given, where nothing places them earlier. */
+ * then member order: canonicalActionOrder), sorted topologically with that order breaking ties; family statements
+ * follow the actions in the order given, where nothing places them earlier. */
 export const scheduleStratum = <A extends Scheduled>(
 	actions: ReadonlyArray<A>,
 	family: ReadonlyArray<FamilyNode>,
@@ -454,19 +447,9 @@ export const scheduleStratum = <A extends Scheduled>(
 		placed.add(ready)
 		remaining = remaining.filter((v) => v !== ready)
 	}
-	const ordered = sequence.flatMap((v) =>
-		v.write.kind === "action" ? [{ vertex: v, action: v.write.action }] : []
-	)
 	return {
 		kind: "ordered",
-		actions: ordered.map(({ vertex, action }, at) => ({
-			scheduled: action,
-			dependsOn: Object.freeze(
-				ordered
-					.slice(0, at)
-					.flatMap((u, position) => (vertex.follows.has(u.vertex) ? [position] : []))
-			)
-		})),
+		actions: sequence.flatMap((v) => (v.write.kind === "action" ? [v.write.action] : [])),
 		family: sequence.flatMap((v, i) =>
 			v.write.kind === "family"
 				? [

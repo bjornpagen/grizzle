@@ -20,12 +20,10 @@ export type ActionCore = ActionOp & {
 }
 
 /**
- * An action of a stratum, with the indices of the earlier actions of its stratum that must complete first (the
- * schedule's edges, write/frontend/schedule.ts), and what its compiler knows of it beside (`Info`): the write front
- * end's information on its relation and source.
+ * An action of a stratum, in the order its stratum's schedule runs it (write/frontend/schedule.ts), with what its
+ * compiler knows of it beside (`Info`): the write front end's information on its relation and source.
  */
 export type Action<Info> = ActionCore & {
-	readonly dependsOn: ReadonlyArray<number>
 	readonly info: Info
 }
 export type PutAction<Info> = Extract<Action<Info>, { readonly op: "put" }>

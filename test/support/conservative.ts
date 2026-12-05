@@ -193,7 +193,7 @@ export const conservativePage = (
 
 /**
  * The conservative artifact of a write: its conservative realization's steps (oracle/write/realize.ts), every statement
- * after the one before it, each family statement where its stratum's schedule runs it, as the program placed it
+ * in their order, each family statement where its stratum's schedule runs it, as the program placed it
  * (write/program/compile.ts CompiledWrite.placements), and its caller parameters `params` admitted in the statements a
  * call may send first, as the program's are (write/program/admission.ts).
  */
@@ -204,63 +204,45 @@ const conservativeArtifact = (
 	params: CompiledWrite["params"]
 ): WriteArtifact => {
 	const b = newBuilder(codes)
-	const after = (): ReadonlyArray<number> =>
-		b.statements.length === 0 ? [] : [b.statements.length - 1]
 	for (const step of write.steps) {
-		const previous = after()
 		switch (step.kind) {
 			case "family":
-				placeFamily(b, placements, step.stratum, step.node, after, { kind: "none" })
+				placeFamily(b, placements, step.stratum, step.node, { kind: "none" })
 				break
 			case "readBack":
-				placeReadBack(b, step.read, conservativeStatement(step.program), step.admission, previous)
+				placeReadBack(b, step.read, conservativeStatement(step.program), step.admission)
 				break
 			case "carrier": {
 				const result = step.statement.result
-				placeStatement(
-					b,
-					step.statement,
-					{
-						kind: "carrier",
-						carriers: result.carriers,
-						stratum: step.stratum,
-						casts: step.casts
-					},
-					previous
-				)
+				placeStatement(b, step.statement, {
+					kind: "carrier",
+					carriers: result.carriers,
+					stratum: step.stratum,
+					casts: step.casts
+				})
 				break
 			}
 			case "action": {
 				const { statement, stratum, action, relation } = step
 				const result = statement.result
-				placeStatement(
-					b,
-					statement,
-					{
-						kind: "write",
-						stratum,
-						action,
-						relation: relation.name,
-						result,
-						needs: statement.needs
-					},
-					previous
-				)
+				placeStatement(b, statement, {
+					kind: "write",
+					stratum,
+					action,
+					relation: relation.name,
+					result,
+					needs: statement.needs
+				})
 				break
 			}
 			case "check": {
 				const { statement } = step
-				placeStatement(
-					b,
-					statement,
-					{
-						kind: "check",
-						stratum: step.stratum,
-						entry: statement.result.entry,
-						needs: statement.needs
-					},
-					previous
-				)
+				placeStatement(b, statement, {
+					kind: "check",
+					stratum: step.stratum,
+					entry: statement.result.entry,
+					needs: statement.needs
+				})
 				break
 			}
 		}

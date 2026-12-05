@@ -44,7 +44,6 @@ import {
 	walkedRows
 } from "#compiler/ir/products.ts"
 import {
-	boundParamsRead,
 	type DeltaSide,
 	edgesOf,
 	type NodeOf,
@@ -96,7 +95,6 @@ import {
 import { keyedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { sentHeading, sentSpec, specifiedProgram } from "#compiler/lower/template.ts"
 import { plainType } from "#compiler/scalar/native.ts"
-import { queryUses } from "#compiler/schema/walk.ts"
 import type {
 	Cte,
 	Dml,
@@ -191,7 +189,7 @@ import {
 import type { EntryClaims } from "#compiler/write/frontend/entry.ts"
 import type { PlainRefill } from "#compiler/write/frontend/refill.ts"
 import { type FamilyNode, sameNode } from "#compiler/write/frontend/schedule.ts"
-import { distinctByEvidence, type WriteInput } from "#compiler/write/insert/input.ts"
+import { distinctByEvidence } from "#compiler/write/insert/input.ts"
 import { buildInsert } from "#compiler/write/insert/protocol.ts"
 import {
 	type BorrowResult,
@@ -209,18 +207,13 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { admittedFlight } from "#compiler/write/program/admission.ts"
 import {
-	type Access,
-	carrierAccess,
 	castsNothing,
-	DependencyTracker,
-	dependingOn,
 	type SettlingStatement,
 	type FormText,
 	sentFlightOf,
 	type PlacedStatement,
 	type RidingReadBack,
 	type SentFlight,
-	relationAccess,
 	resultHeading,
 	settledArtifact,
 	singleStatementSpec,
@@ -271,8 +264,6 @@ import {
 import {
 	type ActionCheck,
 	type CarriedSide,
-	fillReads,
-	type PlanAction,
 	type PlannedCheck,
 	type PlannedWrite,
 	planWrite,
@@ -377,31 +368,6 @@ export interface CompiledWrite extends ProgramArtifacts<WriteParamSlot> {
 	/** What binding one application reads besides its values, decided here (decide.ts decideBinding). */
 	readonly binding: Binding
 }
-
-/** What a statement's input reads: the carriers it scans and the stored relations a described member reads. */
-const inputReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<Access> =>
-	inputs.flatMap((input) =>
-		input.kind === "carrier"
-			? [carrierAccess(input.carrier.name)]
-			: input.kind === "described"
-				? input.node.meta.reads.map(relationAccess)
-				: []
-	)
-
-/**
- * The carriers of the bound relation parameters a statement rooted at `roots` reads (ir/rel.ts boundParamsRead): the
- * carrier `bound` holds each in, filled first among its stratum's steps (write/schedule/plan.ts step `bound`); none
- * where the write carries none, as almost every write does.
- */
-const boundReads = (
-	bound: ReadonlyMap<ParamId, WriteCarrier>,
-	roots: ReadonlyArray<RelNode>
-): ReadonlyArray<Access> =>
-	bound.size === 0
-		? []
-		: [...boundParamsRead(roots)].map((param) =>
-				carrierAccess(defined(bound.get(param), "a carried bound input's carrier").name)
-			)
 
 /** The nodes a planned write lowers: its described input, its exception's, and the region a deletion is anchored on. */
 const plannedNodes = (planned: PlannedWrite): ReadonlyArray<RelNode> => {
@@ -549,11 +515,6 @@ export interface FamilyPlacement {
 /** The member slot `slot` names among the front end's slot groups: every edit's slot is one of them. */
 const memberSlotOf = (frontend: WriteFrontend, slot: ParamId): MemberSlot =>
 	defined(frontend.slotsById.get(slot), `the member slot ${slot}, an edit's`).slot
-
-/** The relations a family placement reads and writes, which orders it against the artifact's other statements. */
-const placementRelations = (placement: FamilyPlacement): ReadonlyArray<string> => [
-	...new Set(placement.step.parts.map((p) => p.relation))
-]
 
 /**
  * A program's family statements (write/family/additions.ts, removals.ts, write/delete/unit.ts), built once over the
@@ -912,15 +873,14 @@ export type FamilyRiders =
 	  }
 
 /**
- * Places the family statement of `node` in `stratum`, after the statements placed so far and those `deps` gives it,
- * with the read-backs `riders` riding it, each evaluated in it, and the sides it carries filled in it (`ridingFamily`).
+ * Places the family statement of `node` in `stratum`, after the statements placed so far, with the read-backs `riders`
+ * riding it, each evaluated in it, and the sides it carries filled in it (`ridingFamily`).
  */
 export const placeFamily = (
 	b: ArtifactBuilder,
 	placements: ReadonlyArray<FamilyPlacement>,
 	stratum: StratumAt,
 	node: FamilyNode,
-	deps: (placement: FamilyPlacement) => ReadonlyArray<number>,
 	riders: FamilyRiders
 ): void => {
 	const placement = defined(
@@ -943,8 +903,7 @@ export const placeFamily = (
 				{ name: "tag", type: plainType("int4") },
 				...indices(ridden.width).map((i) => ({ name: `column ${i + 1}`, type: wildcardText }))
 			],
-			role: "member",
-			dependsOn: Object.freeze([...deps(placement)])
+			role: "member"
 		}),
 		ridden.ast,
 		ridden.sql.nameMap,
@@ -1043,9 +1002,6 @@ const ridingFamily = (
 	}
 }
 
-/** What the statement filling a carried side's carrier writes, for the dependency tracker. */
-const carriedAccess = (carried: CarriedSide): Access => carrierAccess(carried.carrier.name)
-
 /** A statement placed at the next position: its step, its spec, its audited AST, how its text is sent and the
  * read-backs riding it. */
 const placeSpec = (
@@ -1079,13 +1035,12 @@ const placeSpec = (
 export const placeStatement = (
 	b: ArtifactBuilder,
 	statement: WriteStatement | PutStatement,
-	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>,
-	dependsOn: ReadonlyArray<number>
+	step: Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
 ): number =>
 	placeSpec(
 		b,
 		step,
-		writeStatementSpec(statement, dependsOn),
+		writeStatementSpec(statement),
 		statement.ast,
 		statement.sql.nameMap,
 		wholeText(statement.sql),
@@ -1108,8 +1063,7 @@ export const placeReadBack = (
 	b: ArtifactBuilder,
 	read: ReadBack,
 	program: OptimizedDeliveryProgram,
-	admission: ReadBackAdmission,
-	dependsOn: ReadonlyArray<number>
+	admission: ReadBackAdmission
 ): void => {
 	const run = specifiedProgram(program, b.codes)
 	const spec = sentSpec(
@@ -1122,11 +1076,7 @@ export const placeReadBack = (
 		kind: "readBack",
 		of: Object.freeze({ name: read.name, query: read.query, run }),
 		run: program.statement,
-		spec: Object.freeze({
-			...spec,
-			role: "readBack",
-			dependsOn: Object.freeze([...new Set(dependsOn)].toSorted((x, y) => x - y))
-		}),
+		spec: Object.freeze({ ...spec, role: "readBack" }),
 		ast: program.statement.ast,
 		names: program.statement.sql.nameMap,
 		admission
@@ -1241,11 +1191,11 @@ const optimizedArtifact = (
 
 /**
  * `placed` with the borrow statement of `borrows` first and its guard, where it has one, right after it
- * (write/borrow/plan.ts), each a statement of its own whose step is `borrow`, every later statement's dependencies moved
- * past them: before every statement that reads or writes a borrowed unit's rows, and after nothing but the borrow
- * statement, whose recorded locks the guard reads, since each reads the call's bindings alone. Staging then puts its
- * slots' carriers ahead of them (slot-carriers.ts withStagedSlots), which read the call's input alone and which neither
- * reads, and the admission rides the first statement a call sends (admission.ts admittedFlight).
+ * (write/borrow/plan.ts), each a statement of its own whose step is `borrow`: before every statement that reads or
+ * writes a borrowed unit's rows, and after nothing but the borrow statement, whose recorded locks the guard reads,
+ * since each reads the call's bindings alone. Staging then puts its slots' carriers ahead of them (slot-carriers.ts
+ * withStagedSlots), which read the call's input alone and which neither reads, and the admission rides the first
+ * statement a call sends (admission.ts admittedFlight).
  */
 const withBorrows = (
 	placed: ReadonlyArray<SettlingStatement>,
@@ -1258,22 +1208,16 @@ const withBorrows = (
 					["borrow", borrows.borrow],
 					["guard", borrows.guard]
 				]
-	const moved = placed.map((p) =>
-		dependingOn(
-			p,
-			p.spec.dependsOn.map((d) => d + led.length)
-		)
-	)
-	const own = led.map(([kind, statement], at): PlacedStatement => ({
+	const own = led.map(([kind, statement]): PlacedStatement => ({
 		kind: "own",
 		step: Object.freeze({ kind: "borrow", statement: kind }),
-		spec: writeStatementSpec(statement, at === 0 ? [] : [at - 1]),
+		spec: writeStatementSpec(statement),
 		ast: statement.ast,
 		text: wholeText(statement.sql),
 		riders: [],
 		names: statement.sql.nameMap
 	}))
-	return [...own, ...moved]
+	return [...own, ...placed]
 }
 
 /**
@@ -1533,54 +1477,22 @@ const optimizedPlacement = (
 		bound: lowering.bound,
 		analyses: new SharedAnalyses(transactionEvidence(frontend.laws), () => true)
 	}
-	/** The statement `build` builds, placed after `dependsOn` with the step `step` gives of it. */
+	/** The statement `build` builds, placed after the statements so far with the step `step` gives of it. */
 	const placed = <S extends WriteStatement | PutStatement>(
 		build: () => S,
-		dependsOn: ReadonlyArray<number>,
 		step: (statement: S) => Extract<WriteStep, { readonly kind: "write" | "carrier" | "check" }>
-	): number => {
+	): void => {
 		const statement = built(build)
-		return placeSpec(
+		placeSpec(
 			b,
 			step(statement),
-			writeStatementSpec(statement, dependsOn),
+			writeStatementSpec(statement),
 			statement.ast,
 			statement.sql.nameMap,
 			wholeText(statement.sql),
 			[]
 		)
 	}
-	const tracker = new DependencyTracker()
-	/** Each statement placed for an action so far, a membership check's under the addition it checks, with its position. */
-	const recorded: Array<{ readonly action: PlanAction; readonly position: number }> = []
-	const record = (action: PlanAction, position: number) => {
-		recorded.push({ action, position })
-	}
-	/** The shared carriers a described member's statement reads, and the carriers of the bound inputs it reads. */
-	const sharedReads = (node: RelNode): ReadonlyArray<Access> => [
-		...sharing.carriersRead(node).map(carrierAccess),
-		...boundReads(plan.bound, [node])
-	]
-	/** What a read-back's statement reads: the relations its query reads, the bound inputs' carriers and the carriers of
-	 * the delta sides it reads carried (WritePlan `carried`). */
-	const readBackReads = (read: ReadBack): ReadonlyArray<Access> => [
-		...read.node.meta.reads.map(relationAccess),
-		...boundReads(plan.bound, [read.node]),
-		...read.deltas.flatMap((d) => {
-			const carrier = plan.carried.get(deltaTarget(frontend.deltaEntries, d.relation))?.get(d.side)
-			return carrier === undefined ? [] : [carrierAccess(carrier.name)]
-		})
-	]
-	const describedReads = (inputs: ReadonlyArray<WriteInput>): ReadonlyArray<Access> =>
-		inputs.flatMap((input) => (input.kind === "described" ? sharedReads(input.node) : []))
-	/** The statements an action's next statement follows: its own so far and those of the actions it depends on. */
-	const actionDeps = (action: PlanAction): ReadonlyArray<number> =>
-		recorded.flatMap((r) =>
-			r.action.stratum === action.stratum &&
-			(r.action.index === action.index || action.dependsOn.includes(r.action.index))
-				? [r.position]
-				: []
-		)
 	/** A planned write's step, of its statement `filled`. */
 	const writeStep = (
 		step: PlannedWrite,
@@ -1596,41 +1508,8 @@ const optimizedPlacement = (
 		result: filled.result,
 		needs: filled.needs
 	})
-	/** What a planned write reads and writes after which actions, for the dependency tracker. */
-	const writeAccess = (
-		step: PlannedWrite
-	): readonly [ReadonlyArray<Access>, ReadonlyArray<Access>, ReadonlyArray<number>] => {
-		const inputs = [step.input, ...(step.op === "exactDelete" ? step.except : [])]
-		return [
-			[...inputReads(inputs), ...describedReads(inputs), relationAccess(step.relation.name)],
-			[relationAccess(step.relation.name)],
-			actionDeps(step.action)
-		]
-	}
 	/** The family statements, each placed where its stratum's schedule runs it (plan step `family`). */
 	const families = familyProgram(frontend, w, plan.sources)
-	/** What a family statement reads and writes, the carriers its unit deletes read their sources from
-	 * (write/delete/unit.ts FamilySource), what its riding read-backs read and the carriers it fills, for the dependency
-	 * tracker. */
-	const familyDeps = (
-		placement: FamilyPlacement,
-		readBacks: ReadonlyArray<ReadBack>,
-		carries: ReadonlyArray<CarriedSide>
-	): ReadonlyArray<number> => {
-		const relations = placementRelations(placement).map(relationAccess)
-		const { node } = placement
-		const sources =
-			node.kind === "unit"
-				? inputReads(
-						node.units.flatMap((u) => (u.source.kind === "carrier" ? [u.source.input] : []))
-					)
-				: []
-		const read = readBacks.flatMap(readBackReads)
-		return tracker.add(
-			[...relations, ...sources, ...read],
-			[...relations, ...carries.map(carriedAccess)]
-		)
-	}
 	for (const step of plan.steps) {
 		switch (step.kind) {
 			case "bound": {
@@ -1645,10 +1524,6 @@ const optimizedPlacement = (
 							[{ carrier, source: { kind: "member", node: input.node } }],
 							() => []
 						),
-					tracker.add(
-						[...input.node.meta.reads.map(relationAccess), ...boundReads(plan.bound, [input.node])],
-						[carrierAccess(carrier.name)]
-					),
 					() => ({
 						kind: "carrier",
 						carriers: [carrier.name],
@@ -1664,7 +1539,6 @@ const optimizedPlacement = (
 					families,
 					step.stratum,
 					step.node,
-					(placement) => familyDeps(placement, step.readBacks, step.carries),
 					isNonEmpty(step.readBacks) || isNonEmpty(step.carries)
 						? {
 								kind: "riding",
@@ -1683,18 +1557,6 @@ const optimizedPlacement = (
 				break
 			case "fill": {
 				const { fills, held } = step
-				const reads = [
-					...fills.flatMap((f) =>
-						fillReads(f).flatMap((node) => node.meta.reads.map(relationAccess))
-					),
-					...fills.flatMap((f) =>
-						f.kind === "share" ? boundReads(plan.bound, fillReads(f)) : sharedReads(f.node)
-					)
-				]
-				const deps = tracker.add(
-					reads,
-					fills.map((f) => carrierAccess(f.carrier.name))
-				)
 				/** The relations whose types the members' fills cast into, each once. */
 				const relations = [
 					...new Set(fills.flatMap((f) => (f.kind === "member" ? [f.relation] : [])))
@@ -1736,7 +1598,6 @@ const optimizedPlacement = (
 				})
 				placed(
 					() => buildFillCarriers(w, sources, leading),
-					deps,
 					() => ({
 						kind: "carrier",
 						carriers: mapNonEmpty(fills, (f) => f.carrier.name),
@@ -1759,12 +1620,10 @@ const optimizedPlacement = (
 				break
 			}
 			case "write": {
-				const position = placed(
+				placed(
 					() => buildWriteOp(w, step),
-					tracker.addAfter(...writeAccess(step)),
 					(filled) => writeStep(step, filled)
 				)
-				record(step.action, position)
 				break
 			}
 			case "single": {
@@ -1827,7 +1686,6 @@ const optimizedPlacement = (
 					sharing.clearEvaluations()
 					return { shares, writes, start }
 				}
-				const position = b.statements.length
 				const { single, writes, riders } =
 					isNonEmpty(step.readBacks) || isNonEmpty(step.carries)
 						? ridingSingle(step.readBacks, step.carries, built(buildParts), {
@@ -1845,14 +1703,6 @@ const optimizedPlacement = (
 									riders: []
 								}
 							})()
-				/** What the parts read, past the shared sub-queries the statement now carries, and what its riding
-				 * read-backs read. */
-				const accesses = mapNonEmpty(step.writes, (planned) => writeAccess(planned))
-				const deps = tracker.addAfter(
-					[...accesses.flatMap((x) => x[0]), ...step.readBacks.flatMap(readBackReads)],
-					[...accesses.flatMap((x) => x[1]), ...step.carries.map(carriedAccess)],
-					step.writes.flatMap((x) => actionDeps(x.action))
-				)
 				/** Placed unbound, sent by its units, and bound once as the flight settles (artifact.ts UnboundStatement). */
 				const unbound: SettlingStatement = {
 					kind: "unbound",
@@ -1864,30 +1714,19 @@ const optimizedPlacement = (
 							width: resultHeading(x.step.result).length
 						}))
 					}),
-					spec: singleStatementSpec(single, deps),
+					spec: singleStatementSpec(single),
 					ast: single.ast,
 					names: single.names,
 					text: Object.freeze({ kind: "parted", units: single.units }),
 					riders
 				}
 				b.statements.push(unbound)
-				for (const x of step.writes) {
-					record(x.action, position)
-				}
 				sharing.uncarry(step.shares)
 				break
 			}
 			case "check": {
-				const deps = tracker.addAfter(
-					[...inputReads([step.input]), ...describedReads([step.input]), ...checkReads(step.check)],
-					[],
-					step.check.kind !== "outside" && step.check.addition.kind === "action"
-						? actionDeps(step.check.addition.action)
-						: []
-				)
-				const position = placed(
+				placed(
 					() => buildEntryCheck(w, step.input, entryCheckOf(step.check, frontend, options.world)),
-					deps,
 					(statement) => ({
 						kind: "check",
 						stratum: step.stratum,
@@ -1895,28 +1734,15 @@ const optimizedPlacement = (
 						needs: statement.needs
 					})
 				)
-				if (step.check.kind !== "outside" && step.check.addition.kind === "action") {
-					record(step.check.addition.action, position)
-				}
 				break
 			}
 			case "admit": {
 				/** A stratum's admission: of each action it admits, the facts of its input inside its checks, where every
 				 * action's facts are inside every check of that action, filling the carrier its writes read (plan.ts
 				 * PlanStep `admit`), after the statements of its actions so far, their prechecks among them, and of the
-				 * actions they depend on. */
+				 * actions the schedule orders before them. */
 				const { admits } = step
-				const inputs = admits.map((a) => a.input)
-				const deps = tracker.addAfter(
-					[
-						...inputReads(inputs),
-						...describedReads(inputs),
-						...admits.flatMap((a) => a.checks.flatMap(checkReads))
-					],
-					admits.map((a) => carrierAccess(a.carrier.name)),
-					admits.flatMap((a) => actionDeps(a.action))
-				)
-				const position = placed(
+				placed(
 					() =>
 						buildEntryAdmission(
 							w,
@@ -1927,7 +1753,6 @@ const optimizedPlacement = (
 								carrier: a.carrier
 							}))
 						),
-					deps,
 					() => ({
 						kind: "carrier",
 						carriers: mapNonEmpty(admits, (a) => a.carrier.name),
@@ -1935,9 +1760,6 @@ const optimizedPlacement = (
 						casts: castsNothing
 					})
 				)
-				for (const a of admits) {
-					record(a.action, position)
-				}
 				break
 			}
 			case "readBack": {
@@ -1947,7 +1769,7 @@ const optimizedPlacement = (
 					)
 				const admission = readBackAdmission(b)
 				const program = lowerReadBack(step.read, deltas, startNames, admission, readBackOptions)
-				placeReadBack(b, step.read, program, admission, tracker.add(readBackReads(step.read), []))
+				placeReadBack(b, step.read, program, admission)
 				break
 			}
 		}
@@ -2316,24 +2138,6 @@ const actionEntryCheckOf = (
 		base: frontend.schema.definitions(),
 		catalog: evidenceCatalog(frontend),
 		world: world.names
-	}
-}
-
-/** The relations a check of a query entry reads beside its input: the entry's target and every relation its filter
- * reads. */
-const checkReads = (check: PlannedCheck): ReadonlyArray<Access> => {
-	switch (check.kind) {
-		case "outside":
-			return []
-		case "claimed":
-			return [check.membership.target.name, ...queryUses(check.membership.filter).relations].map(
-				relationAccess
-			)
-		case "membership": {
-			const filter = check.entry.filter
-			const read = filter.kind === "none" ? [] : [...queryUses(filter.query).relations]
-			return [check.entry.target.name, ...read].map(relationAccess)
-		}
 	}
 }
 

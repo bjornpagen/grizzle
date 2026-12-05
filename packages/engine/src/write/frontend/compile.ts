@@ -3463,7 +3463,7 @@ const compile = (
 			return
 		}
 		const written = new Set([
-			...schedule.actions.slice(0, unit.at).map((a) => a.scheduled.action.relation),
+			...schedule.actions.slice(0, unit.at).map((a) => a.action.relation),
 			...schedule.family.slice(0, placed).flatMap((f) => familyNodeRelations(f.node))
 		])
 		for (const u of node.units) {
@@ -3502,7 +3502,7 @@ const compile = (
 			)
 		const natural = scheduleOf(new Set())
 		const order: ReadonlyArray<string> =
-			natural.kind === "cycle" ? [] : natural.actions.map((a) => a.scheduled.action.relation)
+			natural.kind === "cycle" ? [] : natural.actions.map((a) => a.action.relation)
 		const late = new Set(
 			deltaReads.flatMap(({ delta, state }) => {
 				const made = order.lastIndexOf(delta)
@@ -3530,8 +3530,8 @@ const compile = (
 		refuseUnitReadAfterWrites(schedule)
 		return Object.freeze({
 			actions: Object.freeze(
-				schedule.actions.map(({ scheduled, dependsOn }): Action<ActionInfo> =>
-					Object.freeze({ ...scheduled.action, dependsOn, info: scheduled.info })
+				schedule.actions.map((scheduled): Action<ActionInfo> =>
+					Object.freeze({ ...scheduled.action, info: scheduled.info })
 				)
 			),
 			outside,

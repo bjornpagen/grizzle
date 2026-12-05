@@ -1038,31 +1038,6 @@ export class StatementSharing {
 		return entry === undefined || entry.key === filling ? undefined : entry.source
 	}
 
-	/**
-	 * The carriers a statement rooted at `root`, filling no carrier, reads: those of the carried nodes it reaches before
-	 * any other carried one.
-	 */
-	carriersRead(root: RelNode): ReadonlyArray<CarrierName> {
-		const out = new Set<CarrierName>()
-		const carrierOf = (node: RelNode) => this.#carrierIn(node, undefined)
-		const own = carrierOf(root)
-		if (own !== undefined) {
-			return own.kind === "carrier" ? [own.carrier] : []
-		}
-		for (const input of reach(
-			this.index,
-			root,
-			(n) => carrierOf(n) !== undefined,
-			noneOpaque
-		).flatMap((n) => this.index.inputs(n))) {
-			const source = carrierOf(input)
-			if (source?.kind === "carrier") {
-				out.add(source.carrier)
-			}
-		}
-		return [...out]
-	}
-
 	/** The dispatch of a statement that fills no carrier. */
 	readonly dispatch: NodeDispatch = (node, cx, env) => this.#root(node, cx, env, undefined)
 

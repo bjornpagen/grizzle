@@ -86,7 +86,7 @@ export const aStratumsScheduleKeepsAnImmediateForeignKeyIntoARelationItReference
 					]
 				)
 				if (schedule.kind === "ordered") {
-					const order = Arr.map(schedule.actions, ({ scheduled }) => scheduled)
+					const order = schedule.actions
 					for (const instance of instances) {
 						assert.ok(
 							keeps(shape, instance, order),

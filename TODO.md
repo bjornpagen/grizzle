@@ -139,10 +139,9 @@ post-beta swarm's fixes for the next release.
       the references and join their relation groups, and look up an action and statement pair's references by its two
       relations. Smaller, in the same cut: statements keyed by (relation, step) instead of a statements.find per
       rowsOf, statementOf and nodeOf; a ready count per vertex instead of remaining.find with every and filter per
-      placement (398 vertices); dependsOn without an ordered.slice per action.
+      placement (398 vertices).
     - **Byte-identical:** follows is a Set whose order no reader takes (the topological pick tests membership,
-      cycleAmong walks remaining's order, dependsOn uses has), so equal edge sets give the same schedule and the same
-      refusal text.
+      cycleAmong walks remaining's order), so equal edge sets give the same schedule and the same refusal text.
     - **Notes:** ~/.cache/grizzle-release/WORKLOAD/scratch/sched-analysis.txt.
 - **A key over exactly the primary key's fields states the primary key's law, plain as range:** the draft and migration
   probe are in ~/.cache/grizzle-release/LAWSTMT/step2. It still needs its PostgreSQL run and a migration guard for a

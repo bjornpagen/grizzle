@@ -381,8 +381,6 @@ export interface StatementSpec<S = ParamSlot> {
 	readonly paramSlots: ReadonlyArray<S>
 	readonly heading: Heading
 	readonly role: StatementRole
-	/** Indices of statements in the same artifact that must run first. */
-	readonly dependsOn: ReadonlyArray<number>
 }
 
 /**

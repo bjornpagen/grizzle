@@ -71,13 +71,11 @@ import {
 } from "#compiler/write/put/choose.ts"
 import { deltaTarget } from "#compiler/write/readback/deltas.ts"
 
-/** An action a planned statement realizes: its stratum, its position among the stratum's actions
- * (ir.strata[stratum].actions), and the positions there of the earlier actions that must complete first (`Action`), whose
- * statements the action's own follow. The planner makes one per action, and every statement of the action carries it. */
+/** An action a planned statement realizes: its stratum and its position among the stratum's actions
+ * (ir.strata[stratum].actions). The planner makes one per action, and every statement of the action carries it. */
 export interface PlanAction {
 	readonly stratum: StratumAt
 	readonly index: number
-	readonly dependsOn: ReadonlyArray<number>
 }
 
 /** The write a check checks, which follows it: an action's, or facts only a family statement writes
@@ -693,8 +691,8 @@ const sourceInput = (action: ChosenAction, evidence: PlanEvidence): WriteInput =
 /**
  * The steps of stratum `stratum`'s family statements, each its statement after the prechecks of the facts `checks` it is
  * the first of the stratum's to write (write/frontend/compile.ts MemberCheck): a check reads the relation its statement
- * writes, so the statement follows it (program/artifact.ts DependencyTracker), and every earlier statement of the
- * stratum, an owner's insert a reached entry's membership reads among them, precedes it. A check of a unit delete's
+ * writes, so the statement follows it, and every earlier statement of the stratum, an owner's insert a reached entry's
+ * membership reads among them, precedes it. A check of a unit delete's
  * described source and the delete read one evaluation of it: a carrier from `supply` the check's steps fill, recorded in
  * `sources`, which the delete then reads in its place (write/delete/unit.ts FamilySource), as an action's described
  * member several statements read is carried (`sequentialSteps`).
@@ -763,7 +761,7 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
 
 /** The nodes a fill evaluates: a member's; or the copy of a share its carrier holds and, where it holds the share at
  * its keys, the nodes its key set reads (keys.ts keySetReads), which the fill's statement computes the key set from. */
-export const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
+const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
 	fill.kind === "member"
 		? [fill.node]
 		: [
@@ -1597,7 +1595,7 @@ export const planWrite = (
 			})
 		}
 		const drafted = actions.map((action, index): ActionDraft => ({
-			at: { stratum: s, index, dependsOn: action.dependsOn },
+			at: { stratum: s, index },
 			action,
 			steps: opsOf(action),
 			excepts: exceptsOf(actions, action)

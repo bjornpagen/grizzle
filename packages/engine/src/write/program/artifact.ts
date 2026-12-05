@@ -1,7 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { nominal } from "#compiler/core/brand.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
 import type { StatementSpec } from "#compiler/ir/products.ts"
 import type { Heading } from "#compiler/ir/rel.ts"
@@ -187,8 +186,7 @@ export interface ArtifactStatement {
  * declared parameter its scalar codec or array encoder. A member slot's encoder writes facts the host already
  * normalized, so it never refuses a same-key pair. */
 export interface WriteArtifact {
-	/** Every statement, in the order they run in one flight: position order, since each depends only on earlier ones
-	 * (spec.dependsOn). */
+	/** Every statement, in the order they run in one flight: position order, each after every statement before it. */
 	readonly statements: ReadonlyArray<ArtifactStatement>
 	/** The statements' specs and steps, position by position. */
 	readonly specs: ReadonlyArray<StatementSpec<WriteParamSlot>>
@@ -268,25 +266,9 @@ export const rewritten = (
 	spec: Object.freeze({
 		paramSlots: params,
 		heading: p.spec.heading,
-		role: p.spec.role,
-		dependsOn: p.spec.dependsOn
+		role: p.spec.role
 	})
 })
-
-/** `p` depending on the statements at `dependsOn` (StatementSpec `dependsOn`), as a pass that moves positions makes it. */
-export const dependingOn = (
-	p: SettlingStatement,
-	dependsOn: ReadonlyArray<number>
-): SettlingStatement => {
-	switch (p.kind) {
-		case "own":
-			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
-		case "unbound":
-			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
-		case "readBack":
-			return { ...p, spec: Object.freeze({ ...p.spec, dependsOn }) }
-	}
-}
 
 /** A flight's statement as placed, an unbound one bound once under `binding` (`boundForm`). */
 const boundStatement = (p: SettlingStatement, binding: Emitting): PlacedStatement => {
@@ -415,84 +397,24 @@ export const resultHeading = (result: (WriteStatement | PutStatement)["result"])
 
 /** The StatementSpec of a write or carrier statement. */
 export const writeStatementSpec = (
-	statement: WriteStatement | PutStatement,
-	dependsOn: ReadonlyArray<number>
+	statement: WriteStatement | PutStatement
 ): StatementSpec<WriteParamSlot> =>
 	Object.freeze({
 		sql: statement.sql.text,
 		plan: statement.sql.plan,
 		paramSlots: statement.params,
 		heading: resultHeading(statement.result),
-		role: statement.role,
-		dependsOn: Object.freeze([...dependsOn])
+		role: statement.role
 	})
 
 /** The spec of a single statement, unbound (UnboundSpec): its rows are a tag, the part's index, then its part's
  * columns, padded with empty texts to the widest part, every column a text but the tag. */
-export const singleStatementSpec = (
-	statement: SingleStatement,
-	dependsOn: ReadonlyArray<number>
-): UnboundSpec =>
+export const singleStatementSpec = (statement: SingleStatement): UnboundSpec =>
 	Object.freeze({
 		paramSlots: statement.params,
 		heading: [
 			{ name: "tag", type: plainType("int4") },
 			...indices(statement.width).map((i) => ({ name: `column ${i + 1}`, type: wildcardText }))
 		],
-		role: "member" as const,
-		dependsOn: Object.freeze([...dependsOn])
+		role: "member" as const
 	})
-
-declare const accessBrand: unique symbol
-
-/** What a statement reads or writes, as the dependency tracker tells them apart: a relation's facts, or a carrier's rows
- * (`relationAccess`, `carrierAccess`). */
-export type Access = string & { readonly [accessBrand]: true }
-
-const access = nominal<string, Access>()
-
-/** The facts of the stored relation `relation`, as a statement reads or writes them. */
-export const relationAccess = (relation: string): Access => access(`relation:${relation}`)
-
-/** The rows of the carrier `carrier`, as a statement fills or reads them. */
-export const carrierAccess = (carrier: string): Access => access(`carrier:${carrier}`)
-
-/** The positions a statement depends on: every earlier statement that writes what it reads or writes, or reads what it
- * writes, over relations, carriers and sequences, with the earlier statements its action depends on. */
-export class DependencyTracker {
-	readonly #reads: Array<ReadonlySet<Access>> = []
-	readonly #writes: Array<ReadonlySet<Access>> = []
-
-	/** A statement that reads `reads` and writes `writes`, with no action of its own. */
-	add(reads: Iterable<Access>, writes: Iterable<Access>): ReadonlyArray<number> {
-		return this.addAfter(reads, writes, [])
-	}
-
-	/** A statement of an action, which also depends on the earlier statements `also` of the actions it follows. */
-	addAfter(
-		reads: Iterable<Access>,
-		writes: Iterable<Access>,
-		also: Iterable<number>
-	): ReadonlyArray<number> {
-		const r = new Set(reads)
-		const w = new Set(writes)
-		const out = new Set<number>(also)
-		for (const [i, prior] of this.#writes.entries()) {
-			for (const x of prior) {
-				if (r.has(x) || w.has(x)) {
-					out.add(i)
-				}
-			}
-		}
-		for (const [i, prior] of this.#reads.entries()) {
-			for (const x of prior) {
-				if (w.has(x)) {
-					out.add(i)
-				}
-			}
-		}
-		this.#reads.push(r)
-		this.#writes.push(w)
-		return [...out].toSorted((a, b) => a - b)
-	}
-}
