@@ -245,19 +245,22 @@ const ruleFamily = (rule: FillRule): Family | undefined => {
 	}
 }
 
-/**
- * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: an immutable
- * owner's from their kept counts, its family fixed when its owner is inserted; a mutable owner's whole where it has a
- * settled copy, a sequence's as a counted family's, else from their kept counts.
- */
-export const groupStartOf = (fill: FillOrder, relation: string, family: Family): GroupStart => {
-	if (!family.owner.mutable) {
-		return { kind: "kept" }
-	}
-	const own = (rule: FillRule): boolean => {
+/** Whether a rule draws a column for `family`. */
+const drawsFor =
+	(family: Family) =>
+	(rule: FillRule): boolean => {
 		const f = ruleFamily(rule)
 		return f !== undefined && familyKey(f.id) === familyKey(family.id)
 	}
+
+/**
+ * The owner's columns every edit of one of `family`'s groups writes, by key: its count and its last copies, a fold's
+ * ends among them, and each generated field over one of them, which reads no other generated field. A fill that draws
+ * a group whole draws each of them again (runtime/write/bind.ts freshOwners), and an edit of a mutable owner's group
+ * re-reads them (`groupStartOf`).
+ */
+export const groupWritten = (fill: FillOrder, family: Family): ReadonlySet<ColumnKey> => {
+	const own = drawsFor(family)
 	/** The owner's columns at every position of the owner's, each of which lays its counts and its generated fields out
 	 * alike. */
 	const owner = [...fill.layouts.values()].flatMap((l) =>
@@ -272,9 +275,7 @@ export const groupStartOf = (fill: FillOrder, relation: string, family: Family):
 				: []
 		)
 	)
-	/** The owner's columns every edit of a group changes, by key: its counts and each generated field over one of them,
-	 * which reads no other generated field. */
-	const written = new Set([
+	return new Set([
 		...counts,
 		...owner.flatMap((c) =>
 			c.rule.kind === "generated" && c.reads.some((r) => counts.has(columnKey(r)))
@@ -282,6 +283,19 @@ export const groupStartOf = (fill: FillOrder, relation: string, family: Family):
 				: []
 		)
 	])
+}
+
+/**
+ * Where `family`'s edits draw its groups of `relation`, its member (`GroupStart`), by the fill order: an immutable
+ * owner's from their kept counts, its family fixed when its owner is inserted; a mutable owner's whole where it has a
+ * settled copy, a sequence's as a counted family's, else from their kept counts.
+ */
+export const groupStartOf = (fill: FillOrder, relation: string, family: Family): GroupStart => {
+	if (!family.owner.mutable) {
+		return { kind: "kept" }
+	}
+	const own = drawsFor(family)
+	const written = groupWritten(fill, family)
 	const columns = defined(
 		fill.layouts.get(layoutKey(relation, { kind: "member", family })),
 		`the fill layout of ${relation} as a member of ${family.id.owner}.${family.id.count}`

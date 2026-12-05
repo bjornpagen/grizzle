@@ -6,11 +6,12 @@
  */
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
+import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, isSequence } from "#compiler/ir/family.ts"
 import { type FillPosition, layoutKey } from "#compiler/ir/fill.ts"
-import { familyKey, type RelationInfo, columnKeyOf } from "#compiler/ir/law.ts"
+import { type ColumnKey, familyKey, type RelationInfo, columnKeyOf } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { Binding } from "#compiler/runtime/write/binding.ts"
@@ -135,6 +136,19 @@ const groupOf = (
 	group: ReadonlyArray<{ readonly member: HeadingColumn; readonly owner: HeadingColumn }>
 ) => Arr.map(group, (g) => [g.member.name, g.owner.name, g.member.type, g.owner.type] as const)
 
+/** The owner's columns a counted family's fresh fill draws, by key: its count, its ends and each field of the owner
+ * generated over one of them. */
+const drawnOf = (f: Family): Array<ColumnKey> => {
+	const counts = [f.count.name, ...Arr.map(endColumns(f), (e) => e.name)]
+	const over = Arr.flatMap(f.owner.fields, (field) =>
+		field.writing.kind === "generated" &&
+		Arr.some(fieldReads([field.writing.expr]), (read) => counts.includes(read))
+			? [field.name]
+			: []
+	)
+	return Arr.map([...counts, ...over], columnKeyOf)
+}
+
 /** The fresh fills, against the law model: one per stratum in the call's flight, its appended slots, the counted
  * families its appends and nested rows reach, and each of their owners' inserting slots and nested position. */
 const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
@@ -165,7 +179,7 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 				f.owner,
 				f.member,
 				f.count,
-				f.ends,
+				Arr.sort(f.drawn, Order.String),
 				groupOf(f.group)
 			]),
 			Arr.map(counted, (f) => [
@@ -173,7 +187,7 @@ const freshAgrees = (frontend: WriteFrontend, binding: Binding): void => {
 				f.owner.name,
 				f.member.name,
 				f.count.name,
-				Arr.map(endColumns(f), (e) => e.name),
+				Arr.sort(drawnOf(f), Order.String),
 				groupOf(f.group)
 			]),
 			`stratum ${stratum}'s counted families`

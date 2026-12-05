@@ -13,6 +13,7 @@ import {
 	type FillPosition,
 	type FillRule,
 	familyDrawn,
+	groupWritten,
 	layoutKey
 } from "#compiler/ir/fill.ts"
 import {
@@ -290,7 +291,7 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 			{
 				stratum,
 				appended,
-				counted: reached.map(countedFamily),
+				counted: reached.map((f) => countedFamily(frontend.laws.theory.fill, f)),
 				fresh: new Map(
 					reached.map((f) => [familyKey(f.id), freshLayoutOf(frontend, f, stratum)] as const)
 				),
@@ -307,6 +308,7 @@ const freshStrata = (frontend: WriteFrontend): ReadonlyArray<FreshStratum> => {
 /** Each column of `relation` a counted family it owns draws, its count or an end, the first family that draws it in
  * the law model's order, and its count before its ends. */
 const ownedColumns = (
+	fill: FillOrder,
 	relation: RelationInfo,
 	families: ReadonlyArray<Family>
 ): ReadonlyMap<ColumnKey, OwnedColumn> => {
@@ -318,7 +320,7 @@ const ownedColumns = (
 		if (family.owner.name !== relation.name || isSequence(family)) {
 			continue
 		}
-		const counted = countedFamily(family)
+		const counted = countedFamily(fill, family)
 		claim(columnKeyOf(family.count.name), { kind: "count", family: counted })
 		for (const end of endColumns(family)) {
 			if (end.writing.kind === "accumulated") {
@@ -349,7 +351,7 @@ const judgedRelations = (
 				),
 				primary: mapNonEmpty(relation.primaryFields, (f) => f.name),
 				layout: laidLayout(rowLayout(relation, families)),
-				owned: ownedColumns(relation, families)
+				owned: ownedColumns(frontend.laws.theory.fill, relation, families)
 			})
 		}
 	}
@@ -363,12 +365,12 @@ const fillAtOf = (position: FillPosition): FillAt =>
 		: { kind: position.kind, family: { id: familyNameOf(position.family.id) } }
 
 /** A counted family as a binding holds it (binding.ts CountedFamily). */
-const countedFamily = (family: Family): CountedFamily => ({
+const countedFamily = (fill: FillOrder, family: Family): CountedFamily => ({
 	id: familyNameOf(family.id),
 	owner: family.owner.name,
 	member: family.member.name,
 	count: family.count.name,
-	ends: endColumns(family).map((f) => f.name),
+	drawn: [...groupWritten(fill, family)],
 	group: mapNonEmpty(family.group, (g) => ({
 		member: { name: g.member.name, type: g.member.type },
 		owner: { name: g.owner.name, type: g.owner.type }

@@ -43,16 +43,17 @@ import type { DrawnBy } from "#compiler/types/changeset/changeset.ts"
 import type { Proposal } from "#compiler/write/insert/statement.ts"
 
 /**
- * A counted family as binding reads it: its id, its owner and member relations by name, its count and its ends, the
- * accumulated fields its last axis carries, by name, and its group, each member field with the owner key field it pairs
- * with, in key order.
+ * A counted family as binding reads it: its id, its owner and member relations by name, its count by name, the owner's
+ * columns its fill draws, and its group, each member field with the owner key field it pairs with, in key order.
  */
 export interface CountedFamily {
 	readonly id: FamilyId
 	readonly owner: StoredRelationName
 	readonly member: StoredRelationName
 	readonly count: string
-	readonly ends: ReadonlyArray<string>
+	/** The owner's columns its fill draws on every row of the owner it fills (ir/fill.ts groupWritten): its count, its
+	 * ends and each generated field over one of them, by key. */
+	readonly drawn: ReadonlyArray<ColumnKey>
 	readonly group: NonEmptyReadonlyArray<{
 		readonly member: HeadingColumn
 		readonly owner: HeadingColumn

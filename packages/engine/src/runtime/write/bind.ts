@@ -1265,7 +1265,9 @@ interface FreshCounts {
  * facts and its nested rows as normalization leaves them (`normal`; runtime/write/fill.ts filler): an owner it inserts
  * is fresh, so those are its every member, and the filler reads no stored row. Its own insert carries them, so every CHECK over them and every member's axes meet its final values:
  * an owner slot's facts, filled as the ChangeSet's own rows, and a nested owner's rows, filled where the walk stands
- * them (nesting.ts NestedLayout position), whose other columns the walk filled.
+ * them (nesting.ts NestedLayout position), whose other columns the walk filled, but each generated field over a count
+ * or an end the fill draws, which the walk evaluated at the counts it drew and the fill evaluates again over its own
+ * (binding.ts CountedFamily `drawn`).
  *
  * The fill draws each such group whole, its members with it, and its members are inserted as it drew them: the family's
  * additions statement takes them where the group holds no stored member, and its scan draws every other group
@@ -1386,13 +1388,12 @@ const freshOwners = (
 		)
 		for (const owner of new Set(counted.map((f) => f.owner))) {
 			const families = counted.filter((f) => f.owner === owner)
-			/** The counts and ends the fill draws, which the owner's facts and rows carry at their starts. */
 			const ownerColumns = ctx.columns(owner)
-			/** Each drawn field's position among the owner's columns, by its name. */
+			/** Each column the fill draws on the owner (CountedFamily `drawn`: its families' counts and ends and each
+			 * generated field over one), by key, at its position among the owner's columns: an earlier fill of the row drew
+			 * none of them over these members, so the fill draws each of them again. */
 			const drawnAt = new Map(
-				families
-					.flatMap((f) => [f.count, ...f.ends])
-					.map((name) => [name, ownerColumns.at(columnKeyOf(name))] as const)
+				families.flatMap((f) => f.drawn).map((key) => [key, ownerColumns.at(key)] as const)
 			)
 			/** Each family's group readers and appended groups, worked out once per owner relation. */
 			const grouped = families.map((f) => ({
@@ -1461,7 +1462,7 @@ const freshOwners = (
 						Object.freeze(
 							Object.fromEntries(
 								Object.entries(fact).map(([name, v]) => {
-									const at = drawnAt.get(name)
+									const at = drawnAt.get(columnKeyOf(name))
 									return [name, at === undefined ? v : drawn[at]] as const
 								})
 							)

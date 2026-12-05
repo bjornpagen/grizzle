@@ -935,8 +935,10 @@ const keyOf = (row: Row): Readonly<Record<string, KeyHost>> | undefined =>
 /**
  * A column of a row the walk filled before the row it fills now reads it, which the fill order guarantees: its value, a
  * generated field's evaluated where it is first read, over the columns of its row it reads, each filled before it
- * too. No write carries a generated field, so a row whose walk entered it with the columns an earlier walk wrote holds
- * none, as a fresh owner's counted fill holds its owner, whose sequences that walk filled (runtime/write/bind.ts freshOwners).
+ * too. No write's facts carry a generated field. A row the walk enters with the columns an earlier walk filled, as a
+ * fresh owner's counted fill enters its owner, whose sequences that walk filled (runtime/write/bind.ts freshOwners),
+ * holds the generated fields that walk evaluated, but none over a column this fill draws again: the fill clears each
+ * beside the counts and ends it draws (ir/fill.ts groupWritten), so it is evaluated here, over them.
  */
 const filledBefore = (
 	from: Row,

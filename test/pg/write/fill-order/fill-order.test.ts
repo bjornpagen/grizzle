@@ -62,6 +62,22 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"an ordered family of a mutable owner whose g counts it, whose members copy g along its owner axis: an append draws its group whole at the new count, as a counted family's, so the appended member copies the new g, which its containment in the owner holds",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:0.0.0.1.1.1.0.0.0.3.0.0.2.4.1.0.1.0.0.0.1.0.0.0.0.0.0.1.3.0.0.0.0.1.0.0.0.1.0.1.0.2.0.0.2.0.0.0.1.0.0.0"
+				),
+				reason:
+					"a tree family's owner whose g counts its counted family, whose member copies g: the first insert's fill of the owner draws g again over the count it draws, where the walk evaluated it over the count before",
+				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:7.0.1.0.1.1.0.0.0.2.0.0.1.3.1.0.0.0.0.1.0.0.3.1.0.1.0.0.0.0.1.1.1.0.1.0.0.1.0"
+				),
+				reason:
+					"ordered members, each the owner of a counted family its g counts, whose member copies g: the first insert's fill of each nested owner draws g again over the count it draws, where the walk evaluated it over the count before",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -91,6 +107,13 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 					"\t\t\t\t\t\tstart: groupStartOf(frontend.laws.theory.fill, relation.name, family),",
 				replacement: '\t\t\t\t\t\tstart: { kind: "kept" as const },',
 				why: "The old incremental recount: an append draws a stored group whose sum steps its members' copy of the owner's g over its count from its kept count, the appended members copying the owner's g at the stored count and continuing the stored members' planes, which the new count's g leaves stale, so the owner's sum misses it on every member; the follow-up aimed at it stores rows unlike the reference writer's, or the members' fold CHECK refuses the copy write that carries the new g into them."
+			},
+			{
+				file: "packages/engine/src/write/program/decide.ts",
+				original: "\tdrawn: [...groupWritten(fill, family)],\n",
+				replacement:
+					"\tdrawn: [columnKeyOf(family.count.name), ...endColumns(family).map((f) => columnKeyOf(f.name))],\n",
+				why: "A fresh owner's fill draws again its families' counts and ends alone, keeping the walk's generated fields over them: the first insert of the kept `:-:7.0.1…`, ordered members each owning a counted family its g counts, whose member copies g, copies the walk's g, evaluated over the count before the fill drew it, and the containment of the copy in the owner (R2(world, o0, c0, c1) in R1(world, id, v, g)), whose g PostgreSQL generates over the drawn count, refuses it."
 			}
 		]
 	})
