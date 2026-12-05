@@ -97,11 +97,11 @@ export const aFamilysOwnerWrittenThroughAQueryEntryDeclaresExactlyTheRolesWhoseE
 				if (c.op === "put") {
 					assert.deepEqual(
 						Arr.map(compiled.value.choices, (choice) =>
-							choice.target !== "ownerPut" || choice.inPlace === undefined
+							choice.target !== "ownerPut" || choice.payload.kind !== "inPlace"
 								? { target: choice.target, set: [] }
 								: {
 										target: choice.target,
-										set: Arr.map(choice.inPlace.payload, (f) => f.name)
+										set: Arr.map(choice.payload.inPlace.payload, (f) => f.name)
 									}
 						),
 						[{ target: "ownerPut", set: ["label"] }],

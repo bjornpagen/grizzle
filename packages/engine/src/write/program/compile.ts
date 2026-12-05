@@ -789,11 +789,34 @@ const familyProgram = (
 								members.includes(f.member.name)
 						)
 						const owner = info(relation)
+						const folded = node.puts.find((p) => p.relation === relation && p.slot === slot.slot)
 						return isNonEmpty(recounted) && owner.mutable
-							? [{ owner, slot, families: recounted }]
+							? [
+									{
+										owner,
+										slot,
+										families: recounted,
+										payload:
+											folded === undefined
+												? { kind: "own" }
+												: { kind: "folded", fields: folded.payload }
+									}
+								]
 							: []
 					}
 				)
+				for (const p of node.puts) {
+					if (
+						!putOwners.some(
+							(o) =>
+								o.owner.name === p.relation && o.slot.slot === p.slot && o.payload.kind === "folded"
+						)
+					) {
+						defect(
+							`a family additions statement that folds a put of ${p.relation} it does not recount`
+						)
+					}
+				}
 				const ownerCopies = node.appends === "rows" ? node.ownerCopies : []
 				/** The rows of each owner whose copies the statement reads from its parameters (schedule.ts CopySource
 				 * `held`), each source its frontend names (schedule.ts HeldOwner): a slot's facts or the stratum's nested
@@ -2015,7 +2038,14 @@ const buildWriteOp = <T extends StatementText>(
 		case "displace":
 			return buildDisplacingDelete(w, { relation, input, differing: step.differing })
 		case "putInsert":
-			return buildInsert(w, { relation, input, of: "put", proposes: step.proposes, stamps: [] })
+			return buildInsert(w, {
+				relation,
+				input,
+				of: "put",
+				payload: step.payload,
+				proposes: step.proposes,
+				stamps: []
+			})
 		case "upsert":
 			return buildUpsert(w, {
 				relation,

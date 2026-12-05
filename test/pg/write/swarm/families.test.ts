@@ -498,6 +498,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"the census's swarm/families red at grizzle f571698f: R3 owns the ordered n0 of R4 and the counted n1 of R2, whose members copy n0 along their owner axis, both mutable; a follow-up puts R3's stored row 3, its n0 group of one member, and inserts the first R2 member of its n1 group. The put's slot carries R3's counts and ends at their starts for its insert half, so the host filled its row as a fresh owner's and drew the n1 group with it, the member's copy at n0's start 0, which the additions statement took as the group holding no stored member, the owner stored: refused by R2(world, o1, c0) in R3(world, id, n0), where the reference writer stores the copy at the stored count 1",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.i.0.1.1.0.3.0.1.1.3.1.0.0.0.0.0.0.3.3.0.0.1.0.1.0.1.1.0.1.1.0.1.0.1.3.1.0.1.1.6.3.1.0.0.3.0.0.0.0.0.0.0.1.3.1.0.0.1.0.0.1.0.1.0.4.6.0.3.0.1.1.4.3.1.0.1.1.0.1.0.0.0.l.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.o.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.q.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.0.0.3.1.0.0.2.0.0.0.2.0.0.l.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.q.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.3.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.1.0.1.0.0.1.1.1.0.0.1.0.1.0.1.0.1.0.1.0.0.0.1.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"SWARM-PUT-CHECK's rotating-stream case at grizzle 9a880b9b (seed 0xe09d7196, case 36): R3 owns the counted f0 and the ordered f1 of R4 and the counted f2 of R5, all mutable, under a row check over f0's count and its v (count < 3 or v >= 0); a follow-up puts R3's stored row 78, v from 0 to -1, and deletes 78's f1 member 79, which drops 78's f0 count from 3 to 2. The put's own UPDATE wrote v -1 beside the stored count 3, a row the stratum never leaves, and the row check refused it there, where the reference stores (count 2, v -1); the put's payload is now written by the additions statement that recounts R3, once, with its final counts",
+				since: "2026-12-05"
 			}
 		],
 		kills: [

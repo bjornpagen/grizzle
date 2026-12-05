@@ -58,7 +58,8 @@ import {
 	factHeading,
 	keyFirst,
 	type Proposal,
-	proposalOf
+	proposalOf,
+	type PutPayload
 } from "#compiler/write/insert/statement.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 
@@ -108,14 +109,14 @@ export type ActionCheck = Exclude<PlannedCheck, { readonly kind: "outside" }>
 /** A write action's statement by what it does, with what its builder reads beyond the action's own input: an insertion
  * or a put's insert half, an exact deletion with the stratum's additions it excepts (D EXCEPT A), a deletion whose
  * member is anchored on an occurrence of its relation with the anchor, a put's displacing deletion over the relation's
- * payload and its insert half, and the in-place puts with what their choice proved (an upsert reads its slot's
- * relation input). */
+ * payload and its insert half with what it finds stored at a requested key (insert/statement.ts PutPayload), and the
+ * in-place puts with what their choice proved (an upsert reads its slot's relation input). */
 type WriteOpStep =
 	| { readonly op: "insert"; readonly stamps: ReadonlyArray<Stamped> }
 	| { readonly op: "exactDelete"; readonly except: ReadonlyArray<WriteInput> }
 	| { readonly op: "anchoredDelete"; readonly anchor: DeleteAnchor }
 	| { readonly op: "displace"; readonly differing: NonEmptyReadonlyArray<LawField> }
-	| { readonly op: "putInsert"; readonly proposes: Proposal }
+	| { readonly op: "putInsert"; readonly proposes: Proposal; readonly payload: PutPayload }
 	| {
 			readonly op: "upsert"
 			readonly input: RelationInput
@@ -541,7 +542,11 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 	switch (choice.target) {
 		case "deleteThenInsert": {
 			const differing = differingOf(relation)
-			const insert = { op: "putInsert", proposes: proposalOf(relation) } as const
+			const insert = {
+				op: "putInsert",
+				proposes: proposalOf(relation),
+				payload: "settled"
+			} as const
 			if (differing === undefined) {
 				return [...precheckOf(put), insert]
 			}
@@ -563,16 +568,21 @@ const putOps = (put: Extract<ChosenAction, { readonly op: "put" }>): ReadonlyArr
 		case "uniqueSplit": {
 			const displace = { op: "displace", differing: choice.moved } as const
 			const update = { op: "updateFrom", inPlace: choice.inPlace } as const
-			const insert = { op: "putInsert", proposes: "unstored" } as const
+			const insert = { op: "putInsert", proposes: "unstored", payload: "settled" } as const
 			return admitted([displace, update, insert], [displace, ...precheckOf(put), update, insert])
 		}
 		case "ownerPut": {
-			const insert = { op: "putInsert", proposes: "unstored" } as const
-			if (choice.inPlace === undefined) {
-				return [...precheckOf(put), insert]
+			const insert = { op: "putInsert", proposes: "unstored", payload: "settled" } as const
+			switch (choice.payload.kind) {
+				case "none":
+					return [...precheckOf(put), insert]
+				case "inPlace": {
+					const update = { op: "updateFrom", inPlace: choice.payload.inPlace } as const
+					return admitted([update, insert], [...precheckOf(put), update, insert])
+				}
+				case "recount":
+					return [...precheckOf(put), { ...insert, payload: "recount" }]
 			}
-			const update = { op: "updateFrom", inPlace: choice.inPlace } as const
-			return admitted([update, insert], [...precheckOf(put), update, insert])
 		}
 	}
 }

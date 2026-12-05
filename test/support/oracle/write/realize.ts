@@ -48,8 +48,8 @@ import {
 	type WriteWorld
 } from "#compiler/write/entry/precheck.ts"
 import type { WriteFrontend, WrittenRelation } from "#compiler/write/frontend/compile.ts"
-import type { FamilyNode } from "#compiler/write/frontend/schedule.ts"
-import { payloadOf } from "#compiler/write/frontend/targets.ts"
+import { type FamilyNode, foldedPut } from "#compiler/write/frontend/schedule.ts"
+import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
 import {
 	outsideInput,
 	type RereadInput,
@@ -63,10 +63,10 @@ import {
 	type DeleteResult,
 	type EntryCheckResult,
 	factHeading,
-	type InsertOf,
 	type InsertResult,
 	keyFirst,
 	proposalOf,
+	type PutPayload,
 	type StatementShare,
 	writeContext,
 	type WriteNames,
@@ -74,7 +74,7 @@ import {
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
 import { castsNothing } from "#compiler/write/program/artifact.ts"
-import { differingOf, inPlaceOf } from "#compiler/write/put/choose.ts"
+import { differingOf } from "#compiler/write/put/choose.ts"
 import { buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
 
@@ -303,15 +303,17 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				}
 			}
 			/** The insert protocol for an insertion, stamping the instants its rows leave out, or a put's insert half,
-			 * which states every one (write/program/compile.ts). */
-			const insert = (of: InsertOf) => {
+			 * which states every one, with what it finds stored at a requested key (write/program/compile.ts). */
+			const insert = (
+				spec: { readonly of: "insert" } | { readonly of: "put"; readonly payload: PutPayload }
+			) => {
 				statement(
 					buildInsert(w, {
 						relation,
 						input,
-						of,
+						...spec,
 						proposes: proposalOf(relation),
-						stamps: of === "insert" ? action.info.stamps : []
+						stamps: spec.of === "insert" ? action.info.stamps : []
 					})
 				)
 			}
@@ -325,14 +327,19 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				}
 				case "insert":
 					precheck()
-					insert("insert")
+					insert({ of: "insert" })
 					break
 				case "put": {
 					const payload = payloadOf(relation)
+					/** Whether the stratum's family additions write the put's payload (write/frontend/schedule.ts
+					 * FoldedPut), which its own statements then leave as they find it. */
+					const reads = action.info.reads
+					const folded =
+						reads.kind === "slot" && foldedPut(family, relation.name, reads.slot.slot) !== undefined
 					if (ownsFamily(relation.name)) {
 						precheck()
-						const set = inPlaceOf(action.info, payload)
-						if (isNonEmpty(set)) {
+						const set = inPlaceOf(action.info.entry, payload)
+						if (!folded && isNonEmpty(set)) {
 							statement(buildUpdateFrom(w, { relation, input, inPlace: { payload: set } }))
 						}
 					} else {
@@ -342,7 +349,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						}
 						precheck()
 					}
-					insert("put")
+					insert({ of: "put", payload: folded ? "recount" : "settled" })
 					break
 				}
 			}

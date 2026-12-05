@@ -17,8 +17,8 @@ import {
 	type WriteFrontend,
 	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
-import type { FamilyAt } from "#compiler/write/frontend/schedule.ts"
-import { type Payload, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
+import { type FamilyAt, foldedPut } from "#compiler/write/frontend/schedule.ts"
+import { inPlaceOf, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import { existingKeysProofOver } from "#compiler/write/put/proof.ts"
 
 /** Why a put is the DELETE-then-insert pair (see `choosePutTargets`). */
@@ -70,10 +70,23 @@ export type PutChoice = {
 	| {
 			readonly target: "ownerPut"
 			readonly reason: "owner"
-			/** The payload its UPDATE sets, none for an owner whose facts carry nothing outside its key. */
-			readonly inPlace: InPlace | undefined
+			/** Which of its statements writes the payload its facts carry over a stored row (`OwnerPayload`). */
+			readonly payload: OwnerPayload
 	  }
 )
+
+/**
+ * Which statement writes the payload an owner's put sets over a stored row (frontend/targets.ts inPlaceOf):
+ * - `none`: none, its facts carrying nothing outside its key, or nothing its role's query entry lets it set;
+ * - `inPlace`: its own UPDATE, before its insert protocol's put half, the recount of its families a later statement's;
+ * - `recount`: the one family additions that recounts the owner in its stratum, in the same write as its counts and ends
+ *   (frontend/schedule.ts FoldedPut), so the row is written once, with its final value, and a check over the payload and
+ *   a count never meets it holding the one changed and not the other.
+ */
+export type OwnerPayload =
+	| { readonly kind: "none" }
+	| { readonly kind: "inPlace"; readonly inPlace: InPlace }
+	| { readonly kind: "recount" }
 
 /**
  * The fields a stored occupant a put's fact collides with at the primary key may differ from it in, which the put's
@@ -142,22 +155,6 @@ const movingFields = (
 	return payload.filter((f) => decided.has(f.name))
 }
 
-/** The fields an owner's put sets in place: those its facts carry outside its key (`payloadOf`), and through a query
- * entry only its free head fields (schema/entry.ts HeadStanding), the ones the role holds column UPDATE on: a fixed or
- * claim-fixed field holds the entry's value in every row the role sees, so it never differs there. */
-export const inPlaceOf = (info: ActionInfo, payload: Payload): ReadonlyArray<LawField> => {
-	if (payload.kind === "pureSet") {
-		return []
-	}
-	if (info.entry.kind === "whole") {
-		return payload.fields
-	}
-	const free = [...info.entry.entry.head.values()].flatMap((h) =>
-		h.kind === "free" ? [h.field] : []
-	)
-	return payload.fields.filter((f) => free.includes(f))
-}
-
 /** Choosing each put's statement.
  *
  * The write front end records what each put does (`PutAction`); this module chooses the statement that
@@ -170,9 +167,11 @@ export const inPlaceOf = (info: ActionInfo, payload: Payload): ReadonlyArray<Law
  * put half for every fact no row holds, its counts at 0 and its ends at their starts (insert/statement.ts startOf).
  * Its families are left as they are, so it is never the pair, whose deletion of a stored owner would trip every
  * member's owner axis, whatever its key's kind, a WITHOUT OVERLAPS key included, through a role's query entry too: its
- * UPDATE sets only the entry's free head fields (`inPlaceOf`), and its precheck runs before it, so a fact outside the
- * entry or at the key of a fact outside it is refused as the pair's is, before the UPDATE meets the policy. The front end
- * refuses a put of an immutable owner.
+ * UPDATE sets only the entry's free head fields (frontend/targets.ts inPlaceOf), and its precheck runs before it, so a
+ * fact outside the entry or at the key of a fact outside it is refused as the pair's is, before the UPDATE meets the
+ * policy. Where its stratum's family additions write that payload with the counts and ends they recount
+ * (frontend/schedule.ts FoldedPut), it has no UPDATE (`OwnerPayload` `recount`): its precheck and put half alone, the
+ * put half comparing a stored row as the stratum found it. The front end refuses a put of an immutable owner.
  *
  * The pair's deletion displaces every occupant the put's fact collides with at the primary key and differs from
  * (`differingOf`, write/delete/exact.ts): at a scalar key the occupant at its key, at a key holding a range each occupant
@@ -274,12 +273,18 @@ export const choosePutTargets = (frontend: WriteFrontend): ChosenTargets => {
 						chosen({ ...place, target: "deleteThenInsert", reason })
 					const payload = payloadOf(relation)
 					if (relation.mutable && ownsFamily(frontend, relation.name)) {
-						const set = inPlaceOf(info, payload)
+						const set = inPlaceOf(info.entry, payload)
 						return chosen({
 							...place,
 							target: "ownerPut",
 							reason: "owner",
-							inPlace: isNonEmpty(set) ? Object.freeze({ payload: set }) : undefined
+							payload:
+								info.reads.kind === "slot" &&
+								foldedPut(stratum.family, relation.name, info.reads.slot.slot) !== undefined
+									? { kind: "recount" }
+									: isNonEmpty(set)
+										? { kind: "inPlace", inPlace: Object.freeze({ payload: set }) }
+										: { kind: "none" }
 						})
 					}
 					if (info.entry.kind === "entry") {

@@ -2,6 +2,7 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import * as Order from "#compiler/core/order.ts"
+import type { LawField } from "#compiler/ir/law.ts"
 import type { ActionCore } from "#compiler/ir/write.ts"
 import { type UnitDelete, type UnitMember, unitRelations } from "#compiler/write/delete/unit.ts"
 
@@ -74,11 +75,37 @@ export interface HeldOwner {
 }
 
 /**
+ * A put of an owner whose payload its stratum's family additions write over the stored rows it names, in the write
+ * that recounts them (write/family/additions.ts): the facts of `slot`, the put's input, at `payload`, the fields the put
+ * writes over a stored row (frontend/targets.ts inPlaceOf). The owner's stored row is then written once in its stratum,
+ * with its final value, so a check over the payload and a count meets it as the stratum leaves it, never holding the
+ * one changed and not the other; the put's own statements write only the facts no row holds (write/put/choose.ts
+ * OwnerPayload `recount`). frontend/compile.ts familyWorkOf says which puts are folded so.
+ */
+export interface FoldedPut {
+	readonly relation: StoredRelationName
+	readonly slot: ParamId
+	readonly payload: NonEmptyReadonlyArray<LawField>
+}
+
+/** The put of `relation` off `slot` whose payload a family additions of a stratum writes (`FoldedPut`), if one does. */
+export const foldedPut = (
+	family: ReadonlyArray<FamilyAt>,
+	relation: string,
+	slot: ParamId
+): FoldedPut | undefined =>
+	family
+		.flatMap((f) => (f.node.kind === "additions" ? f.node.puts : []))
+		.find((p) => p.relation === relation && p.slot === slot)
+
+/**
  * A stratum's family additions of member relations, one statement (write/family/additions.ts): it inserts rows of each
  * of `members` and changes the rows of `owners`; or, appending none, it recounts the owners its stratum puts of
  * `member`'s families. Each member relation's additions take their own place in the stratum's order, as its appends' keys
  * need, so a member relation has one in a stratum; the relations a stamped nesting writes are one statement's, which
- * stamps each head once (write/family/nesting.ts Nesting `stamps`), the nesting's root among them.
+ * stamps each head once (write/family/nesting.ts Nesting `stamps`), the nesting's root among them. Either writes the
+ * payload of each put in `puts` with the counts and ends of the rows it names, an owner's `changes` holding its
+ * payload's columns.
  */
 export type FamilyAdditions =
 	| {
@@ -94,6 +121,8 @@ export type FamilyAdditions =
 			/** Each owner one of its `held` copies reads, with the sources of its rows as this statement holds them. */
 			readonly held: ReadonlyArray<HeldOwner>
 			readonly owners: ReadonlyArray<RowChanges>
+			/** The puts of its owners whose payload it writes (`FoldedPut`). */
+			readonly puts: ReadonlyArray<FoldedPut>
 			/** The member relations whose rows an edit of a member refills from the rows this statement appends of it, a
 			 * stored one a put moves among them, as its removals refill them from the rows they redraw (FamilyRemovals
 			 * `riders`): a re-placed row's dependants follow it, at the columns their families draw. */
@@ -104,6 +133,8 @@ export type FamilyAdditions =
 			readonly appends: "nothing"
 			readonly member: string
 			readonly owners: NonEmptyReadonlyArray<RowChanges>
+			/** The puts of its owners whose payload it writes (`FoldedPut`). */
+			readonly puts: ReadonlyArray<FoldedPut>
 	  }
 
 /**

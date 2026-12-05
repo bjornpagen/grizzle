@@ -128,6 +128,17 @@ export type InsertVariant = "protocol" | "pureSet" | "rangeKey" | "family"
 export type InsertOf = "insert" | "put"
 
 /**
+ * What a put's insert half finds stored at a requested key (write/insert/protocol.ts `withheld`):
+ * - `settled`: the payload the put's earlier statement left there, its UPDATE's or the occupant its deletion kept equal
+ *   to the fact, so a row that differs from the fact at a stated field is a concurrent commit at the key,
+ *   PutTargetConflict;
+ * - `recount`: the row as its stratum found it, whose payload its stratum's family additions write after it with the
+ *   counts and ends they recount (write/frontend/schedule.ts FoldedPut), so it is the put's own target whatever it
+ *   holds; that write refuses a target a concurrent commit took away (write/family/removals.ts mergedWrite).
+ */
+export type PutPayload = "settled" | "recount"
+
+/**
  * Which requested facts an insert statement proposes to its INSERT:
  * - `every`: each one, the arbiter settling a stored row at its key, an insertion's exact repeat or its conflict, a
  *   put's commit after its deletion;

@@ -74,6 +74,7 @@ import {
 	keyOrderedSource,
 	type ModifyingStatement,
 	type Proposal,
+	type PutPayload,
 	requestedValue,
 	returnedColumn,
 	returnedRows,
@@ -107,20 +108,26 @@ import {
 
 /** An insert's spec. The statement meets its relation's unique objects (`relationUniques`): it probes those besides the
  * arbiter. A conflict witness and a same-key pair raise the law of the relation's primary key, the arbiter's. */
-interface InsertSpec {
+type InsertSpec = {
 	readonly relation: WrittenRelation
 	readonly input: WriteInput
-	/** The action the insert realizes. On a put's insert half a conflict witness is a concurrent commit at the key after
-	 * the put's first statement, its deletion or a family owner's UPDATE, which raises PutTargetConflict; a same-key pair
-	 * still raises the key law. */
-	readonly of: InsertOf
 	/** Which requested facts its INSERT proposes (statement.ts Proposal): an insertion's, by its relation (proposalOf);
 	 * a put's insert half's, by its put's target (write/schedule/plan.ts putOps). */
 	readonly proposes: Proposal
 	/** The instant fields its rows leave out, each stamped by its clock (write/insert/stamp.ts); none for an insert that
 	 * states every one, and for a put's insert half, which states every one. */
 	readonly stamps: ReadonlyArray<Stamped>
-}
+} & (
+	| { readonly of: "insert" }
+	| {
+			/** The action the insert realizes. On a put's insert half a conflict witness is a concurrent commit at the key
+			 * after the put's earlier statements, its deletion or a family owner's UPDATE, or after its own snapshot, which
+			 * raises PutTargetConflict; a same-key pair still raises the key law. */
+			readonly of: "put"
+			/** What its rows find stored at a requested key (statement.ts PutPayload). */
+			readonly payload: PutPayload
+	  }
+)
 
 /** Where an insert raises its probe's refusal (see `buildInsert`): nowhere, when it probes nothing; or as one of its
  * verdict rows, marked by its object's signed ordinal. */
@@ -297,7 +304,8 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  *   would have returned it: an exact repeat where its payload is the request's, else what `occupantVerdict` judges.
  *   Those rows are read from the requested facts, `FROM r1 JOIN <relation> s ON s.<key> = r1.<key>`, so each request
  *   probes the owner's key and no insertion scans the owner. For a put, the row at a requested key is the one the put's
- *   UPDATE wrote. The arbiter stays for a concurrent commit at the key.
+ *   UPDATE wrote, or, where its stratum's family additions write its payload (statement.ts PutPayload `recount`), the
+ *   row as the stratum found it, its own no-change either way. The arbiter stays for a concurrent commit at the key.
  * - Pure sets, whose facts state their key alone: ON CONFLICT (every key column) DO SELECT, every row it met an exact
  *   repeat.
  * - Carriers and described members, which nobody normalized on the host, read SELECT DISTINCT over the input and gate
@@ -368,7 +376,8 @@ export const buildInsert = <T extends StatementText>(
 	const meets = writesMet(spec.of)
 	/** Whether the INSERT proposes only the requested facts no stored row meets at the arbiter (statement.ts Proposal
 	 * `unstored`), an insertion's and a put's insert half's alike: the half of a put whose UPDATE wrote every stored
-	 * occupant it keeps, a unique split's and a family owner's, and a range key's, whose deletion left at a fact's key
+	 * occupant it keeps, a unique split's and a family owner's, or a family owner's whose stratum's family additions write
+	 * its payload (statement.ts PutPayload `recount`), and a range key's, whose deletion left at a fact's key
 	 * only the occupant equal to it, its no-change (write/delete/exact.ts collidingAtKey), each such stored row a verdict
 	 * row of its own (`withheld`). */
 	const withholds = proposes === "unstored"
@@ -632,9 +641,9 @@ export const buildInsert = <T extends StatementText>(
 		 * its INSERT never meets one: each one stored there is a verdict row of its own, the stored row read by the probe
 		 * at its key (probe.ts probeKey) under the statement's snapshot, classed as DO SELECT would have classed it: an
 		 * insertion's exact repeat or conflict, a put's own no-change (the row its UPDATE wrote, the occupant its deletion
-		 * kept) or a concurrent change. Each stored row is one verdict row: the requests' keys are unique, by the input's
-		 * proof or, where they are not, by the same-key gate, without which the same-key refusal ranks first and the
-		 * statement raises it whatever these rows are.
+		 * kept, the row whose payload its stratum's family additions write after it) or a concurrent change. Each stored row
+		 * is one verdict row: the requests' keys are unique, by the input's proof or, where they are not, by the same-key
+		 * gate, without which the same-key refusal ranks first and the statement raises it whatever these rows are.
 		 */
 		const withheld = (cv: string): ReadonlyArray<SetCore> => {
 			if (!withholds) {
@@ -649,12 +658,28 @@ export const buildInsert = <T extends StatementText>(
 				"arbiter"
 			)
 			const stored = (f: LawField): Expr => owner.at(column(f))
+			/** The stored row's class: an insertion's, and a put's whose earlier statement settled its payload, as DO SELECT
+			 * would have classed it (`metClass`); a put's whose stratum's family additions write its payload after it
+			 * (statement.ts PutPayload `recount`), its own no-change, whatever the row holds as its stratum found it. */
+			const storedClass = (): Expr => {
+				switch (spec.of) {
+					case "insert":
+						return metClass(stored, [])
+					case "put":
+						switch (spec.payload) {
+							case "settled":
+								return metClass(stored, [])
+							case "recount":
+								return integer(verdictClass.met)
+						}
+				}
+			}
 			return [
 				provedCore(
 					"keyed",
 					[
 						...outFields.map((f) => targetAs(stored(f), retCol(f))),
-						targetAs(metClass(stored, []), cv),
+						targetAs(storedClass(), cv),
 						...notPaired,
 						...zero,
 						...keyRequested(requested)

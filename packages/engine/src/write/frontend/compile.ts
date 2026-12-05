@@ -155,6 +155,7 @@ import {
 	type FamilyNode,
 	familyNodeRelations,
 	type FamilyRemovals,
+	type FoldedPut,
 	type GeneratedColumn,
 	generating,
 	type CopySource,
@@ -164,10 +165,11 @@ import {
 	type Meeting,
 	type OwnerCopy,
 	type RemovalEdit,
+	type RowChanges,
 	type Schedule,
 	scheduleStratum
 } from "#compiler/write/frontend/schedule.ts"
-import { payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
+import { inPlaceOf, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import { type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
 import { isCarried, keyFirst, factHeading } from "#compiler/write/insert/statement.ts"
 import {
@@ -3043,7 +3045,8 @@ const compile = (
 	 * (write/family/removals.ts, write/family/additions.ts), drawing its refills (frontend/refill.ts StratumRefill): a
 	 * member's removals where an edit puts or deletes it or a refill draws a family of it again, its additions where one
 	 * inserts or puts it or a nested write fills its rows, each with each owner of its families, its count and ends
-	 * changed, and, for a member it removes from and appends nothing to, the recount of the owners the stratum puts.
+	 * changed, and, for a member it removes from and appends nothing to, the recount of the owners the stratum puts. An
+	 * additions statement writes the payload of each put it folds (`foldedIn`), its owner changed at those columns too.
 	 */
 	const familyWorkOf = (stratum: StratumAt): ReadonlyArray<FamilyNode> => {
 		const own = edits.filter((e) => e.stratum === stratum)
@@ -3329,6 +3332,85 @@ const compile = (
 				families.flatMap((f) => (redrawing.includes(f.member.name) ? [f.member.name] : []))
 			)
 		].filter((m) => !adding.includes(m))
+		const appendedSets = stampedTogether(adding)
+		const recountSets = recountedOnly.filter((member) => isNonEmpty(putOf(member)))
+		/** The member relations of each additions statement: the ones it appends, or, appending none, the one whose owners it
+		 * recounts. */
+		const additionMembers: ReadonlyArray<ReadonlyArray<StoredRelationName>> = [
+			...appendedSets,
+			...recountSets.map((member) => [member])
+		]
+		/** The relations the stratum's family statements write as members or riders. */
+		const familyWritten = new Set([
+			...redrawing,
+			...redrawing.flatMap(ridersOf),
+			...adding,
+			...adding.flatMap(appendRidersOf)
+		])
+		/** Whether the additions statement over `members` recounts `owner`, a member of one of its families but a tree among
+		 * them (write/program/compile.ts putOwners). */
+		const recountsOwner = (members: ReadonlyArray<string>, owner: string): boolean =>
+			families.some(
+				(f) =>
+					f.owner.name === owner &&
+					f.owner.mutable &&
+					f.shape.kind !== "tree" &&
+					members.includes(f.member.name)
+			)
+		/**
+		 * The puts whose payload the additions statement over `members` writes (schedule.ts FoldedPut): each owner it
+		 * recounts, no other additions statement recounting it and no family statement writing it as a member or a rider,
+		 * whose one action in the stratum is a put by a slot whose facts carry a payload (targets.ts inPlaceOf). The removals
+		 * leave its rows at the put's keys to the additions (write/family/removals.ts Deferring `owners`), so this
+		 * statement's write of them is the stratum's one. Any other put of an owner sets its payload by its own UPDATE
+		 * (write/put/choose.ts OwnerPayload).
+		 */
+		const foldedIn = (members: ReadonlyArray<StoredRelationName>): ReadonlyArray<FoldedPut> =>
+			[...new Set(families.map((f) => f.owner.name))].flatMap((owner): ReadonlyArray<FoldedPut> => {
+				if (
+					!recountsOwner(members, owner) ||
+					additionMembers.filter((other) => recountsOwner(other, owner)).length !== 1 ||
+					familyWritten.has(owner)
+				) {
+					return []
+				}
+				const [only, ...more] = placedByStratum.flatMap((p) =>
+					p.stratum === stratum ? p.built.filter((b) => b.action.relation === owner) : []
+				)
+				if (
+					only === undefined ||
+					isNonEmpty(more) ||
+					only.action.op !== "put" ||
+					only.info.reads.kind !== "slot"
+				) {
+					return []
+				}
+				const payload = inPlaceOf(only.info.entry, payloadOf(only.info.relation))
+				return isNonEmpty(payload)
+					? [{ relation: only.info.relation.name, slot: only.info.reads.slot.slot, payload }]
+					: []
+			})
+		/** `owners` with the payload columns of each of `puts` among its owner's changes (FamilyAdditions `puts`). */
+		const paying = (
+			owners: ReadonlyArray<RowChanges>,
+			puts: ReadonlyArray<FoldedPut>
+		): ReadonlyArray<RowChanges> =>
+			groupBy(
+				[
+					...owners,
+					...puts.map((p) => ({
+						relation: p.relation,
+						changes: generating(
+							p.payload.map((field) => columnKey({ kind: "field", field })),
+							generatedOf(p.relation)
+						)
+					}))
+				],
+				(o) => o.relation
+			).map(([relation, changed]) => ({
+				relation,
+				changes: [...new Set(changed.flatMap((o) => o.changes))]
+			}))
 		return [
 			...redrawing.map((member) => ({
 				kind: "removals" as const,
@@ -3338,7 +3420,7 @@ const compile = (
 				refilledFrom: refilledFromOf(member),
 				riders: ridersOf(member).map(riderChanges)
 			})),
-			...stampedTogether(adding).map((members) => {
+			...appendedSets.map((members) => {
 				const owners = members.flatMap((member) => {
 					const drawn = drawnOwners(member)
 					return [
@@ -3353,6 +3435,7 @@ const compile = (
 						readings.getOrInsertComputed(owner, () => ownerReadingOf(owner, members))
 					)
 				)
+				const puts = foldedIn(members)
 				return {
 					kind: "additions" as const,
 					appends: "rows" as const,
@@ -3365,22 +3448,22 @@ const compile = (
 							? [{ owner, rows: mapNonEmpty(reading.sources, (s) => s.source) }]
 							: []
 					),
-					owners: [...groupBy(owners, (o) => o.relation)].map(([relation, changed]) => ({
-						relation,
-						changes: [...new Set(changed.flatMap((o) => o.changes))]
-					})),
+					owners: paying(owners, puts),
+					puts,
 					riders: [...new Set(members.flatMap(appendRidersOf))].map(riderChanges)
 				}
 			}),
-			...recountedOnly.flatMap((member) => {
-				const owners = putOf(member)
+			...recountSets.flatMap((member) => {
+				const puts = foldedIn([member])
+				const owners = paying(putOf(member), puts)
 				return isNonEmpty(owners)
 					? [
 							{
 								kind: "additions" as const,
 								appends: "nothing" as const,
 								member,
-								owners
+								owners,
+								puts
 							}
 						]
 					: []

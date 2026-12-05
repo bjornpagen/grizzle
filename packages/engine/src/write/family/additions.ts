@@ -47,7 +47,9 @@
  * stratum puts whose groups its edits touch, whose recount the removals leave to this statement after the put, is
  * recounted by one UPDATE of its relation, where its count or an end changes: each family's count, and each end from
  * its last member, which reaches no member but by a copy its owner axis carries and cascades; a stratum that
- * appends nothing still writes this statement for those puts. An owner the stratum inserts
+ * appends nothing still writes this statement for those puts. A put whose payload it folds (write/frontend/schedule.ts
+ * FoldedPut) has that payload set by the same UPDATE, its owner's one write of the statement (removals.ts mergedWrite),
+ * which refuses a put's target a concurrent commit took away. An owner the stratum inserts
  * carries its counts and ends in its own insert, which its appends meet (runtime/write/bind.ts freshOwners), and an immutable
  * owner's family is fixed when it is inserted, so no role holds UPDATE on it and this statement writes none.
  * Immediate foreign keys are checked at the statement's end, so a member and its owner's new count are judged together.
@@ -454,11 +456,16 @@ const draws = (family: Family, source: RowSource): boolean =>
 	source.kind === "slots" || !isSequence(family)
 
 /** An owner relation the stratum puts, whose groups of `families`, each a family of a member the stratum edits, its
- * additions recount after the put, as the removals leave them (write/family/removals.ts). */
+ * additions recount after the put, as the removals leave them (write/family/removals.ts); and where its payload is
+ * written: by the put's own statements, or by this statement, at the payload's `fields` (write/frontend/schedule.ts
+ * FoldedPut). */
 export interface PutOwner {
 	readonly owner: RelationInfo
 	readonly slot: MemberSlot
 	readonly families: NonEmptyReadonlyArray<Family>
+	readonly payload:
+		| { readonly kind: "own" }
+		| { readonly kind: "folded"; readonly fields: NonEmptyReadonlyArray<LawField> }
 }
 
 /** One source's appended rows of a member relation, drawn: its rows' CTE and the scan of each family that draws it. */
@@ -539,9 +546,16 @@ export const additionsSql = (
 	const appending = (member: AppendedMember) =>
 		drawing(member).filter((f) => f.family.owner.mutable)
 	const riders = combinedRiders(members)
+	/** The puts whose payload the statement writes (PutOwner `payload`), each with its facts. */
+	const folded = putOwners.flatMap((p) =>
+		p.payload.kind === "folded"
+			? [{ relation: p.owner, facts: slots(p.owner.name, p.slot), fields: p.payload.fields }]
+			: []
+	)
 	/** Whether the statement merges its writes of each relation (removals.ts mergingOf): its riders' and its own seams,
-	 * recounts and redraws, which then set none apart. */
+	 * recounts, redraws and folded puts, which then set none apart. */
 	const merging = mergingOf(w, riders, relations, {
+		puts: folded.map(({ relation, fields }) => ({ relation, fields })),
 		seams: members
 			.filter((m) => appending(m).some((f) => f.start.kind === "kept"))
 			.map((m) => m.relation),
@@ -743,6 +757,9 @@ export const additionsSql = (
 			}
 		}
 	}
+	if (merging === undefined && isNonEmpty(folded)) {
+		defect("a family additions statement that writes a put's payload apart from its recount")
+	}
 	const drawIn = (): DrawIn => ({
 		w,
 		supply,
@@ -768,7 +785,14 @@ export const additionsSql = (
 				)
 			: riderWrites(drawIn(), riders, rewritten, relations, {
 					merging,
-					other: { seams: otherSeams, lasts: otherLasts, redraws: otherRedraws }
+					other: {
+						seams: otherSeams,
+						lasts: otherLasts,
+						redraws: otherRedraws,
+						puts: new Map(
+							folded.map(({ relation, facts, fields }) => [relation.name, { facts, fields }])
+						)
+					}
 				})
 	appendAll(ctes, seams)
 	const [firstReturning, ...restReturnings] = [...recounts, ...inserts, ...redrawn, ...riding]
