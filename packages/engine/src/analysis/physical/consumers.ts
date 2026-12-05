@@ -1,8 +1,10 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import type { Realization } from "#compiler/analysis/physical/props.ts"
-import { evaluatesCall } from "#compiler/ir/expr.ts"
+import { outerReads, subtree } from "#compiler/check/approximate/trace.ts"
+import type { VarId } from "#compiler/core/ids.ts"
+import { columnReads, evaluatesCall } from "#compiler/ir/expr.ts"
 import type { ConsumerSensitivity } from "#compiler/ir/multiplicity.ts"
-import type { RelDag, RelNode } from "#compiler/ir/rel.ts"
+import { exprsOf, type Occurrence, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
 
 /** The role an input plays for the node that consumes it. */
 export type InputRole =
@@ -49,6 +51,16 @@ export interface NodeConsumer {
  * before it are a set. A repeat changes no row of the region's result, but its work grows with the repeats, which a
  * rule's judge of a whole unit's write would square: the 37,578 rows a package writes of a node each deriving the
  * package's one fact, which the next step reads again for each.
+ *
+ * A region's lone factor observes its repeats for the same reason: an occurrence of a region of more than one sharing
+ * no variable, equality or correlation with the rest, which reads its source whole (loneFactors), is joined to every
+ * row of the rest, so each of its repeats is every row of the rest again, which the region's DISTINCT removes only once
+ * the product is made. Over a set, the product is the rest's rows by the factor's distinct values. One that reads
+ * part of its source is read apart at what it reads first (lower/optimize/existence loneFactorPass), as an occurrence
+ * of its own region over the source, whose every column it reads; one that reads none is an existence test (R02). One
+ * whose source reads outside itself (a call of the region's variables), one whose variable another's source reads, and
+ * one whose constant reads a column are no factors of a product: each is evaluated once per row of what is read, so a
+ * repeat of it is that row again, not every row of the rest.
  *
  * A projection that evaluates a declared function's call observes its input's repeats for the same reason (ir/expr.ts
  * evaluatesCall): it calls the function once per row of its input, so a repeat calls it again, and only over a set is
@@ -113,6 +125,54 @@ const rootSensitivity = (roots: RootObservation, root: RelNode): "observes" | "i
 	}
 }
 
+/** The columns of the region `region` that the nodes `source`'s rows are computed from read, by name. */
+const regionReads = (region: RelNode, source: RelNode): ReadonlyArray<string> =>
+	columnReads([...subtree(source)].flatMap((n) => exprsOf(n))).flatMap((c) =>
+		c.node === region.id ? [c.name] : []
+	)
+
+/**
+ * The lone factors of a region that read their sources whole: each occurrence of a region of more than one that binds a
+ * variable, each bound by no other occurrence, named by no equality or correlation of the region and read by no
+ * occurrence's source (regionReads), at its source's every column but those it holds constant, by constants that read
+ * no column, over a source that reads nothing outside itself. One whose source reads the region's variables (a call of
+ * them), one whose variable another's source reads, and one whose constant reads a column are each evaluated once per
+ * row of what is read, so their repeats are that row's again and multiply no product (lower/optimize/existence
+ * structurallyLone, the same conditions).
+ */
+const loneFactors = (
+	node: Extract<RelNode, { readonly kind: "MatchRegion" }>
+): ReadonlySet<Occurrence> => {
+	if (node.occurrences.length < 2) {
+		return new Set()
+	}
+	const tied = new Set([
+		...node.equalities.flatMap((e) => [e.a.id, e.b.id]),
+		...node.correlated.map((c) => c.var.id)
+	])
+	const bound = new Map<VarId, number>()
+	for (const o of node.occurrences) {
+		for (const v of new Set(o.bindings.map((b) => b.var.id))) {
+			bound.set(v, (bound.get(v) ?? 0) + 1)
+		}
+	}
+	const shaped = node.occurrences.filter((o) => {
+		const held = new Set([...o.bindings.map((b) => b.column), ...o.constants.map((c) => c.column)])
+		return (
+			o.bindings.length > 0 &&
+			o.bindings.every((b) => !tied.has(b.var.id) && bound.get(b.var.id) === 1) &&
+			o.source.heading.every((c) => held.has(c.name)) &&
+			columnReads(o.constants.map((c) => c.expr)).length === 0 &&
+			outerReads(o.source).length === 0
+		)
+	})
+	if (shaped.length === 0) {
+		return new Set()
+	}
+	const read = new Set(node.occurrences.flatMap((x) => regionReads(node, x.source)))
+	return new Set(shaped.filter((o) => !o.bindings.some((b) => read.has(b.var.name))))
+}
+
 /**
  * The edges of one consumer, in structural order. A consumer passes its input's repeats on unless its own realization
  * deduplicates them. Existence tests, set operators, grouping without aggregates and the recursive UNION ignore them;
@@ -147,12 +207,14 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 		case "Delta":
 		case "SelfRef":
 			return []
-		case "MatchRegion":
+		case "MatchRegion": {
+			const lone = loneFactors(node)
 			return node.occurrences.map((o, at) =>
-				node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")
+				lone.has(o) || node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")
 					? observe(o.source, "occurrence")
 					: pass(o.source, "occurrence")
 			)
+		}
 		case "ProjectSet":
 			return [
 				evaluatesCall(node.out.map((o) => o.expr))

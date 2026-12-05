@@ -3,6 +3,7 @@ import { defined, invariant } from "@bjornpagen/grizzle-text/base/invariant"
 import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { readerNeeds } from "#compiler/analysis/demand/demand.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
+import { searchBases } from "#compiler/check/approximate/trace.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -18,6 +19,7 @@ import {
 	mapNode,
 	type OccurrenceOver,
 	regionVarClasses,
+	type RelDag,
 	semiJoinRight,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -216,40 +218,47 @@ const shapedExistence = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArr
 	})
 }
 
-/** A region's existence-only occurrences (shapedExistence) as worked out at an editor version, for its node then. */
-interface Shaped {
+/** What a region's shape gave (keptOf) as worked out at an editor version, for the region's node then. */
+interface Kept<T> {
 	readonly node: Region
 	readonly at: number
-	readonly occurrences: ReadonlyArray<Existential>
+	readonly value: T
 }
 
 /**
- * Each editor's regions' existence-only occurrences, by cell (shapedOf): what a region's shape reads, its node, its
- * sources' subtrees and whether they read a recursion's feedback, is all of the region's subtree, so it stands for as
- * long as no node of that subtree is set again (CellState stamp).
+ * What `shape` gives of a region, kept by the editor in `store`, by cell, until a node of the region's subtree is set
+ * again (CellState stamp): what a region's shape reads, its node, its sources' subtrees and whether they read a
+ * recursion's feedback, is all of that subtree. The potential the driver measures at every state and a rule's scan so
+ * work it out again for the regions an edit reached alone, where both worked out every region at every state (qti's
+ * write compile at hub f1bf91a2f: about 34M existence shapes in its read-backs' rewrite passes).
  */
-const shapes = new WeakMap<DagEditor, Map<Cell, Shaped>>()
-
-/**
- * A region's existence-only occurrences (shapedExistence), kept by the editor until a node of the region's subtree is
- * set again, so the potential the driver measures at every state and the rule's scan work them out again for the
- * regions an edit reached alone, where both worked out every region at every state (qti's write compile at hub
- * f1bf91a2f: about 34M of them in its read-backs' rewrite passes).
- */
-const shapedOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Existential> => {
-	let kept = shapes.get(cx.editor)
+const keptOf = <T>(
+	store: WeakMap<DagEditor, Map<Cell, Kept<T>>>,
+	cx: RewriteCx,
+	cell: Cell,
+	region: Region,
+	shape: () => T
+): T => {
+	let kept = store.get(cx.editor)
 	if (kept === undefined) {
 		kept = new Map()
-		shapes.set(cx.editor, kept)
+		store.set(cx.editor, kept)
 	}
 	const known = kept.get(cell)
 	if (known?.node === region && known.at >= cx.cells.stamp(cell)) {
-		return known.occurrences
+		return known.value
 	}
-	const occurrences = shapedExistence(cx, cell, region)
-	kept.set(cell, { node: region, at: cx.editor.version, occurrences })
-	return occurrences
+	const value = shape()
+	kept.set(cell, { node: region, at: cx.editor.version, value })
+	return value
 }
+
+/** Each editor's regions' existence-only occurrences, by cell (shapedOf). */
+const shapes = new WeakMap<DagEditor, Map<Cell, Kept<ReadonlyArray<Existential>>>>()
+
+/** A region's existence-only occurrences (shapedExistence), kept by the editor (keptOf). */
+const shapedOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Existential> =>
+	keptOf(shapes, cx, cell, region, () => shapedExistence(cx, cell, region))
 
 /**
  * The number of groups `occurrences` form, two occurrences in one group when a chain of shared variables joins them; a
@@ -1224,4 +1233,234 @@ export const existencePass = rewritePass({
 	name: "existence",
 	rules: [existenceRule, setComparison],
 	potential: () => existencePotential
+})
+
+const loneFactorRule = "R02.loneFactor"
+
+/**
+ * The lone factors of a region as its subtree says (loneFactorsOf): each occurrence that binds at least one variable,
+ * each bound by no other occurrence, named by no equality or correlation of the region and read by no occurrence's
+ * source, and whose own source reads nothing outside its subtree (DagEditor correlated), so nothing of the region, nor
+ * a recursion's feedback, and whose constants read no column; and that binds and holds constant fewer columns than its
+ * source has, so reading those alone may repeat what it reads.
+ */
+const structurallyLone = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> => {
+	if (region.occurrences.length < 2 || cx.cells.feedback.has(cell)) {
+		return []
+	}
+	const tied = new Set([
+		...region.equalities.flatMap((e) => [e.a.id, e.b.id]),
+		...region.correlated.map((c) => c.var.id)
+	])
+	const bound = new Map<VarId, number>()
+	for (const x of region.occurrences) {
+		for (const v of new Set(x.bindings.map((b) => b.var.id))) {
+			bound.set(v, (bound.get(v) ?? 0) + 1)
+		}
+	}
+	const shaped = region.occurrences.filter(
+		(o) =>
+			isNonEmpty(o.bindings) &&
+			o.bindings.every((b) => !tied.has(b.var.id) && bound.get(b.var.id) === 1) &&
+			new Set([...o.bindings.map((b) => b.column), ...o.constants.map((c) => c.column)]).size <
+				o.source.current.heading.length &&
+			columnReads(o.constants.map((c) => c.expr)).length === 0 &&
+			!cx.cells.feedback.has(o.source)
+	)
+	if (shaped.length === 0) {
+		return []
+	}
+	const read = new Set(region.occurrences.flatMap((x) => [...regionReads(cell, x)]))
+	return shaped.filter(
+		(o) => !o.bindings.some((b) => read.has(b.var.name)) && !DagEditor.correlated(o.source)
+	)
+}
+
+/** Each editor's regions' lone factors as their subtrees say, by cell (structurallyLone). */
+const lones = new WeakMap<DagEditor, Map<Cell, Kept<ReadonlyArray<Occurrence>>>>()
+
+/**
+ * The lone factors of a region (structurallyLone, kept by the editor: keptOf) that no expression reads laterally and no
+ * conjunct of a row restriction stacked over the region (restrictionsAbove) joins to the rest, reading a variable one
+ * binds beside another of the region's: one so joined is read where the condition's rows are, an index of its source
+ * probed at the rest's values, which a read of it apart would hide.
+ */
+const loneFactorsOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> => {
+	const shaped = keptOf(lones, cx, cell, region, () => structurallyLone(cx, cell, region))
+	if (shaped.length === 0) {
+		return []
+	}
+	const above = restrictionsAbove(cx, cell)
+	return shaped.filter((o) => {
+		const mine = new Set(o.bindings.map((b) => b.var.name))
+		return (
+			!cx.cells.lateral(o.source) &&
+			!above.some(({ below, conditions }) =>
+				conditions.some((part) => {
+					const names = readOf(part, below.id)
+					return names.some((n) => mine.has(n)) && names.some((n) => !mine.has(n))
+				})
+			)
+		)
+	})
+}
+
+/**
+ * `o`, a lone factor of the region `cell` (loneFactorsOf), read apart at the columns it binds: an occurrence of its own
+ * one-occurrence region `right` over its source, binding those columns and holding its constants, whose fresh variables
+ * bear the names of those `o` bound, which the region reads whole, binding each of its columns to the variable `o` bound
+ * there. The region's variables, equalities and heading are as they were, and so its rows.
+ */
+const readApart = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void => {
+	const ed: DagEditor = cx.editor
+	const witnesses = new Map<VarId, { readonly bound: VarDecl; readonly witness: VarDecl }>()
+	for (const b of o.bindings) {
+		if (!witnesses.has(b.var.id)) {
+			witnesses.set(b.var.id, {
+				bound: b.var,
+				witness: { id: ed.freshVar(), name: b.var.name, type: b.var.type }
+			})
+		}
+	}
+	const witnessOf = (v: VarDecl): VarDecl =>
+		defined(witnesses.get(v.id), "a witness of each variable the factor binds").witness
+	const vars = [...witnesses.values()].map((w) => w.witness)
+	const right = ed.add({
+		kind: "MatchRegion",
+		scope: ed.freshScope(),
+		vars,
+		occurrences: [
+			{
+				id: ed.freshOccurrence(),
+				source: o.source,
+				bindings: o.bindings.map((b) => ({ column: b.column, var: witnessOf(b.var) })),
+				constants: o.constants
+			}
+		],
+		equalities: [],
+		correlated: [],
+		heading: vars.map((w) => ({ name: w.name, type: w.type })),
+		meta: derivedMeta(region.meta),
+		loc: undefined
+	})
+	const factor: Occurrence = {
+		id: ed.freshOccurrence(),
+		source: right,
+		bindings: [...witnesses.values()].map(({ bound, witness }) => ({
+			column: witness.name,
+			var: bound
+		})),
+		constants: []
+	}
+	ed.set(cell, {
+		...region,
+		occurrences: region.occurrences.map((x) => (x.id === o.id ? factor : x))
+	})
+	cx.certify({
+		rule: loneFactorRule,
+		inputs: [o.source.id, cell.id],
+		outputs: [cell.id, right.id],
+		premises: nodePremises([o.source.id]),
+		context: "queryLocal",
+		preservedHeading: region.heading.map((c) => c.name),
+		equality: [],
+		coercion: [],
+		params: undefined
+	})
+}
+
+/** Each finished DAG's search bases (check/approximate/trace.ts searchBases), worked out once a state of the DAG. */
+const searched = new WeakMap<RelDag, ReadonlySet<NodeId>>()
+
+/** The search bases of `dag`, kept for it (searched). */
+const searchedOf = (dag: RelDag): ReadonlySet<NodeId> => {
+	const known = searched.get(dag)
+	if (known !== undefined) {
+		return known
+	}
+	const bases = searchBases(dag)
+	searched.set(dag, bases)
+	return bases
+}
+
+const loneFactor: Rule = {
+	name: loneFactorRule,
+	at: (cell, cx) => {
+		const node = cell.current
+		if (node.kind !== "MatchRegion") {
+			return false
+		}
+		const lone = loneFactorsOf(cx, cell, node)
+		return lone.length === 0
+			? false
+			: overPhysical(({ dag, physical }) => {
+					if (searchedOf(dag.dag).has(cell.id)) {
+						return false
+					}
+					const repeating = lone.find(
+						(o) =>
+							!keyedRead(
+								physical,
+								o,
+								o.bindings.map((b) => b.column)
+							)
+					)
+					if (repeating === undefined) {
+						return false
+					}
+					readApart(cx, cell, node, repeating)
+					return true
+				})
+	}
+}
+
+/** The lone factors of every region (loneFactorsOf). */
+const loneFactorPotential: Potential = (cx) => {
+	let lone = 0
+	for (const cell of cx.cells.order) {
+		const node = cell.current
+		if (node.kind === "MatchRegion") {
+			lone += loneFactorsOf(cx, cell, node).length
+		}
+	}
+	return lone
+}
+
+/**
+ * The lone-factor pass (R02.loneFactor), after the R02 pass.
+ *
+ * A lone factor of a region is an occurrence sharing no variable, equality, correlation or condition with the rest of
+ * it: every variable it binds no other occurrence binds, no equality or correlation of the region names and no source
+ * reads, its source and constants read nothing of the region, and no conjunct of a row restriction stacked over the
+ * region reads one of its variables beside another of the region's (loneFactorsOf). The region's rows are then the
+ * product of the rest's with the set of its values at the columns the region reads of it, its bound columns:
+ *
+ *   pi_V(O1 |><| ... |><| Ok-1 |><| Ok)  =  pi_V(O1 |><| ... |><| Ok-1)  x  pi_C(Ok)
+ *
+ * for C the variables Ok alone binds, as a set. So the factor is read DISTINCT on those columns: where it reads none,
+ * that is the R02 pass's existence test, the empty projection (an occurrence binding nothing it shares, read once);
+ * where it reads some, it becomes an occurrence of its own one-occurrence region over its source at those columns
+ * (readApart), whose repeats the region observes (analysis/physical/consumers.ts): each repeat multiplies every row of
+ * the rest, which the region's DISTINCT removes only once the product is made, so dedup placement reads that region
+ * DISTINCT. serving's TimeRecv read held each of 20,000 rows beside every one of 20,000 rows of its own relation, read
+ * at one column of few values, 4 * 10^8 pairs under the region's DISTINCT; its LIMIT 1 over a Textne beside a
+ * multirange relation read at one column sorted their product for its first row. A factor whose bound and constant
+ * columns hold a physical key of its source repeats nothing it reads, and stays as it was; so does one that binds its
+ * source's every column, which the region already reads whole. A source some expression reads laterally, a correlated
+ * one, one on a recursion's feedback and a region on one are refused, as by the R02 pass; so is a search's base
+ * (check/approximate/trace.ts searchBases), whose region the lowering traces again to the stored scan an HNSW index
+ * orders, as the catalog leaves it: the searched relation read apart is no such scan.
+ *
+ * It runs after the R02 pass, which takes each factor the region reads nothing of out as an existence test first: a
+ * factor read apart binds its region's whole heading, so it is no existence test, and the R02 pass makes no factor
+ * lone, but a pass doing both could make an occurrence lone by moving the last that shared its variable.
+ *
+ * Potential: the lone factors of every region, at most the DAG's occurrences, which each rewrite lowers: the factor is
+ * replaced by one binding its new region's every column, which is no lone factor, and that region has one occurrence;
+ * every other occurrence of the region keeps its bindings and reads, so its standing.
+ */
+export const loneFactorPass = rewritePass({
+	name: "loneFactor",
+	rules: [loneFactor],
+	potential: () => loneFactorPotential
 })
