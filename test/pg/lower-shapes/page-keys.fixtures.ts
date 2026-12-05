@@ -99,8 +99,8 @@ const Session = context("Session", { sub: Clerk })
  * A sitting ledger shaped as metis's assignment level: the people, each Clerk user's person and each person's email
  * where one is held, the tests, each learner's assignments by number (a number holds one assignment, whichever
  * learner's), each with the AlphaTest user id it was assigned to (a learner held under two), each sitting's marks
- * (every sitting holds some, a sitting's tags, each one its learner defines), its events at their steps, and its
- * gradings by revision, each with a percent and the positions it left waiting for a human grader.
+ * (every sitting holds some, a sitting's tags, each one its learner defines under several labels), its events at their
+ * steps, and its gradings by revision, each with a percent and the positions it left waiting for a human grader.
  */
 const People = relation("Person", { person: Person }, ["person"])
 const ClerkAccount = relation("ClerkAccount", { clerk: Clerk, person: Person }, ["clerk"])
@@ -116,10 +116,14 @@ const Mark = relation("Mark", { child: Learner, number: natural, tag: int4 }, [
 	"number",
 	"tag"
 ])
-/** Each tag a learner defines, with its label: every mark of the learner's sittings carries one of them. */
+/**
+ * Each tag a learner defines with each of its labels, several a tag: every mark of the learner's sittings carries one of
+ * the tags.
+ */
 const TagDefinition = relation("TagDefinition", { child: Learner, tag: int4, label: int4 }, [
 	"child",
-	"tag"
+	"tag",
+	"label"
 ])
 const EventKind = closed.unordered("EventKind", ["start", "pause", "submit", "abandon"])
 const SittingEvent = relation(
@@ -158,10 +162,11 @@ const AssignmentOrigin = relation("AssignmentOrigin", { number: natural, origin:
 
 /**
  * Each user id's email and grade, as metis's restated users: keyed by the email, so a read of an email's users is a
- * chain from the call's value (metis's email-keyed read of users, METIS-PERFBAR's restatement), and each user's grade.
+ * chain from the call's value (metis's email-keyed read of users, METIS-PERFBAR's restatement), and each user's grade
+ * and cohort.
  */
 const UserByEmail = relation("UserByEmail", { email: Email, user: natural }, ["email", "user"])
-const UserGrade = relation("UserGrade", { user: natural, grade: int4 }, ["user"])
+const UserGrade = relation("UserGrade", { user: natural, grade: int4, cohort: int4 }, ["user"])
 
 /**
  * A work queue shaped as den's: each kind's steps by when each is available (the greater of its due time and its
@@ -192,6 +197,8 @@ const Program = closed.unordered("OpsProgram", [
 	"coachDashboardJoined",
 	"coachDashboardOf",
 	"coachDashboardOfGrade",
+	"coachDashboardOfGradeShown",
+	"coachDashboardOfCohort",
 	"queue",
 	"queueAfter",
 	"queueOfKinds"
@@ -212,6 +219,8 @@ const ProgramNeeds = closed.relation(
 		{ program: "coachDashboardJoined", capability: "teacher" },
 		{ program: "coachDashboardOf", capability: "teacher" },
 		{ program: "coachDashboardOfGrade", capability: "teacher" },
+		{ program: "coachDashboardOfGradeShown", capability: "teacher" },
+		{ program: "coachDashboardOfCohort", capability: "teacher" },
 		{ program: "queue", capability: "teacher" },
 		{ program: "queueAfter", capability: "teacher" },
 		{ program: "queueOfKinds", capability: "teacher" }
@@ -554,9 +563,10 @@ const emailOf = query(Ops).rule((r) => {
  * read by the oracle: one filtered by its test's grade, a column of no driver whose test is exactly one a sitting
  * (`grade`), one joining each student's person and email in its body, which no containment proves every person holds
  * and no chain from the call reads (`email`: a person's email is contained in the people, never the people in the
- * emails), and one joining each sitting's marks in its body, several a sitting, each with its tag's definition, which
- * no chain from the call reads (`marked`): the definition reads the mark's tag, so the marks stay a join of the region
- * where alone they would be an existence test, which the driver refuses before it asks how many a sitting holds.
+ * emails), and one joining each sitting's marks in its body, several a sitting, each with its tag's definitions, several
+ * a tag, which no chain from the call reads (`marked`): no key of a definition is its tag alone, so the definitions stay
+ * beside the marks in the region, where definitions keyed by the tag would be one a mark and gone (R03.elimination), and
+ * the marks alone an existence test (lower/optimize/existence), and the driver finds the marks several a sitting.
  */
 type SittingWindow = "all" | "status" | "student" | "grade" | "email" | "marked"
 
@@ -565,10 +575,12 @@ type SittingWindow = "all" | "status" | "student" | "grade" | "email" | "marked"
  * joined (`dashboard`, `dashboardJoined`), and one student's tab by an email (`dashboardOf`, metis's restated
  * coachDashboardOf: a part for each of the email's users, merged), each driven; the same student's tab of the tests at
  * the user's own grade, which the test, exactly one a sitting, and the email's users' chain both bind
- * (`dashboardOfGrade`), not driven; den's queue of one kind among those available now (`queue`, law L4: the interval
- * of the order's first column), driven; the same past a step (`queueAfter`), a comparison of the order's second
- * column, which no index the take reads bounds, not driven; and the steps available now of every kind one worker serves
- * (`queueOfKinds`), a part for each of the worker's kinds, merged, driven.
+ * (`dashboardOfGrade`), the same showing each row's email and the user's cohort, which keeps the email's users and
+ * their grades in the rows' region (`dashboardOfGradeShown`), and the tab of one cohort's users, whose grades no chain
+ * from the call reads (`dashboardOfCohort`), none of them driven; den's queue of one kind among those available now
+ * (`queue`, law L4: the interval of the order's first column), driven; the same past a step (`queueAfter`), a
+ * comparison of the order's second column, which no index the take reads bounds, not driven; and the steps available
+ * now of every kind one worker serves (`queueOfKinds`), a part for each of the worker's kinds, merged, driven.
  */
 export type Window = DrivenWindow | RefusedWindow
 
@@ -591,6 +603,8 @@ export const refusedWindows = [
 	"email",
 	"marked",
 	"dashboardOfGrade",
+	"dashboardOfGradeShown",
+	"dashboardOfCohort",
 	"queueAfter"
 ] as const satisfies ReadonlyArray<SittingWindow | DashboardWindow>
 export type RefusedWindow = (typeof refusedWindows)[number]
@@ -601,6 +615,8 @@ type DashboardWindow =
 	| "dashboardJoined"
 	| "dashboardOf"
 	| "dashboardOfGrade"
+	| "dashboardOfGradeShown"
+	| "dashboardOfCohort"
 	| "queue"
 	| "queueAfter"
 	| "queueOfKinds"
@@ -942,6 +958,91 @@ const dashboardOfWindow = (atGrade: boolean) =>
 		.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
 
 /**
+ * The same tab at the user's own grade showing each row's email and the user's cohort (`dashboardOfGradeShown`), as
+ * dashboardOfWindow's at the grade: the rows read a column of the email's users and of their grades, so both stay joins
+ * of the rows' region, where read by no column they would be existence tests (lower/optimize/existence), and the users'
+ * chain binds the grade, which the step to each entry's test binds as well, so it alone states no part's rows.
+ */
+const dashboardOfGradeShown = query(Ops)
+	.rule((r) => {
+		const { child: student, number, user, scored, at, assignedAt } = v(DashboardEntry, "entry")
+		const { test } = v(Assignment, "entryAssignment")
+		const { name, grade } = v(Test, "entryTest")
+		const { email } = v(UserByEmail, "searched")
+		const { cohort } = v(UserGrade, "graded")
+		return r
+			.match(may, { program: "coachDashboardOfGradeShown" })
+			.match(DashboardEntry, {
+				tab: r.param("tab", closedId(DashboardTab)),
+				child: student,
+				number,
+				user,
+				scored,
+				at,
+				assignedAt
+			})
+			.match(Assignment, { child: student, number, test })
+			.match(Test, { test, name, grade })
+			.match(UserByEmail, { email, user })
+			.match(UserGrade, { user, grade, cohort })
+			.where(r.eq(email, r.param("email", Email)))
+			.find({ number, student, user, name, grade, scored, at, assignedAt, email, cohort })
+	})
+	.attach(
+		"result",
+		(row) =>
+			query(Ops).rule((r) => {
+				const { at, percent } = v(SittingResult, "result")
+				return r
+					.match(SittingResult, { child: row.student, number: row.number, at, percent })
+					.find({ at, percent })
+			}),
+		"option"
+	)
+	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
+
+/**
+ * One tab of the coach dashboard for a cohort (`dashboardOfCohort`): each entry of the tab whose user's grade is in the
+ * cohort, with its assignment and test, in AlphaTest's order, its result attached. The rows read no column of the
+ * grades, so the existence pass leaves the cohort's users an existence test of the entry's user
+ * (lower/optimize/existence), a value set no chain from the call reads: the grades are keyed by their user alone, so the
+ * cohort's users are found by reading every grade, and the window stands as it is.
+ */
+const dashboardOfCohort = query(Ops)
+	.rule((r) => {
+		const { child: student, number, user, scored, at, assignedAt } = v(DashboardEntry, "entry")
+		const { test } = v(Assignment, "entryAssignment")
+		const { name, grade } = v(Test, "entryTest")
+		return r
+			.match(may, { program: "coachDashboardOfCohort" })
+			.match(DashboardEntry, {
+				tab: r.param("tab", closedId(DashboardTab)),
+				child: student,
+				number,
+				user,
+				scored,
+				at,
+				assignedAt
+			})
+			.match(Assignment, { child: student, number, test })
+			.match(Test, { test, name, grade })
+			.match(UserGrade, { user, cohort: r.param("cohort", int4) })
+			.find({ number, student, user, name, grade, scored, at, assignedAt })
+	})
+	.attach(
+		"result",
+		(row) =>
+			query(Ops).rule((r) => {
+				const { at, percent } = v(SittingResult, "result")
+				return r
+					.match(SittingResult, { child: row.student, number: row.number, at, percent })
+					.find({ at, percent })
+			}),
+		"option"
+	)
+	.orderBy(["scored", "desc"], ["at", "desc"], ["assignedAt", "desc"])
+
+/**
  * den's queue (law L4): one kind's steps available now, the earliest available first, as a worker takes them; the
  * driver's interval, its order's first column at most now. `after`: the same past a step, the order's second column,
  * which bounds no index range the take reads in order.
@@ -991,6 +1092,8 @@ const windows: Readonly<Record<Window, unknown>> = {
 	dashboardJoined,
 	dashboardOf: dashboardOfWindow(false),
 	dashboardOfGrade: dashboardOfWindow(true),
+	dashboardOfGradeShown,
+	dashboardOfCohort,
 	queue: queueWindow(false),
 	queueAfter: queueWindow(true),
 	queueOfKinds: queueOfKindsWindow
@@ -1012,6 +1115,8 @@ export const pageTemplate = fullWorldTemplate({
 		dashboardJoined: answered(paged(dashboardJoined)),
 		dashboardOf: answered(paged(dashboardOfWindow(false))),
 		dashboardOfGrade: answered(paged(dashboardOfWindow(true))),
+		dashboardOfGradeShown: answered(paged(dashboardOfGradeShown)),
+		dashboardOfCohort: answered(paged(dashboardOfCohort)),
 		queue: answered(paged(queueWindow(false))),
 		queueAfter: answered(paged(queueWindow(true)))
 	},
@@ -1126,10 +1231,10 @@ export type PageFeature =
  * The statements storing learners `from` to `to` (learner c the person `person c`): each one's sittings, numbered so a
  * later learner's are newer, of the case's tests in turn, each assigned to one of the learner's two user ids in turn;
  * their events by place, every fifth sitting abandoned where its learner is one of the first two (the rare status);
- * each submitted sitting's gradings, each with a percent and a waiting position; each learner's three tags and every
- * sitting's marks of them; an email for every other learner; each user id's email, two learners' four ids sharing one
- * (`e1@x.org` learners 1 and 2's), and grade; and each sitting's step in one of two queues, available at a time spread
- * over the sittings, the one worker serving both.
+ * each submitted sitting's gradings, each with a percent and a waiting position; each learner's three tags, each under
+ * two labels, and every sitting's marks of them; an email for every other learner; each user id's email, two learners'
+ * four ids sharing one (`e1@x.org` learners 1 and 2's), grade and cohort; and each sitting's step in one of two queues,
+ * available at a time spread over the sittings, the one worker serving both.
  */
 const stored = (
 	installed: Installed,
@@ -1152,12 +1257,12 @@ const stored = (
 		`INSERT INTO ${names.table(PersonEmail)} SELECT 'person ' || g.c, 'p' || g.c || '@x.org' ${learners} WHERE g.c % 2 = 0`,
 		`INSERT INTO ${names.table(Assignment)} SELECT 'person ' || g.c, ${number}, 1 + h.j % 3, (${number}) * 37 % 1009, 2 * g.c + h.j % 2 ${sittings}`,
 		`INSERT INTO ${names.table(UserByEmail)} SELECT 'e' || (g.c + 1) / 2 || '@x.org', 2 * g.c + u.u ${users}`,
-		`INSERT INTO ${names.table(UserGrade)} SELECT 2 * g.c + u.u, 1 + (g.c + u.u) % 3 ${users}`,
+		`INSERT INTO ${names.table(UserGrade)} SELECT 2 * g.c + u.u, 1 + (g.c + u.u) % 3, (g.c + u.u) % 2 ${users}`,
 		`INSERT INTO ${names.table(Queue)} SELECT 1 + h.j % 2, ${number}, (${number}) * 53 % 1009 ${sittings}`,
 		`INSERT INTO ${names.table(SittingResult)} SELECT 'person ' || g.c, ${number}, 5000 + (${number}) * 13 % 997, 50 + h.j ${sittings} WHERE h.j % 5 = 3`,
 		`INSERT INTO ${names.table(AssignmentTestType)} SELECT ${number}, 'type ' || h.j % 2 ${sittings} WHERE h.j % 2 = 0`,
 		`INSERT INTO ${names.table(AssignmentOrigin)} SELECT ${number}, 'origin' ${sittings} WHERE h.j % 3 = 0`,
-		`INSERT INTO ${names.table(TagDefinition)} SELECT 'person ' || g.c, t.t, 10 * t.t ${learners}, generate_series(1, 3) AS t(t)`,
+		`INSERT INTO ${names.table(TagDefinition)} SELECT 'person ' || g.c, t.t, 10 * t.t + l.l ${learners}, generate_series(1, 3) AS t(t), generate_series(0, 1) AS l(l)`,
 		`INSERT INTO ${names.table(Mark)} SELECT 'person ' || g.c, ${number}, m ${sittings}, generate_series(1, ${String(c.marks)}) AS k(m)`,
 		event(0, kind("start"), "h.j % 5 IN (1, 2, 3)"),
 		event(1, kind("pause"), "h.j % 5 = 2"),
@@ -1345,7 +1450,10 @@ const paramsOf = (c: PageCase): Readonly<Record<string, unknown>> => {
 			return { tab: c.rare ? "completed" : "all" }
 		case "dashboardOf":
 		case "dashboardOfGrade":
+		case "dashboardOfGradeShown":
 			return { tab: c.rare ? "completed" : "all", email: "e1@x.org" }
+		case "dashboardOfCohort":
+			return { tab: c.rare ? "completed" : "all", cohort: 1 }
 		case "queue":
 			return { kind: 1, now: c.rare ? 150n : 700n }
 		case "queueAfter":
@@ -1453,12 +1561,16 @@ const strictBound = regex("[<>]\\s+(?:ROW\\(|\\()?\\$\\d")
  * the nodes its rows reach it through, a subquery's scan and each nested loop's outer side, never an InitPlan's or a
  * SubPlan's plan, down to the index scan reading the seek's range, which compares a column strictly with the anchor's
  * boundary, in its index condition or, where the range is not wholly the index condition, in its filter; and what they
- * read past it, every entry or row a filter or a join's filter among them discarded. A take of one row at a key (a
- * probe's LIMIT 1, its key its index condition alone) is no seek, its filter of a column its key does not hold (a
- * user's one grade, compared with the test's) the rows' own. Each seek's count is its index range's entries alone: a
- * keyset of mixed directions read as one take of its seeks' OR reads every entry before its boundary, or every entry
- * tying its leading keys beside their non-strict bound, and discards it, at the scan where the OR reads one relation, at
- * the join where it reads two.
+ * read past it, every entry or row discarded among them by a filter or a join's filter comparing a column strictly with
+ * the boundary, the range's part no index condition holds. A take of one row at a key (a probe's LIMIT 1, its key its
+ * index condition alone) is no seek, its filter of a column its key does not hold (a user's one grade, compared with
+ * the test's) the rows' own. A condition of the rows' own discards entries within the range, not past it, whether a
+ * join's inner side matches none of them or a filter tests them: the email's users, a probe at the entry's user where
+ * the window joins them, an existence test in the seek's filter where the existence pass leaves them one
+ * (lower/optimize/existence), discard the other users' entries alike. Each seek's count is its index range's entries
+ * alone: a keyset of mixed directions read as one take of its seeks' OR reads every entry before its boundary, or every
+ * entry tying its leading keys beside their non-strict bound, and discards it, at the scan where the OR reads one
+ * relation, at the join where it reads two.
  */
 const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
 	const fed = (n: PlanNode): Option.Option<PlanNode> =>
@@ -1473,19 +1585,20 @@ const seeksPastTheirRanges = (plan: PlanNode): ReadonlyArray<string> => {
 			onNone: () => [],
 			onSome: (child) => [child, ...(takeOrder.has(child.nodeType) ? path(child) : [])]
 		})
+	const bounds = (cond: Option.Option<string>): boolean =>
+		Option.exists(cond, (text) => strictBound.test(text))
 	const seeks = (scan: PlanNode): boolean =>
 		(scan.nodeType === "Index Scan" || scan.nodeType === "Index Only Scan") &&
-		Arr.some([scan.indexCond, scan.filter], (cond) =>
-			Option.exists(cond, (text) => strictBound.test(text))
-		)
+		Arr.some([scan.indexCond, scan.filter], bounds)
+	const past = (m: PlanNode): number =>
+		(bounds(m.filter) ? m.rowsRemovedByFilter : 0) +
+		(m.joinFilter.kind === "filter" && strictBound.test(m.joinFilter.condition)
+			? m.rowsRemovedByJoinFilter
+			: 0)
 	return Arr.flatMap([...planNodes(plan)], (n) => {
 		const nodes = n.nodeType === "Limit" ? path(n) : []
 		const scan = nodes.at(-1)
-		const discarded = Arr.reduce(
-			nodes,
-			0,
-			(sum, m) => sum + (m.rowsRemovedByFilter + m.rowsRemovedByJoinFilter) * m.actualLoops
-		)
+		const discarded = Arr.reduce(nodes, 0, (sum, m) => sum + past(m) * m.actualLoops)
 		return scan !== undefined && seeks(scan) && discarded > 0
 			? [
 					`its seek's ${scan.nodeType}${Option.match(scan.alias, { onNone: () => "", onSome: (a) => ` of ${a}` })} read ${String(discarded)} entries past its range`

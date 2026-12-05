@@ -19,6 +19,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, contains, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
+import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, String as Str } from "effect"
 import { catchCompileError } from "#compiler/core/canonical.ts"
@@ -685,7 +686,7 @@ export const anOccurrenceWhoseOwnVariableOnlyItsConditionsReadIsAnExistenceTestT
 					Effect.sync(() => {
 						c.note(`read by ${own}`)
 						c.note(`tested from ${posting}`)
-						const shape = ownConditioned(own, posting)
+						const shape = ownConditioned(own, posting, "nothing")
 						const ran = rewritten(shape.dag, [prunePass, existencePass], ledgerFacts)
 						const tested = Arr.some(
 							ran.certificates,
@@ -763,6 +764,93 @@ export const anOccurrenceWhoseOwnVariableOnlyItsConditionsReadIsAnExistenceTestT
 						"\t\t...leaving.filters.flatMap((f) => f.joining.map((part) => across.of(part)))\n",
 					replacement: "",
 					why: "The conditions relating the occurrence to the rest of its region are dropped where the filters lose them: the semi-join reads nothing of the region, and the rewritten query delivers each posting beside some posting, where the original delivers those another posting's amount exceeds."
+				}
+			]
+		}
+	)
+
+/** The reads of a posting's amount ownConditioned draws behind an existence test that leaves its region first. */
+type PastRead =
+	| "its own condition"
+	| "a condition relating it to the rest"
+	| "its own condition or another"
+
+/**
+ * An occurrence's conditions are read past an existence test that left its region before it (existence/index.ts
+ * restrictionsAbove, Restriction): a posting matched at its amount alone beside a posting, as above, with an account
+ * named `a` matched between them, binding nothing, an uncorrelated EXISTS that leaves first, its semi-join set over the
+ * region under the filter that reads the amount. That semi-join keeps the region's rows under its columns, its
+ * condition one test of them against its right side's, which reads none of the posting's variables, so the posting
+ * leaves past it with the filter's conditions, as it does alone (ownTests): both are existence tests and the region is
+ * the first posting's alone, where read past filters alone the posting stayed a join operand behind the account's
+ * test, a product under the region's DISTINCT (serving's generated workload hung on it: two Dpow occurrences beside a
+ * PolyContain, whose test left first, the second Dpow's own variable read by `v14.tick0 >= p0_0 or v4.tick0 = p0_1`
+ * alone). Every rewritten query delivers what its original does, by the reference evaluator, on every database of the
+ * ledger's facts.
+ */
+export const anOccurrencesConditionsAreReadPastAnExistenceTestThatLeftItsRegionFirst =
+	property.exhaust(
+		finite((source) => ({
+			own: source.draw(
+				element<PastRead>([
+					"its own condition",
+					"a condition relating it to the rest",
+					"its own condition or another"
+				])
+			),
+			posting: source.draw(element<PostingSource>(["a scan", "its own rule"]))
+		})),
+		{
+			needs: {},
+			situations: [
+				"read by its own condition",
+				"read by a condition relating it to the rest",
+				"read by its own condition or another",
+				"tested from a scan",
+				"tested from its own rule"
+			] satisfies ReadonlyArray<Reached<`read by ${PastRead}` | `tested from ${PostingSource}`>>,
+			check:
+				(_, c: Case<`read by ${PastRead}` | `tested from ${PostingSource}`>) =>
+				({ own, posting }) =>
+					Effect.sync(() => {
+						c.note(`read by ${own}`)
+						c.note(`tested from ${posting}`)
+						const shape = ownConditioned(own, posting, "an existence test leaving first")
+						const ran = rewritten(shape.dag, [prunePass, existencePass], ledgerFacts)
+						const left = Arr.filter(ran.certificates, (x) => x.rule === "R02.semiJoin")
+						assert.ok(
+							Arr.some(left, (x) => Arr.some(shape.ahead, (a) => x.inputs[0] === a.id)),
+							`${own}: the account matched between the postings became an existence test`
+						)
+						assert.ok(
+							Arr.some(left, (x) => x.inputs[0] === shape.tested.id),
+							`${own}: the posting matched at its amount alone stayed a join operand behind the account's existence test`
+						)
+						const nodes = topoOrder(ran.query.dag)
+						assert.ok(
+							Arr.every(nodes, (n) => n.kind !== "MatchRegion" || n.occurrences.length === 1),
+							`${own}: each region left matches one occurrence, the first posting's region its own`
+						)
+						const expected = ownTests[own]
+						assertThat(
+							Arr.flatMap(nodes, (n) => (n.kind === "SemiJoin" ? [n.on.length] : [])),
+							multisetOf([0, expected.conditions]),
+							`${own}: two semi-joins, the account's of no condition and the posting's: ${expected.why}`
+						)
+					}),
+			oracle: {
+				kind: "specification",
+				name: "an occurrence read past an existence test that left its region first leaves it with its conditions, as it does alone: two semi-joins, the account's of no condition and the posting's of the conditions relating its amount to the rest, each region left one occurrence's; the reference's delivery on every database"
+			},
+			box: "a posting beside a posting bound at its amount alone, an account named `a` matched between them binding nothing, the amount read by its own condition, a condition relating it to the other, or its own condition in a disjunction with the other's; the second posting scanned or from a rule of its own",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: "\tconst restriction = restrictionOf(above.current)\n",
+					replacement:
+						'\tconst restriction = above.current.kind === "Filter" ? restrictionOf(above.current) : undefined\n',
+					why: "Only filters restrict the region, as before: the account's semi-join over it hides the filter that reads the amount, which its heading still carries, so the posting stays a join operand, the product under the region's DISTINCT."
 				}
 			]
 		}

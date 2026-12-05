@@ -716,12 +716,20 @@ export const ownTests: Readonly<
 }
 
 /**
+ * What a posting's match stands beside between the two postings of ownConditioned: nothing, or an account named `a`
+ * matched at its name alone, binding nothing, an uncorrelated existence test that no key reads (existence/index.ts
+ * unkeyedFirst), so it leaves the region before the posting does, its semi-join set over the region under the filter.
+ */
+export type Ahead = "nothing" | "an existence test leaving first"
+
+/**
  * A posting matched beside a posting bound at its amount alone, `m`, which no other occurrence binds, under a filter
  * `own` says reads it and a projection onto the first posting's id (and `m`, where the reader reads it), the second
- * posting read as stored or through a rule of its own: the X37 shape (lower/optimize/existence ownConditions), a
- * booking matched beside a booking whose range only its own overlap reads. The second posting's node, `tested`.
+ * posting read as stored or through a rule of its own, `ahead` matched between them: the X37 shape (lower/optimize/
+ * existence ownConditions), a booking matched beside a booking whose range only its own overlap reads. The second
+ * posting's node, `tested`, and the account's, `ahead`, where it is matched.
  */
-export const ownConditioned = (own: OwnRead, source: PostingSource) => {
+export const ownConditioned = (own: OwnRead, source: PostingSource, ahead: Ahead) => {
 	const q = new Q()
 	const tested =
 		source === "a scan"
@@ -741,12 +749,19 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 					],
 					conservativeMeta
 				)
+	const accounts: ReadonlyArray<RelNode> =
+		ahead === "nothing" ? [] : [q.base(AccountRelation, conservativeMeta)]
 	const region = q.region([
 		{
 			source: q.base(Posting, conservativeMeta),
 			bind: { id: "id", amount: "amount" },
 			constants: {}
 		},
+		...Arr.map(accounts, (account) => ({
+			source: account,
+			bind: {},
+			constants: { name: q.lit(text("a"), T.text) }
+		})),
 		{ source: tested, bind: { amount: "m" }, constants: {} }
 	])
 	const gt = (a: string, b: number | string) =>
@@ -783,7 +798,8 @@ export const ownConditioned = (own: OwnRead, source: PostingSource) => {
 			: [["id", "id"]]
 	return {
 		dag: q.build(q.project(q.filter(region, pred), delivered, conservativeMeta)).dag,
-		tested
+		tested,
+		ahead: accounts
 	}
 }
 

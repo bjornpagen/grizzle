@@ -20,7 +20,7 @@ import {
 	regionVarClasses,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import { conditionColumns } from "#compiler/logical/join-condition.ts"
+import { conditionColumns, onlyPairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts } from "#compiler/logical/props.ts"
 import {
 	type ChainStep,
@@ -41,11 +41,16 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  * $size at a tenth of D, where a hash join of every relation and a sort of every row cost less than a nested loop, so a
  * window of 50 rows read every sitting's status, assignment and test (metis's coach dashboard, 256k pages a call).
  *
- * Rule: let R be a stored occurrence of D's region (the driver), K its key, and read the region along the chain from the
- * call's values (cte-policy keyedRegionChain over P, each step bound on a declared key's prefix by the values the call fixes and
- * the steps before it): A, the occurrences exactly one per row of R; G, its guards; P, the rest, which the chain reads
- * before R, binding R's classes c̄; F_R, the call's values of R's columns (its points); and S = π_c̄(σ_F(⋈P)) × F_R, the
- * rows of the prefix (F_R's columns, then c̄) the call reads: F_R's one row where P is empty. Where
+ * Rule: let R be a stored occurrence of D's region (the driver), K its key, and read the region along the chain from
+ * the call's values (cte-policy keyedRegionChain over P, each step bound on a declared key's prefix by the values the
+ * call fixes and the steps before it): A, the occurrences exactly one per row of R; G, its guards; P, the rest, which
+ * the chain reads before R, binding R's classes c̄; F_R, the call's values of R's columns (its points); and S =
+ * π_c̄(σ_F(⋈P)) × F_R, the rows of the prefix (F_R's columns, then c̄) the call reads: F_R's one row where P is empty.
+ * Where P is empty and D passes through an existence test of R's columns c̄ whose right side is a value set
+ * (`testedValues`), a region under filters each fixing a column to a statement value, its condition the pairs of c̄ and
+ * the right side's columns, P is that region and S = π_c̄(σ_F(right)) × F_R: the existence pass leaves a match an
+ * existence test where D reads none of its columns (lower/optimize/existence), the email's users beside the tab's
+ * entries, and D ⋉_c̄ right is σ_{c̄ ∈ S}(D). Where
  *
  * - (i) every occurrence of A is exactly one per row of R: reached from R by a chain, each step a containment from an
  *   occurrence already reached onto the step's fields (at least one row, R03.elimination's existence) among which lies
@@ -58,7 +63,7 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  *   filter of D fixes a class of R or of P to a statement value, compares the order's first column the prefix leaves
  *   free to one (at most once from below and once from above: the interval I, `intervalOf`), or reads statement values
  *   alone; every existence test D passes through tests columns only a guard binds (the signed-in operator's permission,
- *   read at the claims' key);
+ *   read at the claims' key), but P's, the one value set's test where the region holds no occurrence of P;
  * - (iii) every column of O, and so of every seek, is one of R's variables or fixed by F_R;
  * - (iv) D's heading holds R's key, each of its columns projected or fixed by F_R;
  *
@@ -68,26 +73,27 @@ import { nativeOp } from "#compiler/scalar/compute/registry.ts"
  * Proof: S reads no row of R: P's chain reads the call's values and its own relations, and binds R's classes only as
  * the values it gives them. By (ii) every class P binds beside R's and the call's is one no step of A binds and D's
  * heading never reads, so a set of D's columns holds the same rows over R ⋈ P ⋈ A ⋈ G as over (R ⋉ S) ⋈ A ⋈ G: P's
- * several rows beside one row of R differ only in columns D drops, and A's match reads none of them. By (i), extending
- * each row r of σ_{c̄ ∈ S}(R) by its one match in each occurrence of A, in the chain's order, is a map e onto those rows
- * that keeps r's columns, total (each step has a match) and injective (it keeps r). The filters keep exactly e(σ_{F_R ∧
- * c ∈ I}(R ⋉ S)): a fixing or a comparison of R's column reads r's columns alone, which e keeps, and a fixing of P's
- * class is S's; an existence test whose columns only a guard binds reads no row of R: it holds for every row or for
- * none, σ_G the identity or empty, the same for every row. By (iv) D's projection keeps R's key, so it is injective on
- * e's image: h = π ∘ e is a bijection from the driver's rows σ = σ_{prefix ∈ S ∧ c ∈ I}(R) onto D (or onto nothing,
- * where a guard fails). By (iii) O and the seek read R's columns alone, so h keeps the order and the seek: O(h(r)) =
- * O(r), and O, total over D (the page's completion), is total over σ. The parts σ_s = σ_{prefix = s ∧ c ∈ I}(R), one per
- * row s of S, are disjoint, two rows of S differing in a prefix column, and their union is σ; the first k rows of a
- * disjoint union in O lie among the first k of each part, so the first k of the parts' first k rows, merged in O, are
- * σ's first k, and past a seek, which reads O's columns alone, the same holds of each part past it. Past an offset o,
- * σ's rows from o + 1 to o + k lie among each part's first o + k, so the merge's rows past o are σ's. The first k rows
- * of an order-preserving bijection's image are the image of the first k rows: take_k^O(σ_seek(D)) =
- * h(take_k^O(σ_seek(σ))), and h(T) = D ⋉_K T since h keeps K. Each condition is needed: a join of several rows per
- * driver row (no key) repeats a driver row past the limit; one of none (no containment) drops a driver row after the
- * limit, which then answers fewer rows than the window holds; a class of P that D's heading reads repeats a row once for
- * each of P's rows, and one a step of A binds makes A's match hang on P's row; a filter of A's column drops rows after
- * the limit; an order column outside R orders the take otherwise than D; a projection dropping K merges rows; a part
- * cut at k without the merge's order delivers another part's rows first.
+ * several rows beside one row of R differ only in columns D drops, and A's match reads none of them; where P is a value
+ * set's test, D's rows are those of (R ⋈ A ⋈ G) ⋉_c̄ right, which are those of (R ⋉ S) ⋈ A ⋈ G, the test's condition
+ * reading R's columns c̄ alone. By (i), extending each row r of σ_{c̄ ∈ S}(R) by its one match in each occurrence of A,
+ * in the chain's order, is a map e onto those rows that keeps r's columns, total (each step has a match) and injective
+ * (it keeps r). The filters keep exactly e(σ_{F_R ∧ c ∈ I}(R ⋉ S)): a fixing or a comparison of R's column reads r's
+ * columns alone, which e keeps, and a fixing of P's class is S's; an existence test whose columns only a guard binds
+ * reads no row of R: it holds for every row or for none, σ_G the identity or empty, the same for every row. By (iv) D's
+ * projection keeps R's key, so it is injective on e's image: h = π ∘ e is a bijection from the driver's rows σ =
+ * σ_{prefix ∈ S ∧ c ∈ I}(R) onto D (or onto nothing, where a guard fails). By (iii) O and the seek read R's columns
+ * alone, so h keeps the order and the seek: O(h(r)) = O(r), and O, total over D (the page's completion), is total over
+ * σ. The parts σ_s = σ_{prefix = s ∧ c ∈ I}(R), one per row s of S, are disjoint, two rows of S differing in a prefix
+ * column, and their union is σ; the first k rows of a disjoint union in O lie among the first k of each part, so the
+ * first k of the parts' first k rows, merged in O, are σ's first k, and past a seek, which reads O's columns alone, the
+ * same holds of each part past it. Past an offset o, σ's rows from o + 1 to o + k lie among each part's first o + k, so
+ * the merge's rows past o are σ's. The first k rows of an order-preserving bijection's image are the image of the first
+ * k rows: take_k^O(σ_seek(D)) = h(take_k^O(σ_seek(σ))), and h(T) = D ⋉_K T since h keeps K. Each condition is needed: a
+ * join of several rows per driver row (no key) repeats a driver row past the limit; one of none (no containment) drops
+ * a driver row after the limit, which then answers fewer rows than the window holds; a class of P that D's heading
+ * reads repeats a row once for each of P's rows, and one a step of A binds makes A's match hang on P's row; a filter of
+ * A's column drops rows after the limit; an order column outside R orders the take otherwise than D; a projection
+ * dropping K merges rows; a part cut at k without the merge's order delivers another part's rows first.
  *
  * Where it holds the window reads each part by an index on the prefix's columns then O (physical/access/extract.ts, the
  * page seek resolved to the driver: the first instance of extracting exactly the seek the lowering prints), I bounding
@@ -138,7 +144,9 @@ export interface DriverColumn {
  * `read`, c̄, each column the chain's rows give a value, with a variable of P binding its class, which the chain's read
  * projects: as many as P binds of the driver's classes the call leaves free, one at least where `steps` holds any;
  * `restriction`, each class of P the call fixes, by a variable of `region` binding it, at its value, where the chain
- * starts and which its read holds (a filter's value over the region: an email's users).
+ * starts and which its read holds (a filter's value over the region: an email's users). `region` is D's, or the right
+ * side's of the value set's existence test where P is that (`testedValues`), whose variables `read` and `restriction`
+ * name.
  */
 export interface DriverValues {
 	readonly region: NodeOf<"MatchRegion">
@@ -209,17 +217,26 @@ export interface ColumnTest {
 }
 
 /**
+ * An existence test D passes through (spineOf): the semi- or anti-join; the region's columns it tests, every column of
+ * its left side its condition reads (logical/join-condition.ts conditionColumns), an equality's or a theta conjunct's;
+ * and, where its condition is column pairs alone (onlyPairsOf), each pair's region column and right side's column.
+ */
+interface Tested {
+	readonly node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">
+	readonly columns: ReadonlyArray<string>
+	readonly pairs: ReadonlyArray<{ readonly region: string; readonly right: string }> | undefined
+}
+
+/**
  * The region D reads, each column of a node on the spine as the region reads it, the filters' fixings and comparisons
- * of the region's columns to statement values, and the region's columns an existence test D passes through tests: every
- * column of its left side its condition reads (logical/join-condition.ts conditionColumns), an equality's or a theta
- * conjunct's.
+ * of the region's columns to statement values, and the existence tests D passes through (Tested).
  */
 interface Spine {
 	readonly region: NodeOf<"MatchRegion">
 	readonly column: (name: string) => Column | undefined
 	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
 	readonly ranges: ReadonlyArray<ColumnRange>
-	readonly tested: ReadonlyArray<string>
+	readonly tests: ReadonlyArray<Tested>
 }
 
 /** The end a comparison's function states of its left operand: `<` and `<=` an upper end, `>` and `>=` a lower one. */
@@ -332,13 +349,18 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				return undefined
 			}
 			const reads = conditionColumns(node.on, node.left.id)
-			const tested = reads.flatMap((c) => {
+			const columns = reads.flatMap((c) => {
 				const column = regionColumn(below, c)
 				return column === undefined ? [] : [column]
 			})
-			return tested.length === reads.length
-				? { ...below, tested: [...below.tested, ...tested] }
-				: undefined
+			if (columns.length !== reads.length) {
+				return undefined
+			}
+			const pairs = onlyPairsOf(node.on, node.left.id, node.right.id)?.flatMap((p) => {
+				const column = regionColumn(below, p.left)
+				return column === undefined ? [] : [{ region: column, right: p.right }]
+			})
+			return { ...below, tests: [...below.tests, { node, columns, pairs }] }
 		}
 		case "MatchRegion": {
 			if (node.correlated.length > 0) {
@@ -350,7 +372,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				column: (name) => (heading.has(name) ? { kind: "region", name } : undefined),
 				fixings: [],
 				ranges: [],
-				tested: []
+				tests: []
 			}
 		}
 		case "Base":
@@ -375,6 +397,37 @@ const spineOf = (node: RelNode): Spine | undefined => {
 		case "OrderedSetAggregate":
 			return undefined
 	}
+}
+
+/**
+ * The value set an existence test D passes through reads (see the header), P where the region holds none of it: its
+ * right side's region, under filters each conjunct of which fixes a column to a statement value or reads statement
+ * values alone, and projections, comparing none and testing none (spineOf); its fixings; and each pair of its
+ * condition, column pairs alone (Tested `pairs`), as the column of D's region and the right region's column it equates.
+ * None for an anti-join, whose right side's rows are those R's rows lie outside, or for any other test.
+ */
+interface TestedValues {
+	readonly region: NodeOf<"MatchRegion">
+	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
+	readonly pairs: ReadonlyArray<{ readonly region: string; readonly right: string }>
+}
+
+/** The value set `test` reads (TestedValues), none where it is none. */
+const testedValues = (test: Tested): TestedValues | undefined => {
+	if (test.node.kind !== "SemiJoin" || test.pairs === undefined) {
+		return undefined
+	}
+	const right = spineOf(test.node.right)
+	if (right === undefined || right.ranges.length > 0 || right.tests.length > 0) {
+		return undefined
+	}
+	const pairs = test.pairs.flatMap((p) => {
+		const column = regionColumn(right, p.right)
+		return column === undefined ? [] : [{ region: p.region, right: column }]
+	})
+	return pairs.length === test.pairs.length
+		? { region: right.region, fixings: right.fixings, pairs }
+		: undefined
 }
 
 /** The heading name of a region's variable class, through the variable its heading column holds. */
@@ -551,12 +604,16 @@ export const windowDriver = (
 	const guard = new Set(region.occurrences.filter((o) => guards(region, o, classOf, headed)))
 	/** The classes a guard binds: statement values, which only an existence test may test (rule (ii)). */
 	const guarded = new Set([...guard].flatMap((o) => o.bindings.map((b) => classOf(b.var))))
-	if (
-		!spine.tested.every((c) => {
-			const k = classAt(c)
-			return k !== undefined && guarded.has(k)
-		})
-	) {
+	/** The existence tests D passes through that test a column no guard binds: P's value set's alone (rule (ii)). */
+	const [valueTest, ...others] = spine.tests.filter(
+		(t) =>
+			!t.columns.every((c) => {
+				const k = classAt(c)
+				return k !== undefined && guarded.has(k)
+			})
+	)
+	const tested = valueTest === undefined ? undefined : testedValues(valueTest)
+	if (others.length > 0 || (valueTest !== undefined && tested === undefined)) {
 		return undefined
 	}
 	/** The comparisons of the region's classes to statement values, each an end of an interval. */
@@ -582,6 +639,7 @@ export const windowDriver = (
 			filterFixed,
 			ranges,
 			guard,
+			tested,
 			facts
 		)
 		if (driver !== undefined) {
@@ -609,6 +667,7 @@ const driverAt = (
 	filterFixed: ReadonlyMap<VarId, ScalarExpr>,
 	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
 	guard: ReadonlySet<Occurrence>,
+	tested: TestedValues | undefined,
 	facts: DriverFacts
 ): Omit<WindowDriver, "rows" | "reader"> | undefined => {
 	/** The driver's column of each class it binds; a class it binds twice equates two of its columns, a filter. */
@@ -643,13 +702,18 @@ const driverAt = (
 	]
 	const pointColumns = new Set(points.map((f) => f.column))
 	const after = chainFrom(region, o, classOf, fixedValue, guard, facts)
-	const values = valueChain(region, o, after.reached, guard, classOf, columnOf, fixedValue)
+	const values = valueChain(region, o, after.reached, guard, classOf, columnOf, fixedValue, tested)
 	if (values === undefined) {
 		return undefined
 	}
-	/** Rule (ii): each class a filter fixes is the driver's, or a class the value set's chain reads from the call. */
+	/**
+	 * Rule (ii): each class a filter fixes is the driver's, or a class the value set's chain reads from the call, of D's
+	 * region where P is its occurrences.
+	 */
 	const chained = new Set(
-		values.steps.flatMap((step) => step.occurrence.bindings.map((b) => classOf(b.var)))
+		values.region === region
+			? values.steps.flatMap((step) => step.occurrence.bindings.map((b) => classOf(b.var)))
+			: []
 	)
 	if (![...filterFixed.keys()].every((k) => columnOf.has(k) || chained.has(k))) {
 		return undefined
@@ -713,7 +777,7 @@ const driverAt = (
 		columns,
 		key: free.map((f) => f.heading),
 		prefix,
-		values: { region, points, ...values },
+		values: { points, ...values },
 		interval,
 		unitBound: unitDetermined(source, new Set(prefix), facts),
 		grounds: joined([key.grounds, ...after.steps])
@@ -729,7 +793,9 @@ const driverAt = (
  * would then be read whole; or P binds none of the driver's classes the call leaves free, a guard of several
  * occurrences, which no program reads (main's ruling: no consumer, so none is built). A class of P that D's heading
  * reads needs no condition here: several rows of P beside one driver row would tell D's rows apart, so D's key holds it,
- * the page's completion orders by it, and rule (iii) refuses an order column no driver's.
+ * the page's completion orders by it, and rule (iii) refuses an order column no driver's. Where the region holds no
+ * occurrence of P, P is the value set an existence test D passes through reads, where it does (`tested`, testedChain);
+ * none where the region holds P beside it, two sets of the prefix's rows, which no program reads.
  */
 const valueChain = (
 	region: NodeOf<"MatchRegion">,
@@ -738,13 +804,24 @@ const valueChain = (
 	guard: ReadonlySet<Occurrence>,
 	classOf: (v: VarDecl) => VarId,
 	columnOf: ReadonlyMap<VarId, string>,
-	fixedValue: ReadonlyMap<VarId, ScalarExpr>
-): Pick<DriverValues, "steps" | "read" | "restriction"> | undefined => {
+	fixedValue: ReadonlyMap<VarId, ScalarExpr>,
+	tested: TestedValues | undefined
+): Omit<DriverValues, "points"> | undefined => {
 	const before = region.occurrences.filter(
 		(x) => x !== driver && !guard.has(x) && !after.includes(x)
 	)
 	if (!isNonEmpty(before)) {
-		return { steps: [], read: [], restriction: [] }
+		return tested === undefined
+			? { region, steps: [], read: [], restriction: [] }
+			: testedChain(
+					tested,
+					(column) => classOfColumn(region, classOf, column),
+					columnOf,
+					fixedValue
+				)
+	}
+	if (tested !== undefined) {
+		return undefined
 	}
 	const afterClasses = new Set(after.flatMap((x) => x.bindings.map((b) => classOf(b.var))))
 	const kept = before.every((x) =>
@@ -786,8 +863,44 @@ const valueChain = (
 		}
 	}
 	return read.size > 0
-		? { steps, read: [...read.values()], restriction: [...restriction.values()] }
+		? { region, steps, read: [...read.values()], restriction: [...restriction.values()] }
 		: undefined
+}
+
+/**
+ * P where it is the value set an existence test D passes through reads (TestedValues): the chain from the call's values
+ * over the test's region, which its fixings start, each step keyed; c̄, the driver's column of each class of D's region
+ * a pair of the test's condition reads, each one the driver binds and the call leaves free, no two the same, with the
+ * right region's variable the pair equates it to; and the fixings, its restriction. None where a pair reads another
+ * class, a test of a row the parts would not fix, or no chain from the call reads the test's region, whose rows would
+ * then be read whole.
+ */
+const testedChain = (
+	tested: TestedValues,
+	classAt: (column: string) => VarId | undefined,
+	columnOf: ReadonlyMap<VarId, string>,
+	fixedValue: ReadonlyMap<VarId, ScalarExpr>
+): Omit<DriverValues, "points"> | undefined => {
+	const { region } = tested
+	const read = tested.pairs.flatMap((p) => {
+		const k = classAt(p.region)
+		const column = k === undefined || fixedValue.has(k) ? undefined : columnOf.get(k)
+		const v = region.vars.find((x) => x.name === p.right)
+		return column === undefined || v === undefined ? [] : [{ column, var: v }]
+	})
+	if (
+		!isNonEmpty(read) ||
+		read.length !== tested.pairs.length ||
+		new Set(read.map((r) => r.column)).size !== read.length
+	) {
+		return undefined
+	}
+	const steps = keyedRegionChain(
+		region,
+		region.occurrences,
+		tested.fixings.map((f) => f.column)
+	)
+	return steps === undefined ? undefined : { region, steps, read, restriction: tested.fixings }
 }
 
 /** An end the window's interval leaves open. */

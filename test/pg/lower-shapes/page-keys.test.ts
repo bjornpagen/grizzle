@@ -3,7 +3,8 @@
  * merged, the rest of its rows read once per window row at the driver's key (lower/shapes/page/driver.ts): where every
  * other occurrence of the rows' region is exactly one per driver row, by a key and a containment, a guard, or read
  * before the driver by a chain from the call's values sharing no class with the others (a value set: the email's
- * users), every filter fixes a driver column or a class of that chain, compares the order's first free column (an
+ * users, or the right side of an existence test of the driver's classes, where the existence pass leaves them one),
+ * every filter fixes a driver column or a class of that chain, compares the order's first free column (an
  * interval) or reads statement values alone, the completed order reads the driver's columns and the rows hold its key,
  * the first `size` rows past an anchor are the rows of the driver's first `size` past it, merged over the parts
  * (W = D ⋉_K merge_k^O { take_k^O(σ_{prefix = s ∧ c ∈ I ∧ seek}(R)) : s ∈ S }), which an index of the prefix's columns
@@ -26,8 +27,8 @@
  * driven and the grade's, the email's and the marked windows not; the plan laws over the page's five variants
  * (advice.ts lawsHold: Laws 1 to 3, the advice its record ships the advice its plans carry); its budget, each scan of
  * the window's plan within the pages that plan gives (advice.ts budgetOfPlan); each seek of a window past an anchor
- * counted, its take's entries those of its index range alone, none a filter or a join's filter discards
- * (page-keys.fixtures.ts seeksPastTheirRanges); and a bound on a driven window's plan
+ * counted, its take's entries those of its index range alone, none a filter or a join's filter comparing a column with
+ * the anchor's boundary discards (page-keys.fixtures.ts seeksPastTheirRanges); and a bound on a driven window's plan
  * under its advice, the generic plan every session grizzle opens runs at any values: its scans read at most three times
  * the rows its parts deliver and the rows of the ledger's closed relations for it and for each row of its body, and an
  * offset's skipped entries, and the operator's account once, beside a few learners
@@ -41,11 +42,13 @@
  * containment in the statuses state one status a sitting (METIS-STAFF's ruling), each driven; and one student's tab by
  * an email, as metis's coachDashboardOf restated (the entry carrying its user, the email's users read by the email),
  * driven by a part for each of the email's users, merged, and at the user's own grade, which the test binds as well,
- * not driven. And den's queue (law L4): one kind's steps available now, the earliest first, its driver's interval the
- * order's first column at most now, driven, and past a step, a comparison of the order's second column, not driven; and
- * the steps available now of every kind one worker serves, a part for each kind, merged, driven: beside many learners
- * each kind holds hundreds of available steps, so a part read past the window's size, or parts cut unmerged, shows. And
- * a window joining each sitting's marks, several a sitting, each with its tag's definition, not driven.
+ * not driven, nor where each row shows the email and the user's cohort; nor the tab of one cohort's users, which no
+ * chain from the call reads, the grades keyed by their user alone. And den's queue (law L4): one kind's steps
+ * available now, the earliest first, its driver's interval the order's first column at most now, driven, and past a
+ * step, a comparison of the order's second column, not driven; and the steps available now of every kind one worker
+ * serves, a part for each kind, merged, driven: beside many learners each kind holds hundreds of available steps, so a
+ * part read past the window's size, or parts cut unmerged, shows. And a window joining each sitting's marks, several a
+ * sitting, each with its tag's definitions, several a tag, not driven.
  *
  * Features: each driven window from each start, each refused window, each driven window over rows it holds, each
  * stored view holding rows, beside a few learners and many, with every table in each pg_class state.
@@ -87,7 +90,7 @@ const situations = [
  * the unpaged read's rows from its start, in any pg_class state, planned as the advice it carries: its driver's take by
  * its index, then each row's assignment, test, guard, email, percent and waiting positions at the row's keys.
  *
- * Its budget is the runner's: its 63 situations, 45 of them drawn alike (a driven window from one start, or a refused
+ * Its budget is the runner's: its 65 situations, 47 of them drawn alike (a driven window from one start, or a refused
  * window from any), and each still pending when the steered phase begins aimed at by a case built at it (pageSpace).
  */
 export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pageSpace, {
@@ -158,11 +161,17 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:17.1.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"census 4's rotating case 54, the tab by an email at the user's own grade of one row after its first, beside 6 learners and then 66, every table never vacuumed: the check of each seek took every LIMIT's first scan for a seek, the guard's EXISTS an InitPlan first beside the take, so it judged the window's LATERAL probe of UserGrade at its key, LIMIT 1, which reads the user's one row and tests its grade against the test's (one row read, discarded where the grades differ), and never reached the seeks of dashboard_entry, each its index range wholly its index condition; a seek is the scan comparing a column strictly with the anchor's boundary, reached past an InitPlan, and the seeks' OR read as one take reads 5 entries past its range",
+				"census 4's rotating case 54, the tab by an email at the user's own grade of one row after its first, beside 6 learners and then 66, every table never vacuumed: the check of each seek took every LIMIT's first scan for a seek, the guard's EXISTS an InitPlan first beside the take, so it judged the window's LATERAL probe of UserGrade at its key, LIMIT 1, which reads the user's one row and tests its grade against the test's (one row read, discarded where the grades differ), and never reached the seeks of dashboard_entry, each its index range wholly its index condition; a seek is the scan comparing a column strictly with the anchor's boundary, reached past an InitPlan, and the seeks' OR read as one take reads 5 entries past its range. Since the existence pass leaves the email's users an existence test (lower/optimize/existence, RED-D2 step B), the seek's scan of dashboard_entry tests them in its filter, EXISTS of user_by_email at the entry's user, and discards the 4 entries of other users within its range that the window's LATERAL probe of user_by_email had discarded before as an inner side matching none; the check counted the filter's discards and not the probe's. Both are a condition of the rows' own, so it counts only a filter or a join's filter that compares a column strictly with the boundary",
 			since: "2026-11-29"
 		}
 	],
 	kills: [
+		{
+			file: "test/pg/lower-shapes/page-keys.fixtures.ts",
+			original: "\t\t(bounds(m.filter) ? m.rowsRemovedByFilter : 0) +\n",
+			replacement: "\t\tm.rowsRemovedByFilter +\n",
+			why: "A condition of the rows' own is counted past the seek's range: the tab by an email at the user's own grade, whose seek's scan of the entries tests the email's users in its filter, an existence test, is judged to read the other users' entries within its range past it."
+		},
 		{
 			file: "packages/engine/src/sql/bind.ts",
 			original:
@@ -200,13 +209,25 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
 			original: "\t\t\treturn columnOf.has(k) || fixedValue.has(k) || !afterClasses.has(k)\n",
 			replacement: "\t\t\treturn true\n",
-			why: "A value set's chain sharing a class with a step of exactly one row is taken for a filter of the driver alone: the student's tab at the user's own grade is driven by the email's users, each part holding entries of every grade, which D at their keys drops after the limit, and the window holds fewer rows than the baseline's."
+			why: "A value set's chain sharing a class with a step of exactly one row is taken for a filter of the driver alone: the student's tab at the user's own grade showing the email and the user's cohort is driven by the email's users and their grades, each part holding entries of every grade, which D at their keys drops after the limit, and the window holds fewer rows than the baseline's."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
 			original: "\t\t[...restriction.values()].map((r) => r.column)\n",
 			replacement: "\t\tregion.vars.map((v) => v.name)\n",
 			why: "A value set is read by a chain no value of the call starts, every variable taken for bound: the email window is driven by every person holding an email, read whole, and the marked window by every marked sitting, past the bound beside many learners."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/page/driver.ts",
+			original: "\tconst tested = valueTest === undefined ? undefined : testedValues(valueTest)\n",
+			replacement: "\tconst tested = undefined\n",
+			why: "An existence test of the driver's class is no value set: the tab by an email's users, which the existence pass leaves a test where the tab reads none of their columns (lower/optimize/existence), test a class no guard binds, so the tab has no driver and stands as it is, a join of every entry under ORDER BY and LIMIT."
+		},
+		{
+			file: "packages/engine/src/lower/shapes/page/driver.ts",
+			original: "\t\ttested.fixings.map((f) => f.column)\n",
+			replacement: "\t\tregion.vars.map((v) => v.name)\n",
+			why: "A tested value set is read by a chain no value of the call starts, every variable taken for bound: the tab of a cohort's users is driven, a part for each user of the cohort, found by reading every grade, where the rule refuses a value set no value of the call reads."
 		},
 		{
 			file: "packages/engine/src/lower/shapes/page/driver.ts",
@@ -246,7 +267,7 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, targetFields(c)), facts.context)\n",
 			replacement:
 				"\t\t\t\t\t\t\t\tconst one = exactlyOne(c, facts.keyAmong(source, source.heading.map((h) => h.name)), facts.context)\n",
-			why: "A join of several rows per driver row, each sitting's marks with their tags' definitions, is taken for one: the marked window is driven, and each window row reads every mark of its sitting."
+			why: "A join of several rows per driver row, each sitting's marks with their tags' definitions, several a tag, is taken for one: the marked window is driven, and each window row reads every mark of its sitting and every label of its tags."
 		},
 		{
 			file: "packages/engine/src/analysis/schema.ts",
