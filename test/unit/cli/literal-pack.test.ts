@@ -108,18 +108,28 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 							Option.getOrUndefined(Arr.findFirst(texts, (t) => Str.includes(literalText)(t.text))),
 							`the file generate drafted the ${array}' literal into`
 						)
+						/**
+						 * The pack's own statement, found by its printed text, which its function's name and its digest make
+						 * its own, and the edit made in it alone: the cells' literal and the payloads' can be one text, each
+						 * `{-1}` where no cell holds a row, so the literal's text alone finds the first of the two statements.
+						 */
 						const statement =
 							defined(
 								Option.getOrUndefined(
-									Arr.findFirstIndex(splitStatements(file.text), (s) =>
-										Str.includes(`'${p.text}'::`)(s)
-									)
+									Arr.findFirstIndex(splitStatements(file.text), Str.includes(literalText))
 								),
-								"the literal is one of the file's statements"
+								"the pack is one of the file's statements"
 							) + 1
+						const at = defined(
+							Option.getOrUndefined(Str.indexOf(literalText)(file.text)),
+							"the pack's statement in its file"
+						)
 						const path = `${ws}/${folder}/${file.name}`
 						const tamper = Str.replace(`'${p.text}'::`, `'${edit.text}'::`)
-						yield* fs.writeFileString(path, tamper(file.text))
+						yield* fs.writeFileString(
+							path,
+							`${Str.slice(0, at)(file.text)}${tamper(Str.slice(at)(file.text))}`
+						)
 						const tampered = yield* cliOver(ws, config, ["check", configName])
 						const found = yield* findings
 						yield* fs.writeFileString(path, file.text)
@@ -145,6 +155,14 @@ export const grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefu
 				reason:
 					"rotating seed 0x5046cf55, case 0, shrunk: a payload past every cell, which pairs with none, the payloads' last entry written twice when a payloads literal was its codes alone; its edit is the one that adds a payload past every cell now that the literal states -1 before each code and after the last (F5DEDUPE's thresholds)",
 				since: "2026-11-24"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/cli/literal-pack.test.ts#grizzleCheckOverAClosedRelationsLiteralPassesADraftedLiteralAndRefusesAnyEditAtItsFileAndStatementNamingWhatItChanges:-:0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"rotating seed 0x83162e78, case 100: a grid whose cells hold no row, so the cells' literal and the payloads' are each `{-1}`, in two statements of one file, the cells' first; the property found the payloads' statement and made its edit `{0}` by the literal's text, which first stands in the cells' statement, so check rightly found the cells' literal's layout fault (`array`) where the property read the payloads' (`element` at 1), each at the cells' statement 2 (LITERAL-PACK-ORDER); it now finds and edits the pack's own statement by its printed text",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
