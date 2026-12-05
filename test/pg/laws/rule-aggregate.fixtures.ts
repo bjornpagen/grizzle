@@ -1279,10 +1279,40 @@ const probed: AggregateCase = {
 }
 
 /**
- * The kept cases, replayed by value (gen.ts recorded): the trigger, its cross-arm variant, and a shape its probes
- * judge, whose writes withdraw a group's fact.
+ * A count of Attempt's rows joined to Topic at the item, grouped by (child, item), matched under Cap at the child, closed,
+ * in no declared unit, under a check that each group's count is at most 1: two attempts of one group, under a cap of
+ * 2 or more, each keep the group's count at 1 alone and break the check together, so the installation refuses
+ * BorrowRefused for the change member's write, one of its faults Attempt joined to another attempt of its group at
+ * (child, item). The witness held the group's rows only as its present and absent readings beside Cap's row, so an
+ * insert into the group met no other attempt of it, and that fault went unnamed (query.ts matched).
  */
-export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [trigger, crossArm, probed]
+const cappedSkew: AggregateCase = {
+	shape: {
+		groups: ["child", "item"],
+		fold: "count",
+		join: true,
+		negation: "none",
+		reading: "under",
+		aggregate: "query",
+		keepsFold: true,
+		union: "none",
+		mutable: false,
+		units: false,
+		laws: [{ kind: "check", bound: 1 }]
+	},
+	writes: [[{ kind: "insert", relation: "Attempt", row: [1, 1, 1, 1, 0] }]]
+}
+
+/**
+ * The kept cases, replayed by value (gen.ts recorded): the trigger, its cross-arm variant, a shape its probes judge,
+ * whose writes withdraw a group's fact, and a capped count whose two attempts of one group break its check together.
+ */
+export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [
+	trigger,
+	crossArm,
+	probed,
+	cappedSkew
+]
 
 export type Feature =
 	| typeof refusedAcrossUnits

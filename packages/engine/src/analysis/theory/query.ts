@@ -5211,22 +5211,22 @@ const groupedOccurrences = (
 
 /**
  * The occurrences of an alternative's matches a witness holds one row of each of, in order: its stored and closed
- * matches'; one that matches aggregating rules' groups alone, every relation they read (`groupedOccurrences`), as a
- * whole rule with no positive occurrence lists every occurrence.
+ * matches', then every relation the aggregating rules it matches read (`groupedOccurrences`), a row of each group it
+ * reads, whether or not it matches a stored relation beside them. A group's fact holds a row of its group, so a write of
+ * a row there meets another call's row of the same group as one more occurrence, beside the group's present and absent
+ * readings (`groupedAt`): two attempts of one group under a cap each keep its count within a check's bound alone and
+ * break it together.
  */
 const matched = (
 	b: WitnessBuilder,
 	matches: ReadonlyArray<ScopedMatch>
 ): NonEmptyReadonlyArray<PendingOccurrence> => {
-	const [first, ...rest] = matches.flatMap(({ match, scope }) =>
+	const stored = matches.flatMap(({ match, scope }) =>
 		match.kind === "stored" ? [storedOccurrence(match, scope)] : []
 	)
-	if (first !== undefined) {
-		return [first, ...rest]
-	}
-	const [one, ...more] = groupedOccurrences(b, matches)
+	const [one, ...more] = [...stored, ...groupedOccurrences(b, matches)]
 	if (one === undefined) {
-		defect("an arm's groups read some relation")
+		defect("an arm's matches read some relation")
 	}
 	return [one, ...more]
 }

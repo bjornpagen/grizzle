@@ -162,9 +162,32 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				reason:
 					"a count grouped by (child, item) over Attempt joined to Topic at the item, matched under Cap at the child, beside Extra's rule, mutable, each relation in the unit its key leads with, under a key at (child, item) (floor stream 0x17e1fa47, case 11, shrunk): a Cap write reads Topic, in the item's unit, and a Topic write reads Cap, in the child's, each at no field of the written row, a write skew no borrow orders, so the installation refuses BorrowRefused for the change member's write, every fault apart from the written row",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:4"
+				),
+				reason:
+					"a count grouped by (child, item) over Attempt joined to Topic at the item, matched under Cap at the child, closed, in no declared unit, under a check that each group's count is at most 1: two attempts of one group under a cap each keep the count at 1 and together break the check, a write skew the witness missed, holding the group's rows only as its present and absent readings beside Cap's row; refused BorrowRefused, one fault Attempt joined to another attempt of its group at (child, item)",
+				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:0.1.2.0.0.2.0.0.1.1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a count grouped by (child, item) over Attempt joined to Topic at the item, matched under Cap at the child, closed, in no declared unit, under a containment of its groups in Allowed, an insert of Attempt (rotating stream 0x716bef57, case 1144, red in every full suite): refused BorrowRefused naming Cap at the child and Topic at the item but no other attempt of the written attempt's group, which the witness held only as the group's present and absent readings beside Cap's row; it names Attempt joined at (child, item) as a direct read of the aggregate does",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\tconst [one, ...more] = [...stored, ...groupedOccurrences(b, matches)]\n",
+				replacement:
+					"\tconst [one, ...more] = [...stored, ...(stored.length === 0 ? groupedOccurrences(b, matches) : [])]\n",
+				why: "A witness that matches a stored relation beside an aggregate holds the group's rows only as its present and absent readings: an insert into the group meets no other row of it, so a count under Cap whose two attempts of one group break its check together is refused naming Cap and Topic alone, no fault Attempt joined to another attempt of its group, and both kept cases fail."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/laws.ts",
 				original: "\t\t\t\t\tread !== undefined &&\n",
