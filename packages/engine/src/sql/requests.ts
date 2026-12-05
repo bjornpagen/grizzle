@@ -110,7 +110,8 @@ export interface RowExpression {
  * The node kinds a function of a row holds besides its table's columns and its calls (`rowFunction`): each a value of
  * its operands alone, by an IMMUTABLE operator or cast of the types grizzle installs, so the expression is a function
  * of a row's columns that an expression index may hold and a partial index's predicate state (CREATE INDEX refuses a
- * function not IMMUTABLE in either).
+ * function not IMMUTABLE in either). An `= ANY` among them is one of a literal array (a vector's IN,
+ * lower/conservative/vector lowerVectorOp), since an array sublink is no value of its operands.
  */
 const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
 	"literal",
@@ -124,6 +125,7 @@ const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
 	"isTrue",
 	"between",
 	"inList",
+	"equalsAny",
 	"case",
 	"greatest",
 	"least",
@@ -189,7 +191,10 @@ export const rowFunction = (e: Expr, alias: string): boolean => {
 export const rowCondition = (e: Expr, alias: string): boolean =>
 	rowFunction(e, alias) &&
 	!nodesOf(e).some(
-		(x) => (x.kind === "binary" && (x.op === "=" || x.op === "<>")) || x.kind === "inList"
+		(x) =>
+			(x.kind === "binary" && (x.op === "=" || x.op === "<>")) ||
+			x.kind === "inList" ||
+			x.kind === "equalsAny"
 	)
 
 /**
