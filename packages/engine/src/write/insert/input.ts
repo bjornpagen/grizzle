@@ -154,7 +154,15 @@ const normalized: InputProof = Object.freeze({
 
 export type WriteInput =
 	| RelationInput
-	| { readonly kind: "carrier"; readonly carrier: WriteCarrier; readonly proof: InputProof }
+	| {
+			readonly kind: "carrier"
+			readonly carrier: WriteCarrier
+			/** The columns of its heading its facts carry beside what they state, which an insert writes and no statement
+			 * compares: the family part of the slot an admission fills it from (RelationInput `family`,
+			 * write/schedule/plan.ts sequentialSteps), none for any other carrier. */
+			readonly family: Heading
+			readonly proof: InputProof
+	  }
 	| { readonly kind: "described"; readonly node: RelNode; readonly proof: InputProof }
 
 /** An input a second statement reads again: a relation parameter or a carrier. A described member read inline is the
@@ -228,26 +236,30 @@ export const inputNeeds = (input: WriteInput): Needs => {
 export const inputGuarantees = (input: WriteInput): InputProof =>
 	input.kind === "relation" ? normalized : input.proof
 
-/** The fields an input's facts state, which a statement compares them at: a slot's stated part, a carrier's heading, or a
- * described member's head. */
+/** The fields an input's facts state, which a statement compares them at: a slot's stated part, a carrier's heading but
+ * its family part, or a described member's head. */
 export const inputStated = (input: WriteInput): Heading => {
 	switch (input.kind) {
 		case "relation":
 			return input.stated
 		case "carrier":
-			return input.carrier.heading
+			return input.carrier.heading.filter((c) => !input.family.some((f) => f.name === c.name))
 		case "described":
 			return input.node.heading
 	}
 }
 
 /** The fields an input carries beside its facts' that its families draw, which an insert writes: a slot's family part,
- * none for a carrier or a described member. */
+ * or a carrier's, an admission's of such a slot; none for a described member. */
 export const inputFamily = (input: WriteInput): Heading =>
-	input.kind === "relation" ? input.family : []
+	input.kind === "described" ? [] : input.family
 
-/** Every column a relation input's arrays declare: its stated part, then its family part. */
-const slotColumns = (input: RelationInput): Heading => [...input.stated, ...input.family]
+/** Every column an input's rows hold, which a statement reading it declares whole, a relation input's arrays among
+ * them: its stated part, then its family part. */
+export const heldColumns = (input: WriteInput): Heading => [
+	...inputStated(input),
+	...inputFamily(input)
+]
 
 /** One input read for a statement as a set: the query that projects `fields`, and each projected column's type. */
 interface InputRead {
@@ -341,7 +353,7 @@ const inputColumns = (
 ): { readonly from: FromItem; readonly read: (field: string) => FieldRead } => {
 	/** A statement reads the fields of its relation the input carries: a slot's and a carrier's heading are the
 	 * relation's, and a described member's head is, which the checker holds it to (`checkMemberHeading`). */
-	const heading = input.kind === "relation" ? slotColumns(input) : inputStated(input)
+	const heading = heldColumns(input)
 	const typeOf = (field: string) => columnType(heading, field)
 	const aliasOf = (origin: Parameters<WriteContext["cx"]["relationAlias"]>[0]): string =>
 		naming.kind === "fresh" ? w.cx.relationAlias(origin) : naming.alias

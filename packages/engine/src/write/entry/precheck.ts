@@ -462,8 +462,9 @@ export interface AdmittedFacts {
  * is refused (`absence`). put-admission.test.ts states it over a flag of a unit read at none of its keys: the admission
  * is refused `key`, a single write's precheck, which decides nothing, served, and its kills of `decides` and of the
  * `key` fault survive nowhere; and over the visit's absence and its count at its whole key, each held under the visit's
- * rows lock. Each fact is filled as the input states it, the carrier of the input's heading, so each write
- * after it reads the very values it would read of the input and casts them where it would.
+ * rows lock. Each fact is filled as the input holds it, the carrier of the input's every column, its family part among
+ * them (insert/input.ts heldColumns), so each write after it reads the very values it would read of the input and
+ * casts them where it would.
  *
  * Each carrier is filled in every call, since every write of its action reads it: a slot of no fact fills it empty.
  */

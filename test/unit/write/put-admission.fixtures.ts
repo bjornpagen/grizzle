@@ -8,6 +8,7 @@ import { drawn, int4, natural } from "#compiler/public/fields.ts"
 import { query } from "#compiler/public/query.ts"
 import {
 	type AnySchema,
+	context,
 	counted,
 	fin,
 	login,
@@ -22,7 +23,7 @@ import { str } from "#compiler/public/text.ts"
 import { workload } from "#compiler/public/workload.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
-import type { EntryValue } from "#compiler/types/schema/world.ts"
+import type { AnyRole, EntryValue } from "#compiler/types/schema/world.ts"
 import { changeSetOver, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
 import type { PlanStep } from "#compiler/write/schedule/plan.ts"
 import { changeLogin, compiledMembers } from "#test/support/change-login.ts"
@@ -52,12 +53,17 @@ const Shelf = relation("Shelf", { doc: int4, label: Name, items: drawn(natural) 
 /** A shelf's item, open in unit Doc. */
 const Item = relation("Item", { doc: int4, item: int4 }, ["doc", "item"])
 
+/** Who calls: the doc a claimed writer's claims bind where its visit is recorded (claimedOf). */
+const Session = context("Session", { doc: int4 })
+
 /** The form a case puts: a payload's pair, which displaces then inserts; a pure set's, which inserts alone; an owner's,
  * which updates in place then inserts. */
 export type Form = "displacing" | "pure set" | "owner"
 
 /** What a case's put reads: an array of facts, or a query of its own. */
 export type Input = "enumerated" | "described"
+
+export const inputGen: Gen<Input> = element(["enumerated", "described"] as const)
 
 /** A comparison of the visit's count with `k` (CountedReads). */
 export interface Compared {
@@ -226,11 +232,7 @@ const writerOf = (base: AnySchema, entries: Readonly<Record<string, EntryValue>>
 
 /** What the writer's member `change` compiles to (Compiled), beside the admin's record of visits, which makes the fact
  * each filter reads true, and the keeper's writes of flags, which change or delete the row a filter reads. */
-const compiledChange = (
-	base: AnySchema,
-	writer: ReturnType<typeof writerOf>,
-	change: ChangeSetValue
-): Compiled => {
+const compiledChange = (base: AnySchema, writer: AnyRole, change: ChangeSetValue): Compiled => {
 	/** Who records visits: the role inserting Visit, so another call can make the fact each filter reads true. */
 	const admin = role(base, "admin", { Visit }, { insert: ["Visit"] })
 	/** Who keeps flags: the role writing Flag whole, so another call can change or delete the row a filter reads. */
@@ -326,6 +328,45 @@ export const compiledOf = (c: Drawn): Compiled => {
 		base,
 		writer,
 		c.input === "enumerated" ? empty.put(target, []) : described()
+	)
+}
+
+/**
+ * What Shelf's put compiles to, from an array or a query of its own (`input`), written whole by a writer whose claims bind
+ * unit Doc to its session's doc where the visit at it is recorded (schema/scope.ts): held to the claims, which its
+ * precheck checks and the row policy its writes run under reads again, the visit at its whole key, a fact another role
+ * inserts, as an entry's filter reads it (write/frontend/compile.ts ClaimsCheck); the owner's put of several writes, its
+ * slot from an array carrying the shelf's count beside its facts (insert/input.ts RelationInput `family`), a query's
+ * none (Compiled).
+ */
+export const claimedOf = (input: Input): Compiled => {
+	const base = schemaOf(`PutAdmission_Claimed_${input}`)
+	/** The session's doc where the visit at it is recorded: the writer's claims. */
+	const visited = queryOver(base).rule((r: RuleValue) => {
+		const s = varsOver(Session, "session")
+		return r
+			.match(Session, { doc: s["doc"] })
+			.match(Visit, { no: s["doc"] })
+			.find({ doc: s["doc"] })
+	})
+	const writer = role(
+		base,
+		"writer",
+		{ Shelf, Item, Visit },
+		{ write: ["Shelf"], contexts: [Session], scope: [visited] }
+	)
+	const empty = changeSetOver.empty(writer)
+	return compiledChange(
+		base,
+		writer,
+		input === "enumerated"
+			? empty.put(Shelf, [])
+			: empty.put(
+					Shelf,
+					query(writer).rule((r) =>
+						r.find({ doc: r.param("doc", int4), label: r.param("label", Name) })
+					)
+				)
 	)
 }
 

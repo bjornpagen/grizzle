@@ -44,10 +44,13 @@ import {
 	acrossOf,
 	type AcrossOrder,
 	admitted,
+	claimedOf,
 	compiledOf,
 	countedGen,
 	type Drawn,
 	drawnGen,
+	type Input,
+	inputGen,
 	type OwnField,
 	ownFieldGen,
 	ownOf,
@@ -159,8 +162,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 		kills: [
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
-				original: "\t\tisNonEmpty(checksOf(put)) &&\n",
-				replacement: "\t\tfalse &&\n",
+				original: "\tisNonEmpty(checksOf(put))\n",
+				replacement: "\tfalse\n",
 				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`, the worlds model's View0 put; its precheck, between them, decides no row."
 			},
 			{
@@ -188,6 +191,120 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 					'\t\t\t\t\tfault({ ...site, kind: "key", missing: key.fields, binds: key.binds })\n',
 				replacement: "\t\t\t\t\tvoid site\n",
 				why: "A read of a unit's rows at no key the call borrows the unit at, held by nothing, passes unrefused: the admission's membership over the flags, whose row another call may update or delete between the precheck that found it and the admission, which could then drop a fact its precheck passed, the put writing nothing of it and refusing nothing."
+			}
+		]
+	})
+
+type ClaimedFeature =
+	| "an owner's put held to its claims admitted from an array, its count carried apart"
+	| "an owner's put held to its claims admitted from a query, carrying no count"
+
+/**
+ * A put of a family's owner written whole under its role's claims is admitted once, as a put through an entry is, the
+ * counts its slot carries held apart in its admission's carrier (write/schedule/plan.ts rereadsMembership,
+ * insert/input.ts WriteInput `carrier`). From an array, the owner's slot carries its count beside its facts, which its
+ * insert writes and no statement compares (insert/input.ts RelationInput `family`); the carrier its admission fills
+ * holds the count too, apart from the fields the facts state, and each write reads it in the slot's place. Before, such a
+ * slot was admitted nowhere (FOUND PUT-FAMILY-CARRIER): the carrier held only what the facts state, so its writes read
+ * the slot itself, its precheck among them, unadmitted, as the pair's was before its admission.
+ *
+ * The box: put-admission.fixtures.ts's Shelf, the owner of a counted family of Items, open in unit Doc, written whole by
+ * a writer whose claims bind Doc to its session's doc where the visit at it is recorded, put from an array or a query
+ * of its own: 2 cases.
+ *
+ * Oracle: the specification. Each put is prechecked once against the claims, then admitted once, before its writes,
+ * the owner's UPDATE and its insert, each of which reads the admission's carrier; that carrier holds the shelf's facts
+ * and, from an array, its count `items` apart, each write's family part, from a query none; no borrow fault.
+ *
+ * Features: an owner's put held to its claims admitted from an array, its count carried apart; from a query, carrying
+ * no count.
+ */
+export const aPutOfAFamilysOwnerHeldToItsRolesClaimsIsAdmittedOnceTheCountItsSlotCarriesHeldApart =
+	property.exhaust(finite(inputGen), {
+		box: "a put of Shelf (a family's owner, open in unit Doc), written whole by a writer whose claims bind Doc to its session's doc where the visit at it is recorded, from an array or a query",
+		needs: {},
+		situations: [
+			"an owner's put held to its claims admitted from an array, its count carried apart",
+			"an owner's put held to its claims admitted from a query, carrying no count"
+		] satisfies ReadonlyArray<Reached<ClaimedFeature>>,
+		check: (_, run: Case<ClaimedFeature>) => (input: Input) =>
+			Effect.sync(() => {
+				run.note(
+					input === "enumerated"
+						? "an owner's put held to its claims admitted from an array, its count carried apart"
+						: "an owner's put held to its claims admitted from a query, carrying no count"
+				)
+				const { steps, faults } = claimedOf(input)
+				const names = (heading: ReadonlyArray<{ readonly name: string }>): string =>
+					Arr.join(
+						Arr.map(heading, (c) => c.name),
+						","
+					)
+				const at = `the owner's put from ${input} (${Arr.join(
+					Arr.map(steps, (s) =>
+						s.kind === "write"
+							? `${s.kind} ${s.op} of ${s.input.kind === "carrier" ? `${s.input.carrier.name} [${names(s.input.carrier.heading)}] family [${names(s.input.family)}]` : s.input.kind}`
+							: s.kind
+					),
+					", "
+				)})`
+				const kinds = Arr.map(steps, (s) => s.kind)
+				const admissions = Arr.flatMap(steps, (s) => (s.kind === "admit" ? [s] : []))
+				const writes = Arr.flatMap(steps, (s) => (s.kind === "write" ? [s] : []))
+				assert.equal(
+					Arr.filter(kinds, (k) => k === "check").length,
+					1,
+					`${at}: the put's prechecks, its claims'`
+				)
+				assert.equal(admissions.length, 1, `${at}: the put's admissions`)
+				const admission = kinds.indexOf("admit")
+				assert.ok(
+					kinds.lastIndexOf("check") < admission && admission < kinds.indexOf("write"),
+					`${at}: the put's admission, after its precheck and before its writes`
+				)
+				const { admits } = defined(admissions[0], "the put's admission")
+				assert.equal(admits.length, 1, `${at}: the actions the admission admits, the put alone`)
+				const { carrier } = admits[0]
+				const count = input === "enumerated" ? ["items"] : []
+				assert.deepEqual(
+					Arr.map(carrier.heading, (c) => c.name),
+					["doc", "label", ...count],
+					`${at}: the admission's carrier, the shelf's facts and the count its slot carries`
+				)
+				assert.deepEqual(
+					Arr.map(writes, (w) => w.op),
+					["updateFrom", "putInsert"],
+					`${at}: the put's writes, the owner's UPDATE and its insert`
+				)
+				assert.deepEqual(
+					Arr.map(writes, (w) =>
+						w.input.kind === "carrier"
+							? `${w.input.carrier.name} [${names(w.input.family)}]`
+							: w.input.kind
+					),
+					Arr.map(writes, () => `${carrier.name} [${Arr.join(count, ",")}]`),
+					`${at}: what each write reads, the admission's carrier, the count its slot carries apart`
+				)
+				assert.deepEqual(faults, [], `${at}: the put's borrow faults`)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "an owner's put held to its claims prechecked once, then admitted once before its UPDATE and insert, each reading the admission's carrier, which holds the shelf's facts and, from an array, its count apart; no borrow fault"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/write/schedule/plan.ts",
+				original: "\tisNonEmpty(checksOf(put))\n",
+				replacement:
+					'\tisNonEmpty(checksOf(put)) &&\n\t(put.info.reads.kind === "described" || !isNonEmpty(put.info.reads.slot.input.family))\n',
+				why: "A slot carrying its owner's count is admitted nowhere, as before PUT-FAMILY-CARRIER: the put from an array is prechecked against the claims among its writes, each of which reads the slot itself, no admission between."
+			},
+			{
+				file: "packages/engine/src/write/schedule/plan.ts",
+				original: "\t\t\t\t\tfamily: inputFamily(q.input),\n",
+				replacement: "\t\t\t\t\tfamily: [],\n",
+				why: "The admission's carrier holds the count, but each write reads it as a field the facts state: its family part is none, so the insert compares the count it should only write."
 			}
 		]
 	})

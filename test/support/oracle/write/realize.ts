@@ -259,7 +259,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 					relations: [info.relation.name],
 					stratum: s
 				})
-				const input: RereadInput = { kind: "carrier", carrier, proof: unproved }
+				const input: RereadInput = { kind: "carrier", carrier, family: [], proof: unproved }
 				return { action, input }
 			}
 			return { action, input: reads.slot.input }
