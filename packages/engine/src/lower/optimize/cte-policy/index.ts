@@ -1682,11 +1682,24 @@ const leftLeads = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
  * (src/backend/executor/nodeSubplan.c ExecScanSubPlan); qti-pie's views held 21 CTEs in one such test, 12 of them at
  * the left row. At the keys the set is derived once, and a right side that reads its left row holds its WITH at each
  * tuple of the left columns it reads, never inside a probe its left rows rescan.
+ *
+ * A right side that holds a set at the row and reads a row of a query around the test, none of its left side's
+ * (`setAround`), is read at the keys whatever else holds: read as a set where it stands, its WITH stood in an EXISTS
+ * correlated with that row, which the plan contract every lowering is checked against refuses
+ * (test/support/oracle/verify/sublinks.ts), a subplan PostgreSQL runs again for each left row deriving each CTE that
+ * reads the outer row again at each (nodeSubplan.c ExecScanSubPlan). At the keys it is derived once where the test
+ * stands, each relation the keys restrict read at them and the rest once whole: the judge of a containment into a
+ * recursion (rule-whole.test.ts) read its walk at the unit's document inside the NOT EXISTS of each expression of that
+ * document, deriving the walk again for each, where at the keys the walk is derived once for the unit, and the roots
+ * read beside it at the expressions' keys.
  */
 export const rightAtLeft = (
 	node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">
 ): RightAtLeft | undefined => {
 	const on = pairsOf(node.on, node.left.id, node.right.id)
+	if (isNonEmpty(on) && setAround(node)) {
+		return { at: "keys", pairs: on }
+	}
 	if (
 		!isNonEmpty(on) ||
 		(restrictedWithin(node.right, node) && !leftLeads(node)) ||
@@ -1699,6 +1712,15 @@ export const rightAtLeft = (
 		return undefined
 	}
 	return { at: holdsAtRow(node.right) ? "keys" : "row", pairs: on }
+}
+
+/**
+ * Whether an existence test's right side holds a set at the row (`holdsAtRow`) and reads a row of a query around the
+ * test, none of its own left side's (rightAtLeft): a WITH that reads that row wherever the right side stands.
+ */
+const setAround = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean => {
+	const outside = outsideOf(node.right)
+	return outside.size > 0 && !outside.has(node.left.id) && holdsAtRow(node.right)
 }
 
 /** An existence test's read of its right side at its left side's values (rightAtLeft): the form, at the join pairs. */

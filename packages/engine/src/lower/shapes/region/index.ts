@@ -1,4 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
+import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
@@ -9,6 +10,7 @@ import { outerOf } from "#compiler/analysis/physical/rules.ts"
 import type { VarId } from "#compiler/core/ids.ts"
 import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import {
+	inputsOf,
 	type NodeOf,
 	type Occurrence,
 	type RelNode,
@@ -59,6 +61,7 @@ import {
 	chainPrefix
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { pushedInto } from "#compiler/lower/shapes/share/keyed.ts"
+import { readAtKeys } from "#compiler/lower/shapes/share/keys.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import {
 	type ChainSite,
@@ -475,8 +478,9 @@ export const regionLowerer =
 	}
 
 /**
- * A region's SELECT (regionLowerer), its correlated sites read at their rows' values (`atSites`), each node they reach at
- * several reads held once in `holding`, which the region's query leads its WITH with.
+ * A region's SELECT (regionLowerer), each union or fold it reads at its own restriction where the walk stopped above it
+ * (`heldSources`) and its correlated sites at their rows' values (`atSites`), each node they reach at several reads
+ * held once in `holding`, which the region's query leads its WITH with.
  */
 const regionSelect = (
 	facts: ShapeFacts,
@@ -501,10 +505,11 @@ const regionSelect = (
 			? undefined
 			: heldChain(cx, env, node, chain, chainBound(node, restricted, sites), rowSites)
 	const keySets = plan === undefined ? noKeySets : chainKeySets(cx, node, plan, restriction)
+	const own = heldSources(node, env, restriction, holding)
 	const lowered = regionParts(
 		node,
 		cx,
-		atSites(cx, env, sites, holding),
+		atSites(cx, own, sites, holding),
 		plan === undefined
 			? placementReads
 			: chainReads(
@@ -518,7 +523,7 @@ const regionSelect = (
 	 * The region at the restriction it holds and the bounds its reader implies (`restrictedParts`); the chain reads its
 	 * occurrences alone, where no call's evaluation stands among them (regionParts).
 	 */
-	const parts = restrictedParts(cx, node, env, lowered)
+	const parts = restrictedParts(cx, node, own, lowered)
 	if (plan !== undefined && parts.from.length === parts.occurrences.length) {
 		return chainedSelect(cx, node, parts, plan, keySets, holding, (from, where, among, rename) =>
 			select(
@@ -570,6 +575,42 @@ const regionSelect = (
 			parts.among
 		)
 	)
+}
+
+/**
+ * `env` with each union or fold a restricted region reads (share/keys.ts readAtKeys) that the restriction walk which
+ * restricted the region stopped above, read at the region's own values (share/keys.ts restrictionWalk): that walk
+ * reaches a node only where it reaches every read of it under its root, and one read elsewhere under the root, outside
+ * the region, it left whole. Walked again from the region (share/keyed.ts pushedInto), it counts the region's reads
+ * alone, so where it reaches the source, at a value of the restriction, the source and each node under it the walk
+ * reaches there are lowered at their values in the region's own scope, a node the region reads twice held once, and the
+ * region states none of them at that occurrence (`restrictedParts`, context.ts heldUnder); a source another occurrence
+ * reads at no value of the restriction stays as it is. The judge of a containment into a recursion's rules
+ * (rule-whole.test.ts) read its roots rule at the expressions' keys over every document's roots, which the walk's base
+ * read again at the unit's document.
+ */
+const heldSources = (
+	node: NodeOf<"MatchRegion">,
+	env: Env,
+	restriction: ColumnEqualities,
+	holding: CteTable<RelNode>
+): Env => {
+	if (!isNonEmpty(restriction)) {
+		return env
+	}
+	const walked = pushedInto(node, restriction, "held", holding)
+	const own = new Set(
+		node.occurrences.flatMap((o) =>
+			readAtKeys(o.source) &&
+			!env.restricted.has(o.source) &&
+			isNonEmpty(walked.restricted.get(o.source) ?? noRestriction)
+				? postorder<RelNode>([o.source], inputsOf)
+				: []
+		)
+	)
+	const ownOf = <T>(placed: ReadonlyMap<RelNode, T>): ReadonlyMap<RelNode, T> =>
+		new Map([...placed].filter(([n]) => own.has(n) && !env.restricted.has(n)))
+	return heldEnv(restrictedEnv(env, ownOf(walked.restricted)), ownOf(walked.held))
 }
 
 /**

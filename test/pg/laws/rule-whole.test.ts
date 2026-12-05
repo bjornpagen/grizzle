@@ -121,6 +121,13 @@ export const aUnitLocalRuleIsJudgedWholeOverTheUnitsATransactionWroteAsItsWholeC
 				original: `\t\t\t\tbind: Object.fromEntries(unit.map((v, j) => [\`unit\${j}\`, varRef(v.id)] as const))`,
 				replacement: `\t\t\t\tbind: Object.fromEntries(unit.map((v, j) => [\`unit\${j}\`, varRef(unit[(j + 1) % unit.length]?.id ?? v.id)] as const))`,
 				why: "A rule read per unit takes each field of its unit key at the next field's channel, so a unit of two or three place fields reads its doc at its sub, which no row of the document holds: the step reads nothing for the unit, and a transaction that breaks a rule over a key of several place fields commits."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original:
+					"\treturn outside.size > 0 && !outside.has(node.left.id) && holdsAtRow(node.right)\n",
+				replacement: "\treturn false\n",
+				why: "An existence test whose right side holds a set at the row and reads a row of a query around it, none of its left side's, is read as a set where it stands: the judge of Reached holds the walk in a WITH inside the NOT EXISTS of each expression, correlated with the unit's row, which the plan contract every lowering is checked against refuses (a correlated EXISTS holding a CTE, run again for every row it is read at; test/support/oracle/verify/sublinks.ts), and the judge's install fails."
 			}
 		]
 	})
@@ -152,6 +159,12 @@ const localityKills: ReadonlyArray<Kill> = [
 			'\t\t\t? ruleBody(r, at, aggregates, {\n\t\t\t\t\t...w,\n\t\t\t\t\trestrict: { kind: "bound", region: restriction.region }\n\t\t\t\t})',
 		replacement: "\t\t\t? ruleBody(r, at, aggregates, w)",
 		why: "A rule read per unit binds no unit for the rules its imports and negations read, so each matches the region again inside the step, once per written unit, or beside it, Rooted's two sides each over a region of its own: a node run once per unit reads every written unit's rows at each run, and the statement's work grows with the square of the units written."
+	},
+	{
+		file: "packages/engine/src/lower/shapes/region/index.ts",
+		original: "\t\t\treadAtKeys(o.source) &&\n",
+		replacement: "\t\t\tfalse &&\n",
+		why: "A restricted region reads no union its restriction walk stopped above at the region's own values: Reach's roots, which Reached's walk reads again at the unit's document, are read at the expressions' keys over every document's roots, a hash join of the nodes of every document, and a write of one document reads every document's roots."
 	}
 ]
 
