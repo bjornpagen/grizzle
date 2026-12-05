@@ -29,21 +29,26 @@ import { generatedProperty } from "#test/pg/page/generated.ts"
  *   position was required: red.log, the property red at 58fc1a9a2 on a keyless union's page, refused; run3-green.log and
  *   run3-green.json, `toolchain-test run` of the module at this budget; kills.log, `toolchain-test kills` of it, no kill
  *   answered by a cached verdict; never committed. Each run under TEST_SEED=2219874524, its budget rewritten for the
- *   run where @workload names another
- * @observed 2026-11-23 03:27 to 04:39 UTC; revalidated 2026-11-24 22:18 UTC to 2026-11-25 00:50 UTC
+ *   run where @workload names another. ~/.cache/grizzle/G-LAWS-logs, its revalidation once PAGE-NEGZERO-DISTINCT kept
+ *   the case of a relation parameter of a real's 0 and -0 and added two kills: pg47.log, `toolchain-test run` of the module beside
+ *   the PostgreSQL tests the change reaches, at this budget; kills47.log, `toolchain-test kills` of it, no kill answered
+ *   by a cached verdict; never committed
+ * @observed 2026-11-23 03:27 to 04:39 UTC; revalidated 2026-11-24 22:18 UTC to 2026-11-25 00:50 UTC, and 2026-12-05
+ *   21:43 to 22:00 UTC
  * @environment cassowary, Ubuntu 26.04 on arm64 in AWS, 64 cores and 247 GiB, shared with other lanes' runs (1-minute
- *   load 390 to 550, and 380 to 640 at the revalidation); PostgreSQL 19.0, the in-memory family grizzle-m-cull-pagerec,
- *   two members settled by toolchain-pg settle, and lane PAGEORDER's family at the revalidation; grizzle f87b2aaab with
- *   test/pg/page's cull, revalidated on 58fc1a9a2 with lane PAGEORDER's generator; vendor/toolchain 2cc4817, then
- *   0f61f2e; Node 26.13.1
+ *   load 390 to 550, 380 to 640 at the revalidation, and 235 as the second ended); PostgreSQL 19.0, the in-memory
+ *   family grizzle-m-cull-pagerec, two members settled by toolchain-pg settle, and lane PAGEORDER's family at the
+ *   revalidation; grizzle f87b2aaab with test/pg/page's cull, revalidated on 58fc1a9a2 with lane PAGEORDER's generator,
+ *   and on 6c693bc0 with PAGE-NEGZERO-DISTINCT; vendor/toolchain 2cc4817, then 0f61f2e, then a50b73b0; Node 26.13.1
  * @workload this property at { runs, steered } of { 2000, 2000 }, its pre-conversion budget (test/pg/page/generated.ts
- *   at fa10bca50), then { 1, 2000 }, { 61, 2000 }; at the revalidation { 1, 1136 }
+ *   at fa10bca50), then { 1, 2000 }, { 61, 2000 }; at each revalidation { 1, 1136 }
  * @result At { 2000, 2000 }, 2501 cases at f1bf91a2f's gate, two of its kills went red on its kept case and the third
  *   on floor case 487. Green, every required situation reached by a witness, and every kill killed at { 1, 2000 }
  *   (1,139 cases, 1,136 steered); { 61, 2000 } (1,213 cases, 1,136 steered); and at { 1, 1136 } again under a verdict
  *   cache of its own (final1). At the revalidation, { 1, 1136 }: green, every required situation reached by a witness,
- *   the pair among them (1,139 cases, 1,136 steered), and 3 of 3 kills killed. Worker CPU is a loaded machine's and not
- *   compared
+ *   the pair among them (1,139 cases, 1,136 steered), and 3 of 3 kills killed. At the second, { 1, 1136 }: green, every
+ *   required situation reached by a witness (882 independent cases, 34 situations, 1,136 steered), and 5 of 5 kills
+ *   killed. Worker CPU is a loaded machine's and not compared
  * @decision runs 1 and steered 1,136, the fewest cases measured: from a floor of 1 or 16 the steered phase reaches
  *   every situation in 1,136 cases, the pair within them; two kills are red on its kept case at every budget, and the
  *   third, the heterogeneous union's positioned window, within the witnesses at every budget measured, a witness of the
@@ -69,6 +74,14 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				reason:
 					"page/generated-optimized, TEST_SEED=28094260: a nested key set over children keyed within one parent only, read without DISTINCT (generated.ts recordedPageCases)",
 				since: "2026-11-11"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/page/generated-optimized.test.ts#thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptimizedArtifact:-:0.1.b.0.1.1.0.0.0.0.0.0.0.0.0.0.0.2.2.1.3.3.1.2.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"page/generated-optimized: a match over a relation parameter of a real's 0 and -0, two facts whose values tie on every column, which the windows ordered by value alone left in no order, so D's sort tied them (ir/compare.ts factOrderItems)",
+				since: "2026-12-05"
 			}
 		],
 		[
@@ -89,6 +102,20 @@ export const thePageRuntimeCutsGeneratedOrderedQueriesIntoWindowsThroughTheOptim
 				original: "\t\toffset: spec.offset\n",
 				replacement: "\t\toffset: undefined\n",
 				why: "A heterogeneous union's positioned window keeps the union's first tuples, not its tuples at the position; its groups' pages by position fail."
+			},
+			{
+				file: "packages/engine/src/ir/compare.ts",
+				original:
+					'\t\t\t: [zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")]',
+				replacement: "\t\t\t: []",
+				why: "An ORDER BY over facts orders by values alone, so a window cut between a relation's -0 and 0 keeps either, and a walk, whose seeks order -0 first, loses or repeats one; the kept case fails."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/page/seek.ts",
+				original:
+					'\t\t\t: [{ kind: "zeroSign", direction: comparator.direction, carrier, column, boundary }]',
+				replacement: "\t\t\t: []",
+				why: "A window's seek reads no zero sign, so past a boundary at -0 it starts past every zero and the walk loses the 0 after it; the kept case fails."
 			}
 		],
 		budget

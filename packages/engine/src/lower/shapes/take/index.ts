@@ -5,6 +5,8 @@ import {
 	columnIn,
 	type Env,
 	extendEnv,
+	factSetCore,
+	headingFacts,
 	headingTargets,
 	type InputSource,
 	type LowerContext,
@@ -17,7 +19,7 @@ import { orderIsTotal } from "#compiler/lower/shapes/take/order.ts"
 import { armBoundedUnion } from "#compiler/lower/shapes/union/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import { conjunction, distinctCore, orderedLimit, provedCore, select } from "#compiler/sql/build.ts"
+import { conjunction, orderedLimit, provedCore, select } from "#compiler/sql/build.ts"
 
 /**
  * A correlation is outer when its expression reads a column of some node; one fixed only by parameters and literals is
@@ -91,7 +93,8 @@ const armBoundable = (cx: LowerContext, node: NodeOf<"Take">): NodeOf<"Union"> |
  *
  *   SELECT r2.c1, r2.c2 FROM (<input>) AS r2(c1, c2) [WHERE r2.c1 = <outer or parameter>] ORDER BY r2.c2 DESC LIMIT 3
  *
- * with DISTINCT before the bound when the input's rows are not proved unique. A correlated take's consumer reads it as
+ * deduplicated before the bound, as a set of facts (conservative/context.ts factSetCore), when the input's rows are not
+ * proved unique. A correlated take's consumer reads it as
  * a LATERAL derived table, which is what makes the correlation a per-parent probe. A take over a union reads the
  * union with each arm bounded by the same order and k first (armBoundable), so an index on an arm's order serves that
  * arm's seek, and the ORDER BY and LIMIT here select the first k of at most k rows per arm.
@@ -133,7 +136,7 @@ const takeLowerer =
 		return {
 			...select(
 				unique === undefined
-					? distinctCore(headingTargets(node.heading, input.map), [input.item], conjunction(where))
+					? factSetCore(headingFacts(node.heading, input.map), [input.item], conjunction(where))
 					: provedCore(
 							"certified",
 							headingTargets(node.heading, input.map),

@@ -1,13 +1,15 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
-import type { NodeOf, ProducerNode } from "#compiler/ir/rel.ts"
+import type { Heading, NodeOf, ProducerNode } from "#compiler/ir/rel.ts"
 import { baseOf, isRangeCarrier, type RangeCarrier } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
 	type ColumnMap,
 	type Env,
+	factSetCore,
 	type LowerContext,
-	refuseStep
+	refuseStep,
+	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import type {
@@ -17,17 +19,11 @@ import type {
 	OperandSelect,
 	Target
 } from "#compiler/sql/ast.ts"
-import {
-	distinctCore,
-	keyedSet,
-	provedCore,
-	select,
-	simpleSelect,
-	target
-} from "#compiler/sql/build.ts"
+import { keyedSet, provedCore, select, simpleSelect, target } from "#compiler/sql/build.ts"
 
 /**
- * How the produced heading's rows are a set: SELECT DISTINCT; a plain core whose targets key the sets it reads, by the
+ * How the produced heading's rows are a set: a set of facts by their identity (`distinct`, producedQuery); a plain core
+ * whose targets key the sets it reads, by the
  * producer's construction (`keyed`, a pack's grouped key and the disjoint components of one multirange); a plain core
  * under the physical analysis's proof that they are unique (`certified`); or a plain core whose rows may repeat
  * (`operand`), which stands only where the node is realized plain because its consumers make its rows a set, as any
@@ -54,27 +50,32 @@ export interface ProducerForm {
  * What the range producers share: the form a lowering takes, the range arguments, and the carried columns.
  *
  * A producer is evaluated once per binding of its input, the complete bound tuple of the rule, and yields zero or more
- * facts of its carried columns and the produced range. The conservative lowering closes every producer with SELECT
- * DISTINCT over the produced heading: different bindings can yield the same piece. The optimized lowering
- * (lower/shapes/ranges) reuses the same builders and drops a boundary only where the physical facts prove its rows a set
- * without it, or where the node's consumers make them one, so both artifacts spell every producer alike apart from
- * their DISTINCTs.
+ * facts of its carried columns and the produced range. The conservative lowering closes every producer with a set
+ * boundary over the produced heading, its facts' (producedQuery `distinct`): different bindings can yield the same
+ * piece. The optimized lowering (lower/shapes/ranges) reuses the same builders and drops a boundary only where the
+ * physical facts prove its rows a set without it, or where the node's consumers make them one, so both artifacts spell
+ * every producer alike apart from their set boundaries.
  */
 export const conservativeProducerForm: ProducerForm = {
 	produced: "distinct",
 	contributions: "distinct"
 }
 
-/** SELECT <targets> FROM <from> [WHERE <where>] over the produced heading, a set as `rows` states or an operand. */
+/**
+ * SELECT <targets> FROM <from> [WHERE <where>] over the produced heading `heading`, each target its column at its
+ * position, a set as `rows` states or an operand; `distinct`, a set of facts by their identity (context.ts factSetCore),
+ * a carried float's -0 and +0 two of them.
+ */
 export const producedQuery = (
 	rows: ProducedRows,
+	heading: Heading,
 	targets: NonEmptyReadonlyArray<Target>,
 	from: ReadonlyArray<FromItem>,
 	where: Expr | undefined
 ): OperandSelect => {
 	switch (rows) {
 		case "distinct":
-			return select(distinctCore(targets, from, where))
+			return select(factSetCore(targetFacts(heading, targets), from, where))
 		case "keyed":
 			return select(keyedSet(targets, from, where, "a producer's rows keyed by its construction"))
 		case "certified":

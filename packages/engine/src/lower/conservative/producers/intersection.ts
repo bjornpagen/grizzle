@@ -42,6 +42,7 @@ export const intersectionQuery = (
 	} = rangeArguments(cx, node, scope, at)
 	return producedQuery(
 		form.produced,
+		node.heading,
 		appendNonEmpty(carriedTargets(node, input.map), target(binary("*", a, b))),
 		[input.item],
 		binary("&&", a, b)

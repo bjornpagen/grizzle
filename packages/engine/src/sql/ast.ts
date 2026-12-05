@@ -364,10 +364,21 @@ export type FunctionRef =
 	| { readonly kind: "builtin"; readonly name: BuiltinFunctionName }
 	| QualifiedFunctionRef
 
-/** ASC, PostgreSQL's default order, prints bare. */
+/**
+ * One key of an ORDER BY, in its direction, ASC, PostgreSQL's default order, printing bare: by its expression's value,
+ * or, a zero-sign key, by the zero sign of `expr`, a float of the carrier `zeroSign` names: whether it is no -0
+ * (sql/build.ts zeroSignTerm), false first, so -0 before +0 ascending, the order a fact's identity gives the two zeros
+ * PostgreSQL's order ties (scalar/values/identity.ts compareFacts). A zero-sign key follows the value keys it refines
+ * (ir/compare.ts factOrderItems), so it orders only rows every one of them ties: an index on the values still serves the
+ * scan, an incremental sort ordering each tie group. `expr` is the float itself, so a statement that reads its columns
+ * through another relation maps the key as it maps a value key (lower/template.ts executableQueryFrom), and the printer
+ * writes the term (sql/print.ts printOrderItem). A key by value states no `zeroSign`, so its canonical text, which a
+ * statement's name and a library function's digest read, is its expression and direction alone.
+ */
 export interface OrderItem {
 	readonly expr: Expr
 	readonly direction: "ASC" | "DESC"
+	readonly zeroSign?: "float4" | "float8"
 }
 
 export type FrameBound =

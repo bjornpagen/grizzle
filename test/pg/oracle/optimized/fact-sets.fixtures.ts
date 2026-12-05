@@ -110,22 +110,19 @@ export const factSetCase = (c: FactSetCase): QueryCase => {
 }
 
 /**
- * The rows both lowerings deliver of a case, where its facts decide them: the count of both facts, one row of 2; both
- * facts as the result's two rows. A bound decides by its own duplicate elimination, which both lowerings place before
- * the LIMIT under PostgreSQL's equality, so only their agreement is asked of it.
+ * The rows both lowerings deliver of a case, as its facts decide them: the count of both facts, one row of 2; both facts
+ * as the result's two rows, and as the bound's, two of two, whose duplicate elimination before the LIMIT forms a set of
+ * facts by their identity in both lowerings (ir/compare.ts factSet).
  */
-export const deliveredRows = (
-	observer: Observer
-): ReadonlyArray<ReadonlyArray<string>> | undefined => {
+export const deliveredRows = (observer: Observer): ReadonlyArray<ReadonlyArray<string>> => {
 	switch (observer) {
 		case "count":
 			return [["1", "2"]]
 		case "result":
+		case "take":
 			return [
 				["0", "1"],
 				["-0", "1"]
 			]
-		case "take":
-			return undefined
 	}
 }

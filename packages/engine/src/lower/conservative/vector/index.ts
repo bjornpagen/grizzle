@@ -1,17 +1,19 @@
 import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { refuse } from "#compiler/core/canonical.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import { type FactOrderColumn, factOrderItems } from "#compiler/ir/compare.ts"
 import { describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
 import {
 	columnIn,
-	headingTargets,
+	factSetCore,
+	headingFacts,
 	type Lowerers,
 	type NodeLowerer
 } from "#compiler/lower/conservative/context.ts"
 import { admitsArity, nativeOp, operandCarriers } from "#compiler/scalar/compute/registry.ts"
-import type { BinaryOperator, Expr, OrderItem } from "#compiler/sql/ast.ts"
-import { and, asc, distinctCore, lit, or, qualifiedCall, select } from "#compiler/sql/build.ts"
+import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
+import { and, lit, or, qualifiedCall, select } from "#compiler/sql/build.ts"
 
 /**
  * The extension's functions this lowering emits, by scalar operation.
@@ -37,9 +39,10 @@ import { and, asc, distinctCore, lit, or, qualifiedCall, select } from "#compile
  *   and stay one construct.
  *
  * The ApproximateNearest node, whose conservative form is the exact top-k of its sealed source: the source is
- * deduplicated, then ordered by the score column ascending, the cosine distance the checker traced `by` to, and then by
- * every other heading column ascending, so the choice of k facts is a function of the source alone and never rests on a
- * key; LIMIT takes `take`. It is the complete exact candidate set an approximate retrieval may underfill or miss
+ * a set of its facts (context.ts factSetCore), then ordered by the score column ascending, the cosine distance the
+ * checker traced `by` to, then by every other heading column ascending, and then by each float's zero sign (ir/compare.ts
+ * factOrderItems), so the choice of k facts is a function of the source alone and never rests on a key; LIMIT takes
+ * `take`. It is the complete exact candidate set an approximate retrieval may underfill or miss
  * neighbours of, the baseline the optimized `<=>` lowering is measured against for recall, never its substitute: its
  * ORDER BY names the score column the source computed with cosine_distance, so no HNSW index can drive it.
  */
@@ -180,17 +183,23 @@ export const lowerVectorOp = (
 }
 
 /**
- * ApproximateNearest in the baseline: the source's first k rows by its score, a double precision column of the heading,
- * which is the source's (valid DAG), then by every other column.
+ * ApproximateNearest in the baseline: the source's first k facts by its score, a double precision column of the heading,
+ * which is the source's (valid DAG), then by every other column, a fact order (ir/compare.ts factOrderItems).
  */
 const lowerApproximateNearest: NodeLowerer<"ApproximateNearest"> = (node, cx, env) => {
 	const input = cx.source(node.source, env)
-	const items: ReadonlyArray<OrderItem> = [
-		node.score,
-		...node.heading.map((c) => c.name).filter((n) => n !== node.score)
-	].map((name) => asc(columnIn(input.map, name)))
+	const items = factOrderItems(
+		[
+			...node.heading.filter((c) => c.name === node.score),
+			...node.heading.filter((c) => c.name !== node.score)
+		].map((c): FactOrderColumn => ({
+			expr: columnIn(input.map, c.name),
+			type: c.type,
+			direction: "asc"
+		}))
+	)
 	return {
-		...select(distinctCore(headingTargets(node.heading, input.map), [input.item], undefined)),
+		...select(factSetCore(headingFacts(node.heading, input.map), [input.item], undefined)),
 		orderBy: items,
 		limit: cx.boundExpr({ kind: "literal", k: node.take })
 	}

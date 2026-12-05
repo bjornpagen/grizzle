@@ -189,7 +189,8 @@ export const executableQueryFrom = (
  * one over a text column under the fixed collation (sql/build.ts cUtf8Collation), C.UTF-8's code point order, stated so
  * that no column's or database's default collation orders the rows a caller reads; every other type orders natively,
  * a number numerically, a closed id by its code. Every item orders by a column of the heading, which alone a completed
- * order names (logical/order.ts completeOrder), so an item that is no heading target is a defect.
+ * order names (logical/order.ts completeOrder), by its value or by a float's zero sign (sql/ast.ts OrderItem), so
+ * an item that is no heading target is a defect.
  */
 const collatedOrder = (
 	orderBy: ReadonlyArray<OrderItem>,

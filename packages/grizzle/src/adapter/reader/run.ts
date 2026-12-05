@@ -48,6 +48,7 @@ import {
 	carrierSpecOf,
 	columnPosition,
 	columnType,
+	compareFacts,
 	compareValues,
 	defined,
 	mergeHeadingGroups,
@@ -111,7 +112,8 @@ type KeyReader = (cells: ReadonlyArray<Cell>) => OrderKey
  * from the group statement's texts; and the comparator of two keys, the run every group's order begins with, then the
  * group, then the group's own order, each column PostgreSQL's B-tree order (values/identity.ts compareValues: numeric
  * and float with NaN last, text in code point order, closed ids in code order, which is their roster's order),
- * reversed for a descending key.
+ * reversed for a descending key, and two rows of one group whose values tie then by their floats' zero signs, as the
+ * group statement's ORDER BY orders its facts (values/identity.ts compareFacts).
  */
 export interface GroupOrder<G> {
 	readonly groups: Arr.NonEmptyReadonlyArray<{ readonly group: G; readonly key: KeyReader }>
@@ -208,7 +210,7 @@ export const groupOrder = <G>(
 				at: columnPosition(own, k.column),
 				spec: carrierSpecOf(type, codes),
 				convert: scalarReader(type, codes).convert,
-				sign: k.dir === "desc" ? -1 : 1
+				sign: k.dir === "desc" ? (-1 as const) : (1 as const)
 			}
 		})
 		return {
@@ -247,7 +249,7 @@ export const groupOrder = <G>(
 				return byRun
 			}
 			return a.group === b.group
-				? compareFrom(a, b, run, defined(read[a.group], "a key's heading group").keys.length)
+				? compareFacts(defined(read[a.group], "a key's heading group").keys, a.value, b.value)
 				: a.group - b.group
 		}
 	}

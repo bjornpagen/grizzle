@@ -603,8 +603,8 @@ const orderedQuery = (o: OrderedCase): OrderedQuery | undefined => {
  * A literal as a caller passes it: its host value, which its type's codec reads from the literal's text, or, for an
  * exact numeric whose literal is not written at its typmod's display scale (the codec reads PostgreSQL's own text,
  * "0.00" for numeric(5,2)), the Numeric of that text admitted at the typmod; and the text the codec writes for that
- * value. D reads that text, not the literal's: a caller passes only what its host carrier holds, which is one zero for
- * a float, so a literal spelled -0 reaches PostgreSQL as 0 through the runtime and must reach D as 0 too.
+ * value. D reads that text, not the literal's: a caller passes only what its host carrier holds, the value in its one
+ * form, a float's -0 a value of its own (scalar/values/float.ts), so D reads what the runtime sends.
  */
 const callerInput = (
 	type: ScalarType,
@@ -1323,8 +1323,9 @@ const coverage = (
 }
 
 /**
- * Whether the caller passes a float -0 in a relation parameter: its host carrier admits it as the one zero, so the
- * runtime's answer must be D's, which reads the codec's text of that zero.
+ * Whether the caller passes a float -0 in a relation parameter: a value of its own, so a relation that holds 0 beside it
+ * at otherwise equal fields holds two facts, which a read delivers as two rows (docs/reads-and-writes.md) and a page
+ * orders by their zero signs (ir/compare.ts factOrderItems).
  */
 const negativeZeroRelation = (o: OrderedCase): boolean =>
 	o.negativeZero &&
@@ -1365,9 +1366,9 @@ const negativeZeroRelation = (o: OrderedCase): boolean =>
  * Every heterogeneous union is keyed by the fields its heading groups share (`config`), so every case the rare skips
  * leave compiles: a page compiler's refusal fails the case, as two rows of D tying on the page order do. Every case
  * notes what it reached (PageFeature), a skip its reason (PageSkip), and the population must reach every required
- * feature, among them a relation parameter holding a float -0, which the runtime passes as the
- * caller's one zero, a walk of at least 200 windows, a heterogeneous union's pages by position, and a correlated
- * child under a nested attachment, the shape where a key within one parent must not stand for a key across parents
+ * feature, among them a relation parameter holding a float -0, which the runtime passes as a value of its own, a walk
+ * of at least 200 windows, a heterogeneous union's pages by position, and a correlated child under a nested
+ * attachment, the shape where a key within one parent must not stand for a key across parents
  * (lower/conservative/keys.ts). Its escaped counterexample is recorded (recordedPageCases) and replays by its token
  * before its streams.
  *

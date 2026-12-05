@@ -16,6 +16,8 @@ import {
 	equalitiesTo,
 	equalTo,
 	envOf,
+	factSetCore,
+	headingFacts,
 	headingTargets,
 	holdsInside,
 	type LowerContext,
@@ -98,7 +100,8 @@ export const fusedLayout = (
 
 /**
  * The child's rows for the parent bound in `parentMap`: SELECT [DISTINCT] <child heading> FROM (<child>) WHERE
- * <child column> = <parent column> ..., deduplicated unless the facts prove the child unique per parent binding.
+ * <child column> = <parent column> ..., deduplicated unless the facts prove the child unique per parent binding, as a
+ * set of facts (conservative/context.ts factSetCore).
  */
 const childRows = (
 	cx: LowerContext,
@@ -111,11 +114,15 @@ const childRows = (
 	const env: Env = envOf(spine.map((n) => [n.id, parentMap] as const))
 	const source = cx.source(child, env)
 	const where = correlationEqualities(cx, attach, child.heading, source.map, parentMap)
-	const targets = headingTargets(child.heading, source.map)
 	return select(
 		facts.childUniquePerParent(attach).kind === "unproved"
-			? distinctCore(targets, [source.item], conjunction(where))
-			: provedCore("certified", targets, [source.item], conjunction(where))
+			? factSetCore(headingFacts(child.heading, source.map), [source.item], conjunction(where))
+			: provedCore(
+					"certified",
+					headingTargets(child.heading, source.map),
+					[source.item],
+					conjunction(where)
+				)
 	)
 }
 
@@ -329,9 +336,7 @@ const keyedRows = (
 		correlated.flatMap((c) => (held.includes(c.entry) ? [] : [c.equality]))
 	)
 	return withLeading(
-		select(
-			distinctCore(headingTargets(child.heading, source.map), [source.item], conjunction(where))
-		),
+		select(factSetCore(headingFacts(child.heading, source.map), [source.item], conjunction(where))),
 		ctes
 	)
 }
@@ -454,8 +459,8 @@ export const pipelinedAttachment = (
 					materialized: "MATERIALIZED",
 					query: namedQuery(
 						select(
-							distinctCore(
-								headingTargets(child.heading, source.map),
+							factSetCore(
+								headingFacts(child.heading, source.map),
 								[prefixRows, source.item],
 								undefined
 							)
@@ -511,14 +516,22 @@ export const pipelinedAttachment = (
 			? partialOrder
 			: orderIsTotal(facts, attach.child, attach.order, child.heading)
 	)
-	const targets = concatNonEmpty(
-		keys.map((k) => target(columnIn(parentMap, k.name))),
-		headingTargets(child.heading, part.child)
-	)
 	const body =
 		childUnique.kind === "unproved"
-			? distinctCore(targets, part.from, conjunction(part.where))
-			: provedCore("certified", targets, part.from, conjunction(part.where))
+			? factSetCore(
+					[...headingFacts(parentColumns, parentMap), ...headingFacts(child.heading, part.child)],
+					part.from,
+					conjunction(part.where)
+				)
+			: provedCore(
+					"certified",
+					concatNonEmpty(
+						keys.map((k) => target(columnIn(parentMap, k.name))),
+						headingTargets(child.heading, part.child)
+					),
+					part.from,
+					conjunction(part.where)
+				)
 	return {
 		query: withLeading({ ...select(body), orderBy: order(parentMap, part.child) }, ctes),
 		rows: withLeading(select(body), ctes),

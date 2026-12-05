@@ -16,7 +16,7 @@ import type { NodeId, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { TextsMap } from "#compiler/core/text.ts"
-import { factSet, operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
+import { type FactColumn, factSet, operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type NodeScope, nodeScopes, type OuterRefs } from "#compiler/ir/dag.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
@@ -1001,8 +1001,9 @@ const factSpines = new WeakMap<ValidDag, ReadonlySet<RelNode>>()
  * A write program's fact spine: the nodes whose rows are the facts its members state, as they reach the member's
  * statement (check/checker.ts RowsOf): each root, a union's arms, a projection's input, a filter's, the left side of a
  * semi-join or an anti-join, down to the region its rules match, whose sources are relations of their own. A merge on
- * it takes no canonical zero, so every boundary on it forms its rows by their identity (LowerContext.setOf); a node off
- * it, a region's source, a group's input, a take's, is a query's, whose merges the checker gave the canonical zero.
+ * it takes no canonical zero, so a union on it forms its arms' rows by their identity (LowerContext.unionOf), as every
+ * node's set boundary does (LowerContext.setOf); a node off it, a region's source, a group's input, a take's, is a
+ * query's, whose merges, a union's arms among them, the checker gave the canonical zero.
  */
 const factSpine = (dag: ValidDag): ReadonlySet<RelNode> => {
 	const made = factSpines.get(dag)
@@ -1470,11 +1471,11 @@ export class LowerContext {
 
 	/**
 	 * The set of `node`'s rows `targets` deliver, in its heading's order, over `from` where `where` holds: the one
-	 * boundary every lowerer puts on a node's own rows. On a write's fact spine (factSpine), where the rows are facts a
-	 * member states and no merge took the canonical zero, a set of facts by their identity (ir/compare.ts factSet), -0
-	 * and +0 two of them, as the write's statement forms them (write/insert/input.ts inputSet); elsewhere SELECT
-	 * DISTINCT, under PostgreSQL's equality, where the checker gave every float a merge may take its canonical zero
-	 * (check/merge.ts), so no plan picks one.
+	 * boundary every lowerer puts on a node's own rows, a set of facts by their identity (ir/compare.ts factSet), -0 and
+	 * +0 at otherwise equal columns two of them. A float a merge may take is the canonical zero the checker gave it
+	 * (check/merge.ts), +0 alone, which the identity splits no further; a float that is one fact's field keeps its sign,
+	 * a relation parameter's -0 and +0 two facts, as a write's statement forms a member's (write/insert/input.ts
+	 * inputSet), which SELECT DISTINCT, under PostgreSQL's equality, would merge into the one its plan meets first.
 	 */
 	setOf(
 		node: RelNode,
@@ -1482,9 +1483,6 @@ export class LowerContext {
 		from: ReadonlyArray<FromItem>,
 		where: Expr | undefined
 	): SetCore {
-		if (!this.#onFactSpine(node)) {
-			return distinctCore(targets, from, where)
-		}
 		const columns = this.narrowing.heading(node).flatMap((c, at) => {
 			const read = targets[at]
 			return read === undefined ? [] : [{ target: read, type: c.type }]
@@ -1494,8 +1492,9 @@ export class LowerContext {
 
 	/**
 	 * The set union of a union node's arms, each projected onto its heading (union/arms.ts armCores): UNION, under
-	 * PostgreSQL's equality, off a write's fact spine; on it, the arms' UNION ALL formed into one set of facts by their
-	 * identity (setOf), so a member's -0 and +0 at otherwise equal fields stay two facts.
+	 * PostgreSQL's equality, off a write's fact spine, where every float of an arm beside another is the canonical zero
+	 * the checker gave it (check/merge.ts `always`), so UNION merges no two facts; on it, the arms' UNION ALL formed into
+	 * one set of facts by their identity (setOf), so a member's -0 and +0 at otherwise equal fields stay two facts.
 	 */
 	unionOf(node: NodeOf<"Union">, arms: NonEmptyReadonlyArray<SelectCore>): Select {
 		if (!this.#onFactSpine(node)) {
@@ -2025,25 +2024,41 @@ export const distinctSelect = (
 	where: ReadonlyArray<Expr>
 ): Select => select(distinctCore(targets, from, conjunction(where)))
 
+/** A heading's columns read through `map` as columns of a set of facts (ir/compare.ts FactColumn): each one's target and type. */
+export const headingFacts = (heading: Heading, map: ColumnMap): ReadonlyArray<FactColumn> =>
+	heading.map((c) => ({ target: target(columnIn(map, c.name)), type: c.type }))
+
+/** `targets`, each reading the column of `heading` at its position, as columns of a set of facts (headingFacts). */
+export const targetFacts = (
+	heading: Heading,
+	targets: ReadonlyArray<Target>
+): ReadonlyArray<FactColumn> =>
+	heading.map((c, at) => ({
+		target: defined(targets[at], "a target for each column"),
+		type: c.type
+	}))
+
 /**
- * A heading's columns read through `map` over `from` as a set of facts (ir/compare.ts factSet): an InputSet's, whose
- * rows are a parameter relation's facts, a set by their identity, so -0 and +0 are two of them as the host codec holds
- * them (codec/recordset.ts); a heading of no column is the unit relation's.
+ * The rows of `columns` over `from` where `where` holds as a set of facts (ir/compare.ts factSet), -0 and +0 at
+ * otherwise equal columns two of them; of no column, the unit relation's.
+ */
+export const factSetCore = (
+	columns: ReadonlyArray<FactColumn>,
+	from: ReadonlyArray<FromItem>,
+	where: Expr | undefined
+): SetCore =>
+	isNonEmpty(columns) ? factSet(columns, from, where) : distinctCore(unitTargets, from, where)
+
+/**
+ * A heading's columns read through `map` over `from` as a set of facts (factSetCore): an InputSet's, whose rows are a
+ * parameter relation's facts, a set by their identity, so -0 and +0 are two of them as the host codec holds them
+ * (codec/recordset.ts); a heading of no column is the unit relation's.
  */
 export const factSetSelect = (
 	heading: Heading,
 	map: ColumnMap,
 	from: ReadonlyArray<FromItem>
-): Select =>
-	isNonEmpty(heading)
-		? select(
-				factSet(
-					mapNonEmpty(heading, (c) => ({ target: target(columnIn(map, c.name)), type: c.type })),
-					from,
-					undefined
-				)
-			)
-		: distinctSelect(unitTargets, from, [])
+): Select => select(factSetCore(headingFacts(heading, map), from, undefined))
 
 /**
  * Whether a source's rows are a set: a derived table whose query is one (sql/ast.ts isSetQuery), deduplicated or a

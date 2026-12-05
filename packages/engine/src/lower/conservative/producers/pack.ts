@@ -112,6 +112,7 @@ export const packQuery = (
 	}
 	return producedQuery(
 		form.produced,
+		node.heading,
 		appendNonEmpty(
 			groupCarriedColumns.map((c) => target(col(groupAlias, c))),
 			target(col(componentAlias, component))

@@ -131,6 +131,7 @@ import {
 	exprText,
 	keyedRead,
 	lit,
+	noNegativeZero,
 	operandSelect,
 	operandUnionAll,
 	qualifiedCall,
@@ -1962,7 +1963,9 @@ type Classified =
  * among the rows of the read's first tie groups in the prefix's, so read through an index in that order, PostgreSQL
  * sorts each tie group alone (an Incremental Sort, which enable_sort never disables: costsize.c cost_incremental_sort)
  * and stops once k rows are out, its work the tie groups it reaches times what each row joins, never the whole input
- * sorted. None where the ORDER BY's first key is not such a column, a sort over rows no index of the read orders.
+ * sorted. None where the ORDER BY's first key is not such a column, a sort over rows no index of the read orders. A
+ * float's zero-sign key (sql/ast.ts OrderItem) is no column's order, so it ends the prefix: the zeros of one value
+ * are one tie group, which the Incremental Sort orders by their signs.
  */
 const orderedOf = (
 	table: BindTable,
@@ -2000,7 +2003,7 @@ const orderedOf = (
 		case "ordered": {
 			const columns: Array<OrderedColumn> = []
 			for (const item of order.orderBy) {
-				const ref = columnOf(item.expr)
+				const ref = item.zeroSign === undefined ? columnOf(item.expr) : undefined
 				if (ref?.table !== written || btreeColumn(table, ref.column) === undefined) {
 					break
 				}
@@ -2942,6 +2945,9 @@ const oneRowLimit = (e: Expr): boolean => countOf(e) === 1n
  * they are (`plain`); a DISTINCT one under a take of one row, its DISTINCT dropped, since the first row of any order is
  * a distinct one (`oneRow`); a DISTINCT one under any take whose every ORDER BY key and every target it delivers is a
  * column of the DISTINCT's own output, every one of them delivered (`distinct`), its DISTINCT kept at the take's level.
+ * A zero-sign key (sql/ast.ts OrderItem) orders by whether its column is -0, an expression no target of the DISTINCT
+ * is, which PostgreSQL refuses under it, so `distinct` asks that each one's column be a float in its canonical form, no
+ * -0 in any row (sql/build.ts noNegativeZero), whose zero sign orders nothing and folds away (`takenThrough`).
  */
 type ProjectionFold = "plain" | "oneRow" | "distinct"
 
@@ -2976,6 +2982,15 @@ const foldOf = (
 	/** The projection's column `e` names, read bare; none for any other expression. */
 	const own = (e: Expr): string | undefined =>
 		e.kind === "column" && e.table === alias && columns.has(e.column) ? e.column : undefined
+	/** Whether `o` keys the DISTINCT's own output: a column's value, or the zero sign of a column no row holds -0 in. */
+	const keysOwn = (o: OrderItem): boolean => {
+		const column = own(o.expr)
+		const read = column === undefined ? undefined : columns.get(column)
+		return (
+			column !== undefined &&
+			(o.zeroSign === undefined || (read !== undefined && noNegativeZero(read)))
+		)
+	}
 	const delivered = new Set(taken.targets.map((t) => own(t.expr)))
 	const whereReads: Array<string> = []
 	for (const condition of [
@@ -2990,7 +3005,7 @@ const foldOf = (
 	}
 	return taken.targets.every((t) => own(t.expr) !== undefined) &&
 		[...columns.keys()].every((c) => delivered.has(c)) &&
-		orderBy.every((o) => own(o.expr) !== undefined) &&
+		orderBy.every(keysOwn) &&
 		whereReads.every((c) => simple(columns.get(c)))
 		? "distinct"
 		: undefined
@@ -3035,8 +3050,9 @@ const projectionFolded = (
  * rows, ordered first by the first read's columns, hashed and sorted every one of its 4·10^8 pairs behind the fence,
  * where read in its order through the index on them it reads the first read's leading tie group times the second
  * read, 20,001 pairs). Where the take reads a column it does not deliver, or orders by a key no column of the DISTINCT
- * is, the fence stands: a DISTINCT over fewer columns, or an ORDER BY outside its targets, is another query. The core's
- * WHERE, read through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold
+ * is, a zero-sign key of a column that may hold -0 among them, the fence stands: a DISTINCT over fewer columns, or an
+ * ORDER BY outside its targets, is another query; the zero-sign key of a float in its canonical form orders nothing
+ * and is dropped (foldOf). The core's WHERE, read through the projection, joins the projection's own. The take's LIMIT plans its level apart, so the fold
  * keeps every level PostgreSQL plans but the projections', and the rows are the same: an OFFSET of 0 skips none, a
  * filter over a projection of columns is the filter of what it projects, and a column read twice is read once. Each
  * target keeps the name it delivered. So the take's level reads the stored table its ORDER BY orders, which its read is
@@ -3116,7 +3132,9 @@ const takenThrough = (
 		if (expr === undefined) {
 			return undefined
 		}
-		ordered.push({ ...o, expr })
+		if (o.zeroSign === undefined || !noNegativeZero(expr)) {
+			ordered.push({ ...o, expr })
+		}
 	}
 	const where = taken.where === undefined ? undefined : through(taken.where)
 	if (taken.where !== undefined && where === undefined) {

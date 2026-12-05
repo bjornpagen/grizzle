@@ -9,7 +9,11 @@ import { type Direction, opposite } from "#compiler/core/order.ts"
 import { type OperatorNames, operatorSchemaOf, typedCompare } from "#compiler/ir/compare.ts"
 import type { BoundaryFill, OffsetFill, PageFill, SizeFill } from "#compiler/ir/products.ts"
 import type { CompletedOrder, Heading, OrderKey } from "#compiler/ir/rel.ts"
-import type { ScalarType } from "#compiler/ir/scalar.ts"
+import {
+	type NonIdentityCarrier,
+	nonIdentityCarrierOf,
+	type ScalarType
+} from "#compiler/ir/scalar.ts"
 import {
 	type ColumnMap,
 	columnIn,
@@ -18,7 +22,18 @@ import {
 import type { PageParamSlot } from "#compiler/lower/conservative/types.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
 import type { Expr, OrderItem } from "#compiler/sql/ast.ts"
-import { and, asc, binary, desc, lit, or, row, slotParam, types } from "#compiler/sql/build.ts"
+import {
+	and,
+	binary,
+	lit,
+	or,
+	reversedItem,
+	row,
+	sameZeroSign,
+	slotParam,
+	types,
+	zeroSignTerm
+} from "#compiler/sql/build.ts"
 
 /**
  * The five window templates, one per anchor kind: first (start), after (after a key), last (end), before (before a
@@ -103,6 +118,16 @@ export const variantDirection = (variant: PageVariant): PageDirection => {
  * extension's qualified operator, since a role's search_path never holds the extension schema. A row comparison
  * resolves each member's operator by name, so a key of a qualified operator is a run of its own.
  *
+ * The window's rows are facts, so after the keys' values come their floats' zero signs, as the window's ORDER BY reads
+ * them (conservative/take/order.ts orderItemsOf, ir/compare.ts factOrderItems): two rows every key's value ties are a
+ * float's -0 and +0 where the other holds the other, which a fact's identity orders -0 first ascending. Each zero sign
+ * is a seek of its own, every key's value equal to its boundary, each zero sign before it of its boundary's sign
+ * (sql/build.ts sameZeroSign), and its own past its boundary's, `NOT -0` compared as a boolean, false first
+ * (sql/build.ts zeroSignTerm): an index range of the keys' values read whole, the rows of one value at every key, which
+ * the keys' totality makes the zeros of one row, and filtered by the sign. A boundary that is no zero ties every row of
+ * its value on its sign, so the seek reads the row of the boundary's values and keeps none. A sign reads its
+ * comparator's one boundary placeholder: an anchor's key writes a float's zero with its sign (adapter/page/window.ts).
+ *
  * The zero-column relation orders by the empty comparison tuple: nothing is strictly after or before it.
  *
  * Each boundary value is one placeholder, cast to its comparator's base type: a comparison parameter casts to the base
@@ -135,8 +160,9 @@ export interface PageComparator {
 
 /**
  * The comparators of a completed order over a delivered heading: exactly its keys, in order. The completion made the
- * order total on the result (logical/order.ts), so these keys identify a tuple and are a row's whole key; ORDER BY
- * columns a lowering appends where the physical facts do not prove the keys total never break a tie among them.
+ * order total on the result (logical/order.ts), so these keys, their floats' zero signs after them (see Seek), identify
+ * a tuple and are a row's whole key; ORDER BY columns a lowering appends where the physical facts do not prove the keys
+ * total never break a tie among them.
  */
 export const pageComparators = (
 	order: CompletedOrder,
@@ -218,7 +244,7 @@ class BoundarySlots {
 		this.#comparators = comparators
 	}
 
-	/** The seek keys over the delivered columns `map`: each comparator's column against its boundary value. */
+	/** The seek keys over the delivered columns `map`: each comparator's column against its boundary value (seekKeysOf). */
 	seekKeys(map: ColumnMap): ReadonlyArray<SeekKey> {
 		this.#boundaries ??= this.#comparators.map((comparator, position) => ({
 			comparator,
@@ -228,12 +254,13 @@ class BoundarySlots {
 				this.#typeRef(comparator.type)
 			)
 		}))
-		return this.#boundaries.map(({ comparator, boundary }) => ({
-			direction: comparator.direction,
-			type: comparator.type,
-			column: comparatorColumn(map, comparator),
-			boundary
-		}))
+		return seekKeysOf(
+			this.#boundaries.map(({ comparator, boundary }) => ({
+				comparator,
+				column: comparatorColumn(map, comparator),
+				boundary
+			}))
+		)
 	}
 }
 
@@ -297,23 +324,61 @@ export const positionedSlots = (
 })
 
 /**
- * One position of a seek: its direction, its comparator's type, the delivered column it reads, and the boundary value
- * it compares that column against.
+ * One position of a seek: the delivered column it reads and the boundary value it compares that column against, in its
+ * direction, by the column's value, at its comparator's type, or by a float's zero sign, of its carrier (see Seek).
  */
-export interface SeekKey {
-	readonly direction: Direction
-	readonly type: ScalarType
+export type SeekKey =
+	| {
+			readonly kind: "value"
+			readonly direction: Direction
+			readonly type: ScalarType
+			readonly column: Expr
+			readonly boundary: Expr
+	  }
+	| {
+			readonly kind: "zeroSign"
+			readonly direction: Direction
+			readonly carrier: NonIdentityCarrier
+			readonly column: Expr
+			readonly boundary: Expr
+	  }
+
+/** A comparator's column as a seek reads it, and the boundary value it compares that column against. */
+export interface SeekColumn {
+	readonly comparator: PageComparator
 	readonly column: Expr
 	readonly boundary: Expr
 }
+
+/**
+ * The seek keys of the comparators' columns, in the order the window's ORDER BY reads them (see Seek): each column's
+ * value, then each float column's zero sign, against the same boundary value.
+ */
+export const seekKeysOf = (columns: ReadonlyArray<SeekColumn>): ReadonlyArray<SeekKey> => [
+	...columns.map(({ comparator, column, boundary }): SeekKey => ({
+		kind: "value",
+		direction: comparator.direction,
+		type: comparator.type,
+		column,
+		boundary
+	})),
+	...columns.flatMap(({ comparator, column, boundary }): ReadonlyArray<SeekKey> => {
+		const carrier = nonIdentityCarrierOf(comparator.type)
+		return carrier === undefined
+			? []
+			: [{ kind: "zeroSign", direction: comparator.direction, carrier, column, boundary }]
+	})
+]
 
 /** The delivered column of `map` a comparator reads. */
 export const comparatorColumn = (map: ColumnMap, comparator: PageComparator): Expr =>
 	columnIn(map, comparator.field)
 
-/** Whether `next` extends a run of keys led by `run`: one direction, and both keys' operators builtin, which a row
- * comparison resolves by name. */
+/** Whether `next` extends a run of keys led by `run`: two values of one direction, and both keys' operators builtin,
+ * which a row comparison resolves by name. A zero sign is a run of its own (see Seek). */
 const sameRun = (run: SeekKey, next: SeekKey, names: OperatorNames): boolean =>
+	run.kind === "value" &&
+	next.kind === "value" &&
 	run.direction === next.direction &&
 	operatorSchemaOf(names, run.type) === undefined &&
 	operatorSchemaOf(names, next.type) === undefined
@@ -332,9 +397,9 @@ export interface SeekRange {
 }
 
 /**
- * The seeks of `keys` in the fetch order (see Seek): one for each run of consecutive keys of one direction and builtin
- * operators, the last run's first, which ties the boundary on every key before it; the one seek of no keys, which
- * nothing strictly follows or precedes, over the zero-column relation.
+ * The seeks of `keys` in the fetch order (see Seek): one for each run of consecutive values of one direction and builtin
+ * operators and one for each zero sign, the last run's first, which ties the boundary on every key before it; the one
+ * seek of no keys, which nothing strictly follows or precedes, over the zero-column relation.
  */
 export const seekRanges = (
 	keys: ReadonlyArray<SeekKey>,
@@ -348,10 +413,22 @@ export const seekRanges = (
 	return isNonEmpty(ranges) ? ranges : [{ from: 0, to: 0 }]
 }
 
+/** A key at its boundary value: its value equal, under its type's equality, or its zero of the boundary's sign. */
+const atBoundary = (key: SeekKey, names: OperatorNames): Expr =>
+	key.kind === "value"
+		? typedCompare("=", key.type, key.column, key.boundary, names)
+		: sameZeroSign(key.column, key.boundary, key.carrier)
+
+/** One key strictly past its boundary value under `op`: its value, at its type's operator, or its zero sign. */
+const pastBoundary = (key: SeekKey, op: ">" | "<", names: OperatorNames): Expr =>
+	key.kind === "value"
+		? typedCompare(op, key.type, key.column, key.boundary, names)
+		: binary(op, zeroSignTerm(key.column, key.carrier), zeroSignTerm(key.boundary, key.carrier))
+
 /**
  * The predicate of one seek of `keys` against their boundary values: the keys before the range at their boundaries,
- * and the range's keys strictly past theirs, one native row comparison of several, the plain comparison of one; false
- * over the empty range of the zero-column relation.
+ * and the range's keys strictly past theirs, one native row comparison of several values, the plain comparison of one
+ * key; false over the empty range of the zero-column relation.
  */
 export const rangePredicate = (
 	keys: ReadonlyArray<SeekKey>,
@@ -367,11 +444,11 @@ export const rangePredicate = (
 	const op = operator(first.direction, seek)
 	const past =
 		run.length === 1
-			? typedCompare(op, first.type, first.column, first.boundary, names)
+			? pastBoundary(first, op, names)
 			: binary(op, row(mapNonEmpty(run, (k) => k.column)), row(mapNonEmpty(run, (k) => k.boundary)))
 	return and(
 		appendNonEmpty(
-			keys.slice(0, range.from).map((k) => typedCompare("=", k.type, k.column, k.boundary, names)),
+			keys.slice(0, range.from).map((k) => atBoundary(k, names)),
 			past
 		)
 	)
@@ -390,7 +467,7 @@ export const seekPredicate = (
 
 /** ORDER BY items with every direction reversed: last and before reverse every sort direction. */
 export const reversedOrder = (items: ReadonlyArray<OrderItem>): ReadonlyArray<OrderItem> =>
-	items.map((item) => (item.direction === "DESC" ? asc(item.expr) : desc(item.expr)))
+	items.map(reversedItem)
 
 /** The ORDER BY items a window of `direction` fetches in: `items` forward, reversed backward. */
 export const fetchOrder = (

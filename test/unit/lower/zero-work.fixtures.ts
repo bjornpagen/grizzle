@@ -19,7 +19,7 @@ import {
 } from "#compiler/public/fields.ts"
 import { mutable, relation, schema, unit } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
-import { queryOver, varsOver } from "#compiler/query/build/query.ts"
+import { type QueryValue, queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
@@ -130,12 +130,14 @@ export type FieldType = (typeof fieldTypes)[number]
 type Aggregate = FieldType["aggregates"][number]
 
 /**
- * What a statement does with the value: a merge, a projection that drops the key, a union of two keyed heads, a group
+ * What a statement does with the value: a merge, a projection that drops the key, a take of that projection ordered by
+ * the value, a union of two keyed heads, a group
  * keyed by the value, a join variable bound by two relations' fields; a write of a fact that holds it, a put, an insert
  * and an exact deletion; or an aggregate of it the type has.
  */
 const mergesAndWrites = [
 	"a projection",
+	"an ordered take",
 	"a union",
 	"a group key",
 	"a join variable",
@@ -149,6 +151,7 @@ export type Shape = (typeof mergesAndWrites)[number] | Aggregate
 export const workAtFloat = (shape: Shape): Work => {
 	switch (shape) {
 		case "a projection":
+		case "an ordered take":
 		case "a union":
 		case "a group key":
 		case "a join variable":
@@ -184,17 +187,22 @@ export const statementsOf = (c: WorkCase): ReadonlyArray<SqlStatement> => {
 	const S = relation("S", { k: int8, x: c.type.field }, ["k"])
 	const Values = schema("Values", [R, S], [unit("Ks", { k: int8 }), mutable(R)])
 	const at = `the ${c.shape} over ${c.type.name}`
-	const read = (
-		rules: Arr.NonEmptyReadonlyArray<(r: RuleValue) => unknown>
+	/** The statements of the query the rules build, shaped by `shaped` (a take, an order) before it compiles. */
+	const readShaped = (
+		rules: Arr.NonEmptyReadonlyArray<(r: RuleValue) => unknown>,
+		shaped: (q: QueryValue) => unknown
 	): ReadonlyArray<SqlStatement> => {
 		const [first, ...more] = rules
 		const q = Arr.reduce(more, queryOver(Values).rule(first), (built, rule) => built.rule(rule))
 		const { optimized, conservative } = succeeded(
-			compileTemplate(q, undefined, testCompile),
+			compileTemplate(shaped(q), undefined, testCompile),
 			`${at} compiles`
 		).programs
 		return [...programAsts(optimized), ...Arr.map(flight(conservative.roots), (s) => s.ast)]
 	}
+	const read = (
+		rules: Arr.NonEmptyReadonlyArray<(r: RuleValue) => unknown>
+	): ReadonlyArray<SqlStatement> => readShaped(rules, (q) => q)
 	const write = (changes: unknown): ReadonlyArray<SqlStatement> => {
 		const program = succeeded(
 			compileWrite(
@@ -216,6 +224,8 @@ export const statementsOf = (c: WorkCase): ReadonlyArray<SqlStatement> => {
 	switch (c.shape) {
 		case "a projection":
 			return read([overR((_, x) => ({ x: x["x"] }))])
+		case "an ordered take":
+			return readShaped([overR((_, x) => ({ x: x["x"] }))], (q) => q.orderBy(["x", "asc"]).take(1))
 		case "a union":
 			return read([
 				overR((_, x) => ({ k: x["k"], x: x["x"] })),

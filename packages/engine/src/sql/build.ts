@@ -414,6 +414,12 @@ export const windowOf = (
 export const asc = (expr: Expr): OrderItem => ({ expr, direction: "ASC" })
 export const desc = (expr: Expr): OrderItem => ({ expr, direction: "DESC" })
 
+/** `item` in the other direction: a backward read's key, whatever the key orders by. */
+export const reversedItem = (item: OrderItem): OrderItem => ({
+	...item,
+	direction: item.direction === "ASC" ? "DESC" : "ASC"
+})
+
 const integer = (value: number): Expr => lit.int(value, types.integer)
 
 /** get_byte(float8send(x), i): byte i of a double's IEEE 754 bits, most significant first, an integer 0..255. */
@@ -468,6 +474,35 @@ export const sameZeroSign = (a: Expr, b: Expr, carrier: "float4" | "float8"): Ex
  */
 export const negativeZero = (x: Expr, carrier: "float4" | "float8"): Expr =>
 	and([eq(x, floatZero(carrier)), ne(signByte(x, carrier), integer(0))])
+
+/**
+ * Whether `x` is no -0 in any row: a float plus the literal +0, a float's canonical form
+ * (lower/conservative/expr/ops.ts canonicalForm), which IEEE 754 makes +0 of either zero (-0 + +0 is +0) and leaves
+ * every other value as it is. Its zero sign is the same in every row, so no term of a fact's identity (ir/compare.ts
+ * factSet, factOrderItems).
+ */
+export const noNegativeZero = (x: Expr): boolean =>
+	x.kind === "binary" &&
+	x.op === "+" &&
+	x.schema === undefined &&
+	x.right.kind === "literal" &&
+	x.right.value.kind === "float" &&
+	x.right.value.value === 0
+
+/**
+ * What a float's zero-sign key orders by (sql/ast.ts OrderItem): whether `x` is no -0, false first, so ascending
+ * -0 before +0 and every other value, the zeros' order a fact's identity reads (scalar/values/identity.ts
+ * compareFacts). It reads the sign bit through float8send, never a quotient: 1/x raises on a zero.
+ */
+export const zeroSignTerm = (x: Expr, carrier: "float4" | "float8"): Expr =>
+	not(negativeZero(x, carrier))
+
+/** The zero-sign key of `x`, a float of `carrier`, in `direction` (sql/ast.ts OrderItem). */
+export const zeroSignOrder = (
+	x: Expr,
+	carrier: "float4" | "float8",
+	direction: OrderItem["direction"]
+): OrderItem => ({ expr: x, direction, zeroSign: carrier })
 
 /** Whether two floats are zeros of two signs, -0 and +0: equal under PostgreSQL's equality and two values. */
 export const zerosOfTwoSigns = (a: Expr, b: Expr, carrier: "float4" | "float8"): Expr =>
@@ -874,7 +909,12 @@ export const mapTargets = <C extends SelectCore>(c: C, f: (t: Target, i: number)
 
 /**
  * SELECT DISTINCT <targets> [FROM <from>] [WHERE <where>]: at least one target, as DISTINCT requires; no GROUP BY or
- * HAVING.
+ * HAVING. It merges rows under PostgreSQL's equality, -0 and +0 one value, keeping the one its plan meets first, so a
+ * node's set boundary, whose rows are facts, is a set of facts instead (ir/compare.ts factSet, the conservative
+ * lowering's setOf and factSetCore). It stands where that merge loses nothing: a key set a statement probes or matches
+ * under that equality, the rows a key reads the same at either zero; rows of no float, or whose floats are the
+ * canonical zero the checker gave a merge (check/merge.ts); a stored relation's rows, which a key of PostgreSQL's
+ * equality keeps apart; and a write's or a DDL statement's own sets, which state their own identity.
  */
 export const distinctCore = (
 	targets: NonEmptyReadonlyArray<Target>,

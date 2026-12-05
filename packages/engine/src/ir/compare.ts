@@ -1,5 +1,7 @@
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { canonicalEquals } from "#compiler/core/canonical.ts"
 import type { TypeSchema } from "#compiler/core/literal.ts"
+import type { Direction } from "#compiler/core/order.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
@@ -7,17 +9,21 @@ import {
 	nonIdentityCarrierOf,
 	type ScalarType
 } from "#compiler/ir/scalar.ts"
-import type { Expr, FromItem, SetCore, Target } from "#compiler/sql/ast.ts"
+import type { Expr, FromItem, OrderItem, SelectCore, SetCore, Target } from "#compiler/sql/ast.ts"
 import {
 	and,
+	asc,
 	binary,
+	desc,
 	distinctCore,
 	negativeZero,
+	noNegativeZero,
 	or,
 	provedCore,
 	row,
 	sameZeroSign,
 	target,
+	zeroSignOrder,
 	zerosOfTwoSigns
 } from "#compiler/sql/build.ts"
 
@@ -205,7 +211,9 @@ const zeroSigns = (columns: ReadonlyArray<FactColumn>): ReadonlyArray<Expr> =>
  * (scalar/values/identity.ts canonicalText). So a caller's -0 and +0 stay two facts, where SELECT DISTINCT, under
  * PostgreSQL's equality, keeps one of them, the one its plan meets first. Rows of no float column are SELECT DISTINCT
  * itself; rows holding one are grouped by every column and by each float's being -0 (zeroSigns), which splits no class
- * of PostgreSQL's equality but a zero's.
+ * of PostgreSQL's equality but a zero's. A float in its canonical form, the zero a merge takes (check/merge.ts), is no
+ * -0 in any row (sql/build.ts noNegativeZero), so its sign splits nothing and is no term: rows whose every float is
+ * one are SELECT DISTINCT too.
  */
 export const factSet = (
 	columns: NonEmptyReadonlyArray<FactColumn>,
@@ -213,7 +221,7 @@ export const factSet = (
 	where: Expr | undefined
 ): SetCore => {
 	const targets = mapNonEmpty(columns, (c) => c.target)
-	const signs = zeroSigns(columns)
+	const signs = zeroSigns(columns.filter((c) => !noNegativeZero(c.target.expr)))
 	if (signs.length === 0) {
 		return distinctCore(targets, from, where)
 	}
@@ -221,6 +229,35 @@ export const factSet = (
 		...provedCore("facts", targets, from, where),
 		groupBy: [...targets.map((t) => t.expr), ...signs]
 	}
+}
+
+/**
+ * `edited`, a core whose targets a caller rewrote from `before`'s, position by position (a refined output's domain
+ * cast, conservative/refined.ts castBody), grouped as it now reads where it is a set of facts (factSet): by its
+ * targets as they now read, and by each zero sign it was grouped by, of a target as that target now reads. Grouping by
+ * a target's old expression would leave the core grouped by an expression none of its targets is; a domain cast splits
+ * no class of the facts' identity, so the rows the core delivers are the ones it delivered. Any other core is `edited`
+ * as it is.
+ */
+export const regroupedFacts = <C extends SelectCore>(before: SelectCore, edited: C): C => {
+	if (edited.distinct !== false || edited.rows !== "facts") {
+		return edited
+	}
+	const signs = edited.groupBy.flatMap((term): ReadonlyArray<Expr> => {
+		if (before.targets.some((t) => canonicalEquals(term, t.expr))) {
+			return []
+		}
+		for (const [at, t] of before.targets.entries()) {
+			const now = edited.targets[at]?.expr ?? t.expr
+			for (const carrier of ["float4", "float8"] as const) {
+				if (canonicalEquals(term, negativeZero(t.expr, carrier))) {
+					return [negativeZero(now, carrier)]
+				}
+			}
+		}
+		return [term]
+	})
+	return { ...edited, groupBy: [...edited.targets.map((t) => t.expr), ...signs] }
 }
 
 /**
@@ -240,3 +277,33 @@ export const factOperand = (columns: NonEmptyReadonlyArray<FactColumn>): FactOpe
 	const [first, ...rest] = mapNonEmpty(columns, (c) => c.target)
 	return { targets: [first, ...rest, ...signs], signs: signs.length }
 }
+
+/** One column an ORDER BY over facts orders by (factOrderItems): its expression, its type and its direction. */
+export interface FactOrderColumn {
+	readonly expr: Expr
+	readonly type: ScalarType
+	readonly direction: Direction
+}
+
+/**
+ * The ORDER BY keys that order a set of facts by `columns` in turn: each column's value, then each float column's zero
+ * sign (sql/ast.ts OrderItem), in column order. Two facts some value orders keep PostgreSQL's order of them; two
+ * whose every value ties differ at those columns only where one holds a float's -0 and the other +0, one value under
+ * PostgreSQL's equality and two as a fact's identity reads them, and are ordered by those zeros, -0 first ascending
+ * (scalar/values/identity.ts compareFacts). So columns that are a key of the facts, as their identity reads them, order
+ * the facts totally. A column of no float is its value alone, and so is a float in its canonical form, no -0 in any
+ * row (sql/build.ts noNegativeZero), as factSet groups it. A SELECT DISTINCT's rows take no zero-sign key, its ORDER BY
+ * holding its targets alone (sql/print.ts ordersZeroSigns), so a set boundary that is ordered is a set of facts
+ * (factSet).
+ */
+export const factOrderItems = (
+	columns: ReadonlyArray<FactOrderColumn>
+): ReadonlyArray<OrderItem> => [
+	...columns.map((c) => (c.direction === "asc" ? asc(c.expr) : desc(c.expr))),
+	...columns.flatMap((c) => {
+		const carrier = nonIdentityCarrierOf(c.type)
+		return carrier === undefined || noNegativeZero(c.expr)
+			? []
+			: [zeroSignOrder(c.expr, carrier, c.direction === "asc" ? "ASC" : "DESC")]
+	})
+]

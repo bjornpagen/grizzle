@@ -37,6 +37,7 @@ export const seekShape = (e: Expr): boolean => {
 /** The seek keys of `dirs`: integer key i reads column r.ki against placeholder $(i + 1). */
 export const keysOf = (dirs: ReadonlyArray<Direction>): ReadonlyArray<SeekKey> =>
 	Arr.map(dirs, (direction, i) => ({
+		kind: "value",
 		direction,
 		type: plainType("int4"),
 		column: col("r", `k${i}`),

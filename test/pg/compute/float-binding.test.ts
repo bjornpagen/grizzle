@@ -142,6 +142,14 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 				reason:
 					"a float8 product summed over moderate values whose difference x - y is 0, so the sum's argument is a zero: the sum's zero, CASE WHEN the argument is 0 THEN the argument (group/index.ts zerosSum), named its bound argument in its first condition, read laterally, and computed it again in its result, a SubPlan that ran for the zero row, where the result reads the row's column (lateral.ts CoreBinder, census 3's red at 0d27b6311)",
 				since: "2026-11-29"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/compute/float-binding.test.ts#guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferencesValues:1fff.1:0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a float4 sum of a sum, x + x + x, delivered over moderate values: the conservative lowering's projection is a set of facts, grouped by its targets and by the float target's zero sign (ir/compare.ts factSet), so its targets were evaluated once per group and their guarded form stayed a scalar subquery, which the GROUP BY named in the target and twice in the zero sign, a SubPlan for every row, where the GROUP BY binds it laterally and the group reads its column (lateral.ts CoreBinder, floor seed 0xd3c59360, case 1, on G-LAWS's PAGE-NEGZERO-DISTINCT change)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -163,6 +171,12 @@ export const guardedFloatFormsBindTheirOperandsOncePerRowAndComputeTheReferences
 				original: "\t\t\t\t\t\treturn this.#boundRead(e.query) ?? e\n",
 				replacement: "\t\t\t\t\t\treturn e\n",
 				why: "A binding a core evaluates for every row stays a scalar subquery where a CASE names it again for some rows: a float sum's zero computes its argument again in a SubPlan for every zero row; the kept case fails."
+			},
+			{
+				file: "packages/engine/src/lower/conservative/expr/lateral.ts",
+				original: '\t\tc.groupBy.map((g) => binder.expr(g, "key")),\n',
+				replacement: "\t\tc.groupBy,\n",
+				why: "A GROUP BY's bindings stay scalar subqueries: a set of facts groups by its float target's guarded form and by that form's zero sign, a SubPlan for every row, and its targets, evaluated once per group, read no key column; the x + x + x kept case fails."
 			}
 		]
 	})

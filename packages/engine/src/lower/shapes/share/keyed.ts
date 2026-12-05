@@ -25,7 +25,9 @@ import {
 	equalitiesOver,
 	equalitiesTo,
 	equalTo,
+	factSetCore,
 	freshCtes,
+	headingFacts,
 	heldEnv,
 	type InputSource,
 	type LowerContext,
@@ -308,13 +310,13 @@ export class KeyedLowering {
 
 	/**
 	 * A node's rows at its key set's rows: a union or a fold read at them inside (#atKeys); a read of stored relations
-	 * alone (Lookups), LATERAL per key, `SELECT DISTINCT r.* FROM <the key set> AS k, LATERAL (SELECT ... FROM (<the
-	 * node>) AS r WHERE r.<key> = k.<key> OFFSET 0) AS r`, where PostgreSQL moves each key into the relations the node
-	 * reads, an index lookup, with no plan that rescans the key set's CTE on a nested loop's inner side, as the EXISTS over
-	 * the key set it read the node by allowed at an estimate of one row; and any other node as it is, its inputs computed
-	 * at the keys it passes them (KeyAnalysis), where read at its own keys it would meet them in a join over a set the
-	 * statement holds, which no index reads: lower-shapes/read-once's join of the derived relation's CTE with the items,
-	 * 900 rows each rescanning the CTE's 450 at an estimate of one.
+	 * alone (Lookups), LATERAL per key, the facts (context.ts factSetCore) of `SELECT r.* FROM <the key set> AS k, LATERAL
+	 * (SELECT ... FROM (<the node>) AS r WHERE r.<key> = k.<key> OFFSET 0) AS r`, where PostgreSQL moves each key into the
+	 * relations the node reads, an index lookup, with no plan that rescans the key set's CTE on a nested loop's inner side,
+	 * as the EXISTS over the key set it read the node by allowed at an estimate of one row; and any other node as it is,
+	 * its inputs computed at the keys it passes them (KeyAnalysis), where read at its own keys it would meet them in a join
+	 * over a set the statement holds, which no index reads: lower-shapes/read-once's join of the derived relation's CTE
+	 * with the items, 900 rows each rescanning the CTE's 450 at an estimate of one.
 	 */
 	body(
 		node: RelNode,
@@ -352,7 +354,7 @@ export class KeyedLowering {
 			true
 		)
 		return select(
-			distinctCore(headingTargetsOf(heading, atKey.map), [keyRows.item, atKey.item], undefined)
+			factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], undefined)
 		)
 	}
 
@@ -381,7 +383,7 @@ export class KeyedLowering {
 		const heading = cx.narrowing.heading(node)
 		const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
 		return select(
-			distinctCore(headingTargetsOf(heading, rows.map), [keyRows.item, rows.item], undefined)
+			factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], undefined)
 		)
 	}
 
@@ -513,7 +515,7 @@ export class KeyedLowering {
 			: ((): OperandSelect => {
 					const repeated = cx.wrap(query, heading, origin)
 					return select(
-						distinctCore(headingTargetsOf(heading, repeated.map), [repeated.item], undefined)
+						factSetCore(headingFacts(heading, repeated.map), [repeated.item], undefined)
 					)
 				})()
 		const copy = cx.wrap(distinct, heading, origin)

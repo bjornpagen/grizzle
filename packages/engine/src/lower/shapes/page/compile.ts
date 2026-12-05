@@ -36,16 +36,17 @@ import {
 	carriesNothing,
 	columnIn,
 	type ColumnMap,
-	distinctSelect,
 	emptyEnv,
 	equalTo,
 	evaluatedAsItStands,
+	factSetCore,
 	headingTargets,
 	LowerContext,
 	nodeLabel,
 	refuseStep,
 	restrictedEnv,
-	type StatementParams
+	type StatementParams,
+	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 
 import {
@@ -341,7 +342,7 @@ const conservativeKit = <F extends PageFill>(
 		group: (plan, g) => {
 			const rel = setOperation("UNION", armCores(cx, g.arms, g.heading, emptyEnv))
 			return filteredGroup(cx, plan, rel, g.heading, (targets, from, where) =>
-				distinctSelect(targets, [from], [where])
+				select(factSetCore(targetFacts(g.heading, targets), [from], where))
 			)
 		},
 		order: (order, heading, map) => completedOrderItems(order, heading, map),

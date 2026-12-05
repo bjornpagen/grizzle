@@ -9,11 +9,14 @@ import {
 	type ColumnEqualities,
 	type Env,
 	equalitiesOver,
+	factSetCore,
+	headingFacts,
 	headingTargets,
 	heldUnder,
 	type LowerContext,
 	type NodeLowerer,
-	noRestriction
+	noRestriction,
+	targetFacts
 } from "#compiler/lower/conservative/context.ts"
 import { type OrderTotality, orderItemsOf } from "#compiler/lower/conservative/take/order.ts"
 import {
@@ -37,7 +40,6 @@ import {
 	asSetArm,
 	conjunction,
 	core,
-	distinctCore,
 	operandSelect,
 	operandUnionAll,
 	orderedLimit,
@@ -144,8 +146,9 @@ const groupsConcatenated = (groups: NonEmptyReadonlyArray<OperandBody>): Operand
 
 /**
  * A union read inside a statement, on its heading: the common heading when it has several groups (valid DAG). Each
- * group's arms combine under armOperator, a lone arm realized `distinct` being a SELECT DISTINCT of its own; the
- * groups then concatenate by UNION ALL, because their discriminant literals differ and the discriminant is among the
+ * group's arms combine under armOperator, a lone arm realized `distinct` being a set of facts of its own
+ * (conservative/context.ts factSetCore), its floats no merge's, which the checker gives a union's arm only beside
+ * another arm of its group (check/merge.ts); the groups then concatenate by UNION ALL, because their discriminant literals differ and the discriminant is among the
  * common fields, so no row of one group equals a row of another. This is the UNION ALL of the common
  * fields plus the discriminant that a bounded union consumed inside a statement is.
  *
@@ -209,7 +212,10 @@ export const keyedUnion = (
 			node.groups.length > 1 ? columns(only).targets : headingTargets(node.heading, only.source.map)
 		switch (form) {
 			case "union":
-				return withAmong(distinctCore(targets, [only.source.item], only.where), only.among)
+				return withAmong(
+					factSetCore(targetFacts(node.heading, targets), [only.source.item], only.where),
+					only.among
+				)
 			case "certified":
 				return withAmong(
 					provedCore("certified", targets, [only.source.item], only.where),
@@ -271,12 +277,13 @@ export const armBoundedUnion = (
 	const k = limit()
 	/**
 	 * The arm's ORDER BY reads its delivered columns, which a DISTINCT arm requires: its targets, one per column of the
-	 * union's heading.
+	 * union's heading. An arm its columns key is read as it is; any other a set of facts (conservative/context.ts
+	 * factSetCore).
 	 */
 	const bounded = (arm: (typeof arms)[number][number]): Select => ({
 		...select(
 			facts.keyedBy(arm.node, columns) === undefined
-				? distinctCore(arm.targets, [arm.source.item], undefined)
+				? factSetCore(targetFacts(union.heading, arm.targets), [arm.source.item], undefined)
 				: provedCore("certified", arm.targets, [arm.source.item], undefined)
 		),
 		...orderedBy(
@@ -303,11 +310,10 @@ export const groupRows = (
 	const [only, ...others] = g.arms
 	if (others.length === 0) {
 		const source = cx.source(only, env)
-		const targets = headingTargets(g.heading, source.map)
 		return select(
 			facts.unique(only) === undefined
-				? distinctCore(targets, [source.item], undefined)
-				: provedCore("certified", targets, [source.item], undefined)
+				? factSetCore(headingFacts(g.heading, source.map), [source.item], undefined)
+				: provedCore("certified", headingTargets(g.heading, source.map), [source.item], undefined)
 		)
 	}
 	const form: ArmForm =
