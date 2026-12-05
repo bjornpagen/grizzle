@@ -35,7 +35,7 @@ import {
 	chainOf,
 	copyNamed,
 	type CopySource,
-	countedFilled,
+	factStates,
 	type FamilyKind,
 	familyNamed,
 	type FillSpec,
@@ -773,7 +773,7 @@ export const property = (
 						`a nested row of ${name} the instance holds`
 					)
 					for (const [field, wanted] of Rec.toEntries(want)) {
-						if (field === "g" || countedFilled(spec, defined(instanceRow).relation, field)) {
+						if (!factStates(spec, defined(instanceRow).relation, field)) {
 							continue
 						}
 						assert.equal(

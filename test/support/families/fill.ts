@@ -1861,7 +1861,7 @@ export const copyNamed = (
 
 /** Whether a field of a relation is filled by a counted family's own fill, after the nested write: a counted family's
  * count or the end of a fold over one on its owner, and a copy along a counted family's owner axis on its member. */
-export const countedFilled = (spec: FillSpec, relation: number, field: string): boolean =>
+const countedFilled = (spec: FillSpec, relation: number, field: string): boolean =>
 	Arr.some(
 		spec.families,
 		(f, k) =>
@@ -1876,6 +1876,16 @@ export const countedFilled = (spec: FillSpec, relation: number, field: string): 
 			holderOf(spec, c) === relation &&
 			familyAt(spec, c.family).kind === "counted"
 	)
+
+/**
+ * Whether a fact states field `field` of its row of relation `relation`, as an insert writes it: every field the
+ * reference writer fills (`writtenRows`) but the generated `g`, which PostgreSQL computes, and one a counted family's own
+ * fill draws from its stored group (`countedFilled`). So a nested row states its place, its copies and accumulators
+ * along each sequence and a tree node's interval, and an owner its count and fold end of each sequence it owns, which
+ * the walk fills from where the nesting places each row (write/family/nesting.ts "What a nested fact states").
+ */
+export const factStates = (spec: FillSpec, relation: number, field: string): boolean =>
+	field !== "g" && !countedFilled(spec, relation, field)
 
 /** A write of one relation of a specification, as one member of a ChangeSet states it. */
 export interface SpecWrite {

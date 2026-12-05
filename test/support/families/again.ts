@@ -7,9 +7,11 @@
  *
  * What a fact states is fill.ts instanceFacts' fact: its caller's `v`, the owner of each counted family it is a member
  * of, and, for each sequence it owns, its members in order at the count field, each its own fact, nested; a nested
- * member's place, its owner and slot, is stated by where its owner nests it. A counted family's count and fold, an
- * index, an interval and every copy are drawn by grizzle from the rows the write leaves, never stated. So, for an
- * insert of `again` over the stored instance `stored`:
+ * member's place, its owner and slot, is stated by where its owner nests it, and so is every value a sequence draws
+ * from where its rows stand, an index, an interval, a copy along it and an owner's count and fold end of it
+ * (write/family/nesting.ts "What a nested fact states"). A counted family's count and fold and a copy along it are
+ * drawn by grizzle from its stored group, and a generated `g` by PostgreSQL, never stated (fill.ts factStates). So,
+ * for an insert of `again` over the stored instance `stored`:
  *
  * - rows meet at their relation's primary key, a row's uuid `id`, or a tree node's root and start (fill.ts
  *   keyOfRelation), where `id` is one more field it states;
@@ -18,8 +20,9 @@
  *   by its key (`joined`), since a closed owner's family is fixed when the owner is inserted (docs/schema.md "A closed owner's
  *   family is fixed when the owner is inserted", the owner restated as the insert again states every relation);
  * - a stated row equal to the stored row at its key, at every field it states, is no change;
- * - a stated row that differs there, in its `v`, its id, or its place in a family as written (its group, a counted
- *   owner's or a sequence owner's key, a tree owner's start among them, and a sequence's index), or as a sequence's owner
+ * - a stated row that differs there at a field its fact states, as written, in its `v`, its id, its place in a family
+ *   (its group, a counted owner's or a sequence owner's key, a tree owner's start among them, and a sequence's index),
+ *   or a copy along a sequence of a row before it that differs, or as a sequence's owner
  *   whose members or any member's own fact below it differ from the stored ones, is invariant-rejected on its relation's
  *   primary key (`keyed`), and the write changes nothing; a stated row at a sequence's place (its group and index, a
  *   tree's root, parent and slot) that a stored row at another key holds breaks that family's key too (`placed`).
@@ -33,8 +36,9 @@
 import { deepEquals, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import { type Swarm, swarmChoice } from "@bjornpagen/testing/swarm"
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import {
+	factStates,
 	familyAt,
 	type FamilyKind,
 	type FillSpec,
@@ -368,12 +372,19 @@ export const againVerdict = (
 			stored,
 			(z) => z.relation === x.relation && sameAt(x, z, keyOfRelation(spec, x.relation))
 		)
+	/**
+	 * The fields of `x`'s row its fact states, as written (fill.ts factStates): its id and `v`, its places, and every
+	 * value a sequence draws from where it stands.
+	 */
+	const statedOf = (x: InstanceRow): ReadonlyArray<string> =>
+		Arr.filter(Rec.keys(defined(againRows.get(x.id), "a written row")), (field) =>
+			factStates(spec, x.relation, field)
+		)
 	const collides = (x: InstanceRow): boolean =>
 		Option.match(storedAt(x), {
 			onNone: () => false,
 			onSome: (z) =>
-				z.id !== x.id ||
-				z.v !== x.v ||
+				!sameAt(x, z, statedOf(x)) ||
 				!samePlaces(x, z) ||
 				Arr.some(spec.families, (f, k) => {
 					if (!isSequenceSpec(f) || f.owner !== x.relation) {

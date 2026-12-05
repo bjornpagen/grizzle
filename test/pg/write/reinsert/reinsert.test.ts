@@ -305,6 +305,14 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				reason:
 					"a member moved into a stored closed owner's group of no member: every relation closed, R1 a counted member of R0, R2 of R1. The insert again restates the stored R0 rows 1 and 2, adds an instance beside them under fresh keys and moves its R1 member 4 into owner 1's counted group, which holds no stored member. The README refuses it on the family's rule alone, witnessed by member 4's key, and grizzle does, by the family's deferred foreign keys at the SET CONSTRAINTS IMMEDIATE before COMMIT, diagnosed in a second flight: the host draws the group fresh, its owner an exact repeat (runtime/write/bind.ts freshOwners), and the member meets the owner's count, which no write changes, at the commit (write/family/additions.ts joinedArms; docs/schema.md \"Families\"). The one-flight judge demanded its own statement's refusal of every member joining a stored closed owner's family, where that statement refuses one only past a stored member of its group; it now demands it there alone (again.ts AgainVerdict `occupied`), so this case is refused by the family's count at the commit, its witness member 4's key",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:0.0.0.0.0.0.0.1.1.1.1.0.1.0.0.0.0.4.1.1.1.1.3.0.0.0.0.0.0.1.0.1.0.2.0.1.0.2.0.0.0.2.0.2.0.0.0.2.0.0.1.0.0.0.0.0.1.0.1.2.0.0.0.1.1.0.1.0.1.0.2.0.0.0"
+				),
+				reason:
+					"a tree's node whose copy of its predecessor's value differs after a move: R1 mutable, a tree over R1 with copies along its predecessor axis of the caller's v, its count and its start, twelve stored nodes. A replace of unit 1 moves node 3 from node 2's slot 0 to node 1's slot 0, so node 2, at start 4, follows node 3 and copies its v, 0. The insert again after it states node 3 with v -2, and grizzle refuses it on R1's primary key, witnessed by node 2's key: node 2's stated row draws its copy -2 where its stored row holds 0, and a nested fact states every value a sequence draws from where its rows stand (write/family/nesting.ts \"What a nested fact states\"), so node 2 differs at its key too, and its id is the least of the two. At grizzle aa57bdb0 the judge's keyed set compared a stated row's id, v, places and members alone, taking every copy as drawn and never stated, so it held node 3 alone and rejected the witness (reinsert.fixtures.ts judgeRefused). It now holds every stated row differing at a field its fact states (again.ts statedOf, fill.ts factStates): every field the reference writer fills but the generated g and a counted family's count, fold end and copy, which that family's own fill draws from its stored group",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -326,6 +334,12 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				original: "\t\t\t\t\t\t!relationAt(spec, f.owner).mutable &&\n",
 				replacement: "\t\t\t\t\t\tfalse &&\n",
 				why: "The oracle's old verdict: a new counted member under a stored closed owner is added, so the kept case expects accepted, adding member 3, where the insert is refused on the family's rule."
+			},
+			{
+				file: "test/support/families/again.ts",
+				original: "\t\t\t\t!sameAt(x, z, statedOf(x)) ||\n",
+				replacement: "\t\t\t\tz.id !== x.id ||\n\t\t\t\tz.v !== x.v ||\n",
+				why: "The oracle's old keyed set: a stated row differs from its stored row in its id or v, its places or its members alone, every copy taken as drawn and never stated, so the tree-moved case's node 2, whose copy of node 3's v differs, is no stated row breaking the key, and its witness is rejected."
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
