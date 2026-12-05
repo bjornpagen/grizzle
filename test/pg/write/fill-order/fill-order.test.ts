@@ -78,6 +78,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"ordered members, each the owner of a counted family its g counts, whose member copies g: the first insert's fill of each nested owner draws g again over the count it draws, where the walk evaluated it over the count before",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:9.0.0.1.1.1.1.0.1.0.0.2.1.4.1.0.1.1.0.0.0.1.1.1.2.2.0.3.1.1.1.0.2.0.0.0.1.0.0.0.0.0"
+				),
+				reason:
+					"the census's witness from be09640b's run (seed 0x7fce5718, case 499): a put of a mutable owner whose counted members' sum folds their copy of its ordered family's count, two more counted families beside: the refill draws the copy from the count the put keeps, not the start its slot carries",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
