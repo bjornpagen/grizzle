@@ -546,14 +546,28 @@ const heldOutside = (region: Region, o: Occurrence): boolean =>
 	o.constants.length > 0 || heldColumns(region, o).length > 0
 
 /**
- * Whether `o` is a key lookup the region binds from outside it: a physical key of its source held by its constants and
- * the classes the region's correlation holds (heldOutside), so it reads at most one row at each evaluation of the
- * region, whatever the rest binds. It drives: its join multiplies no row of the rest, so a semi-join removes no product,
- * and the rest is read at the values its row binds (lower/shapes/region chainOrder leads with it), where a semi-join
- * would read the rest at every value of them and test each row against it.
+ * Whether the region binds `leaving`'s occurrence by more than the pairs it shares with the rest: a column it holds from
+ * outside it (heldOutside), or a conjunct joining it to the rest (ownConditions `joining`).
  */
-const keyedOutside = (physical: CellPhysical, region: Region, o: Occurrence): boolean =>
-	heldOutside(region, o) && keyedRead(physical, o, heldColumns(region, o))
+const heldOrJoined = (region: Region, leaving: Leaving): boolean =>
+	heldOutside(region, leaving.existential.occurrence) ||
+	leaving.filters.some((f) => f.joining.length > 0)
+
+/**
+ * Whether `leaving`'s occurrence reads at most one row at each evaluation of the region, whatever the rest binds, and so
+ * drives it: a physical key of its source is held by its constants and the classes the region's correlation holds
+ * (heldColumns), the empty key of a source of one row, a context's claims, among them. An occurrence that reads at most
+ * one row drives whether a key equality held from outside the region or a conjunct joining it to the rest binds it
+ * (heldOrJoined): its join multiplies no row of the rest, so a semi-join removes no product, and the rest is read at the
+ * values its row binds (lower/shapes/region chainOrder leads with it), where an existence test reads the rest at every
+ * value of them and tests each row against it, and a semi-join a joining conjunct conditions is never driven (cte-policy
+ * semiJoinDriven reads its pairs alone). It is never moved into an existence test. One held from nowhere that only pairs
+ * bind stays one, which its row drives at the pairs (semiJoinDriven).
+ */
+const keyedOutside = (physical: CellPhysical, region: Region, leaving: Leaving): boolean => {
+	const o = leaving.existential.occurrence
+	return heldOrJoined(region, leaving) && keyedRead(physical, o, heldColumns(region, o))
+}
 
 /** The first of `connected` whose bound and constant columns key no physical key of its source, or the first. */
 const unkeyedFirst = (
@@ -993,14 +1007,14 @@ const existenceRule: Rule = {
 		}
 		const keeping = connected.filter((o) => keepsRestriction(node, o))
 		const [only, ...more] = connected
-		if (more.length === 0 && keeping.length === 1 && !heldOutside(node, only)) {
+		if (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {
 			rewrite(cx, cell, node, leave(only))
 			return true
 		}
 		return overPhysical(({ physical }) => {
 			const admitted = connected.filter(
 				(o) =>
-					!keyedOutside(physical, node, o) &&
+					!keyedOutside(physical, node, leave(o)) &&
 					(keeping.includes(o) || onlyFilters(physical, node, o))
 			)
 			if (!isNonEmpty(admitted)) {
@@ -1184,13 +1198,13 @@ export const existencePotential: Potential = (cx) => {
  *   occurrence that binds a root's key stays a join operand, the smaller side the region may be read from: the
  *   expressions among a document's nodes, which bind the node's key, read first in a fill of ExpressionOperand took 1.73M
  *   buffers where every node read and its expression probed took 14.62M.
- * - An outside key lookup drives. An occurrence a key of whose source the region holds from outside it, by its constants
- *   and the classes its correlation holds (keyedOutside), reads at most one row at each evaluation of the region, so its
- *   join multiplies nothing and a semi-join saves nothing, and every occurrence it binds a column of is read at its row's
- *   values: it stays a join operand and leads the chain (lower/shapes/region chainOrder). As an existence test it left
- *   the rest read at every value of those columns, each row tested against it: digest-seeks' joined text read all of T
- *   and probed S at its key $1 and T's text for each row, where S at $1 read first binds T's text, and the refusal of a
- *   text of no byte bound bound by equality met it.
+ * - One row drives. An occurrence that reads at most one row at each evaluation of the region, a key of its source held
+ *   from outside it or a source of one row a conjunct joins to the rest (keyedOutside), stays a join operand and leads
+ *   the chain (lower/shapes/region chainOrder). As an existence test it left the rest read at every value of the columns
+ *   it binds, each row tested against it: digest-seeks' joined text read all of T and probed S at its key $1 and T's text
+ *   for each row, where S at $1 read first binds T's text, and the refusal of a text of no byte bound bound by equality
+ *   met it; netContainment's campus reads read every network and tested the context's address within each, where the
+ *   address read first probes the networks' GiST index (test/pg/net/network.test.ts).
  * No bound on nesting: an EXISTS is a subplan reading its relations through one probe (sql/bind.ts), which PostgreSQL
  * never flattens into its input's join problem, so stacking one more over a region grows no join problem past
  * join_collapse_limit, and the binding pass nests every level within it.

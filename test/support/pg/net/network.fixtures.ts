@@ -240,3 +240,4 @@ export type ContextsFeature =
 	| "a network of the other family"
 	| "a token's claim of Origin reads no attested fact"
 	| "the network column's GiST index"
+	| "the networks probed through the GiST index"

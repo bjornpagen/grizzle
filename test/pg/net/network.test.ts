@@ -12,7 +12,8 @@
  *    server's attestation (Origin), a Db reads the networks within which its context's address lies, Net.within in a
  *    filter, which are PostgreSQL's own `address <<= network` over the stored networks; a token that claims Origin's
  *    fact, by its name or at its top level, reads none of Origin's, which only the server attests. The installation
- *    holds a GiST index on the network column, the containment probe's request. Over HTTP, through the client and an
+ *    holds a GiST index on the network column, the containment probe's request, and each read reads its context's one
+ *    row first and probes the networks containing the address through that index. Over HTTP, through the client and an
  *    edge in front of the login's handler, the handler's attest reads the edge's own header alone, and the read
  *    answers the networks it answers in process.
  *
@@ -28,6 +29,8 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Order, Redacted, String as Str } from "effect"
 import { HttpClient } from "effect/http"
 import { Db } from "#adapter/public/db.ts"
+import type { Plan, StatementPlan } from "#adapter/types/db.ts"
+import { planNodes } from "#bench/harness/explain.ts"
 import { clientCalls } from "#client/client.ts"
 import { handlerClient } from "#client/handler.ts"
 import { admitCidr, admitInet, type Cidr, type Inet } from "#compiler/scalar/values/net.ts"
@@ -279,6 +282,13 @@ const gistSql = (names: ReturnType<typeof namesOf>) =>
 	WHERE i.indrelid = '${names.table(Network)}'::regclass AND am.amname = 'gist' AND i.indnatts = 1
 		AND a.attname = '${names.columnIdent(Network, "network")}'`
 
+/** The nodes of a read's planned statements that read Network, whole or through an index. */
+const networkScans = (plans: ReadonlyArray<StatementPlan>): ReadonlyArray<Plan> =>
+	Arr.filter(
+		Arr.flatMap(plans, (s) => [...planNodes(s.plan)]),
+		(n) => (n.on.kind === "relation" || n.on.kind === "index") && n.on.relation === Network.name
+	)
+
 /** Network containment of a context's address, its Db reads the networks PostgreSQL's `<<=` holds of the address its token claims or its server attests, and a token reaches no attested context. */
 export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHoldsOfTheAddressItsTokenClaimsOrItsServerAttestsAndATokenReachesNoAttestedContext =
 	property.explore(contextsCases, {
@@ -290,7 +300,8 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 			"within several networks",
 			"a network of the other family",
 			"a token's claim of Origin reads no attested fact",
-			"the network column's GiST index"
+			"the network column's GiST index",
+			"the networks probed through the GiST index"
 		] satisfies ReadonlyArray<Reached<ContextsFeature>>,
 		check:
 			({ campus }, k: Case<ContextsFeature>) =>
@@ -394,6 +405,42 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										k.note("within several networks")
 									}
 									/**
+									 * Each read reads its context's one row first and probes the networks containing the address
+									 * through the GiST index, never every network tested against it as an existence test
+									 * (lower/optimize/existence keyedOutside): its plan for the call reads Network through the
+									 * index alone, and the read whose context holds the address reads it there.
+									 */
+									const gistIndex = names.accessIndex(Network, ["network"])
+									const reads = [
+										{
+											name: "whereIn",
+											plans: yield* db.workload.whereIn.explain({ params: {}, facts: {} }),
+											holds: c.source === "token"
+										},
+										{
+											name: "originIn",
+											plans: yield* db.workload.originIn.explain({ params: {}, facts: {} }),
+											holds: c.source === "attested"
+										}
+									]
+									for (const read of reads) {
+										const scans = networkScans(read.plans)
+										assert.ok(
+											Arr.every(
+												scans,
+												(n) => n.on.kind === "index" && n.on.index.name === gistIndex
+											),
+											`${read.name} reads Network through its GiST index alone: ${Formatter.format(Arr.map(scans, (n) => [n.node, n.on]))}`
+										)
+										if (read.holds) {
+											assert.ok(
+												Arr.isReadonlyArrayNonEmpty(scans),
+												`${read.name} probes the networks containing its address`
+											)
+											k.note("the networks probed through the GiST index")
+										}
+									}
+									/**
 									 * Over HTTP: the handler's attest reads the edge's header alone, the one channel of an attested
 									 * fact, and the token, the body and every other header reach none.
 									 */
@@ -478,6 +525,21 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 				original: '\t\t\t\tdesc.type === "inet" ||\n',
 				replacement: "",
 				why: "A context admits no inet field, so the role's Where and Origin are refused when the schema is built."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/existence/index.ts",
+				original:
+					"\theldOutside(region, leaving.existential.occurrence) ||\n\tleaving.filters.some((f) => f.joining.length > 0)\n",
+				replacement: "\theldOutside(region, leaving.existential.occurrence)\n",
+				why: "An occurrence of one row a conjunct joins to the rest, the context's claims and the address within each network, is moved into an existence test: each read reads every network and tests the address against it, no containment probe requests the network column's GiST index, and the installation holds none."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/existence/index.ts",
+				original:
+					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {\n",
+				replacement:
+					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOutside(node, only)) {\n",
+				why: "A region's one candidate held from nowhere is moved into an existence test before its rows are weighed, the context's claims a conjunct joins to the networks among them: each read reads every network, and the installation holds no GiST index on the network column."
 			}
 		]
 	})

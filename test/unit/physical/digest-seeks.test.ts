@@ -211,14 +211,14 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\t\t\t\t!keyedOutside(physical, node, o) &&\n",
+				original: "\t\t\t\t\t!keyedOutside(physical, node, leave(o)) &&\n",
 				replacement: "",
 				why: "A match the read's parameter binds at its key is an existence test again: S at s = $1 leaves the region for a semi-join, so T is read whole and S probed at its key and T's text for each row, the read binds t nowhere, and the installation refuses nothing though T declares no digest (the joined text and the shared variable)."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
 				original:
-					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOutside(node, only)) {\n",
+					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {\n",
 				replacement: "\t\tif (more.length === 0 && keeping.length === 1) {\n",
 				why: "A lone existence-only match is taken before its key is read: S at s = $1 relates T's text to no variable another match binds, so its removal keeps every restriction the region states and it becomes a semi-join, T read whole and refused nothing though T declares no digest."
 			},
