@@ -89,6 +89,7 @@ import {
 	type RoleSetting,
 	type SelectCore,
 	type SqlStatement,
+	type StartupSetting,
 	type StoredGeneration,
 	type StubConstant,
 	type TableConstraint,
@@ -431,11 +432,17 @@ const optionArgument = (text: string): string => {
 }
 
 /**
- * Login defaults as a startup packet's `options`, `-c <parameter>=<value>` each, in order, every value as PostgreSQL
- * stores it (storedSettingValue), so each session that sends them starts under exactly the stored defaults.
+ * Startup settings as a startup packet's `options`, `-c <parameter>=<value>` each, in order: a login default's value as
+ * PostgreSQL stores it (storedSettingValue), so each session that sends them starts under exactly the stored defaults,
+ * and an owner's setting's as it is.
  */
-export const printStartupOptions = (settings: NonEmptyReadonlyArray<RoleSetting>): string =>
-	settings.map((s) => `-c ${optionArgument(`${s.parameter}=${storedSettingValue(s)}`)}`).join(" ")
+export const printStartupOptions = (settings: NonEmptyReadonlyArray<StartupSetting>): string =>
+	settings
+		.map(
+			(s) =>
+				`-c ${optionArgument(`${s.parameter}=${s.parameter === "row_security" ? s.value : storedSettingValue(s)}`)}`
+		)
+		.join(" ")
 
 /**
  * A text[] literal's text: each element double-quoted, its backslashes and double quotes escaped, so any name is one

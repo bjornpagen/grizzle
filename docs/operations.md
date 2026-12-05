@@ -330,6 +330,9 @@ backfill's window functions and its recursive steps are migration SQL you review
   by its source's SHA-256 apart: one whose source differs is reported with both digests and the committed statement
   that last defines it (`statement <n> of <folder>/<file>`), the text to compare the installed source with.
   It runs that check in the session that applied, also when nothing was pending, so no `drift` need follow it.
+  Its sessions run with row security off, as pg_dump's do: the role owns every table, so no policy applies to it,
+  and on a table changed by hand to `FORCE ROW LEVEL SECURITY` a file whose statement reads or writes it stops
+  (42501) rather than reading only the rows a policy leaves it.
   `drift` runs the same check alone, for a database not just migrated: from CI or a schedule. Both judge the database
   as it stands: a grant already held, or a revoke of a privilege never held, changes nothing. Both refuse a process
   environment that sets `PGOPTIONS` or `PGREPLICATION`, at stage `environment`.

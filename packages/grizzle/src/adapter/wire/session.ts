@@ -54,8 +54,9 @@
  *   pg's own refusal, a password asked over a Unix socket, or no cancellation key.
  * - Startup. pg sends user and database, and a login's session its pinned defaults as `options`
  *   (physical/ddl/startup.ts loginStartupOptions), the very defaults its role stores, which Db.open's admission
- *   verifies; an owner's session sends its default level, READ COMMITTED, and generic plans (startupOptionsOf), generic
- *   plans the one of them every session grizzle opens starts under, and otherwise starts under its role's and its database's defaults;
+ *   verifies; an owner's session sends its default level, READ COMMITTED, generic plans and row security off
+ *   (startupOptionsOf), generic plans the one of them every session grizzle opens starts under, and otherwise starts
+ *   under its role's and its database's defaults;
  *   a replication connection sends none. grizzle never issues a session-level SET and names no session: an application_name is the environment's (connection/
  *   environment.ts). pg reads every setting it is given as a falsy value from the environment instead: the client config
  *   states each it can (clientConfig), and the startup variables it cannot (connection/environment.ts) are refused
@@ -171,7 +172,10 @@ import type { ServedSession } from "#compiler/plan/serve.ts"
  * login's file carries them, and an owner's session takes generate's own.
  */
 export interface ControlTexts {
-	/** An owner's session's startup options: generic plans alone (physical/ddl/startup.ts ownerStartupOptions). */
+	/**
+	 * An owner's session's startup options: generic plans, READ COMMITTED as its default level, and row security off
+	 * (physical/ddl/startup.ts ownerStartupOptions).
+	 */
 	readonly ownerStartup: ServedSession["ownerStartup"]
 	readonly begin: ServedSession["begin"]
 	readonly commit: EmittedText
@@ -182,8 +186,8 @@ export interface ControlTexts {
 
 /**
  * Whose session it is: a login's, every session of a pool, which starts under the options pinning its role's defaults;
- * an owner's, one outside any pool, which starts under its default level and generic plans (startupOptionsOf); or a
- * replication connection's, the live leader's walsender of its database, which states none.
+ * an owner's, one outside any pool, which starts under its default level, generic plans and row security off
+ * (startupOptionsOf); or a replication connection's, the live leader's walsender of its database, which states none.
  */
 type Startup =
 	| { readonly kind: "owner" }
@@ -192,9 +196,9 @@ type Startup =
 
 /**
  * The startup packet's `options` of a session of `startup`: a login's its pinned defaults (engine physical/ddl/startup.ts
- * loginStartupOptions), generic plans among them; an owner's its default level, READ COMMITTED, and generic plans, as its
- * session texts carry them (ControlTexts ownerStartup, startup.ts ownerStartupOptions); a replication connection's none,
- * which runs no transaction.
+ * loginStartupOptions), generic plans among them; an owner's its default level, READ COMMITTED, generic plans and row
+ * security off, as its session texts carry them (ControlTexts ownerStartup, startup.ts ownerStartupOptions); a
+ * replication connection's none, which runs no transaction.
  */
 const startupOptionsOf = (
 	startup: Startup,

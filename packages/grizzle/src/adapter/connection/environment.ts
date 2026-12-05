@@ -12,7 +12,7 @@ export type StartupVariable = (typeof startupVariableNames)[number]
  * - `PGREPLICATION`, sent as `replication`, which makes the session a replication connection: grizzle sets none, as no
  *   such session of its is one, so it would reach every one;
  * - `PGOPTIONS`, sent as `options`, reaches neither: a login's session sets them itself, to its pinned defaults
- *   (physical/ddl/startup.ts loginStartupOptions), and an owner's to generic plans (ownerStartupOptions).
+ *   (physical/ddl/startup.ts loginStartupOptions), and an owner's to its own (ownerStartupOptions).
  * Every other variable pg reads that way, grizzle's client configuration sets (wire/session.ts clientConfig), and the
  * password pg is given is a function, so pg reads neither PGPASSWORD nor a password file, except `PGAPPNAME`, sent as
  * `application_name`, which grizzle leaves to the environment: grizzle names no session, and the name is the

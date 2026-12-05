@@ -2235,6 +2235,19 @@ export interface TextSetting {
 export type RoleSetting = TextSetting | { readonly parameter: "search_path" }
 
 /**
+ * A setting an owner's session alone starts under, which no snapshot's record holds: row security off
+ * (physical/ddl/startup.ts ownerStartupOptions). It stays out of RoleSetting, which the record's role statements are of,
+ * so stating it changes no record's shape (core/format.ts recordShapes).
+ */
+export interface OwnerSetting {
+	readonly parameter: "row_security"
+	readonly value: "off"
+}
+
+/** A setting a session's startup packet states (sql/print.ts printStartupOptions): a login default, or an owner's. */
+export type StartupSetting = RoleSetting | OwnerSetting
+
+/**
  * CREATE ROLE <name> LOGIN NOINHERIT, a login, or CREATE ROLE <name> NOLOGIN, a theory role: a login holds no
  * privilege but its memberships, and acts only after SET ROLE to one of its theory roles.
  */

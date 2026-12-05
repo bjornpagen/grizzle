@@ -145,12 +145,12 @@ export interface ServedPrologue {
 
 /**
  * What every session of a login sends that no program states, emitted at generate: the startup options pinning its
- * role's defaults (physical/ddl/startup.ts loginStartupOptions), the startup options of every owner's session beside it,
- * the live leader's and a listener's, generic plans alone (ownerStartupOptions), each transaction's BEGIN, and its
- * COMMIT and ROLLBACK. A read begins READ COMMITTED READ ONLY, its one statement one snapshot (served/read.ts
- * ServedProgram); a write begins READ COMMITTED read write, its flight borrow-checked there
- * (analysis/isolation/borrows.ts); a transaction that reads several statements as one state, the drift check's, begins
- * REPEATABLE READ read write (`snapshot`) and rolls back. No transaction begins SERIALIZABLE.
+ * role's defaults (physical/ddl/startup.ts loginStartupOptions), the startup options of every owner's session beside
+ * it, the live leader's and a listener's (ownerStartupOptions), each transaction's BEGIN, and its COMMIT and ROLLBACK.
+ * A read begins READ COMMITTED READ ONLY, its one statement one snapshot (served/read.ts ServedProgram); a write begins
+ * READ COMMITTED read write, its flight borrow-checked there (analysis/isolation/borrows.ts); a transaction that reads
+ * several statements as one state, the drift check's, begins REPEATABLE READ read write (`snapshot`) and rolls back. No
+ * transaction begins SERIALIZABLE.
  */
 export interface ServedSession {
 	readonly startup: string

@@ -2,6 +2,7 @@ import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effec
 import { writableSupplier } from "#test/support/worlds/model/host.ts"
 import {
 	heldStatement,
+	rowSteps,
 	viewInstances,
 	type WorldLocus
 } from "#test/support/worlds/model/session/compiled.ts"
@@ -789,8 +790,11 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbat
 	}
 }
 
-/** A file of a folder a statement over a departed catalog stops in (departedAt): Structure or Publish. */
-export type DepartedFile = "structure" | "publish"
+/**
+ * A file of a folder a statement over a departed catalog stops in: Structure or Publish (departedAt), or the file at its
+ * place `at` among the folder's files, from 0 (forcedRead).
+ */
+export type DepartedFile = "structure" | "publish" | { readonly at: number }
 
 /** Where a folder's statement over a departed catalog stops its run (departedAt), and what the run reports there. */
 export interface Departure {
@@ -830,7 +834,9 @@ const roleStatementOver = (from: InstallSpec, to: InstallSpec, name: string): bo
  * privilege depending on the role), reported drifted; and Publish, where it grants, revokes or drops a role or login
  * given SUPERUSER by hand (roleStatementOver), refused 42501, since PostgreSQL lets only a superuser grant, revoke,
  * alter or drop a role that holds SUPERUSER and the migrator is none. None for every other perturbation, which leaves
- * what a folder names in place or changes what no statement of a folder refuses: a membership goes with its role.
+ * what a folder names in place or changes what no statement of a folder refuses: a membership goes with its role. A
+ * table's row security forced by hand stops the folder where it reads the table (forcedRead), which reads every change
+ * to the table's row security in turn.
  */
 export const departedAt = (
 	from: InstallSpec,
@@ -877,6 +883,55 @@ export const departedAt = (
 		case "trigger-disabled":
 			return undefined
 	}
+}
+
+/**
+ * The stop of a migration from one installation to another at the first statement of its folder that reads a table
+ * whose row security is on and was forced by hand (`FORCE ROW LEVEL SECURITY`), refused 42501: the migration identity
+ * owns every table, and a forced table's policies apply to its owner too, so under row security off, which every
+ * owner's session starts under (physical/ddl/startup.ts rowSecurityOff), PostgreSQL refuses a query they would narrow
+ * ("query would be affected by row-level security policy for table") where it would read only the rows they leave it.
+ * A table's row security is the old installation's (on exactly where a role's entry narrows it, never forced) under
+ * each hand change in turn, ENABLE and DISABLE turning it on and off and FORCE forcing it, then under each ENABLE or
+ * DISABLE of the folder before the statement, each leaving FORCE as it was (compiled.ts rowSteps); FORCE on a table
+ * whose row security is off changes nothing. None where no statement of the folder reads such a table, nothing forced.
+ */
+export const forcedRead = (
+	from: InstallSpec,
+	to: InstallSpec,
+	tampered: ReadonlyArray<CatalogPerturbation>
+): Departure | undefined => {
+	const forced = new Set(
+		Arr.flatMap(tampered, (p) =>
+			p.kind === "row-security" && p.state === "forced" ? [p.relation] : []
+		)
+	)
+	if (forced.size === 0) {
+		return undefined
+	}
+	const secured = new Map<string, boolean>()
+	for (const p of tampered) {
+		if (p.kind === "row-security" && p.state !== "forced") {
+			secured.set(p.relation, p.state === "enabled")
+		}
+	}
+	const securedNow = (relation: string): boolean =>
+		secured.get(relation) ?? rowSecured(from, relation)
+	for (const [at, steps] of rowSteps(from, to).entries()) {
+		for (const step of steps) {
+			switch (step.kind) {
+				case "row-security":
+					secured.set(step.relation, step.enabled)
+					break
+				case "reads":
+					if (forced.has(step.relation) && securedNow(step.relation)) {
+						return { file: { at }, reported: { kind: "refused", sqlstate: "42501" } }
+					}
+					break
+			}
+		}
+	}
+	return undefined
 }
 
 /** Whether a name is an installed login's. */
