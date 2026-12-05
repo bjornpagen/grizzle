@@ -260,6 +260,7 @@ const requestOf = (spec: RequestSpec, at: number, fieldOf: FieldOf): IndexReques
 						opclass: defaultOpclass
 					}))
 				],
+				fixed: spec.keys.length,
 				method: "btree",
 				role: "lawMaintenance",
 				use: "reverse reference",

@@ -432,14 +432,14 @@ const ruleRequester = (rule: RuleTrigger): Requester => ({
 })
 
 /**
- * The blocks of a judged read's request over `relation` by `keys` (ir/law.ts LawIndexRequest): one block of its keys for
- * a probed rule's, which reads rows; for a whole rule's or a unit's upkeep's, first
- * the fields `relation` holds its unit's key in (ir/unit.ts Unit holders) that the read binds, the longest run of them
- * from the first in the unit key's order, then the rest, so an index the request asks for never reads past the unit and
- * none another column leads serves it, and a lookup that binds every one of those fields reads one unit. A read that
- * binds no field of its unit, or of a relation outside it, is one block: every read a judge's plan binds is asked, the
- * one index its advice reads it through (sql/advice.ts). A relation the requester reads by reference
- * stands in no unit of its: its read is a probe's, one block of its keys, at the key its unit's row names.
+ * The blocks of the keys a judged read's request over `relation` binds by equality, `keys` (ir/law.ts LawIndexRequest
+ * `fixed`), before any it ranges: one block of them for a probed rule's, which reads rows; for a whole rule's or a
+ * unit's upkeep's, first the fields `relation` holds its unit's key in (ir/unit.ts Unit holders) that the read binds,
+ * the longest run of them from the first in the unit key's order, then the rest, so an index the request asks for never
+ * reads past the unit and none another column leads serves it, and a lookup that binds every one of those fields reads
+ * one unit. A read that binds no field of its unit, or of a relation outside it, is one block: every read a judge's
+ * plan binds is asked, the one index its advice reads it through (sql/advice.ts). A relation the requester reads by
+ * reference stands in no unit of its: its read is a probe's, one block of its keys, at the key its unit's row names.
  */
 const unitLead = (
 	by: Requester,
@@ -469,10 +469,12 @@ const unitLead = (
 
 /**
  * The requests of a routine's plan (sql/plan.ts planRequests) as its requester asks them (`Requester`): each a law's
- * maintenance request by its read's method, its keys the fields and law columns the plan's read binds, or a text
- * field's suffix key it ranges (ir/law.ts SuffixColumn), led as its requester leads
- * (`unitLead`), so every read the routine makes is asked and nothing else is. A read of a closed relation, which no
- * index serves, asks none.
+ * maintenance request by its read's method, its keys the fields and law columns the plan's read binds by equality
+ * (AccessIndexRequest `fixed`), led as its requester leads (`unitLead`), then each key it ranges past them, a column's
+ * range or a text field's suffix key (ir/law.ts SuffixColumn), a block of its own after them (ir/law.ts
+ * LawIndexRequest `fixed`), so every read the routine makes is asked as it reads and nothing else is: an index its
+ * ranged column leads would read the range's rows of every unit. A read of a closed relation, which no index serves,
+ * asks none.
  * The plan is the routine's bound statements' (sql/bind.ts), the one derivation of what each of its reads binds
  * (physical/install/compile.ts).
  */
@@ -486,7 +488,7 @@ export const routineRequests = (
 		if (target === undefined || target.kind === "closed") {
 			return []
 		}
-		const keys = request.keys.flatMap((k): ReadonlyArray<LawIndexKey> => {
+		const lawKey = (k: AccessIndexRequest["keys"][number]): ReadonlyArray<LawIndexKey> => {
 			const term = k.column
 			if (term.kind === "law") {
 				return [{ column: term, dir: k.dir, opclass: k.opclass }]
@@ -527,14 +529,21 @@ export const routineRequests = (
 					opclass: k.opclass
 				}
 			]
-		})
-		if (!isNonEmpty(keys)) {
+		}
+		const bound = request.keys.slice(0, request.fixed).flatMap(lawKey)
+		const past = request.keys
+			.slice(request.fixed)
+			.flatMap(lawKey)
+			.map((k): NonEmptyReadonlyArray<LawIndexKey> => [k])
+		const blocks = isNonEmpty(bound) ? extendNonEmpty(unitLead(by, target, bound), past) : past
+		if (!isNonEmpty(blocks)) {
 			return []
 		}
 		return [
 			{
 				relation: target.name,
-				blocks: unitLead(by, target, keys),
+				blocks,
+				fixed: bound.length,
 				method: request.method,
 				role: "lawMaintenance",
 				use: "rule probe",

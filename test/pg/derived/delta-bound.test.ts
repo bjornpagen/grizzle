@@ -184,9 +184,9 @@ export const aLearnersWriteKeepsRelationsStoredByTheirDeltaFormsAtTheSittingItWr
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\tif (!isNonEmpty(keys)) {\n",
+				original: "\t\tif (!isNonEmpty(blocks)) {\n",
 				replacement:
-					'\t\tif (!isNonEmpty(keys) || ![target.primaryKey, ...target.keys].some((key) => key.every((f) => keys.some((k) => k.column.kind === "field" && k.column.field.name === f)))) {\n',
+					'\t\tif (!isNonEmpty(blocks) || ![target.primaryKey, ...target.keys].some((key) => key.every((f) => blocks.flat().some((k) => k.column.kind === "field" && k.column.field.name === f)))) {\n',
 				why: "An existence step admitted without its index: no seek binding a prefix of a key asks for one (physical/ddl/rules.ts programRequests), so UnsettledSitting's check at a sitting a processing touched, a seek of the unprocessed attempts at the learner and the stage, finds no index, a missed index at the installation, where it read every pending attempt of the learner."
 			}
 		]

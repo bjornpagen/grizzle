@@ -325,7 +325,7 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t\t\t? reversePlacements(blocks, keys, columns)",
+				original: "\t\t\t\t? lawPlacements(blocks, keys, request.fixed, columns)",
 				replacement: "\t\t\t\t? equalityPlacements(keys, columns)",
 				why: "A law's request is placed as one block of every column it binds, as a workload's equality lookup is, so a probe of two blocks, a unit-local law's whose unit's key leads, lands on an index that holds its columns in another block order: the equality lookup's index of Event (tenant, account) serves the probe of (account; tenant), and the property fails."
 			},

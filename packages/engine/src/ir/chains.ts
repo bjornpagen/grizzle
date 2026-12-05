@@ -72,7 +72,7 @@ export const keyedWithin =
 /**
  * Whether a B-tree of `index`'s keys, unique or not, serves a law's reverse probe of `probe`'s columns, each compared by
  * `same`: a unique index all of whose keys the probe binds, or one whose leading keys are exactly the probe's set, in
- * any order (physical/indexes/coverage.ts `reversePlacements`, its B-tree placements, `placed`). What the law model counts a probe's index by
+ * any order (physical/indexes/coverage.ts `lawPlacements`, its B-tree placements, `placed`). What the law model counts a probe's index by
  * without planning one.
  */
 export const servesReverseProbe =

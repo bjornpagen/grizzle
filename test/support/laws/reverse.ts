@@ -174,7 +174,7 @@ export interface ReverseCase {
 	/**
 	 * Whether the source declares a key led by its first referencing column that holds every other one further in, past a
 	 * uuid `x` (`interleavedKey`): an index that leads with a prefix of the referencing columns alone, which the
-	 * reverse probe never reads (physical/indexes/engine.ts reversePlacements). Its columns are then fixed-width.
+	 * reverse probe never reads (physical/indexes/coverage.ts lawPlacements). Its columns are then fixed-width.
 	 */
 	readonly interleaved: boolean
 }

@@ -55,9 +55,8 @@ export const aCheckOverAChainOfUnionsIsJudgedOverTheUnitsATransactionWroteExactl
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\tconst keys = request.keys.flatMap((k): ReadonlyArray<LawIndexKey> => {\n",
-				replacement:
-					"\t\tconst keys = request.keys.slice(1).flatMap((k): ReadonlyArray<LawIndexKey> => {\n",
+				original: "\t\tconst bound = request.keys.slice(0, request.fixed).flatMap(lawKey)\n",
+				replacement: "\t\tconst bound = request.keys.slice(1, request.fixed).flatMap(lawKey)\n",
 				why: "A judge's request leaves out a column its seek binds: the check over a document's top nodes, read at the document and kind 0, asks no index holding the document, and the installation refuses the judge as a missed index, as the extraction that never asked the kind its lowering lands on the step did."
 			},
 			{

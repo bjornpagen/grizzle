@@ -276,6 +276,7 @@ export const reverseRequests = (b: InstallBuilder): ReadonlyArray<AskedIndexRequ
 						opclass: defaultOpclass
 					}))
 				],
+				fixed: n.columns.length,
 				method: n.method,
 				role: "lawMaintenance",
 				use: "reverse reference",

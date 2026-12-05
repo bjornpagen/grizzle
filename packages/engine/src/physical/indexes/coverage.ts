@@ -149,20 +149,18 @@ export const fittingKeys = (
 	)
 
 /**
- * What each of a request's keys, in their order, is to its entry (core/identity.ts EntryRole): a law's probe's every
- * key an equality but a suffix key, which its seek matches a prefix of; a workload request's every key its path binds
- * by equality (AccessIndexRequest `fixed`) an equality, a seek's fixed prefix among them, and every key past them a
- * prefix matched where it is a prefix search's and read in its order otherwise.
+ * What each of a request's keys, in their order, is to its entry (core/identity.ts EntryRole): every key its probe or
+ * path binds by equality (LawIndexRequest and AccessIndexRequest `fixed`) an equality, a seek's fixed prefix among
+ * them, and every key past them a prefix matched where it is a suffix key a law's probe ranges or a prefix search's,
+ * and read in its order otherwise, a range's column.
  */
 const keyRoles = (
 	request: IndexRequest,
 	keys: ReadonlyArray<IndexKey>
 ): ReadonlyArray<EntryRole> => {
-	if (request.role === "lawMaintenance") {
-		return keys.map((k) => (k.column.kind === "suffix" ? "prefix" : "equality"))
-	}
-	const past: EntryRole = request.use === "prefix search" ? "prefix" : "order"
-	return keys.map((_, at) => (at < request.fixed ? "equality" : past))
+	const prefix = (k: IndexKey): boolean =>
+		request.role === "lawMaintenance" ? k.column.kind === "suffix" : request.use === "prefix search"
+	return keys.map((k, at) => (at < request.fixed ? "equality" : prefix(k) ? "prefix" : "order"))
 }
 
 /**
@@ -363,19 +361,30 @@ const gistLed = (
 		: []
 
 /**
- * A law's lookup, an equality lookup on every column that PostgreSQL's RI trigger or the rule judge runs once per row a
- * write touches (ri_triggers.c, RI_FKey_noaction_del): an index whose leading columns are exactly the requested set, its
- * blocks in order (ir/law.ts LawIndexRequest), a B-tree's or a GiST index's (`gistLed`), or a unique B-tree all of whose
- * keys it binds, which finds at most one row.
+ * A law's lookup, which PostgreSQL's RI trigger or the rule judge runs once per row a write touches (ri_triggers.c,
+ * RI_FKey_noaction_del), its first `fixed` keys bound by equality and each past them, a range's column or a suffix key,
+ * ranged within the rows they find (ir/law.ts LawIndexRequest): an index whose leading columns are its blocks in order,
+ * a B-tree's or a GiST index's (`gistLed`), so its scan reads the range within the equalities' rows, or a unique B-tree
+ * all of whose keys its equalities bind, which finds at most one row. A key it ranges binds no unique index's column:
+ * one leading it reads every value the range admits, each value's rows of every unit.
  */
-const reversePlacements = (
+const lawPlacements = (
 	blocks: NonEmptyReadonlyArray<Block>,
 	keys: Keys,
+	fixed: number,
 	columns: Columns
-): Placements => ({
-	own: { kind: "blocks", method: "btree", blocks, directed: undefined },
-	others: [{ kind: "keyed", method: "btree", within: keys }, ...gistLed(blocks, columns)]
-})
+): Placements => {
+	const bound = keys.slice(0, fixed)
+	return {
+		own: { kind: "blocks", method: "btree", blocks, directed: undefined },
+		others: [
+			...(isNonEmpty(bound)
+				? [{ kind: "keyed" as const, method: "btree" as const, within: bound }]
+				: []),
+			...gistLed(blocks, columns)
+		]
+	}
+}
 
 /** An equality lookup on every column: an index whose leading columns are exactly its set, or a unique index of either
  * method all of whose keys it binds, which finds at most one row: a key's B-tree, or a range key's GiST index (its range
@@ -562,8 +571,8 @@ const btreeAccessPlacements = (
 
 /** A request's placements, its keys those it states over `columns`, read once from its access method, role and use: a
  * row equality binds the row of its columns, a GiST request binds every column, an HNSW request asks the nearest
- * vectors, a law's B-tree probe looks every column up by equality, and a workload B-tree request needs what its use
- * does. */
+ * vectors, a law's B-tree probe looks its fixed columns up by equality and ranges the rest within them, and a workload
+ * B-tree request needs what its use does. */
 const placementsOf = (
 	request: IndexRequest,
 	keys: Keys,
@@ -587,7 +596,7 @@ const placementsOf = (
 			return hashPlacements(keys)
 		case "btree":
 			return request.role === "lawMaintenance"
-				? reversePlacements(blocks, keys, columns)
+				? lawPlacements(blocks, keys, request.fixed, columns)
 				: btreeAccessPlacements(request.use, keys, request.fixed, columns, label)
 	}
 }

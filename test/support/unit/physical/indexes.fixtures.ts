@@ -19,7 +19,7 @@ import { regex } from "arkregex"
 import { Array as Arr, Equivalence, Option, Order } from "effect"
 import type { CompileReasonTag } from "#compiler/core/errors.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
-import { type NativeColumn } from "#compiler/ir/law.ts"
+import type { LawIndexKey, NativeColumn } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
@@ -234,6 +234,7 @@ const requestOf = (s: RequestSketch, i: number, split: number): IndexRequest => 
 					),
 					split
 				),
+				fixed: keys.length,
 				method: "btree",
 				role: "lawMaintenance",
 				use: "reverse reference",
@@ -386,23 +387,23 @@ export const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>):
 /** A planned index key's field, or its law column's identifier. */
 export const keyField = (k: PlannedIndex["keys"][number]): string => keyTermText(k.column)
 
+/** A law request's key's text: its field's name, its law column's identifier, or its computed key's text, parenthesized. */
+const lawKeyText = (k: LawIndexKey): string =>
+	k.column.kind === "field"
+		? k.column.field.name
+		: k.column.kind === "computed"
+			? `(${k.column.text})`
+			: k.column.kind === "suffix"
+				? `suffix(${k.column.of.field.name})`
+				: k.column.column
+
 /**
- * The columns a request binds by equality, by their key texts: a law's probe's every column but a suffix key, which its
- * seek matches a prefix of, and a workload request's first `fixed`.
+ * The columns a request binds by equality, by their key texts: its first `fixed` keys, a law's probe's its blocks' in
+ * order (ir/law.ts LawIndexRequest), each past them a range's column or a suffix key it ranges.
  */
 export const boundColumns = (r: IndexRequest): ReadonlyArray<string> =>
 	r.role === "lawMaintenance"
-		? Arr.flatMap(r.blocks.flat(), (k) =>
-				k.column.kind === "suffix"
-					? []
-					: [
-							k.column.kind === "field"
-								? k.column.field.name
-								: k.column.kind === "computed"
-									? `(${k.column.text})`
-									: k.column.column
-						]
-			)
+		? Arr.map(Arr.take(r.blocks.flat(), r.fixed), lawKeyText)
 		: Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))
 
 export const install = (requests: ReadonlyArray<IndexRequest>) => {
@@ -524,23 +525,14 @@ export const engineSpace: Steered<EngineSketch, IndexFeature> = steeredAt(engine
 })
 
 /**
- * The columns of each of a law request's blocks, in order, by their key texts, a suffix key's column none of them;
- * an access request's leading `fixed` keys as one block.
+ * The columns of each block of a request's keys it binds by equality, in order, by their key texts: a law request's
+ * blocks before any key it ranges (ir/law.ts LawIndexRequest `fixed`), each past them a block of its own; an access
+ * request's leading `fixed` keys as one block.
  */
 export const boundBlocks = (r: IndexRequest): ReadonlyArray<ReadonlyArray<string>> =>
 	r.role === "lawMaintenance"
-		? Arr.map(r.blocks, (block) =>
-				Arr.flatMap(block, (k) =>
-					k.column.kind === "suffix"
-						? []
-						: [
-								k.column.kind === "field"
-									? k.column.field.name
-									: k.column.kind === "computed"
-										? `(${k.column.text})`
-										: k.column.column
-							]
-				)
+		? Arr.map(Arr.take(r.blocks, r.blocks.length - (r.blocks.flat().length - r.fixed)), (block) =>
+				Arr.map(block, lawKeyText)
 			)
 		: [Arr.map(Arr.take(r.keys, r.fixed), (k) => keyTermText(k.column))]
 

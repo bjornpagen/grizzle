@@ -666,14 +666,18 @@ export interface LawIndexKey {
 /**
  * An index a law's maintenance needs, over every row of its relation: its keys, each a column of the relation by its arm
  * (a field by its handle, a law column by its identifier), never a name looked up again, as blocks, each a run of
- * columns that lead an index together in any order among themselves, in order; and its use, named for diagnostics
- * (`reverse reference`). A lookup by every column is one block. A read of a unit-local law (physical/ddl/rules.ts
- * requestsOf) binds its unit's key, which its relation's primary key leads with, so its first block is that key: no
- * index another column leads serves it, and a read of that index never leaves the unit.
+ * columns that lead an index together in any order among themselves, in order; how many of them, its blocks' keys in
+ * order from the first, its probe binds by equality (`fixed`); and its use, named for diagnostics (`reverse
+ * reference`). A lookup by every column binds them all, one block. A key past them, a range's column or a suffix key
+ * its probe ranges (sql/requests.ts AccessIndexRequest `fixed`), is a block of its own after them: its index reads the
+ * range within the rows the equalities find, which no index it leads does. A read of a unit-local law
+ * (physical/ddl/rules.ts requestsOf) binds its unit's key, which its relation's primary key leads with, so its first
+ * block is that key: no index another column leads serves it, and a read of that index never leaves the unit.
  */
 export interface LawIndexRequest {
 	readonly relation: string
 	readonly blocks: NonEmptyReadonlyArray<NonEmptyReadonlyArray<LawIndexKey>>
+	readonly fixed: number
 	readonly method: IndexMethod
 	readonly role: "lawMaintenance"
 	readonly use: string
