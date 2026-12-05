@@ -731,22 +731,34 @@ export const keyShown = (
 		Arr.every(fields, (field) => holdsColumn(install, role, relation, field, "SELECT")))
 
 /**
+ * Whether a migration drops the PostgreSQL role of a role or login `name`: one the old installation holds and the new
+ * one does not (deploy/diff/diff.ts dropRole). PostgreSQL's DROP ROLE removes every membership the role is on either
+ * side of and every setting of it (pg_auth_members, pg_db_role_setting), and a role made again starts with grizzle's
+ * attributes, so nothing a perturbation did to the role outlives the drop.
+ */
+const droppedRole = (from: InstallSpec, to: InstallSpec, name: string): boolean => {
+	const stands = (install: InstallSpec): boolean =>
+		roleOf(install, name) !== undefined || loginOf(install, name) !== undefined
+	return stands(from) && !stands(to)
+}
+
+/**
  * Whether a migration from one installation to another rewrites what a perturbation changed, so the catalog holds the
- * new schema there again (packages/engine/src/deploy/diff/diff.ts): its folder drops a role's world object the perturbation
- * changed, or creates it again under a new definition (a view, a filter function or key probe, an edited policy), never
- * one the perturbation removed, a dropped policy, whose DROP stops the run (departedAt); enables row
+ * new schema there again (packages/engine/src/deploy/diff/diff.ts): its folder drops a role's world object the
+ * perturbation changed, or creates it again under a new definition (a view, a filter function or key probe, an edited
+ * policy), never one the perturbation removed, a dropped policy, whose DROP stops the run (departedAt); enables row
  * security on a table the new installation is the first to narrow, or disables it on a table the old installation
  * narrowed and the new one does not, so the table's row security is the new installation's again where FORCE was not
  * set by hand (rowSecurityHealed: ENABLE and DISABLE leave FORCE as it was); revokes a privilege a grant made by hand
- * stands beside, or drops its table (handGrantTaken), or grants anew every privilege a revoke made by hand took that the new
- * installation holds (handRevokeGrantedBack), one privilege at a time (deploy/diff/privileges.ts); or moves a
- * role to another login, which revokes it from its old login, options and all. Every other perturbation outlives the
- * migration, a PUBLIC grant on a stored relation's table among them, since a migration revokes from PUBLIC only on what
- * no previous revoke took (revokesAnew), so the drift check that ends the run refuses it: grizzle
- * creates a role's attributes and a login's settings once and stores a default only when its value changes, grants a
- * membership only with its role or its move, never touches a membership or member of the executor's roles, and
- * drops its own objects only (a dropped role's memberships go with it, which the new installation then never asks
- * about).
+ * stands beside, or drops its table (handGrantTaken), or grants anew every privilege a revoke made by hand took that
+ * the new installation holds (handRevokeGrantedBack), one privilege at a time (deploy/diff/privileges.ts); moves a role
+ * to another login, which revokes it from its old login, options and all; or drops the role or login whose membership,
+ * member, attribute or setting a perturbation changed, which takes it along, so an installation that creates it again
+ * finds it as grizzle creates it (droppedRole). Every other perturbation outlives the migration, a PUBLIC grant on a
+ * stored relation's table among them, since a migration revokes from PUBLIC only on what no previous revoke took
+ * (revokesAnew), so the drift check that ends the run refuses it: grizzle creates a role's attributes and a login's
+ * settings once and stores a default only when its value changes, grants a membership only with its role or its move,
+ * never touches a membership or member of the executor's roles, and drops its own objects only.
  */
 export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbation): boolean => {
 	switch (p.kind) {
@@ -760,19 +772,27 @@ export const healedBy = (from: InstallSpec, to: InstallSpec, p: CatalogPerturbat
 		case "membership-admin":
 		case "membership-inherit": {
 			const moved = loginHolding(to, p.role)
-			return roleOf(from, p.role) !== undefined && moved !== undefined && moved.name !== p.login
+			return (
+				droppedRole(from, to, p.role) ||
+				droppedRole(from, to, p.login) ||
+				(roleOf(from, p.role) !== undefined && moved !== undefined && moved.name !== p.login)
+			)
 		}
+		case "membership-revoked":
+			return droppedRole(from, to, p.role) || droppedRole(from, to, p.login)
+		case "membership-extra":
+			return droppedRole(from, to, p.login)
+		case "member-extra":
+		case "role-attribute":
+		case "inherited-grant":
+			return droppedRole(from, to, p.role)
+		case "role-setting":
+			return droppedRole(from, to, p.who.kind === "login" ? p.who.login : p.who.role)
 		case "public-grant":
 			return false
 		case "policy-dropped":
 			return false
-		case "membership-revoked":
-		case "membership-extra":
-		case "member-extra":
-		case "role-attribute":
-		case "role-setting":
 		case "database-setting":
-		case "inherited-grant":
 		case "policy-edited":
 		case "view-redefined":
 		case "function-redefined":
