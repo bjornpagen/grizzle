@@ -19,11 +19,13 @@ export type TableHeld =
  * relation it writes, its entry's, a whole entry's on the table and a query entry's on its columns (`entryGrants`);
  * UPDATE of a member's successors it sets and, on each owner of a family whose member it writes and which it does not
  * write whole, SELECT of the columns it reads beside its key and UPDATE of its count and ends where it recounts it
- * (`familyGrants`, over `seamHolds` and `ownerHolds`); a
- * relation held two ways holds both, a table grant covering every column. No other table: the role reads through its
- * views. The one derivation of what the role may read and write of a table: the borrow rules' facts (`grantedPrivileges`),
- * its UPDATEs (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes
- * may make (write/delete/unit.ts, write/family/keyset.ts) read it.
+ * (`familyGrants`, over `seamHolds` and `ownerHolds`); a relation held two ways holds both, a table grant covering
+ * every column. Beside them, SELECT and DELETE on the head table of each place of a relation it deletes from, by the
+ * head's spelling, which its deletes delete the removed groups' heads of (`releasedHeads`, write/insert/stamp.ts
+ * placeReleases). No other table: the role reads through its views. The one derivation of what the role may read and
+ * write of a table: the borrow rules' facts (`grantedPrivileges`, its base's relations alone), its UPDATEs
+ * (`roleUpdates`), each statement it is served (sql/emit.ts Emitting `served`) and the tid reads its writes may make
+ * (write/delete/unit.ts, write/family/keyset.ts) read it.
  */
 export type RoleGrants = ReadonlyMap<string, ReadonlyMap<TablePrivilege, TableHeld>>
 

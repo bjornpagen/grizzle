@@ -22,7 +22,8 @@
  *   set join's; a member joining several items named as the set of them, `NESTED_LOOP_PLAIN((t2 t3))`, in the order
  *   of their range-table entries (`methodAtoms`);
  * - for each stored relation, its scan: `SEQ_SCAN(t)` read whole; `INDEX_ONLY_SCAN(t <index>)` through an index that
- *   returns what it stores and stores every column the statement reads of it, else `INDEX_SCAN(t <index>)`, each
+ *   returns what it stores and stores every column the statement reads of it (never a write's target, whose tuple id
+ *   no index stores, sql/bind.ts writtenNeeds), else `INDEX_SCAN(t <index>)`, each
  *   disabling every other index of the relation and every other scan kind; `BITMAP_HEAP_SCAN(t)` through a bitmap,
  *   which names no index (pg_plan_advice's README: a bitmap heap scan takes no index specification), so the binding
  *   gives each bitmap read one restriction, its match, a level of its own wherever another conjunct reads it (sql/bind.ts

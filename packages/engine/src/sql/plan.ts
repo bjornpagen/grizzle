@@ -41,7 +41,8 @@ export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; read
  * - `seq`: a stored relation read whole;
  * - `index`: a stored relation read through an index, `index` its request or the IndexRef it resolved to, `bound` the
  *   installed columns its binding fixes by equality, each an index condition of its scan (Law 2), and `needs` every
- *   installed column of it the statement reads, its bound ones among them, which an index-only scan must store;
+ *   installed column of it the statement reads, its bound ones among them, and a write's target's tuple id, which no
+ *   index stores (sql/bind.ts writtenNeeds): what an index-only scan must store;
  * - `bitmap`: a stored relation read through the bitmap of an index, `index`, `bound` and `needs` as an index read's,
  *   each bound column an index condition of the bitmap's index scan beneath its heap scan (Law 2): a search document's
  *   match, which a GIN index serves by a bitmap alone;

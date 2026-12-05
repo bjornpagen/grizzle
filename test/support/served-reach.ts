@@ -155,7 +155,7 @@ const cutTexts = (cut: CutText): ReadonlyArray<string> => [
 ]
 
 /** The texts a statement sends: its whole text, or each unit's CTEs' and arms'. */
-const statementTexts = (statement: ServedStatement): ReadonlyArray<string> =>
+export const statementTexts = (statement: ServedStatement): ReadonlyArray<string> =>
 	statement.kind === "whole"
 		? [statement.form.text.sql]
 		: Arr.flatMap(statement.form.units, (unit) => [

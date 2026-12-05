@@ -3,7 +3,7 @@
  * each distinct key and instant a statement's rows hold, and the move guard's of a moved row, each reads the head's one
  * row at the key, `__instant` and `__stamper` compared beside it, so its bound is one B-tree probe of the head's primary
  * key a test, at most one row read. The installation's catalog binds the read against the head's table as its stamps
- * create it (physical/ddl/stamps.ts headTableOf, physical/access/catalog.ts installCatalog), whose primary key index
+ * create it (physical/ddl/stamps.ts headTables, physical/access/catalog.ts lawCatalogOf), whose primary key index
  * planning holds as an installed index (physical/indexes/engine.ts), so the routine's advice names the read an index
  * scan of the key. A catalog that held no head bound the read as one of a table it did not know, advised no access
  * path for it (`NO_GATHER(r2@r1) NO_GATHER(r4@r3)` for the insert guard of the Moment relation under the unit U), and
@@ -84,11 +84,10 @@ export const eachClocksGuardsProbeItsHeadThroughTheHeadsPrimaryKey = property.ex
 		kills: [
 			{
 				file: "packages/engine/src/physical/access/catalog.ts",
-				original:
-					"\t\t\tnew Map([...ledgerHead(b.schema), ...judgeLog(statements)]),\n\t\t\tb.heads()\n",
+				original: "\tfor (const head of headTables(model.theory.instants, names)) {\n",
 				replacement:
-					"\t\t\tnew Map([...ledgerHead(b.schema), ...judgeLog(statements)]),\n\t\t\t[]\n",
-				why: "The installation's catalog holds no head's table: a guard's read of its head binds as a read of a table the catalog does not know, its routine advised no access path for it, and PostgreSQL may scan every key's row of the head a test."
+					"\tfor (const head of headTables(model.theory.instants, names).slice(0, 0)) {\n",
+				why: "No catalog over the installation holds a head's table: a guard's read of its head binds as a read of a table the installation's catalog does not know, its routine advised no access path for it, and PostgreSQL may scan every key's row of the head a test."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/engine.ts",

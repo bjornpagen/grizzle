@@ -152,8 +152,8 @@ export const headStamper: Identifier<"headStamper"> = identifierOf(identity.head
 /**
  * A head's table as a read of it is bound and planned (physical/ddl/context.ts HeadTable), under the installed names
  * `names`: the one account of its columns, its key's, each its key field's, and its value's (`headValue`), which its
- * CREATE TABLE creates (`headTable`), the installation's catalog binds a read of (physical/access/catalog.ts
- * installCatalog) and index planning plans one on (physical/indexes/engine.ts), its primary key serving each.
+ * CREATE TABLE creates (`headTable`), every catalog over the installation binds a read of (`headTables`) and index
+ * planning plans one on (physical/indexes/engine.ts), its primary key serving each.
  */
 const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable => {
 	const value = headValue(head)
@@ -167,6 +167,17 @@ const headTableOf = (names: Pick<InstallNames, "head">, head: Head): HeadTable =
 		key: mapNonEmpty(headKey(head), (f) => f.column)
 	}
 }
+
+/**
+ * Every head's table of `instants` under the installed names `names` (`headTableOf`), each a table `addStamps` creates:
+ * what every catalog over the installation binds a read of a head against (physical/access/catalog.ts lawCatalogOf),
+ * the installation's own, whose clocks' guards probe their heads, and a served compile's, whose delete of a place's
+ * groups deletes their heads (write/insert/stamp.ts placeReleases), each at the head's primary key.
+ */
+export const headTables = (
+	instants: Instants,
+	names: Pick<InstallNames, "head">
+): ReadonlyArray<HeadTable> => headsOf(instants).map((head) => headTableOf(names, head))
 
 /** A head's table (HeadTable): its key's columns, its value's, and its stamper's, keyed by its key. */
 const headTable = (b: InstallBuilder, head: HeadTable, key: string): CreateTable => {

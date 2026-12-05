@@ -1,11 +1,12 @@
 /**
  * What the binding reads of an installation (sql/bind.ts ReadCatalog): each stored table, its relation, the installed
  * columns an index serves, its fields and the law columns its laws add, each by its arm and with its kind (sql/bind.ts
- * BindColumn), and its keys, each its installed columns; and each role's view. One derivation of these facts, from the law model and the installed names
- * (`lawCatalogOf`), walked once for each installation and law model, serves every statement bound against the
- * installation: its routines', which the installation binds (`installCatalog`), and its served programs', which compile
- * before it plans its indexes, each over the catalog its artifacts hold (program/schema.ts SchemaArtifacts `catalog`,
- * `servedCatalog`), a role's its base's with the role's world views beside it.
+ * BindColumn), and its keys, each its installed columns; each head's table (`headTable`); and each role's view. One
+ * derivation of these facts, from the law model and the installed names (`lawCatalogOf`), walked once for each
+ * installation and law model, serves every statement bound against the installation: its routines', which the
+ * installation binds (`installCatalog`), and its served programs', which compile before it plans its indexes, each over
+ * the catalog its artifacts hold (program/schema.ts SchemaArtifacts `catalog`, `servedCatalog`), a role's its base's
+ * with the role's world views beside it.
  *
  * What a column is (`columnOf`): a search document is no B-tree's key, so an equality on one is a filter beside a read's
  * binding, but GIN serves its match, and GiST a range's Allen relations; nor is a column whose value no index holds
@@ -21,12 +22,7 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import { guarantees } from "#compiler/check/refinement/index.ts"
 import { catchCompileError } from "#compiler/core/canonical.ts"
-import {
-	type Identity,
-	identifierOf,
-	identity,
-	parseDeclaredName
-} from "#compiler/core/identity.ts"
+import { identifierOf, identity, parseDeclaredName } from "#compiler/core/identity.ts"
 import type { TypeName, TypeRef } from "#compiler/core/literal.ts"
 import { digestsOf } from "#compiler/ir/law.ts"
 import {
@@ -47,16 +43,11 @@ import {
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { HeadTable, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
-import { headStamper } from "#compiler/physical/ddl/stamps.ts"
+import type { InstallNames } from "#compiler/physical/ddl/names.ts"
+import { headStamper, headTables } from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
-import {
-	judgeLogColumns,
-	type NameKey,
-	nameKey,
-	type ObjectName,
-	type SqlStatement
-} from "#compiler/sql/ast.ts"
+import { judgeLogColumns, type NameKey, nameKey, type SqlStatement } from "#compiler/sql/ast.ts"
 import type {
 	BindColumn,
 	BindTable,
@@ -160,21 +151,18 @@ export const leakyEquality = (type: ScalarType): boolean =>
 const apartView: BindView = { kind: "apart" }
 
 /**
- * The installed names the binding's catalog reads (`lawCatalogOf`): a table's and its columns', a whole view's, and the
- * level each relation is installed in, which holds the row type of a hash index over its byte strings; and the types
- * its columns are declared by (`fieldTypes`, `lawTypes`).
+ * The installed names the binding's catalog reads (`lawCatalogOf`): a table's and its columns', a whole view's, the
+ * level each relation is installed in, which holds the row type of a hash index over its byte strings, and each head's
+ * table's (physical/ddl/stamps.ts headTables); and the types its columns are declared by (`fieldTypes`, `lawTypes`).
  */
-type CatalogNames = PhysicalNames & {
-	readonly wholeView: (relation: string) => ObjectName
-	readonly levelOf: (relation: string) => Identity<"schema">
-}
+type CatalogNames = PhysicalNames & Pick<InstallNames, "wholeView" | "levelOf" | "head">
 
 /**
- * The stored tables and whole views of a law model under its installed names, each by its name's key (`lawCatalogOf`):
- * what every catalog over the model reads (`catalogOver`), beside the world views of the role it binds for, which no
- * relation of the model holds, so one walk of the model's relations serves every role's catalog, where each served
- * compile walked them again (metis's suite installation at grizzle eb2ad38d: 1,878 tables, walked for each compiled
- * member and read).
+ * The stored tables, head tables and whole views of a law model under its installed names, each by its name's key
+ * (`lawCatalogOf`): what every catalog over the model reads (`catalogOver`), beside the world views of the role it
+ * binds for, which no relation of the model holds, so one walk of the model's relations serves every role's catalog,
+ * where each served compile walked them again (metis's suite installation at grizzle eb2ad38d: 1,878 tables, walked
+ * for each compiled member and read).
  */
 export interface LawCatalog {
 	readonly tables: ReadonlyMap<NameKey, BindTable>
@@ -233,17 +221,16 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 
 /**
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
- * key, beside `bookkeeping`'s and the head tables `heads`' (`headTable`): an ordinary relation's and a stored derived
- * relation's, each column by its installed name, each key of no range by its installed columns; and each one's whole
- * view (InstallNames `wholeView`), its table read under the alias its body names it by (sql/naming.ts wholeViewAlias),
- * each of its columns the table's column it reads, a closed id's decoded column its code's
- * (physical/access/world-views.ts viewColumns).
+ * key, beside `bookkeeping`'s and every head's table (`headTable`, physical/ddl/stamps.ts headTables): an ordinary
+ * relation's and a stored derived relation's, each column by its installed name, each key of no range by its installed
+ * columns; and each one's whole view (InstallNames `wholeView`), its table read under the alias its body names it by
+ * (sql/naming.ts wholeViewAlias), each of its columns the table's column it reads, a closed id's decoded column its
+ * code's (physical/access/world-views.ts viewColumns).
  */
 const lawCatalogOf = (
 	model: LawModel,
 	names: CatalogNames,
-	bookkeeping: ReadonlyMap<NameKey, BindTable>,
-	heads: ReadonlyArray<HeadTable>
+	bookkeeping: ReadonlyMap<NameKey, BindTable>
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
@@ -397,7 +384,7 @@ const lawCatalogOf = (
 			})
 		}
 	}
-	for (const head of heads) {
+	for (const head of headTables(model.theory.instants, names)) {
 		tables.set(nameKey(head.table), headTable(names, head, installation))
 	}
 	return {
@@ -482,9 +469,10 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
  * A head's table as the binding reads it (physical/ddl/context.ts HeadTable): each column of its key and its value as
  * a field's column is (`columnOf`), by its installed name, which stands for its field in every request on it, and
  * its primary key; its stamper, a transaction's id a read compares beside the key alone (physical/ddl/clocked.ts), a
- * column no B-tree keys, its equality a filter. So a clock's guard's probe of its head binds the head's key, which
- * its primary key serves, where a table the catalog did not hold bound it as a read of every row
- * (physical/ddl/stamps.ts).
+ * column no B-tree keys, its equality a filter. So a clock's guard's probe of its head binds the head's key, and a
+ * served delete of a place's groups deletes each group's head at it (write/insert/stamp.ts placeReleases), which the
+ * head's primary key serves, where a catalog that did not hold the table bound the read as one of a relation it did
+ * not know, advised no access path for it (physical/ddl/stamps.ts).
  */
 const headTable = (
 	names: PhysicalNames,
@@ -560,8 +548,8 @@ const judgeLogTable = (
 /**
  * The catalog of the installation `b` builds (see the header), every other view its statements create one PostgreSQL
  * plans apart, as a world view is, and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
- * calls, the ledger's head its snapshot guard reads (`ledgerHead`), and each head's table its stamps installed, which
- * its clocks' guards probe (`headTable`).
+ * calls, and the ledger's head its snapshot guard reads (`ledgerHead`), beside the law model's tables and heads
+ * (`lawCatalogOf`).
  */
 export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	const statements = b.graph.statements()
@@ -590,12 +578,7 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		})
 	)
 	return catalogOver(
-		lawCatalogOf(
-			b.model,
-			b.names,
-			new Map([...ledgerHead(b.schema), ...judgeLog(statements)]),
-			b.heads()
-		),
+		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)])),
 		[],
 		(key) => views.has(key),
 		(fn) => fired.get(fn)
@@ -605,11 +588,11 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 /** The schemas a name grizzle reads may live in that hold no view: the session's own and the catalog's. */
 const noViews: ReadonlySet<string> = new Set(["pg_temp", "pg_catalog"])
 
-/** The stored tables and whole views of the law model `model` under its installed names `names` (LawCatalog), what
- * a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model (program/schema.ts
- * baseArtifacts). */
+/** The stored tables, head tables and whole views of the law model `model` under its installed names `names`
+ * (LawCatalog), what a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model
+ * (program/schema.ts baseArtifacts). */
 export const lawCatalog = (model: LawModel, names: CatalogNames): LawCatalog =>
-	lawCatalogOf(model, names, new Map(), [])
+	lawCatalogOf(model, names, new Map())
 
 /** A served program's catalog (`servedCatalog`), with the law catalog it reads, which a role's over the same law model
  * reads too. */

@@ -456,6 +456,15 @@ interface Declared {
 /** A row's tuple id, the system column a write's target is read at where its condition states it (Binder `written`). */
 const tupleId = "ctid"
 
+/**
+ * What PostgreSQL reads of a write's target through an index (sql/plan.ts PlanScan `needs`): the columns `columns` the
+ * statement reads of it and its tuple id, at which the write finds each row it updates or deletes, which no index
+ * stores, so the target is never read by an index-only scan (sql/advice.ts onlyIndex), which PostgreSQL never plans for
+ * one: its advice asking for one would fail, the scan disabled.
+ */
+const writtenNeeds = (columns: ReadonlyArray<string>): ReadonlyArray<string> =>
+	[...columns, tupleId].toSorted()
+
 /** The relations and CTEs a place sees, by their written names, the innermost binding of a name winning. */
 interface Env {
 	readonly relations: ReadonlyMap<string, Declared>
@@ -6397,7 +6406,7 @@ class Binder {
 										: "join key"
 								),
 								bound: boundColumns,
-								needs: this.#read(written)
+								needs: writtenNeeds(this.#read(written))
 							}
 						},
 						method: "nestedLoop",
@@ -6438,7 +6447,7 @@ class Binder {
 								kind: "index",
 								index: sought,
 								bound: boundColumns,
-								needs: this.#needed(written)
+								needs: writtenNeeds(this.#needed(written))
 							}
 						}
 		here = withRelation(here, written, alias, depth, place, undefined)

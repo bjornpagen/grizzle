@@ -45,6 +45,7 @@ import { noneWritten } from "#compiler/ir/derived.ts"
 import type { FieldDesc } from "#compiler/ir/desc.ts"
 import type { EvidenceCatalog } from "#compiler/ir/evidence.ts"
 import type { Family } from "#compiler/ir/family.ts"
+import { headText, type Instants } from "#compiler/ir/instant.ts"
 import type {
 	ClosedTheoryRelation,
 	LawField,
@@ -1328,11 +1329,46 @@ const roleTableGrants = (
 	return [...base, ...copyGrants(model, base)]
 }
 
-/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
- * its installation states (`roleTableGrants`), folded. */
-export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
+/** Every grant a role's installation states on its base's tables (`roleTableGrants`), folded. */
+const baseRoleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
 	const written = roleWrites(world)
 	return foldGrants(roleTableGrants(model, written, ownerHolds(model, written)))
+}
+
+/** A privilege on a table (TableHeld `table`): every column and every system column. */
+const wholeTable: TableHeld = { kind: "table" }
+
+/**
+ * The privileges a role holding `base` on its base's tables holds on head tables, each by its head's spelling
+ * (ir/instant.ts headText), the relation every catalog binds the table as (physical/access/catalog.ts headTable):
+ * SELECT and DELETE on the table of the head of each place of a relation `base` holds DELETE on, whose deletes,
+ * removing whole groups, delete the groups' heads (write/insert/stamp.ts placeReleases), as its installation grants
+ * them (`addWorlds`), and no privilege on any other head's.
+ */
+const releasedHeads = (
+	instants: Instants,
+	base: RoleGrants
+): ReadonlyArray<readonly [string, ReadonlyMap<TablePrivilege, TableHeld>]> =>
+	[...instants.places.values()].flatMap((place) =>
+		base.get(place.relation)?.has("DELETE") === true
+			? [
+					[
+						headText(place),
+						new Map<TablePrivilege, TableHeld>([
+							["SELECT", wholeTable],
+							["DELETE", wholeTable]
+						])
+					] as const
+				]
+			: []
+	)
+
+/** The RoleGrants of a role's world over `model` (see RoleGrants), each column by its installed identifier: every grant
+ * its installation states on its base's tables (`roleTableGrants`), folded, and on the heads its deletes release
+ * (`releasedHeads`). */
+export const roleGrants = (model: LawModel, world: RoleWorld): RoleGrants => {
+	const base = baseRoleGrants(model, world)
+	return new Map([...base, ...releasedHeads(model.theory.instants, base)])
 }
 
 /** The installed identifier of a native column: a field's column, a law column's own. */
@@ -1348,15 +1384,15 @@ export const roleUpdates = (
 ): ((relation: string, column: string) => boolean) => updatesOf(roleGrants(model, world))
 
 /**
- * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`), a column
- * privilege counting as its table's. What the borrow rules read (program/isolation/borrows.ts installationWrites), and
- * a relation's guard with it.
+ * The table privileges a role holds on each relation of its base, by the relation's name (`roleGrants`, the heads its
+ * deletes release aside), a column privilege counting as its table's. What the borrow rules read
+ * (program/isolation/borrows.ts installationWrites), and a relation's guard with it.
  */
 export const grantedPrivileges = (
 	model: LawModel,
 	checked: CheckedSchema<RoleWorld>
 ): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
-	privilegesOf(roleGrants(model, checked.world))
+	privilegesOf(baseRoleGrants(model, checked.world))
 
 /** The table privileges `grants` hold on each relation, a column privilege counting as its table's (`grantedPrivileges`). */
 const privilegesOf = (grants: RoleGrants): ReadonlyMap<string, ReadonlySet<TablePrivilege>> =>
