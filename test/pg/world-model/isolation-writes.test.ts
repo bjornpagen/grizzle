@@ -49,6 +49,14 @@ export const isolationWrites = programProperty({
 			reason:
 				"alpha's put of View0, a query entry over Note whose filter reads Visit at no 0: the displacing pair's DELETE was the first statement to read Visit, outside every unit, through the row policy it deletes under, and its insert read the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refused the insert unowned, the precheck between them deciding no row (BorrowRefused at rotating seed 0xb9e9919e, case 476, diagnosed by lane G-BORROWS); fixed by construction, the put admitted after its precheck and before its writes, one statement filling the facts inside the entry's check, joined with Visit, which each write reads (write/schedule/plan.ts putOps, lane G-PUT)",
 			since: "2026-12-03"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/isolation-writes.test.ts#isolationWrites:-:1.0.g.0.1.1.0.0.0.0.1.1.1.0.1.1.0.0.0.0.0.1.1.0.0.1.0.0.0.0.0.7.1.2.0.0.0.0.1.1.0.0.1.4.0.heg.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"alpha's View0 key probe (physical/ddl/roles.ts writePlan), an EXISTS over Share at the probed doc and user whose NOT EXISTS reads the membership of View0's filter at that Share row: the membership held the Session claims, which it reads twice, in its match and under its negation, as a MATERIALIZED CTE inside that sub-link, which PostgreSQL runs again for every Share row it is read at, so the plan contract refused the installation (main's red at 6a84bf56, from RED-D2's sub-link contract 47eea4ef)",
+			since: "2026-12-05"
 		}
 	],
 	kills: [
@@ -64,6 +72,12 @@ export const isolationWrites = programProperty({
 			original: "\trelation: facts.relation,\n",
 			replacement: "\trelation: facts.stated,\n",
 			why: 'Two facts of one key written through a query entry are refused as a key conflict named by the entry, where the key\'s constraint is on its stored relation\'s table, so the served refusal tables hold no table of it and the apply dies "grizzle internal invariant: the installation stores relation MyBooking, which a write statement wrote": the defect the isolation suite this property was split from met at the 26e3c15f pin (its "second cause", TODO at 153af6b60), which d5bd99bdd fixed.'
+		},
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original: '\t\t} else if (reads === "atRow") {\n',
+			replacement: "\t\t} else if (reads !== reads) {\n",
+			why: "A membership holds a part it reads twice as a CTE: the fourth kept case's View0 key probe holds the Session claims as a MATERIALIZED CTE inside the NOT EXISTS correlated with the probed Share row, and the plan contract refuses the installation."
 		}
 	]
 })

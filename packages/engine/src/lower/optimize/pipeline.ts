@@ -20,7 +20,11 @@ import type {
 	ReadBackLowering,
 	RegionLowering
 } from "#compiler/lower/conservative/types.ts"
-import { type CtePlan, ctePolicyPass } from "#compiler/lower/optimize/cte-policy/index.ts"
+import {
+	type CtePlan,
+	type CteSubject,
+	ctePolicyPass
+} from "#compiler/lower/optimize/cte-policy/index.ts"
 import { dedupPlacement } from "#compiler/lower/optimize/dedup/pass.ts"
 import type { DedupPlan } from "#compiler/lower/optimize/dedup/plan.ts"
 import {
@@ -250,9 +254,23 @@ const factsOf = (plan: DedupPlan, ctx: PassContext, options: OptimizedOptions): 
 		}
 	})
 
-/** Whether a subject is a query's read, as rows or by pages, which the CTE policy reads as a workload's. */
-const queryRead = (subject: OptimizedSubject): boolean =>
-	subject.kind === "query" || subject.kind === "page"
+/**
+ * What the CTE policy reads a subject as (cte-policy CteSubject): a query's read, as rows or by pages, a workload's; a
+ * write filter's membership, a statement asked of one row its caller names; every other subject as one of its own.
+ */
+const cteSubject = (subject: OptimizedSubject): CteSubject => {
+	switch (subject.kind) {
+		case "query":
+		case "page":
+			return "query"
+		case "membership":
+			return "atRow"
+		case "ruleRegion":
+		case "derivedDefinition":
+		case "readBack":
+			return "other"
+	}
+}
 
 /**
  * How a subject's pages read its rows (lower/shapes/page/driver.ts): a page's driven by the driver its root meets, on
@@ -325,7 +343,7 @@ const planned = (
 	}
 	const plan = placed.value
 	const policy = ctePolicyPass(
-		queryRead(options.subject) ? "query" : "other",
+		cteSubject(options.subject),
 		narrowing,
 		(node) => defined(plan.realization[node.id], "every node's realization, the placement's"),
 		deliveredRowsKey(plan.analysis)

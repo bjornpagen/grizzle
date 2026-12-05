@@ -17,6 +17,7 @@ import { type GenRelation, integers, schemaName } from "#test/support/oracle/gen
 import { literalOfValue } from "#test/support/oracle/reference/values.ts"
 import {
 	type AggregateSpec,
+	asc,
 	type OccurrenceSpec,
 	plainRegion,
 	Q
@@ -349,6 +350,115 @@ const storedInt = (value: number): SpelledValue =>
 	canonicallySpelled(literalOfValue(BigInt(value), int4Type))
 
 /**
+ * A closure whose base, read again at each row of its working table, is an existence test whose right side holds a set
+ * (cte-policy holdsAtRow): R0's rows whose a is their b, tested at b against a region over R0 at a = p, beside two
+ * regions over takes correlated to that R0's a and b, the rows of R0 at a = p before the last take and their DISTINCT
+ * keys two CTEs of the region's (lower/shapes/region heldChain). The test reads its right side as a set where it stands,
+ * restricted within by p (cte-policy rightAtLeft none). The closure's step reads its base at the working table's row,
+ * and the restriction walk carried the row's value through the test's pair into its right side, so the step's EXISTS
+ * held both CTEs at the row's value, a subplan PostgreSQL runs again for each row of the working table, which the plan
+ * contract refuses (verify/sublinks.ts; the per-evaluation population's rotating stream at seed 0x61837f8b, case 457,
+ * R0 empty there). A right side that holds a set is reached by no row's values (cte-policy rightAtRow). R0 holds (1, 2),
+ * (2, 2), (2, 5) and (3, 3) at p = 1: the region reads R0's (1, 2), whose first take at a = 2 is (2, 2), so the test
+ * keeps (2, 2) of the rows whose a is their b and excludes (3, 3), and the closure is (2, 2).
+ */
+const atRowClosureCase = (): QueryCase => {
+	const r0 = integers("R0", ["a", "b"], ["a", "b"])
+	const built = keptCase(
+		[
+			[
+				r0,
+				[
+					[1, 2],
+					[2, 2],
+					[2, 5],
+					[3, 3]
+				]
+			]
+		],
+		(q, base) => {
+			const heading = [
+				{ name: "src", type: int4Type },
+				{ name: "dst", type: int4Type }
+			]
+			const rec = q.b.reserve()
+			const self = q.node({
+				kind: "SelfRef",
+				recursive: rec,
+				heading,
+				loc: undefined,
+				meta: conservativeMeta
+			})
+			const diagonal = q.regionWith(
+				[{ source: base(r0), bind: { a: "a", b: "b" }, constants: {} }],
+				{ ...plainRegion, equalities: [["b", "a"]] }
+			)
+			const at = base(r0)
+			const takenAt = (k: bigint, column: string, name: string): RelNode =>
+				q.regionWith(
+					[
+						{
+							source: q.take(
+								base(r0),
+								asc("a", "b"),
+								{ kind: "literal", k },
+								[{ column: "a", expr: q.col(at, column) }],
+								conservativeMeta
+							),
+							bind: { a: "a", b: "b" },
+							constants: {}
+						}
+					],
+					{ ...plainRegion, correlated: [{ name, type: int4Type, expr: q.col(at, column) }] }
+				)
+			const right = q.region([
+				{ source: at, bind: { b: "b" }, constants: { a: q.param("p", int4Type, "compare") } },
+				{ source: takenAt(2n, "a", "a_2"), bind: {}, constants: {} },
+				{ source: takenAt(1n, "b", "b_2"), bind: { a: "a", b: "b_2", b_2: "b" }, constants: {} }
+			])
+			const tested = q.project(
+				q.semi(diagonal, right, [["b", "a"]]),
+				[
+					["src", "b"],
+					["dst", "a"]
+				],
+				conservativeMeta
+			)
+			const step = q.region([
+				{ source: self, bind: { src: "src", dst: "mid" }, constants: {} },
+				{ source: tested, bind: { src: "mid", dst: "dst" }, constants: {} }
+			])
+			return q.b.define(rec, {
+				kind: "Recursive",
+				name: "closure",
+				base: tested,
+				step: q.project(
+					step,
+					[
+						["src", "src"],
+						["dst", "dst"]
+					],
+					conservativeMeta
+				),
+				self,
+				termination: { kind: "finiteCarrier", stateEstimate: 4096n, premises: [] },
+				origin: [],
+				heading,
+				loc: undefined,
+				meta: conservativeMeta
+			})
+		}
+	)
+	return {
+		...built,
+		query: {
+			...built.query,
+			params: { p: { kind: "scalar", type: int4Type, value: literalOfValue(1n, int4Type) } }
+		}
+	}
+}
+
+/**
  * The per-evaluation population's escaped counterexamples, each a red it caught or a shape a kill needs that it never
  * draws, kept by value since no population draws a hand-built query (toolchain-test keep reaches none), recorded beside
  * the population (gen.ts recorded): the two
@@ -357,8 +467,10 @@ const storedInt = (value: number): SpelledValue =>
  * region another reads laterally under a semi-join (lateralReaderCase), and a chain's take correlated to a column of
  * the lead its key set holds no class of (unheldCorrelationCase), which the key-sets population reaches never: the kept
  * case of the fallback that reads such a source per row; and lateralReaderCase's tested region shared as a statement CTE
- * (sharedLateralReaderCase), the kept case of a first region held in the first holder; and a lateral constant in an
- * attachment's child beside two regions correlated to its source (attachedLateralConstantCase, seed 0x65864fa3, case 4).
+ * (sharedLateralReaderCase), the kept case of a first region held in the first holder; a lateral constant in an
+ * attachment's child beside two regions correlated to its source (attachedLateralConstantCase, seed 0x65864fa3, case 4);
+ * and a closure whose base, read at each row of its working table, tests a right side that holds a set
+ * (atRowClosureCase, seed 0x61837f8b, case 457).
  */
 export const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	lateralConstantCase((s0) => ({ source: s0, bind: { a: "a" }, constants: {} })),
@@ -376,5 +488,6 @@ export const escapedCounterexamples: Arr.NonEmptyReadonlyArray<QueryCase> = [
 	lateralReaderCase(),
 	unheldCorrelationCase(),
 	sharedLateralReaderCase(),
-	attachedLateralConstantCase()
+	attachedLateralConstantCase(),
+	atRowClosureCase()
 ]

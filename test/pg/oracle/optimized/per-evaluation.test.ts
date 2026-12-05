@@ -124,6 +124,14 @@ export const perEvaluation = differentialProperty(
 				reason:
 					"seed 0x65864fa3, case 4, built by hand: an attachment's child region whose occurrence holds a constant at another occurrence's column, beside two regions correlated to that occurrence's source",
 				since: "2026-12-01"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:a.0.0.0.0.0.0.0.0.1.0"
+				),
+				reason:
+					"seed 0x61837f8b, case 457, built by hand: a closure whose base, read at each row of its working table, is an existence test whose right side holds a set, read as a set where the test stands",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -144,6 +152,13 @@ export const perEvaluation = differentialProperty(
 				original: "\treturn e.deps.nodes.every((n) => !locals.has(n))",
 				replacement: "\treturn e.deps.nodes.every((n) => n !== region.id)",
 				why: "A constant reading another occurrence's column counted as an outer row's: the ninth kept case's child region is read at a correlated site whose restriction, that constant, is lowered where only the attachment's parent is in scope, and the optimized lowering refuses the query."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original:
+					'\t(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||\n\trightAtLeft(node) !== undefined ||\n\t!holdsAtRow(node.right)',
+				replacement: "\tnode.kind === node.kind",
+				why: "A row's values reach every existence test's right side: the tenth kept case's step reads its base's right side, a region holding two CTEs, at the working table's row inside the EXISTS, and the plan contract refuses the correlated sub-link that holds them."
 			}
 		]
 	}

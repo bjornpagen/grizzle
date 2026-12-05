@@ -28,6 +28,7 @@ import {
 	correlatedSites,
 	renamedSource,
 	restrictedByValues,
+	rightAtRow,
 	semiJoinDriven,
 	valueFixings
 } from "#compiler/lower/optimize/cte-policy/index.ts"
@@ -1841,7 +1842,8 @@ export type WalkReach = "once" | "held"
  * and the key analysis's, share/keys.ts KeyAnalysis rowRead), each lowered where it is read, at the values: the root's
  * rows at `restriction`, each column by the name it has there, carried through a projection of columns, a filter, both
  * sides of an existence test (its right side at each pair whose left column the restriction holds: a left row at the
- * value tests the right side's rows at it alone), of an intersection and of a difference, a step, an attachment to the
+ * value tests the right side's rows at it alone; none where the test reads a right side that holds a set as it stands,
+ * cte-policy rightAtRow), of an intersection and of a difference, a step, an attachment to the
  * parent whose rows it delivers and to its child at each column its correlation names the restriction holds (a child
  * row is read only at its parent row's values: qti-pie's ItemSessionControl, which metis's resume reads at each item
  * session's key for its control and again under it for the attempts it leaves, was reached by neither read and derived
@@ -1929,16 +1931,18 @@ export const restrictionWalk = <V>(
 			case "SemiJoin":
 			case "AntiJoin":
 				deliver(at, at.left, equalities, false)
-				deliver(
-					at,
-					at.right,
-					equalities.flatMap((e) =>
-						pairsOf(at.on, at.left.id, at.right.id).flatMap((p) =>
-							p.left === e.column ? [{ column: p.right, value: e.value }] : []
-						)
-					),
-					false
-				)
+				if (rightAtRow(at)) {
+					deliver(
+						at,
+						at.right,
+						equalities.flatMap((e) =>
+							pairsOf(at.on, at.left.id, at.right.id).flatMap((p) =>
+								p.left === e.column ? [{ column: p.right, value: e.value }] : []
+							)
+						),
+						false
+					)
+				}
 				return
 			case "Intersect":
 			case "Difference":

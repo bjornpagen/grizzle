@@ -66,6 +66,7 @@ type CteReason =
 	| "sharedRestricted"
 	| "sharedJoin"
 	| "readPerRow"
+	| "atRow"
 
 export interface CteDecision {
 	readonly node: NodeId
@@ -104,10 +105,11 @@ export interface CtePlan {
 export const emptyCtePlan: CtePlan = { decisions: {}, evaluations: {} }
 
 /**
- * What a compilation is, as the policy reads it: a workload's read (`query`), or another subject (a rule's probe over
- * its region, a derived relation's definition, a read-back, a membership), which rule 5b leaves as rule 1 has it.
+ * What a compilation is, as the policy reads it: a workload's read (`query`); a write filter's membership (`atRow`),
+ * asked of one row its caller names, which rule 2b reads; or another subject (a rule's probe over its region, a derived
+ * relation's definition, a read-back), which rule 5b leaves as rule 1 has it.
  */
-export type CteSubject = "query" | "other"
+export type CteSubject = "query" | "atRow" | "other"
 
 interface CtePlannedQuery extends LogicalQuery {
 	readonly cte: CtePlan
@@ -1718,6 +1720,25 @@ export const heldAtLeftKeys = (node: RelNode): node is NodeOf<"SemiJoin"> | Node
 	rightAtLeft(node)?.at === "keys"
 
 /**
+ * Whether a restriction of an existence test's rows at a row's values reaches its right side (share/keys.ts
+ * restrictionWalk), each right column at the value of the left column the test's condition pairs it with: a set the
+ * right side drives (`semiJoinDriven`), its DISTINCT keys at the row's values; a right side read at its left side's
+ * values (`rightAtLeft`), per left row or at the keys of a left side that holds the row's values (`heldAtLeftKeys`);
+ * and a right side the test reads as a set where it stands that holds none at a row (`holdsAtRow`), a probe at them.
+ * One that holds a set is read where it stands, once, the statement's set or a derived table of the test's own, the
+ * left row read in the EXISTS's WHERE alone: read at the row's values, its WITH stood in an EXISTS correlated with the
+ * row, a subplan PostgreSQL runs again for each row, each CTE that reads the row derived again at each
+ * (src/backend/executor/nodeSubplan.c ExecScanSubPlan). The per-evaluation population's closure read its base, a
+ * semi-join whose right side, a region over R0 at a parameter, holds two CTEs, the rows before its last occurrence and
+ * their DISTINCT keys (lower/shapes/region heldChain), at each row of its working table, both CTEs inside the EXISTS
+ * (seed 0x61837f8b, case 457).
+ */
+export const rightAtRow = (node: NodeOf<"SemiJoin"> | NodeOf<"AntiJoin">): boolean =>
+	(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||
+	rightAtLeft(node) !== undefined ||
+	!holdsAtRow(node.right)
+
+/**
  * Whether a right side holds a set where it is read at its left row, a WITH at some depth of the query that reads it
  * there: where it reads a node more than once, held once for its reads (share/keyed.ts pushedInto, lower/conservative
  * dispatch.ts sharedOf); holds a recursion, a WITH of its own; or chains an occurrence with another in a region, a
@@ -2043,6 +2064,8 @@ const ctePlan = (
 			decision = decide("recursive", "recursive", statementScope)
 		} else if (feedback.has(node)) {
 			decision = decide("inline", "feedback", statementScope)
+		} else if (reads === "atRow") {
+			decision = decide("inline", "atRow", statementScope)
 		} else if (
 			outerOf(node).length > 0 ||
 			freeVars(labels, scopes.of(node)).length > 0 ||
@@ -2444,6 +2467,16 @@ const holderOf = (
  * 1. A node read once, or never shared, is inlined: an eligible single-use stage folds, but for a node a workload's
  *    read tests once per row of another (readPerRow), which rule 5b decides.
  * 2. A recursive relation is a WITH RECURSIVE: always a CTE, computed once per statement.
+ * 2b. A write filter's membership (`atRow`) holds no other CTE: each shared node is inlined at each read, read there at
+ *    the values of the row the membership is asked at, the flat probe of one row an existence test whose right side
+ *    holds no set takes (lower/conservative/semi-join/exists.ts existenceTest). Its statement stands in its caller's
+ *    sub-link correlated with that row (write/entry/render.ts: a probe's EXISTS over the table it probes, a precheck's
+ *    over the rows it writes), a subplan PostgreSQL runs again for each row of the caller, where a WITH would stand in
+ *    the query that reads the row (src/backend/executor/nodeSubplan.c ExecScanSubPlan), each CTE that reads it derived
+ *    again at each (nodeCtescan.c ExecReScanCteScan). The key probe of a role's View0, an entry over the Share rows at
+ *    its Tenant's org and its Session's sub where no Doc's owner is that sub, held the Session's claims, which its match
+ *    and its negation both read, in a MATERIALIZED CTE inside the NOT EXISTS over its membership
+ *    (test/pg/world-model/isolation-writes).
  * 3. A correlated node, a node some expression reads laterally, and a node on a recursive step are inlined: a CTE of
  *    the statement's WITH cannot read an outer row, and a recursive term admits one self-reference.
  * 3b. But a shared correlated node of several sources whose every read is an occurrence of a region is MATERIALIZED in
