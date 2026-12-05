@@ -164,13 +164,15 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 									sameWritten(spec, stored, verdict.rows)
 								const physicalBefore = identical ? yield* physicalRows(done, spec) : []
 								/**
-								 * A new counted member joining a stored closed owner's family, its owner stated again, meets a
-								 * stored member at its slot, and the member's own statement refuses it, its probe's refusal, in
-								 * the call's one flight (write/family/additions.ts; docs/schema.md "Families"), never a deferred
-								 * key at the transaction's end.
+								 * A new counted member joining a stored closed owner's group that holds stored members, its
+								 * owner stated again, is drawn past them, and the member's own statement refuses it, its probe's
+								 * refusal, in the call's one flight, never a deferred key at the transaction's end; one joining a
+								 * stored closed owner's group of no member meets the owner's count, which no write changes, and
+								 * is refused by the family's count when the write commits (write/family/additions.ts joinedArms;
+								 * docs/schema.md "Families").
 								 */
 								const refusedBy =
-									verdict.kind === "refused" && Arr.isReadonlyArrayNonEmpty(verdict.joined)
+									verdict.kind === "refused" && Arr.some(verdict.joined, (j) => j.occupied)
 										? "statement"
 										: "any"
 								const outcome = yield* flight.judged(
@@ -295,9 +297,24 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				reason:
 					"a tree's node in two counted families, replaced: R2 a tree's relation and a member of two counted families of R1, R1 a counted member of the unit R0. The replace states node 5 with a new value, so the unit delete keeps none of its groups, owner 2's in each family, node 6 in the second's among them; 6 is in owner 3's group of the first with node 7, a root whose one child, node 8, is in neither. 6 takes that group whole, 7 with it, which the two counted families' crossing alone reaches, and 7 its child 8, the tree's prefix: each counted group broken names each member the kept set holds as the prefix's (unit.ts wholeAcross). Kept, 8 is left under its deleted parent 7, which the tree's immediate owner key refuses at the delete",
 				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:2.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.2.0.0.1.0.0.0.2.0.0.0.2.0.0.0.0.0.0.1.0.1.1.0.1.0.0.2.0.1.0.2.0.0.1.0.1.0.0.3.0.0.0"
+				),
+				reason:
+					"a member moved into a stored closed owner's group of no member: every relation closed, R1 a counted member of R0, R2 of R1. The insert again restates the stored R0 rows 1 and 2, adds an instance beside them under fresh keys and moves its R1 member 4 into owner 1's counted group, which holds no stored member. The README refuses it on the family's rule alone, witnessed by member 4's key, and grizzle does, by the family's deferred foreign keys at the SET CONSTRAINTS IMMEDIATE before COMMIT, diagnosed in a second flight: the host draws the group fresh, its owner an exact repeat (runtime/write/bind.ts freshOwners), and the member meets the owner's count, which no write changes, at the commit (write/family/additions.ts joinedArms; docs/schema.md \"Families\"). The one-flight judge demanded its own statement's refusal of every member joining a stored closed owner's family, where that statement refuses one only past a stored member of its group; it now demands it there alone (again.ts AgainVerdict `occupied`), so this case is refused by the family's count at the commit, its witness member 4's key",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/families/again.ts",
+				original:
+					"\t\t\t\t\t\t\t\t\toccupied: Arr.isReadonlyArrayNonEmpty(membersUnder(stored, m.family, m.owner))\n",
+				replacement: "\t\t\t\t\t\t\t\t\toccupied: true\n",
+				why: "The judge's old demand: every member joining a stored closed owner's family refused by its own statement in one flight, where a member joining such a group of no member meets the owner's count at the commit: the moved case's member 4, refused by the family's deferred foreign keys in a second flight, which the one-flight judge then fails."
+			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t\tbeside: joined\n",

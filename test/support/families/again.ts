@@ -309,9 +309,14 @@ export type AgainVerdict =
 			readonly placed: ReadonlyArray<{ readonly row: InstanceRow; readonly family: number }>
 			/**
 			 * The stated counted members at a key no stored row holds under a stored closed owner, each refused on its
-			 * family's rule alone. A refusal holds `keyed` or `joined` rows, or both.
+			 * family's rule alone, and whether its group holds a stored member (`occupied`), which a write draws it past
+			 * (docs/schema.md "Families"). A refusal holds `keyed` or `joined` rows, or both.
 			 */
-			readonly joined: ReadonlyArray<{ readonly row: InstanceRow; readonly family: number }>
+			readonly joined: ReadonlyArray<{
+				readonly row: InstanceRow
+				readonly family: number
+				readonly occupied: boolean
+			}>
 	  }
 
 /**
@@ -390,7 +395,13 @@ export const againVerdict = (
 					return f.kind === "counted" &&
 						!relationAt(spec, f.owner).mutable &&
 						Arr.some(stored, (z) => z.relation === f.owner && z.id === m.owner)
-						? [{ row: x, family: m.family }]
+						? [
+								{
+									row: x,
+									family: m.family,
+									occupied: Arr.isReadonlyArrayNonEmpty(membersUnder(stored, m.family, m.owner))
+								}
+							]
 						: []
 				})
 	)
