@@ -5,9 +5,11 @@
  * scan. An explain plans the borrow statement and never runs it, and PostgreSQL evaluates the scan's arrays as it plans
  * the guard, to estimate its rows: on a session where no guarded flight had run it refused the unset setting (SQLSTATE
  * 42704), and on one where one had, the empty text that transaction left it at on the session, no array's, as malformed
- * (22P02), each refusing the explain as a failed call. The explain now sets both to none taken before it plans the guard
- * (runtime/explain.ts noneBorrowed), as the plan bounds do before they plan a flight's statements apart
- * (test/pg/plan-bounds/observed.ts), so the guard plans over the locks of none taken.
+ * (22P02), each refusing the explain as a failed call. Before the flight's first statement the explain now sets every
+ * setting its statements set for a later one, as its program records them (runtime/write/flight.ts ServedWrite
+ * `settings`), both among them, to its value over nothing (runtime/explain.ts nothingRecorded), as the plan bounds do
+ * before they plan a flight's statements apart (test/pg/plan-bounds/observed.ts), so the guard plans over the locks of
+ * none taken.
  *
  * Box: the person the clerk serves in need already, so the bump between the two explains inserts nothing, or not.
  *
@@ -114,15 +116,16 @@ export const anExplainOfAGuardedFlightPlansItsGuardWhetherOrNotOneRanOnItsSessio
 			kills: [
 				{
 					file: "packages/grizzle/src/adapter/served/explain.ts",
-					original: "\t\t\t\t\t\t\t\t\t\t\t? [noneRecorded, plan]\n",
-					replacement: "\t\t\t\t\t\t\t\t\t\t\t? [plan]\n",
+					original: "\t\t\t\t\t\t...recordedNothing(entry.program),\n",
+					replacement: "",
 					why: "The explain plans the guard where nothing set what its borrow statement records, so PostgreSQL, folding the guard's unnested settings to estimate its scan, refuses the unset setting (42704) on a fresh session."
 				},
 				{
-					file: "packages/engine/src/runtime/explain.ts",
-					original: "\t`SELECT ${[borrowedSettings.ids, borrowedSettings.exclusive]\n",
-					replacement: "\t`SELECT ${[borrowedSettings.ids]\n",
-					why: "The explain sets the borrowed ids to none taken and not their modes (runtime/write/steps.ts borrowedSettings): the guard unnests both in one function scan, and PostgreSQL, planning it, refuses the unset one (42704)."
+					file: "packages/engine/src/write/program/served.ts",
+					original:
+						"\t\t? [borrowedSettings.ids, borrowedSettings.exclusive].map((name): FlightSetting => ({\n",
+					replacement: "\t\t? [borrowedSettings.ids].map((name): FlightSetting => ({\n",
+					why: "The program records the borrowed ids and not their modes among the settings its flight sets (runtime/write/steps.ts borrowedSettings), so the explain sets the ids alone to none taken: the guard unnests both in one function scan, and PostgreSQL, planning it, refuses the unset one (42704)."
 				}
 			]
 		}

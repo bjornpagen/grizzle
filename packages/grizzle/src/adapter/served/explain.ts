@@ -20,7 +20,13 @@ import {
 	type Transaction
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
-import { type Advice, explainAnalyzeOf, explainOf, noneBorrowed } from "#compiler/plan/runtime.ts"
+import type { FlightWrite } from "#compiler/plan/change.ts"
+import {
+	type Advice,
+	explainAnalyzeOf,
+	explainOf,
+	nothingRecorded
+} from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
 
 /**
@@ -31,10 +37,12 @@ import type { ServedTables } from "#compiler/plan/serve.ts"
  * Each planned statement is sent as its EXPLAIN, PostgreSQL's unnamed statement over the served statement's text
  * (sql/emit.ts explainOf), with the parameters the application binds to the named prepared statement, and is reported
  * under that statement's name. A carrier's fill, which has no plan of its own, runs as the application runs it, so every
- * statement after it plans against the carrier. A guarded flight's guard reads the locks its borrow statement recorded,
- * in settings local to the transaction, which a planned borrow statement never records: before the guard, each is set to
- * none taken (runtime/explain.ts noneBorrowed), as the plan bounds set them before they plan a flight's statements
- * apart, so the guard plans over the locks of none taken.
+ * statement after it plans against the carrier. A statement planned and never run records nothing a later one reads of
+ * it, in settings local to the transaction: a guard the locks its borrow statement took, a read-back a delta side a write
+ * statement carries out of itself. So before the flight's first statement, every setting its statements set for a later
+ * one, as its program records them (runtime/write/flight.ts ServedWrite `settings`), is set to its value over nothing
+ * (runtime/explain.ts nothingRecorded), as the plan bounds set them before they plan a flight's statements apart: each
+ * statement plans over what a statement that recorded nothing leaves, and a fill, which runs, sets its carrier's again.
  */
 
 /** One statement an explain sends: planned, for the served statement it names, or run as it is. */
@@ -49,8 +57,14 @@ type Explained =
 /** How a statement is planned: PostgreSQL's estimates alone, or the statement run under EXPLAIN ANALYZE. */
 type Planning = typeof explainOf
 
-/** The statement setting what a guarded flight's borrow statement records to none taken, run before its guard. */
-const noneRecorded: Explained = { kind: "run", statement: oneShotStatement(noneBorrowed, []) }
+/**
+ * The statement setting every setting `program`'s statements set for a later one to its value over nothing, run before
+ * them (see the header); none where they set none.
+ */
+const recordedNothing = (program: FlightWrite): ReadonlyArray<Explained> =>
+	Arr.isReadonlyArrayNonEmpty(program.settings)
+		? [{ kind: "run", statement: oneShotStatement(nothingRecorded(program.settings), []) }]
+		: []
 
 /** The served statement `served` planned by `planning`, under its name. */
 const planned = (served: PreparedStatement, planning: Planning): Explained => ({
@@ -177,8 +191,8 @@ export const explainReadAnalyzed = (
  * A change member's program for `call`, rolled back: its write statements, then its read-backs' (change.reads), each
  * read-back's statement as apply's flight sends it behind the writes (apply/readback.ts readBackFlight), over the same
  * inputs, in the artifact's order; a riding read-back's is a part of the write statement it rides, planned with it.
- * Each carrier's fill runs, and a guard is planned after what its borrow statement records is set to none taken (see
- * the header).
+ * Every setting its statements set for a later one is set to its value over nothing before them, and each carrier's
+ * fill runs (see the header).
  */
 export const explainChange = (
 	ctx: ServedDbContext,
@@ -209,8 +223,8 @@ export const explainChange = (
 		)
 		const backs = Arr.map(readBacks, (s) => planned(s, explainOf))
 		/**
-		 * The write's statements as apply sends them unbatched (apply/run.ts writeStatements), each fill run, the rest
-		 * planned, a guard after what its borrow statement records is set to none taken.
+		 * The write's statements as apply sends them unbatched (apply/run.ts writeStatements), after what they record is
+		 * set to nothing, each fill run, the rest planned.
 		 */
 		const explainedOf = (
 			session: Session
@@ -220,25 +234,13 @@ export const explainChange = (
 				writeStatements(entry.program, inputs, inputs.bound.chunks, () => transport),
 				{
 					onFailure: (reason) => new ReadFailure({ reason }),
-					onSuccess: (writes) =>
-						Arr.appendAll(
-							Arr.flatten(
-								Arr.map(
-									Arr.zip(writes.sent, writes.statements),
-									([sent, statement]): ReadonlyArray<Explained> => {
-										if (sent.part === "fill") {
-											return [{ kind: "run", statement }]
-										}
-										const step = sent.statement.step
-										const plan = planned(statement, explainOf)
-										return step.kind === "borrow" && step.statement === "guard"
-											? [noneRecorded, plan]
-											: [plan]
-									}
-								)
-							),
-							backs
-						)
+					onSuccess: (writes) => [
+						...recordedNothing(entry.program),
+						...Arr.map(Arr.zip(writes.sent, writes.statements), ([sent, statement]): Explained =>
+							sent.part === "fill" ? { kind: "run", statement } : planned(statement, explainOf)
+						),
+						...backs
+					]
 				}
 			)
 		}

@@ -22,6 +22,7 @@ import type { HostBinding } from "#compiler/runtime/write/bind.ts"
 import { type Binding, prepareBinding } from "#compiler/runtime/write/binding.ts"
 import type { ClosedTable } from "#compiler/runtime/write/fill.ts"
 import {
+	type FlightSetting,
 	type FlightWrite,
 	loadWrite,
 	type ServedPartedForm,
@@ -30,6 +31,7 @@ import {
 	type ServedWriteForm,
 	type WriteImmediate
 } from "#compiler/runtime/write/flight.ts"
+import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
 import type { PatternReads } from "#compiler/scalar/regex/patterns.ts"
 import type { ServedReadBack } from "#compiler/served/read.ts"
 import { servedReadBacks } from "#compiler/served/spine.ts"
@@ -39,9 +41,13 @@ import type { PlanResolver } from "#compiler/sql/index-ref.ts"
 import { joinPlans, type ReadPlan } from "#compiler/sql/plan.ts"
 import { type Reach, ReachOf } from "#compiler/sql/reach.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
-import type { CarrierColumn } from "#compiler/write/carriers/carriers.ts"
+import { type CarrierColumn, carrierSettings } from "#compiler/write/carriers/carriers.ts"
 import type { WriteFrontend } from "#compiler/write/frontend/compile.ts"
-import type { ArtifactStatement, FormText } from "#compiler/write/program/artifact.ts"
+import type {
+	ArtifactStatement,
+	FormText,
+	WriteArtifact
+} from "#compiler/write/program/artifact.ts"
 import type { CompiledWrite, LockProof } from "#compiler/write/program/compile.ts"
 import { decideBinding } from "#compiler/write/program/decide.ts"
 import { partedOf } from "#compiler/write/program/single.ts"
@@ -164,6 +170,8 @@ export interface ServableWrite {
 	readonly statements: ReadonlyArray<ServedStatement>
 	readonly readBacks: ReadonlyArray<ServedReadBack>
 	readonly carried: ReadonlyArray<CarrierColumn>
+	/** Every setting a statement of its flight sets for a later one to read (`flightSettings`). */
+	readonly settings: ReadonlyArray<FlightSetting>
 	readonly params: ReadonlyArray<CallerParamDecl>
 	readonly clocked: ReadonlyArray<ClockParamDecl>
 	readonly binding: Binding
@@ -184,6 +192,23 @@ export interface ServableWrite {
 	readonly reach: Reach
 }
 
+/**
+ * Every setting `artifact`'s flight sets for a later statement of it to read (runtime/write/flight.ts ServedWrite
+ * `settings`): each carrier's (write/carriers/carriers.ts carrierSettings), the carriers in their ordinals' order, its
+ * own and every staged one; then, where a guard follows its borrow statement, the settings that statement records the
+ * locks it took in for the guard (runtime/write/steps.ts borrowedSettings), each the empty array's text where it takes
+ * none (write/borrow/statement.ts).
+ */
+const flightSettings = (artifact: WriteArtifact): ReadonlyArray<FlightSetting> => [
+	...artifact.carriers.flatMap(carrierSettings),
+	...(artifact.steps.some((step) => step.kind === "borrow" && step.statement === "guard")
+		? [borrowedSettings.ids, borrowedSettings.exclusive].map((name): FlightSetting => ({
+				name,
+				none: "{}"
+			}))
+		: [])
+]
+
 /** `compiled` as everything past its compile reads it (ServableWrite). */
 export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 	const { artifact } = compiled
@@ -199,6 +224,7 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 		statements: Object.freeze(artifact.statements.flatMap(servedStatements)),
 		readBacks: Object.freeze(servedReadBacks(artifact.readBacks)),
 		carried: Object.freeze(artifact.carriers.flatMap((c) => c.heading)),
+		settings: Object.freeze(flightSettings(artifact)),
 		params: compiled.params,
 		clocked: compiled.clocked,
 		binding: compiled.binding,
@@ -214,9 +240,9 @@ export const servableWrite = (compiled: CompiledWrite): ServableWrite => {
 
 /**
  * The data an application of `compiled` reads (`ServedWrite`): its declared parameters, its binding, what its flight
- * sends last (WriteImmediate), the rank of each lock kind it borrows, its statements but the read-backs',
- * which the read-backs' own programs run, the statements one call sends, its own and its read-backs' after the last stratum, and its written relations'
- * headings.
+ * sends last (WriteImmediate), the rank of each lock kind it borrows, its statements but the read-backs', which the
+ * read-backs' own programs run, the statements one call sends, its own and its read-backs' after the last stratum, the
+ * settings its statements set for later ones to read, and its written relations' headings.
  */
 export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWrite =>
 	Object.freeze({
@@ -228,6 +254,7 @@ export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWri
 		sends:
 			compiled.statements.length +
 			compiled.readBacks.filter((read) => read.carried.kind === "sent").length,
+		settings: compiled.settings,
 		written: Object.freeze(
 			compiled.frontend.written.map((r) =>
 				Object.freeze({

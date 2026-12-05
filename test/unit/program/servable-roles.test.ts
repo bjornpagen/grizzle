@@ -3,7 +3,8 @@
  * ServableWrite, program/workload/change.ts ServableEntry, servableChanges): its write's proof (its borrows and faults),
  * its ranks and its final SET CONSTRAINTS, its statements as its application runs them (texts, parts, slots and
  * steps), its read-backs as its served file holds them, its carriers' columns (`carried`: since 28b731aa29 a carrier
- * travels in its transaction's settings, so no write creates one), what its statements seek (its plan), its parameters
+ * travels in its transaction's settings, so no write creates one), the settings its statements set for later ones to
+ * read (`settings`), what its statements seek (its plan), its parameters
  * and binding, and of its front end the schema, written relations and codes: no prepared write, so no front end,
  * outlives its member's compile. Every role held its compiled writes whole from its compile through certification and
  * the served files, each artifact with every statement's SQL AST, each front end's analyzed DAG, schedule, placements
@@ -67,6 +68,7 @@ const servableFields = fieldsOf({
 	ranks: true,
 	reach: true,
 	readBacks: true,
+	settings: true,
 	statements: true
 } satisfies Record<keyof ServableWrite, true>)
 

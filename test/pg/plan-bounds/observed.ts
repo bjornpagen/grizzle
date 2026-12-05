@@ -26,7 +26,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Option, type Scope } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import {
 	type BatchOutcome,
@@ -38,9 +38,8 @@ import {
 } from "#adapter/wire/batch.ts"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
-import { noneBorrowed } from "#compiler/runtime/explain.ts"
-import { carrierSetting, settingCarrier } from "#compiler/sql/carriers.ts"
-import { lexemesOf } from "#compiler/sql/lexer.ts"
+import { nothingRecorded } from "#compiler/runtime/explain.ts"
+import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import {
 	bindsDoc,
 	bindsKey,
@@ -158,6 +157,9 @@ interface Judged {
 	readonly sent: Arr.NonEmptyReadonlyArray<Sent>
 	readonly scope: LawScope
 	readonly advice: Advice
+	/** What its statements set for a later one to read, as its program records it (runtime/write/flight.ts ServedWrite
+	 * `settings`); a read's none. */
+	readonly settings: ReadonlyArray<FlightSetting>
 }
 
 /** The statements one call sent past its prologue as its scope's statements, each by its prepared name. */
@@ -272,7 +274,8 @@ const observed = (
 					statements: scopeStatements(sent),
 					vehicle: { kind: "flight", advice }
 				},
-				advice
+				advice,
+				settings: []
 			})
 		}
 		for (const [at, write] of writeCalls(s).entries()) {
@@ -303,22 +306,25 @@ const observed = (
 				prologue: inPrologue,
 				sent,
 				scope: callScope(write.program, "sent", plan, scopeStatements(sent), program.advice),
-				advice: program.advice
+				advice: program.advice,
+				settings: program.settings
 			})
 		}
 		/**
 		 * Each judged call's statements planned in a transaction its Db's own frame opens and rolls back, its prologue
-		 * setting the call's advice: the settings a statement of the flight writes for a later one to read set to their
-		 * value over nothing, each statement planned where none of its flight ran, what a guarded flight's borrow statement
-		 * records to none taken (runtime/explain.ts noneBorrowed) and each carrier's its statements read to no row
-		 * (`carriersEmptied`); the advice in force read; then `planning`'s statements, each answering one plan.
+		 * setting the call's advice: the settings a statement of the flight writes for a later one to read, as its program
+		 * records them (Judged `settings`), set to their value over nothing, each statement planned where none of its
+		 * flight ran (runtime/explain.ts nothingRecorded); the advice in force read; then `planning`'s statements, each
+		 * answering one plan.
 		 */
 		const framed = (planning: (j: Judged) => ReadonlyArray<OneShotStatement>) =>
 			Effect.scoped(
 				Effect.flatMap(Effect.orDie(pool.lease), (session) =>
 					Effect.forEach(judged, (j) =>
 						Effect.gen(function* () {
-							const emptied = [oneShotStatement(noneBorrowed, []), ...carriersEmptied(j.sent)]
+							const emptied = Arr.isReadonlyArrayNonEmpty(j.settings)
+								? [oneShotStatement(nothingRecorded(j.settings), [])]
+								: []
 							const outcomes = yield* Effect.orDie(
 								runFramed(
 									session,
@@ -369,47 +375,6 @@ const observed = (
 		])
 		return { installed, calls, scaled }
 	})
-
-/**
- * The statement that sets each carrier's setting (write/carriers/carriers.ts) `executed` reads to a carrier of no row,
- * inside the rolled-back frame its plans are read in, none where none reads one. Each lives in its call's transaction
- * alone, so a plan PostgreSQL makes again there, its cached one invalidated meanwhile, reads the setting as it plans,
- * folding it to estimate a scan of its array, and one the frame never set reads as none, or as the empty text an
- * earlier transaction's leaves, which no array's text is: `''::text[]` is refused as malformed (SQLSTATE 22P02).
- */
-const carriersEmptied = (executed: ReadonlyArray<Sent>): ReadonlyArray<OneShotStatement> => {
-	const settings = [
-		...new Set(
-			Arr.flatMap(executed, (e) =>
-				Arr.flatMap(lexemesOf(e.text).lexemes, (l) => {
-					if (l.kind !== "string") {
-						return []
-					}
-					const text = Str.startsWith("'")(l.text) ? Str.slice(1, -1)(l.text) : l.text
-					return settingCarrier(text) !== undefined ? [text] : []
-				})
-			)
-		)
-	]
-	return Arr.isReadonlyArrayNonEmpty(settings)
-		? [
-				oneShotStatement(
-					testSql(
-						`SELECT ${Arr.join(
-							Arr.map(settings, (s) => {
-								const carrier = settingCarrier(s)
-								const empty =
-									carrier !== undefined && s === carrierSetting(carrier, undefined) ? "0" : "{}"
-								return `pg_catalog.set_config('${s}', '${empty}', true)`
-							}),
-							", "
-						)}`
-					),
-					[]
-				)
-			]
-		: []
-}
 
 /** The situations a case reaches, which each bound's property requires the ones it judges among. */
 export type BoundFeature =

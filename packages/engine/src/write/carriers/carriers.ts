@@ -21,6 +21,7 @@ import {
 import type { BoundCarrier } from "#compiler/lower/conservative/types.ts"
 import { loosestRank, type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { columnType } from "#compiler/runtime/lower/columns.ts"
+import type { FlightSetting } from "#compiler/runtime/write/flight.ts"
 import {
 	type ColumnDef,
 	type Cte,
@@ -297,26 +298,40 @@ export const carrierStash = (
 }
 
 /**
- * The query that fills `carrier` with no row: each column's setting the empty array's text, a carrier of no column's
- * count 0. The fill of a side a statement returns no row of.
+ * The settings `carrier` travels in (`carrierSetting`), each with the text it holds where its fill makes no row
+ * (runtime/write/flight.ts FlightSetting): each column's, the empty array's text; a carrier of no column's count, 0.
+ * What its emptied fill sets (`emptyStash`), and its part of what its program records it sets (write/program/served.ts
+ * flightSettings).
  */
-export const emptyStash = (carrier: WriteCarrier): Select => {
-	const stated = (column: string | undefined, value: string): Target =>
-		target(
-			call("set_config", [
-				lit.text(carrierSetting(carrier.name, column), types.text),
-				lit.text(value, types.text),
-				lit.bool(true)
-			])
-		)
+export const carrierSettings = (carrier: WriteCarrier): NonEmptyReadonlyArray<FlightSetting> => {
 	const columns = carrier.declaration.columns
-	return provedSelect(
+	return isNonEmpty(columns)
+		? mapNonEmpty(columns, (c): FlightSetting => ({
+				name: carrierSetting(carrier.name, c.name),
+				none: "{}"
+			}))
+		: [{ name: carrierSetting(carrier.name, undefined), none: "0" }]
+}
+
+/**
+ * The query that fills `carrier` with no row: each of its settings its text over no row (`carrierSettings`). The fill
+ * of a side a statement returns no row of.
+ */
+export const emptyStash = (carrier: WriteCarrier): Select =>
+	provedSelect(
 		"oneRow",
-		isNonEmpty(columns) ? columns.map((c) => stated(c.name, "{}")) : [stated(undefined, "0")],
+		mapNonEmpty(carrierSettings(carrier), (s) =>
+			target(
+				call("set_config", [
+					lit.text(s.name, types.text),
+					lit.text(s.none, types.text),
+					lit.bool(true)
+				])
+			)
+		),
 		[],
 		undefined
 	)
-}
 
 /** The names a carrier's fill riding a statement reads its one row under: its alias, and a column per setting. */
 export interface RidingNames {

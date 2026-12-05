@@ -72,6 +72,18 @@ export type WriteImmediate =
 export const noImmediate: WriteImmediate = Object.freeze({ kind: "none" })
 
 /**
+ * A setting a statement of a write's flight sets, local to its transaction, for a later statement of it to read: its
+ * name, and `none`, the text it holds where that statement records nothing: a carrier's column's the empty array's text
+ * and a carrier of no column's count 0, as a fill of no row sets them (write/carriers/carriers.ts carrierSettings), and
+ * each of what a guarded flight's borrow statement records (steps.ts borrowedSettings) the empty array's, as it records
+ * where it takes no lock.
+ */
+export interface FlightSetting {
+	readonly name: string
+	readonly none: "{}" | "0"
+}
+
+/**
  * A write as its flight runs it, as data: its declared parameters, which an application admits and its read-backs
  * read; what binding an application reads besides its values (binding.ts Binding); what its flight sends last, before
  * COMMIT (WriteImmediate); the rank of each lock kind its borrow statements take (lower/conservative/types.ts LockRank), its place
@@ -94,6 +106,14 @@ export interface ServedWrite {
 	 * rule judge's deltas (domain C6).
 	 */
 	readonly sends: number
+	/**
+	 * Every setting a statement of its flight sets for a later one to read (FlightSetting), each once: each carrier's,
+	 * the carriers in their ordinals' order, then, where a guard follows its borrow statement, what that statement records
+	 * (steps.ts borrowedSettings); none where no statement sets one. The program's one record of them: what an explain,
+	 * which plans its statements apart and runs none of them but the carriers' fills, sets before them, each to its
+	 * `none` (runtime/explain.ts nothingRecorded).
+	 */
+	readonly settings: ReadonlyArray<FlightSetting>
 	readonly written: ReadonlyArray<WrittenHeading>
 	/**
 	 * What its transaction is planned under (sql/advice.ts transactionAdvice): the plan of every statement its flight may
@@ -202,6 +222,8 @@ export interface FlightWrite {
 	readonly statements: ReadonlyArray<FlightStatement>
 	/** The statements one call sends inside its transaction, its frame aside (ServedWrite `sends`). */
 	readonly sends: number
+	/** Every setting a statement of its flight sets for a later one to read (ServedWrite `settings`). */
+	readonly settings: ReadonlyArray<FlightSetting>
 	/** What its transaction is planned under (ServedWrite `advice`), which every call's prologue sets. */
 	readonly advice: Advice
 	readonly outcome: OutcomeContext
@@ -254,6 +276,7 @@ export const loadWrite = (
 		codes,
 		statements: Object.freeze(served.statements.map(loadedStatement)),
 		sends: served.sends,
+		settings: served.settings,
 		advice: served.advice,
 		outcome: Object.freeze({
 			written: Object.freeze(served.written.map(writtenOutcome(codes))),

@@ -93,7 +93,7 @@ export {
 	explainAnalyzeOf,
 	explainOf,
 	type ExplainText,
-	noneBorrowed
+	nothingRecorded
 } from "#compiler/runtime/explain.ts"
 export { namedAbove, namedGenerated, namedLaw } from "#compiler/runtime/law-entry.ts"
 export type { Advice } from "#compiler/core/advice.ts"
