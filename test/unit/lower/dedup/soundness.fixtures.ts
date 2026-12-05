@@ -43,7 +43,7 @@ import {
 } from "#test/support/oracle/reference/evaluate.ts"
 import { ReferenceUnsupported, rowIdentity } from "#test/support/oracle/reference/values.ts"
 import { isElisionRule, verifyMultiplicity } from "#test/support/oracle/verify/multiplicity.ts"
-import { FragmentReference, uniqueOn } from "#test/support/unit/analysis/physical/support.ts"
+import { distinctFactsOn, FragmentReference } from "#test/support/unit/analysis/physical/support.ts"
 import { present } from "#test/support/unit/lower/support.ts"
 
 /** What placement reads: the context a case is read in, its catalog, and its result as the only root. */
@@ -183,7 +183,9 @@ export const sound = (
 	}
 	/**
 	 * The repeats the emitted SQL delivers: a node that only delivers another node's rows (an attachment, a law query,
-	 * an ordered result) lowers as that node, so a DISTINCT realized on it is never emitted.
+	 * an ordered result) lowers as that node, so a DISTINCT realized on it is never emitted. A repeat is two equal facts,
+	 * a float's -0 and +0 apart (distinctFactsOn), as grizzle's values are (docs/errors-and-concurrency.md, codecText):
+	 * an input set may hold both, and delivering both repeats nothing.
 	 */
 	const fragments = FragmentReference.delivered(dag, input, (node) =>
 		deliveredInput(node) !== undefined ? "plain" : (plan.realization[node.id] ?? "plain")
@@ -197,7 +199,7 @@ export const sound = (
 				}
 				const delivered = fragments.eval(root, noBindings)
 				const columns = Arr.map(delivered.heading, (h) => h.name)
-				if (!uniqueOn(delivered.heading, delivered.rows, columns)) {
+				if (!distinctFactsOn(delivered.heading, delivered.rows, columns)) {
 					throw new Error(`repeated rows delivered at ${root.id}`)
 				}
 				const expected = reference.eval(root, noBindings)
@@ -217,7 +219,7 @@ export const sound = (
 					continue
 				}
 				const rel = fragments.eval(o.edge.input, noBindings)
-				if (!uniqueOn(rel.heading, rel.rows, o.heading)) {
+				if (!distinctFactsOn(rel.heading, rel.rows, o.heading)) {
 					throw new Error(
 						`${o.edge.consumer.node.id} observes repeats of ${o.edge.input.id} on (${Arr.join(o.heading, ", ")})`
 					)

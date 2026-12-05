@@ -234,7 +234,7 @@ export const uniqueOn = (
 ): boolean => uniqueBy(rowIdentity, heading, rows, columns)
 
 /** Whether `rows` hold no two equal facts on `columns`: a float's -0 and +0 apart (values.ts factRowIdentity). */
-const distinctFactsOn = (
+export const distinctFactsOn = (
 	heading: Heading,
 	rows: ReadonlyArray<Row>,
 	columns: ReadonlyArray<string>

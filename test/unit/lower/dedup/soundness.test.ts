@@ -22,7 +22,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { genCatalog } from "#test/support/evidence.ts"
 import { unobserved } from "#test/support/oracle/reference/evaluate.ts"
@@ -73,7 +73,16 @@ export const placementDeliversTheReferenceSetWithNoRepeatsOnGeneratedRootedAndNo
 			kind: "second-implementation",
 			name: "the brute-force reference, which deduplicates every node"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/lower/dedup/soundness.test.ts#placementDeliversTheReferenceSetWithNoRepeatsOnGeneratedRootedAndNoninjectiveCasesInEitherContextOrderedOrNot@small-stack:-:1.9.2.0.7.1.1.0.0.2.2.0.2.0.0.0.0.0.0.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.2.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"A relation parameter r1 holding the float8 facts (0, 0.0) and (0, -0.0), two facts as grizzle's values are, a float's -0 and +0 apart: the placement delivers both, and the repeat check read them as one value under PostgreSQL's equality and called them repeated (rotating seed 0x60f9aa8b case 518, found by lane G-BORROWS at 98379d3c)",
+				since: "2026-12-04"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/analysis/physical/analyze.ts",
