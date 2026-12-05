@@ -82,7 +82,7 @@ import type {
 	WindowSpec,
 	With
 } from "#compiler/sql/ast.ts"
-import { isSetBody, isSetQuery, isValuesTarget } from "#compiler/sql/ast.ts"
+import { isSetBody, isSetQuery, isValuesTarget, isVolatileCall } from "#compiler/sql/ast.ts"
 import { arrayOf, types } from "#compiler/sql/build.ts"
 import { type Assignments, mapValues } from "#compiler/sql/generation.ts"
 
@@ -2856,4 +2856,16 @@ export const visitExpr = (e: Expr, visitor: AstVisitor): undefined => {
  */
 export const visitLevelExpr = (e: Expr, visit: (e: Expr) => void): undefined => {
 	new Visit({ ...inertVisitor, expr: visit }, "level").expr(e)
+}
+
+/** Whether an expression holds a VOLATILE call at any level, sub-links' included (contain_volatile_functions). */
+export const holdsVolatile = (e: Expr): boolean => {
+	let holds = false
+	visitExpr(e, {
+		...inertVisitor,
+		expr: (x) => {
+			holds ||= isVolatileCall(x)
+		}
+	})
+	return holds
 }

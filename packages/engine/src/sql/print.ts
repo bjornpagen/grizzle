@@ -129,7 +129,14 @@ import {
 import { lineFeedsEscaped } from "#compiler/sql/escape.ts"
 import { printedBlock, printedFunction, printedOnce } from "#compiler/sql/print-once.ts"
 import { assertBlockScoped } from "#compiler/sql/scope.ts"
-import { identityHooks, probedKeyAt, statementParams, Transform } from "#compiler/sql/transform.ts"
+import {
+	holdsPlaceholder,
+	holdsVolatile,
+	identityHooks,
+	probedKeyAt,
+	statementParams,
+	Transform
+} from "#compiler/sql/transform.ts"
 
 /**
  * The most entries one select list holds, a SELECT's target list or a RETURNING list, each refused as ResourceBound
@@ -1285,8 +1292,13 @@ const holds = (e: Expr, kinds: ReadonlySet<Expr["kind"]>): boolean => {
  */
 const computing: ReadonlySet<Expr["kind"]> = new Set(["call", "subquery", "exists", "array"])
 
-/** A placeholder: a statement's text binds each where it stands, and PostgreSQL types each by where it is read. */
-const binding: ReadonlySet<Expr["kind"]> = new Set(["param"])
+/**
+ * Whether an expression's place among its core's targets is seen by the statement's reader: it holds a placeholder,
+ * which PostgreSQL types where the text reads it, so a statement reads its placeholders in the order it binds them
+ * (sql/transform.ts holdsPlaceholder), or a VOLATILE call, each evaluation of which follows the one before, as each
+ * random() after a setseed draws the next value (holdsVolatile).
+ */
+const sequenced = (e: Expr): boolean => holdsPlaceholder(e) || holdsVolatile(e)
 
 /**
  * The core a pass-through projection reads, with the columns it picks, where `core` is one; undefined where it is not.
@@ -1300,10 +1312,12 @@ const binding: ReadonlySet<Expr["kind"]> = new Set(["param"])
  * - every inner target the outer reads twice is a column or a literal, so reading it twice is reading it once;
  * - an inner target the outer leaves out is never computed: where no inner target calls a function or reads a query,
  *   PostgreSQL pulls the inner core up and leaves it uncomputed as well, and one that binds a placeholder stays, so the
- *   statement reads each of its placeholders where it read them, which types them, in the order it read them; where one does, an aggregate, a
- *   window or a set-returning or volatile call among them, which keep PostgreSQL from pulling the core up, only a column
- *   or a literal is left out, whose computing changes nothing, and every call stays, so an aggregate's one row and a
- *   set-returning call's rows stay as they were.
+ *   statement reads each of its placeholders, which types them; where one does, an aggregate, a window or a
+ *   set-returning or volatile call among them, which keep PostgreSQL from pulling the core up, only a column or a
+ *   literal is left out, whose computing changes nothing, and every call stays, so an aggregate's one row and a
+ *   set-returning call's rows stay as they were;
+ * - the outer picks the inner targets whose places are seen (`sequenced`) in the inner's order, so the statement reads
+ *   its placeholders and makes its VOLATILE calls in the order it did, each draw where it was drawn.
  */
 const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined => {
 	const [source, ...more] = core.from
@@ -1348,13 +1362,13 @@ const passedThrough = (core: SelectCore, named: boolean): SelectCore | undefined
 	const admitted = body.targets.every((t, i) => {
 		const reads = picked.filter((p) => p.at === i).length
 		const plain = t.expr.kind === "column" || t.expr.kind === "literal"
-		return reads === 1 || plain || (reads === 0 && !anyComputing && !holds(t.expr, binding))
+		return reads === 1 || plain || (reads === 0 && !anyComputing && !sequenced(t.expr))
 	})
-	const bound = picked.filter((p) => holds(p.expr, binding)).map((p) => p.at)
+	const ordered = picked.filter((p) => sequenced(p.expr)).map((p) => p.at)
 	if (
 		picked.length !== core.targets.length ||
 		!admitted ||
-		bound.some((at, i) => i > 0 && at <= (bound[i - 1] ?? at))
+		ordered.some((at, i) => i > 0 && at <= (ordered[i - 1] ?? at))
 	) {
 		return undefined
 	}

@@ -84,9 +84,24 @@ export const aFoldedStatementAnswersItsUnfoldedTwinsNamesAndRowsAndItsTextAddsNo
 				reason:
 					"an aggregate read through a projection by the statement's rows, the projection flattened into the reader by the printer's pull-up, whose set of conjuncts states the two guards it meets there as one TRUE (sql/pull-up.ts asSet), where the token rule set a guard apart for each level, red on main f7b7cd4fa121",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/sql/fold.test.ts#aFoldedStatementAnswersItsUnfoldedTwinsNamesAndRowsAndItsTextAddsNoTokenDropsNoCallAndKeepsItsPlaceholders:-:1.0.0.0.0.1.0.3.5.0.0.5.0.2.2.0"
+				),
+				reason:
+					"a projection of two random() calls and a column read by the statement's rows, which pick the second call before the first: the fold called them in the reader's order, so each column held the draw the other holds in its twin, red at the rotating stream of the change before this one",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/print.ts",
+				original:
+					"const sequenced = (e: Expr): boolean => holdsPlaceholder(e) || holdsVolatile(e)\n",
+				replacement: "const sequenced = (e: Expr): boolean => holdsPlaceholder(e)\n",
+				why: "Two VOLATILE calls the reader picks out of their order fold: the statement makes them in the reader's order, so after one setseed each column holds the draw its twin's other column holds."
+			},
 			{
 				file: "packages/engine/src/sql/pull-up.ts",
 				original: "\t\t: { ...core, where: conjunction(where), among }\n",
@@ -110,23 +125,23 @@ export const aFoldedStatementAnswersItsUnfoldedTwinsNamesAndRowsAndItsTextAddsNo
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original:
-					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !holds(t.expr, binding))",
+					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !sequenced(t.expr))",
 				replacement: "\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing)",
 				why: "An unread placeholder is left out, so PostgreSQL cannot type the parameter the statement is bound with."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original:
-					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !holds(t.expr, binding))",
-				replacement: "\t\treturn reads === 1 || plain || (reads === 0 && !holds(t.expr, binding))",
+					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !sequenced(t.expr))",
+				replacement: "\t\treturn reads === 1 || plain || (reads === 0 && !sequenced(t.expr))",
 				why: "An unread call is left out where the inner computes: an aggregate's one row becomes a row per input row, a set-returning call's rows are lost."
 			},
 			{
 				file: "packages/engine/src/sql/print.ts",
 				original:
-					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !holds(t.expr, binding))",
+					"\t\treturn reads === 1 || plain || (reads === 0 && !anyComputing && !sequenced(t.expr))",
 				replacement:
-					"\t\treturn reads >= 1 || plain || (reads === 0 && !anyComputing && !holds(t.expr, binding))",
+					"\t\treturn reads >= 1 || plain || (reads === 0 && !anyComputing && !sequenced(t.expr))",
 				why: "A computed target read twice is computed twice: a volatile call's two reads differ, and the text calls twice what its twin calls once."
 			}
 		]

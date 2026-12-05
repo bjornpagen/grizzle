@@ -5,7 +5,6 @@ import {
 	type Expr,
 	type FromItem,
 	type FromSource,
-	isVolatileCall,
 	type OperandSelect,
 	overRowsOf,
 	type PlBlock,
@@ -20,6 +19,7 @@ import { conjunction, distinctAmong, distinctConjuncts } from "#compiler/sql/bui
 import {
 	type AstHooks,
 	holdsPlaceholder,
+	holdsVolatile,
 	identityHooks,
 	inertVisitor,
 	Transform,
@@ -149,18 +149,6 @@ const simpleTarget = (e: Expr): boolean => {
 		simple &&= overRowsOf(x) === undefined && !returnsSet(x)
 	})
 	return simple
-}
-
-/** Whether an expression holds a VOLATILE call at any level, sub-links' included (contain_volatile_functions). */
-const holdsVolatile = (e: Expr): boolean => {
-	let holds = false
-	visitExpr(e, {
-		...inertVisitor,
-		expr: (x) => {
-			holds ||= isVolatileCall(x)
-		}
-	})
-	return holds
 }
 
 /**
