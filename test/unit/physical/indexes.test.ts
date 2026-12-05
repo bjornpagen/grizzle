@@ -642,10 +642,8 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 			},
 			{
 				file: "packages/engine/src/physical/indexes/engine.ts",
-				original:
-					"\t\t\t\tname: { schema: b.names.relation(index.relation).schema, name: index.index.name },",
-				replacement:
-					"\t\t\t\tname: { schema: b.names.relation(index.relation).schema, name: index.relation },",
+				original: "\t\t\t\tname: { schema: target.schema, name: index.index.name },",
+				replacement: "\t\t\t\tname: { schema: target.schema, name: index.relation },",
 				why: "An index named by its table: the advice a plan prints names a relation where it names an index, which pg_plan_advice cannot match."
 			},
 			{

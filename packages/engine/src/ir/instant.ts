@@ -72,13 +72,15 @@ export type ClockScope =
  * A scope's head (ClockScope): the last instant ever stamped in the scope at each value of its key, the key's row of the
  * head's table, which only the scope's stamp function advances (physical/ddl/stamps.ts). `key` is its key's fields as
  * the first of its clocks by relation name holds them, the unit's heading or the clock's child, which every clock of the
- * scope holds first in its child, by name and type; `type` is its instants' type, instant's, every clock's.
+ * scope holds first in its child, by name and type; `type` and `desc` are its instants' type and descriptor, instant's,
+ * every clock's, which its table's instant column holds (physical/ddl/stamps.ts headTableOf).
  */
 export interface ClockHead {
 	readonly kind: "clock"
 	readonly scope: ClockScope
 	readonly key: NonEmptyReadonlyArray<LawField>
 	readonly type: ScalarType
+	readonly desc: FieldDesc
 }
 
 /**

@@ -114,16 +114,40 @@ export interface TargetField {
 	readonly type: ScalarType
 }
 
-/** What a relation's indexes and statistics are built on once every extension has run: a stored relation's table or a
- * derived relation's registered view, with the fields an object on it may name and the graph object the object is
- * created after; a derived relation no extension installs, whose objects are deferred with it, as the installation
- * reports it (Installation.deferred); or no stored or derived relation at all. */
+/**
+ * A head's table as a read of it is bound and planned (physical/ddl/stamps.ts headTableOf), each column a read binds
+ * by its installed name, which stands for its field in every request on it: the head it stores, by its spelling
+ * (ir/instant.ts headText), which no relation's name is, what every request on it names it by; its table; its key's
+ * columns, then its value's, each with the field whose values it holds; and its primary key, its key's columns in key
+ * order. Its stamper, a transaction's id no field describes, a read compares only beside the key
+ * (physical/ddl/clocked.ts), as a filter.
+ */
+export interface HeadTable {
+	readonly relation: string
+	readonly table: ObjectName
+	readonly fields: NonEmptyReadonlyArray<readonly [string, TargetField]>
+	readonly key: NonEmptyReadonlyArray<string>
+}
+
+/** A head's table as its stamps install it (physical/ddl/stamps.ts addStamps), which takes index requests as a table
+ * does (`target`): the graph object it is, which holds its primary key, and the key's name, which its index takes. */
+interface InstalledHead extends HeadTable {
+	readonly object: Node<"structure">
+	readonly keyName: Identifier<"headKey" | "unitHeadKey">
+}
+
+/** What a relation's indexes and statistics are built on once every extension has run: a stored relation's table, a
+ * derived relation's registered view or a head's table, with the fields an object on it may name and the graph object
+ * the object is created after; a derived relation no extension installs, whose objects are deferred with it, as the
+ * installation reports it (Installation.deferred); or no stored or derived relation at all. */
 type RelationTarget = BuiltTarget | { readonly kind: "deferred" } | { readonly kind: "none" }
 
-/** A relation an object can be built on: a stored relation's table or a registered view, each column an object on it
- * may name and the installed column it is. */
+/** A relation an object can be built on: a stored relation's table, a registered view or a head's table, each column
+ * an object on it may name and the installed column it is. */
 export interface BuiltTarget {
 	readonly kind: "built"
+	/** The schema its table is installed in, which holds every index on it. */
+	readonly schema: string
 	readonly field: (column: IndexColumn) => TargetField | undefined
 	/** Every column an index of it may name, each by its text, a field's name or a law column's identifier, with its field. */
 	readonly fields: ReadonlyArray<readonly [string, TargetField]>
@@ -323,6 +347,8 @@ export class InstallBuilder {
 	/** Each installed table's statements a write of it evaluates (`evaluatedTable`), by the table's identifier. */
 	readonly #evaluatedOn = new Map<string, Array<SqlStatement>>()
 	readonly #views = new Map<string, IndexedView>()
+	/** Each head's table, by its head's spelling (`addHead`). */
+	readonly #heads = new Map<string, InstalledHead>()
 	/** The law columns of each stored relation an index may name (`lawColumnFields`). */
 	readonly #lawColumns: ReadonlyMap<string, ReadonlyMap<string, TargetField>>
 	/** Each pattern language the installation spells, by the ARE of its spelling (ir/pattern.ts InstalledSpellings): what
@@ -891,6 +917,16 @@ export class InstallBuilder {
 		this.#views.set(view.relation, view)
 	}
 
+	/** Registers a head's table, which takes index requests as a table does, before the indexes are planned. */
+	addHead(head: InstalledHead): void {
+		this.#heads.set(head.relation, head)
+	}
+
+	/** Every head's table its stamps installed (`addHead`), by its head's spelling. */
+	heads(): ReadonlyArray<InstalledHead> {
+		return [...this.#heads.values()].toSorted((a, b) => compareStrings(a.relation, b.relation))
+	}
+
 	/**
 	 * Every text column of every stored table of the installation, an ordinary relation's and a stored derived
 	 * relation's, by the table and column a statement reads it through: what a judged read reads each suffix test of as
@@ -919,21 +955,38 @@ export class InstallBuilder {
 	}
 
 	/** What the relation a request names, `relation`, has its indexes and statistics built on (RelationTarget): its
-	 * registered view, its table, or nothing. The request's relation and the fields it names are resolved here, each
-	 * absent one undefined to the request's own refusal: a stored relation's by its theory relation's field handles, or
-	 * a law column of it by its identifier, which is its installed column. */
+	 * registered view, its table, a head's table, or nothing. The request's relation and the fields it names are resolved
+	 * here, each absent one undefined to the request's own refusal: a stored relation's by its theory relation's field
+	 * handles, or a law column of it by its identifier, which is its installed column; a head's by its installed column
+	 * (HeadTable). */
 	target(relation: string): RelationTarget {
 		const view = this.#viewOf(relation)
 		if (view !== undefined) {
 			const heading = [...view.fields.keys()]
 			return {
 				kind: "built",
+				schema: this.names.relation(relation).schema,
 				field: (c) => (c.kind === "field" ? view.fields.get(c.field) : undefined),
 				fields: [...view.fields],
 				column: (c) => (c.kind === "field" ? this.names.column(relation, c.field) : c.column),
 				place: (c) => (c.kind === "field" ? heading.indexOf(c.field) : heading.length),
 				digests: this.#storedDigests(view.relation),
 				after: () => [view.object]
+			}
+		}
+		const head = this.#heads.get(relation)
+		if (head !== undefined) {
+			const fields = new Map(head.fields)
+			const heading = [...fields.keys()]
+			return {
+				kind: "built",
+				schema: head.table.schema,
+				field: (c) => (c.kind === "field" ? fields.get(c.field) : undefined),
+				fields: head.fields,
+				column: (c) => (c.kind === "field" ? c.field : c.column),
+				place: (c) => (c.kind === "field" ? heading.indexOf(c.field) : heading.length),
+				digests: new Map(),
+				after: () => [head.object]
 			}
 		}
 		const relations = this.model.theory.relations
@@ -943,6 +996,7 @@ export class InstallBuilder {
 			const lawOrder = [...(lawColumns?.keys() ?? [])].toSorted(compareStrings)
 			return {
 				kind: "built",
+				schema: this.names.relation(relation).schema,
 				field: (c) =>
 					c.kind === "field"
 						? stored.fields.find((field) => field.name === c.field)

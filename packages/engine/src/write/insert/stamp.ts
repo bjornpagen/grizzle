@@ -36,6 +36,7 @@ import {
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
+import type { FieldDesc } from "#compiler/ir/desc.ts"
 import {
 	type Computed,
 	type Head,
@@ -111,12 +112,14 @@ export const stampClockParam = "__clock"
 /** Every clock head table's column of each key's last instant (identity.headInstant). */
 const instantColumn: Identifier<"headInstant"> = identifierOf(identity.headInstant())
 
-/** The column of a head's table that holds each key's last value, and its value's type (physical/ddl/stamps.ts): a
- * clock head's `__instant`, of its instants' type, and a place's own field's. */
-export const headValue = (head: Head): { readonly column: string; readonly type: ScalarType } =>
+/** The column of a head's table that holds each key's last value, and its value's type and descriptor
+ * (physical/ddl/stamps.ts): a clock head's `__instant`, of its instants', and a place's own field's. */
+export const headValue = (
+	head: Head
+): { readonly column: string; readonly type: ScalarType; readonly desc: FieldDesc } =>
 	head.kind === "clock"
-		? { column: instantColumn, type: head.type }
-		: { column: head.field.column, type: head.field.type }
+		? { column: instantColumn, type: head.type, desc: head.desc }
+		: { column: head.field.column, type: head.field.type, desc: head.field.desc }
 
 /** A head's stamp function's parameters: an array of each key field's values, in key order, `__children_1` the first,
  * and a clock's reading in microseconds, `__clock`. A declared name never starts with `__`, so no column the function's

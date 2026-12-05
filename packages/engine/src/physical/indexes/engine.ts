@@ -19,7 +19,7 @@ import {
 	identity,
 	type IndexMethod
 } from "#compiler/core/identity.ts"
-import type { ConstraintName, IndexName, LawId } from "#compiler/core/ids.ts"
+import type { ConstraintName, Identifier, IndexName, LawId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { defaultOpclass, vectorCosineOpclass } from "#compiler/core/opclass.ts"
 import {
@@ -120,12 +120,16 @@ import { installationTypes } from "#compiler/sql/type-schemas.ts"
 const holdsOf = (type: ScalarType): Holds =>
 	rangeCarrierOf(type) !== undefined ? "range" : fewValued[baseOf(type).carrier] ? "few" : "many"
 
+/** The name of an index another object installs: a key's or an enforcement index's constraint, or a head's primary
+ * key (physical/ddl/stamps.ts). */
+type InstalledName = ConstraintName | Identifier<"headKey" | "unitHeadKey">
+
 export interface PlannedIndex extends KeyedIndex {
 	/** The index's identifier: one the engine created, or a key or enforcement index another object installs, whose order is
 	 * its key's. */
 	readonly index:
 		| { readonly kind: "created"; readonly name: IndexName }
-		| { readonly kind: "installed"; readonly name: ConstraintName }
+		| { readonly kind: "installed"; readonly name: InstalledName }
 	/** The graph object that realizes it. */
 	readonly object: Node<"structure" | "indexes">
 	/** The requests it serves, merged provenance. */
@@ -774,9 +778,13 @@ const planOver = (
 					: { request: { ...a.request, relation }, askedBy: a.askedBy }
 			})
 		)
-		/** Each key index by its columns' arms: a table's key's, and a view's unique index's, over its fields. */
+		/** Each key index by its columns' arms: a table's key's, a view's unique index's, over its fields, and a head's
+		 * primary key, over its key's columns (physical/ddl/context.ts HeadTable). */
 		const installed: ReadonlyArray<
-			Omit<KeyIndex, "columns"> & { readonly columns: ReadonlyArray<IndexColumn> }
+			Omit<KeyIndex, "columns" | "name"> & {
+				readonly name: InstalledName
+				readonly columns: ReadonlyArray<IndexColumn>
+			}
 		> = [
 			...keyIndexes.map((k) => ({ ...k, columns: k.columns.map(indexColumnOf) })),
 			...b.indexedViews().flatMap((view) =>
@@ -789,7 +797,16 @@ const planOver = (
 					unique: true as const,
 					role: "unique" as const
 				}))
-			)
+			),
+			...b.heads().map((head) => ({
+				object: head.object,
+				name: head.keyName,
+				relation: head.relation,
+				method: "btree" as const,
+				columns: head.key.map((field): IndexColumn => ({ kind: "field", field })),
+				unique: true as const,
+				role: "primary" as const
+			}))
 		]
 		/** Each key index's keys ascending under the default class, over every row. */
 		const candidates: Array<Candidate> = installed.map((k) => ({
@@ -967,7 +984,7 @@ const planOver = (
 				return defect(`the table of ${index.relation}, which its index ${index.index.name} is on`)
 			}
 			return indexRef({
-				name: { schema: b.names.relation(index.relation).schema, name: index.index.name },
+				name: { schema: target.schema, name: index.index.name },
 				method: index.method,
 				stores:
 					index.method === "hash"

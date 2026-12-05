@@ -146,7 +146,8 @@ export const instantRoles = (
 				kind: "clock",
 				scope: { kind: "child", relation: r.name, field: field.name },
 				key: child,
-				type: field.type
+				type: field.type,
+				desc: field.desc
 			}
 		}
 		return unitHeads.getOrInsertComputed(member.unit, () => ({
@@ -161,7 +162,8 @@ export const instantRoles = (
 				}
 				return held
 			}),
-			type: field.type
+			type: field.type,
+			desc: field.desc
 		}))
 	}
 	/** Each clock, by its field (instantKey), with its child and its scope's head. */

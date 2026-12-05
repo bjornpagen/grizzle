@@ -45,8 +45,9 @@ import {
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
-import type { InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
+import type { HeadTable, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
 import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
+import { headStamper } from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import {
@@ -75,6 +76,13 @@ import {
 } from "#compiler/sql/requests.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
 
+/** What a column's kind reads of the installation (`columnOf`): the vector extension's schema, and each named type's
+ * base (ReadCatalog `namedBase`). */
+interface ColumnInstallation {
+	readonly vectorSchema: string
+	readonly namedBase: ReadCatalog["namedBase"]
+}
+
 /**
  * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds,
  * of the PostgreSQL types `pg`, by its carrier: a range's, whose Allen relations GiST serves and whose equality and order
@@ -91,10 +99,7 @@ const columnOf = (
 	field: TargetField,
 	column: IndexColumn,
 	pg: ColumnPgTypes,
-	installation: {
-		readonly vectorSchema: string
-		readonly namedBase: ReadCatalog["namedBase"]
-	}
+	installation: ColumnInstallation
 ): BindColumn => {
 	const carrier = baseOf(field.type).carrier
 	if (isRangeCarrier(carrier)) {
@@ -228,15 +233,17 @@ const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 
 /**
  * The stored tables of the law model `model` under the installed names `names` (see the header), each by its name's
- * key, beside `bookkeeping`'s: an ordinary relation's and a stored derived relation's, each column by its installed
- * name, each key of no range by its installed columns; and each one's whole view (InstallNames `wholeView`), its table
- * read under the alias its body names it by (sql/naming.ts wholeViewAlias), each of its columns the table's column it reads, a
- * closed id's decoded column its code's (physical/access/world-views.ts viewColumns).
+ * key, beside `bookkeeping`'s and the head tables `heads`' (`headTable`): an ordinary relation's and a stored derived
+ * relation's, each column by its installed name, each key of no range by its installed columns; and each one's whole
+ * view (InstallNames `wholeView`), its table read under the alias its body names it by (sql/naming.ts wholeViewAlias),
+ * each of its columns the table's column it reads, a closed id's decoded column its code's
+ * (physical/access/world-views.ts viewColumns).
  */
 const lawCatalogOf = (
 	model: LawModel,
 	names: CatalogNames,
-	bookkeeping: ReadonlyMap<NameKey, BindTable>
+	bookkeeping: ReadonlyMap<NameKey, BindTable>,
+	heads: ReadonlyArray<HeadTable>
 ): LawCatalog => {
 	const tables = new Map<NameKey, BindTable>(bookkeeping)
 	const views = new Map<NameKey, BindView>()
@@ -257,7 +264,7 @@ const lawCatalogOf = (
 	])
 	/** The installation's named types' bases (`bases`), by which a column's base type is judged hashed (`columnOf`): a
 	 * column's base is a builtin, a set's bits domain or the vector, each held from the first, never a field's domain. */
-	const installation = {
+	const installation: ColumnInstallation = {
 		vectorSchema: names.vectorSchema,
 		namedBase: (type: TypeName) => bases.get(typeNameKey(type))
 	}
@@ -390,6 +397,9 @@ const lawCatalogOf = (
 			})
 		}
 	}
+	for (const head of heads) {
+		tables.set(nameKey(head.table), headTable(names, head, installation))
+	}
 	return {
 		tables,
 		views,
@@ -469,6 +479,44 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
 	])
 
 /**
+ * A head's table as the binding reads it (physical/ddl/context.ts HeadTable): each column of its key and its value as
+ * a field's column is (`columnOf`), by its installed name, which stands for its field in every request on it, and
+ * its primary key; its stamper, a transaction's id a read compares beside the key alone (physical/ddl/clocked.ts), a
+ * column no B-tree keys, its equality a filter. So a clock's guard's probe of its head binds the head's key, which
+ * its primary key serves, where a table the catalog did not hold bound it as a read of every row
+ * (physical/ddl/stamps.ts).
+ */
+const headTable = (
+	names: PhysicalNames,
+	head: HeadTable,
+	installation: ColumnInstallation
+): BindTable => ({
+	relation: head.relation,
+	columns: new Map<string, BindColumn>([
+		...head.fields.map(
+			([column, field]) =>
+				[
+					column,
+					columnOf(
+						field,
+						{ kind: "field", field: column },
+						fieldTypes(names, field.type),
+						installation
+					)
+				] as const
+		),
+		[headStamper, { kind: "scalar", column: { kind: "field", field: headStamper } }]
+	]),
+	keys: [head.key],
+	hashRow: { kind: "none" },
+	digests: new Map(),
+	types: new Map(
+		head.fields.map(([column, field]) => [column, fieldTypes(names, field.type)] as const)
+	),
+	namedFamilies: new Map()
+})
+
+/**
  * The rule judge's log as the binding reads it (sql/ast.ts CreateJudgeLog, physical/ddl/rules.ts addRules), a
  * bookkeeping table the judge and the captures read at the tuple ids it links and at each transaction's slot: a slot's
  * transaction and whether its row moved out of it, a head's newest row, each capture's row's link to the one before it, its table's tag, the lock ids its
@@ -512,7 +560,8 @@ const judgeLogTable = (
 /**
  * The catalog of the installation `b` builds (see the header), every other view its statements create one PostgreSQL
  * plans apart, as a world view is, and each trigger function's table's columns, each its type, by the function every trigger the statements create on a table
- * calls, and the ledger's head its snapshot guard reads (`ledgerHead`).
+ * calls, the ledger's head its snapshot guard reads (`ledgerHead`), and each head's table its stamps installed, which
+ * its clocks' guards probe (`headTable`).
  */
 export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 	const statements = b.graph.statements()
@@ -541,7 +590,12 @@ export const installCatalog = (b: InstallBuilder): ReadCatalog => {
 		})
 	)
 	return catalogOver(
-		lawCatalogOf(b.model, b.names, new Map([...ledgerHead(b.schema), ...judgeLog(statements)])),
+		lawCatalogOf(
+			b.model,
+			b.names,
+			new Map([...ledgerHead(b.schema), ...judgeLog(statements)]),
+			b.heads()
+		),
 		[],
 		(key) => views.has(key),
 		(fn) => fired.get(fn)
@@ -555,7 +609,7 @@ const noViews: ReadonlySet<string> = new Set(["pg_temp", "pg_catalog"])
  * a served compile's catalog reads (`servedCatalog`): walked once for each artifacts' law model (program/schema.ts
  * baseArtifacts). */
 export const lawCatalog = (model: LawModel, names: CatalogNames): LawCatalog =>
-	lawCatalogOf(model, names, new Map())
+	lawCatalogOf(model, names, new Map(), [])
 
 /** A served program's catalog (`servedCatalog`), with the law catalog it reads, which a role's over the same law model
  * reads too. */

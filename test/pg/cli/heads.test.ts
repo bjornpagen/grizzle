@@ -60,9 +60,8 @@ export const aSchemaHoldingHeadsGeneratesMigratesPassesDriftAndMigratesAgainAtEv
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/stamps.ts",
-				original: "\t\t\t\tddl: [headTable(b, head, tableName, key), revokeTable],\n",
-				replacement:
-					"\t\t\t\tddl: [headTable(b, head, tableName, key), revokeTable, fn, revokeFunction],\n",
+				original: "\t\t\t\tddl: [headTable(b, stored, key), revokeTable],\n",
+				replacement: "\t\t\t\tddl: [headTable(b, stored, key), revokeTable, fn, revokeFunction],\n",
 				why: "A head's object creates its stamp function too, a catalog object it is not: the installation's compile refuses it (physical/obligations/created.ts assertCreatesOwned), where a fresh installation of it drifted at once."
 			},
 			{
