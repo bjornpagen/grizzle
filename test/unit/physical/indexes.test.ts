@@ -35,16 +35,22 @@
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { IndexRequest } from "#compiler/ir/products.ts"
+import type { InstalledIndex } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { onlyIndex } from "#compiler/sql/index-ref.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
 	boundBlocks,
 	boundColumns,
+	type Cover,
+	coverGen,
+	coverReads,
 	engineGen,
 	engineSpace,
 	expectedRefusal,
@@ -595,6 +601,88 @@ export const aPlanStandsItsIndexesInOneOrderAndLandsALookupTwoOfThemServeOnOneWh
 		]
 	})
 
+type CoverFeature =
+	| "the lookup reading d, which the set's first index holds"
+	| "the lookup reading e, which the set's second index holds"
+
+/**
+ * A read two indexes serve alike lands on the one holding every column it reads (physical/indexes/coverage.ts hostOrder,
+ * sql/index-ref.ts onlyIndex): a read through it is an index-only scan, which fetches no heap row, where a read through
+ * the other fetches the heap row of every entry it reads, so coverage comes before the set's one order, which breaks the
+ * last ties alone. Over a cover's two take seeks of (c, d) and of (c, e), whose indexes the plan creates, and an equality
+ * lookup on c reading c and d or c and e, in every order of the three reads' arrival, the lookup resolved with the
+ * columns it reads lands on the index of (c, the other column it reads), which holds them, and resolved with none, as
+ * planning lands it, on (c, d), the set's first. While the set's one order broke that tie alone (28ef03b0), a read only
+ * the second of two created indexes held landed on the first, so 15 validations of qti-pie's migration data steps, 9 of
+ * pantry's and 6 of ledger's, read Node through an index scan where they had read it through an index-only one (census
+ * LANDING-COVERAGE).
+ *
+ * The box is exhausted: the column the lookup reads beside c, d or e, by each of the six orders of the three reads'
+ * arrival.
+ */
+export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEveryArrivalOrder =
+	property.exhaust(finite(coverGen), {
+		box: "the column the lookup reads beside c, d or e, by each order of the three reads' arrival",
+		needs: {},
+		situations: [
+			"the lookup reading d, which the set's first index holds",
+			"the lookup reading e, which the set's second index holds"
+		] satisfies ReadonlyArray<Reached<CoverFeature>>,
+		check: (_, c: Case<CoverFeature>) => (cover: Cover) =>
+			Effect.sync(() => {
+				c.note(
+					cover.read === "d"
+						? "the lookup reading d, which the set's first index holds"
+						: "the lookup reading e, which the set's second index holds"
+				)
+				const { arrived, lookup, needs } = coverReads(cover)
+				const installation: Installation = succeeded(installRack(arrived))
+				const keysOf = (x: PlannedIndex | InstalledIndex) =>
+					Arr.join(Arr.map(x.keys, keyField), ", ")
+				unorderedEqual(
+					Arr.map(
+						Arr.filter(installation.indexes, (x) => x.index.kind === "created"),
+						keysOf
+					),
+					["c, d", "c, e"]
+				)
+				const named = (keys: string) =>
+					Option.getOrThrowWith(
+						Arr.findFirst(installation.indexSet.indexes, (x) => keysOf(x) === keys),
+						() => new Error(`Rack's created index of (${keys})`)
+					).ref.name.name
+				const landed = installation.resolve(lookup, needs)
+				assert.equal(
+					landed.name.name,
+					named(`c, ${cover.read}`),
+					`the lookup on c reading (${Arr.join(needs, ", ")}) lands on the index of (c, ${cover.read}), which holds them`
+				)
+				assert.ok(
+					onlyIndex(landed, needs),
+					`a read of (${Arr.join(needs, ", ")}) through the index it lands on is index-only`
+				)
+				assert.equal(
+					installation.resolve(lookup, undefined).name.name,
+					named("c, d"),
+					"the lookup on c resolved with no columns it reads, as planning lands it, lands on the set's first index, (c, d)"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "of two indexes serving a read alike, the one holding every column it reads, and the set's first where no columns are given"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					"\t\tmapInput(\n\t\t\tcompareBooleans,\n\t\t\t(c: InstalledIndex) => needs !== undefined && !onlyIndex(c.ref, needs)\n\t\t),\n",
+				replacement: "",
+				why: "A landing reads no read's columns, as it did at 28ef03b0: the set's one order breaks the tie alone, and the lookup reading e lands on (c, d), which holds no e, in every arrival order."
+			}
+		]
+	})
+
 type SuperkeyFeature =
 	| "a superkey seek on a key of one column"
 	| "a superkey seek on a key of two columns"
@@ -717,7 +805,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						),
 						`the index ${r.relation}'s request landed on`
 					)
-					const ref = installation.resolve({ ...r, keys: [...r.keys] })
+					const ref = installation.resolve({ ...r, keys: [...r.keys] }, undefined)
 					assert.deepEqual(
 						{
 							name: ref.name.name,
@@ -749,7 +837,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 					Option.getOrUndefined(
 						Arr.findFirst(
 							installation.indexes,
-							(x) => x.index.name === installation.resolve(unplannedKeyRead).name.name
+							(x) => x.index.name === installation.resolve(unplannedKeyRead, undefined).name.name
 						)
 					),
 					"the index Ledger's key read resolves to"
@@ -761,11 +849,11 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 					`a read by Ledger's key, which no request asks, resolves to its key's index, not ${key.index.name}`
 				)
 				assert.throwsAny(
-					() => installation.resolve(unplannedRequest),
+					() => installation.resolve(unplannedRequest, undefined),
 					"a request by a column its relation does not hold resolves to none"
 				)
 				assert.throwsAny(
-					() => installation.resolve(unservedRead),
+					() => installation.resolve(unservedRead, undefined),
 					"a request no index of its relation serves resolves to none"
 				)
 			}),
@@ -796,7 +884,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\tconst host = hostIn(hosts, covered.value)\n",
+				original: "\tconst host = hostIn(hosts, covered.value, needs)\n",
 				replacement: "\tconst host = [...hosts.byRelation.values()][0]?.[0]\n",
 				why: "Every request resolved to the installation's first index: a request it does not serve names it all the same, and one no index serves names an index."
 			}

@@ -40,7 +40,7 @@ import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
 import type { Expr } from "#compiler/sql/ast.ts"
-import type { IndexRef } from "#compiler/sql/index-ref.ts"
+import { type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
 import {
 	type AccessUse,
 	type ComputedKey,
@@ -210,7 +210,8 @@ export interface IndexedTable {
 /**
  * What an index stands as among the indexes that serve a request (`hostOrder`): its relation's primary key's or another
  * key's, which the schema's statements state, or one the engine created. Never when the plan created it: a request lands
- * by what each index is (`indexOrder`), so its landing is a function of the request and the index set alone.
+ * by what each index is (`indexOrder`), so its landing is a function of the request, the columns its read reads and the
+ * index set alone.
  */
 export type Standing = { readonly kind: KeyRole } | { readonly kind: "created" }
 
@@ -824,14 +825,25 @@ export const indexOrder: Comparator<InstalledIndex> = combineAll([
 
 /** The serving indexes a request lands on first (see engine.ts `planIndexes`): a key or enforcement index before a created one, so
  * a request a key serves adds nothing; then one of the request's own access method before one standing in for it; then
- * its relation's primary key before another key; then, of created indexes as of keys, by what the index is (`indexOrder`),
- * never by the order the plan created it in nor the order its statement stands in. So a request lands alike in every
- * installation that holds the same indexes, whatever order the plan created them in. */
-const hostOrder = (entry: Covered): Comparator<InstalledIndex> =>
+ * its relation's primary key before another key; then, where the columns the request's read reads are given (`needs`),
+ * one holding every one of them (sql/index-ref.ts onlyIndex) before one that does not, since a read through it is an
+ * index-only scan, which fetches no heap row, where a read through the other fetches the heap row of every entry it
+ * reads; then, of created indexes as of keys, by what the index is (`indexOrder`), never by the order the plan created
+ * it in nor the order its statement stands in. So a request lands alike in every installation that holds the same
+ * indexes, whatever order the plan created them in, and a read on the cheaper of two indexes that serve it alike, never
+ * on the one the set's order puts first. */
+const hostOrder = (
+	entry: Covered,
+	needs: ReadonlyArray<string> | undefined
+): Comparator<InstalledIndex> =>
 	combineAll([
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind === "created"),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.method !== ownMethod(entry)),
 		mapInput(compareBooleans, (c: InstalledIndex) => c.standing.kind !== "primary"),
+		mapInput(
+			compareBooleans,
+			(c: InstalledIndex) => needs !== undefined && !onlyIndex(c.ref, needs)
+		),
 		indexOrder
 	])
 
@@ -861,9 +873,14 @@ export const indexHosts = (set: IndexSet): IndexHosts => {
 }
 
 /** The index of `hosts` a request lands on (see engine.ts `planIndexes`): the first by `hostOrder` of those of its relation that
- * serve it, none where none does. */
-export const hostIn = (hosts: IndexHosts, entry: Covered): Hosted | undefined => {
-	const order = hostOrder(entry)
+ * serve it, read with the columns its read reads (`needs`), none given where planning lands it; none where none
+ * serves it. */
+export const hostIn = (
+	hosts: IndexHosts,
+	entry: Covered,
+	needs: ReadonlyArray<string> | undefined
+): Hosted | undefined => {
+	const order = hostOrder(entry, needs)
 	const [host] = (hosts.byRelation.get(entry.request.relation) ?? [])
 		.filter((c) => serves(c.index, entry))
 		.toSorted((x, y) => order(x.index, y.index))
@@ -872,7 +889,8 @@ export const hostIn = (hosts: IndexHosts, entry: Covered): Hosted | undefined =>
 
 /**
  * Where a request lands among the indexes of a set (IndexSet, read as `hosts` holds it), its relation read as it is
- * installed (`installedAs`, analysis/schema.ts CheckedSchema installedAs): the index it lands on (`hostIn`), read through
+ * installed (`installedAs`, analysis/schema.ts CheckedSchema installedAs), read with the columns its read reads where
+ * they are given (`needs`): the index it lands on (`hostIn`), read through
  * the one derivation of what serves a request (`statedOf`, `coveredOf`) on the table the set records of its relation, as
  * planning lands every request it plans; else why no index serves it: its relation one the set holds no index of, a
  * request its table cannot state, or one no index of the table serves. The one landing `servingOf` and `resolverOf`
@@ -882,7 +900,8 @@ export const hostIn = (hosts: IndexHosts, entry: Covered): Hosted | undefined =>
 export const landingIn = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string,
-	request: IndexRequest
+	request: IndexRequest,
+	needs: ReadonlyArray<string> | undefined
 ):
 	| { readonly kind: "served"; readonly index: IndexRef }
 	| { readonly kind: "unserved"; readonly label: string; readonly why: string } => {
@@ -899,16 +918,17 @@ export const landingIn = (
 	if (!covered.ok) {
 		return unserved(`of ${relation}, whose table refuses it: ${covered.error.message}`)
 	}
-	const host = hostIn(hosts, covered.value)
+	const host = hostIn(hosts, covered.value, needs)
 	return host === undefined
 		? unserved(`the installation holds on ${relation}`)
 		: { kind: "served", index: host.index.ref }
 }
 
 /**
- * The index of `set` each request lands on (`landingIn`), none where no index of `set` serves it: what a migration's
- * data step reads through, its requests planned no index (sql/bind.ts BoundReads `whole`), each read at a constant
- * sought where an index serves it and read whole beside its filter where none does.
+ * The index of `set` each request lands on (`landingIn`), by the request alone, none where no index of `set` serves it:
+ * what a migration's data step reads through, its requests planned no index (sql/bind.ts BoundReads `whole`), each read
+ * at a constant sought where an index serves it and read whole beside its filter where none does, which its binding asks
+ * before it knows the columns the read reads.
  */
 export const servingOf = (
 	set: IndexSet,
@@ -916,23 +936,23 @@ export const servingOf = (
 ): IndexServing => {
 	const hosts = indexHosts(set)
 	return (request) => {
-		const landing = landingIn(hosts, installedAs, request)
+		const landing = landingIn(hosts, installedAs, request, undefined)
 		return landing.kind === "served" ? landing.index : undefined
 	}
 }
 
 /**
- * The resolver of `set` (IndexSet): the index each request lands on (`landingIn`), as `servingOf` finds it, every
- * request one an index serves. A request no index of `set` serves is a missed index, the asker's internal compiler
- * error, never an index guessed.
+ * The resolver of `set` (IndexSet): the index each request lands on (`landingIn`), read with the columns its read reads
+ * where they are given, as `servingOf` finds it where none are, every request one an index serves. A request no index
+ * of `set` serves is a missed index, the asker's internal compiler error, never an index guessed.
  */
 export const resolverOf = (
 	set: IndexSet,
 	installedAs: (relation: string) => string
 ): IndexResolver => {
 	const hosts = indexHosts(set)
-	return (request) => {
-		const landing = landingIn(hosts, installedAs, request)
+	return (request, needs) => {
+		const landing = landingIn(hosts, installedAs, request, needs)
 		return landing.kind === "served"
 			? landing.index
 			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)

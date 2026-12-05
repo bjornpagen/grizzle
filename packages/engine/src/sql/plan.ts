@@ -176,7 +176,7 @@ export const planRequests = (
 		)
 	)
 
-/** An item with its index read resolved by `resolve`. */
+/** An item with its index read resolved by `resolve`, read with the columns it reads. */
 const resolvedItem = (
 	item: PlanItem<AccessIndexRequest>,
 	resolve: PlanResolver
@@ -187,7 +187,12 @@ const resolvedItem = (
 		case "bitmap":
 			return {
 				alias: item.alias,
-				scan: { kind: scan.kind, index: resolve(scan.index), bound: scan.bound, needs: scan.needs }
+				scan: {
+					kind: scan.kind,
+					index: resolve(scan.index, scan.needs),
+					bound: scan.bound,
+					needs: scan.needs
+				}
 			}
 		case "seq":
 		case "tid":
@@ -200,7 +205,7 @@ const resolvedItem = (
 /** A join member with each of its items' index reads resolved by `resolve`. */
 const resolvedMember = (
 	member: JoinMember<AccessIndexRequest>,
-	resolve: (request: AccessIndexRequest) => IndexRef
+	resolve: PlanResolver
 ): JoinMember<IndexRef> =>
 	member.kind === "item"
 		? { kind: "item", item: resolvedItem(member.item, resolve) }
@@ -216,10 +221,11 @@ const resolvedMember = (
 				range: member.range
 			}
 
-/** The plan with each index read's request resolved by `resolve` to the IndexRef the installation planned for it. */
+/** The plan with each index read's request resolved by `resolve` to the IndexRef the installation planned for it, read
+ * with the columns the read reads. */
 export const resolvePlan = (
 	plan: ReadPlan<AccessIndexRequest>,
-	resolve: (request: AccessIndexRequest) => IndexRef
+	resolve: PlanResolver
 ): ReadPlan<IndexRef> => ({
 	instances: plan.instances,
 	levels: plan.levels.map((level): PlanLevel<IndexRef> =>

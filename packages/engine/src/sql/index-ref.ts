@@ -33,7 +33,16 @@ export type IndexRef = IndexFacts & { readonly [indexRefBrand]: true }
 export const indexRef = nominal<IndexFacts, IndexRef>()
 
 /**
- * The index each access request of a plan resolves to (sql/plan.ts resolvePlan): an installation's resolver
+ * Whether a read through `index` of the columns `needs` needs no heap fetch: an index-only scan's precondition, which
+ * advice prints by (sql/advice.ts), and the cover a read's landing prefers among the indexes that serve it alike
+ * (physical/indexes/coverage.ts hostOrder).
+ */
+export const onlyIndex = (index: IndexRef, needs: ReadonlyArray<string>): boolean =>
+	index.returns && needs.every((c) => index.stores.includes(c))
+
+/**
+ * The index each access request of a plan resolves to (sql/plan.ts resolvePlan), read with the installed columns the
+ * read reads (`needs`, sql/plan.ts PlanScan), which its landing prefers an index holding: an installation's resolver
  * (physical/indexes/ref.ts IndexResolver), which resolves every request, a law's too, read at a plan's.
  */
-export type PlanResolver = (request: AccessIndexRequest) => IndexRef
+export type PlanResolver = (request: AccessIndexRequest, needs: ReadonlyArray<string>) => IndexRef

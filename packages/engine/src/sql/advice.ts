@@ -41,7 +41,7 @@
 import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
-import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
+import { type IndexRef, onlyIndex, type PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import {
 	type JoinMember,
@@ -121,10 +121,6 @@ const methodTag: { readonly [M in JoinMethod]: string } = {
 	nestedLoop: "NESTED_LOOP_PLAIN",
 	hash: "HASH_JOIN"
 }
-
-/** Whether a read through `index` needs no heap fetch for the columns it reads: an index-only scan's precondition. */
-const onlyIndex = (index: IndexRef, needs: ReadonlyArray<string>): boolean =>
-	index.returns && needs.every((c) => index.stores.includes(c))
 
 /** An item's scan atom, none for an item no scan names. */
 const scanAtom = (item: PlanItem<IndexRef>, at: string): ReadonlyArray<string> => {

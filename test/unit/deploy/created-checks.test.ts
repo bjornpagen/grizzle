@@ -90,9 +90,9 @@ export const aDraftBindsEachDataStepOnce = property.exhaust(finite(shapeGen), {
 		{
 			file: "packages/engine/src/deploy/render/advise.ts",
 			original:
-				"\t(bound.get(draft)?.plans ?? [])\n\t\t.flatMap(requestsOf)\n\t\t.map((r) => reading.installation.resolve(r).name)\n",
+				"\t(bound.get(draft)?.plans ?? [])\n\t\t.flatMap(requestsOf)\n\t\t.map((r) => reading.resolve(r.index, r.needs).name)\n",
 			replacement:
-				"\t((plans: Array<ReadPlan<AccessIndexRequest>>) => {\n\t\tboundDraft(draft, new AdviceScope(), reading, (plan) => {\n\t\t\tplans.push(plan)\n\t\t})\n\t\treturn plans\n\t})([])\n\t\t.flatMap(requestsOf)\n\t\t.map((r) => reading.installation.resolve(r).name)\n",
+				"\t((plans: Array<ReadPlan<AccessIndexRequest>>) => {\n\t\tboundDraft(draft, new AdviceScope(), reading, (plan) => {\n\t\t\tplans.push(plan)\n\t\t})\n\t\treturn plans\n\t})([])\n\t\t.flatMap(requestsOf)\n\t\t.map((r) => reading.resolve(r.index, r.needs).name)\n",
 			why: "The drafter's rule for the indexes binds each data step again under a scope of its own, beside the files' advice's binding of it: every step bound twice, 10 s of metis's suite installation's draft."
 		}
 	]

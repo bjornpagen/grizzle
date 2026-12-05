@@ -57,7 +57,7 @@ export const aReadByAFieldsCastToItsDomainReadsABTreeOfTheCast = property.exhaus
 							)
 						: []
 				)
-				const ref = installation.resolve(request)
+				const ref = installation.resolve(request, undefined)
 				assert.deepEqual(
 					{
 						indexes: created.length,

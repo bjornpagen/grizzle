@@ -308,7 +308,7 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
 /**
  * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/coverage.ts
  * landingIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts CheckedSchema
- * installedAs): what a served compile from the snapshot resolves
+ * installedAs), with the columns its read reads: what a served compile from the snapshot resolves
  * every read of its programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A
  * request no index the snapshot records serves is a program read through an index the installation does not hold,
  * refused where it is compiled as UninstalledIndex, thrown for the refusal-catching compile of its program: a snapshot
@@ -319,8 +319,8 @@ export const snapshotResolver = (
 	installedAs: (relation: string) => string
 ): IndexResolver => {
 	const hosts = indexHosts(snapshot.derived.indexSet)
-	return (request) => {
-		const landing = landingIn(hosts, installedAs, request)
+	return (request, needs) => {
+		const landing = landingIn(hosts, installedAs, request, needs)
 		if (landing.kind === "served") {
 			return landing.index
 		}

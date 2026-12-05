@@ -109,9 +109,9 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 		},
 		{
 			file: "packages/engine/src/physical/indexes/coverage.ts",
-			original: "\tconst host = hostIn(hosts, covered.value)\n",
+			original: "\tconst host = hostIn(hosts, covered.value, needs)\n",
 			replacement:
-				"\tconst host = hosts.byRelation.get(relation)?.at(-1) ?? hostIn(hosts, covered.value)\n",
+				"\tconst host = hosts.byRelation.get(relation)?.at(-1) ?? hostIn(hosts, covered.value, needs)\n",
 			why: "Every request of a relation resolved to its last index, a sibling of the one that serves it: the judge's read of R0 at (doc, f0) is advised the workload lookup's index on f1, which holds none of the columns it binds, so PostgreSQL disables the advised scan and plans the law's index, an atom grizzle does not carry (Law 1)."
 		},
 		{

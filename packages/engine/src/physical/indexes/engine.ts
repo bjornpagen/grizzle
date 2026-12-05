@@ -712,7 +712,9 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * `(c desc, d desc)` and `(d desc, c desc)`, each block a set, the order they arrive in fixes only the order the walk
  * creates their indexes in, which reaches nothing it plans: the set stands in its one order (coverage.ts indexOrder) and
  * a request lands by what each index is (coverage.ts hostOrder), so the plan does not depend on the order requests arrive
- * in. Its keys are canonical under reversal: the first ascends, and a key
+ * in. A request lands by itself here, no read's columns given, on the index that records it among its requests; a read
+ * through it resolves where the columns it reads put it (coverage.ts resolverOf). Its keys are canonical under
+ * reversal: the first ascends, and a key
  * no ordered request directs takes the direction of the key before it (`directionsOf`), so an order and its exact
  * reverse are one index. Its identity is its columns, the canonical directions and each key's operator class,
  * which serving requires equal, and its access method; the name marks a method other than the B-tree, the descending
@@ -1048,7 +1050,7 @@ const planOver = (
 		}
 		const hosts = indexHosts(set)
 		for (const entry of landed) {
-			const host = hostIn(hosts, entry)
+			const host = hostIn(hosts, entry, undefined)
 			const candidate = host === undefined ? undefined : placed[host.at]?.candidate
 			if (candidate === undefined) {
 				return defect(

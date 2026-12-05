@@ -817,7 +817,7 @@ export const judgeServing = (
 		const problems: Array<string> = []
 		for (const index of installation.indexes) {
 			for (const request of index.requests) {
-				const host = installation.resolve(request)
+				const host = installation.resolve(request, undefined)
 				const served = yield* probeProblems(judging, request, host)
 				for (const problem of served.problems) {
 					problems.push(problem)

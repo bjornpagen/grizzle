@@ -112,7 +112,7 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 					},
 					`the lookup by ${Arr.join(columns, ", ")} reads one created hash index`
 				)
-				const ref = installation.resolve(request)
+				const ref = installation.resolve(request, undefined)
 				const host = defined(created[0], "the created hash index")
 				assert.deepEqual(
 					{

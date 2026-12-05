@@ -547,10 +547,11 @@ export const installationOfPlan = (
 			unwrap(planIndexes(b, keyIndexes, requests))
 		)
 		/**
-		 * Each routine with its plan resolved, a judge's each read by the law's request its requester asked it as
-		 * (`routineAsks`), and its advice printed of it (sql/advice.ts printAdvice); one that reads what it reads whole,
-		 * once, bound over the planned indexes (sql/bind.ts bindWholeRoutine), its keyed reads landing where they were planned
-		 * and its whole ones sought where an index serves them, read whole beside their filters where none does.
+		 * Each routine with its plan resolved, each read with the columns it reads, a judge's by the law's request its
+		 * requester asked it as (`routineAsks`), and its advice printed of it (sql/advice.ts printAdvice); one that reads
+		 * what it reads whole, once, bound over the planned indexes (sql/bind.ts bindWholeRoutine), its keyed reads landing
+		 * where they were planned and its whole ones sought where an index serves them, read whole beside their filters
+		 * where none does.
 		 */
 		const advised = new Map(
 			[...routines].map(([fn, asked]) => {
@@ -565,12 +566,13 @@ export const installationOfPlan = (
 								const request = askedAs(r)
 								return request !== undefined && serving(request) !== undefined
 							})
-				const resolved = resolvePlan(bound.plan, (r) =>
+				const resolved = resolvePlan(bound.plan, (r, needs) =>
 					resolve(
 						defined(
 							askedAs(r),
 							`the request of ${fn.name.name}'s read of ${r.relation}, a relation an index serves`
-						)
+						),
+						needs
 					)
 				)
 				return [

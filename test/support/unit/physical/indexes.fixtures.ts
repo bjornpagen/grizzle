@@ -1,6 +1,6 @@
 /** What the properties of indexes.test.ts read: its spaces, models and helpers. */
 
-import { assert, defined } from "@bjornpagen/testing/assert"
+import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	array,
 	boolean,
@@ -711,6 +711,75 @@ export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
 		...installOptions(owned),
 		extensions: [requesting(requests)]
 	})
+}
+
+/**
+ * A cover: Rack read by two take seeks, of (c, d) and of (c, e), whose orders no one index serves both of, so the plan
+ * creates an index for each, and by an equality lookup on c, which the two serve alike, created indexes of its own
+ * method, Rack's primary key serving it not; the lookup reading c and `read`, so the one of the two holding every column
+ * it reads is the seek's of (c, `read`); the three reads arriving in the order of their places in `arrival`. The set's
+ * one order puts (c, d) before (c, e) (physical/indexes/coverage.ts indexOrder), so where the lookup reads e the index
+ * holding its columns is the set's second.
+ */
+export interface Cover {
+	readonly read: "d" | "e"
+	readonly arrival: readonly [number, number, number]
+}
+
+/** The box: each column the lookup reads beside c, by each order of the three reads' arrival. */
+const coverBox: ReadonlyArray<Cover> = Arr.flatMap(["d", "e"] as const, (read) =>
+	Arr.map(
+		[
+			[0, 1, 2],
+			[0, 2, 1],
+			[1, 0, 2],
+			[1, 2, 0],
+			[2, 0, 1],
+			[2, 1, 0]
+		] as const,
+		(arrival) => ({ read, arrival })
+	)
+)
+
+export const coverGen: Gen<Cover> = (source) =>
+	source.draw(element(nonEmpty(coverBox, "the box holds a cover")))
+
+/** A cover's reads in the order they arrive in, its lookup, and the installed columns the lookup reads. */
+export const coverReads = (
+	cover: Cover
+): {
+	readonly arrived: ReadonlyArray<IndexRequest>
+	readonly lookup: IndexRequest
+	readonly needs: ReadonlyArray<string>
+} => {
+	const seek = (second: string): IndexRequest => ({
+		relation: "Rack",
+		keys: [rackKey("c", "asc"), rackKey(second, "asc")],
+		method: "btree",
+		fixed: 0,
+		role: "access",
+		use: "take seek"
+	})
+	const lookup: IndexRequest = {
+		relation: "Rack",
+		keys: [rackKey("c", "asc")],
+		method: "btree",
+		fixed: 1,
+		role: "access",
+		use: "equality lookup"
+	}
+	const reads = [seek("d"), seek("e"), lookup]
+	return {
+		arrived: Arr.map(
+			Arr.sort(
+				Arr.map(reads, (r, i) => ({ r, place: defined(cover.arrival[i], "a read's place") })),
+				Order.mapInput(Order.Number, (x: { readonly place: number }) => x.place)
+			),
+			({ r }) => r
+		),
+		lookup,
+		needs: ["c", cover.read]
+	}
 }
 
 /**

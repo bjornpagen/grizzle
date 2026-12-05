@@ -168,7 +168,7 @@ export const aPlansAdviceParsesAsPgPlanAdviceReadsItAndHoldsExactlyTheAtomsThePl
 				why: "A read of the system catalog carries a NO_GATHER, an atom of a relation PostgreSQL plans by its own costs, which the advice holds none of."
 			},
 			{
-				file: "packages/engine/src/sql/advice.ts",
+				file: "packages/engine/src/sql/index-ref.ts",
 				original: "\tindex.returns && needs.every((c) => index.stores.includes(c))",
 				replacement: "\tneeds.every((c) => index.stores.includes(c))",
 				why: "An index that returns nothing is advised an index-only scan, which PostgreSQL cannot run."

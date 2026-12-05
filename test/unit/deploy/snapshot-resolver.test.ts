@@ -97,8 +97,8 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 						`the installation's index ${name}`
 					)
 				for (const r of access) {
-					const own = installation.resolve(r)
-					const recorded = resolve(r)
+					const own = installation.resolve(r, undefined)
+					const recorded = resolve(r, undefined)
 					assert.deepEqual(
 						{
 							name: recorded.name,
@@ -124,7 +124,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					)
 					c.note("a lookup resolved to an index the specification admits")
 				}
-				const key = indexNamed(resolve(unplannedKeyRead).name.name)
+				const key = indexNamed(resolve(unplannedKeyRead, undefined).name.name)
 				assert.ok(
 					key.index.kind === "installed" &&
 						key.unique &&
@@ -132,13 +132,13 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					`a read by Ledger's key, which no request planned, resolves through the snapshot to its key's index, not ${key.index.name}`
 				)
 				c.note("a key read no request planned resolved")
-				const refused = catchRefusal(() => resolve(unservedRead))
+				const refused = catchRefusal(() => resolve(unservedRead, undefined))
 				assert.ok(
 					!refused.ok && refused.error.reason._tag === "UninstalledIndex",
 					"a read no index of the installation serves is refused through the snapshot as UninstalledIndex"
 				)
 				assert.throws(
-					() => installation.resolve(unservedRead),
+					() => installation.resolve(unservedRead, undefined),
 					(e) => Str.includes("a missed index")(String(e)),
 					"a read no index of the installation serves resolves through its own resolver to none"
 				)
@@ -164,9 +164,9 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\tconst host = hostIn(hosts, covered.value)\n",
+				original: "\tconst host = hostIn(hosts, covered.value, needs)\n",
 				replacement:
-					"\tconst host = hostIn(hosts, covered.value) ?? hosts.byRelation.get(relation)?.[0]\n",
+					"\tconst host = hostIn(hosts, covered.value, needs) ?? hosts.byRelation.get(relation)?.[0]\n",
 				why: "A read no index serves falls back to an index of its relation, one that does not serve it, where it is refused through the snapshot and an internal compiler error of the installation's own resolver."
 			}
 		]
