@@ -31,9 +31,21 @@ const counted = <A, E, R>(
 	})
 
 /**
+ * The process's counting begun (kernel/coverage.ts counting), for work a count runs first to warm its code. V8 counts
+ * one call twice in a function whose tier-up was asked for before counting began, once per function in a process: the
+ * start of precise coverage keeps the request standing (Coverage::SelectMode), and the call that meets it is counted
+ * once where it asks for optimized code (compiler.cc GetOrCompileOptimized) and again by the code it then runs (V8
+ * 14.6). Work run once after this, before its count, takes that call outside the count.
+ */
+export const startCounting: Effect.Effect<void> = Effect.sync(() => {
+	counting()
+})
+
+/**
  * How many times each site's functions were called while `effect` ran, with its value: work counted, never time, so a
  * guard over it never depends on the machine. The effect runs alone, in one synchronous block (`counted`), and each
- * count starts from cold, so the counts are the effect's own, whatever the process ran before or runs beside it. A site
+ * count starts from cold, so the counts are the effect's own, whatever the process ran before or runs beside it, but for
+ * the one call V8 counts twice in a function first run before the process's counting began (`startCounting`). A site
  * matches every function of its name in its module.
  */
 export const callCounts = <A, E, R, K extends string>(

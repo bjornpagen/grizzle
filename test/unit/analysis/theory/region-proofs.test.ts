@@ -22,7 +22,7 @@ import { Array as Arr, Effect, Formatter, String as Str } from "effect"
 import { Navigation } from "#compiler/analysis/theory/navigate.ts"
 import { canonicalEquals } from "#compiler/core/canonical.ts"
 import { incrementsDoNotGrow } from "#test/support/growth.ts"
-import { everyCallCount } from "#test/support/kernel/calls.ts"
+import { everyCallCount, startCounting } from "#test/support/kernel/calls.ts"
 import type { TestTheory } from "#test/support/unit/analysis/theory/support.ts"
 import {
 	brokenDocs,
@@ -410,7 +410,11 @@ type RegionWork = "an occurrence proved" | "no occurrence proved"
  * (region-proofs.fixtures.ts withUnrelated), its region is the same and the calls of the region's module, counted (kernel/calls.ts
  * everyCallCount), are the same, where each occurrence's proof scanned every containment of the facts, its work growing
  * with them, O(occurrences × containments) over a theory (5,171,760 tests over edullm's QTI schema's 2,612 occurrences).
- * Each facts value's index is made with it (unit.ts regionFacts), before the count begins. Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ * Each facts value's index is made with it (unit.ts regionFacts), before the count begins, and each count's work runs
+ * once before it, after the process's counting began (kernel/calls.ts startCounting): V8 counts one call twice in a
+ * function first run before counting began, so a first property in its worker counted 1 more call over one facts value
+ * than over the other wherever the region's code had warmed in earlier work of that worker. Its budget is the runner's:
+ * a new property, with no suite before it to carry a count from.
  */
 export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHoldAmongRelationsItReadsNoneOf =
 	property.explore(
@@ -440,6 +444,7 @@ export const aWholeRulesRegionDoesTheSameWorkHoweverManyContainmentsTheFactsHold
 						const t = nodeTheoryOf(box)
 						const work = (facts: typeof t.regionFacts) =>
 							Effect.gen(function* () {
+								yield* startCounting
 								wholeRuleOver(t, facts)
 								const [rule, counts] = yield* everyCallCount(
 									Effect.sync(() => wholeRuleOver(t, facts)),
