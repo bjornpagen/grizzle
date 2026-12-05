@@ -1161,16 +1161,20 @@ const conditionAt = (filter: NodeOf<"Filter">): KeyRestriction => {
 
 /**
  * Which nodes are read at keys by an index lookup, as a key source's step reads a node at the values the atoms before
- * it bind (keyed.ts KeyedLowering #sourceRows) and a node computed at keys is read LATERAL per key (KeyedLowering body):
- * a stored relation; a step, a projection of columns or a filter over such a read; a region of stored relations alone;
- * an existence test, a semi or an anti join, whose two sides are such reads, its rows its left side's at the keys and
- * its test a probe of its right side at each of those rows' pair values (qti-pie's ledger evaluationGraded held its
- * pending applications, the demands with no processed attempt and no evaluation, as one part of its single statement
- * computed whole, every learner's pending demands anti-joined for three readers that each read them at the call's
- * own rows, where read at those rows' keys each is a probe); never a node the statement computes once and reads where it stands (`computed`: a CTE, a carrier), nor anything over
- * one, which no index reads. Any other read would meet a key set in a join whose plan depends on its estimate:
- * PostgreSQL rescans a CTE on a nested loop's inner side for each outer row, and at an estimate of one row it chose to,
- * lower-shapes/read-once's derived relation of 450 rows scanned for each of 52 keys.
+ * it bind (keyed.ts KeyedLowering #sourceRows) and a node computed at keys is read LATERAL per key (KeyedLowering
+ * body): a stored relation; a step, a projection of columns or a filter over such a read; a region whose every
+ * occurrence's source is such a read, a derived relation's definition among them, a projection of a filter over a
+ * region of stored relations (where a region was read by lookups only over stored relations, metis's start and showItem
+ * computed such a region whole, a qti-pie derived relation's over PartEnd and TestSession, its reads binding the stage
+ * alone, the learner's child unbound); an existence test, a semi or an anti join, whose two sides are such reads, its
+ * rows its left side's at the keys and its test a probe of its right side at each of those rows' pair values (qti-pie's
+ * ledger evaluationGraded held its pending applications, the demands with no processed attempt and no evaluation, as
+ * one part of its single statement computed whole, every learner's pending demands anti-joined for three readers that
+ * each read them at the call's own rows, where read at those rows' keys each is a probe); never a node the statement
+ * computes once and reads where it stands (`computed`: a CTE, a carrier), nor anything over one, which no index reads.
+ * Any other read would meet a key set in a join whose plan depends on its estimate: PostgreSQL rescans a CTE on a
+ * nested loop's inner side for each outer row, and at an estimate of one row it chose to, lower-shapes/read-once's
+ * derived relation of 450 rows scanned for each of 52 keys.
  */
 export class Lookups {
 	readonly #computed: (node: RelNode) => boolean
@@ -1207,9 +1211,7 @@ export class Lookups {
 				case "Filter":
 					return this.readByLookup(node.input)
 				case "MatchRegion":
-					return node.occurrences.every(
-						(o) => o.source.kind === "Base" && !this.#computed(o.source)
-					)
+					return node.occurrences.every((o) => this.readByLookup(o.source))
 				case "SemiJoin":
 				case "AntiJoin":
 					return this.readByLookup(node.left) && this.readByLookup(node.right)
