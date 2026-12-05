@@ -476,9 +476,9 @@ interface Lookout {
 }
 
 /**
- * The writes over a base that read beside their target at another relation's lock key, or whose borrow statements may
- * look a relation up outside their roles, each in a role of its own (`lookout`), through a query entry over a relation
- * `target`, its every field in its head, the role holding nothing else of the target:
+ * The writes over a base that read beside their target at another relation's lock key, or probe it at a key a
+ * migration adds, each in a role of its own (`lookout`), through a query entry over a relation `target`, its every
+ * field in its head, the role holding nothing else of the target:
  *
  * - a put of an open target beside a match of another open relation at the first field of its primary key, its unit's,
  *   bound to a field of the target's of its domain, that relation written whole beside it: at the row the put
@@ -490,9 +490,10 @@ interface Lookout {
  *   migration may add one (nativeLaws), under which every insert into the target probes it, through its entry, at its
  *   primary key and at the key, reading the entry's rule at the rows they meet: at the row the primary key finds, where
  *   the target sits in a declared unit, a field outside that key by a lookup of the target under the unit's lock, and
- *   at the row the added key finds, which leaves out that unit's key, by none; and where the target sits in a declared
- *   unit, the insert arbitrates the added key by a lookup of the target (over the rooms base a room by its seats, a
- *   label by its kind, a room adjoining by the next).
+ *   at the row the added key finds, which leaves out that unit's key, by none; and the insert leaves the added key
+ *   across units to PostgreSQL's unique check, looking the target up for it nowhere (borrows.ts memberBorrows
+ *   looksUpWritten), so its borrow looks nothing up (over the rooms base a room by its seats, a label by its kind, a
+ *   room adjoining by the next).
  *
  * The model judges each (model/session/writes.ts): drafted, refused its borrows where a read is unheld at some row
  * (unborrowedSites), or refused a lookup outside its role (outsideLookups), OutsideRole.

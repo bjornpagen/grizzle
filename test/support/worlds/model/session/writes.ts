@@ -307,22 +307,6 @@ const lawKeys = (base: BaseSpec, relation: string): ReadonlyArray<ReadonlyArray<
 	)
 
 /**
- * Whether an insert into `target` looks it up to arbitrate a law's key: an immutable relation in a declared unit
- * (unitKeyOf) whose candidate or range key leaves out the unit's key, so a row the key meets may sit in another unit,
- * which the insert locks at the key every such row holds, found by a lookup of the target at the law's key, each found
- * row an immutable fact. An open relation's key across units is arbitrated by its index, and a relation outside every
- * declared unit locks the row it writes alone (borrows.ts memberBorrows).
- */
-const arbitratedByLookup = (base: BaseSpec, target: RelationSpec): boolean => {
-	const unit = unitKeyOf(base, target)
-	return (
-		target.mutability === "immutable" &&
-		unit !== undefined &&
-		Arr.some(lawKeys(base, target.name), (key) => !covers(key, unit))
-	)
-}
-
-/**
  * Each row a statement that decides a write through a written query entry (borrows.ts decides) reads the entry's rule
  * over, as the variables of the rule's supplying occurrence the call holds there before it reads (Holding):
  *
@@ -337,8 +321,10 @@ const arbitratedByLookup = (base: BaseSpec, target: RelationSpec): boolean => {
  *   key (unitKeyOf), as an open relation's primary key covers its own unit's, every other one is the found row's, by a
  *   lookup of the target under the unit's lock the call holds exclusively, whatever the probe's mode (borrows.ts
  *   lookupSite `held`); elsewhere none other is, the found row's other fields another lock's or none's, and a probe no
- *   positive read, by which a lookup learns an immutable row (lookupSite `learned`). The lookup by which an immutable
- *   target's insert arbitrates a key across units (arbitratedByLookup) finds the units it locks and keys no read.
+ *   positive read, by which a lookup learns an immutable row (lookupSite `learned`). An immutable target's insert
+ *   leaves a key across units to PostgreSQL's unique check, as no write's borrow looks the relation it writes up at a
+ *   key its probe binds (borrows.ts memberBorrows looksUpWritten): a row its probe meets in another unit refuses the
+ *   call and is no row it writes.
  */
 const rowsRead = (
 	base: BaseSpec,
@@ -576,11 +562,10 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * relation's lock keys (lockKeys) to values the call holds there (heldBy), the first such key in their order, each of
  * its fields a value the call is given where it is, else one it looks up, or reads a row a containment seals there
  * (containedAt), which it borrows at no key and looks nothing up for; and the relations it looks up so, at each row
- * it holds the read at, with the target where its inserts arbitrate a key by a lookup (arbitratedByLookup), that the
- * role does not hold whole (holdsWhole). A read of a relation no role writes is no site, no call changing its rows,
- * and takes no borrow (borrowKeys), so it looks nothing up. A whole entry reads nothing but its target, which the role
- * holds whole; and an immutable target's write under no law's key reads its rule at no such row, so none of its reads
- * does.
+ * it holds the read at, that the role does not hold whole (holdsWhole). Its inserts arbitrate no key by a lookup of
+ * the target (rowsRead). A read of a relation no role writes is no site, no call changing its rows, and takes no
+ * borrow (borrowKeys), so it looks nothing up. A whole entry reads nothing but its target, which the role holds whole;
+ * and an immutable target's write under no law's key reads its rule at no such row, so none of its reads does.
  */
 const writeBorrows = (
 	base: BaseSpec,
@@ -645,10 +630,7 @@ const writeBorrows = (
 					}
 				]
 			})
-			const lookups = new Set([
-				...(arbitratedByLookup(base, target) ? [target.name] : []),
-				...Arr.flatMap(judged, (j) => j.lookups)
-			])
+			const lookups = new Set(Arr.flatMap(judged, (j) => j.lookups))
 			return [
 				{
 					role: role.name,

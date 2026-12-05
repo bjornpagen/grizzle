@@ -394,6 +394,14 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 				reason:
 					"alpha writes View0, a query entry over the immutable Visit, which sits in no unit, at seq 0 beside no Note of its number, and a lookout's insert into Visit plants a key over its seq (90a3af67, rotating seed 0x806401df, case 220): under that key Visit's INSERT probes it, through the entry, at its primary key and at seq, so it reads the entry's rule at the rows they meet, where alpha's read of Note binds no doc, and grizzle refuses it, BorrowRefused, where the model read an immutable target's rule at no row and drafted the installation",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:7.2:1.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6"
+				),
+				reason:
+					"a lookout inserts into the immutable Room, which sits in Event's unit over its id, through a query entry over every field of Room, under a key planted over its seats (6c693bc0, rotating seed 0x028ca7f1, case 14, FOUND's STEP-LOOKUP-ROLES): grizzle's insert leaves that key across units to PostgreSQL's unique check and looks Room up nowhere, as no write's borrow looks its target up at a key its probe binds (analysis/isolation/borrows.ts memberBorrows looksUpWritten, 7ce38a1d), so it drafts the installation, where the model looked Room up at its seats to arbitrate the key and refused the lookout's insert, OutsideRole (lane G-BORROWS)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -430,10 +438,10 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original:
-					"\t\t\t\t...(arbitratedByLookup(base, target) ? [target.name] : []),\n\t\t\t\t...Arr.flatMap(judged, (j) => j.lookups)\n",
-				replacement: "\t\t\t\t...Arr.flatMap(judged, (j) => j.lookups)\n",
-				why: "An insert whose key law grizzle arbitrates by looking its target up at the key looks up nothing: the model drafts an insert whose role does not hold its target whole, which grizzle refuses, OutsideRole; this property fails."
+				original: "\t\t\tconst lookups = new Set(Arr.flatMap(judged, (j) => j.lookups))\n",
+				replacement:
+					'\t\t\tconst lookups = new Set([\n\t\t\t\t...(target.mutability === "immutable" &&\n\t\t\t\tArr.some(lawKeys(base, target.name), (key) => !covers(key, unitKeyOf(base, target) ?? key))\n\t\t\t\t\t? [target.name]\n\t\t\t\t\t: []),\n\t\t\t\t...Arr.flatMap(judged, (j) => j.lookups)\n\t\t\t])\n',
+				why: "An immutable target's insert under a law's key that leaves out its declared unit's key looks the target up at that key to arbitrate it, as grizzle did before 7ce38a1d: the model refuses the lookout's insert into Room under a key over its seats, OutsideRole, where grizzle drafts it (kept); this property fails."
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
