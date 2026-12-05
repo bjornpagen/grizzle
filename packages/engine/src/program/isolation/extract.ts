@@ -972,14 +972,54 @@ const coreFiltered = (body: BodyCore): boolean =>
 	![...body.targets.map((t) => t.expr), ...conjunctsOf(body.where)].some(holdsRows)
 
 /**
+ * Every name a FROM source binds within a core, at any depth: its own sources', those of its derived tables' and its
+ * sub-links' queries, and a probe's inner read's.
+ */
+const namesWithin = (body: BodyCore): ReadonlySet<string> => {
+	const out = new Set<string>()
+	visitSelect(
+		{ kind: "select", with: undefined, body, orderBy: [], limit: undefined, offset: undefined },
+		{
+			...inertVisitor,
+			fromItem: (item) => {
+				if (item.kind === "joins") {
+					return
+				}
+				out.add(item.kind === "cte" ? (item.alias ?? item.name) : item.alias)
+				if (item.kind === "probe") {
+					out.add(item.inner)
+				}
+			}
+		}
+	)
+	return out
+}
+
+/**
+ * An expression with each column of a source `renamed` names at its own level qualified by the name it is renamed to;
+ * a sub-link's query, a level of its own, as it is.
+ */
+const renamedAtLevel = (e: Expr, renamed: ReadonlyMap<string, string>): Expr =>
+	transformExpr(e, {
+		...identityHooks,
+		expr: (x) => {
+			const to = x.kind === "column" && x.table !== undefined ? renamed.get(x.table) : undefined
+			return to === undefined ? x : { ...x, table: to }
+		},
+		select: (_, original) => original
+	})
+
+/**
  * The equalities of the core a derived table stands in (equalitiesOf) that bind its columns, carried into each core its
  * rows come through (filtersThrough, coreFiltered): each column that core's target at the column's place is a column of
  * the core's sources, through its casts and collations (uncast), named as that column, the other side seeing the names
- * it saw: a UNION's arms cast each column to the type the union's rows take, a value the column holds (metis's
- * ReadAloud, each arm's child to text and number to bigint, read at the sitting a stamp is read for). A UNION's every
- * arm so reads the key the derived table is read at, as a DISTINCT's or an `OFFSET 0`'s core does: a filter above it is
- * a filter of each arm, which reads no row the filter drops. None into a query or a core that keeps a row by others, so
- * a group binds through it only where it filters its rows.
+ * it saw, apart from every name the core binds (Statement.apart): a view's definition is lowered apart from the
+ * statement that reads it (Walk #defined), so its aliases may be the statement's own. A UNION's arms cast each column
+ * to the type the union's rows take, a value the column holds (metis's ReadAloud, each arm's child to text and number
+ * to bigint, read at the sitting a stamp is read for). A UNION's every arm so reads the key the derived table is read
+ * at, as a DISTINCT's or an `OFFSET 0`'s core does: a filter above it is a filter of each arm, which reads no row the
+ * filter drops. None into a query or a core that keeps a row by others, so a group binds through it only where it
+ * filters its rows.
  */
 const pushedInto = (
 	source: DerivedSource,
@@ -1002,15 +1042,21 @@ const pushedInto = (
 			const value = target === undefined ? undefined : uncast(target.expr)
 			return value?.kind === "column" ? value : undefined
 		}
+		const within = namesWithin(body)
 		return conditions
 			.flatMap((c) => scopedEqualities(c, statement))
 			.flatMap(([l, r]): ReadonlyArray<Scoped> => {
 				const left = lineage(l.expr)
 				const right = lineage(r.expr)
 				if (left !== undefined && right === undefined) {
-					return [{ ...r, expr: eq(left, r.expr) }]
+					const side = statement.apart(r, within)
+					return [{ ...side, expr: eq(left, side.expr) }]
 				}
-				return right !== undefined && left === undefined ? [{ ...l, expr: eq(l.expr, right) }] : []
+				if (right !== undefined && left === undefined) {
+					const side = statement.apart(l, within)
+					return [{ ...side, expr: eq(side.expr, right) }]
+				}
+				return []
 			})
 	}
 }
@@ -3346,6 +3392,8 @@ export class Statement {
 	 * have, by the conjunct or the membership.
 	 */
 	readonly #amongs = new Map<EqualsAny | Among, string>()
+	/** The names the sides of conditions carried into a core are renamed apart by (`apart`), one more each. */
+	#aparts = 0
 
 	constructor(
 		names: ExtractNames,
@@ -3372,6 +3420,34 @@ export class Statement {
 			return body
 		}
 		return structuredClone(body)
+	}
+
+	/**
+	 * `side`, one side of a condition carried into a core (pushedInto), apart from `within`, every name the core binds
+	 * (namesWithin): each name of the side's scope among them renamed to one of its own, `?apart:<n>`, in the order the
+	 * walk meets them, no SQL alias, in its expression at its own level (renamedAtLevel) and in its scope, where it names
+	 * the source the name did. The condition equates the side with a column of the core's sources, which no name of the
+	 * side may then share: a closure joins the columns of a read's conditions by their names (bindingsOf `equatedName`),
+	 * and a column of the side spelled as the read's own would be that read's column, its equality with the core's column
+	 * a column equal to itself, binding nothing, and the core's column, resolved in the side's scope, its namesake's (a
+	 * projected query entry's view read at a key, its definition's `r5` the reading statement's `r5` too, read whole).
+	 * The side as it is where none is among them, as within one statement, whose sources' names are its own.
+	 */
+	apart(side: Scoped, within: ReadonlySet<string>): Scoped {
+		const renamed = new Map<string, string>()
+		for (const name of side.scope.keys()) {
+			if (within.has(name)) {
+				renamed.set(name, `?apart:${this.#aparts++}`)
+			}
+		}
+		if (renamed.size === 0) {
+			return side
+		}
+		const scope = new Map<string, Named>()
+		for (const [name, n] of side.scope) {
+			scope.set(renamed.get(name) ?? name, n)
+		}
+		return { expr: renamedAtLevel(side.expr, renamed), scope, ctes: side.ctes }
 	}
 
 	/** A fill of the carrier setting `setting` whose every row carries `by` (`stashed`). */

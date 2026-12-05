@@ -38,18 +38,24 @@ const build = (name: string) =>
 type Schema = ReturnType<typeof build>
 
 /**
- * The role `writer` over `base`, in a login of its own: it holds Fruit whole, both sheets, and Ripe, a query entry of
- * the ripe fruits, its view reading Fruit; it inserts into the sheets and writes Fruit.
+ * The role `writer` over `base`, in a login of its own: it holds Fruit whole, both sheets, Ripe, a query entry of the
+ * ripe fruits, and RipeIds, one of their ids alone, each a view reading Fruit; it inserts into the sheets and writes
+ * Fruit. RipeIds's view projects its rows past the filter, so its definition, lowered apart from any statement that
+ * reads it, names more sources than Ripe's, as that statement names its own.
  */
 const worldOf = (base: Schema) => {
 	const ripe = query(base).rule((r) => {
 		const { id, size } = v(Fruit, "fruit")
 		return r.match(Fruit, { id, size }).where(r.gt(size, 0n)).find({ id, size })
 	})
+	const ripeIds = query(base).rule((r) => {
+		const { id, size } = v(Fruit, "fruit")
+		return r.match(Fruit, { id, size }).where(r.gt(size, 0n)).find({ id })
+	})
 	const writer = role(
 		base,
 		"writer",
-		{ Fruit, Crate, Tray, Ripe: ripe },
+		{ Fruit, Crate, Tray, Ripe: ripe, RipeIds: ripeIds },
 		{ insert: ["Crate", "Tray"], write: ["Fruit"] }
 	)
 	return { writer, writers: login(base, "writers", [writer]) }
@@ -58,22 +64,23 @@ const worldOf = (base: Schema) => {
 type Writer = ReturnType<typeof worldOf>["writer"]
 
 /**
- * A case: what the sheet's insertion reads the ripe fruits through, the role's query entry Ripe, a view over Fruit, or
- * Fruit itself, filtered as Ripe filters it; and which sheet the call writes, Tray, whose statement runs after the
- * stratum's writes of Fruit, or Crate, whose runs before them.
+ * A case: what the sheet's insertion reads the ripe fruits through, the role's query entry Ripe, or RipeIds, the ids
+ * alone, each a view over Fruit, or Fruit itself, filtered as Ripe filters it; and which sheet the call writes, Tray,
+ * whose statement runs after the stratum's writes of Fruit, or Crate, whose runs before them.
  */
 export interface ViewedCase {
-	readonly reader: "the entry" | "the relation"
+	readonly reader: "the entry" | "the projected entry" | "the relation"
 	readonly sheet: "after the writes" | "before the writes"
 }
 
 export const viewedGen: Gen<ViewedCase> = (s) => ({
-	reader: s.draw(element(["the entry", "the relation"] as const)),
+	reader: s.draw(element(["the entry", "the projected entry", "the relation"] as const)),
 	sheet: s.draw(element(["after the writes", "before the writes"] as const))
 })
 
 export const viewedSituations = [
 	"the entry",
+	"the projected entry",
 	"the relation",
 	"after the writes",
 	"before the writes"
@@ -120,6 +127,9 @@ const changeOf = (W: Writer, c: ViewedCase) => {
 		if (c.reader === "the entry") {
 			return r.match(picked, { id }).match(W.relations.Ripe, { id }).find({ id })
 		}
+		if (c.reader === "the projected entry") {
+			return r.match(picked, { id }).match(W.relations.RipeIds, { id }).find({ id })
+		}
 		const { size } = v(W.relations.Fruit, "fruit")
 		return r
 			.match(picked, { id })
@@ -147,8 +157,8 @@ const applied = (db: OpenedDb, changes: unknown, params: ParamMap, what: string)
  * One case on a fresh installation: the fruits stored through the role, then the case's ChangeSet applied once,
  * picking fruits 1 to 4. Every action of a stratum reads the state before it (docs/reads-and-writes.md "Strata"), so
  * the sheet holds the fruits ripe before the call, 1 and 2, whether its statement runs before the writes of Fruit or
- * after them, and whether it reads them through the role's view or Fruit itself; and Fruit holds 1 of size 0 and 4 of
- * size 6, as the writes leave it.
+ * after them, and whether it reads them through either of the role's views or Fruit itself; and Fruit holds 1 of size 0
+ * and 4 of size 6, as the writes leave it.
  */
 export const runViewed = (c: ViewedCase) =>
 	Effect.scoped(
