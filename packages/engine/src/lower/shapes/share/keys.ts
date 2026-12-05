@@ -61,10 +61,11 @@ export type KeyRestriction =
  * stands, each column it binds at a slot, two atoms equal where they bind one slot, and `keys` the slot each of the
  * node's restricted columns is at. Its `seeds` are what the statement fixes (a carried or value-restricted source, a
  * stored relation read at a value that binds one of its keys or its unit's (share/sites.ts unitAtValues; one a value
- * binds looser seeds only where nothing tighter reaches the read), the reading region's own keys, an existence test's
- * left side, an outer row a correlation reads), joined where they stand; its `steps` the fewest occurrences of the
- * reading region that join them to the read's variables, in the order the crossing reached them, each read at the
- * slots an atom before it binds, as a navigation's step is read at the values the steps before it bound.
+ * binds looser seeds only where nothing tighter reaches the read, and only a read of a source the values hold at no key
+ * and no unit), the reading region's own keys, an existence test's left side, an outer row a correlation reads), joined
+ * where they stand; its `steps` the fewest occurrences of the reading region that join them to the read's variables, in
+ * the order the crossing reached them, each read at the slots an atom before it binds, as a navigation's step is read
+ * at the values the steps before it bound.
  */
 export interface ShareKeySource {
 	readonly seeds: ReadonlyArray<KeyAtom>
@@ -593,10 +594,16 @@ export class KeyAnalysis {
 	 * reach none of those variables, else it is a step read at the slots before it, its constants beside them: metis's
 	 * myOpenSittingsOf derived each sitting's status at every learner's assignments of the test the call names, the key
 	 * set of the test's assignments alone, 633 rows beside 105 learners, where the claims' Clerk user, its person and the
-	 * person's assignments of the test reach one. No atom the reach takes reads a node computed over the read's source
-	 * (#over), a seed or a step: metis's liftProctored read a share in two regions, one at the keys of the other, which
-	 * joins the share to a fold over it, the share's own rows, and computed the share and the sitting's every visit,
-	 * presence and suspension whole, where the region's own claims-bound sittings reach its keys.
+	 * person's assignments of the test reach one. Nor does it seed the read of a source the statement's values hold at a
+	 * key or a unit themselves (share/sites.ts unitAtValues): its rows there are one row's or one unit's, where such a
+	 * seed's are every unit's, so the source is read at its own restriction: a part set of two rules, each the parts of
+	 * the learner the call's account holds, its Clock or its Budget, read beside Clock at the stage alone, was restricted
+	 * to the key set of every learner's clocks of the stage, a read of unit Learner's rows that binds no key of it, where
+	 * its own restriction is the account's learner's parts (test/unit/write/union-part-keys). No atom the reach takes
+	 * reads a node computed over the read's source (#over), a seed or a step: metis's liftProctored read a share in two
+	 * regions, one at the keys of the other, which joins the share to a fold over it, the share's own rows, and computed
+	 * the share and the sitting's every visit, presence and suspension whole, where the region's own claims-bound
+	 * sittings reach its keys.
 	 */
 	#crossing(
 		region: NodeOf<"MatchRegion">,
@@ -767,8 +774,8 @@ export class KeyAnalysis {
 		 * The occurrences a constant of the statement's holds at no key and no unit (share/sites.ts unitAtValues), or whose
 		 * source the statement's values restrict (cte-policy restrictedByValues) at some column the region reads it at but
 		 * not at every one (valuesBind), each its seed and its step where an index reads it at keys: a seed only where
-		 * nothing the statement fixes tighter reaches the read's variables, else a step read at the slots an atom before it
-		 * binds, its constants beside them.
+		 * nothing the statement fixes tighter reaches the read's variables and the statement's values hold the read's own
+		 * source at no key and no unit, else a step read at the slots an atom before it binds, its constants beside them.
 		 */
 		const loose: Array<{ readonly seed: Candidate; readonly step: Candidate | undefined }> = []
 		/**
@@ -876,7 +883,7 @@ export class KeyAnalysis {
 			}
 		}
 		grow()
-		if (!done() && !tighterOver) {
+		if (!done() && !tighterOver && !unitAtValues(region, o)) {
 			for (const l of loose) {
 				if (l.step === undefined || pending.delete(l.step)) {
 					take(l.seed, undefined)
