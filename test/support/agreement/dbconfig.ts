@@ -47,7 +47,7 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
  *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
  *   missing the verify a login reading a context needs, a network transport's without a password, and a Unix socket's
- *   with one, and the types admit exactly what the reader admits and every domain holds. Each is stated as whether
+ *   or a WebSocket's with one, and the types admit exactly what the reader admits and every domain holds. Each is stated as whether
  *   DbLayer.make's parameter takes the config's type (Takes): a call would raise the Effect language service's
  *   restatement of the checker's refusal beside it.
  * - A config is of the login it names: a valid config of one login is taken for its own and never for the other
@@ -129,8 +129,12 @@ const foreignSettings = (kind: Kind): ReadonlyArray<string> =>
 		)
 	)
 
-/** Whether a config over a transport of `kind` signs in with a password: over the network or a WebSocket. */
-const passwordSigned = (kind: Kind): boolean => kind !== "unixSocket"
+/**
+ * Whether a config over a transport of `kind` signs in with a password: over the network alone. A Unix socket signs in
+ * by the server's peer map, and a WebSocket's far end admits the caller itself and carries no password
+ * (types/layer.ts WebSocketTransport).
+ */
+const passwordSigned = (kind: Kind): boolean => kind === "directTls"
 
 /**
  * A password as a config states it: a function of the role, by its Effect's error and service channels; a bare Redacted,
@@ -246,8 +250,8 @@ const verifyToken: Verify = (token) => Effect.fail(new TokenRefused({ cause: tok
 class Unverified extends Data.TaggedError("Unverified")<{ readonly token: string }> {}
 
 /**
- * A valid config of the login over a transport of `kind`: every setting, a password over the network or a WebSocket and
- * none over a Unix socket, and verify where the login's role reads a context.
+ * A valid config of the login over a transport of `kind`: every setting, a password where it signs in with one
+ * (passwordSigned), and verify where the login's role reads a context.
  */
 const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 	const connection = { ...connectionOf(kind), pool }
@@ -256,7 +260,7 @@ const validConfig = (login: LoginName, kind: Kind): LoginConfig => {
 		: { login, config: { ...connection, login: servedOf.WebLogin, verify: verifyToken } }
 }
 
-/** A valid connection over a transport of `kind`: a password over the network, none over a Unix socket or a WebSocket. */
+/** A valid connection over a transport of `kind`: a password where it signs in with one (passwordSigned). */
 const connectionOf = (kind: Kind): DbConnection => {
 	const password = () => Effect.succeed(Redacted.make("secret"))
 	switch (kind) {
