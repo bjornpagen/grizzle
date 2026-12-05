@@ -191,8 +191,7 @@ const memberOf = (chain: Chain): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						from: [{ cte: undefined, read: 0 }],
-						carriers: []
+						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
 					}
 				],
 				reads,

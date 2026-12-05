@@ -63,12 +63,19 @@ const readsOf = (s: StatementFacts): ReadonlyArray<ReadFact> => [
 	...Arr.flatMap(s.ctes, (c) => c.reads)
 ]
 
-/** The reads a write's rows are positively joined with (WriteFact `from`). */
+/** The reads a write's rows are positively joined with, each an alternative of a clause (WriteFact `joined`). */
 const fedBy = (s: StatementFacts, w: WriteFact): ReadonlyArray<ReadFact> =>
-	Arr.flatMap(w.from, (at) => {
-		const read = at.cte === undefined ? s.reads[at.read] : s.ctes[at.cte]?.reads[at.read]
-		return read === undefined ? [] : [read]
-	})
+	Arr.flatMap(w.joined, (clause) =>
+		Arr.flatMap(clause, (a) => {
+			const read =
+				a.kind === "carrier"
+					? undefined
+					: a.at.cte === undefined
+						? s.reads[a.at.read]
+						: s.ctes[a.at.cte]?.reads[a.at.read]
+			return read === undefined ? [] : [read]
+		})
+	)
 
 /** Every object a member's facts name, read or written. */
 const namedBy = (m: MemberFacts): ReadonlyArray<string> =>

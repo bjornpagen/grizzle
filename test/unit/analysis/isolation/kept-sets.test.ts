@@ -129,12 +129,11 @@ const memberOf = (c: Case): MemberFacts => ({
 						{ field: "nextI", by: setOf(c.keyedI, { field: "t", by: param("t") }) }
 					],
 					certain: false,
-					from: [
-						{ cte: undefined, read: 2 },
-						{ cte: undefined, read: 0 },
-						{ cte: undefined, read: 1 }
-					],
-					carriers: []
+					joined: [
+						[{ kind: "read", at: { cte: undefined, read: 2 } }],
+						[{ kind: "read", at: { cte: undefined, read: 0 } }],
+						[{ kind: "read", at: { cte: undefined, read: 1 } }]
+					]
 				}
 			],
 			reads: [

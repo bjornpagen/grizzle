@@ -9,7 +9,7 @@ import {
 	type UnitPlace
 } from "#compiler/analysis/isolation/borrows.ts"
 import {
-	type ReadAt,
+	type Joined,
 	type ReadBinding,
 	type MemberFacts,
 	proposesItsKey,
@@ -241,8 +241,8 @@ const readOf = (r: DrawnRead): ReadFact => {
 }
 
 /** The statement's first read, where its rows can join it: a positive one. */
-const firstJoined = (s: DrawnStatement): ReadonlyArray<ReadAt> =>
-	s.reads[0]?.mode === "positive" ? [{ cte: undefined, read: 0 }] : []
+const firstJoined = (s: DrawnStatement): Joined["joined"] =>
+	s.reads[0]?.mode === "positive" ? [[{ kind: "read", at: { cte: undefined, read: 0 } }]] : []
 
 const statementOf = (s: DrawnStatement): StatementFacts => ({
 	writes:
@@ -255,13 +255,13 @@ const statementOf = (s: DrawnStatement): StatementFacts => ({
 						keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
 						sets: [],
 						certain: s.write.op === "insert" && !s.write.joined && !s.write.carried,
-						from: s.write.joined ? firstJoined(s) : [],
-						carriers: s.write.carried ? ["c"] : []
+						joined: [
+							...(s.write.joined ? firstJoined(s) : []),
+							...(s.write.carried ? [[{ kind: "carrier", carrier: "c" } as const] as const] : [])
+						]
 					}
 				],
-	fills: s.stashes
-		? [{ carrier: "c", from: s.fillJoined ? firstJoined(s) : [], carriers: [] }]
-		: [],
+	fills: s.stashes ? [{ carrier: "c", joined: s.fillJoined ? firstJoined(s) : [] }] : [],
 	reads: Arr.map(s.reads, readOf),
 	probes: [],
 	cores: [],

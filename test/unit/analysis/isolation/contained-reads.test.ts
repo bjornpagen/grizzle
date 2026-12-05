@@ -167,8 +167,7 @@ const insertMarks = {
 	keyedBy: "arbiter",
 	sets: [],
 	certain: true,
-	from: [],
-	carriers: []
+	joined: []
 } as const
 
 const statementOf = (

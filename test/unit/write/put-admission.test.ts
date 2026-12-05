@@ -278,10 +278,9 @@ export const aWholeKeyCountInAnEntrysFilterJoinsNoWriteWhateverItIsComparedWithA
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\t\tr.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+				original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
 				replacement:
-					'\t\t\t(r.read.mode === "positive" || r.read.mode === "counted") && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+					'\t\t\t\treturn (r?.read.mode === "positive" || r?.read.mode === "counted") && feeds(r.feeds)\n',
 				why: "A counted read joins the write it feeds, as a positive read does: the gate holds Note's pair by the count alone, its DELETE joined and the admission's carrier gated, and the pair is served with no fault and no lock of the visit."
 			},
 			{
@@ -382,10 +381,9 @@ export const aChangeOfAnEntrysPutAndAnotherEntrysInsertIsAdmittedOnceEachWriteRe
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					'\t\t\tr.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+				original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
 				replacement:
-					'\t\t\tr.read.mode === "positive" && r.read.probes.length === 0 && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+					'\t\t\t\treturn r?.read.mode === "positive" && r.read.probes.length === 0 && feeds(r.feeds)\n',
 				why: "A read under two negations joins nothing: each carrier the admission fills is joined with its own action's visit alone, not the other's its universal reads, and the gate refuses the writes after it `unowned`, so the change is refused though every carrier is filled where every action's facts are inside."
 			}
 		]

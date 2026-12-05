@@ -119,8 +119,10 @@ const insertOf = (
 	keyedBy: "arbiter",
 	sets: [],
 	certain: false,
-	from,
-	carriers
+	joined: [
+		...Arr.map(from, (at) => [{ kind: "read", at } as const] as const),
+		...Arr.map(carriers, (carrier) => [{ kind: "carrier", carrier } as const] as const)
+	]
 })
 
 const statementOf = (
@@ -163,7 +165,7 @@ const memberOf = (c: Case): MemberFacts => {
 					insertOf("M", [at(0)], []),
 					...(c.source === "series" ? [insertOf("S", [at(0)], [])] : [])
 				],
-				[{ carrier: "c", from: [at(0)], carriers: [] }]
+				[{ carrier: "c", joined: [[{ kind: "read", at: at(0) }]] }]
 			),
 			statementOf(
 				reads,

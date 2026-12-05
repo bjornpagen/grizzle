@@ -17,9 +17,10 @@
  *   the take reading the guard after the decision, a part of its own statement, its one reader: a visit of each of the
  *   child's sittings, the decided one among them (docs/reads-and-writes.md "Writes": a relation parameter bound to a
  *   query is evaluated once before the first stratum of the part it is bound on).
- * - **Refusal:** the scorers' write whose grade reads no `scorers`, grading every scored item of the child whoever
- *   scored it (`unconditionedOf`), is refused at its grade (BorrowFault `gate`, `unowned`): no serial order of two
- *   calls admits it, however the guard is evaluated.
+ * - **Refusal:** the scorers' write whose grade grades every scored item of the child whoever scored it, by a rule
+ *   reading no `scorers`, its one or one beside a rule grading the items the scorers scored (`unconditionedOf`), is
+ *   refused at its grade (BorrowFault `gate`, `unowned`): no serial order of two calls admits it, however the guard is
+ *   evaluated.
  * - **Oracle:** second implementation: today's form, the ledger's own programs fed the guard's rows, and its writes as
  *   their specification states them (`suspendedOf`, `evaluatedOf`); the refusal's, the gate's specification.
  * - **Features:** a child with open visits, a child none of whose sittings is open, an admitted operator, an operator
@@ -42,6 +43,8 @@ import {
 	guardSpellingGen,
 	sittingsOfCase,
 	textsOf,
+	type UnconditionedGrade,
+	unconditionedGradeGen,
 	unconditionedOf,
 	worldOf,
 	writtenOf
@@ -267,48 +270,61 @@ export const aRelationParameterBoundToAHigherLevelsQueryReadsItsRowsInTheLowerLe
 		]
 	})
 
-/** The scorers' write whose grade reads no `scorers`, grading every scored item of the child whoever scored it, is
- * refused at its grade however its guard is spelled: no serial order of two calls admits it (bound-rows.fixtures.ts
- * unconditionedOf). */
+/** The scorers' write whose grade grades every scored item of the child whoever scored it, by a rule reading no
+ * `scorers`, its one or one beside a rule grading the items the scorers scored, is refused at its grade however its
+ * guard is spelled: no serial order of two calls admits it (bound-rows.fixtures.ts unconditionedOf). */
 export const aGradeOfEveryScoredItemOfTheChildAfterTheGuardsReadIsRefused = property.exhaust(
-	finite(guardSpellingGen),
+	finite((source) => ({
+		spelling: source.draw(guardSpellingGen),
+		grade: source.draw(unconditionedGradeGen)
+	})),
 	{
-		box: "the one grade of every scored item of the child, sequenced after the scores the admitted operator's guard gates, the guard a part of the score's statement or carried",
+		box: "the one grade of every scored item of the child, by its one rule or by a rule beside one grading the items the scorers scored, sequenced after the scores the admitted operator's guard gates, the guard a part of the score's statement or carried",
 		needs: {},
-		situations: ["a part of the score", "carried"] satisfies ReadonlyArray<GuardSpelling>,
-		check: (_, k: Case<GuardSpelling>) => (spelling) =>
-			Effect.sync(() => {
-				k.note(spelling)
-				const compiled = membersOrRefused(changeLogin(unconditionedOf("BoundRowsAll", spelling)))
-				if (!compiled.ok) {
-					return assert.fail(
-						`the login compiles, its member's faults stated: ${Formatter.format(compiled.error)}`
+		situations: [
+			"a part of the score",
+			"carried",
+			"its one rule",
+			"a rule beside the scorers' grade"
+		] satisfies ReadonlyArray<GuardSpelling | UnconditionedGrade>,
+		check:
+			(_, k: Case<GuardSpelling | UnconditionedGrade>) =>
+			({ spelling, grade }) =>
+				Effect.sync(() => {
+					k.note(spelling)
+					k.note(grade)
+					const compiled = membersOrRefused(
+						changeLogin(unconditionedOf("BoundRowsAll", spelling, grade))
 					)
-				}
-				const evaluate = defined(
-					Option.getOrUndefined(Arr.findFirst(compiled.value, (m) => m.member === "evaluate")),
-					"the member evaluate"
-				)
-				const carried = [...evaluate.entry.compiled.plan.bound.keys()]
-				assert.ok(
-					spelling === "carried"
-						? carried.length === 1 && carried[0] === "scorers"
-						: carried.length === 0,
-					`the guard carried where the call reads it back too, a part of the score's statement where not: ${Formatter.format(carried)}`
-				)
-				assert.deepEqual(
-					evaluate.entry.compiled.locks.faults,
-					[
-						{
-							statement: spelling === "carried" ? 2 : 1,
-							relation: "Graded",
-							kind: "gate",
-							why: "unowned"
-						}
-					],
-					"the grade, after the statement that read Admin, is joined with no row its call wrote"
-				)
-			}),
+					if (!compiled.ok) {
+						return assert.fail(
+							`the login compiles, its member's faults stated: ${Formatter.format(compiled.error)}`
+						)
+					}
+					const evaluate = defined(
+						Option.getOrUndefined(Arr.findFirst(compiled.value, (m) => m.member === "evaluate")),
+						"the member evaluate"
+					)
+					const carried = [...evaluate.entry.compiled.plan.bound.keys()]
+					/** Whether more than one statement reads the guard: the call reads it back, or both strata read it. */
+					const readers = spelling === "carried" || grade === "a rule beside the scorers' grade"
+					assert.ok(
+						readers ? carried.length === 1 && carried[0] === "scorers" : carried.length === 0,
+						`the guard carried where another statement reads it too, a part of the score's statement where not: ${Formatter.format(carried)}`
+					)
+					assert.deepEqual(
+						evaluate.entry.compiled.locks.faults,
+						[
+							{
+								statement: readers ? 2 : 1,
+								relation: "Graded",
+								kind: "gate",
+								why: "unowned"
+							}
+						],
+						"the grade, after the statement that read Admin, is joined with no row its call wrote"
+					)
+				}),
 		oracle: {
 			kind: "specification",
 			name: "the gate: a write after a statement that read an immutable fact outside every unit is joined with a row its call wrote (analysis/isolation/borrows.ts gateFaults)"
@@ -322,6 +338,13 @@ export const aGradeOfEveryScoredItemOfTheChildAfterTheGuardsReadIsRefused = prop
 				replacement:
 					"\t\t...(false && ![...(fed?.carriers ?? [])].some((c) => gated.get(c) === true)",
 				why: "A write after a statement that read an immutable fact is never unowned: the grade of every scored item of the child, which a call that missed the operator's admission lands, is admitted."
+			},
+			{
+				file: "packages/engine/src/program/isolation/extract.ts",
+				original:
+					'\t\t\t\t\tconst d = this.disjunction(c.at, "branch")\n\t\t\t\t\treturn () => this.#branched(c, d)\n',
+				replacement: "\t\t\t\t\treturn () => c\n",
+				why: "A UNION's arms each stand where the UNION does, as before GATE-DISJUNCTION, so every row is joined with every arm's reads: the grade's second rule, whose rows read no `scorers`, is taken as joined with the guard's evaluation the first rule matches, and the grade by a rule beside the scorers' is admitted."
 			}
 		]
 	}

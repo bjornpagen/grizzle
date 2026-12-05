@@ -673,37 +673,176 @@ export const caseGen: Gen<MemberCase> = (s) => ({
 	statements: nonEmpty(s.draw(array(statementGen, { min: 1, max: 3 })), "a member's statements")
 })
 
+/** The stored relations a steered member reads. */
+const STORED = element(["W", "R", "S"] as const)
+
+/** Two distinct stored relations, in order. */
+const DISTINCT = element([
+	["W", "R"],
+	["R", "S"],
+	["S", "W"],
+	["R", "W"],
+	["S", "R"],
+	["W", "S"]
+] as const)
+
+/** A direct read of `rel`'s table under `equalities`. */
+const direct = (rel: Rel, equalities: ReadonlyArray<Equality>): Source => ({
+	kind: "table",
+	rel,
+	form: "direct",
+	equalities,
+	inner: []
+})
+
+/** A direct read of `rel`'s table at `column` = the placeholder `slot`. */
+const directAt = (rel: Rel, column: Column, slot: number): Source =>
+	direct(rel, [{ column, other: { kind: "param", slot }, flipped: false, inJoin: false }])
+
+/** A core over `sources` under `filters`, counting by `aggregate` and projecting its column alone. */
+const coreOf = (
+	sources: Arr.NonEmptyReadonlyArray<Source>,
+	filters: ReadonlyArray<Filter>,
+	aggregate: Aggregate
+): CoreSpec => ({ sources, filters, aggregate, projection: { kind: "plain" }, nested: false })
+
+/** The query of one core (coreOf). */
+const oneCore = (
+	sources: Arr.NonEmptyReadonlyArray<Source>,
+	filters: ReadonlyArray<Filter>,
+	aggregate: Aggregate
+): QuerySpec => ({ cores: [coreOf(sources, filters, aggregate)], op: "UNION" })
+
+/** A member of one INSERT into `target` of the rows `source` proposes, no conflict arbitrated. */
+const insertOf = (target: TargetSpec, source: QuerySpec): MemberCase => ({
+	statements: [
+		{
+			kind: "dml",
+			ctes: [],
+			dml: {
+				kind: "insert",
+				target,
+				source,
+				proposes: undefined,
+				params: false,
+				conflict: { kind: "none" }
+			}
+		}
+	]
+})
+
 /**
  * A member whose one SELECT reads a table at the row its query CTE's read finds: the CTE groups a drawn relation's rows
- * by c_a, so its column is that row's field, and the SELECT reads the CTE beside a drawn relation whose c_b it equates
+ * by c_a, so its column is that row's field, and the SELECT reads the CTE beside another relation whose c_b it equates
  * with the CTE's column, so the second read's group is bound by the first's stored row through the CTE (Binding
- * `stored` `uses`). Each relation names a stored one.
+ * `stored` `uses`), a read no read of the SELECT's own body is. Each relation names a stored one.
  */
 export const cteStoredGen: Gen<MemberCase> = (s) => {
-	const named = element(["W", "R", "S"] as const)
-	const table = (rel: Rel, equalities: ReadonlyArray<Equality>): Source => ({
-		kind: "table",
-		rel,
-		form: "direct",
-		equalities,
-		inner: []
-	})
-	const one = (sources: Arr.NonEmptyReadonlyArray<Source>, aggregate: Aggregate): QuerySpec => ({
-		cores: [{ sources, filters: [], aggregate, projection: { kind: "plain" }, nested: false }],
-		op: "UNION"
-	})
+	const [found, reading] = s.draw(DISTINCT)
 	return {
 		statements: [
 			{
 				kind: "select",
-				ctes: [{ kind: "query", query: one([table(s.draw(named), [])], { kind: "groupBy" }) }],
-				query: one(
+				ctes: [{ kind: "query", query: oneCore([direct(found, [])], [], { kind: "groupBy" }) }],
+				query: oneCore(
 					[
 						{ kind: "own", own: "cte", at: 0 },
-						table(s.draw(named), [
+						direct(reading, [
 							{ column: "c_b", other: { kind: "own", at: 0 }, flipped: false, inJoin: false }
 						])
 					],
+					[],
+					{ kind: "none" }
+				)
+			}
+		]
+	}
+}
+
+/**
+ * A member whose one INSERT and the INSERT its writing CTE makes each propose its query CTE alone, one read of a stored
+ * relation's table: the two sites feed different writes, so each reads an instance of its own of the one query, and
+ * each write's rows are joined with the read.
+ */
+export const proposedTwiceGen: Gen<MemberCase> = (s) => {
+	const proposing = (target: TargetSpec): Dml => ({
+		kind: "insert",
+		target,
+		source: undefined,
+		proposes: 0,
+		params: false,
+		conflict: { kind: "none" }
+	})
+	const query = oneCore([direct(s.draw(STORED), [])], [], { kind: "none" })
+	const written = s.draw(targetGen)
+	return {
+		statements: [
+			{
+				kind: "dml",
+				ctes: [
+					{ kind: "query", query },
+					{ kind: "dml", dml: proposing(written) }
+				],
+				dml: proposing(s.draw(targetGen))
+			}
+		]
+	}
+}
+
+/**
+ * A member whose one INSERT proposes a UNION of two cores, each a read of one drawn stored relation's table, the first
+ * at c_a = $1 and the second at c_b = $2: each row it makes is one arm's, so what it is joined with is one clause, the
+ * two reads its alternatives.
+ */
+export const unionArmsGen: Gen<MemberCase> = (s) => {
+	const target = s.draw(targetGen)
+	const rel = s.draw(STORED)
+	const none: Aggregate = { kind: "none" }
+	return insertOf(target, {
+		cores: [
+			coreOf([directAt(rel, "c_a", 1)], [], none),
+			coreOf([directAt(rel, "c_b", 2)], [], none)
+		],
+		op: "UNION"
+	})
+}
+
+/**
+ * A member whose one INSERT proposes a drawn stored relation's rows where no row of a second's lacks a row of a
+ * third's: the second's rows a universal's, of no condition but the third's read, so what each row it makes is joined
+ * with is the first read and the third.
+ */
+export const universalGen: Gen<MemberCase> = (s) => {
+	const target = s.draw(targetGen)
+	const lacking = (query: QuerySpec): Filter => ({ kind: "exists", not: true, query })
+	const third = oneCore([direct(s.draw(STORED), [])], [], { kind: "none" })
+	const second = oneCore([direct(s.draw(STORED), [])], [lacking(third)], { kind: "none" })
+	return insertOf(
+		target,
+		oneCore([direct(s.draw(STORED), [])], [lacking(second)], { kind: "none" })
+	)
+}
+
+/**
+ * A member whose one SELECT reads two query CTEs, each of one read of a stored relation's table, the two distinct, so
+ * each CTE's instance walks its own query.
+ */
+export const twoCtesGen: Gen<MemberCase> = (s) => {
+	const [first, second] = s.draw(DISTINCT)
+	return {
+		statements: [
+			{
+				kind: "select",
+				ctes: [
+					{ kind: "query", query: oneCore([direct(first, [])], [], { kind: "none" }) },
+					{ kind: "query", query: oneCore([direct(second, [])], [], { kind: "none" }) }
+				],
+				query: oneCore(
+					[
+						{ kind: "own", own: "cte", at: 0 },
+						{ kind: "own", own: "cte", at: 1 }
+					],
+					[],
 					{ kind: "none" }
 				)
 			}
@@ -1884,9 +2023,20 @@ const callRows = (
 		: undefined
 }
 
+/**
+ * What the rows a write makes through a place are joined with, as the specification states it (extract.ts
+ * statementFacts joinedOf): a read, by its place among the statement's (Expect `reads`); or a disjunction of places of
+ * its own, its arms: a UNION's, each row one arm's (`any`), or the closure of a negated core's rows (`universal`), each
+ * condition of them an arm, a row made where one of them fails for each, which holds where they are none.
+ */
+type Joins =
+	| { readonly kind: "read"; readonly read: number }
+	| { readonly kind: "any" | "universal"; readonly arms: Array<Array<Joins>> }
+
 /** Where a read stands: its polarity, whether a count stands over it, the probe it is a source of (Probing), none
- * outside every probe, the writes its rows feed, the own sources' aliases it sees, the probes above it, and the
- * innermost core it stands in. */
+ * outside every probe, the writes its rows feed, the own sources' aliases it sees, the probes above it, the
+ * innermost core it stands in, where it stands among what the rows of the writes it feeds are joined with (Joins), and
+ * the closure of the negated core whose rows it stands among (Joins `universal`), whose conditions are its arms. */
 interface Place {
 	readonly polarity: Polarity
 	readonly counted: boolean
@@ -1895,17 +2045,24 @@ interface Place {
 	readonly scope: ReadonlyArray<string>
 	readonly probes: ReadonlyArray<number>
 	readonly core: number | undefined
+	readonly joins: Array<Joins>
+	readonly closure: Array<Array<Joins>> | undefined
 }
 
-const topPlace: Place = {
+/** A statement's top, but for its own place among what rows are joined with (Expect `atTop`). */
+const topPlace: Omit<Place, "joins"> = {
 	polarity: "positive",
 	counted: false,
 	probe: undefined,
 	feeds: [],
 	scope: [],
 	probes: [],
-	core: undefined
+	core: undefined,
+	closure: undefined
 }
+
+/** A place nothing standing at joins a row: an EXCEPT's later arms, an INTERSECT's under a negation. */
+const nowhere = (): Array<Joins> => []
 
 const flip = (p: Polarity): Polarity =>
 	p === "positive" ? "negated" : p === "negated" ? "positive" : "both"
@@ -1924,9 +2081,13 @@ export type Shape =
 	| "a group bound by an enclosing core's column"
 	| "a law column dropped from a group"
 	| "a write's positive reads"
+	| "a clause of a UNION's arms"
+	| "a universal's read joined"
 	| "a MERGE"
 	| "a MERGE's NOT MATCHED arbiter"
 	| "a CTE read where it is named"
+	| "two query CTEs one statement reads"
+	| "one query CTE read by sites feeding different writes"
 	| "a CTE's write"
 	| "an EXCEPT arm"
 	| "NOT flipped back"
@@ -2051,6 +2212,8 @@ type Rows =
 /** One statement's expected facts, built by restating the domain over its spec. */
 class Expect {
 	readonly reads: Array<Expected & { readonly feeds: ReadonlyArray<number> }> = []
+	/** What stands at the statement's top among what the rows of its writes are joined with (Joins). */
+	readonly joins: Array<Joins> = []
 	readonly tail: Array<Expected> = []
 	/** What each INSERT proposes, by the relation it writes: each column it writes at the value its row carries there,
 	 * where it carries one (extract.ts Arbitration `values`). */
@@ -2065,6 +2228,9 @@ class Expect {
 	readonly shapes = new Set<Shape>()
 	/** Every query CTE a source reads, by its path. */
 	readonly ctes = new Set<string>()
+	/** The writes each site reading a query CTE feeds, by the CTE's path, the polarity it is read at and whether it is
+	 * counted, which name its instance beside them. */
+	readonly cteFeeds = new Map<string, Set<string>>()
 	readonly written: ReadonlySet<string>
 	/** Every own source placed so far that is one row of values the call holds once (oneRow), by its alias. */
 	readonly oneRows = new Set<string>()
@@ -2249,7 +2415,73 @@ class Expect {
 		return place.counted ? "counted" : "positive"
 	}
 
+	/** The statement's top, feeding `feeds`. */
+	atTop(feeds: ReadonlyArray<number>): Place {
+		return { ...topPlace, feeds, joins: this.joins }
+	}
+
+	/** A disjunction standing at `place`, of no arm yet, by its arms. */
+	disjunction(place: Place, kind: "any" | "universal"): Array<Array<Joins>> {
+		const arms: Array<Array<Joins>> = []
+		place.joins.push({ kind, arms })
+		return arms
+	}
+
+	/** A fresh arm of the disjunction of `arms`. */
+	arm(arms: Array<Array<Joins>>): Array<Joins> {
+		const arm: Array<Joins> = []
+		arms.push(arm)
+		return arm
+	}
+
+	/** Where a condition of the rows `place` reads stands: under a negation, an arm of their closure, a universal's of
+	 * its own where they stand in none, since such rows are made where one condition fails for each; elsewhere where
+	 * they stand. */
+	conditioned(place: Place): Place {
+		return place.polarity === "negated"
+			? {
+					...place,
+					joins: this.arm(place.closure ?? this.disjunction(place, "universal")),
+					closure: undefined
+				}
+			: { ...place, closure: undefined }
+	}
+
+	/**
+	 * What every row write `write` makes through `joins` is joined with, as clauses one alternative of each of which
+	 * finds a row for it: each positive read feeding it, a clause of its own; and each disjunction by what its arms are
+	 * (disjoined), a universal's clause of no alternative, which holds where its rows are none, dropped.
+	 */
+	joinedAt(joins: ReadonlyArray<Joins>, write: number): Clauses {
+		return conjunction(
+			Arr.flatMap(joins, (j): Clauses => {
+				if (j.kind === "read") {
+					const r = Arr.getUnsafe(this.reads, j.read)
+					return r.mode === "positive" && r.feeds.includes(write)
+						? [[{ key: readKey(r), relation: r.relation }]]
+						: []
+				}
+				const clauses = disjoined(Arr.map(j.arms, (arm) => this.joinedAt(arm, write)))
+				const kept =
+					j.kind === "universal" ? Arr.filter(clauses, Arr.isReadonlyArrayNonEmpty) : clauses
+				if (j.kind === "any" && Arr.some(kept, (clause) => clause.length > 1)) {
+					this.shapes.add("a clause of a UNION's arms")
+				}
+				if (j.kind === "universal" && Arr.isReadonlyArrayNonEmpty(kept)) {
+					this.shapes.add("a universal's read joined")
+				}
+				return kept
+			})
+		)
+	}
+
+	/** What every row write `write` makes is joined with, from the statement's top (joinedAt). */
+	joinedOf(write: number): Clauses {
+		return this.joinedAt(this.joins, write)
+	}
+
 	read(fact: Expected, feeds: ReadonlyArray<number>, place: Place): Rows {
+		place.joins.push({ kind: "read", read: this.reads.length })
 		this.reads.push({ ...fact, feeds })
 		const base: Mode = Arr.some(["?function:", "?statement:"], (prefix) =>
 			Str.startsWith(prefix)(fact.relation)
@@ -2460,14 +2692,12 @@ class Expect {
 
 	/**
 	 * A query in its place, with the sources every row of it comes through: its one core, or a UNION's arms, each one
-	 * core; none for an INTERSECT or an EXCEPT.
+	 * core; none for an INTERSECT or an EXCEPT. Each arm of a set operation stands where `armsAt` places it.
 	 */
 	query(q: QuerySpec, path: string, place: Place, env: Env): ReadonlyArray<Rows> {
+		const placed = q.cores.length > 1 ? this.armsAt(q.op, place) : () => place
 		const arms = Arr.map(q.cores, (c, k): ReadonlyArray<Rows> => {
-			const arm =
-				q.op === "EXCEPT" && k > 0
-					? this.enter(place, { ...place, polarity: flip(place.polarity) })
-					: place
+			const arm = q.op === "EXCEPT" && k > 0 ? this.enter(place, placed(k)) : placed(k)
 			if (q.op === "EXCEPT" && k > 0) {
 				this.shapes.add("an EXCEPT arm")
 			}
@@ -2478,6 +2708,42 @@ class Expect {
 			return only
 		}
 		return q.op === "UNION" ? [{ kind: "union", arms }] : []
+	}
+
+	/**
+	 * Where each arm of a set operation `op` at `place` stands, by its place among the arms, an EXCEPT's later arms in
+	 * the flipped polarity: where its rows are positive, a UNION's each in an arm of a disjunction of its own, each row
+	 * one arm's, an INTERSECT's where it stands, and an EXCEPT's first arm too, its later arms joining nothing; under a
+	 * negation, a UNION's where it stands, an INTERSECT's joining nothing, and an EXCEPT's first arm's rows a
+	 * universal's (Joins `universal`), each later arm, positive again, an arm of it; and either way where it stands.
+	 */
+	armsAt(op: QuerySpec["op"], place: Place): (arm: number) => Place {
+		const later: Place = { ...place, polarity: flip(place.polarity) }
+		switch (place.polarity) {
+			case "positive": {
+				if (op === "UNION") {
+					const arms = this.disjunction(place, "any")
+					return () => ({ ...place, joins: this.arm(arms), closure: undefined })
+				}
+				return (arm) =>
+					op === "EXCEPT" && arm > 0 ? { ...later, joins: nowhere(), closure: undefined } : place
+			}
+			case "negated": {
+				if (op === "UNION") {
+					return () => place
+				}
+				if (op === "INTERSECT") {
+					return () => ({ ...place, joins: nowhere(), closure: undefined })
+				}
+				const closure = place.closure ?? this.disjunction(place, "universal")
+				return (arm) =>
+					arm > 0
+						? { ...later, joins: this.arm(closure), closure: undefined }
+						: { ...place, closure }
+			}
+			case "both":
+				return (arm) => (op === "EXCEPT" && arm > 0 ? later : place)
+		}
 	}
 
 	/**
@@ -2493,7 +2759,7 @@ class Expect {
 	): number {
 		const id = this.cores.length
 		this.cores.push([])
-		const here: Place = this.opening(
+		const entered: Place = this.opening(
 			place,
 			{
 				...place,
@@ -2502,6 +2768,15 @@ class Expect {
 			},
 			c.aggregate.kind === "groupBy" ? id : undefined
 		)
+		/** Where its rows stand: a negated core's are a universal's (Joins `universal`), of the closure it stands in or of
+		 * one of its own, each of its conditions an arm of it (conditioned). */
+		const here: Place = {
+			...entered,
+			closure:
+				entered.polarity === "negated"
+					? (place.closure ?? this.disjunction(place, "universal"))
+					: undefined
+		}
 		if (!place.counted && counts(c.aggregate)) {
 			this.shapes.add(
 				c.aggregate.kind === "groupBy"
@@ -2731,6 +3006,24 @@ class Expect {
 				case "cte":
 					this.shapes.add("a CTE read where it is named")
 					this.ctes.add(s.path)
+					if (this.ctes.size > 1) {
+						this.shapes.add("two query CTEs one statement reads")
+					}
+					if (Arr.isReadonlyArrayNonEmpty(here.feeds)) {
+						const fed = this.cteFeeds.getOrInsertComputed(
+							`${s.path}|${here.polarity}|${here.counted}`,
+							() => new Set()
+						)
+						fed.add(
+							Arr.join(
+								Arr.map(Arr.sort(here.feeds, Order.Number), (at) => `${at}`),
+								","
+							)
+						)
+						if (fed.size > 1) {
+							this.shapes.add("one query CTE read by sites feeding different writes")
+						}
+					}
 					for (const r of this.query(s.query, s.path, { ...beneath, scope: [] }, [])) {
 						rows.push(r)
 					}
@@ -2768,11 +3061,28 @@ class Expect {
 					break
 			}
 		}
+		/** Each condition of the core that reads nothing, an equality of a table's or of a probe's, one of a stacked
+		 * table's own WHERE, and its HAVING: an arm of its rows' closure under a negation, joining nothing
+		 * (conditioned). */
+		const bare = [
+			...Arr.flatMap(sources, (s): ReadonlyArray<unknown> =>
+				s.kind === "table"
+					? [...s.equalities, ...(s.form === "stacked" ? s.inner : [])]
+					: s.kind === "probe"
+						? s.equalities
+						: []
+			),
+			...(c.aggregate.kind === "having" ? [c.aggregate] : [])
+		]
+		Arr.forEach(bare, () => {
+			this.conditioned(here)
+		})
 		const condition: Place = { ...beneath, scope: within }
 		Arr.forEach(c.filters, (f, j) => {
-			this.filter(f, `${path}f${j}`, condition, env)
+			this.filter(f, `${path}f${j}`, this.conditioned(condition), env)
 		})
-		const value: Place = { ...beneath, scope: within }
+		/** Where its own expressions stand, out of every closure: a value is no condition of its rows. */
+		const value: Place = { ...beneath, scope: within, closure: undefined }
 		const p = c.projection
 		switch (p.kind) {
 			case "plain":
@@ -2897,9 +3207,9 @@ class Expect {
 				const proposal = proposalOf(d, statement)
 				if (proposal !== undefined) {
 					this.shapes.add("an INSERT proposing a query CTE alone")
-					this.query(proposal.query, `${path}i`, { ...topPlace, feeds: at }, [proposal.cte])
+					this.query(proposal.query, `${path}i`, this.atTop(at), [proposal.cte])
 				} else if (d.source !== undefined) {
-					this.query(d.source, `${path}i`, { ...topPlace, feeds: at }, env)
+					this.query(d.source, `${path}i`, this.atTop(at), env)
 				}
 				{
 					const rel = d.target.rel
@@ -3013,7 +3323,7 @@ class Expect {
 			case "delete": {
 				const target: TargetSpec = d.kind === "update" ? { kind: "table", rel: d.rel } : d.target
 				const at = this.write(relationOf(target.rel), d.kind)
-				const place: Place = { ...topPlace, feeds: at }
+				const place = this.atTop(at)
 				this.core(
 					d.kind === "update" ? d.from : d.using,
 					`${path}${d.kind === "update" ? "u" : "d"}`,
@@ -3045,7 +3355,7 @@ class Expect {
 						: this.write(relation, w.action === "insertDefault" ? "insert" : w.action)
 				)
 				const bySource = Arr.some(d.whens, (w) => w.match === "NOT MATCHED BY SOURCE")
-				const place: Place = { ...topPlace, feeds: at }
+				const place = this.atTop(at)
 				this.query(
 					d.using,
 					`${path}m`,
@@ -3127,7 +3437,7 @@ const walked = (s: StatementSpec, proposals: Expect["proposed"]): Expect => {
 	switch (s.kind) {
 		case "schema":
 			x.shapes.add("a statement no member sends")
-			x.opaque("?statement:createSchema", topPlace)
+			x.opaque("?statement:createSchema", x.atTop([]))
 			return x
 		case "select":
 		case "dml": {
@@ -3139,7 +3449,7 @@ const walked = (s: StatementSpec, proposals: Expect["proposed"]): Expect => {
 				}
 			})
 			if (s.kind === "select") {
-				x.query(s.query, "q", topPlace, env)
+				x.query(s.query, "q", x.atTop([]), env)
 			} else {
 				x.dml(s.dml, "", env, env)
 			}
@@ -3164,9 +3474,80 @@ export const readKey = (r: Expected): string =>
 export const sortedKeys = (reads: ReadonlyArray<Expected>): ReadonlyArray<string> =>
 	Arr.sort(Arr.map(reads, readKey), Order.String)
 
-/** A write as the comparison keys it: its relation, its operation and the reads its `from` names, as a multiset. */
-export const writeKey = (relation: string, op: string, from: ReadonlyArray<Expected>): string =>
-	`${relation}|${op}|${Arr.join(sortedKeys(from), ";")}`
+/** One alternative of a clause of what a write's rows are joined with (facts.ts JoinedWith): a read by its key
+ * (readKey), or a carrier's rows, `carrier <name>`, with what it reads, the read's relation or the carrier. */
+export interface Alternative {
+	readonly key: string
+	readonly relation: string
+}
+
+/** Clauses each of which holds of every row a write makes, one of its alternatives finding a row for it (Joined). */
+export type Clauses = ReadonlyArray<ReadonlyArray<Alternative>>
+
+/** `clauses` as one conjunction states them: each clause's alternatives once each, each clause once, and none a
+ * shorter clause implies, every alternative of that one an alternative of it. */
+const conjunction = (clauses: Clauses): Clauses => {
+	const distinct = new Map<string, ReadonlyArray<Alternative>>()
+	for (const clause of clauses) {
+		const once = Arr.dedupeWith(clause, (a, b) => a.key === b.key)
+		distinct.getOrInsert(
+			Arr.join(
+				Arr.sort(
+					Arr.map(once, (a) => a.key),
+					Order.String
+				),
+				"\n"
+			),
+			once
+		)
+	}
+	const kept = [...distinct.values()]
+	return Arr.filter(kept, (clause) => {
+		const keys = new Set(Arr.map(clause, (a) => a.key))
+		return !Arr.some(
+			kept,
+			(other) => other.length < clause.length && Arr.every(other, (a) => keys.has(a.key))
+		)
+	})
+}
+
+/** What the rows of a disjunction are joined with, by what each arm's are (`arms`): for each choice of one clause of
+ * each arm, a clause of their alternatives, kept where they all read one relation, as a clause of two joins no group;
+ * nothing where an arm is joined with nothing. */
+const disjoined = (arms: ReadonlyArray<Clauses>): Clauses => {
+	const none: Clauses = [[]]
+	return Arr.some(arms, (arm) => arm.length === 0)
+		? []
+		: Arr.reduce(arms, none, (product, arm) =>
+				conjunction(
+					Arr.flatMap(product, (clause) =>
+						Arr.flatMap(arm, (other) => {
+							const merged = [...clause, ...other]
+							return Arr.every(merged, (a) => a.relation === merged[0]?.relation) ? [merged] : []
+						})
+					)
+				)
+			)
+}
+
+/** A write as the comparison keys it: its relation, its operation and what the rows it makes are joined with, as one
+ * conjunction states it (conjunction), each clause's alternatives by their keys and its clauses each in order. */
+export const writeKey = (relation: string, op: string, joined: Clauses): string =>
+	`${relation}|${op}|${Arr.join(
+		Arr.sort(
+			Arr.map(conjunction(joined), (clause) =>
+				Arr.join(
+					Arr.sort(
+						Arr.map(clause, (a) => a.key),
+						Order.String
+					),
+					" or "
+				)
+			),
+			Order.String
+		),
+		"; "
+	)}`
 
 /** The extractor's row sources as the oracle states them, each read by its key (`expectedAt`, by its flat place) and
  * the probes above it. */

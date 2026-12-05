@@ -90,10 +90,9 @@ const member: MemberFacts = {
 					relation: "TestContent",
 					op: "delete",
 					keyedBy: "reads",
-					carriers: [],
 					sets: [],
 					certain: false,
-					from: [{ cte: undefined, read: 1 }]
+					joined: [[{ kind: "read", at: { cte: undefined, read: 1 } }]]
 				}
 			],
 			reads: [

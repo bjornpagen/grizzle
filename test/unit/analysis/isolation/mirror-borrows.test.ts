@@ -212,8 +212,7 @@ const memberOf = (c: Case): MemberFacts => {
 		keyedBy: c.write.op === "insert" ? "arbiter" : "reads",
 		sets,
 		certain: c.write.op === "insert",
-		carriers: [],
-		from: c.write.op === "insert" ? [] : [{ cte: undefined, read: 0 }]
+		joined: c.write.op === "insert" ? [] : [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
 	}
 	const o = other(w)
 	return {
@@ -320,8 +319,7 @@ const otherWriter = (c: Case): MemberFacts => {
 						keyedBy: "reads",
 						sets: [],
 						certain: false,
-						carriers: [],
-						from: [{ cte: undefined, read: 0 }]
+						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
 					}
 				],
 				reads: [read(o, "positive", [{ field: ownField(o), by: { kind: "param", name: "tie" } }])],

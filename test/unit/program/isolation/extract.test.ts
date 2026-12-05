@@ -1,7 +1,7 @@
 /**
  * What a change member's statements read and write, as the borrow rules read them (program/isolation/extract.ts
- * memberFacts): every read with its mode, the fields it is bound at and what binds them; and every write with the positive
- * reads that feed it.
+ * memberFacts): every read with its mode, the fields it is bound at and what binds them; and every write with what the
+ * rows it makes are joined with.
  *
  * Each case draws a member of one to three statements over W, R and S, stored relations of fields id, a and b whose
  * tables also hold a column no field is (a law column), and X, a table no relation names: a SELECT; an INSERT with ON
@@ -49,19 +49,28 @@
  *   its own query's, the derived table the call's own rows, so its own equalities equate it with no other table.
  * - A query CTE is read where a source names it, with that source's polarity, count and writes; a writing CTE runs
  *   once, and a source naming it reads its RETURNING, the call's own rows, which are no read and no row source.
- * - A write's `from` is the positive reads that feed it: its source's, an UPDATE's and a DELETE's target and FROM, a
- *   MERGE's source and every target read; a DO UPDATE writes its table twice from them.
+ * - A write's `joined` is clauses one alternative of each of which finds a row for every row it makes, as one
+ *   conjunction states them: each positive read feeding it a clause of its own where every such row comes through it,
+ *   its source's, an UPDATE's and a DELETE's target and FROM, a MERGE's source and every target read (a DO UPDATE
+ *   writes its table twice from them); a UNION's arms, each row one arm's, a clause for each choice of a clause of each
+ *   arm, kept where its alternatives read one relation, none where an arm is joined with nothing; an EXCEPT's later
+ *   arms and an INTERSECT's under a negation joined with nothing. A negated core's rows are a universal's, made where
+ *   one of its conditions fails for each, each condition an arm of it: an equality, a probe's, a stacked table's own
+ *   and a HAVING joining nothing, a filter what it joins; a derived table's, a CTE's and an EXCEPT's first arm's cores
+ *   share the closure of the core reading them, each later arm an arm of it; its clauses are its arms' as a UNION's
+ *   are, a clause of none dropped.
  * - Every flip of polarity and every count opens a probe gating the writes its place feeds, judged by a grouped core's
  *   own rows where that core opens it, else by the core it stands in. A core's row sources are its sources in FROM
  *   order, an UPDATE's or a DELETE's target first: a table's read, a probe's, a renaming projection's read, a LIMIT's
  *   or a stacked projection's core, a derived table's or a CTE's query by its one core or a UNION's arms; none for an
  *   INTERSECT, an EXCEPT or another source, and none at all for a core counting with no GROUP BY.
- * Reads are compared as multisets, the arbitrations after every other read, writes by the reads their `from` names, and
- * probes by the writes they gate and their core's row sources, each read marked where it stands beneath other probes
- * than the probe's chain. Each statement's facts are compared through their expansion (test/support/expanded.ts): the
- * extractor walks each query CTE once per arrival, an instance its sources use, and the expansion reads each instance
- * again at each use, which is what the specification above restates. The instances walk one query for each query CTE a
- * source reads, and the instances of one query read alike, their modes apart (CteFacts.query).
+ * Reads are compared as multisets, the arbitrations after every other read, writes by what their rows are joined
+ * with, each read by its key, and probes by the writes they gate and their core's row sources, each read marked where
+ * it stands beneath other probes than the probe's chain. Each statement's facts are compared through their expansion
+ * (test/support/expanded.ts): the extractor walks each query CTE once per arrival, an instance its sources use, and the
+ * expansion reads each instance again at each use, which is what the specification above restates. The instances walk
+ * one query for each query CTE a source reads, and the instances of one query read alike, their modes apart
+ * (CteFacts.query).
  *
  * Planted in a scratch copy of the extractor, each of these fails the search: NOT EXISTS read as positive, an
  * aggregate's scan read as positive, a probe of the written relation read as negated, a table no relation names dropped
@@ -82,6 +91,7 @@ import { Array as Arr, Effect, Order } from "effect"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
 import { expanded } from "#test/support/expanded.ts"
 import {
+	type Alternative,
 	buildStatement,
 	caseGen,
 	cteStoredGen,
@@ -91,18 +101,26 @@ import {
 	gotRows,
 	NAMES,
 	probeRows,
+	proposedTwiceGen,
 	readKey,
 	type Shape,
 	slotFill,
 	sortedKeys,
+	twoCtesGen,
+	unionArmsGen,
+	universalGen,
 	writeKey
 } from "#test/unit/program/isolation/extract.fixtures.ts"
 
-/** A change member's facts name every read by its mode, its own, its group and its binding, and every write by the positive reads that feed it, as the specification restated over the drawn statements says. Its budget is its suite's before it was a property (test/unit/program/isolation/extract.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
-export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays =
+/** A change member's facts name every read by its mode, its own, its group and its binding, and every write by what the rows it makes are joined with, as the specification restated over the drawn statements says. Its budget is its suite's before it was a property (test/unit/program/isolation/extract.test.ts at 4ca3036a): 500 runs and 500 steered cases. */
+export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays =
 	property.explore(
 		steeredAt(caseGen, {
-			"a group bound by the row a query CTE's read finds": cteStoredGen
+			"a group bound by the row a query CTE's read finds": cteStoredGen,
+			"a clause of a UNION's arms": unionArmsGen,
+			"a universal's read joined": universalGen,
+			"two query CTEs one statement reads": twoCtesGen,
+			"one query CTE read by sites feeding different writes": proposedTwiceGen
 		}),
 		{
 			needs: {},
@@ -120,9 +138,13 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				"a group bound by an enclosing core's column",
 				"a law column dropped from a group",
 				"a write's positive reads",
+				"a clause of a UNION's arms",
+				"a universal's read joined",
 				"a MERGE",
 				"a MERGE's NOT MATCHED arbiter",
 				"a CTE read where it is named",
+				"two query CTEs one statement reads",
+				"one query CTE read by sites feeding different writes",
 				"a CTE's write",
 				"an EXCEPT arm",
 				"NOT flipped back",
@@ -183,6 +205,8 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						}
 						const gotReads = Arr.map(got.reads, (_, at) => gotOf(at))
 						const x = expected(spec)
+						/** What every row each write makes is joined with, as the specification restates it (Expect joinedOf). */
+						const joined = Arr.map(x.writes, (_, at) => x.joinedOf(at))
 						assert.equal(
 							new Set(Arr.map(shared.ctes, (cte) => cte.query)).size,
 							x.ctes.size,
@@ -253,42 +277,42 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 							writeKey(
 								w.relation,
 								w.op,
-								Arr.map(w.from, (at) => {
-									const read = Arr.getUnsafe(got.reads, at)
-									assert.equal(
-										read.mode,
-										"positive",
-										`statement ${i}'s write of ${w.relation} names a positive read`
-									)
-									return gotOf(at)
-								})
+								Arr.map(w.joined, (clause) =>
+									Arr.map(clause, (j): Alternative => {
+										if (j.kind === "carrier") {
+											return { key: `carrier ${j.carrier}`, relation: `carrier ${j.carrier}` }
+										}
+										const body =
+											j.at.cte === undefined ? shared : Arr.getUnsafe(shared.ctes, j.at.cte)
+										const read = Arr.getUnsafe(body.reads, j.at.read)
+										assert.equal(
+											read.mode,
+											"positive",
+											`statement ${i}'s write of ${w.relation} is joined with a positive read`
+										)
+										const e = expectedOf(read, body, shared)
+										return { key: readKey(e), relation: e.relation }
+									})
+								)
 							)
 						)
 						const wantWrites = Arr.map(x.writes, (w, at) =>
-							writeKey(
-								w.relation,
-								w.op,
-								Arr.filter(x.reads, (r) => r.mode === "positive" && r.feeds.includes(at))
-							)
+							writeKey(w.relation, w.op, Arr.getUnsafe(joined, at))
 						)
 						assertThat(gotWrites, multisetOf(wantWrites), `statement ${i}'s writes`)
-						if (
-							Arr.some(x.writes, (_, at) =>
-								Arr.some(x.reads, (r) => r.mode === "positive" && r.feeds.includes(at))
-							)
-						) {
+						if (Arr.some(joined, Arr.isReadonlyArrayNonEmpty)) {
 							k.note("a write's positive reads")
 						}
 					})
 				}),
 			oracle: {
 				kind: "specification",
-				name: "the extractor's specification restated over the drawn statements: each read's mode from its place, its group and binding from its conditions, each write's positive reads"
+				name: "the extractor's specification restated over the drawn statements: each read's mode from its place, its group and binding from its conditions, what each write's rows are joined with"
 			},
 			kept: [
 				{
 					token: ReplayToken(
-						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.0.0.1.2.1.0.0.0.0.0.0.0.0.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.0.0.1.2.1.0.0.0.0.0.0.0.0.3.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
 					),
 					reason:
 						"INSERT INTO W from a UNION of a plain core over W, whose column is the constant 1, and a GROUP BY core over three W reads, whose column is the first's c_a: the arbitration binds id to the union of the constant and that row's field, which the model bound to the proposed c_id where an arm is a stored row's (rotating seed 0xf02a9ded, case 37, at 0a6e28ed)",
@@ -296,7 +320,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					token: ReplayToken(
-						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByThePositiveReadsThatFeedItAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.3.0.1.2.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0"
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.3.0.1.2.1.1.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0"
 					),
 					reason:
 						"MERGE INTO W USING a UNION of an own arrays core and a GROUP BY core over three W reads, WHEN MATCHED UPDATE: the positive read of W binds id to the union of the constant 1 and a stored row's field, which takes no value of the call, so the read's call group binds none, where seals.ts callGroup kept every binding but a stored one's and counted a group per own row (rotating seed 0x524a86ae, case 175, at 7a78eafc)",
@@ -347,15 +371,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\t\t\t\tpolarity: predicate(c, e.not)\n",
-					replacement: "\t\t\t\t\tpolarity: predicate(c, false)\n",
+					original: "\t\t\t\t\tpolarity: predicate(c, e.not),\n",
+					replacement: "\t\t\t\t\tpolarity: predicate(c, false),\n",
 					why: "NOT EXISTS is read as positive."
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original:
-						'\t\t\t\top.op === "EXCEPT" && i > 0 ? this.#entering(c, { ...c, polarity: flipped(c.polarity) }) : c',
-					replacement: '\t\t\t\top.op === "EXCEPT" && i > 0 ? this.#entering(c, { ...c }) : c',
+					original: "\t\tconst later: Context<Top> = { ...c, polarity: flipped(c.polarity) }\n",
+					replacement: "\t\tconst later: Context<Top> = { ...c }\n",
 					why: "An EXCEPT arm after the first keeps its polarity, unflipped."
 				},
 				{
@@ -394,11 +417,40 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original:
-						'\t\t\tr.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+					original: '\t\t\t\treturn r?.read.mode === "positive" && feeds(r.feeds)\n',
 					replacement:
-						'\t\t\t(r.read.mode === "positive" || r.read.mode === "negated") && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []\n',
+						'\t\t\t\treturn (r?.read.mode === "positive" || r?.read.mode === "negated") && feeds(r.feeds)\n',
 					why: "A read under one negation joins the write it feeds, as one under none or two does: a row the write makes where a read beneath a NOT EXISTS finds nothing is taken as joined with that read, which finding nothing makes it make every row; a statement's writes fail."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						"\tarms.some((arm) => arm.length === 0)\n\t\t? []\n\t\t: arms.reduce<JoinedClauses>(\n",
+					replacement:
+						"\tarms.length >= 0\n\t\t? conjunction(arms.flat())\n\t\t: arms.reduce<JoinedClauses>(\n",
+					why: "A disjunction's rows are taken as joined with every clause of every arm, as a conjunction's are: a row a UNION makes through one arm is joined with the other arm's reads, a clause of its own each, where one of the two found a row for it; a statement's writes fail."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						"\t\t\t\t\t\t\t\treturn merged.every((a) => a.reads === merged[0]?.reads) ? [merged] : []\n",
+					replacement: "\t\t\t\t\t\t\t\treturn [merged]\n",
+					why: "A clause of alternatives reading different relations is kept: a row a UNION of a read of W and one of R makes is joined with W or R, a clause no one group and no one relation's rows bound; a statement's writes fail."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						'\t\t\t\treturn opened.opened === "universal" ? clauses.filter(isNonEmpty) : clauses\n',
+					replacement: "\t\t\t\treturn clauses\n",
+					why: "A universal whose rows meet no condition keeps its clause of no alternative, which holds only where its rows are none, and it absorbs every clause beside it: a write beside a NOT EXISTS of no condition is joined with nothing, its positive reads dropped; a statement's writes fail."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						'\t\t\t? this.#branched(c, c.closure ?? this.disjunction(c.at, "universal"))\n\t\t\t: { ...c, closure: undefined }\n',
+					replacement:
+						"\t\t\t? { ...c, closure: undefined }\n\t\t\t: { ...c, closure: undefined }\n",
+					why: "A filter of a negated core's rows stands where the core stands, no arm of their closure: a read under a NOT EXISTS beneath a NOT EXISTS that also equates a column with a placeholder joins the write as a clause of its own, though a row is made wherever the equality fails for every row; a statement's writes fail."
 				}
 			]
 		}

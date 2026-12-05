@@ -120,8 +120,7 @@ const write = (relation: string, op: WriteFact["op"], read: number): WriteFact =
 	relation,
 	op,
 	keyedBy: op === "insert" ? "arbiter" : "reads",
-	from: [{ cte: undefined, read }],
-	carriers: [],
+	joined: [[{ kind: "read", at: { cte: undefined, read } }]],
 	sets: [],
 	certain: false
 })

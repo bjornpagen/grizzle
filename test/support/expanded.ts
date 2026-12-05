@@ -1,5 +1,4 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { TupleMap } from "@bjornpagen/grizzle-text/base/tuple-map"
 import { Array as Arr } from "effect"
 import type {
 	CteUse,
@@ -26,11 +25,6 @@ interface Probed {
 	readonly probes: ReadonlyArray<number>
 }
 
-/** A write fed by reads of a statement, each by its body and place. */
-interface Fed {
-	readonly from: ReadonlyArray<ReadAt>
-}
-
 /** One body of a statement whose query CTEs are instances (analysis/isolation/facts.ts BodyFacts), its reads `R`. */
 export interface SharedBody<R, Core extends SiteCore> {
 	readonly reads: ReadonlyArray<R>
@@ -52,11 +46,11 @@ export interface SharedStatement<R, W> extends SharedBody<R, number | undefined>
 
 /**
  * A statement that reads each query CTE again at each of its sites: every read, probe and core by its place among the
- * statement's, each write fed by the reads it names by place, the read of the statement each read is again
- * (`origins`, by place), and the probe of the statement each probe is again, by its body and place (`probeOrigins`).
+ * statement's, each write as the statement states it, the read of the statement each read is again (`origins`, by
+ * place), and the probe of the statement each probe is again, by its body and place (`probeOrigins`).
  */
 export interface FlatStatement<R, W> {
-	readonly writes: ReadonlyArray<Omit<W, "from"> & { readonly from: ReadonlyArray<number> }>
+	readonly writes: ReadonlyArray<W>
 	readonly reads: ReadonlyArray<R>
 	readonly origins: ReadonlyArray<ReadAt>
 	readonly probeOrigins: ReadonlyArray<{ readonly cte: number | undefined; readonly probe: number }>
@@ -69,19 +63,16 @@ export interface FlatStatement<R, W> {
  * that reaches it, each read beneath the use's probes, then its own, each probe chained beneath them too and a `site`
  * probe standing in the use's core, and the instance's rows spliced into the using core's row sources where the use
  * stands. Reads come in the order such a walk finds them, an instance's at its use, between the using body's reads
- * before it and after it; a write is fed by every read of each read it names. An instance no use reaches reads nothing.
- * This is the statement as a walk that read each query CTE again at each site found it, which the certifier's verdicts
- * on `s` must agree with.
+ * before it and after it; the writes are the statement's. An instance no use reaches reads nothing. This is the
+ * statement as a walk that read each query CTE again at each site found it, which the certifier's verdicts on `s` must
+ * agree with.
  */
-export const expanded = <R extends Probed, W extends Fed>(
-	s: SharedStatement<R, W>
-): FlatStatement<R, W> => {
+export const expanded = <R extends Probed, W>(s: SharedStatement<R, W>): FlatStatement<R, W> => {
 	const reads: Array<R> = []
 	const origins: Array<ReadAt> = []
 	const probes: Array<ProbeFact> = []
 	const probeOrigins: Array<{ readonly cte: number | undefined; readonly probe: number }> = []
 	const cores: Array<ReadonlyArray<FlatRowSource>> = []
-	const places = new TupleMap<readonly [number | undefined, number], Array<number>>()
 	const emit = (
 		cte: number | undefined,
 		body: SharedBody<R, SiteCore>,
@@ -116,9 +107,6 @@ export const expanded = <R extends Probed, W extends Fed>(
 					continue
 				}
 				readAt[next] = reads.length
-				const held = places.get([cte, next]) ?? []
-				held.push(reads.length)
-				places.set([cte, next], held)
 				reads.push({ ...read, probes: chained(read.probes) })
 				origins.push({ cte, read: next })
 			}
@@ -159,10 +147,7 @@ export const expanded = <R extends Probed, W extends Fed>(
 	}
 	emit(undefined, s, [], [], undefined)
 	return {
-		writes: Arr.map(s.writes, (w) => ({
-			...w,
-			from: Arr.flatMap(w.from, (at) => places.get([at.cte, at.read]) ?? [])
-		})),
+		writes: s.writes,
 		reads,
 		origins,
 		probes,

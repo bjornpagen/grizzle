@@ -192,8 +192,7 @@ const insertFact = (relation: string): WriteFact => ({
 	keyedBy: "arbiter",
 	sets: [],
 	certain: true,
-	carriers: [],
-	from: []
+	joined: []
 })
 
 /** An insert of `relation`, arbitrated at its key bound to its own slot's fields. */

@@ -71,8 +71,7 @@ const member: MemberFacts = {
 					relation: "Slot",
 					op: "insert",
 					keyedBy: "arbiter",
-					from: [],
-					carriers: [],
+					joined: [],
 					sets: [],
 					certain: true
 				}

@@ -167,10 +167,12 @@ const writesOf = (s: DrawnStatement): ReadonlyArray<WriteFact> =>
 					relation: s.write.rel,
 					op: s.write.op,
 					keyedBy: s.write.op === "insert" ? "arbiter" : "reads",
-					carriers: [],
 					sets: [],
 					certain: s.write.op === "insert" && s.own[0]?.mode !== "positive",
-					from: s.own[0]?.mode === "positive" ? [{ cte: undefined, read: 0 }] : []
+					joined:
+						s.own[0]?.mode === "positive"
+							? [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
+							: []
 				}
 			]
 
@@ -224,8 +226,7 @@ const closing: StatementFacts = {
 			keyedBy: "arbiter",
 			sets: [],
 			certain: true,
-			carriers: [],
-			from: []
+			joined: []
 		}
 	],
 	reads: [],

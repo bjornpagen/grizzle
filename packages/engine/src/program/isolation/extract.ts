@@ -19,13 +19,13 @@ import {
 	type MemberFacts,
 	type ProbeFact,
 	type FieldAssigned,
-	type ReadAt,
 	type ReadFact,
 	type ReadGroup,
 	type CoreSource,
 	type FillFact,
 	type GeneratedLawColumn,
 	type Joined,
+	type JoinedWith,
 	type SiteCore,
 	type StatementFacts,
 	sameBinding,
@@ -565,13 +565,35 @@ interface Probing {
 }
 
 /**
+ * One arm of a disjunction a walk opens (Walk `disjunctions`), by their places: where a read, a carrier's read, a use
+ * of a query CTE or another disjunction stands among what a sink's rows are joined with (statementFacts joinedOf).
+ */
+interface Alternative {
+	readonly disjunction: number
+	readonly arm: number
+}
+
+/**
+ * What opened a disjunction (Walk `disjunctions`): an OR's operands, a UNION's arms or a LEFT JOIN's (Walk #unjoined),
+ * `branch`; the filters of a negated core's rows, `universal`, opened by that core, or by a policy's or a probe's
+ * condition in a negated place no such core opened, which hold of every row where the core has no filter; and the
+ * filters of the negated core at the top of a query CTE's walk, `site`, each an arm of the closure of the site that
+ * reads it, so standing among what the site's rows are joined with alone (statementFacts joinedOf).
+ */
+type Opened = "branch" | "universal" | "site"
+
+/**
  * Where an expression or a source stands: the polarity its reads reach the statement with, whether a count or an
  * aggregate stands over them, whose probe it is a source of the core of (Probing), which every FROM source of a probed
  * core carries, a derived table's own FROM sources too, whose rows are the core's, none outside every probe, a view's
  * definition and a policy's predicate among them, whether an expression is a
  * condition of its core (WHERE, ON or HAVING, through AND, OR, NOT and IS TRUE), the names and CTEs it sees, whose
  * privileges its reads run under (Reader), the probes of its body it stands beneath, and the innermost core of its body
- * it stands in, its body's arrival (`Top`) outside every core.
+ * it stands in, its body's arrival (`Top`) outside every core. And where it stands among what the rows of the sinks its
+ * place feeds are joined with (statementFacts joinedOf): the arm it stands in (Alternative), none at the top of the
+ * body its sinks' rows are made in, a statement's or a fill's core's (Walk #core); and, where its rows are a negated
+ * core's, the disjunction of the universal they stand in (`closure`), each filter of such a core an arm of it
+ * (Walk #coreOf), so a row is made where any one filter fails for each row of the core.
  */
 interface Context<Top extends Arrival = Arrival> {
 	readonly polarity: Polarity
@@ -583,6 +605,8 @@ interface Context<Top extends Arrival = Arrival> {
 	readonly reader: Reader
 	readonly probes: ReadonlyArray<number>
 	readonly core: number | Top
+	readonly at: Alternative | undefined
+	readonly closure: number | undefined
 }
 
 const top: Context<undefined> = {
@@ -594,7 +618,9 @@ const top: Context<undefined> = {
 	ctes: new Map(),
 	reader: "role",
 	probes: [],
-	core: undefined
+	core: undefined,
+	at: undefined,
+	closure: undefined
 }
 
 /**
@@ -2375,12 +2401,24 @@ export class Walk<Top extends Arrival> {
 	readonly probes: Array<WalkProbe<number | Top>> = []
 	readonly cores: Array<ReadonlyArray<CoreSource>> = []
 	readonly uses: Array<CteUse> = []
+	/** Where each of `uses` stands (Context `at`), in an arm of its own of the closure it stands in where it stands in
+	 * one (Context `closure`), the query CTE's own filters arms of it too (Opened `site`), and the writes and fills its
+	 * rows feed (Feeds). */
+	readonly sites: Array<{ readonly at: Alternative | undefined; readonly feeds: Feeds }> = []
 	/** Every read of a carrier an earlier statement filled (sql/carriers.ts carrierReading), by the carrier's name, in
-	 * its mode, and the writes and fills its rows feed (Feeds). */
+	 * its mode, where it stands (Context `at`), and the writes and fills its rows feed (Feeds). */
 	readonly carriers: Array<{
 		readonly carrier: string
 		readonly mode: ReadFact["mode"]
+		readonly at: Alternative | undefined
 		readonly feeds: Feeds
+	}> = []
+	/** Each disjunction the walk opens: where it stands (Context `at`), its number of arms, and what opened it
+	 * (Opened). */
+	readonly disjunctions: Array<{
+		readonly at: Alternative | undefined
+		readonly arms: number
+		readonly opened: Opened
 	}> = []
 	/** The use of a query CTE's instance each of its sources reads it through, by its place in `uses`, and the walk of
 	 * the instance's query, which a column the source carries up from a stored table's source is that source's read in. */
@@ -2447,6 +2485,50 @@ export class Walk<Top extends Arrival> {
 				: { gates: this.#feeds(), core: own, chain: [...c.probes, id] }
 		)
 		return { ...next, probes: [...c.probes, id] }
+	}
+
+	/** A disjunction opened at `at`, of no arm yet (Walk `disjunctions`), by its place. */
+	disjunction(at: Alternative | undefined, opened: Opened): number {
+		this.disjunctions.push({ at, arms: 0, opened })
+		return this.disjunctions.length - 1
+	}
+
+	/** A fresh arm of the disjunction `d`. */
+	#arm(d: number): Alternative {
+		const opened = this.disjunctions[d]
+		if (opened === undefined) {
+			defect("an arm is of a disjunction its walk opened")
+		}
+		this.disjunctions[d] = { ...opened, arms: opened.arms + 1 }
+		return { disjunction: d, arm: opened.arms }
+	}
+
+	/** `c` in an arm of its own of a disjunction opened where it stands, out of every closure (Context `closure`). */
+	#branched(c: Context<Top>, d: number): Context<Top> {
+		return { ...c, at: this.#arm(d), closure: undefined }
+	}
+
+	/**
+	 * `c` in the second arm of a disjunction opened where it stands whose first arm holds nothing, so nothing standing
+	 * there joins a row (statementFacts joinedOf): a LEFT JOIN's source and condition, which a row of its core may have
+	 * met nothing of, an INTERSECT's arms under a negation, and a positive EXCEPT's later arms, whose rows remove only
+	 * the rows equal to theirs.
+	 */
+	#unjoined(c: Context<Top>): Context<Top> {
+		const d = this.disjunction(c.at, "branch")
+		this.#arm(d)
+		return this.#branched(c, d)
+	}
+
+	/**
+	 * `c` where a filter of the rows it reads stands, out of every closure: where a negation reaches those rows, in an
+	 * arm of its own of the closure it stands in, or of a universal's disjunction of its own where it stands in none,
+	 * since such rows are made where any one filter fails (Context `closure`); elsewhere where it stands.
+	 */
+	#filtered(c: Context<Top>): Context<Top> {
+		return c.polarity === "negated"
+			? this.#branched(c, c.closure ?? this.disjunction(c.at, "universal"))
+			: { ...c, closure: undefined }
 	}
 
 	#modifying(body: CteBody, c: Context<Top>): void {
@@ -2820,19 +2902,58 @@ export class Walk<Top extends Arrival> {
 	/**
 	 * A set operation's arms: an EXCEPT's later arms remove rows, so their reads reach it by their absence. A UNION's
 	 * rows come through its arms, each row one arm's, each arm keyed by what keys the UNION (`pushed`); an INTERSECT's
-	 * and an EXCEPT's through none of them, and nothing keys their arms.
+	 * and an EXCEPT's through none of them, and nothing keys their arms. Each arm stands where #armsAt places it.
 	 */
 	#setOp(op: SetOperation, c: Context<Top>, pushed: Pushed): ReadonlyArray<CoreSource> {
 		const union = op.op === "UNION" || op.op === "UNION ALL"
 		const armPushed = union ? pushed : noPush
+		const placed = this.#armsAt(op.op, c)
 		const arms = mapNonEmpty(op.arms, (arm, i) => {
 			const armContext: Context<Top> =
-				op.op === "EXCEPT" && i > 0 ? this.#entering(c, { ...c, polarity: flipped(c.polarity) }) : c
+				op.op === "EXCEPT" && i > 0 ? this.#entering(c, placed(i)) : placed(i)
 			return arm.kind === "core"
 				? this.#body(arm, armContext, [], armPushed)
 				: this.#query(arm, armContext, armPushed)
 		})
 		return union ? [{ kind: "union", arms }] : []
+	}
+
+	/**
+	 * Where each arm of a set operation `op` standing at `c` stands, by its place among the arms, among what its rows are
+	 * joined with (statementFacts joinedOf). Where its rows are positive: a UNION's arms each in an arm of a disjunction
+	 * of their own, each row one arm's; an INTERSECT's where it stands, each row every arm's, as an EXCEPT's first arm,
+	 * its later arms, negated, joining nothing (#unjoined), since a row is made where no row of theirs equals it. Where a
+	 * negation reaches them: a UNION's where it stands, its rows each arm's rows; an INTERSECT's joining nothing; and an
+	 * EXCEPT's first arm's rows a universal's (Context `closure`), each later arm, positive again, a filter of them.
+	 */
+	#armsAt(op: SetOperation["op"], c: Context<Top>): (arm: number) => Context<Top> {
+		const later: Context<Top> = { ...c, polarity: flipped(c.polarity) }
+		switch (c.polarity) {
+			case "positive": {
+				if (op === "UNION" || op === "UNION ALL") {
+					const d = this.disjunction(c.at, "branch")
+					return () => this.#branched(c, d)
+				}
+				if (op === "INTERSECT") {
+					return () => c
+				}
+				const removed = this.#unjoined(later)
+				return (arm) => (arm > 0 ? removed : c)
+			}
+			case "negated": {
+				if (op === "UNION" || op === "UNION ALL") {
+					return () => c
+				}
+				if (op === "INTERSECT") {
+					const intersected = this.#unjoined(c)
+					return () => intersected
+				}
+				const closure = c.closure ?? this.disjunction(c.at, "universal")
+				return (arm) => (arm > 0 ? this.#branched(later, closure) : { ...c, closure })
+			}
+			case "both":
+				return (arm) => (op === "EXCEPT" && arm > 0 ? later : c)
+		}
 	}
 
 	/**
@@ -2842,7 +2963,11 @@ export class Walk<Top extends Arrival> {
 	 * joined inner or crosswise, unless it aggregates with no GROUP BY, which yields a row over no input: then through
 	 * none. A LEFT JOIN's source is read where its own condition holds, and no row is said to come through it
 	 * (JoinedSource). A core whose FROM yields no row whatever the tables hold (rowlessFrom) reads none of its sources,
-	 * and no row comes through it; only an aggregate with no GROUP BY evaluates its values, over no input, once.
+	 * and no row comes through it; only an aggregate with no GROUP BY evaluates its values, over no input, once. Among
+	 * what the rows of the sinks it feeds are joined with (statementFacts joinedOf), its inner sources and its filters
+	 * stand where it stands, or, a negated core's, its sources' rows a universal's and each filter an arm of its closure
+	 * (Context `closure`); a LEFT JOIN's source and condition join nothing (#unjoined); and a core that fills carriers
+	 * stands at the top of its fills' own body.
 	 */
 	#core(parts: CoreParts, c: Context<Top>, pushed: ReadonlyArray<Scoped>): number {
 		const fills = filledCarriers(parts.values)
@@ -2851,7 +2976,7 @@ export class Walk<Top extends Arrival> {
 		}
 		let core = 0
 		this.#feedingWrites(this.#fillsOf(fills), () => {
-			core = this.#coreOf(parts, c, pushed)
+			core = this.#coreOf(parts, { ...c, at: undefined, closure: undefined }, pushed)
 		})
 		return core
 	}
@@ -2899,6 +3024,8 @@ export class Walk<Top extends Arrival> {
 			),
 			...pushed
 		]
+		/** Where its own expressions stand, out of every closure: a value is no filter of its rows. */
+		const own: Context<Top> = { ...here, closure: undefined }
 		if (
 			rowlessFrom(
 				parts.from,
@@ -2910,39 +3037,55 @@ export class Walk<Top extends Arrival> {
 		) {
 			if (aggregates && !parts.groups) {
 				for (const e of [...conjunctsOf(parts.having), ...parts.values]) {
-					this.expr(e, valued(here))
+					this.expr(e, valued(own))
 				}
 			}
 			return core
 		}
+		/** Where its rows stand: a negated core's are a universal's (Context `closure`), the closure it stands in or one
+		 * of its own, each of its filters an arm of it. */
+		const rowsAt: Context<Top> = {
+			...here,
+			closure:
+				here.polarity === "negated" ? (c.closure ?? this.disjunction(c.at, "universal")) : undefined
+		}
+		/** Where each LEFT JOIN's source and condition stand, joining nothing (#unjoined). */
+		const outers = new Map<JoinedSource, Context<Top>>()
 		const rows = sources.flatMap((s) => {
-			const read = this.#source(
+			if (s.join === "inner") {
+				return this.#source(s.source, rowsAt, keying, c.scope)
+			}
+			const outer = this.#unjoined(own)
+			outers.set(s, outer)
+			this.#source(
 				s.source,
-				here,
-				s.join === "inner"
-					? keying
-					: conjunctsOf(s.on).map((expr): Scoped => ({ expr, scope: here.scope, ctes: here.ctes })),
+				outer,
+				conjunctsOf(s.on).map((expr): Scoped => ({ expr, scope: here.scope, ctes: here.ctes })),
 				c.scope
 			)
-			return s.join === "inner" ? read : []
+			return []
 		})
 		this.cores[core] = parts.groups || !aggregates ? rows : []
-		const condition = { ...here, probe: undefined, condition: true }
+		const condition: Context<Top> = { ...rowsAt, probe: undefined, condition: true }
 		for (const e of conjunctsOf(parts.where)) {
-			this.expr(e, condition)
+			this.expr(e, this.#filtered(condition))
 		}
 		for (const a of parts.among) {
-			this.#among(a, condition)
+			this.#among(a, this.#filtered(condition))
 		}
-		for (const e of [
-			...innerConditions(sources),
-			...outerConditions,
-			...conjunctsOf(parts.having)
-		]) {
-			this.expr(e, condition)
+		for (const e of innerConditions(sources)) {
+			this.expr(e, this.#filtered(condition))
+		}
+		for (const [s, outer] of outers) {
+			for (const e of conjunctsOf(s.on)) {
+				this.expr(e, { ...outer, probe: undefined, condition: true })
+			}
+		}
+		for (const e of conjunctsOf(parts.having)) {
+			this.expr(e, this.#filtered(condition))
 		}
 		for (const e of parts.values) {
-			this.expr(e, valued(here))
+			this.expr(e, valued(own))
 		}
 		return core
 	}
@@ -3040,7 +3183,12 @@ export class Walk<Top extends Arrival> {
 	#carrierRead(source: FromSource, here: Context<Top>): void {
 		const carrier = readCarrier(source)
 		if (carrier !== undefined) {
-			this.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: this.#feeds() })
+			this.carriers.push({
+				carrier,
+				mode: modeOf(here, undefined),
+				at: here.at,
+				feeds: this.#feeds()
+			})
 		}
 	}
 
@@ -3075,7 +3223,7 @@ export class Walk<Top extends Arrival> {
 			columns: undefined
 		})
 		for (const e of conditions) {
-			this.expr(e, { ...here, probe: undefined, condition: true, scope })
+			this.expr(e, { ...this.#filtered(here), probe: undefined, condition: true, scope })
 		}
 		return read
 	}
@@ -3123,7 +3271,10 @@ export class Walk<Top extends Arrival> {
 		}
 		this.expr(
 			this.#statement.fresh(policy),
-			ownedAt({ ...found.context, probe: undefined, condition: true }, new Map([[policyRow, row]]))
+			ownedAt(
+				{ ...this.#filtered(found.context), probe: undefined, condition: true },
+				new Map([[policyRow, row]])
+			)
 		)
 	}
 
@@ -3181,6 +3332,7 @@ export class Walk<Top extends Arrival> {
 			core: siteCore(c.core),
 			at: this.found.length
 		})
+		this.sites.push({ at: c.closure === undefined ? c.at : this.#arm(c.closure), feeds })
 		return [{ kind: "use", use: this.uses.length - 1 }]
 	}
 
@@ -3193,7 +3345,10 @@ export class Walk<Top extends Arrival> {
 		for (const column of among.columns) {
 			this.expr(column.expr, next)
 		}
-		this.query(among.rows, this.#entering(next, { ...next, probe: undefined, counted: true }))
+		this.query(
+			among.rows,
+			this.#entering(next, { ...next, probe: undefined, counted: true, closure: undefined })
+		)
 	}
 
 	/**
@@ -3206,12 +3361,16 @@ export class Walk<Top extends Arrival> {
 				this.#entering(c, {
 					...c,
 					probe: { reader: c.reader, mode: "probe" },
-					polarity: predicate(c, e.not)
+					polarity: predicate(c, e.not),
+					closure: undefined
 				})
 			)
 		}
 		if (e.kind === "subquery" || e.kind === "array") {
-			this.query(e.query, this.#entering(c, { ...c, probe: undefined, counted: true }))
+			this.query(
+				e.query,
+				this.#entering(c, { ...c, probe: undefined, counted: true, closure: undefined })
+			)
 		}
 		if (e.kind === "call" && e.fn.kind === "builtin" && e.fn.name === "set_config") {
 			const setting = textLiteral(e.args[0])
@@ -3235,8 +3394,13 @@ export class Walk<Top extends Arrival> {
 			}
 		}
 		const next = this.#operandContext(e, c)
+		const branches =
+			next.condition &&
+			((e.kind === "or" && next.polarity === "positive") ||
+				(e.kind === "and" && next.polarity === "negated"))
+		const d = branches ? this.disjunction(next.at, "branch") : undefined
 		for (const operand of operandsOf(e)) {
-			this.expr(operand, next)
+			this.expr(operand, d === undefined ? next : this.#branched(next, d))
 		}
 	}
 
@@ -3818,7 +3982,9 @@ export class Statement {
 				ctes: new Map([...cte.ctes, [name, ownRows]]),
 				reader: cte.reader,
 				probes: [],
-				core: "site"
+				core: "site",
+				at: undefined,
+				closure: polarity === "negated" ? walk.disjunction(undefined, "site") : undefined
 			})
 			this.#reading.pop()
 			return { walk, rows, nested }
@@ -4787,44 +4953,128 @@ const statementFacts = (
 			const binding = by === undefined ? undefined : resolved(walk, by)
 			return { field, by: binding === undefined ? { kind: "unbound" } : { kind: "bound", binding } }
 		})
-	/** The reads of a body arriving from a site feeding `arrival` that feed `write`, by their places (ReadAt). */
-	const feeding = (
-		cte: number | undefined,
-		found: ReadonlyArray<Placed>,
-		arrival: ReadonlyArray<number>,
-		write: number
-	): ReadonlyArray<ReadAt> =>
-		found.flatMap((r, read) =>
-			r.read.mode === "positive" && fedAt(r.feeds, arrival).includes(write) ? [{ cte, read }] : []
-		)
-	/** The carriers whose rows a body arriving from a site feeding `arrival` reads positively to feed `sink`. */
-	const carrying = (
-		body: Pick<Walk<undefined>, "carriers">,
-		arrival: ReadonlyArray<number>,
+	/** Where each place of the statement's walk and of each query CTE's walk stands (Standing), by the walk. */
+	const standings = new Map<Walked, ReadonlyMap<string, Standing>>()
+	/** The statement's own body, and each query CTE's instance's, by its place among the instances (JoinedBody). */
+	const statementBody: JoinedBody = {
+		walk,
+		standing: standingOf(walk),
+		placed: reads,
+		cte: undefined,
+		instance: undefined,
+		arrival: []
+	}
+	const bodies = new Map<number, JoinedBody>()
+	const instanceBody = (place: number): JoinedBody =>
+		bodies.getOrInsertComputed(place, () => {
+			const instance = statement.instances[place]
+			if (instance === undefined) {
+				defect("a use reads an instance of a query CTE its statement made")
+			}
+			const template = instance.template
+			return {
+				walk: template.walk,
+				standing: standings.getOrInsertComputed(template.walk, () => standingOf(template.walk)),
+				placed: readsOf(template),
+				cte: place,
+				instance,
+				arrival: instance.arrival
+			}
+		})
+	/** What the rows each instance's query yields are joined with at its top (joinedAt), by the instance and the sink. */
+	const expansions = new TupleMap<readonly [number, number], JoinedClauses>()
+	const expanded = (place: number, sink: number): JoinedClauses => {
+		const known = expansions.get([place, sink])
+		if (known !== undefined) {
+			return known
+		}
+		expansions.set([place, sink], [])
+		const clauses = joinedAt(instanceBody(place), "site", "", sink)
+		expansions.set([place, sink], clauses)
+		return clauses
+	}
+	/**
+	 * What every row `sink` makes through the place `at` of `body` is joined with: each positive read and each positive
+	 * read of a carrier standing there whose rows feed it, a clause of its own, a read under two flips of polarity among
+	 * them, as a universal's read of a membership is (buildEntryAdmission), which finding nothing for a row of the
+	 * universal's input makes the universal false and the sink make nothing; what the rows of the query CTE's instance
+	 * each use standing there reads are joined with at its top (`expanded`); and each disjunction standing there, by what
+	 * its arms are (disjoined), a universal's clause of no alternative, which holds where its core's input is empty,
+	 * dropped. Places feed as their walk names (`own`), the writes and fills it names (Feeds), or as the site that reads
+	 * the instance feeds (`site`), whose own closure, the query CTE's top (Opened `site`), joins nothing else.
+	 */
+	const joinedAt = (
+		body: JoinedBody,
+		feeding: "own" | "site",
+		at: string,
 		sink: number
-	): ReadonlyArray<string> =>
-		body.carriers.flatMap((r) =>
-			r.mode === "positive" && fedAt(r.feeds, arrival).includes(sink) ? [r.carrier] : []
-		)
-	/** What every row `sink` makes is joined with (Joined): the positive reads feeding it, a read under two flips of
-	 * polarity among them, as a universal's read of a membership is (buildEntryAdmission), which finding nothing for a row
-	 * of the universal's input makes the universal false and the sink make nothing; and the carriers it reads positively. */
-	const joinedOf = (sink: number): Joined => ({
-		from: [
-			...feeding(undefined, reads, [], sink),
-			...statement.instances.flatMap((instance, cte) =>
-				feeding(cte, readsOf(instance.template), instance.arrival, sink)
-			)
-		],
-		carriers: [
-			...new Set([
-				...carrying(walk, [], sink),
-				...statement.instances.flatMap((instance) =>
-					carrying(instance.template.walk, instance.arrival, sink)
+	): JoinedClauses => {
+		const feeds = (f: Feeds): boolean =>
+			feeding === "own"
+				? f !== "site" && f.includes(sink)
+				: f === "site" && body.arrival.includes(sink)
+		const here = body.standing.get(at) ?? noStanding
+		return conjunction([
+			...here.reads.flatMap((read): JoinedClauses => {
+				const r = body.placed[read]
+				return r?.read.mode === "positive" && feeds(r.feeds)
+					? [
+							[
+								{
+									with: { kind: "read", at: { cte: body.cte, read } },
+									id: `read ${body.cte ?? ""} ${read}`,
+									reads: `read ${r.read.relation}`
+								}
+							]
+						]
+					: []
+			}),
+			...here.carriers.flatMap((i): JoinedClauses => {
+				const r = body.walk.carriers[i]
+				return r?.mode === "positive" && feeds(r.feeds)
+					? [
+							[
+								{
+									with: { kind: "carrier", carrier: r.carrier },
+									id: `carrier ${r.carrier}`,
+									reads: `carrier ${r.carrier}`
+								}
+							]
+						]
+					: []
+			}),
+			...here.uses.flatMap((u): JoinedClauses => {
+				const site = body.walk.sites[u]
+				const use = body.walk.uses[u]
+				if (site === undefined || use === undefined || !feeds(site.feeds)) {
+					return []
+				}
+				return expanded(
+					body.instance === undefined ? use.cte : nestedAt(body.instance, use.cte),
+					sink
 				)
-			])
-		]
-	})
+			}),
+			...here.disjunctions.flatMap((d): JoinedClauses => {
+				const opened = body.walk.disjunctions[d]
+				if (opened === undefined || (feeding === "own" && opened.opened === "site")) {
+					return []
+				}
+				const clauses = disjoined(
+					Array.from({ length: opened.arms }, (_, arm) =>
+						joinedAt(body, feeding, placeKey({ disjunction: d, arm }), sink)
+					)
+				)
+				return opened.opened === "universal" ? clauses.filter(isNonEmpty) : clauses
+			})
+		])
+	}
+	/** What every row `sink` makes is joined with (Joined): what it is joined with at the top of the statement's body
+	 * and of each query CTE instance's, where a core of its query fills a carrier (Walk #core), each clause kept. */
+	const joinedOf = (sink: number): Joined["joined"] =>
+		conjunction([
+			...joinedAt(statementBody, "own", "", sink),
+			...statement.instances.flatMap((_, place) => joinedAt(instanceBody(place), "own", "", sink))
+		]).flatMap((clause) => (isNonEmpty(clause) ? [mapNonEmpty(clause, (a) => a.with)] : []))
 	/** A probe's gates, by the places of the writes it gates among the statement's writes. */
 	const writePlace = new Map(writes.map((w, i) => [w.at, i]))
 	const gatesOf = <Core extends SiteCore>(p: ProbeFact<Core>): ProbeFact<Core> => ({
@@ -4838,9 +5088,9 @@ const statementFacts = (
 			keyedBy: w.keyedBy,
 			sets: assigned(relation(w.table), w.sets),
 			certain: w.certain,
-			...joinedOf(w.at)
+			joined: joinedOf(w.at)
 		})),
-		fills: fills.map((f): FillFact => ({ carrier: f.carrier, ...joinedOf(f.at) })),
+		fills: fills.map((f): FillFact => ({ carrier: f.carrier, joined: joinedOf(f.at) })),
 		reads: [...reads.map((r) => r.read), ...arbitrations],
 		stashes: statement.stashed.size > 0,
 		probes: walk.probes.map((p) => gatesOf(probeAt(p, []))),
@@ -4964,6 +5214,126 @@ interface Placed {
 	readonly read: ReadFact
 	readonly feeds: Feeds
 }
+
+/** What statementFacts joinedOf reads of a walk, the statement's own or a query CTE's (Walk). */
+type Walked = Pick<Walk<undefined>, "carriers" | "sites" | "uses" | "disjunctions"> & {
+	readonly found: ReadonlyArray<Found>
+}
+
+/** What stands at one place of a walk (Context `at`): its reads, its reads of carriers, its uses of query CTEs and its
+ * disjunctions, each by its place in the walk's own list. */
+interface Standing {
+	readonly reads: Array<number>
+	readonly carriers: Array<number>
+	readonly uses: Array<number>
+	readonly disjunctions: Array<number>
+}
+
+const noStanding: Standing = { reads: [], carriers: [], uses: [], disjunctions: [] }
+
+/** A place of a walk (Context `at`) as a key: the top of its body, the empty key, or one arm of one disjunction. */
+const placeKey = (at: Alternative | undefined): string =>
+	at === undefined ? "" : `${at.disjunction} ${at.arm}`
+
+/** What stands at each place of `walk` (Standing), by its key (placeKey). */
+const standingOf = (walk: Walked): ReadonlyMap<string, Standing> => {
+	const standing = new Map<string, Standing>()
+	const at = (place: Alternative | undefined): Standing =>
+		standing.getOrInsertComputed(placeKey(place), () => ({
+			reads: [],
+			carriers: [],
+			uses: [],
+			disjunctions: []
+		}))
+	for (const [read, f] of walk.found.entries()) {
+		if (f.kind === "table") {
+			at(f.context.at).reads.push(read)
+		}
+	}
+	for (const [i, r] of walk.carriers.entries()) {
+		at(r.at).carriers.push(i)
+	}
+	for (const [i, site] of walk.sites.entries()) {
+		at(site.at).uses.push(i)
+	}
+	for (const [i, d] of walk.disjunctions.entries()) {
+		at(d.at).disjunctions.push(i)
+	}
+	return standing
+}
+
+/**
+ * A body whose places stand among what a sink's rows are joined with (statementFacts joinedOf): the statement's own
+ * walk or a query CTE's instance's, by its place among the instances (`cte`, ReadAt), with what stands at each place of
+ * it (Standing), its reads as it places them (Placed) and the writes its site feeds (Instance `arrival`).
+ */
+interface JoinedBody {
+	readonly walk: Walked
+	readonly standing: ReadonlyMap<string, Standing>
+	readonly placed: ReadonlyArray<Placed>
+	readonly cte: number | undefined
+	readonly instance: Instance | undefined
+	readonly arrival: ReadonlyArray<number>
+}
+
+/**
+ * One alternative of a clause of what a sink's rows are joined with (analysis/isolation/facts.ts JoinedWith), as
+ * statementFacts joinedOf builds it: its fact, its identity among the statement's reads and carriers (`id`), and what
+ * it reads, its read's relation or its carrier (`reads`), which every alternative of a clause kept shares.
+ */
+interface JoinedAlternative {
+	readonly with: JoinedWith
+	readonly id: string
+	readonly reads: string
+}
+
+/** Clauses each of which holds of every row a sink makes through a place (Joined `joined`), one of no alternative of
+ * none. */
+type JoinedClauses = ReadonlyArray<ReadonlyArray<JoinedAlternative>>
+
+/**
+ * `clauses` as one conjunction states them: each clause's alternatives once each, in order, each clause once, and none
+ * a shorter clause implies, every alternative of that one an alternative of it.
+ */
+const conjunction = (clauses: JoinedClauses): JoinedClauses => {
+	const distinct = new Map<string, ReadonlyArray<JoinedAlternative>>()
+	for (const clause of clauses) {
+		const once = [...new Map(clause.map((a) => [a.id, a])).values()]
+		distinct.getOrInsert(
+			once
+				.map((a) => a.id)
+				.toSorted(compareStrings)
+				.join("\n"),
+			once
+		)
+	}
+	const kept = [...distinct.values()]
+	return kept.filter((clause) => {
+		const ids = new Set(clause.map((a) => a.id))
+		return !kept.some((other) => other.length < clause.length && other.every((a) => ids.has(a.id)))
+	})
+}
+
+/**
+ * What a disjunction's rows are joined with, by what each of its arms' rows are (`arms`): for each choice of one clause
+ * of each arm, a clause of their alternatives, kept where they all read one relation or are one carrier's rows, as a
+ * clause of two joins no group and no carrier (Joined); nothing where an arm is joined with nothing.
+ */
+const disjoined = (arms: ReadonlyArray<JoinedClauses>): JoinedClauses =>
+	arms.some((arm) => arm.length === 0)
+		? []
+		: arms.reduce<JoinedClauses>(
+				(product, arm) =>
+					conjunction(
+						product.flatMap((clause) =>
+							arm.flatMap((other) => {
+								const merged = [...clause, ...other]
+								return merged.every((a) => a.reads === merged[0]?.reads) ? [merged] : []
+							})
+						)
+					),
+				[[]]
+			)
 
 /** A probe a walk recorded (WalkProbe) as its body's facts state it, arriving from a site feeding `arrival`. */
 const probeAt = <Core extends SiteCore>(

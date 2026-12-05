@@ -121,10 +121,9 @@ const memberOf = (c: Case): MemberFacts => ({
 					})),
 					certain: false,
 					keyedBy: "reads",
-					carriers: [],
-					from: [
-						{ cte: undefined, read: 0 },
-						{ cte: undefined, read: 1 }
+					joined: [
+						[{ kind: "read", at: { cte: undefined, read: 0 } }],
+						[{ kind: "read", at: { cte: undefined, read: 1 } }]
 					]
 				}
 			],

@@ -32,8 +32,10 @@ import type { SubstrateTemplate } from "#test/support/substrate/substrate.ts"
  *   `openVisit` bound to the importing rule's own `sittings` (qti-pie's sitting-programs); `recordValue`, the sequence
  *   of `valued`, an insert of each awaiting item of a child scored by each scorer its relation parameter `scorers`
  *   names, which its rule matches directly, and `settled`, the items of the child those scorers scored, graded
- *   (GRADING-SQL's personValueOf); and `recordAll`, whose grade, `settledAll`, reads no `scorers`, grading every scored
- *   item of the child whoever scored it, which no serial order of two calls admits (`unconditionedOf`).
+ *   (GRADING-SQL's personValueOf); `recordAll`, whose grade, `settledAll`, reads no `scorers`, grading every scored
+ *   item of the child whoever scored it, which no serial order of two calls admits (`unconditionedOf`); and
+ *   `recordEither`, whose grade, `settledEither`, is `settled`'s rule and `settledAll`'s, two rules of one query, which
+ *   grades every scored item of the child too.
  * - The app, over Installed, a level above Delivery: `appSittings`, the child's own stages, and `admittedScorer`, the
  *   operator its token names where Admin holds them (a context's read).
  * - Bound three ways: the ChangeSet-level bind (`suspendTest.bind({ sittings: appSittings })`, `child` the program's
@@ -147,6 +149,27 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 				.find({ child, n })
 		})
 	)
+	const settledEither = ChangeSet.empty(delivery).insert(
+		Graded,
+		query(delivery)
+			.rule((r) => {
+				const scorers = r.relation("scorers", { scorer: Scored.fields.scorer })
+				const { scorer } = v(scorers, "scorer")
+				const { child, n } = v(Scored, "scored")
+				return r
+					.match(scorers, { scorer })
+					.match(Scored, { child, n, scorer })
+					.where(r.eq(child, r.param("child", int4)))
+					.find({ child, n })
+			})
+			.rule((r) => {
+				const { child, n } = v(Scored, "scoredAll")
+				return r
+					.match(Scored, { child, n })
+					.where(r.eq(child, r.param("child", int4)))
+					.find({ child, n })
+			})
+	)
 	const takeTest = ChangeSet.empty(delivery).insert(
 		TestVisit,
 		query(delivery).rule((r) => {
@@ -160,6 +183,7 @@ const ledgerOf = (delivery: ReturnType<typeof levelsOf>["delivery"]) => {
 		suspendTest,
 		recordValue: ChangeSet.sequence(valued, settled),
 		recordAll: ChangeSet.sequence(valued, settledAll),
+		recordEither: ChangeSet.sequence(valued, settledEither),
 		takeTest
 	}
 }
@@ -292,31 +316,44 @@ export const worldOf = (name: string) => {
 }
 
 /**
- * The login of `name` whose one program is `recordAll` bound to the admitted operator: the guard a part of `valued`'s
- * statement alone, its one reader, and `settledAll`'s grade, a statement after it, of every scored item of the child.
- * The role inserts Admin and reads Graded, so a call T' of it can insert the operator's admission and read the child's
- * grades while this call T runs: T's first statement, its snapshot taken before T' commits, misses the admission and
- * scores nothing, so T precedes T'; its grade, of the child's items an earlier call scored, which it grades whatever
- * the guard read, is one T' read before T committed, so T' precedes T. No serial order has both: the grade reads after
- * a statement that read Admin, an immutable fact outside every unit, joined with no row its call wrote, and the gate
- * refuses it (BorrowFault `gate`, `unowned`; analysis/isolation/borrows.ts gateFaults), however the guard is spelled
- * (`GuardSpelling`). `settled` joins its grade with the guard's one evaluation, so a T that misses the admission grades
- * nothing.
+ * The login of `name` whose one program is `recordAll` bound to the admitted operator, or `recordEither` (`grade`): the
+ * guard a part of `valued`'s statement alone, its one reader, and `settledAll`'s grade, a statement after it, of every
+ * scored item of the child; or the guard carried, `settledEither` reading it too, and its grade of the items the scorers
+ * scored or of every scored item of the child, each row one rule's. The role inserts Admin and reads Graded, so a
+ * call T' of it can insert the operator's admission and read the child's grades while this call T runs: T's first
+ * statement, its snapshot taken before T' commits, misses the admission and scores nothing, so T precedes T'; its
+ * grade, of the child's items an earlier call scored, which it grades whatever the guard read, is one T' read before T
+ * committed, so T' precedes T. No serial order has both: the grade reads after a statement that read Admin, an
+ * immutable fact outside every unit, its rows, a row of `settledEither`'s second rule among them, joined with no row
+ * its call wrote, and the gate refuses it (BorrowFault `gate`, `unowned`; analysis/isolation/borrows.ts gateFaults),
+ * however the guard is spelled (`GuardSpelling`). `settled` joins its grade with the guard's one evaluation, so a T
+ * that misses the admission grades nothing.
  */
-export const unconditionedOf = (name: string, spelling: GuardSpelling) => {
+export const unconditionedOf = (
+	name: string,
+	spelling: GuardSpelling,
+	grade: UnconditionedGrade
+) => {
 	const { delivery, installed } = levelsOf(name)
 	const app = appRoleOf(installed)
-	const { recordAll } = ledgerOf(delivery)
+	const { recordAll, recordEither } = ledgerOf(delivery)
+	const recorded = grade === "its one rule" ? recordAll : recordEither
 	const scorersBack = query(delivery).rule((r) => {
 		const scorers = r.relation("scorers", { scorer: Scored.fields.scorer })
 		const { scorer } = v(scorers, "scorerBack")
 		return r.match(scorers, { scorer }).find({ scorer })
 	})
 	const evaluate = (
-		spelling === "carried" ? recordAll.read("scorers", () => scorersBack) : recordAll
+		spelling === "carried" ? recorded.read("scorers", () => scorersBack) : recorded
 	).bind({ scorers: appOf(installed).admittedScorer })
 	return login(installed, "server", [app], { workload: [workload(app, { evaluate })] })
 }
+
+/**
+ * How `unconditionedOf`'s grade reads every scored item of the child: by its one rule (`settledAll`), or by a rule
+ * beside `settled`'s, which grades the items the scorers scored (`settledEither`).
+ */
+export type UnconditionedGrade = "its one rule" | "a rule beside the scorers' grade"
 
 /**
  * How the guard of `unconditionedOf`'s write is spelled (write/frontend/compile.ts `later`): a part of the score's
@@ -327,6 +364,10 @@ export type GuardSpelling = "a part of the score" | "carried"
 /** The guard's two spellings. */
 export const guardSpellingGen: Gen<GuardSpelling> = (source) =>
 	source.draw(element(["a part of the score", "carried"] as const))
+
+/** The unconditioned grade's two forms. */
+export const unconditionedGradeGen: Gen<UnconditionedGrade> = (source) =>
+	source.draw(element(["its one rule", "a rule beside the scorers' grade"] as const))
 
 /** The installation of a case's levels as a template, which every case clones. */
 export const boundRowsTemplate: SubstrateTemplate<Generated> = generatedTemplate({

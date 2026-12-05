@@ -180,8 +180,7 @@ const memberOf = (a: Assigned): MemberFacts => ({
 					relation: "Visit",
 					op: "update",
 					keyedBy: "reads",
-					carriers: [],
-					from: [{ cte: undefined, read: 0 }],
+					joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]],
 					sets: setsOf(a),
 					certain: false
 				}

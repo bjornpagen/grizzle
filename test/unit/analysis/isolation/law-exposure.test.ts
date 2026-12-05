@@ -308,8 +308,7 @@ const memberOf = (c: Case): MemberFacts => {
 							keyedBy: "arbiter",
 							sets: [],
 							certain: true,
-							carriers: [],
-							from: []
+							joined: []
 						},
 						{
 							relation: "Hold",
@@ -317,8 +316,7 @@ const memberOf = (c: Case): MemberFacts => {
 							keyedBy: "arbiter",
 							sets: [],
 							certain: true,
-							carriers: [],
-							from: []
+							joined: []
 						}
 					],
 					[
@@ -348,10 +346,9 @@ const memberOf = (c: Case): MemberFacts => {
 						relation: "Ended",
 						op: "delete",
 						keyedBy: "reads",
-						carriers: [],
 						sets: [],
 						certain: false,
-						from: [{ cte: undefined, read: 0 }]
+						joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]]
 					},
 					...(deletesClaim
 						? [
@@ -359,10 +356,9 @@ const memberOf = (c: Case): MemberFacts => {
 									relation: "Claim",
 									op: "delete",
 									keyedBy: "reads",
-									carriers: [],
 									sets: [],
 									certain: false,
-									from: [{ cte: undefined, read: 1 }]
+									joined: [[{ kind: "read", at: { cte: undefined, read: 1 } }]]
 								} as const
 							]
 						: [])

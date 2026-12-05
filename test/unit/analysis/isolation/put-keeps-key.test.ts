@@ -169,8 +169,7 @@ const memberOf = (c: Case): MemberFacts => {
 					keyedBy: "arbiter",
 					sets: [],
 					certain: true,
-					from: [],
-					carriers: []
+					joined: []
 				}
 			: {
 					relation: "Object",
@@ -178,8 +177,7 @@ const memberOf = (c: Case): MemberFacts => {
 					keyedBy: "reads",
 					sets: [],
 					certain: false,
-					from: [],
-					carriers: []
+					joined: []
 				}
 	return {
 		name: c.judged === "Recording's insert" ? "record" : "putObject",

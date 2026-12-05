@@ -367,13 +367,20 @@ const keptWrites = (at: BorrowInstallation, w: WriteFact): ReadonlyArray<KeptWri
 
 /**
  * Whether a placed read finds the rows of writes of the columns families keep alone (keptWrites): every write of
- * its statement it feeds (WriteFact `from`) is one, of its own relation, the UPDATE whose target it is, and it feeds
- * one. Those rows are the write's, which borrows the owner's unit exclusively at their group, where every write of
- * their family's columns borrows it, so the read needs no borrow of its own, at their own unit's key or any other.
+ * its statement it feeds, a clause of what the write's rows are joined with being it alone (WriteFact `joined`), is
+ * one, of its own relation, the UPDATE whose target it is, and it feeds one. Those rows are the write's, which borrows
+ * the owner's unit exclusively at their group, where every write of their family's columns borrows it, so the read
+ * needs no borrow of its own, at their own unit's key or any other.
  */
 const findsKeptRows = (member: MemberFacts, at: BorrowInstallation, p: PlacedRead): boolean => {
 	const fed = (member.statements[p.statement]?.writes ?? []).filter((w) =>
-		w.from.some((f) => f.cte === p.at.cte && f.read === p.at.read)
+		w.joined.some(
+			([only, ...others]) =>
+				others.length === 0 &&
+				only.kind === "read" &&
+				only.at.cte === p.at.cte &&
+				only.at.read === p.at.read
+		)
 	)
 	return (
 		isNonEmpty(fed) &&

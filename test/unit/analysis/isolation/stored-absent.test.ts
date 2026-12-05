@@ -186,8 +186,7 @@ const requestKey: MemberFacts = {
 					keyedBy: "arbiter",
 					sets: [],
 					certain: true,
-					from: [],
-					carriers: []
+					joined: []
 				}
 			],
 			reads: [

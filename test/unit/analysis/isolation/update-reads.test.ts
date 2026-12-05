@@ -168,8 +168,7 @@ const memberOf = (c: Case): MemberFacts => {
 		keyedBy: "reads",
 		sets: setsOf(c),
 		certain: false,
-		from: [],
-		carriers: []
+		joined: []
 	}
 	return {
 		name: `update${c.judged}`,

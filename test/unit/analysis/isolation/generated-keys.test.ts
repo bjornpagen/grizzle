@@ -104,8 +104,7 @@ const memberOf = (c: Case): MemberFacts => ({
 					keyedBy: "arbiter",
 					sets: [],
 					certain: true,
-					carriers: [],
-					from: []
+					joined: []
 				}
 			],
 			reads: [

@@ -179,8 +179,7 @@ const memberOf = (box: Box, first: boolean): MemberFacts => {
 						keyedBy: "arbiter",
 						sets: [],
 						certain: true,
-						carriers: [],
-						from: []
+						joined: []
 					}
 				],
 				reads: box.site === "bound" ? [item] : [item, src],

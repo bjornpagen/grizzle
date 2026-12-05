@@ -268,14 +268,19 @@ const compiledChange = (
 				Arr.map(statement.fills, (fill) => [
 					fill.carrier,
 					Arr.dedupe(
-						Arr.flatMap(fill.from, (at) => {
-							const read = (at.cte === undefined ? statement : statement.ctes[at.cte])?.reads[
-								at.read
-							]
-							return read === undefined
-								? []
-								: [`${read.relation}|${read.mode}|${read.probes.length}`]
-						})
+						Arr.flatMap(fill.joined, (clause) =>
+							Arr.flatMap(clause, (a) => {
+								const read =
+									a.kind === "carrier"
+										? undefined
+										: (a.at.cte === undefined ? statement : statement.ctes[a.at.cte])?.reads[
+												a.at.read
+											]
+								return read === undefined
+									? []
+									: [`${read.relation}|${read.mode}|${read.probes.length}`]
+							})
+						)
 					)
 				])
 			)

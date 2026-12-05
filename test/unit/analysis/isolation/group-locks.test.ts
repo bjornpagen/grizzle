@@ -165,8 +165,7 @@ const memberOf = (c: Case): MemberFacts => {
 							by: { kind: "bound", binding: input("row", field) }
 						})),
 						certain: false,
-						from: [],
-						carriers: []
+						joined: []
 					}
 				],
 				reads: [

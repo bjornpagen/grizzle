@@ -182,15 +182,27 @@ export interface ReadAt {
 }
 
 /**
- * What every row a statement makes, a write's or a carrier fill's, is positively joined with: `from`, the statement's
- * reads, by their bodies and places (ReadAt), so a read that finds nothing makes it make nothing, a read under two
- * negations among them, a universal's of a membership, wherever it finds nothing for a row of the universal's input
- * (program/isolation/extract.ts joinedOf); and `carriers`, the carriers an earlier statement filled whose rows it comes
- * through (sql/carriers.ts carrierReading, by their names), so an empty carrier makes it make nothing too.
+ * One way a statement's row is joined with what it reads (Joined): a read of the statement, by its body and place
+ * (ReadAt), or the rows of a carrier an earlier statement filled, by its name (sql/carriers.ts carrierReading).
+ */
+export type JoinedWith =
+	| { readonly kind: "read"; readonly at: ReadAt }
+	| { readonly kind: "carrier"; readonly carrier: string }
+
+/**
+ * What every row a statement makes, a write's or a carrier fill's, is positively joined with: `joined`, clauses each of
+ * which holds of every such row, a clause a non-empty set of alternatives (JoinedWith) at least one of which found a
+ * row the row is made from, so a clause whose every alternative finds nothing makes it make nothing. A read every row
+ * comes through, whatever else the statement reads, is a clause of its own; a read in one arm of an OR or a UNION is
+ * an alternative beside one of each other arm; a read in a LEFT JOIN's source or condition, or beside a filter that
+ * reads nothing under a negated conjunction (a universal's `NOT EXISTS (... WHERE a AND NOT EXISTS (<read>))`), joins
+ * nothing, since a row is made where it finds nothing; a read under two negations, a universal's of a membership, is
+ * joined wherever it finds nothing for a row of the universal's input (program/isolation/extract.ts joinedOf). Each
+ * clause's alternatives read one relation or are one carrier's rows: a clause of two would join no group and no
+ * carrier, so none is kept.
  */
 export interface Joined {
-	readonly from: ReadonlyArray<ReadAt>
-	readonly carriers: ReadonlyArray<string>
+	readonly joined: ReadonlyArray<NonEmptyReadonlyArray<JoinedWith>>
 }
 
 /** One relation a statement writes and how, and what every row it writes is joined with (Joined). */

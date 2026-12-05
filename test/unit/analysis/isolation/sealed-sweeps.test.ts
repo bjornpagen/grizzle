@@ -140,8 +140,7 @@ const lister: MemberFacts = {
 					relation: "Listed",
 					op: "insert",
 					keyedBy: "arbiter",
-					from: [],
-					carriers: [],
+					joined: [],
 					sets: [],
 					certain: true
 				}
@@ -164,8 +163,7 @@ const publisherOf = (reading: boolean): MemberFacts => ({
 					relation: "Lesson",
 					op: "insert",
 					keyedBy: "arbiter",
-					from: [],
-					carriers: [],
+					joined: [],
 					sets: [],
 					certain: true
 				}

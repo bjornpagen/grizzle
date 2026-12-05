@@ -86,10 +86,9 @@ const memberOf = (anchor: Anchor): MemberFacts => ({
 					relation: "Assignment",
 					op: "delete",
 					keyedBy: "reads",
-					carriers: [],
 					sets: [],
 					certain: false,
-					from: [{ cte: undefined, read: 2 }]
+					joined: [[{ kind: "read", at: { cte: undefined, read: 2 } }]]
 				}
 			],
 			reads: [

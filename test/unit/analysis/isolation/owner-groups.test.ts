@@ -170,8 +170,7 @@ const memberOf = (c: Case): MemberFacts => ({
 							keyedBy: "arbiter",
 							sets: [],
 							certain: true,
-							carriers: [],
-							from: []
+							joined: []
 						}
 					: {
 							relation: "Owner",
@@ -179,8 +178,7 @@ const memberOf = (c: Case): MemberFacts => ({
 							keyedBy: "reads",
 							sets: [],
 							certain: false,
-							carriers: [],
-							from: []
+							joined: []
 						}
 			],
 			reads: [

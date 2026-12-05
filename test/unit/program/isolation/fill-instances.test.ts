@@ -195,7 +195,7 @@ export const aQueryCteFillingACarrierFromAnotherQueryCteReadsItForTheFillWhateve
 				)
 				assert.deepEqual(
 					statement.fills,
-					[{ carrier: CARRIER, from: [{ cte: qAt, read: 0 }], carriers: [] }],
+					[{ carrier: CARRIER, joined: [[{ kind: "read", at: { cte: qAt, read: 0 } }]] }],
 					"the statement's one fill, joined with q's read"
 				)
 				assert.ok(
@@ -208,12 +208,8 @@ export const aQueryCteFillingACarrierFromAnotherQueryCteReadsItForTheFillWhateve
 					"every use of a CTE's instance names an instance of the statement, each of q the one q's read is"
 				)
 				assert.deepEqual(
-					Arr.map(statement.writes, (w) => ({
-						relation: w.relation,
-						from: w.from,
-						carriers: w.carriers
-					})),
-					d.body === "an insert" ? [{ relation: "W", from: [], carriers: [] }] : [],
+					Arr.map(statement.writes, (w) => ({ relation: w.relation, joined: w.joined })),
+					d.body === "an insert" ? [{ relation: "W", joined: [] }] : [],
 					"the INSERT, through f's one aggregate row, is joined with nothing"
 				)
 			}),

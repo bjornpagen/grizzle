@@ -491,9 +491,9 @@ const rowPathOf = (
 
 /**
  * Why one outside read beneath a probe leaves the probe a function of positive reads: the statement's positive read of
- * its sealed group beneath no probe at all (`positive`), the read of that group in the `from` of each write the probe
- * gates (`joins`), and the row path from the probe's core to positive reads of it beneath the probe's own probes alone
- * (`path`).
+ * its sealed group beneath no probe at all (`positive`), for each write the probe gates a clause of what its rows are
+ * joined with that reads that group alone, by its first read (`joins`, Joined), and the row path from the probe's core
+ * to positive reads of it beneath the probe's own probes alone (`path`).
  */
 interface Neutral {
 	readonly positive: ReadAt
@@ -503,8 +503,8 @@ interface Neutral {
 
 /**
  * What a statement's probes are judged against, read once: the first read of each group it reads positively beneath no
- * probe, at a site no probe stands above either (`positive`), and for each of its writes, by place, the first read of
- * each group among its `from` (`joined`), each a read some site reaches.
+ * probe, at a site no probe stands above either (`positive`), and for each of its writes, by place, each group a clause
+ * of what its rows are joined with reads alone, every read of it one some site reaches (joinedGroups, `joined`).
  */
 interface Grounds {
 	readonly positive: ReadonlyMap<string, ReadAt>
@@ -512,6 +512,39 @@ interface Grounds {
 	/** The text a read's group is named by (GroupOfRead), its rule set's. */
 	readonly group: GroupOfRead
 }
+
+/**
+ * The groups the clauses of what a write's or a fill's rows are joined with (Joined) join, each by its clause's first
+ * read: a clause every alternative of which is a read `groupAt` names one group of, none where it names none.
+ */
+const joinedGroups = (
+	w: Joined,
+	groupAt: (at: ReadAt) => string | undefined
+): ReadonlyMap<string, ReadAt> => {
+	const first = new Map<string, ReadAt>()
+	for (const clause of w.joined) {
+		const [one] = clause
+		const groups = clause.map((a) => (a.kind === "read" ? groupAt(a.at) : undefined))
+		const [g] = groups
+		if (one.kind === "read" && g !== undefined && groups.every((other) => other === g)) {
+			first.getOrInsert(g, one.at)
+		}
+	}
+	return first
+}
+
+/** The carriers the clauses of what a write's or a fill's rows are joined with (Joined) come through: a clause every
+ * alternative of which is one carrier's rows. */
+const joinedCarriers = (w: Joined): ReadonlySet<string> =>
+	new Set(
+		w.joined.flatMap((clause) => {
+			const [one] = clause
+			return one.kind === "carrier" &&
+				clause.every((a) => a.kind === "carrier" && a.carrier === one.carrier)
+				? [one.carrier]
+				: []
+		})
+	)
 
 /** The first of `reads` of each group, by place, each group named by `group`. */
 const firstOfEach = (
@@ -560,16 +593,13 @@ const groundsOf = (
 			group
 		),
 		joined: s.writes.map((w) =>
-			firstOfEach(
-				w.from.flatMap((at) => {
-					const body = bodyAt(s, at.cte)
-					const read = body?.reads[at.read]
-					return body !== undefined && read !== undefined && reached.has([at.cte, at.read])
-						? [{ at, read, body: body.reads }]
-						: []
-				}),
-				group
-			)
+			joinedGroups(w, (at) => {
+				const body = bodyAt(s, at.cte)
+				const read = body?.reads[at.read]
+				return body !== undefined && read !== undefined && reached.has([at.cte, at.read])
+					? group(read, body.reads)
+					: undefined
+			})
 		),
 		group
 	}
@@ -996,9 +1026,10 @@ export interface MemberReads {
 
 /**
  * What condition 5b reads of what one write's or one fill's rows are positively joined with (Joined), each read at the
- * instance it is read at: the groups they read (groupOf), and the carriers they come through (Joined `carriers`). A row
- * the call holds (ReadSeal `held`), a unit's at a key it borrows or a series' it holds, may have been committed before
- * the call, so a row joined with it tells nothing of what the call's earlier statements found.
+ * instance it is read at: the groups a clause of it reads alone (groupOf, joinedGroups), and the carriers a clause of
+ * it comes through alone (joinedCarriers). A row the call holds (ReadSeal `held`), a unit's at a key it borrows or a
+ * series' it holds, may have been committed before the call, so a row joined with it tells nothing of what the call's
+ * earlier statements found.
  */
 export interface Fed {
 	readonly joined: ReadonlySet<string>
@@ -1055,23 +1086,21 @@ export const readsUnder = (
 				placed.push(placedRead(statement, place, query, read, seal, mode))
 			}
 		}
-		const fedOf = (w: Joined): Fed => {
-			const joined = new Set<string>()
-			for (const place of w.from) {
-				const body = bodyAt(s, place.cte)
-				const read = body?.reads[place.read]
-				const seal = at.seal(place)
-				if (body === undefined || read === undefined || seal === undefined) {
-					continue
-				}
-				const modes = at.modes(place, read)
-				if (modes.size === 0) {
-					continue
-				}
-				joined.add(rules.group(read, body.reads))
-			}
-			return { joined, carriers: new Set(w.carriers) }
-		}
+		const fedOf = (w: Joined): Fed => ({
+			joined: new Set(
+				joinedGroups(w, (place) => {
+					const body = bodyAt(s, place.cte)
+					const read = body?.reads[place.read]
+					return body !== undefined &&
+						read !== undefined &&
+						at.seal(place) !== undefined &&
+						at.modes(place, read).size > 0
+						? rules.group(read, body.reads)
+						: undefined
+				}).keys()
+			),
+			carriers: joinedCarriers(w)
+		})
 		fed.push(s.writes.map(fedOf))
 		filled.push(s.fills.map((f) => ({ carrier: f.carrier, fed: fedOf(f) })))
 	})

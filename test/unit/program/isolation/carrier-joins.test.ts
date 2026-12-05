@@ -146,7 +146,7 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 				const [fill, insert] = facts.statements
 				assert.deepEqual(
 					fill.fills,
-					[{ carrier: CARRIER, from: [{ cte: undefined, read: 0 }], carriers: [] }],
+					[{ carrier: CARRIER, joined: [[{ kind: "read", at: { cte: undefined, read: 0 } }]] }],
 					"statement 0's fill"
 				)
 				assert.deepEqual(
@@ -155,8 +155,8 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 					"the mode of statement 0's read"
 				)
 				assert.deepEqual(
-					Arr.map(insert?.writes ?? [], (w) => w.carriers),
-					[through ? [CARRIER] : []],
+					Arr.map(insert?.writes ?? [], (w) => w.joined),
+					[through ? [[{ kind: "carrier", carrier: CARRIER }]] : []],
 					`${through ? "from the carrier's rows" : "beneath NOT EXISTS"}: the carriers statement 1's insert comes through`
 				)
 			}),
@@ -168,10 +168,8 @@ export const aCarriersFillIsFedByItsCoresReadsAndALaterWriteComesThroughTheCarri
 		kills: [
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: this.#feeds() })\n",
-				replacement:
-					"\t\t\tthis.carriers.push({ carrier, mode: modeOf(here, undefined), feeds: [] })\n",
+				original: "\t\t\t\tat: here.at,\n\t\t\t\tfeeds: this.#feeds()\n",
+				replacement: "\t\t\t\tat: here.at,\n\t\t\t\tfeeds: []\n",
 				why: "A carrier's read feeds no write: a write whose rows come only through a carrier comes through nothing, and metis's admitStudent's puts after the gate's fact are refused as unowned (lane GATE-PUT)."
 			},
 			{
