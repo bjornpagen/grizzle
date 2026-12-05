@@ -158,13 +158,18 @@ class Rewriter {
 		return this.visitor.core(next, ctx)
 	}
 
-	/** A membership's columns and rows, as an ARRAY's query is visited (sql/ast.ts Among). */
+	/**
+	 * A membership's columns and rows, as an ARRAY's query is visited (sql/ast.ts Among). Its rows are a set by their type:
+	 * a membership asks whether a tuple is among them, whatever their multiplicity, so no emptiness observation reaches
+	 * into them, and they are visited at a statement's own level, beneath no EXISTS, whatever stands around the
+	 * membership.
+	 */
 	among(m: Among, ctx: VisitContext): Among {
 		const columns = mapNonEmptyArray(m.columns, (c) => {
 			const expr = this.expr(c.expr, ctx)
 			return expr === c.expr ? c : { ...c, expr }
 		})
-		const q = this.select(m.rows, ctx)
+		const q = this.select(m.rows, topLevelContext)
 		const rows = q === m.rows ? m.rows : setQueryOf(q, "a mutant's rewrite of a membership's rows")
 		return columns === m.columns && rows === m.rows ? m : { ...m, columns, rows }
 	}
