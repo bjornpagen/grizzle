@@ -395,17 +395,18 @@ const carriedFields = (base: BaseSpec, w: Written): ReadonlySet<string> =>
 /**
  * The key refusal grizzle's host normalization makes of one target's additions in a stratum
  * (packages/engine/src/runtime/write/normalize.ts), before any SQL is sent: two facts its inserts and puts submit,
- * inside the entry or not and whatever the claims fill, that agree on a key (or, of a range candidate key, collide; a
- * range primary key's overlapping pairs are its write statement's) and differ elsewhere break the key whatever is
+ * inside the entry or not and whatever the claims fill, that share a key's values, or that collide at a range key,
+ * primary or candidate (overlapping ranges at equal scalar fields), and differ elsewhere break the key whatever is
  * stored. Its deletes are judged at no key: of two deleted facts at one key at most one is stored, and the other's
- * deletion changes nothing. The first key of the target holding such a pair, the primary key first and then the
- * declared keys in order, is invariant-rejected on its law, its witness the key of one of those facts in
- * the terms it was written in, refused by the key's constraint on the target's table, as PostgreSQL's refusal of the
- * same write would name it (adapter/witness/keylaw.ts hostRefused), through a query entry as through a whole one. A
- * key is compared on the fields the relation it is written through carries
- * (write/frontend/entry.ts entryFacts): a query entry's fixed fields are one value for the whole stratum, so they take
- * no part, and a range key whose range the entry does not carry is not checked here. Equal facts are one, as normalize.ts
- * collapses them before it compares keys (normalize.ts sameKey).
+ * deletion changes nothing. The first key holding such a pair, its keys asked by their values first, the primary key
+ * and then the declared keys in order, and then its range keys by collision in the same order (normalize.ts
+ * firstConflict; packages/engine/src/write/normalize/normalize.ts hostChecks), is invariant-rejected on its law, its
+ * witness the key of one of those facts in the terms it was written in, refused by the key's constraint on the
+ * target's table, as PostgreSQL's refusal of the same write would name it (adapter/witness/keylaw.ts hostRefused),
+ * through a query entry as through a whole one. A key is compared on the fields the relation it is written through
+ * carries (write/frontend/entry.ts entryFacts): a query entry's fixed fields are one value for the whole stratum, so
+ * they take no part, and a range key whose range the entry does not carry is not checked here. Equal facts are one, as
+ * normalize.ts collapses them before it compares keys (normalize.ts sameKey).
  */
 const keyConflictOf = (
 	state: ModelState,
@@ -425,8 +426,8 @@ const keyConflictOf = (
 }
 
 /**
- * The refusal of the first key of `target` two of `facts` agree on and differ elsewhere (see `keyConflictOf`): a range
- * candidate key's agreement is a collision; a range primary key's, equal values.
+ * The refusal of the first key of `target` two of `facts` agree on and differ elsewhere (see `keyConflictOf`): every
+ * key's agreement by its values, then every range key's, its primary key's as a candidate key's, by collision.
  */
 const conflictAmong = (
 	state: ModelState,
@@ -440,15 +441,31 @@ const conflictAmong = (
 	const carried = carriedFields(state.install.base, first.w)
 	const carriedOnly = (fields: ReadonlyArray<string>): ReadonlyArray<string> =>
 		Arr.filter(fields, (f) => carried.has(f))
-	for (const [position, key] of keysOf(state.install.base, target).entries()) {
+	const checked = Arr.flatMap(keysOf(state.install.base, target), (key) => {
 		const law = keyLawOf(state, target, key)
-		if (law === undefined || (law.kind === "rangeKey" && !carried.has(law.range))) {
-			continue
-		}
-		const agree = (a: HostFact, b: HostFact): boolean =>
-			law.kind === "rangeKey" && position > 0
-				? collide({ ...law, scalars: carriedOnly(law.scalars) }, a, b)
-				: projection(a, carriedOnly(key)) === projection(b, carriedOnly(key))
+		return law === undefined || (law.kind === "rangeKey" && !carried.has(law.range))
+			? []
+			: [{ key, law }]
+	})
+	const byValues = Arr.map(checked, ({ key, law }) => ({
+		key,
+		law,
+		agree: (a: HostFact, b: HostFact): boolean =>
+			projection(a, carriedOnly(key)) === projection(b, carriedOnly(key))
+	}))
+	const byCollision = Arr.flatMap(checked, ({ key, law }) =>
+		law.kind === "rangeKey"
+			? [
+					{
+						key,
+						law,
+						agree: (a: HostFact, b: HostFact): boolean =>
+							collide({ ...law, scalars: carriedOnly(law.scalars) }, a, b)
+					}
+				]
+			: []
+	)
+	for (const { key, law, agree } of [...byValues, ...byCollision]) {
 		const paired = Arr.filter(facts, (x) =>
 			Arr.some(facts, (y) => agree(x.fact, y.fact) && !sameValues(x.fact, y.fact))
 		)
