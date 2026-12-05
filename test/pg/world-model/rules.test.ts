@@ -33,6 +33,22 @@ export const rules = programProperty({
 			reason:
 				"the same seed's shrink, its 217th case failing in the run (toolchain 881b22a3's best so far): the same pair of Opening's additions refused by its range primary key before the Talk statement runs, at step 8",
 			since: "2026-12-05"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:-:0.0.1.0.0.3.2.8.0.0.0.2.0.0.0.0.0.2.0.0.0.5.1.5.0.4.3.1.fw7rx8.1.arsyx9.1.v4tbdj.1.1yhrjl6.1.ioqvsi.1.13qxboh.1.182g56k.1.14gy2cf.1.zsx69e.1.bf4v2e.1.10i01ry.1.8nvddf.1.tj45zs.1.19k57ij.1.3izqni.1.16yxiwj.1.kbjrc4.1.1icoe0t.1.1gwvdma.1.xnphnh.1.btthdq.1.1d7ynwp.1.1rhlc8g.1.2dqmr6.1.12ttrqe.1.1yqrmb0.1.1rs7xq6.1.1p9x03m.1.1hr8tt.1.15wwgyc.1.1cj8ni6.1.1kgou2e.1.qc8asz.1.bx1x2s.1.10rsupr.1.1ll4kjn.1.129xafl.1.8scrfn.1.1sk1qxd.1.1gmumv5.1.1eaqxox.1.1dug1i2.1.1wemkdi.1.u82uz8.1.xxztwr.1.mko8wd.1.1ve0pbw.1.1ntkm2t.1.14v8hxo.1.a09swc.1.1tr87fa.1.xclt88.1.1dvwqwd.1.fwigvy.1.yzgyzj.1.15beghp.1.1xb9fs6.1.1xzdv88.1.5ltqfe.1.2h8afz.1.12bdp2i.1.3bfotd.1.ynyzbv.1.1lw10fj.1.1yegdf6.1.1wg4j3x.1.14fe3fb.1.ueogx.1.1y9z8pz.1.1lyiu6r.1.1w8757n.1.1y062h5.1.12rgsyk.1.zapft6.1.1isbu2h.1.ul7x8h.1.y9wl9w.1.5jxyw3.1.1jvgra8.1.1dccsm7.1.k0in5v.1.at6bd6.1.3uc71m.1.1thtylw.1.1otkymu.1.rvmwiy.1.sn84nm.1.gcoh67.1.56ggt5.1.1hllktn.1.1y60vs9.1.kfm04s.1.bj9fzy.1.447joi.1.15ewa6k.1.xf4h2z.1.ik19p5.1.1oxtid1.1.1n7gs36.1.1oclkih.1.1bsa991.1.thtj6k.1.1qvpahl.1.16ojm65.1.hicbyc.1.1elb6ah.1.77wulr.1.c2dshu.1.rlw8nx.1.tee2e6.1.12rox8z.1.6x3kpf.1.17kvaus.1.1s7cq4e.1.hzht57.1.1187psg.1.rif2w1.1.inexd1.1.1fhtwdy.1.1st2zd6.1.23tr38.1.it3j0s.1.1i5oll6.1.1iq4cor.1.1sesa3l.1.1vju70s.1.1yuz4en.1.1y1sc7d.1.1y77nti.1.1p9dfex.1.1smlm0o.1.1hcrn2q.1.1pubb1u.1.1cd8c21.1.1dm0d1p.1.1gwy7um.1.agzcm8.1.6ignqo.1.7z8lzn.1.1gj720j.1.a11jw8.1.19ay7oo.1.199cevw.1.1e3gpt8.1.ulr2uy.1.11wijcc.1.luv3ek.1.vgdzzw.1.1s8ahjf.1.qcha7s.1.1ipqa0p.1.j20psx.1.9muj3i.1.1y22054.1.s1txu2.1.1sgh9wz.1.1bylxaa.1.1ih4fcu.1.1r31mb3.1.8quh4v.1.1y0zjf7.1.wu05pd.1.c1a2em.1.p7gf9o.1.1tj6d8h.1.1tr1g2d.1.1pibga2.1.1b2ttw0.1.1pg3uwp.1.13tnsx6.1.tjjqia.1.25b0uk.1.195qvi5.1.1arqu6m.1.1jgbk8o.1.1c8lib8.1.1pr0c2z.1.oxu3g0.1.1j9l3m8.1.1pmn0a3.1.19zau5o.1.1ftm7ch.1.16qfq76.1.1q45fti.1.7tlyur.1.ugvzmp.1.tc9c5e.1.1l2xy60.1.1rh1iks.1.1inkefb.1.17blmvb.1.eg01n1"
+			),
+			reason:
+				"TEST_SEED=0xde1b2d29 as drawn past RULES-RANGE-PK-HOST (RULES-RANGE-PUT-SIDES): one apply whose second stratum deletes Opening's fact at one room and hours [4,5) and puts the same fact, its read-backs reading Room and Opening; Opening is a pure set keyed by a range, (room, hours) WITHOUT OVERLAPS, so its put has a displacing deletion (write/put/choose.ts differingOf: an occupant at the key may differ in its range), the stratum's removed side of Opening is two statements', and grizzle refuses the ChangeSet at compile (ReadBackCrossesStatements), where the model counted a pure set's put as an addition alone and wanted it accepted",
+			since: "2026-12-05"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:-:0.0.1.0.0.3.2.8.0.0.0.2.0.0.0.0.0.2.0.0.0.5.1.5.0.4.3.1.fw7rx8.1.arsyx9.1.v4tbdj.1.1yhrjl6.1.ioqvsi.1.13qxboh.1.182g56k.1.14gy2cf.1.zsx69e.1.bf4v2e.1.10i01ry.1.8nvddf.1.tj45zs.1.19k57ij.1.3izqni.1.16yxiwj.1.kbjrc4.1.1icoe0t.1.1gwvdma.1.xnphnh.1.btthdq.1.1d7ynwp.1.1rhlc8g.1.2dqmr6.1.12ttrqe.1.1yqrmb0.1.1rs7xq6.1.1p9x03m.1.1hr8tt.1.15wwgyc.1.1cj8ni6.1.1kgou2e.1.qc8asz.1.bx1x2s.1.10rsupr.1.1ll4kjn.1.129xafl.1.8scrfn.1.1sk1qxd.1.1gmumv5.1.1eaqxox.1.1dug1i2.1.1wemkdi.1.u82uz8.1.xxztwr.1.mko8wd.1.1ve0pbw.1.1ntkm2t.1.14v8hxo.1.a09swc.1.1tr87fa.1.xclt88.1.1dvwqwd.1.fwigvy.1.yzgyzj.1.15beghp.1.1xb9fs6.1.1xzdv88.1.5ltqfe.1.2h8afz.1.12bdp2i.1.3bfotd.1.ynyzbv.1.1lw10fj.1.1yegdf6.1.1wg4j3x.1.14fe3fb.1.ueogx.1.1y9z8pz.1.1lyiu6r.1.1w8757n.1.1y062h5.1.12rgsyk.1.zapft6.1.1isbu2h.1.ul7x8h.1.y9wl9w.1.5jxyw3.1.1jvgra8.1.1dccsm7.1.k0in5v.1.at6bd6.1.3uc71m.1.1thtylw.1.1otkymu.1.rvmwiy.1.sn84nm.1.gcoh67.1.56ggt5.1.1hllktn.1.1y60vs9.1.kfm04s.1.bj9fzy.1.447joi.1.15ewa6k.1.xf4h2z.1.ik19p5.1.1oxtid1.1.1n7gs36.1.1oclkih.1.1bsa991.1.thtj6k.1.1qvpahl.1.16ojm65.1.hicbyc.1.1elb6ah.1.77wulr.1.c2dshu.1.rlw8nx.1.tee2e6.1.12rox8z.1.6x3kpf.1.17kvaus.1.1s7cq4e.1.hzht57.1.1187psg.1.rif2w1.1.inexd1.1.1fhtwdy.1.1st2zd6.1.23tr38.1.it3j0s.1.1i5oll6.1.1iq4cor.1.1sesa3l.1.1vju70s.1.1yuz4en.1.1y1sc7d.1.1y77nti.1.1p9dfex.1.1smlm0o.1.1hcrn2q.1.1pubb1u.1.1cd8c21.1.1dm0d1p.1.1gwy7um.1.agzcm8.1.6ignqo.1.7z8lzn.1.1gj720j.1.a11jw8.1.19ay7oo.1.199cevw.1.1e3gpt8.1.ulr2uy.1.11wijcc.1.luv3ek.1.vgdzzw.1.1s8ahjf.1.qcha7s.1.1ipqa0p.1.j20psx.1.9muj3i.1.1y22054.1.s1txu2.1.1sgh9wz.1.1bylxaa.1.1ih4fcu.1.1r31mb3.1.8quh4v.1.1y0zjf7.1.wu05pd.1.c1a2em.1.p7gf9o.1.1tj6d8h.1.1tr1g2d.1.1pibga2.1.1b2ttw0.1.1pg3uwp.1.13tnsx6.1.tjjqia.1.25b0uk.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"the same seed's shrink, its 21st case failing in the run (toolchain 881b22a3's best so far, the shrink stopped there): the same put and deletion of one Opening fact in one stratum, refused at compile by the crossing of Opening's removed side",
+			since: "2026-12-05"
 		}
 	],
 	kills: [
@@ -56,6 +72,13 @@ export const rules = programProperty({
 			replacement:
 				'\tfor (const [position, key] of keysOf(state.install.base, target).entries()) {\n\t\tconst law = keyLawOf(state, target, key)\n\t\tif (law === undefined || (law.kind === "rangeKey" && !carried.has(law.range))) {\n\t\t\tcontinue\n\t\t}\n\t\tconst agree = (a: HostFact, b: HostFact): boolean =>\n\t\t\tlaw.kind === "rangeKey" && position > 0\n\t\t\t\t? collide({ ...law, scalars: carriedOnly(law.scalars) }, a, b)\n\t\t\t\t: projection(a, carriedOnly(key)) === projection(b, carriedOnly(key))\n',
 			why: "The model's key check as it stood before RULES-RANGE-PK-HOST, one pass in which a range primary key's additions agree by equal values alone: Opening's two hours at one room, [0,2) and [0,3), agree on no value, so it finds no host refusal and wants the first stratum's Talk refusal, where grizzle's host normalization refuses the overlapping pair by Opening's primary key before any SQL: both kept cases of TEST_SEED=0xde1b2d29 fail ModelMismatch."
+		},
+		{
+			file: "test/support/worlds/model/session/apply.ts",
+			original: "\tconst displaces = spec === undefined || differingOf(spec).length > 0\n",
+			replacement:
+				"\tconst displaces = spec === undefined || Arr.some(spec.fields, (f) => !Arr.contains(spec.key, f.name))\n",
+			why: "The model's put sides as they stood before RULES-RANGE-PUT-SIDES, a pure set's put an addition alone: Opening, keyed by (room, hours) WITHOUT OVERLAPS, is a pure set, so a stratum that deletes one of its facts and puts it has one maker of each side, the model wants the ChangeSet accepted, and grizzle refuses it at compile (ReadBackCrossesStatements): both of RULES-RANGE-PUT-SIDES's kept cases fail ModelMismatch."
 		}
 	]
 })

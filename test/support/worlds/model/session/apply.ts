@@ -46,6 +46,7 @@ import type {
 	ActionOutcome,
 	ReadBack,
 	ReadBackClass,
+	RelationSpec,
 	RoleSpec,
 	HostValue,
 	Witness
@@ -627,14 +628,25 @@ interface SideMaker {
 }
 
 /**
+ * The fields a stored occupant that a put's fact meets at its relation's primary key may differ from the fact in, which
+ * the put's displacing deletion compares (packages/engine/src/write/put/choose.ts differingOf): the key's range, at
+ * which the fact meets every occupant of its scalars whose range overlaps its own, and every field outside the key.
+ * Where there are none, a pure set keyed by scalars alone, the one occupant at the key is the fact itself.
+ */
+const differingOf = (spec: RelationSpec): ReadonlyArray<string> =>
+	Arr.flatMap(spec.fields, (f) =>
+		!Arr.contains(spec.key, f.name) || f.domain.kind === "range" ? [f.name] : []
+	)
+
+/**
  * The statements of a ChangeSet's array members that make a side of `target`'s delta, as grizzle realizes them where
  * both sides of the delta are read back (write/schedule/plan.ts opsOf, write/put/choose.ts): an insertion one statement;
  * a deletion one; a put the DELETE-then-insert pair, since a read-back of its removed side rules out
- * the forms that return no old version, its displacing deletion none where every field of the target is a key field
- * (a pure set). One op of one entry in one stratum is one action, whatever facts it is applied with. A served member's
- * ChangeSet is planned under every context's claims (program/workload/planned.ts PlannedFrontends), where every entry
- * fills its fields, so an op through an entry makes its side whatever the session's claims hold: the member is refused
- * when it compiles for every caller alike.
+ * the forms that return no old version, its displacing deletion one wherever an occupant at its key may differ from its
+ * fact (`differingOf`), none where none may. One op of one entry in one stratum is one action, whatever facts it is
+ * applied with. A served member's ChangeSet is planned under every context's claims (program/workload/planned.ts
+ * PlannedFrontends), where every entry fills its fields, so an op through an entry makes its side whatever the
+ * session's claims hold: the member is refused when it compiles for every caller alike.
  */
 const sideMakers = (
 	base: BaseSpec,
@@ -643,8 +655,7 @@ const sideMakers = (
 	target: string
 ): ReadonlyArray<SideMaker> => {
 	const spec = relationSpecOf(base, target)
-	const pureSet =
-		spec !== undefined && Arr.every(spec.fields, (f) => Arr.contains(spec.key, f.name))
+	const displaces = spec === undefined || differingOf(spec).length > 0
 	return Arr.flatMap(strata, (ops, stratum) =>
 		Arr.flatMap(
 			Arr.dedupeWith(ops, (x, y) => x.relation === y.relation && x.kind === y.kind),
@@ -660,7 +671,7 @@ const sideMakers = (
 					case "delete":
 						return [of("removed")]
 					case "put":
-						return pureSet ? [of("added")] : [of("removed"), of("added")]
+						return displaces ? [of("removed"), of("added")] : [of("added")]
 				}
 			}
 		)
