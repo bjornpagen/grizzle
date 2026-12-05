@@ -191,7 +191,9 @@ export const refusalsInTheLoweringLowersASearchOnlyInAQueryAndOnlyWhileItRanksBy
  * stopped at the projection and refused a search the checker had admitted. The box is the agreement's three shrunk
  * counterexamples (vector.fixtures.ts narrowedSearches), the third's projection holding a column under its class's other
  * name and then a parameter: each compiles, its plan holds the semi-join and its search's certificate, and its
- * statement runs one search.
+ * statement runs one search. The first's searched Slot shares nothing with the rest of its region, a lone factor
+ * (lower/optimize/existence loneFactorPass), which the pass leaves as stored in a search's base, the scan its index
+ * orders.
  */
 export const aSearchWhoseExistentialWitnessTheSemiJoinRewriteTakesOutLowersToItsSearch =
 	property.exhaust(
@@ -233,6 +235,12 @@ export const aSearchWhoseExistentialWitnessTheSemiJoinRewriteTakesOutLowersToIts
 					original: '\t\t\tcase "ProjectSet":\n\t\t\t\tnode = node.input\n\t\t\t\tbreak\n',
 					replacement: '\t\t\tcase "ProjectSet":\n\t\t\t\treturn Result.err(node.kind)\n',
 					why: "The trace stops at the semi-join rewrite's restoring projection, as before: every kept search, admitted by the checker, is refused by the lowering (UnsupportedOperation, the ranked vector from a projection)."
+				},
+				{
+					file: "packages/engine/src/lower/optimize/existence/index.ts",
+					original: "\t\t\t\t\tif (searchedOf(dag.dag).has(cell.id)) {\n",
+					replacement: "\t\t\t\t\tif (false && searchedOf(dag.dag).has(cell.id)) {\n",
+					why: "The lone-factor pass reads the first search's Slot apart, a region of its own between the search's region and the stored relation: the lowering's trace finds no stored scan an index orders and refuses the search the checker admitted (UnsupportedOperation)."
 				}
 			]
 		}

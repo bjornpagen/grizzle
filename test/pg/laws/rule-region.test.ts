@@ -61,8 +61,8 @@ export const aRulesJudgeReadsItsRegionAsTheSetOfBindingsItsRowsGiveNeverOnceAgai
 			{
 				file: "packages/engine/src/analysis/physical/consumers.ts",
 				original:
-					'\t\t\t\tnode.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")',
-				replacement: "\t\t\t\tfalse",
+					'\t\t\t\tlone.has(o) || node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")',
+				replacement: "\t\t\t\tlone.has(o)",
 				why: "An occurrence before a step passes its repeats on, so a probe's region delivers one binding per row it read of the delta and a whole rule's region one unit per row, and the read of the unit after it runs once per row: each box's work grows sixteen times for four times the rows."
 			},
 			{
