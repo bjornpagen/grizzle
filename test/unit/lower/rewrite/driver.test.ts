@@ -30,6 +30,7 @@ import { simplifyPass } from "#compiler/lower/optimize/simplify/index.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
+import { validatedAfter } from "#test/support/oracle/dag-validate.ts"
 import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { caseQuery, ledgerCatalog, passContext } from "#test/support/unit/lower/rewrite/support.ts"
 import {
@@ -364,6 +365,7 @@ export const theDriverFiresTheRuleAScanOfEveryCellFromTheFirstFiresAtEveryState 
 				const scanned = scannedSimplification(query, scannedCtx)
 				const ctx = passContext({ catalog: genCatalog(generated.schema), evidence: "snapshot" })
 				const driven = succeeded(simplifyPass.run(query, ctx))
+				validatedAfter(simplifyPass.name, driven.dag)
 				c.note(
 					ctx.certificates.all().length > 0
 						? "a simplification that rewrote"

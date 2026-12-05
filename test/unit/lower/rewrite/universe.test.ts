@@ -4,9 +4,10 @@
  *
  * Every plan of the small-scope grammars (test/support/unit/analysis/small/plans.ts) up to two operators, under every key and
  * containment variant and every execution context it can be read in, is checked as a compilation checks it and run
- * through the optimizer's rewrite pipeline (lower/optimize/pipeline.ts rewritePipeline: demand, semantic
- * simplification, the relational rewrites, the compile-target catalog and graph specialization) under the context's
- * own catalog, with the evidence contexts its installation gives. On every database of the universe the context may
+ * through the optimizer's rewrite passes, pass by pass as its pipeline runs them (lower/optimize/pipeline.ts
+ * rewritePasses: demand, semantic simplification, the relational rewrites, the compile-target catalog and graph
+ * specialization), the DAG each hands on validated, under the context's own catalog, with the evidence contexts its
+ * installation gives. On every database of the universe the context may
  * see, under every binding of the plan's parameters, the reference evaluator computes the same statements, headings
  * and row sets for the rewritten query as for the checked one (rewrite/support.ts delivery). A database only a
  * transaction may see (a containment broken until commit) is where a rewrite that trusted evidence the context does not

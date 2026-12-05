@@ -249,6 +249,11 @@ class Readers {
 		return this.#byEdge.get(cell) ?? []
 	}
 
+	/** Every cell whose node names `cell`'s label in a column reference, those no root reaches included. */
+	byColumn(cell: Cell): Iterable<Cell> {
+		return this.#byColumn.get(cell.id) ?? []
+	}
+
 	/** Every cell whose node reads `cell`, through a data edge or a column reference, in creation order. */
 	of(cell: Cell): ReadonlyArray<Cell> {
 		const readers = new Set([
@@ -577,6 +582,16 @@ const noReaders: ReadonlyMap<Cell, number> = new Map()
 const noCells: ReadonlySet<Cell> = new Set()
 
 /**
+ * The place over a cell, its target, that a rewrite inserts a new cell at, granted before the rewrite edits anything
+ * (DagEditor above): `insert` builds the new cell over the target through `wrap`, and every reader of the target but
+ * the target's own subtree, whose correlated references stay with it, and the cells `wrap` built reads the new cell
+ * instead. The cell is the one `insert` returns.
+ */
+export interface Above {
+	readonly insert: (wrap: (target: Cell) => Cell) => Cell
+}
+
+/**
  * The rewrite frame every relational rewrite edits the query DAG through.
  *
  * A rewrite never builds SQL: it replaces part of the owned DAG by an equivalent part, and the lowering that follows
@@ -598,7 +613,9 @@ const noCells: ReadonlySet<Cell> = new Set()
  * - correlation: whether a subtree's expressions read a node outside it, which is how a correlated source names an
  *   enclosing region or an earlier occurrence's source; demand analysis lists every node a scope expression reads
  *   (an occurrence's constant reading another occurrence's source included). A rewrite that would move a node out of
- *   the scope such a reference relies on refuses instead.
+ *   the scope such a reference relies on refuses instead: one that places a new cell over a region asks for the place
+ *   before it edits anything (above), which the editor refuses where a correlated source of the region is read past
+ *   it too.
  *
  * `finish` folds the cells the roots still reach into nodes (ir/dag.ts finishCells), each built by the one constructor,
  * which computes its structural fields from what the edits left. A rewrite keeps every heading and scope promise the
@@ -1263,20 +1280,73 @@ export class DagEditor<R extends Roots = Roots> {
 	}
 
 	/**
-	 * Places a new cell over `target`: `wrap` builds it over the target, and every reader of the target except the
-	 * target's own subtree (whose correlated references stay with it) reads the new cell instead.
-	 *
-	 * Cells the wrapper chain added between target and top are in top's subtree; exclude them too.
+	 * The place over `target` a rewrite inserts a new cell at (Above), asked for before the rewrite edits anything, or
+	 * none where the rewrite refuses: a cell of the target's subtree that reads the target's columns, a correlated source
+	 * the target's region binds, is read past the target too (#readPast). The DAG shares such a cell where a region's
+	 * correlated source and a sub-read of another reader of the region are one node: `r.not` of a sub-read the region
+	 * matches, bound by the same variable of the region, reads it under the anti-join over the region, which binds the
+	 * region's columns there. The new cell would take that reader, and the shared cell, which stays with the target, would
+	 * read the target's columns where no node of that path binds them. A refusal edits nothing, so its rule changes
+	 * nothing; the cells whose readers it read are reads of their reach (Reads), so it is judged again once one moves.
+	 * `insert` holds the edits made between asking and inserting to the same: none reads the target past it.
 	 */
-	insertAbove(target: Cell, wrap: (target: Cell) => Cell): Cell {
-		const top = wrap(target)
-		const except = new Set(DagEditor.subtree(target))
-		except.add(top)
-		for (const c of DagEditor.subtree(top)) {
-			except.add(c)
+	above(target: Cell): Above | undefined {
+		const reads = this.#reads
+		reads.subtree(target)
+		if (this.#readPast(target, (cell) => reads.reach(cell))) {
+			return undefined
 		}
-		this.redirectExcept(target, top, except)
-		return top
+		return {
+			insert: (wrap) => {
+				invariant(
+					!this.#readPast(target, () => undefined),
+					`the edits a rewrite made over node ${target.id} after asking for the place above it read none of its correlated sources past it`
+				)
+				const top = wrap(target)
+				const except = new Set(DagEditor.subtree(target))
+				except.add(top)
+				for (const c of DagEditor.subtree(top)) {
+					except.add(c)
+				}
+				this.redirectExcept(target, top, except)
+				return top
+			}
+		}
+	}
+
+	/**
+	 * Whether a reached cell of `target`'s subtree other than the target, whose node reads the target's columns, is read
+	 * past the target: a reached reader outside the subtree reaches it through data edges whose path never passes through
+	 * the target. Each cell whose readers it reads, the target's among them, is given to `heard`. A cell that reads the
+	 * target through a data edge reads it from outside its subtree, which holds no cycle, so the target's column readers
+	 * but those name the cells to walk up from, and the subtree is worked out only where one is left.
+	 */
+	#readPast(target: Cell, heard: (cell: Cell) => void): boolean {
+		heard(target)
+		const above = new Set(this.#readers.byEdge(target))
+		const named = [...this.#readers.byColumn(target)].filter(
+			(c) => c !== target && !above.has(c) && this.#reach.has(c)
+		)
+		if (named.length === 0) {
+			return false
+		}
+		const inside = DagEditor.subtree(target)
+		const up = named.filter((c) => inside.has(c))
+		const seen = new Set(up)
+		for (let cell = up.pop(); cell !== undefined; cell = up.pop()) {
+			heard(cell)
+			for (const reader of this.#readers.byEdge(cell)) {
+				if (reader === target || seen.has(reader) || !this.#reach.has(reader)) {
+					continue
+				}
+				if (!inside.has(reader)) {
+					return true
+				}
+				seen.add(reader)
+				up.push(reader)
+			}
+		}
+		return false
 	}
 
 	/**

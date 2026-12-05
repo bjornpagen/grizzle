@@ -67,6 +67,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import { standInNames } from "#test/support/kernel/naming.ts"
+import { validatedAfter } from "#test/support/oracle/dag-validate.ts"
 import { defaultGenConfig, queryCaseGen } from "#test/support/oracle/gen/case.ts"
 import { schemaCodes } from "#test/support/oracle/gen/schema.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
@@ -257,6 +258,7 @@ export const determinismAFrameThatChangesNothingInADAGAFrameDeliveredDeliversItA
 				).query
 				for (const pass of [simplifyPass, existencePass, relationalRewrites]) {
 					const again = succeeded(pass.run(settled, passContext({ catalog, evidence: "snapshot" })))
+					validatedAfter(pass.name, again.dag)
 					/** The same DAG as a fresh table with the same content gives, which no frame delivered. */
 					const fresh = succeeded(
 						pass.run(
@@ -315,6 +317,7 @@ export const determinismAPassComputedColdFromAFreshCopyOfADAGEqualsThePassComput
 							const warmCtx = passContext({ catalog, evidence: "snapshot" })
 							const coldCtx = passContext({ catalog, evidence: "snapshot" })
 							const hot = succeeded(pass.run(warm, warmCtx))
+							validatedAfter(pass.name, hot.dag)
 							const fresh = succeeded(pass.run(cold, coldCtx))
 							assert.deepEqual(hot.dag, fresh.dag)
 							assert.equal(hot.dag.roots[0].id, fresh.dag.roots[0].id)

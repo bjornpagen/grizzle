@@ -781,8 +781,12 @@ const leftConditions = (
 	return set
 }
 
-const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): void => {
+const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): boolean => {
 	const ed: DagEditor = cx.editor
+	const above = ed.above(cell)
+	if (above === undefined) {
+		return false
+	}
 	const o = leaving.existential.occurrence
 	/** `o`'s own variables (shapedExistence), which leave the region with it, read by the conditions that go with it. */
 	const ownIds = new Set(leaving.existential.own.map((v) => v.id))
@@ -928,7 +932,7 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 		meta: derivedMeta(region.meta)
 	})
 	const outputs: Array<NodeId> = [cell.id, right.id, test.id, ...redirected.cells]
-	ed.insertAbove(cell, (left) => {
+	above.insert((left) => {
 		const semi = ed.add({
 			kind: "SemiJoin",
 			left,
@@ -978,6 +982,7 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): v
 		coercion: [],
 		params: undefined
 	})
+	return true
 }
 
 const existenceRule: Rule = {
@@ -1008,8 +1013,7 @@ const existenceRule: Rule = {
 		const keeping = connected.filter((o) => keepsRestriction(node, o))
 		const [only, ...more] = connected
 		if (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {
-			rewrite(cx, cell, node, leave(only))
-			return true
+			return rewrite(cx, cell, node, leave(only))
 		}
 		return overPhysical(({ physical }) => {
 			const admitted = connected.filter(
@@ -1020,8 +1024,7 @@ const existenceRule: Rule = {
 			if (!isNonEmpty(admitted)) {
 				return false
 			}
-			rewrite(cx, cell, node, leave(unkeyedFirst(physical, admitted)))
-			return true
+			return rewrite(cx, cell, node, leave(unkeyedFirst(physical, admitted)))
 		})
 	}
 }
@@ -1158,7 +1161,10 @@ export const existencePotential: Potential = (cx) => {
  * as an EXISTS for each side of the disjunction, ∃w (A(w) ∨ B) as ∃w A(w) ∨ (B ∧ ∃w), neither reading a pair of a
  * witness row and a region row (lower/conservative/semi-join/exists.ts splitOf). A correlated source, a source some
  * expression reads laterally (another occurrence's constant included), a constant that reads another node, and a region
- * on a recursive step are refused: the semi-join's right side is evaluated in another scope.
+ * on a recursive step are refused: the semi-join's right side is evaluated in another scope. So is a region a correlated
+ * source of which is read past it too, one node the DAG shares between the region's occurrence and another reader of the
+ * region (`r.not` of a sub-read the region matches, bound by the same variable): the semi-join set over the region would
+ * take that reader, and the shared source would read the region's columns where nothing binds them (DagEditor above).
  *
  * An intersection or a difference is likewise an existence test on every column, and becomes a SemiJoin or an AntiJoin
  * (R02.antiJoin), lowered as EXISTS or NOT EXISTS, when its left input is proved physically unique.

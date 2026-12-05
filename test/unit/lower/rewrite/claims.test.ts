@@ -11,8 +11,8 @@
  * every key and containment variant of the small universe, in every context it can be read in, checked as a compilation
  * checks it and made the optimized input a query's compile makes (pipeline.ts optimizedInput, under queryEvidence).
  *
- * Per case: after each pass, every node's claims, encoded canonically, are the claims an analysis of the pass's output
- * in the same evidence states of it. Oracle: a second implementation, the logical analysis of the output alone. Kill:
+ * Per case: after each pass, the DAG it hands on is valid (oracle/dag-validate.ts validatedAfter), and every node's
+ * claims, encoded canonically, are the claims an analysis of the pass's output in the same evidence states of it. Oracle: a second implementation, the logical analysis of the output alone. Kill:
  * the pipeline's passes leaving the DAG as they rebuilt it, its claims unread (pipeline.ts claimed).
  *
  * And the claims cost the nodes the passes build (pipeline.ts OptimizedInput, one store of the compile's analyses): a
@@ -46,6 +46,7 @@ import { optimizedInput, rewritePasses } from "#compiler/lower/optimize/pipeline
 import { succeeded } from "#test/support/assert.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import type { CountedFunction } from "#test/support/kernel/coverage.ts"
+import { validatedAfter } from "#test/support/oracle/dag-validate.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
 import {
 	coreGrammar,
@@ -102,6 +103,7 @@ const passesKeepClaims = (inst: Installed, plan: Plan, c: Case<Feature>): void =
 		let current: LogicalQuery = input.query
 		for (const [i, pass] of rewritePasses(input.analyses).entries()) {
 			const out = succeeded(pass.run(current, ctx), `${where} (${context}): pass ${i} ${pass.name}`)
+			validatedAfter(pass.name, out.dag)
 			c.note(
 				out.dag === current.dag ? "a pass that left it as it was" : "a pass that rewrote the DAG"
 			)
@@ -231,6 +233,8 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 							evidenceContext: context,
 							catalog: inst.physical(context).catalog
 						})
+						/** The passes by name, in the order they ran: the DAGs they handed on are validated outside the count. */
+						const ran: Array<string> = []
 						const [forms, counts] = yield* callCounts(
 							Effect.sync(() => {
 								const input = succeeded(
@@ -243,6 +247,7 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 									if (out.dag !== current.dag) {
 										c.note("a pass that rewrote the DAG")
 									}
+									ran.push(pass.name)
 									made.push(out)
 									current = out
 								}
@@ -250,6 +255,9 @@ export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMost
 							}),
 							annotations
 						)
+						for (const [name, out] of Arr.zip(ran, forms.slice(1))) {
+							validatedAfter(name, out.dag)
+						}
 						const budget = budgetOf(forms)
 						assert.ok(
 							counts.annotate <= budget,

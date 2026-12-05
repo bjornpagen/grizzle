@@ -208,7 +208,6 @@ export type DagRule =
 	| "an operation is an overload the registry holds"
 	| "an operation defined everywhere stands with no proof"
 	| "a native operation stands with a proof the kernel re-derives"
-	| "a closed read stands only in a side's predicate or a generated field's expression"
 
 /** A rule a DAG breaks: the rule, where it breaks it, `path`, inside its table, and `message`, what it lacks there. */
 interface DagProblem {
@@ -290,14 +289,16 @@ const namesOf = (
 	}
 }
 
+/** What a DAG is where nothing more is known of it than that grizzle built it. */
+const builtDag = "a DAG grizzle built"
+
 /**
  * The defect a DAG grizzle built raises at its first problem: grizzle's own compiler assembled it, so a rule it breaks
- * is a bug in grizzle, never a refusal of anyone's input. It names the rule and where the DAG breaks it.
+ * is a bug in grizzle, never a refusal of anyone's input. It names the rule, where the DAG breaks it, and which DAG it is
+ * (`what`: a DAG grizzle built, builtDag, or the DAG a pass handed on).
  */
-const broken: (p: Pick<DagProblem, "path" | "message">) => never = (p) =>
-	defect(
-		`a DAG grizzle built breaks a rule at ${formatLoc(SourceLoc("relational DAG", p.path))}: ${p.message}`
-	)
+const broken: (p: Pick<DagProblem, "path" | "message">, what: string) => never = (p, what) =>
+	defect(`${what} breaks a rule at ${formatLoc(SourceLoc("relational DAG", p.path))}: ${p.message}`)
 
 const columnOf = (heading: Heading, name: string): HeadingColumn | undefined =>
 	Option.getOrUndefined(Arr.findFirst(heading, (c) => c.name === name))
@@ -1113,16 +1114,9 @@ class Checker {
 				return "native" in expr
 					? nativeProblems(expr.op, expr.native, expr.type, args)
 					: proofProblems(expr.op, "proof" in expr ? expr.proof : undefined, expr.type, args)
+			case "variant":
 			case "closedAt":
 			case "closedRow":
-				return [
-					{
-						rule: "a closed read stands only in a side's predicate or a generated field's expression",
-						message:
-							"a closed read only in a side's predicate or a generated field's expression, never in a query DAG"
-					}
-				]
-			case "variant":
 			case "closedHas":
 			case "call":
 				return []
@@ -2898,11 +2892,14 @@ const conformed = (table: DagTable): DagTable => {
  * Validates a table this package's own code built: its shape conformed, then its semantics. A rule it breaks is a
  * defect of grizzle, never a refusal: the first problem is thrown (broken).
  */
-export const validateTable = (table: DagTable): DagTable => {
+export const validateTable = (table: DagTable): DagTable => validatedTable(table, builtDag)
+
+/** Validates `table` (validateTable), the defect a rule it breaks raises saying it is `what`. */
+const validatedTable = (table: DagTable, what: string): DagTable => {
 	const owned = conformed(table)
 	const [problem] = dagProblems(owned)
 	if (problem !== undefined) {
-		broken(problem)
+		broken(problem, what)
 	}
 	return owned
 }
@@ -2989,12 +2986,24 @@ const nativeProblems = (
  * Validates a DAG grizzle built over its outside form (validateTable); a label two of its nodes share is a defect. It
  * hands back the DAG it read, as typed: an assembled DAG stays one, and reading another brands nothing.
  */
-export const validateDag = <D extends RelDag>(dag: D): D => {
+export const validateDag = <D extends RelDag>(dag: D): D => validated(dag, builtDag)
+
+/**
+ * Validates the DAG a pass hands on (validateDag), the defect a rule it breaks raises naming the pass: a test that runs
+ * passes one by one validates each hand-off, so a pass that leaves an invalid DAG fails where it ran, never where a later
+ * pass or the lowering reads what it left (NAME-CLASH-BOOL: the existence rewrite left a correlated source reading a
+ * region's column where nothing bound it, and only the lowering, after every later pass, refused the query).
+ */
+export const validatedAfter = <D extends RelDag>(pass: string, dag: D): D =>
+	validated(dag, `the DAG the pass ${pass} handed on`)
+
+/** Validates `dag` (validateDag), the defect a rule it breaks raises saying it is `what`. */
+const validated = <D extends RelDag>(dag: D, what: string): D => {
 	const table = toTable(dag)
 	if (!table.ok) {
-		broken({ path: ["nodes"], message: compileReasonText(table.error.reason) })
+		broken({ path: ["nodes"], message: compileReasonText(table.error.reason) }, what)
 	}
-	validateTable(table.value)
+	validatedTable(table.value, what)
 	return dag
 }
 

@@ -14,11 +14,12 @@ import type { Heading, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, type ConservativeProgram } from "#compiler/lower/conservative/types.ts"
+import type { Framed, FramePass } from "#compiler/lower/optimize/demand/frame.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import { sameIdentity, type ValueIdentity } from "#test/support/kernel/identity.ts"
 import { standInNames } from "#test/support/kernel/naming.ts"
-import { validateDag } from "#test/support/oracle/dag-validate.ts"
+import { validateDag, validatedAfter } from "#test/support/oracle/dag-validate.ts"
 import type { GenConfig, QueryCase } from "#test/support/oracle/gen/case.ts"
 import { canonicalFacts } from "#test/support/oracle/gen/facts.ts"
 import { type GenParam, genParamDecls } from "#test/support/oracle/gen/query.ts"
@@ -103,7 +104,7 @@ export interface Ran {
 	readonly certificates: ReadonlyArray<Certificate>
 }
 
-/** Runs passes in order over one context. */
+/** Runs passes in order over one context, the DAG each hands on validated (validatedAfter). */
 export const runPasses = (
 	query: LogicalQuery,
 	passes: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>,
@@ -111,9 +112,35 @@ export const runPasses = (
 ): Engine.Result<Ran, CompileError> => {
 	let current: Engine.Result<LogicalQuery, CompileError> = Engine.ok(query)
 	for (const pass of passes) {
-		current = Engine.flatMap(current, (q) => pass.run(q, ctx))
+		current = Engine.flatMap(current, (q) =>
+			Engine.map(pass.run(q, ctx), (out) => {
+				validatedAfter(pass.name, out.dag)
+				return out
+			})
+		)
 	}
 	return Engine.map(current, (q) => ({ query: q, certificates: ctx.certificates.all() }))
+}
+
+/**
+ * Runs frame passes in order as their run does (demand/frame.ts sequence), each handing the next the editor it holds,
+ * the DAG each hands on validated (validatedAfter): the rewrite pipeline run pass by pass (pipeline.ts rewritePasses).
+ */
+export const runFramed = (
+	query: LogicalQuery,
+	passes: ReadonlyArray<FramePass>,
+	ctx: PassContext
+): Engine.Result<LogicalQuery, CompileError> => {
+	let current: Engine.Result<Framed, CompileError> = Engine.ok({ query, held: undefined })
+	for (const pass of passes) {
+		current = Engine.flatMap(current, (framed) =>
+			Engine.map(pass.framed(framed, ctx), (out) => {
+				validatedAfter(pass.name, out.query.dag)
+				return out
+			})
+		)
+	}
+	return Engine.map(current, (out) => out.query)
 }
 
 /** A built DAG as a query, its first root the query's. */

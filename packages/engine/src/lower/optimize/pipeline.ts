@@ -191,7 +191,7 @@ export const annotatedInput = (
  * constant columns read as its value. Its catalog pass decides each correlated take(1)'s form by whether keys bound its
  * parents (lower/shapes/catalog/neighbor.ts), whatever the subject.
  */
-export const rewritePipeline = (analyses: SharedAnalyses): FramePass =>
+const rewritePipeline = (analyses: SharedAnalyses): FramePass =>
 	sequence("rewrite pipeline", rewritePasses(analyses))
 
 /**

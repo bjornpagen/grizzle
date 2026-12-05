@@ -182,7 +182,11 @@ const membershipRuleOf: Rule = {
 	}
 }
 
-/** The membership `m` of the region `cell` holds made a predicate over it, or nothing where it is a roster's. */
+/**
+ * The membership `m` of the region `cell` holds made a predicate over it, or nothing where it is a roster's; refused where
+ * a correlated source of the region is read past it too, which the predicate's filter over the region would leave
+ * reading the region's columns where nothing binds them (DagEditor above).
+ */
 const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Membership): boolean => {
 	const ed: DagEditor = cx.editor
 	const o = m.occurrence
@@ -195,6 +199,10 @@ const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Members
 	if (pred === undefined) {
 		ed.set(cell, remaining)
 	} else {
+		const above = ed.above(cell)
+		if (above === undefined) {
+			return false
+		}
 		/**
 		 * The predicate reads the bound variables as the region's columns: one the region does not deliver widens it,
 		 * and a projection restores the heading it had.
@@ -206,7 +214,7 @@ const rewriteMembership = (cx: RewriteCx, cell: Cell, region: Region, m: Members
 		)
 		const widened = heading.length > region.heading.length
 		ed.set(cell, { ...remaining, heading, meta: derivedMeta(region.meta) })
-		ed.insertAbove(cell, (input) => {
+		above.insert((input) => {
 			const f = ed.add({
 				kind: "Filter",
 				input,

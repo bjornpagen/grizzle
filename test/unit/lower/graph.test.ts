@@ -37,7 +37,7 @@ import { graphPass } from "#compiler/lower/optimize/graph/index.ts"
 import { carriedColumns, positiveLinear } from "#compiler/lower/shapes/attach-recursive/carried.ts"
 import { queryValueDesc } from "#compiler/query/build/query.ts"
 import { succeeded } from "#test/support/assert.ts"
-import { validateDag } from "#test/support/oracle/dag-validate.ts"
+import { validateDag, validatedAfter } from "#test/support/oracle/dag-validate.ts"
 import { genParamDecls } from "#test/support/oracle/gen/query.ts"
 import {
 	defaultRecursiveLimits,
@@ -170,6 +170,7 @@ export const provedRootPushdownGraphSeedPushdownMovesAPredicateOnACarriedColumnO
 						const moves = column === "Reach.origin" && sharing === "sole reader" ? 1 : 0
 						const ctx = context()
 						const once = succeeded(graphPass.run(q, ctx))
+						validatedAfter(graphPass.name, once.dag)
 						const rules = Arr.map(ctx.certificates.all(), (x) => x.rule)
 						assert.equal(seedPushdowns(rules), moves)
 						assert.equal(
@@ -245,6 +246,7 @@ export const provedRootPushdownGraphSeedPushdownMovesEachOfTwoConjunctsAlikeButF
 							makePassContext({ evidenceContext: "snapshot", catalog: kindsCatalog })
 						const run = passContext()
 						const once = succeeded(graphPass.run(q, run))
+						validatedAfter(graphPass.name, once.dag)
 						assert.equal(
 							seedPushdowns(Arr.map(run.certificates.all(), (x) => x.rule)),
 							conjuncts === "one" ? 1 : 2,
@@ -292,6 +294,7 @@ export const provedRootPushdownGraphSeedPushdownOnGeneratedCasesAppliesAnOriginF
 			Effect.sync(() => {
 				const q = resolveRecursiveCase(sketch, originFilterLimits, "unmutated")
 				const once = succeeded(graphPass.run(generatedQuery(q), caseContext(q)))
+				validatedAfter(graphPass.name, once.dag)
 				assert.deepEqual(
 					Arr.dedupe(seedApplications(once)),
 					["applied"],

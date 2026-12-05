@@ -16,7 +16,7 @@ import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
 import { queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
-import { annotatedInput, rewritePipeline } from "#compiler/lower/optimize/pipeline.ts"
+import { annotatedInput, rewritePasses } from "#compiler/lower/optimize/pipeline.ts"
 import { type ReferenceInput, unobserved } from "#test/support/oracle/reference/evaluate.ts"
 import { noFunctions } from "#test/support/oracle/reference/functions.ts"
 import { checking, checkOptions } from "#test/support/policy.ts"
@@ -39,7 +39,7 @@ import {
 	seen,
 	type Variant
 } from "#test/support/unit/analysis/small/universe.ts"
-import { sameDelivery } from "#test/support/unit/lower/rewrite/support.ts"
+import { runFramed, sameDelivery } from "#test/support/unit/lower/rewrite/support.ts"
 
 /**
  * What a plan of the universe reaches: its operators, the rules the pipeline fired, the context it ran in, and the
@@ -88,7 +88,7 @@ const preserves = (inst: Installed, plan: Plan, c: Case<UniverseFeature>): void 
 		})
 		const input = annotatedInput(query, new SharedAnalyses(queryEvidence, () => true))
 		const rewritten = Result.flatMap(input, (annotated) =>
-			rewritePipeline(annotated.analyses).run(annotated.query, ctx)
+			runFramed(annotated.query, rewritePasses(annotated.analyses), ctx)
 		)
 		if (!rewritten.ok) {
 			throw new Error(

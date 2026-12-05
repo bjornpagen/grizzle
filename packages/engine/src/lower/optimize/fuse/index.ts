@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { localCertificate } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
@@ -133,7 +134,9 @@ const existential: Image = { kind: "exist" }
 
 /**
  * Fuses occurrence `o` of `region` over its chain (R01): the chain's region's occurrences copied into the region, each
- * inner variable read as its image, and the chain's predicates one Filter above the fused region.
+ * inner variable read as its image, and the chain's predicates one Filter above the fused region. A chain with
+ * predicates is refused where a correlated source of the region is read past it too, which the filter over the region
+ * would leave reading the region's columns where nothing binds them (DagEditor above).
  */
 const fuse = (
 	cx: RewriteCx,
@@ -141,8 +144,13 @@ const fuse = (
 	region: Region,
 	o: Occurrence,
 	chain: RegionChain
-): void => {
+): boolean => {
 	const ed: DagEditor = cx.editor
+	const filtered = chain.preds.length > 0
+	const above = filtered ? ed.above(cell) : undefined
+	if (filtered && above === undefined) {
+		return false
+	}
 	const inner = chain.region
 	const image = new Map<VarId, Image>()
 	/**
@@ -220,7 +228,6 @@ const fuse = (
 		equalities
 	}
 	const original = region
-	const filtered = chain.preds.length > 0
 	ed.set(cell, filtered ? { ...fused, meta: derivedMeta(original.meta) } : fused)
 	/** The chain's predicates over R's variables. */
 	const preds = chain.preds.map((p) =>
@@ -241,7 +248,10 @@ const fuse = (
 	const outputs: Array<NodeId> = [cell.id]
 	const [first] = preds
 	if (first !== undefined) {
-		ed.insertAbove(cell, (rid) => {
+		defined(
+			above,
+			"the place over a region its chain's predicates go above, asked for first"
+		).insert((rid) => {
 			const top = ed.add({
 				kind: "Filter",
 				input: rid,
@@ -263,6 +273,7 @@ const fuse = (
 			original.heading.map((c) => c.name)
 		)
 	)
+	return true
 }
 
 const fuseRule: Rule = {
@@ -276,8 +287,7 @@ const fuseRule: Rule = {
 		if (first === undefined) {
 			return false
 		}
-		fuse(cx, cell, node, first.o, first.chain)
-		return true
+		return fuse(cx, cell, node, first.o, first.chain)
 	}
 }
 
