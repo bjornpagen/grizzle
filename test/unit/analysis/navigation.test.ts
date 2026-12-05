@@ -119,9 +119,33 @@ export const navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheChecke
 					reason:
 						"a read matching Rel0x0 three times, each binding field0, a double precision, to v1: navigated, each step after the first reads v1 as its input and delivers it again, bound to v1 (analysis/theory/navigate.ts #chain `rebound`, 4b24278ad9), and the checker made a bind map reading v1 wait on every other match binding it (31664c74c6), so the two later steps waited on each other and the navigated read was refused (the merged tree's floor stream, seed 0x3029bc12, case 11). A bind map now waits on each match binding a variable that does not wait on it in turn, and the steps each wait on the others (check/checker.ts #matches)",
 					since: "2026-11-26"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/analysis/navigation.test.ts#navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheCheckedIR:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.1.0.0.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.0"
+					),
+					reason:
+						"a navigated read whose region holds an inlined import's union, correlated with the row's variable Bool and binding nothing, before the step that binds Bool: the region is order-free, and the reference read its occurrences in the order the IR lists them, so the union read Bool where the region did not hold it yet and the reference refused the case, \"the reference evaluator does not evaluate the column Bool\" (NAV-REF-BOOL, census/tokens/NAV-REF-BOOL-0xf8e04d5c.token). The reference now reads each occurrence after the occurrences that give what it reads (evaluate.ts readingOrder)",
+					since: "2026-12-05"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/analysis/navigation.test.ts#navigationKeepsEveryGeneratedReadsAnswerByTheReferenceOverTheCheckedIR:-:0.3.0.1.1.0.0.0.0.1.0.0.0.1.0.0.3.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.1.1.0.1.3.3.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.2.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.0.0.0.0.0"
+					),
+					reason:
+						"the same shape, four regions each holding an inlined import's union correlated with Bool before the step that binds it, met by G-LAWS's fuzz (the rotating stream, seed 0x6cd1ee30, case 182, census/tokens/NAV-REF-BOOL-0x6cd1ee30.fuzz.log)",
+					since: "2026-12-05"
 				}
 			],
 			kills: [
+				{
+					file: "test/support/oracle/reference/evaluate.ts",
+					original:
+						'\t\tconst next = defined(\n\t\t\tOption.getOrUndefined(Arr.findFirst(pending, ready)) ?? pending[0],\n\t\t\t"an occurrence of the region not yet ordered"\n\t\t)',
+					replacement:
+						'\t\tconst next = defined(pending[0], "an occurrence of the region not yet ordered")',
+					why: "The reference reads a region's occurrences in the order the IR lists them: an inlined import's union correlated with a variable the step after it binds reads it unbound, and the reference refuses both kept NAV-REF-BOOL cases."
+				},
 				{
 					file: "test/support/oracle/reference/evaluate.ts",
 					original: "\t\t\tstart.set(c.var, this.expr(c.expr, scope))",

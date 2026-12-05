@@ -24,6 +24,7 @@ import {
 	type Heading,
 	inputsOf,
 	type NodeOf,
+	type Occurrence,
 	type RelDag,
 	type RelNode,
 	piecesHeading,
@@ -883,17 +884,84 @@ const reachOf = (root: RelNode): ReadonlySet<RelNode> => {
 	return seen
 }
 
-/** The labels of the nodes outside `root`'s subtree that its expressions read: the outer tuples it is correlated with. */
-const freeRefsOf = (root: RelNode): ReadonlySet<NodeId> => {
+/** The columns of nodes outside `root`'s subtree that its expressions read: what it reads of the outer tuples. */
+const freeColumnsOf = (root: RelNode): ReadonlyArray<ColumnRef> => {
 	const reach = reachOf(root)
 	const labels = new Set(Arr.map([...reach], (n) => n.id))
-	const free = new Set<NodeId>()
+	const free: Array<ColumnRef> = []
 	for (const expr of exprClosure(Arr.flatMap([...reach], (n) => exprsOf(n)))) {
 		if (expr.kind === "column" && !labels.has(expr.column.node)) {
-			free.add(expr.column.node)
+			free.push(expr.column)
 		}
 	}
 	return free
+}
+
+/** The labels of the nodes outside `root`'s subtree that its expressions read: the outer tuples it is correlated with. */
+const freeRefsOf = (root: RelNode): ReadonlySet<NodeId> =>
+	new Set(Arr.map(freeColumnsOf(root), (c) => c.node))
+
+/** Each region's reading order, worked out once (readingOrder). */
+const readingOrders = new WeakMap<NodeOf<"MatchRegion">, ReadonlyArray<Occurrence>>()
+
+/**
+ * The order the reference reads a region's occurrences in. The region is order-free: a navigated read
+ * (analysis/theory/navigate.ts navigateQuery) may hold an inlined import correlated with a variable of the region before
+ * the step that binds it. So each occurrence is read after the occurrences that give what it reads, worked out from the
+ * region alone, never from a lowering's placement: each variable of the region its source or its constants read, but
+ * those the region holds from its start (correlatedStart) and, for its constants, those its own bindings give, and each
+ * other occurrence's source either reads (regionLocals). The first occurrence in the region's own order whose reads are
+ * given comes next, so a region its own order already reads keeps it; occurrences that read one another round keep
+ * their own order, and their reads fail as they did.
+ */
+const readingOrder = (node: NodeOf<"MatchRegion">): ReadonlyArray<Occurrence> => {
+	const known = readingOrders.get(node)
+	if (known !== undefined) {
+		return known
+	}
+	const bySource = new Map(Arr.map(node.occurrences, (o) => [o.source.id, o] as const))
+	const given = new Set(Arr.map(node.correlated, (c) => c.var.name))
+	const reads = Arr.map(node.occurrences, (o) => {
+		const own = new Set(Arr.map(o.bindings, (b) => b.var.name))
+		const vars = new Set<string>()
+		const after = new Set<Occurrence>()
+		const read = (ref: ColumnRef, ownGiven: boolean): void => {
+			const other = bySource.get(ref.node)
+			if (ref.node === node.id && !given.has(ref.name) && !(ownGiven && own.has(ref.name))) {
+				vars.add(ref.name)
+			} else if (other !== undefined && other !== o) {
+				after.add(other)
+			}
+		}
+		for (const ref of freeColumnsOf(o.source)) {
+			read(ref, false)
+		}
+		for (const e of exprClosure(Arr.map(o.constants, (c) => c.expr))) {
+			if (e.kind === "column") {
+				read(e.column, true)
+			}
+		}
+		return { o, vars, after }
+	})
+	const bound = new Set(given)
+	const placed = new Set<Occurrence>()
+	const order: Array<Occurrence> = []
+	const ready = (r: (typeof reads)[number]): boolean =>
+		Arr.every([...r.vars], (v) => bound.has(v)) && Arr.every([...r.after], (a) => placed.has(a))
+	for (let pending = reads; pending.length > 0;) {
+		const next = defined(
+			Option.getOrUndefined(Arr.findFirst(pending, ready)) ?? pending[0],
+			"an occurrence of the region not yet ordered"
+		)
+		order.push(next.o)
+		placed.add(next.o)
+		for (const b of next.o.bindings) {
+			bound.add(b.var.name)
+		}
+		pending = Arr.filter(pending, (r) => r !== next)
+	}
+	readingOrders.set(node, order)
+	return order
 }
 
 /**
@@ -1805,13 +1873,13 @@ export class Reference {
 	}
 
 	/**
-	 * The occurrence plans of a region, each over the variables the occurrences before it bind, or none when one of its
-	 * occurrences is shaped outside what they check.
+	 * The occurrence plans of a region in its reading order (readingOrder), each over the variables the occurrences
+	 * before it bind, or none when one of its occurrences is shaped outside what they check.
 	 */
 	regionPlans(node: NodeOf<"MatchRegion">): Option.Option<ReadonlyArray<OccurrencePlan>> {
 		const bound = new Set<VarDecl>()
 		const plans: Array<OccurrencePlan> = []
-		for (const o of node.occurrences) {
+		for (const o of readingOrder(node)) {
 			const plan = occurrencePlan(o, bound)
 			if (Option.isNone(plan)) {
 				return Option.none()
@@ -1899,8 +1967,9 @@ export class Reference {
 		return out
 	}
 
-	/** match as its definition reads: every combination of the occurrences' tuples, by nested loops. */
+	/** match as its definition reads: every combination of the occurrences' tuples, by nested loops in reading order. */
 	matchByDefinition(node: NodeOf<"MatchRegion">, scope: Bindings): ReadonlyArray<Row> {
+		const occurrences = readingOrder(node)
 		const out: Array<Row> = []
 		const regionTuple = (values: ReadonlyMap<VarDecl, Value>): Tuple => {
 			const tuple = new Map<string, Value>()
@@ -1915,7 +1984,7 @@ export class Reference {
 			sources: ReadonlyArray<readonly [NodeId, Tuple]>
 		): void => {
 			const inner = bind(scope, [...sources, [node.id, regionTuple(values)]])
-			const o = node.occurrences[i]
+			const o = occurrences[i]
 			if (o === undefined) {
 				appendAll(out, Option.toArray(this.finishMatch(node, values)))
 				return
