@@ -94,6 +94,18 @@ export interface BorrowStep {
 }
 
 /**
+ * The settings a guarded flight's borrow statement records the locks it took in, which its guard reads back
+ * (write/borrow/statement.ts): `ids`, the ids in the order it took them, and `exclusive`, whether it took the id at each
+ * subscript exclusive, the arrays it hands the borrow function, each as its text, `{}` where it takes no lock. Each is
+ * local to the call's transaction. grizzle's own custom settings, beside grizzle.claims (sql/print.ts) and the carriers'
+ * (sql/carriers.ts carrierSetting), none of whose names they are.
+ */
+export const borrowedSettings = {
+	ids: "grizzle.__borrowed",
+	exclusive: "grizzle.__borrowed_exclusive"
+} as const
+
+/**
  * A stratum's family additions or removals as one statement (write/family/additions.ts, removals.ts), or its deletes of
  * whole units (write/delete/unit.ts): its rows are each part's
  * behind the part's tag, as a single statement's are, each part's facts of its relation as its result says, a recount's

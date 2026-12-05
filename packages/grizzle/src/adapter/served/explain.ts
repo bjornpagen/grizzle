@@ -20,8 +20,7 @@ import {
 	type Transaction
 } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
-import type { ExecutionPart } from "#compiler/plan/change.ts"
-import { type Advice, explainAnalyzeOf, explainOf } from "#compiler/plan/runtime.ts"
+import { type Advice, explainAnalyzeOf, explainOf, noneBorrowed } from "#compiler/plan/runtime.ts"
 import type { ServedTables } from "#compiler/plan/serve.ts"
 
 /**
@@ -32,28 +31,32 @@ import type { ServedTables } from "#compiler/plan/serve.ts"
  * Each planned statement is sent as its EXPLAIN, PostgreSQL's unnamed statement over the served statement's text
  * (sql/emit.ts explainOf), with the parameters the application binds to the named prepared statement, and is reported
  * under that statement's name. A carrier's fill, which has no plan of its own, runs as the application runs it, so every
- * statement after it plans against the carrier.
+ * statement after it plans against the carrier. A guarded flight's guard reads the locks its borrow statement recorded,
+ * in settings local to the transaction, which a planned borrow statement never records: before the guard, each is set to
+ * none taken (runtime/explain.ts noneBorrowed), as the plan bounds set them before they plan a flight's statements
+ * apart, so the guard plans over the locks of none taken.
  */
 
-/** One statement an explain sends: planned, for the served statement it names, or run as it is, with what it does. */
+/** One statement an explain sends: planned, for the served statement it names, or run as it is. */
 type Explained =
 	| {
 			readonly kind: "planned"
 			readonly statement: BatchStatement
 			readonly name: PreparedStatement["text"]["name"]
-			readonly part: ExecutionPart
 	  }
-	| { readonly kind: "run"; readonly statement: BatchStatement; readonly part: ExecutionPart }
+	| { readonly kind: "run"; readonly statement: BatchStatement }
 
 /** How a statement is planned: PostgreSQL's estimates alone, or the statement run under EXPLAIN ANALYZE. */
 type Planning = typeof explainOf
+
+/** The statement setting what a guarded flight's borrow statement records to none taken, run before its guard. */
+const noneRecorded: Explained = { kind: "run", statement: oneShotStatement(noneBorrowed, []) }
 
 /** The served statement `served` planned by `planning`, under its name. */
 const planned = (served: PreparedStatement, planning: Planning): Explained => ({
 	kind: "planned",
 	statement: oneShotStatement(planning(served.text.sql), served.params),
-	name: served.text.name,
-	part: "statement"
+	name: served.text.name
 })
 
 /**
@@ -171,10 +174,11 @@ export const explainReadAnalyzed = (
 	)
 
 /**
- * A change member's program for `call`, each statement planned against empty carriers, rolled back: its write
- * statements, then its read-backs' (change.reads), each read-back's statement as apply's flight sends it behind the
- * writes (apply/readback.ts readBackFlight), over the same inputs, in the artifact's order; a riding read-back's is a
- * part of the write statement it rides, planned with it.
+ * A change member's program for `call`, rolled back: its write statements, then its read-backs' (change.reads), each
+ * read-back's statement as apply's flight sends it behind the writes (apply/readback.ts readBackFlight), over the same
+ * inputs, in the artifact's order; a riding read-back's is a part of the write statement it rides, planned with it.
+ * Each carrier's fill runs, and a guard is planned after what its borrow statement records is set to none taken (see
+ * the header).
  */
 export const explainChange = (
 	ctx: ServedDbContext,
@@ -204,7 +208,10 @@ export const explainChange = (
 			(reason) => new ReadFailure({ reason })
 		)
 		const backs = Arr.map(readBacks, (s) => planned(s, explainOf))
-		/** The write's statements as apply sends them unbatched (apply/run.ts writeStatements), each fill run, the rest planned. */
+		/**
+		 * The write's statements as apply sends them unbatched (apply/run.ts writeStatements), each fill run, the rest
+		 * planned, a guard after what its borrow statement records is set to none taken.
+		 */
 		const explainedOf = (
 			session: Session
 		): Result.Result<ReadonlyArray<Explained>, ReadFailure> => {
@@ -215,10 +222,20 @@ export const explainChange = (
 					onFailure: (reason) => new ReadFailure({ reason }),
 					onSuccess: (writes) =>
 						Arr.appendAll(
-							Arr.map(Arr.zip(writes.sent, writes.statements), ([sent, statement]): Explained =>
-								sent.part === "fill"
-									? { kind: "run", statement, part: sent.part }
-									: planned(statement, explainOf)
+							Arr.flatten(
+								Arr.map(
+									Arr.zip(writes.sent, writes.statements),
+									([sent, statement]): ReadonlyArray<Explained> => {
+										if (sent.part === "fill") {
+											return [{ kind: "run", statement }]
+										}
+										const step = sent.statement.step
+										const plan = planned(statement, explainOf)
+										return step.kind === "borrow" && step.statement === "guard"
+											? [noneRecorded, plan]
+											: [plan]
+									}
+								)
 							),
 							backs
 						)

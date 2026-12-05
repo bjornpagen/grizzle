@@ -72,8 +72,9 @@ export type MigrationText = string & Brand.Brand<"MigrationText">
 
 /**
  * SQL grizzle sends: printed from an AST by the engine (sql/emit.ts), a single statement's assembled of the units the
- * engine printed (runtime/write/parted.ts), a statement's EXPLAIN (runtime/explain.ts), or a reviewed migration file's
- * own statement. Hand-written SQL is no SentText, so it never reaches the wire.
+ * engine printed (runtime/write/parted.ts), an explain's own statement, a statement's EXPLAIN among them
+ * (runtime/explain.ts), or a reviewed migration file's own statement. Hand-written SQL is no SentText, so it never
+ * reaches the wire.
  */
 export type SentText = WriteText | ExplainText | MigrationText
 

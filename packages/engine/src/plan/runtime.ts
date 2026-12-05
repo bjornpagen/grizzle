@@ -89,7 +89,12 @@ export {
 } from "#compiler/live/replication.ts"
 export { sealNonceBytes } from "#compiler/core/seal.ts"
 export { Cidr, Inet } from "#compiler/scalar/values/net.ts"
-export { explainAnalyzeOf, explainOf, type ExplainText } from "#compiler/runtime/explain.ts"
+export {
+	explainAnalyzeOf,
+	explainOf,
+	type ExplainText,
+	noneBorrowed
+} from "#compiler/runtime/explain.ts"
 export { namedAbove, namedGenerated, namedLaw } from "#compiler/runtime/law-entry.ts"
 export type { Advice } from "#compiler/core/advice.ts"
 export type { WriteText } from "#compiler/runtime/write/parted.ts"

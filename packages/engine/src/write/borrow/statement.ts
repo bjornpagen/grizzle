@@ -23,7 +23,7 @@
  * reads alike at both, sealed, or held by a lock the call takes (core/certificate.ts KeySite `held`), which a row another
  * call changes before this one holds it can move. A flight that reads such a source then records the locks its borrow
  * statement took, the two arrays it hands the borrow function, each as its text in a setting local to the transaction
- * (`borrowedSettings`), which the transaction's end discards:
+ * (runtime/write/steps.ts borrowedSettings), which the transaction's end discards:
  *
  *   SELECT "<schema>"."__borrow"(COALESCE(pg_catalog.array_agg("r1"."c1" ORDER BY "r1"."c1"), '{}'::bigint[]),
  *            COALESCE(pg_catalog.array_agg("r1"."c2" ORDER BY "r1"."c1"), '{}'::boolean[]))::text AS "c3",
@@ -64,6 +64,7 @@ import type { BorrowLock } from "#compiler/core/certificate.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { WriteParams } from "#compiler/lower/conservative/context.ts"
+import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
 import type { EmittedSql, Expr, FromItem, Select, SetCore, SetOperand } from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
@@ -140,27 +141,6 @@ export interface BorrowKeys {
 
 /** What names a borrow query's relations and columns: a statement's name supply, or a function body's own names. */
 export type BorrowNames = Pick<NameSupply, "relation" | "column">
-
-/**
- * The settings a guarded flight's borrow statement records the locks it took in, for its guard (see the module's
- * header): `ids`, the ids in the order it took them, and `exclusive`, whether it took the id at each subscript
- * exclusive, the arrays it hands the borrow function, each as its text. grizzle's own custom settings, beside
- * grizzle.claims (sql/print.ts) and the carriers' (sql/carriers.ts carrierSetting), none of whose names they are.
- */
-const borrowedSettings = {
-	ids: "grizzle.__borrowed",
-	exclusive: "grizzle.__borrowed_exclusive"
-} as const
-
-/**
- * Every setting a guarded flight's borrow statement writes (`borrowedSettings`), each an array's text, `{}` where it
- * takes no lock (`recordedBorrowQuery`): what a statement of the flight reads, set before it runs, wherever it is
- * planned apart from its flight, as test/pg/plan-bounds/observed.ts plans each in a frame of its own.
- */
-export const recordedSettings: NonEmptyReadonlyArray<string> = [
-	borrowedSettings.ids,
-	borrowedSettings.exclusive
-]
 
 /** An array of a builtin type with one. */
 const arrayType = (element: TypeRef): TypeRef =>

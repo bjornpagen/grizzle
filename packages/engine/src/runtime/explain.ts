@@ -1,12 +1,14 @@
 import { nominal } from "#compiler/core/brand.ts"
 import type { WriteText } from "#compiler/runtime/write/parted.ts"
+import { borrowedSettings } from "#compiler/runtime/write/steps.ts"
 
 declare const explainTextBrand: unique symbol
 
 /**
- * A statement's EXPLAIN: the statement's own text, printed or assembled by the engine (runtime/write/parted.ts
- * WriteText), behind a fixed prefix, minted here alone (explainOf, explainAnalyzeOf), so the text an explain sends is a
- * served statement's and nothing a caller wrote.
+ * What an explain sends of its own: a statement's EXPLAIN, the statement's own text, printed or assembled by the engine
+ * (runtime/write/parted.ts WriteText), behind a fixed prefix (explainOf, explainAnalyzeOf), or the statement that sets
+ * what a guarded flight's borrow statement records to none taken (`noneBorrowed`); minted here alone, so the text an
+ * explain sends is a served statement's or grizzle's own, and nothing a caller wrote.
  */
 export type ExplainText = string & { readonly [explainTextBrand]: true }
 
@@ -26,3 +28,19 @@ export const explainOf = (statement: WriteText): ExplainText =>
  */
 export const explainAnalyzeOf = (statement: WriteText): ExplainText =>
 	explained(`EXPLAIN (ANALYZE, FORMAT JSON, VERBOSE) ${statement}`)
+
+/**
+ * The statement that sets each setting a guarded flight's borrow statement records the locks it took in
+ * (runtime/write/steps.ts borrowedSettings) to what it records where it takes none, the empty array's text, local to the
+ * transaction: what a guard is planned after wherever its borrow statement is planned and never run, as an explain
+ * plans a write's statements (adapter/served/explain.ts) and the plan bounds plan each statement of a flight in a frame
+ * of its own (test/pg/plan-bounds/observed.ts). PostgreSQL evaluates the settings as it plans the guard, which unnests
+ * them in one function scan, to estimate the scan's rows: a setting the transaction never set it refuses (SQLSTATE
+ * 42704), and the empty text an earlier transaction leaves it at on the session, which no array's text is, as malformed
+ * (22P02).
+ */
+export const noneBorrowed: ExplainText = explained(
+	`SELECT ${[borrowedSettings.ids, borrowedSettings.exclusive]
+		.map((setting) => `pg_catalog.set_config('${setting}', '{}', true)`)
+		.join(", ")}`
+)
