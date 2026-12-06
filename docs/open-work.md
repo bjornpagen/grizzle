@@ -1,8 +1,9 @@
 # Open work
 
 The known open items at main, each with its symptom, where it lives, what was measured and the planned fix. Every
-item here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, locks or SQL size,
-never a wrong result. Paths are relative to the repository root; engine paths are under `packages/engine/src/`.
+item here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, locks, SQL size or a
+refusal's clarity, never a wrong result. Paths are relative to the repository root; engine paths are under
+`packages/engine/src/`.
 
 ## 1. Engine limitations a consumer could notice
 
@@ -97,6 +98,17 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
   returns, TS2339 `error`) and `base/invariant.ts` (TS2339 `error`) fail. Decide the supported floor (state the lib and
   strictness grizzle requires in README "Requirements"), or write these without ES2024 APIs and with narrowing that
   holds without `strictNullChecks`.
+
+### Refusal wording
+
+- **QUERIED-REFILL-READER.** `write/frontend/refill.ts` `stratumRefill` refuses a put stated from a query whose
+  owner-axis cascade reaches the rows a refill rewrites (`queriedWay`, StaleDerivedRead with cause `query`). Its
+  sentence names `readerOf(l).reader`, the reader of the refilled family `l`, as the value that "reads" the cascaded
+  column, and that reader may not read the column at all. Seen in SWARM-QUERIED-REFILL (section 3): "R4.c6 copies by
+  cascade; the copy R4.c4 of its owner's along R1.n0 ... reads it", but `c4` copies R1's index, and family 0's refill
+  rewrites R4's rows because a put of R1 re-places R1. The refusal itself is sound. Fix: give the `query` cause a
+  sentence of its own for a cascade into refilled rows (the column the cascade carries, the refilled family, and the
+  rewrite of its member's rows), or a `StaleCause` of its own.
 
 ### Open soundness questions (no failing case)
 
@@ -200,6 +212,23 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
   `test/pg/write/fill-order` every-write property, rotating seed 0xcfc2dc4a case 602 (R0, R1 owners of a counted R2,
   R0 ordering R1; inserting R2 and deleting R1 is refused where the reference writer accepts), and
   `test/pg/write/reinsert/reinsert.test.ts` case 1117.
+
+### Oracle gaps
+
+- **SWARM-QUERIED-REFILL.** `test/pg/write/swarm/families.test.ts` fails with "refused when it compiles ..., where the
+  oracle expects refused". Rotating seed 0x9f144089 case 619, red at 8191e2f5 and ae07d90d. Replay:
+  `toolchain-test replay 'test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.h.0.1.1.0.0.0.0.1.0.1.0.1.1.3.0.1.1.1.2.0.1.1.1.1.0.0.0.3.0.1.3.1.1.3.1.0.1.3.0.1.1.1.0.0.0.0.0.0.2.1.0.1.2.0.0.0.0.1.0.0.3.7.1.0.0.1.0.0.0.0.0.2.1.0.2.0.0.0.0.0.1.0.0.4.3.0.0.2.0.0.0.0.1.0.0.3.0.1.0.0.0.0.0.4.0.0.0.0.1.0.4.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.1'`.
+  TEST. R0 owns the ordered family 1 of R1 and the counted family 2 of R4, whose members copy R0's `v` into `c6`; R1
+  owns the counted family 0 of R4, whose members copy R1's index and copies. A follow-up puts R0's row 1 twice, so its
+  second put is a query member, and appends an R1 row, a put of R1 that re-places R1's rows. Family 0 is refilled
+  and rewrites R4's rows, which the query put's cascade into `c6` reaches, so the compile refuses the step
+  (StaleDerivedRead, cause `query`, `write/frontend/refill.ts` `queriedWay`), as docs/schema.md states for a put whose
+  rows a query states. The oracle (`test/pg/write/swarm/oracle.ts` `expectStep`, its `queried`) counts a query put
+  only where it starts a stale value a reader draws (`test/support/families/fill.ts` `writesVerdict`), never its
+  cascade into rows a refill rewrites or into an edited relation's copies. So it finds family 0's owner-into-members
+  law broken and expects the step refused. Fix: set `query` also where a put stated from a query cascades along owner
+  axes into the member relation of a family the verdict refills, or into a relation the step edits through a changed
+  owner copy, as `stratumRefill`'s `reaches` does, add that put to `origins`, and keep the token.
 
 ### Harness
 
