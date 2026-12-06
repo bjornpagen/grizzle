@@ -86,6 +86,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"the census's witness from be09640b's run (seed 0x7fce5718, case 499): a put of a mutable owner whose counted members' sum folds their copy of its ordered family's count, two more counted families beside: the refill draws the copy from the count the put keeps, not the start its slot carries",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:7.0.0.0.0.0.0.0.0.2.0.0.3.4.0.2.2.1.0.1.0.2.0.0.0.1.1.0.0.1.0.1.0.2.0.0.0.0.1.2.1.1.1.0.6"
+				),
+				reason:
+					"the census's witness from 1e8e3e61's run (seed 0x7c306a39, case 877): a put of an owner's v beside a removal from and an append to its ordered family, whose members copy its v and its g, the greater of v and the family's count: the append draws the group whole at the new count, its copy of g over the put's v, which the additions statement writes over the stored owner",
+				since: "2026-12-06"
 			}
 		],
 		kills: [
@@ -108,6 +116,12 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				replacement:
 					"\t\t\t\t\t\tredrawn.push(redrawnUpdate(w, supply, ctes, member, redrawing, scan))",
 				why: "A merging append's redraw of the stored members its family draws whole, written by its own update in place beside the merged write that sets the member relation's seams: two updates of one relation in one statement, which PostgreSQL leaves one of unapplied, so the compile refuses the statement."
+			},
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: "\t\t\t\t\t\t\t\townerField(f),\n",
+				replacement: "\t\t\t\t\t\t\t\tstoredField(f),\n",
+				why: "A settled copy's generation over the stored owner's other fields: the follow-up of the kept `:-:7.0.0.0…`, a put of R0's v beside an append to its ordered family whose members copy g, the greater of v and the count, copies g over the stored v, not the put's payload the additions statement writes over the owner, and the containment of the copy in the owner (R3(world, o0, c1) in R0(world, id, g)) refuses it at COMMIT."
 			},
 			{
 				file: "packages/engine/src/write/program/compile.ts",

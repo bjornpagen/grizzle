@@ -639,6 +639,13 @@ export const additionsSql = (
 						`where ${member.relation.name}'s owner copy ${column} reads its owner`
 					).source,
 				() => ownerShapes(family.owner.name),
+				(field) =>
+					folded
+						.filter(
+							(p) =>
+								p.relation.name === family.owner.name && p.fields.some((f) => f.name === field.name)
+						)
+						.map((p) => p.facts),
 				stamped,
 				start,
 				fresh
@@ -1480,6 +1487,7 @@ const appendScan = (
 	appended: Shaped,
 	copySource: (column: ColumnKey) => CopySource,
 	ownerShapes: () => ReadonlyArray<Shaped>,
+	payload: (field: LawField) => ReadonlyArray<Shaped>,
 	stamped: StampedReaders["stamped"],
 	start: GroupStart,
 	fresh: FreshGroups
@@ -1892,6 +1900,7 @@ const appendScan = (
 							scanDraws,
 							ownerReads,
 							start.settled,
+							payload,
 							rows
 						)
 				})
@@ -1978,8 +1987,11 @@ interface AppendedGroups {
  * start places them; every row with each column of the member's the appended rows hold, its group's first drawn slot 0
  * and its new count, every member of the group in one window over both, a counted family's stored members being its
  * slots 0 … kept − 1. Its owner's columns: each a settled copy reads (`settled`) at the group's new count, as the
- * family's own fill writes it, the count itself or its generation over the stored owner's other fields, read once per
- * group by the probe of the owner at the group's key; every other as the groups hold it.
+ * family's own fill writes it, the count itself or its generation over the owner's other fields as the statement leaves
+ * them, read once per group: a field the payload of a put the statement folds writes (schedule.ts FoldedPut), the first
+ * such put's fact at the group's key where it names the group's owner (`payload`, in the puts' order), else the stored
+ * owner's, by the probe of the owner at the group's key; every other as the groups hold it. The statement writes that
+ * payload over the stored owner, so the stored field is the owner's before it, never the row the copy meets.
  */
 const wholeRows = (
 	w: WriteContext,
@@ -1992,6 +2004,7 @@ const wholeRows = (
 	scanDraws: (g: string) => Expr | undefined,
 	ownerReads: OwnerReads,
 	settled: NonEmptyReadonlyArray<ColumnKey>,
+	payload: (field: LawField) => ReadonlyArray<Shaped>,
 	rows: ScanRows
 ): Select => {
 	const bigint = types.bigint
@@ -2053,6 +2066,34 @@ const wholeRows = (
 			query: simpleSelect([target(ownerRow.at(column))], [ownerRow.source], undefined)
 		}
 	}
+	/** The owner's field `f` of the group read as `g0` as the statement leaves it: the fact of the first put it folds
+	 * whose payload writes `f` at the group's key, a slot's facts repeating no key (insert/input.ts readInput), else the
+	 * stored owner's (`storedField`). */
+	const ownerField = (f: LawField): Expr => {
+		const puts = payload(f)
+		if (!isNonEmpty(puts)) {
+			return storedField(f)
+		}
+		const base = w.cx.baseTypeRef(f.type)
+		const fact = (facts: Shaped): Expr => {
+			const p = supply.relation(internal("folded put row"))
+			return {
+				kind: "subquery",
+				query: simpleSelect(
+					[target(cast(col(p, columnAt(facts, columnKeyOf(f.name))), base))],
+					[cteRefAs(facts.name, p)],
+					sameGroupExprs(
+						w.names,
+						family,
+						family.group.map((g) => col(p, columnAt(facts, columnKeyOf(g.owner.name)))),
+						g0,
+						groups.group
+					)
+				)
+			}
+		}
+		return firstNonNull([...mapNonEmpty(puts, fact), cast(storedField(f), base)])
+	}
 	ctes.push(
 		cte(
 			whole.name,
@@ -2069,7 +2110,7 @@ const wholeRows = (
 						),
 						...inputs.map((f) =>
 							targetAs(
-								storedField(f),
+								ownerField(f),
 								defined(whole.inputs.get(columnKeyOf(f.name)), "an owner field column")
 							)
 						)
