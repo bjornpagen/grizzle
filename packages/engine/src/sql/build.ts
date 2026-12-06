@@ -52,7 +52,7 @@ import type {
 	ValuePlaceholder,
 	WindowSpec
 } from "#compiler/sql/ast.ts"
-import { isSetBody, isSetQuery } from "#compiler/sql/ast.ts"
+import { isSetBody, isSetQuery, selectColumns } from "#compiler/sql/ast.ts"
 
 /**
  * Constructors for the SQL AST (ast.ts). Plain functions returning plain data, so a lowering reads as the SQL it
@@ -488,6 +488,37 @@ export const noNegativeZero = (x: Expr): boolean =>
 	x.right.kind === "literal" &&
 	x.right.value.kind === "float" &&
 	x.right.value.value === 0
+
+/**
+ * Whether `x`, read in a core over `from`, is no -0 in any row: a float's canonical form (noNegativeZero), or a column
+ * of a derived table of `from` whose query is one core that delivers it in that form, the expression PostgreSQL reads
+ * the column as once it pulls the derived table up (prepjointree.c pull_up_simple_subquery). One level: a column its
+ * core delivers as another derived table's column is not followed. A set of facts (ir/compare.ts factSet) and an ORDER
+ * BY (sql/print.ts queryOrder) read a float's zero sign by it.
+ */
+export const noNegativeZeroOver = (x: Expr, from: ReadonlyArray<FromItem>): boolean => {
+	if (noNegativeZero(x)) {
+		return true
+	}
+	if (x.kind !== "column" || x.table === undefined) {
+		return false
+	}
+	const sources = from.flatMap((item): ReadonlyArray<FromSource> =>
+		item.kind === "joins" ? [item.first, ...item.steps.map((s) => s.source)] : [item]
+	)
+	for (const source of sources) {
+		if (source.kind !== "derived" || source.alias !== x.table) {
+			continue
+		}
+		const { query } = source
+		const delivered =
+			query.body.kind === "core"
+				? query.body.targets[selectColumns(query).indexOf(x.column)]
+				: undefined
+		return delivered !== undefined && noNegativeZero(delivered.expr)
+	}
+	return false
+}
 
 /**
  * What a float's zero-sign key orders by (sql/ast.ts OrderItem): whether `x` is no -0, false first, so ascending

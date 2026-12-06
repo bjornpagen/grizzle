@@ -137,6 +137,14 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a match of Rel0x0, keyed by Bool and by its float8 field0, finding {Bool, column0, column1, column2} with column0 its field0 and column1 its handle field1, named stage0, an array attachment counting Rel0x0 at field0 = p.column0, ordered by all four and paged by one: the conservative statement's set boundary, its rows a set of facts, is grouped by each target and by column0's zero sign (ir/compare.ts factSet), and the refined output's domain cast (conservative/refined.ts castBody) cast its handle target column1 where the GROUP BY read column1 uncast, so the core claimed its facts and was grouped by an expression none of its targets is (G-LAWS, PAGE-NEGZERO-DISTINCT). A core edited target by target is grouped as it now reads, its targets and each zero sign of a target as it now reads (ir/compare.ts regroupedFacts)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:1.0:3.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.0.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.2.1.0.0.1.2.1.0.1.0.0.1.2.1.2.1.0.1.2.1.0.1.0.1.0.1.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"two matches of Rel0x0, keyed by Bool, finding its float8 field0 as column0, named stage0, an array attachment matching Rel0x0 twice at field0 = p.column0, taken first by all four, and in it an attachment at Bool = p.Bool: the conservative statement reads a float in its canonical form (x + '0'::double precision, no -0 in any row) as a derived table's column, and a set boundary over that table, its rows a set of facts, was grouped by the column's zero sign, which splits nothing, as ir/compare.ts factSet read noNegativeZero off the boundary's own target, the derived table's column; the audit, reading a target through the derived table it names (verify/rows.ts deliveredAt), refused it (G-LAWS, FACTSET-THROUGH-PROJECTION). A target naming a derived table's column is no -0 where that table's core delivers it in its canonical form (sql/build.ts noNegativeZeroOver)",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -145,14 +153,20 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				original:
 					"\treturn { ...edited, groupBy: [...edited.targets.map((t) => t.expr), ...signs] }\n",
 				replacement: "\treturn edited\n",
-				why: "A core edited target by target keeps its GROUP BY: the last kept case's set boundary, whose handle target column1 the refined output's domain cast casts, is grouped by column1 uncast, and the audit refuses a core that claims its facts and is grouped by an expression none of its targets is."
+				why: "A core edited target by target keeps its GROUP BY: the set boundary of the kept case whose attachment counts Rel0x0 at field0 = p.column0, whose handle target column1 the refined output's domain cast casts, is grouped by column1 uncast, and the audit refuses a core that claims its facts and is grouped by an expression none of its targets is."
 			},
 			{
 				file: "packages/engine/src/ir/compare.ts",
 				original:
-					"\tconst signs = zeroSigns(columns.filter((c) => !noNegativeZero(c.target.expr)))\n",
+					"\tconst signs = zeroSigns(columns.filter((c) => !noNegativeZeroOver(c.target.expr, from)))\n",
 				replacement: "\tconst signs = zeroSigns(columns)\n",
 				why: "A float in its canonical form keeps its zero sign as a term of a set of facts: a read whose head merges a float, its canonical zero +0 in every row, is grouped by that zero's sign, which splits nothing, and the audit refuses a core grouped by the sign of a target that is no -0 in any row."
+			},
+			{
+				file: "packages/engine/src/sql/build.ts",
+				original: "\t\treturn delivered !== undefined && noNegativeZero(delivered.expr)\n",
+				replacement: "\t\treturn false\n",
+				why: "A derived table's column is read as itself, never as the expression its core delivers: in the kept case whose attachment matches Rel0x0 twice at field0 = p.column0, the set boundary over the derived table delivering a float in its canonical form is grouped by that column's zero sign, and the audit refuses a core grouped by the sign of a target its derived table delivers as no -0 in any row."
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
@@ -195,13 +209,13 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original: '\t\t\t? ed.expr({ ...value, role: "held", type: column })\n',
 				replacement: '\t\t\t? { ...value, role: "held", type: column }\n',
-				why: "A parameter read at a column's refined text is an expression under its own label: the last kept case's projection reads the found Bool as a copy of the filter's $p0_0, labelled e2 as the filter's is, and the DAG holds two expressions under one label."
+				why: "A parameter read at a column's refined text is an expression under its own label: in the kept case whose Bool is a text of the pattern ^.{0,2}$, the projection reads the found Bool as a copy of the filter's $p0_0, labelled e2 as the filter's is, and the DAG holds two expressions under one label."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original: '\t\t\t? ed.expr({ ...value, role: "held", type: column })\n',
 				replacement: "\t\t\t? ed.expr({ ...value, type: column })\n",
-				why: "A parameter read at a column's refined text is held, never a comparison's: the last kept case's projection reads the found Bool as a comparison parameter at Bool's text of the pattern ^.{0,2}$, and the DAG holds a comparison parameter at a refined text."
+				why: "A parameter read at a column's refined text is held, never a comparison's: in the kept case whose Bool is a text of the pattern ^.{0,2}$, the projection reads the found Bool as a comparison parameter at Bool's refined text, and the DAG holds a comparison parameter at a refined text."
 			}
 		]
 	})

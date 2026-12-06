@@ -238,12 +238,13 @@ const groupedShape = (c: SelectCore): boolean => {
 /**
  * Whether a core claiming its facts (sql/ast.ts RowsProof `facts`) is grouped by each of its targets and by nothing but a
  * target or a target's being -0 (sql/build.ts negativeZero), of either float carrier, a target that may be -0: one in
- * a float's canonical form is no -0 in any row (sql/build.ts noNegativeZero), so its sign splits nothing.
+ * a float's canonical form is no -0 in any row (sql/build.ts noNegativeZero), and so is a derived table's column its
+ * query delivers in that form (deliveredAt), so its sign splits nothing.
  */
 const factsShape = (c: SelectCore): boolean => {
 	const targets = Arr.map(c.targets, (t) => printExpr(t.expr))
 	const signs = Arr.flatMap(c.targets, (t) =>
-		noNegativeZero(t.expr)
+		noNegativeZero(deliveredAt(c, t.expr) ?? t.expr)
 			? []
 			: Arr.map(["float4", "float8"] as const, (carrier) =>
 					printExpr(negativeZero(t.expr, carrier))

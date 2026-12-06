@@ -110,6 +110,7 @@ import {
 	conjunction,
 	cUtf8Collation,
 	mapTargets,
+	noNegativeZeroOver,
 	types,
 	zeroSignTerm
 } from "#compiler/sql/build.ts"
@@ -1496,15 +1497,37 @@ const ordersZeroSigns = (body: OperandBody): boolean => {
 }
 
 /**
+ * The FROM list a query's ORDER BY reads its columns in: its core's, a parenthesized body's as its clauses merge with
+ * those that follow it (ordersZeroSigns); none over a set operation, whose ORDER BY names its output columns.
+ */
+const orderedFrom = (body: OperandBody): ReadonlyArray<FromItem> => {
+	switch (body.kind) {
+		case "core":
+			return body.from
+		case "select":
+			return orderedFrom(body.body)
+		case "setOp":
+			return []
+	}
+}
+
+/**
  * A query's ORDER BY items. A constant orders nothing, and PostgreSQL refuses even a typed one over a set operation and
  * under a SELECT DISTINCT whose targets lack it (analyze.c transformSetOperationStatement, parse_clause.c
  * transformDistinctClause), so it is left out; but one a DISTINCT ON names prints typed, as that item does, since
- * ORDER BY must begin with DISTINCT ON's items. A zero-sign key where ordersZeroSigns refuses it is a defect of the
- * lowering that put it there; a constant's zero sign orders nothing.
+ * ORDER BY must begin with DISTINCT ON's items. A float's zero-sign key orders nothing where the float is no -0 in any
+ * row, its canonical form read as itself or as a derived table's column (sql/build.ts noNegativeZeroOver), and is left
+ * out too: a set of facts over such floats is a SELECT DISTINCT (ir/compare.ts factSet), whose ORDER BY may hold no
+ * such key. Any other zero-sign key where ordersZeroSigns refuses it is a defect of the lowering that put it there; a
+ * constant's zero sign orders nothing.
  */
 const queryOrder = (tail: Tail): ReadonlyArray<string> => {
 	const named = new Set(distinctOnOf(tail.body).map((e) => clauseItem(e).text))
+	const from = orderedFrom(tail.body)
 	return tail.orderBy.flatMap((item) => {
+		if (item.zeroSign !== undefined && noNegativeZeroOver(item.expr, from)) {
+			return []
+		}
 		if (item.zeroSign !== undefined && !ordersZeroSigns(tail.body)) {
 			defect("a zero-sign order key over rows no SELECT DISTINCT or set operation made")
 		}
