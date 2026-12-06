@@ -11,7 +11,9 @@
  * apart, dedup placement reads it as the region reads it, not DISTINCT, and no region observes the repeats of either.
  * Nor is an occurrence holding a constant that reads a column (Listed at the key of the outer row a sub-read is bound
  * at), though it binds its source's every other column: no region observes its repeats. Every read delivers what its
- * checked query delivers, by the reference evaluator, on every database of the candidate facts.
+ * checked query delivers, by the reference evaluator, on every database of the candidate facts. A lone factor over a
+ * relation parameter or a carrier its write binds is a set of facts under every realization: no region observes its
+ * repeats, and a write reading a bound carrier beside the rest compiles.
  *
  * Oracle: the rule's statement as a checker over an exhaustive space (a specification): the certificate exactly where
  * the factor is lone, and there its region's bindings, constants and realization, and none beside a call of the
@@ -24,7 +26,8 @@
  * joined to it by a condition; under a projection, a projection of the rest alone, a first row; a call of a region's
  * variable at both its columns or one, beside its source read whole or at the call's argument alone, under a
  * projection and a first row; an occurrence at the key of the outer row a sub-read is bound at, under a projection and
- * a first row.
+ * a first row; the call's facts read whole beside the rest, at an int4 or a float8, and a carrier a write binds read
+ * whole beside the rest.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -48,12 +51,17 @@ import {
 import {
 	boundOf,
 	type CallReader,
+	Carried,
+	carriedWriteCompiled,
+	carriers,
 	callReaders,
 	type CallShape,
 	Called,
 	calledReadOf,
 	type FactorShape,
 	factors,
+	type GivenFacts,
+	givenReadOf,
 	heldReadOf,
 	type Listing,
 	listings,
@@ -445,6 +453,69 @@ export const aConstantReadingAColumnIsNoLoneFactor = property.exhaust(
 				original: "\t\t\tcolumnReads(o.constants.map((c) => c.expr)).length === 0 &&\n",
 				replacement: "\t\t\ttrue &&\n",
 				why: "An occurrence holding a constant that reads a column counts as a lone factor: Listed at the outer row's key has its repeats observed, and the property fails."
+			}
+		]
+	}
+)
+
+/**
+ * A lone factor over a relation parameter or a carrier its write binds observes nothing: its rows are a set of facts
+ * under every realization (consumers.ts repeatsNoFact), so no region observes its repeats, dedup placement leaves it
+ * plain, and the write whose carrier stands beside Rest compiles, where placement refused it: its DISTINCT identified
+ * nothing a bound carrier's plain form does not, and the obligation stayed outstanding under it.
+ */
+export const aLoneFactorOverARelationParameterObservesNothing = property.exhaust(
+	finite((s): GivenFacts => s.draw(element(carriers))),
+	{
+		needs: {},
+		situations: [
+			"a relation parameter",
+			"a relation parameter of a float",
+			"a carrier its write binds"
+		] satisfies ReadonlyArray<Reached<GivenFacts>>,
+		check: (_, c: Case<GivenFacts>) => (carrier) =>
+			Effect.sync(() => {
+				c.note(carrier)
+				if (carrier === "a carrier its write binds") {
+					succeeded(
+						carriedWriteCompiled(),
+						"the write of Rest beside the carrier its write binds compiles"
+					)
+					return
+				}
+				const program = succeeded(
+					compileTemplate(givenReadOf(carrier), Carried, testCompile),
+					"the read compiles"
+				).programs.optimized
+				const inputs = nonEmpty(
+					nodesOf(program.query.dag, "InputSet"),
+					"the read matches the call's facts"
+				)
+				assertThat(
+					observedOccurrences(program.plan.analysis.edges),
+					setOf<string>([]),
+					"no region observes an occurrence's repeats: the call's facts are a set"
+				)
+				for (const input of inputs) {
+					assert.equal(
+						program.plan.realization[input.id],
+						"plain",
+						"the call's facts are read as they stand, no DISTINCT placed on them"
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "no occurrence's repeats observed over a relation parameter, and the call's facts plain; the write beside a bound carrier compiles"
+		},
+		box: "Rest at a beside the call's facts read whole, at an int4 or a float8, under a projection, and a write of Rest beside a carrier its write binds, after a write of the carrier alone",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/physical/consumers.ts",
+				original: "\t\t\t\tworking(o, at) && !repeatsNoFact(o.source)\n",
+				replacement: "\t\t\t\tworking(o, at)\n",
+				why: "A lone factor over the call's facts observes their repeats: the read's region observes them, and the write beside a bound carrier is refused at dedup placement, its DISTINCT identifying nothing."
 			}
 		]
 	}
