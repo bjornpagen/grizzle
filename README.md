@@ -1273,6 +1273,8 @@ has every command and how a property is written.
   [docs/operations.md](docs/operations.md) and [docs/limits.md](docs/limits.md): the reference, rule by rule.
 - [docs/multi-schema-design.md](docs/multi-schema-design.md): the design record of levels and installations, whose
   rules as built are docs/schema.md's "Levels".
+- [docs/open-work.md](docs/open-work.md): the known open items, engine limitations, test-suite cost and test gaps,
+  each with its cause and planned fix.
 - [packages/grizzle/skills/grizzle/SKILL.md](packages/grizzle/skills/grizzle/SKILL.md): the agent guide to the
   migration loop, every refusal and its fix.
 
