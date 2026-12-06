@@ -39,6 +39,7 @@ import {
 	type NodeLowerer,
 	noRestriction,
 	restrictedBy,
+	type RestrictedColumn,
 	restrictedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
@@ -524,9 +525,17 @@ const regionSelect = (
 	 * The region at the restriction it holds and the bounds its reader implies (`restrictedParts`); the chain reads its
 	 * occurrences alone, where no call's evaluation stands among them (regionParts).
 	 */
-	const parts = restrictedParts(cx, node, own, lowered)
-	if (plan !== undefined && parts.from.length === parts.occurrences.length) {
-		return chainedSelect(cx, node, parts, plan, keySets, holding, (from, where, among, rename) =>
+	const chained =
+		plan !== undefined && lowered.from.length === lowered.occurrences.length ? plan : undefined
+	const parts = restrictedParts(
+		cx,
+		node,
+		own,
+		lowered,
+		chained === undefined ? lowered.occurrences : chainedParts(lowered.occurrences, chained)
+	)
+	if (chained !== undefined) {
+		return chainedSelect(cx, node, parts, chained, keySets, holding, (from, where, among, rename) =>
 			select(
 				withAmong(
 					cx.setOf(
@@ -1153,6 +1162,20 @@ const readableOrder = (
 	return placed
 }
 
+/** The parts of a chain's steps (`occurrences`' of each), in the order the chain reads them (readableOrder). */
+const chainedParts = (
+	occurrences: ReadonlyArray<PlacedOccurrence>,
+	plan: HeldChain
+): ReadonlyArray<PlacedOccurrence> => {
+	const steps = plan.steps.map((s) =>
+		defined(
+			occurrences.find((p) => p.occurrence === s.occurrence),
+			"a chained occurrence's part"
+		)
+	)
+	return readableOrder(steps, new Set(steps.map((p) => p.alias)))
+}
+
 /**
  * A region read along its chain (heldChain), its occurrences in chain order:
  *
@@ -1187,20 +1210,11 @@ const chainedSelect = (
 		rename: (e: Expr) => Expr
 	) => Select
 ): Select => {
-	/** The steps in chain order (readableOrder). */
-	const order = plan.steps.map((s) => ({ occurrence: s.occurrence, read: s.read }))
-	const partOf = (o: NodeOf<"MatchRegion">["occurrences"][number]): PlacedOccurrence =>
-		defined(
-			parts.occurrences.find((p) => p.occurrence === o),
-			"a chained occurrence's part"
-		)
-	const readOf = new Map(order.map((o) => [o.occurrence, o.read] as const))
-	const within = new Set(order.map((o) => partOf(o.occurrence).alias))
+	const readOf = new Map(plan.steps.map((s) => [s.occurrence, s.read] as const))
+	const chained = chainedParts(parts.occurrences, plan)
+	const within = new Set(chained.map((p) => p.alias))
 	const region = new Set(parts.occurrences.map((p) => p.alias))
-	const placed = readableOrder(
-		order.map((o) => partOf(o.occurrence)),
-		within
-	).map((part) => ({
+	const placed = chained.map((part) => ({
 		occurrence: part.occurrence,
 		read: defined(readOf.get(part.occurrence), "a placed occurrence's read"),
 		part
@@ -1429,6 +1443,59 @@ const chainedSelect = (
 }
 
 /**
+ * The columns of a region's occurrences at a restriction (context.ts RestrictedColumn), each read by `part` at its
+ * `entry`, those of a value among a restriction's rows (ColumnValue `among`) stated once for the region: the entries of
+ * one restriction's rows an occurrence binds, a set of the tuple's classes, are stated at the first occurrence of
+ * `order` binding that set where no occurrence of `order` binds more of them, and nowhere else. The region equates each
+ * class's bindings (RegionParts conditionsIn: a class among the rows is no one value, so none is `fixed`), so the
+ * membership of the tuple of one occurrence holds of every occurrence binding its classes or some of them: attribute
+ * (package, start) among the rows beside node (package, start) among them, node equal to attribute at both, was two
+ * DISTINCT driving items of one CTE's rows CROSS JOINed (sql/bind.ts), one redundant, in 22 fill statements of each of
+ * qti-pie's pantry and ledger. Sets no occurrence of `order` holds within another's are each stated, a superset of the
+ * tuples where they split one, as columns of two relations are (context.ts restrictedBy), and none at an occurrence
+ * `order` leaves out, which its reader reads none of (chainSelect's chain). A column equal to a value (ColumnValue
+ * `equal`) is stated at every occurrence, each relation a chain reads seeking the value itself.
+ */
+const amongOnce = (
+	columns: ReadonlyArray<
+		RestrictedColumn & {
+			readonly entry: ColumnEqualities[number]
+			readonly part: PlacedOccurrence
+		}
+	>,
+	order: ReadonlyArray<PlacedOccurrence>
+): ReadonlyArray<RestrictedColumn> => {
+	const entriesOf = (c: (typeof columns)[number]): ReadonlySet<ColumnEqualities[number]> => {
+		const at = c.at
+		return at.kind === "equal"
+			? new Set()
+			: new Set(
+					columns.flatMap((d) =>
+						d.part === c.part && d.at.kind === "among" && d.at.rows === at.rows ? [d.entry] : []
+					)
+				)
+	}
+	const within = (a: ReadonlySet<unknown>, b: ReadonlySet<unknown>): boolean =>
+		[...a].every((x) => b.has(x))
+	return columns.flatMap((c): ReadonlyArray<RestrictedColumn> => {
+		const at = c.at
+		if (at.kind === "equal") {
+			return [{ type: c.type, column: c.column, at }]
+		}
+		const own = entriesOf(c)
+		const place = order.indexOf(c.part)
+		const others = order.flatMap((q, i) => {
+			const d = columns.find((x) => x.part === q && x.at.kind === "among" && x.at.rows === at.rows)
+			return d === undefined ? [] : [{ at: i, entries: entriesOf(d) }]
+		})
+		const stated =
+			place >= 0 &&
+			others.every((o) => !within(own, o.entries) || (within(o.entries, own) && o.at >= place))
+		return stated ? [{ type: c.type, column: c.column, at }] : []
+	})
+}
+
+/**
  * A region's parts at the restriction it holds (`restrictedParts`), its conditions in an order stated at it and its
  * memberships (sql/ast.ts Among) beside them.
  */
@@ -1442,9 +1509,10 @@ type RestrictedParts = Omit<ReturnType<typeof regionParts>, "conditionsIn"> & {
  * its value in every occurrence that binds it or one its equalities join, so each relation a chain reads seeks the value
  * itself, and at the bounds its reader implies (`impliedBounds`), both after the region's own conditions in whichever
  * order states them (RegionParts conditionsIn); the columns of one occurrence among a restriction's rows one
- * membership of their tuple (context.ts restrictedBy), which its level holds beside its conditions (`among`). An
- * occurrence whose source holds the value itself (context.ts heldUnder), a union or a region the walk restricted
- * there, is read at it already, so the region states none of it there. A class of variables the restriction holds
+ * membership of their tuple (context.ts restrictedBy), which its level holds beside its conditions (`among`), stated
+ * once for the region (`amongOnce`) at the occurrences `order` reads, its reader's order. An occurrence whose source
+ * holds the value itself (context.ts heldUnder), a union or a region the walk restricted there, is read at it already,
+ * so the region states none of it there. A class of variables the restriction holds
  * at one value (ColumnValue `equal`) has each of its bindings at it, stated or held, so the region equates no two of
  * them (RegionParts conditionsIn `fixed`), as PostgreSQL states a class holding a constant as each member's equality
  * with it, never one of two members (equivclass.c generate_base_implied_equalities_const): member-control's region
@@ -1456,7 +1524,8 @@ const restrictedParts = (
 	cx: LowerContext,
 	node: NodeOf<"MatchRegion">,
 	env: Env,
-	lowered: ReturnType<typeof regionParts>
+	lowered: ReturnType<typeof regionParts>,
+	order: ReadonlyArray<PlacedOccurrence>
 ): RestrictedParts => {
 	const restriction = env.restricted.get(node) ?? noRestriction
 	const classOf = regionVarClasses(node)
@@ -1469,22 +1538,27 @@ const restrictedParts = (
 	const fixed = new Set(node.vars.filter((v) => fixedClasses.has(classOf(v))))
 	const held = restrictedBy(
 		cx,
-		restriction.flatMap((e) => {
-			const v = node.vars.find((x) => x.name === e.column)
-			return v === undefined
-				? []
-				: lowered.occurrences.flatMap((p) =>
-						p.occurrence.bindings.flatMap((b) => {
-							const x =
-								classOf(b.var) === classOf(v) &&
-								heldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])
-									.length === 0
-									? p.map.get(b.column)
-									: undefined
-							return x === undefined ? [] : [{ type: v.type, column: x, at: e.value }]
-						})
-					)
-		})
+		amongOnce(
+			restriction.flatMap((e) => {
+				const v = node.vars.find((x) => x.name === e.column)
+				return v === undefined
+					? []
+					: lowered.occurrences.flatMap((p) =>
+							p.occurrence.bindings.flatMap((b) => {
+								const x =
+									classOf(b.var) === classOf(v) &&
+									heldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])
+										.length === 0
+										? p.map.get(b.column)
+										: undefined
+								return x === undefined
+									? []
+									: [{ type: v.type, column: x, at: e.value, entry: e, part: p }]
+							})
+						)
+			}),
+			order
+		)
 	)
 	const extra = [...held.conditions, ...impliedBounds(node, cx, env, lowered)]
 	const conditionsIn = (aliases: ReadonlyArray<string>): ReadonlyArray<Expr> => [
@@ -1518,14 +1592,9 @@ export const chainSelect = (
 	steps: NonEmptyReadonlyArray<ChainStep>,
 	targets: NonEmptyReadonlyArray<{ readonly name: string; readonly var: VarDecl }>
 ): Select | undefined => {
-	const parts = restrictedParts(
-		cx,
-		region,
-		env,
-		regionParts(region, cx, env, chainReads(noRowSites))
-	)
+	const lowered = regionParts(region, cx, env, chainReads(noRowSites))
 	const chain = steps.map((s) => s.occurrence)
-	const placed = parts.occurrences.filter((p) => chain.includes(p.occurrence))
+	const placed = lowered.occurrences.filter((p) => chain.includes(p.occurrence))
 	const classOf = regionVarClasses(region)
 	const read = targets.map((t) => {
 		const column = placed
@@ -1553,7 +1622,7 @@ export const chainSelect = (
 	return chainedSelect(
 		cx,
 		region,
-		parts,
+		restrictedParts(cx, region, env, lowered, chainedParts(lowered.occurrences, plan)),
 		plan,
 		noKeySets,
 		freshCtes<RelNode>(),

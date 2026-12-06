@@ -479,9 +479,8 @@ export const reordered = property.explore(oneOf([agreementCases, faultCases]), {
 		},
 		{
 			file: "packages/engine/src/lower/shapes/region/index.ts",
-			original:
-				"\tconst placed = readableOrder(\n\t\torder.map((o) => partOf(o.occurrence)),\n\t\twithin\n\t).map((part) => ({\n",
-			replacement: "\tconst placed = order.map((o) => partOf(o.occurrence)).map((part) => ({\n",
+			original: "\treturn readableOrder(steps, new Set(steps.map((p) => p.alias)))\n",
+			replacement: "\treturn steps\n",
 			why: "The chain takes its steps in the key's order alone, as before: the kept union's owned items, ordered before the stage whose id their correlation reads, name that stage's alias before it is in scope, and the lowering breaks its statement audit; the property fails."
 		},
 		{

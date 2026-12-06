@@ -20,14 +20,17 @@
  * `x = y`, as PostgreSQL states a class holding a constant (equivclass.c generate_base_implied_equalities_const).
  *
  * The box, exhausted: a negation of a union of two rules, of a join of two relations, of a scan of one, of a query
- * read twice at its keys, of a fold by its keys and of a union one of whose rules negates a scan; a match of either
- * union; a match of a query at the statement's value, which drives its left side; and a parent whose rows attach a
+ * read twice at its keys, of a fold by its keys, of a union one of whose rules negates a scan and of a region of two
+ * relations at one key read twice; a match of either union; a match of a query at the statement's value, which drives its left side; and a parent whose rows attach a
  * union's rows at a key of theirs, all of them or the latest, or the rows of a join of two unions at it.
  *
  * Oracle: specification, the rule: in the optimized lowering, the one a statement serves, no level states a membership
- * or an equality twice, none states one a level under it in its FROM states, and none states an equality of two
+ * or an equality twice, none states one a level under it in its FROM states, none states an equality of two
  * operands each held at one value, by it or by the queries that compute them, read through each core and each arm of
- * a set operation (`impliedAt`). The conservative lowering, the baseline the optimized one is checked against, which
+ * a set operation (`impliedAt`), and no level and the queries of one core under it in its FROM, a region's chain and
+ * its steps, state two memberships of one restriction's rows at one tuple of their key columns (`chainOf`): a region
+ * equates each class's bindings, so the membership of one occurrence's tuple holds of every occurrence binding its
+ * classes (lower/shapes/region amongOnce). The conservative lowering, the baseline the optimized one is checked against, which
  * no statement serves, is not held to it.
  *
  * Features: a level over a membership; a level over an equality.
@@ -41,6 +44,7 @@ import { int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import {
+	type Among,
 	bodyPositionNames,
 	type Cte,
 	type Expr,
@@ -49,7 +53,7 @@ import {
 	type SelectCore,
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
-import { amongColumnsMapped, amongIdentity, exprText } from "#compiler/sql/build.ts"
+import { amongColumnsMapped, amongIdentity, col, exprText } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compileTemplate, testCompile } from "#test/support/compile.ts"
@@ -68,6 +72,7 @@ type Shape =
 	| "a negation of a query read twice"
 	| "a negation of a fold"
 	| "a negation of a union with a negation"
+	| "a negation of a region read twice"
 	| "a match of a union with a negation"
 	| "a match at the statement's value"
 	| "an attachment of a union's rows"
@@ -160,6 +165,28 @@ const minus = query(S)
 		const { k1, k2, y } = v(C, "c")
 		return r.match(C, { k1, k2, y }).where(r.not(scanned, { k1, k2 })).find({ k1, k2 })
 	})
+
+/** B's rows with C's at their keys: a region of two relations, both binding k1 and k2, each delivering a column. */
+const paired = query(S).rule((r) => {
+	const { k1, k2, x } = v(B, "b")
+	const { y } = v(C, "c")
+	return r.match(B, { k1, k2, x }).match(C, { k1, k2, y }).find({ k1, k2, x, y })
+})
+
+/**
+ * The keys at which `paired` holds two rows, the one below the other in both x and y: `paired` read twice at the same
+ * keys, held once, its region read among the keys of an existence test's left side.
+ */
+const pairedTwice = query(S).rule((r) => {
+	const { k1, k2, x: x1, y: y1 } = v(paired, "first")
+	const { x: x2, y: y2 } = v(paired, "second")
+	return r
+		.match(paired, { k1, k2, x: x1, y: y1 })
+		.match(paired, { k1, k2, x: x2, y: y2 })
+		.where(r.lt(x1, x2))
+		.where(r.lt(y1, y2))
+		.find({ k1, k2 })
+})
 
 /** B's keys at the asked x: a query the statement's value restricts. */
 const atX = query(S).rule((r) => {
@@ -258,6 +285,8 @@ const tested = (
 				return matched.where(r.not(folded, { k1, k2 })).find({ k1, k2 })
 			case "a negation of a union with a negation":
 				return matched.where(r.not(minus, { k1, k2 })).find({ k1, k2 })
+			case "a negation of a region read twice":
+				return matched.where(r.not(pairedTwice, { k1, k2 })).find({ k1, k2 })
 			case "a match of a union with a negation":
 				return matched.match(minus, { k1, k2 }).find({ k1, k2 })
 		}
@@ -281,6 +310,7 @@ const readOf = (shape: Shape): unknown => {
 		case "a negation of a query read twice":
 		case "a negation of a fold":
 		case "a negation of a union with a negation":
+		case "a negation of a region read twice":
 		case "a match of a union with a negation":
 			return tested(shape)
 	}
@@ -525,13 +555,44 @@ const levelsUnder = (
 	})
 
 /**
+ * The levels of `level`'s chain: it and each query of one core its FROM reads, a derived table's or a CTE's, at any
+ * depth (a region's chain and its fenced steps), never an arm of a set operation, a row of which is a row of one arm.
+ */
+const chainOf = (
+	reads: Reads,
+	level: SelectCore,
+	seen: ReadonlySet<SelectCore>
+): ReadonlyArray<SelectCore> =>
+	Arr.prepend(
+		Arr.flatMap(sourcesOf(level), (source) => {
+			const body = bodyOf(reads, source)
+			const inner = body === undefined ? undefined : coreOf(body)
+			return inner === undefined || seen.has(inner)
+				? []
+				: chainOf(reads, inner, new Set(Arr.append([...seen], inner)))
+		}),
+		level
+	)
+
+/** A column every membership's columns are read as (`rowsOf`). */
+const member = col("member", "column")
+
+/**
+ * The rows a membership is among, by its identity (sql/build.ts amongIdentity) with each of its columns read as one,
+ * so two memberships of one restriction's rows at one tuple of their key columns are one.
+ */
+const rowsOf = (m: Among): string => amongIdentity(amongColumnsMapped(m, () => member))
+
+/**
  * A level's statements: what it states twice, what it states that a level under it states, each equality it states
- * of two operands held at one value (`impliedAt`), and what the levels under it state.
+ * of two operands held at one value (`impliedAt`), each restriction's rows its chain states two memberships of
+ * (`chainOf`, `rowsOf`), and what the levels under it state.
  */
 interface Statements {
 	readonly twice: ReadonlyArray<string>
 	readonly restated: ReadonlyArray<string>
 	readonly implied: ReadonlyArray<string>
+	readonly repeated: ReadonlyArray<string>
 	readonly under: ReadonlyArray<string>
 }
 
@@ -543,10 +604,15 @@ const statementsOf = (statement: SqlStatement): ReadonlyArray<Statements> => {
 		const levels = levelsUnder(reads, level, new Set([level]))
 		const under = Arr.flatMap(levels, (x) => statedAt(reads, x))
 		const below = new Set(under)
+		const rows = Arr.map(
+			Arr.flatMap(chainOf(reads, level, new Set([level])), (x) => x.among),
+			rowsOf
+		)
 		return {
 			twice: Arr.filter(stated, (s, i) => stated.indexOf(s) !== i),
 			restated: Arr.filter(stated, (s) => below.has(s)),
 			implied: impliedAt(reads, level),
+			repeated: Arr.filter(rows, (s, i) => rows.indexOf(s) !== i),
 			under
 		}
 	})
@@ -568,6 +634,7 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 					"a negation of a query read twice",
 					"a negation of a fold",
 					"a negation of a union with a negation",
+					"a negation of a region read twice",
 					"a match of a union with a negation",
 					"a match at the statement's value",
 					"an attachment of a union's rows",
@@ -600,6 +667,11 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 						[],
 						`${shape}: no level states an equality of two operands each held at one value\n${sql}`
 					)
+					assert.deepEqual(
+						Arr.flatMap(levels, (l) => l.repeated),
+						[],
+						`${shape}: no level's chain states two memberships of one restriction's rows at one tuple of key columns\n${sql}`
+					)
 					const under = Arr.flatMap(levels, (l) => l.under)
 					if (Arr.some(under, Str.startsWith("among "))) {
 						k.note("a level over a membership")
@@ -610,9 +682,9 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				}),
 			oracle: {
 				kind: "specification",
-				name: "in the optimized lowering no level states a membership or an equality twice, nor one a level under it in its FROM states already, nor an equality of two operands each held at one value by it or by the derived tables, CTEs and set operations that compute them"
+				name: "in the optimized lowering no level states a membership or an equality twice, nor one a level under it in its FROM states already, nor an equality of two operands each held at one value by it or by the derived tables, CTEs and set operations that compute them, and no level and the queries of one core under it in its FROM state two memberships of one restriction's rows at one tuple of their key columns"
 			},
-			box: "a negation of a union of two rules, a join, a scan, a query read twice at its keys, a fold by its keys and a union with a negation; a match of either union; a match at the statement's value; an attachment of a union's rows, all of them or the latest; and an attachment of a join of unions' rows",
+			box: "a negation of a union of two rules, a join, a scan, a query read twice at its keys, a fold by its keys, a union with a negation and a region of two relations read twice; a match of either union; a match at the statement's value; an attachment of a union's rows, all of them or the latest; and an attachment of a join of unions' rows",
 			kept: [],
 			kills: [
 				{
@@ -630,8 +702,8 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
 					original:
-						"\t\t\t\t\t\t\t\theldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])\n\t\t\t\t\t\t\t\t\t.length === 0\n",
-					replacement: "\t\t\t\t\t\t\t\ttrue\n",
+						"\t\t\t\t\t\t\t\t\theldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])\n\t\t\t\t\t\t\t\t\t\t.length === 0\n",
+					replacement: "\t\t\t\t\t\t\t\t\ttrue\n",
 					why: "A region states its restriction at an occurrence whose source holds it already: the occurrence of a query it reads, restricted at the keys itself, is equated to them again in the region's WHERE, and the property fails."
 				},
 				{
@@ -691,6 +763,12 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 						'\t\t\treturn v === undefined || e.value.kind !== "equal" ? [] : [classOf(v)]\n',
 					replacement: "\t\t\treturn []\n",
 					why: "No class counts as held at one value: the join of two unions, each arm read at the parent's k1, equates the one union's k1 to the other's though every arm of both holds it at the parent's, and the property fails."
+				},
+				{
+					file: "packages/engine/src/lower/shapes/region/index.ts",
+					original: "\t\treturn stated ? [{ type: c.type, column: c.column, at }] : []\n",
+					replacement: "\t\treturn [{ type: c.type, column: c.column, at }]\n",
+					why: "A region states a restriction's membership at each occurrence binding its classes: the region of B and C read among the left side's keys, held once, holds B's (k1, k2) among them at its lead and C's at its fenced step, though C is equal to B at both, and the property fails."
 				}
 			]
 		}

@@ -8,14 +8,6 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
 
 ### Slower plans and larger SQL
 
-- **REGION-AMONG-PER-OCCURRENCE.** A region restricted at a membership (`among`) states it once per occurrence that
-  binds the restricted class, where one suffices: the region's equalities carry it to the rest. Where:
-  `lower/shapes/region/index.ts` `restrictedParts`, `lower/conservative/context.ts` `restrictedBy` (each occurrence's
-  columns grouped into its own tuple). Measured: 44 redundant `SELECT DISTINCT` driving items over an already computed
-  CTE, adjacent by CROSS JOIN, in 22 unadvised fill statements of `02-structure.sql` in each of qti-pie's pantry and
-  ledger; none in served or `04-validate` statements. Fix: state a class's membership at the first occurrence whose
-  binding holds the tuple; witness a region of two occurrences of one class restricted at a membership in
-  `test/unit/lower/shapes/stated-once.test.ts`, its kill the per-occurrence statement.
 - **NARROWED-REGION-CONSTANT.** `lower/optimize/propagate/index.ts` `restrict` places an occurrence constant
   (`k1 = $1`) on a region whose one occurrence binds fewer columns than its source's heading, so
   `lower/conservative/context.ts` `fixedAbove` finds no fixed column and the reading Filter states `k1 = $1` again one
