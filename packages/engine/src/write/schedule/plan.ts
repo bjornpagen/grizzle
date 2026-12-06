@@ -137,7 +137,8 @@ export type PlannedWrite = {
 /** One step of a write plan:
  * - `bound`, a relation parameter the ChangeSet binds to a query that more than one reader reads, or one in another
  *   state (ir/write.ts BoundInput): its carrier, filled from its query first among its stratum's steps, or after the
- *   last stratum's where none at or after its own writes, every reader's InputSet of it reading that carrier;
+ *   last stratum's where none at or after its own writes, or before the first statement that reads it where one before
+ *   does (see `planWrite`), every reader's InputSet of it reading that carrier;
  * - `fill`, one statement filling carriers of the stratum from the state it is in, `fills` (CarrierFill), none of which
  *   reads a carrier the statement fills: each share a later fill of it reads a copy of is `held`, evaluated once as a
  *   MATERIALIZED CTE of the statement, which its own fill and every later one read in its carrier's place
@@ -774,6 +775,13 @@ const fillReads = (fill: CarrierFill): ReadonlyArray<RelNode> =>
 				fill.share.node,
 				...(fill.share.restriction.kind === "keys" ? keySetReads(fill.share.restriction) : [])
 			]
+
+/** The nodes a share's statement evaluates for it: its copy and, where it holds the share at its keys, the nodes its
+ * key set reads (keys.ts keySetReads). */
+const shareReads = (share: CarriedShare): ReadonlyArray<RelNode> => [
+	share.node,
+	...(share.restriction.kind === "keys" ? keySetReads(share.restriction) : [])
+]
 
 /**
  * The shares a fill statement of `fills`, in their order, holds as MATERIALIZED CTEs of its own (PlanStep `fill`): each a
@@ -1489,6 +1497,38 @@ const placeReadBacks = (
 	}
 }
 
+/**
+ * Every carried bound input's fill (step `bound`) reads the state its part reads (ir/write.ts BoundInput): a fill
+ * placed before its own stratum's steps, as a statement before reads its carrier (planWrite `fillAt`; `ownStart` the
+ * position its own stratum's steps begin at, the strata's end for one after the last), has no statement between it and
+ * them write a stored relation its query reads, directly, through a role's view, or through a copy write an owner's
+ * change carries (ir/copies.ts copiedInto), as a read-back riding a statement has none after it (`placeReadBacks`). A
+ * write that has one is no write grizzle realizes: its carrier would hold rows of a state before its part's.
+ */
+const settledFills = (
+	frontend: WriteFrontend,
+	strata: ReadonlyArray<PlanStep>,
+	ownStart: (stratum: StratumAt | undefined) => number
+): void => {
+	strata.forEach((step, position) => {
+		if (step.kind !== "bound") {
+			return
+		}
+		const between = copiedInto(
+			frontend.laws.copies,
+			strata.slice(position + 1, ownStart(step.input.stratum)).flatMap(stepWrites)
+		)
+		const written = step.input.node.meta.reads.find((r) =>
+			storedReads(frontend.schema.world, r).some((s) => between.has(s))
+		)
+		if (written !== undefined) {
+			defect(
+				`relation parameter ${step.input.param}'s carrier read before its part, where a statement between writes ${written}, which its query reads`
+			)
+		}
+	})
+}
+
 /** The sequence of statements a compiled ChangeSet runs inside its one transaction, from the write front end's order of
  * each stratum's actions by their dependency graph and the statement chosen for each put.
  *
@@ -1533,7 +1573,12 @@ const placeReadBacks = (
  * after every statement of the strata before it, or after the last stratum's where no stratum at or after its own
  * writes, into a carrier every statement after it reads (step `bound`), so no other statement and no read-back
  * evaluates it again over a snapshot of its own; one that at most one reader reads, in the state it is evaluated in, is
- * a part of its query.
+ * a part of its query. No statement reads a carrier before its fill: a stratum's share whose key set reads the
+ * parameter, a node the write DAG shares with a later stratum's reader of it held at the keys every read of it gives
+ * (lower/shapes/share/keys.ts), as metis's proctoring stop reads the open sittings at its parameters and at the
+ * abandonment's `acting`, has its fill first among that stratum's steps instead, and every fill comes after the fills
+ * of the parameters its rows read (`fillAt`). No statement between such a fill and its own stratum writes a relation
+ * its query reads (`settledFills`), so its rows are the ones its part reads.
  *
  * Read-backs are placed by what they read (`placeReadBacks`): a read-back whose deltas one statement makes whole, and
  * whose state reads that statement and every later one leave alone, rides that statement, evaluated in it over its
@@ -1586,9 +1631,38 @@ export const planWrite = (
 		return seen
 	})
 
+	/** Where each stratum's steps begin among `strata`, by its position. */
+	const begins: Array<number> = []
+	const boundOf = new Map(bound.map((b) => [b.input.param, b] as const))
+	/** The carried inputs whose fill is placed. */
+	const placed = new Set<ParamId>()
+	/**
+	 * Places `input`'s fill at `position` among `strata`, after the fills of the inputs its rows read not placed yet,
+	 * each placed there first, as no statement reads a carrier before its fill; nothing for an input placed already. The
+	 * number of steps it places.
+	 */
+	const fillAt = (input: BoundInput, position: number): number => {
+		if (placed.has(input.param)) {
+			return 0
+		}
+		placed.add(input.param)
+		let before = 0
+		for (const param of boundParamsRead([input.node])) {
+			const read = boundOf.get(param)
+			if (read !== undefined && read.input !== input) {
+				before += fillAt(read.input, position + before)
+			}
+		}
+		const { carrier } = defined(boundOf.get(input.param), "a carried bound input")
+		strata.splice(position + before, 0, { kind: "bound", input, carrier })
+		return before + 1
+	}
 	for (const [s, { actions, outside, checks, family }] of strataAt(chosen.strata)) {
-		for (const { input, carrier } of bound.filter((b) => b.input.stratum === s)) {
-			strata.push({ kind: "bound", input, carrier })
+		begins.push(strata.length)
+		/** Where the stratum's fills go: first among its steps, before its outside checks and its statements. */
+		let head = strata.length
+		for (const { input } of bound.filter((b) => b.input.stratum === s)) {
+			head += fillAt(input, head)
 		}
 		for (const refused of outside) {
 			const reads = refused.reads
@@ -1627,6 +1701,14 @@ export const planWrite = (
 						outside: (copy) => reached.some((nodes, t) => t !== s && nodes.has(copy))
 					}
 		const shares = members.length < 2 ? [] : evidence.shares(members, realizing)
+		/** A share's key set may read a carried input a later stratum's member reads (a node the write DAG shares between
+		 * them, keyed at every read of it), which the stratum's statement then reads: its fill comes first (`fillAt`). */
+		for (const param of boundParamsRead(shares.flatMap(shareReads))) {
+			const read = boundOf.get(param)
+			if (read !== undefined) {
+				head += fillAt(read.input, head)
+			}
+		}
 		const familyStep = familyStepsOf(s, checks, supply, sources)
 		if (realization.kind === "sequential") {
 			refuseStampedStatements(
@@ -1661,9 +1743,12 @@ export const planWrite = (
 		}
 	}
 
-	for (const { input, carrier } of bound.filter((b) => b.input.stratum === undefined)) {
-		strata.push({ kind: "bound", input, carrier })
+	for (const { input } of bound) {
+		fillAt(input, strata.length)
 	}
+	settledFills(frontend, strata, (stratum) =>
+		stratum === undefined ? strata.length : defined(begins[stratum], "a stratum's first step")
+	)
 	const placement = placeReadBacks(frontend, strata, supply)
 	const steps: Array<PlanStep> = [...placement.strata]
 	for (const read of placement.after) {
