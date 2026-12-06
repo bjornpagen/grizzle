@@ -313,6 +313,14 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				reason:
 					"a tree's node whose copy of its predecessor's value differs after a move: R1 mutable, a tree over R1 with copies along its predecessor axis of the caller's v, its count and its start, twelve stored nodes. A replace of unit 1 moves node 3 from node 2's slot 0 to node 1's slot 0, so node 2, at start 4, follows node 3 and copies its v, 0. The insert again after it states node 3 with v -2, and grizzle refuses it on R1's primary key, witnessed by node 2's key: node 2's stated row draws its copy -2 where its stored row holds 0, and a nested fact states every value a sequence draws from where its rows stand (write/family/nesting.ts \"What a nested fact states\"), so node 2 differs at its key too, and its id is the least of the two. At grizzle aa57bdb0 the judge's keyed set compared a stated row's id, v, places and members alone, taking every copy as drawn and never stated, so it held node 3 alone and rejected the witness (reinsert.fixtures.ts judgeRefused). It now holds every stated row differing at a field its fact states (again.ts statedOf, fill.ts factStates): every field the reference writer fills but the generated g and a counted family's count, fold end and copy, which that family's own fill draws from its stored group",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/reinsert/reinsert.test.ts#aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsStoredAsStatedAcceptedWhereItAddsRowsAndInvariantRejectedOnTheKeyOfAStatedRowThatDiffersWitnessedByThatRowsKey:-:7.2.1.1.2.3.0.0.2.2.3.1.1.2.2.1.0.1.0.0.0.2.2.1.0.0.1.0.1.5.1.3.0.0.0.1.1.0.0.1.1.1.1.0.0.0.1.1.0.0"
+				),
+				reason:
+					"a tree's node inserted again without the stored member of the counted family it owns: R0 and R1 mutable, R0 a tree's relation and the owner of R1's counted family, node 2 the child of root 1 and the owner of R1 member 4, root 3 beside them. The insert again states every stored row but member 4, a no-change, a counted family being a set its inserts append to. Node 2 is a nested row, whose count of R1's family the host draws from the members it nests, as a fresh owner's (runtime/write/bind.ts freshOwners): 0, where its stored row holds 1. A nested row states every column the walk fills of it and never one its counted families fill (write/family/nesting.ts \"What a nested fact states\"), so node 2 repeats its stored row and appends nothing. A nested row compared at its counts too differs from its stored row there, is appended, and is refused on R0's primary key (write/family/additions.ts statesColumn). The insert of a new member beside its restated owner, the shape KEYSTRESS's G4 found this defect by (1ad6e4df9), no longer shows it: the member's additions recount the owner before the owner's additions compare it, so its stored count is the host's by then",
+				since: "2026-12-05"
 			}
 		],
 		kills: [
@@ -345,7 +353,7 @@ export const aStoredInstanceInsertedAgainAnswersNoChangeWhereEveryStatedRowIsSto
 				file: "packages/engine/src/write/family/additions.ts",
 				original: "\t\t: source.walked.has(key) || computes(source.stamps, key)",
 				replacement: "\t\t: true",
-				why: "A nested row states every column, the counts and ends of the counted families it owns among them, which a nested write never states and its stored group holds: a stored tree node inserted again beside a new member of the counted family it owns meets its stored row at its count and is refused on its key where it appends (1ad6e4df9, the defect KEYSTRESS's G4, this property, found)."
+				why: "A nested row states every column, the counts and ends of the counted families it owns among them, which a nested write never states and its stored group holds: the kept case's node 2, inserted again without its stored counted member, meets its stored row at its count and is refused on R0's key where the insert is no change (1ad6e4df9, the defect KEYSTRESS's G4, this property, found)."
 			},
 			{
 				file: "packages/engine/src/write/delete/unit.ts",
