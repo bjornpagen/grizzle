@@ -103,6 +103,14 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate
   takes `every` over the carriers the write reads that a fill wrote after the first fact.
+- **REPEATS-BY-KIND.** `analysis/physical/consumers.ts` `repeatsNoFact` lets a region's work observation (a lone
+  factor's, an occurrence before a step) pass an InputSet by its kind, since every lowering forms one as a set of facts.
+  Dedup placement discharges an obligation by the physical analysis's proof, which is computed from these edges, so
+  the two rules agree on InputSet by construction of the lowering but not by one shared proof. A bound carrier proves no
+  key (`analysis/physical/rules.ts` `placeholderFacts`), so any other observing consumer of one (a fold, a bound, a
+  call's projection) would still be refused at placement. Not reached by any program known today. Fix: give a bound
+  carrier its fill's set-ness as a premise, so its facts justification exists, and decide every work observation from
+  the source's facts proof.
 
 ## 2. Test-suite cost with known causes
 

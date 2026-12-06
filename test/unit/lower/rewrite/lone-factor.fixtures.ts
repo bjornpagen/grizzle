@@ -1,11 +1,13 @@
 /** What the properties of lone-factor.test.ts read: its schemas, its spaces and the reads it compiles over them. */
 
 import { Array as Arr, Record as Rec } from "effect"
-import { int4 } from "#compiler/public/fields.ts"
+import { float8, int4 } from "#compiler/public/fields.ts"
+import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { argumentsOf } from "#test/support/list.ts"
 
 const Rest = relation("Rest", { a: int4, b: int4, c: int4, f: int4 }, ["a"])
@@ -225,3 +227,60 @@ export const heldReadOf = (reader: CallReader) => {
 				.take(1)
 		: rule
 }
+
+/** The rows a carrier's write makes: Rest's key beside a given fact, and the given facts alone. */
+const Made = relation("Made", { a: int4, t: int4 }, ["a", "t"])
+const Given = relation("Given", { t: int4 }, ["t"])
+
+/** Rest beside the facts a call gives, the reads and the write of a lone factor over a relation parameter. */
+export const Carried = schema("Carried", [Rest, Made, Given], [])
+
+export const carriers = [
+	"a relation parameter",
+	"a relation parameter of a float",
+	"a carrier its write binds"
+] as const
+
+/** What the lone factor beside Rest reads: the call's facts, or the rows of a query its write binds. */
+export type Carrier = (typeof carriers)[number]
+
+/** The call's facts at one int4 column, the relation parameter the reads and the write match beside Rest. */
+const givenInt = { t: int4 } as const
+
+/** Rest beside the call's facts, read whole and sharing nothing with Rest: a lone factor over a relation parameter. */
+export const givenReadOf = (carrier: Exclude<Carrier, "a carrier its write binds">) =>
+	carrier === "a relation parameter"
+		? query(Carried).rule((r) => {
+				const { a } = v(Rest, "rest")
+				const { t } = v(r.relation("given", givenInt), "given")
+				return r.match(Rest, { a }).match(r.relation("given", givenInt), { t }).find({ a, t })
+			})
+		: query(Carried).rule((r) => {
+				const { a } = v(Rest, "rest")
+				const { g } = v(r.relation("given", { g: float8 }), "given")
+				return r
+					.match(Rest, { a })
+					.match(r.relation("given", { g: float8 }), { g })
+					.find({ a, g })
+			})
+
+/**
+ * A write of Rest beside the facts its `given` holds, a lone factor, after a write of those facts alone, its `given`
+ * bound to Rest's keys at the call's b: read by two statements, it is a carrier, filled once (write/carriers), which
+ * each statement reads as a relation parameter of its own (InputSet `bound`).
+ */
+export const carriedWrite = ChangeSet.sequence(
+	ChangeSet.empty(Carried).insert(
+		Given,
+		query(Carried).rule((r) => {
+			const { t } = v(r.relation("given", givenInt), "given")
+			return r.match(r.relation("given", givenInt), { t }).find({ t })
+		})
+	),
+	ChangeSet.empty(Carried).insert(Made, givenReadOf("a relation parameter"))
+).bind({
+	given: query(Carried).rule((r) => {
+		const { a } = v(Rest, "keyed")
+		return r.match(Rest, { a, b: r.param("b", int4) }).find({ t: a })
+	})
+})
