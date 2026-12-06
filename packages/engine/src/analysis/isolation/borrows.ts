@@ -1400,8 +1400,7 @@ const choicesKey = (
 			return by === undefined
 				? undefined
 				: standingAt(site.reads, by, new Set([site.read]), f.field)
-		}),
-		new Map()
+		})
 	)
 
 /**
@@ -1507,81 +1506,195 @@ const determinedSite = (
 
 /**
  * The unit key a read binds at its place where each of the place's fields is bound as `bys` stand, in field order
- * (keyOf), every UNION `choice` takes an arm of holding that arm's (chosenAts): every field a source, a bound site;
- * else, a field no source holds that a UNION holds, the key each of its arms binds in its place, every field at that
- * UNION's rows (UnionAt `rows`) holding the same arm's binding, the read binding its key where every arm does, at all
- * their sites, so a key is never one arm's field beside another's and the sites are linear in the arms, not a product
- * of each field's; each arm's chain apart from the reads the chain to its UNION passed through, so each UNION is chosen
- * at once on any path and the choices end; else a lookup every field finds a column of. A UNION a lookup's field is bound to holds that lookup's value, so its arms'
- * sites key the rows with no read of the lookup, which a lookup at each arm would make.
+ * (keyOf), as the key at a choice of an arm of some UNIONs, each holding that arm's (chosenAts), keys it from none,
+ * each choice keyed once: every field a source, a bound site; else, at the first UNION an arm of which binds some field
+ * a source (bindsSource), the key at each such arm, every field at that UNION's rows (UnionAt `rows`) holding the same
+ * arm's binding, so a key is never one arm's field beside another's, and the key at all its other arms at once, the
+ * UNION spent at them (Spent); else, at the first UNION an arm of which binds none, of those the arm the choice was
+ * last split at reaches (`level`), the key at each of its arms, a spent one's those it was spent at, an unspent one's
+ * every arm, those that bind a key too, since the key at a choice keys the rows at every arm of a UNION it has not
+ * spent; else a lookup every field finds a column of; else the key the first split missed, or the key at each arm of
+ * the first UNION. The read binds its key where every arm does, at all their sites: the key at a choice keys every row
+ * the choice holds that is at an arm each spent UNION was spent at, a row at an arm that binds a key keyed at that arm
+ * and one at another at the arms it was spent at, so every row is keyed. Each arm's chain stands apart from the reads
+ * the chain to its UNION passed through, so each UNION is chosen at once on any path and the choices end. The arms
+ * that bind no key are keyed together, and an arm a UNION is split at for its arms that bind none splits only the
+ * UNIONs it reaches, so the arms of a later UNION are not split under such an arm a lookup keys, though one of them
+ * finds a lookup under fewer held lookups (leastHeldOf), and the rows are keyed all the same. A key at every choice of
+ * every UNION's arm was the product of them all, and a put through UNIONs of a relation whose unit counts the rows of
+ * the one before never compiled. No bound on the choices a keying keys is proven: at sibling UNIONs nested in an arm of
+ * another they are at most the product over the site's fields of one more than the arms of every UNION each reaches,
+ * which splitting every UNION under such an arm passes (test/unit/analysis/isolation/arm-keys), but a keying that
+ * misses keys a UNION's arms again under each level a choice meets it at. A UNION a lookup's field is bound to holds
+ * that lookup's value, so its arms' sites key the rows with no read of the lookup, which a lookup at each arm would
+ * make.
  */
 const keyAt = (
 	at: BorrowInstallation,
 	reach: Reach,
 	place: KeyPlace,
-	bys: NonEmptyReadonlyArray<Standing | undefined>,
-	choice: Choice
+	bys: NonEmptyReadonlyArray<Standing | undefined>
 ): ChoiceKey => {
-	const fields = mapNonEmpty(place.fields, (f, i) => {
-		const ats = chosenAts(reach, bys[i], choice)
-		const source = ats.find((a) => a.kind === "source")
-		return { ...f, ats, at: source ?? ats.find((a) => a.kind === "lookup") }
-	})
-	const bare = fields.flatMap((f) => (isNonEmpty(f.ats) ? [] : [f.field]))
-	if (isNonEmpty(bare)) {
-		return { kind: "missing", fields: bare }
-	}
-	const sources = fields.flatMap((f): ReadonlyArray<KeyField> =>
-		f.at?.kind === "source" ? [{ field: f.key, source: f.at.source }] : []
-	)
-	if (isNonEmpty(sources) && sources.length === fields.length) {
-		return { kind: "site", sites: [{ kind: "bound", keys: [sources] }] }
-	}
-	const [union] = fields.flatMap((f) =>
-		f.at?.kind === "source" ? [] : f.ats.flatMap((a) => (a.kind === "union" ? [a] : []))
-	)
-	const split =
-		union === undefined
-			? undefined
-			: mapArms(union.arms, (_, arm) =>
-					keyAt(at, reach, place, bys, new Map([...choice, [union.rows, arm]]))
-				).reduce((all, next): ChoiceKey =>
-					all.kind === "missing"
-						? all
-						: next.kind === "missing"
-							? next
-							: { kind: "site", sites: [...all.sites, ...next.sites] }
-				)
-	if (split?.kind === "site") {
-		return split
-	}
-	const [first, ...rest] = fields
-	const learned = leastHeldOf(
-		first.ats.flatMap((one): ReadonlyArray<NonEmptyReadonlyArray<LookupSite>> => {
-			if (one.kind !== "lookup") {
-				return []
+	const keyed = new Map<string, ChoiceKey>()
+	const keyUnder = (
+		choice: Choice,
+		spent: Spent,
+		level: ReadonlySet<string> | undefined
+	): ChoiceKey => {
+		const text = JSON.stringify([
+			[...choice].toSorted(([a], [b]) => compareStrings(a, b)),
+			[...spent].toSorted(([a], [b]) => compareStrings(a, b)),
+			level === undefined ? null : [...level].toSorted(compareStrings)
+		])
+		return keyed.getOrInsertComputed(text, () => {
+			const fields = mapNonEmpty(place.fields, (f, i) => {
+				const ats = chosenAts(reach, bys[i], choice)
+				const source = ats.find((a) => a.kind === "source")
+				return { ...f, ats, at: source ?? ats.find((a) => a.kind === "lookup") }
+			})
+			const bare = fields.flatMap((f) => (isNonEmpty(f.ats) ? [] : [f.field]))
+			if (isNonEmpty(bare)) {
+				return { kind: "missing", fields: bare }
 			}
-			const others = rest.map((f) =>
-				f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
+			const sources = fields.flatMap((f): ReadonlyArray<KeyField> =>
+				f.at?.kind === "source" ? [{ field: f.key, source: f.at.source }] : []
 			)
-			const found = others.flatMap((o) => (o?.kind === "lookup" ? [o.field] : []))
-			const sites =
-				found.length === rest.length
-					? lookupSite(at, reach, one.lookup, [one.field, ...found])
-					: undefined
-			return sites === undefined ? [] : [sites]
-		}),
-		(l) => l
-	)
-	if (learned !== undefined) {
-		return { kind: "site", sites: learned }
+			if (isNonEmpty(sources) && sources.length === fields.length) {
+				return { kind: "site", sites: [{ kind: "bound", keys: [sources] }] }
+			}
+			const unions = fields.flatMap((f) =>
+				f.at?.kind === "source" ? [] : f.ats.flatMap((a) => (a.kind === "union" ? [a] : []))
+			)
+			const binds = (rows: string, arm: number): boolean =>
+				unions.some(
+					(u) =>
+						u.rows === rows &&
+						arm < u.arms.length &&
+						bindsSource(reach, armAt(u, arm), choice, spent)
+				)
+			const union = unions.find(
+				(u) => !spent.has(u.rows) && u.arms.some((_, arm) => binds(u.rows, arm))
+			)
+			const rest = union?.arms.flatMap((_, i) => (binds(union.rows, i) ? [] : [i])) ?? []
+			const bound =
+				union === undefined
+					? undefined
+					: everyKey(
+							union.arms.flatMap((_, i) =>
+								binds(union.rows, i)
+									? [() => keyUnder(new Map([...choice, [union.rows, i]]), spent, level)]
+									: i === rest[0]
+										? [() => keyUnder(choice, new Map([...spent, [union.rows, rest]]), level)]
+										: []
+							)
+						)
+			if (bound?.kind === "site") {
+				return bound
+			}
+			const residual = unions.find(
+				(u) =>
+					(level === undefined || level.has(u.rows)) && u.arms.some((_, i) => !binds(u.rows, i))
+			)
+			const residuals =
+				residual === undefined
+					? undefined
+					: everyKey(
+							(spent.get(residual.rows) ?? residual.arms.map((_, i) => i)).map((i) => {
+								const chosen = new Map([...choice, [residual.rows, i]])
+								const nested = new Set(
+									unions.flatMap((u) =>
+										u.rows === residual.rows && i < u.arms.length
+											? chosenAts(reach, armAt(u, i), chosen).flatMap((a) =>
+													a.kind === "union" ? [a.rows] : []
+												)
+											: []
+									)
+								)
+								return () => keyUnder(chosen, spent, nested)
+							})
+						)
+			if (residuals?.kind === "site") {
+				return residuals
+			}
+			const [first, ...others] = fields
+			const learned = leastHeldOf(
+				first.ats.flatMap((one): ReadonlyArray<NonEmptyReadonlyArray<LookupSite>> => {
+					if (one.kind !== "lookup") {
+						return []
+					}
+					const found = others.flatMap((f) => {
+						const o = f.ats.find((a) => a.kind === "lookup" && a.lookup.read === one.lookup.read)
+						return o?.kind === "lookup" ? [o.field] : []
+					})
+					const sites =
+						found.length === others.length
+							? lookupSite(at, reach, one.lookup, [one.field, ...found])
+							: undefined
+					return sites === undefined ? [] : [sites]
+				}),
+				(l) => l
+			)
+			if (learned !== undefined) {
+				return { kind: "site", sites: learned }
+			}
+			const [any] = unions
+			const each =
+				bound ??
+				(any === undefined
+					? undefined
+					: everyKey(
+							any.arms.map(
+								(_, i) => () => keyUnder(new Map([...choice, [any.rows, i]]), spent, level)
+							)
+						))
+			if (each !== undefined) {
+				return each
+			}
+			const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
+			return { kind: "missing", fields: isNonEmpty(missing) ? missing : heldBy(place) }
+		})
 	}
-	if (split !== undefined) {
-		return split
-	}
-	const missing = fields.flatMap((f) => (f.at === undefined ? [f.field] : []))
-	return { kind: "missing", fields: isNonEmpty(missing) ? missing : heldBy(place) }
+	return keyUnder(new Map(), new Map(), undefined)
 }
+
+/**
+ * The UNIONs a key is split at by their arms that bind a key (keyAt), each by its rows (UnionAt `rows`) with the arms
+ * that bound none where it was split, ascending: the key at those arms together keys the rows at them alone, each row
+ * at another arm keyed at that arm.
+ */
+type Spent = ReadonlyMap<string, ReadonlyArray<number>>
+
+/**
+ * The key at each of some arms of a UNION (keyAt), each keyed in turn: all their sites, else the first one's that binds
+ * none, the arms after it unkeyed; none for no arm.
+ */
+const everyKey = (arms: ReadonlyArray<() => ChoiceKey>): ChoiceKey | undefined => {
+	const sites: Array<KeySite> = []
+	for (const arm of arms) {
+		const key = arm()
+		if (key.kind === "missing") {
+			return key
+		}
+		appendAll(sites, key.sites)
+	}
+	return isNonEmpty(sites) ? { kind: "site", sites } : undefined
+}
+
+/**
+ * Whether a field holds a source (fieldAts) where every UNION `choice` takes an arm of holds that arm's, and some arm
+ * of each other, none of one spent (Spent), whose arms that bind a key are keyed apart: a key a UNION's arms bind,
+ * which its rows read.
+ */
+const bindsSource = (reach: Reach, standing: Standing, choice: Choice, spent: Spent): boolean =>
+	fieldAts(reach, standing).some((a) => {
+		if (a.kind !== "union") {
+			return a.kind === "source"
+		}
+		const arm = choice.get(a.rows)
+		return arm !== undefined
+			? bindsSource(reach, armAt(a, arm), choice, spent)
+			: !spent.has(a.rows) && a.arms.some((each) => bindsSource(reach, each, choice, spent))
+	})
 
 /**
  * What a read binds its relation's field `field` to: its group's binding of the field; else the binding of a law column
@@ -2059,8 +2172,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				mapNonEmpty(owner.fields, (f) => {
 					const by = changed.find((b) => b.field === f.field)?.by
 					return by === undefined ? undefined : standingAt(reads, by, new Set(), f.field)
-				}),
-				new Map()
+				})
 			)
 			return key.kind === "site" ? key.sites : undefined
 		})
@@ -2072,11 +2184,13 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			return key.kind === "site" ? key.sites : []
 		})
 	}
+	/** The held lookups take has taken under their units (heldWithin): a lookup many sites read is taken once. */
+	const taken = new Set<HeldSite>()
 	/**
 	 * Takes `lock` at `site` (Gathered `keys`): a bound site at each of its keys as a site of its own, as keyAt keys a
 	 * UNION's arms, each arm's bound site at its one key, so the borrow holds a key once however many sites bind it, of
 	 * one key or of several (siteUnder); and each lookup the site reads, under its unit at the key it holds the row at
-	 * (heldWithin, siteUnder).
+	 * (heldWithin, siteUnder), each once (`taken`).
 	 */
 	const take = (lock: BorrowLock, mode: Borrow["mode"], site: KeySite): void => {
 		const held = gathered.getOrInsertComputed(lockName(lock), () => ({
@@ -2095,6 +2209,10 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			held.keys.set(siteText(one), one)
 		}
 		for (const lookup of heldWithin(site)) {
+			if (taken.has(lookup)) {
+				continue
+			}
+			taken.add(lookup)
 			const under = heldPlace(at, lookup)
 			take(unitKey(under).lock, "shared", { kind: "bound", keys: siteUnder(lookup, under) })
 		}
@@ -2153,8 +2271,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 				return set?.by.kind === "bound"
 					? standingAt(reads, set.by.binding, new Set(), f.field)
 					: undefined
-			}),
-			new Map()
+			})
 		)
 	}
 	for (const [statement, s] of member.statements.entries()) {
@@ -2704,12 +2821,16 @@ const groupReadText = (g: GroupRead): string =>
  * The held lookups a key site reads (KeySite `held`): itself where it is one, and each a lookup its key's found columns
  * are read from (FoundKey) reads, in turn; each is read under its own unit's borrow, which the call so takes too.
  */
-const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> => [
-	...(site.kind === "held" ? [site] : []),
-	...siteTuples(site).flatMap((key) =>
-		key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
-	)
-]
+const heldWithin = (site: KeySite): ReadonlyArray<HeldSite> =>
+	heldSites.getOrInsertComputed(site, () => [
+		...(site.kind === "held" ? [site] : []),
+		...siteTuples(site).flatMap((key) =>
+			key.flatMap((k) => (k.source.kind === "found" ? heldWithin(k.source.site) : []))
+		)
+	])
+
+/** Each key site's held lookups (heldWithin), once a site: the found keys of many sites are found at one site. */
+const heldSites = new WeakMap<KeySite, ReadonlyArray<HeldSite>>()
 
 /** A held key site (KeySite `held`). */
 type HeldSite = Extract<KeySite, { readonly kind: "held" }>
@@ -2769,18 +2890,22 @@ const distinctKeys = (keys: KeyTuples): KeyTuples => {
 }
 
 /** A key site's canonical text, by which the sites of one borrow are each kept once. */
-const siteText = (site: KeySite): string => {
-	switch (site.kind) {
-		case "bound":
-			return `bound ${keysText(site.keys)}`
-		case "learned":
-			return `learned ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
-		case "held":
-			return `held ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")} under ${lockName(site.under)}`
-		case "delta":
-			return `delta ${site.relation}`
-	}
-}
+const siteText = (site: KeySite): string =>
+	siteTexts.getOrInsertComputed(site, () => {
+		switch (site.kind) {
+			case "bound":
+				return `bound ${keysText(site.keys)}`
+			case "learned":
+				return `learned ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")}`
+			case "held":
+				return `held ${site.relation}(${keysText(site.keys)}).${site.columns.join(",")} under ${lockName(site.under)}`
+			case "delta":
+				return `delta ${site.relation}`
+		}
+	})
+
+/** Each key site's text (siteText), once a site: a found key's text holds the text of the site it is found at. */
+const siteTexts = new WeakMap<KeySite, string>()
 
 /** A site's keys' canonical text (KeySite `keys`): each key's, one key's alone. */
 const keysText = (keys: KeyTuples): string => keys.map(keyText).join(" | ")

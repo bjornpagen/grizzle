@@ -245,19 +245,17 @@ export const aLookupAtAUnionKeysAtEveryArm = property.exhaust(cases, {
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original:
-				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? all\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? next\n',
-			replacement:
-				'\t\t\t\t\tall.kind === "missing"\n\t\t\t\t\t\t? next\n\t\t\t\t\t\t: next.kind === "missing"\n\t\t\t\t\t\t\t? all\n',
+			original: '\t\tconst key = arm()\n\t\tif (key.kind === "missing") {\n\t\t\treturn key\n',
+			replacement: '\t\tconst key = arm()\n\t\tif (key.kind === "missing") {\n\t\t\tcontinue\n',
 			why: "A UNION is keyed where any arm is, not every one: Note's person reaches no site, yet the delete borrows Learner at :child's key alone and leaves the Note person's rows unlocked; the property fails."
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				"\t\tunion === undefined\n\t\t\t? undefined\n\t\t\t: mapArms(union.arms, (_, arm) =>\n",
+				'f.at?.kind === "source" ? [] : f.ats.flatMap((a) => (a.kind === "union" ? [a] : []))\n',
 			replacement:
-				'\t\tunion === undefined || union.arms.some((arm) => arm.by.kind === "stored")\n\t\t\t? undefined\n\t\t\t: mapArms(union.arms, (_, arm) =>\n',
-			why: "A UNION with a stored arm is not split by arm (metis save, ResponseSnapshot at Learner): chained, End read at the UNION of :child and the Account row's person, the delete borrows Learner at that person's learned lookup alone and leaves :child's rows unlocked; the property fails."
+				'f.at?.kind === "source" ? [] : f.ats.flatMap((a) => (a.kind === "union" && !a.arms.some((arm) => arm.by.kind === "stored") ? [a] : []))\n',
+			why: "A UNION with a stored arm is not split by arm (metis save, ResponseSnapshot at Learner): Session, read at the UNION of :child and the Account row's person, keys Learner at neither arm and faults on the key it misses, where the delete borrows Learner at each arm's; the property fails."
 		}
 	]
 })

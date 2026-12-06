@@ -246,9 +246,8 @@ export const aFieldBoundToAUnionsColumnIsBoundAtEachArmsKey = property.exhaust(f
 	kills: [
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\t\t\t\t\tkeyAt(at, reach, place, bys, new Map([...choice, [union.rows, arm]]))\n",
-			replacement:
-				"\t\t\t\t\tkeyAt(at, reach, place, bys, new Map([...choice, [union.rows, 0]]))\n",
+			original: "? [() => keyUnder(new Map([...choice, [union.rows, i]]), spent, level)]\n",
+			replacement: "? [() => keyUnder(new Map([...choice, [union.rows, 0]]), spent, level)]\n",
 			why: "Every choice of a UNION's arm takes its first: the write borrows Package at the first arm's key alone, the second's rows unlocked, or keys the rows where the second binds none; the property fails."
 		}
 	]
