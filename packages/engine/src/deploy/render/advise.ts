@@ -91,8 +91,14 @@ export interface AdvisedFile {
  * (physical/indexes/coverage.ts hostOrder, resolverOf), of the same standing: a created one it lands on so, which stands
  * wherever the request's own landing does, since a created index of the installation but a swapped one stood before
  * the migration or a CREATE INDEX of it builds, which the drafter orders before the step (indexesBeforeReaders); among
- * keys it keeps the request's own landing, since a key the migration adds stands only once its ADD CONSTRAINT runs,
- * which may follow the step (boundSteps).
+ * keys it keeps the request's own landing, since a key need not stand wherever another does: one the migration adds by
+ * a plain ADD CONSTRAINT, of no CREATE INDEX the drafter could order before the step, stands only once that runs, a key
+ * a conversion took away added again in structure.constraints, after Structure's data steps, and a range key in
+ * publish.attach, after Validate's (deploy/diff/diff.ts ownConstraint), and a read that landed on one before it stands
+ * would name an index the database does not hold yet, which `advisedFiles` refuses as an internal compiler error. So a
+ * read keeps its own landing even where another key that holds every column it reads stands, a B-tree key's index
+ * built by a CREATE INDEX before the step, at a heap fetch for each row it reads: landing among the indexes that stand
+ * at the step's place in the plan would spare it (test/unit/deploy/step-keys.test.ts).
  */
 export interface StepReading {
 	readonly installation: Installation
