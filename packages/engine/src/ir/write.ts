@@ -84,8 +84,9 @@ export interface WriteIR<Info> {
  * or another binding's rows, in that state, the parameter's query is a part of that reader's, as any import's is
  * (write/frontend/compile.ts), and no BoundInput names it. Where more than one reads it, or one in a later state, it is
  * carried: `node`, its query, is evaluated once, right before the statements of `stratum`, into a carrier
- * (write/schedule/plan.ts, step `bound`), after every write of the strata before it, and every reader's InputSet of it
- * (ir/rel.ts InputSetInput `bound`) reads that carrier. Either is the one evaluation of the parameter's rows in the
+ * (write/schedule/plan.ts, step `bound`), after every write of the strata before it, or before an earlier stratum's
+ * statement that reads it where no write between changes what it reads, and every reader's InputSet of it (ir/rel.ts
+ * InputSetInput `bound`) reads that carrier. Either is the one evaluation of the parameter's rows in the
  * state before its part: no second statement evaluates it over a snapshot of its own.
  */
 export interface BoundInput {
