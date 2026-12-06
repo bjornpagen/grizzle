@@ -18,6 +18,7 @@ import {
 	distinctCore,
 	negativeZero,
 	noNegativeZero,
+	noNegativeZeroOver,
 	or,
 	provedCore,
 	row,
@@ -212,8 +213,9 @@ const zeroSigns = (columns: ReadonlyArray<FactColumn>): ReadonlyArray<Expr> =>
  * PostgreSQL's equality, keeps one of them, the one its plan meets first. Rows of no float column are SELECT DISTINCT
  * itself; rows holding one are grouped by every column and by each float's being -0 (zeroSigns), which splits no class
  * of PostgreSQL's equality but a zero's. A float in its canonical form, the zero a merge takes (check/merge.ts), is no
- * -0 in any row (sql/build.ts noNegativeZero), so its sign splits nothing and is no term: rows whose every float is
- * one are SELECT DISTINCT too.
+ * -0 in any row (sql/build.ts noNegativeZero), read as itself or as a derived table's column its query delivers in that
+ * form (noNegativeZeroOver), so its sign splits nothing and is no term: rows whose every float is one are SELECT
+ * DISTINCT too, whose ORDER BY leaves each such float's zero-sign key out (sql/print.ts queryOrder).
  */
 export const factSet = (
 	columns: NonEmptyReadonlyArray<FactColumn>,
@@ -221,7 +223,7 @@ export const factSet = (
 	where: Expr | undefined
 ): SetCore => {
 	const targets = mapNonEmpty(columns, (c) => c.target)
-	const signs = zeroSigns(columns.filter((c) => !noNegativeZero(c.target.expr)))
+	const signs = zeroSigns(columns.filter((c) => !noNegativeZeroOver(c.target.expr, from)))
 	if (signs.length === 0) {
 		return distinctCore(targets, from, where)
 	}
