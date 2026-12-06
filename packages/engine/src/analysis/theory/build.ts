@@ -138,7 +138,8 @@ const scannedFacts = (input: RelNode, columns: ReadonlyArray<string>): FoldInput
 				defect(`a violation fold whose scan binds its facts' key (${key.join(", ")})`)
 			}
 			return { occurrence: o.id, key }
-		})
+		}),
+		repeats: []
 	}
 }
 

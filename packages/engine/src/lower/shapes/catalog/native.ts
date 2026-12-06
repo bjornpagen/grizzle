@@ -130,14 +130,15 @@ const windowCall = (cx: LowerContext, w: NodeOf<"Window">, map: ColumnMap, scope
 				[],
 				w.filter === undefined ? undefined : lowerExpr(cx, w.filter, scope),
 				over,
-				argumentZeros({ fn: "count", args: [] })
+				argumentZeros({ fn: "count", args: [] }),
+				[]
 			)
 		case "sum":
 		case "avg":
 		case "min":
 		case "max": {
 			const { overload, zeros } = windowOverload(w.fn, w, at)
-			return aggregateExpr(overload, args, undefined, over, zeros)
+			return aggregateExpr(overload, args, undefined, over, zeros, [])
 		}
 		case "lag":
 		case "lead":

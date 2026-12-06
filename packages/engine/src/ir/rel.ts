@@ -898,13 +898,21 @@ export interface Take<R extends RefKinds> extends NodeCommon<R> {
  * What a fold reads: its complete bound tuple B and the proof that B holds a key of every fact its input matches, so
  * the input holds exactly one row per value of B and each contribution is one keyed row, never one of a projection's
  * repeats. The checker states it only when every match of the rule binds, by a variable, a parent variable or a
- * constant, every field of one key of its source, and refuses the fold (FoldOverProjection) otherwise.
+ * constant, every field of one key of its source, and refuses the fold (FoldOverProjection) otherwise. A rewrite that
+ * folds a factor the fold reads nothing of into its count (R02.factorizedFold) names that count among the repeats: each
+ * input row then stands for as many contributions as the product of its repeats.
  */
 export interface FoldInput {
 	/** B: every column of the input but the hidden equality variables, the bindings omitted from the head included. */
 	readonly columns: KeySet
 	/** Each matched fact the input reads, by its occurrence, with the key of its source whose every field B holds. */
 	readonly keyed: ReadonlyArray<KeyedOccurrence>
+	/**
+	 * Columns of B, each a count bound by an occurrence of a source of one row (its keyed entry has the empty key), so
+	 * it holds one value across the input: each input row stands for the product of their values many contributions to
+	 * every aggregate. Empty unless R02.factorizedFold folded a factor away.
+	 */
+	readonly repeats: ReadonlyArray<string>
 }
 
 /**
@@ -1568,7 +1576,8 @@ export function* mapNode<R extends RefKinds, S extends RefKinds>(
 			const input: S["node"] = yield n.input
 			const bound: FoldInput = {
 				columns: n.bound.columns,
-				keyed: n.bound.keyed.map((k) => ({ occurrence: m.occurrence(k.occurrence), key: k.key }))
+				keyed: n.bound.keyed.map((k) => ({ occurrence: m.occurrence(k.occurrence), key: k.key })),
+				repeats: n.bound.repeats
 			}
 			const aggs = n.aggs.map((a) => mapAggregate(a, (e) => m.expr(e)))
 			return { ...n, input, bound, aggs, meta: m.meta(n.meta) }

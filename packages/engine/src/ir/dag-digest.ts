@@ -286,9 +286,16 @@ export const numberReach = (
  * dependencies the checker stamped on it, and a stored Base's without its generated fields' reads, its unit's key and
  * the dependencies its containments give it (rel.ts StoredBase generated, unit, determined), each its relation's, named
  * already; an Attach's without the delivered type its template's analysis judged, which no SQL reads (rel.ts Attach
- * judged).
+ * judged); a Group's bound without its repeats where it holds none (rel.ts FoldInput repeats), each input row one
+ * contribution, as every fold read before a rewrite could fold a factor into a count (R02.factorizedFold), so the form
+ * of such a fold, and the identity of every stored relation that reads one, is as it was, and a fold of repeats states
+ * them.
  */
 export const digestedFields = (node: TableNode): object => {
+	if (node.kind === "Group" && node.bound.repeats.length === 0) {
+		const { repeats: _repeats, ...bound } = node.bound
+		return { ...node, bound }
+	}
 	if (node.kind === "Delta") {
 		const { keys: _relations, ...digested } = node
 		return digested

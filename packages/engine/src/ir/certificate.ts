@@ -60,6 +60,7 @@ type RewriteRule =
 	| "R02.semiJoin"
 	| "R02.antiJoin"
 	| "R02.loneFactor"
+	| "R02.factorizedFold"
 	| "R03.elimination"
 	| "R03.keyJoin"
 	| "R03.containedEquality"

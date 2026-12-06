@@ -135,13 +135,13 @@ export const keyedFoldInput = (
 				}
 				keyed.push({ occurrence: o.id, key })
 			}
-			return { columns, keyed }
+			return { columns, keyed, repeats: [] }
 		}
 		case "Base": {
 			const key = keyOf(region, new Set(columns))
 			return key === undefined
 				? undefined
-				: { columns, keyed: [{ occurrence: region.occurrence, key }] }
+				: { columns, keyed: [{ occurrence: region.occurrence, key }], repeats: [] }
 		}
 		case "Call":
 		case "Closed":
@@ -168,7 +168,7 @@ export const keyedFoldInput = (
 		case "Window":
 		case "OrderedSetAggregate":
 			return Arr.every(region.heading, (c) => Arr.contains(columns, c.name))
-				? { columns, keyed: [] }
+				? { columns, keyed: [], repeats: [] }
 				: undefined
 	}
 }

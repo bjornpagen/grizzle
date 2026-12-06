@@ -2164,7 +2164,8 @@ export class Reference {
 	/**
 	 * A fold's contributions, from its input's rows each projected on its complete bound tuple: for the reference, whose
 	 * every node is a set, the distinct bound tuples, one per input row, since the bound holds a key of every fact the
-	 * input matched.
+	 * input matched. A tuple contributes its argument's value as many times as the product of its repeats (ir/rel.ts
+	 * FoldInput), each the count of a factor R02.factorizedFold folded away (group).
 	 */
 	contributions(
 		node: NodeOf<"Group">,
@@ -2224,11 +2225,17 @@ export class Reference {
 					}
 					const arg = agg.value.args[0]
 					const argType = arg?.type
-					const values = Arr.map(members, (m) =>
-						arg === undefined
-							? true
-							: this.expr(arg, bind(scope, [[node.input.id, tupleOf(boundLayout, m)]]))
-					)
+					const values = Arr.flatMap(members, (m) => {
+						const tuple = tupleOf(boundLayout, m)
+						const repeats = Arr.reduce(
+							node.bound.repeats,
+							1n,
+							(times, r) => times * asBigint(lookup(tuple, r, `a repeat column ${r}`))
+						)
+						const value =
+							arg === undefined ? true : this.expr(arg, bind(scope, [[node.input.id, tuple]]))
+						return Array.from({ length: Number(repeats) }, () => value)
+					})
 					return coerce(aggregate(agg.value.fn, values, argType), c.type)
 				})
 			)

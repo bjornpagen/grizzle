@@ -65,6 +65,10 @@ export type ExactCarrier = "float4" | "float8" | "money"
  * - signedExtreme: min and max over real and double precision, the native extreme with IEEE 754-2019's zero, where
  *   -0 < +0, as JavaScript's Math.min and Math.max: a least zero is -0 when any argument is -0, a greatest zero +0
  *   when any is +0, where the native min and max keep whichever zero reaches them last, an order no plan fixes.
+ *
+ * A fold whose every row stands for several contributions (ir/rel.ts FoldInput repeats) needs no lowering of its own:
+ * its count and exact sum weigh each row by their product, a float's or money's rounded once after it, a mean is that
+ * sum over that count, and min, max, bool_and and bool_or read a value repeated as they read it once.
  */
 type AggregateLowering =
 	| { readonly kind: "native" }

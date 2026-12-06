@@ -6114,7 +6114,7 @@ class RuleCheck {
 			}
 			return { occurrence: occurrence.id, key: key.fields }
 		})
-		return { columns, keyed }
+		return { columns, keyed, repeats: [] }
 	}
 
 	/** The keys of a matched source as its declaration states them (check/merge.ts declaredKeys). */

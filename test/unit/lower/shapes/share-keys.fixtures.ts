@@ -265,7 +265,8 @@ export const foldsByOccurrence = (first: 0 | 1, second: 0 | 1) => {
 			input: region,
 			bound: {
 				columns: ["a", "x", "b"],
-				keyed: [{ occurrence: defined(region.occurrences[by], "an occurrence").id, key: ["id"] }]
+				keyed: [{ occurrence: defined(region.occurrences[by], "an occurrence").id, key: ["id"] }],
+				repeats: []
 			},
 			keys: ["x"],
 			aggs: [],

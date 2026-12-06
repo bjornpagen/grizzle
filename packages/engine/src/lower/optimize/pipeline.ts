@@ -38,6 +38,7 @@ import {
 	relationalRewritePasses,
 	semanticSimplificationPasses
 } from "#compiler/lower/optimize/demand/phases.ts"
+import { factorizedFoldPass } from "#compiler/lower/optimize/existence/index.ts"
 import { graphPass } from "#compiler/lower/optimize/graph/index.ts"
 import { propagatePass } from "#compiler/lower/optimize/propagate/index.ts"
 import { lastPrune } from "#compiler/lower/optimize/prune/index.ts"
@@ -139,9 +140,11 @@ export interface OptimizedProgram<
  * 2. semantic simplification (demand/phases.ts): folding, equality propagation, branch removal, R01 fusion;
  * 3. relational rewrites: prune, R03, R07, R02, simplify, prune, R06;
  * 4. specialized lowering: the compile-target catalog (shapes/catalog) and bounded traversal specialization (graph/),
- *    then the constant columns (propagate/), each key a parameter fixes bound where its stored relation is read and
- *    each reference to a column held at a parameter reading it, then the last prune, which narrows the sources too,
- *    each beside the DAG, the narrowing every statement is printed through (prune/ lastPrune);
+ *    then each factor a fold reads nothing of folded into its count (existence/ factorizedFoldPass), after the catalog,
+ *    whose shapes read a fold's input as one contribution a row, then the constant columns (propagate/), each key a
+ *    parameter fixes bound where its stored relation is read and each reference to a column held at a parameter
+ *    reading it, then the last prune, which narrows the sources too, each beside the DAG, the narrowing every
+ *    statement is printed through (prune/ lastPrune);
  * 5. deduplication placement (dedup/): every node's realization and every fold's input, with certificates;
  * 6. program scheduling and SQL emission: the CTE policy (cte-policy/), the shape kind table and the optimized
  *    delivery (shapes/index.ts), each statement printed through sql/emit, but a rule's judged query, which the
@@ -207,6 +210,7 @@ export const rewritePasses = (analyses: SharedAnalyses): ReadonlyArray<FramePass
 		...relationalRewritePasses,
 		unframed(catalogPass(analyses)),
 		graphPass,
+		factorizedFoldPass,
 		propagatePass
 	].map((pass) => claimed(pass, analyses))
 

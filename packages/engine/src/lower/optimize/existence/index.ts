@@ -4,7 +4,7 @@ import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text
 import { readerNeeds } from "#compiler/analysis/demand/demand.ts"
 import { keyedBy } from "#compiler/analysis/physical/props.ts"
 import { searchBases } from "#compiler/check/approximate/trace.ts"
-import type { NodeId, VarId } from "#compiler/core/ids.ts"
+import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { nodePremises } from "#compiler/ir/certificate.ts"
 import { columnReads, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive, type Fold } from "#compiler/ir/fold.ts"
@@ -47,6 +47,7 @@ import {
 	roots
 } from "#compiler/lower/optimize/demand/restriction.ts"
 import { conjunction } from "#compiler/lower/optimize/simplify/boolean.ts"
+import { countOverload } from "#compiler/scalar/aggregate.ts"
 import { carrierEquality } from "#compiler/scalar/compute/registry.ts"
 
 const semiJoinRule = "R02.semiJoin"
@@ -1238,13 +1239,18 @@ export const existencePass = rewritePass({
 const loneFactorRule = "R02.loneFactor"
 
 /**
- * The lone factors of a region as its subtree says (loneFactorsOf): each occurrence that binds at least one variable,
+ * The factors of a region that share nothing with the rest of it: each occurrence that binds at least one variable,
  * each bound by no other occurrence, named by no equality or correlation of the region and read by no occurrence's
  * source, and whose own source reads nothing outside its subtree (DagEditor correlated), so nothing of the region, nor
- * a recursion's feedback, and whose constants read no column; and that binds and holds constant fewer columns than its
- * source has, so reading those alone may repeat what it reads.
+ * a recursion's feedback, and whose constants read no column; of those `shaped` admits, which it judges before the reads.
+ * None of a region of one occurrence or on a recursion's feedback.
  */
-const structurallyLone = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> => {
+const unsharedFactors = (
+	cx: RewriteCx,
+	cell: Cell,
+	region: Region,
+	shaped: (o: Occurrence) => boolean
+): ReadonlyArray<Occurrence> => {
 	if (region.occurrences.length < 2 || cx.cells.feedback.has(cell)) {
 		return []
 	}
@@ -1258,23 +1264,37 @@ const structurallyLone = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyAr
 			bound.set(v, (bound.get(v) ?? 0) + 1)
 		}
 	}
-	const shaped = region.occurrences.filter(
+	const own = region.occurrences.filter(
 		(o) =>
 			isNonEmpty(o.bindings) &&
 			o.bindings.every((b) => !tied.has(b.var.id) && bound.get(b.var.id) === 1) &&
-			new Set([...o.bindings.map((b) => b.column), ...o.constants.map((c) => c.column)]).size <
-				o.source.current.heading.length &&
+			shaped(o) &&
 			columnReads(o.constants.map((c) => c.expr)).length === 0 &&
 			!cx.cells.feedback.has(o.source)
 	)
-	if (shaped.length === 0) {
+	if (own.length === 0) {
 		return []
 	}
 	const read = new Set(region.occurrences.flatMap((x) => [...regionReads(cell, x)]))
-	return shaped.filter(
+	return own.filter(
 		(o) => !o.bindings.some((b) => read.has(b.var.name)) && !DagEditor.correlated(o.source)
 	)
 }
+
+/**
+ * The lone factors of a region as its subtree says (loneFactorsOf): its factors that share nothing with the rest of it
+ * (unsharedFactors) and bind and hold constant fewer columns than their sources have, so reading those alone may repeat
+ * what they read.
+ */
+const structurallyLone = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray<Occurrence> =>
+	unsharedFactors(
+		cx,
+		cell,
+		region,
+		(o) =>
+			new Set([...o.bindings.map((b) => b.column), ...o.constants.map((c) => c.column)]).size <
+			o.source.current.heading.length
+	)
 
 /** Each editor's regions' lone factors as their subtrees say, by cell (structurallyLone). */
 const lones = new WeakMap<DagEditor, Map<Cell, Kept<ReadonlyArray<Occurrence>>>>()
@@ -1313,36 +1333,7 @@ const loneFactorsOf = (cx: RewriteCx, cell: Cell, region: Region): ReadonlyArray
  */
 const readApart = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): void => {
 	const ed: DagEditor = cx.editor
-	const witnesses = new Map<VarId, { readonly bound: VarDecl; readonly witness: VarDecl }>()
-	for (const b of o.bindings) {
-		if (!witnesses.has(b.var.id)) {
-			witnesses.set(b.var.id, {
-				bound: b.var,
-				witness: { id: ed.freshVar(), name: b.var.name, type: b.var.type }
-			})
-		}
-	}
-	const witnessOf = (v: VarDecl): VarDecl =>
-		defined(witnesses.get(v.id), "a witness of each variable the factor binds").witness
-	const vars = [...witnesses.values()].map((w) => w.witness)
-	const right = ed.add({
-		kind: "MatchRegion",
-		scope: ed.freshScope(),
-		vars,
-		occurrences: [
-			{
-				id: ed.freshOccurrence(),
-				source: o.source,
-				bindings: o.bindings.map((b) => ({ column: b.column, var: witnessOf(b.var) })),
-				constants: o.constants
-			}
-		],
-		equalities: [],
-		correlated: [],
-		heading: vars.map((w) => ({ name: w.name, type: w.type })),
-		meta: derivedMeta(region.meta),
-		loc: undefined
-	})
+	const { right, witnesses } = regionApart(ed, region, o)
 	const factor: Occurrence = {
 		id: ed.freshOccurrence(),
 		source: right,
@@ -1367,6 +1358,55 @@ const readApart = (cx: RewriteCx, cell: Cell, region: Region, o: Occurrence): vo
 		coercion: [],
 		params: undefined
 	})
+}
+
+/**
+ * `o`, an occurrence of `region`, as a region of its own, `right`: one occurrence over its source, `occurrence`, binding
+ * the columns it binds and holding its constants, whose fresh variables, its heading, bear the names of those `o` bound;
+ * and each variable `o` bound with the one of `right` that stands for it.
+ */
+const regionApart = (
+	ed: DagEditor,
+	region: Region,
+	o: Occurrence
+): {
+	readonly right: Cell
+	readonly occurrence: OccurrenceId
+	readonly witnesses: ReadonlyMap<VarId, { readonly bound: VarDecl; readonly witness: VarDecl }>
+} => {
+	const witnesses = new Map<VarId, { readonly bound: VarDecl; readonly witness: VarDecl }>()
+	for (const b of o.bindings) {
+		if (!witnesses.has(b.var.id)) {
+			witnesses.set(b.var.id, {
+				bound: b.var,
+				witness: { id: ed.freshVar(), name: b.var.name, type: b.var.type }
+			})
+		}
+	}
+	const witnessOf = (v: VarDecl): VarDecl =>
+		defined(witnesses.get(v.id), "a witness of each variable the factor binds").witness
+	const vars = [...witnesses.values()].map((w) => w.witness)
+	const scope = ed.freshScope()
+	const occurrence = ed.freshOccurrence()
+	const right = ed.add({
+		kind: "MatchRegion",
+		scope,
+		vars,
+		occurrences: [
+			{
+				id: occurrence,
+				source: o.source,
+				bindings: o.bindings.map((b) => ({ column: b.column, var: witnessOf(b.var) })),
+				constants: o.constants
+			}
+		],
+		equalities: [],
+		correlated: [],
+		heading: vars.map((w) => ({ name: w.name, type: w.type })),
+		meta: derivedMeta(region.meta),
+		loc: undefined
+	})
+	return { right, occurrence, witnesses }
 }
 
 /** Each finished DAG's search bases (check/approximate/trace.ts searchBases), worked out once a state of the DAG. */
@@ -1463,4 +1503,274 @@ export const loneFactorPass = rewritePass({
 	name: "loneFactor",
 	rules: [loneFactor],
 	potential: () => loneFactorPotential
+})
+
+const factorizedFoldRule = "R02.factorizedFold"
+
+type GroupNode = KindOver<"Group", EditRefs>
+type Projection = KindOver<"ProjectSet", EditRefs>
+
+/**
+ * A fold's input as the factorized-fold pass reads it (foldedRegion): the region it folds, at `cell`, and the projection
+ * of the region it reads, if it reads one.
+ */
+interface Folded {
+	readonly cell: Cell
+	readonly region: Region
+	readonly projection: { readonly cell: Cell; readonly node: Projection } | undefined
+}
+
+/**
+ * The region `group` folds where the fold alone reads it: its input, a region or a projection of one, each read by no
+ * other node, no root and no expression laterally (CellState references, lateral), so a rewrite of them changes what the
+ * fold reads and nothing else.
+ */
+const foldedRegion = (cx: RewriteCx, group: GroupNode): Folded | undefined => {
+	const alone = (cell: Cell): boolean => cx.cells.references(cell) === 1 && !cx.cells.lateral(cell)
+	const input = group.input
+	if (!alone(input)) {
+		return undefined
+	}
+	const node = input.current
+	if (node.kind === "MatchRegion") {
+		return { cell: input, region: node, projection: undefined }
+	}
+	if (node.kind !== "ProjectSet") {
+		return undefined
+	}
+	const below = node.input.current
+	return below.kind === "MatchRegion" && alone(node.input)
+		? { cell: node.input, region: below, projection: { cell: input, node } }
+		: undefined
+}
+
+/**
+ * The columns of a fold's input (Folded) that carry the region's variables `names`: the region's own columns of those
+ * names, or the projection's outputs reading any of them, undefined where one of those outputs is more than a column.
+ */
+const carriedOf = (
+	folded: Folded,
+	names: ReadonlySet<string>
+): ReadonlyArray<string> | undefined => {
+	const p = folded.projection
+	if (p === undefined) {
+		return folded.region.heading.flatMap((c) => (names.has(c.name) ? [c.name] : []))
+	}
+	const reading = p.node.out.filter((o) => readOf(o.expr, folded.cell.id).some((n) => names.has(n)))
+	return reading.every((o) => o.expr.kind === "column") ? reading.map((o) => o.name) : undefined
+}
+
+/**
+ * A factor a fold may fold into a count (unreadFactors): its occurrence, the key of its source the fold holds of it,
+ * and the columns of the fold's input that carry its variables.
+ */
+interface Unread {
+	readonly occurrence: Occurrence
+	readonly key: NonEmptyReadonlyArray<string>
+	readonly carried: ReadonlyArray<string>
+}
+
+/** Each editor's regions' factors that share nothing with the rest of them, by cell (unsharedFactors). */
+const unshared = new WeakMap<DagEditor, Map<Cell, Kept<ReadonlyArray<Occurrence>>>>()
+
+/**
+ * The factors of the region `group` folds (Folded) the fold may fold into a count: each sharing nothing with the rest of
+ * the region (unsharedFactors, kept by the editor: keptOf), whose source no expression reads laterally, which the fold
+ * holds by a key of its source (FoldInput keyed) that is not the empty key, a count's, and none of whose columns of the
+ * fold's input (carriedOf) the fold's keys, arguments or filters read.
+ */
+const unreadFactors = (cx: RewriteCx, group: GroupNode, folded: Folded): ReadonlyArray<Unread> => {
+	const factors = keptOf(unshared, cx, folded.cell, folded.region, () =>
+		unsharedFactors(cx, folded.cell, folded.region, () => true)
+	)
+	if (factors.length === 0) {
+		return []
+	}
+	const read = new Set([
+		...group.keys,
+		...columnReads(
+			group.aggs.flatMap((a) => [...a.args, ...(a.filter === undefined ? [] : [a.filter])])
+		).flatMap((r) => (r.node === group.input.id ? [r.name] : []))
+	])
+	return factors.flatMap((o) => {
+		const key = group.bound.keyed.find((k) => k.occurrence === o.id)?.key
+		const carried = carriedOf(folded, new Set(o.bindings.map((b) => b.var.name)))
+		return key !== undefined &&
+			isNonEmpty(key) &&
+			carried !== undefined &&
+			!cx.cells.lateral(o.source) &&
+			carried.every((c) => !read.has(c))
+			? [{ occurrence: o, key, carried }]
+			: []
+	})
+}
+
+/**
+ * The factors `unread` of the region the fold `group`, at `cell`, folds (unreadFactors) folded into counts: each read
+ * apart as a region of its own (regionApart) under a fold of no keys counting its rows, which the region binds in the
+ * factor's place at a fresh column, the projection copies, and the fold reads as a repeat (FoldInput repeats), held by
+ * the empty key; the fold no longer reads the factors' columns, nor holds their keys.
+ */
+const foldFactors = (
+	cx: RewriteCx,
+	cell: Cell,
+	group: GroupNode,
+	folded: Folded,
+	unread: NonEmptyReadonlyArray<Unread>
+): void => {
+	const ed: DagEditor = cx.editor
+	const region = folded.region
+	const projection = folded.projection
+	const count = countOverload()
+	const taken = new Set([
+		...region.vars.map((v) => v.name),
+		...region.heading.map((c) => c.name),
+		...(projection === undefined ? [] : projection.node.out.map((o) => o.name)),
+		...group.bound.columns
+	])
+	const counts = unread.map((u) => {
+		const name = DagEditor.freshName(taken, "__count")
+		const { right, occurrence, witnesses } = regionApart(ed, region, u.occurrence)
+		const counted = ed.add({
+			kind: "Group",
+			input: right,
+			bound: {
+				columns: [...witnesses.values()].map((w) => w.witness.name),
+				keyed: [{ occurrence, key: u.key }],
+				repeats: []
+			},
+			keys: [],
+			aggs: [{ name, op: count.op, fn: "count", args: [], filter: undefined }],
+			heading: [{ name, type: count.result }],
+			meta: derivedMeta(region.meta),
+			loc: undefined
+		})
+		const bound: VarDecl = { id: ed.freshVar(), name, type: count.result }
+		const at: Occurrence = {
+			id: ed.freshOccurrence(),
+			source: counted,
+			bindings: [{ column: name, var: bound }],
+			constants: []
+		}
+		return { factor: u.occurrence, right, counted, bound, at }
+	})
+	const factors = new Set(unread.map((u) => u.occurrence.id))
+	const vars = new Set(unread.flatMap((u) => u.occurrence.bindings.map((b) => b.var.id)))
+	const names = new Set(region.vars.filter((v) => vars.has(v.id)).map((v) => v.name))
+	const carried = new Set(unread.flatMap((u) => u.carried))
+	const columns = counts.map((c) => ({ name: c.bound.name, type: c.bound.type }))
+	ed.set(folded.cell, {
+		...region,
+		vars: [...region.vars.filter((v) => !vars.has(v.id)), ...counts.map((c) => c.bound)],
+		occurrences: region.occurrences.map((x) => counts.find((c) => c.factor.id === x.id)?.at ?? x),
+		heading: [...region.heading.filter((c) => !names.has(c.name)), ...columns],
+		meta: derivedMeta(region.meta)
+	})
+	if (projection !== undefined) {
+		ed.set(projection.cell, {
+			...projection.node,
+			out: [
+				...projection.node.out.filter((o) => !carried.has(o.name)),
+				...columns.map((c) => ({ name: c.name, expr: ed.column(folded.cell, c) }))
+			],
+			heading: [...projection.node.heading.filter((c) => !carried.has(c.name)), ...columns],
+			meta: derivedMeta(projection.node.meta)
+		})
+	}
+	ed.set(cell, {
+		...group,
+		bound: {
+			columns: [
+				...group.bound.columns.filter((c) => !carried.has(c)),
+				...columns.map((c) => c.name)
+			],
+			keyed: [
+				...group.bound.keyed.filter((k) => !factors.has(k.occurrence)),
+				...counts.map((c) => ({ occurrence: c.at.id, key: [] }))
+			],
+			repeats: [...group.bound.repeats, ...columns.map((c) => c.name)]
+		}
+	})
+	const rewritten =
+		projection === undefined ? [folded.cell.id] : [folded.cell.id, projection.cell.id]
+	const sources = unread.map((u) => u.occurrence.source.id)
+	cx.certify({
+		rule: factorizedFoldRule,
+		inputs: [cell.id, ...rewritten, ...sources],
+		outputs: [cell.id, ...rewritten, ...counts.flatMap((c) => [c.right.id, c.counted.id])],
+		premises: nodePremises(sources),
+		context: "queryLocal",
+		preservedHeading: group.heading.map((c) => c.name),
+		equality: [],
+		coercion: [],
+		params: undefined
+	})
+}
+
+const factorizedFold: Rule = {
+	name: factorizedFoldRule,
+	at: (cell, cx) => {
+		const node = cell.current
+		if (node.kind !== "Group") {
+			return false
+		}
+		const folded = foldedRegion(cx, node)
+		const unread = folded === undefined ? [] : unreadFactors(cx, node, folded)
+		if (folded === undefined || !isNonEmpty(unread)) {
+			return false
+		}
+		foldFactors(cx, cell, node, folded, unread)
+		return true
+	}
+}
+
+/** The factors every fold may fold into a count (unreadFactors). */
+const factorizedFoldPotential: Potential = (cx) => {
+	let unread = 0
+	for (const cell of cx.cells.order) {
+		const node = cell.current
+		const folded = node.kind === "Group" ? foldedRegion(cx, node) : undefined
+		if (node.kind === "Group" && folded !== undefined) {
+			unread += unreadFactors(cx, node, folded).length
+		}
+	}
+	return unread
+}
+
+/**
+ * The factorized-fold pass (R02.factorizedFold), after the catalog shapes and bounded traversal specialization.
+ *
+ * A fold reads one contribution from each row of its input, its bound tuple holding a key of every fact the input
+ * matched (ir/rel.ts FoldInput). Where the input is a region, or a projection copying columns of one, that the fold
+ * alone reads (foldedRegion), and a factor of the region shares nothing with the rest of it (unsharedFactors) and is
+ * read by none of the fold's keys, arguments and filters (unreadFactors), each row of the rest stands beside every row
+ * of the factor, so every aggregate reads each of its values once for each of the factor's rows:
+ *
+ *   fold_K,A(R |><| F)  =  fold_K,A(R x count(F)), each row of the second standing for count(F) contributions
+ *
+ * So the factor is read apart, as a region of its own over its source (regionApart) under a fold of no keys counting
+ * its rows, one row where it holds any and none where it holds none, as the product held none, and the region binds
+ * that count in its place, a repeat of the fold (FoldInput repeats); every factor of the fold so is folded at once
+ * (foldFactors). Over rows each standing for n contributions, the product of the repeats, a count is C * n for C the
+ * group's rows, a sum S * n exactly, a float's rounded once after it, as a sum over the product's rows rounds its exact
+ * total, its zero -0 exactly when every row's is; a mean is (S * n) / (C * n), the quotient numeric_avg and a float's
+ * exact mean divide over the product's rows, of the same operands; a min, a max, bool_and and bool_or read each value
+ * as they read it repeated (lower/conservative/group aggregateExpr). 0x2043's read folded a closed relation of three
+ * values beside two scans of one relation, its aggregates reading one, 3 * N * N rows for N contributions' values; its
+ * fold reads N rows and two counts.
+ *
+ * It runs after the catalog shapes, which read their fold's input as one contribution a row (lower/shapes/catalog),
+ * and before the constant columns. A factor some expression reads laterally, a correlated one, one holding a constant
+ * reading a column, one on a recursion's feedback and a region on one are refused, as by the lone-factor pass; so is a
+ * factor the fold holds by no key of its source, or by the empty key, a count's.
+ *
+ * Potential: the factors every fold may fold into a count, at most the DAG's occurrences, which each rewrite lowers: it
+ * folds every one of its fold's at once, each count that takes a factor's place is held by the empty key, so none is
+ * one, every other occurrence of the region keeps its bindings, reads and keys, so its standing, each counting fold
+ * reads a region of one occurrence, and no other fold's input changes how it is read.
+ */
+export const factorizedFoldPass = rewritePass({
+	name: "factorizedFold",
+	rules: [factorizedFold],
+	potential: () => factorizedFoldPotential
 })

@@ -29,7 +29,7 @@ import {
 	type ExactCarrier
 } from "#compiler/scalar/aggregate.ts"
 import { excludesZero } from "#compiler/scalar/compute/typing.ts"
-import type { Call, CountStar, Expr, FromSource, WindowSpec } from "#compiler/sql/ast.ts"
+import type { Call, Expr, FromSource, WindowSpec } from "#compiler/sql/ast.ts"
 import {
 	binary,
 	call,
@@ -202,56 +202,104 @@ const roundedMean = (
 	)
 
 /**
+ * The contributions each row of a fold stands for (ir/rel.ts FoldInput repeats): the product of its repeats, exactly,
+ * as numeric, which no product of counts overflows; none where it has none.
+ */
+const weightOf = (repeats: ReadonlyArray<Expr>): Expr | undefined => {
+	const [first, ...rest] = repeats
+	return first === undefined
+		? undefined
+		: rest.reduce((product, r) => binary("*", product, r), cast(first, types.numeric))
+}
+
+/**
+ * count(*) under `window`, of the rows `filter` holds where it is defined, over rows each standing for the product of
+ * `repeats` many contributions (ir/rel.ts FoldInput), none for a window's: the sum of that product over those rows, zero
+ * where none holds, as count's bigint; with no repeats, count(*) itself.
+ */
+export const countOf = (
+	filter: Expr | undefined,
+	window: WindowSpec | undefined,
+	repeats: ReadonlyArray<Expr>
+): Expr => {
+	const weight = weightOf(repeats)
+	if (weight === undefined) {
+		return { ...countStar(), filter, over: window }
+	}
+	const counted: Expr =
+		filter === undefined
+			? weight
+			: {
+					kind: "case",
+					operand: undefined,
+					whens: [{ when: filter, result: weight }],
+					else: lit.int(0, types.numeric)
+				}
+	return cast({ ...call("sum", [counted]), over: window }, types.bigint)
+}
+
+/**
  * An aggregate's SQL as its overload's lowering states it (scalar/aggregate.ts AggregateLowering): the one place an
  * overload becomes SQL, which every emitter calls, a grouped fold with no window and a running fold with its window.
  * Each aggregate call it writes takes `window` as its OVER, and count(*) takes `filter`, the one filtered aggregate. A
  * float's zero work is done only where its argument may hold -0 (`zeros`, argumentZeros).
+ *
+ * Each row stands for the product of `repeats` many contributions (ir/rel.ts FoldInput), none for a window's, and a
+ * count and a sum weigh each row by it (weightOf): a count is the sum of the weights (countOf), a sum the sum of each
+ * term times its row's weight, exact, a float's or money's rounded once after it; a mean is that sum over that count,
+ * the operands numeric_avg divides over the rows repeated, its total's display scale trimmed where it is a float's; a
+ * min, a max, bool_and and bool_or read each value once, as many times as it repeats.
  */
 export const aggregateExpr = (
 	overload: AggregateOverload,
 	args: ReadonlyArray<Expr>,
 	filter: Expr | undefined,
 	window: WindowSpec | undefined,
-	zeros: ArgumentZeros
+	zeros: ArgumentZeros,
+	repeats: ReadonlyArray<Expr>
 ): Expr => {
 	const over = (c: Call): Call => ({ ...c, over: window })
-	const counted = (where: Expr | undefined): CountStar => ({
-		...countStar(),
-		filter: where,
-		over: window
-	})
+	const weight = weightOf(repeats)
+	const weighted = (terms: ReadonlyArray<Expr>): ReadonlyArray<Expr> =>
+		weight === undefined ? terms : terms.map((t) => binary("*", t, weight))
+	/**
+	 * The native call over `terms`: a count's and a sum's over the rows weighed, a mean's, with repeats, the weighed sum
+	 * over the weighed count, as numeric_avg divides them, and a min's, a max's, bool_and's and bool_or's as it is.
+	 */
+	const nativeCall = (terms: ReadonlyArray<Expr>): Expr => {
+		switch (overload.fn) {
+			case "count":
+				return countOf(filter, window, repeats)
+			case "sum":
+				return over(call(overload.sql, weighted(terms)))
+			case "avg":
+				return weight === undefined
+					? over(call(overload.sql, terms))
+					: binary("/", over(call("sum", weighted(terms))), countOf(undefined, window, repeats))
+			case "min":
+			case "max":
+			case "boolAnd":
+			case "boolOr":
+				return over(call(overload.sql, terms))
+		}
+	}
 	/** The exact sum of the arguments' exact values, which a sum or a mean over a float or money rounds once. */
 	const exactTotal = (exact: ExactCarrier): Call =>
-		over(
-			call(
-				"sum",
-				args.map((a) => exactNumeric(a, exact))
-			)
-		)
+		over(call("sum", weighted(args.map((a) => exactNumeric(a, exact)))))
 	const lowering = overload.lowering
 	switch (lowering.kind) {
 		case "native":
-			return overload.fn === "count" ? counted(filter) : over(call(overload.sql, args))
+			return nativeCall(args)
 		case "widened":
-			return over(
-				call(
-					overload.sql,
-					args.map((a) => cast(a, types.bigint))
-				)
-			)
+			return nativeCall(args.map((a) => cast(a, types.bigint)))
 		case "scaleFree":
-			return over(
-				call(
-					overload.sql,
-					args.map((a) => call("trim_scale", [a]))
-				)
-			)
+			return nativeCall(args.map((a) => call("trim_scale", [a])))
 		case "exactSum":
 			return roundedSum(exactTotal(lowering.exact), lowering.exact, argumentOf(args), zeros, window)
 		case "exactMean":
 			return roundedMean(
 				exactTotal(lowering.exact),
-				counted(undefined),
+				countOf(undefined, window, repeats),
 				lowering.exact,
 				argumentOf(args),
 				zeros,
@@ -267,14 +315,25 @@ export const groupAggregateOverload = (agg: Aggregate, at: string): AggregateOve
 	return unwrap(callOverload(agg, SourceLoc(at, [])))
 }
 
-const aggregateCall = (cx: LowerContext, agg: Aggregate, scope: Env, at: string): Expr =>
+const aggregateCall = (
+	cx: LowerContext,
+	agg: Aggregate,
+	scope: Env,
+	at: string,
+	repeats: ReadonlyArray<Expr>
+): Expr =>
 	aggregateExpr(
 		groupAggregateOverload(agg, at),
 		agg.args.map((a) => lowerExpr(cx, a, scope)),
 		agg.filter === undefined ? undefined : lowerExpr(cx, agg.filter, scope),
 		undefined,
-		argumentZeros(agg)
+		argumentZeros(agg),
+		repeats
 	)
+
+/** The columns of a fold's repeats (ir/rel.ts FoldInput) as it reads its input (GroupRead). */
+export const repeatsOf = (node: NodeOf<"Group">, read: GroupRead): ReadonlyArray<Expr> =>
+	node.bound.repeats.map((r) => columnIn(read.bound, r))
 
 /**
  * Group: fold the input's rows, grouped by the nonaggregate head terms.
@@ -290,7 +349,7 @@ const aggregateCall = (cx: LowerContext, agg: Aggregate, scope: Env, at: string)
  *
  * Boolean min and max are bool_and and bool_or over actual groups; count is count(*), and only count is
  * filtered. Each aggregate is its overload's lowering (aggregateExpr), so it is a function of its contributions, one
- * per keyed row, in any order.
+ * per keyed row, in any order, or of a fold with repeats (ir/rel.ts FoldInput) as many per keyed row as their product.
  */
 const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 	const input = cx.source(node.input, env)
@@ -301,11 +360,12 @@ const lowerGroup: NodeLowerer<"Group"> = (node, cx, env) => {
 	 */
 	const scope = extendEnv(env, [[node.input.id, read.bound]])
 	const aggOf = new Map(node.aggs.map((a) => [a.name, a]))
+	const repeats = repeatsOf(node, read)
 	const targets = node.heading.map((c) =>
 		target(
 			node.keys.includes(c.name)
 				? columnIn(read.bound, c.name)
-				: aggregateCall(cx, columnIn(aggOf, c.name), scope, nodeLabel(node))
+				: aggregateCall(cx, columnIn(aggOf, c.name), scope, nodeLabel(node), repeats)
 		)
 	)
 	return select({

@@ -111,6 +111,7 @@ import {
 	subsumes
 } from "#compiler/ir/scalar.ts"
 import * as S from "#compiler/ir/shape.ts"
+import { countOverload } from "#compiler/scalar/aggregate.ts"
 import { compatible, meets } from "#compiler/scalar/compute/types.ts"
 import { definedness } from "#test/support/compute.ts"
 import { toTable } from "#test/support/dag.ts"
@@ -141,6 +142,7 @@ export type DagRule =
 	| "a heading is the one its kind defines"
 	| "a heading column has the type its kind defines"
 	| "a group's keys lie in its bound tuple"
+	| "a fold's repeats are counts in its bound tuple"
 	| "a declared key names columns of the heading"
 	| "a union of several headings has a discriminant"
 	| "every arm binds the discriminant to a literal"
@@ -1863,6 +1865,19 @@ class Checker {
 				)
 			}
 		}
+		for (const r of node.bound.repeats) {
+			const read = columnIn(input, r)
+			if (
+				!node.bound.columns.includes(r) ||
+				(read !== undefined && !sameScalarType(read.type, countOverload().result))
+			) {
+				this.report(
+					"a fold's repeats are counts in its bound tuple",
+					[...path, "bound", "repeats"],
+					`a count within the bound tuple, not ${r}`
+				)
+			}
+		}
 		for (const [i, a] of node.aggs.entries()) {
 			this.checkAggregate(node, a, [...path, "aggs", i])
 		}
@@ -2241,7 +2256,8 @@ const keySetShape: S.Shape<KeySet> = S.uniqueStrings("key columns", S.nonEmptySt
 /** A fold's bound tuple with the key of each matched fact it holds (ir/rel.ts FoldInput). */
 const foldInputShape: S.Shape<FoldInput> = S.struct({
 	columns: keySetShape,
-	keyed: S.array(S.struct({ occurrence: occurrenceIdShape, key: keySetShape }))
+	keyed: S.array(S.struct({ occurrence: occurrenceIdShape, key: keySetShape })),
+	repeats: S.uniqueStrings("repeat columns", S.nonEmptyString)
 })
 
 /**

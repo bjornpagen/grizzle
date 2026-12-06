@@ -22,9 +22,11 @@ import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import {
 	aggregateExpr,
 	argumentZeros,
+	countOf,
 	groupAggregateOverload,
 	groupingOf,
-	groupRead
+	groupRead,
+	repeatsOf
 } from "#compiler/lower/conservative/group/index.ts"
 import type { ShapeFacts } from "#compiler/lower/shapes/share/physical.ts"
 import type { AggregateOverload } from "#compiler/scalar/aggregate.ts"
@@ -33,7 +35,6 @@ import {
 	cast,
 	conjunction,
 	core,
-	countStar,
 	lit,
 	sameTypeRef,
 	select,
@@ -100,18 +101,20 @@ const aggregateCall = (
 	agg: AggregateSpec,
 	overload: AggregateOverload,
 	shape: AggregateShape,
-	scope: Env
+	scope: Env,
+	repeats: ReadonlyArray<Expr>
 ): Expr => {
 	switch (shape.kind) {
 		case "conditionalCount":
-			return { ...countStar(), filter: lowerExpr(cx, shape.predicate, scope) }
+			return countOf(lowerExpr(cx, shape.predicate, scope), undefined, repeats)
 		case "native":
 			return aggregateExpr(
 				overload,
 				agg.args.map((a) => lowerExpr(cx, a, scope)),
 				agg.filter === undefined ? undefined : lowerExpr(cx, agg.filter, scope),
 				undefined,
-				argumentZeros(agg)
+				argumentZeros(agg),
+				repeats
 			)
 	}
 }
@@ -147,7 +150,9 @@ const certifyConditional = (facts: ShapeFacts, node: NodeOf<"Group">, agg: Aggre
  * max keep their input's type. Where the native result type differs from the IR's heading type, as min or max over a
  * domain returns the domain's base, the result is cast to the IR type. Each aggregate is its overload's lowering
  * (conservative/group aggregateExpr): a sum or mean over real, double precision or money accumulates exact values and
- * rounds once, so the fold is a function of its contributions, one per keyed row, in any order, under every plan.
+ * rounds once, so the fold is a function of its contributions, one per keyed row, in any order, under every plan. A
+ * fold with repeats (ir/rel.ts FoldInput) reads each keyed row as their product many contributions, its conditional
+ * count's too (conservative/group countOf).
  *
  * R24: `sum(cond(p, 1, 0))` is `count(*) FILTER (WHERE p)`, exact because count over
  * no qualifying row is zero, cast to the composition's sum type when that is not bigint; `sum(cond(p, x, 0))` stays
@@ -179,6 +184,7 @@ export const keyedGroup = (
 	/** The aggregates read the bound tuple only (valid DAG), through the input's node id. */
 	const scope = extendEnv(env, [[node.input.id, bound]])
 	const aggOf = new Map(node.aggs.map((a) => [a.name, a]))
+	const repeats = repeatsOf(node, read)
 	const targets = node.heading.map((c) => {
 		if (node.keys.includes(c.name)) {
 			return target(columnIn(bound, c.name))
@@ -191,7 +197,7 @@ export const keyedGroup = (
 		const overload = groupAggregateOverload(agg, at)
 		const native = nativeResultType(cx, overload, shape)
 		return target(
-			castTo(aggregateCall(cx, agg, overload, shape, scope), native, cx.typeRef(c.type))
+			castTo(aggregateCall(cx, agg, overload, shape, scope, repeats), native, cx.typeRef(c.type))
 		)
 	})
 	for (const e of restriction) {
