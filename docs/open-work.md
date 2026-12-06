@@ -90,6 +90,14 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
   stored and upkept, a cast to a natural number grizzle proves (the floor of a never-negative sum), and a public
   numeric term type generic over its origin.
 
+- **grizzle-text under a looser consumer TypeScript config.** qti-pie's consumer-floor tests compile
+  `packages/text` under TypeScript 5.9 with ES2023 libraries, and with `strict` off. `src/utf8.ts` calls
+  `String.prototype.isWellFormed` (ES2024 lib, TS2550 under ES2023). With `strict` off (no `strictNullChecks`), narrowing
+  `Result` on `ok` does not work, so `base/result.ts` (TS2322 at its `map`, `flatMap`, `all` and `allNonEmpty`
+  returns, TS2339 `error`) and `base/invariant.ts` (TS2339 `error`) fail. Decide the supported floor (state the lib and
+  strictness grizzle requires in README "Requirements"), or write these without ES2024 APIs and with narrowing that
+  holds without `strictNullChecks`.
+
 ### Open soundness questions (no failing case)
 
 - **CLAIMS-PRECHECK.** A write of a whole relation held to the role's claims (`write/frontend/compile.ts`
@@ -211,3 +219,43 @@ never a wrong result. Paths are relative to the repository root; engine paths ar
   needs an alone replay to fail as another kind. If ever seen: a run-wide semaphore around the alone pool.
 - **NAME-CLASH.** Two concepts share the name `ServedInput`: `live/program.ts`'s public `ServedInput<X>` and
   `packages/grizzle/src/adapter/served/login.ts`'s login input `{login, owned}`. One needs a name of its own.
+
+## 4. Consumers at v1
+
+metis, den and qti-pie are pinned to v1.0.1 with every installation regenerated from scratch. edullm is not: its
+`staging` still pins qti-pie from 2026-11-20 (0655c9ee), about 990 qti-pie commits behind, and its own code uses APIs
+that grizzle v1 and qti-pie have since removed. The redo, in order:
+
+1. Infrastructure. `packages/qti-pie` gitlink to qti-pie's v1.0.1 commit (ffb90af8), submodules updated recursively.
+   `pnpm-workspace.yaml`: add the package `packages/qti-pie/vendor/grizzle/packages/openapi`, add the catalog entries
+   qti-pie needs (`@mdn/browser-compat-data`, `mathjax-full`, `mathlive`, `oxc-parser`, `quill`, `quill-delta`,
+   `typescript-5.9` as `npm:typescript@5.9.3`), oxfmt to qti-pie's version. `vendor/toolchain` to grizzle's toolchain
+   pin (`toolchain-pin:check` requires devtools and testing to match it). `pnpm install` for the lockfile. `turbo.json`:
+   a `typecheck` task for each grizzle composite package (grizzle-text, grizzle-engine, grizzle-openapi, grizzle) with
+   `dependsOn: ["^typecheck"]`, `outputs: ["types/**"]` and the vendored grizzle `tsconfig.base.json` and
+   `tsconfig.json` among its inputs (composite packages typecheck with `-p` against their references' emitted types),
+   and `NODE_COMPILE_CACHE` plus `pnpm_config_verify_deps_before_run` in `globalPassThroughEnv`. `package.json`: every
+   `turbo run` becomes `toolchain-turbo run` (otherwise the testing workers resolve `packages/qti-pie` as the turbo
+   root). After these steps every qti-pie and grizzle package typechecks inside edullm.
+2. edullm's own code, about 1,000 type errors across 12 tasks:
+   - root `oxlint.config.ts` and `toolchain.config.ts`: the devtools preset exports the types `RestrictedImports` and
+     `RestrictedProperty`; rule overrides are `ActiveRules<string>`, so rules oxlint no longer knows must go; `jsPlugin`
+     is gone; `toolchain.config.ts` needs `bannedPackages`, and `rejected.rules` changed shape.
+   - qti-database (about 480): grizzle removed `Compute`, `pg`, `arm`, `alternatives` and the runtime's
+     served and settled forms; pantry's schema is read by property, not index signature; pantry's `keyText`,
+     `removeWrite` (author roles only insert) and `db/install.ts` are gone.
+   - qti-app (about 275 of its own): `@qti-pie/plate`'s attempt and scoring API is gone (Attempt, attemptOf, begin,
+     credit, encode/decode, scoreRecord and the rest); `PostedEntries` is `PostedResponses` from `plate/codec`; plate UI
+     props changed (`ItemProps`, `validateResponses` removed, `PciHostFacts` needs `digest`); grizzle handles need
+     their `OpenOptions` arguments.
+   - learning-commons (about 150): grizzle's `Compute`, the decimal term, `refresh`, `WriteOutcome` and served forms;
+     `factsDecoder` is `FactsDecoder`, `bits`/`Bits` are `bit`/`Bit`; the connection config is an Effect; testing/pg's
+     `clusterUp` and the `sslRequest` transport are gone.
+   - data-infrastructure (about 60), the testing API in sign-in, enrollment, timeback, pipeline and
+     retest-loop-analysis (vitest `timeouts` removed, draw generators typed `Steered`, decoders' `runs` removed), and
+     chemistry-import (pantry's `keyTextBytes`).
+3. Migrations. grizzle v1 refuses edullm's two old-format migration folders,
+   `packages/data/qti-database/install/migrations/qti` and `packages/data/learning-commons/migrations/learning_commons`.
+   Empty each, run `grizzle generate` for one fresh init, and for each deployed installation (staging, then production)
+   run `grizzle uninstall` and `grizzle migrate`. edullm `main` is production and moves only by `pnpm release ship`.
+
