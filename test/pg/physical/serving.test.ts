@@ -10,20 +10,25 @@
  * when it asks an order (the budget); and every created index is needed, some request it serves going unserved once it
  * is dropped. The serving rule is never restated here.
  *
- * Two populations, each installed by the fresh-install compiler, loaded at volume (serving.ts volumeRows) and stood in
- * each pg_class state in a transaction rolled back after it (never vacuumed, counted empty, analyzed, skewed, large):
+ * Two populations, each installed by the fresh-install compiler, loaded at volume (serving.ts volumeRows), but for the
+ * product reads below, and stood in each pg_class state in a transaction rolled back after it (never vacuumed, counted
+ * empty, analyzed, skewed, large):
  *
  * - Generated workloads. A program of the public-boundary generator (test/support/oracle/public) is a schema and its
  *   reads; its reads are the workload of its full world's login, installed as `grizzle generate` drafts it, every read
  *   as a served Db of the world reads it and every routine of the installation held to the plan laws, each of no
  *   parameter to its budget, and every request its bound plans and its laws asked held served. Every field of a
- *   relation's keys holds the series itself, so keys stay distinct, and every other field the series spread over 141
- *   values, so one field alone selects about 140 rows and two select about one: a scan of an index whose lead the probe
- *   leaves unbound is told from one that serves it. A workload whose access path PostgreSQL could not index (an
- *   unbounded text or numeric key) is refused as UnrepresentableKey, a named outcome. Its kept cases, each a failure
- *   report the index engine's fix closed (physical/indexes/engine.ts), are recorded beside the space
- *   (workloadRegressions) and replayed by their tokens with the draws their cases resolved them by, each reason the
- *   finding as the judge of its day read it.
+ *   relation's keys holds the series itself, so keys stay distinct, and every other field the series spread over
+ *   spreadValues values (serving.ts), so one field alone selects about 140 rows and two select about one: a scan of an
+ *   index whose lead the probe leaves unbound is told from one that serves it. A read whose own rows multiply its
+ *   relations' (two keyed relations no condition joins, both read) is held to the laws over a load of fewer rows, as
+ *   many as keep its rows within volume's (serving.fixtures.ts readPopulation), since at volume such a read delivers
+ *   millions of rows or hundreds of millions, which no plan escapes (an EXPLAIN ANALYZE of one ran 70 s,
+ *   SERVING-HANG-DCBRT); the routines and the requests are judged at volume. A workload whose access path PostgreSQL
+ *   could not index (an unbounded text or numeric key) is refused as UnrepresentableKey, a named outcome. Its kept
+ *   cases, each a failure report the index engine's fix closed (physical/indexes/engine.ts), are recorded beside the
+ *   space (workloadRegressions) and replayed by their tokens with the draws their cases resolved them by, each reason
+ *   the finding as the judge of its day read it.
  * - Drawn requests. A fixed schema holds a plain table, a range key's GiST index (Booking, on room and during), two range
  *   keys' GiST indexes led by a column of few values, a boolean (Shift, on standby, worker and during, standby true on
  *   one row in ten) and a closed id of a drawn roster of four to eight handles (Rota, on shade, worker and during, shade

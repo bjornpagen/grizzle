@@ -31,8 +31,9 @@ import * as EngineResult from "@bjornpagen/grizzle-text/base/result"
  *
  * The tables stand in every pg_class state a law reads (test/support/advice.ts PgClassState), each over one load of the
  * case's rows apart from the others (inEveryState), so the probes are held in each: never vacuumed, counted empty (e1's
- * tie), analyzed, skewed and large. The populations load their relations at volume (volumeRows), so a probe and a sweep of its index
- * differ by far more than one descent.
+ * tie), analyzed, skewed and large. The populations load their relations at volume (volumeRows), so a probe and a
+ * sweep of its index differ by far more than one descent; a generated read whose own rows multiply its relations' is
+ * judged over fewer, as many as keep its rows within volume's (serving.fixtures.ts readPopulation).
  */
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option } from "effect"
@@ -313,7 +314,10 @@ const tableSql = (installed: Judged, relation: string): string =>
 
 /**
  * The rows the series of a load makes for each relation: enough that an index of a 16-byte key ranges some 70 leaf
- * pages and two levels, so a probe and a sweep of its index differ by far more than one descent.
+ * pages and two levels, so a probe and a sweep of its index differ by far more than one descent. A generated read
+ * whose rows multiply its relations' (two keyed relations no condition joins, both read: the product of their rows) is
+ * judged over a load of fewer rows, as many as keep its rows within volumeRows times its rows at one row a relation
+ * (serving.fixtures.ts readPopulation).
  *
  * @limitKind measured
  * @owner the serving populations (serving.ts volumeState)
@@ -323,7 +327,22 @@ const tableSql = (installed: Judged, relation: string): string =>
  *   pages), and a GiST index of a range key over them some 150: a sweep of either reads tens of pages past a probe's
  *   bound of its height and a row's two pages
  */
-const volumeRows = 20_000
+export const volumeRows = 20_000
+
+/**
+ * The values a load spreads each field no key holds over (test/support/plans.ts spread): at volume, one such field
+ * alone selects about as many rows as it has values, some 140, and two select about one, so a scan of an index whose
+ * lead a probe leaves unbound is told from one that serves it.
+ *
+ * @limitKind derived
+ * @owner the volume loads (serving.fixtures.ts fieldSql, indexedLoads, rotaLoad)
+ * @unit values
+ * @scope one field no key of its relation holds, in one load
+ * @derivation ⌊√volumeRows⌋: v values over volumeRows rows hold volumeRows / v rows each, about v where v is the
+ *   square root, and two fields of independent spreads hold about one row a pair
+ * @from serving.ts volumeRows
+ */
+export const spreadValues = Math.floor(Math.sqrt(volumeRows))
 
 /**
  * One relation's rows as SQL over the series `g`, 0 to the load's rows - 1: each field's expression, by declared field
@@ -336,17 +355,18 @@ export interface VolumeLoad {
 
 /**
  * The loads of `loads` as one load the laws stand in a state (test/support/advice.ts StateLoad), a row of every relation
- * its unit: rows `from` to `to` of the series, 1 to volumeRows, each relation in order, so a row a later relation
+ * its unit: rows `from` to `to` of the series, 1 to `rows`, each relation in order, so a row a later relation
  * references by its index is stored before it, and each row a key already holds skipped, as a relation whose key
  * admits fewer rows than the load (its key fields closed handles, say) holds as many as its key admits.
  */
 export const volumeState = (
 	session: BenchSession,
 	installed: Judged,
-	loads: Arr.NonEmptyReadonlyArray<VolumeLoad>
+	loads: Arr.NonEmptyReadonlyArray<VolumeLoad>,
+	rows: number
 ): StateLoad => ({
 	tables: Arr.map(loads, (l) => tableSql(installed, l.relation)),
-	units: volumeRows,
+	units: rows,
 	load: (from, to) =>
 		Effect.forEach(
 			loads,

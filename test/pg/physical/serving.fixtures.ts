@@ -41,7 +41,9 @@ import {
 	rosterDomainSql,
 	type ServingFeature,
 	specText,
+	spreadValues,
 	type VolumeLoad,
+	volumeRows,
 	volumeState
 } from "#test/pg/physical/serving.ts"
 import {
@@ -79,7 +81,22 @@ import {
 	resolveCase
 } from "#test/support/oracle/public/generate.ts"
 import { printCase } from "#test/support/oracle/public/print.ts"
-import type { FieldKind, ProgramCase, ProgramRead } from "#test/support/oracle/public/program.ts"
+import {
+	type ArgTerm,
+	type ComputedTerm,
+	type FieldKind,
+	type HeadItem,
+	type Operand,
+	type ParentColumn,
+	type ProgramCase,
+	type ProgramField,
+	type ProgramQuery,
+	type ProgramRead,
+	type ProgramSource,
+	type Rule,
+	sourceFields,
+	type Var
+} from "#test/support/oracle/public/program.ts"
 import { sha256Uuid, spread } from "#test/support/plans.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -145,6 +162,455 @@ const fieldSql = (
 				? `ARRAY[((${value})::int8 % 1000)::real, ((${value})::int8 / 1000 % 1000)::real, ((${value})::int8 / 1000000 % 1000 + 1)::real]::real[]`
 				: `ARRAY[((${value}) % 1000)::real, 1, 0]::real[]`
 	}
+}
+
+/** A load's population: the rows its series makes each relation (serving.ts volumeState) and the case's roster's handles. */
+interface Population {
+	readonly rows: number
+	readonly handles: number
+}
+
+/** The least of `counts`, infinite of none. */
+const least = (counts: ReadonlyArray<number>): number =>
+	Arr.reduce(counts, Number.POSITIVE_INFINITY, (low, count) => Math.min(low, count))
+
+/**
+ * The values a field of `kind` holds, at most, however many rows hold it: a bool's two and a handle's, each one of the
+ * case's roster; any other kind's as many as its rows.
+ */
+const kindValues = (kind: FieldKind, population: Population): number =>
+	kind === "bool" ? 2 : kind === "handle" ? population.handles : Number.POSITIVE_INFINITY
+
+/**
+ * The keys of a source's rows, each its fields' names: a stored relation's primary key and each key beside it, and the
+ * heading of any other, whose rows are a set.
+ */
+const keysOf = (source: ProgramSource): ReadonlyArray<ReadonlyArray<string>> =>
+	Arr.map(
+		source.kind === "stored" ? [source.primaryKey, ...source.candidates] : [sourceFields(source)],
+		(key) => Arr.map(key, (field) => field.name)
+	)
+
+/**
+ * How a rule reads what no variable of its own holds. A parent column: one value where `keys` is undefined, as the
+ * rule's evaluation for one parent key reads it; else a class of `keys.count` values, the parent keys', and each of
+ * the rule's rows carries every column of the parent key, `keys.columns`, beside its head, as an attachment's
+ * statement reads its child's rules for every parent key at once, each key's columns first, the parent key every
+ * parent column its child reads (lower/conservative/deliver.ts parentColumnsOf). A parameter: a class of any values
+ * where `free` holds it, as an import bound to a variable of the rule importing it reads it for each of the variable's
+ * values; else one value, as a read binds it.
+ */
+interface Reading {
+	readonly keys: { readonly columns: ReadonlyArray<string>; readonly count: number } | undefined
+	readonly free: ReadonlySet<string>
+}
+
+/** The parameters a read reads free: none, as it binds each to one value. */
+const fixedParams: ReadonlySet<string> = new Set()
+
+/**
+ * The class `operand` opens under `reading`: a variable's, a parent column's or a free parameter's; none where it is
+ * one value for the evaluation, a literal, a fixed parameter or a parent column of one key.
+ */
+const operandClass = (operand: Operand<ParentColumn>, reading: Reading): string | undefined => {
+	switch (operand.kind) {
+		case "var":
+			return `var ${operand.var.id}`
+		case "parent":
+			return reading.keys === undefined ? undefined : `parent ${operand.column.name}`
+		case "param":
+			return reading.free.has(operand.param.name) ? `param ${operand.param.name}` : undefined
+		case "literal":
+			return undefined
+	}
+}
+
+/**
+ * The rows a source holds, about, as the load spreads them at `population`, each parameter of `free` read for any
+ * values (Reading): a stored relation the load's rows, each skipped where a key holds it already, so no more than each
+ * key's fields hold values together; the roster its handles; an import its query's arms' rows (armsRows), each
+ * parameter it binds to a variable of the importing rule or to a free one free, and an interior its rule's (ruleRows);
+ * a relation parameter the facts it is bound to, its drawn ones or a stored relation's middle row (page-law.ts
+ * runValues); a closure a pair of its edge's from and to values.
+ */
+const sourceRows = (
+	source: ProgramSource,
+	free: ReadonlySet<string>,
+	population: Population
+): number => {
+	switch (source.kind) {
+		case "stored":
+			return least([
+				population.rows,
+				...Arr.map([source.primaryKey, ...source.candidates], (key) =>
+					Arr.reduce(key, 1, (product, field) => product * kindValues(field.kind, population))
+				)
+			])
+		case "roster":
+			return source.handles.length
+		case "import":
+			return armsRows(
+				source.query.arms,
+				{
+					keys: undefined,
+					free: new Set(
+						Arr.flatMap(source.binds, (b) =>
+							b.to.kind === "var" || free.has(b.to.param.name) ? [b.param.name] : []
+						)
+					)
+				},
+				population
+			)
+		case "interior":
+			return ruleRows(source.rule, { keys: undefined, free }, population)
+		case "relation param":
+			return Math.max(1, source.param.rows.length)
+		case "closure":
+			return (
+				fieldValues(source.edge, source.from, free, population) *
+				fieldValues(source.edge, source.to, free, population)
+			)
+	}
+}
+
+/**
+ * The values `field` of `source` holds, about, at `population` (sourceRows' `free`): no more than the source's rows
+ * nor the field's kind holds (kindValues); a stored relation's field no key holds the series spread over spreadValues
+ * (fieldSql), and a closure's src its edge's from values, its dst its edge's to values.
+ */
+const fieldValues = (
+	source: ProgramSource,
+	field: ProgramField,
+	free: ReadonlySet<string>,
+	population: Population
+): number =>
+	Math.min(
+		sourceRows(source, free, population),
+		kindValues(field.kind, population),
+		source.kind === "stored" && !Arr.some(keysOf(source), (key) => key.includes(field.name))
+			? spreadValues
+			: source.kind === "closure"
+				? fieldValues(
+						source.edge,
+						field.name === source.fields[0].name ? source.from : source.to,
+						free,
+						population
+					)
+				: Number.POSITIVE_INFINITY
+	)
+
+/**
+ * The rows of `source` that agree with one value of each field `bound` names, about, as the load spreads them at
+ * `population` (sourceRows' `free`): one where the fields hold a key whole. Else a stored relation's rows over the
+ * values its fields hold together, the most one of its key fields holds, as each holds the load's series, times each
+ * other one's, spread apart (fieldSql); any other source's rows, a set, no more than the fields left out hold values
+ * together.
+ */
+const bindingRows = (
+	source: ProgramSource,
+	bound: ReadonlySet<string>,
+	free: ReadonlySet<string>,
+	population: Population
+): number => {
+	const keys = keysOf(source)
+	if (Arr.some(keys, (key) => Arr.every(key, (name) => bound.has(name)))) {
+		return 1
+	}
+	const keyed = (field: ProgramField): boolean => Arr.some(keys, (key) => key.includes(field.name))
+	const held = Arr.filter(sourceFields(source), (field) => bound.has(field.name))
+	const unbound = Arr.filter(sourceFields(source), (field) => !bound.has(field.name))
+	if (source.kind !== "stored") {
+		return Math.min(
+			sourceRows(source, free, population),
+			Arr.reduce(
+				unbound,
+				1,
+				(product, field) => product * fieldValues(source, field, free, population)
+			)
+		)
+	}
+	const together =
+		Arr.reduce(Arr.filter(held, keyed), 1, (most, field) =>
+			Math.max(most, Math.min(population.rows, kindValues(field.kind, population)))
+		) *
+		Arr.reduce(
+			Arr.filter(held, (field) => !keyed(field)),
+			1,
+			(product, field) => product * fieldValues(source, field, free, population)
+		)
+	return Math.max(1, Math.ceil(sourceRows(source, free, population) / together))
+}
+
+/** The variable an aggregate's or a reading's operand reads: the variable itself or its padding's. */
+const argVar = (term: ArgTerm): Var => (term.kind === "var" ? term.var : term.padding.arg)
+
+/** The one variable a scalar term reads. */
+const termVar = (term: ComputedTerm): Var => {
+	switch (term.kind) {
+		case "base":
+		case "cast numeric":
+		case "cond":
+			return term.arg
+		case "padded":
+			return term.padding.arg
+		case "div":
+			return argVar(term.dividend)
+		case "sqrt":
+			return argVar(term.radicand)
+		case "power":
+			return argVar(term.base)
+	}
+}
+
+/**
+ * The variables a head item's value is a function of: a variable's own and a scalar term's; none of a literal or of an
+ * aggregate, whose rule delivers a row a group of its other items.
+ */
+const headVars = (item: HeadItem): ReadonlyArray<Var> => {
+	switch (item.kind) {
+		case "var":
+			return [item.var]
+		case "computed":
+			return [termVar(item.term)]
+		case "literal":
+		case "count":
+		case "fold":
+			return []
+	}
+}
+
+/**
+ * The rows `rule` delivers, about, as the load spreads them at `population` under `reading`: none where a membership
+ * of no value or a disjunction of no comparison holds of no row. Else what its operands hold falls in classes of one
+ * value a row (operandClass): a variable two matches share, a parent column or a free parameter two bindings read, and
+ * two an equality compares are one class, fixed where an equality holds it to a value the evaluation fixes. Its rows
+ * join atoms, each closing the classes it binds: a match, a membership its values and, where the rule reads every
+ * parent key, the keys. Atom by atom, each row joined so far meets the next atom's rows that agree with the fixed
+ * classes and those it closed (bindingRows), and a set of atoms joins the fewest rows an order of it does. For any
+ * set, the rule's rows are at most its joined rows times the values of each class a row carries, its head's and the
+ * parent key's columns', that the set leaves open: a fixed one's one, else no more than a membership, the parent keys
+ * or a field binding it holds. A range, an Allen atom, a point membership, a negation and every other comparison only
+ * filter rows, and are not counted.
+ */
+const ruleRows = (rule: Rule<ParentColumn>, reading: Reading, population: Population): number => {
+	if (
+		Arr.some(rule.inSets, (s) => s.values.length === 0) ||
+		Arr.some(rule.connectives, (k) => k.kind === "or" && k.args.length === 0)
+	) {
+		return 0
+	}
+	const equalities = Arr.filter(
+		[
+			...rule.where,
+			...Arr.flatMap(rule.connectives, (k) =>
+				k.kind === "and" || k.args.length === 1 ? k.args : []
+			)
+		],
+		(c) => c.op === "eq"
+	)
+	const merged = new Map<string, string>()
+	const classOf = (opened: string): string => {
+		const up = merged.get(opened)
+		return up === undefined ? opened : classOf(up)
+	}
+	const varClass = (v: Var): string => classOf(`var ${v.id}`)
+	for (const c of equalities) {
+		const right = operandClass(c.right, reading)
+		if (right !== undefined && varClass(c.left) !== classOf(right)) {
+			merged.set(varClass(c.left), classOf(right))
+		}
+	}
+	const fixed = new Set(
+		Arr.flatMap(equalities, (c) =>
+			operandClass(c.right, reading) === undefined ? [varClass(c.left)] : []
+		)
+	)
+	const occurrences = Arr.flatMap(rule.matches, (m) =>
+		Arr.flatMap(m.bindings, (b) => {
+			const opened = operandClass(b.operand, reading)
+			return opened === undefined
+				? []
+				: [
+						{
+							class: classOf(opened),
+							values: fieldValues(m.source, b.field, reading.free, population)
+						}
+					]
+		})
+	)
+	const keys = reading.keys
+	const carried =
+		keys === undefined ? [] : Arr.map(keys.columns, (name) => classOf(`parent ${name}`))
+	const values = (open: string): number =>
+		fixed.has(open)
+			? 1
+			: least([
+					...(keys !== undefined && carried.includes(open) ? [keys.count] : []),
+					...Arr.map(
+						Arr.filter(rule.inSets, (s) => varClass(s.left) === open),
+						(s) => s.values.length
+					),
+					...Arr.map(
+						Arr.filter(occurrences, (o) => o.class === open),
+						(o) => o.values
+					)
+				])
+	const atoms: ReadonlyArray<{
+		readonly closes: ReadonlyArray<string>
+		readonly rows: (closed: ReadonlySet<string>) => number
+	}> = [
+		...Arr.map(rule.matches, (m) => ({
+			closes: Arr.flatMap(m.bindings, (b) => {
+				const opened = operandClass(b.operand, reading)
+				return opened === undefined ? [] : [classOf(opened)]
+			}),
+			rows: (closed: ReadonlySet<string>) =>
+				bindingRows(
+					m.source,
+					new Set(
+						Arr.flatMap(m.bindings, (b) => {
+							const opened = operandClass(b.operand, reading)
+							return opened === undefined || closed.has(classOf(opened)) ? [b.field.name] : []
+						})
+					),
+					reading.free,
+					population
+				)
+		})),
+		...Arr.map(rule.inSets, (s) => ({ closes: [varClass(s.left)], rows: () => s.values.length })),
+		...(keys === undefined ? [] : [{ closes: carried, rows: () => keys.count }])
+	]
+	const holds = (set: number, at: number): boolean => Math.floor(set / 2 ** at) % 2 === 1
+	const closedBy = (set: number): ReadonlySet<string> =>
+		new Set([...fixed, ...Arr.flatMap(atoms, (atom, at) => (holds(set, at) ? atom.closes : []))])
+	const joined = new Map<number, number>([[0, 1]])
+	const joinedRows = (set: number): number => {
+		const known = joined.get(set)
+		if (known !== undefined) {
+			return known
+		}
+		const rows = least(
+			Arr.flatMap(atoms, (atom, at) =>
+				holds(set, at) ? [joinedRows(set - 2 ** at) * atom.rows(closedBy(set - 2 ** at))] : []
+			)
+		)
+		joined.set(set, rows)
+		return rows
+	}
+	const carries = Arr.dedupe([...Arr.map(Arr.flatMap(rule.head, headVars), varClass), ...carried])
+	return least(
+		upTo(2 ** atoms.length, (set) => {
+			const closed = closedBy(set)
+			return (
+				joinedRows(set) *
+				Arr.reduce(
+					Arr.filter(carries, (c) => !closed.has(c)),
+					1,
+					(product, c) => product * values(c)
+				)
+			)
+		})
+	)
+}
+
+/** The rows a query's arms deliver together, about, at `population` under `reading` (ruleRows). */
+const armsRows = (
+	arms: ReadonlyArray<Rule<ParentColumn>>,
+	reading: Reading,
+	population: Population
+): number => Arr.reduce(arms, 0, (sum, arm) => sum + ruleRows(arm, reading, population))
+
+/**
+ * The rows `query`'s statement delivers, about, at `population`, with every row of its attachments' statements, for
+ * `keys` parent keys, each with at most `most` rows (an Option's or a child's one): its arms' every row, since a take
+ * keeps some only once all are formed, no more than `most` a key, nor than its arms deliver for every key at once
+ * (Reading). An attachment's statement delivers each key of the query's rows with its children
+ * (lower/conservative/deliver.ts), so it reads as many keys as the query's statement delivers rows.
+ */
+const deliveredRows = (
+	query: ProgramQuery<ParentColumn>,
+	keys: number,
+	most: number,
+	population: Population
+): number => {
+	const columns = Arr.dedupe(
+		Arr.flatMap(query.arms, (arm) =>
+			Arr.flatMap(arm.matches, (m) =>
+				Arr.flatMap(m.bindings, (b) => (b.operand.kind === "parent" ? [b.operand.column.name] : []))
+			)
+		)
+	)
+	const rows = Math.min(
+		keys * Math.min(most, armsRows(query.arms, { keys: undefined, free: fixedParams }, population)),
+		armsRows(query.arms, { keys: { columns, count: keys }, free: fixedParams }, population)
+	)
+	return (
+		rows +
+		Arr.reduce(
+			query.attachments,
+			0,
+			(sum, a) =>
+				sum +
+				deliveredRows(
+					a.child,
+					rows,
+					a.delivery.kind === "array" ? Number.POSITIVE_INFINITY : 1,
+					population
+				)
+		)
+	)
+}
+
+/**
+ * The rows `read`'s statements deliver, about, at `population`: a query's root's, read for one key, and its
+ * attachments' (deliveredRows); a union's arms'; a key's or a handle's one.
+ */
+const readRows = (read: ProgramRead, population: Population): number => {
+	switch (read.kind) {
+		case "query":
+			return deliveredRows(read.query, 1, Number.POSITIVE_INFINITY, population)
+		case "mixed":
+			return armsRows(
+				Arr.map(read.root.arms, (arm) => arm.rule),
+				{ keys: undefined, free: fixedParams },
+				population
+			)
+		case "key":
+		case "handle":
+			return 1
+	}
+}
+
+/**
+ * The largest n from `low` below `high` that `within` holds of, where it holds of `low` and not of `high`, and of every
+ * n below one it holds of.
+ */
+const largestWithin = (low: number, high: number, within: (n: number) => boolean): number => {
+	const middle = Math.floor((low + high) / 2)
+	return high - low <= 1
+		? low
+		: within(middle)
+			? largestWithin(middle, high, within)
+			: largestWithin(low, middle, within)
+}
+
+/**
+ * The rows a load makes each relation for `read` (serving.ts volumeState): volumeRows, or, where the rows its
+ * statements deliver, about, as the load spreads them (readRows), at volumeRows pass volumeRows times those at one row
+ * a relation, the most at which they do not. A read whose rows are a relation's, a few times them however many
+ * relations and attachments it reads, is judged at volume or about it; one whose rows multiply a relation's, by
+ * another's or by the values of a field no key holds, is judged over as many as keep them within volume's. At volume,
+ * hang8's read of two keyed relations no condition joins, both read, delivered 20,000² rows and an EXPLAIN ANALYZE of
+ * it ran 70 s; TimeRecv's of its relation's rows beside each of their fixed field's 141 values delivered 2.8 million
+ * and one ran 23 s; the laws run each read's in five states (SERVING-HANG-DCBRT, SERVING-HANG-TIMERECV). Those rows are
+ * the program's, which no plan escapes; what a plan reads past them is the laws' to judge. The estimate never shrinks
+ * as rows grow, so its largest population within is the one bisection finds.
+ */
+const readPopulation = (c: ProgramCase, read: ProgramRead): number => {
+	const estimate = (rows: number): number =>
+		readRows(read, { rows, handles: c.schema.roster.handles.length })
+	const within = (rows: number): boolean => estimate(rows) <= volumeRows * estimate(1)
+	return within(volumeRows) ? volumeRows : largestWithin(1, volumeRows, within)
 }
 
 /** Whether `e` is a conjunction one conjunct of which is the literal `false`. */
@@ -262,10 +728,10 @@ const allenBesideMembership = (node: unknown): boolean =>
 
 /**
  * The generated case's reads as a workload, installed with its full world's login, whose workload holds them, as
- * `grizzle generate` drafts it, each relation loaded at volume, and in every pg_class state (serving.ts inEveryState):
- * every read as a served Db of the full world reads it (test/support/advice.ts servedRead) and every routine of the
- * installation (routineScopes) held to the plan laws, each of no parameter to its budget, and the installation's
- * indexes judged (serving.ts judgeServing).
+ * `grizzle generate` drafts it, and in every pg_class state (serving.ts inEveryState): every read as a served Db of the
+ * full world reads it (test/support/advice.ts servedRead) held to the plan laws over its population (readPopulation),
+ * reads of one population over one load of it, and at volume every routine of the installation (routineScopes) held to
+ * them too, each of no parameter to its budget, and the installation's indexes judged (serving.ts judgeServing).
  */
 export const workloadCase = (
 	c: ProgramCase,
@@ -322,7 +788,7 @@ export const workloadCase = (
 				program: defined(programReads.get(name), `the program read ${name}`)
 			}))
 		)
-		const scopes = [...Arr.map(reads, (r) => r.served.scope), ...routineScopes(judged.installation)]
+		const populated = Arr.map(reads, (r) => ({ ...r, rows: readPopulation(c, r.program) }))
 		const dead = Arr.flatMap(reads, (r) => deadArms(r.served))
 		if (
 			Arr.some(reads, (r) => {
@@ -355,7 +821,7 @@ export const workloadCase = (
 					const key = keyed.has(field.name)
 					return [
 						field.name,
-						fieldSql(field.kind, key ? "g" : spread(salt, 141), key, salt, handle)
+						fieldSql(field.kind, key ? "g" : spread(salt, spreadValues), key, salt, handle)
 					] as const
 				})
 			}
@@ -363,44 +829,61 @@ export const workloadCase = (
 		const loaded = Arr.isReadonlyArrayNonEmpty(loads)
 			? loads
 			: assert.fail(`a generated schema of no relation\n${printCase(c)}`)
-		const problems = yield* inEveryState(
-			(session) => volumeState(session, judged, loaded),
-			(session, read) =>
-				Effect.gen(function* () {
-					const found: Array<string> = []
-					const valued = yield* Effect.forEach(reads, (r) =>
-						Effect.map(
-							runValues(session, judged, c, r.program),
-							(values) => [r.served.scope, { served: r.served, values }] as const
-						)
-					)
-					const runs = new Map(valued)
-					const pages = new Map<string, RelationPages>()
-					for (const scope of scopes) {
-						const planned = yield* plannedScope(session, scope)
-						const budget = yield* budgetOfScope(session, read, scope, planned)
-						for (const problem of [...lawsOver(scope, planned), ...budget]) {
-							found.push(problem)
-						}
-						const served = runs.get(scope)
-						for (const values of served?.values ?? []) {
-							for (const problem of yield* pageLaw(
-								session,
-								read,
-								defined(served).served,
-								values,
-								pages
-							)) {
-								found.push(problem)
+		const problems = yield* Effect.forEach(
+			Arr.dedupe([volumeRows, ...Arr.map(populated, (r) => r.rows)]),
+			(rows) => {
+				const atVolume = rows === volumeRows
+				const group = Arr.filter(populated, (r) => r.rows === rows)
+				const scopes = [
+					...Arr.map(group, (r) => r.served.scope),
+					...(atVolume ? routineScopes(judged.installation) : [])
+				]
+				return inEveryState(
+					(session) => volumeState(session, judged, loaded, rows),
+					(session, read) =>
+						Effect.gen(function* () {
+							const found: Array<string> = []
+							const valued = yield* Effect.forEach(group, (r) =>
+								Effect.map(
+									runValues(session, judged, c, r.program),
+									(values) => [r.served.scope, { served: r.served, values }] as const
+								)
+							)
+							const runs = new Map(valued)
+							const pages = new Map<string, RelationPages>()
+							for (const scope of scopes) {
+								const planned = yield* plannedScope(session, scope)
+								const budget = yield* budgetOfScope(session, read, scope, planned)
+								for (const problem of [...lawsOver(scope, planned), ...budget]) {
+									found.push(problem)
+								}
+								const served = runs.get(scope)
+								for (const values of served?.values ?? []) {
+									for (const problem of yield* pageLaw(
+										session,
+										read,
+										defined(served).served,
+										values,
+										pages
+									)) {
+										found.push(problem)
+									}
+								}
 							}
-						}
-					}
-					const serving = yield* judgeServing(session, read, judged, note)
-					return [...found, ...serving]
-				})
+							if (!atVolume) {
+								return Arr.map(
+									found,
+									(problem) => `${problem} (over ${rows} rows a relation, the read's population)`
+								)
+							}
+							const serving = yield* judgeServing(session, read, judged, note)
+							return [...found, ...serving]
+						})
+				)
+			}
 		)
 		assert.deepEqual(
-			[...dead, ...problems],
+			[...dead, ...Arr.flatten(problems)],
 			[],
 			`every served read and routine holds the plan laws, every request is served and every created index needed\n${printCase(c)}`
 		)
@@ -464,7 +947,7 @@ const indexedLoads: ReadonlyArray<VolumeLoad> = [
 		relation: "Deposit",
 		fields: [
 			["line", sha256Uuid("'line:' || g")],
-			["account", sha256Uuid(`'account:' || ${spread(1, 141)}`)],
+			["account", sha256Uuid(`'account:' || ${spread(1, spreadValues)}`)],
 			["remainder", "(g % 2 = 0)"]
 		]
 	},
@@ -472,19 +955,19 @@ const indexedLoads: ReadonlyArray<VolumeLoad> = [
 		relation: "Event",
 		fields: [
 			["id", sha256Uuid("'event:' || g")],
-			["tenant", sha256Uuid(`'tenant:' || ${spread(2, 141)}`)],
-			["account", sha256Uuid(`'account:' || ${spread(3, 141)}`)],
-			["created", spread(4, 141)],
-			["unrelated", spread(5, 141)],
+			["tenant", sha256Uuid(`'tenant:' || ${spread(2, spreadValues)}`)],
+			["account", sha256Uuid(`'account:' || ${spread(3, spreadValues)}`)],
+			["created", spread(4, spreadValues)],
+			["unrelated", spread(5, spreadValues)],
 			["live", "(g % 2 = 0)"]
 		]
 	},
 	{
 		relation: "Booking",
 		fields: [
-			["room", sha256Uuid(`'room:' || ${spread(6, 141)}`)],
+			["room", sha256Uuid(`'room:' || ${spread(6, spreadValues)}`)],
 			["during", "int4range(g * 10, g * 10 + 5)"],
-			["id", sha256Uuid(`'booking:' || ${spread(7, 141)}`)],
+			["id", sha256Uuid(`'booking:' || ${spread(7, spreadValues)}`)],
 			["held", "(g % 2 = 0)"]
 		]
 	},
@@ -492,7 +975,7 @@ const indexedLoads: ReadonlyArray<VolumeLoad> = [
 		relation: "Shift",
 		fields: [
 			["standby", "(g % 10 = 0)"],
-			["worker", sha256Uuid(`'worker:' || ${spread(8, 141)}`)],
+			["worker", sha256Uuid(`'worker:' || ${spread(8, spreadValues)}`)],
 			["during", "int4range(g * 10, g * 10 + 5)"]
 		]
 	}
@@ -539,7 +1022,7 @@ const rotaLoad = (plan: RealInstallPlan, shades: number): VolumeLoad => {
 				"shade",
 				`(ARRAY[${codes}]::int2[])[CASE WHEN g % 10 = 0 THEN 2 + (g / 10) % ${shades - 1} ELSE 1 END]::${rosterDomainSql(plan, "Shade")}`
 			],
-			["worker", sha256Uuid(`'rota:' || ${spread(9, 141)}`)],
+			["worker", sha256Uuid(`'rota:' || ${spread(9, spreadValues)}`)],
 			["during", "int4range(g * 10, g * 10 + 5)"]
 		]
 	}
@@ -732,7 +1215,12 @@ export const requestCase = (sketch: RequestSketch, note: (feature: RequestFeatur
 		})
 		const problems = yield* inEveryState(
 			(session) =>
-				volumeState(session, plan, Arr.append(indexedLoads, rotaLoad(plan, sketch.shades))),
+				volumeState(
+					session,
+					plan,
+					Arr.append(indexedLoads, rotaLoad(plan, sketch.shades)),
+					volumeRows
+				),
 			(session, read) => judgeServing(session, read, plan, note)
 		)
 		assert.deepEqual(
