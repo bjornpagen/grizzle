@@ -1991,6 +1991,37 @@ const nestedBy = (spec: FillSpec, r: number): ReadonlySet<number> => {
 	return nested
 }
 
+/** Whether relation `r` is a member of an immutable owner's family, a tree's aside: its family is fixed when its owner
+ * is inserted, so no write of `r` alone may add to it or take from it. */
+export const fixedMember = (spec: FillSpec, r: number): boolean =>
+	Arr.some(
+		spec.families,
+		(f) => f.member === r && f.kind !== "tree" && !relationAt(spec, f.owner).mutable
+	)
+
+/**
+ * Whether the README's rules admit an insert of relation `r` with no other insert beside it, which then must compile:
+ * of no ordered family's member, which is inserted nested under its owner; of no member of an immutable owner's family
+ * (fixedMember); and nesting through its sequences (nestedBy) no counted member of an immutable owner the insert does
+ * not write, whose family it would append to however many rows it nests (write/frontend/compile.ts refuses each).
+ */
+export const insertAdmitted = (spec: FillSpec, r: number): boolean => {
+	const nested = nestedBy(spec, r)
+	return (
+		!nestedOnly(spec, r) &&
+		!fixedMember(spec, r) &&
+		!Arr.some(
+			spec.families,
+			(f) =>
+				f.kind === "counted" &&
+				nested.has(f.member) &&
+				f.owner !== r &&
+				!nested.has(f.owner) &&
+				!relationAt(spec, f.owner).mutable
+		)
+	)
+}
+
 /** A change of stored rows the reference follows: a write of a ChangeSet's, or a refill of family `family`. */
 type SpecChange =
 	| { readonly kind: "write"; readonly write: SpecWrite }
@@ -2687,8 +2718,9 @@ const ownsSequence = (spec: FillSpec, r: number): boolean =>
  * A second ChangeSet over a stored instance, written after its first insert, around one row of `owner`: a mutable
  * relation that is no tree's, owns no sequence while it is a member, and is a member only of mutable owners' families,
  * so the rules admit its put in place. It puts the row with a new `v`, or leaves it; inserts counted members under it
- * in one counted family it owns whose member is no ordered family's, each naming a row of the owner of every other
- * counted family it is a member of, every such owner mutable, with the sequences it owns empty; deletes a stored member
+ * in one counted family it owns whose member the rules admit an insert of (insertAdmitted), each naming a row of the
+ * owner of every other counted family it is a member of, every such owner mutable, with the sequences it owns empty;
+ * deletes a stored member
  * that owns no row of one of its ordered families (`removed`), or none; and puts a member at the end of one ordered
  * family it owns, whose member owns no sequence, is mutable where it owns a family and names a row of the owner of
  * every counted family it is a member of, every such owner mutable: a new one (`appended`), or a stored one of another
@@ -2757,15 +2789,15 @@ export const followUpGen =
 					o.member !== member ||
 					(mutable(o.owner) && Arr.isReadonlyArrayNonEmpty(rowsOf(o.owner)))
 			)
-		/** The counted families of `owner` a member may be inserted into: its member inserted directly, no ordered
-		 * family's, and each owner it names mutable, with a row. */
+		/** The counted families of `owner` a member may be inserted into: its member one the rules admit an insert of
+		 * (insertAdmitted), and each owner it names mutable, with a row. */
 		const countedOf = (owner: number): ReadonlyArray<number> =>
 			Arr.filter(families, (k) => {
 				const f = familyAt(spec, k)
 				return (
 					f.kind === "counted" &&
 					f.owner === owner &&
-					!nestedOnly(spec, f.member) &&
+					insertAdmitted(spec, f.member) &&
 					countedOwners(f.member)
 				)
 			})

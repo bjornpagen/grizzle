@@ -26,6 +26,7 @@ import {
 } from "#test/pg/write/swarm/oracle.ts"
 import {
 	type FillSpec,
+	fixedMember,
 	followUpGen,
 	followUpRows,
 	type InstanceRow,
@@ -222,11 +223,7 @@ const deletable = (core: FillSpec, r: number): boolean =>
 		Arr.some(core.families, (f) => f.member === r) &&
 		Arr.some(core.families, (f) => f.owner === r && f.kind !== "counted")
 	) &&
-	!Arr.some(
-		core.families,
-		(f) =>
-			f.member === r && f.kind !== "tree" && !defined(core.relations[f.owner], "an owner").mutable
-	)
+	!fixedMember(core, r)
 
 /** The relations a put from a query may write: no family's member, mutable, with a row. */
 const queryPuttable = (spec: SwarmSpec, rows: ReadonlyArray<InstanceRow>): ReadonlyArray<number> =>

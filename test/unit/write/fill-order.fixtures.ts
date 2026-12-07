@@ -40,11 +40,13 @@ import {
 	familyNamed,
 	type FillSpec,
 	fillSpecGen,
+	fixedMember,
 	type FollowUp,
 	followUpGen,
 	followUpMembers,
 	generationDrawn,
 	generationOfV,
+	insertAdmitted,
 	insertedRelations,
 	instanceFacts,
 	instanceGen,
@@ -387,42 +389,20 @@ const wholeDeleteRefused = (spec: FillSpec, r: number): boolean => {
 	)
 }
 
-/** Whether the README's rules admit a write of relation `r` by `op`, which then must compile: a put or a delete only of
- * an open relation, mutable inside its unit, since a closed one's facts are inserted, never changed or deleted, and a
- * whole delete only where every relation it removes below its rows is open too. */
+/** Whether the README's rules admit a write of relation `r` by `op`, which then must compile: an insert as
+ * insertAdmitted says, a put or a delete only of an open relation, mutable inside its unit, since a closed one's facts
+ * are inserted, never changed or deleted, and a whole delete only where every relation it removes below its rows is
+ * open too. */
 const ruleAdmits = (spec: FillSpec, r: number, op: "insert" | "put" | "delete"): boolean => {
 	const families = spec.families
 	const open = defined(spec.relations[r]).mutable
 	const tree = Arr.some(families, (f) => f.kind === "tree" && f.member === r)
-	const ordered = Arr.some(families, (f) => f.kind === "ordered" && f.member === r)
-	const immutableOwner = Arr.some(
-		families,
-		(f) => f.member === r && f.kind !== "tree" && !defined(spec.relations[f.owner]).mutable
-	)
-	/** The relations an insert of r writes: r, and every sequence's member its nesting reaches. */
-	const written = new Set([r])
-	for (const at of written) {
-		for (const f of families) {
-			if (f.owner === at && f.kind !== "counted") {
-				written.add(f.member)
-			}
-		}
-	}
-	const nestedFixed = Arr.some(
-		families,
-		(f) =>
-			f.kind === "counted" &&
-			f.member !== r &&
-			written.has(f.member) &&
-			!written.has(f.owner) &&
-			!defined(spec.relations[f.owner]).mutable
-	)
 	const nestsUnderMember =
 		Arr.some(families, (f) => f.member === r) &&
 		Arr.some(families, (f) => f.owner === r && f.kind !== "counted")
 	switch (op) {
 		case "insert":
-			return !ordered && !immutableOwner && !nestedFixed
+			return insertAdmitted(spec, r)
 		case "put":
 			return open && !tree && !nestsUnderMember
 		case "delete":
@@ -431,7 +411,7 @@ const ruleAdmits = (spec: FillSpec, r: number, op: "insert" | "put" | "delete"):
 				Arr.every(wholeDeleteBelow(spec, r), (x) => defined(spec.relations[x]).mutable) &&
 				!tree &&
 				!nestsUnderMember &&
-				!immutableOwner &&
+				!fixedMember(spec, r) &&
 				!wholeDeleteRefused(spec, r)
 			)
 	}
