@@ -660,3 +660,118 @@ export const refusedBorrows = (
 	const shown = draftRefusal(refusal)
 	return shown.kind === "borrow-refused" && sameBorrowReads(unheld, shown.reads)
 }
+
+/** Where a polarity case's read of Org stands in its entry's rule: matched beside the target, or negated. */
+type OrgPolarity = "matched" | "negated"
+
+/**
+ * One installation of the polarity box (polarityInstalls): alpha writes Org whole and View, a query entry over every
+ * field of `target`, Doc or Share, beside Org at `org`, matched or negated, under the key law `law` over the target
+ * (none for no law), the documents base's own over Doc replaced.
+ */
+export interface PolarityCase {
+	readonly target: "Doc" | "Share"
+	readonly org: "v_doc" | "v_org" | "Tenant.org"
+	readonly polarity: OrgPolarity
+	readonly law: Arr.NonEmptyReadonlyArray<string> | "none"
+	readonly install: InstallSpec
+}
+
+/**
+ * What a polarity case reaches: its read of Org, matched or negated, and grizzle's verdict on its installation
+ * (BorrowFeature): drafted, its borrows refused, or a lookup outside its role refused.
+ */
+export type PolarityFeature = `a ${OrgPolarity} read of Org where ${BorrowFeature}`
+
+/** The installation of a polarity case over the documents base (PolarityCase). */
+const polarityInstall = (
+	target: RelationSpec,
+	org: Term,
+	polarity: OrgPolarity,
+	law: Arr.NonEmptyReadonlyArray<string> | "none"
+): InstallSpec => {
+	const read: Occurrence = { source: { kind: "ordinary", name: "Org" }, fields: { id: org } }
+	const own: Occurrence = {
+		source: { kind: "ordinary", name: target.name },
+		fields: everyField(target)
+	}
+	const entry: EntrySpec = {
+		kind: "query",
+		rules: [
+			{
+				matches: polarity === "matched" ? [own, read] : [own],
+				negations: polarity === "negated" ? [[read]] : [],
+				comparisons: [],
+				head: everyField(target)
+			}
+		]
+	}
+	const base: BaseSpec = {
+		...docsBase,
+		laws: [
+			...Arr.filter(docsBase.laws, (l) => l.kind !== "key" || l.relation !== "Doc"),
+			...(law === "none" ? [] : [{ kind: "key", relation: target.name, fields: law } as const])
+		]
+	}
+	return installSpec({
+		base,
+		roles: [
+			{
+				name: "alpha",
+				entries: { Org: { kind: "whole", relation: "Org" }, View: entry },
+				write: ["Org", "View"]
+			}
+		],
+		logins: [{ name: "web", roles: ["alpha"] }]
+	})
+}
+
+/** A relation of the documents base, by name. */
+const docsRelation = (name: string): RelationSpec =>
+	Option.getOrThrowWith(
+		Arr.findFirst(docsBase.relations, (r) => r.name === name),
+		() => new Error(`the documents base holds no relation ${name}`)
+	)
+
+/** The term each polarity case binds Org's id to (PolarityCase `org`). */
+const orgTerms: Readonly<Record<PolarityCase["org"], Term>> = {
+	v_doc: lookoutVariable("doc"),
+	v_org: lookoutVariable("org"),
+	"Tenant.org": { kind: "context", context: "Tenant", field: "org" }
+}
+
+/**
+ * The polarity box: every polarity case (PolarityCase) whose entry binds Org's id to its target's document (v_doc), to
+ * Doc's org (v_org), or to the Tenant claim's org, read matched or negated, under each key law of Doc's ((org, words),
+ * (doc, words), none) or of Share's ((doc), (user), none). Under a key law the insert's probe reads the rule at the row
+ * its primary key finds and at the row the law's key finds, Org's read negated in its NOT EXISTS
+ * (insert/unique.ts buildProbe), so the box reads Org negated at a bound key and at an unbound one, as the rule negates
+ * it and as it matches it.
+ */
+const polarityCases: Arr.NonEmptyReadonlyArray<PolarityCase> = knownNonEmpty(
+	Arr.flatMap(
+		[
+			{
+				target: "Doc",
+				orgs: ["v_doc", "v_org", "Tenant.org"],
+				laws: [["org", "words"], ["doc", "words"], "none"]
+			},
+			{ target: "Share", orgs: ["v_doc", "Tenant.org"], laws: [["doc"], ["user"], "none"] }
+		] as const,
+		({ target, orgs, laws }) =>
+			Arr.flatMap(orgs, (org) =>
+				Arr.flatMap(["matched", "negated"] as const, (polarity) =>
+					Arr.map(laws, (law): PolarityCase => ({
+						target,
+						org,
+						polarity,
+						law,
+						install: polarityInstall(docsRelation(target), orgTerms[org], polarity, law)
+					}))
+				)
+			)
+	),
+	"the polarity box"
+)
+
+export const polarityGen: Gen<PolarityCase> = element(polarityCases)

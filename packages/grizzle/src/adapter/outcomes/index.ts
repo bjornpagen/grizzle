@@ -40,12 +40,11 @@ import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
  *   is `outside-world` for the entry it names; 40Z01 with an `a` DETAIL, a concurrent change the statement met, is the
  *   TransientFailure of the reason it names (LookupMoved, PutTargetConflict). The installation's violation classifier
  *   converts them (packages/grizzle/src/adapter/witness). A query entry's precheck raises a key a fact outside the entry holds the same
- *   way, on that key's law at the submitted key (write/entry/precheck.ts), and the borrow rules hold that key against
- *   every other call from the precheck to COMMIT, so an insert through an entry meets no fact its role cannot see but
- *   one a direct writer, which takes no borrow, committed after the precheck's snapshot: its arbiter's DO SELECT
- *   reaches that fact, which row security refuses with a 42501, and the write's diagnosis flight reads the fact at the
- *   precheck, the key's law's refusal (`hiddenOccupantAt`, apply/run.ts hiddenOccupant). Any other 42501 is a privilege
- *   refusal, an ExecutionFailure like any other.
+ *   way, on that key's law at the submitted key (write/entry/precheck.ts), so an insert through an entry meets no fact
+ *   its role cannot see but one committed after the precheck's snapshot: its arbiter's DO SELECT reaches that fact,
+ *   which row security refuses with a 42501, and the write's diagnosis flight reads the fact at the precheck, the key's
+ *   law's refusal (`hiddenOccupantAt`, apply/run.ts hiddenOccupant). Any other 42501 is a privilege refusal, an
+ *   ExecutionFailure like any other.
  * - SQLSTATEs (errors/execution.ts deadlockRefusal, `unseenOccupantRefusal`): 40P01 is a TransientFailure Deadlock; no
  *   transaction runs SERIALIZABLE, so none meets 40001; and a 23505 or 23P01 an insert's INSERT raises at an object its
  *   statement gates it on is a TransientFailure UnseenOccupant, a fact committed after the statement's snapshot. Every
@@ -350,12 +349,11 @@ export interface HiddenOccupant {
  * write/insert/protocol.ts), behind a query entry's precheck of its stratum.
  *
  * The precheck refuses, on its key's law, a fact outside its entry at a key the addition proposes that its snapshot
- * holds, and the borrow rules hold that key against every other call from the precheck to COMMIT
- * (analysis/isolation/borrows.ts), so no call of grizzle's commits a fact there in between. A direct writer takes no
- * borrow: a fact it commits at the key after the precheck's snapshot is one the arbiter waits for and its DO SELECT
- * then reaches, and row security refuses the DO SELECT where the role cannot see the fact, with a 42501 that names no
- * table or constraint. Serially the precheck would have read that fact and refused the key's law. The report alone does
- * not tell it from a privilege refusal of the statement, so the write's diagnosis flight decides
+ * holds. A fact another transaction commits at the key after that snapshot, whoever writes it, is one the arbiter waits
+ * for and its DO SELECT then reaches, and row security refuses the DO SELECT where the role cannot see the fact, with a
+ * 42501 that names no table or constraint. Serially the precheck would have read that fact and refused the key's law,
+ * which the borrow rules hold of the precheck's key probe (program/isolation/extract.ts CallReads `nothing`). The
+ * report alone does not tell it from a privilege refusal of the statement, so the write's diagnosis flight decides
  * (`hiddenOccupantRefusal`); undefined for any other report, origin or flight, which stays the classifier's.
  */
 export const hiddenOccupantAt = (

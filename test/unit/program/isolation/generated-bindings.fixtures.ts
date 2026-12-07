@@ -176,8 +176,7 @@ export const SIDE_NAMES: ExtractNames = {
 					["c_i", "i"]
 				]).get(column)
 			: undefined,
-	readsNoTable: () => true,
-	bodyOf: () => undefined,
+	callOf: () => ({ kind: "nothing" }),
 	policyOf: () => undefined,
 	definitionOf: () => undefined,
 	generatedOf: (relation) => (relation === "W" ? GENERATIONS : []),

@@ -2,7 +2,7 @@
 
 import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { boolean, constant, element, type Gen, int, weighted } from "@bjornpagen/testing/gen"
-import { Array as Arr } from "effect"
+import { Array as Arr, Option } from "effect"
 import {
 	type BorrowInstallation,
 	borrowInstallation,
@@ -56,8 +56,8 @@ interface DrawnStatement {
 	readonly fillJoined: boolean
 }
 
-/** Whether a drawn statement decides anything of its call: it writes or it stashes a setting; an observation else. */
-const decides = (s: DrawnStatement): boolean => s.write !== undefined || s.stashes
+/** Whether a drawn statement makes rows of its call: it writes or it stashes a setting. */
+const makesRows = (s: DrawnStatement): boolean => s.write !== undefined || s.stashes
 
 /**
  * The law a case holds over L and M, if any: none; L ⊆ M, whose one witness is a row of L present and its row of M
@@ -322,8 +322,10 @@ export type BorrowFeature =
 	| "a law's occurrence in an open unit a present row shows at its key"
 	| "a point read of a row an earlier statement's arbitration fixed"
 	| "a flight that decides nothing"
-	| "an observation beside a decision, its reads unborrowed"
+	| "an observation's read a decision's rules would fault, unjudged"
 	| "a statement that writes nothing but stashes, its reads borrowed"
+	| "a precheck's read faulted as a decision's"
+	| "a precheck's immutable fact the gate leaves unjudged, which would refuse a write"
 	| "a point read at a key an arbitration of a statement inserting nothing there read"
 	| "a point read at a key an arbitration of an insert joined with a held row read"
 	| "a sealed unit's row a write outside it reads at its own field's key"
@@ -336,7 +338,41 @@ const groupText = (r: DrawnRead): string =>
 	`${r.rel}(${r.k === undefined ? "" : `k=${r.k}`},${r.n === undefined ? "" : `n=${r.n}`})`
 
 /**
- * The borrow rules over the drawn case, apart from the code (analysis/isolation/borrows.ts's doc): a read of a unit's
+ * The gate's verdict over the rows a statement makes: unjoined from a fact it reads, unowned after a fact where the
+ * carrier its rows come through is not gated, whatever unit's row it holds it joins (`heldRow`), and early before a
+ * fact read first later.
+ */
+interface GateVerdict {
+	readonly unjoined: boolean
+	readonly unowned: boolean
+	readonly early: boolean
+	readonly heldRow: boolean
+}
+
+/** The gate over the rows statement `statement` makes, joined with its first read where `joined` says so and coming
+ * through c where `carried` does. */
+type Gate = (s: DrawnStatement, statement: number, joined: boolean, carried: boolean) => GateVerdict
+
+/** Whether the gate refuses the rows its verdict is over: by any of its three faults. */
+const refuses = (g: GateVerdict): boolean => g.unjoined || g.unowned || g.early
+
+/**
+ * How the borrow rules judge one read of a statement up to the last that makes rows: a borrow of Learner, shared, at
+ * the key it binds (`shared`), a fault by its kind (`fault`), or neither (`free`); each with the feature it notes.
+ */
+type ReadVerdict =
+	| { readonly kind: "shared"; readonly feature: BorrowFeature }
+	| {
+			readonly kind: "fault"
+			readonly fault: "key" | "borrow" | "absence"
+			readonly feature: BorrowFeature
+	  }
+	| { readonly kind: "free"; readonly feature: BorrowFeature }
+
+/**
+ * The borrow rules over the drawn case, apart from the code (analysis/isolation/borrows.ts's doc), over the reads of
+ * each statement up to the last that writes or stashes, a precheck's among them, those of each statement after it, an
+ * observation's, needing no borrow: a read of a unit's
  * relation no role writes, or an arbitration of its whole key, is sealed and takes no borrow whatever it binds k to;
  * any other binding k to a parameter is held, shared, and any other is a fault; a write of a unit's relation is
  * exclusive at the key its statement's arbitration (an insert) or other read (an update or delete) binds, else a fault;
@@ -344,18 +380,21 @@ const groupText = (r: DrawnRead): string =>
  * no role writes is sealed, an arbitration binding a whole key of an insert-only relation too; a read of a changed
  * relation is unborrowed; a positive read binding a whole key to parameters is an immutable fact, and any other
  * negated, counted or arbitration read of an inserted one is an absence, a count at a whole key among them; the gate
- * holds each immutable fact: each write joined with every such fact its statement reads, joined after a statement that
- * read one with a row its call wrote, the carrier's where a gated fill filled it, never a unit's row it holds alone,
- * and before no statement that first reads one; any other read is unborrowed.
+ * holds each immutable fact a statement that writes or stashes reads: each write joined with every such fact its
+ * statement reads, joined after a statement that read one with a row its call wrote, the carrier's where a gated fill
+ * filled it, never a unit's row it holds alone, and before no statement that first reads one; any other read is
+ * unborrowed.
  */
 export const expectedOf = (d: Drawn): Expected => {
-	if (!Arr.some(d.statements, decides)) {
+	const last = Arr.findLastIndex(d.statements, makesRows)
+	if (Option.isNone(last)) {
 		return {
 			faults: new Set(),
 			borrows: [],
 			features: new Set(["a flight that decides nothing"])
 		}
 	}
+	const decided = last.value
 	const faults = new Set<string>()
 	const features = new Set<BorrowFeature>()
 	const keys = new Set<string>()
@@ -435,57 +474,102 @@ export const expectedOf = (d: Drawn): Expected => {
 		r.mode === "positive" &&
 		point(r) &&
 		!arbitrated(r, statement)
-	const firsts = new Map<string, number>()
-	for (const [statement, s] of d.statements.entries()) {
-		for (const r of decides(s) ? s.reads : []) {
-			if (fact(r, statement) && !firsts.has(groupText(r))) {
-				firsts.set(groupText(r), statement)
+	/**
+	 * The gate over the immutable facts the statements `judged` admits read: the first statement that reads one, and its
+	 * verdict over the rows each statement makes (GateVerdict).
+	 */
+	const gateOver = (
+		judged: (s: DrawnStatement, statement: number) => boolean
+	): { readonly firstFact: number; readonly at: Gate } => {
+		const firsts = new Map<string, number>()
+		for (const [statement, s] of d.statements.entries()) {
+			for (const r of judged(s, statement) ? s.reads : []) {
+				if (fact(r, statement) && !firsts.has(groupText(r))) {
+					firsts.set(groupText(r), statement)
+				}
 			}
 		}
-	}
-	const firstFact = Arr.reduce([...firsts.values()], Number.POSITIVE_INFINITY, (least, s) =>
-		Math.min(least, s)
-	)
-	const lastFirst = maxOf(firsts.values(), Number.NEGATIVE_INFINITY)
-	/** Whether the carrier c's last fill before each statement met none of the gate's faults: its rows are the call's
-	 * own, found only where every fact was. */
-	const gatedBefore: Array<boolean> = []
-	/**
-	 * The gate over rows statement `statement` makes, joined with its first read where `joined` says so and coming
-	 * through c where `carried` does: unjoined from a fact it reads, unowned after a fact where c is not gated, whatever
-	 * unit's row it holds it joins (`heldRow`), and early before a fact read first later.
-	 */
-	const gateOf = (
-		s: DrawnStatement,
-		statement: number,
-		joined: boolean,
-		carried: boolean
-	): {
-		readonly unjoined: boolean
-		readonly unowned: boolean
-		readonly early: boolean
-		readonly heldRow: boolean
-	} => {
-		const [first] = s.reads
-		const at = joined && first?.mode === "positive" ? first : undefined
-		const gated = carried && gatedBefore[statement] === true
-		return {
-			unjoined: Arr.some(
-				s.reads,
-				(r) => fact(r, statement) && (at === undefined || groupText(at) !== groupText(r))
-			),
-			unowned: statement > firstFact && !gated,
-			early: lastFirst > statement,
-			heldRow: at !== undefined && d.inUnit.has(at.rel) && param(at.k)
+		const firstFact = Arr.reduce([...firsts.values()], Number.POSITIVE_INFINITY, (least, s) =>
+			Math.min(least, s)
+		)
+		const lastFirst = maxOf(firsts.values(), Number.NEGATIVE_INFINITY)
+		/** Whether the carrier c's last fill before each statement met none of the gate's faults: its rows are the call's
+		 * own, found only where every fact was. */
+		const gatedBefore: Array<boolean> = []
+		const at: Gate = (s, statement, joined, carried) => {
+			const [first] = s.reads
+			const row = joined && first?.mode === "positive" ? first : undefined
+			const gated = carried && gatedBefore[statement] === true
+			return {
+				unjoined: Arr.some(
+					s.reads,
+					(r) => fact(r, statement) && (row === undefined || groupText(row) !== groupText(r))
+				),
+				unowned: statement > firstFact && !gated,
+				early: lastFirst > statement,
+				heldRow: row !== undefined && d.inUnit.has(row.rel) && param(row.k)
+			}
 		}
-	}
-	let filled = false
-	for (const [statement, s] of d.statements.entries()) {
-		gatedBefore.push(filled)
-		if (s.stashes) {
-			const gate = gateOf(s, statement, s.fillJoined, false)
-			filled = !gate.unjoined && !gate.unowned && !gate.early
+		let filled = false
+		for (const [statement, s] of d.statements.entries()) {
+			gatedBefore.push(filled)
+			if (s.stashes) {
+				filled = !refuses(at(s, statement, s.fillJoined, false))
+			}
 		}
+		return { firstFact, at }
+	}
+	/** The gate, over the facts each statement that makes rows reads. */
+	const gate = gateOver(makesRows)
+	/** The gate were it to judge a precheck's facts too: those of every statement up to the last that makes rows. */
+	const prechecked = gateOver((_, statement) => statement <= decided)
+	const { firstFact } = gate
+	/** The borrow rules' verdict over a read of statement `statement` (ReadVerdict), as a decision's. */
+	const judged = (r: DrawnRead, statement: number): ReadVerdict => {
+		if (d.inUnit.has(r.rel)) {
+			if (!written(r.rel)) {
+				return { kind: "free", feature: "a read of a relation no role writes" }
+			}
+			if (r.mode === "arbiter" && present(r)) {
+				return { kind: "free", feature: "an arbitration a unique check decides across units" }
+			}
+			if (param(r.k)) {
+				return {
+					kind: "shared",
+					feature: r.mode === "positive" ? "a held positive read" : "a held absence read"
+				}
+			}
+			return { kind: "fault", fault: "key", feature: "a unit read at no key" }
+		}
+		if (!written(r.rel)) {
+			return { kind: "free", feature: "a read of a relation no role writes" }
+		}
+		if (arbitrated(r, statement)) {
+			return {
+				kind: "free",
+				feature: "a point read of a row an earlier statement's arbitration fixed"
+			}
+		}
+		if (changed(r.rel)) {
+			return { kind: "fault", fault: "borrow", feature: "a read of a relation a role changes" }
+		}
+		if (r.mode === "arbiter" && present(r)) {
+			return { kind: "free", feature: "an arbitration a unique check decides" }
+		}
+		if (r.mode === "positive" && point(r)) {
+			return { kind: "free", feature: "an immutable fact" }
+		}
+		if (r.mode !== "positive") {
+			return {
+				kind: "fault",
+				fault: "absence",
+				feature:
+					r.mode === "counted" && point(r)
+						? "a whole-key count outside every unit, read as an absence"
+						: "an absence outside every unit"
+			}
+		}
+		return { kind: "fault", fault: "borrow", feature: "an unborrowed read" }
 	}
 	for (const [statement, s] of d.statements.entries()) {
 		const w = s.write
@@ -512,27 +596,32 @@ export const expectedOf = (d: Drawn): Expected => {
 			} else if (changed(w.rel)) {
 				features.add("an insert into a relation a role changes")
 			}
-			const gate = gateOf(s, statement, w.joined, w.carried)
-			if (gate.unjoined) {
+			const gated = gate.at(s, statement, w.joined, w.carried)
+			if (gated.unjoined) {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add("a write not joined with a fact its statement reads")
 			}
-			if (gate.unowned) {
+			if (gated.unowned) {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add(
 					w.carried
 						? "a write after a fact, through a carrier its fill filled apart from it"
 						: "a write after a fact, joined with no row its call wrote"
 				)
-				if (gate.heldRow && !w.carried) {
+				if (gated.heldRow && !w.carried) {
 					features.add("a write after a fact, joined with a held row alone")
 				}
 			} else if (statement > firstFact && w.carried) {
 				features.add("a write after a fact, joined with a carrier a gated fill filled")
 			}
-			if (gate.early) {
+			if (gated.early) {
 				faults.add(`${statement}|${w.rel}|gate`)
 				features.add("a write before a fact read only later")
+			}
+			if (refuses(prechecked.at(s, statement, w.joined, w.carried)) && !refuses(gated)) {
+				features.add(
+					"a precheck's immutable fact the gate leaves unjudged, which would refuse a write"
+				)
 			}
 			if (
 				d.references !== "none" &&
@@ -607,14 +696,18 @@ export const expectedOf = (d: Drawn): Expected => {
 				features.add("a law's occurrence its borrows hold")
 			}
 		}
-		if (!decides(s) && s.reads.length > 0) {
-			features.add("an observation beside a decision, its reads unborrowed")
+		/** Whether one of the statement's reads would fault were the borrow rules to judge it (`judged`). */
+		const faulting = Arr.some(s.reads, (r) => judged(r, statement).kind === "fault")
+		if (statement > decided && faulting) {
+			features.add("an observation's read a decision's rules would fault, unjudged")
 		}
 		if (s.write === undefined && s.stashes && s.reads.length > 0) {
 			features.add("a statement that writes nothing but stashes, its reads borrowed")
 		}
-		for (const r of decides(s) ? s.reads : []) {
-			const site = `${statement}|${r.rel}`
+		if (statement < decided && !makesRows(s) && faulting) {
+			features.add("a precheck's read faulted as a decision's")
+		}
+		for (const r of statement <= decided ? s.reads : []) {
 			const missed =
 				pointOutside(r) && !arbitrated(r, statement) ? Arr.filter(unfixed, atRow(r, statement)) : []
 			if (Arr.some(missed, (u) => !u.joined)) {
@@ -627,39 +720,17 @@ export const expectedOf = (d: Drawn): Expected => {
 					"a point read at a key an arbitration of an insert joined with a held row read"
 				)
 			}
-			if (d.inUnit.has(r.rel)) {
-				if (!written(r.rel)) {
-					features.add("a read of a relation no role writes")
-				} else if (r.mode === "arbiter" && present(r)) {
-					features.add("an arbitration a unique check decides across units")
-				} else if (param(r.k)) {
+			const verdict = judged(r, statement)
+			features.add(verdict.feature)
+			switch (verdict.kind) {
+				case "shared":
 					take(r, "shared")
-					features.add(r.mode === "positive" ? "a held positive read" : "a held absence read")
-				} else {
-					faults.add(`${site}|key`)
-					features.add("a unit read at no key")
-				}
-			} else if (!written(r.rel)) {
-				features.add("a read of a relation no role writes")
-			} else if (arbitrated(r, statement)) {
-				features.add("a point read of a row an earlier statement's arbitration fixed")
-			} else if (changed(r.rel)) {
-				faults.add(`${site}|borrow`)
-				features.add("a read of a relation a role changes")
-			} else if (r.mode === "arbiter" && present(r)) {
-				features.add("an arbitration a unique check decides")
-			} else if (r.mode === "positive" && point(r)) {
-				features.add("an immutable fact")
-			} else if (r.mode !== "positive") {
-				faults.add(`${site}|absence`)
-				features.add(
-					r.mode === "counted" && point(r)
-						? "a whole-key count outside every unit, read as an absence"
-						: "an absence outside every unit"
-				)
-			} else {
-				faults.add(`${site}|borrow`)
-				features.add("an unborrowed read")
+					break
+				case "fault":
+					faults.add(`${statement}|${r.rel}|${verdict.fault}`)
+					break
+				case "free":
+					break
 			}
 		}
 	}
@@ -680,8 +751,8 @@ export const expectedOf = (d: Drawn): Expected => {
  * it that such a present row shows at its key (`shown`), an open Learner's row there not fixed by it; or, a tied occurrence
  * in Learner, borrowed shared at each key k binds to a parameter at a read of the written relation that finds the
  * written rows (`reads`: an insert's arbitration, any other write's other reads), there being one (`borrow`). Each
- * occurrence held by the whole rule's Learner alone, each an open Learner's present row shows, and each borrowed so, is
- * a feature.
+ * occurrence the whole rule's Learner alone holds, which no other of these holds and which faults without it, each an
+ * open Learner's present row shows, and each borrowed so, is a feature.
  */
 const lawFaultsAt = (
 	d: Drawn,
@@ -713,6 +784,14 @@ const lawFaultsAt = (
 			: can(n.rel, "DELETE") || can(n.rel, "UPDATE")
 	/** Whether M's row references L's by the drawn key, its columns of one class with L's. */
 	const refers = law.tied && d.references === "aligned"
+	/** The reads of the written relation that find the written rows at a parameter k binds (`reads`). */
+	const keyed = Arr.filter(
+		reads,
+		(r) =>
+			r.rel === w.rel &&
+			(w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter") &&
+			(r.k === ":k" || r.k === ":n")
+	)
 	const unheld = new Set<Rel>()
 	for (const [mine, n] of needs.entries()) {
 		if (n.rel !== w.rel || !made.includes(n.makes)) {
@@ -749,7 +828,9 @@ const lawFaultsAt = (
 			if (i === mine || !settable(o) || implied) {
 				continue
 			}
-			if (!sameUnit(o) && unitHeld(o)) {
+			/** Whether a tied occurrence in Learner is borrowed shared at the keys the written relation's reads bind. */
+			const borrowed = law.tied && d.inUnit.has(o.rel) && Arr.isReadonlyArrayNonEmpty(keyed)
+			if (!sameUnit(o) && unitHeld(o) && !(d.sealed && shown(o)) && !borrowed) {
 				features.add("a law's occurrence only a whole rule's unit holds")
 			}
 			if (!unitHeld(o) && shown(o) && !d.sealed) {
@@ -759,14 +840,7 @@ const lawFaultsAt = (
 				features.add("a sealed unit's row a write outside it reads at its own field's key")
 			}
 			if (!unitHeld(o) && !(d.sealed && shown(o))) {
-				const keyed = Arr.filter(
-					reads,
-					(r) =>
-						r.rel === w.rel &&
-						(w.op === "insert" ? r.mode === "arbiter" : r.mode !== "arbiter") &&
-						(r.k === ":k" || r.k === ":n")
-				)
-				if (law.tied && d.inUnit.has(o.rel) && Arr.isReadonlyArrayNonEmpty(keyed)) {
+				if (borrowed) {
 					for (const r of keyed) {
 						borrow(r)
 					}
@@ -810,6 +884,42 @@ export const gateGen: Gen<Drawn> = (s) => {
 					},
 					{ reads: [arbiter, fact], write, stashes: false, fillJoined: false }
 				]
+	}
+}
+
+/**
+ * A case aimed at a statement that neither writes nor stashes beside one that inserts M into Learner or outside it, at
+ * its arbitration: before it, a precheck, whose reads are borrowed as the insert's though the gate judges no fact it
+ * reads, or after it, an observation, whose reads need no borrow; its read L's row in Learner at no key, which a
+ * decision's rules fault, or F's immutable fact, which the gate would hold against the insert after it.
+ */
+export const asideGen: Gen<Drawn> = (s) => {
+	const read: DrawnRead = s.draw(boolean)
+		? { rel: "L", mode: s.draw(element(["positive", "negated"] as const)), k: "row.c", n: ":n" }
+		: { rel: "F", mode: "positive", k: ":k", n: undefined }
+	const aside: DrawnStatement = {
+		reads: [read],
+		write: undefined,
+		stashes: false,
+		fillJoined: false
+	}
+	const insert: DrawnStatement = {
+		reads: [{ rel: "M", mode: "arbiter", k: ":k", n: ":n" }],
+		write: { rel: "M", op: "insert", joined: false, carried: false },
+		stashes: false,
+		fillJoined: false
+	}
+	return {
+		inUnit: new Set(s.draw(boolean) ? ["L" as const, "M" as const] : ["L" as const]),
+		grants: new Map([
+			["L", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["M", new Set<TablePrivilege>(["SELECT", "INSERT"])],
+			["F", new Set<TablePrivilege>(["SELECT", "INSERT"])]
+		]),
+		law: { shape: "none", tied: false, held: "probed" },
+		sealed: false,
+		references: "none",
+		statements: s.draw(boolean) ? [aside, insert] : [insert, aside]
 	}
 }
 

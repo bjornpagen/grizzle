@@ -2,8 +2,9 @@
  * A write through a query entry whose filter narrows its target T is read over the objects its role's row security
  * holds it to (program/isolation/member-facts.ts extractNames, program/isolation/extract.ts): T is its relation, a read
  * of T the role makes directly is filtered by the role's policy on T, whose USING is the entry's membership
- * (physical/ddl/roles.ts entryMembership), a call of the entry's filter function or of a key probe is its body at its
- * arguments, and a read of the entry's view is its definition. At 1d105e86c the extractor named no T the role reaches
+ * (physical/ddl/roles.ts entryMembership), a call of the entry's filter function is its body at its arguments, a call of
+ * a key probe reads nothing, its answer the arbitration of the insert it stands before (program/isolation/extract.ts
+ * CallReads `nothing`), and a read of the entry's view is its definition. At 1d105e86c the extractor named no T the role reaches
  * under a policy whose filter reads another relation, read the filter function, the key probe and the view as objects
  * it states no fact of, and charged every relation the installation names with a foreign key check of each statement
  * writing T: metis core's operator held 30,120 such reasons (15,060 pivot, 15,060 snapshot) of 55,910.
@@ -20,12 +21,14 @@
  * - every update or delete of T is fed by a positive read of T and of each relation the filter reads: USING keeps a row
  *   of T the statement changes only where the membership holds of it;
  * - the insert of T is fed by none of them: WITH CHECK only refuses a row, so no row it writes is joined with them;
- * - where the write states rows (an insert, a put), a statement that writes nothing, the entry's precheck, reads T, its
- *   key probe's body, and each relation the filter reads, its filter function's, by their absence;
- * - the read of the numbers Mine's view holds, which the insert of Item copies, reads T and every relation the view
- *   reads by their rows, its definition as the installation renders it (physical/access/world-views.ts): the filter's
- *   relations, and a scoped writer's scope owner's, Holder, at whose keys the view reads T in the writer's world, so
- *   the borrow rules prove the owner's read wherever the scope restricts the rows a write reads.
+ * - where the write states rows (an insert, a put), a statement that writes nothing, the entry's precheck, reads each
+ *   relation the filter reads, its filter function's, by their rows, as the writes it lets run read them, and T by none,
+ *   its key probe reading nothing;
+ * - the read of the numbers Mine's view holds, which the insert of Item copies, reads T and, in the statement that reads
+ *   T, every relation the view reads, by their rows, its definition as the installation renders it
+ *   (physical/access/world-views.ts): the filter's relations, and a scoped writer's scope owner's, Holder, at whose
+ *   keys the view reads T in the writer's world, so the borrow rules prove the owner's read wherever the scope
+ *   restricts the rows a write reads.
  *
  * Features: each filter and each write.
  */
@@ -144,28 +147,40 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 						}
 					}
 					if (write === "copy") {
-						/** Each relation the member's statements read by its rows' presence or their number. */
-						const found = Arr.flatMap(m.statements, (s) =>
+						/** Each relation a statement reads by its rows' presence or their number. */
+						const found = (s: StatementFacts): ReadonlyArray<string> =>
 							Arr.flatMap(readsOf(s), (r) =>
 								r.mode === "positive" || r.mode === "counted" ? [r.relation] : []
 							)
-						)
-						assert.deepEqual(
-							Arr.filter(["T", ...viewReads[filter]], (r) => !found.includes(r)),
-							[],
-							`${label}: the read of the view's numbers reads T and every relation the view reads by their rows`
-						)
+						/** The statements that read T by its rows: the read of the view's numbers. */
+						const viewing = Arr.filter(m.statements, (s) => found(s).includes("T"))
+						assert.ok(viewing.length > 0, `${label}: a statement reads T by its rows`)
+						for (const s of viewing) {
+							assert.deepEqual(
+								Arr.filter(viewReads[filter], (r) => !found(s).includes(r)),
+								[],
+								`${label}: the read of the view's numbers reads, beside T, every relation the view reads by their rows`
+							)
+						}
 					}
 					if (write === "insert" || write === "put") {
-						const prechecks = Arr.filter(m.statements, (s) => s.writes.length === 0)
-						const absent = (relation: string): boolean =>
-							Arr.some(prechecks, (s) =>
-								Arr.some(readsOf(s), (r) => r.relation === relation && r.mode === "negated")
-							)
+						const prechecked = Arr.flatMap(
+							Arr.filter(m.statements, (s) => s.writes.length === 0),
+							readsOf
+						)
 						assert.deepEqual(
-							Arr.filter(["T", ...reads], (r) => !absent(r)),
+							Arr.filter(
+								reads,
+								(relation) =>
+									!Arr.some(prechecked, (r) => r.relation === relation && r.mode === "positive")
+							),
 							[],
-							`${label}: the precheck reads T and every relation the filter reads by their absence`
+							`${label}: the precheck reads every relation the filter reads by their rows`
+						)
+						assert.deepEqual(
+							Arr.flatMap(prechecked, (r) => (r.relation === "T" ? [r.mode] : [])),
+							[],
+							`${label}: the precheck reads T by none of its rows, its key probe reading nothing`
 						)
 					}
 				}
@@ -207,7 +222,7 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 				original:
 					"\t\trows: {\n\t\t\t...options.role.world.base.rows(options.role.writable),\n\t\t\tworld: options.role.worldRows()\n\t\t},\n",
 				replacement: "\t\trows: options.role.world.base.rows(options.role.writable),\n",
-				why: "A scoped writer's view, the one the installation creates and the certifier reads, read in reality's world, as at 3a53e9d9: the read of the view's numbers reads T alone, Holder only by its absence in the insert's precheck, never the scope owner's rows the installed view reads; the property fails."
+				why: "A scoped writer's view, the one the installation creates and the certifier reads, read in reality's world, as at 3a53e9d9: the read of the view's numbers reads T alone, Holder only in the insert's precheck, never in the statement that reads the view, as the installed view reads the scope owner's rows; the property fails."
 			}
 		]
 	}

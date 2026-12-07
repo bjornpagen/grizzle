@@ -694,7 +694,8 @@ export const entryMembership = (
 /**
  * The key and unique probes a role's query entry `w` installs over T (see `addWorlds`), exactly those of T's unique
  * objects (write/insert/unique.ts RelationUniques.probes) its precheck calls (write/entry/precheck.ts). The
- * installation creates each (`writePlan`); certification reads a call of each as its body (program/isolation/member-facts.ts extractNames).
+ * installation creates each (`writePlan`); certification reads a call of each as reading nothing, the arbitration its
+ * addition's insert makes (program/isolation/extract.ts CallReads `nothing`).
  */
 export const entryProbes = (
 	model: LawModel,

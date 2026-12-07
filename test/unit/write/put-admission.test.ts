@@ -2,20 +2,18 @@
  * A put through a query entry that writes in several statements is admitted once, after its prechecks and before its
  * writes (write/schedule/plan.ts putOps): one statement fills the facts inside every check into a carrier, joined with
  * every row a check reads to judge them, which each write of the put reads in the input's place (PlanStep `admit`,
- * write/entry/precheck.ts buildEntryAdmission). Before, nothing stood there: the displacing pair's DELETE was the first
- * statement to read the entry's filter's fact, through the row policy it deletes under, and its insert read the input
- * from a carrier filled before the DELETE, joined with no row the call holds, so the gate refused the insert `unowned`
- * (analysis/isolation/borrows.ts gateFaults), the precheck between them deciding no row either way (the worlds model's
- * isolation-writes at rotating seed 0xb9e9919e, case 476: alpha's put of View0, whose filter reads Visit at no 0; main's
- * ruling: never loosen the gate, one admission for every put form of several writes, lane G-PUT).
+ * write/entry/precheck.ts buildEntryAdmission). With no admission, the displacing pair's DELETE is the first statement
+ * that makes rows to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the
+ * input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert
+ * `unowned` (analysis/isolation/borrows.ts gateFaults), the precheck between them making no row.
  *
  * The admission refuses nothing and drops no fact its prechecks passed, since a flight generate accepts reads in it
- * only what no call changes between them, or an immutable fact, which only gains rows (buildEntryAdmission): it fills a
- * carrier, so it decides, and every borrow rule judges its reads as a write's (analysis/isolation/borrows.ts decides),
- * where a precheck, which fills nothing, decides no row. A membership over a row another call may change or delete, at
- * no key the call borrows, is refused at the admission, the first statement to decide by it (core/certificate.ts
- * BorrowFault `key`); a single write's precheck reads it too, and its insert, checked by a policy that joins nothing,
- * reads it nowhere, so that put is served, a check refusing it or not by the row as it found it.
+ * only what no call changes between them, or an immutable fact, which only gains rows (buildEntryAdmission). The
+ * precheck and the admission each stand before the put's writes and decide whether they run and over what, so every
+ * borrow rule judges their reads as a write's (analysis/isolation/borrows.ts lastDecision). A membership over a row
+ * another call may change or delete, at no key the call borrows, is refused at the precheck, the first statement to
+ * decide by it, and at the admission after it (core/certificate.ts BorrowFault `key`); a single write's precheck alike,
+ * since another call may change the row between the precheck that found it and the insert.
  *
  * The box: Visit(no, seq), insert-only and in no unit, which another role inserts, and Flag(flag, on), open in unit
  * Board, which another role updates and deletes; Note (a payload), Tag (a pure set) and Shelf (the owner of a counted
@@ -26,11 +24,15 @@
  * Oracle: the specification. Each put is prechecked first, once, its entry's membership its one check, as before. A put
  * of several writes, Note's pair and Shelf's owner's put, is then admitted once, before every write of it, and every
  * write of it reads the carrier its admission fills. Tag's put, one insert, is admitted nowhere, its precheck before it
- * as before. Over the visit, no borrow fault of any, the gate's among them; over the flags, a put of several writes is
- * refused its read of Flag at its admission, `key`, no statement before it refused, and a single write is served.
+ * as before. Over the visit, no borrow fault of any, the gate's among them, and no lock of Visit but its rows lock,
+ * shared, for Shelf's insert, which reads the visit's absence beneath its NOT EXISTS of the shelf its policy holds: the
+ * precheck's membership is its refusal arm's condition, so each read of the visit reaches it positive, an immutable
+ * fact at its whole key. Over the flags, every put is refused its read of Flag at its precheck, `key`, no statement
+ * before it refused, and a put of several writes at its admission too.
  *
  * Features: a displacing pair admitted, an owner's put admitted, a single write prechecked; each from an array and
- * from a query; over the flags, a put of several writes refused at its admission, and a single write served.
+ * from a query; over the flags, a put of several writes refused at its precheck and its admission, and a single write
+ * refused at its precheck.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -59,8 +61,8 @@ import {
 } from "#test/unit/write/put-admission.fixtures.ts"
 
 type Feature =
-	| "a put of several writes refused at its admission over the flags"
-	| "a single write served over the flags"
+	| "a put of several writes refused at its precheck and its admission over the flags"
+	| "a single write refused at its precheck over the flags"
 	| "a displacing pair admitted from an array"
 	| "a displacing pair admitted from a query"
 	| "an owner's put admitted from an array"
@@ -71,8 +73,8 @@ type Feature =
 const featureOf = (c: Drawn): Feature => {
 	if (c.reads === "flag") {
 		return admitted(c.form)
-			? "a put of several writes refused at its admission over the flags"
-			: "a single write served over the flags"
+			? "a put of several writes refused at its precheck and its admission over the flags"
+			: "a single write refused at its precheck over the flags"
 	}
 	const from = c.input === "enumerated" ? "from an array" : "from a query"
 	switch (c.form) {
@@ -90,8 +92,8 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 		box: "a put of Note (a payload), Tag (a pure set) or Shelf (a family's owner), each open in unit Doc, through an entry over its facts at visit 0 or while some flag is on, from an array or a query; Visit insert-only and in no unit, Flag open in unit Board, updated and deleted by another role, read at no key of Board",
 		needs: {},
 		situations: [
-			"a put of several writes refused at its admission over the flags",
-			"a single write served over the flags",
+			"a put of several writes refused at its precheck and its admission over the flags",
+			"a single write refused at its precheck over the flags",
 			"a displacing pair admitted from an array",
 			"a displacing pair admitted from a query",
 			"an owner's put admitted from an array",
@@ -102,7 +104,7 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 		check: (_, run: Case<Feature>) => (c: Drawn) =>
 			Effect.sync(() => {
 				run.note(featureOf(c))
-				const { steps, faults, faultsAt } = compiledOf(c)
+				const { steps, faults, faultsAt, borrows } = compiledOf(c)
 				const at = `${c.form} from ${c.input} over the ${c.reads === "visit" ? "visit" : "flags"} (${Arr.join(
 					Arr.map(steps, (s) =>
 						s.kind === "write" ? `${s.kind} ${s.op} of ${s.input.kind}` : s.kind
@@ -143,20 +145,27 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 					assert.ok(!kinds.includes("admit"), `${at}: the single write's admissions, none`)
 					assert.equal(writes.length, 1, `${at}: the single write's writes`)
 				}
-				if (c.reads === "visit" || !admitted(c.form)) {
+				if (c.reads === "visit") {
 					assert.deepEqual(faults, [], `${at}: the put's borrow faults`)
+					assert.deepEqual(
+						Arr.filter(borrows, (b) => Str.startsWith("rows Visit|")(b)),
+						c.form === "owner" ? ["rows Visit|shared"] : [],
+						`${at}: the put's locks of Visit, its rows lock for the owner's insert alone, which reads the visit's absence beneath its NOT EXISTS of the shelf its policy holds; each other read of it, its precheck's among them, an immutable fact at its whole key`
+					)
 				} else {
+					const precheck = kinds.indexOf("check")
 					const admission = kinds.indexOf("admit")
 					assert.ok(
-						faults.includes(`Flag|key@${admission}`) &&
-							Arr.every(faultsAt, (statement) => statement >= admission),
-						`${at}: the put's borrow faults, ${Arr.join(faults, ", ")}, refusing its read of Flag at its admission, statement ${admission}, and none before it`
+						faults.includes(`Flag|key@${precheck}`) &&
+							(admission < 0 || faults.includes(`Flag|key@${admission}`)) &&
+							Arr.every(faultsAt, (statement) => statement >= precheck),
+						`${at}: the put's borrow faults, ${Arr.join(faults, ", ")}, refusing its read of Flag at its precheck, statement ${precheck}, and at its admission, statement ${admission}, if any, and none before the precheck`
 					)
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each put prechecked once before its writes; a put of several writes then admitted once before its writes, each reading the admitted carrier; a single write admitted nowhere; over the visit no borrow fault; over the flags a key fault at a put of several writes' admission, none before it, and a single write served"
+			name: "each put prechecked once before its writes; a put of several writes then admitted once before its writes, each reading the admitted carrier; a single write admitted nowhere; over the visit no borrow fault and no lock of Visit but its rows lock for Shelf's insert; over the flags a key fault at every put's precheck, none before it, and at a put of several writes' admission"
 		},
 		kept: [],
 		kills: [
@@ -164,7 +173,7 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 				file: "packages/engine/src/write/schedule/plan.ts",
 				original: "\tisNonEmpty(checksOf(put))\n",
 				replacement: "\tfalse\n",
-				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`, the worlds model's View0 put; its precheck, between them, decides no row."
+				why: "A put of several writes is admitted nowhere, as before: the pair's DELETE is the first statement to read the entry's filter's fact, through the row policy it deletes under, and its insert reads the input from a carrier filled before the DELETE, joined with no row the call holds, so the gate refuses the insert `unowned`; its precheck, between them, makes no row."
 			},
 			{
 				file: "packages/engine/src/write/schedule/plan.ts",
@@ -174,16 +183,30 @@ export const aPutOfSeveralWritesThroughAQueryEntryIsAdmittedOnceAndEachOfItsWrit
 			},
 			{
 				file: "packages/engine/src/write/entry/precheck.ts",
-				original: "\t\t\tconst where = [...own.map((m) => m.holds), ...universals]\n",
+				original: "\t\t\t\t\t...fields.map((f) => targetAs(typed(f), columns.of(f))),\n",
+				replacement:
+					'\t\t\t\t\t...fields.map((f) => targetAs(typed(f), columns.of(f))),\n\t\t\t\t\t...conditions.map((c) => targetAs(c.holds(typed), supply.column(internal("membership")))),\n',
+				why: "The precheck's membership a value of its verdicts as well as its arm's condition: a read under a value reaches the statement either way, so the visit the membership reads is taken for an absence too, and Note's pair and Tag's insert borrow Visit's rows lock where each read of the visit is an immutable fact at its whole key."
+			},
+			{
+				file: "packages/engine/src/write/entry/precheck.ts",
+				original: "\t\t\tconst where = [...own, ...universals]\n",
 				replacement: "\t\t\tconst where = universals\n",
 				why: "The admission fills every fact of the input, judged by no check: it reads no fact, so the pair's DELETE is again the first statement to read the entry's filter's fact, and the insert after it reads a carrier filled before it, joined with no row the call holds: the gate refuses the insert `unowned`."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
+				original: "\tconst placed = read.placed.filter((p) => p.statement <= decided)\n",
+				replacement:
+					"\tconst placed = read.placed.filter((p) => { const s = member.statements[p.statement]; return s !== undefined && makesRows(s) })\n",
+				why: "A precheck's reads judged by no borrow rule, as an observation's: the precheck's membership over the flags, at no key the call borrows Board at, passes unrefused, a row another call may update or delete between the precheck that found it and the insert, which then writes a fact the precheck passed under a flag no longer on."
+			},
+			{
+				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
-				replacement: "const decides = (s: StatementFacts): boolean => s.writes.length > 0\n",
-				why: "A statement that only fills a carrier decides nothing, its reads judged by no borrow rule: the admission's membership over the flags, at no key the call borrows Board at, passes unrefused, a row another call may update or delete between the precheck that found it and the admission, which could then drop a fact its precheck passed, the put writing nothing of it and refusing nothing."
+					"const makesRows = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
+				replacement: "const makesRows = (s: StatementFacts): boolean => s.writes.length > 0\n",
+				why: "A statement that only fills a carrier makes no rows, so the gate judges no fact the admission reads: the pair's DELETE is again the first statement that makes rows to read the entry's filter's fact, and the insert after it reads a carrier filled before it, joined with no row the call holds."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
@@ -657,8 +680,8 @@ export const aPutThroughAnEntryWhoseFilterReadsTheRowIsAdmittedWhereEveryFactOfI
 			{
 				file: "packages/engine/src/write/entry/precheck.ts",
 				original:
-					"\t\t\t\treturn !isNonEmpty(checks) || (b === a && own.every((m) => !isNonEmpty(m.reads)))\n",
-				replacement: "\t\t\t\treturn !isNonEmpty(checks) || b === a\n",
+					"\t\t\t\treturn !isNonEmpty(conditions) ||\n\t\t\t\t\t(b === a && conditions.every((c) => !isNonEmpty(c.fields)))\n",
+				replacement: "\t\t\t\treturn !isNonEmpty(conditions) ||\n\t\t\t\t\tb === a\n",
 				why: "An action's fill leaves out the universal over its own input whatever its membership reads: a membership of the row is joined with each fact's visit for that fact's row only, so a fact whose visit the fill found absent leaves the rest filled, and no read of the visit beneath a probe joins the fill."
 			}
 		]

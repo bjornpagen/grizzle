@@ -44,6 +44,7 @@ import {
 import {
 	argumentColumn,
 	argumentsRow,
+	type CallReads,
 	type Definition,
 	type ExtractNames,
 	type Generation,
@@ -56,9 +57,7 @@ import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.t
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
-import { fieldColumns } from "#compiler/write/defined.ts"
-import { filterReadsOther, renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
-import { probeParams } from "#compiler/write/insert/unique.ts"
+import { filterReadsOther, renderMembership } from "#compiler/write/entry/render.ts"
 import type { SentFlight } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
 
@@ -75,16 +74,21 @@ interface SentStatement {
 }
 
 /**
- * Every statement a compiled write's flight may send, in the order it sends them (adapter/apply/run.ts):
- * its write statements (write/program/served.ts projectWrite), then its read-backs', which run in the change's own
- * transaction, each a statement of the flight's whose step is its read-back's: a read-back riding a write statement is
- * parts of that statement (write/program/artifact.ts ReadBackCarried), and sends nothing of its own. The admission
- * an own statement carries (write/program/admission.ts) reads the call's parameters alone, no relation.
+ * Every statement a compiled write's flight may send beside its borrows, in the order it sends them
+ * (adapter/apply/run.ts): its write statements (write/program/served.ts projectWrite), then its read-backs', which run
+ * in the change's own transaction, each a statement of the flight's whose step is its read-back's: a read-back riding a
+ * write statement is parts of that statement (write/program/artifact.ts ReadBackCarried), and sends nothing of its own.
+ * The admission an own statement carries (write/program/admission.ts) reads the call's parameters alone, no relation.
+ * A settled flight's borrow statement and its guard (runtime/write/steps.ts BorrowStep) are none: they are what the
+ * borrow rules prove of the others, which they lead, and read only the keys the proof plans.
  */
-const flightStatements = (flight: SentFlight): ReadonlyArray<SentStatement> => [
-	...flight.statements.filter((s) => s.step.kind !== "readBack").map(sentStatement),
-	...flight.statements.filter((s) => s.step.kind === "readBack").map(sentStatement)
-]
+const flightStatements = (flight: SentFlight): ReadonlyArray<SentStatement> => {
+	const proved = flight.statements.filter((s) => s.step.kind !== "borrow")
+	return [
+		...proved.filter((s) => s.step.kind !== "readBack").map(sentStatement),
+		...proved.filter((s) => s.step.kind === "readBack").map(sentStatement)
+	]
+}
 
 /** What fills a declared parameter's placeholder (slotFill): a scalar's parameter, by its name, or a relation
  * parameter's array (`inputFill`). */
@@ -187,8 +191,8 @@ const inputFill = (
  *   stamp function read no table: a declared function runs as the installation's function owner, which holds no
  *   privilege on any table or view, so a read of one fails its call with 42501 (physical/ddl/functions.ts); a stamp
  *   function writes and reads only its head's table, which no relation names, and returns each child's stamp, a value
- *   its call takes as it takes the clock's (physical/ddl/stamps.ts); a world function is its body (roleWorld); any
- *   other function may read any;
+ *   its call takes as it takes the clock's (physical/ddl/stamps.ts); a world function is what roleWorld reads it as;
+ *   any other function may read any (extract.ts CallReads);
  * - the role's row policies are its own (roleWorld);
  * - the objects an ON CONFLICT with no target arbitrates on a relation's table are its primary key's, each UNIQUE's and
  *   each range key's natives, each by the columns of its fields.
@@ -206,7 +210,7 @@ export const extractNames = (
 	if (!read.ok) {
 		return read
 	}
-	const { functions, policies, definitions } = read.value
+	const { calls, policies, definitions } = read.value
 	/** The role's whole views, each the relation it names: installed objects all, so none is named as a table is. */
 	const viewed = new TupleMap<Qualified, string>()
 	if (world.kind === "role") {
@@ -222,12 +226,20 @@ export const extractNames = (
 		}
 	}
 	const { relations, columns, noTable, generations, lawColumns } = installed
+	/** What each function a statement may call reads beside an opaque read: the installation's that read no table, and
+	 * the role's world functions. */
+	const called = new TupleMap<Qualified, CallReads>()
+	for (const fn of noTable) {
+		called.set(fn, readsNothing)
+	}
+	for (const [fn, reads] of calls) {
+		called.set(fn, reads)
+	}
 	return Result.ok({
 		relationOf: (table) =>
 			relations.get([table.schema, table.name]) ?? viewed.get([table.schema, table.name]),
 		fieldOf: (relation, column) => columns.get([relation, column]),
-		readsNoTable: (fn) => noTable.has([fn.schema, fn.name]),
-		bodyOf: (fn) => functions.get([fn.schema, fn.name]),
+		callOf: (fn) => called.get([fn.schema, fn.name]) ?? readsAny,
 		policyOf: (table) => policies.get([table.schema, table.name]),
 		definitionOf: (view) => definitions.get([view.schema, view.name]),
 		generatedOf: (relation) => generations.get(relation) ?? [],
@@ -350,20 +362,26 @@ const installedNames = (artifacts: SchemaArtifacts): InstalledNames => {
 /** An installed object by its schema and its name. */
 type Qualified = readonly [string, string]
 
+/** A call of a function that reads no row a borrow holds (extract.ts CallReads `nothing`). */
+const readsNothing: CallReads = { kind: "nothing" }
+
+/** A call of a function that may read any table (extract.ts CallReads `opaque`). */
+const readsAny: CallReads = { kind: "opaque" }
+
 /**
- * What a role's statements read beyond their text (ExtractNames `bodyOf`, `policyOf`, `definitionOf`), each object by
- * its schema and its name: each world function's body, each row policy's predicate and each query entry's view's
- * definition.
+ * What a role's statements read beyond their text (ExtractNames `callOf`, `policyOf`, `definitionOf`), each object by
+ * its schema and its name: what each world function's call reads, each row policy's predicate and each query entry's
+ * view's definition.
  */
 interface RoleWorldReads {
-	readonly functions: ReadonlyTupleMap<Qualified, Expr>
+	readonly calls: ReadonlyTupleMap<Qualified, CallReads>
 	readonly policies: ReadonlyTupleMap<Qualified, Expr>
 	readonly definitions: ReadonlyTupleMap<Qualified, Definition>
 }
 
 /** Reality's: no role, so no world function, row policy or role view. */
 const noWorld: RoleWorldReads = {
-	functions: new TupleMap(),
+	calls: new TupleMap(),
 	policies: new TupleMap(),
 	definitions: new TupleMap()
 }
@@ -373,9 +391,10 @@ const noWorld: RoleWorldReads = {
  * (physical/ddl/roles.ts addRole), over its base checked, its installed names and its catalog (laws/model/catalog.ts
  * evidenceCatalog), the installation's own:
  *
- * - each writable entry's world functions, its filter function where its filter reads another relation, its body the
- *   entry's membership (write/entry/render.ts renderMembership), and each key and unique probe (physical/ddl/roles.ts
- *   entryProbes), its body renderProbes's, each over its arguments (extract.ts argumentsRow), in its parameters' order;
+ * - each writable entry's world functions: its filter function where its filter reads another relation, read as its
+ *   body, the entry's membership (write/entry/render.ts renderMembership), over its arguments (extract.ts
+ *   argumentsRow) in its parameters' order; and each key and unique probe (physical/ddl/roles.ts entryProbes), read as
+ *   nothing, the arbitration its addition's insert makes (extract.ts CallReads `nothing`);
  * - each table the role's row policy narrows, its own writable entry's target (physical/ddl/roles.ts entryMembership)
  *   and the owner of each family whose member it writes through no entry of the owner (holdMembership), with the
  *   policy's predicate over its row (extract.ts policyRow);
@@ -396,7 +415,7 @@ const roleWorld = (
 		catalog: evidenceCatalog(artifacts)
 	}
 	const argument = (position: number): Expr => col(argumentsRow, argumentColumn(position))
-	const functions = new TupleMap<Qualified, Expr>()
+	const calls = new TupleMap<Qualified, CallReads>()
 	const policies = new TupleMap<Qualified, Expr>()
 	const policed = (relation: string, membership: Membership): void => {
 		if (membership.kind === "narrowed") {
@@ -421,9 +440,9 @@ const roleWorld = (
 		const writable = e.writable
 		if (filterReadsOther(writable)) {
 			const fn = world.names.filterFunction(e.name, [])
-			functions.set(
-				[fn.schema, fn.name],
-				unwrap(
+			calls.set([fn.schema, fn.name], {
+				kind: "inlined",
+				body: unwrap(
 					renderMembership(writable, {
 						schema: cx.checked,
 						names,
@@ -432,25 +451,11 @@ const roleWorld = (
 						composing: undefined
 					})
 				)
-			)
-		}
-		const probed = unwrap(
-			renderProbes(writable, {
-				schema: cx.checked,
-				names,
-				catalog: cx.catalog,
-				dag: model.theory.dag,
-				table: names.relation(relation),
-				column: (f) => names.column(relation, f.name),
-				composing: undefined
 			})
-		)
+		}
 		for (const probe of entryProbes(model, { write: e, relation: w.relation })) {
 			const fn = world.names.probe(e.name, probe, [])
-			functions.set(
-				[fn.schema, fn.name],
-				probed(probe, fieldColumns(probeParams(probe), (_, position) => argument(position)).of)
-			)
+			calls.set([fn.schema, fn.name], readsNothing)
 		}
 	}
 	for (const hold of ownerHolds(model, written)) {
@@ -471,7 +476,7 @@ const roleWorld = (
 			columns: view.binding.columns
 		})
 	}
-	return { functions, policies, definitions }
+	return { calls, policies, definitions }
 }
 
 /**

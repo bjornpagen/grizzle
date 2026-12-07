@@ -3,7 +3,9 @@
  * statements, each reading up to two of L, M and F, positively, negated, counted or as an arbitration, its fields k and
  * n bound to the call's parameters :k or :n, to a column no binding names, or to nothing, and writing one of them by an
  * insert, an update or a delete, its rows joined with its statement's first read or not, and setting a setting a later
- * statement may read or not; a statement that does neither is an observation, whose reads need no borrow; L and M sit in the unit
+ * statement may read or not; a statement after the last that does either is an observation, whose reads need no
+ * borrow, and one before it that does neither, a precheck, has its reads borrowed as a write's, though the gate judges
+ * no fact it reads; L and M sit in the unit
  * Learner at k or in no unit, F in none; and each relation's grants are none, SELECT and INSERT, or every privilege.
  *
  * Oracle: the rules restated over the drawn shape (borrows.fixtures.ts expectedOf), apart from the code: exactly its
@@ -28,14 +30,16 @@
  * writes, a read of a relation a role changes, an arbitration a unique check decides, an absence outside every unit, a
  * whole-key count outside every unit read as an absence, an immutable fact, an unborrowed read, each of the gate's
  * three faults, a write after a fact joined with a row of the unit it holds alone, which may have been committed before
- * the call, a law's occurrence held by a whole rule's unit alone, one an open unit's present row shows at its key and
- * one borrowed shared at the written row's key, a crossed foreign key check from a row its write's unit holds at
- * another key, and one at the field of a held row of the write's unit, found under the unit itself. Aims: the gate's
- * case at its two faults, a foreign key check's into a changed L, crossed from a row its write's unit holds too, an
- * update's crossed check at the field of the row it holds, a held row after a fact, an arbitration across units where
- * no write of it stands, an open unit's row a present row shows, a sealed unit's row a write outside it reads, a law's
- * at an insert of L or M beside the other granted every change, and an arbitration's fixed row read again, beside one
- * that fixes nothing.
+ * the call, a law's occurrence a whole rule's unit alone holds, which faults without it, one an open unit's present
+ * row shows at its key and one borrowed shared at the written row's key, a crossed foreign key check from a row its
+ * write's unit holds at another key, and one at the field of a held row of the write's unit, found under the unit
+ * itself; an observation's read a decision's rules would fault, a precheck's read they fault, and a precheck's
+ * immutable fact the gate leaves unjudged where it would refuse a later write. Aims: the gate's case at its two
+ * faults, a foreign key check's into a changed L, crossed from a row its write's unit holds too, an update's crossed
+ * check at the field of the row it holds, a held row after a fact, an arbitration across units where no write of it
+ * stands, an open unit's row a present row shows, a sealed unit's row a write outside it reads, a law's at an insert
+ * of L or M beside the other granted every change, an arbitration's fixed row read again, beside one that fixes
+ * nothing, and a statement that neither writes nor stashes before an insert or after it.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -61,6 +65,7 @@ import {
 	shownGen,
 	arbitratedGen,
 	acrossGen,
+	asideGen,
 	foundGen,
 	sealedGen
 } from "#test/unit/analysis/isolation/borrows.fixtures.ts"
@@ -75,6 +80,9 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			"a crossed foreign key check from a row its write's unit holds at another key, borrowed shared":
 				checkGen,
 			"a law's occurrence only a whole rule's unit holds": lawGen,
+			"an observation's read a decision's rules would fault, unjudged": asideGen,
+			"a precheck's read faulted as a decision's": asideGen,
+			"a precheck's immutable fact the gate leaves unjudged, which would refuse a write": asideGen,
 			"a law's occurrence in an open unit a present row shows at its key": shownGen,
 			"an arbitration a unique check decides across units": acrossGen,
 			"a point read of a row an earlier statement's arbitration fixed": arbitratedGen,
@@ -124,8 +132,10 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 				"a law's occurrence in an open unit a present row shows at its key",
 				"a point read of a row an earlier statement's arbitration fixed",
 				"a flight that decides nothing",
-				"an observation beside a decision, its reads unborrowed",
+				"an observation's read a decision's rules would fault, unjudged",
 				"a statement that writes nothing but stashes, its reads borrowed",
+				"a precheck's read faulted as a decision's",
+				"a precheck's immutable fact the gate leaves unjudged, which would refuse a write",
 				"a point read at a key an arbitration of a statement inserting nothing there read",
 				"a point read at a key an arbitration of an insert joined with a held row read",
 				"a sealed unit's row a write outside it reads at its own field's key",
@@ -192,16 +202,30 @@ export const aMembersBorrowsAndFaultsAreExactlyTheBorrowRulesOverItsFactsAndTheI
 			kills: [
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
-					original: "\t\treturn s !== undefined && decides(s)\n",
-					replacement: "\t\treturn s !== undefined\n",
-					why: "An observation's reads borrowed as a decision's: a statement that writes nothing and stashes nothing, beside one that writes, faults at its unbound reads (edullm's decideStage: its read-back of the items' modes and controls at the packages the learner's sessions name, refused as binding no key of unit Package)."
+					original: "\tconst placed = read.placed.filter((p) => p.statement <= decided)\n",
+					replacement: "\tconst placed = read.placed\n",
+					why: "An observation's reads borrowed as a decision's: a statement after the member's last that writes or stashes faults at its unbound reads (edullm's decideStage: its read-back of the items' modes and controls at the packages the learner's sessions name, refused as binding no key of unit Package)."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original: "\tconst placed = read.placed.filter((p) => p.statement <= decided)\n",
+					replacement:
+						"\tconst placed = read.placed.filter((p) => { const s = member.statements[p.statement]; return s !== undefined && makesRows(s) })\n",
+					why: "A precheck's reads unborrowed, as an observation's: a statement that neither writes nor stashes, before one that writes, decides whether that write runs, and its unbound reads go unjudged (a coach's note held to the grant its precheck reads, raced by the grant's revocation: test/pg/isolation/revocation.test.ts)."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/borrows.ts",
 					original:
-						"const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
-					replacement: "const decides = (s: StatementFacts): boolean => s.writes.length > 0\n",
-					why: "A statement that writes nothing decides nothing even where it sets a setting a later statement reads: its reads, which that statement's write depends on, go unborrowed."
+						"const makesRows = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes\n",
+					replacement: "const makesRows = (s: StatementFacts): boolean => s.writes.length > 0\n",
+					why: "A statement that writes nothing makes no rows even where it sets a setting a later statement reads: a member's last statement that only stashes is taken for an observation, its reads, which the setting carries on, unborrowed, and the gate judges no fact it reads."
+				},
+				{
+					file: "packages/engine/src/analysis/isolation/borrows.ts",
+					original:
+						'\t\t\tmakesRows(defined(member.statements[p.statement], "a placed read\'s statement"))\n',
+					replacement: "\t\t\tmember.statements[p.statement] !== undefined\n",
+					why: "A precheck's immutable facts judged by the gate as a write's: a write after a statement that reads one and makes no row faults as joined with no row its call wrote, every entry insert whose precheck reads a fact refused."
 				},
 				{
 					file: "packages/engine/src/analysis/isolation/seals.ts",

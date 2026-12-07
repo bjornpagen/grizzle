@@ -182,8 +182,8 @@ const movingFields = (
  *
  * - it writes a role's query entry: its relation is under row security for the role, the
  *   displacing deletion removes only the occupants inside the entry, and an occupant outside it, which the role cannot
- *   see, is refused on the key's law at the submitted keys by the entry's precheck before the insert half, whose keys
- *   the borrow rules hold against every other call from the precheck to COMMIT (insert/protocol.ts buildInsert). An
+ *   see, is refused on the key's law at the submitted keys by the entry's precheck before the insert half, whose
+ *   arbiter meets one committed after the precheck (insert/protocol.ts buildInsert). An
  *   UPDATE ... FROM would skip such a key, an ON CONFLICT DO UPDATE would raise 42501 where no insert half's witness
  *   explains it. The pair is
  *   lawful in passing: a plain foreign key into a relation with a field outside the referenced columns is DEFERRABLE

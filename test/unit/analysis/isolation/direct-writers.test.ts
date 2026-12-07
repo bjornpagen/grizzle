@@ -1,12 +1,12 @@
 /**
  * A read outside every unit at a group of a relation's rows, whose lock every served write of them borrows, is held
- * where every role that writes the relation writes it through a ChangeSet; where roles write it by direct SQL, which
- * borrows no lock, the read faults as theirs (core/certificate.ts BorrowFault `direct`, analysis/isolation/borrows.ts
- * memberBorrows), naming them in code point order as the installation's writes record them (program/isolation/
- * borrows.ts installationWrites, WrittenBy `direct`), whatever order its logins and their roles come in, and its
- * refusal (core/errors.ts BorrowRefused) names those roles and the fix, to write the relation in them through a
- * ChangeSet. A read of no group is no such fault, whoever writes the relation: no ChangeSet's write would hold it
- * either.
+ * where every role that writes the relation writes it through a ChangeSet, a precheck's read as any other read its
+ * member decides by; where roles write it by direct SQL, which borrows no lock, the read faults as theirs
+ * (core/certificate.ts BorrowFault `direct`, analysis/isolation/borrows.ts memberBorrows), naming them in code point
+ * order as the installation's writes record them (program/isolation/borrows.ts installationWrites, WrittenBy
+ * `direct`), whatever order its logins and their roles come in, and its refusal (core/errors.ts BorrowRefused) names
+ * those roles and the fix, to write the relation in them through a ChangeSet. A read of no group is no such fault,
+ * whoever writes the relation: no ChangeSet's write would hold it either.
  *
  * The box: Seen's Visit(no, seq), keyed by no, insert-only and outside every unit, and Note(doc, no, seen), keyed by
  * (doc, no) under the unit Docs at its doc, mutable. Role `member` puts Notes through its query Visited, the Notes whose
@@ -15,11 +15,15 @@
  * `admin` through `record` and by `zed` with none: 4 × 2 = 8 cases. Where `zed` and `admin` write it directly, the
  * installation's writes are also taken over two logins, `one` holding `zed` and then `two` holding `admin`.
  *
- * Oracle: the specification. Read at Visit's key, the put is held where ChangeSets alone write Visit, and otherwise
- * faults once, at its read of Visit, positive, as the direct writers' (admin; admin and zed; zed), its refusal reading
- * "... that role admin writes by direct SQL, which borrows no lock, ...: write Visit in role admin through a ChangeSet,
- * whose writes borrow the group's lock"; read at seq, it faults on its two reads of no one group, whoever writes Visit.
- * Over the two logins, Visit is written directly by admin and zed, in that order.
+ * Oracle: the specification. The put reads Visit in three statements (visitReads): its precheck, which decides the call
+ * as the writes after it do, so its read is judged as theirs; its stash; and its delete. Read at Visit's key, the
+ * precheck's and the stash's read bind a whole key of an insert-only fact and need no lock, and the delete's reads
+ * Visit's group, which each ChangeSet's insert of Visit borrows exclusively at its no: the put borrows it shared at each
+ * no it reads and is held where ChangeSets alone write Visit, no insert there committing between its precheck and its
+ * write; otherwise it faults as the direct writers' (admin; admin and zed; zed), its refusal reading "... that role
+ * admin writes by direct SQL, which borrows no lock, ...: write Visit in role admin through a ChangeSet, whose writes
+ * borrow the group's lock". Read at seq, no read binds a key, and each of the three faults, whoever writes Visit. Over
+ * the two logins, Visit is written directly by admin and zed, in that order.
  */
 
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -28,7 +32,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case as PropertyCase, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
-import type { BorrowFault } from "#compiler/core/certificate.ts"
+import type { BorrowFault, ReadMode } from "#compiler/core/certificate.ts"
 import { installationWrites } from "#compiler/program/isolation/borrows.ts"
 import { borrowRefused } from "#compiler/program/isolation/certification.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
@@ -120,6 +124,54 @@ const directWriters = (
 	}
 }
 
+/**
+ * The put's reads of Visit, each by its statement and mode: its precheck's (1), the Visit the proposed row has seen,
+ * positive, as the writes it lets run read it; its stash's (2), the proposed rows' Visit, positive; and its delete's
+ * (3), the stored Note's Visit, positive. Read at no, each is either a whole key of an insert-only fact (`fact`) or a
+ * read of Visit's group (`group`), held by the group's lock where ChangeSets alone write Visit and the direct writers'
+ * fault otherwise; read at seq, each is the fault `atSeq`, a read of no one group.
+ */
+const visitReads: ReadonlyArray<{
+	readonly statement: number
+	readonly mode: ReadMode
+	readonly atNo: "fact" | "group"
+	readonly atSeq: BorrowFault
+}> = [
+	{
+		statement: 1,
+		mode: "positive",
+		atNo: "fact",
+		atSeq: {
+			statement: 1,
+			relation: "Visit",
+			kind: "borrow",
+			detail: "its group by seq is neither a family's counted members nor a whole declared key"
+		}
+	},
+	{
+		statement: 2,
+		mode: "positive",
+		atNo: "fact",
+		atSeq: {
+			statement: 2,
+			relation: "Visit",
+			kind: "borrow",
+			detail: "its group by seq is neither a family's counted members nor a whole declared key"
+		}
+	},
+	{
+		statement: 3,
+		mode: "positive",
+		atNo: "group",
+		atSeq: {
+			statement: 3,
+			relation: "Visit",
+			kind: "borrow",
+			detail: "it reads rows of no one group"
+		}
+	}
+]
+
 /** A read of a group whose roles write it by direct SQL is their fault, and its refusal names them and the fix. */
 export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNamesThemAndTheFix =
 	property.exhaust(finite(caseGen), {
@@ -153,33 +205,19 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 					(m) => m.entry.compiled.locks.faults
 				)
 				const writers = directWriters(c)
+				const roles = writers.roles
+				const grouped = Arr.filter(visitReads, (r) => r.atNo === "group")
 				const expected: ReadonlyArray<BorrowFault> =
 					c.read === "at seq"
-						? [
-								{
-									statement: 2,
+						? Arr.map(visitReads, (r) => r.atSeq)
+						: isNonEmpty(roles)
+							? Arr.map(grouped, (r): BorrowFault => ({
+									statement: r.statement,
 									relation: "Visit",
-									kind: "borrow",
-									detail:
-										"its group by seq is neither a family's counted members nor a whole declared key"
-								},
-								{
-									statement: 3,
-									relation: "Visit",
-									kind: "borrow",
-									detail: "it reads rows of no one group"
-								}
-							]
-						: isNonEmpty(writers.roles)
-							? [
-									{
-										statement: 3,
-										relation: "Visit",
-										kind: "direct",
-										mode: "positive",
-										roles: writers.roles
-									}
-								]
+									kind: "direct",
+									mode: r.mode,
+									roles
+								}))
 							: []
 				assert.deepEqual(
 					faults,
@@ -193,13 +231,15 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 						).message
 					: ""
 				const direct = c.read === "at no" && writers.named !== ""
-				assert.deepEqual(
-					Str.includes(
-						`statement 4, Visit: a positive read of rows at a group, outside every unit, that ${writers.named} ${writers.write} by direct SQL, which borrows no lock, so another call's write of the group can change what the read found: write Visit in ${writers.named} through a ChangeSet, whose writes borrow the group's lock`
-					)(text),
-					direct,
-					`Visit written ${c.writers}, read ${c.read}: the refusal names Visit's direct writers and the fix exactly where they are its fault (${text})`
-				)
+				for (const r of grouped) {
+					assert.deepEqual(
+						Str.includes(
+							`statement ${r.statement + 1}, Visit: a ${r.mode} read of rows at a group, outside every unit, that ${writers.named} ${writers.write} by direct SQL, which borrows no lock, so another call's write of the group can change what the read found: write Visit in ${writers.named} through a ChangeSet, whose writes borrow the group's lock`
+						)(text),
+						direct,
+						`Visit written ${c.writers}, read ${c.read}: the refusal names Visit's direct writers and the fix at statement ${r.statement + 1} exactly where they are its fault (${text})`
+					)
+				}
 				if (c.writers === "two direct") {
 					k.note("Visit written by two direct roles of two logins, out of order")
 					const { Seen, admin, zed } = worldOf(c)
@@ -226,7 +266,7 @@ export const aReadOfAGroupThatRolesWriteByDirectSqlFaultsAsTheirsAndItsRefusalNa
 			}),
 		oracle: {
 			kind: "specification",
-			name: "a read outside every unit at a group is held where ChangeSets alone write its rows, and is otherwise the fault of the roles that write them by direct SQL, its refusal naming them and the fix; a read of no group is no direct writer's fault"
+			name: "a read outside every unit at a group, a precheck's as any other, is held where ChangeSets alone write its rows, and is otherwise the fault of the roles that write them by direct SQL, its refusal naming them and the fix; a read of no group is no direct writer's fault"
 		},
 		kept: [],
 		kills: [

@@ -87,11 +87,7 @@ import {
  * - `relationOf`: the relation, by its declared name, a stored table or the role's view of a whole entry is; none for a
  *   table the installation states no relation of;
  * - `fieldOf`: the field a column of a relation's table is, none for a column of no field (a law column);
- * - `readsNoTable`: whether a schema function a statement calls reads no relation's table, as a refusal, a constant, a
- *   vector reads none;
- * - `bodyOf`: the body of a world function the role installs, a writable entry's filter function or one of its key and
- *   unique probes, over its arguments (argumentsRow), which a call of it reads as the function's owner, which no row
- *   policy holds; none for any other function;
+ * - `callOf`: what a statement's call of a schema function reads (CallReads);
  * - `policyOf`: the predicate of the role's row policy on a table its own entry narrows, a writable entry's target or a
  *   family's owner its member writes reach, over the table's row (policyRow): its USING, which holds every read of the
  *   table a statement of the role makes directly to the rows it admits; none for any other table, and none where the
@@ -102,8 +98,7 @@ import {
 export interface ExtractNames {
 	readonly relationOf: (table: ObjectName) => string | undefined
 	readonly fieldOf: (relation: string, column: string) => string | undefined
-	readonly readsNoTable: (fn: QualifiedFunctionRef) => boolean
-	readonly bodyOf: (fn: QualifiedFunctionRef) => Expr | undefined
+	readonly callOf: (fn: QualifiedFunctionRef) => CallReads
 	readonly policyOf: (table: ObjectName) => Expr | undefined
 	readonly definitionOf: (view: ObjectName) => Definition | undefined
 	/** Each stored generated column of a relation's table, by the relation's name (Generation); none of another. */
@@ -114,6 +109,25 @@ export interface ExtractNames {
 	 */
 	readonly generatedLawColumnsOf: (relation: string) => ReadonlyArray<GeneratedLawColumn>
 }
+
+/**
+ * What a statement's call of a schema function reads, as the borrow rules read it (ExtractNames `callOf`):
+ *
+ * - `inlined`: a writable entry's filter function, read as its body over its arguments (argumentsRow) as the function's
+ *   owner, which no row policy holds (Walk #inlined);
+ * - `nothing`: no row a borrow holds. A function that reads no relation's table: a refusal, a constant, a vector. And a
+ *   writable entry's key or unique probe (write/insert/unique.ts OutsideProbe), whose one caller, the entry's precheck,
+ *   stands before its addition's insert (write/schedule/plan.ts checksOf): that insert arbitrates the probe's object,
+ *   which its statement's facts state, and meets there each fact outside the entry committed after the precheck's
+ *   snapshot, an unseen occupant the call run again reads or a hidden one its diagnosis flight reads
+ *   (packages/grizzle/src/adapter/outcomes unseenOccupantRefusal, hiddenOccupantAt), so the precheck refuses it as the
+ *   two calls run one after the other do. The probe's answer is that arbitration's, asked first for its refusal;
+ * - `opaque`: any other function, which may read any table, a fault the borrow rules refuse.
+ */
+export type CallReads =
+	| { readonly kind: "inlined"; readonly body: Expr }
+	| { readonly kind: "nothing" }
+	| { readonly kind: "opaque" }
 
 /**
  * A stored generated column of a table (ExtractNames `generatedOf`): its name, and its generation expression as the
@@ -137,7 +151,7 @@ export interface Definition {
 export const policyRow = "?row"
 
 /**
- * The alias a world function's body reads its arguments by (ExtractNames `bodyOf`), its n-th argument at the column
+ * The alias a world function's body reads its arguments by (CallReads `inlined`), its n-th argument at the column
  * `argumentColumn(n)`, from 0: a walk binds each column to what the call's argument is bound to (Walk #inlined).
  */
 export const argumentsRow = "?arguments"
@@ -3457,11 +3471,16 @@ export class Walk<Top extends Arrival> {
 			}
 		}
 		if (e.kind === "call" && e.fn.kind === "qualified") {
-			const body = this.#statement.names.bodyOf(e.fn)
-			if (body !== undefined) {
-				this.#inlined(body, e.args, c)
-			} else if (!this.#statement.names.readsNoTable(e.fn)) {
-				this.#opaque(`?function:${printObjectName(e.fn)}`, c)
+			const call = this.#statement.names.callOf(e.fn)
+			switch (call.kind) {
+				case "inlined":
+					this.#inlined(call.body, e.args, c)
+					break
+				case "nothing":
+					break
+				case "opaque":
+					this.#opaque(`?function:${printObjectName(e.fn)}`, c)
+					break
 			}
 		}
 		const next = this.#operandContext(e, c)
@@ -3476,7 +3495,7 @@ export class Walk<Top extends Arrival> {
 	}
 
 	/**
-	 * A call of a world function (ExtractNames `bodyOf`), read as its body at its arguments where the call stands, its
+	 * A call of a world function (CallReads `inlined`), read as its body at its arguments where the call stands, its
 	 * value the body's: the body sees its arguments alone (argumentsRow), each column carrying what its argument carries
 	 * (carriedBinding), else one value per row the call stands over, and reads as the function's owner (Reader). The
 	 * arguments themselves are the call's operands, walked where it stands. Each call walks a body of its own
@@ -3645,7 +3664,7 @@ export class Statement {
 	}
 
 	/**
-	 * A body the names give (ExtractNames `policyOf`, `bodyOf`, `definitionOf`) as a walk reads it where it stands: the
+	 * A body the names give (ExtractNames `policyOf`, `callOf`, `definitionOf`) as a walk reads it where it stands: the
 	 * node itself the first time the statement reads it, a copy of its own every later time, as PostgreSQL's rewriter
 	 * copies a policy's predicate, an inlined function's body and a view's definition into each place it reads them. Each
 	 * place is so a read of its own: a column of a stored table's source in it binds the read its own walk found (Walk
@@ -5533,7 +5552,7 @@ const probeAt = <Core extends SiteCore>(
  *   universal is false and the write makes nothing.
  * - What the role's installation runs where a statement reaches it is read where it stands, as its owner (Reader), whose
  *   reads no row policy holds: a read of the role's view of a query entry as the view's definition under the read's
- *   conditions (ExtractNames `definitionOf`), a call of a world function as its body at its arguments (`bodyOf`), and a
+ *   conditions (ExtractNames `definitionOf`), a call of a filter function as its body at its arguments (`callOf`), and a
  *   read of a table the role's own row policy narrows under the policy's predicate as a condition of the read, its USING
  *   (`policyOf`). A policy's WITH CHECK, and its USING over the row an INSERT's ON CONFLICT or RETURNING meets, refuse a
  *   row and keep none from the statement, so no fact states them.

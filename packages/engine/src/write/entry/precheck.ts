@@ -35,12 +35,7 @@ import {
 import { internal } from "#compiler/sql/naming.ts"
 import { carrierStash, stashesOf, type WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
-import {
-	filterFields,
-	filterReadsOther,
-	renderFilter,
-	renderMembership
-} from "#compiler/write/entry/render.ts"
+import { renderFilter } from "#compiler/write/entry/render.ts"
 import type { WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import { inputNeeds, readInputFields, type WriteInput } from "#compiler/write/insert/input.ts"
 import {
@@ -156,66 +151,82 @@ const entryOf = (check: EntryCheck): EntryName => {
 	}
 }
 
-/** A check's membership of one row: `holds`, true exactly where the row is inside the check, and `reads`, the fields of
- * the row it reads, each once, none where it reads none of them, as a membership of no filter or of a filter of the row's
- * context alone reads none: such a membership is one value at every row of an input, so every row of the input is inside
- * it wherever one is (buildEntryAdmission). */
-interface Membership {
-	readonly holds: Expr
-	readonly reads: ReadonlyArray<LawField>
+/** A condition of a check's membership (membershipOf): true exactly where the row whose fields `holds` is given meets
+ * it, reading the row's `fields`, each once; none where it reads none of them, as a filter of the row's context alone
+ * reads none: such a condition is one value at every row of an input, so every row of the input meets it wherever one
+ * does (buildEntryAdmission). */
+interface Condition {
+	readonly fields: ReadonlyArray<LawField>
+	readonly holds: (value: (field: LawField) => Expr) => Expr
 }
 
-/** The membership of the row whose fields `value` gives, in the entry (see `buildEntryCheck`): the row policy's own
- * predicate, or the role's filter function where the filter reads another relation, over the fields the entry's filter
- * reads (render.ts filterFields); a claims membership inline, over the relations the role reads (its lowering's names),
+/** The conditions a check's membership is the conjunction of, a row inside the check exactly where it meets each (see
+ * `buildEntryCheck`): a claims membership's filter inline, over the relations the role reads (its lowering's names),
  * the owner's among them, which the role holds whole (schema/own.ts ownRole), over the fields its claims filter reads
- * (analysis/schema.ts ClaimsMembership `fields`). */
-const membershipOf = (
-	w: WriteContext,
-	check: Exclude<EntryCheck, { readonly kind: "outside" }>,
-	value: (field: LawField) => Expr
-): Membership => {
-	if (check.kind === "claimed") {
-		const reads = check.membership.fields
-		return {
-			holds: unwrap(
-				renderFilter(check.membership.filter, reads, `claims ${check.membership.target.name}`, {
-					schema: check.base,
-					names: w.cx.options.names,
-					catalog: check.catalog,
-					row: value,
-					composing: w.cx.supply
-				})
-			),
-			reads
+ * (analysis/schema.ts ClaimsMembership `fields`); an entry's filter, the row policy's own predicate, or the role's filter
+ * function where the filter reads another relation, over the fields it reads; none for an entry whose filter is none,
+ * every row of its relation inside it (schema/entry.ts EntryFilter). */
+const membershipOf = (w: WriteContext, check: ActionEntryCheck): ReadonlyArray<Condition> => {
+	switch (check.kind) {
+		case "claimed": {
+			const { membership } = check
+			return [
+				{
+					fields: membership.fields,
+					holds: (value) =>
+						unwrap(
+							renderFilter(
+								membership.filter,
+								membership.fields,
+								`claims ${membership.target.name}`,
+								{
+									schema: check.base,
+									names: w.cx.options.names,
+									catalog: check.catalog,
+									row: value,
+									composing: w.cx.supply
+								}
+							)
+						)
+				}
+			]
 		}
-	}
-	const { entry } = check
-	const reads = filterFields(entry)
-	if (!filterReadsOther(entry)) {
-		return {
-			holds: unwrap(
-				renderMembership(entry, {
-					schema: check.base,
-					names: w.names,
-					catalog: check.catalog,
-					row: value,
-					composing: w.cx.supply
-				})
-			),
-			reads
+		case "membership": {
+			const { entry } = check
+			const filter = entry.filter
+			switch (filter.kind) {
+				case "none":
+					return []
+				case "query": {
+					const { fields } = filter
+					const fn = check.world.filterFunction(
+						entry.entry,
+						fields.map((f) => w.cx.baseTypeRef(f.type))
+					)
+					return [
+						{
+							fields,
+							holds: filter.readsOther
+								? (value) =>
+										qualifiedCall(
+											{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
+											fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
+										)
+								: (value) =>
+										unwrap(
+											renderFilter(filter.query, fields, `write ${entry.entry}`, {
+												schema: check.base,
+												names: w.names,
+												catalog: check.catalog,
+												row: value,
+												composing: w.cx.supply
+											})
+										)
+						}
+					]
+				}
+			}
 		}
-	}
-	const fn = check.world.filterFunction(
-		entry.entry,
-		reads.map((f) => w.cx.baseTypeRef(f.type))
-	)
-	return {
-		holds: qualifiedCall(
-			{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
-			reads.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
-		),
-		reads
 	}
 }
 
@@ -250,9 +261,9 @@ const checkedValue =
  * before an addition writes, one statement reads the facts it is about to write, its fill's rows,
  * and judges each twice:
  *
- * - its membership in the entry: the policy's own predicate (`renderMembership`), or, when that reads another
+ * - its membership in the entry: the policy's own predicate (render.ts `renderMembership`), or, when that reads another
  *   relation, the role's filter function over the row's filter fields, which runs as the owner, since the role reads
- *   no base relation but T;
+ *   no base relation but T; nothing for an entry whose filter is none, every row of T inside it;
  * - for every unique object of T the row's statement meets (insert/unique.ts RelationUniques.probes), whether a fact
  *   of T outside the entry conflicts with the row there: for each key, the primary key and each candidate key, whether such a fact holds the
  *   row's key, through the role's key probe of that key; for each object no key subsumes, such as a key over a
@@ -268,12 +279,19 @@ const checkedValue =
  * DETAIL, the least first, in T's terms, which the adapter names in the entry's. The probe answers no more than the
  * collision itself reveals, and the witness carries only the role's own submitted values.
  *
- *   WITH "rv"(...) AS MATERIALIZED (SELECT <key values>, <membership> AS "inside", <probe>(<values>) AS "held", ...
+ *   WITH "rv"(...) AS MATERIALIZED (SELECT <the values of the fields its keys and membership read>,
+ *                                          <probe>(<values>) AS "held", ...
  *                                   FROM <the addition's input>),
- *        "rw"(...) AS (SELECT 6, '42Z01', '<entry>', 'o["<entry>"]' FROM "rv" WHERE NOT "inside"
+ *        "rw"(...) AS (SELECT 6, '42Z01', '<entry>', 'o["<entry>"]' FROM "rv" WHERE NOT <membership over "rv">
  *                      UNION ALL SELECT 7, '23000', '<object's law>', <key DETAIL> FROM "rv" WHERE "held" ...
  *                      ORDER BY 1, 4 LIMIT 1)
  *   SELECT 'true' FROM "rv" WHERE NOT EXISTS (SELECT 1 FROM "rw" WHERE "s"."__refuse"(...)) LIMIT 1
+ *
+ * Each condition of the membership (`membershipOf`) is an outside arm's condition, never a value of the verdicts: a read
+ * under a value reaches its statement either way (program/isolation/extract.ts), while under the arm's NOT and the
+ * guard's NOT EXISTS each read the membership finds reaches it positive, as the writes that run where the check refuses
+ * nothing read it, which the borrow rules judge (analysis/isolation/borrows.ts lastDecision). A membership of no
+ * condition has no outside arm: its check refuses only at its probes.
  *
  * The check runs right before the addition's statement or, in a stratum that admits, right before its admission, which
  * is hoisted to an earlier addition's turn only where no other statement of the stratum changes a relation the check
@@ -281,12 +299,13 @@ const checkedValue =
  * writes. So the membership it judges is the one its statement meets; a hidden fact is never written through the
  * entry, so neither is a probe's answer. A row the statement then inserts meets no fact outside the entry
  * in the transaction's snapshot at any unique object: a unique violation the server still raises there is a fact a
- * concurrent transaction committed, which aborts the apply (insert/unique.ts), and a 42501 is no outcome of the write
- * but its failure, but for one: a fact a direct writer, which takes no borrow, committed at a key the addition proposes
- * after the check's snapshot, which the arbiter's DO SELECT reaches and row security refuses the role. The adapter
- * sends the write again in a transaction that ends in ROLLBACK, where this check reads the fact and refuses the key's
- * law, the refusal the two writes run one after the other give (packages/grizzle/src/adapter/outcomes
- * hiddenOccupantAt).
+ * concurrent transaction committed, an unseen occupant the call run again reads (insert/unique.ts buildProbe), and a
+ * 42501 is no outcome of the write but its failure, but for one: a fact another transaction committed at a key the
+ * addition proposes after the check's snapshot, which the arbiter's DO SELECT reaches and row security refuses the
+ * role. The adapter sends the write again in a transaction that ends in ROLLBACK, where this check reads the fact and
+ * refuses the key's law, the refusal the two writes run one after the other give (packages/grizzle/src/adapter/outcomes
+ * hiddenOccupantAt). So the statement each probe stands before decides its answer again by its arbitration, and the
+ * borrow rules read the probe as that arbitration (program/isolation/extract.ts CallReads `nothing`).
  *
  * An addition into an entry whose fixed fields read a context the Db holds no fact of has every fact outside the world
  * (frontend OutsideWrite): its check refuses any row of its source, with no membership to evaluate, at the start of its
@@ -330,15 +349,17 @@ export const buildEntryCheck = (
 		check.kind === "membership"
 			? check.probes.map((probe) => probeCall(check.world, check.entry.entry, probe))
 			: []
-	/** The fields a refusal's witness names, each a column of the verdicts. */
-	const keyFields = [...new Set(calls.flatMap((c) => c.witness))]
+	const conditions = membershipOf(w, check)
+	/** The fields a refusal's witness names and the membership's conditions read, each a column of the verdicts. */
+	const fields = [
+		...new Set([...calls.flatMap((c) => c.witness), ...conditions.flatMap((c) => c.fields)])
+	]
 	return buildStatement(w, ownBuild, (supply) => {
 		const { from, read } = readInputFields(w, input, at)
 		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(f.type)
 		const typed = checkedValue(w, relation, read)
 		const rv = supply.relation(internal("verdicts"))
-		const keyColumns = fieldColumns(keyFields, (f) => supply.column(internal(`key ${f.name}`)))
-		const inside = supply.column(internal("membership"))
+		const columns = fieldColumns(fields, (f) => supply.column(internal(`field ${f.name}`)))
 		const held = calls.map((call) => ({
 			call,
 			column: supply.column(internal(`held ${fieldNames(call.args).join(", ")}`))
@@ -348,8 +369,7 @@ export const buildEntryCheck = (
 			materialized: "MATERIALIZED",
 			query: simpleSelect(
 				[
-					...keyFields.map((f) => targetAs(typed(f), keyColumns.of(f))),
-					targetAs(membershipOf(w, check, typed).holds, inside),
+					...fields.map((f) => targetAs(typed(f), columns.of(f))),
 					...held.map(({ call, column }) => {
 						const fn = call.fn(call.args.map(baseType))
 						return targetAs(
@@ -365,12 +385,12 @@ export const buildEntryCheck = (
 				undefined
 			)
 		}
-		const arms: NonEmptyReadonlyArray<RefusalArm> = [
-			{
+		const arms = [
+			...conditions.map((c): RefusalArm => ({
 				rank: refusalRank.outside,
-				when: not(col(rv, inside)),
+				when: not(c.holds((f) => col(rv, columns.of(f)))),
 				refusal: { kind: "outside", entry }
-			},
+			})),
 			...held.map(({ call, column }): RefusalArm => ({
 				rank: refusalRank.heldOutside,
 				when: col(rv, column),
@@ -380,13 +400,22 @@ export const buildEntryCheck = (
 					relation: relation.name,
 					key: call.witness.map((f) => ({
 						field: f.name,
-						expr: col(rv, keyColumns.of(f)),
+						expr: col(rv, columns.of(f)),
 						type: f.type
 					}))
 				}
 			}))
 		]
-		const guarded = refusalGuard({ supply, schema: w.names.schema, verdicts: rv, arms })
+		const guarded = refusalGuard({
+			supply,
+			schema: w.names.schema,
+			verdicts: rv,
+			arms: isNonEmpty(arms)
+				? arms
+				: defect(
+						`a precheck of ${entry} that refuses nothing: a claims check refuses outside its filter, and a membership check probes its primary key`
+					)
+		})
 		const output = supply.column(internal("checked"))
 		return {
 			ast: {
@@ -443,28 +472,30 @@ export interface AdmittedFacts {
  * every other action's, and every write after it reads its facts through one of them, as the gate asks of a write
  * after a statement that first reads a fact (analysis/isolation/borrows.ts gateFaults): an action of no check of its
  * own, or whose single write was prechecked alone, written after a put's admission read a fact, is admitted with it
- * rather than read from a carrier filled before any fact was read (`early`). The universal over an action's own input
- * in its own fill is left out where every membership of its own reads no field of the row (Membership `reads`): such a
- * membership is one value at every row, so where the fill's WHERE holds of one row it holds of every row, and the
+ * rather than read from a carrier filled before any fact was read (`early`). An action whose checks have no condition
+ * (`membershipOf`), every check of it an entry whose filter is none, has no universal; and the universal over an
+ * action's own input in its own fill is left out where no condition of its own reads a field of the row: such a
+ * condition is one value at every row, so where the fill's WHERE holds of one row it holds of every row, and the
  * universal holds. A stratum of one admitted action of such checks fills exactly what it filled before; one of a
  * membership of the row gains its own universal.
  *
  * It refuses nothing, and drops no fact: the prechecks refused every fact outside a check, and a fact they found inside
  * the fill finds inside again, which the borrow rules prove of every flight generate accepts, this builder assuming
- * nothing; so every universal holds. The fill decides, since it fills a carrier, so each read it makes is judged as a
- * write's is (analysis/isolation/borrows.ts decides), and the flight's borrows lead every statement that reads a stored
- * row, its prechecks among them (write/program/compile.ts borrowsLead). So a read of a unit's rows is held at a key the
- * call borrowed before its first precheck, or sealed, or refused (core/certificate.ts BorrowFault `key`); and outside
- * every unit no role updates or deletes a row (schema/own.ts refuses `mutable` there), so a read is served only of an
- * immutable fact, a whole key's row, which a committed row keeps (borrows.ts immutableFact), or under its relation's
- * rows lock, borrowed before its first precheck at the group it reads, which every insert of the relation there
- * borrows exclusively (borrows.ts groupPlaces), an absence or a count among them; any other read of rows a role inserts
- * is refused (`absence`). put-admission.test.ts states it over a flag of a unit read at none of its keys: the admission
- * is refused `key`, a single write's precheck, which decides nothing, served, and its kills of `decides` and of the
+ * nothing; so every universal holds. The fill and each precheck stand before the put's writes and decide whether they
+ * run and over what, so each read they make is judged as a write's is (analysis/isolation/borrows.ts lastDecision), and
+ * the flight's borrows lead every statement that reads a stored row, its prechecks among them (write/program/compile.ts
+ * borrowsLead). So a read of a unit's rows is held at a key the call borrowed before its first precheck, or sealed, or
+ * refused (core/certificate.ts BorrowFault `key`); and outside every unit no role updates or deletes a row
+ * (schema/own.ts refuses `mutable` there), so a read is served only of an immutable fact, a whole key's row, which a
+ * committed row keeps (borrows.ts immutableFact), or under its relation's rows lock, borrowed before its first precheck
+ * at the group it reads, which every insert of the relation there borrows exclusively (borrows.ts groupPlaces), an
+ * absence or a count among them; any other read of rows a role inserts is refused (`absence`). put-admission.test.ts
+ * states it over a flag of a unit read at none of its keys: a put's precheck, the first statement to read it, is
+ * refused `key`, a single write's alike, and an admission after it too, and its kills of `lastDecision` and of the
  * `key` fault survive nowhere; and over the visit's absence and its count at its whole key, each held under the visit's
  * rows lock. Each fact is filled as the input holds it, the carrier of the input's every column, its family part among
- * them (insert/input.ts heldColumns), so each write after it reads the very values it would read of the input and
- * casts them where it would.
+ * them (insert/input.ts heldColumns), so each write after it reads the very values it would read of the input and casts
+ * them where it would.
  *
  * Each carrier is filled in every call, since every write of its action reads it: a slot of no fact fills it empty.
  */
@@ -484,15 +515,15 @@ export const buildEntryAdmission = (
 	}
 	return buildStatement(w, ownBuild, (supply) => {
 		const origin = internal("admission fill")
-		/** Whether no fact of the input of `a` is outside one of its checks, `checks`. */
-		const universal = (a: AdmittedFacts, checks: NonEmptyReadonlyArray<ActionEntryCheck>): Expr => {
+		/** Whether no fact of the input of `a` fails one of `conditions`, the conditions of its checks. */
+		const universal = (a: AdmittedFacts, conditions: NonEmptyReadonlyArray<Condition>): Expr => {
 			const { from, read } = readInputFields(w, a.input, `admission of every ${labelOf(a)}`)
 			const typed = checkedValue(w, a.relation, read)
 			return notExists(
 				simpleSelect(
 					[target(lit.int(1, types.integer))],
 					[from],
-					not(and(mapNonEmpty(checks, (check) => membershipOf(w, check, typed).holds)))
+					not(and(mapNonEmpty(conditions, (c) => c.holds(typed))))
 				)
 			)
 		}
@@ -500,14 +531,15 @@ export const buildEntryAdmission = (
 			const { from, read } = readInputFields(w, a.input, `admission ${labelOf(a)}`)
 			const targets = a.carrier.heading.map((c) => target(read(c.name).value))
 			const typed = checkedValue(w, a.relation, read)
-			const own = a.checks.map((check) => membershipOf(w, check, typed))
+			const own = a.checks.flatMap((check) => membershipOf(w, check).map((c) => c.holds(typed)))
 			const universals = admitted.flatMap((b) => {
-				const { checks } = b
-				return !isNonEmpty(checks) || (b === a && own.every((m) => !isNonEmpty(m.reads)))
+				const conditions = b.checks.flatMap((check) => membershipOf(w, check))
+				return !isNonEmpty(conditions) ||
+					(b === a && conditions.every((c) => !isNonEmpty(c.fields)))
 					? []
-					: [universal(b, checks)]
+					: [universal(b, conditions)]
 			})
-			const where = [...own.map((m) => m.holds), ...universals]
+			const where = [...own, ...universals]
 			return carrierStash(
 				a.carrier,
 				simpleSelect(targets, [from], isNonEmpty(where) ? and(where) : undefined),

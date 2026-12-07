@@ -283,13 +283,12 @@ const payloadOf = (shape: InsertShape): ReadonlyArray<LawField> => {
  * outcome and counts read, and its Returning reads them as the added side and an insertion's met rows as the met side
  * (`writesMet`), so no reader of its rows takes a fact it met for one it made: the verdict CTE is the one reader of
  * RETURNING. The outermost SELECT casts its columns to text. Into a role's query entry every arbiter key an insert meets
- * has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which the borrow rules read as a
- * read of that key (program/isolation/extract.ts). The precheck refuses, on its key's
- * law, a fact outside the entry at a requested key that its snapshot holds; the borrow rules hold that key against
- * every other call from the precheck to COMMIT (analysis/isolation/borrows.ts), or generate refuses the write, so the
- * INSERT meets no fact the precheck did not read but one a direct writer, which takes no borrow, committed after the
- * precheck's snapshot: row security refuses the DO SELECT that reaches it with a 42501, which the adapter reads as the
- * key law's refusal the precheck gives that fact (packages/grizzle/src/adapter/outcomes hiddenOccupantAt). The variant
+ * has a key probe in the entry's precheck (insert/unique.ts RelationUniques.probes), which the borrow rules read as
+ * this arbitration asked first (program/isolation/extract.ts CallReads `nothing`). The precheck refuses, on its key's
+ * law, a fact outside the entry at a requested key that its snapshot holds, so the INSERT meets no fact the precheck
+ * did not read but one committed after the precheck's snapshot: row security refuses the DO SELECT that reaches it with
+ * a 42501, which the adapter reads as the key law's refusal the precheck gives that fact
+ * (packages/grizzle/src/adapter/outcomes hiddenOccupantAt). The variant
  * is chosen by relation and member shape alone (`shapeOf`), the payload being every field the facts state beside the
  * key (input.ts inputStated): the caller's, and a nested owner's sequences' counts and ends, which its facts state with
  * the members they nest, so an owner inserted again with another sequence differs:

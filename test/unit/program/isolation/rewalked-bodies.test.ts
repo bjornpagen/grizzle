@@ -108,8 +108,10 @@ const namesOf = (c: Case): ExtractNames => {
 		...NAMES,
 		policyOf: (t) =>
 			c.via === "policy" && t.schema === "app" && t.name === "w" ? policy : undefined,
-		bodyOf: (fn) =>
-			c.via === "function" && fn.schema === F.schema && fn.name === F.name ? body : undefined,
+		callOf: (fn) =>
+			c.via === "function" && fn.schema === F.schema && fn.name === F.name
+				? { kind: "inlined", body }
+				: NAMES.callOf(fn),
 		definitionOf: (t) =>
 			c.via === "view" && t.schema === "app" && t.name === "v" ? definition : undefined
 	}

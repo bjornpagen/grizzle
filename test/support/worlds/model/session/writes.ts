@@ -233,7 +233,10 @@ const unitKeyOf = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<string
 
 /**
  * The fields a relation's rows are locked by: its declared unit's key (unitKeyOf), or, outside every declared unit, its
- * whole primary key, its rows' own lock (borrows.ts rowsPlace).
+ * whole primary key, its rows' own lock (borrows.ts rowsPlace). A read at such a key the call holds is held whatever its
+ * polarity: every role's writes are served (execute/build.ts Built `drafting`), so a unit's rows change under its lock,
+ * and outside every unit a matched read is an immutable fact the gate judges and a negated one is held by the rows lock
+ * every served insert of its rows borrows at the group (borrows.ts groupOf); a read at no such key is refused either way.
  */
 const ownKey = (base: BaseSpec, relation: RelationSpec): ReadonlyArray<string> =>
 	unitKeyOf(base, relation) ?? relation.key
@@ -307,35 +310,34 @@ const lawKeys = (base: BaseSpec, relation: string): ReadonlyArray<ReadonlyArray<
 	)
 
 /**
- * Each row a statement that decides a write through a written query entry (borrows.ts decides) reads the entry's rule
- * over, as the variables of the rule's supplying occurrence the call holds there before it reads (Holding):
+ * Each row a statement that decides a write through a written query entry (borrows.ts lastDecision) reads the entry's
+ * rule over, through the target's row policy, as the variables of the rule's supplying occurrence the call holds there
+ * before it reads (Holding):
  *
- * - the row it writes, every one the call's own values: an open target's; an immutable target's one write, an insert
- *   (deletable, updatableFields), reads the rule there only in its precheck, which refuses a fact outside the entry and
- *   decides nothing (write/entry/precheck.ts buildEntryCheck);
- * - the row its primary key finds, which a put replaces and a delete removes, and the row each candidate or range key a
- *   law declares finds (lawKeys), which the write's key probe there meets (keysOf, borrows.ts keyOf): an open
- *   target's, and an immutable target's under such a key, whose INSERT then probes the target, through the entry, at
- *   its primary key and at each such key; under none, its INSERT reads the target alone, at its arbitration, and no
- *   rule. At each, those at the key's fields are the call's values. Where the key covers the target's declared unit's
- *   key (unitKeyOf), as an open relation's primary key covers its own unit's, every other one is the found row's, by a
- *   lookup of the target under the unit's lock the call holds exclusively, whatever the probe's mode (borrows.ts
- *   lookupSite `held`); elsewhere none other is, the found row's other fields another lock's or none's, and a probe no
- *   positive read, by which a lookup learns an immutable row (lookupSite `learned`). An immutable target's insert
- *   leaves a key across units to PostgreSQL's unique check, as no write's borrow looks the relation it writes up at a
- *   key its probe binds (borrows.ts memberBorrows looksUpWritten): a row its probe meets in another unit refuses the
- *   call and is no row it writes.
+ * - the row it writes, every one the call's own values, every target's: its precheck reads the rule there before the
+ *   write runs, refusing a fact outside the entry, and so decides whether it runs (write/entry/precheck.ts
+ *   buildEntryCheck);
+ * - the row its primary key finds, an open target's, which a put replaces and a delete removes;
+ * - under each candidate or range key a law declares (lawKeys), every target's, the rows its insert's probe of that key
+ *   reads (insert/unique.ts buildProbe): the row the primary key finds, which leaves the request to the arbiter, and
+ *   the row the key finds, a visible occupant there. An insert under no such key arbitrates its primary key alone, by
+ *   its ON CONFLICT, which reads the target and no rule.
+ *
+ * At each row a key finds, those at the key's fields are the call's values. Where the key covers the target's declared
+ * unit's key (unitKeyOf), as an open relation's primary key covers its own unit's, every other one is the found row's,
+ * by a lookup of the target under the unit's lock the call holds exclusively, whatever the probe's mode (borrows.ts
+ * lookupSite `held`); elsewhere none other is, the found row's other fields another lock's or none's, and a probe no
+ * positive read, by which a lookup learns an immutable row (lookupSite `learned`). An insert leaves a key across units
+ * to PostgreSQL's unique check, as no write's borrow looks the relation it writes up at a key its probe binds
+ * (borrows.ts memberBorrows looksUpWritten): a row its probe meets in another unit refuses the call and is no row it
+ * writes. The key and unique probes its precheck calls read no rule (program/isolation/extract.ts CallReads
+ * `nothing`): the insert's own arbitration decides what each found.
  */
 const rowsRead = (
 	base: BaseSpec,
 	target: RelationSpec,
 	supplier: Occurrence
 ): ReadonlyArray<Holding> => {
-	const laws = lawKeys(base, target.name)
-	const open = target.mutability === "mutable"
-	if (!open && laws.length === 0) {
-		return []
-	}
 	const every = variablesAt(supplier, Rec.keys(supplier.fields))
 	const at = (key: ReadonlyArray<string>, found: boolean): Holding => {
 		const given = variablesAt(supplier, key)
@@ -349,9 +351,12 @@ const rowsRead = (
 	const unit = unitKeyOf(base, target)
 	const held = (key: ReadonlyArray<string>): boolean => unit !== undefined && covers(key, unit)
 	return [
-		...(open ? [at(Rec.keys(supplier.fields), false)] : []),
-		at(target.key, held(target.key)),
-		...Arr.map(laws, (key) => at(key, held(key)))
+		at(Rec.keys(supplier.fields), false),
+		...(target.mutability === "mutable" ? [at(target.key, held(target.key))] : []),
+		...Arr.flatMap(lawKeys(base, target.name), (key) => [
+			at(target.key, held(target.key)),
+			at(key, held(key))
+		])
 	]
 }
 
@@ -564,8 +569,7 @@ const holdsWhole = (role: WritingRole, relation: string): boolean => {
  * (containedAt), which it borrows at no key and looks nothing up for; and the relations it looks up so, at each row
  * it holds the read at, that the role does not hold whole (holdsWhole). Its inserts arbitrate no key by a lookup of
  * the target (rowsRead). A read of a relation no role writes is no site, no call changing its rows, and takes no
- * borrow (borrowKeys), so it looks nothing up. A whole entry reads nothing but its target, which the role holds whole;
- * and an immutable target's write under no law's key reads its rule at no such row, so none of its reads does.
+ * borrow (borrowKeys), so it looks nothing up. A whole entry reads nothing but its target, which the role holds whole.
  */
 const writeBorrows = (
 	base: BaseSpec,

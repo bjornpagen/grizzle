@@ -118,13 +118,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ### Open soundness questions (no failing case)
 
-- **CLAIMS-PRECHECK.** A write of a whole relation held to the role's claims (`write/frontend/compile.ts`
-  `ClaimsCheck`, `checksOf` `whole`) reads the claims' relation only in its precheck, unheld: a whole relation has no
-  row policy, so no later statement re-reads the grant and no borrow holds it. A revoke can commit between the precheck
-  and the writes. Every unit row and rows-locked read the put makes stays held, so the one gap is an insert-only fact
-  outside every unit that the revoking transaction also inserts and a later statement of the put reads (for instance a
-  foreign key probe). Not run on PostgreSQL. Fix: place the claims precheck as a deciding read (borrow the claims' unit
-  at the session's key shared, or rows-lock the claims relation where it is in no unit).
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate

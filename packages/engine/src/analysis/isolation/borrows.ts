@@ -1976,9 +1976,6 @@ const proven = (seal: ReadSeal): boolean =>
 	seal.kind === "arbitrated" ||
 	seal.kind === "contained"
 
-/** Whether a placed read's seal needs no borrow: rows the call holds, or a seal proven without one (proven). */
-const sealed = (seal: ReadSeal): boolean => seal.kind === "held" || proven(seal)
-
 /**
  * Whether a placed read is an immutable fact outside every unit: a whole-key group of an insert-only relation, or a
  * family's counted group, read positively. Its row, once committed, never changes, and every row a write of its
@@ -2081,23 +2078,32 @@ const statedAt = (
 }
 
 /**
- * Whether a statement decides anything of its call, an observation where it does not: it writes, its laws judging
- * what it writes, or it sets a setting a later statement may read (StatementFacts `stashes`). An observation feeds no
- * write, no law and no later statement: its rows leave the call as one statement read them, at one snapshot with the
- * call's own writes, a consistent answer whatever another call does, so its reads need no borrow (edullm's decideStage:
- * its read-back of the learner's items' modes and controls, at the packages its sessions name). A refusal it raises
- * only rolls the call back, which keeps every law. Once anything reads its rows it decides again, and every borrow
- * rule applies to its reads.
+ * Whether a statement makes rows of its call: it writes, its laws judging what it writes, or it sets a setting a later
+ * statement may read (StatementFacts `stashes`). The gate judges the facts such statements read (gateFaults): a
+ * statement that makes none, a precheck among them, decides no row a later statement makes.
  */
-const decides = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes
+const makesRows = (s: StatementFacts): boolean => s.writes.length > 0 || s.stashes
+
+/**
+ * The last statement of a member that makes rows (makesRows), -1 where none does. It and every statement before it
+ * decide the call: a statement before one that makes rows decides whether that one runs and over what, a refusal it
+ * raises over the rows it finds (an entry's precheck) rolling the call back where they are absent and letting the
+ * write run where they are present, so its reads are borrowed as the write's own are. Each statement after it is an
+ * observation, which feeds no write, no law and no later statement: its rows leave the call as one statement read
+ * them, at one snapshot with the call's own writes, a consistent answer whatever another call does, so its reads need
+ * no borrow, a read-back of what the call wrote among them. Once anything reads its rows it decides again, and every
+ * borrow rule applies to its reads.
+ */
+const lastDecision = (member: MemberFacts): number => member.statements.findLastIndex(makesRows)
 
 /**
  * One member's proof under the borrow rules (the module's doc), over its facts and the installation's. Total: every
- * site is a borrow, needs none, or is a fault. The reads of a statement that decides nothing (decides) need no borrow,
- * and a member none of whose statements decides anything needs none at all.
+ * site is a borrow, needs none, or is a fault. The reads of a statement after its member's last decision
+ * (lastDecision) need no borrow, and a member with no decision needs none at all.
  */
 export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): MemberBorrows => {
-	if (!member.statements.some(decides)) {
+	const decided = lastDecision(member)
+	if (decided < 0) {
 		return { borrows: [], faults: [], groups: [], facts: [], ...sweepFactsOf(member, at, []) }
 	}
 	const view = sealView(at)
@@ -2132,10 +2138,7 @@ export const memberBorrows = (member: MemberFacts, at: BorrowInstallation): Memb
 			: { kind: "held" }
 	}
 	const read = readsUnder({ seal: placementSeal, group: factGroup(reach) }, at.relations, member)
-	const placed = read.placed.filter((p) => {
-		const s = member.statements[p.statement]
-		return s !== undefined && decides(s)
-	})
+	const placed = read.placed.filter((p) => p.statement <= decided)
 	/** The member's faults, each once whatever order its record's keys were written in: by its canonical text. */
 	const faults = new Map<string, BorrowFault>()
 	const fault = (f: BorrowFault): void => {
@@ -3024,19 +3027,21 @@ const cycleAmong = (
 	defect("the locks no order places are some")
 }
 
-/**
- * The gate's faults (the module's doc), over the immutable facts outside every unit a member reads: each write not
- * joined with such a fact its statement reads (`unjoined`), each after a statement that read one joined with no row its
- * call wrote (`unowned`), and each before a statement that first reads one (`early`). A carrier's rows are the call's
- * own where the fill that last filled it before met none of the three, as a write would: its rows then exist only where
- * every such fact was found, so a write joined with them is joined with a row its call wrote. A row the call holds, a
- * unit's at a key it borrows or a series' it holds (seals.ts ReadSeal `held`), is none: it may have been committed
- * before the call, so a write joined with it alone lands where an earlier statement missed a fact that a later one
- * sees (test/unit/analysis/isolation/held-rows.test.ts).
- */
 /** Why the gate refuses a write (BorrowFault `gate`). */
 type GateWhy = Extract<BorrowFault, { readonly kind: "gate" }>["why"]
 
+/**
+ * The gate's faults (the module's doc), over the immutable facts outside every unit that a member's statements making
+ * rows read (makesRows): each write not joined with such a fact its statement reads (`unjoined`), each after a
+ * statement that read one joined with no row its call wrote (`unowned`), and each before a statement that first reads
+ * one (`early`). A carrier's rows are the call's own where the fill that last filled it before met none of the three,
+ * as a write would: its rows then exist only where every such fact was found, so a write joined with them is joined
+ * with a row its call wrote. A row the call holds, a unit's at a key it borrows or a series' it holds (seals.ts
+ * ReadSeal `held`), is none: it may have been committed before the call, so a write joined with it alone lands where
+ * an earlier statement missed a fact that a later one sees (test/unit/analysis/isolation/held-rows.test.ts). A
+ * statement that makes no row reads no fact the gate judges: an immutable fact it finds stands at every later
+ * statement, and one it misses decides no row, at most refusing the call.
+ */
 const gateFaults = (
 	member: MemberFacts,
 	reach: Reach,
@@ -3045,7 +3050,10 @@ const gateFaults = (
 	at: BorrowInstallation
 ): ReadonlyArray<BorrowFault> => {
 	const facts = placed.filter(
-		(p) => !at.units.has(p.read.relation) && !sealed(p.seal) && immutableFact(p)
+		(p) =>
+			!at.units.has(p.read.relation) &&
+			immutableFact(p) &&
+			makesRows(defined(member.statements[p.statement], "a placed read's statement"))
 	)
 	if (!isNonEmpty(facts)) {
 		return []
