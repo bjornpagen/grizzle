@@ -186,9 +186,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   (`relation: facts.relation` to `facts.stated`). Neither code is dead. Witness: two facts at one key, or two overlapping
   ranges at one range key, through a query entry in one apply (a whole entry makes `relation` and `stated` agree). Plan:
   apply each mutation, fuzz the property for a failing case, keep its token.
-- **LAW-EXPOSURE-WRITTEN-PLACES-KILL.** `test/unit/analysis/isolation/law-exposure.test.ts`'s kill "A row held at its
-  family owner's unit reads as unheld" (on `analysis/isolation/borrows.ts` `writtenPlaces`) survives: no drawn case
-  reads a held family row beside an exposed law. Steer a situation there, or re-aim the kill.
 - **STANDING-KILLS.** Both kills of `test/pg/write/standing-reads/standing-reads.test.ts` survive:
   `lower/conservative/semi-join/exists.ts` ("A right side read per left row is lowered where it stands") and
   `lower/optimize/cte-policy/index.ts` ("A right side no value of the statement restricts is tested as a set").

@@ -9,15 +9,16 @@
  *
  * The box, den's seat level (den fan.fragment.ts FanLive): Hold(root, step, res, seat) under unit Seat(res), a member
  * of Claim(root, step) at its group (root, step); Claim and Ended(root, step) under unit Root(root), Claim or not; the
- * law Live's key (res, seat), Live = Hold ⋈ Claim where no Ended is; the family's rule that no Hold is without its Claim,
- * or not. Two members, `claim`, inserting a Claim with its Holds, and `retire`, deleting Ended at root = :root and, as
- * drawn, Claim nowhere, Claim at :root, Claim at :root while inserting Claim again, or Claim at :other. Either member is
- * judged: 2 × 4 × 2 × 2 = 32 cases.
+ * law Live's key (res, seat), Live = Hold ⋈ Claim where no Ended is; Seated's key (root, step, seat) over Hold; the
+ * family's rule that no Hold is without its Claim, or not. Two members, `claim`, inserting a Claim with its Holds, and
+ * `retire`, deleting Ended at root = :root and, as drawn, Claim nowhere, Claim at :root, Claim at :root while inserting
+ * Claim again, or Claim at :other. Either member is judged: 2 × 4 × 2 × 2 = 32 cases.
  *
  * Oracle: the specification. `retire` is held exactly where it deletes Claim at :root, writes no Claim, and Claim is
  * under Root: every Live row it could expose loses its Claim in the same write, which no other call writes there while
  * it holds Root. `claim` is held exactly where, besides, the family's rule holds: its Holds are its own, borrowed under
- * Seat, so a second Live row at its seat is either another claim's, under the same Seat, or one `retire` exposes, none.
+ * Seat, so a second Live row at its seat is either another claim's, under the same Seat, or one `retire` exposes, none;
+ * and a second Hold of its step at its seat is held at its Claim's Root, which every write of a Hold holds.
  */
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -132,6 +133,33 @@ const liveKey: TriggerLaw = {
 	]
 }
 
+/** Seated's key (root, step, seat): two Holds of one step at one seat, which only its Claim's Root holds, since every
+ * write of a Hold holds its family owner's unit there. */
+const seatedKey: TriggerLaw = {
+	law: wild.lawId("seated_key"),
+	held: { kind: "probed" },
+	witnesses: [
+		{
+			rows: [
+				occurrence("Hold", [
+					["root", 0],
+					["step", 1],
+					["res", 2],
+					["seat", 3]
+				]),
+				occurrence("Hold", [
+					["root", 0],
+					["step", 1],
+					["res", 4],
+					["seat", 3]
+				])
+			],
+			present: [],
+			absent: []
+		}
+	]
+}
+
 /** The family's rule: no Hold without its Claim at its group. */
 const holdsClaim: TriggerLaw = {
 	law: wild.lawId("hold_claim"),
@@ -177,7 +205,9 @@ const relationsOf = (c: Case): ReadonlyMap<string, RelationFacts> =>
 		[
 			"Hold",
 			{
-				...facts(c.familyRule ? [liveKey, holdsClaim] : [liveKey], [["root", "step", "res"]]),
+				...facts(c.familyRule ? [liveKey, seatedKey, holdsClaim] : [liveKey, seatedKey], [
+					["root", "step", "res"]
+				]),
 				families: [
 					{
 						owner: "Claim",
@@ -383,7 +413,7 @@ const caseText = (c: Case): string =>
 export const aLawsUnheldOccurrenceIsJudgedByItsWritersNetEffectOnTheLawsView = property.exhaust(
 	finite(caseGen),
 	{
-		box: "den's seat level: Live = Hold ⋈ Claim where no Ended is, keyed (res, seat); claim inserting a Claim with its Holds under Seat(res), retire deleting Ended at :root and Claim nowhere, at :root, at :root inserted again, or at :other; the family's rule or not; Claim under Root or not; either judged",
+		box: "den's seat level: Live = Hold ⋈ Claim where no Ended is, keyed (res, seat), and Seated over Hold keyed (root, step, seat); claim inserting a Claim with its Holds under Seat(res), retire deleting Ended at :root and Claim nowhere, at :root, at :root inserted again, or at :other; the family's rule or not; Claim under Root or not; either judged",
 		needs: {},
 		situations: [
 			"nothing",
@@ -454,7 +484,7 @@ export const aLawsUnheldOccurrenceIsJudgedByItsWritersNetEffectOnTheLawsView = p
 				original: "\t\twrittenPlaces(at, o.relation).some((place) =>\n",
 				replacement:
 					"\t\t[at.units.get(o.relation)].flatMap((p) => (p === undefined ? [] : [p])).some((place) =>\n",
-				why: "A row held at its family owner's unit reads as unheld: retire's deletion of Claim at :root leaves the family's Hold there unheld, though every writer of it holds Root at its root."
+				why: "A row held at its family owner's unit reads as unheld: claim's Hold leaves a second Hold of its step at its seat unheld under Seated's key, though every writer of it holds Root at its root."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
