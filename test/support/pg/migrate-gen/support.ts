@@ -1725,33 +1725,67 @@ export const noRenames: Renames = { relations: new Map(), columns: new Map() }
 
 const has = (rel: GenRelation, name: string) => Arr.some(rel.columns, (c) => c.name === name)
 
-/** The renames of a step from `from` to `to`: those whose two names have one origin, a relation renamed to a name of
- * its heading, as a candidate needs, and a field of a relation of both renamed to a field of its type, or of another
- * when no removed field has its type; or, with
- * `alias`, those between two names of one identifier, which no candidate needs: the draft holds such a name as no
- * change, the same table or column whatever the name's origin or heading, each field's between two columns of one
- * table as `declared`'s relation renames pair them, and none of a relation `declared` renames from or to: the draft
- * carries out its declared renames first (deploy/diff/declared.ts), so a relation renamed away is no longer the table
- * another spelling of its name names, and one renamed to is the relation it is renamed from. For the chosen renames,
- * a relation whose kept name another relation's identity takes (movedRelations) is a rename from that one when the two
- * have one origin, its rows carried only when chosen. */
-const originRenames = (
-	fromVersion: TracedVersion,
-	toVersion: TracedVersion,
-	alias: boolean,
-	declared: Renames
-): Renames => {
-	/** The names whose identity moves, which a chosen rename may take; an alias is one table whatever moves. */
-	const moved = alias ? new Set<string>() : movedRelations(fromVersion.version, toVersion.version)
-	/** The relations `declared` renames away, which no alias pairs. */
-	const renamedAway = new Set(declared.relations.values())
+/** The name a declared rename takes each object of one kind of B from; none for an object no declared rename names. */
+type RenamedFrom<A> = (x: A) => Option.Option<string>
+
+/**
+ * The object of `into`, B's objects of one kind, that A's object named `name` is in a draft: the one a declared rename
+ * (`renamed`) takes it to, else the one alike it, its identifier under its own name or another spelling, that no
+ * declared rename names; none where it ends. The draft's one identity for every kind it holds by name, a table, a field
+ * of one and a roster (core/identity.ts declaredAlike, deploy/snapshot/build.ts rosterFates): it carries out its declared
+ * renames first (deploy/diff/declared.ts), and holds two spellings of one identifier as one object, so an object renamed
+ * away is no longer the one another spelling of its name names, and one renamed to is the object it is renamed from.
+ */
+const counterpart = <A extends { readonly name: string }>(
+	name: string,
+	into: ReadonlyArray<A>,
+	renamed: RenamedFrom<A>
+): Option.Option<A> =>
+	Option.orElse(
+		Arr.findFirst(into, (x) => Option.contains(renamed(x), name)),
+		() =>
+			Arr.findFirst(
+				into,
+				(x) => Option.isNone(renamed(x)) && conversionOf(x.name) === conversionOf(name)
+			)
+	)
+
+/** The relation or roster of B each of `declared`'s relation renames takes from: relations and rosters share one
+ * namespace, and the draft reads a relation rename as either's (deploy/snapshot/build.ts rosterFates). */
+const relationRenamedFrom =
+	(declared: Renames): RenamedFrom<{ readonly name: string }> =>
+	(x) =>
+		Option.fromUndefinedOr(declared.relations.get(x.name))
+
+/** The field of A each of `declared`'s field renames into B's relation `relation` takes from. */
+const fieldRenamedFrom =
+	(declared: Renames, relation: string): RenamedFrom<GenColumn> =>
+	(c) =>
+		Option.fromUndefinedOr(declared.columns.get(`${relation}.${c.name}`))
+
+/** Whether `x`, the counterpart of A's object `name`, is it under another spelling, which no declared rename gives. */
+const respelt = <A extends { readonly name: string }>(
+	name: string,
+	x: A,
+	renamed: RenamedFrom<A>
+): boolean => x.name !== name && Option.isNone(renamed(x))
+
+/** The renames a reviewer who chooses the path's renames may choose in a draft from `from` to `to`: those whose two
+ * names have one origin, a relation renamed to a name of its heading, as a candidate needs, and a field of a relation
+ * of both renamed to a field of its type, or of another when no removed field has its type; a relation whose kept name
+ * another relation's identity takes (movedRelations) is a rename from that one when the two have one origin, its rows
+ * carried only when chosen. A rename the draft offers no candidate for, because another change came with it, is
+ * carried by name or not at all, as the draft does. */
+export const chosenRenames = (fromVersion: TracedVersion, toVersion: TracedVersion): Renames => {
+	/** The names whose identity moves, which a chosen rename may take. */
+	const moved = movedRelations(fromVersion.version, toVersion.version)
 	const from: TracedSchema = { schema: fromVersion.version.schema, origins: fromVersion.origins }
 	const to: TracedSchema = { schema: toVersion.version.schema, origins: toVersion.origins }
 	const named = (s: GenSchema, name: string) =>
 		!moved.has(conversionOf(name)) && Arr.some(s.relations, (r) => r.name === name)
 	const relations = new Map<string, string>()
 	for (const added of to.schema.relations) {
-		if (named(from.schema, added.name) || declared.relations.has(added.name)) {
+		if (named(from.schema, added.name)) {
 			continue
 		}
 		const origin = to.origins.relations.get(added.name)
@@ -1759,12 +1793,9 @@ const originRenames = (
 			from.schema.relations,
 			(r) =>
 				!named(to.schema, r.name) &&
-				!renamedAway.has(r.name) &&
-				(alias
-					? conversionOf(r.name) === conversionOf(added.name)
-					: origin !== undefined &&
-						from.origins.relations.get(r.name) === origin &&
-						renamePairs(r, added))
+				origin !== undefined &&
+				from.origins.relations.get(r.name) === origin &&
+				renamePairs(r, added)
 		)
 		if (Option.isSome(removed)) {
 			relations.set(added.name, removed.value.name)
@@ -1772,17 +1803,11 @@ const originRenames = (
 	}
 	const columns = new Map<string, string>()
 	for (const r of to.schema.relations) {
-		/** The same table: the relation a declared rename takes it from, else a relation of the same name, or of another
-		 * spelling of it, unless its name is set aside or a declared rename takes it away. A relation renamed to another
-		 * table is a candidate of its own, whose fields come along by name; one a declared rename takes from another, a
-		 * swap of two names, is that one's table, never the table of its name. */
-		const via = declared.relations.get(r.name)
-		const found = Arr.findFirst(from.schema.relations, (x) =>
-			via === undefined
-				? !renamedAway.has(x.name) && conversionOf(x.name) === conversionOf(r.name)
-				: x.name === via
-		)
-		if (Option.isNone(found) || (via === undefined && moved.has(conversionOf(r.name)))) {
+		/** The same table: the relation of its identifier, its counterpart with no rename declared yet (the one identity
+		 * is symmetric then), unless its name is set aside, where a relation renamed to another table is a candidate of
+		 * its own, whose fields come along by name. */
+		const found = counterpart(r.name, from.schema.relations, () => Option.none())
+		if (Option.isNone(found) || moved.has(conversionOf(r.name))) {
 			continue
 		}
 		const before = found.value
@@ -1798,11 +1823,9 @@ const originRenames = (
 				before.columns,
 				(c) =>
 					!has(r, c.name) &&
-					(alias
-						? conversionOf(c.name) === conversionOf(added.name)
-						: origin !== undefined &&
-							from.origins.columns.get(`${before.name}.${c.name}`) === origin &&
-							(sameType(c, added) || !ofItsType))
+					origin !== undefined &&
+					from.origins.columns.get(`${before.name}.${c.name}`) === origin &&
+					(sameType(c, added) || !ofItsType)
 			)
 			if (Option.isSome(removed)) {
 				columns.set(`${r.name}.${added.name}`, removed.value.name)
@@ -1812,18 +1835,37 @@ const originRenames = (
 	return { relations, columns }
 }
 
-/** The renames a reviewer who chooses the path's renames may choose in a draft from `from` to `to`: each removed and
- * added relation of one heading, or removed and added field of one relation and type, whose two names have one origin.
- * A rename the draft offers no candidate for, because another change came with it, is carried by name or not at all,
- * as the draft does. */
-export const chosenRenames = (from: TracedVersion, to: TracedVersion): Renames =>
-	originRenames(from, to, false, noRenames)
-
 /** The renames between names of one identifier, which the draft holds as no change: their rows stay where they are.
- * A field's is between two columns of the one table `declared`'s relation renames, or the relation's name, make of
- * them, and no relation `declared` renames from or to is one. */
-export const aliasRenames = (from: TracedVersion, to: TracedVersion, declared: Renames): Renames =>
-	originRenames(from, to, true, declared)
+ * Each is an object's counterpart under another spelling (counterpart, respelt), a relation's, and a field's between
+ * two columns of the one table its relation's counterpart, by `declared`'s renames or the relation's identifier, makes
+ * of them. */
+export const aliasRenames = (
+	from: TracedVersion,
+	to: TracedVersion,
+	declared: Renames
+): Renames => {
+	const relations = new Map<string, string>()
+	const columns = new Map<string, string>()
+	const relationFrom = relationRenamedFrom(declared)
+	for (const ar of from.version.schema.relations) {
+		const found = counterpart(ar.name, to.version.schema.relations, relationFrom)
+		if (Option.isNone(found)) {
+			continue
+		}
+		const br = found.value
+		if (respelt(ar.name, br, relationFrom)) {
+			relations.set(br.name, ar.name)
+		}
+		const fieldFrom = fieldRenamedFrom(declared, br.name)
+		for (const ac of ar.columns) {
+			const bc = counterpart(ac.name, br.columns, fieldFrom)
+			if (Option.isSome(bc) && respelt(ac.name, bc.value, fieldFrom)) {
+				columns.set(`${br.name}.${bc.value.name}`, ac.name)
+			}
+		}
+	}
+	return { relations, columns }
+}
 
 /** Two sets of renames in one. */
 export const bothRenames = (a: Renames, b: Renames): Renames => ({
@@ -1833,79 +1875,44 @@ export const bothRenames = (a: Renames, b: Renames): Renames => ({
 
 /**
  * What a draft from `a` to `b` declares (`--rename`, `--drop`): each relation rename and each field rename of
- * `declared`, a field's `from` named as `a` names it and its `to` as `b` does; every relation and field `a` holds that `b`
- * carries nowhere, by a declared rename, an alias (`aliases`, a rename between names of one identifier, which the draft
- * holds as no change) or its own name, dropped; and each removed handle, a code `b` holds as a hole, dropped.
+ * `declared`, a field's `from` named as `a` names it and its `to` as `b` does; every relation, field and roster `a`
+ * holds that has no counterpart in `b` (counterpart: a declared rename's object, else the one of its identifier, under
+ * any spelling, which the draft holds as no change), dropped; and each removed handle, a code `b` holds as a hole,
+ * dropped.
  */
-const declarationsOf = (
-	a: GenVersion,
-	b: GenVersion,
-	declared: Renames,
-	aliases: Renames
-): Declarations => {
+const declarationsOf = (a: GenVersion, b: GenVersion, declared: Renames): Declarations => {
 	const renames: Array<Rename> = []
 	const drops: Array<Named> = []
 	const named = (name: string) => parsedName(name)
-	const renamedFrom = (map: ReadonlyMap<string, string>, from: string): string | undefined => {
-		for (const [to, was] of map) {
-			if (was === from) {
-				return to
-			}
-		}
-		return undefined
-	}
-	const carriedTo = (
-		from: string
-	): { readonly to: string; readonly declared: boolean } | undefined => {
-		const viaDeclared = renamedFrom(declared.relations, from)
-		if (viaDeclared !== undefined) {
-			return { to: viaDeclared, declared: true }
-		}
-		const viaAlias = renamedFrom(aliases.relations, from)
-		if (viaAlias !== undefined) {
-			return { to: viaAlias, declared: false }
-		}
-		return Arr.some(b.schema.relations, (r) => r.name === from) &&
-			!declared.relations.has(from) &&
-			!aliases.relations.has(from)
-			? { to: from, declared: false }
-			: undefined
-	}
+	const relationFrom = relationRenamedFrom(declared)
 	for (const ar of a.schema.relations) {
-		const carried = carriedTo(ar.name)
-		const br =
-			carried === undefined
-				? Option.none()
-				: Arr.findFirst(b.schema.relations, (r) => r.name === carried.to)
-		if (carried === undefined || Option.isNone(br)) {
+		const found = counterpart(ar.name, b.schema.relations, relationFrom)
+		if (Option.isNone(found)) {
 			drops.push({ kind: "relation", relation: named(ar.name) })
 			continue
 		}
-		if (carried.declared) {
+		const br = found.value
+		if (Option.contains(relationFrom(br), ar.name)) {
 			renames.push({
 				from: { kind: "relation", relation: named(ar.name) },
-				to: { kind: "relation", relation: named(carried.to) }
+				to: { kind: "relation", relation: named(br.name) }
 			})
 		}
+		const fieldFrom = fieldRenamedFrom(declared, br.name)
 		for (const ac of ar.columns) {
-			const key = (bc: GenColumn) => `${carried.to}.${bc.name}`
-			/** The field `ac` is in B: a declared or aliased rename's, or the field of its conversion, one column. */
-			const into = Arr.findFirst(br.value.columns, (bc) => {
-				const was = declared.columns.get(key(bc)) ?? aliases.columns.get(key(bc))
-				return was === undefined ? conversionOf(bc.name) === conversionOf(ac.name) : was === ac.name
-			})
+			const into = counterpart(ac.name, br.columns, fieldFrom)
 			if (Option.isNone(into)) {
 				drops.push({ kind: "field", relation: named(ar.name), field: named(ac.name) })
-			} else if (declared.columns.get(key(into.value)) === ac.name && into.value.name !== ac.name) {
+			} else if (Option.contains(fieldFrom(into.value), ac.name)) {
 				renames.push({
 					from: { kind: "field", relation: named(ar.name), field: named(ac.name) },
-					to: { kind: "field", relation: named(carried.to), field: named(into.value.name) }
+					to: { kind: "field", relation: named(br.name), field: named(into.value.name) }
 				})
 			}
 		}
 	}
 	for (const ac of a.schema.closed) {
-		const bc = Arr.findFirst(b.schema.closed, (c) => c.name === ac.name)
+		const bc = counterpart(ac.name, b.schema.closed, relationFrom)
 		if (Option.isNone(bc)) {
 			drops.push({ kind: "relation", relation: named(ac.name) })
 			continue
@@ -1921,17 +1928,15 @@ const declarationsOf = (
 
 /**
  * What a step of a path from `from` to `to` declares: with `choose`, the path's renames (chosenRenames) as `--rename`s;
- * every other relation, field or handle removed as a `--drop`; an alias rename, which the draft holds as no change,
- * neither. The draft then drafts what a reviewer choosing the path's renames chose.
+ * every other relation, field, roster or handle removed as a `--drop`; an alias rename, which the draft holds as no
+ * change, neither. The draft then drafts what a reviewer choosing the path's renames chose.
  */
 export const declarationsAlong = (
 	from: TracedVersion,
 	to: TracedVersion,
 	choose: boolean
-): Declarations => {
-	const declared = choose ? chosenRenames(from, to) : noRenames
-	return declarationsOf(from.version, to.version, declared, aliasRenames(from, to, declared))
-}
+): Declarations =>
+	declarationsOf(from.version, to.version, choose ? chosenRenames(from, to) : noRenames)
 
 /** Renamed paths stated by value, every candidate
  * kept, each relation with no candidate key and each value its first spelling (the edits that led to them are not restated: no property reads

@@ -475,21 +475,35 @@ export const aCommentLocksNothingPastItsCatalog = property.explore(
 				reason:
 					"step 2 swaps R0 and R1 and spells the swapped R1 as R1_; step 3 adds R0's c and swaps them back, the chosen renames declared: R0 is renamed to R1, where R1_, another spelling of R1, was the alias the declarations carried B's R1_ into, so they declared no drop of R1_, which the draft, the rename carried out first, reads as dropped and refused (lane DEPLOY-DRAFT2's rotating stream; paths.test.ts renamedPaths found it too)",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/migrate/lock-demand.test.ts#aCommentLocksNothingPastItsCatalog:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.1.0.0.0.1.1.1.1.1.0.0.0.1.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.6.0.8ff.0.8.0.0.1.6.0.8ff.5ma.2.0.0.0.0.0"
+				),
+				reason:
+					"step 2 renames the roster K0 to HTTPRoute and step 3 spells it HttpRoute, one identifier, which the draft holds as one roster: the declarations matched rosters by their exact name, beside the identity they gave relations and fields, and declared --drop HTTPRoute, which the draft refused as a drop of what the schema keeps (lane S-PLAN's fuzz round)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
-				original: "\t\t\t\t: x.name === via\n",
-				replacement: "\t\t\t\t: conversionOf(x.name) === conversionOf(r.name)\n",
-				why: "A field's alias pairs two tables by name even where a declared rename takes the one of its name elsewhere: a swap of two relations, one with a field spelt otherwise, pairs that field across the swap, and the declarations drop the other relation's field the swap keeps (the first kept case's step 3 refused)."
+				original: "\t\tArr.findFirst(into, (x) => Option.contains(renamed(x), name)),\n",
+				replacement: "\t\tOption.none(),\n",
+				why: "An object's counterpart is no longer first the one a declared rename takes it to: a swap of two relations, each renamed to the other's name, leaves each with no counterpart, since each name it is alike is a declared rename's, and the declarations drop both relations the swap keeps (the first and second kept cases' step 3 refused)."
 			},
 			{
 				file: "test/support/pg/migrate-gen/support.ts",
 				original:
-					"\t\tif (named(from.schema, added.name) || declared.relations.has(added.name)) {\n",
-				replacement: "\t\tif (named(from.schema, added.name)) {\n",
-				why: "A relation's alias pairs another spelling of a name a declared rename takes from another relation: the declarations carry the alias's relation into the renamed one and declare no drop of it, which the draft, carrying out the rename first, reads as dropped (the second kept case's step 3 refused)."
+					"\t\t\t\t(x) => Option.isNone(renamed(x)) && conversionOf(x.name) === conversionOf(name)\n",
+				replacement: "\t\t\t\t(x) => conversionOf(x.name) === conversionOf(name)\n",
+				why: "An object's counterpart by its identifier may be one a declared rename takes from another object: the declarations carry R1_, another spelling of R1, into the R1 a rename takes R0 to and declare no drop of it, which the draft, carrying out the rename first, reads as dropped (the second kept case's step 3 refused)."
+			},
+			{
+				file: "test/support/pg/migrate-gen/support.ts",
+				original: "\t\tconst bc = counterpart(ac.name, b.schema.closed, relationFrom)\n",
+				replacement: "\t\tconst bc = Arr.findFirst(b.schema.closed, (c) => c.name === ac.name)\n",
+				why: "A roster is matched by its exact name rather than by the one identity the declarations give relations and fields: a roster spelt otherwise, one identifier the draft holds as one roster, is declared dropped, and the draft refuses the drop of what the schema keeps (the third kept case's step 3 refused)."
 			},
 			{
 				file: "packages/engine/src/deploy/diff/diff.ts",
