@@ -1356,7 +1356,7 @@ const lawColumnRenames = (
  * `level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every level above it
  * installs its relations in a schema of its own.
  */
-const levelSchemaOf = (snapshot: Pick<DeploySnapshot, "levels">, r: Held): string =>
+export const levelSchemaOf = (snapshot: Pick<DeploySnapshot, "levels">, r: Held): string =>
 	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
 		.schema
 

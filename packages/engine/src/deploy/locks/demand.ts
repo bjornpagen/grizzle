@@ -1,9 +1,10 @@
-import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
+import { levelSchemaOf } from "#compiler/deploy/diff/declared.ts"
 import {
 	alterationStatement,
 	type Draft,
@@ -87,12 +88,13 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
  *   the datum did (deletedDatum).
  *
  * The count is an upper bound of what a statement's every path locks: a CREATE OR REPLACE counts its function whether
- * it replaces one or creates it, a table counts its TOAST relations where a column may be stored out of line whatever
- * its width, a query counts every index of every table it names. A lock a statement takes and releases within itself,
- * a catalog's, is no part of it: a backend holds a few at once, which the fast-path entries a transaction's weak
- * relation locks occupy instead of the shared table outnumber (lock.c FastPathLockGroupsPerBackend, one group of 16
- * per 16 of max_locks_per_transaction). Not counted, since grizzle reads no name of them: a declared function's body,
- * which PostgreSQL's SQL validator parses (pg_proc.c fmgr_sql_validator), and the objects CREATE EXTENSION creates.
+ * it replaces one or creates it, a table counts its TOAST relations where a column, live or dropped, may be stored out
+ * of line whatever its width (Toast), a query counts every index of every table it names. A lock a statement takes and
+ * releases within itself, a catalog's, is no part of it: a backend holds a few at once, which the fast-path entries a
+ * transaction's weak relation locks occupy instead of the shared table outnumber (lock.c FastPathLockGroupsPerBackend,
+ * one group of 16 per 16 of max_locks_per_transaction). Not counted, since grizzle reads no name of them: a declared
+ * function's body, which PostgreSQL's SQL validator parses (pg_proc.c fmgr_sql_validator), and the objects CREATE
+ * EXTENSION creates.
  */
 
 declare const lockTargetBrand: unique symbol
@@ -430,23 +432,82 @@ const blockNames = (block: PlBlock): Names => {
 	return into
 }
 
-/** Whether a builtin type's values are of one width, stored in the row whatever they hold: no TOAST table is made for
- * them (toasting.c needs_toast_table counts only a varlena of non-plain storage). */
-const fixedBuiltins: ReadonlySet<string> = new Set([
-	"smallint",
-	"integer",
-	"bigint",
-	"real",
-	"double precision",
-	"boolean",
-	"uuid",
-	"date",
-	"money",
-	"name"
-])
+/**
+ * Whether a relation holds a TOAST table, as far as the statements counted know: surely not, perhaps, or surely; and
+ * what a column of a type asks of its table by the same rule. PostgreSQL gives a table one where a live column of it is
+ * a varlena stored out of line of no bound or the widest row of its columns passes TOAST_TUPLE_THRESHOLD (toasting.c
+ * create_toast_table, heapam_handler.c heapam_relation_needs_toast_table), and keeps it past the drop of the column that
+ * asked it. So a drop or a rewrite takes the TOAST relations a table may hold (`maybe` or `held`), and an ALTER the ones
+ * it may make where the table surely held none before (toasting).
+ */
+type Toast = "none" | "maybe" | "held"
 
-/** What a migration's statements know of the installation, before and after: each table's indexes, which relations
- * hold a TOAST table, each view's, stored table's and function's names, each table's triggers' functions and the
+/** How much of TOAST each state holds, by which a table's is the most any of its columns asks. */
+const toastRank: { readonly [S in Toast]: number } = { none: 0, maybe: 1, held: 2 }
+
+/**
+ * What a column of each builtin type asks of its table's TOAST (Toast): none of a type of one width (pg_type typlen
+ * above 0), stored in the row whatever it holds; maybe of a varlena its type modifier may bound (format_type.c
+ * type_maximum_size: numeric(p, s) and bit(n)), which asks only where its table's widest row passes the threshold; held
+ * of every other varlena, of no bound. A numeric of no precision is of no bound, counted maybe all the same, which bounds
+ * what a drop holds from above and what a table held before an ALTER from below.
+ */
+const builtinToast: {
+	readonly [T in Extract<TypeRef, { readonly kind: "builtin" }>["name"]]: Toast
+} = {
+	smallint: "none",
+	integer: "none",
+	bigint: "none",
+	real: "none",
+	"double precision": "none",
+	boolean: "none",
+	uuid: "none",
+	date: "none",
+	money: "none",
+	name: "none",
+	regconfig: "none",
+	char: "none",
+	interval: "none",
+	xid8: "none",
+	tid: "none",
+	numeric: "maybe",
+	bit: "maybe",
+	text: "held",
+	inet: "held",
+	cidr: "held",
+	bytea: "held",
+	jsonb: "held",
+	int4range: "held",
+	int8range: "held",
+	daterange: "held",
+	int4multirange: "held",
+	int8multirange: "held",
+	datemultirange: "held",
+	record: "held",
+	"bit varying": "held",
+	tsvector: "held",
+	pg_dependencies: "held"
+}
+
+/**
+ * What a table holds of TOAST after its rewrite, by what it held before (Toast): the transient table its rows are copied
+ * into is given TOAST relations by its live columns alone (cluster.c make_new_heap, NewHeapCreateToastTable;
+ * heapam_relation_needs_toast_table skips a dropped column), which the table takes as its own (swap_relation_files).
+ * What the table held may have been asked by a column dropped since, whose type the catalog keeps (columnTypes), so a
+ * table that held TOAST may hold none after, and one that held none still holds none.
+ */
+const rewrittenToast: { readonly [S in Toast]: Toast } = {
+	none: "none",
+	maybe: "maybe",
+	held: "maybe"
+}
+
+/** What relation `key` holds of TOAST (LockCatalog toast): none, of a relation the catalog holds no entry of. */
+const toastState = (catalogOf: LockCatalog, key: string): Toast =>
+	catalogOf.toast.get(key) ?? "none"
+
+/** What a migration's statements know of the installation, before and after: each table's indexes, what each relation
+ * holds of TOAST, each view's, stored table's and function's names, each table's triggers' functions and the
  * tables its foreign keys join, each domain's base and the tables whose columns it types, each composite type's
  * attributes, each table's constraints, policies and defaults, each publication's tables. Built once from every
  * statement the previous and the target installation hold (lockCatalog), and grown by the statements of the
@@ -459,7 +520,12 @@ export interface LockCatalog {
 	 * it untouched. An index renamed stands under its new name alone, and one dropped under none.
 	 */
 	readonly indexes: Map<string, Map<string, ReadonlySet<string>>>
-	readonly toasted: Set<string>
+	/**
+	 * What each relation holds of TOAST (Toast), by every column it was made with or given since, a dropped one's too,
+	 * which PostgreSQL's TOAST outlives, until a rewrite makes it again of the live ones alone (rewrittenToast); and of a
+	 * table of the previous installation, a column it dropped before (droppedToast). A relation of no entry holds none.
+	 */
+	readonly toast: Map<string, Toast>
 	/** Each view's query: what a query that reads the view runs, the rewriter putting it in the view's place
 	 * (rewriteHandler.c ApplyRetrieveRule), and the rule its drop deletes. */
 	readonly views: Map<string, Names>
@@ -506,7 +572,7 @@ export interface LockCatalog {
 
 const emptyCatalog = (): LockCatalog => ({
 	indexes: new Map(),
-	toasted: new Set(),
+	toast: new Map(),
 	views: new Map(),
 	stored: new Map(),
 	bodies: new Map(),
@@ -568,21 +634,6 @@ const exprColumns = (exprs: ReadonlyArray<Expr>): ReadonlyArray<string> => {
 	return into
 }
 
-/** Whether a column of `type` may be stored out of line, so its table holds a TOAST table. */
-const mayToast = (catalogOf: LockCatalog, type: TypeRef): boolean => {
-	if (type.array) {
-		return true
-	}
-	switch (type.kind) {
-		case "builtin":
-			return !fixedBuiltins.has(type.name)
-		case "named": {
-			const base = catalogOf.domains.get(named({ schema: type.schema, name: type.name }))
-			return base === undefined || mayToast(catalogOf, base)
-		}
-	}
-}
-
 /** A table's or a materialized view's key, its name remembered. */
 const relationKey = (catalogOf: LockCatalog, name: ObjectName): string => {
 	const key = named(name)
@@ -590,11 +641,61 @@ const relationKey = (catalogOf: LockCatalog, name: ObjectName): string => {
 	return key
 }
 
+/** What a column of `type` asks of its table's TOAST (Toast): an array's, a varlena of no bound; a builtin's, its own
+ * (builtinToast); a domain's, its base's; another named type's, the vector extension's or a composite type's, a
+ * varlena of no bound. */
+const typeToast = (catalogOf: LockCatalog, type: TypeRef): Toast => {
+	if (type.array) {
+		return "held"
+	}
+	switch (type.kind) {
+		case "builtin":
+			return builtinToast[type.name]
+		case "named": {
+			const base = catalogOf.domains.get(named({ schema: type.schema, name: type.name }))
+			return base === undefined ? "held" : typeToast(catalogOf, base)
+		}
+	}
+}
+
+/**
+ * What relation `key` holds of TOAST once a statement makes columns of it asking `asks` (typeToast), learned: the most
+ * of what it held and what each asks. Returns the relation where the statement may make its TOAST relations, which it
+ * locks: where the relation surely held none and may need them now (toasting.c create_toast_table; tablecmds.c
+ * AlterTableCreateToastTable leaves a table's own alone).
+ */
+const toasting = (
+	catalogOf: LockCatalog,
+	key: string,
+	asks: ReadonlyArray<Toast>
+): ReadonlyArray<string> => {
+	const was = toastState(catalogOf, key)
+	const now = asks.reduce((most, ask) => (toastRank[ask] > toastRank[most] ? ask : most), was)
+	catalogOf.toast.set(key, now)
+	return was === "held" || now === "none" ? [] : [key]
+}
+
+/** The key of a relation a statement makes, its name remembered, which holds none of the TOAST an older relation of
+ * its name held: the catalog learns no table's drop (settle). */
+const madeAnew = (catalogOf: LockCatalog, name: ObjectName): string => {
+	const key = relationKey(catalogOf, name)
+	catalogOf.toast.delete(key)
+	return key
+}
+
+/** A relation's TOAST table and its index. */
+const toastRelations = (key: string): ReadonlyArray<LockTarget> => [
+	target("toast", key),
+	target("toastIndex", key)
+]
+
+/** Columns made in `table`, learned: each one's type, and the domain it is of. Returns the relation where they may make
+ * its TOAST relations (toasting). */
 const addColumns = (
 	catalogOf: LockCatalog,
 	table: ObjectName,
 	columns: ReadonlyArray<ColumnDef>
-): void => {
+): ReadonlyArray<string> => {
 	const key = relationKey(catalogOf, table)
 	let types = catalogOf.columnTypes.get(key)
 	if (types === undefined) {
@@ -603,13 +704,15 @@ const addColumns = (
 	}
 	for (const c of columns) {
 		types.set(c.name, c.type)
-		if (mayToast(catalogOf, c.type)) {
-			catalogOf.toasted.add(key)
-		}
 		if (c.type.kind === "named") {
 			member(catalogOf.domainColumns, named({ schema: c.type.schema, name: c.type.name })).add(key)
 		}
 	}
+	return toasting(
+		catalogOf,
+		key,
+		columns.map((c) => typeToast(catalogOf, c.type))
+	)
 }
 
 /** The NOT NULL columns among `columns` of `table` (LockCatalog notNull): each but a partial projection's. */
@@ -653,41 +756,39 @@ const addConstraint = (catalogOf: LockCatalog, table: ObjectName, c: TableConstr
 	}
 }
 
+/** An ALTER TABLE's actions' facts, learned, each in its order. Returns the relation where a column they make may make
+ * its TOAST relations (addColumns). */
 const addAlteration = (
 	catalogOf: LockCatalog,
 	table: ObjectName,
 	actions: ReadonlyArray<AlterTableAction>
-): void => {
-	for (const a of actions) {
+): ReadonlyArray<string> =>
+	actions.flatMap((a): ReadonlyArray<string> => {
 		switch (a.kind) {
 			case "addColumn":
-				addColumns(catalogOf, table, [a.column])
 				addNotNull(catalogOf, table, [a.column])
-				break
+				return addColumns(catalogOf, table, [a.column])
 			case "addColumnPlaceholder":
 			case "addColumnDefault":
-				addColumns(catalogOf, table, [a.column])
 				member(catalogOf.defaults, relationKey(catalogOf, table)).add(a.column.name)
 				member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column.name)
-				break
+				return addColumns(catalogOf, table, [a.column])
 			case "addColumnUnchecked":
-				addColumns(catalogOf, table, [a.column])
-				break
+				return addColumns(catalogOf, table, [a.column])
 			case "setNotNull":
 				member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column)
-				break
+				return []
 			case "alterColumnType":
-				addColumns(catalogOf, table, [
+				return addColumns(catalogOf, table, [
 					{ name: a.column, type: a.type, collation: a.collation, generated: undefined }
 				])
-				break
 			case "addConstraint":
 				addConstraint(catalogOf, table, a.constraint)
-				break
+				return []
 			case "addConstraintUsingIndex": {
 				const indexes = indexesOf(catalogOf, relationKey(catalogOf, table))
 				indexes.set(a.name, indexes.get(a.index) ?? new Set())
-				break
+				return []
 			}
 			case "dropColumn":
 			case "dropDefault":
@@ -698,10 +799,9 @@ const addAlteration = (
 			case "disableRowSecurity":
 			case "replicaIdentity":
 			case "setExpression":
-				break
+				return []
 		}
-	}
-}
+	})
 
 /** A trigger's facts, added to `catalogOf`: its function and its name, each its table's. */
 const learnTrigger = (
@@ -713,11 +813,19 @@ const learnTrigger = (
 	member(catalogOf.triggerNames, key).add(s.name)
 }
 
-/** One statement's facts, added to `catalogOf`: what a later statement's locks read of the installation. */
-const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): void => {
+/**
+ * One statement's facts, added to `catalogOf`: what a later statement's locks read of the installation. Returns each
+ * relation the statement may make TOAST relations of (toasting): a relation it creates with a column asking them, a
+ * stored table's of columns of what its query delivers, a live secret's of its bytea and a judge log's of its arrays,
+ * and a table an ALTER gives such a column.
+ */
+const learn = (
+	catalogOf: LockCatalog,
+	s: SqlStatement | RecordedStatement
+): ReadonlyArray<string> => {
 	switch (s.kind) {
 		case "createTable":
-			addColumns(catalogOf, s.table, s.columns)
+			madeAnew(catalogOf, s.table)
 			addNotNull(catalogOf, s.table, s.columns)
 			for (const c of tableConstraints(s)) {
 				addConstraint(catalogOf, s.table, c)
@@ -727,10 +835,9 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 					member(catalogOf.defaults, relationKey(catalogOf, s.table)).add(c.name)
 				}
 			}
-			return
+			return addColumns(catalogOf, s.table, s.columns)
 		case "alterTable":
-			addAlteration(catalogOf, s.table, s.actions)
-			return
+			return addAlteration(catalogOf, s.table, s.actions)
 		case "createIndex":
 			indexesOf(catalogOf, relationKey(catalogOf, s.table)).set(
 				s.name,
@@ -742,76 +849,73 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 					...exprColumns(s.where === undefined ? [] : [s.where])
 				])
 			)
-			return
+			return []
 		case "createStoredTable": {
-			const key = relationKey(catalogOf, s.name)
-			catalogOf.toasted.add(key)
+			const key = madeAnew(catalogOf, s.name)
 			catalogOf.stored.set(key, queryNames(s.query))
-			return
+			return toasting(catalogOf, key, ["maybe"])
 		}
 		case "createView":
-			catalogOf.views.set(relationKey(catalogOf, s.name), queryNames(s.query))
-			return
+			catalogOf.views.set(madeAnew(catalogOf, s.name), queryNames(s.query))
+			return []
 		case "createLiveSecret":
-			catalogOf.toasted.add(relationKey(catalogOf, s.table))
-			return
+			return toasting(catalogOf, madeAnew(catalogOf, s.table), ["held"])
 		case "createJudgeLog":
-			catalogOf.toasted.add(relationKey(catalogOf, s.table))
-			return
+			return toasting(catalogOf, madeAnew(catalogOf, s.table), ["held"])
 		case "createDomain":
 			catalogOf.domains.set(named(s.name), s.base)
 			for (const c of s.constraints) {
 				member(catalogOf.domainConstraints, named(s.name)).add(c.name)
 			}
-			return
+			return []
 		case "alterDomain":
 			if (s.action.kind === "addConstraint") {
 				member(catalogOf.domainConstraints, named(s.name)).add(s.action.constraint.name)
 			}
-			return
+			return []
 		case "createRowType":
 			catalogOf.rowTypes.set(named(s.name), new Map(s.attributes.map((a) => [a.name, a.type])))
-			return
+			return []
 		case "alterRowType": {
 			const attributes = catalogOf.rowTypes.get(named(s.name)) ?? new Map<string, TypeRef>()
 			catalogOf.rowTypes.set(named(s.name), attributes.set(s.add.name, s.add.type))
-			return
+			return []
 		}
 		case "createFunction":
 			catalogOf.bodies.set(
 				named(s.name),
 				s.language === "plpgsql" ? blockNames(s.body) : exprNames([s.body])
 			)
-			return
+			return []
 		case "createConstant":
 			catalogOf.bodies.set(named(s.name), exprNames([s.body]))
-			return
+			return []
 		case "replaceConstant":
 			catalogOf.bodies.set(named(s.constant.name), exprNames([s.constant.body]))
-			return
+			return []
 		case "createImmutableGuardTrigger": {
 			learnTrigger(catalogOf, s)
 			const key = relationKey(catalogOf, s.table)
 			const guards = catalogOf.guards.get(key) ?? new Map<string, string>()
 			catalogOf.guards.set(key, guards.set(s.name, named(s.function)))
-			return
+			return []
 		}
 		case "createTransitionTrigger":
 			learnTrigger(catalogOf, s)
-			return
+			return []
 		case "createConstraintTrigger":
 			learnTrigger(catalogOf, s)
 			member(catalogOf.constraintTriggers, relationKey(catalogOf, s.table)).add(s.name)
-			return
+			return []
 		case "createPolicy":
 			member(catalogOf.policies, relationKey(catalogOf, s.table)).add(s.name)
-			return
+			return []
 		case "createPublication":
 			catalogOf.publications.set(
 				s.name,
 				new Set(s.tables.map((t) => relationKey(catalogOf, t.table)))
 			)
-			return
+			return []
 		case "rename":
 			if (s.object === "TABLE") {
 				renamedRelation(catalogOf, s.name, { schema: s.name.schema, name: s.to })
@@ -831,7 +935,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 			} else if (s.object === "DOMAIN") {
 				renamedDomain(catalogOf, s.name, { schema: s.name.schema, name: s.to })
 			}
-			return
+			return []
 		case "renameConstraint": {
 			const owned = catalogOf.constraints.get(named(s.table))
 			const kind = owned?.get(s.from)
@@ -843,7 +947,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 					indexes.set(s.to, columns)
 				}
 			}
-			return
+			return []
 		}
 		case "renameColumn": {
 			const types = catalogOf.columnTypes.get(named(s.table))
@@ -861,7 +965,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 					indexes?.set(index, new Set([...columns, s.to]))
 				}
 			}
-			return
+			return []
 		}
 		case "adoptRole":
 		case "endHolders":
@@ -901,7 +1005,7 @@ const learn = (catalogOf: LockCatalog, s: SqlStatement | RecordedStatement): voi
 		case "commit":
 		case "rollback":
 		case "setConstraintsImmediate":
-			return
+			return []
 	}
 }
 
@@ -992,9 +1096,7 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 	copy(catalogOf.notNull, (v) => new Set(v))
 	copy(catalogOf.policies, (v) => new Set(v))
 	copy(catalogOf.defaults, (v) => new Set(v))
-	if (catalogOf.toasted.has(was)) {
-		catalogOf.toasted.add(now)
-	}
+	copy(catalogOf.toast, (v) => v)
 	for (const tables of [...catalogOf.domainColumns.values(), ...catalogOf.references.values()]) {
 		if (tables.has(was)) {
 			tables.add(now)
@@ -1056,12 +1158,6 @@ class Locks {
 	readonly #ran = new Set<string>()
 	readonly #read = new Set<string>()
 	#transients = 0
-
-	/**
-	 * Whether the statement being counted makes its table's TOAST relations: an ALTER TABLE it learned a column of that
-	 * may be stored out of line (LockCatalog toasted), which no column of the table before it was (learn).
-	 */
-	#toastMade = false
 
 	constructor(catalogOf: LockCatalog) {
 		this.#catalog = catalogOf
@@ -1258,12 +1354,10 @@ class Locks {
 		}
 	}
 
-	/** A relation the transaction creates: it, its TOAST relations where it has them, its row type, its schema. */
-	created(name: ObjectName, toasted: boolean): void {
+	/** A relation the transaction creates: it, its row type, its schema, the role that owns it, and pg_class's index on
+	 * relfilenodes; its TOAST relations are the ones its facts made (learn). */
+	created(name: ObjectName): void {
 		this.add([relation(name), typeOf(name), namespace(name.schema), owner, relfilenodeIndex])
-		if (toasted) {
-			this.add([target("toast", named(name)), target("toastIndex", named(name))])
-		}
 	}
 
 	/**
@@ -1273,7 +1367,7 @@ class Locks {
 	 * as a view's are (queriedColumns).
 	 */
 	storedTable(name: ObjectName, read: Names): void {
-		this.created(name, true)
+		this.created(name)
 		this.names(read, "parsed")
 		for (const t of read.types) {
 			this.add([typeOf(t)])
@@ -1417,11 +1511,10 @@ class Locks {
 
 	/**
 	 * A relation PostgreSQL creates and drops within the transaction, which leaves its locks behind: a rewrite's
-	 * transient table (cluster.c make_new_heap), with its row type and array type, the role that owns it, on which it
-	 * records its owner (pg_shdepend.c shdepAddDependency), and its TOAST relations where its table has them. Each is a
-	 * relation of its own, never one before it.
+	 * transient table (cluster.c make_new_heap), with its row type and array type, and the role that owns it, on which it
+	 * records its owner (pg_shdepend.c shdepAddDependency). Each is a relation of its own, never one before it.
 	 */
-	transient(what: string, toasted: boolean): void {
+	transient(what: string): void {
 		const n = String(++this.#transients)
 		this.add([
 			target("transient", n, what, "relation"),
@@ -1430,25 +1523,27 @@ class Locks {
 			relfilenodeIndex,
 			owner
 		])
-		if (toasted) {
-			this.add([target("transient", n, what, "toast"), target("transient", n, what, "toast index")])
-		}
+	}
+
+	/** The TOAST relations relation `key` may hold (LockCatalog toast), which its drop or its rewrite takes. */
+	#toastHeld(key: string): ReadonlyArray<LockTarget> {
+		return toastState(this.#catalog, key) === "none" ? [] : toastRelations(key)
 	}
 
 	/**
 	 * A table rewritten: its rows copied into a transient table that takes its storage (transient), each column of which
 	 * is made of its column's type as it is after the statement (column), its own row type and array type locked, every
-	 * index rebuilt, and where it has TOAST relations, the transient's, which it takes as its own, its own dropped with
-	 * the transient (cluster.c swap_relation_files swaps the two tables' links to them).
+	 * index rebuilt, and its TOAST relations made again: the transient's, made by its live columns, which the table takes
+	 * as its own, its own dropped with the transient (cluster.c swap_relation_files swaps the two tables' links to them),
+	 * as an index rebuilt is dropped and made again under its name (rebuilt).
 	 */
 	rewrite(table: ObjectName): void {
 		const key = named(table)
-		const toasted = this.#catalog.toasted.has(key)
-		this.transient(`rewrite of ${key}`, toasted)
+		this.transient(`rewrite of ${key}`)
 		this.add([typeOf(table), target("arrayType", key), namespace(table.schema)])
-		if (toasted) {
-			this.add([target("toast", key), target("toastIndex", key)])
-		}
+		this.dropped(this.#toastHeld(key))
+		this.#catalog.toast.set(key, rewrittenToast[toastState(this.#catalog, key)])
+		this.add(this.#toastHeld(key))
 		for (const t of this.#catalog.columnTypes.get(key)?.values() ?? []) {
 			this.column(t)
 		}
@@ -1456,20 +1551,9 @@ class Locks {
 	}
 
 	/**
-	 * A column added to a table: the TOAST relations the alteration makes where the column may be stored out of line and
-	 * the table had none (tablecmds.c AlterTableCreateToastTable, which leaves a table's own alone). PostgreSQL 19 locks
-	 * neither the table's row type nor its array type, which the added attribute changes in pg_attribute alone.
-	 */
-	addedColumn(table: ObjectName): void {
-		if (this.#toastMade) {
-			this.add([target("toast", named(table)), target("toastIndex", named(table))])
-		}
-	}
-
-	/**
 	 * Every object a relation's drop takes with it (dependency.c findDependentObjects): its row type and array type, its
-	 * TOAST relations where it has them (LockCatalog toasted), a view's rule, its indexes, constraints, its columns' NOT
-	 * NULL constraints among them, triggers, policies and column defaults.
+	 * TOAST relations where it may have them (LockCatalog toast), a view's rule, its indexes, constraints, its columns'
+	 * NOT NULL constraints among them, triggers, policies and column defaults.
 	 */
 	dropTable(table: ObjectName): void {
 		const key = named(table)
@@ -1477,7 +1561,7 @@ class Locks {
 			relation(table),
 			typeOf(table),
 			target("arrayType", key),
-			...(this.#catalog.toasted.has(key) ? [target("toast", key), target("toastIndex", key)] : []),
+			...this.#toastHeld(key),
 			...(this.#catalog.views.has(key) ? [target("rule", key), ...deletedDatum("pg_rewrite")] : [])
 		])
 		if ((this.#catalog.defaults.get(key)?.size ?? 0) > 0) {
@@ -1701,10 +1785,6 @@ class Locks {
 		}
 	}
 
-	toasted(name: ObjectName): boolean {
-		return this.#catalog.toasted.has(named(name))
-	}
-
 	/** Column `column` of `table`'s NOT NULL constraint, where it holds one (LockCatalog notNull). */
 	notNullOf(table: ObjectName, column: string): ReadonlyArray<LockTarget> {
 		return this.#catalog.notNull.get(named(table))?.has(column) === true
@@ -1766,11 +1846,10 @@ class Locks {
 		)
 	}
 
+	/** What `s` makes learned (learn), and the TOAST relations it may make locked: a relation's it creates, a table's an
+	 * ALTER gives a column that may be stored out of line where it held none (toasting). */
 	learn(s: SqlStatement | RecordedStatement): void {
-		const table = s.kind === "alterTable" ? named(s.table) : undefined
-		const toasted = table !== undefined && this.#catalog.toasted.has(table)
-		learn(this.#catalog, s)
-		this.#toastMade = table !== undefined && !toasted && this.#catalog.toasted.has(table)
+		this.add(learn(this.#catalog, s).flatMap(toastRelations))
 	}
 
 	settle(s: SqlStatement | RecordedStatement): void {
@@ -1778,7 +1857,11 @@ class Locks {
 	}
 }
 
-/** An ALTER TABLE subcommand's locks beyond its table's (lockStatement's alterTable). */
+/**
+ * An ALTER TABLE subcommand's locks beyond its table's (lockStatement's alterTable). A column added locks neither the
+ * table's row type nor its array type, which the added attribute changes in pg_attribute alone, and its table's TOAST
+ * relations where it makes them, which its facts tell (Locks learn).
+ */
 const alterationLocks = (
 	locks: Locks,
 	table: ObjectName,
@@ -1789,7 +1872,6 @@ const alterationLocks = (
 		case "addColumn":
 		case "addColumnUnchecked":
 			locks.column(a.column.type)
-			locks.addedColumn(table)
 			if (a.column.generated === undefined) {
 				return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
 			}
@@ -1807,13 +1889,11 @@ const alterationLocks = (
 		case "addColumnPlaceholder":
 			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
-			locks.addedColumn(table)
 			locks.add(toastedCatalog("pg_attrdef"))
 			return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
 		case "addColumnDefault":
 			locks.column(a.column.type)
 			locks.typmodCast(a.column.type)
-			locks.addedColumn(table)
 			locks.names(exprNames([a.default]), "stored")
 			locks.add(toastedCatalog("pg_attrdef"))
 			return locks.domainChecked(a.column.type) ? "rewrites" : "keeps"
@@ -1898,7 +1978,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([owner])
 			return
 		case "createTable": {
-			locks.created(s.table, locks.toasted(s.table))
+			locks.created(s.table)
 			for (const c of s.columns) {
 				locks.column(c.type)
 				if (c.generated === undefined) {
@@ -2047,7 +2127,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			return
 		case "createView": {
 			const read = queryNames(s.query)
-			locks.created(s.name, false)
+			locks.created(s.name)
 			locks.names(read, "stored")
 			locks.queriedColumns(read)
 			locks.add(toastedCatalog("pg_rewrite"))
@@ -2119,7 +2199,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([functionOf(s.name), namespace(s.name.schema), target("role", s.owner), owner])
 			return
 		case "createRowType":
-			locks.created(s.name, false)
+			locks.created(s.name)
 			for (const a of s.attributes) {
 				locks.column(a.type)
 			}
@@ -2177,10 +2257,10 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			}
 			return
 		case "createLiveSecret":
-			locks.created(s.table, true)
+			locks.created(s.table)
 			return
 		case "createJudgeLog":
-			locks.created(s.table, true)
+			locks.created(s.table)
 			locks.constraint(
 				s.table,
 				{
@@ -2506,20 +2586,48 @@ export const fileLockSets = (input: {
 
 /**
  * The catalog a migration from `previous` to the installation whose statements are `target` counts its files over
- * (lockCatalog): the previous snapshot's every recorded statement, and the target's functions' bodies.
+ * (lockCatalog): the previous snapshot's every recorded statement, and the target's functions' bodies, with the TOAST
+ * each table of the previous installation may hold of a column it dropped (droppedToast).
  */
 export const migrationCatalog = (
 	previous: DeploySnapshot,
 	installing: ReadonlyArray<SqlStatement>
 ): LockCatalog =>
-	lockCatalog({
-		installed: [
-			...previous.manifest.objects.flatMap((o) => o.ddl),
-			...previous.manifest.publicRevokes,
-			...previous.manifest.roleDefaults
-		],
-		bodies: installing
-	})
+	droppedToast(
+		lockCatalog({
+			installed: [
+				...previous.manifest.objects.flatMap((o) => o.ddl),
+				...previous.manifest.publicRevokes,
+				...previous.manifest.roleDefaults
+			],
+			bodies: installing
+		}),
+		previous
+	)
+
+/**
+ * `catalogOf`, learned of `previous`'s statements, with what each of its tables may hold of TOAST past what its live
+ * columns ask (LockCatalog toast): its statements make each table as created fresh, of its live columns alone, and a
+ * table that dropped a column used an attribute number past them (SnapshotHeading attnums), of a column whose type no
+ * record keeps, which may have asked the TOAST relations PostgreSQL keeps past its drop. Each such number asks maybe.
+ */
+const droppedToast = (catalogOf: LockCatalog, previous: DeploySnapshot): LockCatalog => {
+	for (const r of Object.values(previous.theory.relations).flatMap((r) =>
+		r.kind === "relation" ? [r] : []
+	)) {
+		const key = named({ schema: levelSchemaOf(previous, r), name: r.ident })
+		const live = defined(
+			catalogOf.columnTypes.get(key),
+			`the columns of ${key}, a stored relation's table`
+		)
+		toasting(
+			catalogOf,
+			key,
+			Array.from({ length: r.attnums - live.size }, (): Toast => "maybe")
+		)
+	}
+	return catalogOf
+}
 
 /**
  * The indexes standing as a migration's files run, in their order (LockCatalog `indexes`): the previous installation's,

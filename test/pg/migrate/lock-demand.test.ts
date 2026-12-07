@@ -285,6 +285,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"B moves R1's containment in R0 from b to a, and step 2's publish drops R1's index of b alone, a DROP INDEX naming only the index: PostgreSQL locks the index's table first (tablecmds.c RangeVarCallbackForDropRelation), which the count left out, so the file held 7 locks past the 6 its meta stated (lane G-LOCKS, main 96476c2c's full suite, rotating seed 0x4272e02c)",
 			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0.0.0.1.0.0.2.1.0.0.2.1.0.0.0.0.0.0.0.1.1.0.0.0.1.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.8.pa8.0.0.0.0.0.0.0.0.0.0.0.0.2.2.pa8.0.0.0.0.0.3.0.0.0.0.0.0.0.1.0.0"
+			),
+			reason:
+				"step 2 retypes R0's a from text to integer by an aside column, and PostgreSQL keeps R0's TOAST table past the drop of the text column it was made for; step 3's publish drops R0 with that TOAST table and its index, which the count left out, its catalog learning R0 fresh from the snapshot's DDL of integer columns alone, so the file held 13 locks past the 11 its meta stated (lane S-PLAN, fuzz at main edf5944c)",
+			since: "2026-12-07"
 		}
 	],
 	kills: [
@@ -344,6 +352,12 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			original: '\t\t\t...(kind === "foreignKey" ? foreignKeyTriggers(table, name) : []),\n',
 			replacement: "",
 			why: "A dropped foreign key counts none of the four triggers PostgreSQL made for it, which its drop locks and deletes with it: a publish that drops R1's foreign key to swap R0's key holds four locks past its count (the kept case)."
+		},
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: "r.attnums - live.size",
+			replacement: "0",
+			why: "A table of the previous installation is learned as made fresh of its live columns, none of the columns it dropped asking TOAST: the kept case's publish, dropping R0 whose text column a retype dropped, holds R0's TOAST table and its index past its count."
 		}
 	]
 })

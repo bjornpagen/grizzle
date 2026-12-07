@@ -179,15 +179,15 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					'\t\tcase "createRowType":\n\t\t\tcatalogOf.rowTypes.set(named(s.name), new Map(s.attributes.map((a) => [a.name, a.type])))\n\t\t\treturn\n',
-				replacement: '\t\tcase "createRowType":\n\t\t\treturn\n',
+					'\t\tcase "createRowType":\n\t\t\tcatalogOf.rowTypes.set(named(s.name), new Map(s.attributes.map((a) => [a.name, a.type])))\n\t\t\treturn []\n',
+				replacement: '\t\tcase "createRowType":\n\t\t\treturn []\n',
 				why: "The catalog learns no composite type's attributes: every column reaching R1 opens it, which the model counts nowhere."
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					'\t\tcase "alterRowType": {\n\t\t\tconst attributes = catalogOf.rowTypes.get(named(s.name)) ?? new Map<string, TypeRef>()\n\t\t\tcatalogOf.rowTypes.set(named(s.name), attributes.set(s.add.name, s.add.type))\n\t\t\treturn\n\t\t}\n',
-				replacement: '\t\tcase "alterRowType": {\n\t\t\treturn\n\t\t}\n',
+					'\t\tcase "alterRowType": {\n\t\t\tconst attributes = catalogOf.rowTypes.get(named(s.name)) ?? new Map<string, TypeRef>()\n\t\t\tcatalogOf.rowTypes.set(named(s.name), attributes.set(s.add.name, s.add.type))\n\t\t\treturn []\n\t\t}\n',
+				replacement: '\t\tcase "alterRowType": {\n\t\t\treturn []\n\t\t}\n',
 				why: "The catalog learns no attribute an ALTER TYPE appends: a column of R2 opens R1, the type of its grown attribute, which the model counts nowhere."
 			},
 			{
@@ -218,30 +218,31 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					"\t\t\tlocks.column(a.column.type)\n\t\t\tlocks.addedColumn(table)\n\t\t\tif (a.column.generated === undefined) {\n",
+					"\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
 				replacement:
-					"\t\t\tlocks.type(a.column.type)\n\t\t\tlocks.addedColumn(table)\n\t\t\tif (a.column.generated === undefined) {\n",
+					"\t\t\tlocks.type(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
 				why: "A column an ALTER TABLE adds is not checked: T's added column of R2 opens R2 and R1, which the model counts nowhere."
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\taddedColumn(table: ObjectName): void {\n\t\tif (this.#toastMade) {\n",
+				original:
+					"\t\t\tlocks.column(a.column.type)\n\t\t\tif (a.column.generated === undefined) {\n",
 				replacement:
-					'\taddedColumn(table: ObjectName): void {\n\t\tthis.add([typeOf(table), target("arrayType", named(table))])\n\t\tif (this.#toastMade) {\n',
+					'\t\t\tlocks.column(a.column.type)\n\t\t\tlocks.add([typeOf(table), target("arrayType", key)])\n\t\t\tif (a.column.generated === undefined) {\n',
 				why: "A column added locks its table's row type and array type: T's added column holds neither, two fewer objects than the model counts."
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\taddedColumn(table: ObjectName): void {\n\t\tif (this.#toastMade) {\n",
-				replacement:
-					"\taddedColumn(table: ObjectName): void {\n\t\tif (this.#catalog.toasted.has(named(table))) {\n",
+				original: '\treturn was === "held" || now === "none" ? [] : [key]\n',
+				replacement: '\treturn now === "none" ? [] : [key]\n',
 				why: "A column added to a table with TOAST relations makes them again: T's added column holds neither of T's, two fewer objects than the model counts."
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					"\t\tthis.#toastMade = table !== undefined && !toasted && this.#catalog.toasted.has(table)\n",
-				replacement: "\t\tthis.#toastMade = false\n",
+					'\t\t\tcase "addColumnUnchecked":\n\t\t\t\treturn addColumns(catalogOf, table, [a.column])\n',
+				replacement:
+					'\t\t\tcase "addColumnUnchecked":\n\t\t\t\taddColumns(catalogOf, table, [a.column])\n\t\t\t\treturn []\n',
 				why: "A column added makes no TOAST relations: P's added column of R2 makes P's, which the model counts nowhere."
 			},
 			{
@@ -266,8 +267,7 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original:
-					'\t\tif (toasted) {\n\t\t\tthis.add([target("toast", key), target("toastIndex", key)])\n\t\t}\n',
+				original: "\t\tthis.add(this.#toastHeld(key))\n",
 				replacement: "",
 				why: "A rewritten table keeps its own TOAST relations: T's rewrite holds the transient's, which T takes as its own, and the model counts them nowhere."
 			},
