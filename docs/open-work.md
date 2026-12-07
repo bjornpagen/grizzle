@@ -9,6 +9,13 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ### Slower plans and larger SQL
 
+- **KEYSET-UNIQUE-DISTINCT.** A key set the optimized shapes read nodes at is a DISTINCT whatever proves its rows a
+  set: `lower/shapes/share/keyed.ts` `#keySetCte` over one stored read at its primary key (`SELECT DISTINCT r.a FROM
+  r_1 AS r WHERE r.d = $1`, R1 keyed by a), and `lower/shapes/semi-join` `drivenSemiJoin`'s keys over a key set's CTE
+  that holds exactly them (`SELECT DISTINCT k.c FROM keys AS k`), so PostgreSQL hashes or sorts each. Witness:
+  `test/pg/oracle/optimized/valid-rewrites.test.ts`'s kept case (seed 0x734407dd, case 132), whose three DISTINCTs are
+  all over keys. Fix: read a key set plain (`keyed`, `certified`) where its source is a set at exactly its columns or
+  the physical analysis proves the projection unique, as `lower/shapes/index.ts` `withBoundary` keeps an exact body.
 - **NARROWED-REGION-CONSTANT.** `lower/optimize/propagate/index.ts` `restrict` places an occurrence constant
   (`k1 = $1`) on a region whose one occurrence binds fewer columns than its source's heading, so
   `lower/conservative/context.ts` `fixedAbove` finds no fixed column and the reading Filter states `k1 = $1` again one
@@ -176,12 +183,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ### Unclassified reds
 
-- **VR-RETAINED-PK.** `test/pg/oracle/optimized/valid-rewrites.test.ts#retainedPrimaryKeyElided` fails: R17's
-  `elide.retainedPrimaryKey` is recorded but the optimized SQL has no fewer DISTINCT cores than the conservative.
-  Rotating seed 0x9fd2a299 case 163, shrunk: R0(a int4) pk[a] {0}, R1(a text) pk[a] {"a"}, an Intersect of the region
-  R0 x R1 with a ProjectSet of it, projected to a; three cores each side, the semi-join's
-  `= ANY (ARRAY(SELECT DISTINCT ...))` key sets among the optimized ones. Either the certificate is recorded where no
-  DISTINCT is dropped (ENGINE) or the oracle counts the cores a semi-join's key sets add (FIXTURE).
 - **SERVING-RANGE-JOIN-FILTER.** `test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded`
   has been falsified on a Nested Loop that filters `v1.range_40 = r6.c9` after joining: two rules over one relation at
   two `fixed0` values and an empty closed copy, sharing a range4 variable, each a count, ordered, take 1, paged by 1.

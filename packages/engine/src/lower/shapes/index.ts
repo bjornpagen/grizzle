@@ -538,8 +538,11 @@ export const withoutBoundary = (
 	}
 }
 
-/** Whether a core is a set boundary over its rows: SELECT DISTINCT, or a set of facts (ir/compare.ts factSet). */
-const boundaryCore = (body: SelectCore): boolean =>
+/**
+ * Whether a core is a set boundary over its rows: SELECT DISTINCT, or a set of facts (ir/compare.ts factSet). The one
+ * definition a plain realization drops (`withoutBoundary`) and the valid-rewrite oracle reads.
+ */
+export const boundaryCore = (body: SelectCore): boolean =>
 	body.distinct === true || (body.distinct === false && body.rows === "facts")
 
 /**
