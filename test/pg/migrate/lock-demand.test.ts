@@ -277,9 +277,23 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 2 renames K0 to Q0K and widens R0's key from a to (a, b) beside R1's new containment in R0: the structure drops R0's key, sets b aside and fills it, checks the containment, then adds the key under its old name over (a, b); the check was bound to read R0 through that key, which stands nowhere between its drop and its ADD CONSTRAINT, an internal compiler error of the draft once the standing indexes forgot a dropped one (lane MIGRATE's replay, DEPLOY-DRAFT2)",
 			since: "2026-12-02"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.1.0.2.1.0.0.0.0.0.0.0.2.1.0.0.0.0.0.1.0.1.0.0.1.1.0.0.0.0.0.0.0.1.1.0.0.6bk.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"B moves R1's containment in R0 from b to a, and step 2's publish drops R1's index of b alone, a DROP INDEX naming only the index: PostgreSQL locks the index's table first (tablecmds.c RangeVarCallbackForDropRelation), which the count left out, so the file held 7 locks past the 6 its meta stated (lane G-LOCKS, main 96476c2c's full suite, rotating seed 0x4272e02c)",
+			since: "2026-12-07"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: "\t\tthis.add(tables.map(relation))\n",
+			replacement: "",
+			why: "A DROP INDEX counts none of the index's table, which PostgreSQL locks before the index: the kept case's publish, dropping R1's index of b alone, holds one lock past its count."
+		},
 		{
 			file: "packages/engine/src/deploy/render/advise.ts",
 			original:

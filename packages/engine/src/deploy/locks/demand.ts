@@ -21,6 +21,7 @@ import {
 	type AlterTableAction,
 	type ColumnDef,
 	type CteBody,
+	type DropIndex,
 	type Expr,
 	type GuardBracket,
 	type GuardScope,
@@ -1152,6 +1153,27 @@ class Locks {
 	}
 
 	/**
+	 * A DROP INDEX: the index's table, which PostgreSQL locks before the index, ACCESS EXCLUSIVE or SHARE UPDATE
+	 * EXCLUSIVE when concurrent, and keeps to the end (tablecmds.c RangeVarCallbackForDropRelation, IndexGetRelation),
+	 * the table the catalog holds the index under; and the index, dropped. An IF EXISTS of no index standing finds no
+	 * relation and locks none; a plain one of an index the catalog holds under no table is a defect of the catalog,
+	 * which would count its table short.
+	 */
+	droppedIndex(s: DropIndex): void {
+		const tables = [...this.#catalog.indexes].flatMap(([key, held]) => {
+			const table = this.#catalog.names.get(key)
+			return table?.schema === s.name.schema && held.has(s.name.name) ? [table] : []
+		})
+		if (tables.length === 0 && !s.ifExists) {
+			defect(
+				`DROP INDEX of ${s.name.schema}.${s.name.name}, which the lock catalog holds under no table`
+			)
+		}
+		this.add(tables.map(relation))
+		this.dropped([relation(s.name)])
+	}
+
+	/**
 	 * Every index of a table, each dropped and built again under its name, of a new OID (tablecmds.c
 	 * ATPostAlterTypeParse), and the NOT NULL constraint of `column`, the column retyped or re-expressed, where it holds
 	 * one, dropped and made again unlocked (tablecmds.c RememberConstraintForRebuilding).
@@ -2018,7 +2040,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			}
 			return
 		case "dropIndex":
-			locks.dropped([relation(s.name)])
+			locks.droppedIndex(s)
 			return
 		case "createStoredTable":
 			locks.storedTable(s.name, queryNames(s.query))
