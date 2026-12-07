@@ -506,6 +506,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"SWARM-PUT-CHECK's rotating-stream case at grizzle 9a880b9b (seed 0xe09d7196, case 36): R3 owns the counted f0 and the ordered f1 of R4 and the counted f2 of R5, all mutable, under a row check over f0's count and its v (count < 3 or v >= 0); a follow-up puts R3's stored row 78, v from 0 to -1, and deletes 78's f1 member 79, which drops 78's f0 count from 3 to 2. The put's own UPDATE wrote v -1 beside the stored count 3, a row the stratum never leaves, and the row check refused it there, where the reference stores (count 2, v -1); the put's payload is now written by the additions statement that recounts R3, once, with its final counts",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.h.0.1.1.0.0.0.0.1.0.1.0.1.1.3.0.1.1.1.2.0.1.1.1.1.0.0.0.3.0.1.3.1.1.3.1.0.1.3.0.1.1.1.0.0.0.0.0.0.2.1.0.1.2.0.0.0.0.1.0.0.3.7.1.0.0.1.0.0.0.0.0.2.1.0.2.0.0.0.0.0.1.0.0.4.3.0.0.2.0.0.0.0.1.0.0.3.0.1.0.0.0.0.0.4.0.0.0.0.1.0.4.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.1"
+				),
+				reason:
+					"SWARM-QUERIED-REFILL's rotating-stream case at grizzle 8191e2f5 (seed 0x9f144089, case 619): R0 owns the ordered family 1 of R1 and the counted family 2 of R4, whose members copy R0's v into c6, and R1 owns the counted family 0 of R4, whose members copy R1's index and copies; a follow-up puts R0's row 1 twice, so its second put is a query member, and appends an R1 row, which re-places R1's rows. Family 0's refill rewrites R4's rows, which the query put's cascade into c6 reaches, so the compile refuses the step as StaleDerivedRead, cause query (write/frontend/refill.ts queriedWay), where the oracle counted a query put only where it left a value stale and expected the step refused by family 0's owner-into-members law",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -542,6 +550,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				original: "\t\t\t\t\tif (!puts.has(slot)) {\n",
 				replacement: "\t\t\t\t\tif (true) {\n",
 				why: "The host offers the members of a put's groups to their families' additions statements, as an inserted owner's, where the put's row may be a stored one whose counts and ends the fill never read: the kept follow-up putting R3's stored row 3 beside the first member of its counted n1 group, whose members copy its ordered n0, is refused by R2(world, o1, c0) in R3(world, id, n0), the member's copy drawn at n0's start 0 where the stored count is 1."
+			},
+			{
+				file: "test/pg/write/swarm/oracle.ts",
+				original: '\t\t\t\t\tc.changed.by === "put" && fromQuery(c.origin) ? [c.origin] : []\n',
+				replacement: "\t\t\t\t\t[]\n",
+				why: "The oracle counts a put the ChangeSet states from a query only where it leaves a value stale, never where its change cascades into rows a refill rewrites: the kept SWARM-QUERIED-REFILL follow-up, a query put of R0 whose cascade into R4's c6 reaches the rows family 0's refill rewrites, is refused when it compiles as StaleDerivedRead (cause query), where the oracle expects it refused by family 0's owner-into-members law."
 			}
 		]
 	})

@@ -532,13 +532,15 @@ export const familyWrites = (
  * What a step must do from a lawful `state`:
  * - `uncompiled`: refused when it compiles, for any cause that applies: StaleDerivedRead where its refills update an
  *   immutable relation's rows (its relation one of `immutable`), where a put the step's ChangeSet states from a query,
- *   a query member whose rows grizzle never sees (changes.ts Built `queryPuts`), leaves a value stale (`query`), where the refills reach a family they refill again (`cycle`), where a value it leaves stale is a
- *   tree's (`tree`, one of `trees`), where one reads what a refill itself changes (`chained`, the refill one of
- *   `refills`), or where a family member's own write reaches a value grizzle refills only from a plain relation's put
- *   (`edit`, the family one of `edits`), each naming one of the writes whose path first reaches a refill (`origins`,
- *   fill.ts writesVerdict); UnsupportedOperation where its refills fall in a
- *   stratum after another (`later`), a refill being planned from one read before the ChangeSet's writes, and where a
- *   delete of everything leaves a family's groups partial (`partial`, leavesGroupsPartial);
+ *   a query member whose rows grizzle never sees (changes.ts Built `queryPuts`), leaves a value stale or cascades into
+ *   rows a refill rewrites or into an edited relation's copies (`query`), where the refills reach a family they refill
+ *   again (`cycle`), where a value it leaves stale is a tree's (`tree`, one of `trees`), where one reads what a refill
+ *   itself changes (`chained`, the refill one of `refills`), or where a family member's own write reaches a value
+ *   grizzle refills only from a plain relation's put (`edit`, the family one of `edits`), each naming one of the writes
+ *   whose path first reaches a refill (fill.ts writesVerdict) or one of those puts from a query (`origins`);
+ *   UnsupportedOperation where its refills fall in a stratum after another (`later`), a refill being planned from one
+ *   read before the ChangeSet's writes, and where a delete of everything leaves a family's groups partial (`partial`,
+ *   leavesGroupsPartial);
  * - `refused`: invariant-rejected, naming only laws of `laws`, where two facts share a key, a family's member names no
  *   owner, an immediate law fails at the end of a stratum, or any law fails at the end;
  * - `written`: accepted, or no-change where nothing stored changes, leaving `next`.
@@ -589,12 +591,20 @@ export const expectStep = (
 	if (step.kind !== "insert") {
 		const verdict = writesVerdict(spec.fill, familyWrites(spec, state, step))
 		const stale = Arr.isReadonlyArrayNonEmpty(verdict.stale)
-		/** The writes that leave a value stale and are puts the ChangeSet states from a query, each once. */
+		const fromQuery = (w: SpecWrite): boolean =>
+			w.op === "put" && queryPuts.has(relationName(w.relation))
+		const sameWrite = (a: SpecWrite, b: SpecWrite): boolean =>
+			a.relation === b.relation && a.op === b.op
+		/** The puts the ChangeSet states from a query that leave a value stale, or whose own change cascades into rows a
+		 * refill rewrites or into an edited relation's copies (fill.ts WritesVerdict `reaching`), each once. */
 		const queried = Arr.dedupeWith(
-			Arr.flatMap(verdict.stale, (st): ReadonlyArray<SpecWrite> =>
-				st.origin.op === "put" && queryPuts.has(relationName(st.origin.relation)) ? [st.origin] : []
-			),
-			(a: SpecWrite, b: SpecWrite) => a.relation === b.relation && a.op === b.op
+			[
+				...Arr.flatMap(verdict.stale, (st) => (fromQuery(st.origin) ? [st.origin] : [])),
+				...Arr.flatMap(verdict.reaching, (c) =>
+					c.changed.by === "put" && fromQuery(c.origin) ? [c.origin] : []
+				)
+			],
+			sameWrite
 		)
 		const earlier =
 			step.kind !== "delete all" &&
@@ -612,10 +622,13 @@ export const expectStep = (
 			partial:
 				step.kind === "delete all" &&
 				leavesGroupsPartial(spec.fill, deletedAll(spec, state, step.by)),
-			origins: Arr.map(verdict.kind === "written" ? queried : verdict.origins, (w) => ({
-				relation: relationName(w.relation),
-				op: w.op
-			}))
+			origins: Arr.map(
+				Arr.dedupeWith(
+					[...queried, ...(verdict.kind === "written" ? [] : verdict.origins)],
+					sameWrite
+				),
+				(w) => ({ relation: relationName(w.relation), op: w.op })
+			)
 		}
 		if (
 			Arr.isReadonlyArrayNonEmpty(uncompiled.immutable) ||

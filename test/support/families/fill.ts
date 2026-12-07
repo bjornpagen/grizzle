@@ -1909,6 +1909,18 @@ export interface StaleSpec {
 	readonly family: number
 }
 
+/**
+ * A change's cascade along a family's owner axis into its member's copy, whether or not a value reads it
+ * (analysis/theory/refill.ts Carried): the column the change makes, the write it starts from, the families whose owner
+ * axes carry it before, in order, and the family whose owner axis carries it into its member's copy.
+ */
+export interface CascadeSpec {
+	readonly changed: ChangedColumn
+	readonly origin: SpecWrite
+	readonly hops: ReadonlyArray<number>
+	readonly family: number
+}
+
 /** Family `f` as a refusal names it. */
 export const familyNamed = (spec: FillSpec, f: number): FamilyName => ({
 	owner: relationName(familyAt(spec, f).owner),
@@ -1986,7 +1998,8 @@ type SpecChange =
 
 /**
  * The values one change leaves stale, by the reference: each value drawn from a column the change makes on rows
- * already stored that the change itself does not draw again, through every path the change takes.
+ * already stored that the change itself does not draw again, through every path the change takes; and every cascade
+ * the change takes along an owner axis into a member's copy (`cascades`).
  *
  * A put changes its row's `v` and `g`. A write of a family's member, a tree's and an immutable owner's aside, changes
  * the owner's count, fold end and last copies, and draws its members' index and copies along the owner and predecessor
@@ -2009,8 +2022,12 @@ const staleOf = (
 	spec: FillSpec,
 	change: SpecChange,
 	replaced: ReadonlySet<number>
-): ReadonlyArray<StaleSpec> => {
+): {
+	readonly stale: ReadonlyArray<StaleSpec>
+	readonly cascades: ReadonlyArray<CascadeSpec>
+} => {
 	const found: Array<StaleSpec> = []
+	const cascades: Array<CascadeSpec> = []
 	/** The write the change starts from: its own, or the one whose path first reached the refill. */
 	const origin = change.kind === "write" ? change.write : change.origin
 	const reach = (
@@ -2033,37 +2050,39 @@ const staleOf = (
 		for (const [j, c] of spec.copies.entries()) {
 			const family = familyAt(spec, c.family)
 			if (
-				c.axis === "owner" &&
-				family.kind !== "tree" &&
-				family.owner === at &&
-				sourceField(c.source) === column
+				c.axis !== "owner" ||
+				family.kind === "tree" ||
+				family.owner !== at ||
+				sourceField(c.source) !== column
 			) {
-				if (replaced.has(at) || (replaced.has(family.member) && family.kind === "counted")) {
-					found.push({
-						changed,
-						from: change.kind,
-						origin,
-						passed,
-						hops,
-						reader: {
-							kind: "owner",
-							family: familyNamed(spec, c.family),
-							relation: relationName(family.member),
-							column: copyName(j)
-						},
-						family: c.family
-					})
-				}
-				reach(
-					changed,
-					family.member,
-					copyName(j),
-					() => false,
-					next,
-					[...passed, relationName(family.member)],
-					[...hops, c.family]
-				)
+				continue
 			}
+			cascades.push({ changed, origin, hops, family: c.family })
+			if (replaced.has(at) || (replaced.has(family.member) && family.kind === "counted")) {
+				found.push({
+					changed,
+					from: change.kind,
+					origin,
+					passed,
+					hops,
+					reader: {
+						kind: "owner",
+						family: familyNamed(spec, c.family),
+						relation: relationName(family.member),
+						column: copyName(j)
+					},
+					family: c.family
+				})
+			}
+			reach(
+				changed,
+				family.member,
+				copyName(j),
+				() => false,
+				next,
+				[...passed, relationName(family.member)],
+				[...hops, c.family]
+			)
 		}
 		if (generationReads(spec, at).includes(column)) {
 			reach(changed, at, "g", except, next, passed, hops)
@@ -2161,18 +2180,24 @@ const staleOf = (
 			[]
 		)
 	}
-	return found
+	return { stale: found, cascades }
 }
 
 /**
  * The refills a ChangeSet of `writes` needs, by the reference: every value its writes leave stale, and every value each
- * refill it needs leaves stale in turn, each with the family whose refill draws it again.
+ * refill it needs leaves stale in turn, each with the family whose refill draws it again; and every cascade each of
+ * those changes takes into a member's copy.
  */
 const refillsOf = (
 	spec: FillSpec,
 	writes: ReadonlyArray<SpecWrite>
-): { readonly stale: ReadonlyArray<StaleSpec>; readonly cycle: ReadonlyArray<number> } => {
+): {
+	readonly stale: ReadonlyArray<StaleSpec>
+	readonly cascades: ReadonlyArray<CascadeSpec>
+	readonly cycle: ReadonlyArray<number>
+} => {
 	const found: Array<StaleSpec> = []
+	const cascades: Array<CascadeSpec> = []
 	const refilled = new Set<number>()
 	/** Each refilled family's refills its own changes reach. */
 	const next = new Map<number, Set<number>>()
@@ -2195,7 +2220,9 @@ const refillsOf = (
 	)
 	const pending: Array<SpecChange> = Arr.map(writes, (write) => ({ kind: "write", write }))
 	for (let change = pending.shift(); change !== undefined; change = pending.shift()) {
-		for (const stale of staleOf(spec, change, replaced)) {
+		const reached = staleOf(spec, change, replaced)
+		appendAll(cascades, reached.cascades)
+		for (const stale of reached.stale) {
 			found.push(stale)
 			if (change.kind === "refill") {
 				const out = next.get(change.family) ?? new Set<number>()
@@ -2227,6 +2254,7 @@ const refillsOf = (
 	}
 	return {
 		stale: found,
+		cascades,
 		cycle: Arr.filter(Arr.sort([...refilled], Order.Number), returns)
 	}
 }
@@ -3280,44 +3308,68 @@ export const followUpMembers = (
  * the families the writes refill); or, failing those, edit, where a stale value starts at a family member's write and
  * is neither the copy a re-placed owner's members hold of the edit's redrawn column nor its own family's members' copy
  * of an append's recount, through no further owner axis (StaleDerivedRead, `edit`, the family the compiler names one of
- * `families`). A refusal names the write a refused refill's path starts from, one of `origins`.
+ * `families`). A refusal names the write a refused refill's path starts from, one of `origins`. Every verdict holds
+ * the cascades that reach rows a refill rewrites, or an edited relation's copies through an owner whose copied column
+ * the cascade changes, which the edit's copies read (`reaching`, write/frontend/refill.ts `reaches`): a member relation
+ * of a refilled family, or one the writes edit, a family's member that is not its own tree's, the counted members an
+ * insert's nesting writes among them.
  */
-export type WritesVerdict =
-	| { readonly kind: "written"; readonly stale: ReadonlyArray<StaleSpec> }
+export type WritesVerdict = {
+	readonly stale: ReadonlyArray<StaleSpec>
+	readonly reaching: ReadonlyArray<CascadeSpec>
+} & (
+	| { readonly kind: "written" }
 	| {
 			readonly kind: "refused"
-			readonly stale: ReadonlyArray<StaleSpec>
 			readonly immutable: Arr.NonEmptyReadonlyArray<string>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
 	| {
 			readonly kind: "cycle"
-			readonly stale: ReadonlyArray<StaleSpec>
 			readonly cycle: Arr.NonEmptyReadonlyArray<number>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
 	| {
 			readonly kind: "tree"
-			readonly stale: ReadonlyArray<StaleSpec>
 			readonly trees: Arr.NonEmptyReadonlyArray<number>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
 	| {
 			readonly kind: "chained"
-			readonly stale: ReadonlyArray<StaleSpec>
 			readonly refills: Arr.NonEmptyReadonlyArray<number>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
 	| {
 			readonly kind: "edit"
-			readonly stale: ReadonlyArray<StaleSpec>
 			readonly families: Arr.NonEmptyReadonlyArray<number>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
+)
 
 /** The reference's verdict on a ChangeSet of `writes` (`WritesVerdict`). */
 export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>): WritesVerdict => {
-	const { stale, cycle } = refillsOf(spec, writes)
+	const { stale, cascades, cycle } = refillsOf(spec, writes)
+	const refilled = new Set(Arr.map(stale, (s) => familyAt(spec, s.family).member))
+	const edits = new Set(
+		Arr.flatMap(writes, (w) => [
+			...(Arr.some(
+				spec.families,
+				(f) => f.member === w.relation && !(f.kind === "tree" && f.owner === f.member)
+			)
+				? [w.relation]
+				: []),
+			...(w.op === "insert"
+				? Arr.flatMap(spec.families, (f) =>
+						f.kind === "counted" && nestedBy(spec, w.relation).has(f.member) ? [f.member] : []
+					)
+				: [])
+		])
+	)
+	const reaching = Arr.filter(cascades, (c) => {
+		const member = familyAt(spec, c.family).member
+		return refilled.has(member) || (edits.has(member) && Arr.isReadonlyArrayNonEmpty(c.hops))
+	})
+	const reach = { stale, reaching }
 	const sameWrite = (a: SpecWrite, b: SpecWrite): boolean =>
 		a.relation === b.relation && a.op === b.op
 	/** Each stale value of a family whose refill would change an immutable relation's rows, with those relations. */
@@ -3332,7 +3384,7 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	if (Arr.isReadonlyArrayNonEmpty(fixed)) {
 		return {
 			kind: "refused",
-			stale,
+			...reach,
 			immutable: Arr.dedupe(Arr.flatMap(fixed, ({ relations }) => relations)),
 			origins: Arr.dedupeWith(
 				Arr.map(fixed, ({ s }) => s.origin),
@@ -3344,7 +3396,7 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	if (Arr.isReadonlyArrayNonEmpty(cyclic)) {
 		return {
 			kind: "cycle",
-			stale,
+			...reach,
 			cycle: Arr.sort(Arr.dedupe(Arr.map(cyclic, (s) => s.family)), Order.Number),
 			origins: Arr.dedupeWith(
 				Arr.map(cyclic, (s) => s.origin),
@@ -3356,7 +3408,7 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	if (Arr.isReadonlyArrayNonEmpty(treed)) {
 		return {
 			kind: "tree",
-			stale,
+			...reach,
 			trees: Arr.sort(Arr.dedupe(Arr.map(treed, (s) => s.family)), Order.Number),
 			origins: Arr.dedupeWith(
 				Arr.map(treed, (s) => s.origin),
@@ -3368,7 +3420,7 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	if (Arr.isReadonlyArrayNonEmpty(chained) && Arr.isReadonlyArrayNonEmpty(stale)) {
 		return {
 			kind: "chained",
-			stale,
+			...reach,
 			refills: Arr.sort(Arr.dedupe(Arr.map(stale, (s) => s.family)), Order.Number),
 			origins: Arr.dedupeWith(
 				Arr.map(chained, (s) => s.origin),
@@ -3423,12 +3475,12 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	return Arr.isReadonlyArrayNonEmpty(edited)
 		? {
 				kind: "edit",
-				stale,
+				...reach,
 				families: Arr.sort(Arr.dedupe(Arr.map(edited, (s) => s.family)), Order.Number),
 				origins: Arr.dedupeWith(
 					Arr.map(edited, (s) => s.origin),
 					sameWrite
 				)
 			}
-		: { kind: "written", stale }
+		: { kind: "written", ...reach }
 }
