@@ -94,6 +94,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"the census's witness from 1e8e3e61's run (seed 0x7c306a39, case 877): a put of an owner's v beside a removal from and an append to its ordered family, whose members copy its v and its g, the greater of v and the family's count: the append draws the group whole at the new count, its copy of g over the put's v, which the additions statement writes over the stored owner",
 				since: "2026-12-06"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:0.0.0.1.1.3.0.0.0.3.1.3.2.0.0.0.1.1.1.1.2.1.0.1.0.1.1.0.1.0.1.3.2.0.0.1.0.1.0"
+				),
+				reason:
+					"S-WRITE's fuzz red at grizzle 54f225d3: R2, the members of R1's counted family, copy R1's g, the greater of its v and that family's count, into c0, a settled copy a sum folds, and R1's v into c1; a put of R1's v from 2 to 3 refills R2's groups from slot 0, drawing c0 over the put's v, where the redraw read the stored v and the fold law refused statement 3",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -136,6 +144,12 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				replacement:
 					"\tdrawn: [columnKeyOf(family.count.name), ...endColumns(family).map((f) => columnKeyOf(f.name))],\n",
 				why: "A fresh owner's fill draws again its families' counts and ends alone, keeping the walk's generated fields over them: the first insert of the kept `:-:7.0.1…`, ordered members each owning a counted family its g counts, whose member copies g, copies the walk's g, evaluated over the count before the fill drew it, and the containment of the copy in the owner (R2(world, o0, c0, c1) in R1(world, id, v, g)), whose g PostgreSQL generates over the drawn count, refuses it."
+			},
+			{
+				file: "packages/engine/src/write/family/removals.ts",
+				original: "\t\tif (facts === undefined) {\n",
+				replacement: '\t\tif (facts === undefined || start.kind === "whole") {\n',
+				why: "A redraw of a family with a settled copy reads its owner's fields as stored, as its settled copies once did: the follow-up of the kept `:-:0.0.0.1.1.3…`, a put of R1's v from 2 to 3 that refills R2's groups from slot 0, draws R2's copy c0 of R1's g over the stored v, and the fold law of the sum over c0 refuses statement 3."
 			}
 		]
 	})
