@@ -119,8 +119,8 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\t\t\t\t\t\t\townerField(f),\n",
-				replacement: "\t\t\t\t\t\t\t\tstoredField(f),\n",
+				original: "\t\tconst puts = payload(f)\n",
+				replacement: "\t\tconst puts: ReadonlyArray<Shaped> = []\n",
 				why: "A settled copy's generation over the stored owner's other fields: the follow-up of the kept `:-:7.0.0.0…`, a put of R0's v beside an append to its ordered family whose members copy g, the greater of v and the count, copies g over the stored v, not the put's payload the additions statement writes over the owner, and the containment of the copy in the owner (R3(world, o0, c1) in R0(world, id, g)) refuses it at COMMIT."
 			},
 			{

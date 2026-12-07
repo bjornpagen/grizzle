@@ -17,12 +17,16 @@
  * - `rise`: Rise's `n >= 3 or v >= 0`, from (2, 0) a put of v -1 and an insert of a third item, to (3, -1);
  * - `both`: Both's `(n >= 3) = (v < 0)`, from (2, 0) to (3, -1) as `rise`, where a write of the count alone or of the
  *   payload alone breaks it;
+ * - `copy`: Copy's `g`, the greater of its `v` and its ordered marks' count, which its counted items copy (a copy the
+ *   database draws, schedule.ts CopySource `drawn`), from (v 0, two marks, no item) a put of v 5 beside an insert of
+ *   its first item, which copies `g` 5 as the put leaves it: the additions statement writes the put's payload over the
+ *   stored owner, whose `g` is 2 before it (write/family/additions.ts ownerLeft);
  * - `vanished`: a Rise owner holding no item, (0, 0), put at v 5 beside an insert of its first item, while a direct
  *   transaction of the role's world holds the owner's row FOR UPDATE; once the call waits behind it, the transaction
  *   deletes the row and commits.
  *
  * Properties, per case: `fall`, `rise` and `both` are accepted and leave the owner at its final row, its items as the
- * call states them; `vanished` is refused TransientFailure PutTargetConflict, its call leaving no row of its own (no
+ * call states them; `copy` is accepted, the owner at (v 5, n 1, m 2, g 5) and its item copying g 5; `vanished` is refused TransientFailure PutTargetConflict, its call leaving no row of its own (no
  * owner, no item), and sent again is accepted, the owner inserted at v 5 holding its one item.
  *
  * Oracle: the specification, each case's rows as its call states them, the owner's count its items'.
@@ -39,6 +43,8 @@ import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import {
 	Both,
 	BothItem,
+	Copy,
+	CopyItem,
 	declaredSchema,
 	Fall,
 	FallItem,
@@ -66,6 +72,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 			"a member's delete lowering the count a check reads beside the payload",
 			"a member's insert raising the count a check reads beside the payload",
 			"a check a write of the count or the payload alone breaks",
+			"a member's copy of a generated field over the payload and another family's count",
 			"a put whose stored row a concurrent transaction deletes"
 		] satisfies ReadonlyArray<Reached<PutFeature>>,
 		check:
@@ -85,10 +92,13 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 									.insert(Rise, [])
 									.insert(RiseItem, [])
 									.insert(Both, [])
-									.insert(BothItem, []),
+									.insert(BothItem, [])
+									.insert(Copy, [])
+									.insert(CopyItem, []),
 								fall: ChangeSet.empty(value).put(Fall, []).delete(FallItem, []),
 								rise: ChangeSet.empty(value).put(Rise, []).insert(RiseItem, []),
-								both: ChangeSet.empty(value).put(Both, []).insert(BothItem, [])
+								both: ChangeSet.empty(value).put(Both, []).insert(BothItem, []),
+								copy: ChangeSet.empty(value).put(Copy, []).insert(CopyItem, [])
 							})
 							const apply = (name: string, facts: unknown) =>
 								applicationOf(db.ctx, member(loaded, name))({ params: {}, facts })
@@ -124,6 +134,8 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 									RiseItem: [],
 									Both: [],
 									BothItem: [],
+									Copy: [],
+									CopyItem: [],
 									[relation]: [{ owner, v: 0 }],
 									[items]: itemsOf(count)
 								}
@@ -167,6 +179,36 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 									return yield* accepted(Both, BothItem, 2, 3, {
 										insert: { BothItem: [{ owner, k: 3 }] }
 									})
+								case "copy": {
+									const seed = yield* apply("seed", {
+										insert: {
+											...seeded(Copy.name, CopyItem.name, 0).insert,
+											Copy: [{ owner, v: 0n, m: [{ k: 1 }, { k: 2 }] }]
+										}
+									})
+									assert.equal(seed.kind, "accepted", `the seed: ${Formatter.format(seed)}`)
+									const outcome = yield* apply(c, {
+										put: { Copy: [{ owner, v: 5n }] },
+										insert: { CopyItem: [{ owner, k: 1 }] }
+									})
+									assert.equal(
+										outcome.kind,
+										"accepted",
+										`the put of v 5 beside an insert of an item copying g: ${Formatter.format(outcome)}`
+									)
+									const owners = yield* tableState(done.installed, Copy)
+									unorderedEqual<Readonly<Record<string, unknown>>>(
+										owners,
+										[{ owner, v: 5n, n: 1n, m: 2n, g: 5n }],
+										"Copy after the call"
+									)
+									const items = yield* tableState(done.installed, CopyItem)
+									return unorderedEqual<Readonly<Record<string, unknown>>>(
+										items,
+										[{ owner, k: 1, c: 5n }],
+										"CopyItem after the call"
+									)
+								}
 								case "vanished": {
 									const seed = yield* apply("seed", seeded(Rise.name, RiseItem.name, 0))
 									assert.equal(seed.kind, "accepted", `the seed: ${Formatter.format(seed)}`)
@@ -221,7 +263,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 			kind: "specification",
 			name: "each case's rows as its call states them, the owner's count its items'"
 		},
-		box: "an owner's put beside a delete lowering its count, beside an insert raising it under two checks, and beside an insert while a concurrent transaction deletes its stored row; one call each, the last sent again",
+		box: "an owner's put beside a delete lowering its count, beside an insert raising it under two checks, beside an insert of a member copying its generated field over the payload and its sequence's count, and beside an insert while a concurrent transaction deletes its stored row; one call each, the last sent again",
 		kept: [],
 		kills: [
 			{
@@ -229,6 +271,12 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 				original: "\t\t\t\t\t\t\t: and([col(u, p.alias), guarded.guard()])\n",
 				replacement: "\t\t\t\t\t\t\t: col(u, p.alias)\n",
 				why: "The additions that writes a folded put's payload leaves unrefused a put's target its UPDATE no longer finds: the vanished case's put, whose row a concurrent transaction deleted while the write waited on it, writes nothing of its payload, and the call is refused by the counted family's law, its item naming an owner whose row is gone, not PutTargetConflict."
+			},
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original: "\t\t\t? cast(scannedValue(w, owner, written, c), w.cx.baseTypeRef(type))\n",
+				replacement: "\t\t\t? stored(c, type)\n",
+				why: "A drawn copy of the owner's generated field reads the stored owner, the payload of the put the additions statement folds unwritten: `copy`'s item copies g 2, the greater of the stored v 0 and the two marks, where the owner the statement leaves holds g 5, and the containment of the copy in the owner (CopyItem(owner, c) in Copy(owner, g)) refuses the call at COMMIT."
 			},
 			{
 				file: "packages/engine/src/write/insert/protocol.ts",

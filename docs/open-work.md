@@ -134,15 +134,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   outside every unit that the revoking transaction also inserts and a later statement of the put reads (for instance a
   foreign key probe). Not run on PostgreSQL. Fix: place the claims precheck as a deciding read (borrow the claims' unit
   at the session's key shared, or rows-lock the claims relation where it is in no unit).
-- **FOLDED-PUT-OWNER-COPY.** `write/family/additions.ts` `appendScan` reads a group's `stored` or `drawn` owner copy
-  (`write/frontend/schedule.ts` `CopySource`) from the stored owner by its probe (`ownerFallback`). Where the stratum
-  folds a put of that owner (`FoldedPut`), the same additions statement writes the put's payload over the stored owner,
-  so a copy of a payload field, or of a generated field reading one, would read the owner as it was before the put.
-  `wholeRows`' settled copies read those fields as the statement leaves them (`ownerField`) since the fill-order red of
-  seed 0x7c306a39, case 877, which was this read in a settled copy; no failing case reaches `ownerFallback`. Its failure
-  would be the same: a lawful ChangeSet refused at COMMIT by the copy's containment, no wrong row stored. Fix: one
-  definition of the owner's field as the statement leaves it for both reads, a generated copied field evaluated over
-  the fields as the statement leaves them.
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate

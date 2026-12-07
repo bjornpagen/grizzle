@@ -92,7 +92,8 @@ import {
 	type RelationInfo,
 	type ColumnKey,
 	columnKey,
-	columnKeyOf
+	columnKeyOf,
+	fieldColumn
 } from "#compiler/ir/law.ts"
 import { type FilledRows, walkedRows } from "#compiler/ir/products.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
@@ -1567,8 +1568,8 @@ const appendScan = (
 	 * The groups the appends join, each with its kept count and its owner's columns. Its kept count: 0 at `base`; else its
 	 * stored last member's slot plus one, read by the probe of its group's last member (probe.ts probeGroup `last`), 0
 	 * where it holds none. Its owner's columns, each from where its copy reads it (schedule.ts CopySource): a `held`
-	 * copy's the owner's row among those the stratum inserts (`heldOwners`), else the stored owner's (`ownerFallback`);
-	 * a `stored` or `drawn` copy's the stored owner's alone.
+	 * copy's the owner's row among those the stratum inserts (`heldOwners`), else the owner as the statement leaves it
+	 * (`ownerFallback`); a `stored` or `drawn` copy's the owner as the statement leaves it alone.
 	 */
 	const groups = {
 		name: supply.relation(internal("appended group")),
@@ -1616,45 +1617,25 @@ const appendScan = (
 			read.type
 		)
 	/**
-	 * A group's copy of an owner column where no owner row the stratum inserts holds it: the stored owner's, read by the
-	 * probe of the owner at the group's key; else, where no owner is stored, the copy's base. Read as COALESCE, since an
+	 * A group's copy of an owner column where no owner row the stratum inserts holds it: the owner's at the group's key as
+	 * the statement leaves it (`ownerLeft`); else, where no owner is stored, the copy's base. Read as COALESCE, since an
 	 * owner's column is never NULL (rule 0).
 	 */
 	const ownerFallback = (read: {
 		readonly to: NativeColumn
 		readonly from: NativeColumn
 		readonly type: LawField["type"]
-	}): Expr => {
-		const stored = (): Expr => {
-			const ownerRow = probeKey(
+	}): Expr =>
+		firstNonNull([
+			ownerLeft(
 				w,
 				supply,
-				owner.name,
-				{
-					key: mapNonEmpty(family.group, (g, i) =>
-						bound(w, owner.name, g.owner, defined(g0Keys[i], "a group key"))
-					),
-					filter: () => [],
-					placed: mapNonEmpty(family.group, (g) => w.names.column(owner.name, g.owner.name))
-				},
-				[installed(w, owner.name, read.to)],
-				"key"
-			)
-			return {
-				kind: "subquery",
-				query: simpleSelect(
-					[
-						target(
-							cast(ownerRow.at(installed(w, owner.name, read.to)), w.cx.baseTypeRef(read.type))
-						)
-					],
-					[ownerRow.source],
-					undefined
-				)
-			}
-		}
-		return firstNonNull([stored(), baseOf(read)])
-	}
+				family,
+				payload,
+				mapNonEmpty(family.group, (_, i) => defined(g0Keys[i], "a group key"))
+			).column(read.to, read.type),
+			baseOf(read)
+		])
 	/** A group's kept count, its stored last member's slot plus one, read by the probe of its last member at `keys`, 0 where
 	 * it holds none. */
 	const storedKept = (keys: ReadonlyArray<Expr>): Expr => {
@@ -1971,6 +1952,102 @@ const appendScan = (
 	}
 }
 
+/** The owner of a family's group as a family additions statement leaves it (`ownerLeft`), each read of its base type. */
+interface OwnerLeft {
+	readonly field: (f: LawField) => Expr
+	readonly column: (column: NativeColumn, type: LawField["type"]) => Expr
+}
+
+/**
+ * The owner of `family`'s group whose key `keys` holds, in the group's order, as the additions statement leaves it: a
+ * field the payload of a put the statement folds writes (schedule.ts FoldedPut), the first such put's fact at the
+ * group's key where it names the group's owner (`payload`, in the puts' order), a slot's facts repeating no key
+ * (insert/input.ts readInput), else the stored owner's; a generated field reading such a field, its generation over the
+ * owner's fields so read; every other column the stored owner's, by the probe of the owner at the group's key. The
+ * statement writes that payload over the stored owner, so the stored owner holds it as it was before the put, never as
+ * the row a copy meets. Each read is the subquery of its own column.
+ */
+const ownerLeft = (
+	w: WriteContext,
+	supply: NameSupply,
+	family: Family,
+	payload: (field: LawField) => ReadonlyArray<Shaped>,
+	keys: NonEmptyReadonlyArray<Expr>
+): OwnerLeft => {
+	const owner = family.owner
+	const stored = (column: NativeColumn, type: LawField["type"]): Expr => {
+		const at = installed(w, owner.name, column)
+		const ownerRow = probeKey(
+			w,
+			supply,
+			owner.name,
+			{
+				key: mapNonEmpty(family.group, (g, i) =>
+					bound(w, owner.name, g.owner, defined(keys[i], "a group key"))
+				),
+				filter: () => [],
+				placed: mapNonEmpty(family.group, (g) => w.names.column(owner.name, g.owner.name))
+			},
+			[at],
+			"key"
+		)
+		return {
+			kind: "subquery",
+			query: simpleSelect(
+				[target(cast(ownerRow.at(at), w.cx.baseTypeRef(type)))],
+				[ownerRow.source],
+				undefined
+			)
+		}
+	}
+	const field = (f: LawField): Expr => {
+		const puts = payload(f)
+		if (!isNonEmpty(puts)) {
+			return stored(fieldColumn(f), f.type)
+		}
+		const base = w.cx.baseTypeRef(f.type)
+		const fact = (facts: Shaped): Expr => {
+			const p = supply.relation(internal("folded put row"))
+			return {
+				kind: "subquery",
+				query: simpleSelect(
+					[target(cast(col(p, columnAt(facts, columnKeyOf(f.name))), base))],
+					[cteRefAs(facts.name, p)],
+					sameGroupExprs(
+						w.names,
+						family,
+						keys,
+						p,
+						mapNonEmpty(family.group, (g) => columnAt(facts, columnKeyOf(g.owner.name)))
+					)
+				)
+			}
+		}
+		return firstNonNull([...mapNonEmpty(puts, fact), stored(fieldColumn(f), f.type)])
+	}
+	/** The owner's written fields by key, each read as the statement leaves it. */
+	const written: Read = (key) => {
+		const f = owner.fields.find(
+			(x) => x.writing.kind !== "generated" && columnKeyOf(x.name) === key
+		)
+		return f === undefined ? undefined : field(f)
+	}
+	const column = (c: NativeColumn, type: LawField["type"]): Expr => {
+		if (c.kind !== "field") {
+			return stored(c, type)
+		}
+		if (c.field.writing.kind !== "generated") {
+			return field(c.field)
+		}
+		return withGenerationInputs(owner, [c.field]).some(
+			(f) => f.writing.kind !== "generated" && isNonEmpty(payload(f))
+		)
+			? cast(scannedValue(w, owner, written, c), w.cx.baseTypeRef(type))
+			: stored(c, type)
+	}
+	return { field, column }
+}
+
 /** A family's groups as an append's scan reads them (`appendScan`): each one's key, its kept count, and the owner
  * columns its members copy, by the owner column's key. */
 interface AppendedGroups {
@@ -1988,10 +2065,7 @@ interface AppendedGroups {
  * and its new count, every member of the group in one window over both, a counted family's stored members being its
  * slots 0 … kept − 1. Its owner's columns: each a settled copy reads (`settled`) at the group's new count, as the
  * family's own fill writes it, the count itself or its generation over the owner's other fields as the statement leaves
- * them, read once per group: a field the payload of a put the statement folds writes (schedule.ts FoldedPut), the first
- * such put's fact at the group's key where it names the group's owner (`payload`, in the puts' order), else the stored
- * owner's, by the probe of the owner at the group's key; every other as the groups hold it. The statement writes that
- * payload over the stored owner, so the stored field is the owner's before it, never the row the copy meets.
+ * them (`ownerLeft`), read once per group; every other as the groups hold it.
  */
 const wholeRows = (
 	w: WriteContext,
@@ -2044,56 +2118,14 @@ const wholeRows = (
 		)
 	}
 	const g0 = supply.relation(internal("whole group row"))
-	/** The stored owner's field `f` of the group read as `g0`, by the probe of the owner at the group's key. */
-	const storedField = (f: LawField): Expr => {
-		const column = w.names.column(owner.name, f.name)
-		const ownerRow = probeKey(
-			w,
-			supply,
-			owner.name,
-			{
-				key: mapNonEmpty(family.group, (g, i) =>
-					bound(w, owner.name, g.owner, col(g0, defined(groups.group[i], "a group column")))
-				),
-				filter: () => [],
-				placed: mapNonEmpty(family.group, (g) => w.names.column(owner.name, g.owner.name))
-			},
-			[column],
-			"key"
-		)
-		return {
-			kind: "subquery",
-			query: simpleSelect([target(ownerRow.at(column))], [ownerRow.source], undefined)
-		}
-	}
-	/** The owner's field `f` of the group read as `g0` as the statement leaves it: the fact of the first put it folds
-	 * whose payload writes `f` at the group's key, a slot's facts repeating no key (insert/input.ts readInput), else the
-	 * stored owner's (`storedField`). */
-	const ownerField = (f: LawField): Expr => {
-		const puts = payload(f)
-		if (!isNonEmpty(puts)) {
-			return storedField(f)
-		}
-		const base = w.cx.baseTypeRef(f.type)
-		const fact = (facts: Shaped): Expr => {
-			const p = supply.relation(internal("folded put row"))
-			return {
-				kind: "subquery",
-				query: simpleSelect(
-					[target(cast(col(p, columnAt(facts, columnKeyOf(f.name))), base))],
-					[cteRefAs(facts.name, p)],
-					sameGroupExprs(
-						w.names,
-						family,
-						family.group.map((g) => col(p, columnAt(facts, columnKeyOf(g.owner.name)))),
-						g0,
-						groups.group
-					)
-				)
-			}
-		}
-		return firstNonNull([...mapNonEmpty(puts, fact), cast(storedField(f), base)])
-	}
+	/** The owner of the group read as `g0` as the statement leaves it. */
+	const left = ownerLeft(
+		w,
+		supply,
+		family,
+		payload,
+		mapNonEmpty(groups.group, (c) => col(g0, c))
+	)
 	ctes.push(
 		cte(
 			whole.name,
@@ -2110,7 +2142,7 @@ const wholeRows = (
 						),
 						...inputs.map((f) =>
 							targetAs(
-								ownerField(f),
+								left.field(f),
 								defined(whole.inputs.get(columnKeyOf(f.name)), "an owner field column")
 							)
 						)
