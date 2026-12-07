@@ -47,7 +47,7 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { type LawField } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
-import { type IndexSet, servingOf } from "#compiler/physical/indexes/coverage.ts"
+import { type IndexSet, indexHosts, servingOf } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
@@ -857,7 +857,10 @@ export const judgeServing = (
 			}
 		}
 		for (const index of Arr.filter(installation.indexes, (i) => i.index.kind === "created")) {
-			const serving = servingOf(without(installation.indexSet, index), (relation) => relation)
+			const serving = servingOf(
+				indexHosts(without(installation.indexSet, index)),
+				(relation) => relation
+			)
 			let needed = false
 			for (const request of index.requests) {
 				const other = serving(request)

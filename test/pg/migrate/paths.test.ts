@@ -191,13 +191,6 @@ export const renamedPaths = property.explore(
 				why: "A roster renamed to a name at the identifier's limit is asked whether its payload relation's name fits by converting that name, which the naming rule refuses, so the generator dies on its own draw (the rotating case 381, seed 0x089c4285)."
 			},
 			{
-				file: "packages/engine/src/deploy/render/advise.ts",
-				original:
-					"\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
-				replacement: "\t\treturn index !== undefined && readable(index.name)\n",
-				why: "A data step reads through a key the target redefines under its own name, which names the previous installation's index of the previous definition until Publish swaps the new one in: B's check of R1 in R0's b reads R0 through its primary key, still the index over a, and the draft is refused as an internal compiler error (the stated path 2.9; on main the advice named that index for a read at b, which PostgreSQL's plan advice could not follow)."
-			},
-			{
 				file: "test/support/pg/migrate-gen/support.ts",
 				original: 'const asText = printType(builtinType("text"))',
 				replacement: 'const asText = "text"',

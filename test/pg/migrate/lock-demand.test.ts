@@ -296,9 +296,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		},
 		{
 			file: "packages/engine/src/deploy/render/advise.ts",
-			original:
-				"\t\treturn index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)\n",
-			replacement: "\t\treturn index !== undefined && !swapped.has(nameKey(index.name))\n",
+			original: "\t\t\tconst standing = admitting(hosts, (i) => readable(i.ref.name))\n",
+			replacement: "\t\t\tconst standing = hosts\n",
 			why: "A data step seeks through an index of the target whether or not it stands where the step runs: the kept case's containment check reads R0 through the key the structure dropped and adds again only after it, and the draft dies an internal compiler error."
 		},
 		{

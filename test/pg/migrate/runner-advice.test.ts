@@ -45,7 +45,7 @@ import {
 import { succeeded } from "#test/support/assert.ts"
 import { firstCodes } from "#test/support/compile.ts"
 import { atName, parsedSchemaName } from "#test/support/kernel/naming.ts"
-import { compile, draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
+import { draftChain, fromEmpty, noDeclarations } from "#test/support/migrate/kit.ts"
 import {
 	apply,
 	kept,
@@ -112,7 +112,6 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 							Arr.isReadonlyArrayNonEmpty(advised),
 							`${migration} drafts a file of data steps, its record holding advice`
 						)
-						const resolve = compile(runnerSchema(true), options).resolve
 						/** A scope planned in a transaction of its own under its vehicle's advice, rolled back. */
 						const planned = (scope: LawScope) =>
 							Effect.scoped(
@@ -127,7 +126,7 @@ export const aMigrationFilesTransactionRunsUnderTheAdviceItsRecordHolds = proper
 								Arr.contains(opened, file.advice),
 								`the runner opens the transaction of ${file.file.name} with the advice its record holds, ${file.advice}; it opened ${Arr.join(opened, " | ")}`
 							)
-							const steps = fileScope(file, resolve, file.advice)
+							const steps = fileScope(file, file.advice)
 							assert.equal(
 								steps.advice,
 								file.advice,

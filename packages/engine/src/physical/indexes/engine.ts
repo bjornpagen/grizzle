@@ -756,10 +756,11 @@ type WalkedPlan = Pick<IndexPlan, "indexes" | "set">
  */
 const resolvedPlan = (walked: WalkedPlan, checked: CheckedSchema): IndexPlan => {
 	const installedAs = (relation: string): string => checked.installedAs(relation)
+	const hosts = indexHosts(walked.set)
 	return {
 		...walked,
-		resolve: resolverOf(walked.set, installedAs),
-		serving: servingOf(walked.set, installedAs)
+		resolve: resolverOf(hosts, installedAs),
+		serving: servingOf(hosts, installedAs)
 	}
 }
 

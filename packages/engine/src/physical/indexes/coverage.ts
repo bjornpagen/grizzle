@@ -856,25 +856,34 @@ interface Hosted {
 /**
  * An IndexSet as a request's landing reads it (`hostIn`): the set, and its indexes by their relation, each with its
  * place, in the set's order, built once per set (`indexHosts`), so a request reads its own relation's indexes alone, the
- * only ones that can serve it (`serves`), never every index of the installation.
+ * only ones that can serve it (`serves`), never every index of the installation; and which of them stand to be landed
+ * on (`admits`): every one of the set, or those a migration's data step finds standing where it runs (`admitting`).
  */
 export interface IndexHosts {
 	readonly set: IndexSet
 	readonly byRelation: ReadonlyMap<string, ReadonlyArray<Hosted>>
+	readonly admits: (index: InstalledIndex) => boolean
 }
 
-/** `set` as a request's landing reads it (IndexHosts). */
+/** `set` as a request's landing reads it (IndexHosts), every index of it admitted. */
 export const indexHosts = (set: IndexSet): IndexHosts => {
 	const byRelation = new Map<string, Array<Hosted>>()
 	for (const [at, index] of set.indexes.entries()) {
 		byRelation.getOrInsertComputed(index.relation, () => []).push({ index, at })
 	}
-	return { set, byRelation }
+	return { set, byRelation, admits: () => true }
 }
 
+/** `hosts` admitting the indexes `admits` holds alone, of those it admits: a request lands among them as among a set
+ * of them alone, without building one (deploy/render/advise.ts StepReading `at`). */
+export const admitting = (
+	hosts: IndexHosts,
+	admits: (index: InstalledIndex) => boolean
+): IndexHosts => ({ ...hosts, admits: (index) => hosts.admits(index) && admits(index) })
+
 /** The index of `hosts` a request lands on (see engine.ts `planIndexes`): the first by `hostOrder` of those of its relation that
- * serve it, read with the columns its read reads (`needs`), none given where planning lands it; none where none
- * serves it. */
+ * `hosts` admits and that serve it, read with the columns its read reads (`needs`), none given where planning lands it;
+ * none where none serves it. */
 export const hostIn = (
 	hosts: IndexHosts,
 	entry: Covered,
@@ -882,7 +891,7 @@ export const hostIn = (
 ): Hosted | undefined => {
 	const order = hostOrder(entry, needs)
 	const [host] = (hosts.byRelation.get(entry.request.relation) ?? [])
-		.filter((c) => serves(c.index, entry))
+		.filter((c) => serves(c.index, entry) && hosts.admits(c.index))
 		.toSorted((x, y) => order(x.index, y.index))
 	return host
 }
@@ -925,39 +934,31 @@ export const landingIn = (
 }
 
 /**
- * The index of `set` each request lands on (`landingIn`), by the request alone, none where no index of `set` serves it:
+ * The index of `hosts` each request lands on (`landingIn`), by the request alone, none where no index it admits serves it:
  * what a migration's data step reads through, its requests planned no index (sql/bind.ts BoundReads `whole`), each read
  * at a constant sought where an index serves it and read whole beside its filter where none does, which its binding asks
  * before it knows the columns the read reads.
  */
-export const servingOf = (
-	set: IndexSet,
-	installedAs: (relation: string) => string
-): IndexServing => {
-	const hosts = indexHosts(set)
-	return (request) => {
+export const servingOf =
+	(hosts: IndexHosts, installedAs: (relation: string) => string): IndexServing =>
+	(request) => {
 		const landing = landingIn(hosts, installedAs, request, undefined)
 		return landing.kind === "served" ? landing.index : undefined
 	}
-}
 
 /**
- * The resolver of `set` (IndexSet): the index each request lands on (`landingIn`), read with the columns its read reads
+ * The resolver of `hosts` (IndexHosts): the index each request lands on (`landingIn`), read with the columns its read reads
  * where they are given, as `servingOf` finds it where none are, every request one an index serves. A request no index
- * of `set` serves is a missed index, the asker's internal compiler error, never an index guessed.
+ * `hosts` admits serves is a missed index, the asker's internal compiler error, never an index guessed.
  */
-export const resolverOf = (
-	set: IndexSet,
-	installedAs: (relation: string) => string
-): IndexResolver => {
-	const hosts = indexHosts(set)
-	return (request, needs) => {
+export const resolverOf =
+	(hosts: IndexHosts, installedAs: (relation: string) => string): IndexResolver =>
+	(request, needs) => {
 		const landing = landingIn(hosts, installedAs, request, needs)
 		return landing.kind === "served"
 			? landing.index
 			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)
 	}
-}
 
 /** A key's identity in a chain's sets: its column's text and its class. */
 export const keyIdentity = (k: IndexKey): string =>

@@ -33,15 +33,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   membership read 300 rows in 2.6 ms; not measured on the write side. Callers: `write/delete/exact.ts`,
   `write/family/additions.ts`, `write/family/keyset.ts` `heldAmong` and `rowsAmong`. Fix: state the key tuple's
   membership as a level's `among` (`sql/build.ts` `withAmong`) so the binder makes it the driving item, as reads do.
-- **STEP-STANDING-INDEXES.** A data step's read lands among the keys that serve it by its request's own landing, never
-  by the columns it reads (`deploy/render/advise.ts` `stepReading`, witnessed by `test/unit/deploy/step-keys.test.ts`).
-  The guard exists because a key a type conversion drops (`deploy/diff/diff.ts` `ownConstraint`) comes back by a plain
-  `ADD CONSTRAINT` after Structure's data steps, so a step landed on it would be an internal compiler error. The cost:
-  where the other key does stand, the step reads with a heap fetch per row (INDEX_SCAN of (ref, a) where an
-  INDEX_ONLY_SCAN of (ref, b) would do). Fix: make the landing position-aware, decided per step by the standing model
-  (`deploy/locks/demand.ts` `StandingIndexes`, `boundSteps`' `readable`) instead of checked afterward. Needed witness: a
-  table keeps K1(ref, a) while K2(ref, b) is converted, and a Structure data step reads it by ref for b; the step must
-  read through K1 and must not fail. A stored derived table's fill in `structure.stored` is the likeliest route.
 - **SEMIJOIN-ITEM.** The plan model has no semi-join item (`sql/advice.ts` header). `sql/bind.ts` fences every positive
   EXISTS into a per-row SubPlan (`OFFSET 0`); a k-column `among` becomes a driving `(SELECT DISTINCT ...)` FROM item,
   arity 1 `= ANY(ARRAY(...))`. A later unification adds a semi-join item to `sql/plan.ts`, `sql/advice.ts` and the

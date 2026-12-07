@@ -3,20 +3,18 @@
  * data step a transactional file drafts, a statement that reads stored rows and a law's violation check, bound against
  * the target installation (sql/bind.ts) under the one advice scope of its file's transaction, each read whole and joined
  * by a hash (`whole`), since a migration runs each step once over every row it reads, a read at the values it fixes
- * sought where an index of the installation serves it (physical/indexes/coverage.ts servingOf), since index planning plans
- * a data step no index, landing, of the created indexes that serve it alike, on one holding every column it reads
- * (coverage.ts hostOrder, StepReading `resolve`), else read whole beside its filter; the file's advice the join of its
- * steps' plans (sql/advice.ts transactionAdvice), which meta.json records beside the file's lock demand and the runner
- * sets as its transaction's first statement. A step seeks only through an index that stands where it runs, the
- * previous installation's not yet dropped or one a statement of the migration before the step creates
- * (deploy/locks/demand.ts StandingIndexes), or one a later CREATE INDEX builds, which the drafter moves before it (indexesBeforeReaders); one a later statement of
- * another kind makes, a key's ADD CONSTRAINT, it reads whole (boundSteps). So each index a step reads through stands
- * where the step runs, or the draft is an internal compiler error: advice naming an index the database does not hold
- * yet plans by none of it. No step reads
- * through an index a swap builds under a temporary (diff/plan.ts Swap, `stepReads`): its name names the previous
- * installation's index, of the previous definition, until Publish swaps the target's in, so a read whose request lands
- * on one is read whole, a read sought lands among the indexes but the swapped ones (StepReading `resolve`), and a read
- * that names one is an internal compiler error too. A statement that
+ * sought where an index that stands where the step runs serves it, else read whole beside its filter, since index
+ * planning plans a data step no index; a read sought lands, among those standing indexes, on the one the coverage rule
+ * puts first with the columns it reads (physical/indexes/coverage.ts hostOrder, StepReading `at`), one holding every
+ * column it reads before one that does not; the file's advice the join of its steps' plans (sql/advice.ts
+ * printAdvice), which meta.json records beside the file's lock demand and the runner sets as its transaction's first
+ * statement. An index stands where a step runs as the previous installation's not yet dropped, as one a statement of
+ * the migration before the step creates (deploy/locks/demand.ts StandingIndexes), or as one a later CREATE INDEX builds,
+ * which the drafter moves before it (indexesBeforeReaders); one a later statement of another kind makes, a key's ADD
+ * CONSTRAINT, and one a swap builds under a temporary (diff/plan.ts Swap), whose name holds the previous definition
+ * until Publish, no read lands on (boundSteps). So each index a step reads through stands where the step runs, by
+ * construction, which `advisedFiles` holds after the drafter's moves: advice naming an index the database does not
+ * hold yet plans by none of it, an internal compiler error. A statement that
  * validates a foreign key over stored rows, its validating ADD or its VALIDATE CONSTRAINT, runs PostgreSQL's one query of
  * the validation (ri_triggers.c RI_Initial_Check), which the file's advice plans too (`validationPlan`): each side read
  * whole and the referenced one hashed, an anti-join linear in the rows of both in every statistics state, where the
@@ -32,10 +30,15 @@ import type { Draft, MigrationPlan, Step, Swap } from "#compiler/deploy/diff/pla
 import type { StandingIndexes } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
 import { violationCheck } from "#compiler/physical/ddl/recheck.ts"
-import { resolverOf } from "#compiler/physical/indexes/coverage.ts"
-import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
+import {
+	admitting,
+	indexHosts,
+	resolverOf,
+	servingOf
+} from "#compiler/physical/indexes/coverage.ts"
+import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
-import { noAdvice, transactionAdvice } from "#compiler/sql/advice.ts"
+import { noAdvice, printAdvice } from "#compiler/sql/advice.ts"
 import {
 	type AlterTableAction,
 	constraintValidation,
@@ -46,9 +49,9 @@ import {
 	type SqlStatement
 } from "#compiler/sql/ast.ts"
 import { bindBlock, type BoundReads, bindStatement } from "#compiler/sql/bind.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, validationAliases } from "#compiler/sql/naming.ts"
-import { type PlanScan, type ReadPlan, scannedItems } from "#compiler/sql/plan.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
+import { joinPlans, type ReadPlan, resolvePlan, scannedItems } from "#compiler/sql/plan.ts"
 
 /**
  * A draft as its file writes it: a data step bound (see the header) with the plan its advice is printed of, a statement
@@ -60,13 +63,13 @@ export type BoundDraft =
 	| {
 			readonly kind: "step"
 			readonly statement: SqlStatement
-			readonly plan: ReadPlan<AccessIndexRequest>
+			readonly plan: ReadPlan<IndexRef>
 	  }
 	| {
 			readonly kind: "violation"
 			readonly law: LawId
 			readonly block: PlBlock
-			readonly plan: ReadPlan<AccessIndexRequest>
+			readonly plan: ReadPlan<IndexRef>
 	  }
 
 /**
@@ -81,28 +84,30 @@ export interface AdvisedFile {
 }
 
 /**
- * What a migration's data steps read: the target installation; the indexes its swaps build under a temporary
- * (diff/plan.ts Swap), by the names they swap into, each of which names the previous installation's index, of the
+ * What a migration's data steps read: the target installation, and where a read of a step lands, among the
+ * installation's indexes that stand where the step runs (`at`, its `readable`): the previous installation's not yet
+ * dropped, one a statement of the migration before the step creates, or one a later CREATE INDEX builds, which the
+ * drafter moves before it (indexesBeforeReaders); never a key a later statement of another kind makes, one the migration
+ * adds by a plain ADD CONSTRAINT, a key a conversion took away added again in structure.constraints, after Structure's
+ * data steps, and a range key in publish.attach, after Validate's (deploy/diff/diff.ts ownConstraint), nor an index a
+ * swap builds under a temporary (diff/plan.ts Swap), whose name names the previous installation's index, of the
  * previous definition, until Publish swaps the new one in, so a step that ran a read through it would read the old
- * definition under the target's name; and the index each read a step seeks through resolves to, among the
- * installation's indexes but the swapped ones, every resolution of a step's read this one. A step's read is sought where
- * its request's own landing is an index that stands where the step runs and no swapped one (`stepReads`), its binding
- * asking before it knows the columns the read reads, with which it may land on another index serving it alike
- * (physical/indexes/coverage.ts hostOrder, resolverOf), of the same standing: a created one it lands on so, which stands
- * wherever the request's own landing does, since a created index of the installation but a swapped one stood before
- * the migration or a CREATE INDEX of it builds, which the drafter orders before the step (indexesBeforeReaders); among
- * keys it keeps the request's own landing, since a key need not stand wherever another does: one the migration adds by
- * a plain ADD CONSTRAINT, of no CREATE INDEX the drafter could order before the step, stands only once that runs, a key
- * a conversion took away added again in structure.constraints, after Structure's data steps, and a range key in
- * publish.attach, after Validate's (deploy/diff/diff.ts ownConstraint), and a read that landed on one before it stands
- * would name an index the database does not hold yet, which `advisedFiles` refuses as an internal compiler error. So a
- * read keeps its own landing even where another key that holds every column it reads stands, a B-tree key's index
- * built by a CREATE INDEX before the step, at a heap fetch for each row it reads: landing among the indexes that stand
- * at the step's place in the plan would spare it (test/unit/deploy/step-keys.test.ts).
+ * definition under the target's name. A step's read is sought where an index standing so serves it (`serving`, its
+ * binding asking before it knows the columns the read reads) and lands, with those columns, on the one of them its
+ * coverage rule puts first (`resolve`, physical/indexes/coverage.ts hostOrder), an index holding every column it reads
+ * before one that does not, so a step whose request's own landing is a key not yet standing reads through another
+ * that stands, and one beside a key holding every column it reads reads that key alone, its scan index-only
+ * (test/unit/deploy/step-keys.test.ts).
  */
 export interface StepReading {
-	readonly installation: Installation
-	readonly swapped: ReadonlySet<NameKey>
+	readonly at: (readable: (index: ObjectName) => boolean) => StepLanding
+}
+
+/** Where a data step's reads land among the indexes standing where it runs (StepReading `at`), over the catalog of
+ * the installation it binds against. */
+interface StepLanding {
+	readonly catalog: Installation["catalog"]
+	readonly serving: IndexServing
 	readonly resolve: IndexResolver
 }
 
@@ -112,52 +117,45 @@ export const stepReading = (
 	swaps: ReadonlyArray<Swap>
 ): StepReading => {
 	const swapped = new Set(swaps.map((s) => nameKey({ schema: s.schema, name: s.of })))
-	const read = installation.indexSet.indexes.filter((i) => !swapped.has(nameKey(i.ref.name)))
-	const created = new Set(
-		read.filter((i) => i.standing.kind === "created").map((i) => nameKey(i.ref.name))
+	const hosts = admitting(
+		indexHosts(installation.indexSet),
+		(i) => !swapped.has(nameKey(i.ref.name))
 	)
-	const landing = resolverOf(
-		{ indexes: read, relations: installation.indexSet.relations },
-		(relation) => installation.checked.installedAs(relation)
-	)
+	const installedAs = (relation: string): string => installation.checked.installedAs(relation)
 	return {
-		installation,
-		swapped,
-		resolve: (request, needs) => {
-			const covering = landing(request, needs)
-			return created.has(nameKey(covering.name)) ? covering : landing(request, undefined)
+		at: (readable) => {
+			const standing = admitting(hosts, (i) => readable(i.ref.name))
+			return {
+				catalog: installation.catalog,
+				serving: servingOf(standing, installedAs),
+				resolve: resolverOf(standing, installedAs)
+			}
 		}
 	}
 }
 
 /**
- * The reads of a data step bound over `reading` (see the header): sought where an index of the target serves them
- * whose name holds the target's definition throughout the migration, every one but a swapped one, and which `readable`
- * holds where the step runs; read whole beside their filters otherwise, as a step reads every row it reads.
+ * The reads of a data step bound where `landing` lands them (see the header): sought where an index standing where the
+ * step runs serves them, read whole beside their filters otherwise, as a step reads every row it reads.
  */
-const stepReads = (
-	{ installation, swapped }: StepReading,
-	readable: (index: ObjectName) => boolean
-): BoundReads => ({
+const stepReads = (landing: StepLanding): BoundReads => ({
 	kind: "whole",
-	serves: (request) => {
-		const index = installation.serving(request)
-		return index !== undefined && !swapped.has(nameKey(index.name)) && readable(index.name)
-	}
+	serves: (request) => landing.serving(request) !== undefined
 })
 
-/** Every index read a plan's reads make, each its request and the columns it reads, in its order. */
-const requestsOf = (
-	plan: ReadPlan<AccessIndexRequest>
-): ReadonlyArray<Extract<PlanScan<AccessIndexRequest>, { readonly kind: "index" }>> =>
+/** Every index a plan's reads read through, in its order. */
+const indexesOf = (plan: ReadPlan<IndexRef>): ReadonlyArray<ObjectName> =>
 	plan.levels.flatMap((level) =>
-		scannedItems(level).flatMap((item) => (item.scan.kind === "index" ? [item.scan] : []))
+		scannedItems(level).flatMap((item) =>
+			item.scan.kind === "index" || item.scan.kind === "bitmap" ? [item.scan.index.name] : []
+		)
 	)
 
-/** A draft bound once (boundSteps): as its file writes it, and the plans its binding handed on, in their order. */
+/** A draft bound once (boundSteps): as its file writes it, and the plans its binding handed on, each read resolved
+ * where the draft runs, in their order. */
 interface BoundStep {
 	readonly bound: BoundDraft
-	readonly plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>
+	readonly plans: ReadonlyArray<ReadPlan<IndexRef>>
 }
 
 /** Each draft of a plan bound once (boundSteps), by the draft. */
@@ -171,11 +169,12 @@ export type BoundSteps = ReadonlyMap<Draft, BoundStep>
  * a data step mints from its file's scope, so each data step stands in the file of the same slots, after the same data
  * steps, in the plan the rule returns.
  *
- * A step reads through an index only where the index will stand when it runs: one `standing` holds as the drafts before
- * the step have run, the previous installation's not yet dropped and every one a statement before it creates, or one a
- * CREATE INDEX after it builds, which the rule moves before it. An index nothing creates before the step but a later
- * statement of another kind, a key's ADD CONSTRAINT whose columns the steps between them set, the step reads whole, as a
- * migration reads every row it reads (see the header).
+ * A step's reads land among the indexes that will stand when it runs (StepReading `at`), each resolved where it is
+ * bound: one `standing` holds as the drafts before the step have run, the previous installation's not yet dropped and
+ * every one a statement before it creates, or one a CREATE INDEX after it builds, which the rule moves before it. An
+ * index nothing creates before the step but a later statement of another kind, a key's ADD CONSTRAINT whose columns the
+ * steps between them set, no read of the step lands on: it reads through another that stands, or whole where none
+ * serves it, as a migration reads every row it reads (see the header).
  */
 export const boundSteps = (
 	plan: MigrationPlan,
@@ -199,8 +198,8 @@ export const boundSteps = (
 	for (const file of files) {
 		const scope = new AdviceScope()
 		for (const draft of file.drafts) {
-			const plans: Array<ReadPlan<AccessIndexRequest>> = []
-			const bound = boundDraft(draft, scope, reading, readable, (p) => plans.push(p))
+			const plans: Array<ReadPlan<IndexRef>> = []
+			const bound = boundDraft(draft, scope, reading.at(readable), (p) => plans.push(p))
 			out.set(draft, { bound, plans })
 			standing.ran(draft)
 			const index = createdIndex(draft)
@@ -212,18 +211,9 @@ export const boundSteps = (
 	return out
 }
 
-/**
- * The indexes a draft's data step reads through, as its reading resolves its reads bound whole, each with the columns
- * it reads (StepReading `resolve`, see the header), as `bound` bound it: none for a draft of no data step.
- */
-const readThrough = (
-	draft: Draft,
-	reading: StepReading,
-	bound: BoundSteps
-): ReadonlyArray<ObjectName> =>
-	(bound.get(draft)?.plans ?? [])
-		.flatMap(requestsOf)
-		.map((r) => reading.resolve(r.index, r.needs).name)
+/** The indexes a draft's data step reads through, as `bound` bound it (boundSteps): none for a draft of no data step. */
+const readThrough = (draft: Draft, bound: BoundSteps): ReadonlyArray<ObjectName> =>
+	(bound.get(draft)?.plans ?? []).flatMap(indexesOf)
 
 /** The index `draft` creates, by schema and name: its CREATE INDEX's, of a table of its schema; none for any other. */
 const createdIndex = (draft: Draft): ObjectName | undefined =>
@@ -252,13 +242,8 @@ const dropsIndexIfExists = (draft: Draft, index: ObjectName): boolean =>
  * index's in order, by schema and name): a step is written where the walk meets it unless a move took it earlier, so a
  * read through an index finds its build in one lookup, where each read searched the steps after its reader.
  */
-export const indexesBeforeReaders = (
-	plan: MigrationPlan,
-	installation: Installation,
-	bound: BoundSteps
-): MigrationPlan => {
+export const indexesBeforeReaders = (plan: MigrationPlan, bound: BoundSteps): MigrationPlan => {
 	const { steps } = plan
-	const reading = stepReading(installation, plan.swaps)
 	/** Each index's builds, by schema then name, at their places in the plan, in order. */
 	const builds = new Map<string, Map<string, Array<number>>>()
 	steps.forEach((step, at) => {
@@ -289,7 +274,7 @@ export const indexesBeforeReaders = (
 		if (moved.has(at)) {
 			return
 		}
-		for (const index of readThrough(reader.draft, reading, bound)) {
+		for (const index of readThrough(reader.draft, bound)) {
 			const later = buildAfter(index, at)
 			if (later === undefined) {
 				continue
@@ -317,9 +302,9 @@ export const indexesBeforeReaders = (
 }
 
 /**
- * The files of a migration, in their order, bound (see the header) over `reading`, each step's indexes held to
- * `standing`, which learns every draft as it runs, and none a swapped name, which holds the previous definition while
- * the steps run.
+ * The files of a migration, in their order, each draft as `bound` bound it (boundSteps), every index a step's plan reads
+ * through held to `standing`, which learns every draft as it runs: the drafter's rule moved each index built after a
+ * step that reads through it before the step (indexesBeforeReaders), so each stands where the step runs.
  */
 export const advisedFiles = (
 	files: ReadonlyArray<DraftFile>,
@@ -329,20 +314,13 @@ export const advisedFiles = (
 ): ReadonlyArray<AdvisedFile> => {
 	return files.map((file) => {
 		const scope = new AdviceScope()
-		const plans: Array<ReadPlan<AccessIndexRequest>> = []
+		const plans: Array<ReadPlan<IndexRef>> = []
 		/** A step's plan, every index it reads through standing where the step runs. */
-		const planned = (plan: ReadPlan<AccessIndexRequest>): void => {
-			for (const read of requestsOf(plan)) {
-				const request = read.index
-				const index = reading.resolve(request, read.needs).name
-				if (reading.swapped.has(nameKey(index))) {
-					defect(
-						`a data step of ${file.name} reads ${request.relation} through ${index.schema}.${index.name}, which holds the previous installation's definition until Publish swaps the target's in: a data step reads no swapped index`
-					)
-				}
+		const planned = (plan: ReadPlan<IndexRef>): void => {
+			for (const index of indexesOf(plan)) {
 				if (!standing.stands(index)) {
 					defect(
-						`a data step of ${file.name} reads ${request.relation} through ${index.schema}.${index.name}, which stands only once a later statement of the migration creates it: the drafter orders an index before the first data step that reads through it`
+						`a data step of ${file.name} reads through ${index.schema}.${index.name}, which stands only once a later statement of the migration creates it: the drafter orders an index before the first data step that reads through it`
 					)
 				}
 			}
@@ -358,7 +336,14 @@ export const advisedFiles = (
 			/** A draft `bound` lacks is a build the rule rewrote (indexesBeforeReaders), which reads no stored row, so it
 			 * seeks no index. */
 			const written =
-				step === undefined ? boundDraft(draft, scope, reading, () => false, planned) : step.bound
+				step === undefined
+					? boundDraft(
+							draft,
+							scope,
+							reading.at(() => false),
+							planned
+						)
+					: step.bound
 			for (const plan of step?.plans ?? []) {
 				planned(plan)
 			}
@@ -368,7 +353,7 @@ export const advisedFiles = (
 		return {
 			file,
 			drafts,
-			advice: file.transaction ? transactionAdvice(plans, reading.resolve) : noAdvice
+			advice: file.transaction ? printAdvice(joinPlans(plans)) : noAdvice
 		}
 	})
 }
@@ -449,7 +434,7 @@ const readsRows = (statement: SqlStatement): boolean => {
  * validation reads each row of each once, whatever the tables' statistics. One plan for every validation, its targets
  * the query's own aliases (sql/naming.ts validationAliases), which name no other query's relations.
  */
-const validationPlan: ReadPlan<AccessIndexRequest> = {
+const validationPlan: ReadPlan<IndexRef> = {
 	levels: [
 		{
 			kind: "joins",
@@ -496,13 +481,13 @@ const alterationActions = (draft: Draft): ReadonlyArray<AlterTableAction> =>
 			? draft.statement.actions
 			: []
 
-/** `draft` as its file writes it, bound under `scope` over `reading`, each plan handed to `planned`. */
+/** `draft` as its file writes it, bound under `scope`, its reads where `landing` lands them, each plan handed to
+ * `planned` resolved. */
 const boundDraft = (
 	draft: Draft,
 	scope: AdviceScope,
-	reading: StepReading,
-	readable: (index: ObjectName) => boolean,
-	planned: (plan: ReadPlan<AccessIndexRequest>) => void
+	landing: StepLanding,
+	planned: (plan: ReadPlan<IndexRef>) => void
 ): BoundDraft => {
 	if (validatesByAntiJoin(alterationActions(draft))) {
 		planned(validationPlan)
@@ -512,24 +497,21 @@ const boundDraft = (
 			if (!readsRows(draft.statement)) {
 				return draft
 			}
-			const bound = bindStatement(
-				draft.statement,
-				scope,
-				reading.installation.catalog,
-				stepReads(reading, readable)
-			)
-			planned(bound.plan)
-			return { kind: "step", statement: bound.statement, plan: bound.plan }
+			const bound = bindStatement(draft.statement, scope, landing.catalog, stepReads(landing))
+			const plan = resolvePlan(bound.plan, landing.resolve)
+			planned(plan)
+			return { kind: "step", statement: bound.statement, plan }
 		}
 		case "violation": {
 			const bound = bindBlock(
 				violationCheck(draft.law, draft.query),
 				scope,
-				reading.installation.catalog,
-				stepReads(reading, readable)
+				landing.catalog,
+				stepReads(landing)
 			)
-			planned(bound.plan)
-			return { kind: "violation", law: draft.law, block: bound.block, plan: bound.plan }
+			const plan = resolvePlan(bound.plan, landing.resolve)
+			planned(plan)
+			return { kind: "violation", law: draft.law, block: bound.block, plan }
 		}
 		case "alteration":
 		case "fill":

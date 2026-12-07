@@ -158,7 +158,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t.filter((c) => serves(c.index, entry))\n",
+				original: "\t\t.filter((c) => serves(c.index, entry) && hosts.admits(c.index))\n",
 				replacement: "\t\t.filter(() => true)\n",
 				why: "The coverage rule mutated in its one place, every request landing on its relation's first index whether it serves it or not: planning and the snapshot's resolver agree on it, and the read no index serves resolves to Ledger's key all the same."
 			},

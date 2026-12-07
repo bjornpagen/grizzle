@@ -506,7 +506,7 @@ const stepFiles = (migrated: Installed): ReadonlyArray<StepFile> => {
 			{
 				set: stated.advice,
 				steps,
-				scope: fileScope(file, installation.resolve, stated.advice)
+				scope: fileScope(file, stated.advice)
 			}
 		]
 	})

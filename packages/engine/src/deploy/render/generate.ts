@@ -243,7 +243,7 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		)
 		/** The diff's plan, each index a data step reads through created before it (render/advise.ts
 		 * indexesBeforeReaders): the plan every file and the snapshot are drafted from. */
-		const plan = indexesBeforeReaders(diffed, installation, bound)
+		const plan = indexesBeforeReaders(diffed, bound)
 		/** The target's content, its attribute numbers continuing the previous snapshot's, fingerprinted: the new
 		 * snapshot where its fingerprint is another than the previous one's, the previous snapshot itself, as the
 		 * schemas compile it, where it is the same, since the fingerprint digests the whole content. */

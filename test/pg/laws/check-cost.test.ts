@@ -110,7 +110,7 @@ export const aLawsFullCheckReadsEachTableOncePerOccurrenceAndEachRowABoundedNumb
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/advise.ts",
-				original: '\t\t\tplanned(bound.plan)\n\t\t\treturn { kind: "step"',
+				original: '\t\t\tplanned(plan)\n\t\t\treturn { kind: "step"',
 				replacement: '\t\t\treturn { kind: "step"',
 				why: "A stored relation's fill runs under no advice: its plan is joined into no file's advice, so meta.json records none for the fills' file and the runner sets none. Law 1 refuses it in every state, the vehicle holding none of the atoms the fills carry and each fill planned under none; and the fills' bound alone refuses it with every table counted empty, where PostgreSQL's costs make Declared's fill a nested loop that scans Decl whole for each element, 126,000 rows touched at 500 elements, past its 4 nodes times the 750 rows it reads, and Named's 1,536 at 16 resources, past 12 times 112."
 			},

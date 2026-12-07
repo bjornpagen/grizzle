@@ -97,7 +97,6 @@ import {
 	scannedItems
 } from "#compiler/sql/plan.ts"
 import { printPlannedQuery, printStatement, textArrayLiteral } from "#compiler/sql/print.ts"
-import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { placeholderReadings, statementParams } from "#compiler/sql/transform.ts"
 import type { AnyLoginRole } from "#compiler/types/schema/world.ts"
 import { routineAdviceHeld } from "#test/support/advice-held.ts"
@@ -1070,7 +1069,7 @@ export const draftPlanned = (
 ): Option.Option<{
 	readonly sql: string
 	readonly params: number
-	readonly plan: ReadPlan<AccessIndexRequest>
+	readonly plan: ReadPlan<IndexRef>
 }> => {
 	switch (draft.kind) {
 		case "step":
@@ -1103,11 +1102,11 @@ export const draftPlanned = (
 
 /**
  * The scope of a migration file's data steps (docs/operations.md "Plan advice"): each as PostgreSQL plans it (`draftPlanned`), with
- * its bound plan (AdvisedFile `drafts`), each plan's reads resolved by the installation (`resolve`); its advice what those
+ * its bound plan (AdvisedFile `drafts`), each read resolved where its step runs (deploy/render/advise.ts boundSteps); its advice what those
  * plans carry, and its vehicle the advice the runner sets (`set`), its transaction's first statement. A file of no data
  * step carries no advice, and has no scope.
  */
-export const fileScope = (file: AdvisedFile, resolve: IndexResolver, set: string): LawScope => {
+export const fileScope = (file: AdvisedFile, set: string): LawScope => {
 	const steps = Arr.flatMap(file.drafts, (d) => Option.toArray(draftPlanned(d)))
 	const [first, ...rest] = Arr.map(steps, (s, at): ScopeStatement => ({
 		label: `data step ${at + 1}`,
@@ -1117,7 +1116,7 @@ export const fileScope = (file: AdvisedFile, resolve: IndexResolver, set: string
 	if (first === undefined) {
 		return assert.fail(`${file.file.name} runs a data step`)
 	}
-	const plan = resolvePlan(joinPlans(Arr.map(steps, (s) => s.plan)), resolve)
+	const plan = joinPlans(Arr.map(steps, (s) => s.plan))
 	return {
 		label: `the data steps of ${file.file.name}`,
 		sends: "every",
