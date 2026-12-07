@@ -523,12 +523,6 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				why: "The judge reads a refusal at the SET CONSTRAINTS IMMEDIATE before a write's COMMIT, where PostgreSQL runs the deferred checks of the keys the write's rows touch (adapter/wire/batch.ts Immediate), as its own statement's, where it is a deferred key's: an owner the owner-into-members law leaves with no member is refused there and diagnosed in a second flight, which the judge refuses as `round trips on the wire 2 !== 1`."
 			},
 			{
-				file: "packages/engine/src/write/family/removals.ts",
-				original: "\t\treturn isNonEmpty(changes) ? [arm(or(changes))] : []\n",
-				replacement: "\t\treturn [arm(isNonEmpty(changes) ? or(changes) : lit.bool(false))]\n",
-				why: "A family's touched slots take an arm of a member relation's updated rows where the rows hold none of the family's inputs, at WHERE false, so the family is drawn again from no rows and its owner recounted from none: the follow-up of the kept `:-:h`, an ordered owner's put whose members' copy of its v a counted sum steps, is refused when it compiles as BorrowRefused (statement 2, R2, world unbound), the ordered family's recount of R2 binding no world."
-			},
-			{
 				file: "packages/engine/src/runtime/write/bind.ts",
 				original: "\t\t\t\t\tif (!puts.has(slot)) {\n",
 				replacement: "\t\t\t\t\tif (true) {\n",

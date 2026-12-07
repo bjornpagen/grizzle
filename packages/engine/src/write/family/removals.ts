@@ -1286,6 +1286,12 @@ const drawnRegion = (own: ReadonlyArray<Redrawn>, name: string): UpdateRegion =>
 		: { kind: "rows", of: `the redrawn and put rows of ${name}` }
 }
 
+/** A field a family's values read that a member's updated rows hold, and its column there. */
+interface HeldInput {
+	readonly field: LawField
+	readonly column: string
+}
+
 /**
  * A family's touched groups drawn again (see the header): its removed and changed members' groups with their kept
  * counts and least changed slots, the members from that slot at their final slots, each group's seed, and the
@@ -1353,49 +1359,59 @@ const redraw = (
 			undefined
 		)
 	}
-	/** The touched slots of the rows of `updated`, each a member the stratum changes a field of that the family's values
-	 * read, its stored row beside it: none where the rows hold no such field, whose change no update of them makes. */
-	const updatedArm = (updated: Shaped): ReadonlyArray<SetArm> => {
+	/** The fields the family's values read that the rows of `updated` hold, each with its column there: those an update
+	 * of the rows can change. */
+	const heldInputs = (updated: Shaped): ReadonlyArray<HeldInput> =>
+		inputs.flatMap((field) => {
+			const column = updated.columns.get(columnKeyOf(field.name))
+			return column === undefined ? [] : [{ field, column }]
+		})
+	/** The touched slots of the rows of `updated`, each a member the stratum changes one of `held` of, its stored row
+	 * beside it. */
+	const updatedArm = (updated: Shaped, held: NonEmptyReadonlyArray<HeldInput>): SetArm => {
 		const u0 = supply.relation(internal("updated row"))
 		const s0 = supply.relation(internal("updated stored"))
-		const changes = inputs.flatMap((f) => {
-			const column = updated.columns.get(columnKeyOf(f.name))
-			return column === undefined
-				? []
-				: [
-						not(
-							factFieldEq(f.type, col(u0, column), col(s0, w.names.column(name, f.name)), w.names)
+		return provedCore(
+			"keyed",
+			[
+				...mapNonEmpty(touched.group, (c, i) =>
+					targetAs(defined(groupOf(u0, updated)[i], "a group key"), c)
+				),
+				targetAs(slotOf(u0, updated), touched.slot),
+				targetAs(lit.bool(false), touched.removed)
+			],
+			[
+				join(
+					cteRefAs(updated.name, u0),
+					tableAs(w, name, s0),
+					and([
+						storedAtKey(s0, memberKeyOf(u0, updated)),
+						...keyedAmong(w, supply, name, s0, updated.name, shapedHeld(member.relation, updated))
+					])
+				)
+			],
+			or(
+				mapNonEmpty(held, ({ field, column }) =>
+					not(
+						factFieldEq(
+							field.type,
+							col(u0, column),
+							col(s0, w.names.column(name, field.name)),
+							w.names
 						)
-					]
-		})
-		/** The arm of the rows `changed` holds of. */
-		const arm = (changed: Expr): SetArm =>
-			provedCore(
-				"keyed",
-				[
-					...mapNonEmpty(touched.group, (c, i) =>
-						targetAs(defined(groupOf(u0, updated)[i], "a group key"), c)
-					),
-					targetAs(slotOf(u0, updated), touched.slot),
-					targetAs(lit.bool(false), touched.removed)
-				],
-				[
-					join(
-						cteRefAs(updated.name, u0),
-						tableAs(w, name, s0),
-						and([
-							storedAtKey(s0, memberKeyOf(u0, updated)),
-							...keyedAmong(w, supply, name, s0, updated.name, shapedHeld(member.relation, updated))
-						])
 					)
-				],
-				changed
+				)
 			)
-		return isNonEmpty(changes) ? [arm(or(changes))] : []
+		)
 	}
+	/** Each removed member's touched slots, and each updated member's where the rows hold a field the family's values
+	 * read: none where they hold none, whose change no update of them makes. */
 	const [firstTouched, ...restTouched] = [
 		...read.removed.map(removedArm),
-		...read.updated.flatMap(updatedArm)
+		...read.updated.flatMap((updated) => {
+			const held = heldInputs(updated)
+			return isNonEmpty(held) ? [updatedArm(updated, held)] : []
+		})
 	]
 	if (firstTouched === undefined) {
 		return []
