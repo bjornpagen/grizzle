@@ -127,6 +127,15 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   Fix: record in SnapshotHeading what each table holds of TOAST as the draft leaves it, the asks of the columns it
   drops folded in (the draft knows their types), and seed `droppedToast` from that record; read a numeric of no
   precision as a `varlena` in `builtinColumn`.
+- **SEAL-ANCHOR.** `analysis/isolation/borrows.ts` `containedSeal` seals a read by the row another read of its rule
+  finds in one order of the two and not the other. A lookout's insert into the immutable Label, under a key over its
+  kind, through `Label(room: r, kind: k), Adjoins(room: x, next: <a literal>), Room(id: x)` is refused, BorrowRefused at
+  Room (statement 3, its id unbound). The same rule with Room before Adjoins is drafted, though in either order
+  Adjoins' containment in Room carries the Adjoins row's room into Room's id: the read is the one Room the Adjoins
+  row's commit found, an immutable fact. The worlds model seals it in either order. Its seal shapes leave the
+  Adjoins-first read out (`test/unit/world-model/step.fixtures.ts` `sealReads`), so no test is red. Found by lane
+  S-MODEL (F2) and handed to S-ISO. Fix: `containedSeal` takes its other read wherever it stands among the rule's
+  reads; then add the Adjoins-first read to `sealReads`.
 
 ### Consumer asks
 
@@ -271,6 +280,20 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 - **Alone replays share a width-1 member.** Two failing properties of one run judged alone at once both take place 0
   of width 1 and share its member, sized for one worker. Contention can only fail or slow a case, so a misjudgment
   needs an alone replay to fail as another kind. If ever seen: a run-wide semaphore around the alone pool.
+- **SEAL-LADDER-TWICE.** The worlds model's borrow rules are a second implementation of the engine's
+  (`test/support/worlds/model/session/writes.ts` `readHold` against `analysis/isolation/borrows.ts` `factSeal` and
+  `keyOf`). Both take the same ladder in the same order: unwritten, a point, a containment's seal, then the read's own
+  key, a lookup of its own relation at a learned key (`determinedSite` `itself`), and its groups.
+  `test/unit/world-model/step.test.ts`'s borrows and seal-shape properties check the model against generate. The
+  model leaves out what its bases cannot reach. It has no `determinedSite` through a chain of containments into
+  another relation, since it looks up only the read's own relation (`holdWays`). It has no `counted` seal and no family
+  places, since its bases declare no family. A base that reaches any of these will judge apart from generate until the
+  model learns it. Option: export the ladder's rungs and their order as one table that `factSeal`, `keyOf` and the
+  model all read, leaving each rung's test to each side.
+  The model's point (`pointAt`) also takes a read that binds a field to a value the call gives, which `factSeal`
+  refuses as a point. No base's world tells the two apart: no seal shape binds an input at an immutable relation's
+  key, and the refusal's kill survived every test, so the model leaves the refusal out until a world reaches it. A
+  seal read of that shape in `sealReads` would witness it.
 - **NAME-CLASH.** Two concepts share the name `ServedInput`: `live/program.ts`'s public `ServedInput<X>` and
   `packages/grizzle/src/adapter/served/login.ts`'s login input `{login, owned}`. One needs a name of its own.
 

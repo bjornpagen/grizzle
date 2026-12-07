@@ -23,12 +23,15 @@
  * installations, with an unborrowable write planted, or with a role whose write looks a relation up beside its target,
  * grizzle's generate refuses its first version OutsideRole where the model's borrow rules have a write look up a
  * relation its role does not hold whole (model/session/writes.ts outsideLookups), and otherwise exactly where they hold
- * a read of its writes at no lock key (unborrowedSites), naming those reads.
+ * a read of its writes at no lock key (unborrowedSites), naming those reads. Over each of the 28 seal shapes, a
+ * lookout's write over the rooms installation beside a read of an immutable relation the spec's read clause seals,
+ * holds at a point or holds by a lookup, under its key law or not (step.fixtures.ts sealShapeGen), the model's verdict
+ * is grizzle's too.
  *
  * Oracles: the specification for the step (invariantsOf, and the model's outcome as the real system shows it, read
- * back by observedNext); a second implementation for the folders and the borrows, grizzle's generate. Features: every
- * action kind, rows and read-backs compared as keyed sets; a worlds change, none, and a new law; an installation
- * drafted, one whose borrows are refused, and one refused for a lookup outside its role.
+ * back by observedNext); a second implementation for the folders, the borrows and the seal shapes, grizzle's generate.
+ * Features: every action kind, rows and read-backs compared as keyed sets; a worlds change, none, and a new law; an
+ * installation drafted, one whose borrows are refused, and one refused for a lookup outside its role.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -61,6 +64,7 @@ import {
 	recordOnlyChange,
 	refusedBorrows,
 	refusedOutside,
+	sealShapeGen,
 	type StepFeature,
 	stepFeatures,
 	strangerMoved,
@@ -438,13 +442,6 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original: "\treturn declared ? relation.key.slice(0, 1) : undefined\n",
-				replacement:
-					'\treturn declared && relation.mutability === "mutable" ? relation.key.slice(0, 1) : undefined\n',
-				why: "An immutable relation whose primary key leads with an open relation's field sits in no declared unit, each row in a unit of its own: the model holds a read of it at its unit's field at no lock key, where grizzle borrows it; this property fails."
-			},
-			{
-				file: "test/support/worlds/model/session/writes.ts",
 				original: "\t\t\tat(key, held(key))\n",
 				replacement: "\t\t\tat(key, true)\n",
 				why: "A row a write finds by a key law that leaves out its target's unit's key holds its other fields, as though the found row were under the call's lock: the model holds the lookout's reads of Share at the row Doc's key over org and words finds, where grizzle refuses them, BorrowRefused (kept); this property fails."
@@ -464,11 +461,9 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 			},
 			{
 				file: "test/support/worlds/model/session/writes.ts",
-				original:
-					"): ReadonlyArray<ReadonlyArray<string>> => (written ? lockKeys(base, relation) : [])\n",
-				replacement:
-					"): ReadonlyArray<ReadonlyArray<string>> => (written ? lockKeys(base, relation) : Arr.fromNullishOr(unitKeyOf(base, relation)))\n",
-				why: "A read of a relation no role writes held at its declared unit's key, as grizzle held it before it sealed such a read whatever lock the call holds: the model holds alpha's read of Share by a lookup of Doc outside the role and refuses the installation, OutsideRole, where grizzle drafts it (kept); this property fails."
+				original: "\t\t\t\tif (relation === undefined || !written.has(relation.name)) {\n",
+				replacement: "\t\t\t\tif (relation === undefined) {\n",
+				why: "A read of a relation no role writes is a site, held at a lock key as any other, as grizzle held it before it sealed such a read whatever lock the call holds: the model holds alpha's read of Share by a lookup of Doc outside the role and refuses the installation, OutsideRole, where grizzle drafts it (kept); this property fails."
 			}
 		]
 	})
@@ -524,3 +519,59 @@ export const theWorldsModelsBorrowRulesAgreeWithGrizzlesOnAReadWhateverItsPolari
 			}
 		]
 	})
+
+/**
+ * The worlds model's borrow rules judge every seal shape as grizzle's generate does.
+ *
+ * Property: over each installation of the rooms base whose lookout writes beside a read of an immutable relation the
+ * spec's read clause decides by a seal, a point or a lookup, under that read's key law or not (step.fixtures.ts
+ * sealShapeGen), the model's verdict on its writes is grizzle's, as the borrows property judges it (borrowsAgree):
+ * OutsideRole at the relation it looks up outside the role, drafted, or BorrowRefused at the reads it holds at no key.
+ * The box is the 28 shapes, each part of which the model once judged apart from grizzle (a read held by a lookup at a
+ * learned key, matched or negated, and a containment's seal of a point), or which names an immutable read's unit
+ * fields unheld (a Room at seats alone); a Room read after the Adjoins that carries it is left out, an engine fault
+ * (docs/open-work.md SEAL-ANCHOR). Oracle: a second implementation, grizzle's borrow rules as its generate refuses an
+ * installation by them.
+ */
+export const theWorldsModelsBorrowRulesJudgeEverySealShapeAsGrizzlesGenerateDoes = property.exhaust(
+	finite(sealShapeGen),
+	{
+		box: "the 28 seal shapes: a lookout's put of Booking or insert of Label beside each of seven reads of the rooms base's immutable relations, under the read's key law or not (step.fixtures.ts sealShapeGen)",
+		needs: {},
+		situations: [
+			"grizzle drafts it",
+			"grizzle refuses its borrows",
+			"grizzle refuses a lookup outside its role"
+		] satisfies ReadonlyArray<Reached<BorrowFeature>>,
+		check: (_, c: Case<BorrowFeature>) => (install) =>
+			Effect.map(borrowsAgree(install), (feature) => c.note(feature)),
+		oracle: {
+			kind: "second-implementation",
+			name: "grizzle's borrow rules, as its generate refuses an installation by them"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original:
+					"\t\tcontainedAt(base, supply, target, o, relation, row.held) &&\n\t\t!pointAt(base, supply, changed, row.at, o, relation)\n",
+				replacement: "\t\tcontainedAt(base, supply, target, o, relation, row.held)\n",
+				why: "A read a containment fixes is sealed though it is a point, an immutable fact grizzle asks of it first: the model seals the Room an Adjoins at a literal next carries, under a key over next, and the Room at a literal seats under a key over seats, where grizzle holds each at a key by a lookup outside the lookout's role and refuses it, OutsideRole; this property fails."
+			},
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original:
+					"\t...Arr.map(rowKeys(base, relation, changed), (k) => ({\n\t\tfields: k.fields,\n\t\tthrough: new Set([relation.name])\n\t})),\n",
+				replacement: "",
+				why: "A read is held only at its own key or a group, never by a lookup of its own relation at a key that finds its one row: the model holds no read of Talk at a Session claim's by, matched or negated, under a key over by, and refuses it, BorrowRefused, where grizzle looks Talk up there outside the lookout's role, OutsideRole; this property fails."
+			},
+			{
+				file: "test/support/worlds/model/session/writes.ts",
+				original: "\treturn declared ? relation.key.slice(0, 1) : undefined\n",
+				replacement:
+					'\treturn declared && relation.mutability === "mutable" ? relation.key.slice(0, 1) : undefined\n',
+				why: "An immutable relation whose primary key leads with an open relation's field sits in no declared unit, each row in a unit of its own: the model refuses a Room read at a literal seats alone, under no key, naming none of its fields unheld, where grizzle's BorrowRefused names its id, the key of Event's unit the Room sits in; this property fails."
+			}
+		]
+	}
+)

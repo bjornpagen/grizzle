@@ -32,7 +32,7 @@ import {
 	docsInstall,
 	docsWorlds
 } from "#test/support/worlds/model/bases/docs.ts"
-import { roomsBase } from "#test/support/worlds/model/bases/rooms.ts"
+import { roomsBase, roomsInstall } from "#test/support/worlds/model/bases/rooms.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { type FolderFile } from "#test/support/worlds/model/session/migrate.ts"
 import type { BorrowSite, OutsideLookup } from "#test/support/worlds/model/session/writes.ts"
@@ -58,6 +58,7 @@ import {
 	type Occurrence,
 	type RelationSpec,
 	type RoleSpec,
+	type Rule,
 	type Term
 } from "#test/support/worlds/model/types.ts"
 
@@ -453,8 +454,12 @@ const lookoutVariable = (field: string): Term => ({ kind: "var", name: `v_${fiel
 const everyField = (relation: RelationSpec): Readonly<Record<string, Term>> =>
 	Rec.fromEntries(Arr.map(relation.fields, (f) => [f.name, lookoutVariable(f.name)] as const))
 
-/** A lookout's entry: a query over every field of `target`, beside `beside`. */
-const lookoutEntry = (target: RelationSpec, beside: ReadonlyArray<Occurrence>): EntrySpec => ({
+/** A lookout's entry: a query over every field of `target`, beside the matches `beside` and the negations `negated`. */
+const lookoutEntry = (
+	target: RelationSpec,
+	beside: ReadonlyArray<Occurrence>,
+	negated: Rule["negations"]
+): EntrySpec => ({
 	kind: "query",
 	rules: [
 		{
@@ -462,17 +467,44 @@ const lookoutEntry = (target: RelationSpec, beside: ReadonlyArray<Occurrence>): 
 				{ source: { kind: "ordinary", name: target.name }, fields: everyField(target) },
 				...beside
 			],
-			negations: [],
+			negations: negated,
 			comparisons: [],
 			head: everyField(target)
 		}
 	]
 })
 
-/** A write planted over a base in a role of its own (lookouts), with the law it is planted under, if any. */
+/** The lookouts' role: it writes `entry` (lookout), and holds and writes each relation of `wholes` whole beside it. */
+const lookoutRole = (entry: EntrySpec, wholes: ReadonlyArray<string>): RoleSpec => ({
+	name: lookout.role,
+	entries: {
+		...Rec.fromEntries(
+			Arr.map(wholes, (relation) => [relation, { kind: "whole", relation }] as const)
+		),
+		[lookout.entry]: entry
+	},
+	write: [...wholes, lookout.entry],
+	reads: []
+})
+
+/** A write planted over a base in a role of its own (lookouts), with the laws it is planted under. */
 interface Lookout {
-	readonly law: LawSpec | undefined
+	readonly laws: ReadonlyArray<LawSpec>
 	readonly role: RoleSpec
+}
+
+/** An installation with a lookout's role (Lookout) in its first login, under the laws the lookout is planted under. */
+const plantedLookout = (install: InstallSpec, { laws, role }: Lookout): InstallSpec => {
+	const [first, ...rest] = install.logins
+	return Arr.reduce(
+		laws,
+		{
+			...install,
+			roles: [...install.roles, role],
+			logins: [{ ...first, roles: [...first.roles, role.name] }, ...rest]
+		},
+		withLawOf
+	)
 }
 
 /**
@@ -509,21 +541,20 @@ const lookouts = (base: BaseSpec): ReadonlyArray<Lookout> => {
 				return Option.isSome(domain) && sameDomain(domain.value.domain, field.domain)
 					? [
 							{
-								law: undefined,
-								role: {
-									name: lookout.role,
-									entries: {
-										[read.name]: { kind: "whole", relation: read.name },
-										[lookout.entry]: lookoutEntry(target, [
+								laws: [],
+								role: lookoutRole(
+									lookoutEntry(
+										target,
+										[
 											{
 												source: { kind: "ordinary", name: read.name },
 												fields: { [leading]: lookoutVariable(field.name) }
 											}
-										])
-									},
-									write: [read.name, lookout.entry],
-									reads: []
-								}
+										],
+										[]
+									),
+									[read.name]
+								)
 							}
 						]
 					: []
@@ -537,17 +568,7 @@ const lookouts = (base: BaseSpec): ReadonlyArray<Lookout> => {
 			const law: LawSpec = { kind: "key", relation: target.name, fields: [field.name] }
 			return takenIdentity(base, law)
 				? []
-				: [
-						{
-							law,
-							role: {
-								name: lookout.role,
-								entries: { [lookout.entry]: lookoutEntry(target, []) },
-								write: [lookout.entry],
-								reads: []
-							}
-						}
-					]
+				: [{ laws: [law], role: lookoutRole(lookoutEntry(target, [], []), []) }]
 		})
 	})
 	return [...puts, ...inserts]
@@ -562,14 +583,10 @@ const lookouts = (base: BaseSpec): ReadonlyArray<Lookout> => {
 const lookoutGen: Gen<InstallSpec> = (source) => {
 	const base = source.draw(element(drawnBases))
 	const install = source.draw(installGen(base))
-	const { law, role } = source.draw(element(knownNonEmpty(lookouts(base), "a base's lookouts")))
-	const [first, ...rest] = install.logins
-	const planted: InstallSpec = {
-		...install,
-		roles: [...install.roles, role],
-		logins: [{ ...first, roles: [...first.roles, role.name] }, ...rest]
-	}
-	return law === undefined ? planted : withLawOf(planted, law)
+	return plantedLookout(
+		install,
+		source.draw(element(knownNonEmpty(lookouts(base), "a base's lookouts")))
+	)
 }
 
 /**
@@ -595,6 +612,111 @@ export const borrowGen: Gen<InstallSpec> = oneOf([
 	},
 	lookoutGen
 ])
+
+/** The rooms installation, no role writing Adjoins: its admin holds it whole and writes it no more (roomsInstall). */
+const adjoinsUnwritten: InstallSpec = {
+	...roomsInstall,
+	roles: Arr.map(roomsInstall.roles, (r) => ({
+		...r,
+		write: Arr.filter(r.write, (w) => w !== "Adjoins")
+	}))
+}
+
+const roomsRelation = (name: string): RelationSpec =>
+	Option.getOrThrow(Arr.findFirst(roomsBase.relations, (r) => r.name === name))
+const ofRooms = (name: string, fields: Readonly<Record<string, Term>>): Occurrence => ({
+	source: { kind: "ordinary", name },
+	fields
+})
+const keyOver = (relation: string, field: string): LawSpec => ({
+	kind: "key",
+	relation,
+	fields: [field]
+})
+const bySub = ofRooms("Talk", { by: { kind: "context", context: "Session", field: "sub" } })
+const fixed: Term = { kind: "literal", value: "5eeda101-7c3e-4a1b-9d2f-0e5c7a9b3d1f" }
+const threeSeats: Term = { kind: "literal", value: 3 }
+
+/**
+ * The writes a seal shape plants (sealShapeGen): a put of the open Booking, or an insert of the immutable Label under a
+ * key over its kind, which the INSERT probes through the entry at the row that key finds, its room not the call's.
+ */
+const sealTargets: Arr.NonEmptyReadonlyArray<{
+	readonly target: RelationSpec
+	readonly laws: ReadonlyArray<LawSpec>
+}> = [
+	{ target: roomsRelation("Booking"), laws: [] },
+	{ target: roomsRelation("Label"), laws: [keyOver("Label", "kind")] }
+]
+
+/** A read a seal shape plants beside its write (sealShapeGen): its matches, its negations, and the key law deciding it. */
+interface SealRead {
+	readonly beside: ReadonlyArray<Occurrence>
+	readonly negated: Rule["negations"]
+	readonly key: LawSpec
+}
+
+/**
+ * The reads a seal shape plants beside its write, of the rooms base's immutable relations, each with the key law that
+ * decides it, simplest first:
+ *
+ * - Talk at a literal event: held at its own key by the constant, drafted;
+ * - Talk at its by, a Session claim, matched or negated: under the key over by, Talk, in no declared unit, is held there,
+ *   a declared key of a relation no role changes, by a lookup of Talk (model/session/writes.ts rowKeys `learned`,
+ *   holdWays), outside the lookout's role, OutsideRole; under none, at no key, BorrowRefused;
+ * - the Room of the target's room: of the put, held at its own key, the room the call's; of the insert, sealed by
+ *   Label's containment in Room at the row the key over kind probes (containedAt), drafted; at a literal seats, under
+ *   the key over seats, the insert's Room is a point (pointAt), which grizzle asks before the containment, looked up at
+ *   seats outside the role, OutsideRole;
+ * - a Room at a literal seats alone: under the key over seats a point, held at its own key by a lookup of Room at
+ *   seats, outside the role, OutsideRole; under none at no key, BorrowRefused, its id unheld, the key of Event's unit,
+ *   which the immutable Room sits in (model/session/writes.ts unitKeyOf);
+ * - a Room, then an Adjoins of it at a literal next, which no role writes: the Room is the one row Adjoins' containment
+ *   in Room carries from the Adjoins row; under the key over next, a lookup of Adjoins finds that row, so the Room is a
+ *   point, held at its own key by that lookup, outside the role, OutsideRole; under none, sealed, drafted. With the
+ *   Adjoins first grizzle refuses the insert under no key, BorrowRefused, which the containment seals
+ *   (docs/open-work.md SEAL-ANCHOR).
+ */
+const sealReads: Arr.NonEmptyReadonlyArray<SealRead> = [
+	{ beside: [ofRooms("Talk", { event: fixed })], negated: [], key: keyOver("Talk", "by") },
+	{ beside: [bySub], negated: [], key: keyOver("Talk", "by") },
+	{ beside: [], negated: [[bySub]], key: keyOver("Talk", "by") },
+	{
+		beside: [ofRooms("Room", { id: lookoutVariable("room") })],
+		negated: [],
+		key: keyOver("Room", "seats")
+	},
+	{
+		beside: [ofRooms("Room", { id: lookoutVariable("room"), seats: threeSeats })],
+		negated: [],
+		key: keyOver("Room", "seats")
+	},
+	{ beside: [ofRooms("Room", { seats: threeSeats })], negated: [], key: keyOver("Room", "seats") },
+	{
+		beside: [
+			ofRooms("Room", { id: lookoutVariable("near") }),
+			ofRooms("Adjoins", { room: lookoutVariable("near"), next: fixed })
+		],
+		negated: [],
+		key: keyOver("Adjoins", "next")
+	}
+]
+
+/**
+ * An installation over the rooms base, no role writing Adjoins (adjoinsUnwritten), with a lookout (lookoutRole) whose
+ * write (sealTargets) reads beside its target one read of an immutable relation the spec's read clause decides by a
+ * seal, a point or a lookup (docs/errors-and-concurrency.md "READ COMMITTED writes", what generate proves of a read;
+ * sealReads), under that read's key law or not: 28 installations, the box of the shapes the model's borrow rules
+ * (model/session/writes.ts readHold) took apart from grizzle's.
+ */
+export const sealShapeGen: Gen<InstallSpec> = (source) => {
+	const { target, laws } = source.draw(element(sealTargets))
+	const { beside, negated, key } = source.draw(element(sealReads))
+	return plantedLookout(adjoinsUnwritten, {
+		laws: [...laws, ...source.draw(element([[], [key]]))],
+		role: lookoutRole(lookoutEntry(target, beside, negated), [])
+	})
+}
 
 /**
  * What a case of the borrows property reaches: grizzle drafting its installation, refusing its borrows, or refusing a
