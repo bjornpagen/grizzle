@@ -3664,6 +3664,55 @@ const entryBeneathEmpty = (e: Entry): Entry =>
 			}
 		: e
 
+/**
+ * Whether PostgreSQL plans every read of a FROM source beneath the level that holds it, so a constant-false qual of the
+ * level excludes it unplanned (allpaths.c set_rel_size, plancat.c relation_excluded_by_constraints; a join's,
+ * joinrels.c restriction_is_constant_false) and its reads are bound beneath the empty level (`entryBeneathEmpty`), none
+ * advised: a stored table, a transition table, and a derived table whose query holds no WITH and whose every level is
+ * so (`plannedBeneathBody`). Not so: a CTE's reference, the statement's own WITH or an enclosing one's, which PostgreSQL
+ * plans apart before any level (subselect.c SS_process_ctes); a probe and a context source, whose level the binding
+ * states and advises apart whatever its reader's conditions (`#driven`, Binder `entry`); a function's call, rows as
+ * arrays and a VALUES list, whose expressions PostgreSQL preprocesses with the level's own before it excludes any
+ * relation (planner.c preprocess_expression), a sublink among them planned whatever the level; and a bound read, which
+ * only the binding makes.
+ */
+const plannedBeneath = (source: FromSource): boolean => {
+	switch (source.kind) {
+		case "table":
+		case "transition":
+			return true
+		case "derived":
+			return source.query.with === undefined && plannedBeneathBody(source.query.body)
+		case "cte":
+		case "enclosing":
+		case "probe":
+		case "context":
+		case "function":
+		case "arrays":
+		case "values":
+		case "read":
+			return false
+	}
+}
+
+/**
+ * Whether every level of a derived table's body is planned beneath its reader (`plannedBeneath`): each core's entries
+ * are, and no target of it reads a sublink, which PostgreSQL plans with the targets wherever it pulls the core up.
+ */
+const plannedBeneathBody = (b: OperandBody): boolean => {
+	switch (b.kind) {
+		case "core":
+			return (
+				entriesOf(b.from).every((e) => plannedBeneath(e.source)) &&
+				!b.targets.some((t) => sublinked(t.expr))
+			)
+		case "select":
+			return b.with === undefined && plannedBeneathBody(b.body)
+		case "setOp":
+			return b.arms.every(plannedBeneathBody)
+	}
+}
+
 /** Whether a WHERE states the literal `false` among its conjuncts, a level that reads no row. */
 const statesFalse = (where: Expr | undefined): boolean =>
 	conjunctsOf(where).some((c) => c.kind === "literal" && c.value.kind === "bool" && !c.value.value)
@@ -4955,11 +5004,12 @@ class Binder {
 		/**
 		 * The statement's own top level whose conditions prove it empty (`emptyArm`), which nothing else joins: it reads
 		 * `WHERE false`, which PostgreSQL plans as a Result of a false one-time filter and no scan, so the plan names none
-		 * of its reads and the advice carries none. Its entries are stored tables, its targets read no sublink and no
-		 * aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned elsewhere. An empty level another
-		 * joins keeps its reads: what PostgreSQL makes of the join is the emptiness propagation 3.1 states. Every derived
-		 * table an empty level reads is read beneath it (`entryBeneathEmpty`), empty itself, so no read beneath an empty
-		 * level is advised.
+		 * of its reads and the advice carries none. Every entry of it is planned beneath it (`plannedBeneath`: a stored
+		 * table, or a derived table such as a take's, whose own conditions may be the ones that prove it empty), its
+		 * targets read no sublink and no aggregate stands outside a GROUP BY (`emptyArm`), so no read of it is planned
+		 * elsewhere. An empty level another joins keeps its reads: what PostgreSQL makes of the join is the emptiness
+		 * propagation 3.1 states. Every derived table an empty level reads is read beneath it (`entryBeneathEmpty`), empty
+		 * itself, so no read beneath an empty level is advised.
 		 */
 		const marked = !(this.#scope instanceof ViewScope) && statesFalse(c.where)
 		const empty =
@@ -4967,7 +5017,7 @@ class Binder {
 			(name?.kind === "top" &&
 				!(this.#scope instanceof ViewScope) &&
 				emptyArm(c) &&
-				entriesOf(c.from).every((e) => e.source.kind === "table") &&
+				entriesOf(c.from).every((e) => plannedBeneath(e.source)) &&
 				!c.targets.some((t) => sublinked(t.expr)))
 		const where: Array<Expr> = empty ? [] : [...conjunctsOf(c.where)]
 		let here: Env = { ...env, depth }
