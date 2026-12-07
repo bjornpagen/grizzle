@@ -6,7 +6,7 @@ import { Fn } from "#compiler/public/compute.ts"
 import { int4, int8 } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
-import type { Cte, CteBody, SqlStatement } from "#compiler/sql/ast.ts"
+import { type Cte, type CteBody, isSetBody, type SqlStatement } from "#compiler/sql/ast.ts"
 import { changeSetOver as ChangeSet } from "#compiler/write/changeset/value.ts"
 import { compileWrite } from "#compiler/write/program/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -215,7 +215,11 @@ export const printsOf = (box: Box) =>
 export const scans = (node: SqlStatement | CteBody, table: "tag" | "item"): number =>
 	storedReads(node, table)
 
-/** Whether `query` holds a key set: a MATERIALIZED CTE of its own, at any depth, of a DISTINCT core. */
+/**
+ * Whether `query` holds a key set: a MATERIALIZED CTE of its own, at any depth, of a set core (sql/ast.ts isSetBody),
+ * each key once, through DISTINCT or as its source's rows are where they prove the keys (conservative/keys.ts
+ * keySetCore).
+ */
 const holdsKeySet = (query: CteBody): boolean =>
 	Arr.some(
 		Arr.flatMap(sentQueries(query), (q) => q.with?.ctes ?? []),
@@ -223,7 +227,7 @@ const holdsKeySet = (query: CteBody): boolean =>
 			cte.materialized === "MATERIALIZED" &&
 			cte.query.kind === "select" &&
 			cte.query.body.kind === "core" &&
-			cte.query.body.distinct !== false
+			isSetBody(cte.query.body)
 	)
 
 /**
@@ -262,8 +266,8 @@ const ctesOf = (statement: SqlStatement): ReadonlyArray<Cte> =>
 
 /**
  * The parts of `statements` that hold the labels once restricted: each CTE of a statement's WITH that reads Tag and
- * Item none, its name, and whether it reads its rows LATERAL per key of its key set, a DISTINCT CTE of its own that
- * reads its readers' keys from their parts.
+ * Item none, its name, and whether it reads its rows LATERAL per key of its key set, a CTE of its own of each key once
+ * that reads its readers' keys from their parts.
  */
 export const labelParts = (
 	statements: ReadonlyArray<Sent>

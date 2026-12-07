@@ -17,24 +17,26 @@ import {
 	restrictedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
+import { keySetCore, type RowKeys } from "#compiler/lower/conservative/keys.ts"
 import type { AtLeft } from "#compiler/lower/conservative/semi-join/exists.ts"
 import { headingRead } from "#compiler/lower/conservative/step/index.ts"
 import { pushedInto } from "#compiler/lower/shapes/share/keyed.ts"
 import type { Select } from "#compiler/sql/ast.ts"
-import { col, conjunction, derived, distinctCore, select, targetAs } from "#compiler/sql/build.ts"
+import { col, conjunction, derived, select, targetAs } from "#compiler/sql/build.ts"
 import type { NameOrigin } from "#compiler/sql/naming.ts"
 
 /**
  * A semi-join its right side drives at `on`, the column pairs its condition is (cte-policy semiJoinDriven): the right
- * side's DISTINCT keys at those pairs, and for each key the left side at its values, read apart (step fencedRead, a
+ * side's keys at those pairs, a key set (conservative/keys.ts keySetCore) under what `keys` proves of the right side's
+ * rows there, and for each key the left side at its values, read apart (step fencedRead, a
  * LATERAL subquery with an OFFSET PostgreSQL neither pulls up nor reorders), each value carried into the nodes under
  * the left side that read it (share/keyed.ts pushedInto), its region's chain led by the longest declared-key prefix
  * the key binds:
  *
- *   SELECT l.* FROM (SELECT DISTINCT r.k1, ... FROM <right> AS r) AS k,
+ *   SELECT l.* FROM (SELECT [DISTINCT] r.k1, ... FROM <right> AS r) AS k,
  *     LATERAL (SELECT ... FROM <left at k> AS l WHERE l.k1 = k.k1 ... OFFSET 0) AS l
  *
- * Each left row matches the one key of its own values, so the keys' DISTINCT keeps the semi-join's rows, each once
+ * Each left row matches the one key of its own values, so the keys, each once, keep the semi-join's rows, each once
  * where the left side holds it once: a stage's latest attempts beside the sitting's existence test read the sitting's
  * stage's item sessions by (child, stage), then their attempts by their key, where the test's EXISTS left PostgreSQL to
  * read the child's every attempt first.
@@ -43,15 +45,17 @@ export const drivenSemiJoin = (
 	cx: LowerContext,
 	env: Env,
 	node: NodeOf<"SemiJoin">,
-	on: NonEmptyReadonlyArray<ColumnPair>
+	on: NonEmptyReadonlyArray<ColumnPair>,
+	keys: RowKeys
 ): Select => {
 	const origin = { kind: "node", node: node.id } as const
 	const right = cx.source(node.right, env)
 	const keysAlias = cx.relationAlias(origin)
 	const pairs = mapNonEmpty(on, (p) => ({ ...p, column: cx.supply.column(origin) }))
-	const keys = derived(
+	const keySet = derived(
 		select(
-			distinctCore(
+			keySetCore(
+				keys(on.map((p) => p.right)),
 				mapNonEmpty(pairs, (p) => targetAs(columnIn(right.map, p.right), p.column)),
 				[right.item],
 				undefined
@@ -68,7 +72,7 @@ export const drivenSemiJoin = (
 		origin
 	)
 	return select(
-		cx.setOf(node, headingTargets(node.heading, read.map), [keys, read.item], undefined)
+		cx.setOf(node, headingTargets(node.heading, read.map), [keySet, read.item], undefined)
 	)
 }
 

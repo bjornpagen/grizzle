@@ -2271,7 +2271,7 @@ const compileAt = (
 			node.kind === "Union"
 				? keyedUnion(placed.facts, node, cx, env, restriction)
 				: keyedGroup(placed.facts, node, cx, env, restriction),
-		placed.facts.fixed
+		placed.facts
 	)
 	const lowering: Lowering = {
 		state,

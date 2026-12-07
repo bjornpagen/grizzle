@@ -1,7 +1,17 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	type Identification,
+	type Justification,
+	joinJustifications,
+	structural
+} from "#compiler/analysis/physical/fds.ts"
 import type { NodeId } from "#compiler/core/ids.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
+import { type OuterRefs, topoOrder } from "#compiler/ir/dag.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
 	type Heading,
@@ -36,6 +46,12 @@ import {
 	restrictedEnv
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
+import {
+	type KeySetProof,
+	keySetCore,
+	keySetOf,
+	unproved
+} from "#compiler/lower/conservative/keys.ts"
 import { fencedRead } from "#compiler/lower/conservative/step/index.ts"
 import type { CtePlan } from "#compiler/lower/optimize/cte-policy/index.ts"
 import {
@@ -68,7 +84,9 @@ import {
 	type Expr,
 	type FromSource,
 	isSetQuery,
-	type OperandSelect
+	type OperandSelect,
+	type SetCore,
+	type Target
 } from "#compiler/sql/ast.ts"
 import {
 	arrayOf,
@@ -82,7 +100,6 @@ import {
 	cteRefAs,
 	type DefinedCte,
 	derived,
-	distinctCore,
 	firstNonNull,
 	keyedRead,
 	keyedSet,
@@ -93,11 +110,11 @@ import {
 	select,
 	target
 } from "#compiler/sql/build.ts"
-import { namedQuery } from "#compiler/sql/naming.ts"
+import { type NameOrigin, namedQuery } from "#compiler/sql/naming.ts"
 
 /**
- * A node computed at its key set (keys.ts), as every lowering realizes it: the key set a MATERIALIZED DISTINCT CTE of the
- * statement, defined at its first use, and the node at its rows, a union LATERAL per key with each arm at it, a fold
+ * A node computed at its key set (keys.ts), as every lowering realizes it: the key set a MATERIALIZED CTE of the
+ * statement, each key once, defined at its first use, and the node at its rows, a union LATERAL per key with each arm at it, a fold
  * with the key below its aggregate, a read of stored relations LATERAL per key at it. A write's statements (statements.ts
  * StatementSharing) and a query's (lower/shapes dispatchIn) each hold it over their own WITH.
  */
@@ -295,17 +312,37 @@ const distinctSources = (
 	return [first, ...kept]
 }
 
+/** One key source's rows (KeyedLowering #sourceRows): its keys' targets, in order, over its atoms where its WHERE holds. */
+interface SourceRows {
+	readonly targets: NonEmptyReadonlyArray<Target>
+	readonly from: ReadonlyArray<FromSource>
+	readonly where: Expr | undefined
+}
+
+/**
+ * What a key set reads of an enclosing node: nothing. It is a WITH entry of the statement, evaluated once, each of its
+ * atoms read where it stands (emptyEnv).
+ */
+const atStatement: OuterRefs = new Map()
+
 /**
  * The lowering of nodes at key sets (keys.ts KeyRestriction): `keyed` reads a union or a fold at keys, `sameRows` names the
- * rows a node delivers, equal for two copies of one sub-query, by which repeated sources are read once.
+ * rows a node delivers, equal for two copies of one sub-query, by which repeated sources are read once, and `keyedBy`
+ * keys a node's rows (ShapeFacts keyedBy), by which a key set's one source holds each key once as it is (#sourceKeys).
  */
 export class KeyedLowering {
 	readonly #keyed: KeyedRead
 	readonly #sameRows: (node: RelNode) => string
+	readonly #keyedBy: ShapeFacts["keyedBy"]
 
-	constructor(keyed: KeyedRead, sameRows: (node: RelNode) => string) {
+	constructor(
+		keyed: KeyedRead,
+		sameRows: (node: RelNode) => string,
+		keyedBy: ShapeFacts["keyedBy"]
+	) {
 		this.#keyed = keyed
 		this.#sameRows = sameRows
+		this.#keyedBy = keyedBy
 	}
 
 	/**
@@ -360,7 +397,7 @@ export class KeyedLowering {
 
 	/**
 	 * A union's or a fold's rows at its key set's rows (readAtKeys): each key once, and the node LATERAL beside it read at
-	 * that key, `SELECT u.* FROM (SELECT DISTINCT k FROM <the keys>) AS p, LATERAL (<the node at k>) AS u`, a union with
+	 * that key, `SELECT u.* FROM <the key set> AS p, LATERAL (<the node at k>) AS u`, a union with
 	 * each arm at the key (keyedUnion), a fold with the key restricted below its aggregate (keyedGroup); PostgreSQL moves
 	 * no restriction placed over a union or a fold into its arms or below its grouping, so restricting the whole would
 	 * read every row of every arm.
@@ -547,9 +584,10 @@ export class KeyedLowering {
 
 	/**
 	 * A key set's rows, each key once, the statement's MATERIALIZED CTE of them, defined at its first use and read by
-	 * every use after: `SELECT DISTINCT k FROM (<source 1> UNION ALL ...)`, each source its atoms read where the key set
-	 * stands (a carried copy from its carrier, a stored relation at its constants, a key set it reads in turn), joined
-	 * where two bind one slot, its keys' slots selected, each lowered in the statement's scope (KeyScope `statement`).
+	 * every use after (#keySetCte): `SELECT [DISTINCT] k FROM <its source>` or `SELECT DISTINCT k FROM (<source 1> UNION
+	 * ALL ...)`, each source its atoms read where the key set stands (a carried copy from its carrier, a stored relation
+	 * at its constants, a key set it reads in turn), joined where two bind one slot, its keys' slots selected, each
+	 * lowered in the statement's scope (KeyScope `statement`).
 	 */
 	#keyRows(
 		node: RelNode,
@@ -578,8 +616,11 @@ export class KeyedLowering {
 	}
 
 	/**
-	 * The CTE of a key set's rows (#keyRows), entered in the statement's WITH past every CTE its sources read; or the CTE
-	 * of the one key set its one source reads, each key a column of it, which already holds those rows, each once.
+	 * The CTE of a key set's rows (#keyRows), entered in the statement's WITH past every CTE its sources read: its one
+	 * source's rows, a key set under what they prove of its keys (#sourceKeys, conservative/keys.ts keySetCore), read as
+	 * they are where its keys identify them and through DISTINCT where one key may repeat; its several sources' rows
+	 * through DISTINCT over their UNION ALL, two sources of which may hold one key; or the CTE of the one key set its one
+	 * source reads, each key a column of it, which already holds those rows, each once.
 	 */
 	#keySetCte(node: RelNode, keys: Keys, scope: KeyScope): DefinedCte {
 		const cx = scope.statement
@@ -612,27 +653,114 @@ export class KeyedLowering {
 				}
 			}
 		}
-		const arms = mapNonEmpty([first, ...rest], (source) =>
-			this.#sourceRows(source, keys.columns, scope)
-		)
-		const unionAlias = cx.relationAlias(origin)
-		const unionColumns = mapNonEmpty(keys.columns, () => cx.supply.column(origin))
-		const union = derived(
-			namedQuery(operandSelect(operandUnionAll(arms)), unionColumns),
-			unionAlias,
-			false
-		)
 		const query = select(
-			distinctCore(
-				mapNonEmpty(unionColumns, (c) => target(col(unionAlias, c))),
-				[union],
-				undefined
-			)
+			isNonEmpty(rest)
+				? this.#unionRows([first, ...rest], keys.columns, scope, origin)
+				: this.#oneSourceRows(first, keys.columns, scope)
 		)
 		const name = cx.relationAlias(origin)
 		const columns = cx.supply.columns(keys.columns.map(() => origin))
 		scope.ctes.add({ name, materialized: "MATERIALIZED", query: namedQuery(query, columns) })
 		return { name, columns, set: true }
+	}
+
+	/** A key set's one source's rows (#keySetCte), each key once: as they are where they prove its keys (#sourceKeys). */
+	#oneSourceRows(
+		source: ShareKeySource,
+		columns: NonEmptyReadonlyArray<string>,
+		scope: KeyScope
+	): SetCore {
+		const rows = this.#sourceRows(source, columns, scope)
+		return keySetCore(this.#sourceKeys(source, columns), rows.targets, rows.from, rows.where)
+	}
+
+	/**
+	 * A key set's several sources' rows (#keySetCte), each key once: `SELECT DISTINCT u.k FROM (<source 1> UNION ALL ...)
+	 * AS u`, nothing proving that two sources hold no key in common.
+	 */
+	#unionRows(
+		sources: NonEmptyReadonlyArray<ShareKeySource>,
+		columns: NonEmptyReadonlyArray<string>,
+		scope: KeyScope,
+		origin: NameOrigin
+	): SetCore {
+		const cx = scope.statement
+		const arms = mapNonEmpty(sources, (source) => {
+			const rows = this.#sourceRows(source, columns, scope)
+			return core(rows.targets, rows.from, rows.where)
+		})
+		const alias = cx.relationAlias(origin)
+		const unionColumns = mapNonEmpty(columns, () => cx.supply.column(origin))
+		const union = derived(
+			namedQuery(operandSelect(operandUnionAll(arms)), unionColumns),
+			alias,
+			false
+		)
+		return keySetCore(
+			unproved,
+			mapNonEmpty(unionColumns, (c) => target(col(alias, c))),
+			[union],
+			undefined
+		)
+	}
+
+	/**
+	 * What one key source's rows prove of its keys (conservative/keys.ts keySetOf): a key of them where its keys' slots,
+	 * with those a value of the statement's own fixes, identify a row of every atom it reads, each in turn (#identifies),
+	 * every slot of an identified atom known from then on; two of its rows of one key then read one row of each atom,
+	 * one row. None where an atom stays unidentified, whose rows may meet one key more than once. A key set is evaluated
+	 * once (`atStatement`), so the key holds of all its rows.
+	 */
+	#sourceKeys(source: ShareKeySource, columns: NonEmptyReadonlyArray<string>): KeySetProof {
+		const known = new Set([...source.keys.map((k) => k.slot), ...source.fixed.map((f) => f.slot)])
+		const pending = new Set(atomsOf(source))
+		const justs: Array<Justification> = []
+		for (
+			let next = this.#identified(pending, known);
+			next !== undefined;
+			next = this.#identified(pending, known)
+		) {
+			pending.delete(next.atom)
+			justs.push(next.just)
+			for (const b of next.atom.bindings) {
+				known.add(b.slot)
+			}
+		}
+		const within: Identification | undefined =
+			pending.size === 0 ? { just: joinJustifications(justs), key: columns } : undefined
+		return keySetOf(columns, within, atStatement, undefined)
+	}
+
+	/** An atom of `pending` whose row the `known` slots identify (#identifies), and on what; none where no atom's is. */
+	#identified(
+		pending: ReadonlySet<KeyAtom>,
+		known: ReadonlySet<string>
+	): { readonly atom: KeyAtom; readonly just: Justification } | undefined {
+		for (const atom of pending) {
+			const just = this.#identifies(atom, known)
+			if (just !== undefined) {
+				return { atom, just }
+			}
+		}
+		return undefined
+	}
+
+	/**
+	 * On what the `known` slots identify a row of `atom`, where they do: a read's columns at them and at its constants, or
+	 * an outer row's or a filtered relation's columns at them, a key of its node's rows (ShapeFacts keyedBy), a filter's
+	 * rows some of them; a key set's every column at them, a key set holding each key once.
+	 */
+	#identifies(atom: KeyAtom, known: ReadonlySet<string>): Justification | undefined {
+		const at = atom.bindings.flatMap((b) => (known.has(b.slot) ? [b.column] : []))
+		switch (atom.kind) {
+			case "read":
+				return this.#keyedBy(atom.node, [...at, ...atom.constants.map((c) => c.column)])?.just
+			case "outer":
+			case "filtered":
+				return this.#keyedBy(atom.node, at)?.just
+			case "keys":
+				return atom.keys.columns.every((c) => at.includes(c)) ? structural : undefined
+		}
 	}
 
 	/**
@@ -651,7 +779,7 @@ export class KeyedLowering {
 		source: ShareKeySource,
 		columns: NonEmptyReadonlyArray<string>,
 		scope: KeyScope
-	): ReturnType<typeof core> {
+	): SourceRows {
 		const cx = scope.statement
 		const from: Array<FromSource> = []
 		const where: Array<Expr> = []
@@ -776,7 +904,7 @@ export class KeyedLowering {
 			const read = namedMap(alias, named)
 			bindAll(atom, (name) => columnIn(read, name), type, inside)
 		}
-		const targets = columns.map((c) => {
+		const targets = mapNonEmpty(columns, (c) => {
 			const k = defined(
 				source.keys.find((x) => x.column === c),
 				"a key column every source of a key set binds"
@@ -785,6 +913,6 @@ export class KeyedLowering {
 				defined(atSlot.get(k.slot), "a key's slot, bound by an atom of its source").expr
 			)
 		})
-		return core(targets, from, conjunction(where))
+		return { targets, from, where: conjunction(where) }
 	}
 }

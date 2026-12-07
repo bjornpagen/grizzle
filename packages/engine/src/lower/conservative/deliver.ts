@@ -36,7 +36,7 @@ import {
 } from "#compiler/lower/conservative/context.ts"
 import { lowerExpr } from "#compiler/lower/conservative/expr/index.ts"
 import { bindLaterally } from "#compiler/lower/conservative/expr/lateral.ts"
-import { noRowKeys, type RowKeys } from "#compiler/lower/conservative/keys.ts"
+import { keySetCore, noRowKeys, type RowKeys } from "#compiler/lower/conservative/keys.ts"
 import { refineConservative } from "#compiler/lower/conservative/refined.ts"
 import { completedOrderItems } from "#compiler/lower/conservative/take/order.ts"
 import type {
@@ -85,7 +85,6 @@ import {
 	keyedSet,
 	lit,
 	notExists,
-	provedCore,
 	provedSelect,
 	select,
 	simpleSelect,
@@ -402,12 +401,7 @@ const keysOf = (
 ): Select => {
 	const source = cx.wrap(query, heading, origin)
 	const targets = headingTargets(demand, source.map)
-	const proof = keys(demand.map((c) => c.name))
-	return select(
-		proof.kind === "proved"
-			? provedCore("certified", targets, [source.item], undefined)
-			: distinctCore(targets, [source.item], undefined)
-	)
+	return select(keySetCore(keys(demand.map((c) => c.name)), targets, [source.item], undefined))
 }
 
 /**
@@ -954,7 +948,15 @@ export class ConservativeDelivery<Own extends PageParamSlot = never> extends Del
 				)
 		return {
 			delivered: { ...select(delivered), orderBy },
-			keys: (demand) => select(distinctCore(headingTargets(demand, source.map), from, where)),
+			keys: (demand) =>
+				select(
+					keySetCore(
+						noRowKeys(demand.map((c) => c.name)),
+						headingTargets(demand, source.map),
+						from,
+						where
+					)
+				),
 			parentKey
 		}
 	}

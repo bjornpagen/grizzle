@@ -2,10 +2,10 @@
  * A join no value of a write's single statement restricts, which its parts read joined to a carried part by its
  * columns, is computed once at the keys its reads read it at (lower/shapes/share/statements.ts keyedShares, keys.ts,
  * StatementSharing #keyedBody): one part of the statement holds the join's rows whose columns match a row of its key
- * set, an EXISTS over a DISTINCT CTE that reads its readers' keys from the carried part, and every read of it reads that
- * part. Each read restated the join whole, which PostgreSQL planned again at each: edullm's ledger grade read every
- * item's response declarations, a join of four reads of the attributes, 36 times, each joined to the gradable runs by
- * the item, 934 MB of the grade's 1,186 MB of planning.
+ * set, an EXISTS over a CTE of each key once that reads its readers' keys from the carried part, and every read of it
+ * reads that part. Each read restated the join whole, which PostgreSQL planned again at each: edullm's ledger grade
+ * read every item's response declarations, a join of four reads of the attributes, 36 times, each joined to the
+ * gradable runs by the item, 934 MB of the grade's 1,186 MB of planning.
  *
  * The box, exhausted: a call of four rows arguments, one, two or all four reading every item's labels (a join of Tag and
  * Label) joined to the open items of the call's sessions by the item, or alone; a second member writing the open items,

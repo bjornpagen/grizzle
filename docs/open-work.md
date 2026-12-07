@@ -9,13 +9,17 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ### Slower plans and larger SQL
 
-- **KEYSET-UNIQUE-DISTINCT.** A key set the optimized shapes read nodes at is a DISTINCT whatever proves its rows a
-  set: `lower/shapes/share/keyed.ts` `#keySetCte` over one stored read at its primary key (`SELECT DISTINCT r.a FROM
-  r_1 AS r WHERE r.d = $1`, R1 keyed by a), and `lower/shapes/semi-join` `drivenSemiJoin`'s keys over a key set's CTE
-  that holds exactly them (`SELECT DISTINCT k.c FROM keys AS k`), so PostgreSQL hashes or sorts each. Witness:
-  `test/pg/oracle/optimized/valid-rewrites.test.ts`'s kept case (seed 0x734407dd, case 132), whose three DISTINCTs are
-  all over keys. Fix: read a key set plain (`keyed`, `certified`) where its source is a set at exactly its columns or
-  the physical analysis proves the projection unique, as `lower/shapes/index.ts` `withBoundary` keeps an exact body.
+- **KEYSET-REST-DISTINCT.** The key sets `lower/conservative/keys.ts` `keySetCore` decides read as they are where
+  their proof holds (a part's parent keys, a driven semi-join's keys, a key set a node is computed at), but four
+  builders over keys still deduplicate whatever proves their rows a set: `lower/shapes/region/index.ts`'s chain key
+  set CTE over the held rows (`SELECT DISTINCT <keys> FROM held`), `lower/shapes/attach/index.ts`'s `prefixRows` over
+  the parent keys' prefix, `lower/conservative/context.ts` `restrictedBy`'s membership rows (`= ANY (ARRAY(SELECT
+  DISTINCT k.c FROM cte AS k))`), and `lower/shapes/share/keyed.ts` `atKeys` and `body`'s `factSetCore` over a fold or
+  a union read at a key set, a set wherever its node is one at each key. Witness:
+  `test/unit/lower/shapes/key-set-sources.test.ts`'s "a fold read at the accounts a person holds", whose key sets read
+  plain and whose fold at them is `SELECT DISTINCT` over its account and count. Fix: give each its proof (the chain an
+  FD closure over its held occurrences, as keyed.ts `#sourceKeys` closes a key source's atoms; the prefix the parent's
+  key at it; a membership its CTE's key; the rows at a key set their node's set) and read each through `keySetCore`.
 - **NARROWED-REGION-CONSTANT.** `lower/optimize/propagate/index.ts` `restrict` places an occurrence constant
   (`k1 = $1`) on a region whose one occurrence binds fewer columns than its source's heading, so
   `lower/conservative/context.ts` `fixedAbove` finds no fixed column and the reading Filter states `k1 = $1` again one

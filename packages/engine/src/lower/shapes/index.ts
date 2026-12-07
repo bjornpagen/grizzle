@@ -598,6 +598,16 @@ const delivering =
 	}
 
 /**
+ * What the rows `cx` lowers of `node` prove of their keys (keys.ts keySetOf): the physical analysis's key of one
+ * evaluation of `node`, which holds across evaluations where `node` reads nothing of an enclosing node or, for an
+ * attachment's child, where `fixed` proves the child fixes its parent key.
+ */
+const rowKeysOf =
+	(facts: ShapeFacts, cx: LowerContext, node: RelNode, fixed: ParentFixed | undefined): RowKeys =>
+	(columns) =>
+		keySetOf(columns, facts.keyedBy(node, columns), cx.freeRefs(node), fixed)
+
+/**
  * A semi-join keeps its DISTINCT over a recursion's feedback, where it lowers as a join (semi-join/exists.ts); one its
  * right side drives (cte-policy semiJoinDriven) reads its left side once per right-side key (shapes/semi-join).
  */
@@ -606,7 +616,9 @@ const semiJoinShape = (facts: ShapeFacts): NodeLowerer<"SemiJoin"> => {
 	const plain = realized(facts, test)
 	const driven = realized<"SemiJoin">(facts, (node, cx, env) => {
 		const on = semiJoinDriven(node)
-		return on === undefined ? test(node, cx, env) : drivenSemiJoin(cx, env, node, on)
+		return on === undefined
+			? test(node, cx, env)
+			: drivenSemiJoin(cx, env, node, on, rowKeysOf(facts, cx, node.right, undefined))
 	})
 	return (node, cx, env) =>
 		cx.readsFeedback(node.right)
@@ -683,7 +695,8 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 			node.kind === "Union"
 				? keyedUnion(facts, node, cx, env, restriction)
 				: keyedGroup(facts, node, cx, env, restriction),
-		(node) => node.id
+		(node) => node.id,
+		facts.keyedBy
 	)
 	/**
 	 * Whether `node` is lowered where it is read, in the query that reads it: the policy shares it as no CTE
@@ -999,16 +1012,6 @@ export class OptimizedDelivery<
 	}
 
 	/**
-	 * What the rows a part delivers of `node` prove of their keys (keys.ts keySetOf): the physical analysis's key of one
-	 * evaluation of `node`, which holds across evaluations where `node` reads nothing of an enclosing node or, for an
-	 * attachment's child, where `fixed` proves the child fixes its parent key.
-	 */
-	#rowKeys(node: RelNode, fixed: ParentFixed | undefined): RowKeys {
-		return (columns) =>
-			keySetOf(columns, this.facts.keyedBy(node, columns), this.cx.freeRefs(node), fixed)
-	}
-
-	/**
 	 * The program `place` places: the one statement of its parts, lowered with names, placeholders and WITH entries of
 	 * its own, every part in that statement.
 	 *
@@ -1214,7 +1217,13 @@ export class OptimizedDelivery<
 			node: origin.id
 		})
 		return {
-			rows: statementRows(this.cx, heading, origin, held.rows, this.#rowKeys(origin, undefined)),
+			rows: statementRows(
+				this.cx,
+				heading,
+				origin,
+				held.rows,
+				rowKeysOf(this.facts, this.cx, origin, undefined)
+			),
 			read: held.rows
 		}
 	}
@@ -1291,7 +1300,7 @@ export class OptimizedDelivery<
 			spec.heading,
 			spec.origin,
 			held.rows,
-			this.#rowKeys(spec.origin, undefined)
+			rowKeysOf(this.facts, this.cx, spec.origin, undefined)
 		)
 		return {
 			statement,
@@ -1388,7 +1397,7 @@ export class OptimizedDelivery<
 			child.heading,
 			child,
 			held.children,
-			this.#rowKeys(child, fixed)
+			rowKeysOf(this.facts, this.cx, child, fixed)
 		)
 		return {
 			statement,

@@ -100,17 +100,17 @@ export const anAttachmentsParentKeySetDeduplicatesExactlyWhereItIsUnprovedOnGene
 				why: "A key set's source read in the region's scope: the kept take's correlation reads the lead's row from the key set's derived table beside it, not LATERAL, which the printer refuses."
 			},
 			{
-				file: "packages/engine/src/lower/conservative/deliver.ts",
+				file: "packages/engine/src/lower/conservative/keys.ts",
 				original:
-					'\t\tproof.kind === "proved"\n\t\t\t? provedCore("certified", targets, [source.item], undefined)\n\t\t\t: distinctCore(targets, [source.item], undefined)',
-				replacement: "\t\tdistinctCore(targets, [source.item], undefined)",
-				why: "Every key set is read through DISTINCT (conservative/deliver.ts keysOf), proved or not; a proved set, which both populations reach, fails both searches."
+					'\tproof.kind === "proved"\n\t\t? provedCore("certified", targets, from, where)\n\t\t: distinctCore(targets, from, where)',
+				replacement: "\tdistinctCore(targets, from, where)",
+				why: "Every key set is read through DISTINCT (conservative/keys.ts keySetCore), proved or not; a proved set, which both populations reach, fails both searches."
 			},
 			{
-				file: "packages/engine/src/lower/conservative/deliver.ts",
+				file: "packages/engine/src/lower/conservative/keys.ts",
 				original:
-					'\t\tproof.kind === "proved"\n\t\t\t? provedCore("certified", targets, [source.item], undefined)\n\t\t\t: distinctCore(targets, [source.item], undefined)',
-				replacement: '\t\tprovedCore("certified", targets, [source.item], undefined)',
+					'\tproof.kind === "proved"\n\t\t? provedCore("certified", targets, from, where)\n\t\t: distinctCore(targets, from, where)',
+				replacement: '\tprovedCore("certified", targets, from, where)',
 				why: "Every key set is read as it is, where keySetOf leaves it unproved too; an unproved set fails the generated programs' search."
 			}
 		]
@@ -161,11 +161,11 @@ export const anAttachmentsParentKeySetDeduplicatesExactlyWhereItIsUnprovedOnEver
 			kept: [],
 			kills: [
 				{
-					file: "packages/engine/src/lower/conservative/deliver.ts",
+					file: "packages/engine/src/lower/conservative/keys.ts",
 					original:
-						'\t\tproof.kind === "proved"\n\t\t\t? provedCore("certified", targets, [source.item], undefined)\n\t\t\t: distinctCore(targets, [source.item], undefined)',
-					replacement: "\t\tdistinctCore(targets, [source.item], undefined)",
-					why: "Every key set is read through DISTINCT (conservative/deliver.ts keysOf), proved or not; a proved set, which both populations reach, fails both searches."
+						'\tproof.kind === "proved"\n\t\t? provedCore("certified", targets, from, where)\n\t\t: distinctCore(targets, from, where)',
+					replacement: "\tdistinctCore(targets, from, where)",
+					why: "Every key set is read through DISTINCT (conservative/keys.ts keySetCore), proved or not; a proved set, which both populations reach, fails both searches."
 				}
 			]
 		}

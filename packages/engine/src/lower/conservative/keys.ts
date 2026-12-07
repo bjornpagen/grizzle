@@ -1,6 +1,7 @@
 /**
- * What a delivery's rows prove of their keys, which an attachment's parent key set reads in place of deduplicating
- * (deliver.ts keysOf).
+ * What rows prove of their keys, which every key set reads in place of deduplicating (keySetCore): an attachment's
+ * parent key set (deliver.ts keysOf), a statement's key set (lower/shapes/share/keyed.ts) and a driven semi-join's keys
+ * (lower/shapes/semi-join drivenSemiJoin).
  *
  * The physical analysis keys a node's rows within one evaluation (ShapeFacts keyedBy, an Identification). A node that
  * reads an enclosing node is evaluated once per binding of what it reads, so its key holds within each binding, and the
@@ -8,10 +9,13 @@
  * union, minted only where one evaluation's key holds across all of them (`AcrossEvaluations`), so a key of one
  * evaluation never stands where a key of the delivered rows is required.
  */
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { Identification } from "#compiler/analysis/physical/fds.ts"
 import { nominal } from "#compiler/core/brand.ts"
 import type { OuterRefs } from "#compiler/ir/dag.ts"
 import type { Heading, KeySet, NodeOf } from "#compiler/ir/rel.ts"
+import type { Expr, FromItem, SetCore, Target } from "#compiler/sql/ast.ts"
+import { distinctCore, provedCore } from "#compiler/sql/build.ts"
 
 /** A ParentFixed's content: the child columns the correlation equates with the parent key's, one per parent key column. */
 interface ParentFixedOf {
@@ -77,13 +81,31 @@ export type KeySetProof =
 	| { readonly kind: "proved"; readonly key: DeliveredKey }
 	| { readonly kind: "unproved" }
 
-const unproved: KeySetProof = Object.freeze({ kind: "unproved" })
+/** A key set nothing proves a set: rows that may repeat a key, which its core deduplicates (keySetCore). */
+export const unproved: KeySetProof = Object.freeze({ kind: "unproved" })
 
 /** What delivered rows prove of the columns a key set reads. */
 export type RowKeys = (columns: KeySet) => KeySetProof
 
 /** What the conservative baseline proves of any rows: nothing, so each of its key sets deduplicates. */
 export const noRowKeys: RowKeys = () => unproved
+
+/**
+ * A key set's rows, `targets` over `from` where `where` holds, each key once: as they are where `proof` proves them a
+ * set over `targets` (a DeliveredKey), so no key repeats, and through DISTINCT where it proves nothing, under
+ * PostgreSQL's equality, as the host meets a parent and its children (adapter/reader/execution.ts keyOf, a float's -0
+ * and +0 one key) and a lookup at a key meets its rows. The one form of every key set, never deduplicated where its
+ * proof holds nor read as it is where none does.
+ */
+export const keySetCore = (
+	proof: KeySetProof,
+	targets: NonEmptyReadonlyArray<Target>,
+	from: ReadonlyArray<FromItem>,
+	where: Expr | undefined
+): SetCore =>
+	proof.kind === "proved"
+		? provedCore("certified", targets, from, where)
+		: distinctCore(targets, from, where)
 
 /**
  * The key set over `columns` of the rows a part delivers of a node: proved where the physical analysis keys one

@@ -958,11 +958,16 @@ export class StatementSharing {
 	/** What each column of a node is fixed to per evaluation, which the statements' key sets read (keys.ts FixedOf). */
 	readonly #fixed: FixedOf
 
-	constructor(index: ShareIndex, inner: NodeDispatch, keyed: KeyedRead, fixed: FixedOf) {
+	constructor(
+		index: ShareIndex,
+		inner: NodeDispatch,
+		keyed: KeyedRead,
+		facts: Pick<ShapeFacts, "fixed" | "keyedBy">
+	) {
 		this.index = index
 		this.#inner = inner
-		this.#keyed = new KeyedLowering(keyed, (node) => index.key(node) ?? node.id)
-		this.#fixed = fixed
+		this.#keyed = new KeyedLowering(keyed, (node) => index.key(node) ?? node.id, facts.keyedBy)
+		this.#fixed = facts.fixed
 	}
 
 	/** Every copy of `share` reads `source` from now on. */
