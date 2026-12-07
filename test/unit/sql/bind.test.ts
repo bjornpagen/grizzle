@@ -79,6 +79,12 @@ import {
 	uuidSpellings,
 	type ExcludedFeature,
 	excludedStatement,
+	excludes,
+	type GatedCase,
+	type GatedFeature,
+	gatedItems,
+	gatedStatement,
+	type Valued,
 	boundsBelowTen,
 	existsFenced,
 	holdsSetOperation,
@@ -652,8 +658,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t\t\tif (b === undefined || btreeColumn(table, b.column) === undefined) {\n",
-				replacement: "\t\t\t\t\t\t\tif (b === undefined) {\n",
+					"\t\t\t\t\t\tif (b === undefined || btreeColumn(table, b.column) === undefined) {\n",
+				replacement: "\t\t\t\t\t\tif (b === undefined) {\n",
 				why: "An equality of a column no B-tree holds is bound: the read asks an index of a column no B-tree keys, an internal compiler error of the binding's."
 			}
 		]
@@ -843,10 +849,7 @@ export const aReadOfTheSystemCatalogIsPlannedAsOneAloneAtItsLevel = property.exh
 )
 
 /** Every assignment of `n` values over `domain`, each a list of n. */
-const assignments = (
-	n: number,
-	domain: ReadonlyArray<number>
-): ReadonlyArray<ReadonlyArray<number>> =>
+const assignments = <V>(n: number, domain: ReadonlyArray<V>): ReadonlyArray<ReadonlyArray<V>> =>
 	n === 0
 		? [[]]
 		: Arr.flatMap(assignments(n - 1, domain), (rest) => Arr.map(domain, (v) => [v, ...rest]))
@@ -910,7 +913,7 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 						const points = params.slice(3)
 						for (const b of [...domain, 4]) {
 							const held = Arr.filter(seeks, (seek) =>
-								Arr.every(seek, (condition) => evaluated(condition, b, params) === true)
+								Arr.every(seek, (condition) => evaluated(condition, b, params, new Map()) === true)
 							).length
 							const expected =
 								f === params[0] &&
@@ -947,6 +950,169 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 					replacement:
 						'\tconst above = (p: Expr) => binary(">=", column, p)\n\tconst below = (p: Expr) => binary("<=", column, p)\n',
 					why: "The seeks are not disjoint: a row at a point is read by the seek below it and the seek above it, counted twice, where the point excludes it."
+				}
+			]
+		}
+	)
+
+/** The scalar placeholders the gated bindings' property reads, NULL among them. */
+const gatedScalars: ReadonlyArray<Valued> = [0, 1, 2, undefined]
+
+/** The arrays an `= ANY` of the gated bindings' property reads: empty, a repeated element and a NULL among them, and NULL. */
+const gatedArrays: ReadonlyArray<Valued> = [[], [0], [0, 1], [1, undefined], [0, 0, 2], undefined]
+
+/** A placeholder's value as SQL writes it, NULL for SQL's NULL. */
+const shownValue = (v: Valued): string =>
+	v === undefined
+		? "NULL"
+		: typeof v === "object"
+			? `{${Arr.join(
+					Arr.map(v, (x) => (x === undefined ? "NULL" : String(x))),
+					","
+				)}}`
+			: String(v)
+
+/** Whether b is an item of an open case's binding under `items`, its placeholders' values. */
+const atAnItem = (op: "=" | "in" | "any", items: ReadonlyArray<Valued>, b: number): boolean => {
+	switch (op) {
+		case "=":
+		case "in":
+			return Arr.some(items, (v) => v === b)
+		case "any":
+			return Arr.some(items, (v) => typeof v === "object" && Arr.some(v, (x) => x === b))
+	}
+}
+
+/**
+ * A binding of a column its level also excludes at points reaches no row at them, the `<>`s stated nowhere (sql/bind.ts
+ * excluding, gates, gatedBinding): a level of T at `b = $1`, `b IN ($1, $2)` or `b = ANY ($1::integer[])` and one or
+ * two `b <> $n`, each stated either way round, is read by its binding restated, each item `CASE WHEN item <> point
+ * THEN item ELSE NULLIF(item, item) END`, the array's elements those its unnest delivers where each `<>` holds, no
+ * `<>` among the read's conditions, and for every b and every placeholder over 0, 1, 2 and NULL, the array over the
+ * empty one, one of a repeated element, one holding NULL and NULL itself, a row of T is read exactly where its b is
+ * an item and at none of the points, each of them not NULL. An item whose `<>` grizzle folds to nothing,
+ * `b = abs(-1) AND b <> 1`, which PostgreSQL folds the gate of to `b = NULL`, the read a Result no advice names, is
+ * read as written, its `<>` a condition of the read.
+ */
+export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStatedNowhere =
+	property.exhaust(
+		finite((source): GatedCase =>
+			source.draw(element([false, true]))
+				? { kind: "kept" }
+				: {
+						kind: "open",
+						op: source.draw(element(["=", "in", "any"] as const)),
+						points: source.draw(element([1, 2] as const)),
+						valueFirst: source.draw(element([false, true]))
+					}
+		),
+		{
+			needs: {},
+			situations: [
+				"an equality",
+				"a membership of a list",
+				"a membership of an array",
+				"two excluded points",
+				"a binding and its points stated value first",
+				"an item grizzle folds no <> at"
+			],
+			check: (_, c: Case<GatedFeature>) => (drawn) =>
+				Effect.sync(() => {
+					const bound = bindSelect(gatedStatement(drawn), new AdviceScope(), catalog)
+					const shown = printStatement(bound.statement)
+					const [seek, ...others] = seeksOf(bound.statement)
+					if (seek === undefined || others.length > 0) {
+						assert.fail(`one read\n${shown}`)
+					}
+					if (drawn.kind === "kept") {
+						c.note("an item grizzle folds no <> at")
+						assert.ok(Arr.some(seek, excludes), `the <> a condition of the read\n${shown}`)
+						return
+					}
+					c.note(
+						drawn.op === "="
+							? "an equality"
+							: drawn.op === "in"
+								? "a membership of a list"
+								: "a membership of an array"
+					)
+					if (drawn.points === 2) {
+						c.note("two excluded points")
+					}
+					if (drawn.valueFirst) {
+						c.note("a binding and its points stated value first")
+					}
+					assert.ok(!Arr.some(seek, excludes), `no <> among the read's conditions\n${shown}`)
+					const items = gatedItems(drawn.op)
+					const runs =
+						drawn.op === "any"
+							? Arr.flatMap(gatedArrays, (array) =>
+									Arr.map(assignments(drawn.points, gatedScalars), (points) => [array, ...points])
+								)
+							: assignments(items + drawn.points, gatedScalars)
+					for (const params of runs) {
+						const points = params.slice(items)
+						for (const b of [0, 1, 2, 3]) {
+							const held = Arr.every(
+								seek,
+								(condition) => evaluated(condition, b, params, new Map()) === true
+							)
+							const expected =
+								atAnItem(drawn.op, params.slice(0, items), b) &&
+								Arr.every(points, (p) => typeof p === "number" && p !== b)
+							assert.equal(
+								held,
+								expected,
+								`b = ${String(b)} under ${Arr.join(Arr.map(params, shownValue), ", ")}: read ${String(held)}\n${shown}`
+							)
+						}
+					}
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the rows at the binding's items but the points, each point's <> SQL's"
+			},
+			box: "an equality, a list of two and an array, one or two points, each stated either way, every b over four values and every placeholder over 0, 1, 2 and NULL, six arrays; and an item grizzle folds no <> at",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\tconst gated = points.filter((p) => gates(b, p, alias, elements))\n",
+					replacement: "\tconst gated = points.filter(() => false)\n",
+					why: "No binding gates a point: each `<>` stays the read's filter beside the binding its index condition reads, b read again at each row the index finds (Law 2)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\tbinding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,\n",
+					replacement: "\t\tbinding: b,\n",
+					why: "The `<>`s are taken and the binding read as written: a row at a point is read, which its `<>` excludes."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\t\t\t\t\telse: { kind: "nullif", expr: item, absent: item }\n',
+					replacement: "\t\t\t\t\telse: item\n",
+					why: "An item at a point is read as itself: `b = CASE WHEN $1 <> $2 THEN $1 ELSE $1 END` reads the rows at $1 where $1 is the point."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t\t\t\tgate(element)\n",
+					replacement: "\t\t\t\t\t\tundefined\n",
+					why: "An array's elements are every element its unnest delivers: `= ANY` reads the rows at a point the array holds."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						'\t\t\treturn { conjunct: c, column: right, side: c.right, value: c.left, schema: c.schema, op: "=" }\n',
+					replacement:
+						'\t\t\treturn { conjunct: c, column: right, side: c.left, value: c.left, schema: c.schema, op: "=" }\n',
+					why: "An equality stated value first is restated over its value: `$1 = b` read `$1 = CASE WHEN $1 <> $2 THEN $1 ELSE NULLIF($1, $1) END`, which reads no b, every row read where $1 is no point."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\treturn f === true || f === open\n",
+					replacement: "\t\treturn true\n",
+					why: "Every point is gated, an item's `<>` grizzle folds to nothing among them: `b = abs(-1) AND b <> 1` read `b = CASE WHEN abs(-1) <> 1 THEN abs(-1) ELSE NULLIF(abs(-1), abs(-1)) END`, which PostgreSQL folds to `b = NULL`, a Result of a false one-time filter that replaces the scan the read's advice names."
 				}
 			]
 		}
@@ -1053,8 +1219,9 @@ export const theConstantFolderReadsAConstantAsPostgreSqlsInputReadsItOrFoldsItTo
 	)
 
 /**
- * A literal point a range's literal bound already holds out splits nothing (sql/bind.ts outsideRange): a level of T at
- * `b > 100 AND b <> 0` is one seek, the point implied, where `b > 100 AND b <> 150` is two, the range minus 150.
+ * A literal point a range's literal bound already holds out splits nothing and is stated nowhere (sql/bind.ts
+ * outsideRange): a level of T at `b > 100 AND b <> 0` is one seek, its index range alone, the point implied, where
+ * `b > 100 AND b <> 150` is two, the range minus 150.
  */
 export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust(
 	finite((source) => source.draw(element([0, 150] as const))),
@@ -1064,12 +1231,13 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 		check: (_, c: Case<"a point the range holds out" | "a point inside the range">) => (point) =>
 			Effect.sync(() => {
 				const bound = bindSelect(literalPointStatement(point), new AdviceScope(), catalog)
+				const seeks = seeksOf(bound.statement)
+				const shown = `b > 100 AND b <> ${String(point)}\n${printStatement(bound.statement)}`
 				c.note(point === 0 ? "a point the range holds out" : "a point inside the range")
-				assert.equal(
-					seeksOf(bound.statement).length,
-					point === 0 ? 1 : 2,
-					`b > 100 AND b <> ${String(point)}\n${printStatement(bound.statement)}`
-				)
+				assert.equal(seeks.length, point === 0 ? 1 : 2, shown)
+				for (const seek of seeks) {
+					assert.ok(rangeAlone(seek), `each seek its index range alone\n${shown}`)
+				}
 			}),
 		oracle: { kind: "specification", name: "the range's values but the points it reaches" },
 		box: "one point outside the range's literal bound and one inside",
@@ -1078,9 +1246,16 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t\t\t!outsideRange(value, shaping.conjuncts, written, shaping.key.column)\n",
-				replacement: "\t\t\t\t\t\t\ttrue\n",
+					"\t\t\t\t\t\toutside: outsideRange(p.value, shaping.conjuncts, written, shaping.key.column)\n",
+				replacement: "\t\t\t\t\t\toutside: false\n",
 				why: "A point the range's literal bounds already hold out splits the read as one inside it does: `b > 100 AND b <> 0` is two seeks, one of them below 0, which no row reaches."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct)\n\t\t}\n",
+				replacement: "",
+				why: "A point the range holds out stays the read's filter: `b > 100 AND b <> 0` reads b in its index condition and again in its filter at each row the index finds (Law 2), a check the range already proves."
 			}
 		]
 	}

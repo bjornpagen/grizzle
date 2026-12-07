@@ -127,6 +127,7 @@ import {
 	core,
 	derived,
 	distinctConjuncts,
+	distinctCore,
 	eq,
 	exprText,
 	keyedRead,
@@ -136,6 +137,7 @@ import {
 	operandUnionAll,
 	qualifiedCall,
 	sameTypeRef,
+	select,
 	target,
 	targetAs,
 	types,
@@ -1300,17 +1302,26 @@ const readBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 }
 
 /**
- * A binding of `alias`'s column a conjunct states: an equality of the column, through a collation, with a value that
- * reads no column of `alias` (`=`), or its membership in a list of such values or its equality with an element of such
- * an array (`in`).
+ * A binding of `alias`'s column a conjunct states, its key `side` as the conjunct writes it: an equality of the column,
+ * through a collation, with a value that reads no column of `alias` (`=`), its membership in a list of such values (`in`,
+ * the list a row of them), or its equality with an element of such an array (`any`).
  */
-interface Binding {
+type Binding = {
 	readonly conjunct: Expr
 	readonly column: string
-	readonly value: Expr
+	readonly side: Expr
 	readonly schema: string | undefined
-	readonly op: "=" | "in"
-}
+} & (
+	| { readonly op: "="; readonly value: Expr }
+	| {
+			readonly op: "in"
+			readonly value: {
+				readonly kind: "row"
+				readonly items: Extract<Expr, { readonly kind: "inList" }>["list"]
+			}
+	  }
+	| { readonly op: "any"; readonly value: Expr }
+)
 
 /**
  * The name a binding binds a side of a conjunct over `alias`, read in `table`, by: its column's name where the side is a
@@ -1354,7 +1365,7 @@ const bindingBy = (
 		return key !== undefined &&
 			(c.array.kind === "array" || !opaque(c.array)) &&
 			!freeQualifiersOf(c.array).has(alias)
-			? { conjunct: c, column: key, value: c.array, schema: c.schema, op: "in" }
+			? { conjunct: c, column: key, side: c.expr, value: c.array, schema: c.schema, op: "any" }
 			: undefined
 	}
 	if (opaque(c)) {
@@ -1363,11 +1374,11 @@ const bindingBy = (
 	if (c.kind === "binary" && c.op === "=") {
 		const left = keyNameOf(c.left, alias, table, c.schema, keys)
 		if (left !== undefined && !qualifiersOf(c.right).has(alias)) {
-			return { conjunct: c, column: left, value: c.right, schema: c.schema, op: "=" }
+			return { conjunct: c, column: left, side: c.left, value: c.right, schema: c.schema, op: "=" }
 		}
 		const right = keyNameOf(c.right, alias, table, c.schema, keys)
 		if (right !== undefined && !qualifiersOf(c.left).has(alias)) {
-			return { conjunct: c, column: right, value: c.left, schema: c.schema, op: "=" }
+			return { conjunct: c, column: right, side: c.right, value: c.left, schema: c.schema, op: "=" }
 		}
 		return undefined
 	}
@@ -1377,6 +1388,7 @@ const bindingBy = (
 			? {
 					conjunct: c,
 					column: key,
+					side: c.expr,
 					value: { kind: "row", items: c.list },
 					schema: undefined,
 					op: "in"
@@ -1401,19 +1413,11 @@ const columnBindingOf = (
 const bindingOf = (c: Expr, alias: string, table: BindTable | undefined): Binding | undefined =>
 	bindingBy(c, alias, table, "keys")
 
-/** The computed key a binding of `alias` binds (`computedSideOf`), none for a column's. */
-const boundSideOf = (b: Binding, alias: string): ComputedSide | undefined => {
-	const c = b.conjunct
-	const sides =
-		c.kind === "binary"
-			? [c.left, c.right]
-			: c.kind === "inList" || c.kind === "equalsAny"
-				? [c.expr]
-				: []
-	return sides
-		.map((e) => computedSideOf(e, alias))
-		.find((side) => side !== undefined && computedName(side) === b.column)
-}
+/** The computed key a binding of `alias` binds (`computedSideOf`), its key side's, none for a column's. */
+const boundSideOf = (b: Binding, alias: string): ComputedSide | undefined =>
+	[computedSideOf(b.side, alias)].find(
+		(side) => side !== undefined && computedName(side) === b.column
+	)
 
 /**
  * Whether an index of `alias`, read in `table`, holds `e`: a column of it (`columnOf`), a computed key of it
@@ -1491,25 +1495,22 @@ const isBareColumn = (e: Expr, alias: string, column: string): boolean =>
  */
 const impliedMembership = (b: Binding, by: Binding, written: string, here: Env): boolean => {
 	if (
-		b.op !== "in" ||
+		b.op !== "any" ||
 		by.op !== "=" ||
 		b.column !== by.column ||
 		b.schema !== by.schema ||
-		b.conjunct.kind !== "equalsAny" ||
-		!isBareColumn(b.conjunct.expr, written, b.column) ||
+		!isBareColumn(b.side, written, b.column) ||
 		b.value.kind !== "array" ||
-		by.conjunct.kind !== "binary" ||
 		by.value.kind !== "column" ||
 		by.value.table === undefined
 	) {
 		return false
 	}
-	const ownSide = by.conjunct.left === by.value ? by.conjunct.right : by.conjunct.left
 	const reading = here.relations.get(by.value.table)?.cte
 	const q = b.value.query
 	const body = q.body
 	if (
-		!isBareColumn(ownSide, written, by.column) ||
+		!isBareColumn(by.side, written, by.column) ||
 		reading === undefined ||
 		q.with !== undefined ||
 		q.orderBy.length > 0 ||
@@ -1829,26 +1830,179 @@ const excludedPoint = (c: Expr, alias: string, column: string): Expr | undefined
 	return undefined
 }
 
+/** A point a conjunct of a level excludes a column at (`excludedPoint`): the conjunct, its `<>`, and the value. */
+interface Point {
+	readonly conjunct: Expr
+	readonly value: Expr
+}
+
+/**
+ * The points `conjuncts`, a level's, exclude `alias`'s column `column` at (`excludedPoint`), each a value the level fixes
+ * (`fixed`): the values the read of the column reaches no row at, which a range of it splits around (Binder
+ * `tableEntry`) and a binding of it reads no item at (`gates`).
+ */
+const excludedPoints = (
+	conjuncts: ReadonlyArray<Expr>,
+	alias: string,
+	column: string,
+	fixed: (e: Expr) => boolean
+): ReadonlyArray<Point> =>
+	conjuncts.flatMap((c) => {
+		const value = excludedPoint(c, alias, column)
+		return value !== undefined && fixed(value) ? [{ conjunct: c, value }] : []
+	})
+
+/** `e` with `alias`'s column `column` read as `as` (`columnsRead`), every other column reference as it stands. */
+const readAs = (e: Expr, alias: string, column: string, as: Expr): Expr =>
+	columnsRead(e, (x) => (x.table === alias && x.column === column ? as : undefined))
+
 /**
  * Whether the range `bounds`, conjuncts over `alias`'s column `column`, holds the point `point` out: a bound of the
- * range that, the column read as the point, folds to false (`foldedConstant`), as a literal the range already excludes
- * does. Such a point is no point of the range, its `<>` implied by the range, so the read is the range alone, one seek,
- * as a check the schema already proves emits nothing; split around it, the read was a seek of the range's values below
- * the point beside one above it, the first holding no value the range reaches (judge-size's chain of unions: `kind > 100
- * AND kind < 0` read beside `kind > 100 AND kind > 0`, Node read five times where four).
+ * range that, the column read as the point (`readAs`), folds to false (`foldedConstant`), as a literal the range already
+ * excludes does. Such a point is no point of the range, its `<>` implied by the range, so the read is the range alone,
+ * one seek, its `<>` stated nowhere, as a check the schema already proves emits nothing; split around it, the read was a
+ * seek of the range's values below the point beside one above it, the first holding no value the range reaches
+ * (judge-size's chain of unions: `kind > 100 AND kind < 0` read beside `kind > 100 AND kind > 0`, Node read five times
+ * where four).
  */
 const outsideRange = (
 	point: Expr,
 	bounds: ReadonlyArray<Expr>,
 	alias: string,
 	column: string
-): boolean =>
-	bounds.some(
-		(c) =>
-			foldedConstant(
-				columnsRead(c, (x) => (x.table === alias && x.column === column ? point : undefined))
-			) === false
-	)
+): boolean => bounds.some((c) => foldedConstant(readAs(c, alias, column, point)) === false)
+
+/**
+ * The items a binding of a column reads it at (Binding), each a value the column's points gate (`gatedBinding`): an
+ * equality's value, a list of one; a membership's list; an array's element, as the array's unnest under `elements`
+ * delivers it.
+ */
+const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> => {
+	switch (b.op) {
+		case "=":
+			return [b.value]
+		case "in":
+			return b.value.items
+		case "any":
+			return [col(elements, "e")]
+	}
+}
+
+/**
+ * Whether a binding of `alias`'s column gates a point a `<>` of the column excludes (`excludedPoints`), its array's
+ * elements read under `elements`: the `<>` read at each item the binding reads the column at (`itemsOf`, `readAs`)
+ * folds (`foldedConstant`) true, no item the point, or stays open, a run's values deciding it, so the binding restated
+ * reaches no row at the point (`gatedBinding`) and the `<>` holds of every row it reaches. Not where one folds false,
+ * NULL or to a constant the binding does not fold (`unfoldable`), which PostgreSQL folds the item's gate by as well:
+ * the gated item a NULL, an equality with it NULL and the read no scan at all, a Result of a false one-time filter no
+ * advice names (PostgreSQL 19.0's EXPLAIN of `h = CASE WHEN 0 <> 0 THEN 0 ELSE NULLIF(0, 0) END`), so its `<>` stays the
+ * read's filter.
+ */
+const gates = (b: Binding, p: Point, alias: string, elements: string): boolean =>
+	itemsOf(b, elements).every((item) => {
+		const f = foldedConstant(readAs(p.conjunct, alias, b.column, item))
+		return f === true || f === open
+	})
+
+/**
+ * A binding of the read `alias` restated to reach no row at the points `points` of its column, each one it gates
+ * (`gates`), its array's elements read under `elements`: each item it reads the column at (`itemsOf`) read
+ * where the `<>` of each point holds of it, the column read as the item (`readAs`), and a NULL of its type where one
+ * does not, which no row's column equals, `CASE WHEN <item> <> <point> THEN <item> ELSE NULLIF(<item>, <item>) END`, an
+ * item whose every `<>` folds true (`foldedConstant`) as it stands; an array's elements those its unnest delivers where
+ * each `<>` holds of them, `= ANY (ARRAY(SELECT DISTINCT e FROM unnest(<array>) AS <elements>(e) WHERE e <> <point>))`,
+ * an InitPlan PostgreSQL runs once, the array's NULL elements and a NULL point excluded as the `<>` excludes them. So
+ * the read's access path reaches only rows its `<>`s admit, the column read once, by its index condition, never again in
+ * a filter beside it at each row the index finds (Law 2), where the read at a point read and discarded each.
+ */
+const gatedBinding = (
+	b: Binding,
+	points: NonEmptyReadonlyArray<Point>,
+	alias: string,
+	elements: string
+): Binding => {
+	const gate = (item: Expr): Expr | undefined =>
+		conjunction(
+			points.flatMap((p) => {
+				const at = readAs(p.conjunct, alias, b.column, item)
+				return foldedConstant(at) === true ? [] : [at]
+			})
+		)
+	const gated = (item: Expr): Expr => {
+		const when = gate(item)
+		return when === undefined
+			? item
+			: {
+					kind: "case",
+					operand: undefined,
+					whens: [{ when, result: item }],
+					else: { kind: "nullif", expr: item, absent: item }
+				}
+	}
+	switch (b.op) {
+		case "=": {
+			const value = gated(b.value)
+			return {
+				...b,
+				value,
+				conjunct: { kind: "binary", op: "=", left: b.side, right: value, schema: b.schema }
+			}
+		}
+		case "in": {
+			const [i0, i1, ...is] = b.value.items
+			const list = [gated(i0), gated(i1), ...is.map(gated)] as const
+			return {
+				...b,
+				value: { kind: "row", items: list },
+				conjunct: { kind: "inList", expr: b.side, list, not: false }
+			}
+		}
+		case "any": {
+			const [element] = itemsOf(b, elements)
+			const value: Expr = {
+				kind: "array",
+				query: select(
+					distinctCore(
+						[target(element)],
+						[
+							{
+								kind: "function",
+								call: call("unnest", [b.value]),
+								alias: elements,
+								columns: { kind: "named", names: ["e"], ordinality: false },
+								lateral: false
+							}
+						],
+						gate(element)
+					)
+				)
+			}
+			return {
+				...b,
+				value,
+				conjunct: { kind: "equalsAny", expr: b.side, array: value, schema: b.schema }
+			}
+		}
+	}
+}
+
+/**
+ * A binding of the read `alias` beside the points `points` its level excludes its column at (`excludedPoints`): the
+ * binding restated to reach no row at each point it gates (`gates`, `gatedBinding`), itself where it gates none; and
+ * the `<>`s it gates, each a fact of every row it reaches, which the read states nowhere.
+ */
+const excluding = (
+	b: Binding,
+	points: ReadonlyArray<Point>,
+	alias: string
+): { readonly binding: Binding; readonly holds: ReadonlyArray<Expr> } => {
+	const elements = `${alias}_elements`
+	const gated = points.filter((p) => gates(b, p, alias, elements))
+	return {
+		binding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,
+		holds: gated.map((p) => p.conjunct)
+	}
+}
 
 /**
  * The points `values`, k of them, in ascending order, each an expression of its own: the least and the greatest, and
@@ -2073,10 +2227,15 @@ const ascending = (
 
 /**
  * The use of a lookup at `fixing`: a membership lookup where one binds its column by membership, which a B-tree alone
- * serves (ir/products.ts AccessUse); else a key's where its columns hold one, else an equality's.
+ * serves (ir/products.ts AccessUse); else a key's where its columns hold one, else `equal`, an equality's at values its
+ * level fixes or a join key's at an earlier item's (Binder `probeEntry`).
  */
-const lookupUse = (fixing: ReadonlyArray<Binding>, keyed: boolean): AccessUse =>
-	fixing.some((b) => b.op === "in") ? "membership lookup" : keyed ? "key lookup" : "equality lookup"
+const lookupUse = (
+	fixing: ReadonlyArray<Binding>,
+	keyed: boolean,
+	equal: "equality lookup" | "join key"
+): AccessUse =>
+	fixing.some((b) => b.op !== "=") ? "membership lookup" : keyed ? "key lookup" : equal
 
 /** The columns equalities bind, each once, in name order. */
 const columnsOf = (fixing: ReadonlyArray<Binding>): ReadonlyArray<string> =>
@@ -2092,7 +2251,7 @@ const accessRequest = (
 			const [c0, ...cs] = columnsOf(access.eq)
 			return c0 === undefined
 				? defect("a seek binding a column at least")
-				: requestOf(table, [c0, ...cs], [], lookupUse(access.eq, access.keyed))
+				: requestOf(table, [c0, ...cs], [], lookupUse(access.eq, access.keyed, "equality lookup"))
 		}
 		case "row":
 			return requestOf(table, access.columns, [], "row equality")
@@ -5456,27 +5615,32 @@ class Binder {
 		}
 		const earlier = earlierIn(here, place)
 		const fixed = fixedIn(here)
-		const stating =
+		/** The bindings of the read `pool` states, each of a B-tree's column its level fixes or an earlier item drives. */
+		const statedBy = (
+			pool: ReadonlyArray<Expr>
+		): ReadonlyArray<Binding & { readonly driven: boolean }> =>
 			table === undefined
 				? []
-				: pools.flatMap((pool) =>
-						pool.flatMap((c): ReadonlyArray<Binding & { readonly driven: boolean }> => {
-							const b = bindingOf(c, written, table)
-							if (b === undefined || btreeColumn(table, b.column) === undefined) {
-								return []
-							}
-							const driven = b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
-							return (driven && !this.#whole) || fixed(b.value) ? [{ ...b, driven }] : []
-						})
-					)
+				: pool.flatMap((c) => {
+						const b = bindingOf(c, written, table)
+						if (b === undefined || btreeColumn(table, b.column) === undefined) {
+							return []
+						}
+						const driven = b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
+						return (driven && !this.#whole) || fixed(b.value) ? [{ ...b, driven }] : []
+					})
+		const own = stated.flatMap(statedBy)
+		const restricting = statedBy(restricted)
+		const stating = [...own, ...restricting]
 		const delivers = this.#needed(written)
 		const reads = this.#read(written)
 		const needs = stored === undefined ? reads : tableColumns(stored, reads)
-		const take = (conjunct: Expr) => {
+		/** `conjunct` out of the pool that holds it, `by` in its place. */
+		const take = (conjunct: Expr, ...by: ReadonlyArray<Expr>) => {
 			for (const pool of pools) {
 				const at = pool.indexOf(conjunct)
 				if (at >= 0) {
-					pool.splice(at, 1)
+					pool.splice(at, 1, ...by)
 				}
 			}
 		}
@@ -5491,7 +5655,28 @@ class Binder {
 		for (const b of implied) {
 			take(b.conjunct)
 		}
-		const bindings = stating.filter((b) => !implied.includes(b))
+		/**
+		 * The read's own bindings, its level's conjuncts' (`stated`), each beside the points its level excludes its column
+		 * at (`excluding`): restated to reach no row at a point it gates, its pool holding the restatement in place of its
+		 * conjunct, and every `<>` it gates taken, so the read reads its column once, by its access path. A
+		 * binding a world view's reader restricts the read by (`restricted`) is its access path's as the reader states it,
+		 * beside a text every reader shares, never restated.
+		 */
+		const owned = own
+			.filter((b) => !implied.includes(b))
+			.map((b) => {
+				const { binding, holds } = excluding(
+					b,
+					excludedPoints(stated.flat(), written, b.column, fixed),
+					written
+				)
+				take(b.conjunct, binding.conjunct)
+				for (const c of holds) {
+					take(c)
+				}
+				return { ...binding, driven: b.driven }
+			})
+		const bindings = [...owned, ...restricting.filter((b) => !implied.includes(b))]
 		/**
 		 * The read's tuple id its condition states equal to a value its level fixes (a PL variable, a parameter, an
 		 * enclosing level's column) or an earlier item's column, so the table is read at that tid, one heap fetch a row
@@ -5562,28 +5747,22 @@ class Binder {
 		const shaping: Classified =
 			table === undefined || !isNonEmpty(restricted)
 				? access
-				: this.#reached(
-						table,
-						this.#classified(
-							table,
-							written,
-							stated,
-							bindings.filter((b) => !restricted.includes(b.conjunct)),
-							fixed,
-							order
-						)
-					)
-		const excluded =
+				: this.#reached(table, this.#classified(table, written, stated, owned, fixed, order))
+		/**
+		 * The points of a range's column (`excludedPoints`), each the range holds out (`outsideRange`) taken, its `<>`
+		 * implied by the range's bounds, the others the points the range is split around.
+		 */
+		const points =
 			shaping.kind === "range" && shaping.key.term === "column"
-				? stated.flat().flatMap((c) => {
-						const value = excludedPoint(c, written, shaping.key.column)
-						return value !== undefined &&
-							fixed(value) &&
-							!outsideRange(value, shaping.conjuncts, written, shaping.key.column)
-							? [{ conjunct: c, value }]
-							: []
-					})
+				? excludedPoints(stated.flat(), written, shaping.key.column, fixed).map((p) => ({
+						...p,
+						outside: outsideRange(p.value, shaping.conjuncts, written, shaping.key.column)
+					}))
 				: []
+		for (const p of points.filter((q) => q.outside)) {
+			take(p.conjunct)
+		}
+		const excluded = points.filter((p) => !p.outside)
 		if (shaping.kind === "range" && isNonEmpty(excluded)) {
 			const column = shaping.key.column
 			const kept = [...shaping.eq.map((b) => b.conjunct), ...shaping.conjuncts]
@@ -6069,12 +6248,7 @@ class Binder {
 		if (d0 === undefined || c0 === undefined || k0 === undefined) {
 			return defect("a probe of a column at least, bound by one")
 		}
-		const request = requestOf(
-			table,
-			[k0, ...ks],
-			[],
-			bindings.some((b) => b.op === "in") ? "membership lookup" : keyed ? "key lookup" : "join key"
-		)
+		const request = requestOf(table, [k0, ...ks], [], lookupUse(bindings, keyed, "join key"))
 		this.#levels.push({
 			kind: "joins",
 			name: { kind: "named", name: alias },
@@ -6499,7 +6673,11 @@ class Binder {
 						catalogTable,
 						[b0, ...bs],
 						[],
-						lookupUse(many ? fixedBindings : [], holdsKey(catalogTable, new Set(boundColumns)))
+						lookupUse(
+							many ? fixedBindings : [],
+							holdsKey(catalogTable, new Set(boundColumns)),
+							"equality lookup"
+						)
 					)
 		if (catalogTable !== undefined && (sought === undefined || !this.#serves(sought))) {
 			this.#keyedWhole(catalogTable, where, written, (q) => earlier(q) || enclosingIn(here)(q))

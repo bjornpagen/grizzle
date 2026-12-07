@@ -23,6 +23,7 @@ import { levelConditions, nameKey } from "#compiler/sql/ast.ts"
 import { type BindTable, type BindView, bindView, type ReadCatalog } from "#compiler/sql/bind.ts"
 import {
 	and,
+	arrayOf,
 	asc,
 	binary,
 	call,
@@ -1332,18 +1333,31 @@ export const boundsBelowTen = (
 	}
 }
 
-/** A value the excluded points' evaluation reads: an integer, a Boolean, or SQL's NULL (`undefined`). */
-type Valued = number | boolean | undefined
+/** A value the excluded points' evaluation reads: an integer, a Boolean, an array of integers, or SQL's NULL (`undefined`). */
+export type Valued = number | boolean | undefined | ReadonlyArray<number | undefined>
 
 /**
  * A direct evaluation of what a seek's conditions state of one row of T (its b `b`, its f the value $1 fixes) under the
- * placeholders `params` ($n the n-th, from $1): columns, placeholders, integer literals and casts of them, the
- * comparison operators, AND, LEAST and GREATEST, and the scalar subquery of the k-th least of a VALUES list.
+ * placeholders `params` ($n the n-th, from $1), each column of a function's rows the value `rows` holds under the
+ * function's alias: columns, placeholders, integer literals and casts of them, the comparison operators, AND, LEAST and
+ * GREATEST, the scalar subquery of the k-th least of a VALUES list, a searched CASE, NULLIF, an IN list, and an
+ * `= ANY` of an array, a placeholder's or the ARRAY of the elements of an unnest its WHERE keeps.
  */
-export const evaluated = (e: Expr, b: number, params: ReadonlyArray<number>): Valued => {
-	const value = (x: Expr): Valued => evaluated(x, b, params)
+export const evaluated = (
+	e: Expr,
+	b: number,
+	params: ReadonlyArray<Valued>,
+	rows: ReadonlyMap<string, Valued>
+): Valued => {
+	const value = (x: Expr): Valued => evaluated(x, b, params, rows)
 	if (e.kind === "column") {
-		return e.column === "b" ? b : e.column === "f" ? params[0] : undefined
+		return e.table !== undefined && rows.has(e.table)
+			? rows.get(e.table)
+			: e.column === "b"
+				? b
+				: e.column === "f"
+					? params[0]
+					: undefined
 	}
 	if (e.kind === "param") {
 		return params[e.slot.number - 1]
@@ -1389,6 +1403,47 @@ export const evaluated = (e: Expr, b: number, params: ReadonlyArray<number>): Va
 		)
 		return sorted[offset]
 	}
+	if (e.kind === "case" && e.operand === undefined) {
+		return Option.match(
+			Arr.findFirst(e.whens, (w) => value(w.when) === true),
+			{
+				onNone: () => value(e.else),
+				onSome: (w) => value(w.result)
+			}
+		)
+	}
+	if (e.kind === "nullif") {
+		const v = value(e.expr)
+		return typeof v === "number" && v === value(e.absent) ? undefined : v
+	}
+	if (e.kind === "inList" && !e.not) {
+		return membership(value(e.expr), Arr.map(e.list, value))
+	}
+	if (e.kind === "equalsAny") {
+		const array = value(e.array)
+		return typeof array === "object" ? membership(value(e.expr), array) : undefined
+	}
+	if (e.kind === "array") {
+		const body = e.query.body
+		const [from] = body.kind === "core" ? body.from : []
+		const [delivered] = body.kind === "core" ? body.targets : []
+		const [unnested] = from?.kind === "function" ? from.call.args : []
+		if (
+			body.kind !== "core" ||
+			from?.kind !== "function" ||
+			delivered === undefined ||
+			unnested === undefined
+		) {
+			throw new Error("an ARRAY of an unnest's elements")
+		}
+		const array = value(unnested)
+		return Arr.flatMap(typeof array === "object" ? array : [], (element) => {
+			const at = new Map([...rows, [from.alias, element]])
+			const kept = body.where === undefined || evaluated(body.where, b, params, at) === true
+			const v = evaluated(delivered.expr, b, params, at)
+			return kept && (typeof v === "number" || v === undefined) ? [v] : []
+		})
+	}
 	if (e.kind !== "binary") {
 		throw new Error(`no ${e.kind} in a seek`)
 	}
@@ -1400,6 +1455,17 @@ export const evaluated = (e: Expr, b: number, params: ReadonlyArray<number>): Va
 	}
 	return typeof l === "number" && typeof r === "number" ? compare(l, r) : undefined
 }
+
+/**
+ * `x IN (items)`, `x = ANY (items)`: true where an item is x, NULL where none is and x or an item is NULL, x's NULL
+ * against no item false, else false.
+ */
+const membership = (x: Valued, items: ReadonlyArray<Valued>): Valued =>
+	Arr.some(items, (v) => typeof x === "number" && v === x)
+		? true
+		: (x === undefined && items.length > 0) || Arr.some(items, (v) => v === undefined)
+			? undefined
+			: false
 
 /** The comparison operators a seek states, by their operator. */
 const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boolean>>> = {
@@ -1507,6 +1573,78 @@ export const literalPointStatement = (point: 0 | 150): Select =>
 			"a level of T's ranged b, a literal point excluded"
 		)
 	)
+
+/** What a case of the gated bindings' property reaches. */
+export type GatedFeature =
+	| "an equality"
+	| "a membership of a list"
+	| "a membership of an array"
+	| "two excluded points"
+	| "a binding and its points stated value first"
+	| "an item grizzle folds no <> at"
+
+/**
+ * A level of T at a binding of b and points its level excludes b at: `open`, a binding of placeholders, `t.b = $1`,
+ * `t.b IN ($1, $2)` or `t.b = ANY ($1::integer[])`, and `points` of `t.b <> $n`, the placeholders after the binding's,
+ * the equality and each point stated value first, `$1 = t.b`, `$n <> t.b`, where `valueFirst`; `kept`, an equality of
+ * an item whose `<>` folds to nothing grizzle folds, `t.b = abs(-1) AND t.b <> 1`.
+ */
+export type GatedCase =
+	| {
+			readonly kind: "open"
+			readonly op: "=" | "in" | "any"
+			readonly points: 1 | 2
+			readonly valueFirst: boolean
+	  }
+	| { readonly kind: "kept" }
+
+/** The placeholders an open case's binding reads, before its points'. */
+export const gatedItems = (op: "=" | "in" | "any"): number => (op === "in" ? 2 : 1)
+
+/** An open case's binding of `b`, its placeholders from $1, the equality stated value first where `valueFirst`. */
+const gatedBindingOf = (op: "=" | "in" | "any", b: Expr, valueFirst: boolean): Expr => {
+	switch (op) {
+		case "=":
+			return valueFirst ? eq(param(1, types.integer), b) : eq(b, param(1, types.integer))
+		case "in":
+			return isIn(b, [param(1, types.integer), param(2, types.integer)])
+		case "any":
+			return {
+				kind: "equalsAny",
+				expr: b,
+				array: param(1, defined(arrayOf(types.integer), "integer's array")),
+				schema: undefined
+			}
+	}
+}
+
+export const gatedStatement = (c: GatedCase): Select => {
+	const b = col("t", "b")
+	const conjuncts: Arr.NonEmptyReadonlyArray<Expr> =
+		c.kind === "kept"
+			? [
+					eq(b, call("abs", [lit.int(-1, types.integer)])),
+					binary("<>", b, lit.int(1, types.integer))
+				]
+			: [
+					gatedBindingOf(c.op, b, c.valueFirst),
+					...Array.from({ length: c.points }, (_, i) => {
+						const value = param(gatedItems(c.op) + 1 + i, types.integer)
+						return c.valueFirst ? binary("<>", value, b) : binary("<>", b, value)
+					})
+				]
+	return select(
+		keyedSet(
+			[target(col("t", "a")), target(b)],
+			[table("app", "t", "t")],
+			and(conjuncts),
+			"a level of T's bound b, some of its points excluded"
+		)
+	)
+}
+
+/** Whether `e` is a `<>`, a comparison that excludes one point. */
+export const excludes = (e: Expr): boolean => e.kind === "binary" && e.op === "<>"
 
 /**
  * A reader of a derived UNION ALL of two tagged arms, tag 0 every row of T and tag 1 T's rows at `b = $1`, at
