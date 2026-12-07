@@ -12,8 +12,8 @@
  * Nor is an occurrence holding a constant that reads a column (Listed at the key of the outer row a sub-read is bound
  * at), though it binds its source's every other column: no region observes its repeats. Every read delivers what its
  * checked query delivers, by the reference evaluator, on every database of the candidate facts. A lone factor over a
- * relation parameter or a carrier its write binds is a set of facts under every realization: no region observes its
- * repeats, and a write reading a bound carrier beside the rest compiles.
+ * relation parameter or a carrier its write binds is a set of facts under every realization: its region observes its
+ * repeats and its facts discharge the observation, and a write reading a bound carrier beside the rest compiles.
  *
  * Oracle: the rule's statement as a checker over an exhaustive space (a specification): the certificate exactly where
  * the factor is lone, and there its region's bindings, constants and realization, and none beside a call of the
@@ -459,12 +459,13 @@ export const aConstantReadingAColumnIsNoLoneFactor = property.exhaust(
 )
 
 /**
- * A lone factor over a relation parameter or a carrier its write binds observes nothing: its rows are a set of facts
- * under every realization (consumers.ts repeatsNoFact), so no region observes its repeats, dedup placement leaves it
- * plain, and the write whose carrier stands beside Rest compiles, where placement refused it: its DISTINCT identified
- * nothing a bound carrier's plain form does not, and the obligation stayed outstanding under it.
+ * A lone factor over a relation parameter or a carrier its write binds has its repeats observed by its region, and its
+ * rows, a set of facts under every realization (analysis/physical/rules.ts placeholderFacts), discharge the
+ * observation: dedup placement leaves it plain, and the write whose carrier stands beside Rest compiles, where a
+ * carrier that proved no facts had the obligation stay outstanding under a DISTINCT that identified nothing its plain
+ * form does not, refused at placement.
  */
-export const aLoneFactorOverARelationParameterObservesNothing = property.exhaust(
+export const aLoneFactorOverARelationParameterIsDischargedByItsFacts = property.exhaust(
 	finite((s): GivenFacts => s.draw(element(carriers))),
 	{
 		needs: {},
@@ -491,10 +492,19 @@ export const aLoneFactorOverARelationParameterObservesNothing = property.exhaust
 					nodesOf(program.query.dag, "InputSet"),
 					"the read matches the call's facts"
 				)
+				const observations = nonEmpty(
+					Arr.filter(
+						program.plan.analysis.obligations,
+						(o) =>
+							consumerIn(o.edge.consumer, "occurrence") !== undefined &&
+							o.edge.input.kind === "InputSet"
+					),
+					"the region observes the repeats of its lone factor over the call's facts"
+				)
 				assertThat(
-					observedOccurrences(program.plan.analysis.edges),
+					Arr.flatMap(observations, (o) => (o.discharged ? [] : [o.edge.input.id])),
 					setOf<string>([]),
-					"no region observes an occurrence's repeats: the call's facts are a set"
+					"the call's facts discharge every observation of their repeats: they are a set"
 				)
 				for (const input of inputs) {
 					assert.equal(
@@ -506,16 +516,16 @@ export const aLoneFactorOverARelationParameterObservesNothing = property.exhaust
 			}),
 		oracle: {
 			kind: "specification",
-			name: "no occurrence's repeats observed over a relation parameter, and the call's facts plain; the write beside a bound carrier compiles"
+			name: "every observation of a relation parameter's repeats discharged by its facts, and the call's facts plain; the write beside a bound carrier compiles"
 		},
 		box: "Rest at a beside the call's facts read whole, at an int4 or a float8, under a projection, and a write of Rest beside a carrier its write binds, after a write of the carrier alone",
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/analysis/physical/consumers.ts",
-				original: "\t\t\t\tworking(o, at) && !repeatsNoFact(o.source)\n",
-				replacement: "\t\t\t\tworking(o, at)\n",
-				why: "A lone factor over the call's facts observes their repeats: the read's region observes them, and the write beside a bound carrier is refused at dedup placement, its DISTINCT identifying nothing."
+				file: "packages/engine/src/analysis/physical/rules.ts",
+				original: "\t\t\treturn factSet(node, input.param)\n",
+				replacement: "\t\t\treturn undefined\n",
+				why: "A bound carrier proves no facts: the observation of its repeats stays outstanding under the DISTINCT placed on it, which identifies nothing, and the write beside it is refused at dedup placement."
 			}
 		]
 	}

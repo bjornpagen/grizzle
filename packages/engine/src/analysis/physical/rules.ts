@@ -41,7 +41,7 @@ import {
 	pointHolder
 } from "#compiler/check/allen.ts"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
-import type { NodeId } from "#compiler/core/ids.ts"
+import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import {
 	atMost,
 	boundsAtMost,
@@ -70,7 +70,6 @@ import {
 	inputsOf,
 	type NodeOf,
 	piecesPerBinding,
-	type PlaceholderInput,
 	type RelKind,
 	type RelNode,
 	regionLocals,
@@ -446,27 +445,29 @@ type DraftDedup =
 const placed: DraftDedup = { kind: "placed" }
 
 /**
- * Why an InputSet's rows are a set of facts, where a placeholder's codec forms them by their identity (`factSet`): a
- * declared relation parameter's or a member slot's; none for a row, one fact, or a bound relation parameter's carrier,
- * whose set its fill forms and no premise of the statement's states.
+ * Why an InputSet's rows are a set of facts (`factSet`): a declared relation parameter's or a member slot's, whose
+ * placeholder's codec forms them by their identity, and a bound relation parameter's carrier, whose fill forms them so
+ * (write/carriers/carriers.ts memberRows), each resting on its parameter; none for a row, one fact, which its own rule
+ * proves (atMostOneFact).
  */
 const placeholderFacts = (node: NodeOf<"InputSet">): Justification | undefined => {
 	const input = node.input
 	switch (input.kind) {
 		case "declared":
 		case "member":
-			return factSet(node, input)
-		case "row":
+			return factSet(node, inputSetPlaceholder(input))
 		case "bound":
+			return factSet(node, input.param)
+		case "row":
 			return undefined
 	}
 }
 
-/** Why a relation parameter's facts are a set: its placeholder's codec, which forms them by their identity. */
-const factSet = (node: NodeOf<"InputSet">, input: PlaceholderInput): Justification =>
+/** Why a relation parameter's facts are a set: the parameter `param`, whose placeholder or fill forms them by their identity. */
+const factSet = (node: NodeOf<"InputSet">, param: ParamId): Justification =>
 	withReason(
 		joinJustifications([
-			justify({ premises: [paramPremise(inputSetPlaceholder(input)), nodePremise(node.id)] }),
+			justify({ premises: [paramPremise(param), nodePremise(node.id)] }),
 			comparing(node.heading.map((c) => c.type))
 		]),
 		["deduplicatedInput"]

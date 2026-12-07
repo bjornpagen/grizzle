@@ -60,8 +60,9 @@ export interface NodeConsumer {
  * of its own region over the source, whose every column it reads; one that reads none is an existence test (R02). One
  * whose source reads outside itself (a call of the region's variables), one whose variable another's source reads, and
  * one whose constant reads a column are no factors of a product: each is evaluated once per row of what is read, so a
- * repeat of it is that row again, not every row of the rest. An occurrence over a relation parameter or a bound carrier
- * (repeatsNoFact), a step's or a lone factor's, observes nothing: its rows are a set of facts under every realization.
+ * repeat of it is that row again, not every row of the rest. An occurrence over a relation parameter or a bound carrier, a step's or
+ * a lone factor's, observes its repeats as any other does, and its rows, a set of facts under every realization
+ * (analysis/physical/rules.ts placeholderFacts), discharge the observation with no DISTINCT placed.
  *
  * A projection that evaluates a declared function's call observes its input's repeats for the same reason (ir/expr.ts
  * evaluatesCall): it calls the function once per row of its input, so a repeat calls it again, and only over a set is
@@ -175,19 +176,6 @@ const loneFactors = (
 }
 
 /**
- * Whether a region's occurrence over `source` repeats no fact for its region to observe: a relation parameter's, a
- * member slot's, a membership row's or a bound carrier's rows (InputSet), which every lowering forms as a set of facts
- * by their identity whatever their realization (lower/conservative/input-set lowerInputSet, context.ts factSetSelect).
- * A DISTINCT placed on it removes no repeat, so its realization identifies nothing its plain form does not
- * (analysis/physical/rules.ts DraftDedup `facts`), and an obligation the region's work states of it, a step's or a lone
- * factor's, which a repeat would make it do again, has nothing to discharge: its repeats are none. A bound carrier
- * proves no key of its own (rules.ts placeholderFacts), so before this an obligation on one stayed outstanding under
- * its placed DISTINCT and dedup placement refused it as a defect. Decided by the source's kind, not by the proof the
- * placement discharges with: that proof is the physical analysis's, made from these edges.
- */
-const repeatsNoFact = (source: RelNode): boolean => source.kind === "InputSet"
-
-/**
  * The edges of one consumer, in structural order. A consumer passes its input's repeats on unless its own realization
  * deduplicates them. Existence tests, set operators, grouping without aggregates and the recursive UNION ignore them;
  * bounds, aggregate folds, ordered-set aggregates, window functions, candidate bounds and a delivered attachment's
@@ -227,9 +215,7 @@ const consumerEdges = (node: RelNode, env: ClassifyEnv): ReadonlyArray<ConsumerE
 			const working = (o: Occurrence, at: number): boolean =>
 				lone.has(o) || node.occurrences.slice(at + 1).some((later) => later.source.kind === "Step")
 			return node.occurrences.map((o, at) =>
-				working(o, at) && !repeatsNoFact(o.source)
-					? observe(o.source, "occurrence")
-					: pass(o.source, "occurrence")
+				working(o, at) ? observe(o.source, "occurrence") : pass(o.source, "occurrence")
 			)
 		}
 		case "ProjectSet":
