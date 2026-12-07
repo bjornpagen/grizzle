@@ -149,10 +149,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   write accepted" (about 1% of the teacher's applies are accepted, and the steered phase keeps seeds only on new notes).
   Options: block-coverage guidance (the testing library's `guide: { blocks }`), a larger teacher budget, or a lead aimed
   at one valid teacher write.
-- **Migrate parse-once has no budget test.** `packages/grizzle/src/adapter/migrate/input.ts` parses a folder's texts
-  once and reads each file's standing in one walk (`deploy/render/folder.ts` `recordedStanding`). Nothing holds it:
-  the planned witness counts `splitStatements`/`statementTokens` calls per apply, with kills of the folder memo, the
-  standing memo and a wrong-keyed memo.
 
 ## 3. Test gaps
 
