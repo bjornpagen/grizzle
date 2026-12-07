@@ -47,6 +47,20 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   arity 1 `= ANY(ARRAY(...))`. A later unification adds a semi-join item to `sql/plan.ts`, `sql/advice.ts` and the
   binder's levels through pg_plan_advice's `SEMIJOIN_UNIQUE` / `SEMIJOIN_NON_UNIQUE`, giving the among and the positive
   EXISTS one stated form.
+- **ANTI-JOIN-PER-ROW.** An anti-join whose left side is read whole probes its right side once per left row, where a
+  hash anti-join reads each side once: |L| × h pages against the bound |L| + |R|. Measured on serving's kept case of
+  `r.match(Rel0x0, { Bool: v0, tick0: v1 }).where(r.not(Rel1x0, { tick0: v1 }))`, 20,000 rows on each side, with every
+  table skewed, never vacuumed, counted empty, analyzed and large: the Seq Scan of rel_0_x_0 read its 109 pages and its
+  `NOT EXISTS(SubPlan exists_1)` ran 20,000 Index Only Scans of rel_1_x_0's B-tree of tick_0, 47,808 pages, where a
+  Hash Anti Join reads about 220. This is about 200 times the bound. `lower/conservative/semi-join/exists.ts`
+  `existenceTest` correlates the right side inside a fenced step on purpose: PostgreSQL never pulls a sublink whose FROM
+  reads the outer query up into a join (subselect.c convert_EXISTS_sublink_to_join), so the planner plans the right
+  side once. A bare EXISTS that it pulls up plans the parameterizations of every subset of the right side's relations:
+  17 s for one anti-join over 56 relations on edullm's ledger grade write, and past 8.5 minutes and 43.8 GB for the
+  statement's 32. The page law holds the per-row form, since each probe is a keyed read. Fix to weigh: a form whose
+  planning stays bounded and still leaves PostgreSQL the hash anti-join, such as a right side whose rows are read once
+  as a set (`atLeftKeys`'s shape, its keys the left side's whole column) where the left side is read whole, or the
+  anti-join as a plan item that pg_plan_advice states (`HASH_JOIN` over an anti-join's sides beside SEMIJOIN-ITEM).
 
 ### Coarser locks
 

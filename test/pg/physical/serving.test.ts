@@ -240,6 +240,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"two Dpow occurrences beside a PolyContain matched at no condition of its own, under the region's DISTINCT, the second Dpow's own variable read by `v14.tick0 >= p0_0 or v4.tick0 = p0_1` alone: PolyContain's existence test left the region first, its semi-join set directly over the region under that disjunction's filter, which the existence pass read past filters alone, so the second Dpow stayed a join operand, a CROSS JOIN LATERAL whose product under the DISTINCT hung the case past its 60 s of CPU (main 27fe57c2 alike, which refused the disjunction as a semi-join's condition). A semi- or an anti-join whose left side is the region keeps its rows as a filter does, so the next occurrence's conditions are read past it (lower/optimize/existence restrictionsAbove, Restriction): the second Dpow leaves as an existence test whose condition is the disjunction",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.5ma.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0's rows whose tick0 no Rel1x0 row holds, `r.match(Rel0x0, { Bool: v0, tick0: v1 }).where(r.not(Rel1x0, { tick0: v1 }))`, no condition of Rel0x0's own row and no parameter: grizzle reads it per left row (lower/conservative/semi-join/exists.ts), a Seq Scan of rel_0_x_0 filtered by `NOT EXISTS(SubPlan exists_1)`, each row probing Rel1x0's B-tree of tick_0, and the Seq Scan read its 109 pages, past the 4 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (on the rotating stream at seed 0x1527967e, main 96476c2c). The filter runs a SubPlan, the anti-join's test of each row against Rel1x0's rows, a join the scan is the outer input of, so the scan reads every row whatever the plan: a whole read, its bound the heap's pages. A filter conditions a scan's own row only by a top-level conjunct that runs none of its SubPlans (test/pg/physical/page-law.ts filtersOwnRow)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -306,6 +314,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				replacement:
 					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i.toUpperCase())))\n",
 				why: "A scan through a partial index conditions nothing the plan prints: Rel1x0's whole read at `bool = field_0` through its partial B-tree reads 1 page, past the 0 of its Hash Join's keying (the kept case of its attachment, every table skewed, never vacuumed, analyzed and large)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "\tfiltersOwnRow(n) ||\n",
+				replacement: "\tOption.isSome(n.filter) ||\n",
+				why: "A filter that runs only a SubPlan conditions the scan's own row again: Rel0x0's anti-join against Rel1x0, a Seq Scan filtered by `NOT EXISTS(SubPlan exists_1)`, reads its 109 pages, past the 4 of a keyed read by its own conditions (the kept case of its anti-join, every pg_class state)."
 			}
 		]
 	})

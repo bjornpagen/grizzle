@@ -8,8 +8,8 @@
  * scan is one occurrence of a relation the read reads, and the law bounds its pages (its own shared buffers, a bitmap
  * heap scan's with its bitmap's) by what the occurrence asks, never by the path the plan took:
  *
- * - A keyed read, a scan whose read conditions its rows (an index condition, a filter, a recheck, a tuple id, or the
- *   predicate of a partial index it reads through, which the planner leaves out of the quals it prints where the
+ * - A keyed read, a scan whose read conditions its rows (an index condition, a filter of its own row, a recheck, a tuple
+ *   id, or the predicate of a partial index it reads through, which the planner leaves out of the quals it prints where the
  *   predicate implies them, createplan.c create_indexscan_plan) or that a Limit above it stops at the rows it returns, through nodes each reading its input lazily (Demand: a take's or a
  *   page's first rows, and each row a node between passes over among them), of a relation some index stands on: at most
  *   2 × (S × h + R) pages, S its searches (one an evaluation, one a key of an array its index condition binds), h the
@@ -20,7 +20,8 @@
  *   S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf. A read that sweeps a relation for a
  *   few rows, or an index whose condition leaves its rows unbound, past them.
  * - A whole read, a scan that conditions nothing and is asked every row it can return, or one of a relation no index
- *   stands on: at most W pages an evaluation, W the smallest structure that holds every column it reads, as pg_class's
+ *   stands on (a filter that tests each row against another relation's rows through a SubPlan, an existence test the
+ *   scan is the outer input of, as a Nested Loop's outer is, conditions none of its own row): at most W pages an evaluation, W the smallest structure that holds every column it reads, as pg_class's
  *   files hold them now (pg_relation_size): the heap, or a covering index read index-only, which reads its own pages
  *   and each heap page its visibility map does not prove all-visible. No state the law reads has an all-visible page,
  *   each state's rows inserted by its own open transaction, which no VACUUM marks visible to all
@@ -416,14 +417,78 @@ const searchesOf = (n: PlanNode): number =>
 	)
 
 /**
- * Whether a scan's own read conditions its rows: an index condition, a recheck, a filter, a tuple id, or the predicate
- * of a partial index of `partial` it searches through (`searchers`), a condition of the read the plan prints none of
- * where the predicate implies it (createplan.c create_indexscan_plan drops each qual the predicate implies).
+ * The top-level conjuncts of a condition as EXPLAIN prints it (ruleutils.c get_rule_expr): an AND of its arguments
+ * `((a) AND (b) ...)` is split at each ` AND ` its outer parentheses hold directly, outside a quoted literal or
+ * identifier (a doubled quote inside one closes and reopens it); any other condition is its own one conjunct.
+ */
+const topConjuncts = (condition: string): ReadonlyArray<string> => {
+	const depthAfter: Array<number> = []
+	let depth = 0
+	let quote: string | undefined
+	for (const c of condition) {
+		if (quote !== undefined) {
+			quote = c === quote ? undefined : quote
+		} else if (c === "'" || c === '"') {
+			quote = c
+		} else {
+			depth += c === "(" ? 1 : c === ")" ? -1 : 0
+		}
+		depthAfter.push(quote === undefined ? depth : -1)
+	}
+	const enclosed =
+		Str.startsWith("(")(condition) &&
+		Option.contains(
+			Arr.findFirstIndex(depthAfter, (d) => d === 0),
+			condition.length - 1
+		)
+	const at = enclosed ? 1 : 0
+	const inner = enclosed ? Str.slice(1, -1)(condition) : condition
+	const conjuncts: Array<string> = []
+	let start = 0
+	for (let i = 0; i < inner.length; i++) {
+		if (depthAfter[i + at] === at && Str.startsWith(" AND ", i)(inner)) {
+			conjuncts.push(Str.slice(start, i)(inner))
+			start = i + " AND ".length
+		}
+	}
+	return [...conjuncts, Str.slice(start)(inner)]
+}
+
+/** The names of the SubPlans a node runs (`SubPlan exists_1`), the subquery expressions of its conditions. */
+const subplansOf = (n: PlanNode): ReadonlyArray<string> =>
+	Arr.flatMap(n.children, (c) =>
+		Option.contains(c.parentRelationship, "SubPlan") ? Option.toArray(c.subplanName) : []
+	)
+
+/** Whether `conjunct` runs the SubPlan named `name` (`SubPlan exists_1`, never `SubPlan exists_10`). */
+const runs = (conjunct: string, name: string): boolean =>
+	Arr.some(Str.split(name)(conjunct).slice(1), (after) =>
+		Option.match(Str.charAt(0)(after), {
+			onNone: () => true,
+			onSome: (c) => !identifierCharacter(c)
+		})
+	)
+
+/**
+ * Whether a scan's filter conditions its own row: a top-level conjunct that runs none of its SubPlans (topConjuncts).
+ * A conjunct that runs one tests the row against another relation's rows, a join the scan is the outer input of, as a
+ * Nested Loop's outer is, its condition the SubPlan's index conditions: the scan reads every row to ask it.
+ */
+const filtersOwnRow = (n: PlanNode): boolean =>
+	Option.exists(n.filter, (filter) =>
+		Arr.some(topConjuncts(filter), (c) => !Arr.some(subplansOf(n), (s) => runs(c, s)))
+	)
+
+/**
+ * Whether a scan's own read conditions its rows: an index condition, a recheck, a filter of its own row
+ * (filtersOwnRow), a tuple id, or the predicate of a partial index of `partial` it searches through (`searchers`), a
+ * condition of the read the plan prints none of where the predicate implies it (createplan.c create_indexscan_plan
+ * drops each qual the predicate implies).
  */
 const conditioned = (n: PlanNode, partial: ReadonlySet<string>): boolean =>
 	Option.isSome(n.indexCond) ||
 	Option.isSome(n.recheckCond) ||
-	Option.isSome(n.filter) ||
+	filtersOwnRow(n) ||
 	n.nodeType === "Tid Scan" ||
 	n.nodeType === "Tid Range Scan" ||
 	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))
