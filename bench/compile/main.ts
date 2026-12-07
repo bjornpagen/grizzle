@@ -149,7 +149,8 @@ const main = Effect.gen(function* () {
 	const startedAt = yield* DateTime.now
 	const measured = yield* countedInChild<MeasuredCalls>(
 		{ module: "bench/compile/measure.ts", name: "measuredCalls" },
-		{ scale, twice: doubled(scale) }
+		{ scale, twice: doubled(scale) },
+		{}
 	)
 	const at = measured.at
 	const twice = measured.twice

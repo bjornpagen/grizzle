@@ -122,7 +122,8 @@ export const aCountingChildsCountHoldsItsWorksCallsAloneWhateverTheTestsProcessR
 				queueStrays(t.stray, t.work + 1000)
 				const counted = yield* countedInChild<number>(
 					{ module: "test/unit/kernel/calls.fixtures.ts", name: "waitingTicks" },
-					{ work: t.work }
+					{ work: t.work },
+					{}
 				)
 				assert.equal(counted, t.work, "the child's count holds its work's ticks alone")
 			}),
@@ -133,7 +134,7 @@ export const aCountingChildsCountHoldsItsWorksCallsAloneWhateverTheTestsProcessR
 			{
 				file: "test/support/kernel/child-counts.ts",
 				original:
-					"\t\tconst ran = yield* run(\n\t\t\tprocess.execPath,\n\t\t\t[...hardenedNode, entry, at.module, at.name, jsonText(argument)],\n\t\t\trunOptions\n\t\t)\n",
+					"\t\tconst ran = yield* run(\n\t\t\tprocess.execPath,\n\t\t\t[...hardenedNode, entry, at.module, at.name, jsonText(argument)],\n\t\t\t{ ...runOptions, env }\n\t\t)\n",
 				replacement:
 					'\t\tconst coverage = yield* Effect.promise(() => import("#test/support/kernel/coverage.ts"))\n\t\tconst loaded = yield* Effect.promise(() => import(import.meta.dirname + "/../../../" + at.module))\n\t\tconst session = coverage.counting()\n\t\tconst inProcess = {\n\t\t\tsites: (effect: Effect.Effect<unknown>, sites: Record<string, { file: string; name: string }>) =>\n\t\t\t\tEffect.suspend(() => {\n\t\t\t\t\tcoverage.restart(session)\n\t\t\t\t\tcoverage.take(session)\n\t\t\t\t\treturn Effect.map(effect, (value) => [value, coverage.siteCounts(coverage.take(session), sites)])\n\t\t\t\t})\n\t\t}\n\t\tconst value = yield* Effect.scoped(loaded[at.name](argument, inProcess))\n\t\tconst ran = { status: 0, stderr: "", stdout: jsonText(value) }\n',
 				why: "The work runs in the test's process, its window holding its wait, so the strays the test's process queued tick inside the window and its count holds their calls."

@@ -221,6 +221,15 @@ export const worldPsql = (world: SubstrateWorld, claims: SessionClaims): PsqlCon
 	label: world.role
 })
 
+/**
+ * An object a schema name the run holds names, in the cluster or the substrate's database (SubstrateShape.heldBy), by
+ * what its drop is: a schema dropped with everything in it, a replication slot, a publication, or a role released.
+ */
+export interface HeldObject {
+	readonly kind: "schema" | "slot" | "publication" | "role"
+	readonly name: string
+}
+
 export interface SubstrateShape {
 	/**
 	 * The initialised cluster the substrate was built from, with the budget its connections draw from (budget.ts
@@ -253,6 +262,29 @@ export interface SubstrateShape {
 	) => Effect.Effect<A, E>
 	/** A unique schema name. Its finalizer drops every role named `<schema>__*`, then the schema. */
 	readonly schema: (options: SchemaOptions) => Effect.Effect<string, SqlError, Scope.Scope>
+	/**
+	 * A unique schema name under `label` that no scope holds yet and nothing drops: a world's seat
+	 * (worlds/execute/index.ts Seat), which the cases of one worker hold in turn (`seated`). Unique by the process and a
+	 * random part (names.ts uniqueSchemaName) under any substrate's allocations, a template build's too, whose own names
+	 * every worker derives alike: so no other worker, and no other allocation of this one, ever names it, only the cases
+	 * of this worker that hold its seat in turn.
+	 */
+	readonly vacantName: (label: string) => Effect.Effect<string>
+	/**
+	 * What `name` names now in the cluster and the substrate's database, each object `schema`'s finalizer drops, in the
+	 * order it drops them: none for a name nothing was installed under, or whose every object was dropped since.
+	 */
+	readonly heldBy: (name: string) => Effect.Effect<ReadonlyArray<HeldObject>>
+	/**
+	 * Holds `name`, a vacantName, for the current scope: as the scope closes, everything it names is dropped as `schema`'s
+	 * finalizer drops it, and then, the drop done, `vacated` runs, which hands the name to the next case. A drop that
+	 * fails is a defect, and `vacated` never runs: a name whose objects may outlive its case is held by no case again.
+	 * Released as the scope closes under any substrate's allocations, since no template keeps a seat.
+	 */
+	readonly seated: (
+		name: string,
+		vacated: Effect.Effect<void>
+	) => Effect.Effect<void, never, Scope.Scope>
 	/**
 	 * A unique schema name of exactly `bytes` bytes (names.ts uniqueSchemaNameOfLength), which the code under test
 	 * installs: its finalizer drops every role named `<schema>__*`, then the schema, as `schema`'s does.
@@ -620,70 +652,100 @@ const build = Effect.fnUntraced(function* (
 		})
 
 	/**
-	 * Drops every schema whose name starts with `prefix`: each world role's own schema, `<schema>__<role>`, and each
-	 * level's schema of whole views, `__<level>`, which the migration identity owns, so neither releasing its role nor
-	 * dropping the base schema drops it. Dropped before the roles are released, since each grants USAGE to roles.
+	 * What `name` names in the cluster and the substrate's database, in the order its drop takes them (`dropped`): each
+	 * schema of views its installation creates (each role's, `<schema>__*`, and each level's of whole views, `__<schema>`
+	 * and `__<schema>_*`), which the migration identity owns, so neither releasing its role nor dropping the base schema
+	 * drops it, and which grants USAGE to roles, so it goes before them; the slot a leader of its live source created and
+	 * its publication; every role its installation creates at its stems (core/identity.ts installationRoleOf: its decoder
+	 * login and its function owner among them) and every role named `<schema>__*`; then the schema. One statement, one
+	 * read of the catalogs.
 	 */
-	const dropRoleSchemas = (prefix: string) =>
+	const heldBy = (name: string): Effect.Effect<ReadonlyArray<HeldObject>, SqlError> =>
 		Effect.gen(function* () {
-			const schemas = yield* admin.queryValues(
-				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) ORDER BY nspname",
+			const prefix = rolePrefix(name)
+			const source = identifierOf(identity.liveSource(name))
+			const installed = installationRoleOf({ kind: "stems" }, new Set([name]))
+			const found = (kind: HeldObject["kind"], sql: string, parameters: ReadonlyArray<string>) =>
+				Effect.map(
+					admin.queryValues(sql, parameters),
+					Arr.map(([held]): HeldObject => ({ kind, name: String(held) }))
+				)
+			const views = yield* found(
+				"schema",
+				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE starts_with(nspname::text, $1::text) OR starts_with(nspname::text, $2::text) OR nspname::text = $3::text ORDER BY nspname",
+				[
+					prefix,
+					identifierOf(identity.wholeSchema(prefix)),
+					identifierOf(identity.wholeSchema(name))
+				]
+			)
+			const slots = yield* found(
+				"slot",
+				"SELECT slot_name::text FROM pg_catalog.pg_replication_slots WHERE slot_name = $1::name",
+				[liveSlotOf(source, database)]
+			)
+			const publications = yield* found(
+				"publication",
+				"SELECT pubname::text FROM pg_catalog.pg_publication WHERE pubname = $1::name",
+				[source]
+			)
+			const roles = yield* found(
+				"role",
+				"SELECT rolname::text FROM pg_catalog.pg_roles WHERE starts_with(rolname::text, '__') OR starts_with(rolname::text, $1::text) ORDER BY rolname",
 				[prefix]
 			)
-			for (const [schema] of schemas) {
-				yield* admin.query(`DROP SCHEMA IF EXISTS ${quoteIdent(String(schema))} CASCADE`, [])
-			}
+			const schema = yield* found(
+				"schema",
+				"SELECT nspname::text FROM pg_catalog.pg_namespace WHERE nspname::text = $1::text",
+				[name]
+			)
+			return [
+				...views,
+				...slots,
+				...publications,
+				...Arr.filter(
+					roles,
+					(role) => Str.startsWith(prefix)(role.name) || installed(role.name) !== undefined
+				),
+				...schema
+			]
 		})
 
-	/** A schema name the run holds: its finalizer drops each schema of views its installation creates (each role's,
-	 * `<schema>__*`, and each level's of whole views, `__<schema>` and `__<schema>_*`), its live source, the slot a
-	 * leader created and its publication, then every role its installation creates at its stems (core/identity.ts
-	 * installationRoleOf: its decoder login and its function owner among them) and every role named `<schema>__*`, then
-	 * the schema; created as the owner when `create` says so. */
+	/** The drop of `held`, an object a schema name the run holds names (heldBy). */
+	const dropOf = (held: HeldObject): Effect.Effect<void, SqlError> => {
+		switch (held.kind) {
+			case "schema":
+				return admin.query(`DROP SCHEMA IF EXISTS ${quoteIdent(held.name)} CASCADE`, [])
+			case "slot":
+				return Effect.andThen(
+					admin.query(
+						"SELECT pg_catalog.pg_terminate_backend(active_pid) FROM pg_catalog.pg_replication_slots WHERE slot_name = $1::name AND active_pid IS NOT NULL",
+						[held.name]
+					),
+					admin.query(
+						"SELECT pg_catalog.pg_drop_replication_slot(slot_name) FROM pg_catalog.pg_replication_slots WHERE slot_name = $1::name",
+						[held.name]
+					)
+				)
+			case "publication":
+				return admin.query(`DROP PUBLICATION IF EXISTS ${quoteIdent(held.name)}`, [])
+			case "role":
+				return releaseRole(cluster, admin, held.name)
+		}
+	}
+
+	/** The drop of everything a schema name the run holds names (heldBy), each in turn. A drop that fails is a defect of
+	 * the run. */
+	const dropped = (name: string): Effect.Effect<void> =>
+		Effect.orDie(
+			Effect.flatMap(heldBy(name), (held) => Effect.forEach(held, dropOf, { discard: true }))
+		)
+
+	/** A schema name the run holds, everything it names dropped as the scope closes (`dropped`); created as the owner
+	 * when `create` says so. */
 	const allocated = (name: string, create: boolean) =>
 		Effect.gen(function* () {
-			yield* names.released(
-				name,
-				Effect.orDie(
-					Effect.gen(function* () {
-						yield* dropRoleSchemas(rolePrefix(name))
-						yield* dropRoleSchemas(identifierOf(identity.wholeSchema(rolePrefix(name))))
-						yield* admin.query(
-							`DROP SCHEMA IF EXISTS ${quoteIdent(identifierOf(identity.wholeSchema(name)))} CASCADE`,
-							[]
-						)
-						const source = identifierOf(identity.liveSource(name))
-						const slot = liveSlotOf(source, database)
-						yield* admin.query(
-							"SELECT pg_catalog.pg_terminate_backend(active_pid) FROM pg_catalog.pg_replication_slots WHERE slot_name = $1::name AND active_pid IS NOT NULL",
-							[slot]
-						)
-						yield* admin.query(
-							"SELECT pg_catalog.pg_drop_replication_slot(slot_name) FROM pg_catalog.pg_replication_slots WHERE slot_name = $1::name",
-							[slot]
-						)
-						yield* admin.query(`DROP PUBLICATION IF EXISTS ${quoteIdent(source)}`, [])
-						const installed = installationRoleOf({ kind: "stems" }, new Set([name]))
-						const hashed = yield* admin.queryValues(
-							"SELECT rolname::text FROM pg_catalog.pg_roles WHERE starts_with(rolname::text, '__') ORDER BY rolname",
-							[]
-						)
-						for (const [role] of hashed) {
-							if (installed(String(role)) !== undefined) {
-								yield* releaseRole(cluster, admin, String(role))
-							}
-						}
-						const roles = yield* admin.queryValues(
-							"SELECT rolname::text FROM pg_catalog.pg_roles WHERE starts_with(rolname::text, $1::text) ORDER BY rolname",
-							[rolePrefix(name)]
-						)
-						for (const [role] of roles) {
-							yield* releaseRole(cluster, admin, String(role))
-						}
-						yield* admin.query(`DROP SCHEMA IF EXISTS ${quoteIdent(name)} CASCADE`, [])
-					})
-				)
-			)
+			yield* names.released(name, dropped(name))
 			if (create) {
 				yield* admin.query(`CREATE SCHEMA ${quoteIdent(name)}`, [])
 			}
@@ -692,6 +754,12 @@ const build = Effect.fnUntraced(function* (
 
 	const schema = (options: SchemaOptions) =>
 		Effect.flatMap(nextAllocation, (n) => allocated(names.schema(options.label, n), options.create))
+
+	const vacantName = (label: string) =>
+		Effect.map(nextAllocation, (n) => uniqueSchemaName(label, n))
+
+	const seated = (name: string, vacated: Effect.Effect<void>) =>
+		Effect.addFinalizer(() => Effect.andThen(dropped(name), vacated))
 
 	const schemaOfLength = (label: string, bytes: number) =>
 		Effect.flatMap(nextAllocation, (n) =>
@@ -788,6 +856,9 @@ const build = Effect.fnUntraced(function* (
 		owner,
 		admin,
 		schema,
+		vacantName,
+		heldBy: (name: string) => Effect.orDie(heldBy(name)),
+		seated,
 		schemaOfLength,
 		role,
 		login,

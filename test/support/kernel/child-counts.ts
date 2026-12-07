@@ -54,14 +54,20 @@ const entry = "test/support/kernel/count-child.ts"
 
 /**
  * The value of the work at `at` run on `argument` in a counting child, as the child printed it, one JSON value: its
- * counts are its own, whatever this process runs meanwhile.
+ * counts are its own, whatever this process runs meanwhile. `env` is what the child's environment holds besides this
+ * process's: none for work over nothing but its argument, and for work over the test substrate the place a case lent
+ * it (substrate/shared.ts lend).
  */
-export const countedInChild = <A>(at: ChildWorkAt, argument: Json) =>
+export const countedInChild = <A>(
+	at: ChildWorkAt,
+	argument: Json,
+	env: Readonly<Record<string, string>>
+) =>
 	Effect.gen(function* () {
 		const ran = yield* run(
 			process.execPath,
 			[...hardenedNode, entry, at.module, at.name, jsonText(argument)],
-			runOptions
+			{ ...runOptions, env }
 		)
 		assert.equal(ran.status, 0, `the counting child of ${at.module} ${at.name}: ${ran.stderr}`)
 		return trustedJson<A>(ran.stdout)

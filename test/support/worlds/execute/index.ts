@@ -50,6 +50,7 @@ import {
 	appliedGenerated,
 	type FreshCatalog,
 	freshCatalog,
+	type GeneratedDraft,
 	generatedDraft,
 	generatedDrafting,
 	type Installed,
@@ -551,11 +552,12 @@ export const worldPlanOf = (
 	})
 
 /**
- * Realizes `installSpec` in the substrate, its own install under the ambient session `ambient`, built under its
- * allocated name and drafted with its logins as `grizzle generate` drafts it (draftedWorld), applied by the real runner
- * (install-migrate.ts appliedGenerated) and held to its fresh install (freshOf), planned after it (worldPlanOf), its
- * decoder logins issued by the substrate as a layer first asks (live-layer.ts decodersIn), every login's pool
- * `poolSize` connections or the cluster pool's (worldOver).
+ * Realizes `installSpec` in the substrate, its own install under the ambient session `ambient`, in a seat of it (Seat)
+ * the worker holds vacant or seats now: its draft applied by the real runner (install-migrate.ts appliedGenerated) and
+ * held to its fresh install (freshOf), its decoder logins issued by the substrate as a layer first asks (live-layer.ts
+ * decodersIn), every login's pool `poolSize` connections or the cluster pool's (worldOver), over the seat's world. The
+ * seat is the case's until its scope closes and its name's objects are dropped (substrate.ts seated), and the next case
+ * of the installation in the worker takes it then.
  */
 const realizeWith = (
 	installSpec: InstallSpec,
@@ -564,20 +566,85 @@ const realizeWith = (
 ) =>
 	Effect.gen(function* () {
 		const substrate = yield* Substrate
-		const name = yield* substrate.schema({ create: false, label: "worlds" })
-		const { installed } = yield* Effect.flatMap(draftedWorld(installSpec, name), (drafted) =>
-			appliedGenerated([drafted], name, ambient, freshOf(installSpec))
-		).pipe(
-			Effect.catchTags({
-				CompileError: (refusal) =>
-					Effect.fail(new RealizeRefused({ what: "the installation", refusal })),
-				TransactionRolledBack: (rolledBack) => Effect.die(rolledBack)
+		const seat = yield* seatOf(installSpec)
+		yield* substrate.seated(
+			seat.name,
+			Effect.sync(() => {
+				vacantSeats.getOrInsertComputed(installSpec, () => []).push(seat)
 			})
 		)
-		const plan = yield* worldPlanOf(installSpec, installed)
+		const { installed } = yield* appliedGenerated(
+			[seat.drafted],
+			seat.name,
+			ambient,
+			freshOf(installSpec)
+		)
 		const scope = yield* Effect.scope
 		const decoderOf = yield* decodersIn(substrate, scope)
-		return yield* worldOver(plan, installed, decoderOf, poolSize)
+		return yield* worldOver(seat.world, installed, decoderOf, poolSize)
+	}).pipe(
+		Effect.catchTags({
+			CompileError: (refusal) =>
+				Effect.fail(new RealizeRefused({ what: "the installation", refusal })),
+			TransactionRolledBack: (rolledBack) => Effect.die(rolledBack)
+		})
+	)
+
+/**
+ * A world's seat: a schema name of the worker's own (substrate.ts vacantName), the installation drafted under it with
+ * its logins as `grizzle generate` drafts it (draftedWorld), and its world planned after that draft (worldPlanOf), as a
+ * template's world is planned once under the template's names (template.ts worldTemplate). Each case that holds the
+ * seat in turn installs that draft under that name: the same install a name never used would get, for four reasons.
+ * The name is this worker's alone, by its process and a random part (names.ts uniqueSchemaName), so no other worker
+ * and no other allocation of this one ever names it, and a seat reuses it within one worker only. A case holds the
+ * seat alone: it is vacant again only once the case's scope has dropped every object the name names (substrate.ts
+ * seated), and two cases at once hold two seats. The draft and the plan are the installation's and the name's alone,
+ * read from no database. And a case takes a vacant seat only while its name holds nothing, in the cluster or in the
+ * case's database (seatOf), which is all a name never used holds.
+ */
+interface Seat {
+	readonly name: string
+	readonly drafted: GeneratedDraft
+	readonly world: WorldPlan
+}
+
+/**
+ * The vacant seats of each installation a case of this worker realized, by the installation: a case takes one, or
+ * seats the installation anew when none is vacant (two cases of it at once hold two seats), and its seat is vacant
+ * again once the case's scope has dropped its name's objects (realizeWith). A suite draws most of its cases'
+ * installations from a few values (drive/suite.ts docsInstalls), and an installation it generates is a value of its
+ * case alone, whose seats go with it. Drafted and planned again for every case, they were 0.9 s of an isolation-reads
+ * case's 1.4 s of CPU (test/pg/world-model/isolation-reads.test.ts), two cases in three of which realize an
+ * installation a case of the same worker realized before.
+ */
+const vacantSeats = new WeakMap<InstallSpec, Array<Seat>>()
+
+/**
+ * A vacant seat of `install` (vacantSeats) whose name holds nothing in the cluster or the substrate's database
+ * (substrate.ts heldBy), or one seated now under a name the substrate mints vacant. A vacant seat whose name holds
+ * anything, an object a drop missed or one made since, is retired: never taken again, and its leftovers never dropped
+ * here, so they stay what they are under a name no case reuses, a leak the sweep of ended processes finds (shared.ts),
+ * never one a later case's install swallows.
+ */
+const seatOf = (
+	install: InstallSpec
+): Effect.Effect<Seat, CompileError | RealizeRefused, Substrate> =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
+		const vacant = vacantSeats.get(install) ?? []
+		for (let seat = vacant.pop(); seat !== undefined; seat = vacant.pop()) {
+			if ((yield* substrate.heldBy(seat.name)).length === 0) {
+				return seat
+			}
+		}
+		const name = yield* substrate.vacantName("worlds")
+		const drafted = yield* draftedWorld(install, name)
+		const world = yield* worldPlanOf(install, {
+			declared: name,
+			plan: drafted.plan,
+			snapshot: drafted.snapshot
+		})
+		return { name, drafted, world }
 	})
 
 /**

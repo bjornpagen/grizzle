@@ -153,5 +153,6 @@ export const scopeCalls: ChildWork<{ readonly step: number }> = ({ step }, count
 export const scopeCallsAt = (step: number) =>
 	countedInChild<ReadonlyArray<readonly [Dimension, readonly [number, number, number]]>>(
 		{ module: "test/unit/sql/scope.fixtures.ts", name: "scopeCalls" },
-		{ step }
+		{ step },
+		{}
 	)

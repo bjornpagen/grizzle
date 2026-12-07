@@ -281,7 +281,8 @@ export const workSteps: ChildWork<{ readonly dir: string; readonly size: Size }>
 export const stepsAt = (dir: ScratchDir) => (size: Size) =>
 	countedInChild<Steps>(
 		{ module: "test/unit/startup/work.fixtures.ts", name: "workSteps" },
-		{ dir, size }
+		{ dir, size },
+		{}
 	)
 
 /**

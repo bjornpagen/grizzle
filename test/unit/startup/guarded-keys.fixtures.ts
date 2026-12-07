@@ -134,7 +134,8 @@ export const guardedSteps: ChildWork<{ readonly dir: string; readonly k: number 
 export const stepsAt = (dir: ScratchDir) => (k: number) =>
 	countedInChild<Steps>(
 		{ module: "test/unit/startup/guarded-keys.fixtures.ts", name: "guardedSteps" },
-		{ dir, k }
+		{ dir, k },
+		{}
 	)
 
 export const stepNames: ReadonlyArray<keyof Steps> = ["generate", "layer"]

@@ -132,14 +132,11 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ## 2. Test-suite cost with known causes
 
-- **ROLE-SAFE-SEAT.** Each laws and world-model case realizes its installation under a fresh schema name
-  (`test/support/worlds/execute/index.ts` `realizeWith`), drafting (2.6 s) and planning (1.2 s) a fixed install again
-  for the name alone: about 3.8 s CPU per case, half of an education laws case. Template clones are out, since roles are
-  cluster-global and a case's migrate or tamper drops them. Design B (weigh first): make the draft and the plan
-  name-independent, the installed name substituted at apply, so they cache per install spec; prove the substituted
-  install byte-identical to one drafted under the name. Design A: a per-worker seat per install spec (name minted once,
-  draft and plan cached), released by a `seated(name)` substrate shape that drops the seat's roles and schema, retiring
-  the seat if anything is left. It opens caching the drive's migration drafts (about 3.3 s per migrate) per seat.
+- **MIGRATE-DRAFT-PER-SEAT.** A seat (`test/support/worlds/execute/index.ts` `seatOf`) keeps one install's name, draft
+  and plan across a worker's cases, but the real migrate (`execute/index.ts` `migrate`) still builds (`buildInstall`)
+  and drafts (`draftNext`) each migration afresh under that name, and plans each landed version again
+  (`versionPlanOf`): about 3.3 s per migrate. The name now recurs per seat and none of these reads a database, so a
+  draft keyed by (seat, snapshot, installation, step) can be reused the way the seat's own draft is.
 - **PRIVILEGES-CASE-COST.** `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated` takes 3.5 s per case
   (1,881 cases, 6,745 s wall on one worker), where a small world's migrate and a few statements should take tens to
   hundreds of milliseconds. Profiled: 17.5 s of a 33 s worker profile is the aimed tamper lead's look-ahead

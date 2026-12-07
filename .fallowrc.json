@@ -17,6 +17,7 @@
 		"test/unit/startup/guarded-keys.fixtures.ts",
 		"test/unit/startup/work.fixtures.ts",
 		"test/unit/sql/scope.fixtures.ts",
+		"test/pg/world-model/seats.fixtures.ts",
 		"bench/compile/measure.ts",
 		"bench/**/main.ts",
 		// The performance gates, which the bench runner discovers by name (bench/harness/runner.ts).
