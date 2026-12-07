@@ -31,6 +31,30 @@ const substrateSessions = ["owner", "observer"] as const
 export const substrateConnections = substrateSessions.length
 
 /**
+ * The sessions a worker's own clone of a template holds for the worker's life, outside every case (substrate.ts
+ * heldTransactions): the owner connection that resets the clone after each case.
+ */
+const heldCloneSessions = ["reset"] as const
+
+/**
+ * The connections each of a worker's own clones (Substrate.rolledBack) adds to its worker's budget for the clone's life
+ * (substrate.ts heldTransactions), the worker's: a worker keeps every need it readied open across properties, so a warm
+ * worker holds one clone's reset connection for each rolled-back need any property readied there, a count no case
+ * states, and a case of a full pool beside them asked past a budget that granted none of them
+ * (forms.test.ts aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget in the full suite, 2026-12-07:
+ * ConnectionBudgetExhausted at 68, its first case on a warm worker; alone, in a fresh worker, it passed).
+ *
+ * @limitKind derived
+ * @owner grizzle's network test tier (test/support/substrate/connections.ts)
+ * @unit connections
+ * @scope the client backends one held clone holds on its member at once, outside every case
+ * @derivation a held clone opens its reset connection as it is cloned and holds it, and no other, until it is dropped;
+ *   each case's own session on it is the case's (substrate.ts caseSession)
+ * @from heldCloneSessions
+ */
+export const heldCloneConnections = heldCloneSessions.length
+
+/**
  * The sessions a worker holds on its member outside every substrate and pool: the toolchain resources' owner session,
  * held for the worker's life (its creates, clones and drops), and the one session a template's build or a clone's
  * replay holds beside it at once (test/support/runner.ts ownerSession, superuserSession).
@@ -44,7 +68,8 @@ const holderSessions = ["resources owner", "a build's session"] as const
  * (substrateConnections), so the budget is the case's real demand: its substrates' sessions and one pool, where it was
  * one pool and one substrate's whatever the case held, and a case of five fresh databases under a 16-CPU allowance
  * asked past it (lowering and rule-seeding under grizzle.slice's quota, 2026-11-24: ConnectionBudgetExhausted at 18,
- * their peak 21 connections). A substrate in a database of its own (substrate.ts isolatedLayer) holds as many.
+ * their peak 21 connections). Each clone the worker holds across its cases widens it alike (heldCloneConnections). A
+ * substrate in a database of its own (substrate.ts isolatedLayer) holds as many.
  *
  * @limitKind derived
  * @owner grizzle's network test tier (test/support/substrate/connections.ts)

@@ -63,7 +63,11 @@ import {
 import { memberBudget, sqlNeedFailed, WorkerBudgets } from "#test/support/runner.ts"
 import { awaitBlockedBy, awaitLockWait, type LockWait } from "#test/support/substrate/barrier.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
-import { connectionsPerWorker, substrateConnections } from "#test/support/substrate/connections.ts"
+import {
+	connectionsPerWorker,
+	heldCloneConnections,
+	substrateConnections
+} from "#test/support/substrate/connections.ts"
 import type { PsqlProcessError } from "#test/support/substrate/errors.ts"
 import {
 	defaultSchemaLabel,
@@ -1483,7 +1487,8 @@ const standingOf = (
 	})
 
 /**
- * Clones the template into a scope of its own under `parent` and opens the owner connection to the clone there, its
+ * Clones the template into a scope of its own under `parent` and opens the owner connection to the clone there, the
+ * worker's budget widened by it for the clone's life (connections.ts heldCloneConnections), its
  * tables kept from autovacuum (`autovacuumOff`), its fresh tables (`freshTablesQuery`) given relations of their own
  * before its first case, as after each, and its standing (`standingOf`) read, which a reset after each case puts back
  * (`standingKept`).
@@ -1500,6 +1505,7 @@ const heldTransactions = (
 				Effect.gen(function* () {
 					const database = yield* opened.clone
 					const cluster = yield* budgets.on(database.member)
+					yield* cluster.budget.widened(heldCloneConnections)
 					const failed = sqlNeedFailed("Substrate.rolledBack", `the connection to ${database.name}`)
 					const connection = yield* Effect.mapError(
 						connect(cluster, {

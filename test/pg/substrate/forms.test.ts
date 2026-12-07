@@ -121,32 +121,44 @@ export const aWorkerPlansATemplateOnceForItsBuildAndEveryCase = property.exhaust
 /**
  * A case that holds `count` fresh clones at once, each of a template of its own and so a need of its own (a case's
  * need is one value however often it takes it), each its own substrate, and a full pool's sessions on one of them
- * (testPoolMax, one for each CPU of the run's allowance) holds every connection within its worker's budget: each
- * substrate widens the budget by its own sessions for its life (substrate.ts substrateHeld), so the budget is the
- * case's demand, its substrates' sessions and one pool, at any count and any width, where one pool and one substrate's
- * sessions were the whole budget and a case of five fresh databases under a 16-CPU allowance asked past it (lowering
- * and rule-seeding under grizzle.slice's quota, 2026-11-24).
+ * (testPoolMax, one for each CPU of the run's allowance), on a worker that holds `held` clones of its own across its
+ * cases (Substrate.rolledBack, each its reset connection open until the worker ends), holds every connection within its
+ * worker's budget: each substrate widens the budget by its own sessions for its life (substrate.ts substrateHeld), and
+ * each held clone by its reset connection for its life (substrate.ts heldTransactions), so the budget is what the
+ * worker holds, its held clones' connections, its case's substrates' sessions and one pool, at any count and any width,
+ * where one pool and one substrate's sessions were the whole budget and a case of five fresh databases under a 16-CPU
+ * allowance asked past it (lowering and rule-seeding under grizzle.slice's quota, 2026-11-24), and the held clones of the
+ * properties a warm worker readied before asked past it in the full suite (2026-12-07, ConnectionBudgetExhausted at 68).
  */
 export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.exhaust(
-	finite(int(1, 4)),
+	finite((source): readonly [number, number] => [source.draw(int(1, 4)), source.draw(int(0, 4))]),
 	{
 		needs: {
 			first: Substrate.fresh(heldWorkTemplates.first),
 			second: Substrate.fresh(heldWorkTemplates.second),
 			third: Substrate.fresh(heldWorkTemplates.third),
-			fourth: Substrate.fresh(heldWorkTemplates.fourth)
+			fourth: Substrate.fresh(heldWorkTemplates.fourth),
+			firstHeld: Substrate.rolledBack(heldWorkTemplates.first),
+			secondHeld: Substrate.rolledBack(heldWorkTemplates.second),
+			thirdHeld: Substrate.rolledBack(heldWorkTemplates.third),
+			fourthHeld: Substrate.rolledBack(heldWorkTemplates.fourth)
 		},
 		situations: [],
 		check:
-			({ first, second, third, fourth }) =>
-			(count) =>
+			({ first, second, third, fourth, firstHeld, secondHeld, thirdHeld, fourthHeld }) =>
+			([count, held]) =>
 				Effect.gen(function* () {
-					const held = yield* Effect.forEach(
+					yield* Effect.forEach(
+						Arr.take([firstHeld, secondHeld, thirdHeld, fourthHeld], held),
+						(need) => Effect.scoped(Effect.asVoid(need)),
+						{ discard: true }
+					)
+					const taken = yield* Effect.forEach(
 						Arr.take([second, third, fourth], count - 1),
 						(need) => need
 					)
-					const taken = yield* first
-					const { substrate } = Arr.lastNonEmpty(Arr.prepend(held, taken))
+					const own = yield* first
+					const { substrate } = Arr.lastNonEmpty(Arr.prepend(taken, own))
 					const pool = yield* Effect.forEach(
 						Array.from({ length: testPoolMax }, (_, at) => at),
 						(at) =>
@@ -166,9 +178,9 @@ export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.e
 				}),
 		oracle: {
 			kind: "specification",
-			name: "a case holding any count of fresh substrates at once and a full pool beside them opens every connection it asks for, its worker's budget granting each substrate's sessions and one pool"
+			name: "a case holding any count of fresh substrates at once and a full pool beside them, on a worker holding any count of clones of its own, opens every connection it asks for, its worker's budget granting each held clone's connection, each substrate's sessions and one pool"
 		},
-		box: "every count of fresh clones a case holds at once beside a full pool, one to four, each of a template of its own",
+		box: "every count of fresh clones a case holds at once beside a full pool, one to four, each of a template of its own, by every count of clones its worker holds across its cases, none to four",
 		kept: [],
 		kills: [
 			{
@@ -176,6 +188,12 @@ export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.e
 				original: "\tcluster.budget.widened(substrateConnections)\n",
 				replacement: "\tEffect.void\n",
 				why: "A worker's budget is one pool and a few sessions whatever its case holds, sized by the CPUs alone, so a case of several fresh substrates asks past it under a narrow allowance (lowering and rule-seeding under grizzle.slice's 16-CPU quota, 2026-11-24: ConnectionBudgetExhausted at 18); the property fails, its pool's sessions refused."
+			},
+			{
+				file: "test/support/substrate/substrate.ts",
+				original: "\t\t\t\t\tyield* cluster.budget.widened(heldCloneConnections)\n",
+				replacement: "",
+				why: "A worker's held clones draw their reset connections from the budget its cases are granted, as before: a warm worker holding the clones of the properties it readied leaves a case's full pool fewer than it was sized for (the full suite, 2026-12-07: ConnectionBudgetExhausted at 68 on this property's first case); the property fails at three held clones or more."
 			}
 		]
 	}
