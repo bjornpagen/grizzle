@@ -100,18 +100,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   strictness grizzle requires in README "Requirements"), or write these without ES2024 APIs and with narrowing that
   holds without `strictNullChecks`.
 
-### Refusal wording
-
-- **QUERIED-REFILL-READER.** `write/frontend/refill.ts` `stratumRefill` refuses a put stated from a query whose
-  owner-axis cascade reaches the rows a refill rewrites (`queriedWay`, StaleDerivedRead with cause `query`). Its
-  sentence names `readerOf(l).reader`, the reader of the refilled family `l`, as the value that "reads" the cascaded
-  column, and that reader may not read the column at all. Seen in the case `test/pg/write/swarm/families.test.ts`
-  keeps since 2026-12-07 (seed 0x9f144089, case 619): "R4.c6 copies by cascade; the copy R4.c4 of its owner's along
-  R1.n0 ... reads it", but `c4` copies R1's index, and family 0's refill rewrites R4's rows because a put of R1
-  re-places R1. The refusal itself is sound. Fix: give the `query` cause a sentence of its own for a cascade into
-  refilled rows (the column the cascade carries, the refilled family, and the rewrite of its member's rows), or a
-  `StaleCause` of its own.
-
 ### Open soundness questions (no failing case)
 
 - **CLAIMS-PRECHECK.** A write of a whole relation held to the role's claims (`write/frontend/compile.ts`

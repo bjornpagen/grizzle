@@ -157,7 +157,8 @@ const memberWay = (
 /**
  * A stratum's refills over the schema's `families`, from its `writes`, or the refusal of one grizzle cannot draw:
  * - a value a put changes whose rows a query states (StaleDerivedRead, `query`), and a member's copy that a change of
- *   such a put reaches by cascade before a write of the stratum draws it (CascadedCopyAppend) or a refill rewrites it;
+ *   such a put reaches by cascade before a write of the stratum draws it (CascadedCopyAppend) or on rows a refill
+ *   rewrites (StaleDerivedRead, `queryCascade`);
  * - a refill of an immutable relation's rows (StaleDerivedRead, `immutable`);
  * - refills that reach a family they refill again (StaleDerivedRead, `cycle`);
  * - a refill of a tree's values, which grizzle draws only when a node is written (StaleDerivedRead, `tree`);
@@ -326,7 +327,7 @@ export const stratumRefill = (
 				stale(
 					{ ...queriedWay, copies: [...queriedWay.copies, queriedWay.hop] },
 					readerOf(l).reader,
-					{ kind: "query" }
+					{ kind: "queryCascade", relation: member.name }
 				)
 			)
 		}

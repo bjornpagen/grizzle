@@ -9,7 +9,8 @@
  *   stratum, every one at the end; a family's own law (each member's owner present) is judged here, and breaks the
  *   family's law with every copy, fold and end along it; two facts at one key are that key's;
  * - a refill grizzle cannot draw is refused as the reference states (fill.ts `writesVerdict`): StaleDerivedRead for an
- *   immutable relation's rows, or for a put whose rows a query states;
+ *   immutable relation's rows, or for a put whose rows a query states, naming the rows a refill rewrites that its
+ *   cascade reaches;
  * - a stratum refused with UnorderableStratum names a cycle each of whose orders the stratum's writes require: the
  *   phases of one relation's statements, an immediate key between two relations (a foreign key the installation
  *   installs NOT DEFERRABLE, `immediateKeysOf`), or a family's count between its owner's and its member's statements
@@ -21,6 +22,7 @@ import type { LawId } from "#compiler/core/ids.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { Statement } from "#compiler/public/schema.ts"
 import {
+	familyAt,
 	type FillSpec,
 	type FollowUp,
 	followUpMembers,
@@ -31,6 +33,7 @@ import {
 	relationName,
 	type SpecWrite,
 	uuidOfRow,
+	type WritesVerdict,
 	writesVerdict,
 	writtenRows
 } from "#test/support/families/fill.ts"
@@ -529,18 +532,44 @@ export const familyWrites = (
 }
 
 /**
+ * A cause the reference states for refusing a step when it compiles: StaleDerivedRead (core/causes.ts StaleCause) where
+ * its refills update an immutable relation's rows (`immutable`, of `relation`), where a put the step's ChangeSet states
+ * from a query, a query member whose rows grizzle never sees (changes.ts Built `queryPuts`), leaves a value stale
+ * (`query`) or cascades into rows of `relation` a refill rewrites or into an edited relation's copies (`queryCascade`),
+ * where the refills reach a family they refill again (`cycle`), where a value it leaves stale is a tree's (`tree`, of
+ * `family`), where one reads what the refill of `family` itself changes (`chained`), or where a family member's own write
+ * reaches a value of `family` grizzle refills only from a plain relation's put (`edit`); UnsupportedOperation where its
+ * refills fall in a stratum after another (`later`), a refill being planned from one read before the ChangeSet's
+ * writes, or where a delete of everything leaves a family's groups partial (`partial`, leavesGroupsPartial).
+ */
+export type ExpectedCause =
+	| { readonly kind: "immutable" | "queryCascade"; readonly relation: string }
+	| { readonly kind: "tree" | "chained" | "edit"; readonly family: number }
+	| { readonly kind: "query" | "cycle" | "later" | "partial" }
+
+/** The causes the reference states for the refills of `verdict` (fill.ts WritesVerdict), by the verdict's kind. */
+const refillCauses = (verdict: WritesVerdict): ReadonlyArray<ExpectedCause> => {
+	switch (verdict.kind) {
+		case "written":
+			return []
+		case "refused":
+			return Arr.map(verdict.immutable, (relation) => ({ kind: "immutable", relation }))
+		case "cycle":
+			return [{ kind: "cycle" }]
+		case "tree":
+			return Arr.map(verdict.trees, (family) => ({ kind: "tree", family }))
+		case "chained":
+			return Arr.map(verdict.refills, (family) => ({ kind: "chained", family }))
+		case "edit":
+			return Arr.map(verdict.families, (family) => ({ kind: "edit", family }))
+	}
+}
+
+/**
  * What a step must do from a lawful `state`:
- * - `uncompiled`: refused when it compiles, for any cause that applies: StaleDerivedRead where its refills update an
- *   immutable relation's rows (its relation one of `immutable`), where a put the step's ChangeSet states from a query,
- *   a query member whose rows grizzle never sees (changes.ts Built `queryPuts`), leaves a value stale or cascades into
- *   rows a refill rewrites or into an edited relation's copies (`query`), where the refills reach a family they refill
- *   again (`cycle`), where a value it leaves stale is a tree's (`tree`, one of `trees`), where one reads what a refill
- *   itself changes (`chained`, the refill one of `refills`), or where a family member's own write reaches a value
- *   grizzle refills only from a plain relation's put (`edit`, the family one of `edits`), each naming one of the writes
- *   whose path first reaches a refill (fill.ts writesVerdict) or one of those puts from a query (`origins`);
- *   UnsupportedOperation where its refills fall in a stratum after another (`later`), a refill being planned from one
- *   read before the ChangeSet's writes, and where a delete of everything leaves a family's groups partial (`partial`,
- *   leavesGroupsPartial);
+ * - `uncompiled`: refused when it compiles, for any of its `causes` (ExpectedCause), a StaleDerivedRead naming one of
+ *   the writes whose path first reaches a refill (fill.ts writesVerdict) or one of the puts from a query its causes
+ *   name (`origins`);
  * - `refused`: invariant-rejected, naming only laws of `laws`, where two facts share a key, a family's member names no
  *   owner, an immediate law fails at the end of a stratum, or any law fails at the end;
  * - `written`: accepted, or no-change where nothing stored changes, leaving `next`.
@@ -550,14 +579,7 @@ export type StepVerdict =
 	| { readonly kind: "refused"; readonly laws: ReadonlySet<LawId> }
 	| {
 			readonly kind: "uncompiled"
-			readonly immutable: ReadonlyArray<string>
-			readonly query: boolean
-			readonly cycle: boolean
-			readonly trees: ReadonlyArray<number>
-			readonly refills: ReadonlyArray<number>
-			readonly edits: ReadonlyArray<number>
-			readonly later: boolean
-			readonly partial: boolean
+			readonly causes: Arr.NonEmptyReadonlyArray<ExpectedCause>
 			readonly origins: ReadonlyArray<{
 				readonly relation: string
 				readonly op: "insert" | "put" | "delete"
@@ -595,52 +617,45 @@ export const expectStep = (
 			w.op === "put" && queryPuts.has(relationName(w.relation))
 		const sameWrite = (a: SpecWrite, b: SpecWrite): boolean =>
 			a.relation === b.relation && a.op === b.op
-		/** The puts the ChangeSet states from a query that leave a value stale, or whose own change cascades into rows a
-		 * refill rewrites or into an edited relation's copies (fill.ts WritesVerdict `reaching`), each once. */
-		const queried = Arr.dedupeWith(
-			[
-				...Arr.flatMap(verdict.stale, (st) => (fromQuery(st.origin) ? [st.origin] : [])),
-				...Arr.flatMap(verdict.reaching, (c) =>
-					c.changed.by === "put" && fromQuery(c.origin) ? [c.origin] : []
-				)
-			],
-			sameWrite
+		const leaving = Arr.flatMap(verdict.stale, (st) => (fromQuery(st.origin) ? [st.origin] : []))
+		/** The cascades of a put the ChangeSet states from a query into rows a refill rewrites or into an edited relation's
+		 * copies (fill.ts WritesVerdict `reaching`). */
+		const cascading = Arr.filter(
+			verdict.reaching,
+			(c) => c.changed.by === "put" && fromQuery(c.origin)
 		)
 		const earlier =
 			step.kind !== "delete all" &&
 			(Arr.some(step.plain, (o) => o.at === "before") ||
 				(step.kind === "follow" && step.query?.at === "before"))
-		const uncompiled = {
-			kind: "uncompiled" as const,
-			immutable: verdict.kind === "refused" ? verdict.immutable : [],
-			query: Arr.isReadonlyArrayNonEmpty(queried),
-			cycle: verdict.kind === "cycle",
-			trees: verdict.kind === "tree" ? verdict.trees : [],
-			refills: verdict.kind === "chained" ? verdict.refills : [],
-			edits: verdict.kind === "edit" ? verdict.families : [],
-			later: earlier && stale,
-			partial:
-				step.kind === "delete all" &&
-				leavesGroupsPartial(spec.fill, deletedAll(spec, state, step.by)),
-			origins: Arr.map(
-				Arr.dedupeWith(
-					[...queried, ...(verdict.kind === "written" ? [] : verdict.origins)],
-					sameWrite
-				),
-				(w) => ({ relation: relationName(w.relation), op: w.op })
-			)
-		}
-		if (
-			Arr.isReadonlyArrayNonEmpty(uncompiled.immutable) ||
-			uncompiled.query ||
-			uncompiled.cycle ||
-			Arr.isReadonlyArrayNonEmpty(uncompiled.trees) ||
-			Arr.isReadonlyArrayNonEmpty(uncompiled.refills) ||
-			Arr.isReadonlyArrayNonEmpty(uncompiled.edits) ||
-			uncompiled.later ||
-			uncompiled.partial
-		) {
-			return uncompiled
+		const causes: ReadonlyArray<ExpectedCause> = [
+			...refillCauses(verdict),
+			...(Arr.isReadonlyArrayNonEmpty(leaving) ? [{ kind: "query" } as const] : []),
+			...Arr.map(
+				Arr.dedupe(Arr.map(cascading, (c) => relationName(familyAt(spec.fill, c.family).member))),
+				(relation) => ({ kind: "queryCascade", relation }) as const
+			),
+			...(earlier && stale ? [{ kind: "later" } as const] : []),
+			...(step.kind === "delete all" &&
+			leavesGroupsPartial(spec.fill, deletedAll(spec, state, step.by))
+				? [{ kind: "partial" } as const]
+				: [])
+		]
+		if (Arr.isReadonlyArrayNonEmpty(causes)) {
+			/** The puts the ChangeSet states from a query that leave a value stale, or whose own change cascades into rows a
+			 * refill rewrites or into an edited relation's copies. */
+			const queried = [...leaving, ...Arr.map(cascading, (c) => c.origin)]
+			return {
+				kind: "uncompiled",
+				causes,
+				origins: Arr.map(
+					Arr.dedupeWith(
+						[...queried, ...(verdict.kind === "written" ? [] : verdict.origins)],
+						sameWrite
+					),
+					(w) => ({ relation: relationName(w.relation), op: w.op })
+				)
+			}
 		}
 	}
 	const s1: State = {

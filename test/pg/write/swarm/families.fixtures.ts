@@ -4,12 +4,14 @@ import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { fullSwarm } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Effect, Option } from "effect"
-import type { FamilyName, StaleCause } from "#compiler/core/causes.ts"
+import type { FamilyName } from "#compiler/core/causes.ts"
+import type { CompileReason } from "#compiler/core/errors.ts"
 import { stepsGen } from "#test/pg/write/swarm/case.ts"
 import {
 	familyWrites,
 	type State,
 	type Step,
+	type ExpectedCause,
 	type StepVerdict,
 	storedRows,
 	type SwarmCase
@@ -106,6 +108,7 @@ export type Situation =
 	| "an owner's write from a query beside its family's append refused"
 	| "a put from a query accepted"
 	| "a put from a query refused for a value it leaves stale"
+	| "a put from a query refused for its cascade into rows a refill rewrites"
 	| "a refill of an immutable relation refused"
 	| "a delete of everything accepted"
 	| "a delete of everything by field equality accepted"
@@ -157,59 +160,59 @@ export const situations: Arr.NonEmptyReadonlyArray<Situation> = [
 	"one member per fact"
 ]
 
-/** Whether the reference states `cause` among an uncompiled step's causes, a family it names by its owner and count. */
-export const statesCause = (
-	spec: SwarmSpec,
-	expected: Extract<StepVerdict, { readonly kind: "uncompiled" }>,
-	cause: StaleCause
-): boolean => {
-	const among = (families: ReadonlyArray<number>, name: FamilyName): boolean =>
-		Arr.some(families, (k) => {
-			const named = familyNamed(spec.fill, k)
-			return named.owner === name.owner && named.count === name.count
-		})
-	switch (cause.kind) {
-		case "immutable":
-			return expected.immutable.includes(cause.relation)
-		case "query":
-			return expected.query
-		case "cycle":
-			return expected.cycle
-		case "tree":
-			return among(expected.trees, cause.tree)
-		case "chained":
-			return among(expected.refills, cause.refill)
-		case "edit":
-			return among(expected.edits, cause.family)
-		case "passed":
-		case "rewritten":
-		case "edits":
-			return false
-	}
+/** The situation each cause the reference states reaches where grizzle refuses a step for it (oracle.ts ExpectedCause). */
+const causeSituations: { readonly [K in ExpectedCause["kind"]]: Situation } = {
+	immutable: "a refill of an immutable relation refused",
+	query: "a put from a query refused for a value it leaves stale",
+	queryCascade: "a put from a query refused for its cascade into rows a refill rewrites",
+	cycle: "refills reaching a family again refused",
+	tree: "a refill of a tree's values refused",
+	chained: "a refill reading another refill's change refused",
+	edit: "a member's own write reaching another family's value refused",
+	later: "a refill after an earlier stratum refused",
+	partial: "a delete leaving another owner's groups partial refused"
 }
 
-/** The situation a stale value's refusal reaches, by its cause. */
-export const causeNote = (cause: StaleCause): Situation => {
-	switch (cause.kind) {
-		case "immutable":
-			return "a refill of an immutable relation refused"
-		case "query":
-			return "a put from a query refused for a value it leaves stale"
-		case "cycle":
-			return "refills reaching a family again refused"
-		case "tree":
-			return "a refill of a tree's values refused"
-		case "chained":
-			return "a refill reading another refill's change refused"
-		case "edit":
-			return "a member's own write reaching another family's value refused"
-		case "passed":
-		case "rewritten":
-		case "edits":
-			return assert.fail(
-				`refused as stale (${cause.kind}), a way the swarm's ChangeSets, which write a family's members in one stratum beside no member they reach, never draw`
-			)
+/**
+ * The situation grizzle's refusal `reason` of an uncompiled step reaches, where it is one of the `expected` causes: an
+ * UnsupportedOperation for `later` and `partial`, else a StaleDerivedRead naming one of the writes the reference finds
+ * reaching a refill (`origins`), whose cause (core/causes.ts StaleCause) is the expected one's, at its relation or its
+ * family, which the reference names by its place and grizzle by its owner and count.
+ */
+export const refusalNote = (
+	spec: SwarmSpec,
+	expected: Extract<StepVerdict, { readonly kind: "uncompiled" }>,
+	reason: CompileReason
+): Option.Option<Situation> => {
+	const stale =
+		reason._tag === "StaleDerivedRead" &&
+		Arr.some(expected.origins, (w) => w.relation === reason.member && w.op === reason.op)
+			? Option.some(reason.cause)
+			: Option.none()
+	const named = (k: number, name: FamilyName): boolean => {
+		const at = familyNamed(spec.fill, k)
+		return at.owner === name.owner && at.count === name.count
 	}
+	const refusedFor = (cause: ExpectedCause): boolean => {
+		switch (cause.kind) {
+			case "later":
+			case "partial":
+				return reason._tag === "UnsupportedOperation"
+			case "immutable":
+			case "queryCascade":
+				return Option.exists(stale, (c) => c.kind === cause.kind && c.relation === cause.relation)
+			case "query":
+			case "cycle":
+				return Option.exists(stale, (c) => c.kind === cause.kind)
+			case "tree":
+				return Option.exists(stale, (c) => c.kind === "tree" && named(cause.family, c.tree))
+			case "chained":
+				return Option.exists(stale, (c) => c.kind === "chained" && named(cause.family, c.refill))
+			case "edit":
+				return Option.exists(stale, (c) => c.kind === "edit" && named(cause.family, c.family))
+		}
+	}
+	return Option.map(Arr.findFirst(expected.causes, refusedFor), (e) => causeSituations[e.kind])
 }
 
 /** Whether the families of a spec form a cycle: an owner reaches itself through families' owner-to-member steps. */

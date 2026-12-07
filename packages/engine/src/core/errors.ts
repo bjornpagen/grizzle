@@ -558,7 +558,9 @@ const keyRefusalText = (key: KeyRefusal): string => keyFaultText(key.subject, ke
  * - `StaleDerivedRead`: a write at `at` of `member`, an `op`, changes `changed` on rows already stored, by a put of its
  *   relation or by an edit of a family it owns or is a member of, and the cascade carries the change on into `copies`,
  *   in order; the value `reader`, which a family draws from the last of them, reads it, and grizzle cannot draw it
- *   again by refilling the family (analysis/theory/refill.ts) for `cause` (StaleCause).
+ *   again by refilling the family (analysis/theory/refill.ts) for `cause` (StaleCause). Of a put from a query whose
+ *   cascade reaches rows a refill rewrites (`queryCascade`), `reader` is the value of the refill that rewrites them,
+ *   which need not read the change.
  * - `UnorderableStratum`: a stratum's writes `cycle`, each of which an immediate key or foreign key between them must
  *   run before the next, and the last before the first (write/frontend/schedule.ts), so no order of the stratum's
  *   statements keeps every key at every statement: an action's insert, put or delete, or a family statement's: an

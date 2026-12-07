@@ -7,7 +7,7 @@ import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { recorded, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, Result } from "effect"
+import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
 import { memberCalls } from "#adapter/db/handles.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import { isCompileError } from "#compiler/core/errors.ts"
@@ -16,10 +16,9 @@ import { caseGen } from "#test/pg/write/swarm/case.ts"
 import { changeSetOf, putsOf } from "#test/pg/write/swarm/changes.ts"
 import {
 	aims,
-	causeNote,
+	refusalNote,
 	type Situation,
 	situations,
-	statesCause,
 	stepShapes,
 	storesExactly,
 	recordedSwarmCases
@@ -135,30 +134,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 										return
 									}
 									if (expected.kind === "uncompiled") {
-										if (reason._tag === "UnsupportedOperation" && expected.later) {
-											c.note("a refill after an earlier stratum refused")
-											return
-										}
-										if (reason._tag === "UnsupportedOperation" && expected.partial) {
-											c.note("a delete leaving another owner's groups partial refused")
-											return
-										}
-										if (reason._tag === "StaleDerivedRead") {
-											const cause = reason.cause
-											assert.ok(
-												statesCause(spec, expected, cause),
-												`${label}: refused as stale (${Formatter.format(cause)}), a cause the reference does not state: ${Formatter.format(expected)}`
+										const note = refusalNote(spec, expected, reason)
+										if (Option.isNone(note)) {
+											return assert.fail(
+												`${label}: refused when it compiles, ${error.message}, a refusal none of the reference's causes states: ${Formatter.format(expected)}`
 											)
-											assert.ok(
-												Arr.some(
-													expected.origins,
-													(w) => w.relation === reason.member && w.op === reason.op
-												),
-												`${label}: the refusal names a ${reason.op} of ${reason.member} as the write that leaves a value stale, none of the writes whose path first reaches a refill (${Formatter.format(expected.origins)}): ${error.message}`
-											)
-											c.note(causeNote(cause))
-											return
 										}
+										c.note(note.value)
+										return
 									}
 									return assert.fail(
 										`${label}: refused when it compiles, ${error.message}, where the oracle expects ${expected.kind}`
@@ -512,7 +495,7 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.h.0.1.1.0.0.0.0.1.0.1.0.1.1.3.0.1.1.1.2.0.1.1.1.1.0.0.0.3.0.1.3.1.1.3.1.0.1.3.0.1.1.1.0.0.0.0.0.0.2.1.0.1.2.0.0.0.0.1.0.0.3.7.1.0.0.1.0.0.0.0.0.2.1.0.2.0.0.0.0.0.1.0.0.4.3.0.0.2.0.0.0.0.1.0.0.3.0.1.0.0.0.0.0.4.0.0.0.0.1.0.4.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.1"
 				),
 				reason:
-					"SWARM-QUERIED-REFILL's rotating-stream case at grizzle 8191e2f5 (seed 0x9f144089, case 619): R0 owns the ordered family 1 of R1 and the counted family 2 of R4, whose members copy R0's v into c6, and R1 owns the counted family 0 of R4, whose members copy R1's index and copies; a follow-up puts R0's row 1 twice, so its second put is a query member, and appends an R1 row, which re-places R1's rows. Family 0's refill rewrites R4's rows, which the query put's cascade into c6 reaches, so the compile refuses the step as StaleDerivedRead, cause query (write/frontend/refill.ts queriedWay), where the oracle counted a query put only where it left a value stale and expected the step refused by family 0's owner-into-members law",
+					"SWARM-QUERIED-REFILL's rotating-stream case at grizzle 8191e2f5 (seed 0x9f144089, case 619): R0 owns the ordered family 1 of R1 and the counted family 2 of R4, whose members copy R0's v into c6, and R1 owns the counted family 0 of R4, whose members copy R1's index and copies; a follow-up puts R0's row 1 twice, so its second put is a query member, and appends an R1 row, which re-places R1's rows. Family 0's refill rewrites R4's rows, which the query put's cascade into c6 reaches, so the compile refuses the step as StaleDerivedRead, cause queryCascade naming R4 (write/frontend/refill.ts queriedWay), where the oracle counted a query put only where it left a value stale and expected the step refused by family 0's owner-into-members law",
 				since: "2026-12-07"
 			}
 		],
@@ -553,9 +536,15 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 			},
 			{
 				file: "test/pg/write/swarm/oracle.ts",
-				original: '\t\t\t\t\tc.changed.by === "put" && fromQuery(c.origin) ? [c.origin] : []\n',
-				replacement: "\t\t\t\t\t[]\n",
-				why: "The oracle counts a put the ChangeSet states from a query only where it leaves a value stale, never where its change cascades into rows a refill rewrites: the kept SWARM-QUERIED-REFILL follow-up, a query put of R0 whose cascade into R4's c6 reaches the rows family 0's refill rewrites, is refused when it compiles as StaleDerivedRead (cause query), where the oracle expects it refused by family 0's owner-into-members law."
+				original: '\t\t\t(c) => c.changed.by === "put" && fromQuery(c.origin)\n',
+				replacement: "\t\t\t() => false\n",
+				why: "The oracle counts a put the ChangeSet states from a query only where it leaves a value stale, never where its change cascades into rows a refill rewrites: the kept SWARM-QUERIED-REFILL follow-up, a query put of R0 whose cascade into R4's c6 reaches the rows family 0's refill rewrites, is refused when it compiles as StaleDerivedRead (cause queryCascade), where the oracle expects it refused by family 0's owner-into-members law."
+			},
+			{
+				file: "packages/engine/src/write/frontend/refill.ts",
+				original: '\t\t\t\t\t{ kind: "queryCascade", relation: member.name }\n',
+				replacement: '\t\t\t\t\t{ kind: "query" }\n',
+				why: "A put from a query whose cascade reaches rows a refill rewrites is refused with the cause of one that leaves a value stale, whose sentence names the refilled family's reader as the value reading the cascaded column, which it need not read: the kept SWARM-QUERIED-REFILL follow-up, a query put of R0 whose cascade into R4's c6 reaches the R4 rows family 0's refill rewrites, leaves no value stale, and its refusal names R4.c4, a copy of R1's index."
 			}
 		]
 	})

@@ -961,21 +961,24 @@ const derivedReaderText = (reader: DerivedReader): string => {
 
 /**
  * Why grizzle cannot draw again a value a change leaves stale: the change is a put whose rows a query states, which the
- * host never sees (`query`); the refills the change needs reach a family they refill again, `refills` in the order
- * each reaches the next, so no order of them draws every value once (`cycle`); the refill would change the rows of
- * `relation`, which is immutable: the family's members, which it updates in place, or its owner, whose family is fixed
- * when it is inserted (`immutable`); or the value is one of the tree `tree`'s, a node's copy of its parent's, a
- * sibling's predecessor copy or fold, or a parent's end or last copy, which grizzle draws only when the node is written
- * (`tree`); the value reads what the refill of `refill` itself changes, an owner's end or last copy or a member's
- * predecessor copy or fold, which grizzle does not refill again in turn (`chained`); or the value is one of `family`'s,
- * which a family member's put or delete reaches through an owner axis, or an edit's or an append's recount of its owner
- * reaches beyond its own family's members' copies (`edit`). Or no statement of the stratum draws it: a plain relation's
- * put reaches it by a cascade through the rows of `relation`, a member the stratum puts or deletes too (`passed`); a
- * member's write reaches it on rows of `relation`, which the stratum puts or deletes too (`rewritten`); or it is reached
- * from the edits of both `relations`, and a member is refilled in the statement of one edited relation (`edits`).
+ * host never sees (`query`), or such a put's cascade carries its change into rows of `relation`, which a refill
+ * rewrites, drawing each row as the ChangeSet leaves it (`queryCascade`); the refills the change needs reach a family
+ * they refill again, `refills` in the order each reaches the next, so no order of them draws every value once
+ * (`cycle`); the refill would change the rows of `relation`, which is immutable: the family's members, which it updates
+ * in place, or its owner, whose family is fixed when it is inserted (`immutable`); or the value is one of the tree
+ * `tree`'s, a node's copy of its parent's, a sibling's predecessor copy or fold, or a parent's end or last copy, which
+ * grizzle draws only when the node is written (`tree`); the value reads what the refill of `refill` itself changes, an
+ * owner's end or last copy or a member's predecessor copy or fold, which grizzle does not refill again in turn
+ * (`chained`); or the value is one of `family`'s, which a family member's put or delete reaches through an owner axis,
+ * or an edit's or an append's recount of its owner reaches beyond its own family's members' copies (`edit`). Or no
+ * statement of the stratum draws it: a plain relation's put reaches it by a cascade through the rows of `relation`, a
+ * member the stratum puts or deletes too (`passed`); a member's write reaches it on rows of `relation`, which the
+ * stratum puts or deletes too (`rewritten`); or it is reached from the edits of both `relations`, and a member is
+ * refilled in the statement of one edited relation (`edits`).
  */
 export type StaleCause =
 	| { readonly kind: "query" }
+	| { readonly kind: "queryCascade"; readonly relation: string }
 	| { readonly kind: "cycle"; readonly refills: NonEmptyReadonlyArray<FamilyName> }
 	| { readonly kind: "immutable"; readonly relation: string }
 	| { readonly kind: "tree"; readonly tree: FamilyName }
@@ -985,31 +988,39 @@ export type StaleCause =
 	| { readonly kind: "rewritten"; readonly relation: string }
 	| { readonly kind: "edits"; readonly relations: readonly [string, string] }
 
-/** Why a StaleDerivedRead's value cannot be drawn again, of a write of `member`. */
-const staleCauseText = (member: string, cause: StaleCause): string => {
+/**
+ * What a StaleDerivedRead's change does to the value `reader` and why grizzle cannot draw it again, of a write of
+ * `member`: the value reads the change, or, of a put from a query whose cascade reaches rows a refill rewrites
+ * (`queryCascade`), `reader` is the value of the refill that rewrites them.
+ */
+const staleCauseText = (member: string, reader: DerivedReader, cause: StaleCause): string => {
+	const value = derivedReaderText(reader)
+	const reads = `${value} reads it, a value grizzle draws again by refilling its family's groups, and`
 	switch (cause.kind) {
 		case "query":
-			return `a query states the put's rows, which grizzle never sees, so it cannot draw that value again: put ${member} from an array`
+			return `${reads} a query states the put's rows, which grizzle never sees, so it cannot draw that value again: put ${member} from an array`
+		case "queryCascade":
+			return `the refill of ${value} rewrites rows of ${cause.relation}, a relation the cascade reaches too, drawing each as the ChangeSet leaves it, and a query states the put's rows, which grizzle never sees, so it cannot draw the value the cascade carries into them: put ${member} from an array`
 		case "cycle":
-			return `refilling it reaches the families ${cause.refills.map(familyNameText).join(", then ")} and the first again, so no order of the refills draws each value once`
+			return `${reads} refilling it reaches the families ${cause.refills.map(familyNameText).join(", then ")} and the first again, so no order of the refills draws each value once`
 		case "immutable":
-			return `refilling it would update rows of the immutable ${cause.relation} in place: declare mutable(${cause.relation}), or change the column in a schema whose family reads it from a column fixed once its row is written`
+			return `${reads} refilling it would update rows of the immutable ${cause.relation} in place: declare mutable(${cause.relation}), or change the column in a schema whose family reads it from a column fixed once its row is written`
 		case "tree":
-			return `it is a value of the tree ${familyNameText(cause.tree)}, which grizzle draws only when the node is written and never again on a stored tree`
+			return `${reads} it is a value of the tree ${familyNameText(cause.tree)}, which grizzle draws only when the node is written and never again on a stored tree`
 		case "chained":
-			return `it reads what the refill of ${familyNameText(cause.refill)} itself changes, which grizzle does not refill again in turn`
+			return `${reads} it reads what the refill of ${familyNameText(cause.refill)} itself changes, which grizzle does not refill again in turn`
 		case "edit":
-			return `it is a value of ${familyNameText(cause.family)}, which a family member's own write reaches through an owner axis or its owner's recount, and grizzle refills only a plain relation's put that way`
+			return `${reads} it is a value of ${familyNameText(cause.family)}, which a family member's own write reaches through an owner axis or its owner's recount, and grizzle refills only a plain relation's put that way`
 		case "passed":
-			return `the cascade passes the rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a value along members its stratum neither puts nor deletes: put or delete ${cause.relation} in a ChangeSet of its own`
+			return `${reads} the cascade passes the rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a value along members its stratum neither puts nor deletes: put or delete ${cause.relation} in a ChangeSet of its own`
 		case "rewritten":
-			return `the refill rewrites rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a member's rows only where its stratum neither puts nor deletes them: put or delete ${cause.relation} in a ChangeSet of its own`
+			return `${reads} the refill rewrites rows of ${cause.relation}, which the stratum also puts or deletes, and grizzle refills a member's rows only where its stratum neither puts nor deletes them: put or delete ${cause.relation} in a ChangeSet of its own`
 		case "edits":
-			return `an edit of ${cause.relations[1]} reaches it as well as one of ${cause.relations[0]}, and grizzle refills a member in the statement of one edited relation: write the edits of ${cause.relations[0]} and ${cause.relations[1]} in ChangeSets of their own`
+			return `${reads} an edit of ${cause.relations[1]} reaches it as well as one of ${cause.relations[0]}, and grizzle refills a member in the statement of one edited relation: write the edits of ${cause.relations[0]} and ${cause.relations[1]} in ChangeSets of their own`
 	}
 }
 
-/** A StaleDerivedRead's sentence: the change, the cascade that carries it on, the value that reads it, and its cause. */
+/** A StaleDerivedRead's sentence: the change, the cascade that carries it on, and what it does to the value `reader`. */
 export const staleDerivedReadText = (read: {
 	readonly op: "insert" | "put" | "delete"
 	readonly member: string
@@ -1034,8 +1045,7 @@ export const staleDerivedReadText = (read: {
 	const carried = read.copies
 		.map((c) => `, which ${c.relation}.${c.column} copies by cascade`)
 		.join("")
-	const why = staleCauseText(read.member, read.cause)
-	return `${how}${carried}; ${derivedReaderText(read.reader)} reads it, a value grizzle draws again by refilling its family's groups, and ${why}`
+	return `${how}${carried}; ${staleCauseText(read.member, read.reader, read.cause)}`
 }
 
 /** A monoid a fold combines by (ir/desc.ts MonoidName), as a fold's refusal names it. */
