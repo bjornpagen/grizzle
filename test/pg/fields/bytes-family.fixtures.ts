@@ -1,5 +1,6 @@
 /** What the properties of bytes-family.test.ts read: its spaces, models and helpers. */
 
+import { Buffer } from "node:buffer"
 import { array, element, type Gen, int, weighted, steeredAt } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { bytesChunkLength } from "#compiler/codec/delivery.ts"
@@ -144,9 +145,12 @@ const programs = Object.freeze({
 	deleteMember: ChangeSet.empty(Files).delete(Member, [])
 })
 
-/** Whether two bytes values hold the same bytes. */
+/**
+ * Whether two bytes values hold the same bytes, compared natively (Buffer.compare, one memcmp), as bytes.fixtures.ts
+ * sameBytes compares, whose doc states what a closure called for each byte cost: a member's value reaches two chunks.
+ */
 export const sameBytes = (x: Uint8Array, y: Uint8Array): boolean =>
-	x.length === y.length && x.every((byte, at) => byte === y[at])
+	x.length === y.length && Buffer.compare(x, y) === 0
 
 /** How the module's fixture is installed: its label and the programs its login's workload holds. */
 export const filesInstall = Object.freeze({ label: "bytesfamily", programs })

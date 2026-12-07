@@ -87,17 +87,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   a missed (choice, spent) once across levels, or derive the level from the choice so the memo key is (choice, spent),
   then bound the calls by the assignments of each field's UNION tree.
 
-### Throughput
-
-- **BYTES-HUGE-CPU.** Writing and reading back one 268,435,444-byte value spends 60 s of CPU (371 s over the process
-  chain) in `test/pg/fields/bytes.test.ts`, where a few linear passes bound it at a few seconds. Replay:
-  `toolchain-test replay 'test/pg/fields/bytes.test.ts#bytesWrittenAndReadBackWholeStoresEveryDrawnValueExactlySingleOrBatchedAndReadsEachBackAsAFreshArrayOfItsBytes:39f.7:1'`.
-  ENGINE or TEST undecided. The host's passes are native (base64 decode, about ten SHA-256 passes across admission,
-  `byteaArray`'s check, `codec/read.ts` per read and PostgreSQL's `sha256` in each write's RETURNING), and the case's CPU
-  counts its PostgreSQL backends. The test's own `sameBytes` and `firstDifference` run a closure per byte
-  (`TypedArray.every`/`findIndex`) over 268 M bytes, three times: the first suspect. Profile with `node --cpu-prof`
-  through the CLI entry, fix the superlinear or repeated pass, add a budget test.
-
 ### Consumer asks
 
 - **Series sums (metis G-10).** A sum over a derived relation that matches a series is refused as an upkeep

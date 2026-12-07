@@ -1,5 +1,6 @@
 /** What the properties of bytes.test.ts read: its spaces, models and helpers. */
 
+import { Buffer } from "node:buffer"
 import {
 	array,
 	boolean,
@@ -210,23 +211,30 @@ const programs = Object.freeze({
 	)
 })
 
-/** Whether two bytes values hold the same bytes. */
+/**
+ * Whether two bytes values hold the same bytes, compared natively (Buffer.compare, one memcmp): a closure called for
+ * each byte (TypedArray every, findIndex) spent 5.9 s of CPU over the kept case's 268,435,444-byte value, in its three
+ * comparisons, the most of any work of the case's worker.
+ */
 export const sameBytes = (x: Uint8Array, y: Uint8Array): boolean =>
-	x.length === y.length && x.every((byte, at) => byte === y[at])
+	x.length === y.length && Buffer.compare(x, y) === 0
 
 /**
  * Where a value read back first departs from the value written: the first offset whose bytes differ, or the shorter
  * length where one is the other's prefix; none where they hold the same bytes. A failure names that offset, never the
- * bytes, which reach 268,435,444 in the kept case and which no assertion's diff can print.
+ * bytes, which reach 268,435,444 in the kept case and which no assertion's diff can print. Their common prefix is
+ * compared natively, as sameBytes compares, and only a prefix that differs is walked to its first difference.
  */
 export const firstDifference = (read: Uint8Array, written: Uint8Array): Option.Option<number> => {
 	const shorter = Math.min(read.length, written.length)
-	const at = read.subarray(0, shorter).findIndex((byte, i) => byte !== written[i])
-	return at >= 0
-		? Option.some(at)
-		: read.length === written.length
-			? Option.none()
-			: Option.some(shorter)
+	if (Buffer.compare(read.subarray(0, shorter), written.subarray(0, shorter)) === 0) {
+		return read.length === written.length ? Option.none() : Option.some(shorter)
+	}
+	let at = 0
+	while (read[at] === written[at]) {
+		at += 1
+	}
+	return Option.some(at)
 }
 
 /** Whether every value of `values` is an array over a buffer of its own, no two sharing one. */
