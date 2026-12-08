@@ -146,9 +146,10 @@ export const features: Arr.NonEmptyReadonlyArray<Feature> = Arr.flatMap(trees, (
  * The rows of each family of the unit stored beside the one replaced, which the write leaves alone: a database holds
  * other packages beside the one a publish replaces, and a plan PostgreSQL might choose for a unit alone in its tables,
  * a scan of each table whole where every row of it is the unit's, reads them too, so the replaced unit's keyed reads
- * stay the cheaper plan at every size the law measures.
+ * stay the cheaper plan at every size the law measures. The property measures the smallest size beside half as many
+ * too, where a statement that reads the unit's rows alone reads what it reads beside them all.
  */
-const beside = 3200
+export const beside = 3200
 
 /** A node of a tree as its nested fact states it: its label and its children in order. */
 interface Labelled {
@@ -238,6 +239,8 @@ const assembliesOf = (units: ReadonlyArray<{ readonly doc: bigint; readonly rows
  */
 interface Cost {
 	readonly rows: number
+	/** The rows of each family of the unit stored beside the one replaced (`beside`). */
+	readonly beside: number
 	readonly read: number
 	/** How far `read` may stand from the rows the unit delete truly read and paired (rowsScannedAndPairedSlack). */
 	readonly readSlack: number
@@ -252,7 +255,7 @@ interface Cost {
 }
 
 export const costText = (c: Cost): string =>
-	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family (its borrow statement and guard ${c.borrowed} ± ${c.borrowedSlack}, the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
+	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family beside ${c.beside} (its borrow statement and guard ${c.borrowed} ± ${c.borrowedSlack}, the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
 
 /** Whether a plan deletes: a ModifyTable node of a DELETE. */
 const deletes = (plan: PlanNode): boolean =>
@@ -269,11 +272,11 @@ const writesNothing = (plan: PlanNode): boolean =>
 	!Arr.some([...planNodes(plan)], (n) => n.nodeType === "ModifyTable")
 
 /**
- * The cost of replacing a unit of `rows` rows a family, stored first through the Db, on a fresh installation whose
- * tables autovacuum leaves alone, with the times PostgreSQL had analyzed its tables when the write began, which a
- * never-analyzed installation holds at none.
+ * The cost of replacing a unit of `rows` rows a family, stored first through the Db beside a unit of `besideRows` rows
+ * a family the write leaves alone, on a fresh installation whose tables autovacuum leaves alone, with the times
+ * PostgreSQL had analyzed its tables when the write began, which a never-analyzed installation holds at none.
  */
-export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
+export const costOf = (situation: Situation, tree: TreeShape, rows: number, besideRows: number) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const declared: Schema = build("ReplaceCost")
@@ -297,7 +300,7 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 			const db = yield* openFull(fx, S)
 			const units = [
 				{ doc: 1n, rows, changed: "replaced unchanged", tree },
-				{ doc: 2n, rows: beside, changed: "replaced unchanged", tree: "a complete tree" }
+				{ doc: 2n, rows: besideRows, changed: "replaced unchanged", tree: "a complete tree" }
 			] as const
 			const assemblies = yield* observedChange(
 				db,
@@ -347,6 +350,7 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number) =>
 				analyzed: Number(analyzed[0]?.[0]),
 				cost: {
 					rows,
+					beside: besideRows,
 					read: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
 					readSlack: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
 					borrowed: Arr.reduce(borrows, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
