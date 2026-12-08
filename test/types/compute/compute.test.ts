@@ -142,6 +142,14 @@ export const compute = agreement(
 				reason:
 					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(r.param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), r.param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: FirstTerm is a call\'s only where a literal stands first (firstOperandOf)',
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
+				),
+				reason:
+					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -231,6 +239,13 @@ export const compute = agreement(
 					"\t\t\t\treturn [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]\n",
 				replacement: "\t\t\t\treturn Arr.flatMap(t.args, ofOperand)\n",
 				why: "An operation over a JavaScript value is no call judged as a case of its own, only a range guard over its bounds is: the kept Num.floor(Num.add(cell.cents, -1n)) is expected the engine's refusal of floor over an exact integer, which it names first, where the types refuse -1n at Num.add for cell.cents's domain and Num.floor states no refusal over a refused call's result, and the property fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					'\tconst { field } = d.unkept(() => otherOperandOf(d, first, depth))\n\treturn { kind: "field", field }\n',
+				replacement: "\treturn otherOperand(d, first, depth)\n",
+				why: "A literal first's other operand is drawn beside it as ever, so a comparison of a literal with a constant of no host of its field carries two faults, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: the kept Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")) fails."
 			}
 		]
 	},

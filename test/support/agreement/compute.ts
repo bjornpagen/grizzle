@@ -1059,13 +1059,29 @@ const otherOperandOf = (
 }
 
 /**
- * An operand a comparison reads opposite `first` (otherOperand), drawn as ever, so no tape moves; where the engine may
+ * An operand beside `first`: drawn opposite it (otherOperand), or, where `first` is a literal, which both sides refuse
+ * by one reason (refused: a literal first), the field the operand was drawn over, the operand drawn as ever and kept by
+ * no case (Drawing unkept), so the case carries one fault and no tape moves. A constant beside a literal first is a
+ * second fault where its value is of no host of its field, and no judge orders the two: Type.literal's result is then
+ * never, not its field's type (overRefusedConstants), beside which the types state no FirstTerm, where the engine
+ * builds the constant, refuses it only at compile, and names the literal first.
+ */
+const besideOperand = (d: Drawing, first: Operand, depth: number): Operand => {
+	if (first.kind !== "literal") {
+		return otherOperand(d, first, depth)
+	}
+	const { field } = d.unkept(() => otherOperandOf(d, first, depth))
+	return { kind: "field", field }
+}
+
+/**
+ * An operand a comparison reads opposite `first` (besideOperand), drawn as ever, so no tape moves; where the engine may
  * read it and `first` as one term (oneOperand), a comparison it refuses as one the term's type decides, which no type
  * states, a new parameter of the field it was drawn over instead, the case keeping none of the draw (Drawing keptWhere).
  */
 const comparedOperand = (d: Drawing, first: Operand, depth: number): Operand => {
 	if (first.kind === "literal") {
-		return otherOperand(d, first, depth)
+		return besideOperand(d, first, depth)
 	}
 	const { operand, field } = d.keptWhere(
 		() => otherOperandOf(d, first, depth),
@@ -1470,7 +1486,7 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
 			args:
 				d.from([0, 1]) === 0
 					? [finiteOperand(d), finiteOperand(d), finiteOperand(d), d.param("int")]
-					: [first, otherOperand(d, first, 0), otherOperand(d, first, 0), d.param("int")]
+					: [first, besideOperand(d, first, 0), besideOperand(d, first, 0), d.param("int")]
 		}
 	}
 	return {
@@ -3388,8 +3404,9 @@ const factFree: ReadonlySet<string> = new Set(["text", "uuid", "date", "bool"])
  * The verdict on a case's calls over the constants the types refuse at their own Type.literal (constantRefused), where
  * it names a Refusal: the case with each such constant read as a parameter of its field, one of each field. TypeScript
  * judges Type.literal at its own site and every call over it at its own, over Type.literal's declared type, its
- * field's, of the field's declared facts alone, as a parameter's are; the engine stops at the constant and reaches no
- * call over it.
+ * field's, of the field's declared facts alone, as a parameter's are, where the constant's value is of a host of its
+ * field; where it is of none, Type.literal's type is never, beside which a literal first states no FirstTerm
+ * (besideOperand). The engine stops at the constant and reaches no call over it.
  * So Logic.cond over Logic.le(cell.id, Type.literal(Cell.fields.id, toId("2.50"))), Num.add(cell.small, cell.small)
  * and cell.small refuses its exact branch beside a plain one by the family's Refusal whatever the uuid.
  */
