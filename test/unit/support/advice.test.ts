@@ -179,8 +179,8 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
-			original: '\t\t\t\tscope.reading === "whole" ||\n',
-			replacement: "\t\t\t\tfalse ||\n",
+			original: '\t\t\tif (scope.reading === "whole") {\n',
+			replacement: "\t\t\tif (false) {\n",
 			why: "A whole scope's set joins held to a keyed binding's: a data step's join by a hash, its binding's by design, O(n + m), is refused as a binding lost to a set join (check-cost's data steps, X40)."
 		},
 		{

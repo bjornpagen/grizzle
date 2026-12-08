@@ -18,7 +18,8 @@
  *   of its occurrence's scan, never in that scan's filter, and no column it binds is in a condition a join pairs its
  *   sides by: advice pins an index and a join, never which clauses become index conditions, so the statement's shape (a
  *   probe) must carry the binding; an item the plan derives whole and hashes, an attachment's child no declared-key
- *   prefix binds, is paired with its parents by a hash by design, O(N + P) (LawScope `derived`). A bound column the
+ *   prefix binds, is paired with its parents by a hash by design, O(N + P), whatever columns of its reads the hash's
+ *   condition names (LawScope `derived`). A bound column the
  *   index does not store is a residual filter on what the stored ones reach, a key bound in full leaving one row, the
  *   rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside its scalar prefix, advised
  *   BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index condition holds every
@@ -1678,10 +1679,12 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
  * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
  * side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set
- * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond), unless the join is one the plan
- * states as a hash of an item it derives whole (LawScope `derived`), the read inside that item and the outer side
- * reading nothing of it: an attachment's child no declared-key prefix binds (cte-policy attachmentRead `whole`),
- * derived once and hashed, O(N + P), where a probe at its correlation reads other keys' rows for each parent. A pairing
+ * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A join that hashes an item the
+ * plan derives whole (`hashedWhole`, LawScope `derived`), the read inside that item and the outer side reading nothing
+ * of it, is the item's pairing with its parents by design, and neither its pairing of a stored read nor a column a read
+ * of the item binds in its condition is a binding lost: an attachment's child no declared-key prefix binds (cte-policy
+ * attachmentRead `whole`), derived once and hashed, O(N + P), where a probe at its correlation reads other keys' rows
+ * for each parent, its outputs the columns its reads bind at their correlation, which the hash pairs. A pairing
  * the plan states as a probe, between an item and its parent or two items inside a derived one, stays lost where
  * PostgreSQL hashes it. A whole scope's set joins are its binding's by design: it reads each table whole, once, and
  * joins by a hash, O(n + m), where a probe of each row costs n descents (sql/bind.ts BoundReads `whole`).
@@ -1697,12 +1700,23 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
 		return at(n.filter) > at(n.unindexed)
 	}
-	/** The aliases of the scans under `n` of which `keep` holds. */
-	const scannedUnder = (n: LawNode, keep: (m: LawNode) => boolean): ReadonlySet<string> =>
-		new Set(Arr.flatMap([...lawNodes(n)], (m) => (keep(m) ? Option.toArray(m.alias) : [])))
-	/** The targets of each item derived whole that `outer` reads nothing of: those a join over `outer` hashes whole. */
-	const hashedWhole = (outer: LawNode): ReadonlySet<string> => {
-		const outside = new Set(Arr.flatMap([...lawNodes(outer)], (m) => Option.toArray(m.target)))
+	/** The nodes under each side of the join `n`, its outer (its first child) and its inner (its second): none where `n`
+	 * joins no two. */
+	const sidesOf = (n: LawNode): readonly [ReadonlyArray<LawNode>, ReadonlyArray<LawNode>] => {
+		const [outer = [], inner = []] = Arr.map(n.children, (side) => [...lawNodes(side)])
+		return [outer, inner]
+	}
+	/** The aliases of the scans among `nodes` of which `keep` holds. */
+	const aliasesOf = (
+		nodes: ReadonlyArray<LawNode>,
+		keep: (m: LawNode) => boolean
+	): ReadonlySet<string> =>
+		new Set(Arr.flatMap(nodes, (m) => (keep(m) ? Option.toArray(m.alias) : [])))
+	/** The targets of each item derived whole that the join `n` hashes, its outer side reading nothing of it: the item's
+	 * pairing with its parents by design, which the set-join check and the bound-column check below read alike. */
+	const hashedWhole = (n: LawNode): ReadonlySet<string> => {
+		const [outer] = sidesOf(n)
+		const outside = new Set(Arr.flatMap(outer, (m) => Option.toArray(m.target)))
 		return new Set(
 			Arr.flatten(Arr.filter(scope.derived, (d) => !Arr.some(d, (t) => outside.has(t))))
 		)
@@ -1721,18 +1735,13 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			)
 		)
 		const setJoined = Arr.flatMap(nodes, (n) => {
-			const [outer, inner] = n.children
-			if (
-				scope.reading === "whole" ||
-				outer === undefined ||
-				inner === undefined ||
-				!Arr.isReadonlyArrayNonEmpty(n.paired)
-			) {
+			if (scope.reading === "whole") {
 				return []
 			}
-			const before = scannedUnder(outer, () => true)
-			const whole = hashedWhole(outer)
-			const bound = scannedUnder(
+			const [outer, inner] = sidesOf(n)
+			const before = aliasesOf(outer, () => true)
+			const whole = hashedWhole(n)
+			const bound = aliasesOf(
 				inner,
 				(m) => m.stored && !Option.exists(m.target, (t) => whole.has(t))
 			)
@@ -1780,7 +1789,10 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 				const where = [
 					...(!stored || names(indexCond, shown, column) ? [] : ["outside its index condition"]),
 					...(stored && filters(scan, shown, column) ? ["in its filter"] : []),
-					...(Arr.some(nodes, (n) => names(n.joined, shown, column))
+					...(Arr.some(
+						nodes,
+						(n) => names(n.joined, shown, column) && !hashedWhole(n).has(read.target)
+					)
 						? ["in a join's condition"]
 						: [])
 				]
