@@ -2539,6 +2539,23 @@ export const keepsValue = (steps: ReadonlyArray<CastStep>, value: ComparedValue)
 	!steps.includes("converted") && (value !== "integer" || !steps.includes("other"))
 
 /**
+ * T read at T's g, a double precision, cast to integer, which rounds it, equal to a value typed integer: the
+ * placeholder $1 where `placeholder`, else the literal 2.
+ */
+export const roundedStatement = (placeholder: boolean): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			eq(
+				cast(col("t", "g"), types.integer),
+				placeholder ? param(1, types.integer) : lit.int(2, types.integer)
+			),
+			"a level of T at a rounding of g"
+		)
+	)
+
+/**
  * Whether PostgreSQL reads T's e under the casts `steps` as e itself, so its B-tree serves the equality: each a cast to
  * the type the value has, of which its parser makes no node, e's own domain while no cast has relabeled it, or a
  * domain's relabel to its base, and its base after; never a cast of the base back up to a domain, to another domain, to

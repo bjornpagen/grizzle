@@ -79,11 +79,12 @@ const widens = (from: TypeRef, to: TypeRef): boolean => {
 
 /**
  * Whether a cast to `to` of a column of types `column` keeps its value and raises nothing for any value it holds (see
- * the header): a cast to its own type, its base, its base's unbounded form, an integer widening of its base, or a domain
- * whose CHECK every value of the column's own type meets (ReadCatalog domainContains: the domain is the column's own or
- * an ancestor along its chain, or a text refinement's holding the column's language within its bound); or, in an
- * equality whose other side is typed `to` (`compared`), any domain over the column's base: a value the domain refuses
- * equals no value of it, so the error the cast raises stands only at a row the equality reads no match at.
+ * the header): a cast to its own type, its base, its base's unbounded form, an integer widening of its base, or a
+ * domain whose CHECK every value of the column's own type meets (ReadCatalog domainContains: the domain is the column's
+ * own or an ancestor along its chain, or a text refinement's holding the column's language within its bound); or, in an
+ * equality whose other side is typed `to` (`compared`), any domain over the column's base (ReadCatalog namedBase),
+ * never a cast to another type, which converts the value: a value the domain refuses equals no value of it, so the
+ * error the cast raises stands only at a row the equality reads no match at.
  */
 const keepsValue = (
 	column: ColumnPgTypes,
@@ -92,13 +93,18 @@ const keepsValue = (
 	compared: ReadonlyArray<TypeRef> | undefined
 ): boolean => {
 	const free = unbounded(column.base)
+	const held = to.kind === "named" && !to.array ? catalog.namedBase(to) : undefined
 	return (
 		sameTypeRef(to, column.own) ||
 		sameTypeRef(to, column.base) ||
 		(free !== undefined && sameTypeRef(to, free)) ||
 		widens(column.base, to) ||
 		catalog.domainContains(to, column.own) ||
-		(compared !== undefined && compared.length > 0 && compared.every((t) => sameTypeRef(t, to)))
+		(held !== undefined &&
+			sameTypeRef(held, column.base) &&
+			compared !== undefined &&
+			compared.length > 0 &&
+			compared.every((t) => sameTypeRef(t, to)))
 	)
 }
 

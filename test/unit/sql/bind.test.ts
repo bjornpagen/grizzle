@@ -82,6 +82,7 @@ import {
 	ownEqualities,
 	ownEqualityPredicate,
 	ownEqualityStatement,
+	roundedStatement,
 	taggedUnionStatement,
 	emptyUnionStatement,
 	falseOverDerivedStatement,
@@ -1699,9 +1700,8 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 				},
 				{
 					file: "packages/engine/src/sql/uncast.ts",
-					original:
-						"\t\t(compared !== undefined && compared.length > 0 && compared.every((t) => sameTypeRef(t, to)))\n",
-					replacement: "\t\tfalse\n",
+					original: "\t\t\tcompared.every((t) => sameTypeRef(t, to)))\n",
+					replacement: "\t\t\tfalse)\n",
 					why: "A cast to the domain the equality's other side is typed at is kept: metis's ops read of __stored_6r73zmaei2 at `number::<the stage domain> = <a stage>`, a CoerceToDomain PostgreSQL reads whole, where a value the domain refuses equals no stage."
 				},
 				{
@@ -1732,6 +1732,52 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			]
 		}
 	)
+
+/**
+ * A cast to the type an equality's other side is typed at compares the column bare only where it is to a domain over
+ * the column's base (sql/uncast.ts keepsValue): T's g, a double precision, cast to integer and equal to a value typed
+ * integer, a placeholder or a literal, keeps its cast as written and binds no g, since the cast rounds g, and a g of
+ * 1.5 equals 2 rounded where the bare g, which PostgreSQL compares with the integer read as a double, does not.
+ */
+export const aCastThatConvertsTheColumnIsKeptBesideAValueOfTheTypeItConvertsTo = property.exhaust(
+	finite(boolean),
+	{
+		needs: {},
+		situations: ["compared with a placeholder", "compared with a literal"],
+		check:
+			(_, c: Case<"compared with a placeholder" | "compared with a literal">) => (placeholder) =>
+				Effect.sync(() => {
+					c.note(placeholder ? "compared with a placeholder" : "compared with a literal")
+					const bound = bindSelect(roundedStatement(placeholder), new AdviceScope(), catalog)
+					const printed = printStatement(bound.statement)
+					assert.ok(
+						Str.includes('"g"::integer')(printed),
+						`the rounding kept as written\n${printed}`
+					)
+					assert.ok(
+						!Arr.some(
+							Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+							(r) => Arr.some(r.keys, (k) => keyTermText(k.column) === "g")
+						),
+						`a rounded g is no binding of g\n${printed}`
+					)
+				}),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL 19's cast of a double precision to integer (dtoi4), rounding to nearest, and its comparison of a double precision with an integer, through the integer read as a double precision"
+		},
+		box: "T's g, a double precision, cast to integer, equal to $1 or the literal 2, each typed integer",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/uncast.ts",
+				original: "\t\t(held !== undefined &&\n\t\t\tsameTypeRef(held, column.base) &&\n",
+				replacement: "\t\t(",
+				why: "A cast to any type the other side is typed at is dropped: `g::integer = $1` of a double precision g compared as `g = $1::integer`, which reads a g of 1.5 as no match of 2 where the written rounding matches it."
+			}
+		]
+	}
+)
 
 /**
  * A world view's reader binds T's read where PostgreSQL reads the conjunct it pushes past the view's barrier as T's e
