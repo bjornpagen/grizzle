@@ -245,11 +245,11 @@ paths are under `packages/engine/src/`.
 
 ### Surviving kills
 
-- **RULES-KILLS-SURVIVE.** Two kills of `test/pg/world-model/rules.test.ts` survive: `physical/indexes/coverage.ts`'s
-  keyed GiST placement (a range key's only placement) and `runtime/write/normalize.ts` `conflictOf`
-  (`relation: facts.relation` to `facts.stated`). Neither code is dead. Witness: two facts at one key, or two overlapping
-  ranges at one range key, through a query entry in one apply (a whole entry makes `relation` and `stated` agree). Plan:
-  apply each mutation, fuzz the property for a failing case, keep its token.
+- **RULES-KILLS-SURVIVE.** A kill of `test/pg/world-model/rules.test.ts` survives: `physical/indexes/coverage.ts`'s
+  keyed GiST placement (a range key's only placement), which is not dead code. Witness: an insert through a query entry
+  whose key lookup only the range key's GiST index serves, with no login's workload reading so (the kill's `why`). Plan:
+  apply the mutation, fuzz the property for a failing case, keep its token, as the sixth kept case keeps
+  `runtime/write/normalize.ts` `conflictOf`'s.
 - **STANDING-KILLS.** Both kills of `test/pg/write/standing-reads/standing-reads.test.ts` survive:
   `lower/conservative/semi-join/exists.ts` ("A right side read per left row is lowered where it stands") and
   `lower/optimize/cte-policy/index.ts` ("A right side no value of the statement restricts is tested as a set").

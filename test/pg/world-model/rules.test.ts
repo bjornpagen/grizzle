@@ -57,6 +57,14 @@ export const rules = programProperty({
 			reason:
 				"S-ISO's run at main 77e014cf (handoff/rules-merge-delete-22P02.tok, partly shrunk): a direct writer's MERGE deleting Event at one key no stored row holds, beside another Event row, under claims a read of which refuses (22P02) and a row security that reads them; its plan probes Event's key index, judges no row and reads no claim, so the world answers ok, where the model judged a MERGE by every row of its relation and allowed only the refusal (model/session/direct.ts scanned, MERGE-DELETE-JUDGES)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:fd80.d:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"the hunt for normalize.ts's kill (RULES-KILLS-SURVIVE: TEST_SEED=101 with conflictOf naming the stated relation, at d339dead5 with RUN-DECISIONS; the floor stream seed 0x2e96c4dd, case 21, shrunk in 2926 candidates): one step, an apply through the query entry MyBooking over Booking, two of whose facts meet at a key of Booking, which grizzle's host normalization refuses as a key conflict on Booking's table before any SQL is sent (write/normalize.ts conflictOf); through an entry the facts are stated in MyBooking and keyed in Booking, which a whole entry's write never tells apart",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -71,7 +79,7 @@ export const rules = programProperty({
 			file: "packages/engine/src/runtime/write/normalize.ts",
 			original: "\trelation: facts.relation,\n",
 			replacement: "\trelation: facts.stated,\n",
-			why: "Two facts of one key written through a query entry are refused as a key conflict named by the entry, where the key's constraint is on its stored relation's table, so the served refusal tables hold no table of it and the apply dies \"grizzle internal invariant: the installation stores relation MyBooking, which a write statement wrote\": the defect this suite met at TEST_SEED=665578811 (4f6206e6e), which d5bd99bdd fixed."
+			why: "Two facts of one key written through a query entry are refused as a key conflict named by the entry, where the key's constraint is on its stored relation's table, so the served refusal tables hold no table of it and the apply dies \"grizzle internal invariant: the installation stores relation MyBooking, which a write statement wrote\": the defect this suite met at TEST_SEED=665578811 (4f6206e6e), which d5bd99bdd fixed, and the sixth kept case meets."
 		},
 		{
 			file: "test/support/worlds/model/session/apply.ts",
