@@ -1,6 +1,5 @@
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
-import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { assert } from "@bjornpagen/testing/assert"
 import type { Gen } from "@bjornpagen/testing/gen"
 import {
@@ -36,7 +35,7 @@ import {
 	openMigrationSession
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, sentAnswer } from "#adapter/wire/batch.ts"
-import { identifierOf, identity, maxIdentifierBytes, type Part } from "#compiler/core/identity.ts"
+import { identifierOf, identity, type Part } from "#compiler/core/identity.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations } from "#compiler/deploy/diff/plan.ts"
@@ -394,21 +393,11 @@ export const installationAbstraction = (installation: Installation): ((text: str
 		}
 		return `[${Arr.join(Arr.map(part, abstracted), ",")}]`
 	}
-	/** The array type's name of a type named `identifier`, where it is clipped: a type's array type is named `_` and the
-	 * type's name, clipped to maxIdentifierBytes (pg_type.c makeArrayTypeName), so that of a hashed name of the longest
-	 * length (a delta's row type's) is spelt without the digest's last character, one byte as every digest character
-	 * is: no text of the name names it. Set after the name, of its length, so the stable sort by length below replaces
-	 * the whole name first where both stand. */
-	const clippedArrayNames = (identifier: string): ReadonlyArray<string> =>
-		utf8Length(identifier) === maxIdentifierBytes ? [`_${Str.slice(0, -1)(identifier)}`] : []
 	const hashed = new Map<string, string>()
 	for (const i of installation.identities) {
 		const label = abstracted(i)
 		if (i.form === "hashed" && Str.includes(markLead)(label)) {
 			hashed.set(i.identifier, label)
-			for (const name of clippedArrayNames(i.identifier)) {
-				hashed.set(name, `_${label}`)
-			}
 		}
 	}
 	const entries: ReadonlyArray<readonly [string, string]> = [

@@ -90,14 +90,6 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			},
 			{
 				token: ReplayToken(
-					"test/pg/derived/delta-upkeep.test.ts#aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCommit:-:2.0.2.1.0.0.1.1.0.1.0.0.0.0.2.1.1.1.0.0.0.0"
-				),
-				reason:
-					"a delta's row type of a hashed name of 63 bytes, whose array type PostgreSQL names `_` and the name clipped to 63 bytes, the digest's last character dropped (pg_type.c makeArrayTypeName): the installation's abstraction mapped the row type's name, not its array type's, so the migrated catalog and the fresh install's differed in that spelling alone (lane GEN-VACUOUS' case 624, DEPLOY-DRAFT2)",
-				since: "2026-12-02"
-			},
-			{
-				token: ReplayToken(
 					"test/pg/derived/delta-upkeep.test.ts#aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCommit:-:1.0.0.0.0.1.0.0.0.1.0.2.0.1.0.0.0.0.0.0.1.3.0.1"
 				),
 				reason:
@@ -106,12 +98,6 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 			}
 		],
 		kills: [
-			{
-				file: "test/support/pg/migrate/support.ts",
-				original: "\t\tutf8Length(identifier) === maxIdentifierBytes ? [",
-				replacement: "\t\tutf8Length(identifier) > maxIdentifierBytes ? [",
-				why: "An installation's abstraction maps a hashed name of the longest length and not its array type's name, which PostgreSQL clips by the digest's last character: two installations' catalogs differ in that spelling though they are one catalog (the second kept case)."
-			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
 				original: "\tconst rules = heldBy(arms, u.holder).flatMap((r) =>",
@@ -143,7 +129,7 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 					'\t\t\treturn [\n\t\t\t\t...lost,\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tmoves: [],\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t})\n\t\t\t]\n',
 				replacement:
 					'\t\t\treturn [\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tmoves: [],\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
-				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the third kept case)."
+				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the second kept case)."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",

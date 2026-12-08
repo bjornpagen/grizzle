@@ -137,12 +137,26 @@ const roleSeparator = "__"
 const digestChars = 10
 
 /**
- * The bytes a hashed name's stem may take: the longest identifier (maxIdentifierBytes) less its lead, its separator and
- * its digest. No limit of its own: PostgreSQL's identifier length read against the hashed name's format, whose widths
- * are the format's.
+ * The lead PostgreSQL gives a type's array type, which it names `_` and the type's name cut on the right to fit
+ * maxIdentifierBytes: "array type names are made by prepending an underscore to the base type name ... (1) truncate the
+ * base name on the right as needed" (makeArrayTypeName,
+ * https://github.com/postgres/postgres/blob/REL_19_0/src/backend/catalog/pg_type.c#L851-L865, verified 2026-12-08).
+ */
+const arrayTypeLead = "_"
+
+/**
+ * The bytes a hashed name's stem may take: the longest identifier (maxIdentifierBytes) less the lead of a type's array
+ * type (arrayTypeLead), the hashed name's lead, its separator and its digest. So every hashed name is at most
+ * maxIdentifierBytes - 1 bytes, and a hashed type's array type is `_` and the whole name, its digest's every character
+ * spelt: no installed name is a hashed name clipped. No limit of its own: PostgreSQL's identifier length and its array
+ * types' lead read against the hashed name's format, whose widths are the format's.
  */
 const stemBudget: number =
-	maxIdentifierBytes - hashedLead.length - digestSeparator.length - digestChars
+	maxIdentifierBytes -
+	arrayTypeLead.length -
+	hashedLead.length -
+	digestSeparator.length -
+	digestChars
 
 /**
  * The bytes an installation's role prefix may take: what the longest identifier leaves of `<prefix>__<name>` once the
