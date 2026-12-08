@@ -954,7 +954,8 @@ const noKeySets: ReadonlyMap<NodeOf<"MatchRegion">["occurrences"][number], KeySe
  * AS k, LATERAL (<the source at k's columns and the restriction's values>) AS s`, the source lowered at
  * each key's values (`restrictedAt`), a union's arms and a fold's groups each at the key, derived once for each key, in
  * the scope of its key (StepKey `scope`): every row of the region its correlation reads is read at k, so the site reads
- * no row before it and stands beside them, never LATERAL to them.
+ * no row before it and stands beside them, never LATERAL to them; each column the key binds at its key column, but one
+ * the restriction holds at one value, at that value alone (`siteEqualities`).
  */
 const chainKeySets = (
 	cx: LowerContext,
@@ -987,16 +988,17 @@ const chainKeySets = (
 			from: keyed.map((k) => ({ occurrence: k.occurrence, column: k.column })),
 			site: {
 				after: [],
+				held,
 				read: (_columnsOf, within) => {
 					const alias = cx.relationAlias(origin)
 					const at = columns.map((c) => col(alias, c))
-					const equalities: ColumnEqualities = [
-						...held,
-						...keyed.map((k, j) => ({
+					const equalities = siteEqualities(
+						held,
+						keyed.map((k, j) => ({
 							column: k.bound,
 							value: equalTo(defined(at[j], "a key set's column for each key"))
 						}))
-					]
+					)
 					const scope = step.key.scope(within, at)
 					const rows =
 						source.kind === "Base"
@@ -1023,12 +1025,30 @@ const chainKeySets = (
 }
 
 /**
+ * The equalities a row site of a region's chain reads its source at (siteReads, chainKeySets): `held`, each entry of
+ * the region's restriction it holds at a column of its source, which the region then states none of again there
+ * (match-region RowSite `held`, `restrictedParts`), and `bound`, the value each column the rows before it bind is bound
+ * to (a step's column, or its key set's), but at a column `held` holds at one value (ColumnValue `equal`: a constant,
+ * a parameter or a column of a level enclosing the region, one for each evaluation of it). There the restriction's
+ * value is the least variable value bound to the column, the seek's constant, and the rows before it, read at that value
+ * already, would state it again: the stated-once property's attachment of a join's rows read C at its prefix k1 as
+ * `c.k1 = <the parent's k1>` and `c.k1 = k.k1`, its key set the DISTINCT of B's k1 at the parent's, and the region
+ * stated `s.k1 = <the parent's k1>` of the site's rows a third time. A key set's column never wins over it: a sitting's
+ * content in one region then sought the attributes at their key set's columns, and not at the served document's package
+ * and path, where it sought the nodes (test/pg/lower-shapes/prefix-range.test.ts).
+ */
+const siteEqualities = (held: ColumnEqualities, bound: ColumnEqualities): ColumnEqualities => {
+	const fixed = new Set(held.filter((h) => h.value.kind === "equal").map((h) => h.column))
+	return [...held, ...bound.filter((b) => !fixed.has(b.column))]
+}
+
+/**
  * The row sites of a region's chain as its parts read them (match-region RowSites): each of `sites` (share/sites.ts
  * chainSites, the one decision the key analysis reads too) the chain fences, lowered at the values the steps before it
- * bind and the restriction the region holds, each column it binds at the column of the first step before it that binds
- * the same variable class, or at the restriction's value, the restriction walked into it (share/keyed.ts pushedInto) so
- * its own chain reads its relations at those values, where a WHERE over its rows left its join to PostgreSQL's estimates
- * inside the fence; a site read at its key set is its key set's (chainKeySets).
+ * bind and the restriction the region holds (`siteEqualities`), each column it binds at the column of the first step
+ * before it that binds the same variable class, or at the restriction's value, the restriction walked into it
+ * (share/keyed.ts pushedInto) so its own chain reads its relations at those values, where a WHERE over its rows left its
+ * join to PostgreSQL's estimates inside the fence; a site read at its key set is its key set's (chainKeySets).
  */
 const siteReads = (
 	cx: LowerContext,
@@ -1050,14 +1070,20 @@ const siteReads = (
 			const source = o.source
 			const read: RowSite = {
 				after: [...new Set(site.columns.map((c) => c.occurrence))],
+				held,
 				read: (columnsAt, scope) =>
-					readAt(cx, scope, source, [
-						...held,
-						...site.columns.map((c) => ({
-							column: c.column,
-							value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
-						}))
-					])
+					readAt(
+						cx,
+						scope,
+						source,
+						siteEqualities(
+							held,
+							site.columns.map((c) => ({
+								column: c.column,
+								value: equalTo(columnIn(columnsAt(c.occurrence), c.at))
+							}))
+						)
+					)
 			}
 			return [[o, read] as const]
 		})
@@ -1511,8 +1537,9 @@ type RestrictedParts = Omit<ReturnType<typeof regionParts>, "conditionsIn"> & {
  * order states them (RegionParts conditionsIn); the columns of one occurrence among a restriction's rows one
  * membership of their tuple (context.ts restrictedBy), which its level holds beside its conditions (`among`), stated
  * once for the region (`amongOnce`) at the occurrences `order` reads, its reader's order. An occurrence whose source
- * holds the value itself (context.ts heldUnder), a union or a region the walk restricted there, is read at it already,
- * so the region states none of it there. A class of variables the restriction holds
+ * holds the value itself (context.ts heldUnder), a union or a region the walk restricted there, or whose row site's
+ * read states it (match-region RowSite `held`, `siteEqualities`), is read at it already, so the region states none of
+ * it there. A class of variables the restriction holds
  * at one value (ColumnValue `equal`) has each of its bindings at it, stated or held, so the region equates no two of
  * them (RegionParts conditionsIn `fixed`), as PostgreSQL states a class holding a constant as each member's equality
  * with it, never one of two members (equivclass.c generate_base_implied_equalities_const): member-control's region
@@ -1536,6 +1563,15 @@ const restrictedParts = (
 		})
 	)
 	const fixed = new Set(node.vars.filter((v) => fixedClasses.has(classOf(v))))
+	/**
+	 * Whether an occurrence's read holds an entry of the restriction at a column of its source already: its source
+	 * holds it (context.ts heldUnder), or its row site's read states it (match-region RowSite `held`).
+	 */
+	const holds = (p: PlacedOccurrence, entry: ColumnEqualities[number]): boolean =>
+		heldUnder(env, p.occurrence.source, [entry]).length > 0 ||
+		(lowered.sites.get(p.occurrence)?.held ?? noRestriction).some(
+			(h) => h.column === entry.column && h.value === entry.value
+		)
 	const held = restrictedBy(
 		cx,
 		amongOnce(
@@ -1546,9 +1582,7 @@ const restrictedParts = (
 					: lowered.occurrences.flatMap((p) =>
 							p.occurrence.bindings.flatMap((b) => {
 								const x =
-									classOf(b.var) === classOf(v) &&
-									heldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])
-										.length === 0
+									classOf(b.var) === classOf(v) && !holds(p, { column: b.column, value: e.value })
 										? p.map.get(b.column)
 										: undefined
 								return x === undefined

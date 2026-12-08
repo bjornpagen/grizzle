@@ -22,7 +22,10 @@
  * The box, exhausted: a negation of a union of two rules, of a join of two relations, of a scan of one, of a query
  * read twice at its keys, of a fold by its keys, of a union one of whose rules negates a scan and of a region of two
  * relations at one key read twice; a match of either union; a match of a query at the statement's value, which drives its left side; and a parent whose rows attach a
- * union's rows at a key of theirs, all of them or the latest, or the rows of a join of two unions at it.
+ * union's rows at a key of theirs, all of them or the latest, the rows of a join of two unions at it, or the rows of a
+ * join of two relations at it, the second read at its key set over a prefix of its key that the parent's key holds at
+ * one value, which its read states once and neither its key set nor the region over it again (lower/shapes/region
+ * siteEqualities, restrictedParts).
  *
  * Oracle: specification, the rule: in the optimized lowering, the one a statement serves, no level states a membership
  * or an equality twice, none states one a level under it in its FROM states, none states an equality of two
@@ -78,6 +81,7 @@ type Shape =
 	| "an attachment of a union's rows"
 	| "an attachment of a union's latest row"
 	| "an attachment of a join of unions' rows"
+	| "an attachment of a join's rows"
 
 type Feature = "a level over a membership" | "a level over an equality"
 
@@ -257,6 +261,22 @@ const attachedJoin = query(S)
 		"array"
 	)
 
+/** A's rows of a positive k2, each with `paired`'s rows at its k1: a region of two relations, both binding k1, read at it. */
+const attachedPaired = query(S)
+	.rule((r) => {
+		const { k1, k2, v: value } = v(A, "a")
+		return r.match(A, { k1, k2, v: value }).where(r.gt(k2, 0)).find({ k1, k2, value })
+	})
+	.attach(
+		"paired",
+		(row) =>
+			query(S).rule((r) => {
+				const { k2, x, y } = v(paired, "p")
+				return r.match(paired, { k1: row.k1, k2, x, y }).find({ k2, x, y })
+			}),
+		"array"
+	)
+
 /** The rows of A the shape's right side holds, or holds none of, by A's keys. */
 const tested = (
 	shape: Exclude<
@@ -265,6 +285,7 @@ const tested = (
 		| "an attachment of a union's rows"
 		| "an attachment of a union's latest row"
 		| "an attachment of a join of unions' rows"
+		| "an attachment of a join's rows"
 	>
 ) =>
 	query(S).rule((r) => {
@@ -303,6 +324,8 @@ const readOf = (shape: Shape): unknown => {
 			return latest
 		case "an attachment of a join of unions' rows":
 			return attachedJoin
+		case "an attachment of a join's rows":
+			return attachedPaired
 		case "a negation of a union":
 		case "a match of a union":
 		case "a negation of a join":
@@ -394,11 +417,22 @@ const coreOf = (body: OperandBody): SelectCore | undefined =>
 	body.kind === "core" ? body : body.kind === "select" ? coreOf(body.body) : undefined
 
 /**
+ * The source a column of `level` under the alias `table` reads: the one of the level's FROM under it, or, where its FROM
+ * holds none, the one source of the statement under that alias where there is one (a correlation of a sub-link or a
+ * step reads its enclosing level's row); none otherwise.
+ */
+const sourceNamed = (reads: Reads, level: SelectCore, table: string): FromSource | undefined => {
+	const own = Arr.filter(sourcesOf(level), (s) => aliasOf(s) === table)
+	const anywhere = reads.byAlias.get(table) ?? []
+	const [source] = own.length > 0 ? own : anywhere.length === 1 ? anywhere : []
+	return source
+}
+
+/**
  * `e`, an expression of `level`, each column it reads through a derived table or a CTE whose query is one core
  * replaced by the expression that core's target of that name computes, read so in turn (`seen` the cores read
  * through already): so a condition reads alike at every level that states it, over the columns of the relations the
- * lowest level reads. A column of an alias the level's FROM holds none of is read by the one source of the statement
- * under that alias where there is one (a correlation of a sub-link or a step reads its enclosing level's row).
+ * lowest level reads, each column's source the one its alias names (`sourceNamed`).
  */
 const resolvedIn = (
 	reads: Reads,
@@ -412,10 +446,7 @@ const resolvedIn = (
 			if (x.kind !== "column" || x.table === undefined) {
 				return x
 			}
-			const table = x.table
-			const own = Arr.filter(sourcesOf(level), (s) => aliasOf(s) === table)
-			const anywhere = reads.byAlias.get(table) ?? []
-			const [source] = own.length > 0 ? own : anywhere.length === 1 ? anywhere : []
+			const source = sourceNamed(reads, level, x.table)
 			const body = source === undefined ? undefined : bodyOf(reads, source)
 			const inner = body === undefined ? undefined : coreOf(body)
 			if (inner === undefined || seen.has(inner)) {
@@ -452,8 +483,9 @@ const equalitiesAt = (
 
 /**
  * The values `e`, an expression of `level`, is held at on every row `level` delivers, each read through what computes
- * it (`resolvedIn`): each operand an equality of its WHERE equates to it, and for a column of a derived table or a CTE
- * its FROM reads, those that query holds the column at (`heldIn`). `seen` the cores read through already.
+ * it (`resolvedIn`): each operand an equality of its WHERE equates to it, and for a column of a derived table or a CTE,
+ * the source its alias names (`sourceNamed`, its own FROM's or a correlation's), those that query holds the column at
+ * (`heldIn`). `seen` the cores read through already.
  */
 const heldOf = (
 	reads: Reads,
@@ -469,18 +501,11 @@ const heldOf = (
 	if (e.kind !== "column" || e.table === undefined) {
 		return stated
 	}
-	const table = e.table
-	const column = e.column
-	const own: ReadonlyArray<FromSource> = Arr.filter(sourcesOf(level), (s) => aliasOf(s) === table)
-	return Arr.appendAll(
-		stated,
-		Arr.flatMap(own, (source) => {
-			const body = bodyOf(reads, source)
-			return body === undefined
-				? []
-				: heldIn(reads, body, bodyPositionNames(body).indexOf(column), seen)
-		})
-	)
+	const source = sourceNamed(reads, level, e.table)
+	const body = source === undefined ? undefined : bodyOf(reads, source)
+	return body === undefined
+		? stated
+		: Arr.appendAll(stated, heldIn(reads, body, bodyPositionNames(body).indexOf(e.column), seen))
 }
 
 /**
@@ -639,7 +664,8 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 					"a match at the statement's value",
 					"an attachment of a union's rows",
 					"an attachment of a union's latest row",
-					"an attachment of a join of unions' rows"
+					"an attachment of a join of unions' rows",
+					"an attachment of a join's rows"
 				])
 			)
 		),
@@ -701,10 +727,21 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				},
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
-					original:
-						"\t\t\t\t\t\t\t\t\theldUnder(env, p.occurrence.source, [{ column: b.column, value: e.value }])\n\t\t\t\t\t\t\t\t\t\t.length === 0\n",
-					replacement: "\t\t\t\t\t\t\t\t\ttrue\n",
+					original: "\t\theldUnder(env, p.occurrence.source, [entry]).length > 0 ||\n",
+					replacement: "\t\tfalse ||\n",
 					why: "A region states its restriction at an occurrence whose source holds it already: the occurrence of a query it reads, restricted at the keys itself, is equated to them again in the region's WHERE, and the property fails."
+				},
+				{
+					file: "packages/engine/src/lower/shapes/region/index.ts",
+					original: "\t\t(lowered.sites.get(p.occurrence)?.held ?? noRestriction).some(\n",
+					replacement: "\t\tnoRestriction.some(\n",
+					why: "A region states its restriction at an occurrence whose row site's read states it already: C, read at its key set at the parent's k1, is equated to the parent's k1 again in the region's WHERE over the site's rows, and the property fails."
+				},
+				{
+					file: "packages/engine/src/lower/shapes/region/index.ts",
+					original: "\treturn [...held, ...bound.filter((b) => !fixed.has(b.column))]\n",
+					replacement: "\treturn [...held, ...bound]\n",
+					why: "A row site reads a column the restriction holds at one value at the rows before it as well: C, read at its key set at the parent's k1, states its k1 equal to the parent's and to the key set's, a DISTINCT of B's k1 held at the parent's, two operands held at one value, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/conservative/context.ts",

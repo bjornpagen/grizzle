@@ -4,8 +4,8 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { descentsOf, planNodes } from "#bench/harness/explain.ts"
+import { Array as Arr, Effect, Formatter, Option, String as Str } from "effect"
+import { descentsOf, type PlanNode, planNodes } from "#bench/harness/explain.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -146,6 +146,66 @@ export type PrefixFeature =
 const sitting = 1
 const pkg = 1
 
+/** A relation's table as a plan names it, its bare relation name. */
+const planned = (installed: Installed, table: typeof Node | typeof Attribute): string | undefined =>
+	regex('\\."([^"]+)"$').exec(namesOf(installed).table(table))?.[1]
+
+/**
+ * An equality a scan's seek or filter states of the document's package or path, the column under the scan's alias as
+ * the plan names it (`("ATTRIBUTE".package = "SERVED".package)`), and the value it states it at.
+ */
+const statedEquality = regex('\\((?:"[^"]+"\\.)?(package|path) = ([^()\\s]+)\\)', "g")
+
+/**
+ * The values each scan of `relation` in `plan` states the document's package or path equal to, in its index
+ * condition, its recheck or its filter: one entry for each scan.
+ */
+const statedOf = (
+	plan: PlanNode,
+	relation: string | undefined
+): ReadonlyArray<ReadonlyArray<readonly [column: string, value: string]>> =>
+	Arr.map(
+		Arr.filter([...planNodes(plan)], (n) => Option.getOrUndefined(n.relation) === relation),
+		(n) =>
+			Arr.flatMap([n.indexCond, n.recheckCond, n.filter], (condition) =>
+				Option.match(condition, {
+					onNone: () => [],
+					onSome: (text) =>
+						Arr.map(
+							Arr.fromIterable(Str.matchAll(statedEquality)(text)),
+							(m) => [m[1] ?? "", m[2] ?? ""] as const
+						)
+				})
+			)
+	)
+
+/** An equality as a scan states it. */
+const equality = ([column, value]: readonly [column: string, value: string]): string =>
+	`${column} = ${value}`
+
+/**
+ * What a scan of the attributes in `plan` seeks at past the nodes' seeks: each equality of the package or the path it
+ * states at a value no scan of the nodes states it at, and each of the two it states at no value. In one region the
+ * restriction holds the served document's package and path, and a key set's column of a read at the key set over
+ * them holds the same value, which varies more: the nodes and the attributes alike are sought at the restriction's.
+ */
+const unsought = (
+	plan: PlanNode,
+	attribute: string | undefined,
+	node: string | undefined
+): ReadonlyArray<string> => {
+	const sought = new Set(Arr.map(Arr.flatten(statedOf(plan, node)), equality))
+	return Arr.flatMap(statedOf(plan, attribute), (scan) =>
+		Arr.flatMap(["package", "path"] as const, (column) => {
+			const at = Arr.map(
+				Arr.filter(scan, ([stated]) => stated === column),
+				equality
+			)
+			return at.length === 0 ? [`no ${column}`] : Arr.filter(at, (e) => !sought.has(e))
+		})
+	)
+}
+
 /** The case's tables, quoted. */
 const tablesOf = (installed: Installed): Arr.NonEmptyReadonlyArray<string> => {
 	const names = namesOf(installed)
@@ -186,7 +246,9 @@ const stored = (
  * document, stood again, and the read run again. Both times the read descends the attributes' indexes at most once for each served document,
  * however many nodes each holds: the nodes the read holds of a document are every node of it, so the document's
  * attributes are one range of the attributes' key, read once, the nodes joined in, where read at each node's key it
- * descends once for each node.
+ * descends once for each node. In one region it seeks the attributes at the package and path it seeks the nodes at,
+ * the served document's, which its restriction holds (`unsought`), and not at its key set's columns, which hold the
+ * same values one key at a time (lower/shapes/region siteEqualities).
  */
 export const runPrefixRange = (
 	installed: Installed,
@@ -213,22 +275,24 @@ export const runPrefixRange = (
 			readOf(c.form),
 			"the read of the sitting's content"
 		)
-		/** The attributes' table as a plan names it, its bare relation name. */
-		const quoted = namesOf(installed).table(Attribute)
-		const attribute = regex('\\."([^"]+)"$').exec(quoted)?.[1]
-		const descents = Effect.map(servedRun(session, read, { sitting }), (plan) =>
-			Iterator.from(planNodes(plan)).reduce(
-				(sum, n) => sum + (Option.getOrUndefined(n.relation) === attribute ? descentsOf(n) : 0),
-				0
-			)
-		)
+		const attribute = planned(installed, Attribute)
+		const node = planned(installed, Node)
 		const bounded = (nodes: number) =>
-			Effect.map(descents, (made) =>
+			Effect.map(servedRun(session, read, { sitting }), (plan) => {
+				const made = Iterator.from(planNodes(plan)).reduce(
+					(sum, n) => sum + (Option.getOrUndefined(n.relation) === attribute ? descentsOf(n) : 0),
+					0
+				)
 				assert.ok(
 					made <= c.documents,
 					`${Formatter.format(c)}: the read of the sitting's content beside ${String(nodes)} nodes a document descends the attributes' indexes ${String(made)} times, past its bound ${String(c.documents)} (once a served document)\n${read.statement.sql}`
 				)
-			)
+				const strays = c.form === "in one region" ? unsought(plan, attribute, node) : []
+				assert.ok(
+					strays.length === 0,
+					`${Formatter.format(c)}: in one region beside ${String(nodes)} nodes a document, the read seeks the attributes at ${Arr.join(strays, " and ")}, past the served document's package and path its restriction holds and seeks the nodes at\n${read.statement.sql}`
+				)
+			})
 		yield* bounded(c.nodes)
 		yield* standIn(session, storing(c.nodes + 1, c.more), c.state)
 		yield* bounded(c.nodes + c.more)

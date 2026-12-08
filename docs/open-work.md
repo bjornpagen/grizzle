@@ -22,11 +22,13 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   level up. `sql/pull-up.ts` `asSet` merges the two where the reader flattens; a fenced reader keeps both. Fix: carry
   propagate's constant as the restriction walk's entry so `heldUnder` sees it, or have `fixedAbove` read a narrowed
   occurrence's bindings.
-- **REGION-KEYSET-FIXED-RESTATED.** A region of two stored occurrences chained at a prefix (`lower/shapes/region`
-  `chainPrefix`), read at one `equal` value of the prefix's class, equates the key set's column to that value twice:
-  in the chained read's wrapper and again at the key set reader's level. Shape: B join C at (k1, k2), attached at the
-  parent's k1. Fix: a chain prefix leaves out a class the restriction holds at one `equal` value (`restrictedParts`
-  `fixed`), or the key set's reader states nothing the chained read states.
+- **SITE-POINT-TWICE.** A row site's read keeps every `equal` entry the region's restriction holds at one column of
+  its source (`lower/shapes/region` `siteEqualities`, `chainKeySets`'s `held`): a class the restriction fixes through
+  two of its variables states the column twice, at one value (`c = $1 AND c = $1`, which the binder binds once,
+  `sql/bind.ts` `conjunctsOf`) or at two (`c = $1 AND c = $2`, an empty read the binder folds to `WHERE false` only
+  where both fold to constants, `contradictoryClass`). No failing case is known; it costs SQL size only. Fix: route a
+  column's `equal` entries through `sql/build.ts`'s point rule (`atPoints`, `distinctConjuncts`): one entry for one
+  point, and the empty read for two.
 - **EXISTS-DUP-PAIRS.** A level can state one equality both ways (`a = b` and `b = a`) in a per-row EXISTS body: once
   from the semi-join's condition pushed into the right side, once from the right side's own region condition.
   PostgreSQL folds them into one equivalence class, so only planning work and SQL size grow. Measured on qti-pie after

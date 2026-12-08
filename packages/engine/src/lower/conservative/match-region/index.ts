@@ -25,6 +25,7 @@ import {
 	readsOnlyParameters
 } from "#compiler/lower/conservative/call/index.ts"
 import {
+	type ColumnEqualities,
 	columnIn,
 	type ColumnMap,
 	type ColumnValue,
@@ -254,11 +255,13 @@ export interface PlacedOccurrence {
 /**
  * How a region reads an occurrence at the values other occurrences' rows bind, a row site (lower/shapes/region
  * keyedChain): the occurrences it reads those values from, which the region places before it, and its source read at
- * their columns, `columnsOf` each placed occurrence's, in the region's scope `scope`. Every occurrence no site names is
- * read in the region's scope as it stands.
+ * their columns, `columnsOf` each placed occurrence's, in the region's scope `scope`; and `held`, each entry of the
+ * region's restriction its read states at a column of its source, which the region then states none of again there
+ * (lower/shapes/region restrictedParts). Every occurrence no site names is read in the region's scope as it stands.
  */
 export interface RowSite {
 	readonly after: ReadonlyArray<Occurrence>
+	readonly held: ColumnEqualities
 	readonly read: (columnsOf: (o: Occurrence) => ColumnMap, scope: Env) => InputSource
 }
 
@@ -386,6 +389,8 @@ interface RegionParts {
 	/** The value of each column of the region's heading, in heading order. */
 	readonly columns: ReadonlyArray<{ readonly column: HeadingColumn; readonly value: Expr }>
 	readonly occurrences: ReadonlyArray<PlacedOccurrence>
+	/** The row sites its occurrences are read at (RowReads `chain`), none as its placement reads them. */
+	readonly sites: RowSites
 	readonly from: ReadonlyArray<FromSource>
 	/** The region's conditions with each variable's bindings equated in placement order (conditionsIn). */
 	readonly conditions: ReadonlyArray<Expr>
@@ -789,6 +794,7 @@ export const regionParts = (
 		targets,
 		columns,
 		occurrences: from,
+		sites,
 		from: items,
 		conditions: conditionsIn(
 			placedBindings.map((p) => p.alias),
