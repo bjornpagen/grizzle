@@ -195,7 +195,7 @@ const outerTargets = (body: SelectBody): ReadonlyArray<Target> | undefined =>
 
 /**
  * How a fused column is written: text[] of the one field its element carries, or of the existence marker for none, and
- * jsonb[] of to_jsonb objects for several.
+ * jsonb[] of its several as one row's JSON object each, the statement's one spelling of one (sql/ast.ts `rowJson`).
  */
 const fusedForm = (layout: FusedLayout): "array" | "jsonb" =>
 	fusedElement(layout).length <= 1 ? "array" : "jsonb"
@@ -229,9 +229,7 @@ const fusedProblems = (
 	if (target !== undefined) {
 		const inner = target.expr.kind === "array" ? outerTargets(target.expr.query.body) : undefined
 		const element = inner?.length === 1 ? inner[0]?.expr : undefined
-		const jsonbType =
-			element?.kind === "call" && element.fn.kind === "builtin" && element.fn.name === "to_jsonb"
-		if (element === undefined || (form === "jsonb") !== jsonbType) {
+		if (element === undefined || (form === "jsonb") !== (element.kind === "rowJson")) {
 			out.push(
 				problem(
 					"attachment",
