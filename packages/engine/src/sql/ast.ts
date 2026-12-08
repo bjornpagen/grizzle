@@ -784,17 +784,18 @@ export interface DrivenColumn {
 /**
  * How a probe reaches a stored table's rows from its driving row: at a key, at most one row, its columns of the table,
  * none for a range key whose scalars are none, which its range's overlap in the probe's filter reaches (laws/model/uniques.ts
- * UniqueObject `range`); at its bound columns, every row there in no order (`rows`), fenced by OFFSET 0, never none; at
- * a group, the group's rows in `order`, its columns of the table, never none; or at a group's last row in `order`, at
- * most one. `arbiter` reaches a key as `key` does, the key an insert of its statement arbitrates the table at: the
- * probe is that arbitration, an exact repeat's or a conflict's read at the written relation's whole key, which
- * PostgreSQL's unique check decides (write/insert/protocol.ts), so the isolation facts read it as one wherever it stands
- * (program/isolation/extract.ts, Context `probe`).
+ * UniqueObject `range`); at its bound columns, every row there in no order (`rows`), fenced by OFFSET 0, none for a
+ * range alone, which its filter reaches (sql/bind.ts probeEntry); at a group, the group's rows in `order`, its columns
+ * of the table, never none; or at a group's last row in `order`, at most one. `arbiter` reaches a key as `key` does,
+ * the key an insert of its statement arbitrates the table at: the probe is that arbitration, an exact repeat's or a
+ * conflict's read at the written relation's whole key, which PostgreSQL's unique check decides
+ * (write/insert/protocol.ts), so the isolation facts read it as one wherever it stands (program/isolation/extract.ts,
+ * Context `probe`).
  */
 export type ProbeBy =
 	| { readonly kind: "key"; readonly columns: ReadonlyArray<ProbeColumn> }
 	| { readonly kind: "arbiter"; readonly columns: ReadonlyArray<ProbeColumn> }
-	| { readonly kind: "rows"; readonly columns: NonEmptyReadonlyArray<ProbeColumn> }
+	| { readonly kind: "rows"; readonly columns: ReadonlyArray<ProbeColumn> }
 	| {
 			readonly kind: "group" | "last"
 			readonly columns: NonEmptyReadonlyArray<ProbeColumn>

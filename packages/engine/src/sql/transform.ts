@@ -650,12 +650,12 @@ export class Transform {
 	}
 
 	probeBy(by: ProbeBy): ProbeBy {
-		if (by.kind === "key" || by.kind === "arbiter") {
-			const columns = mapList(by.columns, (c) => this.probeColumn(c))
+		if (by.kind === "group" || by.kind === "last") {
+			const columns = mapNonEmptyKept(by.columns, (c) => this.probeColumn(c))
 			return columns === by.columns ? by : { ...by, columns }
 		}
-		const columns = mapNonEmptyKept(by.columns, (c) => this.probeColumn(c))
-		return columns === by.columns ? by : { ...by, columns }
+		const columns = mapList(by.columns, (c) => this.probeColumn(c))
+		return columns === by.columns ? by : { kind: by.kind, columns }
 	}
 
 	core(c: SelectCore): SelectCore {

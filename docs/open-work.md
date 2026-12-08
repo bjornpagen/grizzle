@@ -100,6 +100,13 @@ paths are under `packages/engine/src/`.
   law gives such a read 2×(S×h+R), R its candidates (test/pg/physical/page-law.ts `paidOf`); but a GiST descent over a
   box has no index-backed worst-case bound on PostgreSQL 19, its pages bounded by no count of the rows the box holds. A
   range tree over (lower, upper) would read O(log² n + k).
+- **NOT-BETWEEN-ARMS.** `sql/bind.ts` `decomposed` reads `x BETWEEN low AND high` as its two comparisons, as
+  PostgreSQL's parser writes it (parse_expr.c transformAExprBetween), but leaves a negated BETWEEN, `NOT (x BETWEEN low
+  AND high)` (a rule's `Logic.not` of a between), a filter. PostgreSQL reads it as `x < low OR x > high` (clauses.c
+  negate_clause through the AND), an OR whose two arms an index of x may serve by a BitmapOr, so where such an index
+  exists the plan may differ from the one the binding states. No failing case is known: the generated workloads draw no
+  negated between. Fix: read it as that OR in `decomposed`, so `armsOf` reads it by its arms as any OR, and draw a
+  negated between in test/support/oracle/public/generate.ts.
 
 ### Coarser locks
 

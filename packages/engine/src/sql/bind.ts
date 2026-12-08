@@ -587,12 +587,23 @@ const asRead = (e: Expr): Expr => {
  * - `NOT (a, b) <> (c, d)` is the same equalities: the row `<>` is `a <> c OR b <> d`, whose NOT is, by De Morgan and
  *   each pair's negator, `a = c AND b = d`, true, false or null alike;
  * - `e IS TRUE` is `e`: a qualification keeps a row where its condition is true alone, so false and null, which IS TRUE
- *   makes false, reject the row alike, and every condition read here is a WHERE's or an ON's (`conjunctsOf`).
+ *   makes false, reject the row alike, and every condition read here is a WHERE's or an ON's (`conjunctsOf`);
+ * - `x BETWEEN low AND high` is `x >= low AND x <= high`, as PostgreSQL's parser writes it (parse_expr.c
+ *   transformAExprBetween), so each bound is a side of a range that binds where its terms are bound before a read's
+ *   scan (`rangedOf`): a bound read from a relation joined later ranges that relation's read, a probe per row of this
+ *   one (Binder `probeEntry`), and the other the read's own range (`rangeSideOf`). A NOT BETWEEN, which the parser
+ *   writes as `x < low OR x > high`, is left as it is, as a filter.
  * None for any other expression, which asRead reads.
  */
 const decomposed = (e: Expr): ReadonlyArray<Expr> | undefined => {
 	if (e.kind === "isTrue") {
 		return [e.expr]
+	}
+	if (e.kind === "between" && !e.not) {
+		return [
+			{ kind: "binary", op: ">=", left: e.expr, right: e.low, schema: undefined },
+			{ kind: "binary", op: "<=", left: e.expr, right: e.high, schema: undefined }
+		]
 	}
 	const [comparison, op]: readonly [Expr, RowOperator] =
 		e.kind === "not" ? [e.expr, "<>"] : [e, "="]
@@ -1903,7 +1914,12 @@ const rangeOf = (
 	alias: string,
 	table: BindTable
 ):
-	| { readonly conjunct: Expr; readonly key: RangedKey; readonly keyed: Expr; readonly value: Expr }
+	| {
+			readonly conjunct: Expr & { readonly kind: "binary" }
+			readonly key: RangedKey
+			readonly keyed: Expr
+			readonly value: Expr
+	  }
 	| undefined => {
 	if (c.kind !== "binary" || !rangeOperators.has(c.op) || c.schema !== undefined || opaque(c)) {
 		return undefined
@@ -1918,13 +1934,16 @@ const rangeOf = (
 		: undefined
 }
 
-/** Which side of a range a conjunct bounds its column on, or both. */
-type RangeSide = "lower" | "upper" | "both"
+/** Which side of a range a conjunct bounds its column on. */
+type RangeSide = "lower" | "upper"
 
 /** The side `op` bounds its left operand on, by nbtree's strategies. */
 const leftSide = (op: string): RangeSide => (op === ">" || op === ">=" ? "lower" : "upper")
 
-/** The side of `alias`'s key a range conjunct bounds (`rangeOf`), or BETWEEN's two, with the key and its side. */
+/**
+ * The side of `alias`'s key a range conjunct bounds (`rangeOf`), with the key and its value: one comparison, a BETWEEN
+ * among them read as its two (`decomposed`), so each bound binds where its own value is bound.
+ */
 const rangeSideOf = (
 	c: Expr,
 	alias: string,
@@ -1933,27 +1952,83 @@ const rangeSideOf = (
 	| {
 			readonly key: RangedKey
 			readonly keyed: Expr
-			readonly values: NonEmptyReadonlyArray<Expr>
+			readonly value: Expr
 			readonly side: RangeSide
 	  }
 	| undefined => {
-	if (c.kind === "between" && !c.not && !opaque(c)) {
-		const key = rangedKeyOf(c.expr, alias, table)
-		return key !== undefined && !qualifiersOf(c.low).has(alias) && !qualifiersOf(c.high).has(alias)
-			? { key, keyed: c.expr, values: [c.low, c.high], side: "both" }
-			: undefined
-	}
 	const r = rangeOf(c, alias, table)
-	if (r === undefined || c.kind !== "binary") {
+	if (r === undefined) {
 		return undefined
 	}
-	const side = leftSide(c.op)
+	const side = leftSide(r.conjunct.op)
 	return {
 		key: r.key,
 		keyed: r.keyed,
-		values: [r.value],
-		side: r.keyed === c.left ? side : side === "lower" ? "upper" : "lower"
+		value: r.value,
+		side: r.keyed === r.conjunct.left ? side : side === "lower" ? "upper" : "lower"
 	}
+}
+
+/**
+ * The one range of a read of `alias`, read in `table`, past its equalities `bindings` (Binder `#oneAccess`, `probeEntry`):
+ * of each conjunct that ranges a key of it (`rangeSideOf`) against a term `bound` holds bound before the read's scan, a
+ * B-tree column none of them binds or a text column's suffix key, the key bounded on both sides first, then the least
+ * by name, where a column it or they bind holds many values; its conjuncts, those of the key, and its use, a text
+ * column bounded on both sides a prefix search. None where no conjunct so ranges a key.
+ */
+const rangedOf = (
+	table: BindTable,
+	alias: string,
+	conjuncts: ReadonlyArray<Expr>,
+	bindings: ReadonlyArray<Binding>,
+	bound: (e: Expr) => boolean
+): Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined => {
+	const equal = new Set(bindings.map((b) => b.column))
+	const holds = (column: string) => btreeColumn(table, column)?.holds
+	const many = bindings.some((b) => holds(b.column) === "many")
+	const ranges = conjuncts.flatMap((c) => {
+		const r = rangeSideOf(c, alias, table)
+		if (r === undefined || !bound(r.value)) {
+			return []
+		}
+		const column = btreeColumn(table, r.key.column)
+		const ranging =
+			r.key.term === "column"
+				? column !== undefined && !equal.has(r.key.column)
+				: column?.kind === "text"
+		return ranging ? [{ conjunct: c, ...r }] : []
+	})
+	const ranged = ranges
+		.map((r) => r.key)
+		.filter((key, at, keys) => keys.findIndex((k) => sameRanged(k, key)) === at)
+		.map((key) => {
+			const sides = new Set(ranges.filter((r) => sameRanged(r.key, key)).map((r) => r.side))
+			return { key, both: sides.has("lower") && sides.has("upper") }
+		})
+		.filter((r) => many || holds(r.key.column) === "many")
+		.toSorted((x, y) =>
+			x.both === y.both
+				? compareStrings(x.key.column, y.key.column) || compareStrings(x.key.term, y.key.term)
+				: x.both
+					? -1
+					: 1
+		)[0]
+	if (ranged === undefined) {
+		return undefined
+	}
+	const [c0, ...cs] = ranges.filter((r) => sameRanged(r.key, ranged.key)).map((r) => r.conjunct)
+	return c0 === undefined
+		? defect("a ranged key of a range conjunct")
+		: {
+				key: ranged.key,
+				conjuncts: [c0, ...cs],
+				use:
+					ranged.both &&
+					ranged.key.term === "column" &&
+					table.columns.get(ranged.key.column)?.kind === "text"
+						? "prefix search"
+						: "range"
+			}
 }
 
 /** The kinds of column an operator other than a B-tree's matches against a value its level fixes (BindColumn). */
@@ -2364,9 +2439,10 @@ const rangeSplit = (
 
 /**
  * How a stored read reaches its rows, classified (Binder `#classified`): through one index, the equalities it binds
- * (`eq`), each a Binding, then what its LevelAccess states past them, every conjunct it takes the read's own, a search
- * document's match (`search`) through a bitmap of its GIN index's one search, which serves the match by a bitmap alone,
- * any other through its index's scan; or whole.
+ * (`eq`), each a Binding, a seek's an equality lookup's at values its level fixes or a join key's at an earlier item's
+ * (`equal`, a probe's, Binder `probeEntry`), then what its LevelAccess states past them, every conjunct it takes the
+ * read's own, a search document's match (`search`) through a bitmap of its GIN index's one search, which serves the
+ * match by a bitmap alone, any other through its index's scan; or whole.
  */
 type OneAccess =
 	| { readonly kind: "whole" }
@@ -2374,6 +2450,7 @@ type OneAccess =
 			readonly kind: "seek"
 			readonly eq: NonEmptyReadonlyArray<Binding>
 			readonly keyed: boolean
+			readonly equal: "equality lookup" | "join key"
 	  }
 	| {
 			readonly kind: "row"
@@ -2598,7 +2675,7 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 							table,
 							[c0, ...cs],
 							[],
-							lookupUse(access.eq, access.keyed, "equality lookup")
+							lookupUse(access.eq, access.keyed, access.equal)
 						),
 						bound: [c0, ...cs]
 					}
@@ -6000,11 +6077,9 @@ class Binder {
 		)
 		const value = (c: ProbeColumn): ProbeColumn => ({ ...c, value: this.expr(c.value, here) })
 		const bound: ProbeBy =
-			by.kind === "key" || by.kind === "arbiter"
-				? { kind: by.kind, columns: by.columns.map(value) }
-				: by.kind === "rows"
-					? { kind: "rows", columns: mapNonEmpty(by.columns, value) }
-					: { kind: by.kind, columns: mapNonEmpty(by.columns, value), order: ordered(by.order) }
+			by.kind === "group" || by.kind === "last"
+				? { kind: by.kind, columns: mapNonEmpty(by.columns, value), order: ordered(by.order) }
+				: { kind: by.kind, columns: by.columns.map(value) }
 		return {
 			source: {
 				...source,
@@ -6061,17 +6136,29 @@ class Binder {
 			}
 		}
 		const earlier = earlierIn(here, place)
+		const enclosing = enclosingIn(here)
 		const fixed = fixedIn(here)
-		/** The bindings of the read `pool` states, each of a B-tree's column its level fixes or an earlier item drives. */
-		const statedBy = (
-			pool: ReadonlyArray<Expr>
-		): ReadonlyArray<Binding & { readonly driven: boolean }> =>
+		/**
+		 * Whether a term the read compares a key of its with is bound before its scan, the one judgement of its equalities
+		 * and its ranges alike: a value its level fixes (`fixedIn`), or, where the binding reads by row (never `#whole`),
+		 * one that reads its level's earlier items and enclosing levels' relations alone, an earlier item's row driving
+		 * the read (`drives`), so the read is a probe of it per driving row (`probeEntry`).
+		 */
+		const before = (e: Expr): boolean =>
+			fixed(e) ||
+			(!this.#whole && [...freeQualifiersOf(e)].every((a) => earlier(a) || enclosing(a)))
+		/** Whether a conjunct reads an earlier item of the read's level, whose row then drives the read. */
+		const drives = (c: Expr): boolean => [...freeQualifiersOf(c)].some(earlier)
+		/**
+		 * The bindings of the read `pool` states, each of a B-tree's column: an equality at a value bound before its scan,
+		 * a membership at values its level fixes, never an earlier item's, whose elements no probe binds.
+		 */
+		const statedBy = (pool: ReadonlyArray<Expr>): ReadonlyArray<Binding> =>
 			table === undefined
 				? []
-				: btreeBindings(pool, written, table).flatMap((b) => {
-						const driven = b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
-						return (driven && !this.#whole) || valuesOf(b).every(fixed) ? [{ ...b, driven }] : []
-					})
+				: btreeBindings(pool, written, table).filter((b) =>
+						valuesOf(b).every(b.op === "=" ? before : fixed)
+					)
 		const own = stated.flatMap(statedBy)
 		const restricting = statedBy(restricted)
 		const stating = [...own, ...restricting]
@@ -6104,7 +6191,7 @@ class Binder {
 		 * condition it reads at them, taken where it folds true (`asCondition`).
 		 */
 		for (const [condition, read] of fixedReads(
-			own.filter((b) => !b.driven),
+			own.filter((b) => !drives(b.conjunct)),
 			new Set(stating.map((b) => b.conjunct)),
 			stated.flat(),
 			written,
@@ -6131,7 +6218,7 @@ class Binder {
 				for (const c of holds) {
 					take(c)
 				}
-				return { ...binding, driven: b.driven }
+				return binding
 			})
 		const bindings = [...owned, ...restricting.filter((b) => !implied.includes(b))]
 		/**
@@ -6169,12 +6256,24 @@ class Binder {
 				appended: []
 			}
 		}
-		if (stored !== undefined && bindings.some((b) => b.driven)) {
+		/**
+		 * The one range of the read past its bindings at terms bound before its scan (`rangedOf`, `before`): a probe's past
+		 * its equalities, its index condition after them, so a range an earlier item drives makes the read a probe as a
+		 * driven equality does, each of its terms then a parameter of the probe's scan.
+		 */
+		const range =
+			table === undefined ? undefined : rangedOf(table, written, pools.flat(), bindings, before)
+		if (
+			stored !== undefined &&
+			table !== undefined &&
+			[...bindings.map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)
+		) {
 			return this.probeEntry(
 				entry,
 				source,
-				table === undefined ? stored : { ...stored, table },
+				{ ...stored, table },
 				bindings,
+				range,
 				ons,
 				where,
 				here,
@@ -6589,7 +6688,7 @@ class Binder {
 	 *   computed key's (`withComputedKeys`): a GiST index the plan creates keys columns alone, never an expression, so
 	 *   its scan reads the key's equality as a filter beside them too, as it reads one of a column no GiST class serves,
 	 *   which the index's entry leaves out (schema/representability.ts lookupEntry);
-	 * - the one range past its equalities, of the column bounded on both sides first, then the least by name, where a
+	 * - the one range past its equalities (`rangedOf`), of the column bounded on both sides first, then the least by name, where a
 	 *   column it or they bind holds many values (`range`, a text column bounded on both sides a prefix search), as the
 	 *   workload's access paths have always ranged a read, a computed key a B-tree entry holds among the columns
 	 *   (`rangedKeyOf`), as a range's endpoint is (requests.ts rangeSubtype);
@@ -6631,7 +6730,7 @@ class Binder {
 			}
 		}
 		if (many && b0 !== undefined && holdsKey(table, equal)) {
-			return { kind: "seek", eq: [b0, ...bs], keyed: true }
+			return { kind: "seek", eq: [b0, ...bs], keyed: true, equal: "equality lookup" }
 		}
 		const kindOf = (column: string) => table.columns.get(column)?.kind
 		const matched = (kind: MatchKind) =>
@@ -6646,33 +6745,7 @@ class Binder {
 		if (search !== undefined) {
 			return { kind: "search", column: search.column, conjunct: search.conjunct }
 		}
-		const ranges = conjuncts.flatMap((c) => {
-			const r = rangeSideOf(c, written, table)
-			if (r === undefined || !r.values.every(fixed)) {
-				return []
-			}
-			const column = btreeColumn(table, r.key.column)
-			const ranging =
-				r.key.term === "column"
-					? column !== undefined && !equal.has(r.key.column)
-					: column?.kind === "text"
-			return ranging ? [{ conjunct: c, ...r }] : []
-		})
-		const ranged = ranges
-			.map((r) => r.key)
-			.filter((key, at, keys) => keys.findIndex((k) => sameRanged(k, key)) === at)
-			.map((key) => {
-				const sides = new Set(ranges.filter((r) => sameRanged(r.key, key)).map((r) => r.side))
-				return { key, both: sides.has("both") || (sides.has("lower") && sides.has("upper")) }
-			})
-			.filter((r) => many || holds(r.key.column) === "many")
-			.toSorted((x, y) =>
-				x.both === y.both
-					? compareStrings(x.key.column, y.key.column) || compareStrings(x.key.term, y.key.term)
-					: x.both
-						? -1
-						: 1
-			)[0]
+		const ranged = rangedOf(table, written, conjuncts, bindings, fixed)
 		if (order !== undefined) {
 			const ordered = orderedOf(table, written, order, bindings, fixed, ranged?.key)
 			if (ordered !== undefined) {
@@ -6696,22 +6769,10 @@ class Binder {
 			}
 		}
 		if (ranged !== undefined) {
-			const [c0, ...cs] = ranges.filter((r) => sameRanged(r.key, ranged.key)).map((r) => r.conjunct)
-			return c0 === undefined
-				? defect("a ranged key of a range conjunct")
-				: {
-						kind: "range",
-						eq: bindings,
-						key: ranged.key,
-						conjuncts: [c0, ...cs],
-						use:
-							ranged.both && ranged.key.term === "column" && kindOf(ranged.key.column) === "text"
-								? "prefix search"
-								: "range"
-					}
+			return { kind: "range", eq: bindings, ...ranged }
 		}
 		if (many && b0 !== undefined) {
-			return { kind: "seek", eq: [b0, ...bs], keyed: false }
+			return { kind: "seek", eq: [b0, ...bs], keyed: false, equal: "equality lookup" }
 		}
 		const network = matched("network")
 		return network === undefined
@@ -6720,16 +6781,20 @@ class Binder {
 	}
 
 	/**
-	 * A stored table an earlier item binds, as a probe: every binding moved into it, a `=` one as the probe's column, any
-	 * other into its filter, read at its inner alias; under a LEFT JOIN its whole ON moved in, the step's ON then true;
-	 * a key probe where its `=` bindings hold a unique key whole, else every row at them; delivering every column the
-	 * statement reads of it under its own name, its alias the table's, so every reference reads it as it read the table.
+	 * A stored table an earlier item binds, as a probe: its access the one index search its scan makes per driving row
+	 * (Served, `searchOf`), a join key's seek at its bindings, or, past bindings that hold no unique key whole, the range
+	 * of `range` after them, every conjunct it takes moved into it, a `=` binding's as the probe's column, any other into
+	 * its filter, read at its inner alias; under a LEFT JOIN its whole ON moved in, the step's ON then true; a key probe
+	 * where its `=` bindings hold a unique key whole, else every row at them, none for a range alone, which its filter
+	 * reaches; delivering every column the statement reads of it under its own name, its alias the table's, so every
+	 * reference reads it as it read the table.
 	 */
 	probeEntry(
 		entry: Entry,
 		source: Extract<FromSource, { readonly kind: "table" }>,
 		stored: Stored,
 		bindings: ReadonlyArray<Binding>,
+		range: Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined,
 		ons: Array<Expr>,
 		where: Array<Expr>,
 		here: Env,
@@ -6741,33 +6806,35 @@ class Binder {
 		const written = source.alias
 		const inner = this.#alias(written)
 		const inside = withRelation(here, written, inner, here.depth + 1, 0, undefined)
-		for (const b of bindings) {
-			take(b.conjunct)
-		}
-		const moved = entry.join === "left" ? ons.splice(0) : []
-		const columns: Array<ProbeColumn> = []
-		const filter: Array<Expr> = []
-		for (const b of bindings) {
-			if (b.op === "=") {
-				columns.push({
-					key: probedKeyOf(table, b.column),
-					value: this.expr(b.value, here),
-					schema: b.schema
-				})
-			} else {
-				filter.push(this.expr(b.conjunct, inside))
-			}
-		}
-		for (const c of moved) {
-			filter.push(this.expr(c, inside))
-		}
-		for (const c of entry.join === "on" ? ons.splice(0) : []) {
-			where.push(c)
-		}
+		const equalities = bindings.filter((b) => b.op === "=")
+		const columns = equalities.map((b): ProbeColumn => ({
+			key: probedKeyOf(table, b.column),
+			value: this.expr(b.value, here),
+			schema: b.schema
+		}))
 		const keyed = holdsKey(
 			table,
 			new Set(columns.flatMap((c) => (c.key.kind === "column" ? [c.key.column] : [])))
 		)
+		const [b0, ...bs] = bindings
+		const access: Served =
+			range === undefined || keyed
+				? b0 === undefined
+					? defect("a probe binding a column at least or ranging one")
+					: { kind: "seek", eq: [b0, ...bs], keyed, equal: "join key" }
+				: { kind: "range", eq: bindings, ...range }
+		const binds = accessConjuncts(access)
+		for (const c of binds) {
+			take(c)
+		}
+		const moved = entry.join === "left" ? ons.splice(0) : []
+		const filter = [
+			...binds.filter((c) => !equalities.some((b) => b.conjunct === c)),
+			...moved
+		].map((c) => this.expr(c, inside))
+		for (const c of entry.join === "on" ? ons.splice(0) : []) {
+			where.push(c)
+		}
 		/**
 		 * The probe's own conditions of its row alone that PostgreSQL holds as stated (`rowConjuncts`), in a binding that
 		 * plans an index of each read (`#planning`): a LEFT JOIN's of its ON, moved in whole, an inner join's of its level's
@@ -6784,30 +6851,22 @@ class Binder {
 						table,
 						written,
 						own,
-						levelClasses(
-							[...bindings.map((b) => b.conjunct), ...own].flatMap(equalitiesIn),
-							new Set([written])
-						)
+						levelClasses([...binds, ...own].flatMap(equalitiesIn), new Set([written]))
 					)
 		for (const c of held.filter((h) => !moved.includes(h))) {
 			take(c)
 			filter.push(this.expr(c, inside))
 		}
 		const predicate = predicateOf(table, written, held, this.#catalog)
-		const bound = [...new Set(bindings.map((b) => b.column))].toSorted()
+		const { index: request, bound } = searchOf(table, access)
 		const delivered =
 			needs.length > 0
 				? needs
-				: [
-						...new Set(bindings.flatMap((b) => probedColumns(probedKeyOf(table, b.column))))
-					].toSorted()
+				: [...new Set(bound.flatMap((c) => probedColumns(probedKeyOf(table, c))))].toSorted()
 		const [d0, ...ds] = delivered.map((c): DrivenColumn => ({ read: c, as: c }))
-		const [c0, ...cs] = columns
-		const [k0, ...ks] = bound
-		if (d0 === undefined || c0 === undefined || k0 === undefined) {
-			return defect("a probe of a column at least, bound by one")
+		if (d0 === undefined) {
+			return defect("a probe delivering a column at least")
 		}
-		const request = requestOf(table, [k0, ...ks], [], lookupUse(bindings, keyed, "join key"))
 		this.#levels.push({
 			kind: "joins",
 			name: { kind: "named", name: alias },
@@ -6830,7 +6889,7 @@ class Binder {
 				kind: "probe",
 				table: source.table,
 				inner,
-				by: keyed ? { kind: "key", columns: [c0, ...cs] } : { kind: "rows", columns: [c0, ...cs] },
+				by: keyed ? { kind: "key", columns } : { kind: "rows", columns },
 				filter,
 				columns: [d0, ...ds],
 				alias

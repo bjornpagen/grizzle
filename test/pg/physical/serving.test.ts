@@ -493,7 +493,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\town.filter((b) => !b.driven),\n",
+				original: "\t\t\town.filter((b) => !drives(b.conjunct)),\n",
 				replacement: "\t\t\t[],\n",
 				why: "No condition is read at the value its binding fixes: Rel0x0 read at its key `Bool = 0` beside `range40 @> Bool` reads `range_40 @> bool` again in its Index Scan's filter at each row its key found, bool bound and read twice (the kept case of ff54)."
 			},

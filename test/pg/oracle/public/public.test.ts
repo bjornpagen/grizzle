@@ -178,9 +178,9 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? column !== undefined && !equal.has(r.key.column)\n",
+				original: "\t\t\t\t? column !== undefined && !equal.has(r.key.column)\n",
 				replacement:
-					'\t\t\t\t\t? column !== undefined && column.kind !== "text" && !equal.has(r.key.column)\n',
+					'\t\t\t\t? column !== undefined && column.kind !== "text" && !equal.has(r.key.column)\n',
 				why: "A range of a text column read as no range, so a read ranging a text of no byte bound is admitted, read whole, where the rule refuses it."
 			},
 			{

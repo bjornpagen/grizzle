@@ -679,9 +679,10 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tif (stored !== undefined && bindings.some((b) => b.driven)) {\n",
+				original:
+					"\t\t\t[...bindings.map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)\n",
 				replacement:
-					'\t\tif (stored !== undefined && bindings.some((b) => b.driven && b.op === "in")) {\n',
+					'\t\t\t[...bindings.filter((b) => b.op === "in").map((b) => b.conjunct), ...(range?.conjuncts ?? [])].some(drives)\n',
 				why: "A read bound to a column of an item before it is read as a seek of its fixed columns or whole, a join filter where PostgreSQL could read its index at each row before it."
 			},
 			{
@@ -1401,7 +1402,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\town.filter((b) => !b.driven),\n",
+				original: "\t\t\town.filter((b) => !drives(b.conjunct)),\n",
 				replacement: "\t\t\town,\n",
 				why: "A binding an earlier item drives fixes no value of its level: the probe's `b > e` at `e = s.k::integer` read `b > s.k::integer`, the read's condition read as one of S's row."
 			},
@@ -2166,8 +2167,8 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
-						"\t\t\t\t\t\t\t[...bindings.map((b) => b.conjunct), ...own].flatMap(equalitiesIn),\n",
-					replacement: "\t\t\t\t\t\t\town.flatMap(equalitiesIn),\n",
+						"\t\t\t\t\t\tlevelClasses([...binds, ...own].flatMap(equalitiesIn), new Set([written]))\n",
+					replacement: "\t\t\t\t\t\tlevelClasses(own.flatMap(equalitiesIn), new Set([written]))\n",
 					why: "A probe's classes read none of its bindings: T probed at b by S's key at a = b asks the partial index at a = b, which PostgreSQL, holding the probe's parameter in b's class, a = $1 and b = $1 in its place, never proves."
 				},
 				{
