@@ -228,7 +228,10 @@ export type StoredFact = ReadonlyArray<SpelledValue>
 /** A stored fact's values. */
 export const storedFactValues = (fact: StoredFact): ProgramFact => Arr.map(fact, (v) => v.literal)
 
-/** A variable, typed by the field it was minted from. */
+/**
+ * A variable, typed by the field it was minted from, its id unique in its case: every read's, an imported query's
+ * included, so a map by id across a read and the queries it imports names one variable per id.
+ */
 export interface Var {
 	readonly id: number
 	readonly field: ProgramField

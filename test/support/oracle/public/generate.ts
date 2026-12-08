@@ -1783,9 +1783,15 @@ const importOffer = (read: ProgramRead, index: number): ImportOffer | undefined 
 	}
 }
 
+/** The next variable id of a case, shared by every read's scope. */
+interface VarSerial {
+	next: number
+}
+
 /**
  * What one read's resolution shares: the swarm and the case's decisions it draws its thinning and choices from, the
- * schema, the read's index, its parameters, the imports earlier reads offer, and its variables' serial.
+ * schema, the read's index, its parameters, the imports earlier reads offer, and the case's variable serial, one for
+ * all its reads, so a variable's id names it in the whole case, an imported query's among them (program.ts Var).
  */
 class ReadScope {
 	readonly swarm: Swarm<SwarmFeature>
@@ -1796,7 +1802,7 @@ class ReadScope {
 	readonly imports: ReadonlyArray<ImportOffer>
 	readonly params: Array<Param> = []
 	readonly kinds: Set<NameKind>
-	#vars = 0
+	readonly #vars: VarSerial
 
 	constructor(
 		swarm: Swarm<SwarmFeature>,
@@ -1805,8 +1811,10 @@ class ReadScope {
 		dense: boolean,
 		kinds: Set<NameKind>,
 		read: number,
-		imports: ReadonlyArray<ImportOffer>
+		imports: ReadonlyArray<ImportOffer>,
+		vars: VarSerial
 	) {
+		this.#vars = vars
 		this.swarm = swarm
 		this.decisions = decisions
 		this.schema = schema
@@ -1827,7 +1835,7 @@ class ReadScope {
 	}
 
 	mint(field: ProgramField): Var {
-		return { id: this.#vars++, field }
+		return { id: this.#vars.next++, field }
 	}
 
 	/** A parameter of the read, named uniquely in the case. */
@@ -4603,6 +4611,7 @@ const drawnCase =
 		}
 		/** In order, so a read imports only an earlier one. */
 		const reads: Array<ProgramRead> = []
+		const vars: VarSerial = { next: 0 }
 		for (const [i, r] of sketch.reads.entries()) {
 			if (decisions.draw(keep(swarm, "key read"))) {
 				reads.push(
@@ -4615,7 +4624,7 @@ const drawnCase =
 			const imports = Arr.flatMap(reads, (earlier, j) =>
 				Option.toArray(Option.fromUndefinedOr(importOffer(earlier, j)))
 			)
-			const scope = new ReadScope(swarm, decisions, schema, dense, kinds, i, imports)
+			const scope = new ReadScope(swarm, decisions, schema, dense, kinds, i, imports, vars)
 			/** A read below the last binds a parameter a later read's import may bind to its own variable. */
 			const importable = i < sketch.reads.length - 1 && upper(r.importable) && scope.keep("import")
 			const { root, relations: relationValues } = resolveRoot(scope, r, importable)
