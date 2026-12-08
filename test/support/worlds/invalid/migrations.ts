@@ -2,7 +2,7 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { enumerated, firstBranch, type Branch } from "@bjornpagen/testing/enumerate"
 import { element, type Gen, map } from "@bjornpagen/testing/gen"
 import { recorder } from "@bjornpagen/testing/source"
-import { Array as Arr, Option, Predicate, Record } from "effect"
+import { Array as Arr, Option, Record } from "effect"
 import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { conversionOf } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -17,7 +17,11 @@ import { lawIdsOf } from "#test/support/worlds/invalid/catalog.ts"
 import type { Strata } from "#test/support/worlds/invalid/kinds.ts"
 import { classifyEntry, hostSchemaOf } from "#test/support/worlds/model/host.ts"
 import { draftedFrom, factsIn, samePlain } from "#test/support/worlds/model/session/state.ts"
-import { outsideLookups, unborrowedSites } from "#test/support/worlds/model/session/writes.ts"
+import {
+	outsideLookups,
+	refusedAtBuild,
+	unborrowedSites
+} from "#test/support/worlds/model/session/writes.ts"
 import type {
 	BaseSpec,
 	FieldSpec,
@@ -312,68 +316,6 @@ const holds = (state: ModelState, roster: string, handle: string): boolean =>
 	)
 
 /**
- * Whether the installation names `handle` of `roster` anywhere but its roster: a handle literal (`{kind: "handle",
- * closed, member}`) in a law, a rule or a role's entry, a match of the roster itself whose field is the handle's
- * literal (generate/install.ts's closed filter, `{source: {kind: "closed", name}, fields: {id: {kind: "literal",
- * value}}}`), or a law side's selection of it (`{relation, fields, where: {field: handle}}`, the field of the roster).
- * A removal leaves such a handle alone, a harness invariant: the installation it would leave names a handle its roster
- * no longer holds, which the builders refuse before any migration is drafted.
- */
-/** Whether `relation`'s `field` holds a handle of `roster`. */
-const ofRoster = (install: InstallSpec, relation: string, field: string, roster: string): boolean =>
-	Arr.some(
-		install.base.relations,
-		(r) =>
-			r.name === relation &&
-			Arr.some(
-				r.fields,
-				(f) => f.name === field && f.domain.kind === "handle" && f.domain.closed === roster
-			)
-	)
-
-const mentioned = (install: InstallSpec, roster: string, handle: string): boolean => {
-	const walk = (value: unknown): boolean => {
-		if (Arr.isArray(value)) {
-			return Arr.some(value, walk)
-		}
-		if (!Predicate.isObject(value)) {
-			return false
-		}
-		if (value["kind"] === "handle" && value["closed"] === roster && value["member"] === handle) {
-			return true
-		}
-		const source = value["source"]
-		const fields = value["fields"]
-		if (
-			Predicate.isObject(source) &&
-			source["kind"] === "closed" &&
-			source["name"] === roster &&
-			Predicate.isObject(fields) &&
-			Arr.some(
-				Record.values(fields),
-				(term) => Predicate.isObject(term) && term["kind"] === "literal" && term["value"] === handle
-			)
-		) {
-			return true
-		}
-		const relation = value["relation"]
-		const where = value["where"]
-		if (
-			typeof relation === "string" &&
-			Predicate.isObject(where) &&
-			Arr.some(
-				Record.toEntries(where),
-				([field, held]) => held === handle && ofRoster(install, relation, field, roster)
-			)
-		) {
-			return true
-		}
-		return Arr.some(Record.values(value), walk)
-	}
-	return walk({ ...install, base: { ...install.base, closed: [] } })
-}
-
-/**
  * The base with roster `roster`'s handles declared as `members`: the roster's own, the one place the base states them,
  * which every field of its handles reads (model/rosters.ts rosterMembers).
  */
@@ -388,8 +330,10 @@ const withMembers = (
 
 /**
  * The roster migrations of an installation, each to the installation on its base with one roster's handles changed: a
- * growth appends a handle no roster holds; a removal, by the roster and handle it leaves out, a handle the base names
- * nowhere else (mentioned); a reorder swaps two adjacent handles, which D1 refuses.
+ * growth appends a handle no roster holds; a removal, by the roster and handle it leaves out, one to an installation
+ * grizzle builds (session/writes.ts refusedAtBuild), a harness invariant, so none leaves the installation naming the
+ * handle it removed, in a rule or a law side, which grizzle refuses as it builds it; a reorder swaps two adjacent
+ * handles, which D1 refuses.
  */
 interface RosterTargets {
 	readonly grown: ReadonlyArray<InstallSpec>
@@ -421,15 +365,11 @@ const rosterTargetsOf = (install: InstallSpec): RosterTargets =>
 				onRoster(c.name, Arr.append(c.members, grownHandle(c.members)))
 			),
 			removals: Arr.flatMap(closed, (c) =>
-				Arr.flatMap(
-					Arr.filter(c.members, (m) => !mentioned(install, c.name, m)),
-					(handle: string) => {
-						const kept = Arr.filter(c.members, (x) => x !== handle)
-						return Arr.isReadonlyArrayNonEmpty(kept)
-							? [{ roster: c.name, handle, to: onRoster(c.name, kept) }]
-							: []
-					}
-				)
+				Arr.flatMap(c.members, (handle) => {
+					const kept = Arr.filter(c.members, (x) => x !== handle)
+					const to = Arr.isReadonlyArrayNonEmpty(kept) ? onRoster(c.name, kept) : undefined
+					return to === undefined || refusedAtBuild(to) ? [] : [{ roster: c.name, handle, to }]
+				})
 			),
 			reordered: Arr.flatMap(closed, (c) =>
 				Arr.flatMap(c.members, (m, i) => {

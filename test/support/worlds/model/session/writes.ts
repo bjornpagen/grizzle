@@ -1,6 +1,12 @@
 import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import { sameDomain } from "#test/support/worlds/generate/domain.ts"
-import { classifyEntry, writableSupplier } from "#test/support/worlds/model/host.ts"
+import {
+	classifyEntry,
+	fieldDomain,
+	ruleFaults,
+	writableSupplier
+} from "#test/support/worlds/model/host.ts"
+import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import type {
 	BaseSpec,
@@ -10,11 +16,13 @@ import type {
 	HeadField,
 	InstalledRole,
 	InstallSpec,
+	LawSpec,
 	ModelState,
 	Occurrence,
 	RelationSpec,
 	RoleSpec,
 	Rule,
+	SideSpec,
 	Term,
 	WorldFunction
 } from "#test/support/worlds/model/types.ts"
@@ -180,16 +188,40 @@ export const installedWrite = (
 	)
 
 /**
- * Whether grizzle refuses to build an installation (docs/access.md "Writing through a role"): a role's write list names a
- * relation the role does not hold, a whole entry over no ordinary relation, an entry the writable-entry rule refuses, or
- * two entries over one relation. The role's definition throws as it is built, before anything reaches the database.
+ * Whether grizzle refuses to build an installation, before anything reaches the database: a role's write list names a
+ * relation the role does not hold, a whole entry over no ordinary relation, an entry the writable-entry rule refuses,
+ * or two entries over one relation (docs/access.md "Writing through a role"), which the role's definition throws as it
+ * is built; or a value the installation states is no value of its field's domain, a term of a query entry's rule
+ * (host.ts ruleFaults) or a law side's selector at a field of a roster, which grizzle refuses as it compiles it
+ * (codeHandle, MalformedDescription), as it does each value naming a handle a migration removed from its roster.
  */
 export const refusedAtBuild = (install: InstallSpec): boolean =>
 	Arr.some(install.roles, (role) => {
 		const written = writtenOf(install.base, role)
 		return (
 			written.length < role.write.length ||
-			new Set(Arr.map(written, (w) => w.target)).size < written.length
+			new Set(Arr.map(written, (w) => w.target)).size < written.length ||
+			Arr.some(
+				Rec.values(role.entries),
+				(e) => e.kind === "query" && ruleFaults(install.base, e.rules).length > 0
+			)
+		)
+	}) ||
+	Arr.some(install.base.laws, (law) =>
+		Arr.some(sidesOf(law), (side) => strayAt(install.base, side))
+	)
+
+/** A law's sides: a containment's and a coverage's two; a key and a check have none. */
+const sidesOf = (law: LawSpec): ReadonlyArray<SideSpec> =>
+	law.kind === "contained" || law.kind === "covered" ? [law.source, law.target] : []
+
+/** Whether a side's selector holds a field of a roster at a value no handle of the roster's. */
+const strayAt = (base: BaseSpec, side: SideSpec): boolean =>
+	Arr.some(Rec.toEntries(side.where), ([field, value]) => {
+		const domain = fieldDomain(base, { kind: "ordinary", name: side.relation }, field)
+		return (
+			domain?.kind === "handle" &&
+			!Arr.some(rosterMembers(base, domain.closed), (member) => member === value)
 		)
 	})
 
