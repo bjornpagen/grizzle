@@ -1772,6 +1772,23 @@ interface OrderedIndex {
 	readonly order: ReadonlyArray<OrderedColumn>
 }
 
+/**
+ * Whether a walk through `index` (`orderedIndex`) starts at `ranged`, the key the read ranges (Binder `#oneAccess`):
+ * none, or its boundary, the first column of its order past its leading ones, which the range then bounds as an index
+ * condition, so the walk starts at the range's first entry and stops once k rows are out, 2 × (h + k) pages. A range of
+ * any other key bounds no start: PostgreSQL 19 reads it by a skip scan (nbtpreprocesskeys.c, a skip array of each
+ * column before it), a descent for each distinct value of those columns until k rows are out, or as a filter of each
+ * entry the walk passes, h + k pages where the range is wide but up to the whole index where it is selective, past the
+ * one search the page law holds such a scan to (test/pg/physical/page-law.ts searchesOf). So the read ranges its key
+ * and sorts the M rows it matches instead, 2 × (h + M) pages, the bound of a scan that returns them, wide or
+ * selective. Its ceiling is M, not k, past h + k where the range is wide and the take small: no one index of the read
+ * both bounds its range and orders it, so none reaches h + k for both, the walk's pages h + k or the whole index, the
+ * seek's h + M.
+ */
+const walksFrom = (index: OrderedIndex, ranged: RangedKey | undefined): boolean =>
+	ranged === undefined ||
+	(ranged.term === "column" && ranged.column === index.order[index.leading.length]?.column)
+
 /** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
 const orderedRequest = (
 	table: BindTable,
@@ -2335,20 +2352,23 @@ const excludedArm = (arm: ReadonlyArray<Expr>): Expr =>
  * The index order a level's LIMIT states of `table`'s read under `written` (OrderIntent), where its ORDER BY orders that
  * read: an approximate search's distance, `<=>`, of one of its vectors from a fixed one (`nearest`); the longest leading
  * prefix of a take's or a page's ORDER BY that is B-tree columns of the read, past the ones its `bindings` fix, as
- * `orderedIndex` reads them (`ordered`), none where one they bind stands between those and the prefix. A prefix short of the whole ORDER BY is the order-prefix proof: the first k rows in the whole order are
- * among the rows of the read's first tie groups in the prefix's, so read through an index in that order, PostgreSQL
- * sorts each tie group alone (an Incremental Sort, which enable_sort never disables: costsize.c cost_incremental_sort)
- * and stops once k rows are out, its work the tie groups it reaches times what each row joins, never the whole input
- * sorted. None where the ORDER BY's first key is not such a column, a sort over rows no index of the read orders. A
- * float's zero-sign key (sql/ast.ts OrderItem) is no column's order, so it ends the prefix: the zeros of one value
- * are one tie group, which the Incremental Sort orders by their signs.
+ * `orderedIndex` reads them (`ordered`), none where one they bind stands between those and the prefix, nor where the
+ * read ranges a key its walk does not start at (`ranged`, `walksFrom`). A prefix short of the whole ORDER BY is the
+ * order-prefix proof: the first k rows in the whole order are among the rows of the read's first tie groups in the
+ * prefix's, so read through an index in that order, PostgreSQL sorts each tie group alone (an Incremental Sort, which
+ * enable_sort never disables: costsize.c cost_incremental_sort) and stops once k rows are out, its work the tie groups
+ * it reaches times what each row joins, never the whole input sorted. None where the ORDER BY's first key is not such a
+ * column, a sort over rows no index of the read orders. A float's zero-sign key (sql/ast.ts OrderItem) is no column's
+ * order, so it ends the prefix: the zeros of one value are one tie group, which the Incremental Sort orders by their
+ * signs.
  */
 const orderedOf = (
 	table: BindTable,
 	written: string,
 	order: OrderIntent,
 	bindings: ReadonlyArray<Binding>,
-	fixed: (e: Expr) => boolean
+	fixed: (e: Expr) => boolean,
+	ranged: RangedKey | undefined
 ):
 	| Extract<OneAccess, { readonly kind: "nearest" }>
 	| Omit<Extract<OneAccess, { readonly kind: "ordered" }>, "eq">
@@ -2388,7 +2408,7 @@ const orderedOf = (
 				order.leads
 			)
 			const [c0, ...cs] = index?.order ?? []
-			return index === undefined || c0 === undefined
+			return index === undefined || c0 === undefined || !walksFrom(index, ranged)
 				? undefined
 				: {
 						kind: "ordered",
@@ -6451,8 +6471,8 @@ class Binder {
 	 *   them, its other conjuncts filters above them, the match a level of its own (`tableEntry`): the match drives its
 	 *   read, and no index is asked of the relation for the filters beside it (docs/reads-and-writes.md "Full text search");
 	 * - its level's index order: a take's or a page's ORDER BY of its B-tree columns past the ones its equalities fix,
-	 *   after them (`ordered`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then
-	 *   filters;
+	 *   after them (`ordered`), where the one range it would take below, if any, bounds where the walk starts
+	 *   (`walksFrom`), or an approximate search's distance from a fixed vector (`nearest`), the equalities then filters;
 	 * - a range's Allen relation, after its equalities through btree_gist (`range`), a range's own equality among them, as
 	 *   range_ops' GiST class serves it, and a membership of none: a GiST
 	 *   index searches no array (gist.c amsearcharray), so its scan reads `IN` or `= ANY` as a filter beside them; nor a
@@ -6516,23 +6536,6 @@ class Binder {
 		if (search !== undefined) {
 			return { kind: "search", column: search.column, conjunct: search.conjunct }
 		}
-		if (order !== undefined) {
-			const ordered = orderedOf(table, written, order, bindings, fixed)
-			if (ordered !== undefined) {
-				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
-			}
-		}
-		const allen = matched("allen")
-		if (allen !== undefined) {
-			return {
-				kind: "allen",
-				eq: bindings.filter(
-					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
-				),
-				column: allen.column,
-				conjunct: allen.conjunct
-			}
-		}
 		const ranges = conjuncts.flatMap((c) => {
 			const r = rangeSideOf(c, written, table)
 			if (r === undefined || !r.values.every(fixed)) {
@@ -6560,6 +6563,23 @@ class Binder {
 						? -1
 						: 1
 			)[0]
+		if (order !== undefined) {
+			const ordered = orderedOf(table, written, order, bindings, fixed, ranged?.key)
+			if (ordered !== undefined) {
+				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
+			}
+		}
+		const allen = matched("allen")
+		if (allen !== undefined) {
+			return {
+				kind: "allen",
+				eq: bindings.filter(
+					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
+				),
+				column: allen.column,
+				conjunct: allen.conjunct
+			}
+		}
 		if (ranged !== undefined) {
 			const [c0, ...cs] = ranges.filter((r) => sameRanged(r.key, ranged.key)).map((r) => r.conjunct)
 			return c0 === undefined

@@ -75,6 +75,23 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   generated window read as it stands bounds its leading order field on its seek's side. Fix: draw such a window, and
   read the bounds per conjunct of every filter on the path from D's root to each order column's occurrence, so one
   decider answers for every D.
+- **TAKE-RANGE-CEILING.** A take ordered by columns ahead of the key its range bounds reads the range by a seek and
+  sorts the M rows it matches (`sql/bind.ts` `walksFrom`, `orderedOf`), 2 × (h + M) pages, past h + k where the range
+  is wide and the take small. No one index of such a read both bounds its range and orders its take: a walk of the
+  order's index, the range its filter or a skip scan's condition, reads h + k pages where the range is wide but up to
+  the whole index where it is selective. `test/pg/lower-shapes/take-range.test.ts`'s range of every id reads its M
+  rows and sorts them for one. No failing case: the page law admits 2 × (h + M). Fix to weigh: where the order's
+  columns ahead of the ranged key are few-valued (a code, a bool), walk past them by PostgreSQL 19's skip scan, one
+  descent for each of their values, |values| × (h + k) pages; `test/pg/physical/page-law.ts` `searchesOf` counts an
+  evaluation's one search or an array's descents, but no skip scan's, so `walksFrom` refuses that walk until the law
+  counts them.
+- **TAKE-WALK-OTHER-BOUNDS.** `walksFrom` judges an ordered walk by the one range Binder `#oneAccess` takes
+  (`sql/bind.ts`), but `orderedOf` is asked before the read's Allen relation and its network containment, and
+  `orderedIndex` admits a membership of any order column past the walk's boundary, so a take still walks its order's
+  index where one of those is selective: the relation or the containment a filter of each entry the walk passes, the
+  membership a skip scan's condition, h + k pages where it is wide but up to the whole index where it is selective.
+  A nearest search (`nearest`) is offered whatever the read ranges. No failing case is known. Fix: one decider of
+  where a walk starts over every condition the read's accesses take, so a walk none of them bounds is refused alike.
 
 ### Coarser locks
 
