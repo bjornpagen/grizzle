@@ -75,6 +75,17 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   generated window read as it stands bounds its leading order field on its seek's side. Fix: draw such a window, and
   read the bounds per conjunct of every filter on the path from D's root to each order column's occurrence, so one
   decider answers for every D.
+- **ARM-UNSIZED-KEY.** An OR's arm binds no computed key no bound sizes, a text's case fold among them: `sql/bind.ts`
+  `withComputedKeys` holds an arm's key only where a B-tree entry holds it, so over
+  `test/unit/sql/computed-ranges.fixtures.ts`'s R, `lower(n) = $1 OR k = $2` asks no index and reads R whole, though a
+  hash index on `lower(n)` beside k's B-tree serves its arms as a BitmapOr. The filter stands because `rangedKeyOf`
+  ranges any key its table holds, sized or not: an arm's key held for its equality, a hash index's key, would be
+  ranged by another arm through a B-tree no entry of which is proved to hold it (`lower(n) = $1 OR lower(n) >= $2`,
+  ALLEN-2D-CELLS step 2). A conjunct's such key is ranged by no arm only because a read whose conjuncts bind it reads
+  none of its arms (`lower(n) = $1 AND (lower(n) >= $2 OR k = $3)` asks the lookup alone). Fix: a range holds a key a
+  B-tree entry holds alone, decided where a range reads its key (`rangedKeyOf`), as `comparedSideOf` decides for a
+  conjunct, so no range reaches a key no bound sizes, the arms' filter goes, and an arm's equality of one is held as a
+  conjunct's, within `sql/requests.ts` `boundComputedKeys`' one such key per read.
 
 ### Coarser locks
 
@@ -198,6 +209,14 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 - **writeOracle unique probe.** The kill on `write/put/statement.ts` (`checks: spec.relation.uniques.checks` to `[]`, a
   put in place probing no unique besides the arbiter) in `test/pg/write/oracle/oracle.test.ts` survived its last
   judgment. Witness: a lone put of a new key at a stored candidate key.
+- **ARMS-OPAQUE.** `sql/bind.ts` `armsOf` reads no OR that holds a sublink or a VOLATILE call by its arms
+  (`!opaque(c)`, Binder `#armed`'s test before ALLEN-2D-CELLS step 2), and nothing witnesses it: no read the binder's
+  tests draw has such an OR (`test/unit/sql/bind.fixtures.ts` `orArms`, `test/unit/sql/computed-ranges.fixtures.ts`'s
+  ORs). Nor is it known to be PostgreSQL's rule: indxpath.c generate_bitmap_or_paths builds each arm's index path from
+  the arm's indexable clauses, so `(b = $1 AND EXISTS (...)) OR b = $2` may read by a BitmapOr of b's index, the
+  sublink a filter of the rows it rechecks. Fix: draw an OR whose arm holds a sub-select and one whose arm holds a
+  volatile call beside an indexable clause, judge each against PostgreSQL's plan (`test/pg/physical/serving.ts`), and
+  keep the check where PostgreSQL reads the OR whole, else delete it.
 
 ### Unclassified reds
 
