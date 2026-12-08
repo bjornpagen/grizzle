@@ -226,8 +226,10 @@ export const noWriterStatesAClockButAtItsTransactionsStampWhileAServedWriteProbe
 			},
 			{
 				file: "packages/engine/src/physical/ddl/clocked.ts",
-				original: '\tconst moved = binary("<>", row(of("NEW")), row(of("OLD")))\n',
-				replacement: '\tconst moved = binary("<>", row(of("NEW")), row(of("NEW")))\n',
+				original:
+					'\t\tmapNonEmpty(fields, (f) => [fieldOf("NEW", f.column), fieldOf("OLD", f.column)] as const)\n',
+				replacement:
+					'\t\tmapNonEmpty(fields, (f) => [fieldOf("NEW", f.column), fieldOf("NEW", f.column)] as const)\n',
 				why: "The move guard takes every UPDATE for one that leaves the clock where it was: the owner's move of the stored Mark off its stamp commits."
 			},
 			{

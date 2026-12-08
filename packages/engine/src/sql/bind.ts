@@ -101,6 +101,7 @@ import {
 	overRowsOf,
 	type RangeUse,
 	readConditions,
+	type RowOperator,
 	type PlBlock,
 	type PlStatement,
 	type ObjectName,
@@ -570,9 +571,7 @@ const asRead = (e: Expr): Expr => {
 		return e
 	}
 	const negator = negators[e.expr.op]
-	return negator === undefined || e.expr.left.kind === "row" || e.expr.right.kind === "row"
-		? e
-		: { ...e.expr, op: negator }
+	return negator === undefined ? e : { ...e.expr, op: negator }
 }
 
 /**
@@ -590,26 +589,16 @@ const decomposed = (e: Expr): ReadonlyArray<Expr> | undefined => {
 	if (e.kind === "isTrue") {
 		return [e.expr]
 	}
-	const [comparison, op]: readonly [Expr, BinaryOperator] =
+	const [comparison, op]: readonly [Expr, RowOperator] =
 		e.kind === "not" ? [e.expr, "<>"] : [e, "="]
-	if (
-		comparison.kind !== "binary" ||
-		comparison.op !== op ||
-		comparison.left.kind !== "row" ||
-		comparison.right.kind !== "row" ||
-		comparison.left.items.length !== comparison.right.items.length
-	) {
-		return undefined
-	}
-	const right = comparison.right.items
-	return comparison.left.items.map((l, i): Expr => ({
-		kind: "binary",
-		op: "=",
-		left: l,
-		right: right[i] ?? defect("a row's item at each place of the row it compares"),
-		schema: comparison.schema
-	}))
+	return comparison.kind === "rowCompare" && comparison.op === op
+		? pairEqualities(comparison.pairs)
+		: undefined
 }
+
+/** The equality of each of two rows' pairs (Expr `rowCompare`), its two items' builtin `=`. */
+const pairEqualities = (pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>): ReadonlyArray<Expr> =>
+	pairs.map(([left, right]): Expr => ({ kind: "binary", op: "=", left, right, schema: undefined }))
 
 /** Whether a decimal literal's text is the number `digit`, zero or one, at any scale: `0`, `-0.00`, `1`, `01.0`. */
 const decimalIs = (text: string, digit: "0" | "1"): boolean => {
@@ -680,11 +669,7 @@ const asCompared = (e: Expr): Expr => {
 	if (e.kind === "inList" || e.kind === "equalsAny") {
 		return { ...e, expr: comparedOperand(e.expr) }
 	}
-	return e.kind !== "binary" ||
-		e.schema !== undefined ||
-		e.left.kind === "row" ||
-		e.right.kind === "row" ||
-		negators[e.op] === undefined
+	return e.kind !== "binary" || e.schema !== undefined || negators[e.op] === undefined
 		? e
 		: { ...e, left: comparedOperand(e.left), right: comparedOperand(e.right) }
 }
@@ -783,12 +768,7 @@ const computedSideOf = (e: Expr, alias: string): ComputedSide | undefined =>
 	computedSides
 		.getOrInsertComputed(e, () => new Map())
 		.getOrInsertComputed(alias, (): ComputedSide | undefined => {
-			if (
-				columnOf(e) !== undefined ||
-				e.kind === "row" ||
-				suffixKeyText(e) !== undefined ||
-				!rowFunction(e, alias)
-			) {
+			if (columnOf(e) !== undefined || suffixKeyText(e) !== undefined || !rowFunction(e, alias)) {
 				return undefined
 			}
 			const expr = new Transform({
@@ -940,10 +920,10 @@ const predicateColumn = (table: BindTable, name: string): IndexColumn | undefine
  * Every equality `e` may hold at its top once PostgreSQL has normalized it, each an `=`: each `=` and `<>` it holds
  * anywhere at its own query level and each item of an IN list, its probe's comparison with the item (parse_expr.c
  * transformAExprIn), as the `=` a NOT of a `<>` and an OR's common arm reach the top as (clauses.c negate_clause,
- * prepqual.c find_duplicate_ors), a comparison of two rows as its items' (`decomposed`). The classes made of a read's
- * conditions' (`levelClasses`) so hold every member and value PostgreSQL's may (`derivedEquality`). A sub-link's query
- * is a level of its own, whose equalities no class of this level's holds as the binding writes it: an EXISTS a subplan,
- * one PostgreSQL would make a semi join, whose WHERE's equalities would join the level's classes (initsplan.c
+ * prepqual.c find_duplicate_ors), a comparison of two rows as its pairs' (`pairEqualities`). The classes made of a
+ * read's conditions' (`levelClasses`) so hold every member and value PostgreSQL's may (`derivedEquality`). A sub-link's
+ * query is a level of its own, whose equalities no class of this level's holds as the binding writes it: an EXISTS a
+ * subplan, one PostgreSQL would make a semi join, whose WHERE's equalities would join the level's classes (initsplan.c
  * deconstruct_recurse, a semi join's quals in its parent's join domain), read through one item of the scope's
  * (Binder `#renamerUnder`), its correlation then beneath a fence, which subselect.c convert_EXISTS_sublink_to_join
  * refuses; a NOT EXISTS a subplan or an anti join (Binder `#anti`), whose clauses reading the level's items are an
@@ -963,8 +943,10 @@ const walkedEqualities = (e: Expr): ReadonlyArray<Expr> => {
 					}))
 				: x.kind === "binary" && (x.op === "=" || x.op === "<>")
 					? [{ ...x, op: "=" }]
-					: []
-		for (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {
+					: x.kind === "rowCompare" && (x.op === "=" || x.op === "<>")
+						? pairEqualities(x.pairs)
+						: []
+		for (const c of stated) {
 			found.push(c)
 		}
 	})
@@ -1377,7 +1359,7 @@ const readBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 /**
  * A binding of `alias`'s key a conjunct states (SideKey, a column or a computed key), its key `side` as the conjunct
  * writes it: an equality of the key with a value that reads no column of `alias` (`=`), its membership in a list of such
- * values (`in`, the list a row of them), or its equality with an element of such an array (`any`).
+ * values (`in`), or its equality with an element of such an array (`any`).
  */
 type Binding = SideKey & {
 	readonly conjunct: Expr
@@ -1385,15 +1367,18 @@ type Binding = SideKey & {
 	readonly schema: string | undefined
 } & (
 		| { readonly op: "="; readonly value: Expr }
-		| {
-				readonly op: "in"
-				readonly value: {
-					readonly kind: "row"
-					readonly items: Extract<Expr, { readonly kind: "inList" }>["list"]
-				}
-		  }
+		| { readonly op: "in"; readonly list: Extract<Expr, { readonly kind: "inList" }>["list"] }
 		| { readonly op: "any"; readonly value: Expr }
 	)
+
+/** A binding of a key by its equality with one value (Binding `=`), what a row equality and a tuple id bind. */
+type Equality = Extract<Binding, { readonly op: "=" }>
+
+/**
+ * The values a binding reads (Binding), each a value its key is bound by, so the binding is fixed where each is: an
+ * equality's value, a list of one; a membership's list; an `= ANY`'s array.
+ */
+const valuesOf = (b: Binding): NonEmptyReadonlyArray<Expr> => (b.op === "in" ? b.list : [b.value])
 
 /**
  * A key of `alias` a side of a conjunct is (`keyOf`): the name a binding binds it by (`column`), and the computed key it
@@ -1464,14 +1449,7 @@ const bindingBy = (
 	if (c.kind === "inList" && !c.not) {
 		const key = keyOf(c.expr, alias, table, undefined, keys)
 		return key !== undefined && !c.list.some((x) => qualifiersOf(x).has(alias))
-			? {
-					conjunct: c,
-					...key,
-					side: c.expr,
-					value: { kind: "row", items: c.list },
-					schema: undefined,
-					op: "in"
-				}
+			? { conjunct: c, ...key, side: c.expr, list: c.list, schema: undefined, op: "in" }
 			: undefined
 	}
 	return undefined
@@ -1522,16 +1500,15 @@ const wholly =
 /**
  * Whether an index of `alias`, read in `table`, holds `e`: a key of it (`keyOf`), a column as PostgreSQL reads it or a
  * computed key the table holds as a column of its own (`computedName`), which a binding of the read states
- * (`withComputedKeys`), or a row of such items, which an index holds item by item. A computed key the table holds no
- * column for, whose value no index holds (requests.ts holdsEquality, a set's union among them) or one beside the read's
- * least unbounded key (requests.ts boundComputedKeys), is a filter, never a missed index.
+ * (`withComputedKeys`). A computed key the table holds no column for, whose value no index holds (requests.ts
+ * holdsEquality, a set's union among them) or one beside the read's least unbounded key (requests.ts
+ * boundComputedKeys), is a filter, never a missed index.
  */
 const indexHeld = (e: Expr, alias: string, table: BindTable): boolean => {
 	const key = keyOf(e, alias, table, undefined, "keys")
 	return (
-		(key !== undefined &&
-			(key.computed === undefined || btreeColumn(table, key.column) !== undefined)) ||
-		(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table)))
+		key !== undefined &&
+		(key.computed === undefined || btreeColumn(table, key.column) !== undefined)
 	)
 }
 
@@ -1554,25 +1531,24 @@ const undecomposedEquality = (
 		if (columnBindingOf(c, alias, table) !== undefined) {
 			return false
 		}
-		const sides: ReadonlyArray<readonly [Expr, Expr]> =
+		const sides: ReadonlyArray<readonly [Expr, ReadonlyArray<Expr>]> =
 			c.kind === "binary" && c.op === "="
 				? [
-						[c.left, c.right],
-						[c.right, c.left]
+						[c.left, [c.right]],
+						[c.right, [c.left]]
 					]
 				: c.kind === "equalsAny"
-					? [[c.expr, c.array]]
+					? [[c.expr, [c.array]]]
 					: c.kind === "inList" && !c.not
-						? [[c.expr, { kind: "row", items: c.list }]]
+						? [[c.expr, c.list]]
 						: []
-		return sides.some(([own, value]) => {
-			return (
+		return sides.some(
+			([own, values]) =>
 				indexHeld(own, alias, table) &&
-				!qualifiersOf(value).has(alias) &&
-				!volatile(value) &&
-				driving(value)
-			)
-		})
+				values.every(
+					(value) => !qualifiersOf(value).has(alias) && !volatile(value) && driving(value)
+				)
+		)
 	})
 
 /** Whether `e` is the column `column` of `alias`, bare: no collation, no cast. */
@@ -1676,8 +1652,11 @@ const owedDigests = (table: BindTable, written: string, pool: Array<Expr>): void
 	)
 	const owed = pool.flatMap((c): ReadonlyArray<Expr> => {
 		const b = bindingOf(c, written, table)
-		const digest = b?.op === "=" ? table.digests.get(b.column) : undefined
-		if (b === undefined || digest === undefined || bound.has(digest.column)) {
+		if (b?.op !== "=") {
+			return []
+		}
+		const digest = table.digests.get(b.column)
+		if (digest === undefined || bound.has(digest.column)) {
 			return []
 		}
 		bound.add(digest.column)
@@ -1928,14 +1907,14 @@ const rangeSideOf = (
 	| {
 			readonly key: RangedKey
 			readonly keyed: Expr
-			readonly value: Expr
+			readonly values: NonEmptyReadonlyArray<Expr>
 			readonly side: RangeSide
 	  }
 	| undefined => {
 	if (c.kind === "between" && !c.not && !opaque(c)) {
 		const key = rangedKeyOf(c.expr, alias, table)
 		return key !== undefined && !qualifiersOf(c.low).has(alias) && !qualifiersOf(c.high).has(alias)
-			? { key, keyed: c.expr, value: { kind: "row", items: [c.low, c.high] }, side: "both" }
+			? { key, keyed: c.expr, values: [c.low, c.high], side: "both" }
 			: undefined
 	}
 	const r = rangeOf(c, alias, table)
@@ -1946,7 +1925,7 @@ const rangeSideOf = (
 	return {
 		key: r.key,
 		keyed: r.keyed,
-		value: r.value,
+		values: [r.value],
 		side: r.keyed === c.left ? side : side === "lower" ? "upper" : "lower"
 	}
 }
@@ -2080,20 +2059,12 @@ const outsideRange = (
 ): boolean => bounds.some((c) => foldedConstant(readAs(c, alias, column, point)) === false)
 
 /**
- * The items a binding of a column reads it at (Binding), each a value the column's points gate (`gatedBinding`): an
- * equality's value, a list of one; a membership's list; an array's element, as the array's unnest under `elements`
+ * The items a binding of a column reads it at (Binding), each a value the column's points gate (`gatedBinding`): its
+ * values (`valuesOf`), but an array's element where its value is an array, as the array's unnest under `elements`
  * delivers it.
  */
-const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> => {
-	switch (b.op) {
-		case "=":
-			return [b.value]
-		case "in":
-			return b.value.items
-		case "any":
-			return [col(elements, "e")]
-	}
-}
+const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> =>
+	b.op === "any" ? [col(elements, "e")] : valuesOf(b)
 
 /**
  * Whether a binding of `alias`'s column gates a point a `<>` of the column excludes (`excludedPoints`), its array's
@@ -2156,13 +2127,9 @@ const gatedBinding = (
 			}
 		}
 		case "in": {
-			const [i0, i1, ...is] = b.value.items
+			const [i0, i1, ...is] = b.list
 			const list = [gated(i0), gated(i1), ...is.map(gated)] as const
-			return {
-				...b,
-				value: { kind: "row", items: list },
-				conjunct: { kind: "inList", expr: b.side, list, not: false }
-			}
+			return { ...b, list, conjunct: { kind: "inList", expr: b.side, list, not: false } }
 		}
 		case "any": {
 			const [element] = itemsOf(b, elements)
@@ -2317,7 +2284,7 @@ type OneAccess =
 	  }
 	| {
 			readonly kind: "row"
-			readonly eq: NonEmptyReadonlyArray<Binding>
+			readonly eq: NonEmptyReadonlyArray<Equality>
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly type: TypeRef
 	  }
@@ -4557,12 +4524,14 @@ const foldedConstant = (e: Expr): Fold => {
 		case "coalesce":
 		case "column":
 		case "complement":
+		case "composite":
 		case "domainValue":
 		case "equalsAny":
 		case "excluded":
 		case "exists":
 		case "field":
 		case "greatest":
+		case "imageDiffers":
 		case "least":
 		case "lowerAscii":
 		case "nullif":
@@ -4571,7 +4540,8 @@ const foldedConstant = (e: Expr): Fold => {
 		case "plVar":
 		case "regclass":
 		case "returning":
-		case "row":
+		case "rowCompare":
+		case "rowJson":
 		case "subquery":
 		case "subscript":
 		case "user":
@@ -5996,7 +5966,7 @@ class Binder {
 				? []
 				: btreeBindings(pool, written, table).flatMap((b) => {
 						const driven = b.op === "=" && [...freeQualifiersOf(b.value)].some(earlier)
-						return (driven && !this.#whole) || fixed(b.value) ? [{ ...b, driven }] : []
+						return (driven && !this.#whole) || valuesOf(b).every(fixed) ? [{ ...b, driven }] : []
 					})
 		const own = stated.flatMap(statedBy)
 		const restricting = statedBy(restricted)
@@ -6060,7 +6030,7 @@ class Binder {
 						.flat()
 						.map((c) => bindingOf(c, written, stored.table))
 						.find(
-							(b) =>
+							(b): b is Equality =>
 								b?.op === "=" &&
 								b.column === tupleId &&
 								([...qualifiersOf(b.value)].some(earlier) || fixed(b.value))
@@ -6522,16 +6492,20 @@ class Binder {
 		const many = bindings.some((b) => holds(b.column) === "many")
 		const [b0, ...bs] = bindings
 		const [r0, ...rs] = [...table.columns.keys()].filter((c) => equal.has(c))
+		const bytesEqual = bindings.filter(
+			(b): b is Equality => b.op === "=" && table.columns.get(b.column)?.kind === "bytes"
+		)
+		const [e0, ...es] = bytesEqual
 		if (
 			table.hashRow.kind === "typed" &&
-			b0 !== undefined &&
+			e0 !== undefined &&
 			r0 !== undefined &&
 			rs.length > 0 &&
-			bindings.every((b) => b.op === "=" && table.columns.get(b.column)?.kind === "bytes")
+			bytesEqual.length === bindings.length
 		) {
 			return {
 				kind: "row",
-				eq: [b0, ...bs],
+				eq: [e0, ...es],
 				columns: [r0, ...rs],
 				type: table.hashRow.type([r0, ...rs])
 			}
@@ -6571,7 +6545,7 @@ class Binder {
 		}
 		const ranges = conjuncts.flatMap((c) => {
 			const r = rangeSideOf(c, written, table)
-			if (r === undefined || !fixed(r.value)) {
+			if (r === undefined || !r.values.every(fixed)) {
 				return []
 			}
 			const column = btreeColumn(table, r.key.column)
@@ -7031,7 +7005,7 @@ class Binder {
 				? undefined
 				: where
 						.map((c) => bindingOf(c, written, catalogTable))
-						.find((b) => b?.op === "=" && b.column === tupleId)
+						.find((b): b is Equality => b?.op === "=" && b.column === tupleId)
 		if (atTid !== undefined) {
 			const tidRead: BoundEntry = {
 				source: { kind: "read", table, alias, access: { kind: "whole" } },
@@ -7117,7 +7091,7 @@ class Binder {
 		const many =
 			catalogTable !== undefined &&
 			bindings.some((b) => btreeColumn(catalogTable, b.column)?.holds === "many")
-		const fixedBindings = bindings.filter((b) => fixedIn(here)(b.value))
+		const fixedBindings = bindings.filter((b) => valuesOf(b).every(fixedIn(here)))
 		const boundColumns = [...new Set((many ? fixedBindings : []).map((b) => b.column))].toSorted()
 		const [b0, ...bs] = boundColumns
 		const sought =

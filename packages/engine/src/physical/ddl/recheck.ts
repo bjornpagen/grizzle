@@ -50,10 +50,10 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
-	call,
 	col,
 	derived,
 	eq,
+	imageDiffers,
 	lit,
 	objectName,
 	types,
@@ -173,10 +173,7 @@ const refillOf = (create: CreateStoredTable, key: ReadonlyArray<string>): Merge 
 				? [
 						{
 							match: "MATCHED",
-							condition: call("record_image_ne", [
-								{ kind: "row", items: mapNonEmpty(rest, (c) => col(target, c)) },
-								{ kind: "row", items: mapNonEmpty(rest, from) }
-							]),
+							condition: imageDiffers(mapNonEmpty(rest, (c) => [col(target, c), from(c)] as const)),
 							action: {
 								kind: "update",
 								set: assignments(

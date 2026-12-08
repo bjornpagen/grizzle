@@ -166,26 +166,28 @@ const binaryOperators = [
 ] as const
 export type BinaryOperator = (typeof binaryOperators)[number]
 
+/** The operators two rows compare by (Expr `rowCompare`): equality, its negation, and the orders. */
+export type RowOperator = "=" | "<>" | "<" | "<=" | ">" | ">="
+
 /**
  * PostgreSQL builtin functions grizzle emits, printed qualified by pg_catalog. the scalar catalogue, the text functions
  * a double's parse reads its text by (lower/conservative/expr/parse-double.ts), the aggregates, window and ordered-set
  * functions of the compile-target catalog, a float's identity image (float8send, ops.ts floatBitsForm), a variant's
- * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), the exact value of a double's bits (float8send and
- * get_byte, build.ts exactNumericOfDouble), the range functions, the attachment transport, a bytes value's chunks
- * (lower/delivery.ts), the runtime probes, the libraries a backend loaded (pg_get_loaded_modules, which the snapshot
- * guard reads pg_plan_advice among, physical/ddl/ledger.ts adviceLoaded), the rule judge's reads of its session tables in the catalog
- * (physical/ddl/rules.ts judged), the database default's
- * statement and the binary comparison of two rows, the function of PostgreSQL's `*<>` (record_image_ne), by which a
- * migration's backfill writes only the rows whose drawn values change (deploy/diff/backfill.ts staged), and full text
- * search's parse, weighting, query parse and ranks (lower/conservative/search), and a stamp function's reading of its own
- * transaction's id (physical/ddl/stamps.ts); a relation input's arrays are a FROM
- * item of their own. Extension functions (pgvector) are qualified by their extension's schema instead. Each with where
- * its call computes (`reach`): over its row's values; over many rows, as an aggregate or a window function does; or a
- * set of rows from its row's values, as a set-returning function does, which a query's target list calling it makes no
- * simple sub-query PostgreSQL pulls up (sql/pull-up.ts); and
- * its volatility as pg_proc declares it (a name whose overloads differ, the least stable of them that grizzle calls, never
- * VOLATILE), which decides, as PostgreSQL's contain_volatile_functions does, whether a query reading it may be printed in
- * place of the CTE that names it (sql/print-once.ts).
+ * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), the exact value of a
+ * double's bits (float8send and get_byte, build.ts exactNumericOfDouble), the range functions, the attachment
+ * transport, a bytes value's chunks (lower/delivery.ts), the runtime probes, the libraries a backend loaded
+ * (pg_get_loaded_modules, which the snapshot guard reads pg_plan_advice among, physical/ddl/ledger.ts adviceLoaded),
+ * the rule judge's reads of its session tables in the catalog (physical/ddl/rules.ts judged), the database default's
+ * statement, full text search's parse, weighting, query parse and ranks (lower/conservative/search), and a stamp
+ * function's reading of its own transaction's id (physical/ddl/stamps.ts); two rows' image comparison, PostgreSQL's
+ * `*<>` (record_image_ne), is Expr `imageDiffers`, no call of these; a relation input's arrays are a FROM item of their
+ * own. Extension functions (pgvector) are qualified by their extension's schema instead. Each with where its call
+ * computes (`reach`): over its row's values; over many rows, as an aggregate or a window function does; or a set of
+ * rows from its row's values, as a set-returning function does, which a query's target list calling it makes no simple
+ * sub-query PostgreSQL pulls up (sql/pull-up.ts); and its volatility as pg_proc declares it (a name whose overloads
+ * differ, the least stable of them that grizzle calls, never VOLATILE), which decides, as PostgreSQL's
+ * contain_volatile_functions does, whether a query reading it may be printed in place of the CTE that names it
+ * (sql/print-once.ts).
  */
 export const builtinFunctions = {
 	count: { reach: "rows", volatility: "IMMUTABLE" },
@@ -295,7 +297,6 @@ export const builtinFunctions = {
 	to_regprocedure: { reach: "row", volatility: "STABLE" },
 	pg_get_userbyid: { reach: "row", volatility: "STABLE" },
 	pg_my_temp_schema: { reach: "row", volatility: "STABLE" },
-	record_image_ne: { reach: "row", volatility: "IMMUTABLE" },
 	to_tsvector: { reach: "row", volatility: "STABLE" },
 	setweight: { reach: "row", volatility: "IMMUTABLE" },
 	websearch_to_tsquery: { reach: "row", volatility: "STABLE" },
@@ -560,7 +561,46 @@ export type Expr =
 	| { readonly kind: "exists"; readonly query: OperandSelect; readonly not: boolean }
 	| { readonly kind: "subquery"; readonly query: OperandSelect }
 	| { readonly kind: "array"; readonly query: Select }
-	| { readonly kind: "row"; readonly items: NonEmptyReadonlyArray<Expr> }
+	| {
+			/**
+			 * Two rows compared place by place, `(l1, l2) op (r1, r2)`, each pair the two items at one place, each row
+			 * printed `ROW(x)` of one item and `(a, b)` of more: `=` every pair equal, `<>` some pair unequal, an order
+			 * the rows' lexicographic one through their first unequal pair (parse_expr.c make_row_comparison_op), null
+			 * where that pair's comparison is, so two rows of one arity alone compare. A row is no expression of its own:
+			 * it stands compared (`rowCompare`, `imageDiffers`), cast to a composite type (`composite`) or read as JSON
+			 * (`rowJson`).
+			 */
+			readonly kind: "rowCompare"
+			readonly op: RowOperator
+			readonly pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>
+	  }
+	| {
+			/**
+			 * A row of `items` cast to the composite type `type`, printed `(a, b)::type`: one value of the type, which
+			 * compares by its record operators (record_eq, nulls equal), never place by place as a row does.
+			 */
+			readonly kind: "composite"
+			readonly items: NonEmptyReadonlyArray<Expr>
+			readonly type: TypeRef
+	  }
+	| {
+			/**
+			 * Whether two rows' binary images differ, each pair the two items at one place, printed
+			 * `record_image_ne(ROW(old...), ROW(new...))`, the function of PostgreSQL's `*<>`, which refuses two records of
+			 * unequal arity: whether a write changed a row's image (physical/ddl/immutable.ts, recheck.ts), a backfill's
+			 * drawn values a row's (deploy/diff/backfill.ts staged).
+			 */
+			readonly kind: "imageDiffers"
+			readonly pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>
+	  }
+	| {
+			/**
+			 * A row of `items` as a JSON object of them, printed `to_jsonb(ROW(x))` of one item and `to_jsonb((a, b))` of
+			 * more: a fused attachment's element (lower/shapes/attach).
+			 */
+			readonly kind: "rowJson"
+			readonly items: NonEmptyReadonlyArray<Expr>
+	  }
 	| {
 			readonly kind: "case"
 			readonly operand: Expr | undefined
@@ -1012,18 +1052,15 @@ export const readConditions = (source: FromSource): ReadonlyArray<Expr> => {
 					kind: "binary",
 					op: "=",
 					left: {
-						kind: "cast",
-						expr: {
-							kind: "row",
-							items: mapNonEmpty(access.columns, (column) => ({
-								kind: "column",
-								table: source.alias,
-								column
-							}))
-						},
+						kind: "composite",
+						items: mapNonEmpty(access.columns, (column) => ({
+							kind: "column",
+							table: source.alias,
+							column
+						})),
 						type
 					},
-					right: { kind: "cast", expr: { kind: "row", items: access.values }, type },
+					right: { kind: "composite", items: access.values, type },
 					schema: undefined
 				}
 			]

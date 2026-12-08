@@ -20,7 +20,7 @@ import type {
 	PlStatement,
 	Revoke
 } from "#compiler/sql/ast.ts"
-import { call, calledAlone, eq, lit, objectName, types } from "#compiler/sql/build.ts"
+import { calledAlone, eq, imageDiffers, lit, objectName, types } from "#compiler/sql/build.ts"
 import { costChosen, emitText } from "#compiler/sql/emit.ts"
 import { emptyNameMap } from "#compiler/sql/naming.ts"
 
@@ -129,17 +129,11 @@ export const dataStepBracket = (
 const fixedFields = (relation: RelationInfo): ReadonlyArray<string> =>
 	relation.fields.flatMap((f) => (f.writing.kind === "generated" ? [] : [f.column]))
 
-/** `ROW(<record>."c1", …)` over `columns`. */
-const rowOf = (
-	record: "OLD" | "NEW",
-	columns: readonly [string, ...ReadonlyArray<string>]
-): Expr => ({
-	kind: "row",
-	items: mapNonEmpty(columns, (c) => ({
-		kind: "field",
-		record: { kind: "plSpecial", name: record },
-		field: c
-	}))
+/** `<record>."c"`, the field `c` of the trigger's row `record`. */
+const fieldOf = (record: "OLD" | "NEW", c: string): Expr => ({
+	kind: "field",
+	record: { kind: "plSpecial", name: record },
+	field: c
 })
 
 /**
@@ -244,7 +238,9 @@ export const addImmutableGuards = (b: InstallBuilder): void => {
 								kind: "if",
 								branches: [
 									{
-										condition: call("record_image_ne", [rowOf("OLD", fixed), rowOf("NEW", fixed)]),
+										condition: imageDiffers(
+											mapNonEmpty(fixed, (c) => [fieldOf("OLD", c), fieldOf("NEW", c)] as const)
+										),
 										body: [
 											refusal(
 												"an UPDATE of an immutable relation changes its row",

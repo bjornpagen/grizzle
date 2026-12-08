@@ -139,6 +139,7 @@ const uncastHooks = (
 			case "param":
 			case "literal":
 			case "cast":
+			case "composite":
 				return e.type
 			case "collate":
 				return typedAt(e.expr)
@@ -168,7 +169,9 @@ const uncastHooks = (
 			case "exists":
 			case "subquery":
 			case "array":
-			case "row":
+			case "rowCompare":
+			case "imageDiffers":
+			case "rowJson":
 			case "case":
 			case "greatest":
 			case "least":
@@ -243,13 +246,7 @@ const uncastHooks = (
 				const expr = side(e.expr, undefined)
 				return expr === e.expr ? e : { ...e, expr }
 			}
-			if (
-				e.kind !== "binary" ||
-				e.schema !== undefined ||
-				!comparisons.has(e.op) ||
-				e.left.kind === "row" ||
-				e.right.kind === "row"
-			) {
+			if (e.kind !== "binary" || e.schema !== undefined || !comparisons.has(e.op)) {
 				return e
 			}
 			const equality = e.op === "="

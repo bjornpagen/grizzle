@@ -288,7 +288,10 @@ export class Tracer {
 			case "equalsAny":
 			case "exists":
 			case "array":
-			case "row":
+			case "rowCompare":
+			case "composite":
+			case "imageDiffers":
+			case "rowJson":
 			case "domainValue":
 			case "user":
 			case "plVar":

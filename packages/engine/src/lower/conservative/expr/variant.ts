@@ -28,6 +28,7 @@ import {
 	binary,
 	call,
 	cast,
+	composite,
 	digestOfHex,
 	eq,
 	lit,
@@ -209,8 +210,8 @@ export const variantRecord = (
 			}
 		}
 	}
-	return cast(
-		{ kind: "row", items: [lit.int(code, types.smallint), ...items] },
+	return composite(
+		[lit.int(code, types.smallint), ...items],
 		qualifiedType(names.variantRow(variant.name))
 	)
 }

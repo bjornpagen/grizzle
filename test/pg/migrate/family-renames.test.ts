@@ -233,8 +233,8 @@ export const redrawWrites = property.explore(aimed(redrawCaseGen, redrawAims), {
 		{
 			file: "packages/engine/src/deploy/diff/backfill.ts",
 			original:
-				'\t\t\t\treturn call("record_image_ne", [image(valueOf), image((c) => col("k", c))])',
-			replacement: "\t\t\t\treturn undefined",
+				'\t\t\t\treturn imageDiffers(\n\t\t\t\t\tmapNonEmpty(\n\t\t\t\t\t\tunique,\n\t\t\t\t\t\t(c) => [cast(valueOf(c), rows.base(c)), cast(col("k", c), rows.base(c))] as const\n\t\t\t\t\t)\n\t\t\t\t)\n',
+			replacement: "\t\t\t\treturn undefined\n",
 			why: "The guard removed: a table's UPDATE writes every row of it, so a re-draw that moves no value writes every row and its xmin moves where no value changed; the property fails."
 		},
 		{

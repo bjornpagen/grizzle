@@ -112,7 +112,7 @@ const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Refined
 				const args = e.args.map(fields)
 				return args.every((a, i) => a === e.args[i]) ? e : { ...e, args }
 			}
-			case "row": {
+			case "rowJson": {
 				const items = mapNonEmpty(e.items, fields)
 				return items.every((x, i) => x === e.items[i]) ? e : { ...e, items }
 			}
@@ -135,6 +135,9 @@ const refineFused = (cx: LowerContext, tracer: Tracer, t: Target, outer: Refined
 			case "exists":
 			case "subquery":
 			case "array":
+			case "rowCompare":
+			case "composite":
+			case "imageDiffers":
 			case "case":
 			case "greatest":
 			case "least":

@@ -281,7 +281,10 @@ class Rewriter {
 			case "plSpecial":
 			case "plVar":
 			case "returning":
-			case "row":
+			case "rowCompare":
+			case "composite":
+			case "imageDiffers":
+			case "rowJson":
 			case "user":
 			case "regclass":
 				return e
@@ -375,7 +378,11 @@ export const readsAlias = (e: Expr, alias: string): boolean => {
 		case "subquery":
 		case "array":
 			return selectReads(e.query, alias)
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+			return Arr.some(e.pairs, (pair) => Arr.some(pair, (a) => readsAlias(a, alias)))
+		case "composite":
+		case "rowJson":
 			return Arr.some(e.items, (a) => readsAlias(a, alias))
 		case "case":
 			return (

@@ -23,6 +23,7 @@ import {
 	call,
 	cast,
 	col,
+	compareRows,
 	continued,
 	core,
 	countStar,
@@ -67,8 +68,9 @@ class Draws {
  *
  * - Expressions of three types: bigint (+, -, *, shifts, + and - spelled OPERATOR(pg_catalog.op), negation, CASE,
  *   GREATEST and LEAST, char_length), boolean (the six comparisons, AND and OR, NOT, IS TRUE, BETWEEN and NOT BETWEEN
- *   over bigints and over texts whose lower bound is collated, bare or under ||, IN and NOT IN over a list, a row IN a
- *   list of rows, equality of booleans), and text (||, a bigint cast to text, COLLATE). Every text comparison collates one side to pg_catalog.pg_c_utf8, so it orders by code point whatever the
+ *   over bigints and over texts whose lower bound is collated, bare or under ||, IN and NOT IN over a list, the six
+ *   comparisons of two rows of one to three bigints each, equality of booleans), and text (||, a bigint cast to text,
+ *   COLLATE). Every text comparison collates one side to pg_catalog.pg_c_utf8, so it orders by code point whatever the
  *   database's default, as the host does over ASCII. Leaves are small, so a product of sixteen of them stays inside
  *   bigint: the printer's parentheses decide the value, and nothing else can.
  * - Set-operation trees over small VALUES lists, nested on either side, an arm or a whole level parenthesized with its
@@ -95,7 +97,7 @@ const expressionFeatures = [
 	"is true",
 	"between",
 	"in list",
-	"row in",
+	"row comparison",
 	"boolean equality",
 	"concat",
 	"text cast",
@@ -295,7 +297,7 @@ class Expressions {
 			| "between"
 			| "text between"
 			| "in list"
-			| "row in"
+			| "row comparison"
 			| "equality"
 		>("leaf", depth, [
 			["comparison", "comparison"],
@@ -306,7 +308,7 @@ class Expressions {
 			["between", "between"],
 			["between", "text between"],
 			["in list", "in list"],
-			["row in", "row in"],
+			["row comparison", "row comparison"],
 			["boolean equality", "equality"]
 		])
 		switch (form) {
@@ -421,25 +423,28 @@ class Expressions {
 					value: negated ? !member : member
 				}
 			}
-			case "row in": {
-				const a = [this.int(depth - 1), this.int(depth - 1)] as const
-				const row = () => [this.int(depth - 1), this.int(depth - 1)] as const
-				const extra = t.count(0, 1)
-				const rows = [row(), row(), ...Array.from({ length: extra }, row)] as const
-				const rowOf = (r: ReturnType<typeof row>): Expr => ({
-					kind: "row",
-					items: Arr.map(r, (x) => x.expr)
-				})
-				const [first, second, ...rest] = rows
+			case "row comparison": {
+				/**
+				 * Two rows of one to three bigints, `ROW(a) op ROW(b)` of one and `(a1, a2) op (b1, b2)` of more,
+				 * compared as their first unequal pair orders, equal where none is: bigints hold no NULL here.
+				 */
+				const op = t.from(comparisons)
+				const pair = () => [this.int(depth - 1), this.int(depth - 1)] as const
+				const pairs = [pair(), ...upTo(t.count(0, 2), pair)] as const
+				const first = Option.getOrElse(
+					Arr.findFirst(
+						Arr.map(pairs, ([a, b]) => order(a.value, b.value)),
+						(o) => o !== 0
+					),
+					() => 0
+				)
 				return {
 					type: "bool",
-					expr: {
-						kind: "inList",
-						expr: { kind: "row", items: Arr.map(a, (x) => x.expr) },
-						list: [rowOf(first), rowOf(second), ...Arr.map(rest, rowOf)],
-						not: false
-					},
-					value: Arr.some(rows, ([x, y]) => x.value === a[0].value && y.value === a[1].value)
+					expr: compareRows(
+						op,
+						Arr.map(pairs, ([a, b]) => [a.expr, b.expr] as const)
+					),
+					value: compare[op](first, 0)
 				}
 			}
 			case "equality": {

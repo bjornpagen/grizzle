@@ -3,12 +3,12 @@
  * (physical/indexes/engine.ts planIndexes): no B-tree entry holds the value, and a stored relation is the installation's
  * own inference, so its lookup is not refused for want of a bound; the hash index's entry is the value's 4-byte hash
  * code, and the rows it finds are the lookup's own. A lookup binding several such columns as one row equality (AccessUse
- * `row equality`) reads a hash index over their row, `ROW(<columns>)::<type>`, the type its own composite object of
- * those columns in the index's key order, created before the index; one binding them by an equality of each is an
- * internal compiler error, since the binding states every such lookup as one row equality (sql/bind.ts HashRow) and a
- * hash index on one of them would read every row sharing that one value. Over AccountNote, a
- * sealed unit's stored relation of two bytes columns, a lookup of one of them, of both by an equality of each, and of
- * both as a row.
+ * `row equality`) reads a hash index over their row, `(<columns>)::<type>` (Expr `composite`), the type its own
+ * composite object of those columns in the index's key order, created before the index; one binding them by an equality
+ * of each is an internal compiler error, since the binding states every such lookup as one row equality (sql/bind.ts
+ * HashRow) and a hash index on one of them would read every row sharing that one value. Over AccountNote, a sealed
+ * unit's stored relation of two bytes columns, a lookup of one of them, of both by an equality of each, and of both as a
+ * row.
  *
  * Oracle: the rule, stated over the lookup's columns: one created hash index on the one column, or on the row of both,
  * after its composite type, the request resolving to it, storing and returning nothing; an internal compiler error for
@@ -68,14 +68,14 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 					statements,
 					(st) => st.kind === "createIndex" && st.method === "hash"
 				)
-				/** The composite type the hash index's row key casts its row to, none for a key of one column. */
+				/** The composite type of the hash index's row key, none for a key of one column. */
 				const rowType = Option.flatMap(
 					Option.flatMap(indexAt, (at) => Arr.get(statements, at)),
 					(st) =>
 						st.kind === "createIndex"
 							? Arr.findFirst(st.keys, (k) =>
 									k.key.kind === "expr" &&
-									k.key.expr.kind === "cast" &&
+									k.key.expr.kind === "composite" &&
 									k.key.expr.type.kind === "named"
 										? Option.some(k.key.expr.type.name)
 										: Option.none()

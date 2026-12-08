@@ -142,6 +142,7 @@ import {
 	derived,
 	desc,
 	eq,
+	imageDiffers,
 	join,
 	lit,
 	not,
@@ -2166,13 +2167,13 @@ const staged = (
 		switch (rows.kind) {
 			case "every":
 				return undefined
-			case "changed": {
-				const image = (value: (column: string) => Expr): Expr => ({
-					kind: "row",
-					items: mapNonEmpty(unique, (c) => cast(value(c), rows.base(c)))
-				})
-				return call("record_image_ne", [image(valueOf), image((c) => col("k", c))])
-			}
+			case "changed":
+				return imageDiffers(
+					mapNonEmpty(
+						unique,
+						(c) => [cast(valueOf(c), rows.base(c)), cast(col("k", c), rows.base(c))] as const
+					)
+				)
 		}
 	})()
 	return select(

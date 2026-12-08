@@ -568,7 +568,22 @@ class ScopeWalk {
 					this.#select(e.query)
 				})
 				return
-			case "row":
+			case "rowCompare":
+			case "imageDiffers":
+				this.#at("pairs", () => {
+					for (const [i, pair] of e.pairs.entries()) {
+						this.#at(i, () => {
+							for (const [j, side] of pair.entries()) {
+								this.#at(j, () => {
+									this.#expr(side, reach)
+								})
+							}
+						})
+					}
+				})
+				return
+			case "composite":
+			case "rowJson":
 				this.#exprs(e.items, reach, "items")
 				return
 			case "case":

@@ -13,7 +13,7 @@ import type { Expr, FromItem, OrderItem, SelectCore, SetCore, Target } from "#co
 import {
 	and,
 	asc,
-	binary,
+	compareRows,
 	desc,
 	distinctCore,
 	negativeZero,
@@ -21,7 +21,6 @@ import {
 	noNegativeZeroOver,
 	or,
 	provedCore,
-	row,
 	sameZeroSign,
 	target,
 	zeroSignOrder,
@@ -113,10 +112,6 @@ export const typedCompare = (
 export const typedEq = (type: ScalarType, left: Expr, right: Expr, names: OperatorNames): Expr =>
 	typedCompare("=", type, left, right, names)
 
-/** A row of `items`, or the one item alone. */
-const rowOrSingle = (items: NonEmptyReadonlyArray<Expr>): Expr =>
-	items.length === 1 ? items[0] : row(items)
-
 /**
  * Two rows of one heading compared column by column: each of `fields`, at least one, read as `left` and as `right`, of
  * its type.
@@ -130,11 +125,14 @@ interface RowSides<F> {
 
 const rowCompare = <F>(op: "=" | "<>", sides: RowSides<F>, names: OperatorNames): Expr => {
 	const { fields, typeOf, left, right } = sides
+	const [only, ...more] = fields
+	if (more.length === 0) {
+		return typedCompare(op, typeOf(only), left(only), right(only), names)
+	}
 	if (fields.every((f) => operatorSchemaOf(names, typeOf(f)) === undefined)) {
-		return binary(
+		return compareRows(
 			op,
-			rowOrSingle(mapNonEmpty(fields, left)),
-			rowOrSingle(mapNonEmpty(fields, right))
+			mapNonEmpty(fields, (f) => [left(f), right(f)] as const)
 		)
 	}
 	const terms = mapNonEmpty(fields, (f) => typedCompare(op, typeOf(f), left(f), right(f), names))

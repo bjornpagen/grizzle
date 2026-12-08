@@ -48,8 +48,8 @@ import {
 	and,
 	asc,
 	call,
-	cast,
 	col,
+	composite,
 	cUtf8Collation,
 	derived,
 	desc,
@@ -62,7 +62,6 @@ import {
 	namedType,
 	notExists,
 	provedCore,
-	row,
 	select,
 	simpleSelect,
 	targetAs,
@@ -195,7 +194,7 @@ const deltaVariable = (delta: RuleDelta): Expr => ({ kind: "plVar", name: delta.
 
 /** A row of `delta` as its row type: each of `values` an attribute's, in its row's order. */
 const deltaRowOf = (schema: string, delta: RuleDelta, values: NonEmptyReadonlyArray<Expr>): Expr =>
-	cast(row(values), namedType(installedTypes(schema), delta.name, []))
+	composite(values, namedType(installedTypes(schema), delta.name, []))
 
 /**
  * The array of `delta`'s rows `rows` aggregates, of its row type, each row one element: the empty array where the query
@@ -928,7 +927,10 @@ const overDelta = (
 			case "exists":
 			case "subquery":
 			case "array":
-			case "row":
+			case "rowCompare":
+			case "composite":
+			case "imageDiffers":
+			case "rowJson":
 			case "case":
 			case "call":
 			case "domainValue":

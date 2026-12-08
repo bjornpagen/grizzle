@@ -102,12 +102,11 @@ import {
 } from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
 import {
-	cast,
 	columnKey,
+	composite,
 	exprKey,
 	namedType,
 	objectName,
-	row,
 	tableCol
 } from "#compiler/sql/build.ts"
 import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
@@ -1387,7 +1386,7 @@ const createIndex = (
 		return {
 			node,
 			key: {
-				...exprKey(cast(row(columns), namedType(installationTypes(level), typeName.name, []))),
+				...exprKey(composite(columns, namedType(installationTypes(level), typeName.name, []))),
 				opclass: undefined,
 				direction: "ASC"
 			}

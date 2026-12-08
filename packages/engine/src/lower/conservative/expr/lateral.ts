@@ -183,7 +183,18 @@ class CoreBinder {
 				const array = at(e.array)
 				return expr === e.expr && array === e.array ? e : { ...e, expr, array }
 			}
-			case "row": {
+			case "rowCompare":
+			case "imageDiffers": {
+				const pairs = mapNonEmpty(e.pairs, (pair) => {
+					const [l, r] = pair
+					const left = at(l)
+					const right = at(r)
+					return left === l && right === r ? pair : ([left, right] as const)
+				})
+				return pairs.every((p, i) => p === e.pairs[i]) ? e : { ...e, pairs }
+			}
+			case "composite":
+			case "rowJson": {
 				const items = mapNonEmpty(e.items, at)
 				return items.every((a, i) => a === e.items[i]) ? e : { ...e, items }
 			}

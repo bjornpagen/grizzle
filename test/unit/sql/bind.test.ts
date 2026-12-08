@@ -1905,8 +1905,8 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\tfor (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {\n",
-					replacement: "\t\tfor (const c of stated) {\n",
+					original: "\t\t\t\t\t\t? pairEqualities(x.pairs)\n",
+					replacement: "\t\t\t\t\t\t? []\n",
 					why: "A row equality joins its rows' class alone: T read at a = b beside (ROW(b, f) = ROW($1, $2) AND e <> $4) OR (ROW(b, f) = ROW($1, $3) AND e <> $5), whose arms PostgreSQL holds as b = $1 AND f = $2 AND e <> $4 and b = $1 AND f = $3 AND e <> $5, their common b = $1 at its top, asks the partial index at a = b, which it never proves."
 				},
 				{

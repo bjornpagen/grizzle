@@ -387,8 +387,23 @@ export class Transform {
 				const query = this.setQuery(e.query)
 				return query === e.query ? e : { ...e, query }
 			}
-			case "row": {
-				const items = mapNonEmptyKept(e.items, (a) => this.expr(a))
+			case "rowCompare":
+			case "imageDiffers": {
+				const pairs = mapNonEmptyKept(e.pairs, (pair) => {
+					const [l, r] = pair
+					const left = this.expr(l)
+					const right = this.expr(r)
+					return left === l && right === r ? pair : ([left, right] as const)
+				})
+				return pairs === e.pairs ? e : { ...e, pairs }
+			}
+			case "composite": {
+				const items = this.nonEmptyExprs(e.items)
+				const type = this.type(e.type)
+				return items === e.items && type === e.type ? e : { ...e, items, type }
+			}
+			case "rowJson": {
+				const items = this.nonEmptyExprs(e.items)
 				return items === e.items ? e : { ...e, items }
 			}
 			case "case": {
@@ -2502,7 +2517,22 @@ class Visit {
 				])
 				return
 			}
-			case "row": {
+			case "rowCompare":
+			case "imageDiffers": {
+				inKeyOrder(e, [
+					[
+						"pairs",
+						each(e.pairs, (pair) => {
+							for (const x of pair) {
+								this.expr(x)
+							}
+						})
+					]
+				])
+				return
+			}
+			case "composite":
+			case "rowJson": {
 				inKeyOrder(e, [["items", this.exprs(e.items)]])
 				return
 			}

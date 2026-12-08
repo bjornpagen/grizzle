@@ -54,6 +54,7 @@ import {
 	call,
 	cast,
 	col,
+	composite,
 	conjunction,
 	cteRefAs,
 	derived,
@@ -108,8 +109,8 @@ const calledItem = (
 		}
 		/** The argument's query is lowered inside its ARRAY subquery, a sublink of the call's FROM item. */
 		const rows = cx.inSublink().source(a.rows, env)
-		const element = cast(
-			{ kind: "row", items: mapNonEmpty(a.columns, (c) => columnIn(rows.map, c.name)) },
+		const element = composite(
+			mapNonEmpty(a.columns, (c) => columnIn(rows.map, c.name)),
 			row.type
 		)
 		return {

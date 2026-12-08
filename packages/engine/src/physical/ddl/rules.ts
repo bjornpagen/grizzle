@@ -117,6 +117,7 @@ import {
 	call,
 	cast,
 	col,
+	compareRows,
 	core,
 	derived,
 	distinctCore,
@@ -2302,10 +2303,9 @@ export const addRules = (
 					kind: "if",
 					branches: [
 						{
-							condition: binary(
+							condition: compareRows(
 								"<>",
-								{ kind: "row", items: mapNonEmpty(image, (c) => field("OLD", c)) },
-								{ kind: "row", items: mapNonEmpty(image, (c) => field("NEW", c)) }
+								mapNonEmpty(image, (c) => [field("OLD", c), field("NEW", c)] as const)
 							),
 							body: [eventRow(b.schema, delta, side, record(name))]
 						}

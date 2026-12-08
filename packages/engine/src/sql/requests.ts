@@ -133,7 +133,9 @@ const rowValued: ReadonlySet<Expr["kind"]> = new Set<Expr["kind"]>([
 	"nullif",
 	"lowerAscii",
 	"complement",
-	"row",
+	"rowCompare",
+	"composite",
+	"imageDiffers",
 	"subscript"
 ])
 
@@ -376,6 +378,7 @@ const fixedOf = <T>(type: ComputedKeyType | undefined, typing: KeyTyping<T>): T 
 export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined => {
 	switch (e.kind) {
 		case "cast":
+		case "composite":
 		case "literal":
 			return e.type.array
 				? undefined
@@ -389,6 +392,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "between":
 		case "inList":
 		case "equalsAny":
+		case "rowCompare":
 			return typing.builtin("bool")
 		case "binary": {
 			if (predicates.has(e.op)) {
@@ -431,6 +435,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "exists":
 		case "field":
 		case "greatest":
+		case "imageDiffers":
 		case "least":
 		case "lowerAscii":
 		case "nullif":
@@ -439,7 +444,7 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		case "plVar":
 		case "regclass":
 		case "returning":
-		case "row":
+		case "rowJson":
 		case "subquery":
 		case "subscript":
 		case "user":
@@ -545,6 +550,7 @@ export const unhashedValue = (
 	switch (e.kind) {
 		case "literal":
 		case "cast":
+		case "composite":
 		case "param":
 		case "clock":
 			return unhashedType(e.type, namedBase)
@@ -591,7 +597,9 @@ export const unhashedValue = (
 		case "exists":
 		case "subquery":
 		case "array":
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+		case "rowJson":
 		case "attribute":
 		case "lowerAscii":
 		case "domainValue":

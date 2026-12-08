@@ -473,7 +473,10 @@ const evaluate = (e: Expr, value: HostValue, constants: Constants, schema: strin
 		case "exists":
 		case "subquery":
 		case "array":
-		case "row":
+		case "rowCompare":
+		case "composite":
+		case "imageDiffers":
+		case "rowJson":
 		case "greatest":
 		case "least":
 		case "coalesce":

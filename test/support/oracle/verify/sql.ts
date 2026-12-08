@@ -787,7 +787,22 @@ class StatementAuditor {
 					this.subquery(e.query, ctx)
 				})
 				return
-			case "row":
+			case "rowCompare":
+			case "imageDiffers":
+				this.at("pairs", () => {
+					for (const [i, pair] of e.pairs.entries()) {
+						this.at(i, () => {
+							for (const [j, side] of pair.entries()) {
+								this.at(j, () => {
+									this.expr(side, ctx)
+								})
+							}
+						})
+					}
+				})
+				return
+			case "composite":
+			case "rowJson":
 				this.exprs(e.items, ctx, "items")
 				return
 			case "case":
@@ -2824,7 +2839,12 @@ const forEachAggregateCall = (e: Expr, f: (call: FunctionCall) => void): void =>
 		case "inList":
 			all([e.expr, ...e.list])
 			return
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+			all(e.pairs.flat())
+			return
+		case "composite":
+		case "rowJson":
 			all(e.items)
 			return
 		case "case":

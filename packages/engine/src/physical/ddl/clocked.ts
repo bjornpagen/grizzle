@@ -76,16 +76,15 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
-	binary,
 	col,
-	distinctCore,
+	compareRows,
 	derived,
+	distinctCore,
 	eq,
 	exists,
 	not,
 	objectName,
 	operandSelect,
-	row,
 	simpleSelect,
 	table,
 	target
@@ -190,14 +189,17 @@ const insertTest = (b: InstallBuilder, clock: Clock): PlStatement => {
  * an instant its transaction did not stamp. */
 const moveTest = (b: InstallBuilder, clock: Clock): PlStatement => {
 	const fields = stampedFields(clock)
-	const of = (record: "OLD" | "NEW") =>
-		mapNonEmpty(fields, (f): Expr => ({
-			kind: "field",
-			record: { kind: "plSpecial", name: record },
-			field: f.column
-		}))
+	const fieldOf = (record: "OLD" | "NEW", column: string): Expr => ({
+		kind: "field",
+		record: { kind: "plSpecial", name: record },
+		field: column
+	})
+	const of = (record: "OLD" | "NEW") => mapNonEmpty(fields, (f) => fieldOf(record, f.column))
 	/** Every field compared is NOT NULL, a key's or a clock's, so `<>` of the rows is whether one changed. */
-	const moved = binary("<>", row(of("NEW")), row(of("OLD")))
+	const moved = compareRows(
+		"<>",
+		mapNonEmpty(fields, (f) => [fieldOf("NEW", f.column), fieldOf("OLD", f.column)] as const)
+	)
 	return {
 		kind: "if",
 		branches: [

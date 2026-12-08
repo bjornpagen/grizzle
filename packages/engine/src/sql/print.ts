@@ -798,6 +798,21 @@ const printWindow = (spec: WindowSpec): string => {
 	return `(${parts.join(" ")})`
 }
 
+/** A row of `items`: `ROW(x)` of one item, which parentheses alone would read as `x`, and `(a, b)` of more. */
+const printRow = (items: NonEmptyReadonlyArray<Expr>): string => {
+	const text = items.map((item) => printExpr(item)).join(", ")
+	return items.length === 1 ? `ROW(${text})` : `(${text})`
+}
+
+/** The two rows `pairs` holds place by place (Expr `rowCompare`, `imageDiffers`), each printed as a row
+ * (`printRow`). */
+const printRows = (
+	pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>
+): readonly [string, string] => [
+	printRow(mapNonEmpty(pairs, ([l]) => l)),
+	printRow(mapNonEmpty(pairs, ([, r]) => r))
+]
+
 const printFunctionName = (fn: FunctionRef): string =>
 	fn.kind === "builtin" ? inCatalog(fn.name) : printObjectName(fn)
 
@@ -922,10 +937,16 @@ const expr = (e: Expr): Printed => {
 			return printedOf(`(${printSelectInline(e.query, "placed")})`, "atom")
 		case "array":
 			return printedOf(`ARRAY(${printSelectInline(e.query, "placed")})`, "atom")
-		case "row": {
-			const items = e.items.map((item) => printExpr(item)).join(", ")
-			return printedOf(e.items.length === 1 ? `ROW(${items})` : `(${items})`, "atom")
+		case "rowCompare": {
+			const [left, right] = printRows(e.pairs)
+			return printedOf(`${left} ${e.op} ${right}`, "compare")
 		}
+		case "composite":
+			return printedOf(`${printRow(e.items)}::${printType(e.type)}`, "cast")
+		case "imageDiffers":
+			return printedOf(`${inCatalog("record_image_ne")}(${printRows(e.pairs).join(", ")})`, "atom")
+		case "rowJson":
+			return printedOf(`${inCatalog("to_jsonb")}(${printRow(e.items)})`, "atom")
 		case "case": {
 			const parts = ["CASE"]
 			if (e.operand !== undefined) {

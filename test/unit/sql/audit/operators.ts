@@ -595,7 +595,11 @@ const holdsNullOnEmpty = (e: Expr): boolean => {
 			return any([e.expr, e.low, e.high])
 		case "inList":
 			return any([e.expr, ...e.list])
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+			return any(e.pairs.flat())
+		case "composite":
+		case "rowJson":
 			return any(e.items)
 		case "case":
 			return (

@@ -1035,24 +1035,13 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 			if (e.fn.name === "pg_current_xact_id" && e.args.length === 0) {
 				return { kind: "int", value: modelTransaction }
 			}
-			if (e.fn.name === "record_image_ne") {
-				const [left, right] = e.args
-				if (
-					left?.kind !== "row" ||
-					right?.kind !== "row" ||
-					left.items.length !== right.items.length ||
-					e.args.length !== 2
-				) {
-					return unevaluable("record_image_ne of other than two rows of one arity")
-				}
-				const images = Arr.zip(left.items, right.items)
-				return {
-					kind: "bool",
-					value: Arr.some(images, ([a, b]) => !sameImage(evaluate(a, scope), evaluate(b, scope)))
-				}
-			}
 			return unevaluable(`the function ${e.fn.name}`)
 		}
+		case "imageDiffers":
+			return {
+				kind: "bool",
+				value: Arr.some(e.pairs, ([a, b]) => !sameImage(evaluate(a, scope), evaluate(b, scope)))
+			}
 		case "and": {
 			const truths = Arr.map(e.args, (a) => truthOf(evaluate(a, scope)))
 			return boolValue(
@@ -1104,7 +1093,9 @@ const evaluate = (e: Expr, scope: Scope): SqlValue => {
 		case "plVar":
 		case "regclass":
 		case "returning":
-		case "row":
+		case "rowCompare":
+		case "composite":
+		case "rowJson":
 		case "subquery":
 		case "user":
 			return unevaluable(`an expression of kind ${e.kind}`)
@@ -1154,7 +1145,11 @@ const callsAggregate = (e: Expr): boolean => {
 			return callsAggregate(e.expr) || callsAggregate(e.low) || callsAggregate(e.high)
 		case "inList":
 			return callsAggregate(e.expr) || Arr.some(e.list, callsAggregate)
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+			return Arr.some(e.pairs, (pair) => Arr.some(pair, callsAggregate))
+		case "composite":
+		case "rowJson":
 			return Arr.some(e.items, callsAggregate)
 		case "nullif":
 			return callsAggregate(e.expr) || callsAggregate(e.absent)

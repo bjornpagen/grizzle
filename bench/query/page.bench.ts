@@ -51,7 +51,7 @@ import {
 	rowsReadFrom,
 	scansOf
 } from "#bench/query/support/plans.ts"
-import type { BinaryOperator } from "#compiler/sql/ast.ts"
+import type { RowOperator } from "#compiler/sql/ast.ts"
 import { identityHooks, transformStatement } from "#compiler/sql/transform.ts"
 import { paramText } from "#test/support/wire.ts"
 
@@ -206,11 +206,11 @@ export default defineGate({
 				once
 			)
 			/** The comparisons of the rows statement's seek: a row value against a row value. */
-			const rowComparisons: Array<BinaryOperator> = []
+			const rowComparisons: Array<RowOperator> = []
 			transformStatement(after.rows.ast, {
 				...identityHooks,
 				expr: (e) => {
-					if (e.kind === "binary" && e.left.kind === "row" && e.right.kind === "row") {
+					if (e.kind === "rowCompare") {
 						rowComparisons.push(e.op)
 					}
 					return e

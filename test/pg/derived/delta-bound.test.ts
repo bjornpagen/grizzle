@@ -172,7 +172,7 @@ export const aLearnersWriteKeepsRelationsStoredByTheirDeltaFormsAtTheSittingItWr
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\t\t: where\n\t\t\t\t\t\t.map((c) => bindingOf(c, written, catalogTable))\n\t\t\t\t\t\t.find((b) => b?.op === "=" && b.column === tupleId)\n',
+					'\t\t\t\t: where\n\t\t\t\t\t\t.map((c) => bindingOf(c, written, catalogTable))\n\t\t\t\t\t\t.find((b): b is Equality => b?.op === "=" && b.column === tupleId)\n',
 				replacement: "\t\t\t\t: undefined\n",
 				why: "A write's target its condition states at a tuple id read whole: ItemSessionOpen's upkeep deletes each stale row of its table by a Seq Scan of it at an end, every learner's open item session read for each, where a TID scan fetches the one row."
 			},

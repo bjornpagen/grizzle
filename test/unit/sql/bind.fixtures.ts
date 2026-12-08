@@ -30,6 +30,7 @@ import {
 	cast,
 	col,
 	columnDefinition,
+	compareRows,
 	core,
 	continuedAll,
 	countStar,
@@ -51,7 +52,6 @@ import {
 	or,
 	param,
 	provedCore,
-	row,
 	sameTypeRef,
 	select,
 	setOperation,
@@ -2029,17 +2029,17 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 			ab,
 			or([
 				and([
-					eq(
-						row([col("t", "b"), col("t", "f")]),
-						row([param(1, types.integer), param(2, types.integer)])
-					),
+					compareRows("=", [
+						[col("t", "b"), param(1, types.integer)],
+						[col("t", "f"), param(2, types.integer)]
+					]),
 					binary("<>", col("t", "e"), param(4, types.integer))
 				]),
 				and([
-					eq(
-						row([col("t", "b"), col("t", "f")]),
-						row([param(1, types.integer), param(3, types.integer)])
-					),
+					compareRows("=", [
+						[col("t", "b"), param(1, types.integer)],
+						[col("t", "f"), param(3, types.integer)]
+					]),
 					binary("<>", col("t", "e"), param(5, types.integer))
 				])
 			])

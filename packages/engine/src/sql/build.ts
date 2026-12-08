@@ -42,6 +42,7 @@ import type {
 	OrderedUse,
 	OrderItem,
 	PlStatement,
+	RowOperator,
 	RowsProof,
 	Select,
 	SelectBody,
@@ -386,7 +387,31 @@ export const orderedLimit = (
 export const conjunction = (predicates: ReadonlyArray<Expr>): Expr | undefined =>
 	isNonEmpty(predicates) ? and(predicates) : undefined
 
-export const row = (items: NonEmptyReadonlyArray<Expr>): Expr => ({ kind: "row", items })
+/** Two rows compared place by place, `(l1, l2) op (r1, r2)`, each of `pairs` the items at one place. */
+export const compareRows = (
+	op: RowOperator,
+	pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>
+): Expr => ({
+	kind: "rowCompare",
+	op,
+	pairs
+})
+
+/** Whether two rows' binary images differ, `record_image_ne(ROW(old...), ROW(new...))`, each of `pairs` one place's. */
+export const imageDiffers = (pairs: NonEmptyReadonlyArray<readonly [Expr, Expr]>): Expr => ({
+	kind: "imageDiffers",
+	pairs
+})
+
+/** A row of `items` as a JSON object of them, `to_jsonb((a, b))`. */
+export const rowJson = (items: NonEmptyReadonlyArray<Expr>): Expr => ({ kind: "rowJson", items })
+
+/** A row of `items` cast to the composite type `type`, `(a, b)::type`: one value of the type. */
+export const composite = (items: NonEmptyReadonlyArray<Expr>, type: TypeRef): Expr => ({
+	kind: "composite",
+	items,
+	type
+})
 
 export const exists = (query: OperandSelect): Expr => ({ kind: "exists", query, not: false })
 

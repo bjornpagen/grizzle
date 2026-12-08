@@ -14,7 +14,6 @@ import {
 import { plainType } from "#compiler/scalar/native.ts"
 import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
 import { col, param, types } from "#compiler/sql/build.ts"
-import { isList } from "#test/support/list.ts"
 import { testTypeSchema } from "#test/support/sql.ts"
 
 /** What a case of the seeks' property reaches. */
@@ -68,10 +67,10 @@ export const runsOf = (
  */
 export const ledUnbounded = (e: Expr, bounds: ReadonlyArray<Sides>): boolean => {
 	const last = (e.kind === "and" ? e.args : [e]).at(-1)
-	const first = last?.kind === "binary" && last.left.kind === "row" ? last.left.items[0] : undefined
+	const first = last?.kind === "rowCompare" ? last.pairs[0][0] : undefined
 	return (
 		first?.kind !== "column" ||
-		last?.kind !== "binary" ||
+		last?.kind !== "rowCompare" ||
 		(last.op !== ">" && last.op !== "<") ||
 		!(bounds[Number(Str.slice(1)(first.column))] ?? noSides).has(startOf(last.op))
 	)
@@ -93,7 +92,7 @@ export const seekShape = (e: Expr): boolean => {
 	const last = conjuncts.at(-1)
 	return (
 		(e.kind === "literal" && e.value.kind === "bool" && !e.value.value) ||
-		(last?.kind === "binary" &&
+		((last?.kind === "binary" || last?.kind === "rowCompare") &&
 			(last.op === "<" || last.op === ">") &&
 			Arr.every(
 				conjuncts.slice(0, -1),
@@ -127,7 +126,7 @@ export const names = Object.freeze({ vectorSchema: testTypeSchema("vector_ext") 
  * A direct evaluation of the predicate subset the seek emits: columns and placeholders over integers, the comparison
  * operators on values and on rows (lexicographically, as PostgreSQL compares rows), AND, OR and Boolean literals.
  */
-type Value = number | ReadonlyArray<number> | boolean
+type Value = number | boolean
 
 /** A value the seek compares as one integer; a missing column or placeholder is a defect of the predicate. */
 const integer = (v: Value | undefined): number => {
@@ -190,20 +189,14 @@ export const evaluate = (
 				throw new Error("a Boolean literal")
 			}
 			return e.value.value
-		case "row":
-			return Arr.map(e.items, (item) => integer(evaluate(item, tuple, bound)))
 		case "and":
 			return Arr.every(e.args, (a) => evaluate(a, tuple, bound) === true)
 		case "or":
 			return Arr.some(e.args, (a) => evaluate(a, tuple, bound) === true)
-		case "binary": {
-			const l = evaluate(e.left, tuple, bound)
-			const r = evaluate(e.right, tuple, bound)
-			return comparison(
-				e.op,
-				lexicographic(isList(l) ? l : [integer(l)], isList(r) ? r : [integer(r)])
-			)
-		}
+		case "binary":
+			return comparison(e.op, lexicographic([[e.left, e.right]], tuple, bound))
+		case "rowCompare":
+			return comparison(e.op, lexicographic(e.pairs, tuple, bound))
 		case "attribute":
 		case "array":
 		case "between":
@@ -228,6 +221,9 @@ export const evaluate = (
 		case "plSpecial":
 		case "plVar":
 		case "returning":
+		case "composite":
+		case "imageDiffers":
+		case "rowJson":
 		case "subquery":
 		case "user":
 		case "regclass":
@@ -239,11 +235,17 @@ export const evaluate = (
 	}
 }
 
-/** A position past the shorter list compares as NaN does, less than nothing, as undefined compares in JavaScript. */
-const lexicographic = (a: ReadonlyArray<number>, b: ReadonlyArray<number>): number => {
-	for (let i = 0; i < a.length; i++) {
-		if (a[i] !== b[i]) {
-			return (a[i] ?? Number.NaN) < (b[i] ?? Number.NaN) ? -1 : 1
+/** The sign of two rows' comparison, each of `pairs` one place's two integers: their first unequal pair's, else 0. */
+const lexicographic = (
+	pairs: ReadonlyArray<readonly [Expr, Expr]>,
+	tuple: ReadonlyArray<number>,
+	bound: ReadonlyArray<number>
+): number => {
+	for (const [l, r] of pairs) {
+		const a = integer(evaluate(l, tuple, bound))
+		const b = integer(evaluate(r, tuple, bound))
+		if (a !== b) {
+			return a < b ? -1 : 1
 		}
 	}
 	return 0

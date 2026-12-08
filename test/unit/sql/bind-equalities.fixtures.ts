@@ -5,29 +5,31 @@
  * a to the set domain (bind.fixtures.ts `sBits`) in a union with a constant set, which no index holds; two equate a's
  * text and b's, each a computed key whose value no bound sizes, in either order; two equate a's money, a cast of a to
  * the money domain T's m is declared by (bind.fixtures.ts `mMoney`) or to money itself, which no hash class serves and
- * a B-tree entry holds; one is a row's membership whose item is e cast to the base of the domain it is declared by, e
- * as PostgreSQL reads it (sql/bind.ts relabeled).
+ * a B-tree entry holds; one equates e cast to the base of the domain it is declared by with a sub-select, e as
+ * PostgreSQL reads it (sql/bind.ts relabeled).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type FiniteSpace, element, finite } from "@bjornpagen/testing/gen"
 import { Array as Arr, Order } from "effect"
 import type { TypeRef } from "#compiler/core/literal.ts"
-import type { Delete, Expr, Select } from "#compiler/sql/ast.ts"
+import { type Delete, type Expr, nameKey, type Select } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
 	call,
 	cast,
 	col,
+	compareRows,
+	core,
 	eq,
 	isIn,
 	keyedSet,
 	lit,
 	not,
 	objectName,
+	operandSelect,
 	param,
-	row,
 	sameTypeRef,
 	select,
 	table,
@@ -46,8 +48,6 @@ export const equalityForms = [
 	"a NOT of a row inequality",
 	"an IS TRUE of the equalities",
 	"an IS TRUE of a row equality",
-	"a row's membership in a list of rows",
-	"a row's membership in a list of rows, of e cast to its domain's base",
 	"an equality of a computed column",
 	"equalities of the columns' identities of arithmetic",
 	"a row equality of a column's float zero sum",
@@ -59,7 +59,8 @@ export const equalityForms = [
 	"equalities of two computed texts",
 	"equalities of two computed texts, the greater first",
 	"an equality of a computed money",
-	"an equality of a computed builtin money"
+	"an equality of a computed builtin money",
+	"an equality of e cast to its domain's base with a sub-select of a value"
 ] as const
 
 export type EqualityForm = (typeof equalityForms)[number]
@@ -115,8 +116,9 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver(
  * domain T's m is declared by, `a::app.m_money = x::app.m_money`: no hash class serves money, but its 8 bytes are a
  * width a bound sizes (T's `namedFamilies`), which a B-tree entry holds, so a key, as m itself is; and an equality of a
  * computed builtin money is a's value cast to money itself, `a::money = x::money`, of the same 8 bytes, so a key alike.
- * A row's membership of e cast to its domain's base, `(e::integer, b) IN ((x, y), (y, x))`, is of e as PostgreSQL reads
- * it, a relabel its index matching strips, so a row an index holds item by item, the missed index `(a, b)`'s is.
+ * An equality of e cast to its domain's base with a sub-select of a value, `e::integer = (SELECT x)`, is of e as
+ * PostgreSQL reads it, a relabel its index matching strips, which no binding reads beside a sub-link: the missed index
+ * of e.
  */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
@@ -128,19 +130,32 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 		case "two column equalities":
 			return and([eq(a, x), eq(b, y)])
 		case "a row equality":
-			return eq(row([a, b]), row([x, y]))
+			return compareRows("=", [
+				[a, x],
+				[b, y]
+			])
 		case "a row equality, its rows swapped":
-			return eq(row([x, y]), row([a, b]))
+			return compareRows("=", [
+				[x, a],
+				[y, b]
+			])
 		case "a NOT of a row inequality":
-			return not(binary("<>", row([a, b]), row([x, y])))
+			return not(
+				compareRows("<>", [
+					[a, x],
+					[b, y]
+				])
+			)
 		case "an IS TRUE of the equalities":
 			return { kind: "isTrue", expr: and([eq(a, x), eq(b, y)]) }
 		case "an IS TRUE of a row equality":
-			return { kind: "isTrue", expr: eq(row([a, b]), row([x, y])) }
-		case "a row's membership in a list of rows":
-			return isIn(row([a, b]), [row([x, y]), row([y, x])])
-		case "a row's membership in a list of rows, of e cast to its domain's base":
-			return isIn(row([cast(col(alias, "e"), types.integer), b]), [row([x, y]), row([y, x])])
+			return {
+				kind: "isTrue",
+				expr: compareRows("=", [
+					[a, x],
+					[b, y]
+				])
+			}
 		case "an equality of a computed column":
 			return eq(binary("*", a, lit.int(2, types.integer)), x)
 		case "equalities of the columns' identities of arithmetic":
@@ -156,7 +171,10 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 				)
 			])
 		case "a row equality of a column's float zero sum":
-			return eq(row([binary("+", a, lit.float(0, types.double)), b]), row([x, y]))
+			return compareRows("=", [
+				[binary("+", a, lit.float(0, types.double)), x],
+				[b, y]
+			])
 		case "an equality of T's columns with each other":
 			return eq(a, b)
 		case "a computed column's membership in a list":
@@ -182,6 +200,11 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 			return eq(cast(a, mMoney), cast(x, mMoney))
 		case "an equality of a computed builtin money":
 			return eq(cast(a, types.money), cast(x, types.money))
+		case "an equality of e cast to its domain's base with a sub-select of a value":
+			return eq(cast(col(alias, "e"), types.integer), {
+				kind: "subquery",
+				query: operandSelect(core([target(x)], [], undefined))
+			})
 	}
 }
 
@@ -227,8 +250,8 @@ const leavesOf = (e: Expr): ReadonlyArray<Expr> => {
 	if (e.kind === "binary") {
 		return [...leavesOf(e.left), ...leavesOf(e.right)]
 	}
-	if (e.kind === "row") {
-		return Arr.flatMap(e.items, leavesOf)
+	if (e.kind === "rowCompare") {
+		return Arr.flatMap(e.pairs, ([left, right]) => [...leavesOf(left), ...leavesOf(right)])
 	}
 	if (e.kind === "not" || e.kind === "isTrue") {
 		return leavesOf(e.expr)
@@ -263,12 +286,11 @@ const readsValue = (e: Expr): boolean =>
 	)
 
 /**
- * Whether `e` is a computed key of T: no bare column and no row, whose items are keys apart, a function of T's columns
- * and constants alone (it reads a column of T, and no other column or parameter).
+ * Whether `e` is a computed key of T: no bare column, a function of T's columns and constants alone (it reads a column
+ * of T, and no other column or parameter).
  */
 const computedOfT = (e: Expr): boolean =>
 	e.kind !== "column" &&
-	e.kind !== "row" &&
 	readsT(e) &&
 	Arr.every(
 		leavesOf(e),
@@ -309,19 +331,19 @@ const equalitiesOf = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> | undefined
 	if (e.kind === "not") {
 		return e.expr.kind === "binary" && e.expr.op === "<>"
 			? equalitiesOf(eq(e.expr.left, e.expr.right))
-			: undefined
+			: e.expr.kind === "rowCompare" && e.expr.op === "<>"
+				? e.expr.pairs
+				: undefined
 	}
 	if (e.kind === "and") {
 		const parts = Arr.map(e.args, equalitiesOf)
 		return Arr.every(parts, (part) => part !== undefined) ? Arr.flatten(parts) : undefined
 	}
+	if (e.kind === "rowCompare") {
+		return e.op === "=" ? e.pairs : undefined
+	}
 	if (e.kind !== "binary" || e.op !== "=") {
 		return undefined
-	}
-	if (e.left.kind === "row" && e.right.kind === "row") {
-		return e.left.items.length === e.right.items.length
-			? Arr.zip(e.left.items, e.right.items)
-			: undefined
 	}
 	return [[e.left, e.right]]
 }
@@ -387,6 +409,22 @@ const boundSide = ([left, right]: readonly [Expr, Expr]): Expr | undefined =>
 			? right
 			: undefined
 
+/**
+ * The column of T a side is as PostgreSQL reads it, if it is one: a bare column of T, or one cast to the base of the
+ * domain it is declared by (bind.fixtures.ts catalog), a relabel its index matching strips (indxpath.c
+ * match_index_to_operand); none for any other side.
+ */
+const columnOfT = (e: Expr): string | undefined => {
+	const column = e.kind === "cast" ? e.expr : e
+	if (column.kind !== "column" || column.table !== "t") {
+		return undefined
+	}
+	const base = catalog.table(nameKey(objectName("app", "t")))?.types.get(column.column)?.base
+	return e.kind !== "cast" || (base !== undefined && sameTypeRef(e.type, base))
+		? column.column
+		: undefined
+}
+
 /** Whether a side's value is a text's, a cast to text: a value no bound sizes, which no B-tree entry is proved to hold. */
 const textValued = (e: Expr): boolean => e.kind === "cast" && sameTypeRef(e.type, types.text)
 
@@ -438,13 +476,25 @@ const ownEquality = (
 /**
  * The binder's outcome at `conjunct`, by a reading of the conjunct apart from the binder's (sql/bind.ts): keyed where
  * it is a key of T's membership in a list of constants, at that key (a membership in a list of an earlier item's
- * columns, which no seek reads, is refused), or a conjunction of equalities, each binding a key of
- * T to a value (boundSide), at the keys it keeps (keptKeys); T's own row's predicate where it is one equality of two
- * columns of T (ownEquality); whole where no
- * equality's side is a key of T beside a value; refused otherwise. An equality of a set's value (setValued) is a filter
- * set aside first: it binds nothing and is no missed index, the read keyed at the others' keys or whole.
+ * columns, which no seek reads, is refused), or a conjunction of equalities, each binding a key of T to a value
+ * (boundSide), at the keys it keeps (keptKeys); T's own row's predicate where it is one equality of two columns of T
+ * (ownEquality); whole where no equality's side is a key of T beside a value; refused otherwise. An equality of a
+ * set's value (setValued) is a filter set aside first: it binds nothing and is no missed index, the read keyed at the
+ * others' keys or whole. An equality with a sub-select binds nothing, no binding carrying a sub-link: refused where its
+ * other side is a column of T as PostgreSQL reads it (columnOfT), whole otherwise.
  */
 const outcomeOf = (conjunct: Expr): EqualityOutcome => {
+	if (conjunct.kind === "binary" && conjunct.op === "=") {
+		const side =
+			conjunct.right.kind === "subquery"
+				? conjunct.left
+				: conjunct.left.kind === "subquery"
+					? conjunct.right
+					: undefined
+		if (side !== undefined) {
+			return columnOfT(side) === undefined ? { kind: "whole" } : { kind: "refused" }
+		}
+	}
 	if (conjunct.kind === "inList" && !conjunct.not) {
 		const key = keyOf(conjunct.expr)
 		if (key !== undefined && !Arr.some(conjunct.list, (x: Expr) => readsT(x))) {

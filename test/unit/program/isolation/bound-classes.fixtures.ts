@@ -5,8 +5,8 @@ import { Array as Arr } from "effect"
 import type { Expr, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
-	binary,
 	col,
+	compareRows,
 	core,
 	cteRefAs,
 	derived,
@@ -161,11 +161,10 @@ export const statementOf = (c: Case): Select => {
 				}
 				return e === over[1]
 					? [
-							binary(
-								"=",
-								{ kind: "row", items: [col("t", "c_a"), col("t", "c_id")] },
-								{ kind: "row", items: [col("o", "x"), col("d", "v")] }
-							)
+							compareRows("=", [
+								[col("t", "c_a"), col("o", "x")],
+								[col("t", "c_id"), col("d", "v")]
+							])
 						]
 					: []
 			})

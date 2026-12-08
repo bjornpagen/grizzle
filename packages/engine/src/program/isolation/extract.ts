@@ -793,7 +793,11 @@ const operandsOf = (e: Expr): ReadonlyArray<Expr> => {
 			return [e.expr, ...e.list]
 		case "equalsAny":
 			return [e.expr, e.array]
-		case "row":
+		case "rowCompare":
+		case "imageDiffers":
+			return e.pairs.flat()
+		case "composite":
+		case "rowJson":
 			return e.items
 		case "case":
 			return [
@@ -1145,7 +1149,10 @@ const callValue = (e: Expr, own: ReadonlySet<string>): boolean => {
 		case "between":
 		case "inList":
 		case "equalsAny":
-		case "row":
+		case "rowCompare":
+		case "composite":
+		case "imageDiffers":
+		case "rowJson":
 		case "case":
 			return operandsOf(e).every((o) => callValue(o, own))
 		case "exists":
@@ -1597,16 +1604,10 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
  * equality's each pair of its items, in their order; none for any other conjunct.
  */
 const equalPairs = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
-	if (e.kind !== "binary" || e.op !== "=") {
-		return []
+	if (e.kind === "rowCompare") {
+		return e.op === "=" ? e.pairs : []
 	}
-	const { left, right } = e
-	return left.kind === "row" && right.kind === "row" && left.items.length === right.items.length
-		? left.items.flatMap((l, i): ReadonlyArray<readonly [Expr, Expr]> => {
-				const r = right.items[i]
-				return r === undefined ? [] : [[l, r]]
-			})
-		: [[left, right]]
+	return e.kind === "binary" && e.op === "=" ? [[e.left, e.right]] : []
 }
 
 /**

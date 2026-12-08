@@ -249,13 +249,13 @@ export const printedFunction = (fn: PlFunction): PlFunction => {
 	return printed
 }
 
-/** Whether a target is plain: a column, a constant, a cast of one, or a row of them. */
+/** Whether a target is plain: a column, a constant, a cast of one, or a composite of them. */
 const plainTarget = (e: Expr): boolean =>
 	e.kind === "column" || e.kind === "param" || e.kind === "literal" || e.kind === "clock"
 		? true
 		: e.kind === "cast" || e.kind === "collate"
 			? plainTarget(e.expr)
-			: e.kind === "row" && e.items.every(plainTarget)
+			: e.kind === "composite" && e.items.every(plainTarget)
 
 /**
  * What a parenthesized query is (print once's taxonomy of derivations): a `read`, no derivation, of one relation as it

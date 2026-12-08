@@ -52,7 +52,6 @@ import type {
 } from "#compiler/sql/ast.ts"
 import {
 	asc,
-	call,
 	col,
 	cteRefAs,
 	conjunction,
@@ -63,8 +62,8 @@ import {
 	keyedSet,
 	lit,
 	ne,
-	row,
 	provedCore,
+	rowJson,
 	select,
 	simpleSelect,
 	target,
@@ -147,7 +146,7 @@ const fusedAttachment = (
 	const texts: NonEmptyReadonlyArray<Expr> = isNonEmpty(fields)
 		? mapNonEmpty(fields, (c) => resultCast(columnIn(wrapped.map, c.name), resultTextCasts(c.type)))
 		: [resultCast(lit.bool(true), ["text"])]
-	const element: Expr = texts.length === 1 ? texts[0] : call("to_jsonb", [row(texts)])
+	const element: Expr = texts.length === 1 ? texts[0] : rowJson(texts)
 	const orderBy: ReadonlyArray<OrderItem> =
 		attach.order === undefined || child.heading.length === 0
 			? []

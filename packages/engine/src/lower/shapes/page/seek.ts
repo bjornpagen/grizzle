@@ -25,10 +25,10 @@ import type { Expr, OrderItem } from "#compiler/sql/ast.ts"
 import {
 	and,
 	binary,
+	compareRows,
 	lit,
 	or,
 	reversedItem,
-	row,
 	sameZeroSign,
 	slotParam,
 	types,
@@ -509,7 +509,10 @@ export const rangePredicate = (
 	const past =
 		run.length === 1
 			? pastBoundary(first, op, names)
-			: binary(op, row(mapNonEmpty(run, (k) => k.column)), row(mapNonEmpty(run, (k) => k.boundary)))
+			: compareRows(
+					op,
+					mapNonEmpty(run, (k) => [k.column, k.boundary] as const)
+				)
 	return and(
 		appendNonEmpty(
 			keys.slice(0, range.from).map((k) => atBoundary(k, names)),

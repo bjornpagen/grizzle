@@ -83,6 +83,7 @@ export type ShapeFeature =
 	| "subscript"
 	| "complement"
 	| "lowerAscii"
+	| "image comparison"
 	| "distinct"
 	| "distinct on"
 	| "group by"
@@ -143,7 +144,10 @@ const roleOf = (e: Expr): Role => {
 		case "equalsAny":
 		case "exists":
 		case "array":
-		case "row":
+		case "rowCompare":
+		case "composite":
+		case "imageDiffers":
+		case "rowJson":
 		case "case":
 		case "call":
 		case "greatest":
@@ -227,6 +231,12 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 	switch (e.kind) {
 		case "binary":
 			return [`predicate ${e.op} ${roleOf(e.left)} ${roleOf(e.right)}`]
+		case "rowCompare":
+			return [`predicate ${e.op} expression expression`]
+		case "imageDiffers":
+			return ["image comparison"]
+		case "rowJson":
+			return ["call to_jsonb"]
 		case "call": {
 			const name = e.fn.kind === "builtin" ? e.fn.name : "qualified"
 			if (e.star) {
@@ -278,7 +288,7 @@ const exprFeature = (e: Expr): ReadonlyArray<ShapeFeature> => {
 		case "or":
 		case "not":
 		case "isTrue":
-		case "row":
+		case "composite":
 		case "domainValue":
 		case "plVar":
 		case "plSpecial":

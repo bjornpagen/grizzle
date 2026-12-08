@@ -126,6 +126,7 @@ class Delivered {
 			case "param":
 			case "clock":
 			case "cast":
+			case "composite":
 				return e.type
 			case "collate":
 			case "access":
@@ -147,7 +148,9 @@ class Delivered {
 			case "equalsAny":
 			case "exists":
 			case "array":
-			case "row":
+			case "rowCompare":
+			case "imageDiffers":
+			case "rowJson":
 			case "case":
 			case "greatest":
 			case "least":
