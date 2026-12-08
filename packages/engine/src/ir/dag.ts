@@ -10,6 +10,7 @@ import {
 	maxStringLength,
 	ownedText,
 	Refusal,
+	unwrap,
 	withoutSourceLocs
 } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -55,6 +56,7 @@ import {
 	withArgs
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
+import { meaningForm, type OutsideNames, ownNames } from "#compiler/ir/meaning-form.ts"
 import { type Narrowing, unnarrowed } from "#compiler/ir/narrowing.ts"
 import {
 	type Cell,
@@ -1148,7 +1150,7 @@ const closedReadFacts = (
 }
 
 /**
- * The closed facts the meaning digests of one caller's DAGs read (statedForm): each closed read's facts
+ * The closed facts the digests of one caller's DAGs read (ir/meaning-form.ts meaningForm, statedForm): each closed read's facts
  * (closedReadFacts) projected once for the caller, by its relation and payload, and frozen, with its canonical text
  * written once (core/canonical.ts ownedText, under the digests' options, withoutSourceLocs), which every digest of the
  * caller writes where the facts stand (core/fingerprint.ts digestCarrying) rather than reading them again. One per
@@ -1203,7 +1205,7 @@ const frozenFacts = (facts: {
 	})
 
 /**
- * An expression of a normal DAG as a meaning digest reads it (statedForm): a closed read (C.at, C.has, C.row) with the
+ * An expression of a normal DAG as a rows digest reads it (statedForm): a closed read (C.at, C.has, C.row) with the
  * facts it reads (StatedFacts read), since it names its closed relation and none of its facts, which the installation's
  * constants hold apart from the DAG, as a Closed node holds the facts it scans; every other kind as the DAG holds it, so
  * a DAG of no closed read is stated as it is.
@@ -1230,19 +1232,15 @@ const statedExpr = (e: TableExpr, stated: StatedFacts): object => {
 }
 
 /**
- * What a normal DAG states, as a meaning digest reads it: each node's own fields (digestedFields), unclaimed
- * (ir/dag-digest.ts unclaimed), since an improvement of the analysis changes its claims and not what the DAG asks; and
- * each expression with the closed facts it reads (statedExpr), so a closed relation's changed rows are a new meaning of
- * every DAG that reads them.
+ * What a normal DAG yields, as a rows digest reads it: each node as the rows it yields read it (rowsFields), unclaimed
+ * (ir/dag-digest.ts unclaimed), since an improvement of the analysis changes its claims and not the rows; and each
+ * expression with the closed facts it reads (statedExpr), so a closed relation's changed rows are new rows of every
+ * DAG that reads them.
  */
-const statedForm = (
-	normal: DagTable,
-	fields: (node: TableNode) => object,
-	stated: StatedFacts
-): unknown => ({
+const statedForm = (normal: DagTable, stated: StatedFacts): unknown => ({
 	roots: normal.roots,
 	nodes: Object.fromEntries(
-		Object.entries(normal.nodes).map(([id, node]) => [id, fields(unclaimed(node))])
+		Object.entries(normal.nodes).map(([id, node]) => [id, rowsFields(unclaimed(node))])
 	),
 	exprs: Object.fromEntries(
 		Object.entries(normal.exprs).map(([id, e]) => [id, statedExpr(e, stated)])
@@ -1271,25 +1269,50 @@ const rowsFields = (node: TableNode): object => {
 }
 
 /**
- * The digest of what the DAG `roots` reach within `context` asks of the rows it reads (statedForm), each source as its
- * statement reads it (`narrowing`), the closed facts its closed reads read among them, each read once for the caller
- * (`stated`), allocation, source locations and derived metadata excluded: one query's whatever lowers, rewrites or
- * analyzes it, the identity of a law's check (deploy/snapshot/violation.ts checkOf).
+ * The identity of what one DAG asks of the rows it reads (meaningIdentityWithin): `digest`, its meaning form's
+ * (ir/meaning-form.ts meaningForm) as its own installation names what it reads, and `under`, its form's as another
+ * installation names what it reads.
  */
-export const meaningDigestWithin = (
+export interface MeaningIdentity {
+	readonly digest: DagDigest
+	readonly under: (outside: OutsideNames) => DagDigest
+}
+
+/**
+ * The identity of what the DAG `roots` reach within `context` asks of the rows it reads (MeaningIdentity), each source
+ * as its statement reads it (`narrowing`), the closed facts its closed reads read among them, each read once for the
+ * caller (`stated`), under `domain`, allocation, the names of its own columns, source locations and derived metadata
+ * excluded: one query's whatever lowers, rewrites or analyzes it or names its columns, the identity of a law's check
+ * (deploy/snapshot/violation.ts checkOf), which, read under the previous snapshot's names, is the check it recorded
+ * exactly when a declaration only renamed what the check reads (deploy/diff/declared.ts restatedLaws).
+ */
+export const meaningIdentityWithin = (
 	context: RelDag,
 	narrowing: Narrowing,
 	roots: Roots,
 	domain: string,
 	stated: StatedFacts
-): Result.Result<DagDigest, CompileError> =>
-	statedDigestWithin(context, narrowing, roots, domain, stated, digestedFields)
+): Result.Result<MeaningIdentity, CompileError> =>
+	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) => {
+		const facts = (relation: string, payload: ReadonlyArray<string>): object =>
+			stated.read(relation, payload)
+		const digestOf = (form: object): Result.Result<DagDigest, CompileError> =>
+			Result.map(digestCarrying(domain, form, withoutSourceLocs, stated.texts), DagDigest)
+		return Result.map(
+			digestOf(meaningForm(normal, ownNames, facts)),
+			(digest): MeaningIdentity => ({
+				digest,
+				under: (outside) => unwrap(digestOf(meaningForm(normal, outside, facts)))
+			})
+		)
+	})
 
 /**
- * The digest of the rows the DAG `roots` reach within `context` yields (meaningDigestWithin, every scan's keys erased,
- * rowsFields): one stored table's whatever lowers it and whatever keys the relations it reads declare, the
- * identity of a derived relation's view (physical/derived/meaning.ts definitionMeanings), whose keys are indexes of
- * their own.
+ * The digest of the rows the DAG `roots` reach within `context` yields (statedForm), each source as its statement reads
+ * it (`narrowing`), the closed facts its closed reads read among them, each read once for the caller (`stated`), under
+ * `domain`, allocation, source locations, derived metadata and every scan's keys excluded (rowsFields): one stored
+ * table's whatever lowers it and whatever keys the relations it reads declare, the identity of a derived relation's
+ * view (physical/derived/meaning.ts definitionMeanings), whose keys are indexes of their own.
  */
 export const rowsDigestWithin = (
 	context: RelDag,
@@ -1298,23 +1321,9 @@ export const rowsDigestWithin = (
 	domain: string,
 	stated: StatedFacts
 ): Result.Result<DagDigest, CompileError> =>
-	statedDigestWithin(context, narrowing, roots, domain, stated, rowsFields)
-
-/**
- * The digest of what the DAG `roots` reach within `context` states (statedForm), each node read by `fields`, under
- * `domain`, allocation and source locations excluded: a meaning digest's and a rows digest's one derivation.
- */
-const statedDigestWithin = (
-	context: RelDag,
-	narrowing: Narrowing,
-	roots: Roots,
-	domain: string,
-	stated: StatedFacts,
-	fields: (node: TableNode) => object
-): Result.Result<DagDigest, CompileError> =>
 	Result.flatMap(normalizeWithin(context, narrowing, roots), (normal) =>
 		Result.map(
-			digestCarrying(domain, statedForm(normal, fields, stated), withoutSourceLocs, stated.texts),
+			digestCarrying(domain, statedForm(normal, stated), withoutSourceLocs, stated.texts),
 			DagDigest
 		)
 	)

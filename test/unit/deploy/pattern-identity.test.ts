@@ -23,18 +23,22 @@ import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite, map } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record as Rec } from "effect"
+import { Array as Arr, Effect, Record as Rec, String as Str } from "effect"
 import { compareStrings } from "#compiler/core/order.ts"
 import { installedSpellings, noSpellings, type PatternValue } from "#compiler/ir/pattern.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { spelled } from "#test/support/fixtures/ir/scalar.ts"
 import { callCounts } from "#test/support/kernel/calls.ts"
 import {
+	checksReading,
 	fieldRenamedOver,
 	heldSpellingsGen,
 	identityOf,
 	installedOf,
 	installsAreOf,
+	nameTakenOver,
+	relationRenameCases,
+	relationRenamedOver,
 	respelledOver,
 	renameCases,
 	type SpellingCaseFeature,
@@ -144,9 +148,10 @@ const worksOverRows = (st: SqlStatement): boolean =>
  * A declared rename of the field a keyed selection and a containment read renames each law column over it, whose
  * statement names the field and whose definition reads its column (deploy/diff/declared.ts lawColumnRenames): the draft
  * renames the field's column and each law column, comments them, and drops, adds, validates, builds and checks nothing
- * again. The oracle is a specification: every statement a rename or a comment, and no step over stored rows. Its
- * rotating stream runs 16 cases, its count when it was written; every case declares u's rename, so its space reaches
- * its one situation by construction (renameCases) and its steered phase is one case, derived.
+ * again, D's keys' checks among them, which read u and ask nothing a rename moves (ir/meaning-form.ts). The oracle is a
+ * specification: every statement a rename or a comment, and no step over stored rows. Its rotating stream runs 16
+ * cases, its count when it was written; every case declares u's rename, so its space reaches its one situation by
+ * construction (renameCases) and its steered phase is one case, derived.
  */
 export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = property.explore(
 	renameCases,
@@ -171,7 +176,16 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 			kind: "specification",
 			name: "a declared rename renames what it names and what is named by it"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/deploy/pattern-identity.test.ts#aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions@small-stack:1.0:0.1.0.0.0.0"
+				),
+				reason:
+					"u renamed to Bool under D's keys over t and over k, k T's u: each key's check was identified by a form naming its columns after T's fields and ordering T's scan by them, Bool before id, so the draft ran both keys' violation queries over D's rows again where a declaration only renamed what they read",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",
@@ -179,10 +193,139 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 					'\t\t\t\t\t\tcanonicalEquals({ ...readThrough(d), name: "" }, { ...definition, name: "" })',
 				replacement: "\t\t\t\t\t\tfalse",
 				why: "A generated law column is not found by its definition, so one a declared rename names otherwise is dropped and drawn again, a rewrite of its table, where it is renamed."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\treturn this.#columns.name(name)",
+				replacement: "\t\treturn name",
+				why: "A column is held by the name its builder gives it, the field it reads: u renamed renames the columns of every node over it, so each key's check over u is another, and the draft runs its violation query again where a declaration only renamed what it reads."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t.toSorted((a, b) => compareStrings(a.field, b.field))\n",
+				replacement: "",
+				why: "A scan's heading stands in its builder's order, by its fields' names: u renamed to a name before id moves every column of T's scan after it, so each key's check over T is another, and runs again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\t\t\t\t\t.toSorted((a, b) => place(a) - place(b))\n",
+				replacement: "",
+				why: "A region's bindings of T stand in its builder's order, by the fields they bind: u renamed past id moves k's binding, so D's keys' checks are others, and run again."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: "check.digestUnder(names) === record.digest",
+				replacement: "check.digest === record.digest",
+				why: "A law's record is held to the target's check as the target names what it reads, not as the previous installation does: each check over u, renamed, is another, and the draft runs it again."
+			},
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\treturn this.#outside.field(relation, field) ?? newName(field)",
+				replacement: "\t\treturn field",
+				why: "A field is held as the target names it: u renamed, each check that reads it names the new name where the recorded check named u, so the draft runs it again."
 			}
 		]
 	}
 )
+
+/**
+ * A declared rename of T renames T's table and each law over it, D's keys' checks among them, which read T, as the
+ * previous installation names it (ir/meaning-form.ts OutsideNames), and ask nothing a rename moves: the draft drops,
+ * adds, validates, builds and checks nothing again. The oracle is a specification, the field rename's: every
+ * statement a rename or a comment, and no step over stored rows. Its rotating stream runs 238 cases, its count when it
+ * was written; every case declares T's rename, so its space reaches its one situation by construction
+ * (relationRenameCases) and its steered phase is one case, derived.
+ */
+export const aDeclaredRelationRenameChecksNothingItReadsAgain = property.explore(
+	relationRenameCases,
+	{
+		needs: {},
+		budget: { floor: 4 },
+		check: (_, c: Case<"renamed">) => (r) =>
+			Effect.sync(() => {
+				const drafted = relationRenamedOver(installedOf(r.pattern, r.bound), r.pattern, r.to)
+				assert.deepEqual(
+					Arr.filter(drafted.statements, worksOverRows),
+					[],
+					`a rename of T to ${r.to} adds, drops, re-expresses, validates and builds nothing`
+				)
+				assert.deepEqual(drafted.rowSteps, [], `a rename of T to ${r.to} reads no stored row`)
+				if (Arr.some(drafted.statements, (st) => st.kind === "rename" && st.object === "TABLE")) {
+					c.note("renamed")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a declared rename renames what it names and what is named by it"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original:
+					"\t\t\t\theading: n.scanned(relation, heading),\n\t\t\t\trelation: n.relation(relation),\n\t\t\t\toccurrence,",
+				replacement:
+					"\t\t\t\theading: n.scanned(relation, heading),\n\t\t\t\trelation,\n\t\t\t\toccurrence,",
+				why: "A scan's relation is held as the target names it: T renamed, each check that scans T is another, and the draft runs its violation query again where a declaration only renamed what it reads."
+			}
+		]
+	}
+)
+
+/**
+ * A field new to T that takes the name a declared rename gave away is no field the first installation's checks read,
+ * though they read a field of its name: each check that reads it runs again, Kept's, E's k the new u, among them, and
+ * none that reads the renamed field. T is mutable in both installations (mutableT), so no re-check of a data step
+ * checks Kept (physical/ddl/recheck.ts re-checks the rules over a closed relation alone), and the new u's ADD COLUMN
+ * fills it with the reviewer's placeholder: Kept runs again because its check's form under the first installation's
+ * names reads the new u marked new (ir/meaning-form.ts newName), no name of that installation, so its record is of
+ * another check, which the draft reads as no record of Kept (deploy/diff/declared.ts recordedCheck), though Kept states
+ * D's names alone and restates to the law the first installation states (laws/model/restate.ts restatedLaw), and its
+ * check's digest under the target's own names is its record's. The oracle is a specification: the draft's violation
+ * queries are exactly the target's checks whose queries read T's new u, by the stored columns they read
+ * (checksReading), and Kept's is one. Its rotating stream runs 238 cases, its count when it was written; every case
+ * declares u's rename, so its space reaches its one situation by construction (renameCases) and its steered phase is
+ * one case, derived.
+ */
+export const aFieldTakingTheNameARenameGaveAwayIsCheckedAgainByEveryCheckThatReadsIt =
+	property.explore(renameCases, {
+		needs: {},
+		budget: { floor: 4 },
+		check: (_, c: Case<"renamed">) => (r) =>
+			Effect.sync(() => {
+				const drafted = nameTakenOver(r.pattern, r.bound, r.to)
+				const reading = checksReading(drafted.installation, "u")
+				assert.ok(reading.length > 0, "Kept's check reads the new u")
+				unorderedEqual(
+					Arr.filter(drafted.rowSteps, Str.startsWith("the violation query of ")),
+					reading,
+					`with u renamed to ${r.to} and a new u, the draft checks again exactly what reads the new u`
+				)
+				if (Arr.some(drafted.statements, (st) => st.kind === "renameColumn")) {
+					c.note("renamed")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a check reading a field new to the previous installation runs again"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\t\treturn this.#outside.field(relation, field) ?? newName(field)",
+				replacement: "\t\treturn this.#outside.field(relation, field) ?? field",
+				why: "A field new to the previous installation reads as its own name: the new u reads as the u the rename gave away, Kept's check is the check its record names, and the draft checks none of the new u's values, which the ADD COLUMN's placeholder fills."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: "\t\t\t? [[law, { ...record, digest: check.digest }]]\n\t\t\t: []",
+				replacement:
+					"\t\t\t? [[law, { ...record, digest: check.digest }]]\n\t\t\t: [[law, record]]",
+				why: "A record of a check the target's is not stands as the law's record: its digest, of the check over the u the rename gave away, is the target's own digest of Kept's check, which reads the new u under that name, so the diff holds Kept and checks none of the new u's values."
+			}
+		]
+	})
 
 type SpellingFeature =
 	| "a language of four spellings"

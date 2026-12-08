@@ -132,8 +132,9 @@ export type SnapshotRelation =
 
 /** A law of the snapshot's theory by how it is enforced: natively, by its shape alone; a law that reads closed
  * relations only, once by the migration that installs them, with the digest of the violation query that migration
- * runs, which a change of the law or of the rows it reads changes; or a rule over a query, by its triggers, with the
- * digest of the violation query the migration that adds or changes it runs. */
+ * runs, which a change of the law or of the rows it reads changes and a declared rename of what it reads does not
+ * (deploy/diff/declared.ts restatedLaws); or a rule over a query, by its triggers, with the digest of the violation
+ * query the migration that adds or changes it runs, alike. */
 export type SnapshotLaw =
 	| { readonly kind: "native"; readonly shape: string }
 	| { readonly kind: "migration" | "trigger"; readonly shape: string; readonly digest: string }

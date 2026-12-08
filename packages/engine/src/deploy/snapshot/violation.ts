@@ -2,8 +2,15 @@ import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { refuseLaw } from "#compiler/deploy/snapshot/objects.ts"
-import { meaningDigestWithin, rooted, StatedFacts, topoOrder } from "#compiler/ir/dag.ts"
+import {
+	type MeaningIdentity,
+	meaningIdentityWithin,
+	rooted,
+	StatedFacts,
+	topoOrder
+} from "#compiler/ir/dag.ts"
 import { servedDag } from "#compiler/ir/derived.ts"
+import type { OutsideNames } from "#compiler/ir/meaning-form.ts"
 import { makePassContext } from "#compiler/ir/pass.ts"
 import type { RelNode } from "#compiler/ir/rel.ts"
 import { evidenceCatalog, noViewEvidence } from "#compiler/laws/model/catalog.ts"
@@ -70,14 +77,18 @@ const violationQuery = (
  * A law that reads closed relations only, as the migration that installs them discharges it: once, by its violation
  * query over the rows the migration states, which must return nothing, and never again, since no write changes a
  * closed relation. `digest` is the check's identity, the law's own: the digest of what its violation DAG asks of the
- * rows it reads, as it reads them (ir/dag.ts meaningDigestWithin), the closed rows it reads and the definitions of the
- * derived relations it reads among them, never its SQL, so a change of the law, of the rows it reads or of a definition
- * it reads is a new check, and a change of how it lowers, rewrites or analyzes is none.
+ * rows it reads, as it reads them (ir/dag.ts meaningIdentityWithin), the closed rows it reads and the definitions of the
+ * derived relations it reads among them, never its SQL nor its own columns' names, so a change of the law, of the rows
+ * it reads or of a definition it reads is a new check, and a change of how it lowers, rewrites or analyzes, or of the
+ * names its builder gives its columns, is none. `digestUnder` is that digest as another installation names what the
+ * check reads (ir/dag.ts MeaningIdentity under): the digest the previous snapshot recorded of this very check, where a
+ * declaration only renamed a relation or a field it reads (deploy/diff/declared.ts restatedLaws).
  */
 export interface MigrationCheck {
 	readonly law: LawId
 	readonly query: Select
 	readonly digest: string
+	readonly digestUnder: (names: OutsideNames) => string
 	/** The stored columns its violation query reads, as installed (storedColumnsRead): the rows its proof was of. */
 	readonly reads: ReadonlySet<StoredColumnKey>
 }
@@ -118,7 +129,7 @@ const readsAndIdentity = (
 ): {
 	readonly reads: ConservativeInput
 	readonly columns: ReadonlySet<StoredColumnKey>
-	readonly digest: string
+	readonly identity: MeaningIdentity
 } => {
 	const violation = violations.forbids.get(law)
 	if (violation === undefined) {
@@ -126,9 +137,9 @@ const readsAndIdentity = (
 	}
 	const reads = readsOf(installation, violation)
 	const identity = unwrap(
-		meaningDigestWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)
+		meaningIdentityWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)
 	)
-	return { reads, columns: storedColumnsRead(installation, reads), digest: identity }
+	return { reads, columns: storedColumnsRead(installation, reads), identity }
 }
 
 /** The check of a law over closed relations alone: its violation DAG as it reads them, lowered, and its identity. */
@@ -138,8 +149,14 @@ const checkOf = (
 	stated: StatedFacts,
 	law: LawId
 ): MigrationCheck => {
-	const { reads, columns, digest } = readsAndIdentity(installation, violations, stated, law)
-	return { law, query: violationQuery(installation, law, reads), digest, reads: columns }
+	const { reads, columns, identity } = readsAndIdentity(installation, violations, stated, law)
+	return {
+		law,
+		query: violationQuery(installation, law, reads),
+		digest: identity.digest,
+		digestUnder: identity.under,
+		reads: columns
+	}
 }
 
 /**
@@ -156,7 +173,9 @@ export interface RuleCheck {
 	 * and what they start from: compiled where the migration first reads them, never where it runs no check.
 	 */
 	readonly check: EveryRowCheck
+	/** Its identity, and that identity as another installation names what it reads (MigrationCheck). */
 	readonly digest: string
+	readonly digestUnder: (names: OutsideNames) => string
 	/** The stored columns its violation query reads, as installed (MigrationCheck `reads`): the rows its proof was of. */
 	readonly reads: ReadonlySet<StoredColumnKey>
 	readonly meaning: "stated" | "defined"
@@ -180,7 +199,8 @@ const violationsOf = (installation: Installation): TheoryViolations =>
  * (physical/ddl/rules.ts addRules), which the migration that adds the rule, or changes it or a definition it reads,
  * runs once its rows are written, before its triggers hold it at every COMMIT after (laws/model/model.ts
  * RuleTrigger). `digest` is the law's identity (MigrationCheck), its violation query's meaning, so a change of the law,
- * of the rows it reads or of a definition a rule reads is a new check, and a change of how the check reads is none.
+ * of the rows it reads or of a definition a rule reads is a new check, and a change of how the check reads, or a rename
+ * of what it reads (`digestUnder`), is none.
  */
 export const lawChecks = (installation: Installation): LawChecks => {
 	const violations = violationsOf(installation)
@@ -191,14 +211,15 @@ export const lawChecks = (installation: Installation): LawChecks => {
 			checkOf(installation, violations, stated, law)
 		),
 		rules: installation.laws.rules.map((r): RuleCheck => {
-			const { columns, digest } = readsAndIdentity(installation, violations, stated, r.law.id)
+			const { columns, identity } = readsAndIdentity(installation, violations, stated, r.law.id)
 			return {
 				law: r.law.id,
 				check: defined(
 					installation.ruleChecks.get(r.law.id),
 					`the installation's check over every row of the rule ${r.law.id}`
 				),
-				digest,
+				digest: identity.digest,
+				digestUnder: identity.under,
 				reads: columns,
 				meaning: r.law.detail.kind === "containment" ? "stated" : "defined"
 			}

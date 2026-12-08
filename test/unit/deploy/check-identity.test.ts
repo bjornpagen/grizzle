@@ -1,6 +1,6 @@
 /**
  * A law's check is keyed by the law, not by its SQL (deploy/snapshot/violation.ts checkOf): its identity is the digest
- * of what its violation DAG asks of the rows it reads, as it reads them (ir/dag.ts meaningDigestWithin), so the
+ * of what its violation DAG asks of the rows it reads, as it reads them (ir/dag.ts meaningIdentityWithin), so the
  * migration that changes a law, the rows it reads or a definition it reads checks that law again, and a migration that
  * changes only how a law lowers checks none. Each rule's check runs over every row while the app waits (the ledger
  * fence), and its SQL changes with every improvement of the lowering: keyed by its SQL, the law-reads cutover re-checked
@@ -108,9 +108,9 @@ export const oneSchemaInstalledInTwoPostgreSQLSchemasChecksEachLawUnderOneIdenti
 			{
 				file: "packages/engine/src/deploy/snapshot/violation.ts",
 				original:
-					'\tconst identity = unwrap(\n\t\tmeaningDigestWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)\n\t)',
+					'\tconst identity = unwrap(\n\t\tmeaningIdentityWithin(reads.dag, reads.narrowing, [reads.root], "law-check", stated)\n\t)',
 				replacement:
-					"\tconst identity = JSON.stringify(violationQuery(installation, law, reads), (_, x) => (typeof x === 'bigint' ? String(x) : x))",
+					"\tconst sql = JSON.stringify(violationQuery(installation, law, reads), (_, x) => (typeof x === 'bigint' ? String(x) : x))\n\tconst identity = { digest: sql, under: () => sql }",
 				why: "A check is keyed by its SQL again, which names its installation's tables, so one law holds two identities, and every change of the lowering checks every law again."
 			}
 		]
@@ -156,9 +156,9 @@ export const aChangeOfALawsMeaningChecksThatLawAgainAndNoOther = property.exhaus
 		kept: [],
 		kills: [
 			{
-				file: "packages/engine/src/ir/dag.ts",
-				original: "\t\tObject.entries(normal.exprs).map(([id, e]) => [id, statedExpr(e, stated)])",
-				replacement: "\t\t[]",
+				file: "packages/engine/src/ir/meaning-form.ts",
+				original: "\tconst exprs = Object.values(normal.exprs).map((e) => exprForm(e, n, facts))",
+				replacement: "\tconst exprs: ReadonlyArray<object> = []",
 				why: "A check's identity reads no expression of its law, so Positive's new bound keeps its identity and the draft never checks the rows against it."
 			},
 			{

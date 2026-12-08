@@ -218,7 +218,14 @@ export const planMigration = (input: DraftInput): Result.Result<PlannedDraft, Co
 		])
 		/** The declared renames carried out first, every drop checked declared; then the holders whose names the target
 		 * gives objects of another kind set aside. */
-		const applied = applyDeclarations(previous, state, installation, input.declared, temporaries)
+		const applied = applyDeclarations(
+			previous,
+			state,
+			installation,
+			input.declared,
+			temporaries,
+			checks
+		)
 		const asides = asidesOf(applied.previous, state.manifest.objects, temporaries)
 		const diffed = unwrap(
 			diff({

@@ -68,7 +68,7 @@ const malformed = (path: S.Path, capability: string): CompileError =>
 	S.malformedAt("relational DAG", path, capability)
 
 /** Fresh positional names of one namespace, "<ns>#<i>", numbered by first occurrence of the label they rename. */
-class Names<A extends string> {
+export class Names<A extends string> {
 	readonly #ns: string
 	readonly #make: (s: string) => A
 	readonly #indices = new Map<string, number>()
@@ -82,11 +82,6 @@ class Names<A extends string> {
 
 	has(id: string): boolean {
 		return this.#indices.has(id)
-	}
-
-	/** How many labels are numbered. */
-	get size(): number {
-		return this.#indices.size
 	}
 
 	/** The index of `id`, numbered now when it has none. */

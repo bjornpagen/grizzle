@@ -4,7 +4,7 @@
  * headings they were built with. A source is a leaf, read by name by every reader above it, so narrowing one changes
  * what its statement prints of it and nothing any node above it holds: the printer reads each source through the
  * narrowing (lower/conservative/context.ts LowerContext narrowing), and so does a digest of what the DAG asks of the
- * rows it reads (dag.ts meaningDigestWithin, rowsDigestWithin), where the DAG itself is built once and analyzed once.
+ * rows it reads (dag.ts meaningIdentityWithin, rowsDigestWithin), where the DAG itself is built once and analyzed once.
  */
 import type { NodeId } from "#compiler/core/ids.ts"
 import { claimsWithin } from "#compiler/ir/keys.ts"

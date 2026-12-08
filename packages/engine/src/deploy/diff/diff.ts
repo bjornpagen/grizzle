@@ -379,11 +379,11 @@ type StepWrites =
 
 /**
  * Whether the previous installation held the law of `check` on every row this migration leaves it, as the previous
- * snapshot records it (`was`): by the rule judge under the same check identity, the law's own (violation.ts
- * MigrationCheck), or by its native objects at every write where the law's statement is its meaning (RuleCheck
- * `meaning`), and the migration writes again no column the check reads (`rewritten`, Differ.rewritten), since the
- * proof was of the values it replaces and no write the judge saw wrote the new ones. A law it did not state, or checked
- * once by its migration, it did not hold.
+ * snapshot records it (`was`), under the target's names (deploy/diff/declared.ts restatedLaws): by the rule judge under
+ * the same check identity, the law's own (violation.ts MigrationCheck), or by its native objects at every write where
+ * the law's statement is its meaning (RuleCheck `meaning`), and the migration writes again no column the check reads
+ * (`rewritten`, Differ.rewritten), since the proof was of the values it replaces and no write the judge saw wrote the
+ * new ones. A law it did not state, or checked once by its migration, it did not hold.
  */
 const heldBefore = (
 	was: SnapshotLaw | undefined,

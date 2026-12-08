@@ -60,11 +60,13 @@ import {
 	type DeploySnapshot,
 	levelSchemaOf,
 	type SnapshotContent,
+	type SnapshotLaw,
 	type SnapshotLogin,
 	type SnapshotRelation,
 	type SnapshotWriting,
 	writingClass
 } from "#compiler/deploy/snapshot/types.ts"
+import type { LawChecks, MigrationCheck } from "#compiler/deploy/snapshot/violation.ts"
 import { rosterCodec } from "#compiler/ir/codes.ts"
 import type { SideDesc } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
@@ -255,17 +257,20 @@ const loginIn = (
  * renamed to the target's name for it (pairedParts), whatever moved its name: a declaration, a handle a declaration
  * renames that its law's identity spells, or an alias that names its relation's keys anew; the diff builds again only
  * what the target defines otherwise. A drawn or accumulated field's record of what fills it reads as the target's when
- * a declaration only renames its filler (restatedWritings). Law columns and fillers are restated under the previous
- * snapshot's names (previousNames), so the migration keeps their values and draws nothing again. A renamed handle keeps
- * its code: the codes were drafted under the rename (ir/codes.ts draftCodebook), so nothing more is drafted for it. A
- * renamed login's role is renamed in place the same way, through its aside name (loginRenamed).
+ * a declaration only renames its filler (restatedWritings), and a law's record of its check as the target's check of
+ * it (`checks`) when a declaration only renames what the check reads (restatedLaws). Law columns, fillers and checks
+ * are restated under the previous snapshot's names (previousNames), so the migration keeps their values and draws and
+ * checks nothing again. A renamed handle keeps its code: the codes were drafted under the rename (ir/codes.ts
+ * draftCodebook), so nothing more is drafted for it. A renamed login's role is renamed in place the same way, through
+ * its aside name (loginRenamed).
  */
 export const applyDeclarations = (
 	previous: DeploySnapshot,
 	target: SnapshotContent,
 	installation: Installation,
 	declarations: Declarations,
-	temporaries: TemporaryCensus
+	temporaries: TemporaryCensus,
+	checks: LawChecks
 ): Applied => {
 	const loc = SourceLoc(`grizzle generate of schema ${target.schemaName}`, [])
 	/** The refusal of a declaration naming `n`, for `m`. */
@@ -572,7 +577,7 @@ export const applyDeclarations = (
 	const parts = pairedParts(columns.previous, target, temporaries)
 	const writings = restatedWritings(parts.previous, target, installation, names)
 	const roles = loginRenamed(
-		restatedLaws(writings, installation, names),
+		restatedLaws(writings, installation, names, checks),
 		target,
 		logins,
 		temporaries
@@ -865,29 +870,57 @@ const restatedWritings = (
 /**
  * The previous snapshot with the record of each law the target states under the target's identifier: a law whose
  * statement, restated under the previous snapshot's names (laws/model/restate.ts restatedLaw), is one the previous
- * snapshot states is that very law, though a declaration renamed what it reads, so the diff reads the previous installation's record of it, by which it held the law
- * (diff.ts heldBefore, migrationChecks), and checks it again only where its check's identity moved. A record no target
- * law restates to stands under its own identifier but where a target law holds that identifier, whose record it is not.
+ * snapshot states is that very law, though a declaration renamed what it reads, so the diff reads the previous
+ * installation's record of it, by which it held the law (diff.ts heldBefore, migrationChecks), and checks it again only
+ * where its check's identity moved, where it stands with no record (recordedCheck). A record no target law restates to
+ * stands under its own identifier but where a target law holds that identifier, whose record it is not.
  */
 const restatedLaws = (
 	previous: DeploySnapshot,
 	installation: Installation,
-	names: PreviousNames
+	names: PreviousNames,
+	checks: LawChecks
 ): DeploySnapshot => {
 	const recorded = previous.theory.laws
 	const theory = installation.laws.theory
+	const checked = new Map<string, Pick<MigrationCheck, "digest" | "digestUnder">>(
+		[...checks.migrations, ...checks.rules].map((c) => [c.law, c])
+	)
 	const restated = theory.laws.flatMap((law) => {
 		const was = restatedLaw(law, names, theory.relations)
 		const record = was === undefined ? undefined : recorded[was]
-		return was === undefined || record === undefined ? [] : [{ law: law.id, was, record }]
+		return was === undefined || record === undefined
+			? []
+			: [{ was, records: recordedCheck(law.id, record, checked.get(law.id), names) }]
 	})
 	const taken = new Set<string>([...restated.map((r) => r.was), ...theory.laws.map((l) => l.id)])
 	const laws = Object.fromEntries([
 		...Object.entries(recorded).filter(([id]) => !taken.has(id)),
-		...restated.map((r) => [r.law, r.record] as const)
+		...restated.flatMap((r) => r.records)
 	])
 	return { ...previous, theory: { ...previous.theory, laws } }
 }
+
+/**
+ * The record of the target's law `law` that its previous record reads as, read against the target's `check` of it: a
+ * native record, or one of a law the target checks none of, as recorded; a check's record whose digest is the target's
+ * check's digest under the previous snapshot's names (violation.ts MigrationCheck digestUnder), the check the previous
+ * installation ran, under the target's digest of it, since a declaration only renamed what it reads; and none for any
+ * other check's record, of a check the target's is not, which the diff runs again. Its digest names the previous
+ * installation's reads, which the target's own digest does not compare with: a field new to the target under the name
+ * a rename gave away digests under the target's names as the field the record's check read under that name did.
+ */
+const recordedCheck = (
+	law: LawId,
+	record: SnapshotLaw,
+	check: Pick<MigrationCheck, "digest" | "digestUnder"> | undefined,
+	names: PreviousNames
+): ReadonlyArray<readonly [LawId, SnapshotLaw]> =>
+	record.kind === "native" || check === undefined
+		? [[law, record]]
+		: check.digestUnder(names) === record.digest
+			? [[law, { ...record, digest: check.digest }]]
+			: []
 
 /** Each table's law columns in `objects`, a manifest's, by name, with their definitions. */
 const lawColumnDefinitions = (
