@@ -6,7 +6,19 @@ import {
 	processWorkNow,
 	toldLedger
 } from "@bjornpagen/testing/live"
-import { Array as Arr, Data, Duration, Effect, Fiber, Option, Stream } from "effect"
+import {
+	Array as Arr,
+	Data,
+	Duration,
+	Effect,
+	Fiber,
+	FileSystem,
+	Option,
+	Record,
+	Result,
+	Stream,
+	String as Str
+} from "effect"
 import { ChildProcess } from "effect/process"
 
 /**
@@ -78,19 +90,82 @@ export const compilerStallGuard: StallGuard = { window: Duration.millis(stallWin
 
 /**
  * A checked command's process tree stood still for a whole window of its guard, as the testing library's judge read it
- * (`overrun`, the leg and what it measured): `command` and `args` are what ran, and `goroutines` what it printed on
- * stderr once asked for its goroutines, the dump an upstream report needs.
+ * (`overrun`, the leg and what it measured): `command` and `args` are what ran, `waited` what the harness was waiting
+ * on meanwhile (the command's exit, its socket, its answer to a request), `tree` each process of its tree as the
+ * verdict found it (shownTree), and `goroutines` what it printed on stderr once asked for its goroutines, the dump an
+ * upstream report needs. So a stall reports both of its sides: what the harness waited on, and where the tree waited.
  */
 export class CompilerStalled extends Data.TaggedError("CompilerStalled")<{
 	readonly command: string
 	readonly args: ReadonlyArray<string>
 	readonly overrun: Overrun
+	readonly waited: string
+	readonly tree: ReadonlyArray<string>
 	readonly goroutines: string
 }> {
 	override get message(): string {
-		return `${this.command} ${Arr.join(this.args, " ")} stalled: ${overrunText(this.overrun)}: a stall, which no output ends. What it printed when asked for its goroutines (SIGQUIT):\n${this.goroutines}`
+		return `${this.command} ${Arr.join(this.args, " ")} stalled: ${overrunText(this.overrun)}: a stall, which no output ends. The harness was waiting on ${this.waited}; the tree, each process's pid, name and its threads' kernel waits: ${Arr.join(this.tree, "; ")}. What it printed when asked for its goroutines (SIGQUIT):\n${this.goroutines}`
 	}
 }
+
+/** A process's children, read from each of its threads. */
+const childrenOf = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.gen(function* () {
+		const tasks = yield* fs.readDirectory(`/proc/${pid}/task`)
+		const children = yield* Effect.forEach(tasks, (task) =>
+			fs.readFileString(`/proc/${pid}/task/${task}/children`)
+		)
+		return Arr.flatMap(children, (text) =>
+			Arr.filterMap(Str.split(text, " "), (word) =>
+				word === "" ? Result.failVoid : Result.succeed(Number(word))
+			)
+		)
+	})
+
+/** The processes of `pid`'s tree, itself first. */
+export const treeOf = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.gen(function* () {
+		const tree: Array<number> = []
+		const pending = [pid]
+		for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+			tree.push(next)
+			for (const child of yield* Effect.orElseSucceed(childrenOf(fs, next), () => [])) {
+				pending.push(child)
+			}
+		}
+		return tree
+	})
+
+/**
+ * One process as a stall verdict shows it: its pid, its name, and how many of its threads wait at each place in the
+ * kernel (each thread's wchan, such as ep_poll or futex_wait_queue, 0 for a thread on a CPU). Empty once it is gone.
+ */
+const shownProcess = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.orElseSucceed(
+		Effect.gen(function* () {
+			const comm = yield* fs.readFileString(`/proc/${pid}/comm`)
+			const tasks = yield* fs.readDirectory(`/proc/${pid}/task`)
+			const waits = yield* Effect.forEach(tasks, (task) =>
+				Effect.orElseSucceed(fs.readFileString(`/proc/${pid}/task/${task}/wchan`), () => "gone")
+			)
+			const counted = Record.toEntries(Arr.groupBy(waits, (wait) => wait))
+			const shown = Arr.join(
+				Arr.map(counted, ([wait, threads]) => `${wait} x${String(threads.length)}`),
+				", "
+			)
+			return [`${String(pid)} ${Str.trim(comm)} (${shown})`]
+		}),
+		() => []
+	)
+
+/** Each process of `pid`'s tree as a stall verdict shows it (shownProcess), itself first. */
+export const shownTree = (fs: FileSystem.FileSystem, pid: number) =>
+	Effect.map(
+		Effect.flatMap(treeOf(fs, pid), (tree) =>
+			Effect.forEach(tree, (each) => shownProcess(fs, each))
+		),
+		Arr.flatten
+	)
 
 /** Everything a command printed on one of its streams. */
 const text = <E>(stream: Stream.Stream<Uint8Array, E>) => Stream.mkString(Stream.decodeText(stream))
@@ -109,14 +184,15 @@ export const stalled = (pid: number, guard: StallGuard): Effect.Effect<Overrun> 
 
 /**
  * Runs `command` with `args` in `cwd` to completion under `guard`: its exit status and what it printed, or
- * CompilerStalled once its process tree has been idle for the guard's window. A stalled command is sent
- * SIGQUIT, and SIGKILL a window later if it has not exited by then, and what it printed on stderr to its end is the
- * failure's dump. The child belongs to the run's scope, so an interrupted run kills it. PWD is `cwd` too, since tsgo
- * reads its working directory from PWD where PWD names it.
+ * CompilerStalled once its process tree has been idle for the guard's window, its tree as the verdict found it. A
+ * stalled command is sent SIGQUIT, and SIGKILL a window later if it has not exited by then, and what it printed on
+ * stderr to its end is the failure's dump. The child belongs to the run's scope, so an interrupted run kills it. PWD is
+ * `cwd` too, since tsgo reads its working directory from PWD where PWD names it.
  */
 const guardedRun = (command: string, args: ReadonlyArray<string>, cwd: string, guard: StallGuard) =>
 	Effect.scoped(
 		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem
 			const handle = yield* ChildProcess.make(command, args, {
 				cwd,
 				env: { PWD: cwd },
@@ -139,11 +215,14 @@ const guardedRun = (command: string, args: ReadonlyArray<string>, cwd: string, g
 					return ran
 				}
 				case "stalled": {
+					const tree = yield* shownTree(fs, handle.pid)
 					yield* handle.kill({ killSignal: "SIGQUIT", forceKillAfter: guard.window })
 					return yield* new CompilerStalled({
 						command,
 						args,
 						overrun: ended.stall,
+						waited: "its exit",
+						tree,
 						goroutines: yield* Fiber.join(stderr)
 					})
 				}

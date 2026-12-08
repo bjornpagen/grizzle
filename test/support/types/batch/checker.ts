@@ -12,16 +12,22 @@ import {
 	FileSystem,
 	Option,
 	Path,
+	Ref,
 	Result,
 	Scope,
 	type PlatformError,
 	Stream,
-	String as Str,
 	SynchronizedRef
 } from "effect"
 import { ChildProcess } from "effect/process"
 import { API, type Diagnostic, type Snapshot } from "typescript/async"
-import { CompilerStalled, compilerStallGuard, stalled } from "#test/support/types/batch/compiler.ts"
+import {
+	CompilerStalled,
+	compilerStallGuard,
+	shownTree,
+	stalled,
+	treeOf
+} from "#test/support/types/batch/compiler.ts"
 import { inuseBytes } from "#test/support/types/batch/heap.ts"
 
 /**
@@ -70,17 +76,18 @@ export type WarmChecker = Readonly<{
 type Opened = Readonly<{ snapshot: Snapshot; config: string; placed: ReadonlyArray<string> }>
 
 /**
- * A running server: its API client, its spawned process (strace's under the runner's guard, tsgo's otherwise), what
- * tsgo prints on stderr to its end, the scope it lives in, and the project it holds open, none before its first check.
+ * A spawned server: its spawned process (strace's under the runner's guard, tsgo's otherwise), its executable, what
+ * tsgo prints on stderr to its end, and the scope it lives in.
  */
-type Server = Readonly<{
-	api: API
+type Spawned = Readonly<{
 	pid: number
 	exe: string
 	stderr: Fiber.Fiber<string, PlatformError.PlatformError>
 	scope: Scope.Closeable
-	opened: Option.Option<Opened>
 }>
+
+/** A running server: a spawned one, its API client, and the project it holds open, none before its first check. */
+type Server = Spawned & Readonly<{ api: API; opened: Option.Option<Opened> }>
 
 /** A worker's server: running, or dead after a stall or a failed request, opened again by the next check. */
 type Held = Readonly<{ kind: "live"; server: Server }> | Readonly<{ kind: "dead" }>
@@ -102,22 +109,49 @@ const asked = <A>(reason: string, request: () => Promise<A>) =>
 
 /**
  * Ends once `name` stands in `dir`: a watch of `dir` armed before the entry is looked for, so it is neither polled for
- * nor missed. The watch is of the worker's own data, which the runner's guard reads as no observation.
+ * nor missed, `waiting` naming which of the two it waits on. The watch's end completes its arming too, with how it
+ * ended: a watch that fails before it arms (effect's NodeFileSystem stats `dir` and calls Node's fs.watch before it
+ * reports ready, so a missing directory fails and a throw dies) fails the arming as a CheckerFailed, and one that ends
+ * without the entry fails as one, so the wait ends whatever the watch does, never on an arming that will not come. The
+ * watch is of the worker's own data, which the runner's guard reads as no observation.
  */
-const entered = (fs: FileSystem.FileSystem, dir: string, name: string) =>
+export const entered = (
+	fs: FileSystem.FileSystem,
+	waiting: Ref.Ref<string>,
+	dir: string,
+	name: string
+) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const armed = yield* Deferred.make<void>()
+			const watchFailed = failed(`watching ${dir} for ${name}`)
+			const armed = yield* Deferred.make<void, CheckerFailed>()
+			yield* Ref.set(waiting, `the watch of ${dir} to arm, for ${name}`)
 			const appeared = yield* Effect.forkScoped(
 				Stream.runHead(
 					Stream.filter(
 						fs.watch(dir, { onReady: () => Deferred.doneUnsafe(armed, Effect.void) }),
 						(event) => event.path === name
 					)
+				).pipe(
+					Effect.mapError(watchFailed),
+					Effect.catchDefect((defect) => Effect.fail(watchFailed(defect))),
+					Effect.flatMap(
+						Option.match({
+							onNone: () =>
+								Effect.fail(
+									new CheckerFailed({
+										reason: `the watch of ${dir} ended before ${name} stood in it`
+									})
+								),
+							onSome: () => Effect.void
+						})
+					),
+					Effect.onExit((exit) => Deferred.done(armed, Exit.asVoid(exit)))
 				)
 			)
 			yield* Deferred.await(armed)
-			if (!(yield* fs.exists(`${dir}/${name}`))) {
+			yield* Ref.set(waiting, `${name} to stand in ${dir}, its watch armed`)
+			if (!(yield* Effect.mapError(fs.exists(`${dir}/${name}`), watchFailed))) {
 				yield* Fiber.join(appeared)
 			}
 		})
@@ -144,11 +178,25 @@ const exeOf = (root: string) =>
 		)
 	})
 
+/** The arguments the server is spawned with, its pipe's directory last. */
+const serverArgs = (root: string, pipe: string) => [
+	"--api",
+	"--async",
+	"--cwd",
+	root,
+	"--pipe",
+	pipe
+]
+
 /**
  * A server for the checkout at `root`, in a scope of its own under `parent`: spawned with its socket under a directory
- * this worker made, ready once the socket stands. tsgo makes `--pipe`'s directory and listens at its `socket`, prints
- * nothing when ready, ignores SIGTERM (so its scope kills its tree with SIGKILL), and exits when its parent does. Its
- * scope's close asks nothing of it, since a dead server answers no request: a live one's client is closed first
+ * this worker made, ready once the socket stands. tsgo makes `--pipe`'s directory and listens at its `socket`, before it
+ * loads anything, prints nothing when ready, ignores SIGTERM (so its scope kills its tree with SIGKILL), and exits when
+ * its parent does. The wait for its socket is raced against its exit and against the stall guard on its tree, so it
+ * ends whatever the server does: an exit before the socket stands fails as a CheckerFailed with what the server printed,
+ * and a tree that stands still for a whole window before the socket is seen is a stall, its verdict naming what the
+ * worker waited on, which of the server's entries stand, the tree's kernel waits and its goroutines (CompilerStalled).
+ * Its scope's close asks nothing of it, since a dead server answers no request: a live one's client is closed first
  * (closedLive).
  */
 const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
@@ -156,15 +204,17 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 		const fs = yield* FileSystem.FileSystem
 		const scope = yield* Scope.fork(parent)
 		const started = Effect.gen(function* () {
-			const dir = yield* fs.makeTempDirectoryScoped({ prefix: "tsgo-" })
-			const pipe = `${dir}/api`
-			const ready = yield* Effect.forkScoped(
-				Effect.andThen(entered(fs, dir, "api"), entered(fs, pipe, "socket"))
+			const dir = yield* Effect.mapError(
+				fs.makeTempDirectoryScoped({ prefix: "tsgo-" }),
+				failed("making the server's directory")
 			)
-			const handle = yield* ChildProcess.make(
-				exe,
-				["--api", "--async", "--cwd", root, "--pipe", pipe],
-				{
+			const pipe = `${dir}/api`
+			const waiting = yield* Ref.make(`the watch of ${dir} to arm, for api`)
+			const ready = yield* Effect.forkScoped(
+				Effect.andThen(entered(fs, waiting, dir, "api"), entered(fs, waiting, pipe, "socket"))
+			)
+			const handle = yield* Effect.mapError(
+				ChildProcess.make(exe, serverArgs(root, pipe), {
 					cwd: root,
 					env: { PWD: root },
 					extendEnv: true,
@@ -172,52 +222,60 @@ const serverOf = (root: string, exe: string, parent: Scope.Scope) =>
 					stdout: "ignore",
 					stderr: "pipe",
 					killSignal: "SIGKILL"
-				}
+				}),
+				failed("spawning the server")
 			)
 			const stderr = yield* Effect.forkScoped(Stream.mkString(Stream.decodeText(handle.stderr)))
-			yield* Fiber.join(ready)
-			const server: Server = {
-				api: new API({ pipe: `${pipe}/socket` }),
-				pid: handle.pid,
-				exe,
-				stderr,
-				scope,
-				opened: Option.none()
+			const spawned: Spawned = { pid: handle.pid, exe, stderr, scope }
+			const ended = yield* Effect.raceAllFirst([
+				Effect.as(Fiber.join(ready), { kind: "ready" as const }),
+				Effect.mapBoth(handle.exitCode, {
+					onFailure: failed("waiting on the server"),
+					onSuccess: (code) => ({ kind: "exited" as const, code })
+				}),
+				Effect.map(stalled(handle.pid, compilerStallGuard), (stall) => ({
+					kind: "stalled" as const,
+					stall
+				}))
+			])
+			switch (ended.kind) {
+				case "ready": {
+					const server: Server = {
+						...spawned,
+						api: new API({ pipe: `${pipe}/socket` }),
+						opened: Option.none()
+					}
+					return server
+				}
+				case "exited": {
+					const printed = yield* Effect.timeoutOption(
+						Effect.orElseSucceed(Fiber.join(stderr), () => ""),
+						compilerStallGuard.window
+					)
+					return yield* new CheckerFailed({
+						reason: `the server exited with ${String(ended.code)} while the worker waited on ${yield* Ref.get(waiting)}, having printed: ${Option.getOrElse(printed, () => "(nothing it closed within a stall window)")}`
+					})
+				}
+				case "stalled": {
+					const standing = yield* Effect.filter([pipe, `${pipe}/socket`], (entry) =>
+						Effect.orElseSucceed(fs.exists(entry), () => false)
+					)
+					const waited = `${yield* Ref.get(waiting)} (of ${pipe} and its socket, standing: [${Arr.join(standing, ", ")}])`
+					const tree = yield* shownTree(fs, handle.pid)
+					return yield* new CompilerStalled({
+						command: exe,
+						args: serverArgs(root, pipe),
+						overrun: ended.stall,
+						waited,
+						tree,
+						goroutines: yield* dumped(spawned)
+					})
+				}
 			}
-			return server
 		})
-		return yield* Effect.onError(
-			Scope.provide(scope)(Effect.mapError(started, failed("starting the server"))),
-			(cause) => Scope.close(scope, Exit.failCause(cause))
+		return yield* Effect.onError(Scope.provide(scope)(started), (cause) =>
+			Scope.close(scope, Exit.failCause(cause))
 		)
-	})
-
-/** A process's children, read from each of its threads. */
-const childrenOf = (fs: FileSystem.FileSystem, pid: number) =>
-	Effect.gen(function* () {
-		const tasks = yield* fs.readDirectory(`/proc/${pid}/task`)
-		const children = yield* Effect.forEach(tasks, (task) =>
-			fs.readFileString(`/proc/${pid}/task/${task}/children`)
-		)
-		return Arr.flatMap(children, (text) =>
-			Arr.filterMap(Str.split(text, " "), (word) =>
-				word === "" ? Result.failVoid : Result.succeed(Number(word))
-			)
-		)
-	})
-
-/** The processes of `pid`'s tree, itself first. */
-const treeOf = (fs: FileSystem.FileSystem, pid: number) =>
-	Effect.gen(function* () {
-		const tree: Array<number> = []
-		const pending = [pid]
-		for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-			tree.push(next)
-			for (const child of yield* Effect.orElseSucceed(childrenOf(fs, next), () => [])) {
-				pending.push(child)
-			}
-		}
-		return tree
 	})
 
 /**
@@ -226,7 +284,7 @@ const treeOf = (fs: FileSystem.FileSystem, pid: number) =>
  * what it printed on stderr to its end, read within one stall window, is the dump. Then its scope closes, which kills
  * what is left of the tree.
  */
-const dumped = (server: Server) =>
+const dumped = (server: Spawned) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
 		const tree = yield* treeOf(fs, server.pid)
@@ -339,18 +397,21 @@ const heldOf: Ask<number> = (server) =>
 	)
 
 /**
- * One request on `held`'s server, opened first where it is dead: the request raced against the stall guard on the
- * server's process tree. A stall dumps the server's goroutines and leaves it dead; a failed request leaves it dead too,
- * its scope closed, since its state is then unknown.
+ * One request on `held`'s server, `what` it asks, opened first where it is dead: the request raced against the stall
+ * guard on the server's process tree. A stall's verdict names the request it waited on and the tree's kernel waits,
+ * dumps the server's goroutines and leaves it dead; a failed request leaves it dead too, its scope closed, since its
+ * state is then unknown.
  */
 const askedOn = <A>(
 	root: string,
 	exe: string,
 	parent: Scope.Scope,
 	held: Held,
+	what: string,
 	ask: Ask<A>
-): Effect.Effect<Step<A>, CheckerFailed, NodeServices.NodeServices> =>
+): Effect.Effect<Step<A>, CheckerFailed | CompilerStalled, NodeServices.NodeServices> =>
 	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
 		const dead: Held = { kind: "dead" }
 		const server = held.kind === "live" ? held.server : yield* serverOf(root, exe, parent)
 		const ended = yield* Effect.raceFirst(
@@ -377,11 +438,14 @@ const askedOn = <A>(
 						] as const)
 				})
 			case "stalled": {
+				const tree = yield* shownTree(fs, server.pid)
 				const goroutines = yield* dumped(server)
 				const stall = new CompilerStalled({
 					command: exe,
 					args: ["--api", "--async", "--cwd", root],
 					overrun: ended.stall,
+					waited: `its answer to ${what}`,
+					tree,
 					goroutines
 				})
 				return [Result.fail<CompilerStalled | CheckerFailed>(stall), dead] as const
@@ -452,10 +516,10 @@ export const WarmChecker: Need<WarmChecker> = {
 			const first = yield* Effect.mapError(serverOf(root, exe, parent), needFailed)
 			const held = yield* SynchronizedRef.make<Held>({ kind: "live", server: first })
 			yield* Effect.addFinalizer(() => Effect.flatMap(SynchronizedRef.get(held), closedLive))
-			const onServer = <A>(ask: Ask<A>) =>
+			const onServer = <A>(what: string, ask: Ask<A>) =>
 				Effect.flatMap(
 					SynchronizedRef.modifyEffect(held, (now) =>
-						askedOn(root, exe, parent, now, ask).pipe(
+						askedOn(root, exe, parent, now, what, ask).pipe(
 							Effect.catch((error) => {
 								const step: Step<A> = [Result.fail(error), now]
 								return Effect.succeed(step)
@@ -467,8 +531,10 @@ export const WarmChecker: Need<WarmChecker> = {
 				)
 			const checker: WarmChecker = {
 				check: (dir, files) =>
-					onServer((server) => diagnosticsOf(server, path.join(dir, "tsconfig.json"), files)),
-				held: onServer(heldOf)
+					onServer(`the diagnostics of ${dir}`, (server) =>
+						diagnosticsOf(server, path.join(dir, "tsconfig.json"), files)
+					),
+				held: onServer("its heap's live bytes", heldOf)
 			}
 			return checker
 		}),

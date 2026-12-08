@@ -15,15 +15,19 @@
  *
  * Oracle: the server's own heap profile (Go's runtime/pprof, inuse_space after a collection), read through
  * WarmChecker.held.
+ *
+ * Its wait for the server's socket ends whatever the watch it waits on does (checker.ts entered): a watch that cannot
+ * arm fails the wait as the warm compiler's failure, naming the watch, where it once left the worker waiting on an
+ * arming that never came.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
-import { finite, int } from "@bjornpagen/testing/gen"
+import { element, finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
-import { Effect, FileSystem, Path, Record, String as Str } from "effect"
+import { Effect, FileSystem, Path, Record, Ref, String as Str } from "effect"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { WarmChecker } from "#test/support/types/batch/checker.ts"
+import { entered, WarmChecker } from "#test/support/types/batch/checker.ts"
 
 /** How many batches a server checks before each reading of its heap: enough that a batch's residue stands far above the profile's sampling. */
 const leftBatches = 16
@@ -102,3 +106,61 @@ export const aServerHoldsNoBatchItHasLeft = property.exhaust(finite(int(1, 2)), 
 		}
 	]
 })
+
+/**
+ * A directory no watch can arm on, as the wait for an entry in it begins, each made at `at`: one gone, which effect's
+ * NodeFileSystem fails at its stat, and one the worker cannot read, on which Node's fs.watch throws (EACCES) before the
+ * watch reports ready, a defect inside effect's watch.
+ */
+const unwatchable = {
+	gone: () => Effect.void,
+	unreadable: (fs: FileSystem.FileSystem, at: string) =>
+		Effect.andThen(fs.makeDirectory(at), fs.chmod(at, 0o000))
+} as const
+
+/** A wait for an entry whose watch cannot arm fails as the warm compiler's failure, naming the watch, and never hangs. */
+export const aWaitWhoseWatchCannotArmFails = property.exhaust(
+	finite((source) => source.draw(element(["gone", "unreadable"] as const))),
+	{
+		box: "a directory gone and one the worker cannot read",
+		needs: { dir: Scratch.dir },
+		situations: [],
+		check: (resources) => (kind) =>
+			Effect.gen(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const dir = yield* resources.dir
+				const at = path.join(dir, "watched")
+				yield* unwatchable[kind](fs, at)
+				const waiting = yield* Ref.make("")
+				const failure = yield* Effect.ensuring(
+					Effect.flip(entered(fs, waiting, at, "api")),
+					Effect.ignore(fs.chmod(at, 0o700))
+				)
+				assert.ok(
+					Str.startsWith(`watching ${at} for api: `)(failure.reason),
+					`the wait failed as ${failure.reason}, not as its watch's failure`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "Node's fs.watch and stat on a directory gone or unreadable: each fails before a watch arms"
+		},
+		show: (kind) => `a directory ${kind}`,
+		kept: [],
+		kills: [
+			{
+				file: "test/support/types/batch/checker.ts",
+				original: "Effect.onExit((exit) => Deferred.done(armed, Exit.asVoid(exit)))",
+				replacement: "Effect.tapError(() => Effect.void)",
+				why: "A watch's end no longer completes its arming, so a watch that fails before it arms leaves the wait on an arming that never comes: the worker hangs, as it did before."
+			},
+			{
+				file: "test/support/types/batch/checker.ts",
+				original: "Effect.catchDefect((defect) => Effect.fail(watchFailed(defect))),",
+				replacement: "",
+				why: "A throw inside the watch is a defect again, so an unreadable directory kills the wait instead of failing it as the warm compiler's failure."
+			}
+		]
+	}
+)
