@@ -6980,11 +6980,13 @@ class Binder {
 	/**
 	 * A derived table's entry: each conjunct of its level that reads its columns beside values its place fixes, a
 	 * parameter, a literal or an enclosing level's column, and that its query takes (`pushedInto`), pushed in first; its
-	 * query bound as a level its alias names, fenced where PostgreSQL would pull it up. A conjunct that also reads an
-	 * earlier item of its level is pushed only where it binds a stored read of the table's query (`#keyedBy`), the table
-	 * then LATERAL, read per row before it at the key, as a probe is; any other stays the level's, a set join's
-	 * condition, so the table is derived once and joined as a set (`levelJoins`), never derived again for each row
-	 * before it, a CTE's scan or a fold over every row read once; one the lowering wrote LATERAL takes those too.
+	 * query bound as a level its alias names, fenced where PostgreSQL would pull it up. The table is LATERAL, read per row
+	 * before it, where the lowering wrote it so or where a conjunct that also reads an earlier item of its level binds a
+	 * stored read of its query (`#keyedBy`), read at that key as a probe is, and then every conjunct reading earlier items
+	 * is pushed in too: the table's decision, made once over every conjunct before any moves, so no conjunct's place among
+	 * them decides whether it is pushed. Otherwise each stays the level's, a set join's condition, so the table is derived
+	 * once and joined as a set (`levelJoins`), never derived again for each row before it, a CTE's scan or a fold over
+	 * every row read once.
 	 */
 	derivedEntry(
 		entry: Entry,
@@ -7000,24 +7002,30 @@ class Binder {
 		const pool = entry.join === "left" ? ons : where
 		const earlier = earlierIn(here, place)
 		const enclosing = enclosingIn(here)
+		const folds = !(this.#scope instanceof ViewScope)
+		/** Whether `c` reads the table beside values its place fixes and earlier items `admitted` names alone. */
+		const placed = (c: Expr, admitted: (a: string) => boolean): boolean =>
+			[...qualifiersOf(c)].every((a) => a === written || enclosing(a) || admitted(a))
+		const lateral =
+			source.lateral ||
+			pool.some(
+				(c) =>
+					placed(c, earlier) &&
+					[...qualifiersOf(c)].some(earlier) &&
+					this.#keyedBy(source.query, written, c) &&
+					pushedInto(source.query, written, c, "fences", folds) !== undefined
+			)
 		let query = source.query
-		let lateral = source.lateral
 		for (const c of pool.slice()) {
-			const qualifiers = [...qualifiersOf(c)]
-			if (!qualifiers.every((a) => a === written || enclosing(a) || earlier(a))) {
+			if (!placed(c, (a) => lateral && earlier(a))) {
 				continue
 			}
-			const joins = qualifiers.some(earlier)
-			if (joins && !lateral && !this.#keyedBy(query, written, c)) {
-				continue
-			}
-			const pushed = pushedInto(query, written, c, "fences", !(this.#scope instanceof ViewScope))
+			const pushed = pushedInto(query, written, c, "fences", folds)
 			if (pushed === undefined) {
 				continue
 			}
 			pool.splice(pool.indexOf(c), 1)
 			query = pushed
-			lateral ||= joins
 		}
 		const step = this.#stepOf(
 			entry,

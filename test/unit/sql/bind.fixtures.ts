@@ -941,6 +941,48 @@ export const statementOf = (c: BindCase): Select => {
 }
 
 /**
+ * A conjunct joining S to the groups of T by b and f: at b, a B-tree column of many values the groups' read keys
+ * (`keyed`), or at f, of few values, which keys nothing (`few`).
+ */
+export type GroupJoin = "keyed" | "few"
+
+/** Each order the WHERE joining S to T's groups states its two conjuncts in. */
+export const groupJoinOrders: Arr.NonEmptyReadonlyArray<ReadonlyArray<GroupJoin>> = [
+	["keyed", "few"],
+	["few", "keyed"]
+]
+
+/**
+ * A read of S joined to the groups of T by b and f, `g`, at g.b = s.k and g.f = s.w, its WHERE stating them in `order`:
+ * one conjunct keys the groups' read of T, the other, of few values, does not, so a table read per row of S takes both
+ * and a table derived once takes neither.
+ */
+export const groupJoinStatement = (order: ReadonlyArray<GroupJoin>): Select => {
+	const groups: OperandSelect = operandSelect(
+		grouped(
+			core(
+				[target(col("t", "b")), target(col("t", "f")), targetAs(countStar(), "n")],
+				[table("app", "t", "t")],
+				undefined
+			),
+			[col("t", "b"), col("t", "f")]
+		)
+	)
+	return select(
+		keyedSet(
+			[target(col("g", "n"))],
+			[table("app", "s", "s"), derived(groups, "g", false)],
+			whereOf(
+				Arr.map(order, (j) =>
+					j === "keyed" ? eq(col("g", "b"), col("s", "k")) : eq(col("g", "f"), col("s", "w"))
+				)
+			),
+			"a read of S joined to groups of T by b and f"
+		)
+	)
+}
+
+/**
  * How the bound statement joins the derived tables of its top level: each LATERAL or not, the top level's WHERE, which
  * holds a set join's condition, and whether the top level's plan joins an item that is no stored read by a hash.
  */
