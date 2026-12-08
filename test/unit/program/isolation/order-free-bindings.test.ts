@@ -5,11 +5,14 @@
  * 0a6e28ed a class was bound to its first member's binding in the order its equalities named them, found by a search
  * that cut the reads on its path, so two orders of one statement's text bound one field to different parameters.
  *
- * The box: SELECT 1 FROM app.r AS r0, app.r AS r1 WHERE r0.c_a = $1 AND r1.c_a = $2 AND EXISTS (SELECT 1 FROM app.s AS
- * s1, app.s AS s2, app.s AS s3 WHERE s1.c_a = r0.c_a AND s3.c_a = r1.c_a AND s1.c_a = s2.c_a AND s2.c_a = s3.c_a), a
- * clique of three joined reads equal to both parameters, its FROM and its four equalities in every order: 144 cases.
+ * The box: SELECT 1 FROM app.r AS r0, app.r AS r1 WHERE r0.c_a = $1 AND r1.c_a = $2 AND [NOT] EXISTS (SELECT 1 FROM
+ * app.s AS s1, app.s AS s2, app.s AS s3 WHERE s1.c_a = r0.c_a AND s3.c_a = r1.c_a AND s1.c_a = s2.c_a AND s2.c_a =
+ * s3.c_a), a clique of three joined reads equal to both parameters, under EXISTS and NOT EXISTS, its FROM and its
+ * four equalities in every order: 288 cases.
  *
- * Oracle: a model: each s's a bound to $1, the least of the two by text; r0's a to $1 and r1's to $2.
+ * Oracle: a model: each s's a bound to $1, the least of the two by text. Under EXISTS the row it finds holds its
+ * clique's equalities (extract.ts foundStated), so r0's a and r1's are of the clique's class and bound to $1 too;
+ * under NOT EXISTS no row is found, nothing is stated outward, and r0's a is bound to $1, r1's to $2.
  */
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
@@ -19,13 +22,14 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { FieldBinding } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
+import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
 import {
 	and,
 	col,
 	core,
 	eq,
 	exists,
+	notExists,
 	operandSelect,
 	param,
 	proved,
@@ -54,17 +58,45 @@ const EQUALITIES: ReadonlyArray<Expr> = [
 	eq(col("s2", "c_a"), col("s3", "c_a"))
 ]
 
-/** One case: the clique's FROM order and its equalities' order. */
+/** A read's group: its a bound to the parameter `name`. */
+const p = (name: string): NonEmptyReadonlyArray<FieldBinding> => [
+	{ field: "a", by: { kind: "param", name } }
+]
+
+/** A polarity of the clique's test: its builder, what r0's a and r1's are bound to under it, and why. */
+interface Polarity {
+	readonly test: (query: OperandSelect) => Expr
+	readonly outer: ReadonlyArray<NonEmptyReadonlyArray<FieldBinding>>
+	readonly why: string
+}
+
+const POLARITIES: ReadonlyArray<Polarity> = [
+	{
+		test: exists,
+		outer: [p("p1"), p("p1")],
+		why: "r0's a and r1's at $1, the least of $1 and $2, which the EXISTS's row equates"
+	},
+	{
+		test: notExists,
+		outer: [p("p1"), p("p2")],
+		why: "r0's a at $1, r1's at $2: NOT EXISTS states nothing outward"
+	}
+]
+
+/** One case: the clique's test, its FROM order and its equalities' order. */
 interface Order {
+	readonly polarity: Polarity
 	readonly from: ReadonlyArray<(typeof INNER)[number]>
 	readonly equalities: ReadonlyArray<Expr>
 }
 
 const ORDERS = nonEmpty(
-	Arr.flatMap(ordersOf(INNER), (from) =>
-		Arr.map(ordersOf(EQUALITIES), (equalities): Order => ({ from, equalities }))
+	Arr.flatMap(POLARITIES, (polarity) =>
+		Arr.flatMap(ordersOf(INNER), (from) =>
+			Arr.map(ordersOf(EQUALITIES), (equalities): Order => ({ polarity, from, equalities }))
+		)
 	),
-	"every order of the clique"
+	"every polarity and order of the clique"
 )
 
 const one = targetAs(
@@ -82,7 +114,7 @@ const statementOf = (order: Order) =>
 				and([
 					eq(col("r0", "c_a"), param(1, types.integer)),
 					eq(col("r1", "c_a"), param(2, types.integer)),
-					exists(
+					order.polarity.test(
 						operandSelect(
 							core(
 								[one],
@@ -96,16 +128,11 @@ const statementOf = (order: Order) =>
 		)
 	)
 
-/** A read's group: its a bound to the parameter `name`. */
-const p = (name: string): NonEmptyReadonlyArray<FieldBinding> => [
-	{ field: "a", by: { kind: "param", name } }
-]
-
 /** A field equal to two parameters is bound to the least, whatever order its statement names its reads in. */
 export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = property.exhaust(
 	finite((source) => source.draw(element(ORDERS))),
 	{
-		box: "r0 at $1, r1 at $2, EXISTS over a clique s1, s2, s3 equal to both, its FROM and equalities in every order",
+		box: "r0 at $1, r1 at $2, [NOT] EXISTS over a clique s1, s2, s3 equal to both, its FROM and equalities in every order",
 		needs: {},
 		situations: [],
 		check: () => (order: Order) =>
@@ -115,13 +142,13 @@ export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = pro
 					name: `p${String(slot)}`
 				}))
 				const reads = facts.statements[0].reads
-				assert.deepEqual(
+				assert.deepEqual<ReadonlyArray<NonEmptyReadonlyArray<FieldBinding> | undefined>>(
 					Arr.map(
 						Arr.filter(reads, (r) => r.relation === "R"),
 						(r) => r.group?.bound
 					),
-					[p("p1"), p("p2")],
-					"r0's a at $1, r1's at $2"
+					order.polarity.outer,
+					order.polarity.why
 				)
 				assert.deepEqual(
 					Arr.map(
@@ -142,7 +169,7 @@ export const aFieldEqualToSeveralHeldBindingsIsBoundToTheLeastInEveryOrder = pro
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original: '\t\t\tconst least = leastBinding(each.filter((b) => b.kind !== "stored"))\n',
 				replacement: '\t\t\tconst least = each.find((b) => b.kind !== "stored")\n',
-				why: "A class is bound to its first member's binding in the order its equalities name them, as at 0a6e28ed: an order whose first equality reaches r1 binds an s to $2, and the property fails."
+				why: "A class is bound to its first member's binding in the order its equalities name them, as at 0a6e28ed: under NOT EXISTS, whose clique's class is its own, an order whose first equality reaches r1 binds an s to $2, and the property fails."
 			}
 		]
 	}

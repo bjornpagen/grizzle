@@ -701,9 +701,6 @@ type DerivedSource = Extract<FromSource, { readonly kind: "derived" }>
 /** A conjunct `x = ANY (<array>)` (sql/ast.ts Expr `equalsAny`). */
 type EqualsAny = Extract<Expr, { readonly kind: "equalsAny" }>
 
-/** An existence test, `[NOT] EXISTS (<query>)` (sql/ast.ts Expr `exists`). */
-type Exists = Extract<Expr, { readonly kind: "exists" }>
-
 /**
  * The alias a read of a query entry's view reads its definition's rows by (Walk #defined), in a core of its own over the
  * definition alone, under no other name.
@@ -1528,25 +1525,15 @@ const targetNames = (body: OperandBody): ReadonlyArray<string | undefined> => {
 /**
  * What a conjunct states of the values its sides hold (equalitiesOf), as the lowering states a column's value
  * (lower/conservative/context.ts ColumnValue): its equalities, each of its two sides, and the names its sides see
- * beyond the names the conjunct sees (`named`), each the rows of an array a side is among.
+ * beyond the names the conjunct sees (`named`): the rows of an array a side is among, and the sources of the row an
+ * existence test or a derived table joined inner finds (foundStated, derivedStated).
  */
 interface Stated {
 	readonly equalities: ReadonlyArray<readonly [Expr, Expr]>
-	readonly named: ReadonlyArray<readonly [string, OwnRows]>
+	readonly named: ReadonlyArray<readonly [string, Named]>
 }
 
 const statesNothing: Stated = { equalities: [], named: [] }
-
-/**
- * The rows an existence test finds as the columns outside it that it equates with its own read them (Statement
- * existence): those columns (`outer`), the tuple of them among the rows (`rows`, an own source of many) at their
- * columns (amongElement), under a name of their own (`alias`).
- */
-interface Existence {
-	readonly alias: string
-	readonly outer: NonEmptyReadonlyArray<Expr>
-	readonly rows: OwnRows
-}
 
 /**
  * The column of the rows a membership's `i`-th column is among, as its conditions name it (equalitiesOf,
@@ -1568,11 +1555,10 @@ const amongElement = (i: number): string => (i === 0 ? "?element" : `?element:${
  * some row the query yields, so a key among a CTE's values of its column is as bound as that column is, to a field of
  * the call's input where every row's is that field's, to a stored row's where every row's is that row's, and to
  * nothing where the column carries nothing (an existence test's right side read at its left side's keys,
- * write/probe.ts amongHeld's keys among a held CTE's); or, an existence test `EXISTS (<core>)`, each column outside the
- * core its conditions equate with a column of an own source of it among the rows the core finds, as a column of them
- * (amongElement) under a name of their own (Statement existence), the columns of one test one row of its rows, as a
- * membership's are. None for any other conjunct. A level's membership (sql/ast.ts
- * Among) is no conjunct: its columns' equalities are amongStated's, one row of its rows for them all.
+ * write/probe.ts amongHeld's keys among a held CTE's); or, an existence test `EXISTS (<query>)`, what the row it finds
+ * states (foundStated): where the conjunct holds, its query finds a row, which holds its conditions. None for any other
+ * conjunct, a negated test among them, which finds none. A level's membership (sql/ast.ts Among) is no conjunct: its
+ * columns' equalities are amongStated's, one row of its rows for them all.
  */
 const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
 	if (e.kind === "equalsAny") {
@@ -1585,19 +1571,141 @@ const equalitiesOf = (e: Expr, ctes: Ctes, scope: Scope, statement: Statement): 
 				}
 	}
 	if (e.kind === "exists") {
-		const existence = statement.existence(e, ctes, scope)
-		return existence === undefined
-			? statesNothing
-			: {
-					equalities: existence.outer.map((o, i): readonly [Expr, Expr] => [
-						o,
-						col(existence.alias, amongElement(i))
-					]),
-					named: [[existence.alias, existence.rows]]
-				}
+		return e.not ? statesNothing : foundStated(e.query, ctes, scope, statement)
 	}
 	return { equalities: equalPairs(e), named: [] }
 }
+
+/**
+ * The one core of a query each row of which is a row of the core's sources its conditions hold (foundStated,
+ * keyedSet): a core under no WITH that neither groups nor aggregates. None for any other query: an aggregate over no
+ * rows is a row its conditions need not hold, a group's row holds them only of some row of the group, and a set
+ * operation's rows are its arms'.
+ */
+const plainCore = (q: OperandSelect): SelectCore | undefined => {
+	const body = q.body
+	return q.with === undefined &&
+		body.kind === "core" &&
+		!isNonEmpty(body.groupBy) &&
+		body.having === undefined &&
+		!body.targets.some((t) => aggregating(t.expr))
+		? body
+		: undefined
+}
+
+/**
+ * What a row a query yields states of the values its conditions read where the query sees `scope` (equalitiesOf, the
+ * row an existence test finds, and derivedStated, the row a derived table joined inner yields): a row of a plain core
+ * (plainCore) is a row of the core's sources its conditions hold, so the equalities its conditions state (coreStated)
+ * hold of the values in it, each side seeing the core's own sources' names (namedAfter) and the names its conditions
+ * name besides (Stated `named`). A column outside the query that they equate with a column of the core's stored
+ * table's source is so the column of a row that source's read finds (bindingsOf), and one they equate with an own
+ * source's column what that column carries (ownBinding): `WHERE EXISTS (SELECT 1 FROM adjoins AS a WHERE a.next = 3
+ * AND a.room = r.id)` holds r's id the room of an Adjoins row whose next is 3, which the test's read found, as `FROM
+ * adjoins AS a, room AS r WHERE ...` does, and a row policy's filter function, which holds its relation's rows to its
+ * argument by such a test of a VALUES row of it (write/entry/render.ts renderFilter), binds a read it makes at the
+ * column so equated to the argument, the policed row's field. Nothing for any other query.
+ */
+const foundStated = (q: OperandSelect, ctes: Ctes, scope: Scope, statement: Statement): Stated => {
+	const core = plainCore(q)
+	if (core === undefined) {
+		return statesNothing
+	}
+	const sources = sourcesOf(core.from)
+	const own = namedAfter(sources, ctes, statement, scope)
+	const stated = coreStated(
+		sources,
+		core.where,
+		core.among,
+		ctes,
+		new Map([...scope, ...own]),
+		statement
+	)
+	return {
+		equalities: stated.flatMap((s) => s.equalities),
+		named: [...own, ...stated.flatMap((s) => s.named)]
+	}
+}
+
+/**
+ * What every row of a core states of its sources' values, `seen` its scope with its own sources' names (bindingsOf's
+ * keying, Statement columnBindings): its WHERE's conjuncts' (equalitiesOf), its memberships' (amongStated), its inner
+ * joins' conditions', and what the row each source it joins inner yields states (derivedStated), in that order.
+ */
+const coreStated = (
+	sources: ReadonlyArray<JoinedSource>,
+	where: Expr | undefined,
+	among: ReadonlyArray<Among>,
+	ctes: Ctes,
+	seen: Scope,
+	statement: Statement
+): ReadonlyArray<Stated> => [
+	...conjunctsOf(where).map((e) => equalitiesOf(e, ctes, seen, statement)),
+	...among.map((a) => amongStated(a, ctes, seen, statement)),
+	...innerConditions(sources).map((e) => equalitiesOf(e, ctes, seen, statement)),
+	...innerStated(sources, ctes, seen, statement)
+]
+
+/**
+ * What the rows a core's sources joined inner yield state (derivedStated), each source seeing `scope`, the core's own
+ * sources' names among it: a row of the core is a row of each such source, a derived table's a row of its query, so
+ * what that row states holds in it (metis G2: `FROM open AS o, LATERAL (SELECT ... FROM clerk_account AS a WHERE
+ * o.child = a.person ...)`, o's child the person of the account the call's session holds). A LEFT JOIN's source
+ * states nothing: a row of the core need not hold one of its rows.
+ */
+const innerStated = (
+	sources: ReadonlyArray<JoinedSource>,
+	ctes: Ctes,
+	scope: Scope,
+	statement: Statement
+): ReadonlyArray<Stated> =>
+	sources.flatMap((s) =>
+		s.join === "inner" ? [derivedStated(s.source, ctes, scope, statement)] : []
+	)
+
+/**
+ * What the row a FROM source yields states (foundStated): a derived table's, what its query's row states, whatever
+ * DISTINCT, OFFSET or LIMIT keeps of its rows, LATERAL or not, as a derived table not LATERAL reads only names around
+ * its core; nothing for a renaming projection, which has no condition, or for any other source, whose own conditions
+ * key its read alone.
+ */
+const derivedStated = (
+	source: FromSource,
+	ctes: Ctes,
+	scope: Scope,
+	statement: Statement
+): Stated => {
+	switch (source.kind) {
+		case "derived":
+			return projectionOf(source) === undefined
+				? foundStated(source.query, ctes, scope, statement)
+				: statesNothing
+		case "table":
+		case "read":
+		case "probe":
+		case "cte":
+		case "enclosing":
+		case "transition":
+		case "function":
+		case "values":
+		case "arrays":
+		case "context":
+			return statesNothing
+	}
+}
+
+/**
+ * What a row states as conditions seeing `scope` (Stated): each equality a condition `=` of its two sides, seeing the
+ * names its sides name besides, as a conjunct's sides see them (scopedEqualities).
+ */
+const statedConditions = (stated: Stated, scope: Scope, ctes: Ctes): ReadonlyArray<Scoped> => {
+	const seen = statedScope(stated, scope)
+	return stated.equalities.map(([l, r]): Scoped => ({ expr: eq(l, r), scope: seen, ctes }))
+}
+
+/** The names the sides of what a condition states see (Stated): those the condition sees and those its sides name. */
+const statedScope = (stated: Stated, scope: Scope): Scope =>
+	isNonEmpty(stated.named) ? new Map([...scope, ...stated.named]) : scope
 
 /**
  * The pairs of values a conjunct holds equal by PostgreSQL's equality alone (equalitiesOf): an `=`'s two sides, a row
@@ -1611,43 +1719,6 @@ const equalPairs = (e: Expr): ReadonlyArray<readonly [Expr, Expr]> => {
 }
 
 /**
- * The columns outside an existence test's one core its conditions hold equal to columns of its own sources (Statement
- * existence), each pair with the outer column first: each pair of a conjunct of the core's WHERE or of an inner join's
- * condition (equalPairs) whose one side is a column of a source of the core that is the call's own rows (nameOf, not a
- * stored table's), through casts, and whose other is a column naming none of the core's sources, which so names a source
- * of a level around it. A stored table's column on the inner side is the column of a read the test makes, which its own
- * conditions key (bindingsOf), and no pair of it.
- */
-const existencePairs = (core: SelectCore): ReadonlyArray<readonly [Expr, Expr]> => {
-	const sources = sourcesOf(core.from)
-	const names = new Map(sources.map(({ source }) => nameOf(source)))
-	const tableOf = (e: Expr): string | undefined => {
-		const u = uncast(e)
-		return u.kind === "column" ? u.table : undefined
-	}
-	const own = (e: Expr): boolean => {
-		const table = tableOf(e)
-		const rows = table === undefined ? undefined : names.get(table)
-		return rows !== undefined && rows !== "table"
-	}
-	const outside = (e: Expr): boolean => {
-		const table = tableOf(e)
-		return table !== undefined && !names.has(table)
-	}
-	return [...conjunctsOf(core.where), ...innerConditions(sources)]
-		.flatMap(equalPairs)
-		.flatMap(([l, r]): ReadonlyArray<readonly [Expr, Expr]> => {
-			if (own(l) && outside(r)) {
-				return [[r, l]]
-			}
-			if (own(r) && outside(l)) {
-				return [[l, r]]
-			}
-			return []
-		})
-}
-
-/**
  * The equalities a condition states (equalitiesOf), each side seeing the names the condition sees and those its sides
  * name besides (Stated `named`).
  */
@@ -1656,7 +1727,7 @@ const scopedEqualities = (
 	statement: Statement
 ): ReadonlyArray<readonly [Scoped, Scoped]> => {
 	const stated = equalitiesOf(expr, ctes, scope, statement)
-	const seen: Scope = isNonEmpty(stated.named) ? new Map([...scope, ...stated.named]) : scope
+	const seen = statedScope(stated, scope)
 	return stated.equalities.map(([l, r]): readonly [Scoped, Scoped] => [
 		{ expr: l, scope: seen, ctes },
 		{ expr: r, scope: seen, ctes }
@@ -1678,67 +1749,17 @@ const amongStated = (among: Among, ctes: Ctes, scope: Scope, statement: Statemen
 	}
 }
 
-/**
- * The memberships `among` of a level as conditions seeing `scope` (amongStated): each column equal to its rows' column
- * of it, seeing their own source besides, as a conjunct's sides see the names its sides name (scopedEqualities).
- */
+/** The memberships `among` of a level as conditions seeing `scope` (amongStated, statedConditions). */
 const amongConditions = (
 	among: ReadonlyArray<Among>,
 	scope: Scope,
 	ctes: Ctes,
 	statement: Statement
 ): ReadonlyArray<Scoped> =>
-	among.flatMap((a) => {
-		const stated = amongStated(a, ctes, scope, statement)
-		const seen: Scope = new Map([...scope, ...stated.named])
-		return stated.equalities.map(([l, r]): Scoped => ({ expr: eq(l, r), scope: seen, ctes }))
-	})
+	among.flatMap((a) => statedConditions(amongStated(a, ctes, scope, statement), scope, ctes))
 
 /** An expression through its casts and collations, which keep the value it is equal to. */
 const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? uncast(e.expr) : e)
-
-/**
- * The conditions every row of an inner-joined LATERAL derived table holds, which so key the reads of its core beside it:
- * its core's WHERE and inner joins' conditions and those of the inner-joined LATERAL tables within it, each seeing its
- * own sources' names over the core's (`c`'s scope). A row of the core is a row of the sources left of the table joined
- * to one row the table yields at it, and every row it yields holds its conditions, whatever DISTINCT, OFFSET or LIMIT
- * keeps of them; so a column of a source left of it the conditions equate with a column of the table's own sources is
- * that column in every row (metis G2: `FROM open AS o, LATERAL (SELECT ... FROM clerk_account AS a WHERE o.child =
- * a.person ...)`, o's child the person of the account the call's session holds). None for a grouped or aggregating
- * core, which yields a row its conditions need not hold, for a renaming projection, which has no condition, or for any
- * other source.
- */
-const lateralConditions = (
-	source: FromSource,
-	c: Context,
-	statement: Statement
-): ReadonlyArray<Scoped> => {
-	if (source.kind !== "derived" || !source.lateral || projectionOf(source) !== undefined) {
-		return []
-	}
-	const q = source.query
-	const body = q.body
-	if (
-		q.with !== undefined ||
-		body.kind !== "core" ||
-		body.groupBy.length > 0 ||
-		body.having !== undefined ||
-		body.targets.some((t) => aggregating(t.expr))
-	) {
-		return []
-	}
-	const sources = sourcesOf(body.from)
-	const scope: Scope = new Map([...c.scope, ...namedAfter(sources, c.ctes, statement, c.scope)])
-	const inner: Context = { ...c, scope }
-	return [
-		...conjunctsOf(body.where).map((expr): Scoped => ({ expr, scope, ctes: c.ctes })),
-		...amongConditions(body.among, scope, c.ctes, statement),
-		...innerConditions(sources).map((expr): Scoped => ({ expr, scope, ctes: c.ctes })),
-		...sources.flatMap((s) =>
-			s.join === "inner" ? lateralConditions(s.source, inner, statement) : []
-		)
-	]
-}
 
 /** The name a closure joins a column of a source by (equalityClosure): its alias and its name, none for any other
  * expression, through its casts. */
@@ -1772,8 +1793,8 @@ const carriedBinding = (
  * read finds (BoundTo `column`); an own source's, the binding its source carries there (OwnRows `bound`), else, of a
  * source of one row, the column itself, one value the call holds, as a read bound to it is (bindingsOf). None for an
  * unknown name, or a column of many own rows that carries nothing: such a column is its own row's value, which a read
- * where the source stands is bound to (ownBinding) and which names no row outside it, so a query's column equated with
- * it, an existence test's (Statement.existence) or a LATERAL derived table's, carries nothing up, and the rows that
+ * where the source stands is bound to (ownBinding) and which names no row outside it, so a column equated with it of a
+ * query that reads it correlated, a subquery's or a LATERAL derived table's, carries nothing up, and the rows that
  * read the query's column hold their own.
  */
 const carriedAt = (named: Scope, table: string, column: string): BoundTo | undefined => {
@@ -2390,14 +2411,13 @@ interface KeyedSet {
 
 /**
  * The rows an assignment changes its column in where its value is `COALESCE(q, target.c)`, its own column's value of
- * the row `target` names after a scalar subquery `q`, a core that neither aggregates nor groups (KeyedSet): `q` is NULL
- * where its FROM holds no row its WHERE admits, so the row keeps its value there, and every row its WHERE admits equals
+ * the row `target` names after a scalar subquery `q` of a plain core (plainCore) (KeyedSet): `q` is NULL where its
+ * FROM holds no row its WHERE admits, so the row keeps its value there, and every row its WHERE admits equals
  * each column of the target it binds by an equality conjunct of the WHERE or of an inner join's condition to the column
  * of `q`'s source on its other side, or among an array's values (equalitiesOf). So the column changes only in rows
  * whose columns hold what those bind: the target's columns bound to a binding the call holds or its own rows carry
  * (callOf), the target's own and a stored row's apart. An aggregate over no rows is a row (count(*) is 0, never NULL),
- * so a core that aggregates or groups, and any other value, keys nothing, as does a subquery with a WITH of its own or
- * binding no column of the target.
+ * so a subquery of any other query, and any other value, keys nothing, as does one binding no column of the target.
  */
 const keyedSet = (
 	a: Assignment,
@@ -2419,19 +2439,8 @@ const keyedSet = (
 		return undefined
 	}
 	const read = uncast(found)
-	if (
-		read.kind !== "subquery" ||
-		read.query.with !== undefined ||
-		read.query.body.kind !== "core"
-	) {
-		return undefined
-	}
-	const core = read.query.body
-	if (
-		isNonEmpty(core.groupBy) ||
-		core.having !== undefined ||
-		core.targets.some((t) => aggregating(t.expr))
-	) {
+	const core = read.kind === "subquery" ? plainCore(read.query) : undefined
+	if (core === undefined) {
 		return undefined
 	}
 	const sources = sourcesOf(core.from)
@@ -3114,8 +3123,8 @@ export class Walk<Top extends Arrival> {
 				scope: here.scope,
 				ctes: here.ctes
 			})),
-			...sources.flatMap((s) =>
-				s.join === "inner" ? lateralConditions(s.source, here, this.#statement) : []
+			...innerStated(sources, here.ctes, here.scope, this.#statement).flatMap((s) =>
+				statedConditions(s, here.scope, here.ctes)
 			),
 			...pushed
 		]
@@ -3656,10 +3665,6 @@ export class Statement {
 	 * have, by the conjunct or the membership.
 	 */
 	readonly #amongs = new Map<EqualsAny | Among, string>()
-	/** The rows each existence test holding as a conjunct finds (`existence`), none where they key nothing, by the test. */
-	readonly #existences = new Map<Exists, Existence | undefined>()
-	/** The names those rows take (`existence`), one more each. */
-	#existenceNames = 0
 	/** The names the sides of conditions carried into a core are renamed apart by (`apart`), one more each. */
 	#aparts = 0
 
@@ -3811,67 +3816,6 @@ export class Statement {
 		)
 	}
 
-	/**
-	 * The rows an existence test `EXISTS (<query>)` that holds as a conjunct finds (equalitiesOf), as a membership's are
-	 * (`membership`), where its query is one core under no WITH that neither groups nor aggregates, so each row it finds
-	 * is a row of the core's sources its conditions hold: each column outside the core that they hold equal to a column
-	 * of an own source of it (existencePairs) holds, in every row the conjunct admits, that column's value in one row the
-	 * core finds, the outer columns (Existence `outer`) together one tuple of a row; under a name of their own (`alias`,
-	 * `?exists:<n>`, in the order the statement's reads meet them), an own source of many rows whose column of each outer
-	 * column (amongElement) carries the binding its own column carries in every row the core yields (columnBindings, the
-	 * core seeing `ctes` and `scope`). Sound as a semi-join of the conjunct's rows to the core's at those columns is,
-	 * and as `among` an array's values is (equalitiesOf): a row policy's filter function holds its relation's rows to
-	 * its argument by such a test of a VALUES row of it (write/entry/render.ts renderFilter), and a read the function
-	 * makes at the column so equated is bound to the argument, the policed row's field. None for a negated test, a
-	 * test of any other query, or one whose conditions equate no outer column with an own one.
-	 */
-	existence(e: Exists, ctes: Ctes, scope: Scope): Existence | undefined {
-		if (this.#existences.has(e)) {
-			return this.#existences.get(e)
-		}
-		const found = this.#existenceOf(e, ctes, scope)
-		this.#existences.set(e, found)
-		return found
-	}
-
-	/** The rows an existence test finds (`existence`), found the first time the statement's reads meet it. */
-	#existenceOf(e: Exists, ctes: Ctes, scope: Scope): Existence | undefined {
-		const q = e.query
-		const core = q.body
-		if (
-			e.not ||
-			q.with !== undefined ||
-			core.kind !== "core" ||
-			isNonEmpty(core.groupBy) ||
-			core.having !== undefined ||
-			core.targets.some((target) => aggregating(target.expr))
-		) {
-			return undefined
-		}
-		const pairs = existencePairs(core)
-		if (!isNonEmpty(pairs)) {
-			return undefined
-		}
-		const rows: OperandSelect = {
-			...q,
-			body: { ...core, targets: mapNonEmpty(pairs, ([, own]) => ({ expr: own, alias: undefined })) }
-		}
-		return {
-			alias: `?exists:${this.#existenceNames++}`,
-			outer: mapNonEmpty(pairs, ([outer]) => outer),
-			rows: {
-				kind: "own",
-				rows: "many",
-				bound: this.columnBindings(
-					rows,
-					pairs.map((_, i) => amongElement(i)),
-					ctes,
-					scope
-				)
-			}
-		}
-	}
-
 	/** The own rows of `query` under the name `key`'s rows have (`#amongs`), its columns `elements` (`among`). */
 	#ownAmong(
 		key: EqualsAny | Among,
@@ -3902,11 +3846,7 @@ export class Statement {
 				const sources = sourcesOf(body.from)
 				const held = this.#heldNames(body.having, sources, ctes, scope)
 				const seen: Scope = new Map([...scope, ...held])
-				const stated = [
-					...conjunctsOf(body.where).map((e) => equalitiesOf(e, ctes, seen, this)),
-					...body.among.map((a) => amongStated(a, ctes, seen, this)),
-					...innerConditions(sources).map((e) => equalitiesOf(e, ctes, seen, this))
-				]
+				const stated = coreStated(sources, body.where, body.among, ctes, seen, this)
 				const named: ReadonlyMap<string, Named> = new Map([
 					...held,
 					...stated.flatMap((s) => s.named)

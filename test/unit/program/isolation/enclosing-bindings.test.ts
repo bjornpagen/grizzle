@@ -14,16 +14,26 @@
  *
  * Oracle: a model: W's a is bound to R's a, read 0 of the statement's body, as a stored field where W is read in the
  * statement's body, and as the field of statement 0's read where W is read in the CTE's instance.
+ *
+ * And an enclosing column carries up into a query reading it correlated only what it carries itself (extract.ts
+ * enclosingBinding, carriedAt): a column of an own source of many rows that carries nothing is its own row's value,
+ * which names no row outside the core that holds the source, so the LATERAL's column equal to it carries nothing,
+ * and a read outside, bound to a column it reaches, holds that column's own rows. The box: SELECT 1 FROM app.w AS w,
+ * (SELECT <x> AS x FROM <driver> [, LATERAL (SELECT g.v AS x) AS l]) AS d WHERE w.c_a = d.x, the driver (VALUES (1))
+ * AS g(v) or generate_series(1, 2) AS g(v), x g.v in d's own core or l.x through the LATERAL: 4 cases. Oracle: a
+ * model, which the LATERAL changes nothing of: W's a is bound to the constant 1 the VALUES row carries, or to d's x,
+ * one value per row of d's own, where generate_series's v carries nothing.
  */
 
-import { assert } from "@bjornpagen/testing/assert"
-import { boolean, finite, type Gen } from "@bjornpagen/testing/gen"
+import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import type { ReadBinding, ReadFact } from "#compiler/analysis/isolation/facts.ts"
 import { memberFacts } from "#compiler/program/isolation/extract.ts"
-import type { OperandSelect, Select } from "#compiler/sql/ast.ts"
+import type { FromItem, FromSource, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
+	call,
 	col,
 	core,
 	cteRefAs,
@@ -154,3 +164,120 @@ export const aReadAtAnEnclosingSourcesColumnIsBoundToThatSourcesRead = property.
 		]
 	}
 )
+
+/** A driver of the second box: its source g(v), and what W's a is bound to through d's x over it. */
+interface Driver {
+	readonly name: string
+	readonly source: FromSource
+	readonly bound: ReadBinding
+}
+
+const DRIVERS: ReadonlyArray<Driver> = [
+	{
+		name: "(VALUES (1)) AS g(v)",
+		source: { kind: "values", rows: [[lit.int(1, types.integer)]], alias: "g", columns: ["v"] },
+		bound: {
+			kind: "constant",
+			spelled: "1",
+			value: { kind: "int", value: 1n },
+			type: types.integer
+		}
+	},
+	{
+		name: "generate_series(1, 2) AS g(v)",
+		source: {
+			kind: "function",
+			call: call("generate_series", [lit.int(1, types.integer), lit.int(2, types.integer)]),
+			alias: "g",
+			columns: { kind: "named", names: ["v"], ordinality: false },
+			lateral: false
+		},
+		bound: { kind: "own", alias: "d", column: "x", rows: "many" }
+	}
+]
+
+/** How d's x reaches g's v: in d's own core, or through a LATERAL beside g. */
+interface Hop {
+	readonly name: string
+	readonly from: (driver: FromSource) => ReadonlyArray<FromItem>
+	readonly x: ReturnType<typeof col>
+}
+
+const HOPS: ReadonlyArray<Hop> = [
+	{ name: "g.v in d's own core", from: (driver) => [driver], x: col("g", "v") },
+	{
+		name: "l.x through a LATERAL",
+		from: (driver) => [
+			driver,
+			derived(operandSelect(core([targetAs(col("g", "v"), "x")], [], undefined)), "l", true)
+		],
+		x: col("l", "x")
+	}
+]
+
+interface Carrying {
+	readonly driver: Driver
+	readonly hop: Hop
+}
+
+const CARRYINGS = nonEmpty(
+	Arr.flatMap(DRIVERS, (driver) => Arr.map(HOPS, (hop): Carrying => ({ driver, hop }))),
+	"every driver and hop"
+)
+
+const carryingOf = (c: Carrying): Select =>
+	select(
+		proved(
+			"keyed",
+			core(
+				[targetAs(lit.int(1, types.integer), "one")],
+				[
+					table("app", "w", "w"),
+					derived(
+						operandSelect(core([targetAs(c.hop.x, "x")], c.hop.from(c.driver.source), undefined)),
+						"d",
+						false
+					)
+				],
+				eq(col("w", "c_a"), col("d", "x"))
+			)
+		)
+	)
+
+export const anEnclosingColumnCarriesIntoAQueryReadingItCorrelatedOnlyWhatItCarries =
+	property.exhaust(
+		finite((source) => source.draw(element(CARRYINGS))),
+		{
+			box: "SELECT 1 FROM app.w AS w, (SELECT <x> FROM (VALUES (1)) | generate_series(1, 2) AS g(v)[, LATERAL (SELECT g.v AS x) AS l]) AS d WHERE w.c_a = d.x",
+			needs: {},
+			situations: [],
+			check: () => (c: Carrying) =>
+				Effect.sync(() => {
+					const facts = memberFacts("member", [carryingOf(c)], NAMES, (_s, n) => ({
+						kind: "param",
+						name: `p${n}`
+					}))
+					const a = Option.flatMap(wRead(facts.statements[0].reads), (r) =>
+						Arr.findFirst(r.group?.bound ?? [], (b) => b.field === "a")
+					)
+					assert.deepEqual(
+						Option.getOrUndefined(Option.map(a, (b) => b.by)),
+						c.driver.bound,
+						`${c.driver.name}, ${c.hop.name}: W's a`
+					)
+				}),
+			oracle: {
+				kind: "second-implementation",
+				name: "a model: W's a is the VALUES row's constant, or d's own x over generate_series, through the LATERAL or not"
+			},
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\t? callOf(carriedAt(scope, u.table, u.column))\n",
+					replacement: "\t\t? callOf(ownBinding(scope, u.table, u.column))\n",
+					why: "An enclosing own source's column that carries nothing carries itself, one value per row, into the query reading it correlated: the LATERAL's x over generate_series carries g's v up through d, and W's a is bound at `own g.v`, an alias no source in W's scope has; the property fails."
+				}
+			]
+		}
+	)

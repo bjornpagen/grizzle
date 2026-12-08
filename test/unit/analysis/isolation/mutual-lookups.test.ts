@@ -7,8 +7,8 @@
  * c.child = $1 AND s.child = $1 AND s.stage = c.stage AND n.package = s.package`, Current's stage bound to the session's
  * and the session's to Current's), were a cycle the search cut, each decided at what it found with the other cut: the
  * session held under Learner at the child alone, a set of the learner's sessions, and Package borrowed at every package
- * they hold rather than at the current stage's one (lane S-ISO, found where SEAL-ANCHOR's derived tables state their
- * conditions both ways).
+ * they hold rather than at the current stage's one (lane S-ISO, found where an inner-joined derived table states its
+ * conditions both ways, program/isolation/extract.ts derivedStated).
  *
  * The box: Current(child, stage) keyed (child) and Session(child, stage, package) keyed (child, stage), both under unit
  * Learner(child); Node(package, path) under unit Package(package), keyed (package, path). One member reads Current at

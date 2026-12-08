@@ -23,7 +23,7 @@
  * installations, with an unborrowable write planted, or with a role whose write looks a relation up beside its target,
  * grizzle's generate refuses its first version OutsideRole where the model's borrow rules have a write look up a
  * relation its role does not hold whole (model/session/writes.ts outsideLookups), and otherwise exactly where they hold
- * a read of its writes at no lock key (unborrowedSites), naming those reads. Over each of the 28 seal shapes, a
+ * a read of its writes at no lock key (unborrowedSites), naming those reads. Over each of the 32 seal shapes, a
  * lookout's write over the rooms installation beside a read of an immutable relation the spec's read clause seals,
  * holds at a point or holds by a lookup, under its key law or not (step.fixtures.ts sealShapeGen), the model's verdict
  * is grizzle's too.
@@ -421,7 +421,7 @@ export const theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGr
 					"test/unit/world-model/step.test.ts#theWorldsModelsBorrowRulesRefuseAnInstallationsWritesExactlyWhereGrizzlesGenerateRefusesTheirBorrows:-:0.0.0.1.0.0.0.0.0.1.1.0.1.0.0.0.0.0.1.0.0.3.0.0.0.1.0.3.1.0.0.0.1.0.6.1.0.0.0.0.2.1.0.0.0.1"
 				),
 				reason:
-					"alpha writes View0, a query entry joining the immutable Org at v_id to Share at doc v_id and user w_user, beside a second Share at doc v_id and a Session claim (a8281c04, rotating seed 0xe92ff972, case 245): View0's exact delete of Share reads Share under its row policy, a filter function of the row's doc (write/entry/render.ts renderFilter) that holds Org to its argument by an existence test of a VALUES row of it and reads the second Share at Org's id; the facts read no existence test, so the function's read of Org bound no key and its read of Share, bound to Org's id alone, bound none, and grizzle refused the delete, BorrowRefused (its fields doc unbound), where the model holds each read at the deleted row's doc and drafts the installation; an existence test now holds a column outside it that it equates with its own rows' among them (program/isolation/extract.ts Statement existence), so Org's read is bound to the argument, the deleted row's doc (lane G-LAWS, STEP-BORROW-SHARE)",
+					"alpha writes View0, a query entry joining the immutable Org at v_id to Share at doc v_id and user w_user, beside a second Share at doc v_id and a Session claim (a8281c04, rotating seed 0xe92ff972, case 245): View0's exact delete of Share reads Share under its row policy, a filter function of the row's doc (write/entry/render.ts renderFilter) that holds Org to its argument by an existence test of a VALUES row of it and reads the second Share at Org's id; the facts read no existence test, so the function's read of Org bound no key and its read of Share, bound to Org's id alone, bound none, and grizzle refused the delete, BorrowRefused (its fields doc unbound), where the model holds each read at the deleted row's doc and drafts the installation; an existence test now holds a column outside it that it equates with a column of its rows what the row it finds holds there (program/isolation/extract.ts foundStated), so Org's read is bound to the argument, the deleted row's doc (lane G-LAWS, STEP-BORROW-SHARE)",
 				since: "2026-12-05"
 			}
 		],
@@ -527,16 +527,16 @@ export const theWorldsModelsBorrowRulesAgreeWithGrizzlesOnAReadWhateverItsPolari
  * spec's read clause decides by a seal, a point or a lookup, under that read's key law or not (step.fixtures.ts
  * sealShapeGen), the model's verdict on its writes is grizzle's, as the borrows property judges it (borrowsAgree):
  * OutsideRole at the relation it looks up outside the role, drafted, or BorrowRefused at the reads it holds at no key.
- * The box is the 28 shapes, each part of which the model once judged apart from grizzle (a read held by a lookup at a
+ * The box is the 32 shapes, each part of which the model once judged apart from grizzle (a read held by a lookup at a
  * learned key, matched or negated, and a containment's seal of a point), or which names an immutable read's unit
- * fields unheld (a Room at seats alone); a Room read after the Adjoins that carries it is left out, an engine fault
- * (docs/open-work.md SEAL-ANCHOR). Oracle: a second implementation, grizzle's borrow rules as its generate refuses an
- * installation by them.
+ * fields unheld (a Room at seats alone), or which grizzle once refused where the model sealed it (a Room read after
+ * the Adjoins that carries it, whose id the Adjoins row binds in either order). Oracle: a second implementation,
+ * grizzle's borrow rules as its generate refuses an installation by them.
  */
 export const theWorldsModelsBorrowRulesJudgeEverySealShapeAsGrizzlesGenerateDoes = property.exhaust(
 	finite(sealShapeGen),
 	{
-		box: "the 28 seal shapes: a lookout's put of Booking or insert of Label beside each of seven reads of the rooms base's immutable relations, under the read's key law or not (step.fixtures.ts sealShapeGen)",
+		box: "the 32 seal shapes: a lookout's put of Booking or insert of Label beside each of eight reads of the rooms base's immutable relations, under the read's key law or not (step.fixtures.ts sealShapeGen)",
 		needs: {},
 		situations: [
 			"grizzle drafts it",

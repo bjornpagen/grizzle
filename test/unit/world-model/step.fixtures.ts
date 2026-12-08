@@ -671,11 +671,10 @@ interface SealRead {
  * - a Room at a literal seats alone: under the key over seats a point, held at its own key by a lookup of Room at
  *   seats, outside the role, OutsideRole; under none at no key, BorrowRefused, its id unheld, the key of Event's unit,
  *   which the immutable Room sits in (model/session/writes.ts unitKeyOf);
- * - a Room, then an Adjoins of it at a literal next, which no role writes: the Room is the one row Adjoins' containment
- *   in Room carries from the Adjoins row; under the key over next, a lookup of Adjoins finds that row, so the Room is a
- *   point, held at its own key by that lookup, outside the role, OutsideRole; under none, sealed, drafted. With the
- *   Adjoins first grizzle refuses the insert under no key, BorrowRefused, which the containment seals
- *   (docs/open-work.md SEAL-ANCHOR).
+ * - a Room and an Adjoins of it at a literal next, which no role writes, in either order: the Room is the one row
+ *   Adjoins' containment in Room carries from the Adjoins row; under the key over next, a lookup of Adjoins finds that
+ *   row, so the Room is a point, held at its own key by that lookup, outside the role, OutsideRole; under none, sealed,
+ *   drafted.
  */
 const sealReads: Arr.NonEmptyReadonlyArray<SealRead> = [
 	{ beside: [ofRooms("Talk", { event: fixed })], negated: [], key: keyOver("Talk", "by") },
@@ -699,6 +698,14 @@ const sealReads: Arr.NonEmptyReadonlyArray<SealRead> = [
 		],
 		negated: [],
 		key: keyOver("Adjoins", "next")
+	},
+	{
+		beside: [
+			ofRooms("Adjoins", { room: lookoutVariable("near"), next: fixed }),
+			ofRooms("Room", { id: lookoutVariable("near") })
+		],
+		negated: [],
+		key: keyOver("Adjoins", "next")
 	}
 ]
 
@@ -706,7 +713,7 @@ const sealReads: Arr.NonEmptyReadonlyArray<SealRead> = [
  * An installation over the rooms base, no role writing Adjoins (adjoinsUnwritten), with a lookout (lookoutRole) whose
  * write (sealTargets) reads beside its target one read of an immutable relation the spec's read clause decides by a
  * seal, a point or a lookup (docs/errors-and-concurrency.md "READ COMMITTED writes", what generate proves of a read;
- * sealReads), under that read's key law or not: 28 installations, the box of the shapes the model's borrow rules
+ * sealReads), under that read's key law or not: 32 installations, the box of the shapes the model's borrow rules
  * (model/session/writes.ts readHold) took apart from grizzle's.
  */
 export const sealShapeGen: Gen<InstallSpec> = (source) => {

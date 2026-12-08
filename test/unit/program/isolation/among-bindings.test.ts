@@ -7,10 +7,11 @@
  * a CTE of its own; a write's keys among a held CTE's values are an array's (write/probe.ts amongHeld). Before, the
  * facts read only `=`, so every right side the decorrelation restricted bound no key, and den's slice and qti-pie's
  * ledger refused their change members (BorrowRefused, lane G-SERVING). And an existence test, `EXISTS (SELECT 1 FROM
- * (<rows>) AS j WHERE j.v = w.c_a)`, holds W's a among the rows it finds (extract.ts Statement existence), as a row
- * policy's filter function holds its relation's rows to its argument (write/entry/render.ts renderFilter); before, the
- * facts read no existence test, so a read the function made at its argument's column bound no key, and the worlds
- * model's alpha refused a delete of Share it allows (FOUND's STEP-BORROW-SHARE).
+ * (<rows>) AS j WHERE j.v = w.c_a)`, holds W's a the column of the row it finds, a row of the rows (extract.ts
+ * foundStated), as the join to them does, and as a row policy's filter function holds its relation's rows to its
+ * argument (write/entry/render.ts renderFilter); before, the facts read no existence test, so a read the function made
+ * at its argument's column bound no key, and the worlds model's alpha refused a delete of Share it allows (FOUND's
+ * STEP-BORROW-SHARE).
  *
  * The box: `WITH k AS (<held>) SELECT w.c_id FROM app.w AS w <keyed>`, the held query `SELECT DISTINCT $1 AS v, $2 AS
  * u` or `SELECT DISTINCT r.c_a AS v, r.c_b AS u FROM app.r AS r WHERE r.c_id = $1`, the rows `SELECT DISTINCT h.v[,
@@ -257,16 +258,16 @@ export const aColumnAmongAnArraysValuesIsBoundAsTheJoinAtThemBindsIt = property.
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\tconst existence = statement.existence(e, ctes, scope)\n",
-				replacement: "\t\tconst existence = statement.existence(e, ctes, scope) && undefined\n",
+				original:
+					"\t\treturn e.not ? statesNothing : foundStated(e.query, ctes, scope, statement)\n",
+				replacement: "\t\treturn statesNothing\n",
 				why: "An existence test states no equality, as before: W's a at the rows an existence test finds of $1 or of R's a is unbound, as a policy's filter function's read at its argument was; the property fails."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original:
-					"\t\t\t\tbound: this.columnBindings(\n\t\t\t\t\trows,\n\t\t\t\t\tpairs.map((_, i) => amongElement(i)),\n\t\t\t\t\tctes,\n\t\t\t\t\tscope\n\t\t\t\t)\n",
-				replacement: "\t\t\t\tbound: new Map()\n",
-				why: "The rows an existence test finds carry no binding: W's a among them holds one value per row of them, keying nothing, where the join binds it to $1 or R's a; the property fails."
+				original: "\t\tnamed: [...own, ...stated.flatMap((s) => s.named)]\n",
+				replacement: "\t\tnamed: stated.flatMap((s) => s.named)\n",
+				why: "The sources of the row an existence test finds are named to no read outside it: W's a equal to their column is bound to nothing, where the join binds it to $1, R's a or the rows' own column; the property fails."
 			}
 		]
 	}

@@ -1,9 +1,10 @@
 /**
- * A read of a core is bound by the conditions of an inner-joined LATERAL derived table beside it: a column of it the
- * table's own conditions equate with a column of the table's own source is that column in every row the core yields
- * (program/isolation/extract.ts lateralConditions); a LEFT-joined table's, or an aggregating one's, which yields a row
- * where none of its sources' rows holds its conditions, binds nothing (metis G2, delivery's ownOpenSitting: the driver
- * read of Open bound only inside the LATERAL ClerkAccount it is correlated with, lane GREEN5).
+ * A read of a core is bound by the conditions of an inner-joined derived table beside it, a LATERAL one among them: a
+ * column of it the table's own conditions equate with a column of the table's own source is that column in every row
+ * the core yields, the row the table yields being a row of its sources its conditions hold (program/isolation/
+ * extract.ts innerStated, derivedStated, foundStated); a LEFT-joined table's, or an aggregating one's, which yields a
+ * row where none of its sources' rows holds its conditions, binds nothing (metis G2, delivery's ownOpenSitting: the
+ * driver read of Open bound only inside the LATERAL ClerkAccount it is correlated with, lane GREEN5).
  *
  * The box: SELECT 1 FROM app.w AS w <join> LATERAL (SELECT <target> FROM app.r AS r WHERE w.c_a = r.c_a AND r.c_b =
  * $1) AS l, the join inner (a comma) or LEFT ON true, the target r.c_a or count(*): 4 cases.
@@ -98,21 +99,21 @@ export const anInnerJoinedLateralsConditionsBindTheReadsBesideIt = property.exha
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\t\t\t\ts.join === "inner" ? lateralConditions(s.source, here, this.#statement) : []\n',
-				replacement: "\t\t\t\t[]\n",
-				why: "No lateral's conditions key the reads beside it, as before GREEN5: w's a is bound to nothing in the inner case."
+					"\t\t\t...innerStated(sources, here.ctes, here.scope, this.#statement).flatMap((s) =>\n\t\t\t\tstatedConditions(s, here.scope, here.ctes)\n\t\t\t),\n",
+				replacement: "",
+				why: "No derived table's conditions key the reads beside it, as before GREEN5: w's a is bound to nothing in the inner case."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\tbody.targets.some((t) => aggregating(t.expr))\n",
-				replacement: "\t\tfalse\n",
+				original: "\t\t!body.targets.some((t) => aggregating(t.expr))\n",
+				replacement: "\t\ttrue\n",
 				why: "An aggregating lateral's conditions bind: w's a is bound to r's a through count(*), whose one row holds no condition."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					'\t\t\t\ts.join === "inner" ? lateralConditions(s.source, here, this.#statement) : []\n',
-				replacement: "\t\t\t\tlateralConditions(s.source, here, this.#statement)\n",
+					'\t\ts.join === "inner" ? [derivedStated(s.source, ctes, scope, statement)] : []\n',
+				replacement: "\t\t[derivedStated(s.source, ctes, scope, statement)]\n",
 				why: "A LEFT-joined lateral's conditions bind: w's a is bound to r's a though a row of w with no r survives."
 			}
 		]

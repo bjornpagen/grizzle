@@ -201,8 +201,8 @@ export const anUpdateJoinedToAUnionBindsItsUnionAndAKeyedSetSetsAtTheKeyItsReadB
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\tcore.targets.some((t) => aggregating(t.expr))\n",
-				replacement: "\t\tfalse\n",
+				original: "\t\t!body.targets.some((t) => aggregating(t.expr))\n",
+				replacement: "\t\ttrue\n",
 				why: "An aggregate subquery is taken for a keyed read: count(*) over no rows is 0, so a is set in every row the update finds, yet it is keyed at b; the property fails."
 			},
 			{

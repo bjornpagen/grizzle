@@ -499,8 +499,8 @@ export const anInsertProposesItsKeyForCertainOnlyWhereItsSourceIsOneRowOfTheCall
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tbody.having === undefined &&\n",
-					replacement: "",
+					original: "\t\tbody.among.length === 0 &&\n\t\tbody.having === undefined &&\n",
+					replacement: "\t\tbody.among.length === 0 &&\n",
 					why: "A HAVING taken for none: `SELECT $1 HAVING $2 > 0` proposes its key for certain, and its one group proposes none where $2 is 0."
 				},
 				{

@@ -28,13 +28,14 @@
  * - A table no relation names is `?"schema"."name"`, a schema function
  *   the names do not clear `?function:"schema"."name"`, negated, and a statement no member sends `?statement:<kind>`, each object named as SQL quotes it, which no two names share.
  * - A table's group is the fields of its columns its core's conditions (its WHERE and every ON of its FROM; a MERGE's
- *   ON and its clause's condition as the clause reads it; an EXISTS conjunct over one core that neither groups nor
- *   aggregates, each outside column its core's conditions equate with a column of a limited or stacked table of it
- *   equal to what that column carries in every row the core finds) join, through any chain of their equalities, in one
- *   class with a placeholder or a column of an own source in scope, its core's or an enclosing core's (a non-LATERAL
- *   derived table and a CTE see none of their reader's), a value the call holds once before one per row, else with
- *   another table's column of its core, the field of the row that table's read finds (none where that column is no
- *   field), or the value that read's own conditions bind the field to where the call holds it by itself; each class
+ *   ON and its clause's condition as the clause reads it; and, where an EXISTS conjunct's or a derived table's query
+ *   is one core that neither groups nor aggregates, that core's conditions, which the row it finds or yields holds, an
+ *   EXISTS's after the WHERE's tables' equalities, a derived table's after the ONs') join, through any chain of their
+ *   equalities, in one class with a placeholder or a column of an own source in scope, its core's, an enclosing
+ *   core's or such a core's (a non-LATERAL derived table and a CTE see none of their reader's), a value the call holds
+ *   once before one per row, else with another table's column of its core or of such a core, the field of the row that
+ *   table's read finds (none where that column is no field), or the value that read's own conditions bind the field to
+ *   where the call holds it by itself; each class
  *   anchored at its first such value in the conditions' order, before its first such column; a column no field is, a
  *   law column and every column of a table no relation names, bound by its identifier, by every read, an arbitration or
  *   not; sorted; its binding is what binds each (facts.ts bindingText; a stored row's field by the relation of the read
@@ -350,7 +351,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.0.1.0.3.1.0.0.0.0.0.0.0.0.0.1.0.2.1.0.0.0.2.0.1.0.0.1.0.0.0.0.0.0.1.0.0.0.3.1.0.0.0.0.1.1.3.1.2.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 					),
 					reason:
-						"A counted read of W at c_id equal to an input's arrays' column, filtered by EXISTS over a stacked W whose own WHERE fixes the c_a it equates with that column to $1: in every row the conjunct admits the column holds that c_a in one row the EXISTS finds, :a, so the read binds id at :a, one group for the call (extract.ts Statement.existence), which the specification, stating no EXISTS's rows, bound at the arrays' column, one per row.",
+						"A counted read of W at c_id equal to an input's arrays' column, filtered by EXISTS over a stacked W whose own WHERE fixes the c_a it equates with that column to $1: in every row the conjunct admits the column holds that c_a in one row the EXISTS finds, :a, so the read binds id at :a, one group for the call (extract.ts foundStated), which the specification, stating no EXISTS's rows, bound at the arrays' column, one per row.",
 					since: "2026-12-08"
 				},
 				{
@@ -497,15 +498,10 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\t? callOf(carriedAt(scope, u.table, u.column))\n",
-					replacement: "\t\t? callOf(ownBinding(scope, u.table, u.column))\n",
-					why: "An enclosing own source's column that carries nothing carries itself, one value per row, into the query reading it correlated: an EXISTS's rows carry it up into the GROUP BY core equating it with them, the arbitration of an INSERT of that core binds c_id at it (the first kept case), and a MERGE's target read binds id at an alias outside its scope (the second)."
-				},
-				{
-					file: "packages/engine/src/program/isolation/extract.ts",
-					original: "\t\tconst pairs = existencePairs(core)\n",
-					replacement: "\t\tconst pairs: ReadonlyArray<readonly [Expr, Expr]> = []\n",
-					why: "An EXISTS conjunct states no rows: a column outside it equal to a column of its core's own rows is bound by nothing it finds, so the counted read of W at the arrays' column binds id at that column, one per row, where its EXISTS's stacked W fixes it to :a (the third kept case)."
+					original:
+						"\t\treturn e.not ? statesNothing : foundStated(e.query, ctes, scope, statement)\n",
+					replacement: "\t\treturn statesNothing\n",
+					why: "An EXISTS conjunct states nothing: a column outside it equal to a column of its core's sources is bound by nothing the row it finds holds, so the counted read of W at the arrays' column binds id at that column, one per row, where its EXISTS's stacked W fixes it to :a (the third kept case)."
 				},
 				{
 					file: "packages/engine/src/program/isolation/extract.ts",
