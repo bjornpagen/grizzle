@@ -415,57 +415,56 @@ export const fixedVariables = (region: NodeOf<"MatchRegion">): ReadonlyArray<str
 	])
 ]
 
+/** A stored relation's fields a read holds (closedUnder): `bound` at the values it is read at, `constant` at others. */
+type HeldFields = { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> }
+
 /**
- * The length of the longest prefix of one of a stored relation's declared keys (its primary key, then each other in
- * declared order) whose every column is bound, by `bound` or by a constant, holding at least one `bound` column, each
- * set closed under the dependencies its containments give it (`closedUnder`): the rows a seek at such a prefix reads
- * share the key's own value, never another's, whether the read binds the key's columns or fields that determine them
- * (an attempt's number, which its assignment's key names, holds its child); 0 where no such prefix stands. A prefix of
- * constants alone is none: its rows are every key value's. The seek itself lands on an index whose leading columns are
- * the columns the read binds (physical/indexes), which a field a dependency determines need not lead.
+ * How much of a declared key a read holds, each column `bound` or `constant` (HeldFields), in key order: `whole`, every
+ * column, so its rows are at most one, whatever its columns' types; `prefix`, a proper prefix holding a `bound` column,
+ * its rows that value's own, never another's, of its `length`; `none`, no column, or a proper prefix of constants alone,
+ * whose rows are every key value's. A column of a code's type held at a read's value is a constant (codeTyped): it
+ * extends a prefix and starts none, and holds a key wholly beside the rest.
  */
-const boundPrefix = (
-	base: NodeOf<"Base">,
-	held: ReadonlySet<string>,
-	constants: ReadonlySet<string>
-): number => {
-	const { bound, constant } = closedUnder(base, held, constants)
-	let longest = 0
-	for (const key of [base.primaryKey, ...base.keys]) {
-		let length = 0
-		let keyed = false
-		for (const column of key) {
-			if (bound.has(column)) {
-				keyed = true
-			} else if (!constant.has(column)) {
-				break
-			}
-			length += 1
-		}
-		if (keyed && length > longest) {
-			longest = length
-		}
-	}
-	return longest
+type KeyHold =
+	| { readonly kind: "whole"; readonly length: number }
+	| { readonly kind: "prefix"; readonly length: number }
+	| { readonly kind: "none" }
+
+const keyHold = (key: ReadonlyArray<string>, held: HeldFields): KeyHold => {
+	const length = key.findIndex((f) => !held.bound.has(f) && !held.constant.has(f))
+	return length === -1
+		? { kind: "whole", length: key.length }
+		: key.slice(0, length).some((f) => held.bound.has(f))
+			? { kind: "prefix", length }
+			: { kind: "none" }
 }
 
-/**
- * Whether a stored relation's fields, closed under its dependencies (closedUnder), hold one of its declared keys: some
- * field of the key bound, and every other bound or a constant.
- */
-const keyCovered = (
-	base: NodeOf<"Base">,
-	closed: { readonly bound: ReadonlySet<string>; readonly constant: ReadonlySet<string> }
-): boolean =>
-	[base.primaryKey, ...base.keys].some(
-		(k) =>
-			k.some((f) => closed.bound.has(f)) &&
-			k.every((f) => closed.bound.has(f) || closed.constant.has(f))
-	)
+/** How much of each declared key of a stored relation (its primary key, then each other in order) `held` holds. */
+const keyHolds = (base: NodeOf<"Base">, held: HeldFields): ReadonlyArray<KeyHold> =>
+	[base.primaryKey, ...base.keys].map((k) => keyHold(k, held))
 
 /**
- * What a chain's step reads (keyedRegionChain), each rank's rows a bound the declared facts prove: `key`, the bound
- * fields cover a declared key, its own or one the dependencies its containments give it determine, at most one row, a
+ * The length of the longest declared key a read of a stored relation holds wholly or on a prefix (KeyHold), its fields
+ * closed under the dependencies its containments give it (`closedUnder`): the rows a seek of it reads are that key's
+ * own value's, never another's, whether the read binds the key's columns or fields that determine them (an attempt's
+ * number, which its assignment's key names, holds its child); 0 where it holds none. The seek itself lands on an index
+ * whose leading columns are the columns the read binds (physical/indexes), which a field a dependency determines need
+ * not lead.
+ */
+const boundPrefix = (base: NodeOf<"Base">, held: HeldFields): number =>
+	keyHolds(base, held).reduce(
+		(longest, h) => (h.kind === "none" ? longest : Math.max(longest, h.length)),
+		0
+	)
+
+/** Whether a read of a stored relation holds one of its declared keys wholly (KeyHold `whole`): at most one row. */
+const keyCovered = (base: NodeOf<"Base">, held: HeldFields): boolean =>
+	keyHolds(base, held).some((h) => h.kind === "whole")
+
+/**
+ * What a chain's step reads (keyedRegionChain), each rank's rows a bound the declared facts prove: `key`, the held
+ * fields hold a declared key wholly (KeyHold `whole`), its own or one the dependencies its containments give it
+ * determine, whatever its columns' types, at most one row, a
  * descent of the key's index, its height in pages; `held`, a set the call or the statement passes in (`passedIn`: the
  * call's input, a delta, the session's context, a closed relation's rows), the call's own k rows, which the call pays
  * for, so a chain led by it costs k seeks, the O(k log n) a call's writes are bound by; `unit`, they determine its unit's
@@ -691,8 +690,9 @@ const extendedChain = (
 				)
 		)
 	/**
-	 * How `o` is bound now (Bound): a stored relation on its longest bound declared-key prefix (boundPrefix), each column
-	 * of a code's type a constant, ranked by the key or the unit key its bound fields determine; any other source where
+	 * How `o` is bound now (Bound): a stored relation on the longest declared key it holds (boundPrefix), each column
+	 * of a code's type a constant, ranked by how much of a key it holds (KeyHold: wholly, `key`) or the unit key its
+	 * bound fields determine; any other source where
 	 * its bound columns prove it, on the shortest prefix they bind of the stored relations it reads (keyPrefixLength),
 	 * ranked `unit` where they hold every stored relation it reads at one unit's rows (unitBound); a held set whose own
 	 * values bind a declared key of every stored relation each of its arms leads with (`leadOf` `key`), ranked `key`, a row
@@ -740,7 +740,7 @@ const extendedChain = (
 				at: seek,
 				bound: {
 					rank: key ? "key" : unit ? "unit" : "prefix",
-					length: boundPrefix(source, new Set(at), constant),
+					length: boundPrefix(source, closed),
 					derived: false
 				}
 			}
@@ -1167,7 +1167,7 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
 		case "Closed":
 			return columns.length
 		case "Base":
-			return boundPrefix(node, new Set(columns), new Set())
+			return boundPrefix(node, closedUnder(node, new Set(columns), new Set()))
 		case "Union": {
 			const [first, ...rest] = unionArms(node.groups)
 			return rest.reduce(

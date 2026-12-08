@@ -296,9 +296,23 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])`, v0 its Bool, its key, and v3 its fixed0, beside a second match of Rel0x0: no one index serves the OR, so the binding read Rel0x0 whole and asked no index, and its Seq Scan of rel_0_x_0 read 128 pages, past the 6 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-PLAN's case, on the property's rotating stream at seed 0x1d34fb9c, red at main 6af00bd5). An OR each of whose arms one index holds whole, the arm's every conjunct a condition of it (sql/bind.ts wholly), is a read of its arms (Binder #armed): the UNION ALL of an index scan of each arm, each later arm beside the arms before it excluded, `(arm) IS NOT TRUE` its filter, so a row the OR admits is read once; each scan is pinned to its arm's index by construction, its advice INDEX_SCAN naming it, and its requests ask each arm's index, the one decider of an arm's access driving the index the engine creates for it (sql/plan.ts scanIndexes). An Append reads its arms in turn, so a take's first rows read the first arms alone; read through, a later arm reads and discards the rows of the arms before it that its index condition matches, the work the sum of the arms' matches, at most k times the read's rows for k arms, which the page law's arm keying holds (test/pg/physical/page-law.ts excludesEarlierArms)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.2.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.0.1.2.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.guu.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"Rel0x0 keyed by Bool alone and read whole, its attachment the count of Rel0x0 at its parent's Bool: the chain ranked the step a prefix of length 0, a code's column a constant that starts no prefix (cte-policy boundOf), so the attachment read its child whole (attachmentRead `whole`), a Hash Join of Rel0x0 by `bool` its parents bind, refused by Law 2 with every table skewed, never vacuumed, counted empty, analyzed and large (G-SERVE's fuzz at c43e1e40). A key held wholly is one row whatever its columns' types (cte-policy KeyHold `whole`), so the child is read per parent at its key, an index condition on Bool",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\treturn length === -1\n",
+				replacement: "\treturn length === -1 && key.some((f) => held.bound.has(f))\n",
+				why: "A key held wholly at its parent's codes is a prefix of constants again: Rel0x0's attachment counted at its parent's Bool, its key, reads its child whole, a Hash Join of Rel0x0 by `bool` its parents bind (Law 2, the kept case of the attachment counted at a boolean key)."
+			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t\t? this.#armed(table, written, stated, enclosingIn(here))\n",
