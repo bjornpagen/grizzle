@@ -84,6 +84,7 @@ import {
 } from "#compiler/lower/shapes/index.ts"
 import {
 	asItStands,
+	driverBounds,
 	type PageWindow,
 	type WindowDriver
 } from "#compiler/lower/shapes/page/driver.ts"
@@ -111,6 +112,7 @@ import {
 	type RequestSlots,
 	reversedCompletedOrder,
 	fetchOrder,
+	unbounded,
 	type VariantFill,
 	variantDirection,
 	type WindowStart
@@ -678,6 +680,7 @@ const requestProgram = <F extends PageFill, S, P>(
 				heading: source.heading,
 				origin,
 				start,
+				bounds: driverBounds(driver),
 				direction,
 				order,
 				limit,
@@ -696,6 +699,7 @@ const requestProgram = <F extends PageFill, S, P>(
 			heading: source.heading,
 			origin,
 			start,
+			bounds: unbounded,
 			direction,
 			order: (map) => order(map, source.heading),
 			limit

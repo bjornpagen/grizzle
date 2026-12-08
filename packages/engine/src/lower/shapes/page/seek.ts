@@ -114,6 +114,14 @@ export const variantDirection = (variant: PageVariant): PageDirection => {
  * as one predicate holds a key the index condition binds in a filter (Law 2), and its OR reads every entry of the
  * index's prefix before the boundary.
  *
+ * A run's first key is bounded by none of the window's own conditions on the side its row comparison starts the range
+ * from (FieldBounds): nbtree cannot tell which of a scalar bound and a row comparison of one column is the tighter, so it
+ * starts the scan at the scalar and reads every entry between the two (PostgreSQL 19, nbtree's _bt_first): den's queue
+ * before (a, s) under `available <= now` read every entry between now and a; under `kind = k`, a row comparison led by
+ * the kind reads the kind's every entry past the boundary. Such a key is a run of its own, two seeks where one was,
+ * `available = a AND step < s`, then `available < a`, which nbtree compares with `available <= now` and starts at the
+ * tighter.
+ *
  * Every comparison is at the operator its key's type resolves (ir/compare.ts typedCompare): over a vector the
  * extension's qualified operator, since a role's search_path never holds the extension schema. A row comparison
  * resolves each member's operator by name, so a key of a qualified operator is a run of its own.
@@ -244,8 +252,11 @@ class BoundarySlots {
 		this.#comparators = comparators
 	}
 
-	/** The seek keys over the delivered columns `map`: each comparator's column against its boundary value (seekKeysOf). */
-	seekKeys(map: ColumnMap): ReadonlyArray<SeekKey> {
+	/**
+	 * The seek keys over the delivered columns `map`: each comparator's column against its boundary value, its values
+	 * bounded as `bounds` holds (seekKeysOf).
+	 */
+	seekKeys(map: ColumnMap, bounds: FieldBounds): ReadonlyArray<SeekKey> {
 		this.#boundaries ??= this.#comparators.map((comparator, position) => ({
 			comparator,
 			boundary: pageParam(
@@ -258,7 +269,8 @@ class BoundarySlots {
 			this.#boundaries.map(({ comparator, boundary }) => ({
 				comparator,
 				column: comparatorColumn(map, comparator),
-				boundary
+				boundary,
+				bounds: bounds(comparator.field)
 			}))
 		)
 	}
@@ -325,7 +337,8 @@ export const positionedSlots = (
 
 /**
  * One position of a seek: the delivered column it reads and the boundary value it compares that column against, in its
- * direction, by the column's value, at its comparator's type, or by a float's zero sign, of its carrier (see Seek).
+ * direction, by the column's value, at its comparator's type, its values bounded on `bounds` by the window's own
+ * conditions, or by a float's zero sign, of its carrier, a run of its own whatever bounds its value (see Seek).
  */
 export type SeekKey =
 	| {
@@ -334,6 +347,7 @@ export type SeekKey =
 			readonly type: ScalarType
 			readonly column: Expr
 			readonly boundary: Expr
+			readonly bounds: Sides
 	  }
 	| {
 			readonly kind: "zeroSign"
@@ -343,11 +357,42 @@ export type SeekKey =
 			readonly boundary: Expr
 	  }
 
-/** A comparator's column as a seek reads it, and the boundary value it compares that column against. */
+/** A side of a column's values a condition bounds: from below (`>`, `>=`), from above (`<`, `<=`). */
+export type Side = "lower" | "upper"
+
+/** The sides of a column's values a window's own conditions bound: an equality both, a comparison its end's. */
+export type Sides = ReadonlySet<Side>
+
+/** No side: a column no condition of the window bounds. */
+export const noSides: Sides = new Set()
+
+/** Both sides: a column an equality fixes. */
+export const bothSides: Sides = new Set(["lower", "upper"])
+
+/**
+ * The sides of each delivered field's values that the window's own conditions bound beside its seek, by the field's
+ * name in the delivered heading (see Seek): a driven window's its driver's (driver.ts driverBounds); a window read as it
+ * stands reads none (`unbounded`, docs/open-work.md PAGE-SEEK-BOUNDS-REST).
+ */
+export type FieldBounds = (field: string) => Sides
+
+/** The bounds of a window whose own conditions bound none of its fields. */
+export const unbounded: FieldBounds = () => noSides
+
+/** The bounds of each field `bounds` names, each the union of its sides there; no side of a field it names none of. */
+export const fieldBounds = (
+	bounds: ReadonlyArray<{ readonly field: string; readonly sides: Sides }>
+): FieldBounds => {
+	const of = Map.groupBy(bounds, (b) => b.field)
+	return (field) => new Set(of.get(field)?.flatMap((b) => [...b.sides]))
+}
+
+/** A comparator's column as a seek reads it, the boundary value it compares that column against, and its bounds. */
 export interface SeekColumn {
 	readonly comparator: PageComparator
 	readonly column: Expr
 	readonly boundary: Expr
+	readonly bounds: Sides
 }
 
 /**
@@ -355,12 +400,13 @@ export interface SeekColumn {
  * value, then each float column's zero sign, against the same boundary value.
  */
 export const seekKeysOf = (columns: ReadonlyArray<SeekColumn>): ReadonlyArray<SeekKey> => [
-	...columns.map(({ comparator, column, boundary }): SeekKey => ({
+	...columns.map(({ comparator, column, boundary, bounds }): SeekKey => ({
 		kind: "value",
 		direction: comparator.direction,
 		type: comparator.type,
 		column,
-		boundary
+		boundary,
+		bounds
 	})),
 	...columns.flatMap(({ comparator, column, boundary }): ReadonlyArray<SeekKey> => {
 		const carrier = nonIdentityCarrierOf(comparator.type)
@@ -374,18 +420,28 @@ export const seekKeysOf = (columns: ReadonlyArray<SeekColumn>): ReadonlyArray<Se
 export const comparatorColumn = (map: ColumnMap, comparator: PageComparator): Expr =>
 	columnIn(map, comparator.field)
 
-/** Whether `next` extends a run of keys led by `run`: two values of one direction, and both keys' operators builtin,
- * which a row comparison resolves by name. A zero sign is a run of its own (see Seek). */
-const sameRun = (run: SeekKey, next: SeekKey, names: OperatorNames): boolean =>
-	run.kind === "value" &&
+/**
+ * Whether `next` extends the run of keys `leader` leads under `seek`: two values of one direction, the leader's values
+ * bounded by none of the window's own conditions on the side its seek's range starts from (see Seek), and both keys'
+ * operators builtin, which a row comparison resolves by name. A zero sign is a run of its own (see Seek).
+ */
+const sameRun = (leader: SeekKey, next: SeekKey, seek: Seek, names: OperatorNames): boolean =>
+	leader.kind === "value" &&
 	next.kind === "value" &&
-	run.direction === next.direction &&
-	operatorSchemaOf(names, run.type) === undefined &&
+	leader.direction === next.direction &&
+	!leader.bounds.has(startSide(operator(leader.direction, seek))) &&
+	operatorSchemaOf(names, leader.type) === undefined &&
 	operatorSchemaOf(names, next.type) === undefined
 
 /** The operator by which a key strictly on `side` of its boundary value compares. */
 const operator = (direction: Direction, seek: Seek): ">" | "<" =>
 	(direction === "asc") === (seek.side === "follows") ? ">" : "<"
+
+/**
+ * The side of its key's values a strict comparison under `op` starts its index range from, as the scan reads the index
+ * in the fetch order: `>` from below, `<` from above.
+ */
+const startSide = (op: ">" | "<"): Side => (op === ">" ? "lower" : "upper")
 
 /**
  * One seek of a window (see Seek): the keys before `from` equal to their boundaries, and the keys from `from` up to
@@ -397,18 +453,26 @@ export interface SeekRange {
 }
 
 /**
- * The seeks of `keys` in the fetch order (see Seek): one for each run of consecutive values of one direction and builtin
- * operators and one for each zero sign, the last run's first, which ties the boundary on every key before it; the one
- * seek of no keys, which nothing strictly follows or precedes, over the zero-column relation.
+ * The seeks of `keys` under `seek` in the fetch order (see Seek): one for each run of consecutive values of one
+ * direction and builtin operators whose first key no condition of the window bounds on its seek's side, and one for
+ * each zero sign, the last run's first, which ties the boundary on every key before it; the one seek of no keys, which
+ * nothing strictly follows or precedes, over the zero-column relation.
  */
 export const seekRanges = (
 	keys: ReadonlyArray<SeekKey>,
+	seek: Seek,
 	names: OperatorNames
 ): NonEmptyReadonlyArray<SeekRange> => {
-	const starts = keys.flatMap((k, i) => {
-		const before = keys[i - 1]
-		return before !== undefined && sameRun(before, k, names) ? [] : [i]
-	})
+	const { starts } = keys.reduce<{
+		readonly leader: SeekKey | undefined
+		readonly starts: ReadonlyArray<number>
+	}>(
+		(runs, k, i) =>
+			runs.leader !== undefined && sameRun(runs.leader, k, seek, names)
+				? runs
+				: { leader: k, starts: [...runs.starts, i] },
+		{ leader: undefined, starts: [] }
+	)
 	const ranges = starts.map((from, r) => ({ from, to: starts[r + 1] ?? keys.length })).toReversed()
 	return isNonEmpty(ranges) ? ranges : [{ from: 0, to: 0 }]
 }
@@ -463,7 +527,8 @@ export const seekPredicate = (
 	keys: ReadonlyArray<SeekKey>,
 	seek: Seek,
 	names: OperatorNames
-): Expr => or(mapNonEmpty(seekRanges(keys, names), (r) => rangePredicate(keys, r, seek, names)))
+): Expr =>
+	or(mapNonEmpty(seekRanges(keys, seek, names), (r) => rangePredicate(keys, r, seek, names)))
 
 /** ORDER BY items with every direction reversed: last and before reverse every sort direction. */
 export const reversedOrder = (items: ReadonlyArray<OrderItem>): ReadonlyArray<OrderItem> =>

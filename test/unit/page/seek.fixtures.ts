@@ -2,7 +2,15 @@
 
 import { Array as Arr, Formatter, type Order, String as Str } from "effect"
 import { type Direction } from "#compiler/core/order.ts"
-import { anchoredSeek, type Seek, type SeekKey } from "#compiler/lower/shapes/page/seek.ts"
+import {
+	anchoredSeek,
+	bothSides,
+	noSides,
+	type Seek,
+	type SeekKey,
+	type Side,
+	type Sides
+} from "#compiler/lower/shapes/page/seek.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
 import { col, param, types } from "#compiler/sql/build.ts"
@@ -10,11 +18,71 @@ import { isList } from "#test/support/list.ts"
 import { testTypeSchema } from "#test/support/sql.ts"
 
 /** What a case of the seeks' property reaches. */
-export type SeekFeature = `${0 | 1 | 2 | 3} keys` | "keys of mixed directions, several seeks"
+export type SeekFeature =
+	| `${0 | 1 | 2 | 3} keys`
+	| "keys of mixed directions, several seeks"
+	| "a key bounded on its seek's side leads no run of several"
 
-/** The runs of consecutive keys of one direction in `dirs`: one for the empty tuple, the zero-column relation's. */
-export const runsOf = (dirs: ReadonlyArray<Direction>): number =>
-	Math.max(1, Arr.length(Arr.filter(dirs, (d, i) => i === 0 || dirs[i - 1] !== d)))
+/** The sides a key's values are bounded on beside its seek: none, from below, from above, or both, an equality's. */
+const boundSets: Arr.NonEmptyReadonlyArray<Sides> = [
+	noSides,
+	new Set<Side>(["lower"]),
+	new Set<Side>(["upper"]),
+	bothSides
+]
+
+/** Every sequence of `m` keys' bounds. */
+export const boundSequences = (m: number): ReadonlyArray<ReadonlyArray<Sides>> =>
+	m === 0 ? [[]] : Arr.flatMap(boundSequences(m - 1), (b) => Arr.map(boundSets, (s) => [...b, s]))
+
+/** The side a strict comparison `op` starts its range from: `>` from below, `<` from above. */
+const startOf = (op: ">" | "<"): Side => (op === ">" ? "lower" : "upper")
+
+/** The strict comparison a key of direction `d` reads past its boundary under `seek`. */
+const strictOf = (seek: Seek, d: Direction): ">" | "<" =>
+	(d === "asc") === (seek.side === "follows") ? ">" : "<"
+
+/**
+ * The fewest seeks of keys of `dirs`, bounded as `bounds` says, under `seek`: one a run of consecutive keys of one
+ * direction, a run of several led by a key bounded on no side its comparison starts from; one for the empty tuple, the
+ * zero-column relation's.
+ */
+export const runsOf = (
+	dirs: ReadonlyArray<Direction>,
+	bounds: ReadonlyArray<Sides>,
+	seek: Seek
+): number =>
+	Math.max(
+		1,
+		Arr.reduce(dirs, { runs: 0, leader: -1 }, (at, d, i) => {
+			const led = dirs[at.leader]
+			const open =
+				led !== undefined && !(bounds[at.leader] ?? noSides).has(startOf(strictOf(seek, led)))
+			return led === d && open ? at : { runs: at.runs + 1, leader: i }
+		}).runs
+	)
+
+/**
+ * Whether a seek's strict comparison of several keys, a row comparison, is led by a key `bounds` leaves unbounded on
+ * the side it starts from (seek.ts Seek); a comparison of one key, or no keys, is led by none.
+ */
+export const ledUnbounded = (e: Expr, bounds: ReadonlyArray<Sides>): boolean => {
+	const last = (e.kind === "and" ? e.args : [e]).at(-1)
+	const first = last?.kind === "binary" && last.left.kind === "row" ? last.left.items[0] : undefined
+	return (
+		first?.kind !== "column" ||
+		last?.kind !== "binary" ||
+		(last.op !== ">" && last.op !== "<") ||
+		!(bounds[Number(Str.slice(1)(first.column))] ?? noSides).has(startOf(last.op))
+	)
+}
+
+/** A key's bounds as their sides, `-` for none. */
+export const shownBounds = (bounds: ReadonlyArray<Sides>): string =>
+	Arr.join(
+		Arr.map(bounds, (b) => (b.size === 0 ? "-" : Arr.join([...b], "+"))),
+		","
+	)
 
 /**
  * Whether a seek is an equality prefix and one strict comparison: the conjuncts of `e`, each but the last an equality,
@@ -34,14 +102,21 @@ export const seekShape = (e: Expr): boolean => {
 	)
 }
 
-/** The seek keys of `dirs`: integer key i reads column r.ki against placeholder $(i + 1). */
-export const keysOf = (dirs: ReadonlyArray<Direction>): ReadonlyArray<SeekKey> =>
+/**
+ * The seek keys of `dirs`: integer key i reads column r.ki against placeholder $(i + 1), its values bounded on
+ * `bounds[i]`.
+ */
+export const keysOf = (
+	dirs: ReadonlyArray<Direction>,
+	bounds: ReadonlyArray<Sides>
+): ReadonlyArray<SeekKey> =>
 	Arr.map(dirs, (direction, i) => ({
 		kind: "value",
 		direction,
 		type: plainType("int4"),
 		column: col("r", `k${i}`),
-		boundary: param(i + 1, types.integer)
+		boundary: param(i + 1, types.integer),
+		bounds: bounds[i] ?? noSides
 	}))
 
 /** The installation's names a key's operators resolve through: the vector extension's schema; no key here is a

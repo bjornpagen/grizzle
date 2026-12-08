@@ -16,6 +16,8 @@ import { completedOrderItems } from "#compiler/lower/conservative/take/order.ts"
 import {
 	comparatorColumn,
 	edgeStart,
+	type FieldBounds,
+	noSides,
 	type PageComparator,
 	type PageDirection,
 	rangePredicate,
@@ -54,6 +56,8 @@ interface PagedRowsSpec {
 	readonly origin: NameOrigin
 	/** Where the window's rows begin: the order's first row, strictly past an anchor, or past an offset. */
 	readonly start: WindowStart
+	/** The sides of D's fields its own conditions bound, which no seek's run of several keys is led by (seek.ts Seek). */
+	readonly bounds: FieldBounds
 	readonly direction: PageDirection
 	/** The ORDER BY of D in the declared order, over its columns as read. */
 	readonly order: (map: ColumnMap) => ReadonlyArray<OrderItem>
@@ -130,8 +134,8 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 			return take(source, limit, undefined, start.offset.value())
 		case "seek": {
 			const { seek, boundaries } = start.anchor
-			const keys = boundaries.seekKeys(source.map)
-			const [first, ...rest] = seekRanges(keys, cx.names)
+			const keys = boundaries.seekKeys(source.map, spec.bounds)
+			const [first, ...rest] = seekRanges(keys, seek, cx.names)
 			const head = take(source, limit, rangePredicate(keys, first, seek, cx.names), undefined)
 			if (!isNonEmpty(rest)) {
 				return head
@@ -140,7 +144,7 @@ export const pagedRows = (cx: LowerContext, spec: PagedRowsSpec): Select => {
 				head,
 				...rest.map((range) => {
 					const own = cx.wrap(spec.rel(), spec.heading, spec.origin)
-					const ownKeys = boundaries.seekKeys(own.map)
+					const ownKeys = boundaries.seekKeys(own.map, spec.bounds)
 					return take(own, limit, rangePredicate(ownKeys, range, seek, cx.names), undefined)
 				})
 			])
@@ -169,6 +173,11 @@ interface DrivenRowsSpec {
 	readonly heading: Heading
 	readonly origin: NameOrigin
 	readonly start: WindowStart
+	/**
+	 * The sides of the driver's fields, by D's names, each part's own conditions bound: its prefix and its interval
+	 * (driver.ts driverBounds), which no seek's run of several keys is led by (seek.ts Seek).
+	 */
+	readonly bounds: FieldBounds
 	readonly direction: PageDirection
 	/** The ORDER BY in the declared order, over a map holding the order's columns: the driver rows' or D's. */
 	readonly order: (map: ColumnMap, heading: Heading) => ReadonlyArray<OrderItem>
@@ -207,6 +216,7 @@ export const drivenRows = (cx: LowerContext, spec: DrivenRowsSpec): Select => {
 		heading: spec.driverHeading,
 		origin: spec.origin,
 		start: start.kind === "offset" ? edgeStart : start,
+		bounds: spec.bounds,
 		direction: spec.direction,
 		order: (map) => spec.order(map, spec.driverHeading),
 		limit: () => {
@@ -307,13 +317,17 @@ interface RetainedGroupSpec {
  */
 export const retainedGroupRows = (cx: LowerContext, spec: RetainedGroupSpec): Select => {
 	const { kept, all } = groupsByComparators(cx, spec)
-	/** Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward one. */
+	/**
+	 * Strictly before in the fetch order: before in the declared order for a forward page, after it for a backward one, a
+	 * predicate over rows no index reads in order, so no side of a key's values starts a range of it.
+	 */
 	const precedes = seekPredicate(
 		seekKeysOf(
 			spec.comparators.map((comparator) => ({
 				comparator,
 				column: comparatorColumn(all.map, comparator),
-				boundary: comparatorColumn(kept.map, comparator)
+				boundary: comparatorColumn(kept.map, comparator),
+				bounds: noSides
 			}))
 		),
 		{ side: spec.direction === "forward" ? "precedes" : "follows" },

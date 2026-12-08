@@ -65,6 +65,16 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   planning stays bounded and still leaves PostgreSQL the hash anti-join, such as a right side whose rows are read once
   as a set (`atLeftKeys`'s shape, its keys the left side's whole column) where the left side is read whole, or the
   anti-join as a plan item that pg_plan_advice states (`HASH_JOIN` over an anti-join's sides beside SEMIJOIN-ITEM).
+- **PAGE-SEEK-BOUNDS-REST.** A page's seek past an anchor splits a run of several keys where its leading key is bounded
+  by the window's own conditions on the side the run starts at (`lower/shapes/page/seek.ts` `seekRanges`), since a
+  backward nbtree scan of `available <= now AND ROW(available, step) < ROW($a, $s)` starts at the scalar bound and reads
+  every entry between the anchor and now. The bounds are read from a driven part's prefix and interval alone
+  (`lower/shapes/page/driver.ts` `driverBounds`). A window read as it stands reads none (`unbounded`): a condition of
+  D's own bounding its leading order column on its seek's side, `available <= now` over D read as it stands, leaves its
+  seek one row comparison that starts at the scalar bound. That case is not handled. No failing case is known: no
+  generated window read as it stands bounds its leading order field on its seek's side. Fix: draw such a window, and
+  read the bounds per conjunct of every filter on the path from D's root to each order column's occurrence, so one
+  decider answers for every D.
 
 ### Coarser locks
 

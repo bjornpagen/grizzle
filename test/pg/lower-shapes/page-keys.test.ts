@@ -163,9 +163,23 @@ export const aWindowReadsItsDriversTakeAndEachRowAtItsKey = property.explore(pag
 			reason:
 				"census 4's rotating case 54, the tab by an email at the user's own grade of one row after its first, beside 6 learners and then 66, every table never vacuumed: the check of each seek took every LIMIT's first scan for a seek, the guard's EXISTS an InitPlan first beside the take, so it judged the window's LATERAL probe of UserGrade at its key, LIMIT 1, which reads the user's one row and tests its grade against the test's (one row read, discarded where the grades differ), and never reached the seeks of dashboard_entry, each its index range wholly its index condition; a seek is the scan comparing a column strictly with the anchor's boundary, reached past an InitPlan, and the seeks' OR read as one take reads 5 entries past its range. Since the existence pass leaves the email's users an existence test (lower/optimize/existence, RED-D2 step B), the seek's scan of dashboard_entry tests them in its filter, EXISTS of user_by_email at the entry's user, and discards the 4 entries of other users within its range that the window's LATERAL probe of user_by_email had discarded before as an inner side matching none; the check counted the filter's discards and not the probe's. Both are a condition of the rows' own, so it counts only a filter or a join's filter that compares a column strictly with the boundary",
 			since: "2026-11-29"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/lower-shapes/page-keys.test.ts#aWindowReadsItsDriversTakeAndEachRowAtItsKey:-:12.0.0.6.5.0.0.2.0.2m.0"
+			),
+			reason:
+				"the worker's queue of every kind it serves before a row, of one row, beside 12 learners and then 166, every table never vacuumed: each kind's part sought its rows past the anchor by one row comparison beside its interval's end, `kind = qw.kind AND available <= $2 AND ROW(available, step, kind) < ROW($4, $5, $6)`, and its index-only scan of the queue by (kind, available, step) read 12 pages of the 11 its plan gives (2 descents of 2, 1 left sibling, 2 rows): a backward nbtree scan starts at the scalar bound `available <= now`, the row comparison only skipping the entries past it, so it read every step available between the anchor and now; a seek's run of several keys is led by no key its own conditions bound on the side the run starts at, so each part's seek is two takes, `available = $4 AND ROW(step, kind) < ROW($5, $6)` and then `available < $4`, each starting at the anchor, merged in order",
+			since: "2026-12-07"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/lower/shapes/page/driver.ts",
+			original: "\t\t[...fixed, ...ends].flatMap(({ column, sides }) =>\n",
+			replacement: "\t\t[].flatMap(({ column, sides }) =>\n",
+			why: "No part's own conditions bound the driver's fields: each kind's part of the worker's queue before a row seeks past its anchor by one row comparison of (available, step, kind) beside its interval's end `available <= now`, where a backward nbtree scan starts, and reads every step available between the anchor and now, past its plan's budget."
+		},
 		{
 			file: "test/pg/lower-shapes/page-keys.fixtures.ts",
 			original: "\t\t(bounds(m.filter) ? m.rowsRemovedByFilter : 0) +\n",

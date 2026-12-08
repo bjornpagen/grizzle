@@ -28,6 +28,12 @@ import {
 	valueFixings
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { boundThrough, exactlyOne } from "#compiler/lower/optimize/eliminate/index.ts"
+import {
+	bothSides,
+	type FieldBounds,
+	fieldBounds,
+	type Side
+} from "#compiler/lower/shapes/page/seek.ts"
 import { noPagedReads, type PagedRead } from "#compiler/lower/shapes/share/keys.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
@@ -956,6 +962,31 @@ const unitDetermined = (
 					c.from.relation === base.relation &&
 					holds(facts.unitOf(c.to.relation), (f) => c.fields.find((p) => p.to === f)?.from)
 			)
+}
+
+/**
+ * The sides of D's fields that each part of a driven window bounds by its own conditions (seek.ts FieldBounds), by D's
+ * names (`columns`): a column the call's points fix or the value set's read gives each part, both; an end of the
+ * interval, its side of the order's first free column (compile.ts driverRows).
+ */
+export const driverBounds = (driver: WindowDriver): FieldBounds => {
+	const ends = (
+		[
+			["lower", driver.interval.lower],
+			["upper", driver.interval.upper]
+		] as const
+	).flatMap(([side, end]) =>
+		end.kind === "at" ? [{ column: end.column, sides: new Set<Side>([side]) }] : []
+	)
+	const fixed = [...driver.values.points, ...driver.values.read].map((f) => ({
+		column: f.column,
+		sides: bothSides
+	}))
+	return fieldBounds(
+		[...fixed, ...ends].flatMap(({ column, sides }) =>
+			driver.columns.filter((c) => c.column === column).map((c) => ({ field: c.heading, sides }))
+		)
+	)
 }
 
 /** How a page's windows read its rows: as they stand (rows.ts pagedRows over D), or driven by a WindowDriver. */
