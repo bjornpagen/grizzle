@@ -116,8 +116,9 @@ export const anAppendToAStoredFamilyOfNReadsAtMostCTimesLogNPagesAndUpdatesOneSt
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tconst entries = innerHoisted(among.entries, where)\n",
-				replacement: "\t\tconst entries = among.entries\n",
+				original:
+					"\t\tconst entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)\n",
+				replacement: "\t\tconst entries = this.#fixedLevel(among.entries, where, [])\n",
 				why: "An inner join's ON keeps the conjuncts that read none of its own step: the `= ANY` restricting the stored table its chain reads first stands in the next step's ON, which that table's read never sees, so it is read whole; the sequence's rows fail at every size past the first."
 			},
 			{

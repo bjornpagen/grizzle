@@ -8,10 +8,22 @@ import { Array as Arr, Order } from "effect"
 import type { Expr, Select } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import type { BindColumn, BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
-import { and, col, eq, keyedSet, param, select, table, target, types } from "#compiler/sql/build.ts"
+import {
+	and,
+	col,
+	eq,
+	keyedSet,
+	namedType,
+	param,
+	select,
+	table,
+	target,
+	types
+} from "#compiler/sql/build.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
+import { vectorTypes } from "#compiler/sql/type-schemas.ts"
 
 /** A table keyed by id of integer columns, each one many rows hold. */
 const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTable => ({
@@ -19,24 +31,31 @@ const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTab
 	columns: new Map(
 		Arr.map(columns, (c) => [
 			c,
-			{ kind: "scalar", column: { kind: "field", field: c }, holds: "many", fixesOrder: true }
+			{
+				kind: "scalar",
+				column: { kind: "field", field: c },
+				types: { own: types.integer, base: types.integer, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		])
 	),
 	keys: [["id"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map(
-		Arr.map(columns, (c) => [c, { own: types.integer, base: types.integer, identity: true }])
-	),
 	namedFamilies: new Map()
 })
 
 const rIntegers = integerTable("R", ["id", "k", "x"])
 
+/** pgvector's vector, of the schema `vector_ext`. */
+const vector = namedType(vectorTypes("vector_ext"), "vector", [])
+
 /** R's v: a vector of many values, which pgvector's B-tree class orders by its own comparisons. */
 const rVector: BindColumn = {
 	kind: "vector",
 	column: { kind: "field", field: "v" },
+	types: { own: vector, base: vector, identity: true },
 	holds: "many",
 	fixesOrder: false,
 	cosine: { kind: "vectorCosine", schema: "vector_ext" }

@@ -94,7 +94,7 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tendpoint: (column) => rangeSubtype(table.types.get(column)?.base),\n",
+				original: "\tendpoint: (column) => rangeSubtype(columnTypes(table, column)?.base),\n",
 				replacement: "\tendpoint: () => undefined,\n",
 				why: "A range's endpoint is read as a value no bound sizes: its range is a filter of the read whole, and its equality beside another endpoint's range a hash index's, where coverage holds both in one B-tree entry."
 			},

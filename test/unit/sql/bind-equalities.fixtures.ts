@@ -38,6 +38,7 @@ import {
 } from "#compiler/sql/build.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { digestedTypes } from "#compiler/sql/type-schemas.ts"
+import { columnTypes } from "#compiler/sql/uncast.ts"
 import { catalog, mMoney, sBits } from "#test/unit/sql/bind.fixtures.ts"
 
 /** The forms an emitter may write of a conjunct over T's a and b and two values, each built by conjunctOf. */
@@ -419,7 +420,8 @@ const columnOfT = (e: Expr): string | undefined => {
 	if (column.kind !== "column" || column.table !== "t") {
 		return undefined
 	}
-	const base = catalog.table(nameKey(objectName("app", "t")))?.types.get(column.column)?.base
+	const t = catalog.table(nameKey(objectName("app", "t")))
+	const base = t === undefined ? undefined : columnTypes(t, column.column)?.base
 	return e.kind !== "cast" || (base !== undefined && sameTypeRef(e.type, base))
 		? column.column
 		: undefined

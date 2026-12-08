@@ -347,13 +347,14 @@ const arithmetic: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>(["+", "-
 const numericFamilies: ReadonlySet<string> = new Set(["int2", "int4", "int8", "float4", "float8"])
 
 /**
- * How a reader of computed keys reads a fixed-width type (`computedKeyType`), as `T`: a builtin one's, by its PostgreSQL
- * name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value; the
- * endpoints' of the range column of a name, by its subtype (`rangeSubtype`), none for a column of no range; and the
+ * How a reader of computed keys reads a fixed-width type (`computedKeyType`), as `T`: a builtin one's, by its
+ * PostgreSQL name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value;
+ * the endpoints' of the range column of a name, by its subtype (`rangeSubtype`), none for a column of no range; and the
  * family of either, by which an arithmetic's operands are of one type. Coverage reads each as its datum
- * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`, an endpoint's by its `endpoints`), the
- * binder as its family (sql/bind.ts withComputedKeys, by BindTable `namedFamilies` and `types`), each named type of
- * fixed-width base and each range the table's fields are declared by alike, so the two judge every computed key alike.
+ * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`, an endpoint's by its `endpoints`),
+ * the binder as its family (sql/bind.ts withComputedKeys, by BindTable `namedFamilies` and BindColumn `types`), each
+ * named type of fixed-width base and each range the table's fields are declared by alike, so the two judge every
+ * computed key alike.
  */
 export interface KeyTyping<T> {
 	readonly builtin: (type: ComputedKeyType) => T

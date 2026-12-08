@@ -27,8 +27,10 @@
  * extension's equality bound; a column no B-tree holds left a filter; a derived table joined to an earlier item by a
  * hash; a derived table read per earlier row at its stored read's key; a whole view's read named by its body's alias;
  * a whole view read twice at one level, the second a level of its own; a reader's conjunct moved through every arm of a
- * fenced UNION nested in another's arm, binding the read there; a probe of a group in its order and of its last row, each
- * an ordered seek of its group then its order, and one in an order no B-tree holds, an internal compiler error.
+ * fenced UNION nested in another's arm, binding the read there; a reader's conjunct over a column its derived table
+ * fixes, placed where the value is, and over one it holds at two values, S's key and a literal, stated in its rows as
+ * written (sql/bind.ts equalityFixes); a probe of a group in its order and of its last row, each an ordered seek of its
+ * group then its order, and one in an order no B-tree holds, an internal compiler error.
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
@@ -401,14 +403,25 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 						break
 					}
 					case "fixed through": {
-						assert.deepEqual(
-							boundsBelowTen(bound.statement),
-							{ top: 1, derived: 0 },
-							`the reader's bound over d.a, which d's query fixes to S's key, is S's, never a filter inside d's rows\n${printStatement(bound.statement)}`
-						)
-						c.note(
-							"a reader's conjunct over a column its derived table fixes, placed where the value is"
-						)
+						if (Arr.contains(drawn.fixed, "a")) {
+							assert.deepEqual(
+								boundsBelowTen(bound.statement),
+								{ top: 0, derived: 1 },
+								`d's query holds d.a at S's key and at 7, so fixes it at neither: the reader's bound over d.a is d's, stated in its rows as written\n${printStatement(bound.statement)}`
+							)
+							c.note(
+								"a reader's conjunct over a column its derived table holds at two values, stated in its rows as written"
+							)
+						} else {
+							assert.deepEqual(
+								boundsBelowTen(bound.statement),
+								{ top: 1, derived: 0 },
+								`the reader's bound over d.a, which d's query fixes to S's key, is S's, never a filter inside d's rows\n${printStatement(bound.statement)}`
+							)
+							c.note(
+								"a reader's conjunct over a column its derived table fixes, placed where the value is"
+							)
+						}
 						break
 					}
 					case "union": {
@@ -525,8 +538,9 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tfixedThrough(entries, where)\n",
-				replacement: "",
+				original:
+					"\t\tconst entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)\n",
+				replacement: "\t\tconst entries = innerHoisted(among.entries, where)\n",
 				why: "A reader's conjunct over a column its derived table fixes is pushed into the derived table, a filter over the column its binding fixes: page-keys' email window, the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` inside the probe of assignment at (child, number) = r86's, read in the filter of assignment_pk's index scan of the number it binds (Law 2)."
 			},
 			{
@@ -641,12 +655,6 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 				original: "\t\tpasses &&= table !== written || !leaky.has(column)\n",
 				replacement: "\t\tpasses &&= true\n",
 				why: "A qual of a leaky column pushed past a world view's barrier, which PostgreSQL keeps above it: the body's table is planned at a key PostgreSQL never binds."
-			},
-			{
-				file: "packages/engine/src/sql/bind.ts",
-				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
-				replacement: "\tconjunctsIn(e)\n",
-				why: "A conjunct a lowering states twice binds a read twice: PostgreSQL makes one an index condition and the other a filter of the same column (LAWS' Law 2 on ready-keys: `v1.number is bound, read outside its index condition`)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -1243,18 +1251,23 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
 
 /**
  * A read bound at a value its level fixes reads its level's other conditions of the bound column at that value, the
- * column read once, by its binding (sql/bind.ts fixedReads, boundValue): a level of T at `e = $1`, e of a domain over
- * integer, $1 typed at its base or at the domain, beside `b > e`, each stated either way round, reads `b > $1` in its
- * place, no condition but its binding reading e; beside `b = $2` and `b <> e`, b of no types, reads `b <> $1`, a point
- * b's binding gates (excluding), no `<>` among its conditions; at `e = 1` beside `b > 0 OR e = 1`, which the value folds
- * true, reads its binding alone. A condition stands as written where the value is of another type, an int8; where it
- * reads e alone, `e > $2`; where its read at the value folds false; where the column is a float's, whose -0 = 0; where
- * an earlier item drives the binding; and where it holds a sublink. For every b, e and g over 0, 1, 2 and NULL and each
+ * column read once, by its binding (sql/bind.ts Binder `#fixedLevel`, fixesAt): a level of T at `e = $1`, e of a domain
+ * over integer, $1 typed at its base or at the domain, beside `b > e`, each stated either way round, reads `b > $1` in
+ * its place, no condition but its binding reading e; beside `g = $2::double precision` and `g <> e`, g a float's, whose
+ * binding binds it at no value, reads `g <> $1`, a point g's binding gates (excluding), no `<>` among its conditions;
+ * at `e = 1` beside `b > 0 OR e = 1`, which the value folds true, reads its binding alone; at `e = $1` beside `b = e`
+ * and `b = $1`, the first read `b = $1`, which the second states, reads `b = $1` once; at `e = $1` beside `b = e`
+ * and `b = $2`, b held at $1 through e and at $2, reads each as written. A condition stands as written where the value
+ * is of another type, an int8; where it reads e alone, `e > $2`; where its read at the value folds false; where the
+ * column is a float's, whose -0 = 0; where an earlier item drives the binding; where it holds a sublink; and where the
+ * column is bound at two values, `e = $2` beside `e = $1`. For every b, e and g over 0, 1, 2 and NULL and each
  * placeholder over 0, 1, 2 and NULL, a row of T is read exactly where the level as written holds of it.
  */
 export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue = property.exhaust(
 	finite((source): FixedCase => {
-		const kind = source.draw(element(["read", "pointed", "folded", "kept"] as const))
+		const kind = source.draw(
+			element(["read", "pointed", "folded", "restated", "chained", "kept"] as const)
+		)
 		switch (kind) {
 			case "read":
 				return {
@@ -1264,6 +1277,8 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				}
 			case "pointed":
 			case "folded":
+			case "restated":
+			case "chained":
 				return { kind }
 			case "kept":
 				return { kind, why: source.draw(element(keptFixed)) }
@@ -1277,6 +1292,8 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			"a binding and its condition stated value first",
 			"a condition read at the value a point of another binding",
 			"a condition read at the value folding true",
+			"a condition its read at the value states again, stated once",
+			"an equality with a column bound at two values, stated as written",
 			...keptFixed
 		],
 		check: (_, c: Case<FixedFeature>) => (drawn) =>
@@ -1322,13 +1339,27 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 					case "pointed":
 						c.note("a condition read at the value a point of another binding")
 						assert.ok(
-							!Arr.some(seek, excludes) && reading("b") === 1 && reading("e") === 1,
-							`b and e read by their bindings alone, no <> among the read's conditions\n${shown}`
+							!Arr.some(seek, excludes) && reading("g") === 1 && reading("e") === 1,
+							`g and e read by their bindings alone, no <> among the read's conditions\n${shown}`
 						)
 						break
 					case "folded":
 						c.note("a condition read at the value folding true")
 						assert.equal(seek.length, 1, `the read's binding alone\n${shown}`)
+						break
+					case "restated":
+						c.note("a condition its read at the value states again, stated once")
+						assert.ok(
+							seek.length === 2 && reading("b") === 1 && reading("e") === 1,
+							`b = e read b = $1 at e's value, the b = $1 beside it stated once\n${shown}`
+						)
+						break
+					case "chained":
+						c.note("an equality with a column bound at two values, stated as written")
+						assert.ok(
+							seek.length === 3 && reading("b") === 2 && reading("e") === 2,
+							`b = e as written, neither b nor e read at a value\n${shown}`
+						)
 						break
 					case "kept":
 						break
@@ -1349,76 +1380,89 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			kind: "specification",
 			name: "the rows the level as written holds of, in SQL's three values"
 		},
-		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding b's point at the value; a condition folding true at it; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
+		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding g's point at the value, g a float's; a condition folding true at it; an equality of b and e beside b's at the value, which its read states again; an equality of b and e beside e's at the value and b's at another, both stated as written; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\ttypes.identity &&\n",
-				replacement: "\t\t\t\ttrue &&\n",
+				original: "pg is ColumnPgTypes => pg?.identity === true\n",
+				replacement: "pg is ColumnPgTypes => pg !== undefined\n",
 				why: "A float's column is read at its value: `g = $1::double precision AND b > g` read `b > $1::double precision`, where a row's g = -0 the value 0 equals, each read apart by an operator that tells them apart."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
-				replacement: "\t\t\t\ttrue\n",
+				original: "(sameTypeRef(at, pg.own) || sameTypeRef(at, pg.base))\n",
+				replacement: "true\n",
 				why: "A value of another type is read in place of the column: `e = $1::bigint AND b > e` read `b > $1::bigint`, an int8 comparison where the condition stated an integer's."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
-				replacement: "\t\t\t\tsameTypeRef(at, types.base)\n",
+				original: "(sameTypeRef(at, pg.own) || sameTypeRef(at, pg.base))\n",
+				replacement: "sameTypeRef(at, pg.base)\n",
 				why: "A value typed at the column's own domain is no value of it: `$1 = e AND e < b` keeps `e < b`, e read again in a filter beside its binding."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
-				replacement: "\t\t\t\tsameTypeRef(at, types.own)\n",
+				original: "(sameTypeRef(at, pg.own) || sameTypeRef(at, pg.base))\n",
+				replacement: "sameTypeRef(at, pg.own)\n",
 				why: "A value typed at the column's base is no value of it: `e = $1 AND b > e` keeps `b > e`, e read again in a filter beside its binding."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\treturn qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []\n",
-				replacement: "\t\t\treturn admits(read) ? [[c, read] as const] : []\n",
+					"\t\t\treturn fixed !== c && [...qualifiersOf(r)].some((a) => level.has(a)) && admits(r)\n",
+				replacement: "\t\t\treturn fixed !== c && admits(r)\n",
 				why: "A condition of the bound column alone is read at the value: `e = $1 AND e > $2` read `$1 > $2`, a condition of no column of the read, which PostgreSQL reads as a one-time filter its advice names no scan of."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\treturn qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []\n",
-				replacement: "\t\t\treturn qualifiersOf(read).has(alias) ? [[c, read] as const] : []\n",
+					"\t\t\treturn fixed !== c && [...qualifiersOf(r)].some((a) => level.has(a)) && admits(r)\n",
+				replacement: "\t\t\treturn fixed !== c && [...qualifiersOf(r)].some((a) => level.has(a))\n",
 				why: "A condition whose read at the value folds false is read so: `(e > 1 AND b > 0) OR (e > 2 AND b > 1)` at `e = 1` read `(1 > 1 AND b > 0) OR (1 > 2 AND b > 1)`, which PostgreSQL folds to a false one-time filter, a Result in place of the scan the read's advice names."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\ttake(condition, ...asCondition(read))\n",
-				replacement: "\t\t\ttake(condition, read)\n",
+				original: "\t\t\t\t? asCondition(r)\n",
+				replacement: "\t\t\t\t? [r]\n",
 				why: "A condition whose read at the value folds true stays a condition: `b > 0 OR e = 1` at `e = 1` read `b > 0 OR 1 = 1`, a filter PostgreSQL folds away beside the binding, the read holding a conjunct it states nowhere."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\t\t\texcludedPoints(stated.flat(), written, b.column, fixed),\n",
-				replacement: "\t\t\t\t\texcludedPoints(conditions, written, b.column, fixed),\n",
-				why: "The points are read off the conditions as stated, before they are read at the bound values: `b <> e` at `e = $1` reads `b <> $1`, a point b's binding no longer gates, a `<>` left as a filter beside it."
+				replacement: "\t\t\t\t\texcludedPoints([], written, b.column, fixed),\n",
+				why: "A binding gates no point its level's conditions exclude: `g <> e` at `e = $1`, which the level reads `g <> $1` (Binder #fixedLevel), stays a filter beside g's binding, g read again at each row it reaches."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\town.filter((b) => !drives(b.conjunct)),\n",
-				replacement: "\t\t\town,\n",
+				original: "\t\t\t![...freeQualifiersOf(value)].some((a) => level.has(a)) &&\n",
+				replacement: "",
 				why: "A binding an earlier item drives fixes no value of its level: the probe's `b > e` at `e = s.k::integer` read `b > s.k::integer`, the read's condition read as one of S's row."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))\n",
-				replacement: "\t\t.filter((c) => !bindings.has(c) && readsBound(c))\n",
+				original: "\topaque(c)\n\t\t? c\n",
+				replacement: "\tfalse\n\t\t? c\n",
 				why: "A sublinked condition is read at the value, its sublink's levels read under the read's alias with it: `EXISTS (.. s.k = t.e ..)` read `EXISTS (.. s.k = $1 ..)`, which a sublink declaring t again would read as its own t's."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\treturn others.every((other) => exprText(other) === exprText(value))\n",
-				replacement: "\t\t\treturn true\n",
+				original:
+					"\t\tconst stated = distinctConjuncts(where.flatMap((c) => read(c, fixes)).map(compared), opaque)\n",
+				replacement: "\t\tconst stated = where.flatMap((c) => read(c, fixes)).map(compared)\n",
+				why: "A condition its read at the value states again is stated twice: `e = $1 AND b = e AND b = $1` reads `b = e` as `b = $1` beside the `b = $1` written, b read twice where one binds it, an index condition and a filter of one column (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\trefuse(e.ref)\n",
+				replacement: "",
 				why: "A column bound at two values is read at the first: `e = $1 AND e = $2 AND b > e` read `b > $1`, a value the order of its bindings alone picks, `$2` had they been stated the other way."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tfor (let grew = refused.size > 0; grew;) {\n",
+				replacement: "\tfor (let grew = false; grew;) {\n",
+				why: "A column equated with one bound at two values is read at the value the order of the equalities picks: `e = $1 AND b = e AND b = $2` refuses b alone and reads `b = e` as `b = $1`, where stated `b = $2` first it would refuse e and read `$2 = e`."
 			}
 		]
 	}
@@ -1695,8 +1739,9 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			kills: [
 				{
 					file: "packages/engine/src/sql/uncast.ts",
-					original: "\t\t\tconst [first, ...rest] = (delivered(column) ?? []).map(typedAt)\n",
-					replacement: "\t\t\tconst [first, ...rest]: ReadonlyArray<TypeRef | undefined> = []\n",
+					original:
+						"\t\t\t(column) => typesOf(column)?.own ?? delivered(column, within, typedWithin, sameTypeRef)\n",
+					replacement: "\t\t\t(column) => typesOf(column)?.own\n",
 					why: "A derived table's output is typed at nothing: metis's ops read compares `number::<the stage domain>` with r37.c106, an output delivering a stage, and keeps the CoerceToDomain PostgreSQL reads whole, its read of __stored_6r73zmaei2 never sought at number."
 				},
 				{
@@ -1726,14 +1771,15 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\twhere[at] = transformExpr(conjunct, this.#compare)\n",
-					replacement: "\t\t\twhere[at] = conjunct\n",
+					original: "where.flatMap((c) => read(c, fixes)).map(compared)",
+					replacement: "where.flatMap((c) => read(c, fixes))",
 					why: 'A level\'s conjunct the binding moves beneath a fence reads the column through the output\'s cast as written: `"t"."e"::<its own domain> = 7` in the fenced query, and metis\'s ops read of __stored_6r73zmaei2 at `number::<the stage domain> = <a stage>`, a CoerceToDomain PostgreSQL reads whole.'
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\treturn { statement: new Transform(hooks).statement(statement), hooks }\n",
-					replacement: "\treturn { statement, hooks }\n",
+					original:
+						"\treturn { ...uncast, statement: new Transform(uncast.hooks).statement(statement) }\n",
+					replacement: "\treturn { ...uncast, statement }\n",
 					why: 'Only a level\'s WHERE is compared bare: a LEFT JOIN\'s ON, which the binding reads as its right side\'s own conditions and never hoists into a level, keeps `"t"."e"::<its own domain> = 7`, a CoerceToDomain PostgreSQL reads whole, and T is read whole beside it where it is sought at e.'
 				}
 			]

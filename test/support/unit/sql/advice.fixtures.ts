@@ -9,6 +9,7 @@ import { indexRef, type IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import type {
+	IndexSearch,
 	JoinedMember,
 	JoinMember,
 	JoinMethod,
@@ -84,6 +85,13 @@ const indexGen: Gen<IndexRef> = (source) =>
 		returns: source.draw(boolean)
 	})
 
+/** An index search: its index, the columns it binds, and some of them, those its equalities bind at no value. */
+const searchGen: Gen<IndexSearch<IndexRef>> = (source) => {
+	const index = source.draw(indexGen)
+	const bound = source.draw(someColumns)
+	return { index, bound, loose: Arr.filter(bound, () => source.draw(boolean)) }
+}
+
 const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
 	switch (source.draw(int(0, 5))) {
 		case 0:
@@ -95,19 +103,9 @@ const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
 		case 2:
 			return { kind: "rows" }
 		case 3:
-			return {
-				kind: "bitmap",
-				index: source.draw(indexGen),
-				bound: source.draw(someColumns),
-				needs: source.draw(someColumns)
-			}
+			return { kind: "bitmap", ...source.draw(searchGen), needs: source.draw(someColumns) }
 		default:
-			return {
-				kind: "index",
-				index: source.draw(indexGen),
-				bound: source.draw(someColumns),
-				needs: source.draw(someColumns)
-			}
+			return { kind: "index", ...source.draw(searchGen), needs: source.draw(someColumns) }
 	}
 }
 

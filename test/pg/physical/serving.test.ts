@@ -142,7 +142,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:5.0.0.1.0.0.1.0.0.0.0.1.1.0.1.1.0.0.0.1.1.0.1.0.0.0.0.1.0.0.2.1.1.0.1.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.1.1.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.1.0.0.1.1.0.0.0.1.1.0.0.0.1.1.0.1.0.0.1.0.1.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.1.0.1.0.0.1.0.0.0.0.0.0.2.2.0.0.1.1.0.0.1.1.1.0.0.0.1.1.2.1.1.1.0.1.1"
 				),
 				reason:
-					"an equality lookup on SpgTextLeafConsistent's Name, planned on its primary key, beside a range predicate on (Name, tick0, Bool) whose GiST index leads with tick0 for a range predicate on (tick0, Bool) that another GiST index serves, one its order answers to (PlannedIndex answers): PostgreSQL sweeps it for the lookup, which no order of it serves beside them. And an attachment reads three of its occurrences, two at the parent's Bool: the second's bool, equated with the first's, which the enclosing level's value fixes, was the Join Filter of the two probes, the first's bound bool read again (Law 2, v2@r25.bool, every pg_class state); a column its level fixes is that value in the level's other equalities (sql/bind.ts fixedThrough), so the second probe reads its bool at the value",
+					"an equality lookup on SpgTextLeafConsistent's Name, planned on its primary key, beside a range predicate on (Name, tick0, Bool) whose GiST index leads with tick0 for a range predicate on (tick0, Bool) that another GiST index serves, one its order answers to (PlannedIndex answers): PostgreSQL sweeps it for the lookup, which no order of it serves beside them. And an attachment reads three of its occurrences, two at the parent's Bool: the second's bool, equated with the first's, which the enclosing level's value fixes, was the Join Filter of the two probes, the first's bound bool read again (Law 2, v2@r25.bool, every pg_class state); a column its level fixes is that value in the level's other equalities (sql/bind.ts Binder `#fixedLevel`), so the second probe reads its bool at the value",
 				since: "2026-11-14"
 			},
 			{
@@ -318,7 +318,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.0.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.0.1.0.1.2.1.2.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"Rel0x0 read at its key, `Bool = 0`, beside `range40 @> Bool`, a condition of the bound column and range40: the read REL_0_X_0's bool, bound by its Index Scan of __rel_0_x_0_pk, was read again in its filter, `range_40 @> bool` at each row its key found; the binder reads its level's conditions of a column its binding fixes at the value (sql/bind.ts fixedReads), `range_40 @> 0`, bool read once, by its index condition.",
+					"Rel0x0 read at its key, `Bool = 0`, beside `range40 @> Bool`, a condition of the bound column and range40: the read REL_0_X_0's bool, bound by its Index Scan of __rel_0_x_0_pk, was read again in its filter, `range_40 @> bool` at each row its key found; the binder reads its level's conditions of a column its binding fixes at the value (sql/bind.ts Binder `#fixedLevel`), `range_40 @> 0`, bool read once, by its index condition.",
 				since: "2026-12-08"
 			},
 			{
@@ -551,8 +551,9 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\town.filter((b) => !drives(b.conjunct)),\n",
-				replacement: "\t\t\t[],\n",
+				original:
+					"\t\tconst fixes = levelFixes(inner, [...where, ...inner.flatMap(onConjuncts)], free, typing)\n",
+				replacement: "\t\tconst fixes: Fixes = new Map()\n",
 				why: "No condition is read at the value its binding fixes: Rel0x0 read at its key `Bool = 0` beside `range40 @> Bool` reads `range_40 @> bool` again in its Index Scan's filter at each row its key found, bool bound and read twice (the kept case of ff54)."
 			},
 			{

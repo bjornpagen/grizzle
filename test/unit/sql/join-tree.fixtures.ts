@@ -137,9 +137,10 @@ const whereOf = (conjuncts: ReadonlyArray<Expr>): Expr | undefined => {
 }
 
 /**
- * The statement of a case: the MATERIALIZED CTE `c`, every row's a and b of T as x and y; each entry a scan of it, or a
- * LATERAL derived table of its scan fenced by OFFSET 0; every clause and every fixed column's equality with $1 a
- * conjunct of the level's WHERE.
+ * The statement of a case: the MATERIALIZED CTE `c`, every row's a and e of T as x and y, an integer and a domain over
+ * integer, each of an identity equality, so an `=` with $1 fixes it (sql/bind.ts bindsAtValue); each entry a scan of
+ * it, or a LATERAL derived table of its scan fenced by OFFSET 0; every clause and every fixed column's equality with
+ * $1 a conjunct of the level's WHERE.
  */
 export const treeStatement = (c: TreeCase): Select => {
 	const entry = (kind: "scan" | "lateral", at: number): FromSource =>
@@ -180,7 +181,7 @@ export const treeStatement = (c: TreeCase): Select => {
 					materialized: "MATERIALIZED",
 					query: operandSelect(
 						core(
-							[targetAs(col("t", "a"), "x"), targetAs(col("t", "b"), "y")],
+							[targetAs(col("t", "a"), "x"), targetAs(col("t", "e"), "y")],
 							[table("app", "t", "t")],
 							undefined
 						)
@@ -192,10 +193,10 @@ export const treeStatement = (c: TreeCase): Select => {
 }
 
 /**
- * What PostgreSQL's join search reads of a level, by its entries' places (the specification, read off the case):
- * each entry's lateral reads, the clauses moved into it; its links, a lateral read either way, a clause the level
- * keeps reading both, or a class of its equalities holding a member of each; and the classes, each with the entries
- * its members read and whether it holds a fixed value.
+ * What PostgreSQL's join search reads of a level, by its entries' places (the specification, read off the case, each
+ * clause as the binding reads it at the values its level fixes): each entry's lateral reads, the clauses moved into it;
+ * its links, a lateral read either way, a clause the level keeps reading both, or a class of its equalities holding a
+ * member of each; and the classes, each with the entries its members read and whether it holds a fixed value.
  */
 export interface LevelFacts {
 	readonly reads: ReadonlyArray<ReadonlySet<number>>
@@ -208,21 +209,76 @@ export interface LevelFacts {
 
 export const levelFacts = (c: TreeCase): LevelFacts => {
 	const n = c.entries.length
-	const fixedMembers = new Set(Arr.map(c.fixed, (f) => `${f.at}.${f.column}`))
+	const member = (at: number, column: Column): string => `${at}.${column}`
+	const ends = (cl: Clause): readonly [string, string] => [
+		member(cl.from, cl.fromColumn),
+		member(cl.to, cl.toColumn)
+	]
 	/**
-	 * Whether a clause is a LATERAL derived table's own: an equality of its column with a scan's column the level fixes,
-	 * which the binding reads as the fixing value, a conjunct of the derived table alone, pushed into its query
-	 * (sql/bind.ts fixedThrough), so it reads nothing laterally and links nothing at the level.
+	 * The level's clauses as the binding reads its WHERE, each conjunct once (sql/bind.ts conjunctsOf), in the WHERE's
+	 * order: a clause of the entries, columns and operator of one before it is that one's conjunct, read once.
 	 */
-	const fixedInto = (cl: Clause): boolean =>
-		cl.equal &&
-		((c.entries[cl.from] === "lateral" &&
-			c.entries[cl.to] === "scan" &&
-			fixedMembers.has(`${cl.to}.${cl.toColumn}`)) ||
-			(c.entries[cl.to] === "lateral" &&
-				c.entries[cl.from] === "scan" &&
-				fixedMembers.has(`${cl.from}.${cl.fromColumn}`)))
-	const clauses = Arr.filter(c.clauses, (cl) => !fixedInto(cl))
+	const distinct = Arr.dedupeWith(
+		c.clauses,
+		(a, b) =>
+			a.from === b.from &&
+			a.to === b.to &&
+			a.fromColumn === b.fromColumn &&
+			a.toColumn === b.toColumn &&
+			a.equal === b.equal
+	)
+	/**
+	 * The columns the level fixes, as the binding takes them (sql/bind.ts levelFixes), each with the clause that fixes it,
+	 * none for a fixed column's equality with $1: every fixed column, then, pass by pass over the clauses in the WHERE's
+	 * order, each column an equality holds equal to a fixed one, by that equality, until a pass fixes none. Every column
+	 * of the CTE's an identity equality's (`treeStatement`), each one the passes reach is fixed.
+	 */
+	const fixes = new Map<string, Clause | undefined>(
+		Arr.map(c.fixed, (f) => [member(f.at, f.column), undefined] as const)
+	)
+	for (let grew = true; grew;) {
+		grew = false
+		for (const cl of distinct) {
+			const [from, to] = ends(cl)
+			const fixed = !cl.equal
+				? undefined
+				: !fixes.has(from) && fixes.has(to)
+					? from
+					: !fixes.has(to) && fixes.has(from)
+						? to
+						: undefined
+			if (fixed !== undefined) {
+				fixes.set(fixed, cl)
+				grew = true
+			}
+		}
+	}
+	/**
+	 * The one entry a clause reads once each column the level fixes is read as $1 but the one it fixes itself
+	 * (sql/bind.ts Binder `#fixedLevel`): the other end's, where exactly one end reads $1; none where it reads both
+	 * ends, or neither, the clause then as it stands.
+	 */
+	const own = (cl: Clause): number | undefined => {
+		const [from, to] = Arr.map(ends(cl), (e) => fixes.has(e) && fixes.get(e) !== cl)
+		return from === to ? undefined : from ? cl.to : cl.from
+	}
+	/**
+	 * The columns of CTE scans the level states equal to $1: each fixed column, and each end of a clause read at the fixed
+	 * values whose equality reads a scan's column alone, a member of the fixed value's class. One that reads a LATERAL
+	 * derived table's alone is pushed into its query, and an order that reads one entry's alone is that entry's, each
+	 * reading and linking nothing at the level.
+	 */
+	const stated: ReadonlyArray<readonly [number, Column]> = [
+		...Arr.map(c.fixed, (f): readonly [number, Column] => [f.at, f.column]),
+		...Arr.flatMap(distinct, (cl): ReadonlyArray<readonly [number, Column]> => {
+			const at = own(cl)
+			return at === undefined || !cl.equal || c.entries[at] !== "scan"
+				? []
+				: [at === cl.to ? [cl.to, cl.toColumn] : [cl.from, cl.fromColumn]]
+		})
+	]
+	/** The clauses as they stand: each moved into its LATERAL derived table, a lateral read, or the level's. */
+	const clauses = Arr.filter(distinct, (cl) => own(cl) === undefined)
 	const kept = Arr.filter(clauses, (cl) => c.entries[cl.to] === "scan")
 	const reads = Arr.map(
 		c.entries,
@@ -242,14 +298,13 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 			parent.set(ra, rb)
 		}
 	}
-	const member = (at: number, column: Column): string => `${at}.${column}`
 	for (const cl of kept) {
 		if (cl.equal) {
 			unite(member(cl.from, cl.fromColumn), member(cl.to, cl.toColumn))
 		}
 	}
-	for (const f of c.fixed) {
-		unite(member(f.at, f.column), "fixed")
+	for (const [at, column] of stated) {
+		unite(member(at, column), "fixed")
 	}
 	const members: ReadonlyArray<readonly [number, Column]> = [
 		...Arr.flatMap(kept, (cl): ReadonlyArray<readonly [number, Column]> =>
@@ -260,7 +315,7 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 					]
 				: []
 		),
-		...Arr.map(c.fixed, (f): readonly [number, Column] => [f.at, f.column])
+		...stated
 	]
 	const byRoot = new Map<string, Set<number>>()
 	for (const [at, column] of members) {

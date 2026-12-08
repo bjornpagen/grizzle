@@ -796,7 +796,7 @@ export const aBitmapReadIsReadThroughItsSearchsLandingExactlyWhereNoOtherIndexOf
 				file: "packages/engine/src/sql/plan.ts",
 				original: '\t\t\t\t\t: { kind: "seq" }\n',
 				replacement:
-					'\t\t\t\t\t: { kind: "bitmap", index, bound: scan.bound, needs: scan.needs }\n',
+					'\t\t\t\t\t: { kind: "bitmap", index, bound: scan.bound, loose: scan.loose, needs: scan.needs }\n',
 				why: "A bitmap read resolved to its bitmap whatever its pin: the plan states its search's landing where PostgreSQL's costs choose among every bitmap path of it, the index of (e, c)'s, a full scan of (c), a partial index's."
 			}
 		]

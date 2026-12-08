@@ -64,6 +64,7 @@ const adviceOf = (scan: AdvisedScan, alias: AdviceScope, schema: string): Advice
 						returns: true
 					}),
 					bound: ["k"],
+					loose: [],
 					needs: ["k", "v"]
 				}
 	return defined(

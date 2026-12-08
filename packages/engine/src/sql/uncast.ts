@@ -38,7 +38,7 @@ import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { BinaryOperator, Expr, FromSource, OperandBody } from "#compiler/sql/ast.ts"
 import { nameKey, selectColumns } from "#compiler/sql/ast.ts"
-import type { ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
+import type { BindTable, ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
 import { sameTypeRef, typeAsWritten, types } from "#compiler/sql/build.ts"
 import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
 
@@ -126,32 +126,59 @@ const outputsOf = (body: OperandBody): ReadonlyArray<ReadonlyArray<Expr>> => {
 	}
 }
 
+/** A column reference (Expr `column`). */
+type ColumnExpr = Extract<Expr, { readonly kind: "column" }>
+
 /**
- * The hooks that compare each stored column bare (see the header), every column of the statement read by `typesOf`,
- * its types where the reference is to a stored table's column.
+ * The PostgreSQL types of `table`'s column `column`, every stored column's own (sql/bind.ts BindColumn `types`); none
+ * for a computed key's column, which no column of the table stores, nor for a name no column of the table bears.
  */
-const uncastHooks = (
-	catalog: ReadCatalog,
-	typesOf: (e: Extract<Expr, { readonly kind: "column" }>) => ColumnPgTypes | undefined,
-	delivered: (e: Extract<Expr, { readonly kind: "column" }>) => ReadonlyArray<Expr> | undefined
-): AstHooks => {
+export const columnTypes = (table: BindTable, column: string): ColumnPgTypes | undefined => {
+	const c = table.columns.get(column)
+	return c !== undefined && "types" in c ? c.types : undefined
+}
+
+/**
+ * The types of a statement's columns as its writing states them (`uncastComparisons`), each reference read by the
+ * alias it names, an alias two FROM sources write read as neither's.
+ */
+export interface ColumnTyping {
+	/**
+	 * The PostgreSQL types of the column a reference reads (ColumnPgTypes): a stored table's column's, and a derived
+	 * table's or a CTE's output's, the one types every expression that delivers it has, each a column; none for any
+	 * other, and none for a recursive CTE's output its recursion delivers.
+	 */
+	readonly types: (e: ColumnExpr) => ColumnPgTypes | undefined
 	/**
 	 * The type an expression is typed at as written (sql/build.ts typeAsWritten): a placeholder's, a literal's, a cast's,
 	 * a stored column's own, and a derived table's or a CTE's column's, the one type every expression that delivers it is
-	 * typed at (`delivered`), as PostgreSQL resolves a set operation's column to a domain only where every arm delivers
-	 * that domain.
+	 * typed at, as PostgreSQL resolves a set operation's column to a domain only where every arm delivers that domain;
+	 * none for a recursive CTE's output its recursion delivers.
 	 */
-	const typedAt = (e: Expr): TypeRef | undefined =>
-		typeAsWritten(e, (column) => {
-			const own = typesOf(column)?.own
-			if (own !== undefined) {
-				return own
-			}
-			const [first, ...rest] = (delivered(column) ?? []).map(typedAt)
-			return first !== undefined && rest.every((t) => t !== undefined && sameTypeRef(t, first))
-				? first
-				: undefined
-		})
+	readonly typedAt: (e: Expr) => TypeRef | undefined
+}
+
+/**
+ * A statement's comparisons compared bare (`uncastComparisons`): the hooks that rewrite them, and its columns' types.
+ */
+export interface Uncast {
+	readonly hooks: AstHooks
+	readonly typing: ColumnTyping
+}
+
+/** Whether two columns' types are one: the same own type and base, and so the same equality. */
+const sameTypes = (a: ColumnPgTypes, b: ColumnPgTypes): boolean =>
+	sameTypeRef(a.own, b.own) && sameTypeRef(a.base, b.base) && a.identity === b.identity
+
+/**
+ * The hooks that compare each stored column bare (see the header), every column of the statement read by `typesOf`,
+ * its types where the reference is to a stored table's column, and every expression typed by `typedAt`.
+ */
+const uncastHooks = (
+	catalog: ReadCatalog,
+	typesOf: (e: ColumnExpr) => ColumnPgTypes | undefined,
+	typedAt: (e: Expr) => TypeRef | undefined
+): AstHooks => {
 	/**
 	 * The stored column `e` is, under casts that keep its value, in an equality whose other sides are typed `compared`
 	 * (none in any other comparison); none where it is no such column.
@@ -219,14 +246,15 @@ const uncastHooks = (
 }
 
 /**
- * The hooks that compare each stored column of a statement bare (see the header): `walk` walks the statement once to
- * read each alias's stored table from its FROM sources, a table's or a whole view's, an alias a statement names two
- * relations by read as neither, and returns the hooks the statement is then rewritten by.
+ * The comparisons of a statement compared bare (see the header): `walk` walks the statement once to read each alias's
+ * stored table from its FROM sources, a table's or a whole view's, and each derived table's and CTE's outputs, an alias
+ * a statement names two relations by read as neither, and returns the hooks the statement is then rewritten by, beside
+ * the types of its columns (ColumnTyping).
  */
 export const uncastComparisons = (
 	catalog: ReadCatalog,
 	walk: (hooks: AstHooks) => unknown
-): AstHooks => {
+): Uncast => {
 	const read = new Map<string, ((column: string) => ColumnPgTypes | undefined) | undefined>()
 	/** Each derived table's and each CTE's outputs, by its alias or name, each the expressions that deliver it. */
 	const outputs = new Map<string, ReadonlyMap<string, ReadonlyArray<Expr>> | undefined>()
@@ -251,7 +279,7 @@ export const uncastComparisons = (
 		const key = nameKey(source.table)
 		const table = catalog.table(key)
 		if (table !== undefined) {
-			return (column) => table.types.get(column)
+			return (column) => columnTypes(table, column)
 		}
 		const view = catalog.view(key)
 		if (view?.kind !== "whole") {
@@ -259,7 +287,7 @@ export const uncastComparisons = (
 		}
 		return (column) => {
 			const installed = view.columns.get(column)
-			return installed === undefined ? undefined : view.table.types.get(installed)
+			return installed === undefined ? undefined : columnTypes(view.table, installed)
 		}
 	}
 	walk({
@@ -285,12 +313,54 @@ export const uncastComparisons = (
 			return query
 		}
 	})
-	return uncastHooks(
-		catalog,
-		(e) => (e.table === undefined ? undefined : read.get(e.table)?.(e.column)),
-		(e) =>
-			e.table === undefined
+	/** A stored table's column's types, of an alias no derived table or CTE reference writes too. */
+	const typesOf = (e: ColumnExpr): ColumnPgTypes | undefined =>
+		e.table === undefined || outputs.has(e.table) || references.has(e.table)
+			? undefined
+			: read.get(e.table)?.(e.column)
+	/**
+	 * The one reading `of` reads of every expression that delivers the derived table's or CTE's output `e` reads, each
+	 * read `within` the outputs being read, none where two differ (`same`) or one reads none, or where the output is one
+	 * of those it is read within: a recursive CTE's, its recursion delivering it, read as no output.
+	 */
+	const delivered = <T>(
+		e: ColumnExpr,
+		within: ReadonlySet<ReadonlyArray<Expr>>,
+		of: (d: Expr, within: ReadonlySet<ReadonlyArray<Expr>>) => T | undefined,
+		same: (a: T, b: T) => boolean
+	): T | undefined => {
+		const by =
+			e.table === undefined || read.has(e.table)
 				? undefined
 				: outputs.get(references.get(e.table) ?? e.table)?.get(e.column)
-	)
+		if (by === undefined || within.has(by)) {
+			return undefined
+		}
+		const inner = new Set([...within, by])
+		const [first, ...rest] = by.map((d) => of(d, inner))
+		return first !== undefined && rest.every((t) => t !== undefined && same(t, first))
+			? first
+			: undefined
+	}
+	const typesWithin = (
+		e: ColumnExpr,
+		within: ReadonlySet<ReadonlyArray<Expr>>
+	): ColumnPgTypes | undefined =>
+		typesOf(e) ??
+		delivered(
+			e,
+			within,
+			(d, inner) => (d.kind === "column" ? typesWithin(d, inner) : undefined),
+			sameTypes
+		)
+	const typedWithin = (e: Expr, within: ReadonlySet<ReadonlyArray<Expr>>): TypeRef | undefined =>
+		typeAsWritten(
+			e,
+			(column) => typesOf(column)?.own ?? delivered(column, within, typedWithin, sameTypeRef)
+		)
+	const typedAt = (e: Expr): TypeRef | undefined => typedWithin(e, new Set())
+	return {
+		hooks: uncastHooks(catalog, typesOf, typedAt),
+		typing: { types: (e) => typesWithin(e, new Set()), typedAt }
+	}
 }

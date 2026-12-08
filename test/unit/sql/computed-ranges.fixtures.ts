@@ -34,36 +34,57 @@ const dDomain: TypeRef = namedType(installedTypes("app"), "d_domain", [])
 
 /**
  * R(k, s, n, d) keyed by k: k an integer, s an int4range, which GiST serves by its Allen relations, n a text, and d of
- * the domain `app.d_domain` over integer, each of the PostgreSQL type its BindTable `types` states, by which a computed
- * key's endpoint of s is an int4, a case fold of n a text no bound sizes (sql/requests.ts computedKeyType), and d's cast
- * to integer its base, which PostgreSQL makes no conversion of (sql/bind.ts relabeled).
+ * the domain `app.d_domain` over integer, each of the PostgreSQL type its BindColumn `types` states, by which a
+ * computed key's endpoint of s is an int4, a case fold of n a text no bound sizes (sql/requests.ts computedKeyType),
+ * and d's cast to integer its base, which PostgreSQL makes no conversion of (sql/bind.ts relabeled).
  */
 const rTable: BindTable = {
 	relation: "R",
 	columns: new Map([
 		[
 			"k",
-			{ kind: "scalar", column: { kind: "field", field: "k" }, holds: "many", fixesOrder: true }
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "k" },
+				types: { own: types.integer, base: types.integer, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		],
 		[
 			"s",
-			{ kind: "allen", column: { kind: "field", field: "s" }, holds: "many", fixesOrder: true }
+			{
+				kind: "allen",
+				column: { kind: "field", field: "s" },
+				types: { own: types.int4range, base: types.int4range, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		],
-		["n", { kind: "text", column: { kind: "field", field: "n" }, holds: "many", fixesOrder: true }],
+		[
+			"n",
+			{
+				kind: "text",
+				column: { kind: "field", field: "n" },
+				types: { own: types.text, base: types.text, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
+		],
 		[
 			"d",
-			{ kind: "scalar", column: { kind: "field", field: "d" }, holds: "many", fixesOrder: true }
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "d" },
+				types: { own: dDomain, base: types.integer, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		]
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map([
-		["k", { own: types.integer, base: types.integer, identity: true }],
-		["s", { own: types.int4range, base: types.int4range, identity: true }],
-		["n", { own: types.text, base: types.text, identity: true }],
-		["d", { own: dDomain, base: types.integer, identity: true }]
-	]),
 	namedFamilies: new Map([[dDomain.name, "int4"]])
 }
 

@@ -14,9 +14,13 @@ import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
+	digestType,
+	fileNameType,
 	folderOrdinal,
+	type LedgerHeadColumn,
 	ledgerHeadColumns,
 	ledgerHeadTableName,
+	ledgerHeadType,
 	ledgerTableName,
 	proofsTableName,
 	snapshotGuardName
@@ -51,7 +55,6 @@ import {
 	ge,
 	hexOfDigest,
 	lit,
-	namedType,
 	objectName,
 	param,
 	provedSelect,
@@ -94,13 +97,6 @@ const integer = (name: string): ColumnDef => ({
 	generated: undefined
 })
 
-const boolean = (name: string): ColumnDef => ({
-	name,
-	type: types.boolean,
-	collation: undefined,
-	generated: undefined
-})
-
 /**
  * A SHA-256 digest's column of `schema`'s bookkeeping, typed by the installation's digest domain (core/identity.ts
  * digestDomain, physical/ddl/context.ts), its 32 bytes, as every digest column is. The domain is created in Setup among
@@ -109,7 +105,7 @@ const boolean = (name: string): ColumnDef => ({
  */
 const digestColumn = (schema: string, name: string): ColumnDef => ({
 	name,
-	type: namedType(installedTypes(schema), identifierOf(identity.digestDomain()), []),
+	type: digestType(schema),
 	collation: undefined,
 	generated: undefined
 })
@@ -147,7 +143,7 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  * (fileNameDomainDdl), whose collation it compares by. */
 const nameColumn = (schema: string, name: string): ColumnDef => ({
 	name,
-	type: namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), []),
+	type: fileNameType(schema),
 	collation: undefined,
 	generated: undefined
 })
@@ -381,18 +377,14 @@ export const proofsIdent = (schema: string): string =>
 const proofsObject = (schema: string): PhysicalObject<SqlStatement> =>
 	bookkeepingObject(proofsIdent(schema), proofsTable(schema), "the drift check's proofs")
 
-/** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it. */
-const headColumn = (schema: string, c: (typeof ledgerHeadColumns)[number]): ColumnDef => {
-	switch (c) {
-		case "head":
-		case "complete":
-			return boolean(c)
-		case "folder":
-			return nameColumn(schema, c)
-		case "target":
-			return digestColumn(schema, c)
-	}
-}
+/** Each column of the ledger's head (physical/ddl/ledger.ts ledgerHeadColumns) as its CREATE TABLE makes it, of the
+ * type the head's every reader reads it by (physical/ddl/ledger.ts ledgerHeadType). */
+const headColumn = (schema: string, c: LedgerHeadColumn): ColumnDef => ({
+	name: c,
+	type: ledgerHeadType(schema, c).own,
+	collation: undefined,
+	generated: undefined
+})
 
 /**
  * The ledger's head `<schema>.<ledger head>` (identity.ledgerHead), beside the ledger: the derived fact the snapshot

@@ -65,6 +65,7 @@ import {
 	servesNoParams
 } from "#compiler/physical/install/extension.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
+import { nameKey } from "#compiler/sql/ast.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -76,6 +77,7 @@ import {
 	type IndexKey,
 	keyTermText
 } from "#compiler/sql/requests.ts"
+import { columnTypes } from "#compiler/sql/uncast.ts"
 import {
 	advisedExplain,
 	budgetOfPlan,
@@ -490,8 +492,9 @@ interface KeyCondition {
 
 /**
  * One request's probe: what a report calls it, its shape, its statement, each value a parameter, `$1` the first,
- * each parameter's text in order, the names it binds its conditions' keys by (RequestedKey `name`), and the installed
- * columns it reads (its conditions' keys' and its order's).
+ * each parameter's text in order, the names it binds its conditions' keys by (RequestedKey `name`), those of them its
+ * `=` binds at no value (`loose`: a column's whose `=` is not identity, ColumnPgTypes `identity`, as sql/bind.ts
+ * bindsAtValue reads it, a float's), and the installed columns it reads (its conditions' keys' and its order's).
  */
 interface Probe {
 	readonly label: string
@@ -499,6 +502,7 @@ interface Probe {
 	readonly sql: string
 	readonly values: ReadonlyArray<string>
 	readonly conditioned: ReadonlyArray<string>
+	readonly loose: ReadonlyArray<string>
 	readonly reads: ReadonlyArray<string>
 }
 
@@ -680,6 +684,17 @@ const probeOf = (
 			...admitted
 		]
 		const conditioned = Arr.dedupe(Arr.map(conditions, (c) => c.key.name))
+		const stored = defined(
+			installed.installation.catalog.table(
+				nameKey(installed.installation.names.relation(request.relation))
+			),
+			`${label}: the catalog's table of ${request.relation}`
+		)
+		const loose = Arr.dedupe(
+			Arr.flatMap(conditions, (c) =>
+				c.operator === "=" && columnTypes(stored, c.key.name)?.identity !== true ? [c.key.name] : []
+			)
+		)
 		return {
 			label,
 			shape,
@@ -688,6 +703,7 @@ const probeOf = (
 			}${tail.text(conditions.length + 1)}`,
 			values: [...Arr.map(conditions, (c) => c.value), ...tail.values],
 			conditioned,
+			loose,
 			reads: Arr.dedupe([...Arr.flatMap(conditions, (c) => c.key.reads), ...tail.ordered])
 		} satisfies Probe
 	})
@@ -763,6 +779,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 								kind: host.method === "gin" ? "bitmap" : "index",
 								index: host,
 								bound: probe.conditioned,
+								loose: probe.loose,
 								needs: probe.reads
 							}
 						}

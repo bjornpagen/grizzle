@@ -11,6 +11,7 @@ import {
 	eq,
 	keyedSet,
 	lit,
+	namedType,
 	not,
 	or,
 	param,
@@ -22,23 +23,35 @@ import {
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
+import { vectorTypes } from "#compiler/sql/type-schemas.ts"
+
+/** pgvector's vector, of the extension's schema `vector_ext`. */
+const vector = namedType(vectorTypes("vector_ext"), "vector", [])
 
 /**
- * R(k, x, s, t) keyed by k: x a vector of many values, which pgvector's B-tree class keys by its `=`, and s and t ranges,
- * which GiST serves by their Allen relations and a B-tree by their equality (physical/access/catalog.ts columnOf).
+ * R(k, x, s, t) keyed by k: k an integer, x a vector of many values, which pgvector's B-tree class keys by its `=`, and
+ * s and t int4ranges, which GiST serves by their Allen relations and a B-tree by their equality
+ * (physical/access/catalog.ts columnOf).
  */
 const rTable: BindTable = {
 	relation: "R",
 	columns: new Map([
 		[
 			"k",
-			{ kind: "scalar", column: { kind: "field", field: "k" }, holds: "many", fixesOrder: true }
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "k" },
+				types: { own: types.integer, base: types.integer, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		],
 		[
 			"x",
 			{
 				kind: "vector",
 				column: { kind: "field", field: "x" },
+				types: { own: vector, base: vector, identity: true },
 				holds: "many",
 				fixesOrder: false,
 				cosine: { kind: "vectorCosine", schema: "vector_ext" }
@@ -46,14 +59,28 @@ const rTable: BindTable = {
 		],
 		[
 			"s",
-			{ kind: "allen", column: { kind: "field", field: "s" }, holds: "many", fixesOrder: true }
+			{
+				kind: "allen",
+				column: { kind: "field", field: "s" },
+				types: { own: types.int4range, base: types.int4range, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		],
-		["t", { kind: "allen", column: { kind: "field", field: "t" }, holds: "many", fixesOrder: true }]
+		[
+			"t",
+			{
+				kind: "allen",
+				column: { kind: "field", field: "t" },
+				types: { own: types.int4range, base: types.int4range, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
+		]
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map(),
 	namedFamilies: new Map()
 }
 

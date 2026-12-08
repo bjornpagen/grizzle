@@ -37,12 +37,15 @@ export type JoinMethod = "nestedLoop" | "hash"
 export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; readonly name: Alias }
 
 /**
- * One index search of a read (PlanScan `index`, `bitmap`): its index, its request or the IndexRef it resolved to, and
- * the installed columns its binding fixes (`bound`), each an index condition of the search's scan (Law 2).
+ * One index search of a read (PlanScan `index`, `bitmap`): its index, its request or the IndexRef it resolved to, the
+ * installed columns its binding binds (`bound`), each an index condition of the search's scan, and those of them its
+ * equalities bind at no value (`loose`, sql/bind.ts bindsAtValue), a float's, whose -0 = 0 reaches its rows of either
+ * sign, which a condition of its scan's filter may read (Law 2).
  */
 export interface IndexSearch<I> {
 	readonly index: I
 	readonly bound: ReadonlyArray<string>
+	readonly loose: ReadonlyArray<string>
 }
 
 /**
@@ -203,6 +206,7 @@ const resolvedItem = (
 					kind: "index",
 					index: resolve.index(scan.index, scan.needs),
 					bound: scan.bound,
+					loose: scan.loose,
 					needs: scan.needs
 				}
 			}
@@ -211,7 +215,7 @@ const resolvedItem = (
 			return {
 				alias: item.alias,
 				scan: resolve.pinned(scan.index, scan.needs)
-					? { kind: "bitmap", index, bound: scan.bound, needs: scan.needs }
+					? { kind: "bitmap", index, bound: scan.bound, loose: scan.loose, needs: scan.needs }
 					: { kind: "seq" }
 			}
 		}

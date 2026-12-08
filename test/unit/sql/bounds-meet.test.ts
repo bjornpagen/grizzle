@@ -182,7 +182,7 @@ export const aRangeBesideAnOrOfItsKeyReadsEachArmByASeek = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\treturn beside.flatMap((c) => asCondition(readAtValues(c, written, values)))\n",
+				original: "\treturn beside.flatMap((c) => asCondition(fixedRead(c, fixes, c)))\n",
 				replacement: "\treturn beside\n",
 				why: "An arm's seek reads the range beside it as the range stands, `x >= $1 AND x <= $2` beside `x = $3`, which the arm's equality answers not: the OR of points stays a filter of the range's one read, x read again at each entry the range finds (Law 2)."
 			},

@@ -15,13 +15,14 @@
  *   redraft's UPDATE and its head's one-row upsert), bounded by the ledger's size, the count of migrations; a drafted
  *   data step is bound and advised against the indexes in force when its file runs.
  * - **Law 2, binding.** Every column a read binds that its index stores (IndexRef `stores`) is in the index condition
- *   of its occurrence's scan, never in that scan's filter, and no column it binds is in a condition a join pairs its
- *   sides by: advice pins an index and a join, never which clauses become index conditions, so the statement's shape (a
- *   probe) must carry the binding; an item the plan derives whole and hashes, an attachment's child no declared-key
- *   prefix binds, is paired with its parents by a hash by design, O(N + P), whatever columns of its reads the hash's
- *   condition names (LawScope `derived`). A bound column the
- *   index does not store is a residual filter on what the stored ones reach, a key bound in full leaving one row, the
- *   rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside its scalar prefix, advised
+ *   of its occurrence's scan, never in that scan's filter but one an `=` binds at no value (sql/plan.ts IndexSearch
+ *   `loose`), a float's, whose -0 = 0 reaches its rows of either sign, which a condition of the filter may read; and no
+ *   column it binds is in a condition a join pairs its sides by: advice pins an index and a join, never which clauses
+ *   become index conditions, so the statement's shape (a probe) must carry the binding; an item the plan derives whole
+ *   and hashes, an attachment's child no declared-key prefix binds, is paired with its parents by a hash by design,
+ *   O(N + P), whatever columns of its reads the hash's condition names (LawScope `derived`). A bound column the index
+ *   does not store is a residual filter on what the stored ones reach, a key bound in full leaving one row, the rows it
+ *   reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside its scalar prefix, advised
  *   BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index condition holds every
  *   column it binds and its matched one.
  * - **Law 3, scope.** Every target of a scope is one item's (an alias, `@` the level it stands in: a role's whole view
@@ -1045,12 +1046,14 @@ export type RoutineFiring =
 
 /**
  * A read the binding law judges: the alias of its relation's occurrence, its target (the alias, `@` the level the scope
- * named where the read stands in one), and the columns its index condition binds.
+ * named where the read stands in one), the columns its index condition binds, and those its equalities bind at no value
+ * (sql/plan.ts IndexSearch `loose`), none of a TID read's.
  */
 export interface BoundRead {
 	readonly alias: string
 	readonly target: string
 	readonly bound: ReadonlyArray<string>
+	readonly loose: ReadonlyArray<string>
 	/** The columns its index stores as themselves (physical/indexes/ref.ts IndexRef `stores`), the tuple id for a tid read. */
 	readonly stores: ReadonlyArray<string>
 }
@@ -1079,13 +1082,13 @@ export type ScopeSends = (typeof scopeSends)[number]
  * An advice scope as the laws read it (CARRY-DOMAIN §4, sql/naming.ts AdviceScope): its label; the advice grizzle
  * carries for it; its plan's names, each item's alias and its target once for each item it scans (a whole view's alias,
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
- * for each level; its reads, each by its target with the columns its index condition binds, a TID scan's its ctid; the
- * aliases of its reads of PostgreSQL's system catalogs (PlanScan `catalog`), which Law 1 and the budget leave to
- * PostgreSQL's costs; each item its plan derives whole and joins by a hash, by the targets read inside it (`derived`,
- * derivedWhole); how its statements' reads were bound (`reading`, sql/bind.ts BoundReads): `keyed`, a flight's and a
- * keyed routine's, each read of a second relation a probe by the row that binds it, or `whole`, a migration's data
- * steps' and a data step's re-check routine's, every read whole or at the values it fixes and joined by a hash,
- * O(n + m) where n probes cost n descents; its statements; and its vehicle.
+ * for each level; its reads, each by its target with the columns its index condition binds and those at no value, a
+ * TID scan's its ctid; the aliases of its reads of PostgreSQL's system catalogs (PlanScan `catalog`), which Law 1 and
+ * the budget leave to PostgreSQL's costs; each item its plan derives whole and joins by a hash, by the targets read
+ * inside it (`derived`, derivedWhole); how its statements' reads were bound (`reading`, sql/bind.ts BoundReads):
+ * `keyed`, a flight's and a keyed routine's, each read of a second relation a probe by the row that binds it, or
+ * `whole`, a migration's data steps' and a data step's re-check routine's, every read whole or at the values it fixes
+ * and joined by a hash, O(n + m) where n probes cost n descents; its statements; and its vehicle.
  */
 export interface LawScope {
 	readonly label: string
@@ -1151,8 +1154,8 @@ const derivedWhole = (plan: ReadPlan<IndexRef>): ReadonlyArray<ReadonlyArray<str
 /**
  * The names and reads of a plan of one scope (sql/plan.ts ReadPlan), as a LawScope holds them: each scanned item's
  * alias and target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
- * name, each read's binding, an index or bitmap read's bound columns and a TID read's ctid, and each item it derives
- * whole and hashes, by the targets read inside it (derivedWhole).
+ * name, each read's binding, an index or bitmap read's bound columns and those at no value and a TID read's ctid, and
+ * each item it derives whole and hashes, by the targets read inside it (derivedWhole).
  */
 const planFacts = (
 	plan: ReadPlan<IndexRef>
@@ -1171,10 +1174,16 @@ const planFacts = (
 				case "index":
 				case "bitmap":
 					return [
-						{ alias: item.alias, target, bound: item.scan.bound, stores: item.scan.index.stores }
+						{
+							alias: item.alias,
+							target,
+							bound: item.scan.bound,
+							loose: item.scan.loose,
+							stores: item.scan.index.stores
+						}
 					]
 				case "tid":
-					return [{ alias: item.alias, target, bound: ["ctid"], stores: ["ctid"] }]
+					return [{ alias: item.alias, target, bound: ["ctid"], loose: [], stores: ["ctid"] }]
 				case "seq":
 				case "rows":
 				case "catalog":
@@ -1714,7 +1723,10 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * for each parent, its outputs the columns its reads bind at their correlation, which the hash pairs. A pairing
  * the plan states as a probe, between an item and its parent or two items inside a derived one, stays lost where
  * PostgreSQL hashes it. A whole scope's set joins are its binding's by design: it reads each table whole, once, and
- * joins by a hash, O(n + m), where a probe of each row costs n descents (sql/bind.ts BoundReads `whole`).
+ * joins by a hash, O(n + m), where a probe of each row costs n descents (sql/bind.ts BoundReads `whole`). A column an
+ * `=` binds at no value (BoundRead `loose`), a float's, whose -0 = 0 (sql/bind.ts bindsAtValue), is a check of its
+ * filter where a condition reads it: the index condition reaches its rows of either sign, which no binding tells apart,
+ * so the filter reads what it fixes not, its sign among them (Num.floatBits).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
@@ -1815,7 +1827,9 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 				const stored = read.stores.includes(column)
 				const where = [
 					...(!stored || names(indexCond, shown, column) ? [] : ["outside its index condition"]),
-					...(stored && filters(scan, shown, column) ? ["in its filter"] : []),
+					...(stored && !read.loose.includes(column) && filters(scan, shown, column)
+						? ["in its filter"]
+						: []),
 					...(Arr.some(
 						nodes,
 						(n) => names(n.joined, shown, column) && !hashedWhole(n).has(read.target)

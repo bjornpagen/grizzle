@@ -873,6 +873,7 @@ const nodeRead: BoundRead = {
 	alias: "n",
 	target: "n@s",
 	bound: ["doc", "f1", "f2"],
+	loose: [],
 	stores: ["doc", "f1", "f2"]
 }
 
@@ -986,7 +987,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["d", "n"],
 			["d", "n"],
 			[],
-			[{ alias: "n", target: "n", bound: ["f1", "f2"], stores: ["f1", "f2"] }],
+			[{ alias: "n", target: "n", bound: ["f1", "f2"], loose: [], stores: ["f1", "f2"] }],
 			{
 				label: "the plain join",
 				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1",
@@ -1010,6 +1011,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 					alias: "n",
 					target: "n@exists_1",
 					bound: ["doc", "f1", "f2"],
+					loose: [],
 					stores: ["doc", "f1", "f2"]
 				}
 			],
@@ -1038,7 +1040,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			aliases: ["r1", "r1"],
 			targets: ["r1", "r1"],
 			levels: [],
-			reads: [{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
+			reads: [{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] }],
 			catalog: [],
 			derived: [],
 			statements: [
@@ -1076,8 +1078,14 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r2", "r3@r4", "r4"],
 			levels: ["r4"],
 			reads: [
-				{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] },
-				{ alias: "r3", target: "r3@r4", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
+				{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] },
+				{
+					alias: "r3",
+					target: "r3@r4",
+					bound: ["doc", "f1", "f2"],
+					loose: [],
+					stores: ["doc", "f1", "f2"]
+				}
 			],
 			catalog: [],
 			derived: [],
@@ -1111,7 +1119,15 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r5", "r6"],
 			["r5@r6", "r6"],
 			["r6"],
-			[{ alias: "r5", target: "r5@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }],
+			[
+				{
+					alias: "r5",
+					target: "r5@r6",
+					bound: ["doc", "f1", "f2"],
+					loose: [],
+					stores: ["doc", "f1", "f2"]
+				}
+			],
 			{
 				label: "the EXISTS",
 				sql: "SELECT EXISTS (SELECT FROM (SELECT FROM public.node AS r5 WHERE r5.doc = $1::int8 AND r5.f1 = $2::int8 AND r5.f2 = $3::int8 LIMIT 1) AS r6)",
@@ -1127,8 +1143,14 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r7", "r8", "r9", "r10@r8"],
 			["r8"],
 			[
-				{ alias: "r10", target: "r10@r8", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] },
-				{ alias: "r9", target: "r9", bound: ["ctid"], stores: ["ctid"] }
+				{
+					alias: "r10",
+					target: "r10@r8",
+					bound: ["doc", "f1", "f2"],
+					loose: [],
+					stores: ["doc", "f1", "f2"]
+				},
+				{ alias: "r9", target: "r9", bound: ["ctid"], loose: [], stores: ["ctid"] }
 			],
 			{
 				label: "the delete",
@@ -1161,8 +1183,14 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r4", "v1@r4", "r6", "v1@r6"],
 			levels: ["r4", "r6"],
 			reads: [
-				{ alias: "v1", target: "v1@r4", bound: ["doc", "f1"], stores: ["doc", "f1"] },
-				{ alias: "v1", target: "v1@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
+				{ alias: "v1", target: "v1@r4", bound: ["doc", "f1"], loose: [], stores: ["doc", "f1"] },
+				{
+					alias: "v1",
+					target: "v1@r6",
+					bound: ["doc", "f1", "f2"],
+					loose: [],
+					stores: ["doc", "f1", "f2"]
+				}
 			],
 			catalog: [],
 			derived: [],
@@ -1191,7 +1219,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["v1n3", "v1n1", "r1"],
 			["v1n3@v1n2", "v1n1@r1", "r1"],
 			["v1n2", "r1"],
-			[{ alias: "v1n3", target: "v1n3@v1n2", bound: ["kind"], stores: ["kind", "id"] }],
+			[{ alias: "v1n3", target: "v1n3@v1n2", bound: ["kind"], loose: [], stores: ["kind", "id"] }],
 			{
 				label: "Emptied at an id",
 				sql: "SELECT r1.kind::text AS kind, r1.w::text AS w FROM reader.emptied AS r1 WHERE r1.id = $1::integer ORDER BY r1.kind, r1.w",
@@ -1230,7 +1258,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r1"],
 			["r1"],
 			[],
-			[{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
+			[{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] }],
 			{
 				label: "the doc read",
 				sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",

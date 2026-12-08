@@ -44,9 +44,13 @@ import {
 } from "#compiler/ir/scalar.ts"
 import type { LawModel } from "#compiler/laws/model/model.ts"
 import type { HeadTable, InstallBuilder, TargetField } from "#compiler/physical/ddl/context.ts"
-import { ledgerHeadTableName } from "#compiler/physical/ddl/ledger.ts"
+import {
+	type LedgerHeadColumn,
+	ledgerHeadTableName,
+	ledgerHeadType
+} from "#compiler/physical/ddl/ledger.ts"
 import type { InstallNames } from "#compiler/physical/ddl/names.ts"
-import { headStamper, headTables } from "#compiler/physical/ddl/stamps.ts"
+import { headStamper, headStamperType, headTables } from "#compiler/physical/ddl/stamps.ts"
 import type { PatternDfas } from "#compiler/scalar/regex/inclusion.ts"
 import { btreeEntry, datumBound, isFixedWidth } from "#compiler/schema/representability.ts"
 import { judgeLogColumns, type NameKey, nameKey, type SqlStatement } from "#compiler/sql/ast.ts"
@@ -67,7 +71,7 @@ import {
 	keyTermText,
 	unhashedType
 } from "#compiler/sql/requests.ts"
-import { installationTypes } from "#compiler/sql/type-schemas.ts"
+import { installationTypes, installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /** What a column's kind reads of the installation (`columnOf`): the vector extension's schema, and each named type's
  * base (ReadCatalog `namedBase`). */
@@ -77,18 +81,18 @@ interface ColumnInstallation {
 }
 
 /**
- * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds,
- * of the PostgreSQL types `pg`, by its carrier: a range's, whose Allen relations GiST serves and whose equality and order
- * a B-tree does, many-valued; a search document's, which GIN serves; and every other by whether an index holds the value
- * its equality binds (sql/requests.ts holdsEquality): where a B-tree entry holds it alone, its widest datum
- * (schema/representability.ts datumBound) within BTMaxItemSize (btreeEntry), or a hash class serves its base type
- * (sql/requests.ts unhashedType, by `namedBase`, the installation's named types' bases), a B-tree's, of a network, a
- * vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
- * many, a byte string and a text of no byte bound among them; where neither, a column no B-tree keys, whose equality
- * binds nothing: a set's bit string, which a key counts at the most codes a roster numbers, past any entry, and a vector
- * past one entry, whose distance HNSW serves all the same. A B-tree's states whether its `=` fixes an order past it, its
- * type's mergeableEquality (sql/bind.ts BindColumn `fixesOrder`); every bookkeeping table's column's does, a boolean's,
- * a text's, a digest's and an integer's.
+ * A column as an index serves it (see the header), a field or a law column, `field` the field whose values it holds, of
+ * the PostgreSQL types `pg`, which it states (sql/bind.ts BindColumn `types`), by its carrier: a range's, whose Allen
+ * relations GiST serves and whose equality and order a B-tree does, many-valued; a search document's, which GIN serves;
+ * and every other by whether an index holds the value its equality binds (sql/requests.ts holdsEquality): where a
+ * B-tree entry holds it alone, its widest datum (schema/representability.ts datumBound) within BTMaxItemSize
+ * (btreeEntry), or a hash class serves its base type (sql/requests.ts unhashedType, by `namedBase`, the installation's
+ * named types' bases), a B-tree's, of a network, a vector, whose distance HNSW serves under the installation's cosine
+ * class, a text or a scalar, holding few values or many, a byte string and a text of no byte bound among them; where
+ * neither, a column no B-tree keys, whose equality binds nothing: a set's bit string, which a key counts at the most
+ * codes a roster numbers, past any entry, and a vector past one entry, whose distance HNSW serves all the same. A
+ * B-tree's states whether its `=` fixes an order past it, its type's mergeableEquality (sql/bind.ts BindColumn
+ * `fixesOrder`); every bookkeeping table's column's does, a boolean's, a text's, a digest's and an integer's.
  */
 const columnOf = (
 	field: TargetField,
@@ -99,10 +103,10 @@ const columnOf = (
 	const carrier = baseOf(field.type).carrier
 	const fixesOrder = capsOf(field.type).includes("mergeableEquality")
 	if (isRangeCarrier(carrier)) {
-		return { kind: "allen", column, holds: "many", fixesOrder }
+		return { kind: "allen", column, types: pg, holds: "many", fixesOrder }
 	}
 	if (carrier === "tsvector") {
-		return { kind: "search", column }
+		return { kind: "search", column, types: pg }
 	}
 	const datum = datumBound(field.desc)
 	const held = holdsEquality({
@@ -113,19 +117,21 @@ const columnOf = (
 	})
 	const cosine = { kind: "vectorCosine", schema: installation.vectorSchema } as const
 	if (!held) {
-		return carrier === "vector" ? { kind: "vector", column, cosine } : { kind: "scalar", column }
+		return carrier === "vector"
+			? { kind: "vector", column, types: pg, cosine }
+			: { kind: "scalar", column, types: pg }
 	}
 	const holds = fewValued[carrier] ? "few" : "many"
 	if (carrier === "vector") {
-		return { kind: "vector", column, holds, fixesOrder, cosine }
+		return { kind: "vector", column, types: pg, holds, fixesOrder, cosine }
 	}
 	if (carrier === "inet" || carrier === "cidr") {
-		return { kind: "network", column, holds, fixesOrder }
+		return { kind: "network", column, types: pg, holds, fixesOrder }
 	}
 	if (field.desc.kind === "bytea") {
-		return { kind: "bytes", column, holds, fixesOrder }
+		return { kind: "bytes", column, types: pg, holds, fixesOrder }
 	}
-	return { kind: carrier === "text" ? "text" : "scalar", column, holds, fixesOrder }
+	return { kind: carrier === "text" ? "text" : "scalar", column, types: pg, holds, fixesOrder }
 }
 
 /**
@@ -348,12 +354,6 @@ const lawCatalogOf = (
 					] as const
 			)
 		)
-		const types = new Map<string, ColumnPgTypes>([
-			...r.fields.map((f) => [names.column(relation, f.name), fieldTypes(names, f.type)] as const),
-			...(lawColumns.get(r.name) ?? []).map(
-				(c) => [c.column, lawTypes(names, c.field.type)] as const
-			)
-		])
 		for (const f of r.fields) {
 			const own = fieldTypes(names, f.type).own
 			const key = domainKey(own)
@@ -378,7 +378,7 @@ const lawCatalogOf = (
 			})
 		)
 		const source = names.relation(relation)
-		const table: BindTable = { relation, columns, keys, hashRow, digests, types, namedFamilies }
+		const table: BindTable = { relation, columns, keys, hashRow, digests, namedFamilies }
 		tables.set(nameKey(source), table)
 		/** A relation whose whole view's name does not fit has none: a role that holds it whole is refused where it is
 		 * named (physical/ddl/names.ts namedRole), so no statement reads one. */
@@ -447,65 +447,50 @@ const catalogOver = (
  * The ledger's head of the installation in `schema` as the binding reads it (physical/ddl/ledger.ts
  * ledgerHeadTableName, deploy/ledger/ledger.ts headTable), the one bookkeeping table an installed routine reads: the
  * snapshot guard's one read of its one row, whole. Its columns as every table's are (`columnOf`): its key and whether
- * its folder is complete, booleans, each of few values; the folder's name, a text; its target, a digest's bytes.
+ * its folder is complete, booleans, each of few values; the folder's name, a text; its target, a digest's bytes; each
+ * of the types its CREATE TABLE declares it by (physical/ddl/ledger.ts ledgerHeadType), whose equality, a boolean's, a
+ * text's and a byte string's, is identity.
  */
-const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
-	new Map([
+const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> => {
+	const column = (
+		c: LedgerHeadColumn,
+		kind: "scalar" | "text",
+		holds: "few" | "many"
+	): readonly [string, BindColumn] => [
+		c,
+		{
+			kind,
+			column: { kind: "field", field: c },
+			types: { ...ledgerHeadType(schema, c), identity: true },
+			holds,
+			fixesOrder: true
+		}
+	]
+	return new Map([
 		[
 			nameKey({ schema, name: ledgerHeadTableName }),
 			{
 				relation: ledgerHeadTableName,
-				columns: new Map<string, BindColumn>([
-					[
-						"head",
-						{
-							kind: "scalar",
-							column: { kind: "field", field: "head" },
-							holds: "few",
-							fixesOrder: true
-						}
-					],
-					[
-						"folder",
-						{
-							kind: "text",
-							column: { kind: "field", field: "folder" },
-							holds: "many",
-							fixesOrder: true
-						}
-					],
-					[
-						"target",
-						{
-							kind: "scalar",
-							column: { kind: "field", field: "target" },
-							holds: "many",
-							fixesOrder: true
-						}
-					],
-					[
-						"complete",
-						{
-							kind: "scalar",
-							column: { kind: "field", field: "complete" },
-							holds: "few",
-							fixesOrder: true
-						}
-					]
+				columns: new Map([
+					column("head", "scalar", "few"),
+					column("folder", "text", "many"),
+					column("target", "scalar", "many"),
+					column("complete", "scalar", "few")
 				]),
 				keys: [["head"]],
 				hashRow: { kind: "none" },
 				digests: new Map(),
-				types: new Map(),
 				namedFamilies: new Map()
 			}
 		]
 	])
+}
 
 /**
  * A head's table as the binding reads it (physical/ddl/context.ts HeadTable): each column of its key and its value as
  * a field's column is (`columnOf`), by its installed name, which stands for its field in every request on it, and
- * its primary key; its stamper, a transaction's id a read compares beside the key alone (physical/ddl/clocked.ts), a
+ * its primary key; its stamper, a transaction's id a read compares beside the key alone (physical/ddl/clocked.ts), of
+ * the type its CREATE TABLE declares it by (physical/ddl/stamps.ts headStamperType), whose equality is identity, a
  * column no B-tree keys, its equality a filter. So a clock's guard's probe of its head binds the head's key, and a
  * served delete of a place's groups deletes each group's head at it (write/insert/stamp.ts placeReleases), which the
  * head's primary key serves, where a catalog that did not hold the table bound the read as one of a relation it did
@@ -530,14 +515,18 @@ const headTable = (
 					)
 				] as const
 		),
-		[headStamper, { kind: "scalar", column: { kind: "field", field: headStamper } }]
+		[
+			headStamper,
+			{
+				kind: "scalar",
+				column: { kind: "field", field: headStamper },
+				types: { own: headStamperType, base: headStamperType, identity: true }
+			}
+		]
 	]),
 	keys: [head.key],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map(
-		head.fields.map(([column, field]) => [column, fieldTypes(names, field.type)] as const)
-	),
 	namedFamilies: new Map()
 })
 
@@ -555,29 +544,60 @@ const judgeLog = (statements: ReadonlyArray<SqlStatement>): ReadonlyMap<NameKey,
 		)
 	)
 
-/** The judge's log as the binding reads it (judgeLog): its columns, and no key. */
+/**
+ * The judge's log as the binding reads it (judgeLog): its columns, each of the type its CREATE UNLOGGED TABLE declares
+ * it by (sql/ast.ts CreateJudgeLog): a slot's transaction, an xid8; whether its row moved, a boolean; a head's newest
+ * row and a capture's link, tuple ids; its table's tag, of the log's `tag`; the lock ids, an int8 array; and each
+ * delta's rows, an array of the delta's row type, whose equality is no identity where a column of the row is a
+ * float's, so none of them is read as one. Its key none.
+ */
 const judgeLogTable = (
 	s: Extract<SqlStatement, { readonly kind: "createJudgeLog" }>
 ): BindTable => {
-	const scalar = (field: string): readonly [string, BindColumn] => [
+	const scalar = (
+		field: string,
+		own: TypeRef,
+		identical: boolean
+	): readonly [string, BindColumn] => [
 		field,
-		{ kind: "scalar", column: { kind: "field", field }, holds: "many", fixesOrder: true }
+		{
+			kind: "scalar",
+			column: { kind: "field", field },
+			types: { own, base: own, identity: identical },
+			holds: "many",
+			fixesOrder: true
+		}
 	]
 	return {
 		relation: s.table.name,
 		columns: new Map([
-			scalar(judgeLogColumns.xact),
-			scalar(judgeLogColumns.moved),
-			scalar(judgeLogColumns.last),
-			scalar(judgeLogColumns.prev),
-			scalar(judgeLogColumns.of),
-			scalar(judgeLogColumns.locks),
-			...s.sides.map((side) => scalar(side.column))
+			scalar(judgeLogColumns.xact, pgTypes.xid8, true),
+			scalar(judgeLogColumns.moved, pgTypes.boolean, true),
+			scalar(judgeLogColumns.last, pgTypes.tid, true),
+			scalar(judgeLogColumns.prev, pgTypes.tid, true),
+			scalar(judgeLogColumns.of, s.tag, true),
+			scalar(
+				judgeLogColumns.locks,
+				{ kind: "builtin", name: "bigint", precision: undefined, scale: undefined, array: true },
+				true
+			),
+			...s.sides.map((side) =>
+				scalar(
+					side.column,
+					{
+						kind: "named",
+						schema: installedTypes(side.type.schema),
+						name: side.type.name,
+						typmod: [],
+						array: true
+					},
+					false
+				)
+			)
 		]),
 		keys: [],
 		hashRow: { kind: "none" },
 		digests: new Map(),
-		types: new Map(),
 		namedFamilies: new Map()
 	}
 }

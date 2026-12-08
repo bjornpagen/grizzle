@@ -62,7 +62,6 @@ import {
 	rangeOpsServes
 } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
-import { groupedSets, membersOf } from "#compiler/core/set.ts"
 import {
 	type FoldedNumber,
 	type FoldTarget,
@@ -154,7 +153,6 @@ import {
 	select,
 	target,
 	targetAs,
-	typeAsWritten,
 	types,
 	withAmong
 } from "#compiler/sql/build.ts"
@@ -205,7 +203,6 @@ import {
 } from "#compiler/sql/requests.ts"
 import { suffixKeyText } from "#compiler/sql/suffix.ts"
 import {
-	type AstHooks,
 	exprParams,
 	identityHooks,
 	inertVisitor,
@@ -216,7 +213,12 @@ import {
 	visitLevelExpr
 } from "#compiler/sql/transform.ts"
 import { digestedHooks } from "#compiler/sql/type-schemas.ts"
-import { uncastComparisons } from "#compiler/sql/uncast.ts"
+import {
+	type ColumnTyping,
+	columnTypes,
+	type Uncast,
+	uncastComparisons
+} from "#compiler/sql/uncast.ts"
 
 /** What a B-tree holds of a column the binding classifies: many values, or few (a roster's codes, a boolean), whose share
  * of the rows no index bounds, a filter beside a binding; a range's is its own kind (BindColumn `range`). */
@@ -246,17 +248,22 @@ type Holds = "many" | "few"
  * ir/scalar.ts capabilities): PostgreSQL holds a column a mergejoinable `=` binds to a value in an equivalence class with
  * the value and drops it from every index order past it (pathkeys.c pathkey_is_redundant), and keeps a vector's, whose
  * `=` merges nothing, so an order past a bound vector is no order of the index (`orderedIndex`).
+ * Every stored column states its PostgreSQL types (`types`), a field's, a law column's and a bookkeeping table's alike,
+ * so the binding reads each cast of it and fixes it at a value by its types (`relabeled`, `bindsAtValue`); a computed
+ * key's column (`withComputedKeys`), which no column of the table stores, states none.
  */
 export type BindColumn =
 	| {
 			readonly kind: "scalar" | "text" | "network" | "bytes"
-			readonly column: IndexColumn | ComputedKey
+			readonly column: IndexColumn
+			readonly types: ColumnPgTypes
 			readonly holds: Holds
 			readonly fixesOrder: boolean
 	  }
 	| {
 			readonly kind: "vector"
 			readonly column: IndexColumn
+			readonly types: ColumnPgTypes
 			readonly holds: Holds
 			readonly fixesOrder: boolean
 			readonly cosine: IndexOpclass
@@ -265,19 +272,32 @@ export type BindColumn =
 			/** A range: GiST serves its Allen relations, a B-tree its equality and its order (range_ops). */
 			readonly kind: "allen"
 			readonly column: IndexColumn
+			readonly types: ColumnPgTypes
 			readonly holds: Holds
 			readonly fixesOrder: boolean
 	  }
-	| { readonly kind: "search"; readonly column: IndexColumn }
-	| { readonly kind: "scalar"; readonly column: IndexColumn }
-	| { readonly kind: "vector"; readonly column: IndexColumn; readonly cosine: IndexOpclass }
+	| { readonly kind: "search"; readonly column: IndexColumn; readonly types: ColumnPgTypes }
+	| { readonly kind: "scalar"; readonly column: IndexColumn; readonly types: ColumnPgTypes }
+	| {
+			readonly kind: "vector"
+			readonly column: IndexColumn
+			readonly types: ColumnPgTypes
+			readonly cosine: IndexOpclass
+	  }
+	| {
+			/** A computed key (`withComputedKeys`), which no column of the table stores, so of no stored types. */
+			readonly kind: "scalar"
+			readonly column: ComputedKey
+			readonly holds: Holds
+			readonly fixesOrder: boolean
+	  }
 
 /**
- * The PostgreSQL types of a stored column (BindTable `types`), what a cast of it is read against (`relabeled`): its own,
- * the type its table declares it by, a domain among them; and its base, a domain's base type, its own for a column of
- * no domain. With them, whether its equality is identity (ir/scalar.ts equalityIsIdentity), two values it holds equal
- * one value, so a row its equality holds at a value holds that very value (`boundValue`): every column's but a float's,
- * whose -0 = 0.
+ * The PostgreSQL types of a stored column (BindColumn `types`), what a cast of it is read against (`relabeled`): its
+ * own, the type its table declares it by, a domain among them; and its base, a domain's base type, its own for a column
+ * of no domain. With them, whether its equality is identity (ir/scalar.ts equalityIsIdentity), two values it holds
+ * equal one value, so a row its equality holds at a value holds that very value (`bindsAtValue`): every column's but a
+ * float's, whose -0 = 0.
  */
 export interface ColumnPgTypes {
 	readonly own: TypeRef
@@ -296,13 +316,11 @@ const btreeColumn = (table: BindTable, column: string): BTreeColumn | undefined 
 
 /**
  * A stored table as the binding reads it: its relation, as the installation plans its indexes; each installed column an
- * index can serve, with its kind (BindColumn); every unique key, each its installed columns, a read binding one
- * whole reaching one row; each text column whose digest column holds its SHA-256 (DigestColumn), by the text's
- * installed name; each stored column's PostgreSQL types (ColumnPgTypes), by its installed name, which a cast of it is
- * read against (`relabeled`), none for a column whose casts the binding reads as no column (a bookkeeping table's); and
- * each named type of fixed-width base its fields are declared by, by its name, with the family of its values' datum,
- * its base's, as coverage reads it (physical/indexes/coverage.ts IndexedTable `types`), by which a computed key's cast
- * to one is a value a bound sizes (`keyTyping`).
+ * index can serve, with its kind and its PostgreSQL types (BindColumn); every unique key, each its installed columns, a
+ * read binding one whole reaching one row; each text column whose digest column holds its SHA-256 (DigestColumn), by
+ * the text's installed name; and each named type of fixed-width base its fields are declared by, by its name, with the
+ * family of its values' datum, its base's, as coverage reads it (physical/indexes/coverage.ts IndexedTable `types`), by
+ * which a computed key's cast to one is a value a bound sizes (`keyTyping`).
  */
 export interface BindTable {
 	readonly relation: string
@@ -310,7 +328,6 @@ export interface BindTable {
 	readonly keys: ReadonlyArray<ReadonlyArray<string>>
 	readonly hashRow: HashRow
 	readonly digests: ReadonlyMap<string, DigestColumn>
-	readonly types: ReadonlyMap<string, ColumnPgTypes>
 	readonly namedFamilies: ReadonlyMap<string, string>
 }
 
@@ -706,6 +723,9 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
  * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
  * (sql/build.ts distinctConjuncts, one that holds a sublink or a VOLATILE call, `opaque`, every time): a conjunct a
  * lowering states twice binds one read once, never an index condition and a filter of one column beside it (Law 2).
+ * Each is taken once before its level reads it at the values it fixes (Binder `#fixedLevel`), where a copy reads
+ * apart from the one it copies: beside `e0.x = $1`, a first `e0.x = e2.x` fixes e2.x and reads `$1 = e2.x`, and a
+ * second, e2.x fixed by the first, reads `$1 = $1`, no entry, so stands as written, a lateral read of e0 beside it.
  */
 const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
 	distinctConjuncts(conjunctsIn(e), opaque)
@@ -745,7 +765,7 @@ const relabeled = (
 		return undefined
 	}
 	const inner = relabeled(e.expr, alias, table)
-	const pg = inner === undefined ? undefined : table.types.get(inner.ref.column)
+	const pg = inner === undefined ? undefined : columnTypes(table, inner.ref.column)
 	if (inner === undefined || pg === undefined) {
 		return undefined
 	}
@@ -810,13 +830,13 @@ const computedName = (side: ComputedSide): string => `(${side.text})`
 /**
  * A computed key's type as the binding reads it on `table` (requests.ts KeyTyping): the family of its value's datum, a
  * builtin's its own name, a named type's its base's where a field of the table is declared by it (BindTable
- * `namedFamilies`), and an endpoint's of a column the subtype of the range its base is (BindTable `types`,
+ * `namedFamilies`), and an endpoint's of a column the subtype of the range its base is (BindColumn `types`,
  * requests.ts rangeSubtype), so the binding judges a computed key's width as coverage does over the same table.
  */
 const keyTyping = (table: BindTable): KeyTyping<string> => ({
 	builtin: (type) => type,
 	named: (name) => table.namedFamilies.get(name),
-	endpoint: (column) => rangeSubtype(table.types.get(column)?.base),
+	endpoint: (column) => rangeSubtype(columnTypes(table, column)?.base),
 	family: (type) => type
 })
 
@@ -866,7 +886,7 @@ const withComputedKeys = (
 				entry: computedKeyType(side.expr, typing) !== undefined,
 				hashed: !unhashedValue(
 					side.expr,
-					(column) => table.types.get(column)?.base,
+					(column) => columnTypes(table, column)?.base,
 					catalog.namedBase
 				)
 			})
@@ -2182,7 +2202,7 @@ const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> =>
  * true or stays open, a run's values deciding it. Not where it folds false, NULL or to a constant the binding does not
  * fold (`unfoldable`), which PostgreSQL folds the read by as well, a Result of a false one-time filter no advice names
  * (PostgreSQL 19.0's EXPLAIN of `h = CASE WHEN 0 <> 0 THEN 0 ELSE NULLIF(0, 0) END`), so the condition it would be read
- * in place of stays as it stands (`gates`, `fixedReads`).
+ * in place of stays as it stands (`gates`, Binder `#fixedLevel`).
  */
 const admits = (e: Expr): boolean => {
 	const f = foldedConstant(e)
@@ -2299,91 +2319,6 @@ const excluding = (
 		binding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,
 		holds: gated.map((p) => p.conjunct)
 	}
-}
-
-/**
- * The value a binding binds its column at, which every row the read reaches holds there (`fixedReads`): an equality's
- * value, where the column's equality is identity (ColumnPgTypes `identity`), a row it holds equal to the value holding
- * that very value, and the value is typed as written (sql/build.ts typeAsWritten) at the column's own type or its base,
- * so an operator that reads the column reads the value by the same operator, PostgreSQL resolving one of a domain at its
- * base's (parse_oper.c). None of a float's column, whose -0 = 0; of a value of another type, an int4 column bound at an
- * int8, whose operators differ, or of a type its writing states not; nor of a membership, whose row holds any item.
- */
-const boundValue = (b: Binding, types: ColumnPgTypes | undefined): Expr | undefined => {
-	switch (b.op) {
-		case "=": {
-			const at = typeAsWritten(b.value, () => undefined)
-			return types !== undefined &&
-				types.identity &&
-				at !== undefined &&
-				(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))
-				? b.value
-				: undefined
-		}
-		case "in":
-		case "any":
-			return undefined
-	}
-}
-
-/**
- * The values `bound`'s bindings bind their columns at (`boundValue`), by column, read in `table`: each column every
- * binding of which binds it at one value (`exprText`), at that value. A column bound at two values holds both at every
- * row the read reaches, so either could stand for it, and only the order of its bindings would pick one: it is read at
- * none, every condition of it stated as written.
- */
-const boundValues = (
-	bound: ReadonlyArray<Binding>,
-	table: BindTable | undefined
-): ReadonlyMap<string, Expr> =>
-	new Map(
-		[
-			...groupedSets(
-				bound.flatMap((b) => {
-					const value = boundValue(b, table?.types.get(b.column))
-					return value === undefined ? [] : [[b.column, value] as const]
-				})
-			)
-		].flatMap(([column, values]) => {
-			const [value, ...others] = membersOf(values)
-			return others.every((other) => exprText(other) === exprText(value))
-				? [[column, value] as const]
-				: []
-		})
-	)
-
-/** `e` with each column of `alias` that `values` holds read as its value there (`columnsRead`). */
-const readAtValues = (e: Expr, alias: string, values: ReadonlyMap<string, Expr>): Expr =>
-	columnsRead(e, (x) => (x.table === alias ? values.get(x.column) : undefined))
-
-/**
- * The conditions of the read `alias` of `table` its bindings `bound` let it read at their values (Law 2), each beside
- * the condition it is read in place of: each of `conditions`, its level's, but a binding's (`bindings`) and an opaque
- * one (`opaque`), that reads a column a binding binds at a value (`boundValue`), read with every such column read as
- * its value (`columnsRead`), where it still reads the read, so it stays a condition of the read placed where it stood,
- * and admits the read's rows (`admits`). The read reaches its rows at each binding's value alone, a condition of the
- * bound column at each of them the same condition of the value, so PostgreSQL reads the value where it read the column,
- * the column read once, by the read's index condition, never again in a filter beside it at each row the index finds:
- * `x = $1 AND r @> x` read `x = $1 AND r @> $1`. A condition that reads the read at bound columns alone, a point or a
- * range of one (`excluding`, `outsideRange`), stays as it stands, as one does whose read at the values folds false, a
- * false one-time filter no advice names.
- */
-const fixedReads = (
-	bound: ReadonlyArray<Binding>,
-	bindings: ReadonlySet<Expr>,
-	conditions: ReadonlyArray<Expr>,
-	alias: string,
-	table: BindTable | undefined
-): ReadonlyArray<readonly [Expr, Expr]> => {
-	const values = boundValues(bound, table)
-	const readsBound = (c: Expr): boolean =>
-		exprFacts(c).columns.some((x) => x.table === alias && values.has(x.column))
-	return conditions
-		.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))
-		.flatMap((c) => {
-			const read = readAtValues(c, alias, values)
-			return qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []
-		})
 }
 
 /**
@@ -2700,9 +2635,19 @@ const lookupUse = (
 const columnsOf = (fixing: ReadonlyArray<Binding>): ReadonlyArray<string> =>
 	[...new Set(fixing.map((b) => b.column))].toSorted()
 
+/** The columns of `columns` an `=` binds at no value in `table` (`bindsAtValue`), in their order. */
+const atNoValue = (table: BindTable, columns: ReadonlyArray<string>): ReadonlyArray<string> =>
+	columns.filter((c) => !bindsAtValue(columnTypes(table, c)))
+
+/** The columns of `table` the equalities `fixing` bind at no value (`atNoValue`), each once, in name order. */
+const looseOf = (table: BindTable, fixing: ReadonlyArray<Binding>): ReadonlyArray<string> =>
+	atNoValue(table, columnsOf(fixing.filter((b) => b.op === "=")))
+
 /**
  * The index search of a read through one index by `access` (Served, Binder `tableEntry`): the request of the index it
- * reads through, and the columns its index condition binds (IndexSearch `bound`), which the plan law reads it by.
+ * reads through, the columns its index condition binds (IndexSearch `bound`) and those its equalities bind at no value
+ * (`loose`, `looseOf`), which the plan law reads it by; a range's key, an Allen relation's, a network's or a search
+ * document's column, which no equality binds, is none of them.
  */
 const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequest> => {
 	switch (access.kind) {
@@ -2717,13 +2662,22 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 							[],
 							lookupUse(access.eq, access.keyed, access.equal)
 						),
-						bound: [c0, ...cs]
+						bound: [c0, ...cs],
+						loose: looseOf(table, access.eq)
 					}
 		}
 		case "row":
-			return { index: requestOf(table, access.columns, [], "row equality"), bound: access.columns }
+			return {
+				index: requestOf(table, access.columns, [], "row equality"),
+				bound: access.columns,
+				loose: looseOf(table, access.eq)
+			}
 		case "ordered":
-			return { index: orderedRequest(table, access, access.use), bound: columnsOf(access.eq) }
+			return {
+				index: orderedRequest(table, access, access.use),
+				bound: columnsOf(access.eq),
+				loose: looseOf(table, access.eq)
+			}
 		case "nearest":
 			return {
 				index: keyedRequest(
@@ -2733,7 +2687,8 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					0,
 					"approximate vector retrieval"
 				),
-				bound: []
+				bound: [],
+				loose: []
 			}
 		case "range":
 			return {
@@ -2747,7 +2702,8 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					columnsOf(access.eq).length,
 					access.use
 				),
-				bound: [...columnsOf(access.eq), access.key.column]
+				bound: [...columnsOf(access.eq), access.key.column],
+				loose: looseOf(table, access.eq)
 			}
 		case "allen": {
 			const bound = [...columnsOf(access.eq), access.column]
@@ -2759,18 +2715,21 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					columnsOf(access.eq).length,
 					"range predicate"
 				),
-				bound
+				bound,
+				loose: looseOf(table, access.eq)
 			}
 		}
 		case "network":
 			return {
 				index: keyedRequest(table, "gist", ascending([access.column]), 0, "network containment"),
-				bound: [access.column]
+				bound: [access.column],
+				loose: []
 			}
 		case "search":
 			return {
 				index: keyedRequest(table, "gin", ascending([access.column]), 0, "text search"),
-				bound: [access.column]
+				bound: [access.column],
+				loose: []
 			}
 	}
 }
@@ -2830,26 +2789,24 @@ const besideArms = (
 }
 
 /**
- * The conjuncts an OR's arm `arm` reads beside it (`besideArms`), as its seek states them: each read with every column
- * of `written` the arm's equalities bind read as the value they bind it at (`boundValues`, `columnsRead`), as
- * `fixedReads` reads a condition at its read's values, each as its read states it (`asCondition`). Every row the arm
- * reaches holds its column at that value, so a comparison of it there is the same comparison of the value: beside
- * `x = $3`, a range's `x >= $1 AND x <= $2` is `$3 >= $1 AND $3 <= $2`, a condition of the value alone, which reads no
- * row, a gate PostgreSQL tests once above the arm's scan (createplan.c create_gating_plan), no index's to answer
- * (Binder `#armed`). So the arm's scan reads x once, by its equality, where the range stood a filter of each entry the
- * equality found, the column read again (Law 2), and no arm was read by a seek.
+ * The conjuncts an OR's arm `arm` reads beside it (`besideArms`), as its seek states them: each read at the columns of
+ * `written` the arm fixes (`equalityFixes`, `fixedRead`), as a level reads its conditions at the values it fixes
+ * (Binder `#fixedLevel`), each as its read states it (`asCondition`). Every row the arm reaches holds its column at
+ * that value, so a comparison of it there is the same comparison of the value: beside `x = $3`, a range's `x >= $1 AND
+ * x <= $2` is `$3 >= $1 AND $3 <= $2`, a condition of the value alone, which reads no row, a gate PostgreSQL tests once
+ * above the arm's scan (createplan.c create_gating_plan), no index's to answer (Binder `#armed`). So the arm's scan
+ * reads x once, by its equality, where the range stood a filter of each entry the equality found, the column read again
+ * (Law 2), and no arm was read by a seek.
  */
 const besideArm = (
 	beside: ReadonlyArray<Expr>,
 	arm: ReadonlyArray<Expr>,
 	written: string,
-	table: BindTable
+	typing: ColumnTyping
 ): ReadonlyArray<Expr> => {
-	const values = boundValues(
-		arm.flatMap((c) => bindingOf(c, written, table) ?? []),
-		table
-	)
-	return beside.flatMap((c) => asCondition(readAtValues(c, written, values)))
+	const read = new Set([written])
+	const fixes = equalityFixes(new Map(), read, arm, read, typing)
+	return beside.flatMap((c) => asCondition(fixedRead(c, fixes, c)))
 }
 
 /**
@@ -2968,144 +2925,223 @@ const amongEntries = (
 }
 
 /**
- * A derived table's output columns its own query fixes to a value from outside it, each by its output name: a column
- * of its core's FROM it delivers as itself, which its WHERE equates by the builtin `=` with a value reading none of
- * that FROM's relations, an earlier entry's column, an enclosing level's, a parameter or a literal. Within every row its
- * reader joins it at, the output is that value. None of a query that limits or orders its rows, or holds a WITH.
+ * A column of a level's entry fixed at a value (`levelFixes`): the value, which every row the level reaches holds
+ * there, and the conjunct of the level that fixes it, none for a derived table's output its own query fixes
+ * (`outputFixes`).
  */
-const fixedOutputs = (q: OperandSelect): ReadonlyMap<string, Expr> => {
-	const body = q.body
-	if (
-		q.with !== undefined ||
-		q.limit !== undefined ||
-		q.orderBy.length > 0 ||
-		(q.offset !== undefined && !fenceOnly(q.offset)) ||
-		body.kind !== "core"
-	) {
-		return new Map()
-	}
-	const inner = writtenAliases(entriesOf(body.from))
-	const values = new Map<string, Expr>()
-	for (const c of conjunctsOf(body.where)) {
-		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
-			continue
-		}
-		for (const [side, value] of [
-			[c.left, c.right],
-			[c.right, c.left]
-		] as const) {
-			if (
-				side.kind === "column" &&
-				side.table !== undefined &&
-				inner.has(side.table) &&
-				![...freeQualifiersOf(value)].some((a) => inner.has(a))
-			) {
-				values.set(`${side.table}.${side.column}`, value)
-			}
-		}
-	}
-	const names = selectColumns(q)
-	return new Map(
-		body.targets.flatMap((t, at): ReadonlyArray<readonly [string, Expr]> => {
-			const name = names[at]
-			const value =
-				t.expr.kind === "column" && t.expr.table !== undefined
-					? values.get(`${t.expr.table}.${t.expr.column}`)
-					: undefined
-			return name === undefined || value === undefined ? [] : [[name, value]]
-		})
+interface Fix {
+	readonly value: Expr
+	readonly by: Expr | undefined
+}
+
+/** The columns of a level's entries each fixed at a value (Fix), by the entry's written alias, then the column. */
+type Fixes = ReadonlyMap<string, ReadonlyMap<string, Fix>>
+
+/**
+ * Whether an `=` binds a column of the types `pg` at a value, the one definition the binder fixes a column by
+ * (`fixesAt`) and a plan states the columns its index search's equalities bind at no value by (sql/plan.ts IndexSearch
+ * `loose`), which the plan laws read (test/support/advice.ts, Law 2): the column's equality is identity (ColumnPgTypes
+ * `identity`), so every row it holds equal to the value holds that very value. Not a float's column, whose -0 = 0: a
+ * row an `=` holds at 0 holds -0 or 0, its sign read only by the column itself; nor a computed key's or a column of no
+ * table's, of no types.
+ */
+const bindsAtValue = (pg: ColumnPgTypes | undefined): pg is ColumnPgTypes => pg?.identity === true
+
+/**
+ * Whether a column of the types `pg` is fixed at `value` where an `=` holds the two equal: the `=` binds it at the
+ * value (`bindsAtValue`), and the value is typed as written (ColumnTyping `typedAt`) at the column's own type or its
+ * base, so an operator that reads the column reads the value by the same operator, PostgreSQL resolving one of a domain
+ * at its base's (parse_oper.c). Not at a value of another type, an int4 column at an int8, whose operators differ, nor
+ * of a type its writing states not.
+ */
+const fixesAt = (pg: ColumnPgTypes | undefined, value: Expr, typing: ColumnTyping): boolean => {
+	const at = typing.typedAt(value)
+	return (
+		bindsAtValue(pg) && at !== undefined && (sameTypeRef(at, pg.own) || sameTypeRef(at, pg.base))
 	)
 }
 
 /**
- * The level's WHERE, `where`, with each fixed column of an inner-joined entry read as the value that fixes it, as
- * PostgreSQL reads a class holding a fixed value (equivclass.c generate_base_implied_equalities_const), where a fenced
- * derived table or a probe hides the class from it, so a conjunct is placed by what it reads once each fixed column is
- * its value: one that reads only an earlier
- * entry then is that entry's, never pushed into the derived table, a probe's filter over a column its binding fixes
- * (page-keys' email window: the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` over a
- * probe of assignment at (child, number) = r86's is r86's, never a filter of the probe's index scan of the number it
- * binds, Law 2); and one equating the fixed column with another derived table's then fixes that one's column, pushed
- * into its query, never a join's filter of the two (serving's SpgTextLeafConsistent: `r25.bool = r27.bool` beside
- * r25's bool fixed to the enclosing level's r21.c103 was the Join Filter of r25's and r27's probes, Law 2). A column is
- * fixed by its derived table's query (`fixedOutputs`) or by a conjunct of the WHERE, a builtin `=` of it and a value
- * reading no entry of the level, which keeps that conjunct as it is. A LEFT JOIN's entry, whose columns are NULL where
- * it matches no row, keeps its columns as they are.
+ * `c` with each column `fixes` fixes read as its value (`columnsRead`), but a column the conjunct `by` fixes (Fix
+ * `by`), so the `=` that fixes a column keeps it and reads its value side through the others; an opaque one (`opaque`)
+ * as it stands, whose sublinks and VOLATILE calls no rewrite reads into.
  */
-const fixedThrough = (entries: ReadonlyArray<Entry>, where: Array<Expr>): void => {
-	const level = writtenAliases(entries)
-	const inner = writtenAliases(entries.filter((e) => e.join !== "left"))
-	const outputs = new Map<string, ReadonlyMap<string, Expr>>()
-	for (const entry of entries) {
-		if (entry.join !== "left" && entry.source.kind === "derived") {
-			const fixed = fixedOutputs(entry.source.query)
-			if (fixed.size > 0) {
-				outputs.set(entry.source.alias, fixed)
-			}
-		}
-	}
-	const stated = new Map<string, Map<string, Expr>>()
-	const defining = new Set<Expr>()
-	for (const c of where) {
+const fixedRead = (c: Expr, fixes: Fixes, by: Expr): Expr =>
+	opaque(c)
+		? c
+		: columnsRead(c, (x) => {
+				const fix = x.table === undefined ? undefined : fixes.get(x.table)?.get(x.column)
+				return fix === undefined || fix.by === by ? undefined : fix.value
+			})
+
+/**
+ * The columns of `entries`, a level's, that `stated`, its conjuncts, fix (Fixes), each value reading none of `level`'s
+ * aliases: each derived table's outputs its own query fixes (`outputFixes`), and past them each column the conjuncts'
+ * equalities fix (`equalityFixes`).
+ */
+const levelFixes = (
+	entries: ReadonlyArray<Entry>,
+	stated: ReadonlyArray<Expr>,
+	level: ReadonlySet<string>,
+	typing: ColumnTyping
+): Fixes =>
+	equalityFixes(
+		new Map(
+			entries.flatMap((e) =>
+				e.source.kind === "derived"
+					? [[e.source.alias, outputFixes(e.source.query, typing)] as const]
+					: []
+			)
+		),
+		writtenAliases(entries),
+		stated,
+		level,
+		typing
+	)
+
+/**
+ * A side of a builtin `=` among a level's conjuncts that is a column of an alias the level fixes (`equalityFixes`): the
+ * `=`, the column, and the other side, which the `=` holds the column equal to.
+ */
+interface Equated {
+	readonly by: Expr
+	readonly ref: ColumnRef
+	readonly other: Expr
+}
+
+/**
+ * The columns of the aliases `fixable` that `stated`, conjuncts, fix past those `fixed` fixes (Fixes), each value
+ * reading none of `level`'s aliases, the one reading of what a conjunct fixes, a level's (`levelFixes`) and an OR's
+ * arm's (`besideArm`): each column a builtin `=` of the conjuncts holds equal to a value, read through the columns
+ * fixed so far (`fixedRead`), at that value where it fixes the column (`fixesAt`), its conjunct the fix's, until no `=`
+ * fixes another, so an `=` of two columns, one of them fixed, fixes the other at the same value, as PostgreSQL reads an
+ * equivalence class holding a constant (equivclass.c generate_base_implied_equalities_const), where a fenced derived
+ * table or a probe hides the class from it. A column held so at two values (`exprText`), `e = $1 AND e = $2`, holds
+ * both at every row the level reaches, either standing for it, so only the order of the conjuncts would pick one: it
+ * is fixed at none, nor is a column an `=` equates with it, directly or through others (`e = $1 AND b = e AND b = $2`,
+ * b held at $1 through e), each condition of them stated as written.
+ */
+const equalityFixes = (
+	fixed: Fixes,
+	fixable: ReadonlySet<string>,
+	stated: ReadonlyArray<Expr>,
+	level: ReadonlySet<string>,
+	typing: ColumnTyping
+): Fixes => {
+	const equated = stated.flatMap((c): ReadonlyArray<Equated> => {
 		if (c.kind !== "binary" || c.op !== "=" || c.schema !== undefined || opaque(c)) {
-			continue
+			return []
 		}
-		for (const [side, value] of [
+		const sides = [
 			[c.left, c.right],
 			[c.right, c.left]
-		] as const) {
+		] as const
+		return sides.flatMap(([side, other]) => {
 			const ref = columnOf(side)
-			const columns =
-				ref === undefined
-					? undefined
-					: stated.getOrInsertComputed(ref.table, () => new Map<string, Expr>())
-			if (
-				ref !== undefined &&
-				columns !== undefined &&
-				inner.has(ref.table) &&
-				![...freeQualifiersOf(value)].some((a) => level.has(a)) &&
-				outputs.get(ref.table)?.has(ref.column) !== true &&
-				!columns.has(ref.column)
-			) {
-				columns.set(ref.column, value)
-				defining.add(c)
+			return ref === undefined || !fixable.has(ref.table) ? [] : [{ by: c, ref, other }]
+		})
+	})
+	const valueOf = (e: Equated, fixes: Fixes): Expr | undefined => {
+		const value = fixedRead(e.other, fixes, e.by)
+		const fixing =
+			![...freeQualifiersOf(value)].some((a) => level.has(a)) &&
+			fixesAt(typing.types({ kind: "column", ...e.ref }), value, typing)
+		return fixing ? value : undefined
+	}
+	const refused = new Map<string, Set<string>>()
+	const isRefused = (ref: ColumnRef): boolean => refused.get(ref.table)?.has(ref.column) === true
+	const refuse = (ref: ColumnRef): boolean => {
+		const columns = refused.getOrInsertComputed(ref.table, () => new Set())
+		const fresh = !columns.has(ref.column)
+		columns.add(ref.column)
+		return fresh
+	}
+	const fixedPast = (): Fixes => {
+		const fixes = new Map(
+			[...fixed].map(
+				([table, columns]) =>
+					[
+						table,
+						new Map([...columns].filter(([column]) => !isRefused({ table, column })))
+					] as const
+			)
+		)
+		for (let grew = true; grew;) {
+			grew = false
+			for (const e of equated) {
+				if (isRefused(e.ref) || fixes.get(e.ref.table)?.has(e.ref.column) === true) {
+					continue
+				}
+				const value = valueOf(e, fixes)
+				if (value !== undefined) {
+					fixes
+						.getOrInsertComputed(e.ref.table, () => new Map())
+						.set(e.ref.column, { value, by: e.by })
+					grew = true
+				}
+			}
+		}
+		return fixes
+	}
+	const found = fixedPast()
+	for (const e of equated) {
+		const value = valueOf(e, found)
+		const fix = found.get(e.ref.table)?.get(e.ref.column)
+		if (value !== undefined && fix !== undefined && exprText(value) !== exprText(fix.value)) {
+			refuse(e.ref)
+		}
+	}
+	for (let grew = refused.size > 0; grew;) {
+		grew = false
+		for (const e of equated) {
+			const reads = [e.ref, ...exprFacts(e.other).columns.filter((x) => fixable.has(x.table))]
+			if (reads.some(isRefused)) {
+				for (const x of reads) {
+					grew = refuse(x) || grew
+				}
 			}
 		}
 	}
-	const statedValue = (e: Expr): Expr | undefined => {
-		const ref = columnOf(e)
-		return ref === undefined ? undefined : stated.get(ref.table)?.get(ref.column)
+	return refused.size === 0 ? found : fixedPast()
+}
+
+/**
+ * The outputs of a derived table its own query fixes, by their names: each a column of its core's FROM it delivers as
+ * itself, which its core's conjuncts, its WHERE's and its inner joins' ONs, fix (`levelFixes`) at a value reading none
+ * of that FROM's relations, an earlier entry's column, an enclosing level's, a parameter or a literal. Within every row
+ * its reader joins it at, the output is that value, whichever of its rows its LIMIT, ORDER BY, OFFSET, DISTINCT or
+ * GROUP BY keep. None of a set operation's, nor one its core holds at two values (`equalityFixes`), `t.a = s.k AND
+ * t.a = 7`, whose reader's conditions of it stand as written.
+ */
+const outputFixes = (q: OperandSelect, typing: ColumnTyping): ReadonlyMap<string, Fix> => {
+	const body = q.body
+	if (body.kind !== "core") {
+		return new Map()
 	}
-	/** An equality of two columns, one of them stated fixed: the other column equal to that value. */
-	const statedEquality = (c: Expr): Expr => {
-		if (
-			c.kind !== "binary" ||
-			c.op !== "=" ||
-			c.schema !== undefined ||
-			columnOf(c.left) === undefined ||
-			columnOf(c.right) === undefined
-		) {
-			return c
-		}
-		const left = statedValue(c.left)
-		const right = statedValue(c.right)
-		return left !== undefined && right === undefined
-			? { ...c, left }
-			: right !== undefined && left === undefined
-				? { ...c, right }
-				: c
-	}
-	for (const [at, c] of where.entries()) {
-		if (defining.has(c) || opaque(c)) {
-			continue
-		}
-		const through = [...freeQualifiersOf(c)].some((a) => outputs.has(a))
-			? columnsRead(c, (x) =>
-					x.table === undefined ? undefined : outputs.get(x.table)?.get(x.column)
-				)
-			: c
-		where[at] = statedEquality(through)
-	}
+	const entries = entriesOf(body.from)
+	const inner = entries.filter((e) => e.join !== "left")
+	const level = writtenAliases(entries)
+	const fixes = levelFixes(
+		inner,
+		[...conjunctsOf(body.where), ...inner.flatMap(onConjuncts)],
+		level,
+		typing
+	)
+	const names = selectColumns(q)
+	return new Map(
+		body.targets.flatMap((t, at): ReadonlyArray<readonly [string, Fix]> => {
+			const name = names[at]
+			const fix =
+				t.expr.kind === "column" && t.expr.table !== undefined
+					? fixes.get(t.expr.table)?.get(t.expr.column)
+					: undefined
+			return name === undefined ||
+				fix === undefined ||
+				[...freeQualifiersOf(fix.value)].some((a) => level.has(a))
+				? []
+				: [[name, { value: fix.value, by: undefined }]]
+		})
+	)
 }
 
 /** How a bound entry joins the entries before it, in the join chain of its level: crosswise, or on its ON. */
@@ -5192,6 +5228,9 @@ class Renamer extends Transform {
 	}
 }
 
+/** No column's types: a binding whose statement no walk typed (Binder `#uncast`) reads no column as fixed. */
+const untyped: ColumnTyping = { types: () => undefined, typedAt: () => undefined }
+
 class Binder {
 	readonly #scope: Scope
 	readonly #catalog: ReadCatalog
@@ -5212,12 +5251,13 @@ class Binder {
 	 */
 	#restrictions: ReadonlyMap<FromSource, ReadonlyArray<Expr>> = new Map()
 	/**
-	 * The hooks that compare each stored column of the statement bound bare (sql/uncast.ts), which a conjunct the binding
-	 * itself writes of a column read through a target is compared by, each level's WHERE after it reads each fixed column as
-	 * its value (`fixedThrough`) and after its reader's conjuncts are moved beneath a fence into it (`pushedInto`): the identity for a
-	 * world view's body, which the binding reads as its installation states it and never rewrites.
+	 * The statement bound compared bare (sql/uncast.ts): its hooks, which a conjunct the binding itself writes of a column
+	 * read through a target is compared by, each level's condition after it reads each fixed column as its value
+	 * (`#fixedLevel`) and after its reader's conjuncts are moved beneath a fence into it (`pushedInto`), the identity for
+	 * a world view's body, which the binding reads as its installation states it and never rewrites; and the types of its
+	 * columns, which judge the values a level fixes its columns at (`fixesAt`).
 	 */
-	#compare: AstHooks = identityHooks
+	#uncast: Uncast = { hooks: identityHooks, typing: untyped }
 	readonly #instances: Array<ObjectName> = []
 	/**
 	 * The bodies of the recursive CTEs the walk is in, each the UNION of its recursion, which PostgreSQL plans as a
@@ -5432,9 +5472,9 @@ class Binder {
 		return [...(this.#needs.read.get(alias) ?? [])].toSorted()
 	}
 
-	/** The binding with each conjunct it writes compared by `hooks` (`#compare`), those of the statement it binds. */
-	comparing(hooks: AstHooks): this {
-		this.#compare = hooks
+	/** The binding of the statement `uncast` compares bare (`#uncast`), its conjuncts compared by its hooks. */
+	comparing(uncast: Uncast): this {
+		this.#uncast = uncast
 		return this
 	}
 
@@ -5873,6 +5913,72 @@ class Binder {
 	}
 
 	/**
+	 * A level's entries `entries` and its WHERE, `where`, read at the values the level fixes its entries' columns at
+	 * (`levelFixes`, each value reading none of the entries nor of `beside`, a write's target), as PostgreSQL reads a
+	 * class holding a fixed value, where a fenced derived table or a probe hides the class from it: each conjunct of
+	 * the WHERE and of each inner join's ON with every column of an inner entry fixed read as its value (`fixedRead`),
+	 * and each LEFT JOIN's ON with its own entry's alone, whose columns are NULL where it matches no row; each compared
+	 * bare (`#uncast`) and stated in place of the conjunct where it still reads an entry of the level and admits its
+	 * rows (`admits`), taken where it folds true (`asCondition`), a conjunct that fixes a column keeping it; and every
+	 * conjunct of the WHERE, each stated once (`conjunctsOf`), compared bare, read at the values or not, each once
+	 * (sql/build.ts distinctConjuncts, an `opaque` one every time), so a conjunct its read at the values states again
+	 * (`y = x AND y = $1` beside `x = $1`, the first read `y = $1`, the second as written) binds one read once, never
+	 * an index condition and a filter of one column beside it (Law 2). So a conjunct is placed by what it reads once
+	 * each fixed column is its value, and a read reads its fixed column once, by its index condition, never again in a
+	 * filter beside it at each row the index finds (Law 2): `x = $1 AND r @> x` reads `x = $1 AND r @> $1`; one that
+	 * reads only an earlier entry then is that entry's, never pushed into a derived table, a probe's filter over a
+	 * column its query fixes (page-keys' email window: the page's bound `number <= $2 AND (number < $2 OR number = $2
+	 * AND status > $3)` over a probe of assignment at (child, number) = r86's is r86's); and one equating the fixed
+	 * column with another entry's then fixes that one's column, pushed into its query, never a join's filter of the two
+	 * (serving's SpgTextLeafConsistent: `r25.bool = r27.bool` beside r25's bool fixed to the enclosing level's
+	 * r21.c103). A conjunct that reads no entry once read at the values, `e = $1 AND e > $2` read `$1 > $2`, stays as
+	 * it stands, as one does whose read folds false, a false one-time filter no advice names.
+	 */
+	#fixedLevel(
+		entries: ReadonlyArray<Entry>,
+		where: Array<Expr>,
+		beside: ReadonlyArray<string>
+	): ReadonlyArray<Entry> {
+		const typing = this.#uncast.typing
+		const level = writtenAliases(entries)
+		const free = new Set([...level, ...beside])
+		const inner = entries.filter((e) => e.join !== "left")
+		const fixes = levelFixes(inner, [...where, ...inner.flatMap(onConjuncts)], free, typing)
+		const compared = (c: Expr): Expr => transformExpr(c, this.#uncast.hooks)
+		const read = (c: Expr, by: Fixes): ReadonlyArray<Expr> => {
+			const fixed = fixedRead(c, by, c)
+			const r = compared(fixed)
+			return fixed !== c && [...qualifiersOf(r)].some((a) => level.has(a)) && admits(r)
+				? asCondition(r)
+				: [c]
+		}
+		const stated = distinctConjuncts(where.flatMap((c) => read(c, fixes)).map(compared), opaque)
+		where.splice(0, where.length)
+		for (const c of stated) {
+			where.push(c)
+		}
+		const fixedEntry = (entry: Entry): Entry => {
+			switch (entry.join) {
+				case "item":
+				case "cross":
+					return entry
+				case "on": {
+					const on = conjunction(onConjuncts(entry).flatMap((c) => read(c, fixes)))
+					return on === undefined
+						? { join: "cross", source: entry.source }
+						: { join: "on", source: entry.source, on }
+				}
+				case "left": {
+					const own = levelFixes([entry], onConjuncts(entry), free, typing)
+					const on = conjunction(onConjuncts(entry).flatMap((c) => read(c, own)))
+					return { join: "left", source: entry.source, on: on ?? lit.bool(true) }
+				}
+			}
+		}
+		return entries.map(fixedEntry)
+	}
+
+	/**
 	 * One level (see the header): a core under `env`, planned under `name`, none for one PostgreSQL names itself. Its
 	 * FROM is walked in order, each entry seeing the ones before it; each stored table's bindings are taken from the
 	 * conjuncts that may bind it, moved into its read, and the rest of the level is read under every entry's new alias.
@@ -5919,11 +6025,7 @@ class Binder {
 			order !== undefined,
 			() => this.#alias("among")
 		)
-		const entries = innerHoisted(among.entries, where)
-		fixedThrough(entries, where)
-		for (const [at, conjunct] of where.entries()) {
-			where[at] = transformExpr(conjunct, this.#compare)
-		}
+		const entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)
 		const driven = this.#drivenOrder(entries, where, here, order)
 		for (const [place, logical] of driven.entries()) {
 			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
@@ -6258,6 +6360,7 @@ class Binder {
 									kind: "index",
 									index: drivenRequest(stored.table, [h0, ...hs], reach),
 									bound: held,
+									loose: atNoValue(stored.table, held),
 									needs: tableColumns(stored, [...new Set([...delivered, ...held])].toSorted())
 								}
 				}
@@ -6420,20 +6523,6 @@ class Binder {
 			take(b.conjunct, ...foldedText(true, b.conjunct))
 		}
 		/**
-		 * The read's conditions read at the values its own bindings its level fixes bind their columns at (`fixedReads`),
-		 * an earlier item driving none of them, every binding's conjunct as it stands: each in its pool in place of the
-		 * condition it reads at them, taken where it folds true (`asCondition`).
-		 */
-		for (const [condition, read] of fixedReads(
-			own.filter((b) => !drives(b.conjunct)),
-			new Set(stating.map((b) => b.conjunct)),
-			stated.flat(),
-			written,
-			table
-		)) {
-			take(condition, ...asCondition(read))
-		}
-		/**
 		 * The read's own bindings, its level's conjuncts' (`stated`), each beside the points its level excludes its column
 		 * at (`excluding`): restated to reach no row at a point it gates, its pool holding the restatement in place of its
 		 * conjunct, and every `<>` it gates taken, so the read reads its column once, by its access path. A
@@ -6550,9 +6639,10 @@ class Binder {
 		 * condition that index's alone:
 		 * - a range around the points its level's conjuncts also exclude, `<>` a value the level fixes (`rangeSplit`): the
 		 *   column's values the read reaches are the range minus the points, k points k + 1 disjoint ranges, each one seek
-		 *   of the index the range asks, its equalities, the range and its own bounds its index condition alone; the
-		 *   excluded points no filter of any scan reads, where one scan read the column in its index condition and again
-		 *   in its filter, each entry at a point read and discarded (Law 2);
+		 *   of the index the range asks, its equalities, the range and its own bounds its index condition alone (a float's
+		 *   range split around 0 is `k < 0` beside `k > 0`, excluding -0 as `k <> 0` does, since -0 = 0); the excluded
+		 *   points no filter of any scan reads, where one scan read the column in its index condition and again in its
+		 *   filter, each entry at a point read and discarded (Law 2);
 		 * - a read no one index serves, or a range beside an OR that reads a column it binds, of an OR of its conditions
 		 *   each of whose arms one index holds whole beside the range (`#armed`), a seek of each arm beside the arms before
 		 *   it excluded.
@@ -6717,7 +6807,8 @@ class Binder {
 								{ kind: "whole" },
 								{
 									index: keyedRequest(table, "btree", ascending(key), 0, "predicate scan"),
-									bound: []
+									bound: [],
+									loose: []
 								}
 							)
 				}
@@ -6872,7 +6963,7 @@ class Binder {
 		const [armed] = conditions.flatMap((c): ReadonlyArray<Split> => {
 			const arms = armsOf(c)
 			const served = arms.flatMap((arm) => {
-				const stated = [...besideArm(beside.conjuncts, arm, written, table), ...arm]
+				const stated = [...besideArm(beside.conjuncts, arm, written, this.#uncast.typing), ...arm]
 				const conjuncts = stated.filter((s) => qualifiersOf(s).has(written))
 				return [
 					this.#reached(
@@ -7097,7 +7188,7 @@ class Binder {
 			filter.push(this.expr(c, inside))
 		}
 		const predicate = predicateOf(table, written, held, this.#catalog)
-		const { index: request, bound } = searchOf(table, access)
+		const { index: request, bound, loose } = searchOf(table, access)
 		const delivered =
 			needs.length > 0
 				? needs
@@ -7117,6 +7208,7 @@ class Binder {
 						kind: "index",
 						index: predicate === undefined ? request : { ...request, predicate },
 						bound,
+						loose,
 						needs: tableColumns(stored, delivered)
 					}
 				}
@@ -7201,10 +7293,15 @@ class Binder {
 			restrictionsPast(query, written, read, restrictions)
 		}
 		const apartEnv: Env = { relations, ctes: new Map(), depth: outer.depth }
+		/** The types of the body's columns, which its binding reads its fixed columns by as its installation's did. */
+		const typing = uncastComparisons(this.#catalog, (h) => new Transform(h).select(query)).typing
 		/** The levels of the body bound under the view scope of `ordinal`, its minted names its installation's. */
 		const levelsAt = (ordinal: number): ReadonlyArray<PlanLevel<AccessIndexRequest>> => {
 			const scope = new ViewScope(ordinal)
-			const nested = new Binder(scope, this.#catalog, this.#reads)
+			const nested = new Binder(scope, this.#catalog, this.#reads).comparing({
+				hooks: identityHooks,
+				typing
+			})
 			nested.#needs = neededBy((t) => {
 				t.select(query)
 				for (const restricting of restrictions.values()) {
@@ -7412,7 +7509,7 @@ class Binder {
 		const where: Array<Expr> = [...conjunctsOf(condition)]
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
-		for (const [place, entry] of entriesOf(items).entries()) {
+		for (const [place, entry] of this.#fixedLevel(entriesOf(items), where, [written]).entries()) {
 			const w = writtenOf(entry.source)
 			const alias = this.#alias(w)
 			bound.push(this.entry(entry, place, where, here, env, alias, undefined))
@@ -7481,7 +7578,7 @@ class Binder {
 				}
 			}
 			const kept = bindings.filter((b) => !implied.includes(b))
-			const boundColumns = [...new Set(kept.map((b) => b.column))].toSorted()
+			const boundColumns = columnsOf(kept)
 			const [b0, ...bs] = boundColumns
 			if (b0 === undefined) {
 				return defect("a write's target its driven bindings bind no column of")
@@ -7509,6 +7606,7 @@ class Binder {
 										: "join key"
 								),
 								bound: boundColumns,
+								loose: looseOf(catalogTable, kept),
 								needs: writtenNeeds(this.#read(written))
 							}
 						},
@@ -7525,7 +7623,8 @@ class Binder {
 			catalogTable !== undefined &&
 			bindings.some((b) => btreeColumn(catalogTable, b.column)?.holds === "many")
 		const fixedBindings = bindings.filter((b) => valuesOf(b).every(fixedIn(here)))
-		const boundColumns = [...new Set((many ? fixedBindings : []).map((b) => b.column))].toSorted()
+		const seeking = many ? fixedBindings : []
+		const boundColumns = columnsOf(seeking)
 		const [b0, ...bs] = boundColumns
 		const sought =
 			catalogTable === undefined || b0 === undefined
@@ -7534,11 +7633,7 @@ class Binder {
 						catalogTable,
 						[b0, ...bs],
 						[],
-						lookupUse(
-							many ? fixedBindings : [],
-							holdsKey(catalogTable, new Set(boundColumns)),
-							"equality lookup"
-						)
+						lookupUse(seeking, holdsKey(catalogTable, new Set(boundColumns)), "equality lookup")
 					)
 		if (catalogTable !== undefined && (sought === undefined || !this.#serves(sought))) {
 			this.#keyedWhole(catalogTable, where, written, (q) => earlier(q) || enclosingIn(here)(q))
@@ -7554,6 +7649,7 @@ class Binder {
 								kind: "index",
 								index: sought,
 								bound: boundColumns,
+								loose: looseOf(catalogTable, seeking),
 								needs: writtenNeeds(this.#needed(written))
 							}
 						}
@@ -7935,7 +8031,7 @@ export type AskedRoutine =
 const routineBound = (fn: CreateFunction, binder: Binder, catalog: ReadCatalog): CreateFunction => {
 	const uncast = uncastStatement(printedOnce(fn), catalog)
 	const once = uncast.statement
-	binder.comparing(uncast.hooks)
+	binder.comparing(uncast)
 	if (once.kind !== "createFunction") {
 		return defect("a routine printed once a routine still")
 	}
@@ -8150,19 +8246,16 @@ export const plannedOf = (
 const uncastStatement = (
 	statement: SqlStatement,
 	catalog: ReadCatalog
-): { readonly statement: SqlStatement; readonly hooks: AstHooks } => {
-	const hooks = uncastComparisons(catalog, (h) => new Transform(h).statement(statement))
-	return { statement: new Transform(hooks).statement(statement), hooks }
+): Uncast & { readonly statement: SqlStatement } => {
+	const uncast = uncastComparisons(catalog, (h) => new Transform(h).statement(statement))
+	return { ...uncast, statement: new Transform(uncast.hooks).statement(statement) }
 }
 
 /** A query compared bare (`uncastStatement`), a query still. */
-const uncastSelect = (
-	query: Select,
-	catalog: ReadCatalog
-): { readonly query: Select; readonly hooks: AstHooks } => {
+const uncastSelect = (query: Select, catalog: ReadCatalog): Uncast & { readonly query: Select } => {
 	const uncast = uncastStatement(query, catalog)
 	return uncast.statement.kind === "select"
-		? { query: uncast.statement, hooks: uncast.hooks }
+		? { hooks: uncast.hooks, typing: uncast.typing, query: uncast.statement }
 		: defect("a query compared bare a query still")
 }
 
@@ -8210,7 +8303,7 @@ export const bindView = (
 		? once
 		: defect("a view's body after its logical rewrites a set still")
 	const scope = new ViewScope(ordinal)
-	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast.hooks)
+	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast)
 	const bound = binder.selectOf(prepared)
 	binder.settle()
 	return { prepared, bound, minted: scope.minted() }
@@ -8224,7 +8317,7 @@ export const bindSelect = (
 ): BoundStatement<Select> => {
 	const uncast = uncastSelect(selectOnce(query), catalog)
 	const once = uncast.query
-	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast.hooks)
+	const binder = new Binder(scope, catalog, keyedReads).comparing(uncast)
 	const bound = binder.selectOf(once)
 	return nominal<
 		{ readonly statement: Select; readonly plan: ReadPlan<AccessIndexRequest> },
@@ -8269,8 +8362,8 @@ export const bindBlock = (
 ): { readonly block: PlBlock; readonly plan: ReadPlan<AccessIndexRequest> } => {
 	const binder = new Binder(scope, catalog, reads)
 	const printed = printedBlock(block)
-	const hooks = uncastComparisons(catalog, (h) => new Transform(h).plBlock(printed))
-	const bound = binder.comparing(hooks).blockOf(new Transform(hooks).plBlock(printed))
+	const uncast = uncastComparisons(catalog, (h) => new Transform(h).plBlock(printed))
+	const bound = binder.comparing(uncast).blockOf(new Transform(uncast.hooks).plBlock(printed))
 	return { block: bound, plan: binder.plan() }
 }
 
@@ -8286,7 +8379,7 @@ export const bindStatement = (
 ): BoundStatement => {
 	const binder = new Binder(scope, catalog, reads)
 	const uncast = uncastStatement(printedOnce(statement), catalog)
-	const bound = binder.comparing(uncast.hooks).statement(uncast.statement)
+	const bound = binder.comparing(uncast).statement(uncast.statement)
 	return nominal<
 		{ readonly statement: SqlStatement; readonly plan: ReadPlan<AccessIndexRequest> },
 		BoundStatement

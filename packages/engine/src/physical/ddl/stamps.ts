@@ -71,6 +71,7 @@ import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { Identifier } from "#compiler/core/ids.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import {
 	type Clock,
 	clocksUnder,
@@ -150,6 +151,13 @@ const childColumn = (at: number): string => `c${at + 1}`
 export const headStamper: Identifier<"headStamper"> = identifierOf(identity.headStamper())
 
 /**
+ * The type of every head table's stamper (`headStamper`), a transaction's 64-bit id, pg_current_xact_id()'s: what its
+ * CREATE TABLE declares it by (`headTable`) and a catalog over the installation binds a read of it by
+ * (physical/access/catalog.ts headTable).
+ */
+export const headStamperType: TypeRef = types.xid8
+
+/**
  * A head's table as a read of it is bound and planned (physical/ddl/context.ts HeadTable), under the installed names
  * `names`: the one account of its columns, its key's, each its key field's, and its value's (`headValue`), which its
  * CREATE TABLE creates (`headTable`), every catalog over the installation binds a read of (`headTables`) and index
@@ -190,7 +198,7 @@ const headTable = (b: InstallBuilder, head: HeadTable, key: string): CreateTable
 		table: head.table,
 		columns: [
 			...mapNonEmpty(head.fields, ([c, f]) => column(c, f.type)),
-			{ name: headStamper, type: types.xid8, collation: undefined, generated: undefined }
+			{ name: headStamper, type: headStamperType, collation: undefined, generated: undefined }
 		],
 		primaryKey: {
 			kind: "primaryKey",

@@ -41,15 +41,20 @@ const columns: ReadonlyArray<readonly [string, TypeRef]> = [
 const rTable: BindTable = {
 	relation: "R",
 	columns: new Map(
-		Arr.map(columns, ([c]) => [
+		Arr.map(columns, ([c, type]) => [
 			c,
-			{ kind: "scalar", column: { kind: "field", field: c }, holds: "many", fixesOrder: true }
+			{
+				kind: "scalar",
+				column: { kind: "field", field: c },
+				types: { own: type, base: type, identity: true },
+				holds: "many",
+				fixesOrder: true
+			}
 		])
 	),
 	keys: [["id"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map(Arr.map(columns, ([c, type]) => [c, { own: type, base: type, identity: true }])),
 	namedFamilies: new Map()
 }
 

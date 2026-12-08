@@ -5,6 +5,7 @@
  */
 import { sha256Octets } from "#compiler/core/digest.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import { type Sqlstate, sqlstates } from "#compiler/core/sqlstate.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
@@ -25,6 +26,7 @@ import {
 	exists,
 	firstNonNull,
 	lit,
+	namedType,
 	ne,
 	not,
 	simpleSelect,
@@ -32,6 +34,7 @@ import {
 	target,
 	types
 } from "#compiler/sql/build.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 
 /** The migrations ledger's table, which the naming door names (identity.ledger). */
 export const ledgerTableName: string = identifierOf(identity.ledger())
@@ -66,6 +69,21 @@ export const digestDomainDdl = (schema: string): CreateDomain => {
 	}
 }
 
+/**
+ * The installation's digest domain of `schema` as a column's type (`digestDomainDdl`), in the schema of the
+ * installation's types: every digest column of its bookkeeping is of it (deploy/ledger/ledger.ts digestColumn).
+ */
+export const digestType = (schema: string): TypeRef =>
+	namedType(installedTypes(schema), identifierOf(identity.digestDomain()), [])
+
+/**
+ * The ledger's file name domain of `schema` as a column's type (deploy/ledger/ledger.ts fileNameDomainDdl), a text, in
+ * the schema of the installation's types: every folder's and file's name the ledger and its head record is of it
+ * (deploy/ledger/ledger.ts nameColumn).
+ */
+export const fileNameType = (schema: string): TypeRef =>
+	namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), [])
+
 /** The ordinal of a folder's row: the one row of its folder that records its source, target and file count. */
 export const folderOrdinal = 0
 
@@ -81,6 +99,31 @@ export const ledgerHeadTableName: string = identifierOf(identity.ledgerHead())
  * ledger records; that folder's target; and whether the ledger records every file of it.
  */
 export const ledgerHeadColumns = ["head", "folder", "target", "complete"] as const
+
+/** A column of the ledger's head (`ledgerHeadColumns`). */
+export type LedgerHeadColumn = (typeof ledgerHeadColumns)[number]
+
+/**
+ * A column of the ledger's head of `schema` by the type its CREATE TABLE declares it by (deploy/ledger/ledger.ts
+ * headTable), `own`, and that type's base, as a catalog over the installation binds the snapshot guard's read of it
+ * (physical/access/catalog.ts ledgerHead): its key and whether its folder is complete, booleans; the folder's name, of
+ * the ledger's file name domain over text (`fileNameType`); its target, of the digest domain over bytea
+ * (`digestDomainDdl`).
+ */
+export const ledgerHeadType = (
+	schema: string,
+	c: LedgerHeadColumn
+): { readonly own: TypeRef; readonly base: TypeRef } => {
+	switch (c) {
+		case "head":
+		case "complete":
+			return { own: types.boolean, base: types.boolean }
+		case "folder":
+			return { own: fileNameType(schema), base: types.text }
+		case "target":
+			return { own: digestType(schema), base: digestDomainDdl(schema).base }
+	}
+}
 
 /** The snapshot guard's name, a function of the installed schema beside the ledger it reads, named by the door. */
 export const snapshotGuardName: string = identifierOf(identity.snapshotGuard())

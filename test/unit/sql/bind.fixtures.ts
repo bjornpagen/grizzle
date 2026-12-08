@@ -21,7 +21,13 @@ import type {
 	SelectCore
 } from "#compiler/sql/ast.ts"
 import { levelConditions, nameKey } from "#compiler/sql/ast.ts"
-import { type BindTable, type BindView, bindView, type ReadCatalog } from "#compiler/sql/bind.ts"
+import {
+	type BindTable,
+	type BindView,
+	bindView,
+	type ColumnPgTypes,
+	type ReadCatalog
+} from "#compiler/sql/bind.ts"
 import {
 	and,
 	arrayOf,
@@ -70,8 +76,9 @@ import { levelItems, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 import { holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
-import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { installedTypes, vectorTypes } from "#compiler/sql/type-schemas.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
+import { sourcesOf } from "#test/unit/sql/bind-among.fixtures.ts"
 
 /** What a case of the property reaches: each way a read of T is bound, or is not. */
 export type BindFeature =
@@ -100,6 +107,7 @@ export type BindFeature =
 	| "a VALUES list fenced, planned apart under its alias"
 	| "a reader's conjunct moved beneath a fence, binding the read there"
 	| "a reader's conjunct over a column its derived table fixes, placed where the value is"
+	| "a reader's conjunct over a column its derived table holds at two values, stated in its rows as written"
 	| "a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there"
 	| "a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once"
 	| "byte strings bound together, one equality of their row"
@@ -136,6 +144,7 @@ export const bindFeatures = [
 	"a VALUES list fenced, planned apart under its alias",
 	"a reader's conjunct moved beneath a fence, binding the read there",
 	"a reader's conjunct over a column its derived table fixes, placed where the value is",
+	"a reader's conjunct over a column its derived table holds at two values, stated in its rows as written",
 	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
 	"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once",
 	"byte strings bound together, one equality of their row",
@@ -176,11 +185,19 @@ const namedBase: ReadCatalog["namedBase"] = (type) => {
 }
 
 /**
- * T(a, b, f, v, d, e, m, g) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
- * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), e of many, of the
- * domain `app.e_domain` over integer (`eDomain`), m of many, of the domain `app.m_money` over money (`mMoney`), whose
- * 8 bytes a B-tree entry holds, and g of many, a double precision, whose equality is no identity (-0 = 0); S(k, w)
- * keyed by k.
+ * The PostgreSQL types of a column of the type `type`, of no domain, its equality identity (sql/bind.ts ColumnPgTypes).
+ */
+const plain = (type: TypeRef): ColumnPgTypes => ({ own: type, base: type, identity: true })
+
+/** pgvector's vector, of the extension's schema `vector_ext`, its `=` an identity (ir/scalar.ts equalityIsIdentity). */
+const vector: TypeRef = namedType(vectorTypes("vector_ext"), "vector", [])
+
+/**
+ * T(a, b, f, v, d, e, m, g) keyed by a: a and b of many values, integers, f of few (a roster's handle, a smallint), v a
+ * vector, of many, which pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound),
+ * e of many, of the domain `app.e_domain` over integer (`eDomain`), m of many, of the domain `app.m_money` over money
+ * (`mMoney`), whose 8 bytes a B-tree entry holds, and g of many, a double precision, whose equality is no identity
+ * (-0 = 0); S(k, w) keyed by k, both integers.
  */
 const tTable: BindTable = {
 	relation: "T",
@@ -190,6 +207,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "a" },
+				types: plain(types.integer),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -199,6 +217,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "b" },
+				types: plain(types.integer),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -208,6 +227,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "f" },
+				types: plain(types.smallint),
 				holds: "few",
 				fixesOrder: true
 			}
@@ -217,6 +237,7 @@ const tTable: BindTable = {
 			{
 				kind: "vector",
 				column: { kind: "field", field: "v" },
+				types: plain(vector),
 				holds: "many",
 				fixesOrder: false,
 				cosine: defaultOpclass
@@ -227,6 +248,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "e" },
+				types: { own: eDomain, base: types.integer, identity: true },
 				holds: "many",
 				fixesOrder: true
 			}
@@ -236,6 +258,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "m" },
+				types: { own: mMoney, base: types.money, identity: true },
 				holds: "many",
 				fixesOrder: true
 			}
@@ -245,6 +268,7 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "g" },
+				types: { own: types.double, base: types.double, identity: false },
 				holds: "many",
 				fixesOrder: true
 			}
@@ -253,11 +277,6 @@ const tTable: BindTable = {
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map([
-		["e", { own: eDomain, base: types.integer, identity: true }],
-		["m", { own: mMoney, base: types.money, identity: true }],
-		["g", { own: types.double, base: types.double, identity: false }]
-	]),
 	namedFamilies: new Map([
 		[eDomain.name, "int4"],
 		[mMoney.name, "money"]
@@ -272,6 +291,7 @@ const sTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "k" },
+				types: plain(types.integer),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -281,6 +301,7 @@ const sTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "w" },
+				types: plain(types.integer),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -289,13 +310,13 @@ const sTable: BindTable = {
 	keys: [["k"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
-	types: new Map(),
 	namedFamilies: new Map()
 }
 
 /**
  * U(p, q, x), a stored derived relation's table of no key: p and q byte strings, which no B-tree entry holds, read
- * together through the hash index over their row, cast to its type `app.u_<columns>` (sql/bind.ts HashRow); x a scalar.
+ * together through the hash index over their row, cast to its type `app.u_<columns>` (sql/bind.ts HashRow); x an
+ * integer.
  */
 const uTable: BindTable = {
 	relation: "U",
@@ -305,6 +326,7 @@ const uTable: BindTable = {
 			{
 				kind: "bytes",
 				column: { kind: "field", field: "p" },
+				types: plain(types.bytea),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -314,6 +336,7 @@ const uTable: BindTable = {
 			{
 				kind: "bytes",
 				column: { kind: "field", field: "q" },
+				types: plain(types.bytea),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -323,6 +346,7 @@ const uTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "x" },
+				types: plain(types.integer),
 				holds: "many",
 				fixesOrder: true
 			}
@@ -334,7 +358,6 @@ const uTable: BindTable = {
 		type: (columns) => namedType(installedTypes("app"), `u_${Arr.join(columns, "_")}`, [])
 	},
 	digests: new Map(),
-	types: new Map(),
 	namedFamilies: new Map()
 }
 
@@ -582,9 +605,19 @@ export const bindAims = {
 		over: "values",
 		pinned: true
 	}),
-	"a reader's conjunct over a column its derived table fixes, placed where the value is": caseAt({
-		kind: "fixed through"
-	})
+	"a reader's conjunct over a column its derived table fixes, placed where the value is": (
+		source
+	): BindCase => ({
+		place: { kind: "fixed through" },
+		fixed: Arr.filter(fixedColumns, (f) => f !== "a" && source.draw(boolean)),
+		ranged: false
+	}),
+	"a reader's conjunct over a column its derived table holds at two values, stated in its rows as written":
+		(source): BindCase => ({
+			place: { kind: "fixed through" },
+			fixed: Arr.filter(fixedColumns, (f) => f === "a" || source.draw(boolean)),
+			ranged: false
+		})
 } as const satisfies { readonly [S in BindFeature]?: Gen<BindCase> }
 
 /** The conjunct of T's WHERE fixing `column`: a literal's, a placeholder's, and v's through pgvector's `=`. */
@@ -1071,7 +1104,7 @@ export type SpecifiedRead =
 /**
  * The read of T the specification states (CARRY-DOMAIN §1, sql/bind.ts): its bindings each an equality of a column a
  * B-tree holds with a value its level fixes, a literal, a placeholder, an enclosing level's column, or a column of an
- * item before it, read as the value its level fixes that column at where it does (sql/bind.ts fixedThrough, as
+ * item before it, read as the value its level fixes that column at where it does (sql/bind.ts Binder `#fixedLevel`, as
  * PostgreSQL reads a class holding a fixed value); a probe where one binding reads an item before it, every binding its
  * index's; else a key lookup where
  * its bindings hold T's key and one holds many values; else the one range past its bindings, of a column of many values
@@ -1444,7 +1477,7 @@ export const trueOrReading = (bound: Select): ReadonlyArray<StatedCondition> => 
 
 /**
  * Where the bound statement states a bound `x < 10`: how many of its top level's conditions are one, its WHERE's and its
- * reads', and how many of the conditions of the derived tables it reads.
+ * reads', and how many of the conditions of the derived tables it reads, a join chain's among them (`sourcesOf`).
  */
 export const boundsBelowTen = (
 	bound: Select
@@ -1462,7 +1495,9 @@ export const boundsBelowTen = (
 	return {
 		top: Arr.filter([...conjunctsIn(body.where), ...levelConditions(body.from)], below).length,
 		derived: Arr.filter(
-			Arr.flatMap(body.from, (item) => (item.kind === "derived" ? conditionsOf(item.query) : [])),
+			Arr.flatMap(sourcesOf(body.from), (source) =>
+				source.kind === "derived" ? conditionsOf(source.query) : []
+			),
 			below
 		).length
 	}
@@ -1617,7 +1652,7 @@ const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boo
  * `undefined`), in SQL's three values, its NULL `undefined`: T's columns, placeholders, Boolean and integer literals,
  * casts, the comparison operators, AND, OR, NOT, IS TRUE, a searched CASE and NULLIF, the forms `armedCondition`'s arms
  * take, each later arm's exclusion of the arms before it (sql/bind.ts excludedArm), and `fixedStatement`'s conditions,
- * each as written or read at a bound value (sql/bind.ts fixedReads), a binding among them gated at its points
+ * each as written or read at a bound value (sql/bind.ts Binder `#fixedLevel`), a binding among them gated at its points
  * (sql/bind.ts gatedBinding).
  */
 export const armHeld = (
@@ -1868,6 +1903,8 @@ export type FixedFeature =
 	| "a binding and its condition stated value first"
 	| "a condition read at the value a point of another binding"
 	| "a condition read at the value folding true"
+	| "a condition its read at the value states again, stated once"
+	| "an equality with a column bound at two values, stated as written"
 	| KeptFixed
 
 /** Every case of the fixed reads' property whose condition stands as written (KeptFixed). */
@@ -1885,8 +1922,10 @@ export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
  * A level of T at a binding of one of its columns at a value its level fixes, beside a condition of the column and b:
  * - `read`: `e = $1` and `b > e`, $1 typed at e's base, integer, or at its own domain (`at`), the binding and the
  *   condition stated value first, `$1 = e` and `e < b`, where `valueFirst`;
- * - `pointed`: `b = $2`, `e = $1` and `b <> e`, b of no types (BindTable `types`), whose binding binds it at no value;
+ * - `pointed`: `g = $2::double precision`, `e = $1` and `g <> e`, g a float's, whose binding binds it at no value;
  * - `folded`: `e = 1` and `b > 0 OR e = 1`;
+ * - `restated`: `e = $1`, `b = e` and `b = $1`, the second read `b = $1` at e's value, which the third states;
+ * - `chained`: `e = $1`, `b = e` and `b = $2`, b held at $1 through e and at $2, so neither is read at a value;
  * - `kept`, a condition no value is read in (KeptFixed): `e = $1::bigint` and `b > e`; `e = $1` and `e > $2`; `e = 1`
  *   and `(e > 1 AND b > 0) OR (e > 2 AND b > 1)`; `g = $1::double precision` and `b > g`; T read beside S at
  *   `e = s.k::integer` and `b > e`; `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`; and
@@ -1896,6 +1935,8 @@ export type FixedCase =
 	| { readonly kind: "read"; readonly at: "base" | "own"; readonly valueFirst: boolean }
 	| { readonly kind: "pointed" }
 	| { readonly kind: "folded" }
+	| { readonly kind: "restated" }
+	| { readonly kind: "chained" }
 	| { readonly kind: "kept"; readonly why: KeptFixed }
 
 /**
@@ -1946,14 +1987,13 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 				: level([eq(e, value)], binary(">", b, e), ofT, "e")
 		}
 		case "pointed":
-			return level(
-				[eq(b, param(2, types.integer)), at(types.integer)],
-				binary("<>", b, e),
-				ofT,
-				"e"
-			)
+			return level([eq(g, param(2, types.double)), at(types.integer)], binary("<>", g, e), ofT, "e")
 		case "folded":
 			return level([eq(e, one)], or([binary(">", b, zero), eq(e, one)]), ofT, "e")
+		case "restated":
+			return level([at(types.integer), eq(b, e)], eq(b, param(1, types.integer)), ofT, "e")
+		case "chained":
+			return level([at(types.integer), eq(b, e)], eq(b, param(2, types.integer)), ofT, "e")
 		case "kept":
 			switch (c.why) {
 				case "a value of another type":
@@ -2545,7 +2585,7 @@ const castStepType: Readonly<Record<CastStep, TypeRef>> = {
  * Where a cast chain of T's e is compared (castChainStatement): in T's own level, `level`; of the output a derived table
  * fenced by OFFSET 0 delivers it as, `fenced`, the reader's conjunct moved beneath the fence (sql/bind.ts pushedInto);
  * or in the ON of T's LEFT JOIN, `joined`, T's own condition, which the binding never hoists into a level's WHERE, so
- * only the whole statement's comparisons (sql/bind.ts uncastStatement), never a level's (Binder `#compare`), reach it.
+ * only the whole statement's comparisons (sql/bind.ts uncastStatement), never a level's (Binder `#uncast`), reach it.
  */
 export type CastPlace = "level" | "fenced" | "joined"
 

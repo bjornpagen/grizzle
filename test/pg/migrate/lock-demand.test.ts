@@ -384,10 +384,10 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			why: "A write counts its table's TOAST relations whatever the widths of its rows: the kept case's file of one CHECK, its runner's rows of the ledger and its head never passing TOAST_TUPLE_THRESHOLD, states 15 locks past twice the 7 it held."
 		},
 		{
-			file: "packages/engine/src/deploy/ledger/ledger.ts",
+			file: "packages/engine/src/physical/ddl/ledger.ts",
 			original:
-				"\ttype: namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), []),\n",
-			replacement: "\ttype: types.text,\n",
+				"\tnamedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), [])\n",
+			replacement: "\ttypes.text\n",
 			why: "The ledger's and its head's names are text of no bound, so a row of either may pass TOAST_TUPLE_THRESHOLD as far as its types say: the kept case's file of one CHECK counts both tables' TOAST relations for the runner's rows and states past twice what it held."
 		},
 		{

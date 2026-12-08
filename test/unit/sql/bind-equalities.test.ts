@@ -175,7 +175,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tif (\n\t\t\tside === undefined ||\n\t\t\t!holdsEquality({\n\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n\t\t\t\thashed: !unhashedValue(\n\t\t\t\t\tside.expr,\n\t\t\t\t\t(column) => table.types.get(column)?.base,\n\t\t\t\t\tcatalog.namedBase\n\t\t\t\t)\n\t\t\t})\n\t\t) {\n",
+					"\t\tif (\n\t\t\tside === undefined ||\n\t\t\t!holdsEquality({\n\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n\t\t\t\thashed: !unhashedValue(\n\t\t\t\t\tside.expr,\n\t\t\t\t\t(column) => columnTypes(table, column)?.base,\n\t\t\t\t\tcatalog.namedBase\n\t\t\t\t)\n\t\t\t})\n\t\t) {\n",
 				replacement: "\t\tif (side === undefined) {\n",
 				why: "A set's union is read as a computed key: the read of T is keyed at the union of a's set with '01', which coverage plans as a hash index, no bound sizing a bit string, and PostgreSQL refuses the index (42704: no default operator class for access method hash), as the positions aggregate's install did."
 			},

@@ -194,7 +194,7 @@ export const nULLInEveryPositionIsJudgedByPostgreSQLsThreeValuedLogicInEveryRule
 				{
 					file: "packages/engine/src/physical/access/catalog.ts",
 					original:
-						'\tif (!held) {\n\t\treturn carrier === "vector" ? { kind: "vector", column, cosine } : { kind: "scalar", column }\n\t}\n',
+						'\tif (!held) {\n\t\treturn carrier === "vector"\n\t\t\t? { kind: "vector", column, types: pg, cosine }\n\t\t\t: { kind: "scalar", column, types: pg }\n\t}\n',
 					replacement: "",
 					why: "A set field's equality binds a B-tree of it again, as every column's did: the query and the aggregate filtering eq({}, flags) ask an index of flags no entry holds, refused UnrepresentableKey, and the property fails."
 				}

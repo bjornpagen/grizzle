@@ -35,7 +35,7 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Order } from "effect"
 import type { FromSource, Select } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
@@ -210,7 +210,24 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 			kind: "specification",
 			name: "PostgreSQL's join search: the links, lateral reads and equivalence classes of the drawn level"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/sql/join-tree.test.ts#aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCanRun@small-stack:-:1.3.1.1.1.0.2.0.2.0.0.1.0.2.0.0.1.1.0"
+				),
+				reason:
+					"Three LATERAL derived tables before a CTE scan whose x is fixed, the first's x equal to it in two clauses alike: the binding reads the WHERE's conjuncts once each, so the first's x is fixed by the one clause, pushed into its query, and nothing links the first to the scan; the model read the second clause as the level's, a link, and refused the tree's cross products (rotating 0xe9814fdc, case 90)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/sql/join-tree.test.ts#aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCanRun@small-stack:-:0.3.0.0.1.0.0.0.0.0.0.0.4.0.0.0.0.1.0.1.0.0.1.0.2.0.0.1.2.0.0.0.1.1.0.0"
+				),
+				reason:
+					"Ten entries, the third a LATERAL derived table, e0's x fixed and equal to e1's, e3's and twice to e2's: the binding takes the WHERE's conjuncts once each before it reads them at the values its level fixes (sql/bind.ts conjunctsOf), so e2's x is fixed by the one clause, pushed into its query, and nothing links e2; a binding that read both copies at the values read the second, e2's x fixed by the first, as `$1 = $1`, no entry, and stated it as written, a lateral read of e0 that joined e2 after e0 and e1 (rotating 0x85f235d5, case 18)",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -234,9 +251,16 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tcolumns.set(ref.column, value)\n\t\t\t\tdefining.add(c)\n",
+				original:
+					"\t\t\t\t\tfixes\n\t\t\t\t\t\t.getOrInsertComputed(e.ref.table, () => new Map())\n\t\t\t\t\t\t.set(e.ref.column, { value, by: e.by })\n\t\t\t\t\tgrew = true\n",
 				replacement: "",
 				why: "A column its level fixes stays itself in the level's other equalities: a LATERAL derived table's equality with a CTE scan's column the level fixes to $1 reads the scan laterally and joins after it, where PostgreSQL reads the column as $1 pushed into the derived table, which then reads and links nothing at the level."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
+				replacement: "\tconjunctsIn(e)\n",
+				why: "A conjunct a level states twice is read twice at the values the level fixes: beside `e0.x = $1`, the first `e0.x = e2.x` fixes e2's x and is pushed into the LATERAL derived table e2 as `$1 = e2.x`, and the second, e2's x fixed by the first, reads no entry and stands as written, a lateral read of e0 that joins e2 after it, though nothing links them (the kept case of e0's x equal twice to e2's)."
 			}
 		]
 	})
