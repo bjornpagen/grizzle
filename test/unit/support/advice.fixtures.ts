@@ -6,16 +6,19 @@
  * and the planner breaks each tie by the latest index. Each scan's range table entry and each plan's range table
  * (pg_overexplain's RANGE_TABLE: an entry's index, alias and subplan) were measured again on such a cluster, each
  * statement under its case's advice, its scans those of the plan recorded (lane LAWS2). Keys the laws never read are
- * left out.
+ * left out. And its box of runs of a bitmap read PostgreSQL 19.0 measured (`budgetCases`), which the budget reads, each
+ * as EXPLAIN ANALYZE printed it, the keys its reader never reads left out.
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { type Array as Arr, Result } from "effect"
+import { parsePlan } from "#bench/harness/explain.ts"
 import {
 	type AdvisedPlan,
 	advisedPlanOf,
 	type BoundRead,
 	type BoundSearch,
+	budgetOver,
 	type LawScope,
 	lawsOver,
 	type PlannedScope,
@@ -1278,4 +1281,336 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 export const problemsOf = (c: AdviceCase): ReadonlyArray<string> => {
 	const [scope, planned] = cases[c]
 	return lawsOver(scope, planned)
+}
+
+/**
+ * A case of the budget's box: a run PostgreSQL 19.0 measured (EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS,
+ * FORMAT JSON)) on lane G-SERVE's private cluster of a bitmap read of rs (id, b, pad), 20000 rows of seven values of b,
+ * each on every one of its heap pages, through rs_b, its B-tree on b, of height 2, every path but a bitmap's disabled
+ * (`bitmapsAlone`), its pages in shared buffers:
+ * - `exists`: SELECT EXISTS (SELECT 1 FROM rs WHERE b = 3), its Bitmap Heap Scan stopped at its first row: 2 pages at
+ *   Heap Blocks exact=1, the second the block its read stream pinned ahead;
+ * - `semi`: four values semi-joined to rs by b, its Bitmap Heap Scan's 4 loops each stopped at its match: 8 pages at
+ *   exact=4;
+ * - `whole`: count(*) of rs where b >= 0, its Bitmap Heap Scan run to its bitmap's end: 607 pages at exact=607;
+ * - `evicted`: the EXISTS over rs evicted first (pg_buffercache_evict_relation), its read waiting on I/O, after which
+ *   its stream reads farther ahead: 3 pages at exact=1, past the budget, which holds a run whose shared buffers hold
+ *   every page it reads.
+ */
+export const budgetCases = ["exists", "semi", "whole", "evicted"] as const
+
+export type BudgetCase = (typeof budgetCases)[number]
+
+export const budgetBox: Gen<BudgetCase> = (source) => source.draw(element(budgetCases))
+
+/** The counters each measured node and each run's planning printed 0 of: every one but its shared hits and reads. */
+const untouched: { readonly [counter: string]: number } = {
+	"Shared Dirtied Blocks": 0,
+	"Shared Written Blocks": 0,
+	"Local Hit Blocks": 0,
+	"Local Read Blocks": 0,
+	"Local Dirtied Blocks": 0,
+	"Local Written Blocks": 0,
+	"Temp Read Blocks": 0,
+	"Temp Written Blocks": 0
+}
+
+/** The settings each run printed: every path but a bitmap's disabled, no worker. */
+const bitmapsAlone: { readonly [setting: string]: string } = {
+	enable_seqscan: "off",
+	enable_indexscan: "off",
+	enable_indexonlyscan: "off",
+	enable_hashjoin: "off",
+	enable_mergejoin: "off",
+	max_parallel_workers_per_gather: "0"
+}
+
+/** The EXISTS's run (`budgetCases` `exists`). */
+const existsRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Result",
+			"Startup Cost": 34.65,
+			"Total Cost": 34.66,
+			"Plan Rows": 1,
+			"Plan Width": 1,
+			"Actual Rows": 1,
+			"Actual Loops": 1,
+			"Shared Hit Blocks": 6,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Bitmap Heap Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "InitPlan exists_1",
+					"Relation Name": "rs",
+					Schema: "public",
+					Alias: "rs",
+					"Startup Cost": 34.43,
+					"Total Cost": 677.14,
+					"Plan Rows": 2857,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					"Recheck Cond": "(rs.b = 3)",
+					"Rows Removed by Index Recheck": 0,
+					"Exact Heap Blocks": 1,
+					"Lossy Heap Blocks": 0,
+					"Shared Hit Blocks": 6,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Bitmap Index Scan",
+							"Parent Relationship": "Outer",
+							"Index Name": "rs_b",
+							"Startup Cost": 0,
+							"Total Cost": 33.72,
+							"Plan Rows": 2857,
+							"Plan Width": 0,
+							"Actual Rows": 2857,
+							"Actual Loops": 1,
+							"Index Cond": "(rs.b = 3)",
+							"Index Searches": 1,
+							"Shared Hit Blocks": 4,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: bitmapsAlone,
+		Planning: { "Shared Hit Blocks": 0, "Shared Read Blocks": 0, ...untouched },
+		"Planning Time": 0.015,
+		Triggers: [],
+		"Execution Time": 0.106
+	}
+]
+
+/** The semi join's run (`budgetCases` `semi`). */
+const semiRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			"Join Type": "Semi",
+			"Startup Cost": 32.43,
+			"Total Cost": 131.01,
+			"Plan Rows": 4,
+			"Plan Width": 4,
+			"Actual Rows": 4,
+			"Actual Loops": 1,
+			"Shared Hit Blocks": 25,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Values Scan",
+					"Parent Relationship": "Outer",
+					Alias: "*VALUES*",
+					"Startup Cost": 0,
+					"Total Cost": 0.05,
+					"Plan Rows": 4,
+					"Plan Width": 4,
+					"Actual Rows": 4,
+					"Actual Loops": 1,
+					"Shared Hit Blocks": 0,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "Bitmap Heap Scan",
+					"Parent Relationship": "Inner",
+					"Relation Name": "rs",
+					Schema: "public",
+					Alias: "rs",
+					"Startup Cost": 32.43,
+					"Total Cost": 447.95,
+					"Plan Rows": 2857,
+					"Plan Width": 4,
+					"Actual Rows": 1,
+					"Actual Loops": 4,
+					"Recheck Cond": '(rs.b = "*VALUES*".column1)',
+					"Rows Removed by Index Recheck": 0,
+					"Exact Heap Blocks": 4,
+					"Lossy Heap Blocks": 0,
+					"Shared Hit Blocks": 25,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Bitmap Index Scan",
+							"Parent Relationship": "Outer",
+							"Index Name": "rs_b",
+							"Startup Cost": 0,
+							"Total Cost": 31.71,
+							"Plan Rows": 2857,
+							"Plan Width": 0,
+							"Actual Rows": 2857.25,
+							"Actual Loops": 4,
+							"Index Cond": '(rs.b = "*VALUES*".column1)',
+							"Index Searches": 4,
+							"Shared Hit Blocks": 17,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: bitmapsAlone,
+		Planning: { "Shared Hit Blocks": 35, "Shared Read Blocks": 0, ...untouched },
+		"Planning Time": 0.08,
+		Triggers: [],
+		"Execution Time": 0.321
+	}
+]
+
+/** The whole read's run (`budgetCases` `whole`). */
+const wholeRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Aggregate",
+			Strategy: "Plain",
+			"Startup Cost": 1134.29,
+			"Total Cost": 1134.3,
+			"Plan Rows": 1,
+			"Plan Width": 8,
+			"Actual Rows": 1,
+			"Actual Loops": 1,
+			"Shared Hit Blocks": 625,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Bitmap Heap Scan",
+					"Parent Relationship": "Outer",
+					"Relation Name": "rs",
+					Schema: "public",
+					Alias: "rs",
+					"Startup Cost": 227.29,
+					"Total Cost": 1084.29,
+					"Plan Rows": 20000,
+					"Plan Width": 0,
+					"Actual Rows": 20000,
+					"Actual Loops": 1,
+					"Recheck Cond": "(rs.b >= 0)",
+					"Rows Removed by Index Recheck": 0,
+					"Exact Heap Blocks": 607,
+					"Lossy Heap Blocks": 0,
+					"Shared Hit Blocks": 625,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Bitmap Index Scan",
+							"Parent Relationship": "Outer",
+							"Index Name": "rs_b",
+							"Startup Cost": 0,
+							"Total Cost": 222.29,
+							"Plan Rows": 20000,
+							"Plan Width": 0,
+							"Actual Rows": 20000,
+							"Actual Loops": 1,
+							"Index Cond": "(rs.b >= 0)",
+							"Index Searches": 1,
+							"Shared Hit Blocks": 18,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: bitmapsAlone,
+		Planning: { "Shared Hit Blocks": 0, "Shared Read Blocks": 0, ...untouched },
+		"Planning Time": 0.011,
+		Triggers: [],
+		"Execution Time": 1.479
+	}
+]
+
+/** The EXISTS's run over rs evicted (`budgetCases` `evicted`). */
+const evictedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Result",
+			"Startup Cost": 34.65,
+			"Total Cost": 34.66,
+			"Plan Rows": 1,
+			"Plan Width": 1,
+			"Actual Rows": 1,
+			"Actual Loops": 1,
+			"Shared Hit Blocks": 4,
+			"Shared Read Blocks": 3,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Bitmap Heap Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "InitPlan exists_1",
+					"Relation Name": "rs",
+					Schema: "public",
+					Alias: "rs",
+					"Startup Cost": 34.43,
+					"Total Cost": 677.14,
+					"Plan Rows": 2857,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					"Recheck Cond": "(rs.b = 3)",
+					"Rows Removed by Index Recheck": 0,
+					"Exact Heap Blocks": 1,
+					"Lossy Heap Blocks": 0,
+					"Shared Hit Blocks": 4,
+					"Shared Read Blocks": 3,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Bitmap Index Scan",
+							"Parent Relationship": "Outer",
+							"Index Name": "rs_b",
+							"Startup Cost": 0,
+							"Total Cost": 33.72,
+							"Plan Rows": 2857,
+							"Plan Width": 0,
+							"Actual Rows": 2857,
+							"Actual Loops": 1,
+							"Index Cond": "(rs.b = 3)",
+							"Index Searches": 1,
+							"Shared Hit Blocks": 4,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: bitmapsAlone,
+		Planning: { "Shared Hit Blocks": 61, "Shared Read Blocks": 0, ...untouched },
+		"Planning Time": 0.185,
+		Triggers: [],
+		"Execution Time": 0.291
+	}
+]
+
+/** Each case's run and the label its problems are named after. */
+const runs: { readonly [C in BudgetCase]: readonly [string, unknown] } = {
+	exists: ["the EXISTS", existsRun],
+	semi: ["the semi join", semiRun],
+	whole: ["the whole read", wholeRun],
+	evicted: ["the EXISTS, rs evicted", evictedRun]
+}
+
+/** The problems the budget finds with a case's run: rs_b its one index, of height 2, and no table read whole. */
+export const budgetProblemsOf = (c: BudgetCase): ReadonlyArray<string> => {
+	const [label, run] = runs[c]
+	return budgetOver(
+		label,
+		Result.getOrThrow(parsePlan(run)).plan,
+		new Map([["rs_b", 2]]),
+		new Map(),
+		new Set()
+	)
 }

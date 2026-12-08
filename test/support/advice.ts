@@ -32,9 +32,10 @@
  * - **The budget.** On filled data a statement reads within the pages its plan gives: each scan of an index its
  *   descents times the index's height, a backward scan's each a leaf more where it selects no row, and two pages a row
  *   its index condition selects (its leaf entry and its heap tuple), an index-only scan one and its heap fetches; a
- *   bitmap read's index scan its descents times its GIN's height and a posting page a tuple id it returns, its heap scan the heap blocks it read, none of them lossy (a lossy
- *   block is a bitmap past work_mem, a failure); each whole read its table's pages; and no scan descends more than once
- *   an evaluation. Counted, never timed.
+ *   bitmap read's index scan its descents times its GIN's height and a posting page a tuple id it returns, its heap
+ *   scan the heap blocks it read, none of them lossy (a lossy block is a bitmap past work_mem, a failure), and a block
+ *   an evaluation its read stream pins ahead (`readAhead`); each whole read its table's pages; and no scan descends
+ *   more than once an evaluation. Counted, never timed.
  *
  * Every plan is PostgreSQL's own: EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON) of
  * the statement, planned fresh under the advice in force, generic as every session grizzle opens plans
@@ -2626,6 +2627,22 @@ const indexBudget =
 		)
 	}
 
+/**
+ * The blocks a Bitmap Heap Scan reads past the Heap Blocks it prints: one an evaluation, the block its read stream pins
+ * ahead. PostgreSQL 19.0 reads a bitmap's heap through a read stream (heapam.c heap_beginscan, its callback
+ * bitmapheap_stream_read_next), which pins its next block as it hands one over (read_stream.c read_stream_next_buffer,
+ * "Prepare for the next call", where read_stream_look_ahead leaves a block pinned short of the stream's end), one block
+ * ahead from its start and from each rescan (read_stream_begin_impl, read_stream_reset), farther only once a read has
+ * waited on I/O (read_stream_look_ahead doubles its distance then). Heap Blocks counts the blocks the scan was handed
+ * (heapam_handler.c BitmapHeapScanNextBlock), so an evaluation that stops short of its bitmap's end, an EXISTS at its
+ * first row or a semi join at its match, reads one block more, and one that runs to the end none. A run's shared
+ * buffers hold every page it reads (pg.config.ts), so no read waits. Measured on a scratch PostgreSQL 19.0, over a
+ * table of 20000 rows read through one index: an EXISTS read 2 pages at exact=1, a semi join's 4 loops 8 at exact=4,
+ * before a VACUUM and after it, and a whole read 606 at exact=606; with the relation evicted
+ * (pg_buffercache_evict_relation), past this, 3 at exact=1 after one wait and 9 at exact=4.
+ */
+const readAhead = (n: PlanNode): number => n.actualLoops
+
 /** The scans the budget bounds, by node type, each its budget (see the header); any other node reads no table itself. */
 const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray<string>>> = {
 	"Index Scan": indexBudget((_, rows) => Option.some(2 * rows)),
@@ -2659,7 +2676,11 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 			onNone: () => [" printed no Heap Blocks"],
 			onSome: ({ exact, lossy }) => [
 				...(lossy === 0 ? [] : [` held ${lossy} heap blocks lossily, its bitmap past work_mem`]),
-				...pastBound(facts.node, exact + lossy, `${exact + lossy} heap blocks`)
+				...pastBound(
+					facts.node,
+					exact + lossy + readAhead(facts.node),
+					`${exact + lossy} heap blocks and ${readAhead(facts.node)} read ahead`
+				)
 			]
 		})
 }
@@ -2667,10 +2688,11 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 /**
  * The budget over one executed plan (EXPLAIN (ANALYZE, BUFFERS) of a statement under its advice, on filled data): each
  * scan reads within the pages its plan gives (see the header), each index scan descending at most once an evaluation
- * unless its index condition binds an array (`= ANY`), each descent of `heights[index]` pages; `pagesOf` a table's
- * current pages. The problems: none where the plan holds its budget.
+ * unless its index condition binds an array (`= ANY`), each descent of `heights[index]` pages; `pages` each table's
+ * current pages. The problems: none where the plan holds its budget. What `budgetOfPlan` reads a run's facts for, and
+ * the box of measured runs reads alone (test/unit/support/advice.test.ts).
  */
-const budgetOver = (
+export const budgetOver = (
 	label: string,
 	plan: PlanNode,
 	heights: ReadonlyMap<string, number>,

@@ -22,11 +22,15 @@
  *   none for a read of an OR through a BitmapOr of a Bitmap Index Scan for each arm, each a search its index holds
  *   whole, its filter none; for a read of an OR of two Allen arms through the same BitmapOr, each arm held in part, its
  *   filter rechecking the whole OR, the range read in its filter, and for the first plan claimed as a read of one
- *   search, a bitmap of more Bitmap Index Scans than it searches by (Law 2).
+ *   search, a bitmap of more Bitmap Index Scans than it searches by (Law 2). And over a box of runs PostgreSQL 19.0
+ *   measured of a bitmap read, its pages in shared buffers, the budget finds none for an EXISTS stopped at its first
+ *   row, a semi join's four loops each stopped at its match, each reading the block its read stream pins ahead past the
+ *   Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS over its relation evicted,
+ *   whose stream reads farther ahead once a read waits, the pages past its bound.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
- *   LAWS2, and lane G-SERVE's of the OR on PostgreSQL 19.
+ *   LAWS2, and lane G-SERVE's of the OR and of the bitmap read's runs on PostgreSQL 19.
  * - **Box, exhausted:** the twenty-two cases, the plain join's plan under two claims, the set join's under two scopes,
- *   the OR's under two.
+ *   the OR's under two; and the four runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -38,6 +42,10 @@ import {
 	type AdviceCase,
 	adviceBox,
 	adviceCases,
+	type BudgetCase,
+	budgetBox,
+	budgetCases,
+	budgetProblemsOf,
 	problemsOf
 } from "#test/unit/support/advice.fixtures.ts"
 
@@ -235,3 +243,54 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		}
 	]
 })
+
+/** The problems the budget finds with each run, by the specification. */
+const budgeted: { readonly [C in BudgetCase]: ReadonlyArray<string> } = {
+	exists: [],
+	semi: [],
+	whole: [],
+	evicted: [
+		"the EXISTS, rs evicted: its Bitmap Heap Scan of rs read 3 pages, past 2 (1 heap blocks and 1 read ahead)"
+	]
+}
+
+/**
+ * Each run's problems under the budget are the ones the specification states: a bitmap read within the heap blocks it
+ * prints and the block its read stream pins ahead an evaluation.
+ */
+export const theBudgetHoldsEachMeasuredBitmapReadToItsHeapBlocksAndTheBlockItsStreamPinsAhead =
+	property.exhaust(finite(budgetBox), {
+		needs: {},
+		situations: budgetCases satisfies ReadonlyArray<Reached<BudgetCase>>,
+		check: (_, k: Case<BudgetCase>) => (c) =>
+			Effect.sync(() => {
+				assert.deepEqual(budgetProblemsOf(c), budgeted[c], `the budget over ${c}`)
+				k.note(c)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each measured run's pages within its heap blocks and a block an evaluation, stated"
+		},
+		box: "the runs PostgreSQL 19.0 measured of a bitmap read: an EXISTS, a semi join of four loops, a whole read, and the EXISTS over its relation evicted",
+		kept: [],
+		kills: [
+			{
+				file: "test/support/advice.ts",
+				original: "\t\t\t\t\texact + lossy + readAhead(facts.node),\n",
+				replacement: "\t\t\t\t\texact + lossy,\n",
+				why: "A Bitmap Heap Scan held to the Heap Blocks it prints alone: the EXISTS, which reads the block its read stream pins ahead of its first row, is refused as reading 2 pages past 1."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "const readAhead = (n: PlanNode): number => n.actualLoops\n",
+				replacement: "const readAhead = (_: PlanNode): number => 1\n",
+				why: "One block read ahead a scan, not an evaluation: the semi join, each of its four loops pinning a block ahead of its match, is refused as reading 8 pages past 5."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "const readAhead = (n: PlanNode): number => n.actualLoops\n",
+				replacement: "const readAhead = (n: PlanNode): number => 2 * n.actualLoops\n",
+				why: "Two blocks read ahead an evaluation: the EXISTS over its relation evicted, its stream reading farther ahead once a read waited, passes, a run the budget holds no allowance for."
+			}
+		]
+	})
