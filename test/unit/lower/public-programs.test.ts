@@ -14,11 +14,12 @@
  * redefined, which states none of the projection's evidence unless it takes it over (lower/optimize/simplify/rules.ts
  * identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and
  * a take, by the keys that make its order total. And a take whose wide payload is fetched late through a key of its
- * relation binds the rescan at every column of it the narrow stage carries, or the fetched rows prove no key its outer
- * order covers (lower/optimize/late-fetch). The reads are generated public programs (oracle/public/generate.ts), and
- * planted ones beside them for the take over an identity and the late fetch, which the generator's orders over every
- * column rarely bring about. A third search holds R07 (lower/optimize/closed) to its statement: a roster match a plain
- * match also binds is dropped, and one an import bound to its variable alone reads is lowered.
+ * relation binds the rescan at every column of it the narrow stage carries, under every constant its occurrence states,
+ * or the fetched rows prove no key its outer order covers (lower/optimize/late-fetch). The reads are generated public
+ * programs (oracle/public/generate.ts), and planted ones beside them for the take over an identity and the late fetch,
+ * which the generator's orders over every column rarely bring about. A third search holds R07 (lower/optimize/closed)
+ * to its statement: a roster match a plain match also binds is dropped, and one an import bound to its variable alone
+ * reads is lowered.
  *
  * Oracle: the strict DAG re-reader and the lowering's own audit (checkedLowering), a specification of a valid DAG; and
  * R07's statement, which no Closed occurrence may outlive.
@@ -145,9 +146,23 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"two matches of Rel0x0, keyed by Bool, finding its float8 field0 as column0, named stage0, an array attachment matching Rel0x0 twice at field0 = p.column0, taken first by all four, and in it an attachment at Bool = p.Bool: the conservative statement reads a float in its canonical form (x + '0'::double precision, no -0 in any row) as a derived table's column, and a set boundary over that table, its rows a set of facts, was grouped by the column's zero sign, which splits nothing, as ir/compare.ts factSet read noNegativeZero off the boundary's own target, the derived table's column; the audit, reading a target through the derived table it names (verify/rows.ts deliveredAt), refused it (G-LAWS, FACTSET-THROUGH-PROJECTION). A target naming a derived table's column is no -0 where that table's core delivers it in its canonical form (sql/build.ts noNegativeZeroOver)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:2.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.1.2.1.2.1.0.0.1.0.1.0.1.0.0.1.0.1.0.1.2.1.2.1.0.1.2.1.2.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.3.0.0.0.0.1beo.pa8.0.0.0.0.0.2.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.guu.0.0.0.guu.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a match of Rel1x0, keyed by (Bool, field0) and by its handle field1, at Bool = $p0_0, finding its vector field0 as Bool, taken first by (column0, column1, Bool) and ordered again by (Bool, column0, column1): the checker completed the outer order to Bool, a key once the constant fixes the stored Bool, and the late fetch read the vector again through field1 with none of the occurrence's constants, so the fetched rows proved no key but column0 and the outer order was no total order of what the DAG proves (rotating 0xd2e56e51, case 344). A late fetch reads its relation again under the constants its occurrence states (lower/optimize/late-fetch Plan occurrence)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
+				original: "\t\tconstants: plan.occurrence.constants\n",
+				replacement: "\t\tconstants: []\n",
+				why: "A late fetch reads its relation again under no constant: the kept case's rescan of Rel1x0 through field1 leaves the stored Bool free, which $p0_0 fixes in the occurrence it re-reads, so the fetched rows are keyed by column0 alone and the outer order on Bool is no total order of what the DAG proves."
+			},
 			{
 				file: "packages/engine/src/ir/compare.ts",
 				original:

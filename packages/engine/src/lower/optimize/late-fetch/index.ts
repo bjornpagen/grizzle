@@ -44,8 +44,12 @@ interface Plan {
 	/** The take's cell, and the take it holds. */
 	readonly take: Cell
 	readonly takeNode: Take
-	/** The scanned relation's cell, and the scan it holds. */
-	readonly base: Cell
+	/**
+	 * The occurrence of B the take's region reads, its source B's scan, and the scan it holds. The fetch reads B again
+	 * under the occurrence's constants: they hold of the fetched row as of the stage row's, its key being the stage
+	 * row's, so B's dependencies over the columns they fix hold where it reads B again.
+	 */
+	readonly occurrence: Occurrence
 	readonly baseNode: Base
 	readonly key: JustifiedKey
 	/** B's key columns, to the stage columns that carry them. */
@@ -178,7 +182,7 @@ const lateFetchPlans = (
 		plans.push({
 			take: takeCell,
 			takeNode: take,
-			base: o.source,
+			occurrence: o,
 			baseNode: base,
 			key,
 			keyColumns,
@@ -236,7 +240,7 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 			...plan.payload.map(([col, source]) => ({ column: source, var: varOf(col) })),
 			...plan.alsoCarried.map(([source, col]) => ({ column: source, var: varOf(col) }))
 		],
-		constants: []
+		constants: plan.occurrence.constants
 	}
 	const region: EditNode = {
 		kind: "MatchRegion",
@@ -253,7 +257,7 @@ const fetch = (cx: RewriteCx, plan: Plan): void => {
 	const equality = plan.keyColumns.map(([k]) => carrierEquality(baseOf(k.type).carrier))
 	cx.certify({
 		rule: lateFetchRule,
-		inputs: [plan.take.id, stage.id, plan.base.id],
+		inputs: [plan.take.id, stage.id, plan.occurrence.source.id],
 		outputs: [plan.take.id, narrow.id, selected.id, rescan.id],
 		premises: [...plan.key.just.premises, ...nodePremises([stage.id])],
 		context: plan.key.just.context,
@@ -314,7 +318,7 @@ const lateFetchPotential: Potential = (cx) => {
  * that the order does not read, each a stored field of one scanned relation B whose key the stage also carries.
  * Sorting a narrow key is cheaper than carrying wide payload through the sort, so the take first selects
  * the narrow tuple, the key and the order tuple, and then fetches the remaining output through B's key in the same
- * statement:
+ * statement, under the constants P's occurrence of B states:
  *
  *   take_k(P)  =  take_k(pi_N(P))  join  B  on B's key
  *
@@ -329,7 +333,8 @@ const lateFetchPotential: Potential = (cx) => {
  *   W, so pi_N is one-to-one on P and the first k of pi_N(P) under the completed order are exactly the first k of P;
  *   the order reads only N, so it orders both alike;
  * - no missing row from an evidence or visibility gap: the B fact a row of P came from is read again in the same
- *   statement, so in the same snapshot, never by a second network round trip;
+ *   statement, so in the same snapshot, never by a second network round trip, and the constants it met it meets
+ *   again, so every key of P's that a constant gave, which an order over the take may cover, is a key of the fetch;
  * - nothing moves across the limit but plain stored columns: the payload is fetched, not computed.
  *
  * "Wide" is structural, fixed by the policy, never measured per query: a vector, or text with no proved byte bound
