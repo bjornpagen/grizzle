@@ -940,9 +940,12 @@ const aliasName = (printed: string): string => {
  * 21ce89d8, a world view's UNION of an arm its own conditions prove empty: `v1n3@setop_1` printed for pg_plan_advice's
  * `v1n3@v1n2`). So an entry whose alias the plan's generated advice names at one subplan alone is that target, which it
  * names every scan by that no set operation or Gather holds (pgpa_walker.c, NO_GATHER); one whose alias it names at
- * none or at several is the subplan printed. A scan node's `Scan RTI` is its entry, so each scan is its target exactly,
- * where EXPLAIN's display names are made unique past it: a role's whole view stands under its body's one alias at every
- * level that reads it, `v1@r4` and `v1@r6`, displayed v1_1 and v1_2.
+ * none or at several is the subplan printed. The lag is pg_overexplain's own, its fix drafted for PostgreSQL as
+ * pg19-overexplain-subplan-lag (overexplain_range_table steps while an entry follows the next subplan, as
+ * pgpa_identifier.c pgpa_create_identifiers_for_planned_stmt steps): once the PostgreSQL the tests run carries it, each
+ * entry's printed subplan is its target and this reading of the generated advice goes. A scan node's `Scan RTI` is its
+ * entry, so each scan is its target exactly, where EXPLAIN's display names are made unique past it: a role's whole view
+ * stands under its body's one alias at every level that reads it, `v1@r4` and `v1@r6`, displayed v1_1 and v1_2.
  */
 const targetsOf = (top: Json, generated: ReadonlyArray<Atom>): ReadonlyMap<number, string> => {
 	const entries = top["Range Table"]
