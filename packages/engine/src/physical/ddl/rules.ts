@@ -150,6 +150,7 @@ import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { lockId } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery } from "#compiler/write/borrow/statement.ts"
+import { groupBy } from "#compiler/write/defined.ts"
 
 /**
  * A compiled judged query: its statement, its outputs unaliased, and the names of the columns it delivers in their
@@ -1070,28 +1071,33 @@ export const addRules = (
 	const judgeHeld = b.model.rules.filter((rule) => rule.holder === "judge")
 	const tables = judgedTables(b, judgeHeld)
 	/**
-	 * Each side of each table a rule its own row triggers hold reads there (`rowProbe`, RuleTable touches), with that
-	 * rule's reasons: the deltas a row trigger's event fills, its row on the side it wrote and none on the other
-	 * (deltas.ts eventRow).
+	 * Each side of each table the rules their own row triggers hold read there (`rowProbe`, RuleTable touches), once by
+	 * its delta, with the reasons of every rule that reads it, each once: the deltas a row trigger's event fills, its row
+	 * on the side it wrote and none on the other (deltas.ts eventRow). Each reading of one delta is of its one relation
+	 * and side, the delta's name their identity (identity.ruleDelta).
 	 */
-	const rowSides = b.model.rules.flatMap((rule) =>
-		rule.holder === "rows"
-			? rule.tables.flatMap((rt) =>
-					(["added", "removed"] as const).flatMap((side) =>
-						touchedOn(rt.touches, side) === undefined
-							? []
-							: [
-									{
-										relation: rt.relation,
-										side,
-										delta: deltaOf(b, rt.relation, side),
-										reasons: lawReasonOf(rule)
-									}
-								]
+	const rowSides = groupBy(
+		b.model.rules.flatMap((rule) =>
+			rule.holder === "rows"
+				? rule.tables.flatMap((rt) =>
+						(["added", "removed"] as const).flatMap((side) =>
+							touchedOn(rt.touches, side) === undefined
+								? []
+								: [{ relation: rt.relation, side, delta: deltaOf(b, rt.relation, side), rule }]
+						)
 					)
-				)
-			: []
-	)
+				: []
+		),
+		(reading) => reading.delta.name
+	).map(([, readings]) => {
+		const [{ relation, side, delta }] = readings
+		return {
+			relation,
+			side,
+			delta,
+			reasons: distinctReasons(readings.flatMap((reading) => lawReasonOf(reading.rule)))
+		}
+	})
 	/** The selections of the deltas the row probes read (`rowProbe`), each a variable of the trigger function that reads it. */
 	const rowSelections = new DeltaSelections(b, rowSides)
 	const sideDelta = (t: JudgedTable, side: ProbeSide): RuleDelta | undefined =>
@@ -2101,17 +2107,7 @@ export const addRules = (
 	)
 	for (const side of rowSides) {
 		if (!rowTypes.has(side.delta.name)) {
-			rowTypes.set(
-				side.delta.name,
-				rowTypeNode(
-					side.delta,
-					distinctReasons(
-						rowSides
-							.filter((other) => other.delta.name === side.delta.name)
-							.flatMap((other) => other.reasons)
-					)
-				)
-			)
+			rowTypes.set(side.delta.name, rowTypeNode(side.delta, side.reasons))
 		}
 	}
 	/** The row types of `deltas`, each once. */

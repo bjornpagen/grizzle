@@ -4203,7 +4203,8 @@ const rosterConstantsOf = (
 /**
  * Each domain a manifest installs, by name key, as a column's values are read through it (DomainReading): a roster's,
  * the domain that reads a roster's live-codes constant of `constants`, its codes' domain and its sets'; a law's, every
- * other.
+ * other. Only a domain's reading of a constant names its roster: an edge from a constant to any other object (its
+ * grants, each of every roster's constants to one privileges object) is no domain's.
  */
 const domainsOf = (
 	manifest: {
@@ -4212,24 +4213,23 @@ const domainsOf = (
 	},
 	constants: ReadonlyMap<string, RosterFate>
 ): ReadonlyMap<NameKey, DomainReading> => {
+	const domains = manifest.objects.flatMap((o) => {
+		const v = installed(o)
+		return v.kind === "domain" ? [{ ident: o.ident, create: v.create }] : []
+	})
+	const domainIdents = new Set(domains.map((d) => d.ident))
 	const readers = new Map(
 		manifest.edges.flatMap((e) => {
 			const roster = constants.get(e.from)
-			return roster === undefined ? [] : [[e.to, roster] as const]
+			return roster === undefined || !domainIdents.has(e.to) ? [] : [[e.to, roster] as const]
 		})
 	)
 	return new Map(
-		manifest.objects.flatMap((o) => {
-			const v = installed(o)
-			if (v.kind !== "domain") {
-				return []
-			}
-			const roster = readers.get(o.ident)
+		domains.map(({ ident, create }) => {
+			const roster = readers.get(ident)
 			const reading: DomainReading =
-				roster === undefined
-					? { kind: "law", create: v.create }
-					: { kind: "roster", roster, create: v.create }
-			return [[nameKey(v.create.name), reading] as const]
+				roster === undefined ? { kind: "law", create } : { kind: "roster", roster, create }
+			return [nameKey(create.name), reading] as const
 		})
 	)
 }
