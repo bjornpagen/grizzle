@@ -2028,7 +2028,7 @@ const ownerLeft = (
 		return firstNonNull([...mapNonEmpty(puts, fact), stored(fieldColumn(f), f.type)])
 	}
 	/** The owner's written fields by key, each read as the statement leaves it. */
-	const written: Read = (key) => {
+	const asLeft: Read = (key) => {
 		const f = owner.fields.find(
 			(x) => x.writing.kind !== "generated" && columnKeyOf(x.name) === key
 		)
@@ -2044,7 +2044,7 @@ const ownerLeft = (
 		return withGenerationInputs(owner, [c.field]).some(
 			(f) => f.writing.kind !== "generated" && isNonEmpty(payload(f))
 		)
-			? cast(scannedValue(w, owner, written, c), w.cx.baseTypeRef(type))
+			? cast(scannedValue(w, owner, asLeft, c), w.cx.baseTypeRef(type))
 			: stored(c, type)
 	}
 	return { field, column }
@@ -2199,7 +2199,7 @@ const wholeRows = (
 	/** Each column of a stored member the stored arm states, by key: the stored row's, but each field of the family's group,
 	 * the group's key itself, which the probe holds the stored row's equal to, so a read at it binds what the group binds
 	 * and the union's rows hold their group in their group fields alone, as an appended row does. */
-	const storedAt = new Map([
+	const storedColumns = new Map([
 		...keys.map((k) => [k, stored.at(installed(w, name, columnOf(k)))] as const),
 		...family.group.map(
 			(g, i) =>
@@ -2209,7 +2209,7 @@ const wholeRows = (
 	const storedArm = core(
 		[
 			target(cast(stored.at(index), bigint)),
-			...keys.map((k) => target(defined(storedAt.get(k), "a stored member column"))),
+			...keys.map((k) => target(defined(storedColumns.get(k), "a stored member column"))),
 			...groupTargets(g1)
 		],
 		[cteRefAs(whole.name, g1), stored.source],

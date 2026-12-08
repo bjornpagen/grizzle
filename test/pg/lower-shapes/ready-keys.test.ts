@@ -284,7 +284,7 @@ const accessKills = [
 	{
 		file: "packages/engine/src/sql/bind.ts",
 		original:
-			'\t\tif (many && b0 !== undefined) {\n\t\t\treturn { kind: "seek", eq: [b0, ...bs], keyed: false }\n\t\t}\n',
+			'\t\tif (many && b0 !== undefined) {\n\t\t\treturn { kind: "seek", eq: [b0, ...bs], keyed: false, equal: "equality lookup" }\n\t\t}\n',
 		replacement: "",
 		why: "A read whose equalities hold no declared key asks no index: the status read at a sitting's number, and the events at it, are read through no index of theirs, their relation's every row."
 	},

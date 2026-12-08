@@ -274,7 +274,7 @@ export const anOwnersPutBesideAChangeOfItsCountedFamilyWritesItsRowOnceWithItsFi
 			},
 			{
 				file: "packages/engine/src/write/family/additions.ts",
-				original: "\t\t\t? cast(scannedValue(w, owner, written, c), w.cx.baseTypeRef(type))\n",
+				original: "\t\t\t? cast(scannedValue(w, owner, asLeft, c), w.cx.baseTypeRef(type))\n",
 				replacement: "\t\t\t? stored(c, type)\n",
 				why: "A drawn copy of the owner's generated field reads the stored owner, the payload of the put the additions statement folds unwritten: `copy`'s item copies g 2, the greater of the stored v 0 and the two marks, where the owner the statement leaves holds g 5, and the containment of the copy in the owner (CopyItem(owner, c) in Copy(owner, g)) refuses the call at COMMIT."
 			},

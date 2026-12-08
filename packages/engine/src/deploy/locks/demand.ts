@@ -1,3 +1,4 @@
+import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
@@ -385,9 +386,9 @@ const collector = (into: Names): Transform =>
 		},
 		expr: (e) => {
 			if (e.kind === "binary") {
-				into.operators.push(...extensionOperator(e.schema, e.op))
+				appendAll(into.operators, extensionOperator(e.schema, e.op))
 			} else if (e.kind === "equalsAny") {
-				into.operators.push(...extensionOperator(e.schema, "="))
+				appendAll(into.operators, extensionOperator(e.schema, "="))
 			} else if (e.kind === "regclass") {
 				into.regclasses.push(e.relation)
 			}
@@ -976,46 +977,52 @@ const addAlteration = (
 	catalogOf: LockCatalog,
 	table: ObjectName,
 	actions: ReadonlyArray<AlterTableAction>
-): ReadonlyArray<string> =>
-	actions.flatMap((a): ReadonlyArray<string> => {
-		switch (a.kind) {
-			case "addColumn":
-				addNotNull(catalogOf, table, [a.column])
-				return addColumns(catalogOf, table, [a.column])
-			case "addColumnPlaceholder":
-			case "addColumnDefault":
-				member(catalogOf.defaults, relationKey(catalogOf, table)).add(a.column.name)
-				member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column.name)
-				return addColumns(catalogOf, table, [a.column])
-			case "addColumnUnchecked":
-				return addColumns(catalogOf, table, [a.column])
-			case "setNotNull":
-				member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column)
-				return []
-			case "alterColumnType":
-				return addColumns(catalogOf, table, [
-					{ name: a.column, type: a.type, collation: a.collation, generated: undefined }
-				])
-			case "addConstraint":
-				addConstraint(catalogOf, table, a.constraint)
-				return []
-			case "addConstraintUsingIndex": {
-				const indexes = indexesOf(catalogOf, relationKey(catalogOf, table))
-				indexes.set(a.name, indexes.get(a.index) ?? new Set())
-				return []
-			}
-			case "dropColumn":
-			case "dropDefault":
-			case "validateConstraint":
-			case "alterConstraintDeferral":
-			case "dropConstraint":
-			case "enableRowSecurity":
-			case "disableRowSecurity":
-			case "replicaIdentity":
-			case "setExpression":
-				return []
+): ReadonlyArray<string> => actions.flatMap((a) => addAlterationAction(catalogOf, table, a))
+
+/** One ALTER TABLE action's facts, learned (addAlteration). */
+const addAlterationAction = (
+	catalogOf: LockCatalog,
+	table: ObjectName,
+	a: AlterTableAction
+): ReadonlyArray<string> => {
+	switch (a.kind) {
+		case "addColumn":
+			addNotNull(catalogOf, table, [a.column])
+			return addColumns(catalogOf, table, [a.column])
+		case "addColumnPlaceholder":
+		case "addColumnDefault":
+			member(catalogOf.defaults, relationKey(catalogOf, table)).add(a.column.name)
+			member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column.name)
+			return addColumns(catalogOf, table, [a.column])
+		case "addColumnUnchecked":
+			return addColumns(catalogOf, table, [a.column])
+		case "setNotNull":
+			member(catalogOf.notNull, relationKey(catalogOf, table)).add(a.column)
+			return []
+		case "alterColumnType":
+			return addColumns(catalogOf, table, [
+				{ name: a.column, type: a.type, collation: a.collation, generated: undefined }
+			])
+		case "addConstraint":
+			addConstraint(catalogOf, table, a.constraint)
+			return []
+		case "addConstraintUsingIndex": {
+			const indexes = indexesOf(catalogOf, relationKey(catalogOf, table))
+			indexes.set(a.name, indexes.get(a.index) ?? new Set())
+			return []
 		}
-	})
+		case "dropColumn":
+		case "dropDefault":
+		case "validateConstraint":
+		case "alterConstraintDeferral":
+		case "dropConstraint":
+		case "enableRowSecurity":
+		case "disableRowSecurity":
+		case "replicaIdentity":
+		case "setExpression":
+			return []
+	}
+}
 
 /** A trigger's facts, added to `catalogOf`: its function and its name, each its table's. */
 const learnTrigger = (
@@ -1077,7 +1084,15 @@ const learn = (
 		case "createJudgeLog":
 			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
-			widenedDomain(catalogOf, named(s.name), s.base, Math.min(...s.constraints.map(octetsBound)))
+			widenedDomain(
+				catalogOf,
+				named(s.name),
+				s.base,
+				s.constraints.reduce(
+					(least, c) => Math.min(least, octetsBound(c)),
+					Number.POSITIVE_INFINITY
+				)
+			)
 			for (const c of s.constraints) {
 				member(catalogOf.domainConstraints, named(s.name)).add(c.name)
 			}
@@ -2863,8 +2878,8 @@ export const migrationCatalog = (
  * record keeps, which may have asked the TOAST relations PostgreSQL keeps past its drop. Each such number asks maybe.
  */
 const droppedToast = (catalogOf: LockCatalog, previous: DeploySnapshot): LockCatalog => {
-	for (const r of Object.values(previous.theory.relations).flatMap((r) =>
-		r.kind === "relation" ? [r] : []
+	for (const r of Object.values(previous.theory.relations).flatMap((x) =>
+		x.kind === "relation" ? [x] : []
 	)) {
 		const key = named({ schema: levelSchemaOf(previous, r), name: r.ident })
 		const live = defined(

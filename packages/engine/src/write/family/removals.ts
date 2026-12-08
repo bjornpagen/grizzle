@@ -1464,8 +1464,7 @@ const redraw = (
 	 * where a refill carries the owner's change from further up its owner axes.
 	 */
 	const isLeft = (k: ColumnKey): boolean =>
-		(start.kind === "whole" && start.settled.includes(k)) ||
-		(facts !== undefined && facts.columns.has(k))
+		(start.kind === "whole" && start.settled.includes(k)) || facts?.columns.has(k) === true
 	const left = [...ownerReads].filter(([k]) => isLeft(k))
 	const copied = [...ownerReads].filter(([k]) => !isLeft(k))
 	/**
@@ -1711,14 +1710,14 @@ const redraw = (
 				g: string,
 				slot: Expr
 			): ReadonlyArray<ReturnType<typeof targetAs>> => {
-				const ownerLeft = leftAt(g)
+				const asLeft = leftAt(g)
 				return [
 					targetAs(cast(slot, bigint), rows.slot),
 					targetAs(col(g, groups.first), rows.first),
 					targetAs(col(g, groups.kept), rows.count),
 					...keys.map((k) => targetAs(storedColumn(m, k), columnAt(rows, k))),
 					...left.map(([k, owned]) =>
-						targetAs(scannedValue(w, owner, ownerLeft, owned.to), ownerAt(k))
+						targetAs(scannedValue(w, owner, asLeft, owned.to), ownerAt(k))
 					),
 					...copied.map(([k, owned]) =>
 						targetAs(storedColumn(m, columnKey(owned.from)), ownerAt(k))

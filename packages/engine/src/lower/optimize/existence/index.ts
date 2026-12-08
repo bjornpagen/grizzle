@@ -1113,6 +1113,12 @@ const rewrite = (cx: RewriteCx, cell: Cell, region: Region, leaving: Leaving): b
 	return true
 }
 
+/**
+ * The semi-join of a match region's existence test (semiJoinRule), by a way it leaves the region (leavingOf): a lone way
+ * whose test is held and joined by nothing but its pairs and keeps every restriction leaves before the region's
+ * physical analyses are read, as nothing of it drives the region (keyedOutside); else a way the analyses admit
+ * (admits), an unkeyed one first (unkeyedFirst).
+ */
 const existenceRule: Rule = {
 	name: semiJoinRule,
 	at: (cell, cx) => {
@@ -1126,10 +1132,6 @@ const existenceRule: Rule = {
 		if (only === undefined) {
 			return false
 		}
-		/**
-		 * One test, held and joined by nothing but its pairs, that keeps every restriction leaves before the region's
-		 * physical analyses are read: nothing of it drives the region (keyedOutside).
-		 */
 		if (
 			more.length === 0 &&
 			!heldOrJoined(node, only) &&
@@ -1749,7 +1751,7 @@ const foldFactors = (
 	const counts = unread.map((u) => {
 		const name = DagEditor.freshName(taken, "__count")
 		const { right, occurrence, witnesses } = regionApart(ed, region, u.occurrence)
-		const counted = ed.add({
+		const counter = ed.add({
 			kind: "Group",
 			input: right,
 			bound: {
@@ -1766,11 +1768,11 @@ const foldFactors = (
 		const bound: VarDecl = { id: ed.freshVar(), name, type: count.result }
 		const at: Occurrence = {
 			id: ed.freshOccurrence(),
-			source: counted,
+			source: counter,
 			bindings: [{ column: name, var: bound }],
 			constants: []
 		}
-		return { factor: u.occurrence, right, counted, bound, at }
+		return { factor: u.occurrence, right, counter, bound, at }
 	})
 	const factors = new Set(unread.map((u) => u.occurrence.id))
 	const vars = new Set(unread.flatMap((u) => u.occurrence.bindings.map((b) => b.var.id)))
@@ -1815,7 +1817,7 @@ const foldFactors = (
 	cx.certify({
 		rule: factorizedFoldRule,
 		inputs: [cell.id, ...rewritten, ...sources],
-		outputs: [cell.id, ...rewritten, ...counts.flatMap((c) => [c.right.id, c.counted.id])],
+		outputs: [cell.id, ...rewritten, ...counts.flatMap((c) => [c.right.id, c.counter.id])],
 		premises: nodePremises(sources),
 		context: "queryLocal",
 		preservedHeading: group.heading.map((c) => c.name),

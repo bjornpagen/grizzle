@@ -240,9 +240,9 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					'\t\t\tcase "addColumnUnchecked":\n\t\t\t\treturn addColumns(catalogOf, table, [a.column])\n',
+					'\t\tcase "addColumnUnchecked":\n\t\t\treturn addColumns(catalogOf, table, [a.column])\n',
 				replacement:
-					'\t\t\tcase "addColumnUnchecked":\n\t\t\t\taddColumns(catalogOf, table, [a.column])\n\t\t\t\treturn []\n',
+					'\t\tcase "addColumnUnchecked":\n\t\t\taddColumns(catalogOf, table, [a.column])\n\t\t\treturn []\n',
 				why: "A column added makes no TOAST relations: P's added column of R2 makes P's, which the model counts nowhere."
 			},
 			{

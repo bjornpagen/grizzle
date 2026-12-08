@@ -3,10 +3,9 @@ import type { NonEmptyReadonlyArray } from "#text/base/nonempty.ts"
 /**
  * The engine's answer to a step that can refuse: a tagged union with no runtime dependency. Compiler passes return a
  * Result and never throw for an expected refusal; the public builders turn a refusal into a thrown CompileError at the
- * user's call, and the shell carries the same value in Effect's error channel. Read a Result by its tag compared
- * (`r.ok === true ? r.value : r.error`), which narrows under a consumer's configuration without `strictNullChecks`
- * too, where the tag's truthiness does not (tsconfig.floor.json); the functions below are the data-first operations the engine uses. It is the engine's
- * own: every answer a caller reads is Effect's Result (the engine's core/public-result.ts PublicResult).
+ * user's call, and the shell carries the same value in Effect's error channel. The functions below are the data-first
+ * operations the engine uses. It is the engine's own: every answer a caller reads is Effect's Result (the engine's
+ * core/public-result.ts PublicResult).
  */
 export type Result<A, E> = Ok<A> | Err<E>
 
@@ -26,17 +25,24 @@ export const ok = <A>(value: A): Ok<A> => ({ ok: true, value })
 
 export const err = <E>(error: E): Err<E> => ({ ok: false, error })
 
+/**
+ * Whether `r` refused, narrowing it to its refusal or else to its success under a configuration without
+ * `strictNullChecks` too, where the tag's falsity leaves it either one (tsconfig.floor.json). This package reads a
+ * refusal by it.
+ */
+export const isErr = <A, E>(r: Result<A, E>): r is Err<E> => !r.ok
+
 /** `f` applied to the value, keeping a refusal. */
 export const map = <A, B, E>(r: Result<A, E>, f: (a: A) => B): Result<B, E> =>
-	r.ok === true ? ok(f(r.value)) : r
+	isErr(r) ? r : ok(f(r.value))
 
 /** `f`'s answer for the value, keeping a refusal. */
 export const flatMap = <A, B, E, F>(r: Result<A, E>, f: (a: A) => Result<B, F>): Result<B, E | F> =>
-	r.ok === true ? f(r.value) : r
+	isErr(r) ? r : f(r.value)
 
 /** `f` applied to the error, keeping a success. */
 export const mapError = <A, E, F>(r: Result<A, E>, f: (e: E) => F): Result<A, F> =>
-	r.ok === true ? r : err(f(r.error))
+	isErr(r) ? err(f(r.error)) : r
 
 /**
  * Each of `xs` mapped by `f`, with its position, in order, or the first refusal: the one traverse of the engine's
@@ -49,7 +55,7 @@ export const each = <A, B, E>(
 	const out: Array<B> = []
 	for (const [at, x] of xs.entries()) {
 		const y = f(x, at)
-		if (y.ok === false) {
+		if (isErr(y)) {
 			return y
 		}
 		out.push(y.value)
@@ -64,7 +70,7 @@ export const eachNonEmpty = <A, B, E>(
 ): Result<NonEmptyReadonlyArray<B>, E> => {
 	const [head, ...tail] = xs
 	const first = f(head, 0)
-	if (first.ok === false) {
+	if (isErr(first)) {
 		return first
 	}
 	return map(

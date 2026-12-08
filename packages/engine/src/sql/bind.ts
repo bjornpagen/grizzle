@@ -2213,7 +2213,7 @@ const admits = (e: Expr): boolean => {
  * A condition as its read states it: where it folds true (`foldedConstant`), a fact of every row, its text as true
  * (`foldedText`); else itself.
  */
-const asCondition = (e: Expr): ReadonlyArray<Expr> =>
+const asCondition = (e: Expr): readonly [] | readonly [Expr] =>
 	foldedConstant(e) === true ? foldedText(true, e) : [e]
 
 /**
@@ -4426,7 +4426,7 @@ const contradictoryClass = (where: Expr | undefined, prover: Prover): boolean =>
 		new Set(compared.flatMap((c) => [...qualifiersOf(c)]))
 	)
 	const bounds = new Map<string, Array<Bound>>()
-	for (const c of compared.filter((c) => provingComparisons[prover].has(c.op))) {
+	for (const c of compared.filter((x) => provingComparisons[prover].has(x.op))) {
 		for (const [side, value, op] of [
 			[c.left, c.right, c.op],
 			[c.right, c.left, converse[c.op]]
@@ -4482,7 +4482,7 @@ const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>
  * with it, a slot the statement declares and its text never uses: `x = 0 AND (x = 0 OR y = $5)` read at its binding's
  * `x = 0` folds true, and was stated nowhere.
  */
-const foldedText = (value: boolean, condition: Expr | undefined): ReadonlyArray<Expr> => {
+const foldedText = (value: boolean, condition: Expr | undefined): readonly [] | readonly [Expr] => {
 	const placeholders = placeholderReadings(operandSelect(core([], [], condition))).map(
 		(p) => p.read
 	)
@@ -6079,8 +6079,8 @@ class Binder {
 		const first = bound[0]?.source
 		const leading =
 			first?.kind === "read" && first.access.kind === "ordered"
-				? first.access.leading.map((c): OrderItem => ({
-						expr: col(first.alias, c),
+				? first.access.leading.map((column): OrderItem => ({
+						expr: col(first.alias, column),
 						direction: "ASC"
 					}))
 				: []
@@ -6461,14 +6461,16 @@ class Binder {
 		 */
 		const restricted: ReadonlyArray<Expr> = this.#restrictions.get(source) ?? []
 		const pools: ReadonlyArray<Array<Expr>> = [...stated, [...restricted]]
+		/** The read's conditions as they stand before its access takes any (`take`). */
+		const untaken = pools.flat()
 		/**
 		 * The classes of the equalities the read's own conditions may hold (`equalitiesIn`) over its row alone
-		 * (`levelClasses`), of its conditions as they stand before its access takes any, which judge the equalities of
-		 * its columns PostgreSQL derives again as stated (`derivedEquality`); made only where the read asks a predicate.
+		 * (`levelClasses`), of its conditions as they stand before its access takes any (`untaken`), which judge the
+		 * equalities of its columns PostgreSQL derives again as stated (`derivedEquality`); made only where the read asks a
+		 * predicate.
 		 */
-		const conditions = pools.flat()
 		const classes = (): LevelClasses =>
-			levelClasses(conditions.flatMap(equalitiesIn), new Set([written]))
+			levelClasses(untaken.flatMap(equalitiesIn), new Set([written]))
 		/** The stored table, with a column for each computed key its conjuncts and their arms compare (`withComputedKeys`). */
 		const table =
 			stored === undefined
@@ -6696,19 +6698,20 @@ class Binder {
 			)
 		}
 		/**
-		 * A search document's match beside another conjunct reading the read: the match alone a level of its own, a fenced
-		 * derived table under the read's alias delivering every column the statement names of it, each under its own
-		 * name, its other conjuncts above it. A bitmap heap scan's advice names no index (pg_plan_advice's README), and
-		 * PostgreSQL ANDs into a bitmap every index a restriction of the relation matches (indxpath.c choose_bitmap_and),
-		 * so a read whose level also held its filters was free to range them through a B-tree beside the GIN index, as
-		 * matching's read of Lesson ranged its subject's grades through ofSubject's (subject, grade) index, every lesson of
-		 * the subject a read of that index; fenced, the bitmap's one restriction is the match, which only the GIN index
-		 * serves, and the read touches its descent and the heap pages of its matches alone.
+		 * Whether the read is a search document's match beside another conjunct reading the read, which it reads alone, a
+		 * level of its own: a fenced derived table under the read's alias delivering every column the statement names of
+		 * it, each under its own name, its other conjuncts above it. A bitmap heap scan's advice names no index
+		 * (pg_plan_advice's README), and PostgreSQL ANDs into a bitmap every index a restriction of the relation matches
+		 * (indxpath.c choose_bitmap_and), so a read whose level also held its filters was free to range them through a
+		 * B-tree beside the GIN index, as matching's read of Lesson ranged its subject's grades through ofSubject's
+		 * (subject, grade) index, every lesson of the subject a read of that index; fenced, the bitmap's one restriction is
+		 * the match, which only the GIN index serves, and the read touches its descent and the heap pages of its matches
+		 * alone.
 		 */
-		if (
+		const matchApart =
 			access.kind === "search" &&
 			stated.flat().some((c) => c !== access.conjunct && qualifiersOf(c).has(written))
-		) {
+		if (matchApart) {
 			take(access.conjunct)
 			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
 			const matchedAlone = operandSelect(
@@ -6890,19 +6893,21 @@ class Binder {
 						},
 						access
 					)
-				/**
-				 * A search document's match, the condition its Bitmap Heap Scan reads, its bitmap built by its GIN index's
-				 * one search (`searchOf`, PlanScan `bitmap`).
-				 */
-				case "search":
+				case "search": {
+					/**
+					 * The read of a search document's match, the condition its Bitmap Heap Scan reads, its bitmap built by its
+					 * GIN index's one search (`searchOf`, PlanScan `bitmap`).
+					 */
+					const match = read({
+						kind: "search",
+						column: access.column,
+						condition: moved(access.conjunct)
+					})
 					return {
-						source: read({
-							kind: "search",
-							column: access.column,
-							condition: moved(access.conjunct)
-						}),
+						source: match,
 						scan: { kind: "bitmap", ...asked(searchOf(table, access)), needs }
 					}
+				}
 			}
 		})()
 		return {
@@ -6963,7 +6968,7 @@ class Binder {
 		const own = fixedBy((a) => a === written || enclosing(a))
 		const beside = besideArms(table, written, access)
 		const conditions = pools.flat().filter(own).filter(beside.arms)
-		const [armed] = conditions.flatMap((c): ReadonlyArray<Split> => {
+		const [split] = conditions.flatMap((c): ReadonlyArray<Split> => {
 			const arms = armsOf(c)
 			const served = arms.flatMap((arm) => {
 				const stated = [...besideArm(beside.conjuncts, arm, written, this.#uncast.typing), ...arm]
@@ -7000,7 +7005,7 @@ class Binder {
 					]
 				: []
 		})
-		return armed
+		return split
 	}
 
 	/**
