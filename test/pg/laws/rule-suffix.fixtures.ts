@@ -93,27 +93,34 @@ export const localityGen: Gen<Locality> = (s) => {
 	return { before, after: s.draw(int(before + 600, before + 900)), key: s.draw(int(1, before)) }
 }
 
-/** What one forbidden suffix inserted costs: the rows the judged statements over its delta read, and the SIRead locks. */
+/**
+ * What one forbidden suffix inserted costs: the rows the judged statements over its delta read, and the relations the
+ * transaction read whole.
+ */
 interface Footprint {
 	readonly rows: ReadonlyArray<number>
-	readonly locks: ReadonlyArray<string>
+	readonly wholes: ReadonlyArray<string>
 }
 
-/** The SIRead locks the transaction open on `session` holds, by lock type and relation. */
-const siReadLocks = (session: RawSession) =>
+/**
+ * The relations the transaction open on `session` has read whole, each by name and its sequential scans, as
+ * PostgreSQL counts them within the transaction (pg_stat_xact_all_tables), the catalogs' apart. A TID scan begins no
+ * sequential scan (tableam.h table_beginscan_tid), so a read at tuple ids counts none.
+ */
+const wholeReads = (session: RawSession) =>
 	Effect.map(
 		session.values(
-			"SELECT l.locktype, coalesce(l.relation::regclass::text, ''), count(*)::int FROM pg_catalog.pg_locks l WHERE l.mode = 'SIReadLock' AND l.virtualtransaction = (SELECT o.virtualtransaction FROM pg_catalog.pg_locks o WHERE o.pid = pg_catalog.pg_backend_pid() AND o.locktype = 'virtualxid' AND o.granted) GROUP BY 1, 2 ORDER BY 1, 2",
+			"SELECT t.relid::regclass::text, t.seq_scan::int FROM pg_catalog.pg_stat_xact_all_tables AS t WHERE t.seq_scan > 0 AND t.schemaname <> ALL (ARRAY['pg_catalog', 'information_schema']) AND t.schemaname NOT LIKE 'pg\\_toast%' ORDER BY 1",
 			[]
 		),
-		(rows) => Arr.map(rows, (r) => `${String(r[0])} ${String(r[1])} ×${String(r[2])}`)
+		(rows) => Arr.map(rows, (r) => `${String(r[0])} ×${String(r[1])}`)
 	)
 
 /**
  * The footprint of forbidding `.z<key>`, on a fresh session, in one transaction rolled back: the INSERT, its judge
  * deferred, each judged statement over Forbidden's side of news explained while the delta holds the row, under its
  * routine's advice (judge.ts judgedPlans), then SET CONSTRAINTS ALL IMMEDIATE, which runs the judge, the forbidden
- * suffix ending only a reference of kind 0, and the SIRead locks the transaction holds.
+ * suffix ending only a reference of kind 0, and the relations the transaction has read whole.
  */
 const footprintOf = (seat: Seat, key: number) =>
 	Effect.gen(function* () {
@@ -152,7 +159,7 @@ const footprintOf = (seat: Seat, key: number) =>
 					yield* lawsHold(held, scope)
 				}
 				yield* held.values("SET CONSTRAINTS ALL IMMEDIATE", [])
-				return { rows, locks: yield* siReadLocks(session) } satisfies Footprint
+				return { rows, wholes: yield* wholeReads(session) } satisfies Footprint
 			})
 		)
 	})

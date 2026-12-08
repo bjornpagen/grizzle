@@ -9,14 +9,16 @@
  * - **Locality:** each case draws 250 to 400 keys and one of them, and 600 to 900 keys more; each key a reference of
  *   kind 1 at `f<k>.x<k>` and one of kind 0 at `g<k>.z<k>`. Forbidding `.z<k>` is judged, lawful, in a transaction of
  *   its own rolled back, the judged statements over Forbidden's side of news explained while it holds the row: the rows
- *   they read, as EXPLAIN ANALYZE counts them, and the SIRead locks the transaction holds once SET CONSTRAINTS ALL
- *   IMMEDIATE has run the judge, by lock type and relation, are the same beside every key as beside the first, and no
- *   SIRead lock is on a whole relation, each statement run under its routine's advice, and the plan laws hold over
- *   those routines (test/support/advice.ts), the range the index condition of Ref's read. A probe that read every
- *   reference would read more rows beside more keys and lock Ref whole. The judge reads its log only at the tuple ids
- *   of its transaction's own rows, each read a TID scan its advice fixes, which takes no predicate lock (predicate.c
- *   PredicateLockTID), and the measurement reads the log only by the judge's own claim (test/support/judge.ts
- *   nettedValue), so the log holds no SIRead lock of the transaction's.
+ *   they read, as EXPLAIN ANALYZE counts them, are the same beside every key as beside the first, and once SET
+ *   CONSTRAINTS ALL IMMEDIATE has run the judge the transaction has read no relation whole, no sequential scan of any
+ *   but the catalogs, as PostgreSQL counts them within the transaction (pg_stat_xact_all_tables), each statement run
+ *   under its routine's advice, and the plan laws hold over those routines (test/support/advice.ts), the range the
+ *   index condition of Ref's read. A probe that read every reference would read more rows beside more keys and scan
+ *   Ref whole. The judge reads its log only at the tuple ids of its transaction's own rows, each read a TID scan its
+ *   advice fixes, and the measurement reads the log only by the judge's own claim (test/support/judge.ts nettedValue),
+ *   so the log is never scanned whole, which a read of one transaction's rows beside every other writer's would be.
+ *   Every transaction grizzle sends is READ COMMITTED (test/support/advice.ts heldTransaction), which takes no
+ *   predicate lock, so a scan's cost is its pages, never an SIRead lock.
  * - **Seek:** each case draws up to twelve targets and up to six suffixes, each a target's tail or drawn apart, over the
  *   code points the range turns on (the sentinel, the edges of UTF-8's sequences, U+D7FF and U+E000, the first astral
  *   code point, U+10FFFE and U+10FFFF): the range, as a judged read states it with the suffix a parameter, and the
@@ -26,7 +28,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { property, type Case, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Formatter, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter } from "effect"
 import {
 	footprintBeside,
 	localityGen,
@@ -40,12 +42,11 @@ import { seatIn } from "#test/support/pg/fin/installed.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 
 /**
- * Read the same rows and take the same SIRead locks beside hundreds more references, none on a whole relation, when a
- * suffix is forbidden.
+ * Read the same rows beside hundreds more references, and no relation whole, when a suffix is forbidden.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
-export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthersAndLocksNoWholeRelation =
+export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthersAndReadsNoRelationWhole =
 	property.explore(localityGen, {
 		needs: { fresh: Substrate.fresh(suffixTemplate) },
 		situations: ["measured"] satisfies ReadonlyArray<Reached<"measured">>,
@@ -69,11 +70,10 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 									before.rows,
 									`${where}: each probe reads the same rows`
 								)
-								assert.deepEqual(after.locks, before.locks, `${where}: the same SIRead locks`)
 								assert.deepEqual(
-									Arr.filter(after.locks, Str.startsWith("relation ")),
+									[...before.wholes, ...after.wholes],
 									[],
-									`${where}: no SIRead lock on a whole relation`
+									`${where}: no relation read whole`
 								)
 								c.note("measured")
 							}),
@@ -84,14 +84,14 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 				),
 		oracle: {
 			kind: "universal",
-			name: "invariance: the judge of a forbidden suffix reads the same rows and takes the same SIRead locks whatever other references are stored"
+			name: "invariance: the judge of a forbidden suffix reads the same rows, and no relation whole, whatever other references are stored"
 		},
 		show: Formatter.format,
 		budget: { floor: 2, steered: 0 },
 		kept: [
 			{
 				token: ReplayToken(
-					"test/pg/laws/rule-suffix.test.ts#aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthersAndLocksNoWholeRelation:-:0.0.0"
+					"test/pg/laws/rule-suffix.test.ts#aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthersAndReadsNoRelationWhole:-:0.0.0"
 				),
 				reason:
 					"the floor case that caught the harness reading the judge's log whole (test/support/judge.ts nettedValue's unadvised read of every row, a Seq Scan under a predicate lock on the whole relation), which held an SIRead lock on __judge_deltas the judge never takes, until the harness read the log by the judge's own claim under its advice",
@@ -103,20 +103,20 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 				file: "packages/engine/src/sql/advice.ts",
 				original: "return [`TID_SCAN(",
 				replacement: "return [`SEQ_SCAN(",
-				why: "A read at tuple ids is advised whole: the judge's walk of its log and its claim's DELETE each scan the log whole, under a predicate lock on the whole relation, which every other writer's capture writes into, so SIRead locks stand on __judge_log."
+				why: "A read at tuple ids is advised whole: the judge's walk of its log and the read of its netted rows each scan the log whole, every other writer's captures with its own, so the transaction reads __judge_log whole."
 			},
 			{
 				file: "packages/engine/src/sql/suffix.ts",
 				original:
 					"\t\treturn origin !== undefined && suffixed.has(origin) ? suffixRange(test.text, test.suffix) : e\n",
 				replacement: "\t\treturn e\n",
-				why: "The suffix test read as it was lowered, right(target, char_length(suffix)) = suffix, which no index condition reads: the probe scans every reference, reads more rows beside more keys and locks Ref whole."
+				why: "The suffix test read as it was lowered, right(target, char_length(suffix)) = suffix, which no index condition reads: the probe scans every reference, reads more rows beside more keys and Ref whole."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original: '\t\t? { column: of.column, computed: undefined, term: "suffix" }\n',
 				replacement: "\t\t? undefined\n",
-				why: "The binding reads no range of a suffix key: the judged read of Ref is a scan its plan states and its advice forces, its suffix range a filter, so the probe reads every reference, more rows beside more keys, and locks Ref whole."
+				why: "The binding reads no range of a suffix key: the judged read of Ref is a scan its plan states and its advice forces, its suffix range a filter, so the probe reads every reference, more rows beside more keys, and Ref whole."
 			},
 			{
 				file: "packages/engine/src/sql/suffix.ts",
