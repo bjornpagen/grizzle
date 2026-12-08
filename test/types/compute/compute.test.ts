@@ -60,7 +60,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:1k.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.3.0.0.0.4.0.0.0.0.0"
 				),
 				reason:
-					'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field',
+					'steered phase at 0x60b58fe0, case 36, shrunk: Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))), two faults in one case, the literal first and a uuid its field refuses, where the engine stops at the typed literal it builds first and the types name the literal first: a case carries one fault (besideOperand); minted again on main after the cut by the kill it holds, the comparison drawn opposite as any other operand; minted again unsteered once every situation had a case of its own, the situation its turn aimed at, le, now drawn by its aim: its tape a swarm of le, literal first and typed operand at full weight, the literal 0 first and the operand beside it drawn over the id of Cell as a typed literal, "2.50", which besideOperand keeps as the field; besideOperand gone, the typed literal drawn as written, the case\'s verdict FirstTerm, which TypeScript states of le over toId\'s result, an Id of whatever toId is passed, where the engine refuses the uuid first: a call over a constant its mint makes a value of its field is judged over the field (mintedHosts)',
 				since: "2026-11-30"
 			},
 			{
@@ -76,7 +76,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.1.1.1.1.1.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.1.0.0.0.4.c.4.0.0.0.1.0.1.3.0.0"
 				),
 				reason:
-					"GATE-GREEN's replay at main, shrunk: Text.matches(Type.literal(Cell.fields.text, 0), Type.literal(Cell.fields.text, \"2.50\")), two faults in one case, a subject constant its field refuses and a constant pattern, where the engine stops at the subject's constant it builds first and the types name the pattern by its Refusal: a case carries one fault (patternBeside), the pattern kept as the field it was drawn over, Text.matches(Type.literal(Cell.fields.text, 0), cell.text)",
+					"GATE-GREEN's replay at main, shrunk: Text.matches(Type.literal(Cell.fields.text, 0), Type.literal(Cell.fields.text, \"2.50\")), two faults in one case, a subject constant its field refuses and a constant pattern, where the engine stops at the subject's constant it builds first and the types name the pattern by its Refusal: a case carries one fault (patternBeside), the pattern kept as the field it was drawn over, Text.matches(Type.literal(Cell.fields.text, 0), cell.text); patternBeside gone, the pattern drawn as written, the case's verdict the pattern's Refusal, which TypeScript states by the pattern alone whatever the subject, Type.literal's never (Stated never)",
 				since: "2026-12-03"
 			},
 			{
@@ -100,7 +100,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.3.0.0.1.5.g.0.0.0.3.1.0.3"
 				),
 				reason:
-					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first (argumentVerdicts), as a range guard's bound's was",
+					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first, an operation's operands checked as calls of their own (Checking), as a range guard's bound's was",
 				since: "2026-12-03"
 			},
 			{
@@ -108,7 +108,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.3.0.4.0.0.5.g.0.1.0.0.1.1.0.0.0.1.e"
 				),
 				reason:
-					"the full suite at ba3abb8b (seed 0xf577f057, case 316), shrunk: Logic.eq(Num.add(cell.small, cell.id), true), two faults in one case, operands of two types inside the first operand and a boolean compared opposite it, where the engine stops at the addition it builds first and the types refuse the boolean at its own position, whatever the first operand is: a position's Refusal is the case's (positionalVerdicts)",
+					"the full suite at ba3abb8b (seed 0xf577f057, case 316), shrunk: Logic.eq(Num.add(cell.small, cell.id), true), two faults in one case, operands of two types inside the first operand and a boolean compared opposite it, where the engine stops at the addition it builds first and the types refuse the boolean at its own position, whatever the first operand is: a position's Refusal is the case's, which TypeScript states by the boolean alone whatever the first operand's type (Stated never)",
 				since: "2026-12-08"
 			},
 			{
@@ -116,7 +116,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.4.2.1.0.0.0.1.e.0"
 				),
 				reason:
-					"S-TYPECLI's fuzz at main 166897fe (seed 0xe6eb41e9, case 3458): Logic.in(0, [true]), two faults in one call, a literal first and a boolean listed, where TypeScript reports a call's first failing argument alone, the literal's by FirstTerm, and the agreement expected the boolean's Refusal, which every position stated whatever the call's earlier arguments held: a call's verdict is its first failing argument's (argumentVerdicts)",
+					"S-TYPECLI's fuzz at main 166897fe (seed 0xe6eb41e9, case 3458): Logic.in(0, [true]), two faults in one call, a literal first and a boolean listed, where TypeScript reports a call's first failing argument alone, the literal's by FirstTerm, and the agreement expected the boolean's Refusal, which every position stated whatever the call's earlier arguments held: a call's verdict is its first failing argument's, a literal first's FirstTerm ahead of what it states of its later arguments (checkedCall)",
 				since: "2026-12-08"
 			},
 			{
@@ -124,7 +124,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.1.0.1.0.1.0.1.1.0.0.0.0.1.0.1.0.0.0.1.1.1.1.1.0.0.0.1.0.1.1.1.0.1.0.0.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.1.1.0.1.0.0.0.0.n.0.0.0.0.0.1.0.0.0.0.0.1.0.0.2.0.0"
 				),
 				reason:
-					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x42e6054d, case 1107), shrunk: Logic.cond(Logic.le(cell.id, Type.literal(Cell.fields.id, toId(\"2.50\"))), Num.add(cell.small, cell.small), cell.small), two faults in two calls, a uuid constant of no uuid's form and an exact branch beside a plain one, where the engine stops at the constant and TypeScript judges Type.literal and the cond each at its own site, the cond over Type.literal's declared type: the cond's Refusal is the case's whatever the constant (overRefusedConstants)",
+					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x42e6054d, case 1107), shrunk: Logic.cond(Logic.le(cell.id, Type.literal(Cell.fields.id, toId(\"2.50\"))), Num.add(cell.small, cell.small), cell.small), two faults in two calls, a uuid constant of no uuid's form and an exact branch beside a plain one, where the engine stops at the constant and TypeScript judges Type.literal and the cond each at its own site, the cond over Type.literal's declared type: the cond's Refusal is the case's whatever the constant, which toId makes a value of Cell's id of whatever it is passed (mintedHosts)",
 				since: "2026-12-08"
 			},
 			{
@@ -132,7 +132,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:7.0.1.1.1.0.1.1.1.0.0.0.0.1.1.1.1.1.1.1.1.0.1.1.0.1.1.0.1.1.1.1.1.1.1.0.0.1.1.1.1.1.1.1.1.1.1.1.1.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.11.8.0.0.0.0.1.0.0.0.2.0.0.0"
 				),
 				reason:
-					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x45e3be87, case 86), shrunk: Logic.when(Num.isFinite(r.param(\"p0\", Cell.fields.small)), (g) => Num.add(g, 0), r.param(\"p0\", Cell.fields.small)), a when's branch's call judged as a case of its own, its guarded parameter at no subject, which the engine builds as no term and refuses as a literal first, where TypeScript reads a term first and refuses the guard alone: FirstTerm is a call's only where a literal stands first (firstOperandOf)",
+					"S-TYPECLI's gate at main c8b9f8a7 (seed 0x45e3be87, case 86), shrunk: Logic.when(Num.isFinite(r.param(\"p0\", Cell.fields.small)), (g) => Num.add(g, 0), r.param(\"p0\", Cell.fields.small)), a when's branch's call judged as a case of its own, its guarded parameter at no subject, which the engine builds as no term and refuses as a literal first, where TypeScript reads a term first and refuses the guard alone: a branch's call over its subject is judged inside its when, under the guard's subject, none where TypeScript types the guard never (branchVerdict)",
 				since: "2026-12-08"
 			},
 			{
@@ -140,7 +140,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.1.1.1.1.1.1.1.1.1.1.1.0.1.1.0.1.1.0.1.0.0.1.1.1.1.1.1.0.1.1.1.1.1.1.0.0.1.1.1.0.1.1.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.0.0.0.10.7.0.0.0.0.0.0.0.2.0.0.0"
 				),
 				reason:
-					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(r.param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), r.param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: FirstTerm is a call\'s only where a literal stands first (firstOperandOf)',
+					'S-TYPECLI\'s gate at main c8b9f8a7 (seed 0x93b89d2b, case 608), shrunk: Logic.when(Text.matches(r.param("p0", Cell.fields.text), lexicalForm(Cell.fields.small)), (g) => Text.concat(g, "2.50"), r.param("p0", Cell.fields.text)), admitted by the types, where the branch\'s call over its guarded parameter, judged as a case of its own, was expected FirstTerm: a branch\'s call over its subject is judged inside its when, as the engine builds it over the guard\'s subject (branchVerdict)',
 				since: "2026-12-08"
 			},
 			{
@@ -156,37 +156,60 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
 				),
 				reason:
-					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day)",
+					"S-TYPECLI's gate at main 6beb9431 (rotating seed 0x909fcd1a, case 706), shrunk: Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")), two faults in one case, a literal first and a constant of no host of its field, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: a case carries one fault (besideOperand), the constant kept as the field it was drawn over, Logic.gt(0, cell.day); besideOperand gone, the constant drawn as written, the case's verdict the engine's refusal of it, which TypeScript refuses at Type.literal in no Refusal's words, its type never, over which gt states nothing: where TypeScript reports refusals in no Refusal's words alone, its first is the case's (verdictOf)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.1.0.0.0.0.1.1.0.1.1.0.1.1.0.0.0.0.0.0.1.0.1.0.0.1.1.1.0.1.1.0.1.0.1.0.0.1.0.0.1.1.0.1.1.1.1.1.0.1.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.n.5.1.3.1.0.1.1.0.0.1.0.1.0.1.0.0"
+				),
+				reason:
+					"S-TYPECLI's gate at 6beb9431 with ValuesOf fixed (rotating seed 0x95263bb5, case 446), shrunk: Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Type.cast(g, Cell.fields.id, idKey), cell.id), a pattern source of no string, which the engine refuses as it builds the pattern, and a cast of the branch's text into a uuid PostgreSQL has none of, where TypeScript refuses the source by its type alone, types Text.pattern a Pattern all the same and judges the branch, naming the cast's Refusal: a pattern the engine builds none of flows on as a Pattern (patternChecked)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.1.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.4.5.0.4.0.0.5.0.0.1.e.0"
+				),
+				reason:
+					"the full suite at 180ba376 (rotating seed 0x7a75c28e, case 410), as S-TYPECLI's sweep had at 124ab58e, shrunk: Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]), a divisor constant its domain refuses first and a boolean listed, where TypeScript refuses the constant at Type.literal by its domain's Refusal, its type never, over which in checks no values, and the agreement expected the boolean's Refusal, which it stated whatever the call's first operand: a call over an argument TypeScript types never states only what it states of its arguments alone (checkedCall)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.1.0.0.0.4.2.1.0.0.0.1.0.0.c.1.1.0"
+				),
+				reason:
+					"G-SERVE's rotating stream (seed 0x68c34b37, case 2404), shrunk, red at main b4b02361: Logic.between(0, Type.literal(Cell.fields.id, toId(\"2.50\")), Type.literal(Cell.fields.text, 0)), a literal first beside a minted uuid of no uuid's form and a text constant of no text, where the engine refuses the uuid first and TypeScript refuses the text constant at Type.literal, its type never, over which between states no FirstTerm: a call over an argument TypeScript types never states only what it states of its arguments alone (checkedCall), and the case's verdict is the engine's, in its own words (verdictOf)",
 				since: "2026-12-08"
 			}
 		],
 		kills: [
 			{
 				file: "test/support/agreement/compute.ts",
-				original: '\t\t...(own === firstRefusal && firstOperandOf(call)?.kind === "literal"\n',
-				replacement: "\t\t...(own === firstRefusal\n",
-				why: "A when's branch's call over its guarded parameter, judged as a case of its own, states FirstTerm, the parameter built at no subject as no term, where TypeScript reads a term first: the kept Logic.when(Text.matches(...), (g) => Text.concat(g, \"2.50\"), ...) fails."
+				original:
+					"\t\t\t\t\treadsSubject(t.body) ? this.#branch(guard.flow, t.otherwise) : this.#top\n",
+				replacement: "\t\t\t\t\tthis.#top\n",
+				why: "A when's branch is checked outside its guard's subject, so its call over its guarded parameter is judged as a case of its own and states FirstTerm, the parameter built at no subject as no term, where TypeScript reads the guard's subject first: the kept Logic.when(Text.matches(...), (g) => Text.concat(g, \"2.50\"), ...) fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original: "\t...overRefusedConstants(spec, fields)\n",
-				replacement: "\t...[]\n",
-				why: "A call over a constant the engine refuses at its own Type.literal states no Refusal of its own, so a case whose uuid constant is of no uuid's form and whose cond sets an exact branch beside a plain one is expected the engine's words alone, where TypeScript also judges the cond, over Type.literal's declared type, and prints the family's Refusal: the kept Logic.cond(Logic.le(cell.id, Type.literal(Cell.fields.id, toId(\"2.50\"))), Num.add(cell.small, cell.small), cell.small) fails."
+				original: 'const mintedHosts: ReadonlySet<FieldName> = new Set<FieldName>(["id"])\n',
+				replacement: "const mintedHosts: ReadonlySet<FieldName> = new Set<FieldName>()\n",
+				why: 'A constant of no host of its field is never at Type.literal whatever its mint, so a call over a uuid constant of no uuid\'s form states nothing of its own, where toId mints an Id of whatever it is passed and TypeScript judges every call over it: the kept Logic.le(0, Type.literal(Cell.fields.id, toId("2.50"))) is expected the engine\'s words alone, where TypeScript names the literal first, and the kept Logic.cond(Logic.le(cell.id, Type.literal(Cell.fields.id, toId("2.50"))), Num.add(cell.small, cell.small), cell.small) the same, where TypeScript names the cond\'s Refusal; both fail.'
 			},
 			{
 				file: "test/support/agreement/compute.ts",
 				original:
-					"\t...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1)),\n",
-				replacement:
-					"\t...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(Arr.reverse(argumentVerdicts(call, fields)), 1)),\n",
-				why: "A call's verdict is its last failing argument's, not its first's, so a call with a literal first and a boolean listed is expected the boolean's Refusal, where TypeScript reports the literal's alone: the kept Logic.in(0, [true]) fails."
+					"\t\t\t\tnamedBy(own) === firstRefusal ? own : Option.getOrElse(Arr.head(stated.typed), () => own)\n",
+				replacement: "\t\t\t\tOption.getOrElse(Arr.head(stated.typed), () => own)\n",
+				why: "What a call states of its later arguments alone precedes a literal first's FirstTerm, so a call with a literal first and a boolean listed is expected the boolean's Refusal, where TypeScript reports its first failing argument's alone, the literal's: the kept Logic.in(0, [true]) fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					'\t\t...(Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")\n',
-				replacement: "\t\t...(false\n",
-				why: "A boolean compared opposite a term is no position's Refusal of its own, so a case that also faults inside the first operand is expected the engine's first reason, structural, where the types name the boolean by its Refusal: the kept Logic.eq(Num.add(cell.small, cell.id), true) fails."
+				original: "\treturn { typed: refused, never: refused }\n",
+				replacement: "\treturn { typed: refused, never: [] }\n",
+				why: "A boolean compared opposite a first operand TypeScript types never states no Refusal, so a case that faults inside its first operand is expected the engine's first reason, in its own words, where TypeScript names the boolean by its Refusal whatever the first operand's type: the kept Logic.eq(Num.add(cell.small, cell.id), true) fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",
@@ -243,10 +266,10 @@ export const compute = agreement(
 			},
 			{
 				file: "test/support/agreement/compute.ts",
-				original:
-					"\t\t\t\treturn [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]\n",
-				replacement: "\t\t\t\treturn Arr.flatMap(t.args, ofOperand)\n",
-				why: "An operation over a JavaScript value is no call judged as a case of its own, only a range guard over its bounds is: the kept Num.floor(Num.add(cell.cents, -1n)) is expected the engine's refusal of floor over an exact integer, which it names first, where the types refuse -1n at Num.add for cell.cents's domain and Num.floor states no refusal over a refused call's result, and the property fails."
+				original: "\t\t\t\tconst args = Arr.map(t.args, (a) => this.#operand(a, scope))\n",
+				replacement:
+					"\t\t\t\tconst args = Arr.map(t.args, (a): Checked<Operand> => ({ flow: Option.some(a), reports: [] }))\n",
+				why: "An operation's operands are checked as no calls of their own, the operation judged over them as written: the kept Num.floor(Num.add(cell.cents, -1n)) is expected the engine's refusal of floor over an exact integer, which it names first, where the types refuse -1n at Num.add for cell.cents's domain and Num.floor states no refusal over a refused call's result, and the property fails."
 			},
 			{
 				file: "packages/engine/src/types/compute/compute.ts",
@@ -258,9 +281,28 @@ export const compute = agreement(
 			{
 				file: "test/support/agreement/compute.ts",
 				original:
-					'\tconst { field } = d.unkept(() => otherOperandOf(d, first, depth))\n\treturn { kind: "field", field }\n',
-				replacement: "\treturn otherOperand(d, first, depth)\n",
-				why: "A literal first's other operand is drawn beside it as ever, so a comparison of a literal with a constant of no host of its field carries two faults, where the engine names the literal first and the types the constant alone, Type.literal's never, beside which gt states no FirstTerm: the kept Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")) fails."
+					"\t\tArr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole\n",
+				replacement: "\t\twhole\n",
+				why: "Where TypeScript reports refusals in no Refusal's words alone, the engine's verdict stands all the same, so a comparison of a literal first with a constant of no host of its field is expected FirstTerm, the literal the engine names first, where TypeScript refuses the constant alone at Type.literal, its type never, over which gt states nothing: the kept Logic.gt(0, Type.literal(Cell.fields.day, \"2.50\")) fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: "\t\t\tflow: mintedHosts.has(o.field)\n",
+				replacement: "\t\t\tflow: true\n",
+				why: 'A constant of no host of its field flows on as a parameter of its field whatever its mint, so a call over it is judged where TypeScript judges none, over a never: the kept Logic.gt(0, Type.literal(Cell.fields.day, "2.50")) is expected FirstTerm, gt over a day parameter, where TypeScript refuses the constant alone, and fails.'
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original: '\t\t\t\tflow: Option.some<Operand>({ kind: "literal", lit: litAt(\'"x"\') }),\n',
+				replacement: "\t\t\t\tflow: Option.none(),\n",
+				why: "A pattern source the engine builds no pattern of leaves Text.pattern's type never, so a when over it checks its branch under no subject and states nothing of a call over it, where TypeScript types Text.pattern a Pattern whatever its source and judges the branch: the kept Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Type.cast(g, Cell.fields.id, idKey), cell.id) is expected the engine's words alone, where TypeScript names the cast's Refusal, and fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					"\tif (domainTyped.has(o.field) && literalRefused(AsTyped, o.field, o.lit.value)) {\n",
+				replacement: "\tif (false) {\n",
+				why: "A constant its domain refuses is no refusal of its own at Type.literal, its type the constant's, so a call over it is judged as the engine judges it, which reaches the domain's refusal only once it has built every call over the constant: the kept Logic.in(Type.literal(Cell.fields.divisor, toDivisor(0)), [true]) is expected the boolean's Refusal, which in states of its values, where TypeScript refuses the divisor at Type.literal by its domain's Refusal and checks no values over its never, and fails."
 			}
 		]
 	},

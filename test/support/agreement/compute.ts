@@ -1059,29 +1059,13 @@ const otherOperandOf = (
 }
 
 /**
- * An operand beside `first`: drawn opposite it (otherOperand), or, where `first` is a literal, which both sides refuse
- * by one reason (refused: a literal first), the field the operand was drawn over, the operand drawn as ever and kept by
- * no case (Drawing unkept), so the case carries one fault and no tape moves. A constant beside a literal first is a
- * second fault where its value is of no host of its field, and no judge orders the two: Type.literal's result is then
- * never, not its field's type (overRefusedConstants), beside which the types state no FirstTerm, where the engine
- * builds the constant, refuses it only at compile, and names the literal first.
- */
-const besideOperand = (d: Drawing, first: Operand, depth: number): Operand => {
-	if (first.kind !== "literal") {
-		return otherOperand(d, first, depth)
-	}
-	const { field } = d.unkept(() => otherOperandOf(d, first, depth))
-	return { kind: "field", field }
-}
-
-/**
- * An operand a comparison reads opposite `first` (besideOperand), drawn as ever, so no tape moves; where the engine may
+ * An operand a comparison reads opposite `first` (otherOperand), drawn as ever, so no tape moves; where the engine may
  * read it and `first` as one term (oneOperand), a comparison it refuses as one the term's type decides, which no type
  * states, a new parameter of the field it was drawn over instead, the case keeping none of the draw (Drawing keptWhere).
  */
 const comparedOperand = (d: Drawing, first: Operand, depth: number): Operand => {
 	if (first.kind === "literal") {
-		return besideOperand(d, first, depth)
+		return otherOperand(d, first, depth)
 	}
 	const { operand, field } = d.keptWhere(
 		() => otherOperandOf(d, first, depth),
@@ -1335,14 +1319,7 @@ const baseDecimals = (): Arr.NonEmptyReadonlyArray<Lit> => {
  * (DomainLiteral): a domain's predicate, or a text's regex refinement.
  */
 const literalRefused = (world: World, field: FieldName, value: unknown): boolean => {
-	const built = Result.try(() =>
-		queryOver(world.Cells).rule((r: RuleValue) => {
-			const cell = varsOver(world.Cell, "cell")
-			return r
-				.match(world.Cell, { id: cell["id"] })
-				.find({ out: computeCore.literal(world.Cell.fields[field], value) })
-		})
-	)
+	const built = outQuery(world, () => computeCore.literal(world.Cell.fields[field], value))
 	if (Result.isFailure(built)) {
 		return false
 	}
@@ -1486,7 +1463,7 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
 			args:
 				d.from([0, 1]) === 0
 					? [finiteOperand(d), finiteOperand(d), finiteOperand(d), d.param("int")]
-					: [first, besideOperand(d, first, 0), besideOperand(d, first, 0), d.param("int")]
+					: [first, otherOperand(d, first, 0), otherOperand(d, first, 0), d.param("int")]
 		}
 	}
 	return {
@@ -3327,22 +3304,28 @@ const engineVerdict = (
 }
 
 /**
- * The verdict the types are held to. The engine builds a whole case before it judges any value or precondition, so it
- * names a case's first refusal; TypeScript judges every call of a case at its own site, a when's branch
- * (branchedVerdict) among them, whatever the case's other calls hold, and reports of a call its first failing argument
- * alone (positionalVerdicts). The engine's verdict stands where it names one a call states, or where no call states
- * one; else the case is judged by the first call's, as the types judge it.
+ * The verdict the types are held to: the engine's on the whole case, or a refusal TypeScript reports inside it, at the
+ * refused call's own site (Checking). The engine builds a whole case before it judges any value or precondition, so it
+ * names the case's first refusal; TypeScript checks every call at its own site and reports of each its own first
+ * failing argument, so it may report several. The engine's verdict stands where TypeScript reports its Refusal; else
+ * the first Refusal TypeScript reports is the case's; else, where TypeScript reports a refusal in no Refusal's words,
+ * its first, but where the engine refuses the case in its own words too; else the engine's.
  */
 const verdictOf = (
 	spec: CaseSpec,
 	fields: ReadonlySet<FieldName>,
 	uses: Set<Imported>
 ): Verdict => {
-	const judged = branchedVerdict(spec, fields, uses)
-	const stated = positionalVerdicts(spec, fields)
-	return Arr.some(stated, (v) => namedBy(v) === namedBy(judged))
-		? judged
-		: Option.getOrElse(Arr.head(stated), () => judged)
+	const whole = valueVerdict(spec, fields, uses)
+	const reports = new Checking(fields).reports(spec)
+	const printed = Arr.filter(reports, (v) => namedBy(v) !== undefined)
+	const named = namedBy(whole)
+	if (named !== undefined && Arr.some(printed, (v) => namedBy(v) === named)) {
+		return whole
+	}
+	return Option.getOrElse(Arr.head(printed), () =>
+		Arr.isReadonlyArrayNonEmpty(reports) && !inWords(whole) ? reports[0] : whole
+	)
 }
 
 /** The Refusal a verdict's directive names, if it names one. */
@@ -3351,146 +3334,45 @@ const namedBy = (v: Verdict): ComputeRefusal | undefined =>
 		? v.claim.refusal
 		: undefined
 
-/**
- * The verdicts a case's calls state, each at its own site, whatever the case's other calls hold: Type.literal's of a
- * constant its domain refuses (refutesConstant), and each call's over a JavaScript value, of its first argument, in
- * order, whose position states one (argumentVerdicts), the one TypeScript reports of the call.
- */
-const positionalVerdicts = (
-	spec: CaseSpec,
-	fields: ReadonlySet<FieldName>
-): ReadonlyArray<Verdict> => [
-	...(refutesConstant(spec)
-		? [{ kind: "contested", claim: { kind: "refusal", refusal: domainRefusal } } satisfies Verdict]
-		: []),
-	...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1)),
-	...overRefusedConstants(spec, fields)
-]
+/** Whether a verdict refuses in the engine's or the host's own words, naming no Refusal. */
+const inWords = (v: Verdict): boolean =>
+	(v.kind === "refused" || v.kind === "contested") && v.claim.kind === "prose"
 
 /**
- * Whether the types refuse a constant at its own Type.literal as a value of no host of its field, a uuid's "2.50", and
- * read it in every call over it as a parameter of the field: the engine refuses it, where it refuses no parameter of
- * the field, and for no domain's predicate (literalRefused) nor any value the types admit at its type (standInAt), at
- * a field of no value facts (factFree). TypeScript infers a refused constant's type from the value as written, so a
- * number's facts stand, Type.literal(Cell.fields.dec, 0) finite under Type.cast; and a constant the types admit keeps
- * its own, as toRate(2n) is nonnegative under Num.sqrt.
+ * What TypeScript makes of an expression it checks: the expression as it flows on into the call over it, none where
+ * its type is never, and the refusals it reports inside the expression, in the order it checks them.
  */
-const constantRefused = (field: FieldName, l: Lit): boolean => {
-	const compiles = (out: (r: RuleValue) => unknown): boolean => {
-		const built = Result.try(() =>
-			queryOver(Cells).rule((r: RuleValue) => {
-				const cell = varsOver(Cell, "cell")
-				return r.match(Cell, { id: cell["id"] }).find({ out: out(r) })
-			})
-		)
-		return Result.isSuccess(built) && compileTemplate(built.success, undefined, testCompile).ok
-	}
-	return (
-		factFree.has(Cell.fields[field].sql) &&
-		Option.isNone(standInAt(l, field)) &&
-		!literalRefused(written, field, l.value) &&
-		compiles((r) => r.param("q", Cell.fields[field])) &&
-		!compiles(() => computeCore.literal(Cell.fields[field], l.value))
-	)
+interface Checked<T> {
+	readonly flow: Option.Option<T>
+	readonly reports: ReadonlyArray<Verdict>
 }
 
 /**
- * The SQL types whose terms carry no value facts a call over them reads, no sign, bound or finiteness, and whose fields
- * Type.literal takes: a closed id's it refuses as a roster's (NotRoster), so no call over it is read at the field.
+ * Where a term is checked: the subject a when's branch reads, its guard's, never where the guard's type is never, and
+ * the engine's verdict on a call that reads it, judged inside its branch.
  */
-const factFree: ReadonlySet<string> = new Set(["text", "uuid", "date", "bool"])
-
-/**
- * The verdict on a case's calls over the constants the types refuse at their own Type.literal (constantRefused), where
- * it names a Refusal: the case with each such constant read as a parameter of its field, one of each field. TypeScript
- * judges Type.literal at its own site and every call over it at its own, over Type.literal's declared type, its
- * field's, of the field's declared facts alone, as a parameter's are, where the constant's value is of a host of its
- * field; where it is of none, Type.literal's type is never, beside which a literal first states no FirstTerm
- * (besideOperand). The engine stops at the constant and reaches no call over it.
- * So Logic.cond over Logic.le(cell.id, Type.literal(Cell.fields.id, toId("2.50"))), Num.add(cell.small, cell.small)
- * and cell.small refuses its exact branch beside a plain one by the family's Refusal whatever the uuid.
- */
-const overRefusedConstants = (
-	spec: CaseSpec,
-	fields: ReadonlySet<FieldName>
-): ReadonlyArray<Verdict> => {
-	if (!Arr.some(operandsOf(spec), (o) => o.kind === "typed" && constantRefused(o.field, o.lit))) {
-		return []
-	}
-	const read = mapOperands(spec, (o) =>
-		o.kind === "typed" && constantRefused(o.field, o.lit)
-			? { kind: "param", name: `q_${o.field}`, field: o.field }
-			: o
-	)
-	const over = valueVerdict(read, fields, new Set())
-	return namedBy(over) === undefined ? [] : [over]
+interface Scope {
+	readonly subject: Checked<Operand>
+	readonly judge: (t: TermSpec) => Verdict
 }
 
-/** A case with each operand at every depth, a term's own after its operands', replaced by `f`'s. */
-const mapOperands = (spec: CaseSpec, f: (o: Operand) => Operand): CaseSpec => {
-	const ofOperand = (o: Operand): Operand =>
-		f(o.kind === "term" ? { kind: "term", term: ofTerm(o.term) } : o)
-	const ofGuard = (g: GuardSpec): GuardSpec => {
-		switch (g.kind) {
-			case "test":
-				return { ...g, x: ofOperand(g.x) }
-			case "within":
-				return { ...g, x: ofOperand(g.x) }
-			case "matches":
-				return { ...g, x: ofOperand(g.x), pattern: ofOperand(g.pattern) }
-		}
-	}
-	const ofPred = (p: PredSpec): PredSpec => {
-		switch (p.kind) {
-			case "compare":
-				return { ...p, a: ofOperand(p.a), b: ofOperand(p.b) }
-			case "between":
-				return { ...p, a: ofOperand(p.a), low: ofOperand(p.low), high: ofOperand(p.high) }
-			case "in":
-				return { ...p, a: ofOperand(p.a) }
-			case "guard":
-				return { ...p, guard: ofGuard(p.guard) }
-		}
-	}
-	const ofTerm = (t: TermSpec): TermSpec => {
-		switch (t.kind) {
-			case "apply":
-				return { ...t, args: Arr.map(t.args, ofOperand) }
-			case "cast":
-				return { ...t, x: ofOperand(t.x) }
-			case "endpoint":
-				return { ...t, s: ofOperand(t.s) }
-			case "cond":
-				return {
-					...t,
-					p: ofPred(t.p),
-					whenTrue: ofOperand(t.whenTrue),
-					otherwise: ofOperand(t.otherwise)
-				}
-			case "when":
-				return {
-					...t,
-					guard: ofGuard(t.guard),
-					body: ofTerm(t.body),
-					otherwise: ofOperand(t.otherwise)
-				}
-		}
-	}
-	switch (spec.kind) {
-		case "term":
-			return { kind: "term", term: ofTerm(spec.term) }
-		case "predicate":
-			return { kind: "predicate", pred: ofPred(spec.pred) }
-		case "aggregate":
-			return { ...spec, of: ofOperand(spec.of) }
-		case "value":
-		case "member":
-		case "bytes":
-		case "digest":
-		case "closed":
-		case "lexical":
-			return spec
-	}
+/**
+ * The refusals a call states of its arguments by the arguments alone, whatever the engine's verdict on it: those it
+ * states where every argument has a type (`typed`), which a literal first's FirstTerm precedes, and those it states
+ * where one is never (`never`).
+ */
+interface Stated {
+	readonly typed: ReadonlyArray<Verdict>
+	readonly never: ReadonlyArray<Verdict>
+}
+
+/** A call that states nothing of its arguments alone. */
+const statesNone: Stated = { typed: [], never: [] }
+
+/** The verdict of a call the engine admits, of no term it types. */
+const admittedUntyped: Verdict = {
+	kind: "admitted",
+	admitted: { term: undefined, out: undefined, params: [] }
 }
 
 /** The Refusal of a JavaScript value as a first operand (types/compute/scalar.ts FirstTerm). */
@@ -3501,290 +3383,462 @@ const firstRefusal: ComputeRefusal =
 const booleanRefusal: ComputeRefusal =
 	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
 
-/**
- * The verdicts a call over a JavaScript value's positions state of their arguments by the argument alone, in the order
- * TypeScript checks them (types/compute/compute.ts). Its first operand's, a JavaScript value refused by name (FirstTerm),
- * where the call's own verdict names it: the engine reads a first operand before any other operand's value, and the
- * types state it but beside a refused call's result (First), which the engine builds, and refuses, first. Then a
- * JavaScript boolean's opposite the first operand, a comparison's other operand, a range's bound or a list's member
- * (comparedValuesOf), refused by both sides for one reason (NoBooleanLiteral), which the engine reaches only once it has
- * built the first operand. Then a value's its domain refuses (DomainAdmits), where the call's own verdict names it,
- * which the types state only where the call takes every operand: the call refuses the value as its own requirement,
- * Num.within a bound as an operation an operand, and every call over it, a when's branch reading its subject among
- * them, takes a refused call's result, which states no refusal of its own; the engine reaches the value only once it
- * has built every call, and names first a call over it it refuses for its operand's type, Num.floor over
- * Num.add(cell.cents, -1n), an exact integer (contested).
- */
-const argumentVerdicts = (
-	call: CaseSpec,
-	fields: ReadonlySet<FieldName>
-): ReadonlyArray<Verdict> => {
-	const own = namedBy(valueVerdict(call, fields, new Set()))
-	return [
-		...(own === firstRefusal && firstOperandOf(call)?.kind === "literal"
-			? [{ kind: "refused", claim: { kind: "refusal", refusal: firstRefusal } } satisfies Verdict]
-			: []),
-		...(Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")
-			? [{ kind: "refused", claim: { kind: "refusal", refusal: booleanRefusal } } satisfies Verdict]
-			: []),
-		...(own === domainRefusal
-			? [
-					{
-						kind: "contested",
-						claim: { kind: "refusal", refusal: domainRefusal }
-					} satisfies Verdict
-				]
-			: [])
-	]
-}
+/** The Refusal of a constant as Text.matches's pattern (types/compute/scalar.ts NoLiteralPattern). */
+const patternRefusal: ComputeRefusal =
+	"a pattern for Text.matches is a Pattern, Text.pattern(source), or a term whose every value the schema holds: a literal is any text, no pattern"
 
 /**
- * A call's first operand, as written: a when's branch's call judged as a case of its own reads its guarded parameter
- * at no subject, which the engine builds as no term, so its FirstTerm is the case's only where a literal stands first,
- * never over the parameter, Text.concat(g, "2.50").
+ * The refusal of a JavaScript boolean opposite a comparison's first operand, a range's bound or a list's member, which
+ * TypeScript states by the boolean alone, whatever the call's other arguments are (NoBooleanLiteral).
  */
-const firstOperandOf = (call: CaseSpec): Operand | undefined => {
-	switch (call.kind) {
-		case "term":
-			switch (call.term.kind) {
-				case "apply":
-					return call.term.args[0]
-				case "cast":
-					return call.term.x
-				case "endpoint":
-					return call.term.s
-				case "cond":
-				case "when":
-					return undefined
+const booleanStated = (stated: boolean): Stated => {
+	const refused: ReadonlyArray<Verdict> = stated
+		? [{ kind: "refused", claim: { kind: "refusal", refusal: booleanRefusal } }]
+		: []
+	return { typed: refused, never: refused }
+}
+
+/** Whether an operand is a JavaScript boolean. */
+const booleanLiteral = (o: Operand): boolean =>
+	o.kind === "literal" && typeof o.lit.value === "boolean"
+
+/**
+ * The Refusals of a partial operation's precondition, which TypeScript states at the operand it reads and over which it
+ * types the call's result as ever, the term's.
+ */
+const partialRefused: ReadonlySet<ComputeRefusal | undefined> = new Set<ComputeRefusal | undefined>(
+	Rec.values(partialRefusals)
+)
+
+/**
+ * The fields whose constant is written through a mint whose result is a value of the field's whatever it is passed:
+ * Cell's id, whose toId takes a Uuid and gives an Id, where Type.literal of a value of no host of its field is
+ * otherwise never.
+ */
+const mintedHosts: ReadonlySet<FieldName> = new Set<FieldName>(["id"])
+
+/**
+ * A call's check over its checked arguments, `call` the call over their flows where none is never. Where one is, the
+ * call states only what it states of its arguments alone (Stated never), and its type is never. Else it reports its own
+ * refusal: a literal first's FirstTerm, else what it states of an argument alone, else the engine's verdict on it
+ * (`judge`), a value its domain refuses contested (domainVerdict); and its type is the call's where the engine admits
+ * it or refuses it for a partial operation's precondition alone, never otherwise.
+ */
+const checkedCall = <T>(
+	operands: ReadonlyArray<Checked<unknown>>,
+	call: Option.Option<T>,
+	judge: (call: T) => Verdict,
+	stated: Stated
+): Checked<T> => {
+	const inner = Arr.flatMap(operands, (o) => o.reports)
+	return Option.match(call, {
+		onNone: (): Checked<T> => ({ flow: Option.none(), reports: [...inner, ...stated.never] }),
+		onSome: (over): Checked<T> => {
+			const own = judge(over)
+			const at =
+				namedBy(own) === firstRefusal ? own : Option.getOrElse(Arr.head(stated.typed), () => own)
+			return {
+				flow:
+					own.kind === "admitted" || own.kind === "decided" || partialRefused.has(namedBy(own))
+						? Option.some(over)
+						: Option.none(),
+				reports: [...inner, ...reportOf(at)]
 			}
-		case "predicate":
-			return call.pred.kind === "guard" ? call.pred.guard.x : call.pred.a
-		case "aggregate":
-			return call.of
-		case "value":
-		case "member":
-		case "bytes":
-		case "digest":
-		case "closed":
-		case "lexical":
-			return undefined
-	}
-}
-
-/** The JavaScript values a call compares opposite its first operand: none but a comparison's, a range's and a list's. */
-const comparedValuesOf = (call: CaseSpec): ReadonlyArray<Lit> => {
-	if (call.kind !== "predicate") {
-		return []
-	}
-	const p = call.pred
-	const lit = (o: Operand): ReadonlyArray<Lit> => (o.kind === "literal" ? [o.lit] : [])
-	switch (p.kind) {
-		case "compare":
-			return lit(p.b)
-		case "between":
-			return [...lit(p.low), ...lit(p.high)]
-		case "in":
-			return p.values
-		case "guard":
-			return []
-	}
-}
-
-/**
- * Whether a case holds a constant its domain refuses where the types decide it (scalar.ts Refutes): Type.literal
- * refuses it as its own call, before any call over it, where the engine reaches it only once it has built every call
- * and taken their operands' types. So the constant's refusal is the case's whatever the engine names first.
- */
-const refutesConstant = (spec: CaseSpec): boolean =>
-	Arr.some(
-		operandsOf(spec),
-		(o) =>
-			o.kind === "typed" &&
-			domainTyped.has(o.field) &&
-			literalRefused(AsTyped, o.field, o.lit.value)
-	)
-
-/**
- * The calls a case holds over a JavaScript value, at every depth, each as a case of its own: a term or a predicate with
- * one among its operands, a range guard over its bounds and a membership over its members.
- */
-const valueCallsOf = (spec: CaseSpec): ReadonlyArray<CaseSpec> => {
-	const over = (
-		call: CaseSpec,
-		operands: ReadonlyArray<Operand>,
-		values: boolean
-	): ReadonlyArray<CaseSpec> =>
-		values || Arr.some(operands, (o) => o.kind === "literal") ? [call] : []
-	const ofTerm = (t: TermSpec): ReadonlyArray<CaseSpec> => {
-		const call: CaseSpec = { kind: "term", term: t }
-		switch (t.kind) {
-			case "apply":
-				return [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]
-			case "cast":
-				return [...over(call, [t.x], false), ...ofOperand(t.x)]
-			case "endpoint":
-				return [...over(call, [t.s], false), ...ofOperand(t.s)]
-			case "cond":
-				return [
-					...over(call, [t.whenTrue, t.otherwise], false),
-					...ofPred(t.p),
-					...ofOperand(t.whenTrue),
-					...ofOperand(t.otherwise)
-				]
-			case "when":
-				return [
-					...over(call, [t.otherwise], false),
-					...ofGuard(t.guard),
-					...ofTerm(t.body),
-					...ofOperand(t.otherwise)
-				]
 		}
-	}
-	const ofOperand = (o: Operand): ReadonlyArray<CaseSpec> =>
-		o.kind === "term" ? ofTerm(o.term) : []
-	const ofGuard = (g: GuardSpec): ReadonlyArray<CaseSpec> => [
-		...over(
-			{ kind: "predicate", pred: { kind: "guard", guard: g } },
-			g.kind === "matches" ? [g.x, g.pattern] : [g.x],
-			g.kind === "within"
-		),
-		...ofOperand(g.x),
-		...(g.kind === "matches" ? ofOperand(g.pattern) : [])
-	]
-	const ofPred = (p: PredSpec): ReadonlyArray<CaseSpec> => {
-		const call: CaseSpec = { kind: "predicate", pred: p }
-		switch (p.kind) {
-			case "compare":
-				return [...over(call, [p.a, p.b], false), ...ofOperand(p.a), ...ofOperand(p.b)]
-			case "between":
-				return [
-					...over(call, [p.a, p.low, p.high], false),
-					...ofOperand(p.a),
-					...ofOperand(p.low),
-					...ofOperand(p.high)
-				]
-			case "in":
-				return [...over(call, [p.a], true), ...ofOperand(p.a)]
-			case "guard":
-				return ofGuard(p.guard)
-		}
-	}
-	switch (spec.kind) {
-		case "term":
-			return ofTerm(spec.term)
-		case "predicate":
-			return ofPred(spec.pred)
-		case "aggregate":
-			return ofOperand(spec.of)
-		case "value":
-		case "member":
-		case "bytes":
-		case "digest":
-		case "closed":
-		case "lexical":
-			return []
-	}
-}
-
-/**
- * A case's verdict before its constants (verdictOf), a when's read as the types read each call: the types judge each
- * call by its own operands, so a when's branch states its precondition whatever its otherwise is, and whatever its
- * guard is where it never reads its subject. Where the engine refuses a when for what names no Refusal, a Refusal the
- * branch states of its own (branchRefusal) is the case's.
- */
-const branchedVerdict = (
-	spec: CaseSpec,
-	fields: ReadonlySet<FieldName>,
-	uses: Set<Imported>
-): Verdict => {
-	const judged = valueVerdict(spec, fields, uses)
-	if (
-		spec.kind !== "term" ||
-		spec.term.kind !== "when" ||
-		judged.kind === "admitted" ||
-		(judged.kind !== "decided" && judged.claim.kind === "refusal")
-	) {
-		return judged
-	}
-	return Option.match(branchRefusal(spec.term, fields, uses), {
-		onNone: () => judged,
-		onSome: (branch) => ({ kind: branch.kind, claim: branch.claim })
 	})
 }
 
-/** A refusal a case's branch states of its own: refused alike on both sides, or contested (domainVerdict). */
-interface BranchRefusal {
-	readonly kind: "refused" | "contested"
-	readonly claim: Claim
+/** A call's report of its own verdict: none where the engine admits it, a value its domain refuses contested. */
+const reportOf = (v: Verdict): ReadonlyArray<Verdict> => {
+	if (v.kind === "admitted" || v.kind === "decided") {
+		return []
+	}
+	return [namedBy(v) === domainRefusal ? { kind: "contested", claim: v.claim } : v]
+}
+
+/**
+ * A query of Cells, in a world (World), whose head is one term, `out`'s over the rule: built, or what its build threw.
+ */
+const outQuery = (world: World, out: (r: RuleValue) => unknown): Result.Result<unknown, unknown> =>
+	Result.try(() =>
+		queryOver(world.Cells).rule((r: RuleValue) => {
+			const cell = varsOver(world.Cell, "cell")
+			return r.match(world.Cell, { id: cell["id"] }).find({ out: out(r) })
+		})
+	)
+
+/**
+ * The engine's refusal of a constant at its own Type.literal, where it refuses no parameter of the constant's field and
+ * the refusal is no decision of its own (decidedBy), a domain's predicate's, nor of a value whose class the types admit
+ * at its type (standInAt): the value is of no host of its field, which TypeScript refuses at Type.literal alike, a
+ * uuid's "2.50".
+ */
+const constantRefusal = (field: FieldName, l: Lit): Option.Option<Verdict> => {
+	if (Option.isSome(standInAt(l, field))) {
+		return Option.none()
+	}
+	const param = outQuery(written, (r) => r.param("q", Cell.fields[field]))
+	if (Result.isFailure(param) || !compileTemplate(param.success, undefined, testCompile).ok) {
+		return Option.none()
+	}
+	const refused = (thrown: unknown): Option.Option<Verdict> =>
+		Option.filter(Option.some(decidedOr(thrown, undefined)), (v) => v.kind !== "decided")
+	const built = outQuery(written, () => computeCore.literal(Cell.fields[field], l.value))
+	if (Result.isFailure(built)) {
+		return refused(built.failure)
+	}
+	const compiled = compileTemplate(built.success, undefined, testCompile)
+	return compiled.ok ? Option.none() : refused(compiled.error)
+}
+
+/**
+ * Type.literal's check of a constant: refused, its type never, for a value its domain refuses where the types decide
+ * it (scalar.ts Refutes), which the engine reaches only once it has built every call over it; refused for a value of no
+ * host of its field (constantRefusal), its type its field's where its mint gives one of the field's values whatever it
+ * is passed (mintedHosts), a parameter of the field, as TypeScript judges every call over it, and never otherwise;
+ * and otherwise the constant as written.
+ */
+const constantChecked = (o: Extract<Operand, { readonly kind: "typed" }>): Checked<Operand> => {
+	if (domainTyped.has(o.field) && literalRefused(AsTyped, o.field, o.lit.value)) {
+		return {
+			flow: Option.none(),
+			reports: [{ kind: "contested", claim: { kind: "refusal", refusal: domainRefusal } }]
+		}
+	}
+	return Option.match(constantRefusal(o.field, o.lit), {
+		onNone: (): Checked<Operand> => ({ flow: Option.some(o), reports: [] }),
+		onSome: (refused): Checked<Operand> => ({
+			flow: mintedHosts.has(o.field)
+				? Option.some<Operand>({ kind: "param", name: `q_${o.field}`, field: o.field })
+				: Option.none(),
+			reports: [refused]
+		})
+	})
+}
+
+/**
+ * Text.pattern's check of its source: refused in no Refusal's words where the engine builds no pattern of it, a
+ * source of no string or of no pattern's grammar, which TypeScript refuses by the source's type alone (PatternValidate),
+ * its type a Pattern as ever, which flows on as a pattern the engine builds; and otherwise the source as written.
+ */
+const patternChecked = (l: Lit): Checked<Operand> => {
+	const made = Result.try(() => computeCore.pattern(l.value))
+	return Result.isSuccess(made)
+		? { flow: Option.some<Operand>({ kind: "literal", lit: l }), reports: [] }
+		: {
+				flow: Option.some<Operand>({ kind: "literal", lit: litAt('"x"') }),
+				reports: [
+					{
+						kind: "refused",
+						claim: { kind: "prose", why: `the host: ${oneLine(messageOf(made.failure))}` }
+					}
+				]
+			}
+}
+
+/**
+ * TypeScript's check of a case's expression, call by call, as the types judge each call at its own site (verdictOf).
+ * Each call checks its arguments in order, a failed argument's own calls checked all the same, and reports its own
+ * refusal (checkedCall). A conditional's branches are each checked on their own, a when's branch under its guard's
+ * subject, and every call over the subject judged inside the branch (branchVerdict), where the types type the subject
+ * by the guard; every other call is judged as a case of its own, by the engine's verdict on it as the types read its
+ * values (valueVerdict).
+ */
+class Checking {
+	readonly #fields: ReadonlySet<FieldName>
+	readonly #top: Scope
+
+	constructor(fields: ReadonlySet<FieldName>) {
+		this.#fields = fields
+		this.#top = {
+			subject: { flow: Option.some<Operand>({ kind: "guarded" }), reports: [] },
+			judge: (t) => this.#judged(termCase(t))
+		}
+	}
+
+	/** The refusals TypeScript reports inside a case, in the order it checks them. */
+	reports(spec: CaseSpec): ReadonlyArray<Verdict> {
+		switch (spec.kind) {
+			case "term":
+				return this.#term(spec.term, this.#top).reports
+			case "predicate":
+				return this.#pred(spec.pred, this.#top).reports
+			case "aggregate": {
+				const of = this.#operand(spec.of, this.#top)
+				return checkedCall(
+					[of],
+					Option.map(of.flow, (flow): CaseSpec => ({ ...spec, of: flow })),
+					(call) => this.#judged(call),
+					statesNone
+				).reports
+			}
+			case "value":
+			case "member":
+			case "bytes":
+			case "digest":
+			case "closed":
+			case "lexical":
+				return []
+		}
+	}
+
+	/** The engine's verdict on a call as a case of its own, as the types read its values. */
+	#judged(spec: CaseSpec): Verdict {
+		return valueVerdict(spec, this.#fields, new Set())
+	}
+
+	#operand(o: Operand, scope: Scope): Checked<Operand> {
+		switch (o.kind) {
+			case "field":
+			case "param":
+			case "literal":
+			case "lexical":
+			case "heading":
+				return { flow: Option.some(o), reports: [] }
+			case "guarded":
+				return scope.subject
+			case "typed":
+				return constantChecked(o)
+			case "term": {
+				const checked = this.#term(o.term, scope)
+				return {
+					flow: Option.map(checked.flow, (term): Operand => ({ kind: "term", term })),
+					reports: checked.reports
+				}
+			}
+		}
+	}
+
+	#term(t: TermSpec, scope: Scope): Checked<TermSpec> {
+		const judge = readsSubject(t) ? scope.judge : this.#top.judge
+		switch (t.kind) {
+			case "apply": {
+				const args = Arr.map(t.args, (a) => this.#operand(a, scope))
+				return checkedCall(
+					args,
+					Option.map(Option.all(Arr.map(args, (a) => a.flow)), (flows): TermSpec => ({
+						...t,
+						args: flows
+					})),
+					judge,
+					statesNone
+				)
+			}
+			case "cast": {
+				const x = this.#operand(t.x, scope)
+				return checkedCall(
+					[x],
+					Option.map(x.flow, (flow): TermSpec => ({ ...t, x: flow })),
+					judge,
+					statesNone
+				)
+			}
+			case "endpoint": {
+				const s = this.#operand(t.s, scope)
+				return checkedCall(
+					[s],
+					Option.map(s.flow, (flow): TermSpec => ({ ...t, s: flow })),
+					judge,
+					statesNone
+				)
+			}
+			case "cond": {
+				const p = this.#pred(t.p, scope)
+				const whenTrue = this.#operand(t.whenTrue, scope)
+				const otherwise = this.#operand(t.otherwise, scope)
+				return checkedCall(
+					[p, whenTrue, otherwise],
+					Option.map(
+						Option.all({ p: p.flow, whenTrue: whenTrue.flow, otherwise: otherwise.flow }),
+						(flows): TermSpec => ({ ...t, ...flows })
+					),
+					judge,
+					statesNone
+				)
+			}
+			case "when": {
+				const guard = this.#guard(t.guard, scope)
+				const body = this.#term(
+					t.body,
+					readsSubject(t.body) ? this.#branch(guard.flow, t.otherwise) : this.#top
+				)
+				const otherwise = this.#operand(t.otherwise, scope)
+				return checkedCall(
+					[guard, body, otherwise],
+					Option.map(
+						Option.all({ guard: guard.flow, body: body.flow, otherwise: otherwise.flow }),
+						(flows): TermSpec => ({ ...t, ...flows })
+					),
+					judge,
+					statesNone
+				)
+			}
+		}
+	}
+
+	#guard(g: GuardSpec, scope: Scope): Checked<GuardSpec> {
+		const judge = (guard: GuardSpec): Verdict => this.#judged(guardCase(guard))
+		switch (g.kind) {
+			case "test":
+			case "within": {
+				const x = this.#operand(g.x, scope)
+				return checkedCall(
+					[x],
+					Option.map(x.flow, (flow): GuardSpec => ({ ...g, x: flow })),
+					judge,
+					statesNone
+				)
+			}
+			case "matches": {
+				const x = this.#operand(g.x, scope)
+				const pattern =
+					g.pattern.kind === "literal"
+						? patternChecked(g.pattern.lit)
+						: this.#operand(g.pattern, scope)
+				return checkedCall(
+					[x, pattern],
+					Option.map(Option.all({ x: x.flow, pattern: pattern.flow }), (flows): GuardSpec => ({
+						...g,
+						...flows
+					})),
+					judge,
+					{
+						typed: [],
+						never:
+							g.pattern.kind === "typed" && Option.isSome(pattern.flow)
+								? [{ kind: "refused", claim: { kind: "refusal", refusal: patternRefusal } }]
+								: []
+					}
+				)
+			}
+		}
+	}
+
+	#pred(p: PredSpec, scope: Scope): Checked<PredSpec> {
+		const judge = (pred: PredSpec): Verdict => this.#judged(predCase(pred))
+		switch (p.kind) {
+			case "compare": {
+				const a = this.#operand(p.a, scope)
+				const b = this.#operand(p.b, scope)
+				return checkedCall(
+					[a, b],
+					Option.map(Option.all({ a: a.flow, b: b.flow }), (flows): PredSpec => ({
+						...p,
+						...flows
+					})),
+					judge,
+					booleanStated(booleanLiteral(p.b))
+				)
+			}
+			case "between": {
+				const a = this.#operand(p.a, scope)
+				const low = this.#operand(p.low, scope)
+				const high = this.#operand(p.high, scope)
+				return checkedCall(
+					[a, low, high],
+					Option.map(
+						Option.all({ a: a.flow, low: low.flow, high: high.flow }),
+						(flows): PredSpec => ({ ...p, ...flows })
+					),
+					judge,
+					booleanStated(booleanLiteral(p.low) || booleanLiteral(p.high))
+				)
+			}
+			case "in": {
+				const a = this.#operand(p.a, scope)
+				return checkedCall(
+					[a],
+					Option.map(a.flow, (flow): PredSpec => ({ ...p, a: flow })),
+					judge,
+					{
+						typed: booleanStated(Arr.some(p.values, (l) => typeof l.value === "boolean")).typed,
+						never: []
+					}
+				)
+			}
+			case "guard": {
+				const guard = this.#guard(p.guard, scope)
+				return {
+					flow: Option.map(guard.flow, (flow): PredSpec => ({ kind: "guard", guard: flow })),
+					reports: guard.reports
+				}
+			}
+		}
+	}
+
+	/**
+	 * The scope of a when's branch over its checked guard: its subject the guarded parameter, every call over it judged
+	 * inside the branch (branchVerdict), or never, where the guard's type is.
+	 */
+	#branch(guard: Option.Option<GuardSpec>, otherwise: Operand): Scope {
+		return Option.match(guard, {
+			onNone: (): Scope => ({
+				subject: { flow: Option.none(), reports: [] },
+				judge: this.#top.judge
+			}),
+			onSome: (g): Scope => ({
+				subject: { flow: Option.some<Operand>({ kind: "guarded" }), reports: [] },
+				judge: (t) => this.#branchVerdict(g, t, otherwise)
+			})
+		})
+	}
+
+	/**
+	 * The engine's verdict on a call inside a when's branch: the call built over its guard's subject, the case's values
+	 * read as the types read them (standInsOf), refused where the engine refuses to build it, and else judged as the when
+	 * with an otherwise of the call's type (otherwiseAt), so the when's own operands meet and only the call's refusal is
+	 * left. Admitted where the guard is not built, whose refusal is the guard's own, or no otherwise holds the call's type.
+	 */
+	#branchVerdict(guard: GuardSpec, t: TermSpec, otherwise: Operand): Verdict {
+		const when: Extract<TermSpec, { readonly kind: "when" }> = {
+			kind: "when",
+			guard,
+			body: t,
+			otherwise
+		}
+		const read = Option.match(standInsOf(termCase(when)), {
+			onNone: () => when,
+			onSome: (standing) =>
+				standing.spec.kind === "term" && standing.spec.term.kind === "when"
+					? standing.spec.term
+					: when
+		})
+		const others: Array<Operand> = []
+		const built = Result.try(() =>
+			queryOver(Cells).rule((r: RuleValue) => {
+				const cell = varsOver(Cell, "cell")
+				const head = varsOver(Heads, "head")
+				const subject = Result.try(() =>
+					new Building(r, written, cell, head, undefined).guard(read.guard)
+				)
+				if (Result.isSuccess(subject)) {
+					const typed = typedTermOf(
+						new Building(r, written, cell, head, guardSubject(subject.success)).term(read.body)
+					)
+					if (typed !== undefined) {
+						for (const other of otherwiseAt(typed, cell)) {
+							others.push(other)
+						}
+					}
+				}
+				return r.match(Cell, { id: cell["id"] }).find({ id: cell["id"] })
+			})
+		)
+		if (Result.isFailure(built)) {
+			return built.failure instanceof CompileError
+				? decidedOr(built.failure, undefined)
+				: admittedUntyped
+		}
+		return Option.match(Arr.head(others), {
+			onNone: () => admittedUntyped,
+			onSome: (other) => this.#judged(termCase({ ...read, otherwise: other }))
+		})
+	}
 }
 
 /** The subject a guard hands its when's branch: the term under `guarded`. */
 const guardSubject = (guard: unknown): unknown =>
 	typeof guard === "object" && guard !== null && guarded in guard ? guard[guarded] : undefined
-
-/**
- * The Refusal a when's branch states of its own, where it states one: the branch built over its guard's subject, the
- * case's values read as the types read them (standInsOf), refused for a Refusal where it is built, or else judged as
- * the when with an otherwise of the branch's type (otherwiseAt). None
- * where the guard itself is refused, whose refusal is the case's, but for a branch that never reads its subject, which
- * the types judge apart from the guard: its own verdict as a case of its own.
- */
-const branchRefusal = (
-	when: Extract<TermSpec, { readonly kind: "when" }>,
-	fields: ReadonlySet<FieldName>,
-	uses: Set<Imported>
-): Option.Option<BranchRefusal> => {
-	if (!readsSubject(when.body)) {
-		const own = branchedVerdict({ kind: "term", term: when.body }, fields, uses)
-		return own.kind !== "admitted" && own.kind !== "decided" && own.claim.kind === "refusal"
-			? Option.some({ kind: own.kind, claim: own.claim })
-			: Option.none()
-	}
-	const read = Option.match(standInsOf({ kind: "term", term: when }), {
-		onNone: () => when,
-		onSome: (standing) =>
-			standing.spec.kind === "term" && standing.spec.term.kind === "when"
-				? standing.spec.term
-				: when
-	})
-	const others: Array<Operand> = []
-	const built = Result.try(() =>
-		queryOver(Cells).rule((r: RuleValue) => {
-			const cell = varsOver(Cell, "cell")
-			const head = varsOver(Heads, "head")
-			const guard = Result.try(() =>
-				new Building(r, written, cell, head, undefined).guard(read.guard)
-			)
-			if (Result.isSuccess(guard)) {
-				const typed = typedTermOf(
-					new Building(r, written, cell, head, guardSubject(guard.success)).term(read.body)
-				)
-				if (typed !== undefined) {
-					for (const other of otherwiseAt(typed, cell)) {
-						others.push(other)
-					}
-				}
-			}
-			return r.match(Cell, { id: cell["id"] }).find({ id: cell["id"] })
-		})
-	)
-	if (Result.isFailure(built)) {
-		const thrown = built.failure
-		return thrown instanceof CompileError
-			? Option.map(
-					Option.filter(Option.some(claimOf(thrown.reason)), (claim) => claim.kind === "refusal"),
-					(claim): BranchRefusal => ({ kind: "refused", claim })
-				)
-			: Option.none()
-	}
-	return Option.flatMap(Arr.head(others), (otherwise) => {
-		const branch = valueVerdict({ kind: "term", term: { ...read, otherwise } }, fields, uses)
-		return (branch.kind === "refused" || branch.kind === "contested") &&
-			branch.claim.kind === "refusal"
-			? Option.some({ kind: branch.kind, claim: branch.claim })
-			: Option.none()
-	})
-}
 
 /**
  * The otherwise a when's branch is judged beside, of the branch's type, so the when's own operands meet and only the

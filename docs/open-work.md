@@ -666,10 +666,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   hunt logs at 50% width; no verdict changed with it, and the run's exit is its verdicts'. Its stale clones and
   templates stay until a later collection. Not traced: whether the member stopped under the collection or never
   started. Fix: the collection waits for the member it reads, or reads none the run did not start.
-- **COMPUTE-IN-REFUSED-FIRST.** `Logic.in(<a structurally refused term>, [true])`: the `in` signature skips its
-  values' check where its first operand is refused (`AnyRefused<[A]>`), but the agreement's `argumentVerdicts` still
-  states the boolean's Refusal. No case has been drawn yet. Fix: state a call's later arguments' Refusals only where
-  its first operand is admitted.
 - **SERVING-NEEDED-BOOLEAN.** `test/pg/physical/serving`'s needed check can call a needed B-tree unneeded: a generated
   range predicate binding a boolean whose name sorts first, with a range after it planned beside the GiST index it
   creates and nothing reordering that index, under a boolean loaded half and half, since btree_gist splits the boolean
