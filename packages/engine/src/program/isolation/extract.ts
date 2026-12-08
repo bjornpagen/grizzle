@@ -1751,10 +1751,8 @@ const columnName = (e: Expr): string | undefined => {
 
 /**
  * The binding an expression of a core carries, where it carries one (BoundTo): a value the statement spells
- * (valueBinding), through casts; a column of an own source among `named`, the core's sources, the binding its source
- * carries there (OwnRows `bound`), else, of a source of one row, the column itself, as a read bound to it is
- * (bindingsOf); or a column of a stored table's source among them (BoundTo `column`). None for any other: a computed
- * value, a column of many own rows that carries nothing.
+ * (valueBinding), through casts; or a column of a source among `named`, the core's sources, what that column carries
+ * (carriedAt). None for any other: a computed value, a column of many own rows that carries nothing.
  */
 const carriedBinding = (
 	e: Expr,
@@ -1762,41 +1760,52 @@ const carriedBinding = (
 	slotOf: (n: number) => SlotFill
 ): BoundTo | undefined => {
 	const u = uncast(e)
-	const value = valueBinding(u, slotOf)
-	if (value !== undefined) {
-		return value
-	}
-	if (u.kind !== "column" || u.table === undefined) {
-		return undefined
-	}
-	const source = named.get(u.table)
-	if (source?.kind === "stored") {
-		const field = storedField(source, u.column)
-		return field === undefined ? undefined : { kind: "column", of: source, field, via: [] }
-	}
-	if (source?.kind !== "own") {
-		return undefined
-	}
 	return (
-		source.bound.get(u.column) ??
-		(source.rows === "one"
-			? { kind: "own", alias: u.table, column: u.column, rows: "one" }
-			: undefined)
+		valueBinding(u, slotOf) ??
+		(u.kind === "column" && u.table !== undefined ? carriedAt(named, u.table, u.column) : undefined)
 	)
 }
 
 /**
+ * What a column of a source in scope carries up into the columns of a query that delivers it, whether the source is
+ * one of the query's own core or an enclosing core's it reads correlated: a stored table's column, the row its source's
+ * read finds (BoundTo `column`); an own source's, the binding its source carries there (OwnRows `bound`), else, of a
+ * source of one row, the column itself, one value the call holds, as a read bound to it is (bindingsOf). None for an
+ * unknown name, or a column of many own rows that carries nothing: such a column is its own row's value, which a read
+ * where the source stands is bound to (ownBinding) and which names no row outside it, so a query's column equated with
+ * it, an existence test's (Statement.existence) or a LATERAL derived table's, carries nothing up, and the rows that
+ * read the query's column hold their own.
+ */
+const carriedAt = (named: Scope, table: string, column: string): BoundTo | undefined => {
+	const source = named.get(table)
+	if (source === undefined) {
+		return undefined
+	}
+	switch (source.kind) {
+		case "stored": {
+			const field = storedField(source, column)
+			return field === undefined ? undefined : { kind: "column", of: source, field, via: [] }
+		}
+		case "own":
+			return (
+				source.bound.get(column) ??
+				(source.rows === "one" ? { kind: "own", alias: table, column, rows: "one" } : undefined)
+			)
+	}
+}
+
+/**
  * What a column of a source the query names outside its own core binds (Scope): a column of an enclosing core's source
- * a query reads correlated, a derived table's or a CTE's, holds one value for each evaluation of the query, the binding
- * that source carries there (ownBinding) where the call or its own rows hold it (callOf), so a CTE whose arms each read
- * their relation at `package = items.package` of the enclosing input carries the input's field in the column it
- * delivers, as a core over the input would; none for a name of its own core, a stored table's column outside it, or an
- * unknown name.
+ * a query reads correlated, a derived table's or a CTE's, holds one value for each evaluation of the query, what that
+ * column carries (carriedAt) where the call or its own rows hold it (callOf), so a CTE whose arms each read their
+ * relation at `package = items.package` of the enclosing input carries the input's field in the column it delivers, as
+ * a core over the input would; none for a name of its own core, a stored table's column outside it, an enclosing own
+ * column that carries nothing, or an unknown name.
  */
 const enclosingBinding = (e: Expr, named: Scope, scope: Scope): CallBinding | undefined => {
 	const u = uncast(e)
 	return u.kind === "column" && u.table !== undefined && !named.has(u.table)
-		? callOf(ownBinding(scope, u.table, u.column))
+		? callOf(carriedAt(scope, u.table, u.column))
 		: undefined
 }
 

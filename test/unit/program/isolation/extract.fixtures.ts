@@ -1105,12 +1105,13 @@ const stackedFixed = (
 		Option.getOrUndefined
 	)
 
-/** One side of a drawn equality as the closure reads it: a column by its source's alias and name, a placeholder's
- * value, or a literal, which is neither. */
+/** One side of a drawn equality as the closure reads it: a column by its source's alias and name, a value the call
+ * holds by itself, a placeholder's or a constant's, by its text, or an element of an EXISTS filter's rows (Existence),
+ * by its name, with what it carries. */
 type Side =
 	| { readonly kind: "column"; readonly alias: string; readonly column: string }
 	| { readonly kind: "value"; readonly text: string }
-	| { readonly kind: "literal" }
+	| { readonly kind: "carried"; readonly name: string; readonly fixed: Fixed }
 
 /**
  * What a drawn query's OWN_COLUMN carries in every row it yields (the extractor's Statement.columnBindings restated over
@@ -1124,8 +1125,6 @@ type Fixed =
 			readonly text: string
 			/** Whether it is a value the call holds by itself (KeySource), never an own source's column. */
 			readonly source: boolean
-			/** One value for the call, or one per row of the own source whose column it is. */
-			readonly rows: "one" | "many"
 	  }
 	| {
 			/** A UNION's arms' values, each a value the call holds by itself or a stored row's field, each once, by text
@@ -1137,7 +1136,7 @@ type Fixed =
 
 /** A value's text as what it fixes, the call's by itself (KeySource). */
 const held = (text: string | undefined): Fixed | undefined =>
-	text === undefined ? undefined : { kind: "call", text, source: true, rows: "one" }
+	text === undefined ? undefined : { kind: "call", text, source: true }
 
 /** One member of a UNION's value (Fixed `union`): a value the call holds by itself, or a stored row's field
  * (`stored`), by its text. */
@@ -1171,8 +1170,9 @@ const tableColumn = (rel: Rel, form: TableForm, column: Column): Fixed | undefin
 
 /**
  * What an enclosing core's own source carries in its column, as a query reads it correlated (extract.ts
- * enclosingBinding): its value the call or its own rows hold, the column itself where it carries none, nothing for a
- * stored row's column.
+ * enclosingBinding): its value the call or its own rows hold, a source of one row's column itself where it carries
+ * none; nothing for a stored row's column, or a column of many own rows that carries none, which names no row outside
+ * the core it stands in.
  */
 type Outer = (alias: string) => Fixed | undefined
 
@@ -1242,6 +1242,8 @@ const fixedOfQuery = (
 		: undefined
 }
 
+/** A GROUP BY core's column carries what its first source's first column carries in every row (columnFixed); a plain or
+ * HAVING core's the constant 1; a counting core's nothing. */
 const fixedOfCore = (
 	c: CoreSpec,
 	path: string,
@@ -1249,17 +1251,37 @@ const fixedOfCore = (
 	env: Env,
 	outer: Outer
 ): Fixed | undefined => {
-	if (c.aggregate.kind === "none" || c.aggregate.kind === "having") {
-		return held(constantText(ONE))
+	switch (c.aggregate.kind) {
+		case "none":
+		case "having":
+			return held(constantText(ONE))
+		case "groupBy": {
+			const sources = placed(c, path, env)
+			const [first] = sources
+			return columnFixed(c, sources, path, scope, env, outer, {
+				alias: first.alias,
+				column: first.kind === "table" ? "c_a" : OWN_COLUMN
+			})
+		}
+		case "countStar":
+		case "nested":
+		case "call":
+		case "orderedSet":
+		case "window":
+		case "windowCall":
+			return undefined
 	}
-	if (c.aggregate.kind !== "groupBy") {
-		return undefined
-	}
-	const sources = placed(c, path, env)
-	const owns = ownAliases(sources)
-	const tables = Arr.flatMap(sources, (t) => (t.kind === "table" ? [t.alias] : []))
-	/** What a column of one of the core's sources carries in every row, where it carries one. */
-	const heldAt = (alias: string, column: string): Fixed | undefined => {
+}
+
+/**
+ * What a column of one of a core's sources `sources` carries in every row, where it carries one, and what a column of
+ * an enclosing core's own source in `scope` carries there (`outer`): a table's column its stacked WHERE fixes or the
+ * stored row's field it is; a derived table's what its query fixes, else, of one row, the column itself; a query CTE's
+ * what its query fixes; a VALUES list's or the context's what plainText says.
+ */
+const carriedIn =
+	(sources: ReadonlyArray<PlacedSource>, scope: ReadonlyArray<string>, env: Env, outer: Outer) =>
+	(alias: string, column: string): Fixed | undefined => {
 		const source = Arr.findFirst(sources, (t) => t.alias === alias).pipe(Option.getOrUndefined)
 		if (source === undefined) {
 			return column === OWN_COLUMN && scope.includes(alias) ? outer(alias) : undefined
@@ -1279,7 +1301,7 @@ const fixedOfCore = (
 				return column === OWN_COLUMN
 					? (fixedOfQuery(source.query, `${alias}q`, scope, env, outer) ??
 							(oneRow(source.query)
-								? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false, rows: "one" }
+								? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false }
 								: undefined))
 					: undefined
 			case "cte":
@@ -1293,6 +1315,25 @@ const fixedOfCore = (
 				return undefined
 		}
 	}
+
+/**
+ * What a column `target` of one of a core's sources carries in every row the core yields (extract.ts columnBindings):
+ * what it carries itself (carriedIn), or what a column equated with it carries through any chain of the core's
+ * equalities, its WHERE's tables' first in their order, then each of its EXISTS filters' (existences), then its inner
+ * joins', a value the call holds once anchoring before any its own rows carry, and those before a table's column.
+ */
+const columnFixed = (
+	c: CoreSpec,
+	sources: Arr.NonEmptyReadonlyArray<PlacedSource>,
+	path: string,
+	scope: ReadonlyArray<string>,
+	env: Env,
+	outer: Outer,
+	target: { readonly alias: string; readonly column: string }
+): Fixed | undefined => {
+	const heldAt = carriedIn(sources, scope, env, outer)
+	const owns = ownAliases(sources)
+	const tables = Arr.flatMap(sources, (t) => (t.kind === "table" ? [t.alias] : []))
 	const sideOf = (o: ResolvedOther): Side => {
 		switch (o.kind) {
 			case "param":
@@ -1307,45 +1348,49 @@ const fixedOfCore = (
 				return { kind: "value", text: constantText(LITERAL) }
 		}
 	}
-	const where: Array<readonly [Side, Side]> = []
-	const ons: Array<Array<readonly [Side, Side]>> = Arr.map(sources, () => [])
-	const placedTables = Arr.flatMap(sources, (t) => (t.kind === "table" ? [t] : []))
-	Arr.forEach(placedTables, (t, k) => {
-		for (const e of t.equalities) {
-			const mine: Side = { kind: "column", alias: t.alias, column: e.column }
-			const other = sideOf(resolveOther(e.other, owns, tables, scope))
-			const pair = e.flipped ? ([other, mine] as const) : ([mine, other] as const)
-			if (sources.length > 1 && e.inJoin) {
-				Arr.getUnsafe(ons, 1 + (k % (sources.length - 1))).push(pair)
-			} else {
-				where.push(pair)
-			}
+	const pairOf = ({ table, e }: EqualityPlace): readonly [Side, Side] => {
+		const mine: Side = { kind: "column", alias: table.alias, column: e.column }
+		const other = sideOf(resolveOther(e.other, owns, tables, scope))
+		return e.flipped ? [other, mine] : [mine, other]
+	}
+	const { where, ons } = conditionParts(sources)
+	const existing = Arr.map(
+		existences(c, path, [...scope, ...owns], env, (alias) => {
+			const f = heldAt(alias, OWN_COLUMN)
+			return callish(f) ? f : undefined
+		}),
+		(p): readonly [Side, Side] => [
+			{ kind: "column", alias: p.outer, column: OWN_COLUMN },
+			{ kind: "carried", name: p.name, fixed: p.fixed }
+		]
+	)
+	const equalities = [...Arr.map(where, pairOf), ...existing, ...Arr.map(ons, pairOf)]
+	const fixedOf = (side: Side): Fixed | undefined => {
+		switch (side.kind) {
+			case "value":
+				return held(side.text)
+			case "column":
+				return heldAt(side.alias, side.column)
+			case "carried":
+				return side.fixed
 		}
-	})
-	const fixedOf = (side: Side): Fixed | undefined =>
-		side.kind === "value"
-			? held(side.text)
-			: side.kind === "column"
-				? heldAt(side.alias, side.column)
-				: undefined
-	const equalities = [...where, ...Arr.flatten(ons)]
-	const nameOf = (side: Side) =>
-		side.kind === "column" ? `${side.alias}|${side.column}` : undefined
-	const once = equalityClosure(equalities, nameOf, (side) => {
-		const f = fixedOf(side)
-		return f?.kind === "call" && f.rows === "one"
-	})
+	}
+	const nameOf = (side: Side): string | undefined => {
+		switch (side.kind) {
+			case "column":
+				return `${side.alias}|${side.column}`
+			case "carried":
+				return side.name
+			case "value":
+				return undefined
+		}
+	}
+	const once = equalityClosure(equalities, nameOf, (side) => fixedOf(side)?.kind === "call")
 	const carried = equalityClosure(equalities, nameOf, (side) => callish(fixedOf(side)))
 	const learned = equalityClosure(equalities, nameOf, (side) => fixedOf(side) !== undefined)
-	const [first] = sources
-	const target: Side = {
-		kind: "column",
-		alias: first.alias,
-		column: first.kind === "table" ? "c_a" : OWN_COLUMN
-	}
 	const name = `${target.alias}|${target.column}`
 	const anchor = once(name) ?? carried(name) ?? learned(name)
-	const direct = fixedOf(target)
+	const direct = heldAt(target.alias, target.column)
 	const anchored = anchor === undefined ? undefined : fixedOf(anchor)
 	return (
 		(callish(direct) ? direct : undefined) ??
@@ -1353,6 +1398,80 @@ const fixedOfCore = (
 		direct ??
 		anchored
 	)
+}
+
+/**
+ * One column outside a core that an EXISTS filter of it equates with a column of the filter's one core's own rows
+ * (extract.ts existencePairs, Statement.existence): the enclosing own source whose column it is (`outer`), the
+ * EXISTS core's limited or stacked table and its column (`inner`), the name of the element of the filter's rows it is
+ * among (`name`, the extractor's `?exists:<n>`'s amongElement), and what that element carries in every row the EXISTS
+ * core finds (`fixed`, columnFixed).
+ */
+interface Existence {
+	readonly outer: string
+	readonly inner: { readonly alias: string; readonly column: Column }
+	readonly name: string
+	readonly fixed: Fixed
+}
+
+/**
+ * The columns outside a core its EXISTS filters equate with their cores' own rows' columns (Existence), in
+ * the order its conditions state them, each filter's in its core's condition order (conditionOrder): of each filter
+ * EXISTS (not NOT EXISTS) over one core that neither groups nor aggregates, so each row it finds is a row of its
+ * sources its conditions hold, each equality of a limited or stacked table of that core, a derived table and so the
+ * call's own rows (a direct or renaming table's column is a read's, which its own conditions key), with a column of an
+ * enclosing core's own source in `within`, the scope the filters see; `outer` what such a column carries as the EXISTS
+ * core reads it correlated. Each element carrying nothing is none: it anchors no class.
+ */
+const existences = (
+	c: CoreSpec,
+	path: string,
+	within: ReadonlyArray<string>,
+	env: Env,
+	outer: Outer
+): ReadonlyArray<Existence> =>
+	Arr.flatMap(c.filters, (f, j): ReadonlyArray<Existence> => {
+		if (f.kind !== "exists" || f.not) {
+			return []
+		}
+		const [only, ...more] = f.query.cores
+		if (Arr.isReadonlyArrayNonEmpty(more) || !findsRows(only.aggregate)) {
+			return []
+		}
+		const at = `${path}f${j}qc0`
+		const inner = placed(only, at, env)
+		const owns = ownAliases(inner)
+		const tables = Arr.flatMap(inner, (t) => (t.kind === "table" ? [t.alias] : []))
+		const pairs = Arr.flatMap(conditionOrder(inner), ({ table, e }) => {
+			const o = resolveOther(e.other, owns, tables, within)
+			return (table.form === "limited" || table.form === "stacked") &&
+				o.kind === "own" &&
+				!owns.includes(o.alias)
+				? [{ outer: o.alias, inner: { alias: table.alias, column: e.column } }]
+				: []
+		})
+		return Arr.flatMap(pairs, (p, i): ReadonlyArray<Existence> => {
+			const fixed = columnFixed(only, inner, at, within, env, outer, p.inner)
+			return fixed === undefined ? [] : [{ ...p, name: `?exists:${at}|${i}`, fixed }]
+		})
+	})
+
+/** Whether a core of aggregate `a` yields a row of its sources for each row they hold together: no GROUP BY, HAVING or
+ * aggregate, a window call's among them, being none. */
+const findsRows = (a: Aggregate): boolean => {
+	switch (a.kind) {
+		case "none":
+		case "window":
+		case "windowCall":
+			return true
+		case "groupBy":
+		case "having":
+		case "countStar":
+		case "nested":
+		case "call":
+		case "orderedSet":
+			return false
+	}
 }
 
 /** A derived table's query over a table: every column of it, in the rotation's order, and a LIMIT where limited. */
@@ -1576,19 +1695,27 @@ const equalityPlaces = (
 	)
 }
 
-/** A core's tables' equalities in the order the extractor reads its conditions (Walk #core): its WHERE's, then each
- * ON's in its join chain's order. */
-const conditionOrder = (
+/** A core's tables' equalities in the order the extractor reads its conditions (Walk #core): its WHERE's (`where`),
+ * then each ON's in its join chain's order (`ons`). */
+const conditionParts = (
 	sources: Arr.NonEmptyReadonlyArray<PlacedSource>
-): ReadonlyArray<{ readonly table: PlacedTable; readonly e: Equality }> => {
+): { readonly where: ReadonlyArray<EqualityPlace>; readonly ons: ReadonlyArray<EqualityPlace> } => {
 	const places = equalityPlaces(sources)
-	return [
-		...Arr.filter(places, (p) => p.on === undefined),
-		...Arr.flatMap(
+	return {
+		where: Arr.filter(places, (p) => p.on === undefined),
+		ons: Arr.flatMap(
 			Array.from({ length: sources.length }, (_, i) => i),
 			(i) => Arr.filter(places, (p) => p.on === i)
 		)
-	]
+	}
+}
+
+/** A core's tables' equalities in the order the extractor reads its conditions (conditionParts). */
+const conditionOrder = (
+	sources: Arr.NonEmptyReadonlyArray<PlacedSource>
+): ReadonlyArray<EqualityPlace> => {
+	const { where, ons } = conditionParts(sources)
+	return [...where, ...ons]
 }
 
 /** The conjuncts of a core's tables' equalities, each in its WHERE or in one of its join chain's ONs. */
@@ -2197,6 +2324,24 @@ type Binds =
 	  }
 	| { readonly kind: "stored"; readonly text: string | undefined; readonly rows: "stored" }
 
+/**
+ * What a side carrying `f` in every row binds a column equal to it to (Binds), as an own source's column carrying it
+ * does (Expect bound): a value the call holds once, by itself where it is one (Fixed `source`); a UNION's of such
+ * values, one per row; a stored row's field, or a UNION's with one among its members, ranked after every call binding.
+ */
+const bindsOf = (f: Fixed): Binds => {
+	switch (f.kind) {
+		case "call":
+			return { kind: "call", text: f.text, rows: "one", held: f.source, names: f.source }
+		case "union":
+			return callish(f)
+				? { kind: "call", text: unionText(f.members), rows: "many", held: true, names: true }
+				: { kind: "stored", text: unionText(f.members), rows: "stored" }
+		case "stored":
+			return { kind: "stored", text: f.text, rows: "stored" }
+	}
+}
+
 /** Whether an aggregate makes its core count: every kind but none, a window call's among them. */
 const counts = (a: Aggregate): boolean => a.kind !== "none"
 
@@ -2248,8 +2393,8 @@ class Expect {
 
 	/**
 	 * What an enclosing core's own source `alias` carries in its column as a query it encloses reads it correlated
-	 * (Outer): what its query fixes, but a stored row's column; the context's claim; else the column itself, one value or
-	 * one per row as the source's rows are.
+	 * (Outer): what its query fixes, but a stored row's column; the context's claim; else, of a source of one row, the
+	 * column itself; nothing for a source of many rows.
 	 */
 	enclosing(alias: string): Fixed | undefined {
 		const carried = this.fixedOwn.get(alias)
@@ -2259,12 +2404,9 @@ class Expect {
 		if (this.contexts.has(alias)) {
 			return held(CONTEXT_TEXT)
 		}
-		return {
-			kind: "call",
-			text: `${alias}.${OWN_COLUMN}`,
-			source: false,
-			rows: this.oneRows.has(alias) ? "one" : "many"
-		}
+		return this.oneRows.has(alias)
+			? { kind: "call", text: `${alias}.${OWN_COLUMN}`, source: false }
+			: undefined
 	}
 	/** Every direct or renaming table placed so far, by its alias, with its relation and form. */
 	readonly tablesAt = new Map<string, { readonly rel: Rel; readonly form: "direct" | "plain" }>()
@@ -2308,29 +2450,19 @@ class Expect {
 			}
 		}
 		const carried = o.kind === "own" ? this.fixedOwn.get(o.alias) : undefined
-		if (carried?.kind === "stored") {
-			return { kind: "stored", text: carried.text, rows: "stored" }
-		}
-		if (carried?.kind === "union") {
-			return callish(carried)
-				? { kind: "call", text: unionText(carried.members), rows: "many", held: true, names: true }
-				: { kind: "stored", text: unionText(carried.members), rows: "stored" }
+		if (carried !== undefined) {
+			return bindsOf(carried)
 		}
 		const fixed =
 			o.kind === "own"
-				? ((carried?.kind === "call" ? carried.text : undefined) ??
-					(this.contexts.has(o.alias) ? CONTEXT_TEXT : undefined))
+				? this.contexts.has(o.alias)
+					? CONTEXT_TEXT
+					: undefined
 				: o.kind === "limited"
 					? this.fixedStacked.get(o.alias)
 					: undefined
 		if (fixed !== undefined) {
-			return {
-				kind: "call",
-				text: fixed,
-				rows: carried?.kind === "call" ? carried.rows : "one",
-				held: carried?.kind === "call" ? carried.source : true,
-				names: carried?.kind === "call" ? carried.source : true
-			}
+			return { kind: "call", text: fixed, rows: "one", held: true, names: true }
 		}
 		const text = otherText(o)
 		if (text === undefined) {
@@ -2831,7 +2963,20 @@ class Expect {
 			const r = resolveOther(o, owns, tables, place.scope)
 			return r.kind === "table" && limited.has(r.alias) ? { kind: "limited", alias: r.alias } : r
 		}
-		const ordered = conditionOrder(sources)
+		const { where, ons } = conditionParts(sources)
+		const ordered = [...where, ...ons]
+		/** The equalities each EXISTS filter of the core states (existences), each enclosing own column first, the element
+		 * it is among second, binding as it carries (bindsOf), standing for the EXISTS core's table column it is. */
+		const existing = Arr.map(
+			existences(c, path, within, env, (a) => this.enclosing(a)),
+			(x): readonly [Term, Term] => {
+				const own: ModelOther = { kind: "own", alias: x.outer }
+				return [
+					{ kind: "other", name: otherName(own), other: own },
+					{ kind: "fixed", name: x.name, from: x.inner, binds: bindsOf(x.fixed) }
+				]
+			}
+		)
 		/**
 		 * The equalities of the core's conditions that read table `t`, in their order: each of its own, by its column, and
 		 * each another table states with it, by its c_b, the other side that table's column (ModelOther `incoming`).
@@ -2880,29 +3025,33 @@ class Expect {
 		}
 		/**
 		 * The core's equalities as the read of its table `t` reads them, in their order, each side as it stands, `t`'s
-		 * columns its table's (`column`): every one of the core's, or, `touching`, those that state a column of `t`
-		 * alone, which the extractor carries into a stacked table's query.
+		 * columns its table's (`column`): every one of the core's, its EXISTS filters' after its WHERE's tables', or,
+		 * `touching`, those that state a column of `t` alone, which the extractor carries into a stacked table's query, and
+		 * which no EXISTS filter's is.
 		 */
 		const pairsOf = (
 			t: PlacedTable,
 			column: (c: Column) => Column,
 			touching: boolean
-		): ReadonlyArray<readonly [Term, Term]> =>
-			Arr.flatMap(ordered, ({ table, e }): ReadonlyArray<readonly [Term, Term]> => {
-				const r = resolve(e.other)
-				const toward = (r.kind === "table" || r.kind === "limited") && r.alias === t.alias
-				if (touching && table.alias !== t.alias && !toward) {
-					return []
-				}
-				const mine: Term =
-					table.alias === t.alias
-						? { kind: "mine", column: column(e.column) }
-						: columnTerm(table, e.column)
-				const other: Term = toward
-					? { kind: "mine", column: column("c_b") }
-					: { kind: "other", name: otherName(r), other: r }
-				return [e.flipped ? [other, mine] : [mine, other]]
-			})
+		): ReadonlyArray<readonly [Term, Term]> => {
+			const stated = (places: ReadonlyArray<EqualityPlace>) =>
+				Arr.flatMap(places, ({ table, e }): ReadonlyArray<readonly [Term, Term]> => {
+					const r = resolve(e.other)
+					const toward = (r.kind === "table" || r.kind === "limited") && r.alias === t.alias
+					if (touching && table.alias !== t.alias && !toward) {
+						return []
+					}
+					const mine: Term =
+						table.alias === t.alias
+							? { kind: "mine", column: column(e.column) }
+							: columnTerm(table, e.column)
+					const other: Term = toward
+						? { kind: "mine", column: column("c_b") }
+						: { kind: "other", name: otherName(r), other: r }
+					return [e.flipped ? [other, mine] : [mine, other]]
+				})
+			return [...stated(where), ...(touching ? [] : existing), ...stated(ons)]
+		}
 		for (const s of sources) {
 			if (s.kind === "table" && (s.form === "direct" || s.form === "plain")) {
 				const column = (c: Column): Column => (s.form === "plain" ? ROTATED[c] : c)

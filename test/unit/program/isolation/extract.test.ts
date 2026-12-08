@@ -28,25 +28,28 @@
  * - A table no relation names is `?"schema"."name"`, a schema function
  *   the names do not clear `?function:"schema"."name"`, negated, and a statement no member sends `?statement:<kind>`, each object named as SQL quotes it, which no two names share.
  * - A table's group is the fields of its columns its core's conditions (its WHERE and every ON of its FROM; a MERGE's
- *   ON and its clause's condition as the clause reads it) join, through any chain of their equalities, in one class
- *   with a placeholder or a column of an own source in scope, its core's or an enclosing core's (a non-LATERAL derived
- *   table and a CTE see none of their reader's), a value the call holds once before one per row, else with another
- *   table's column of its core, the field of the row that table's read finds (none where that column is no field), or
- *   the value that read's own conditions bind the field to where the call holds it by itself; each class anchored at
- *   its first such value in the conditions' order, before its first such column; a column no field is, a law column
- *   and every column of a table no relation names, bound by its identifier, by every read, an arbitration or not;
- *   sorted; its binding is what binds each (facts.ts bindingText; a stored row's field by the relation of the read that
- *   finds it, a UNION's arms' values the call holds by itself each once, an EXCEPT's its first arm's, an INTERSECT's
- *   any arm's, a value the call holds before a stored row's field), one group for the
- *   call where each but the stored rows' is a placeholder, the context's claim or a derived table of one row of it (one
- *   core over such sources alone, filtering, counting and projecting nothing beyond its column), else one per row. A
- *   column an own source's query carries from a table its cores read binds that table's row's field, a derived
- *   table's and a query CTE's alike, a CTE's through the reader's use of it (Binding `stored` `uses`). An
- *   ON CONFLICT's group is its conflict columns', each bound to EXCLUDED's; an INSERT of no ON CONFLICT is an
- *   arbitration of every column it writes, each bound to what its row carries there. A table read through a derived table that only renames its columns (each named
- *   as the table's, each the rotation's other) is keyed so by the conditions of the core that reads it, through the
- *   renaming, the derived table an outside table's value; one that also takes a LIMIT is keyed by none of them, read as
- *   its own query's, the derived table the call's own rows, so its own equalities equate it with no other table.
+ *   ON and its clause's condition as the clause reads it; an EXISTS conjunct over one core that neither groups nor
+ *   aggregates, each outside column its core's conditions equate with a column of a limited or stacked table of it
+ *   equal to what that column carries in every row the core finds) join, through any chain of their equalities, in one
+ *   class with a placeholder or a column of an own source in scope, its core's or an enclosing core's (a non-LATERAL
+ *   derived table and a CTE see none of their reader's), a value the call holds once before one per row, else with
+ *   another table's column of its core, the field of the row that table's read finds (none where that column is no
+ *   field), or the value that read's own conditions bind the field to where the call holds it by itself; each class
+ *   anchored at its first such value in the conditions' order, before its first such column; a column no field is, a
+ *   law column and every column of a table no relation names, bound by its identifier, by every read, an arbitration or
+ *   not; sorted; its binding is what binds each (facts.ts bindingText; a stored row's field by the relation of the read
+ *   that finds it, a UNION's arms' values the call holds by itself each once, an EXCEPT's its first arm's, an
+ *   INTERSECT's any arm's, a value the call holds before a stored row's field), one group for the call where each but
+ *   the stored rows' is a placeholder, the context's claim or a derived table of one row of it (one core over such
+ *   sources alone, filtering, counting and projecting nothing beyond its column), else one per row. A column an own
+ *   source's query carries from a table its cores read binds that table's row's field, a derived table's and a query
+ *   CTE's alike, a CTE's through the reader's use of it (Binding `stored` `uses`). An ON CONFLICT's group is its
+ *   conflict columns', each bound to EXCLUDED's; an INSERT of no ON CONFLICT is an arbitration of every column it
+ *   writes, each bound to what its row carries there. A table read through a derived table that only renames its
+ *   columns (each named as the table's, each the rotation's other) is keyed so by the conditions of the core that reads
+ *   it, through the renaming, the derived table an outside table's value; one that also takes a LIMIT is keyed by none
+ *   of them, read as its own query's, the derived table the call's own rows, so its own equalities equate it with no
+ *   other table.
  * - A query CTE is read where a source names it, with that source's polarity, count and writes; a writing CTE runs
  *   once, and a source naming it reads its RETURNING, the call's own rows, which are no read and no row source.
  * - A write's `joined` is clauses one alternative of each of which finds a row for every row it makes, as one
@@ -325,6 +328,30 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					reason:
 						"MERGE INTO W USING a UNION of an own arrays core and a GROUP BY core over three W reads, WHEN MATCHED UPDATE: the positive read of W binds id to the union of the constant 1 and a stored row's field, which takes no value of the call, so the read's call group binds none, where seals.ts callGroup kept every binding but a stored one's and counted a group per own row (rotating seed 0x524a86ae, case 175, at 7a78eafc)",
 					since: "2026-12-02"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.0.0.0.1.1.0.0.1.0.0.0.3.0.0.0.2.0.1.3.1.0.0.0.0.0.0.0.2.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
+					),
+					reason:
+						"INSERT INTO W (c_id) of a GROUP BY core over an input's arrays, filtered by EXISTS over a stacked W whose c_a equals the arrays' column: the EXISTS's rows carried that column itself up into the core's column, one value per row of its own, so the INSERT proposed c_id at it, its arbitration bound there and the EXISTS's probe of W at c_id = $1, disagreeing with the proposal, read as counted; an enclosing own column that carries nothing carries nothing into a query reading it correlated, so the arbitration binds EXCLUDED's c_id.",
+					since: "2026-12-08"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.3.0.0.3.4.1.3.0.2.1.3.0.0.0.1.0.0.0.0.0.1.0.0.0.3.0.0.0.2.0.1.0.0.0.0.0.0.3.0.0.2.0.1.2.0.0.0.0.0.2.0.0.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0"
+					),
+					reason:
+						"MERGE INTO W USING a GROUP BY core over an input's arrays, filtered by EXISTS over a limited W whose c_a equals the arrays' column, ON t.c_id = m.v: the EXISTS's rows carried the arrays' column itself up through the USING query, so the target's read bound id at `mc0s0.v`, an alias no source in its scope has; the arrays' column holds the limited table's c_a in one row the EXISTS finds, a stored row's field, so the read binds id at `stored W.b`, which the specification, stating no EXISTS's rows, bound at `m.v`, one per row.",
+					since: "2026-12-08"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.0.1.0.3.1.0.0.0.0.0.0.0.0.0.1.0.2.1.0.0.0.2.0.1.0.0.1.0.0.0.0.0.0.1.0.0.0.3.1.0.0.0.0.1.1.3.1.2.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+					),
+					reason:
+						"A counted read of W at c_id equal to an input's arrays' column, filtered by EXISTS over a stacked W whose own WHERE fixes the c_a it equates with that column to $1: in every row the conjunct admits the column holds that c_a in one row the EXISTS finds, :a, so the read binds id at :a, one group for the call (extract.ts Statement.existence), which the specification, stating no EXISTS's rows, bound at the arrays' column, one per row.",
+					since: "2026-12-08"
 				}
 			],
 			kills: [
@@ -459,6 +486,18 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					replacement:
 						"group: boundGroup(arbitration === undefined ? fields(body, rel, boundAt(f).filter((b) => b.column === rowIdentity || names.fieldOf(rel, b.column) !== undefined)) : [...bound, ...law.columns]),",
 					why: "A read that arbitrates nothing drops a column no field is from its group, as an arbitration does not: a read of W at `c_hidden = $1`, a law column, is of no one group, where the specification binds it at c_hidden; a selected key's immediate check, which reads its relation at `CASE WHEN φ THEN f END = :v`, so binds the key's other fields alone, and the borrow rules refuse its change at install (test/pg/write/oracle/oracle.test.ts's two kept projected-key cases)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\t? callOf(carriedAt(scope, u.table, u.column))\n",
+					replacement: "\t\t? callOf(ownBinding(scope, u.table, u.column))\n",
+					why: "An enclosing own source's column that carries nothing carries itself, one value per row, into the query reading it correlated: an EXISTS's rows carry it up into the GROUP BY core equating it with them, the arbitration of an INSERT of that core binds c_id at it (the first kept case), and a MERGE's target read binds id at an alias outside its scope (the second)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\tconst pairs = existencePairs(core)\n",
+					replacement: "\t\tconst pairs: ReadonlyArray<readonly [Expr, Expr]> = []\n",
+					why: "An EXISTS conjunct states no rows: a column outside it equal to a column of its core's own rows is bound by nothing it finds, so the counted read of W at the arrays' column binds id at that column, one per row, where its EXISTS's stacked W fixes it to :a (the third kept case)."
 				}
 			]
 		}
