@@ -352,6 +352,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					reason:
 						"A counted read of W at c_id equal to an input's arrays' column, filtered by EXISTS over a stacked W whose own WHERE fixes the c_a it equates with that column to $1: in every row the conjunct admits the column holds that c_a in one row the EXISTS finds, :a, so the read binds id at :a, one group for the call (extract.ts Statement.existence), which the specification, stating no EXISTS's rows, bound at the arrays' column, one per row.",
 					since: "2026-12-08"
+				},
+				{
+					token: ReplayToken(
+						"test/unit/program/isolation/extract.test.ts#aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindingAndEveryWriteByWhatTheRowsItMakesAreJoinedWithAsTheSpecificationRestatedOverTheDrawnStatementsSays:-:1.0.0.2.0.0.2.0.1.0.1.1.0.0.1.0.0.0.3.4.1.3.0.3.2.0.0.0.0.1.0.0.0.1.0.0.2.2.0.0.0.2.0.1.3.1.0.0.1.2.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0"
+					),
+					reason:
+						"INSERT INTO S (c_id) of a GROUP BY core over a plain R and an input's arrays, filtered by EXISTS over a derived table of a W probe, S and a stacked R, S's c_id and the stacked R's equal to the arrays' column: the EXISTS's read of S binds id at the stacked R's b, the INSERT proposes c_id at the plain R's b, two reads' fields one text spells, `stored R.b`, so the probe binds another value than the proposal and is counted, where the specification, comparing the texts, judged it the probe the INSERT's arbitration decides (rotating seed 0x495dc780, case 460, at 97f9b424).",
+					since: "2026-12-08"
 				}
 			],
 			kills: [
@@ -498,6 +506,12 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					original: "\t\tconst pairs = existencePairs(core)\n",
 					replacement: "\t\tconst pairs: ReadonlyArray<readonly [Expr, Expr]> = []\n",
 					why: "An EXISTS conjunct states no rows: a column outside it equal to a column of its core's own rows is bound by nothing it finds, so the counted read of W at the arrays' column binds id at that column, one per row, where its EXISTS's stacked W fixes it to :a (the third kept case)."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original: "\t\t\t\t\treturn at === undefined || sameBinding(at.by, b.by)\n",
+					replacement: "\t\t\t\t\treturn at === undefined || at.by.kind === b.by.kind\n",
+					why: "A probe of the inserted relation agrees with a proposal wherever both bind a field by one kind of binding: the EXISTS's read of S at the stacked R's b agrees with the INSERT's proposal of the plain R's b, two reads' fields, and is read as the probe the INSERT's arbitration decides (the sixth kept case)."
 				}
 			]
 		}
