@@ -107,6 +107,28 @@ paths are under `packages/engine/src/`.
   exists the plan may differ from the one the binding states. No failing case is known: the generated workloads draw no
   negated between. Fix: read it as that OR in `decomposed`, so `armsOf` reads it by its arms as any OR, and draw a
   negated between in test/support/oracle/public/generate.ts.
+- **RANGE-EQUALITY-ARMS.** Binder `#armed` reads a range's OR over a column the range binds by one seek per arm, with
+  the range's conjuncts beside each arm (`besideArms`), but only where each arm's access answers all of them
+  (`wholly`). An arm that fixes the column, `x = $3` beside `x >= $1 AND x <= $2`, is read by its equality
+  (`btreeBindings`), and its access does not answer the range's comparisons of x. So the arm is not served, and the OR
+  stays a filter of each entry the range finds, with x read in the index condition and again in the filter (Law 2).
+  nbtree itself takes `x = $3 AND x >= $1 AND x <= $2` as one key (nbtutils.c `_bt_preprocess_keys`). Arms that compare
+  x by `<`, `<=`, `>` or `>=`, one comparison or two, are each read by a seek. Witness: in
+  `test/unit/sql/bounds-meet.fixtures.ts` `rangeStatementOf`, give the first OR the arms `x = $3` and `x = $4`. Then
+  `aRangeBesideAnOrOfItsKeyReadsEachArmByASeek` reads one read holding the range's two comparisons of x, where it
+  specifies two seeks of three. No serving token: serving's `u <= $6 OR u = '0000…'`
+  (`handoff/serving-c7b2-empty-between.tok`) stands beside a range no UUID meets, read `WHERE false`. Fix: an access
+  that binds a column by equality also answers that column's range comparisons, as nbtree's preprocessing does, and
+  that property draws the equality arms.
+- **BOUNDS-PAIRWISE.** `sql/bind.ts` `contradictoryClass` finds a level empty where two bounds of one class meet no
+  common value (`meets`). Each bound is a comparison of a member column with a constant the binding folds: a number, a
+  boolean, a text or a UUID (`constantsOrder`, `spelledOrders`). So it misses three kinds of empty level, and binds
+  each as a range that PostgreSQL plans a scan of: a chain through a comparison of two columns
+  (`x < y AND y < 3 AND x > 5`); two bounds at one placeholder (`x >= $1 AND x < $1`); and bounds of any other literal
+  type, such as a date or a timestamp, which `foldedConstant` leaves unfoldable (`d >= '2026-02-01' AND
+  d < '2026-01-01'`). No failing case is known; `test/unit/sql/bounds-meet.test.ts` draws integer, text and UUID
+  pairs. Fix: a per-level transitive model of each class's bounds, closing its order edges through columns and
+  placeholders, and an order for each literal type the binding folds.
 
 ### Coarser locks
 
