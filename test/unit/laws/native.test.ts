@@ -451,6 +451,14 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 				reason:
 					"Two range keys of Visit over (owner, during) stated apart, one where id in [1], the other where id = 1: one law, a membership of one value canonical as the equality with it (schema/own.ts inOfOne), where the pair judge's canonical form read the list as the set of its values and judged the two statements two laws (lawForms; rotating seed 0x0d6e449b at main d44cc238)",
 				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/laws/native.test.ts#theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRelationApartEachRefusedByItsOwnConstraintAndInstallARuleStatedInBothOrientationsAsOneLaw:-:0.0.0.0.2.1.1.0.0.0.0.1.0.2.1.1.0.0.0.0.0.0.0.2.0.1.0.1.0"
+				),
+				reason:
+					"Two keys over (owner, code) of Items, one where live, the other where code = 1 and live, which the first implies, so the first's UNIQUE lists both laws (laws/model/plan.ts impliedKeysOf); two live Items of owner 9 and code 0 break the first alone, and the pair judge asked of the refusal a constraint not listing the second, where of the installation it asked a constraint holding the second beside the first only as a law no state breaks without it (lane S-ISO's fuzz of laws)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -471,6 +479,12 @@ export const theNativeConstraintsGrizzleInstallsKeepTwoLawsOverSelectionsOfOneRe
 				original: '\tterm.kind === "field" && selection.conjuncts.length === 0',
 				replacement: '\tterm.kind === "field"',
 				why: "A selected side's field term lowers to its field (laws/model/plan.ts termColumn), so its law holds over every fact; the box, the explored schemas, the range box and the pairs fail."
+			},
+			{
+				file: "packages/engine/src/laws/model/plan.ts",
+				original: "\t[...k.conjuncts].every((c) => implied.conjuncts.has(c)) &&\n",
+				replacement: "\t[...implied.conjuncts].every((c) => k.conjuncts.has(c)) &&\n",
+				why: "A key over a narrower selection implies one over a wider (laws/model/plan.ts keyImplies), so the wider key places no UNIQUE and its law joins the narrower's, which a state breaking the wider alone passes; the pairs fail."
 			},
 			{
 				file: "packages/engine/src/scalar/natural.ts",

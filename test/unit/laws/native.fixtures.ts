@@ -1089,6 +1089,15 @@ const breaksWith = (law: Law, other: Law): boolean =>
 			})
 	})
 
+/**
+ * Whether a constraint listing `laws` is `law`'s own beside `other`: it discharges `law`, and holds `other` beside it
+ * only where no state breaks `other` without `law` (breaksWith), the implied key whose law the implying key's UNIQUE
+ * lists beside its own. A schema holds each law it keeps apart by such a constraint, and refuses by one each state
+ * breaking the law and not the other.
+ */
+const ownBeside = (laws: ReadonlyArray<LawId>, law: Held, other: Held): boolean =>
+	laws.includes(law.law) && (!laws.includes(other.law) || breaksWith(other.stated, law.stated))
+
 /** Whether every fact `narrower` holds of `wider` holds of too, over every fact of the fields they read (factsOf). */
 const selectedWithin = (narrower: Phi, wider: Phi): boolean =>
 	Arr.every(
@@ -1201,14 +1210,12 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 		}
 	}
 	const apart = Arr.filter(Arr.zip(ones, others), ([a, b]) => a.law !== b.law)
-	const directions = Arr.flatMap(apart, ([a, b]) => [
-		[a.law, b.law] as const,
-		[b.law, a.law] as const
-	])
+	/** Each two distinct laws the pair's positions pair, in both orders: a law, and the other beside it. */
+	const directions = Arr.flatMap(apart, ([a, b]) => [[a, b] as const, [b, a] as const])
 	/** Whether the rule judge holds `law` (brokenIn), as a rule of its own, under its own name. */
 	const judged = (law: LawId): boolean =>
 		Arr.some(installed.schema.model.rules, (r) => r.law.id === law)
-	for (const [a, b] of Arr.flatMap(apart, ([a, b]) => [[a, b] as const, [b, a] as const])) {
+	for (const [a, b] of directions) {
 		if (breaksWith(a.stated, b.stated)) {
 			assert.ok(
 				judged(a.law) ||
@@ -1218,11 +1225,7 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 		} else {
 			assert.ok(
 				judged(a.law) ||
-					Arr.some(
-						installed.installation.constraints,
-						(k) =>
-							k.laws.includes(a.law) && (!k.laws.includes(b.law) || breaksWith(b.stated, a.stated))
-					),
+					Arr.some(installed.installation.constraints, (k) => ownBeside(k.laws, a, b)),
 				`the law ${a.law} has no constraint of its own beside ${b.law}'s: ${Arr.join(constraintNames(installed), ", ")}`
 			)
 		}
@@ -1258,11 +1261,11 @@ const judgePair = (p: Pair, c: Case<PairFeature>): void => {
 	}
 	const broken = judgeState(installed, on, p.state, c)
 	const refused = stateViolations(installed.installation, nativeState(on, p.state))
-	for (const [law, other] of directions) {
-		if (broken.has(law) && !broken.has(other)) {
+	for (const [a, b] of directions) {
+		if (broken.has(a.law) && !broken.has(b.law)) {
 			assert.ok(
-				Arr.some(refused, (v) => v.laws.includes(law) && !v.laws.includes(other)),
-				`the state breaks ${law} and not ${other}, and no constraint of ${law}'s own refuses it: ${Arr.join(
+				Arr.some(refused, (v) => ownBeside(v.laws, a, b)),
+				`the state breaks ${a.law} and not ${b.law}, and no constraint of ${a.law}'s own refuses it: ${Arr.join(
 					Arr.map(refused, (v) => `${v.kind} ${v.constraint}`),
 					", "
 				)}`
