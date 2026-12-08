@@ -5,9 +5,10 @@
  * cut to apply under drawn validity weights, so its stale and wild facts and relations come along). The ChangeSet is
  * the one the executor serves (execute/session.ts plannedWrite), compiled with compileWrite against the role's
  * artifacts under every context's claims, as the workload's plan compiles it, then under the Db's, and its array
- * members served as a call supplies them (execute/offline.ts offlineServed), as the served compile compiles it. It
- * compiles exactly where the model's outcomes for the action exclude `compile-refused`, and the model refuses it when it
- * compiles on every branch or on none.
+ * members served as a call supplies them (execute/offline.ts offlineServed), as the served compile compiles it, its
+ * flight proved over what the installation's roles may write as its draft records it (execute/catalog.ts
+ * draftedWrites), the writes the served compile reads from the snapshot. It compiles exactly where the model's outcomes
+ * for the action exclude `compile-refused`, and the model refuses it when it compiles on every branch or on none.
  *
  * Every refusal over a write the model admits fails here, whatever its kind, so a description the compiler builds for
  * itself and then refuses is caught on every seed of the unit tier. Required: both verdicts, and the additions the
@@ -25,6 +26,7 @@ import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { UnservedMember } from "#compiler/served/unserved.ts"
 import { messageOf } from "#test/support/message.ts"
+import { draftedWrites } from "#test/support/worlds/execute/catalog.ts"
 import { offlineServed, parsedChange } from "#test/support/worlds/execute/offline.ts"
 import { plannedWrite } from "#test/support/worlds/execute/session.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
@@ -56,6 +58,7 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 						refused.length === 0 || refused.length === branches.length,
 						`the model refuses ${Formatter.format(action)} when it compiles on some branches only`
 					)
+					const drafted = yield* Effect.orDie(draftedWrites(built, install.base.name))
 					const value = defined(built.roles[role.name], `the role ${role.name} as built`)
 					const write = yield* plannedWrite(
 						install.base,
@@ -69,7 +72,8 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 								offlineServed(
 									value,
 									parsedChange(write.success.changes),
-									new Set(Rec.keys(session.facts))
+									new Set(Rec.keys(session.facts)),
+									drafted
 								)
 							)
 					if (refused.length === 0) {
@@ -125,6 +129,14 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 				reason:
 					"a put of one Doc through View2, the docs at words 0 whose owner is the session's sub while Tier holds Free, beside an insert of a Share: the admission reads each row of the put's input under an alias of its statement's, and the entry's membership of the row, inlined under it, named its own FROM items from r1 and took that alias, so the row it read was its own subquery's and the printer's scope check died an ICE (lane G-BORROWS at main 99cb05d0, first bad 262c3d6e)",
 				since: "2026-12-04"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/compile.test.ts#theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile:-:5.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0.0.0.1.1.0.0.0.1.1.0.27.0.0.0.0.0.0.0.0.0.0.1.4.0.mn.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0"
+				),
+				reason:
+					"an insert of one Doc through View0, whose flight reads Share, a relation no role of the installation writes, so sealed as served, the served compile proving the flight over the writes the installation's snapshot records: the offline compile proved it over every relation written by a direct writer (test/support/compile.ts writeLocks), so Share was a borrow site whose key needs a lookup of Doc, and it refused the write OutsideRole where the model and the served compile admit it (lane S-MODEL, COMPILE-LOCKS at main 4199d123)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [

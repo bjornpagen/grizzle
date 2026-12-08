@@ -11,6 +11,7 @@ import {
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
+import type { InstalledWrite } from "#compiler/core/certificate.ts"
 import type { CompileError, Named } from "#compiler/core/errors.ts"
 import { identifierOf, identity, roleIdentity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
@@ -51,7 +52,7 @@ import { type PgConnection, runAlone, type SqlError, wireSession } from "#test/s
 import { ownedInput } from "#test/support/policy.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
-import { buildInstall, domainOf } from "#test/support/worlds/execute/build.ts"
+import { type Built, buildInstall, domainOf } from "#test/support/worlds/execute/build.ts"
 import { columnLiteral } from "#test/support/worlds/execute/direct.ts"
 import { sqlStateOf } from "#test/support/worlds/execute/observe.ts"
 import { RealizeRefused } from "#test/support/worlds/execute/refused.ts"
@@ -1071,7 +1072,7 @@ export const draftedPhases = (
 		const before = yield* buildInstall(from, schema)
 		const after = yield* buildInstall(to, schema)
 		const first = yield* draftNext(before.base, before.drafting, schema, {
-			snapshot: emptySnapshot({ schemaName: schema, schema }),
+			snapshot: firstSnapshot(schema),
 			folders: []
 		})
 		const next = yield* draftNext(after.base, after.drafting, schema, {
@@ -1080,6 +1081,35 @@ export const draftedPhases = (
 		})
 		return Arr.map(next.folder.files, (f) => Str.slice(3, -4)(f.name))
 	})
+
+/**
+ * The snapshot a schema's first version is drafted over, as `grizzle generate` drafts its first folder: the empty one of
+ * the schema declared `schema`, of the PostgreSQL schema its identity names (core/identity.ts identity.schema), the
+ * installed schema a draft's previous snapshot must be of (deploy/render/generate.ts planMigration).
+ */
+const firstSnapshot = (schema: string): DeploySnapshot =>
+	emptySnapshot({
+		schemaName: schema,
+		schema: identifierOf(identity.schema(parsedSchemaName(schema)))
+	})
+
+/**
+ * What an installation's roles may write, as its first version under `schema` drafts it (plannedVersion; physical/
+ * install/compile.ts InstalledBorrows `writes`), every role that writes an application's, its relations written by its
+ * ChangeSets (Built `drafting`): what a served compile from the installation's snapshot proves a write's flight over
+ * (adapter/served/compile.ts). An installation generate refuses is the refusal.
+ */
+export const draftedWrites = (
+	built: Built,
+	schema: string
+): Effect.Effect<ReadonlyArray<InstalledWrite>, RealizeRefused> =>
+	Effect.map(
+		plannedVersion(built.base, built.drafting, schema, firstSnapshot(schema), {
+			step: 0,
+			declarations: noDeclarations
+		}),
+		({ plan }) => plan.installation.borrows.writes
+	)
 
 /** A file with a line a person added by hand, after it was written. */
 const editedByHand = (file: FolderTexts["files"][number]): FolderTexts["files"][number] => ({

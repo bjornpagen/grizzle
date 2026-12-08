@@ -67,7 +67,7 @@ import {
 import { writeOptionsOf } from "#compiler/program/write-world.ts"
 
 import { defined } from "@bjornpagen/testing/assert"
-import { writePrivileges } from "#compiler/core/certificate.ts"
+import { type InstalledWrite, writePrivileges } from "#compiler/core/certificate.ts"
 import { resolveVariables } from "#compiler/deploy/render/variables.ts"
 import { installedBorrows } from "#compiler/program/isolation/borrows.ts"
 import { compiledFacts, extractNames } from "#compiler/program/isolation/member-facts.ts"
@@ -414,26 +414,39 @@ export const writeOver = (artifacts: SchemaArtifacts): CompileWriteOptions => ({
 /**
  * The lock plan a test's write compiles under over `artifacts` (write/program/compile.ts LockPlan): the borrow facts of
  * an installation every stored relation of which some role may insert, update and delete by direct SQL
- * (program/isolation/borrows.ts installedBorrows, core/certificate.ts WrittenBy `direct`), the most any installation's
- * roles may write, so a write proves every borrow any installation of
- * its schema would make it take, and its facts read back by the artifacts' names (member-facts.ts extractNames).
+ * (core/certificate.ts WrittenBy `direct`), the most any installation's roles may write, so a write proves every borrow
+ * any installation of its schema would make it take (locksOver).
  */
-export const writeLocks = (artifacts: SchemaArtifacts): LockPlan => {
+export const writeLocks = (artifacts: SchemaArtifacts): LockPlan =>
+	locksOver(
+		artifacts,
+		Arr.flatMap(Rec.values(artifacts.owned.relations), (r) =>
+			r.kind === "relation"
+				? [
+						{
+							relation: r.name,
+							privileges: writePrivileges,
+							by: { kind: "direct" as const, roles: ["(a test's writer)"] as const }
+						}
+					]
+				: []
+		)
+	)
+
+/**
+ * The lock plan a write compiles under over `artifacts` in an installation whose roles may write `writes`
+ * (write/program/compile.ts LockPlan): its borrow facts (program/isolation/borrows.ts installedBorrows), as a served
+ * compile proves its members over the writes its snapshot records (adapter/served/compile.ts), and its facts read back
+ * by the artifacts' names (member-facts.ts extractNames).
+ */
+export const locksOver = (
+	artifacts: SchemaArtifacts,
+	writes: ReadonlyArray<InstalledWrite>
+): LockPlan => {
 	const names = extractNames(artifacts)
 	if (!names.ok) {
 		throw new Error(`the names of the artifacts' installation: ${names.error.message}`)
 	}
-	const writes = Arr.flatMap(Rec.values(artifacts.owned.relations), (r) =>
-		r.kind === "relation"
-			? [
-					{
-						relation: r.name,
-						privileges: writePrivileges,
-						by: { kind: "direct" as const, roles: ["(a test's writer)"] as const }
-					}
-				]
-			: []
-	)
 	return {
 		installation: installedBorrows(artifacts, writes),
 		facts: (artifact) => compiledFacts("(a test's write)", artifact, names.value)
