@@ -19,7 +19,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import {
 	childReadsOf,
 	deliveredParamsOf,
@@ -99,9 +99,10 @@ export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelatio
 	})
 
 /**
- * A key a filter fixes at two parameters restricts every stored read below it alike in either order of its conjuncts:
- * the filter keeps its input at the child only where its conjuncts hold it at one value (propagate heldValues), and
- * `child = $child AND child = $other` holds it at two, which only the order of the conjuncts would pick one of.
+ * A key a filter fixes at two parameters restricts the stored read below it at one of them, alike in either order of its
+ * conjuncts: every row `child = $child AND child = $other` keeps holds both, so the filter keeps its input at the least
+ * of them (propagate heldValues), never at neither, which reads Visit over every child, nor at the one an order of the
+ * conjuncts picks.
  */
 export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEitherOrderOfItsConjuncts =
 	property.exhaust(finite(twiceGen), {
@@ -112,6 +113,10 @@ export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEithe
 			Effect.sync(() => {
 				k.note(order)
 				const reads = (o: Twice) => Arr.map(twiceSent(o), childReadsOf)
+				assert.ok(
+					Arr.some(reads(order), Arr.some(Str.startsWith("visit at "))),
+					`${order}: a statement reads Visit at its child by a parameter`
+				)
 				assert.deepEqual(
 					reads(order),
 					reads(order === "child first" ? "other first" : "child first"),
@@ -120,25 +125,26 @@ export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEithe
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each statement's stored reads of a unit relation, read at their child by the same parameters in either order of the filter's conjuncts"
+			name: "the read-back's read of Visit at its child by a parameter, and each statement's stored reads of a unit relation read at their child by the same parameters in either order of the filter's conjuncts"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original:
-					"\t\t\treturn members.every((other) => sameValue(other, value)) ? [[key, value] as const] : []\n",
-				replacement: "\t\t\treturn [[key, value] as const]\n",
-				why: "A column a filter fixes at two parameters is kept at the one its conjuncts state last: the shared query's Visit is read at `child = $other` where the filter states child first, and at `child = $child` where it states other first."
+					"\t\t\tconst value = headNonEmpty(sortNonEmpty(members, mapInput(compareStrings, valueText)))\n",
+				replacement: "\t\t\tconst value = headNonEmpty(members)\n",
+				why: "A column a filter fixes at two parameters is kept at the one its conjuncts state first: the shared query's Visit is read at `child = $child` where the filter states child first, and at `child = $other` where it states other first."
 			}
 		]
 	})
 
 /**
  * A key a filter fixes at two parameters is delivered alike in either order of its conjuncts: the filter holds its
- * child at a value only where its input and its conjuncts give it one (propagate valuesOf, heldValues), and `child =
- * $child AND child = $other` gives it two, which only the order of the conjuncts would pick one of. So no column the
- * read-back delivers reads either parameter in the child's place.
+ * child, for a reference read in its place, at a value only where its input and its conjuncts give it one (propagate
+ * valuesOf, heldValues), and `child = $child AND child = $other` gives it two beside the one its input holds, which only
+ * the order of the conjuncts would pick one of. The read below it, restricted at the least of them, delivers that one in
+ * either order.
  */
 export const aKeyAFilterFixesAtTwoParametersIsDeliveredAlikeInEitherOrderOfItsConjuncts =
 	property.exhaust(finite(twiceGen), {
@@ -163,18 +169,18 @@ export const aKeyAFilterFixesAtTwoParametersIsDeliveredAlikeInEitherOrderOfItsCo
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\treturn heldValues(given)\n",
-				replacement: "\treturn new Map(given.toReversed())\n",
-				why: "A column a filter's conjuncts fix at two parameters is held at the one stated first: the read-back delivers its child as `$child` where the filter states child first, and as `$other` where it states other first."
+				original: "\treturn heldValues(given, holds)\n",
+				replacement: "\treturn new Map(given)\n",
+				why: "A column a filter's conjuncts fix at two parameters is held at the one stated last: the read-back delivers its child as `$other` where the filter states child first, and as `$child` where it states other first."
 			}
 		]
 	})
 
 /**
- * A key two sources of a region hold at two parameters restricts the stored read it joins them to alike in either order
- * of the sources: the region holds the child's class at a value only where its sources give it one (propagate
- * classValues, heldValues), and a source bound at `$child` beside one bound at `$other` gives it two, which only the order
- * of the sources would pick one of.
+ * A key two sources of a region hold at two parameters restricts the stored read it joins them to at one of them, alike
+ * in either order of the sources: every row of the region holds both, a source bound at `$child` beside one bound at
+ * `$other`, so the region keeps the read at the least of them (propagate classValues, heldValues), never at neither,
+ * which reads Visit at the bound row's columns alone, nor at the one its first source gives.
  */
 export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEitherOrderOfTheSources =
 	property.exhaust(finite(twiceGen), {
@@ -185,6 +191,10 @@ export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEith
 			Effect.sync(() => {
 				k.note(order)
 				const reads = (o: Twice) => Arr.map(pairedSent(o), childReadsOf)
+				assert.ok(
+					Arr.some(reads(order), Arr.some(Str.startsWith("visit at "))),
+					`${order}: a statement reads Visit at its child by a parameter`
+				)
 				assert.deepEqual(
 					reads(order),
 					reads(order === "child first" ? "other first" : "child first"),
@@ -193,15 +203,22 @@ export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEith
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each statement's stored reads of a unit relation, read at their child by the same parameters in either order of the region's sources"
+			name: "the read-back's read of Visit at its child by a parameter, and each statement's stored reads of a unit relation read at their child by the same parameters in either order of the region's sources"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\treturn { classOf, values: heldValues(pairs) }\n",
+				original: "\treturn { classOf, values: heldValues(pairs, holds) }\n",
 				replacement: "\treturn { classOf, values: new Map(pairs.toReversed()) }\n",
 				why: "A class two sources hold at two parameters is held at the one its first source gives: the read-back reads Visit at `child = $child` where the source bound at child comes first, and at `child = $other` where the other does."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original:
+					'\t\t\treturn holds === "joined" || members.every((other) => sameValue(other, value))\n',
+				replacement: "\t\t\treturn members.every((other) => sameValue(other, value))\n",
+				why: "A class two sources hold at two parameters keeps the read it joins them to at neither: the read-back reads Visit LATERAL at the second binding's columns alone, binding its child to no parameter."
 			}
 		]
 	})

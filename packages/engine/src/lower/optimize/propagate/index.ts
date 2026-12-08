@@ -8,7 +8,7 @@ import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { compareStrings, mapInput } from "#compiler/core/order.ts"
 import { groupedSets, membersOf } from "#compiler/core/set.ts"
-import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
+import { type ColumnRef, describeOp, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import {
 	type Cell,
@@ -224,47 +224,64 @@ const meet = (a: Values, b: Values): Values => {
 }
 
 /**
- * What the spellings of one value (sameValue) may differ in, the role and the type of the parameter each reads through
- * its casts, as canonical text: none for any other value, which is one value only with itself.
+ * A statement value's canonical text, its labels left out: the parameter it reads, by its id, role and type, through
+ * each cast, by its operator, to the cast's type, a parameter or a cast of one being every value a node holds (closes,
+ * readThrough); its kind alone for any other expression. Two values of one text are one value (sameValue), and two
+ * spellings of one value differ only in the parameter's role and type.
  */
-const spellingOf = (e: ScalarExpr): string =>
-	e.kind === "cast" || e.kind === "domainCast"
-		? spellingOf(e.args[0])
-		: canonicalTextOf(e.kind === "param" ? [e.role, e.type] : [])
+const valueText = (e: ScalarExpr): string =>
+	canonicalTextOf(
+		e.kind === "cast"
+			? [e.kind, describeOp(e.cast), e.type, valueText(e.args[0])]
+			: e.kind === "domainCast"
+				? [e.kind, e.type, valueText(e.args[0])]
+				: e.kind === "param"
+					? [e.param, e.role, e.type]
+					: [e.kind]
+	)
 
 /**
- * The values `pairs` give their keys, each key every value of which is one value (sameValue), at its least spelling
- * (spellingOf), whatever order the pairs give them in. A statement prints no spelling: every placeholder of a parameter
- * is cast to its declared type (lower/conservative/context.ts scalarParam), and its encoder reads only its carrier. Only
- * a structural comparison reads one (lower/optimize/graph/seed.ts sameAtSeed, lower/shapes/catalog/exprs.ts sameExpr),
- * and the measure that weighs a shared subterm (lower/conservative/expr/index.ts lowerExpr), which an order of the pairs
- * would then decide. A key given two values holds both in every row read, so either could stand for it, and only the
- * order of the pairs would pick one: it is held at none, a restriction then keeping no row out by it and a substitution
- * reading no reference as either, never one a root reads.
+ * The values `pairs` give their keys, each at the least of the values its pairs give it (valueText), whatever order
+ * they give them in, as `holds` reads them (Holds). A key given two values holds both in every row read, so where only
+ * rows are kept by it (`joined`, what a restriction reads) the least stands: a row a restriction by it keeps out holds
+ * another value, which the equality that gives the least keeps out already, and so no root reads it. Where a reference
+ * is read as it (`stated`, what a substitution reads) a key holds a value only where every value given is one value
+ * (sameValue), at its least spelling, and none otherwise, no reference then read as either. A statement prints no
+ * spelling of one value: every placeholder of a parameter is cast to its declared type (lower/conservative/context.ts
+ * scalarParam), and its encoder reads only its carrier. Only a structural comparison reads one
+ * (lower/optimize/graph/seed.ts sameAtSeed, lower/shapes/catalog/exprs.ts sameExpr), and the measure that weighs a
+ * shared subterm (lower/conservative/expr/index.ts lowerExpr), which an order of the pairs would otherwise decide.
  */
-const heldValues = <K>(pairs: Iterable<readonly [K, ScalarExpr]>): ReadonlyMap<K, ScalarExpr> =>
+const heldValues = <K>(
+	pairs: Iterable<readonly [K, ScalarExpr]>,
+	holds: Holds
+): ReadonlyMap<K, ScalarExpr> =>
 	new Map(
 		[...groupedSets(pairs)].flatMap(([key, values]) => {
 			const members = membersOf(values)
-			const value = headNonEmpty(sortNonEmpty(members, mapInput(compareStrings, spellingOf)))
-			return members.every((other) => sameValue(other, value)) ? [[key, value] as const] : []
+			const value = headNonEmpty(sortNonEmpty(members, mapInput(compareStrings, valueText)))
+			return holds === "joined" || members.every((other) => sameValue(other, value))
+				? [[key, value] as const]
+				: []
 		})
 	)
 
 /**
  * What a region holds each class of its variables at (regionVarClasses), as an equality holds it: a column its
  * occurrence's source holds at a value (`of`), a constant of an occurrence that binds a column of the class, a
- * correlation of a variable of it, and each variable of its heading its readers keep at a value (`kept`). A class an
- * occurrence's literal constant binds holds that literal, its canonical value (`fixings`), and so no statement value. A
- * class given two values, two sources each holding its column at a parameter of its own, holds none (heldValues), never
- * the one its first occurrence gives.
+ * correlation of a variable of it, and each variable of its heading its readers keep at a value (`kept`), as `holds`
+ * reads them. A class an occurrence's literal constant binds holds that literal, its canonical value (`fixings`), and so
+ * no statement value. A class given two values, two sources each holding its column at a parameter of its own, holds the
+ * least where a restriction reads it and none where a substitution does (heldValues), never the one its first
+ * occurrence gives.
  */
 const classValues = (
 	ed: DagEditor,
 	region: Region,
 	of: (cell: Cell) => Values,
 	valueOf: ValueOf,
-	kept: Values
+	kept: Values,
+	holds: Holds
 ): { readonly classOf: (v: VarDecl) => VarId; readonly values: ReadonlyMap<VarId, ScalarExpr> } => {
 	const classOf = regionVarClasses(region)
 	const literal = new Set(
@@ -293,7 +310,7 @@ const classValues = (
 		...region.vars.flatMap((v) => held(v, kept.get(v.name)))
 	]
 	const pairs = given.filter(([at]) => !literal.has(at))
-	return { classOf, values: heldValues(pairs) }
+	return { classOf, values: heldValues(pairs, holds) }
 }
 
 /**
@@ -344,7 +361,8 @@ const leavesOf =
  * A column an equality holds at a value holds it only where the equality names one value (ir/scalar.ts equalityIsIdentity): a region's
  * variable, a filter's, a semi-join's or a take's column on a float carrier holds none. A column given two values, a
  * filter's input holding it at one and a conjunct equating it with another, or two conjuncts each with its own, holds
- * none (heldValues), never the one given first.
+ * the least where the joined equalities hold and none where only the stated ones do (heldValues), never the one given
+ * first.
  */
 const valuesOf = (
 	ed: DagEditor,
@@ -397,7 +415,7 @@ const valuesOf = (
 			break
 		}
 		case "MatchRegion": {
-			const { classOf, values } = classValues(ed, node, of, valueOf, none)
+			const { classOf, values } = classValues(ed, node, of, valueOf, none, holds)
 			for (const v of node.vars) {
 				const value = values.get(classOf(v))
 				if (
@@ -476,7 +494,7 @@ const valuesOf = (
 		case "Call":
 			break
 	}
-	return heldValues(given)
+	return heldValues(given, holds)
 }
 
 /**
@@ -642,8 +660,9 @@ const statedValues = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Prod
  * - A take keeps its input at the columns its correlation fixes at a value, a take's rank reading every row else; a law's
  *   check, which refuses where its violation holds any row, keeps nothing, and no other kind keeps anything.
  *
- * Each read's values are held from the pairs that give them (heldValues): a column a filter's two conjuncts equate with
- * two values, or its readers keep at one and a conjunct equates with another, is kept at neither.
+ * Each read's values are held from the pairs that give them, as a restriction reads them (heldValues): a column a
+ * filter's two conjuncts equate with two values, or its readers keep at one and a conjunct equates with another, is
+ * kept at the least of them, each row read there that reaches a root holding both.
  */
 const keptBy = (
 	ed: DagEditor,
@@ -660,10 +679,13 @@ const keptBy = (
 		case "Filter": {
 			const literal = literalFixed(node.pred, node.input)
 			return [
-				heldValues([
-					...[...kept].filter(([c]) => !literal.has(c)),
-					...fixings(ed, node.pred, node.input, valueOf).map((f) => [f.column, f.value] as const)
-				])
+				heldValues(
+					[
+						...[...kept].filter(([c]) => !literal.has(c)),
+						...fixings(ed, node.pred, node.input, valueOf).map((f) => [f.column, f.value] as const)
+					],
+					"joined"
+				)
 			]
 		}
 		case "ProjectSet":
@@ -676,7 +698,8 @@ const keptBy = (
 							o.expr.column.node === input.id
 							? [[o.expr.column.name, value] as const]
 							: []
-					})
+					}),
+					"joined"
 				)
 			]
 		case "Group":
@@ -703,13 +726,16 @@ const keptBy = (
 			if (node.left === input) {
 				const right = node.kind === "SemiJoin" ? of(node.right) : none
 				out.push(
-					heldValues([
-						...kept,
-						...pairs.flatMap((p) => {
-							const value = right.get(p.right)
-							return value === undefined ? [] : [[p.left, value] as const]
-						})
-					])
+					heldValues(
+						[
+							...kept,
+							...pairs.flatMap((p) => {
+								const value = right.get(p.right)
+								return value === undefined ? [] : [[p.left, value] as const]
+							})
+						],
+						"joined"
+					)
 				)
 			}
 			if (node.right === input) {
@@ -719,7 +745,8 @@ const keptBy = (
 						pairs.flatMap((p) => {
 							const value = kept.get(p.left) ?? left.get(p.left)
 							return value === undefined ? [] : [[p.right, value] as const]
-						})
+						}),
+						"joined"
 					)
 				)
 			}
@@ -737,7 +764,8 @@ const keptBy = (
 						node.correlation.flatMap((c) => {
 							const value = kept.get(c.parent) ?? parent.get(c.parent)
 							return value === undefined ? [] : [[c.child, value] as const]
-						})
+						}),
+						"joined"
 					)
 				)
 			}
@@ -748,7 +776,8 @@ const keptBy = (
 				heldValues(
 					node.correlation.flatMap((c) =>
 						closes(c.expr, valueOf) ? [[c.column, readThrough(ed, c.expr, valueOf)] as const] : []
-					)
+					),
+					"joined"
 				)
 			]
 		case "Forbid":
@@ -777,7 +806,7 @@ const regionKept = (
 	of: (cell: Cell) => Values,
 	valueOf: ValueOf
 ): ReadonlyMap<OccurrenceId, Values> => {
-	const { classOf, values } = classValues(ed, region, of, valueOf, kept)
+	const { classOf, values } = classValues(ed, region, of, valueOf, kept, "joined")
 	return new Map(
 		region.occurrences.map((o) => {
 			const out = new Map<string, ScalarExpr>()
@@ -843,7 +872,8 @@ const fixedAbove = (
 	const [first, ...rest] = mapNonEmpty(readers, (r) =>
 		r.current.kind === "Filter" && r.current.input === cell
 			? heldValues(
-					fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const)
+					fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const),
+					"joined"
 				)
 			: none
 	)
