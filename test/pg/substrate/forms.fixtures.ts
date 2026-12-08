@@ -1,10 +1,11 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Random } from "effect"
+import { type Need, WorkerIndex } from "@bjornpagen/testing/property"
+import { Array as Arr, type Context, Effect, Random } from "effect"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { ordinarySession } from "#test/support/ambient.ts"
-import { templateNeedBudget } from "#test/support/budgets.ts"
+import { fixtureNeedBudget, templateNeedBudget } from "#test/support/budgets.ts"
 import { Account, Work, type WorkNamed, workWorlds } from "#test/support/fixtures/api/work.ts"
 import { generatedTemplate, type Installed, type Version } from "#test/support/install-migrate.ts"
 import { rebuild } from "#test/support/installed.ts"
@@ -65,6 +66,17 @@ export const heldWorkTemplates = {
 	third: workCopyTemplate("third"),
 	fourth: workCopyTemplate("fourth")
 } as const
+
+/**
+ * The worker a case runs in (WorkerIndex), as a need: the run's workers, which its member's connections are shared
+ * among (test/support/substrate/connections.ts workerConnections).
+ */
+export const caseWorker: Need<Context.Service.Shape<typeof WorkerIndex>> = {
+	key: "grizzle forms worker",
+	budget: fixtureNeedBudget,
+	runNeeds: [],
+	open: Effect.map(WorkerIndex, Effect.succeed)
+}
 
 /** The keys of the closed set of templates the oneOf property draws a case's from. */
 const templateKeys = ["first", "second"] as const

@@ -107,7 +107,7 @@ export const memberAt = (
  * The variable a case's child process is lent its parent's place on the cluster by (shared.ts lend):
  * `<port>:<width>:<database>`, the member the case runs on, the permits of the case's budget it set aside for the child,
  * which the child draws from instead of a budget of its own (so the worker and its children hold no more than the
- * worker's budget, connections.ts connectionsPerWorker), and the case's database, which the child works in.
+ * worker's budget, connections.ts workerConnections), and the case's database, which the child works in.
  */
 export const lentVariable = "GRIZZLE_PG_LENT"
 

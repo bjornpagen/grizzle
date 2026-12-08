@@ -1244,7 +1244,7 @@ export const runCommands = (c: Case<CommandKind>, steps: Program<WorkflowParamet
 			const substrate = yield* Substrate
 			const schema = yield* substrate.schema({ create: false, label: "workflow" })
 			const ws = yield* workspace("workflow")
-			yield* substrate.cluster.budget.within(commandConnections)
+			yield* substrate.cluster.budget.within("a command line's run", commandConnections)
 			const m = yield* openMigrator(substrate, substrate.owner)
 			const scope = yield* Effect.scope
 			const logins = new Map<string, Credentials>()

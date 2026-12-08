@@ -150,6 +150,14 @@ export const rosterMigrations = property.explore(steered(runGen), {
 			reason:
 				"a roster of two handles, Open and Done, grown by Held, no set: its step folder sorts after its installed history's on the tests' one clock, where an install drafted a day after the steps' epoch refused it (FolderRefused, sorts before the applied install folder)",
 			since: "2026-11-20"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/closed/migrations.test.ts#rosterMigrations:-:0.0.0.0.2.0.0.0.0.4.0.0.0.0.0.0.0.1.0.1.2.1.1.1.1.1.0.2.1.0.1.1"
+			),
+			reason:
+				"the case held its worker's owner, its substrate's admin, owner and writer and four sessions of its pools when another session of its pools asked for a ninth connection, past the worker's guessed budget, a pool and two sessions widened by its substrates' own (8 at a 4-CPU allowance, 9 where it was found), and the case died ConnectionBudgetExhausted opening a session (main 48c44406; test/support/substrate/connections.ts workerConnections)",
+			since: "2026-12-07"
 		}
 	],
 	kills: [

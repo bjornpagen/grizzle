@@ -127,7 +127,7 @@ export const configurations = property.explore(steeredAt(configGen, refusalAims)
 							})
 						})
 						const ws = yield* workspace("conf")
-						yield* substrate.cluster.budget.within(commandConnections)
+						yield* substrate.cluster.budget.within("a command line's run", commandConnections)
 						yield* writeConfig(ws, { schemas: specs, connection })
 						const run = runner(sketch.executor, ws, substrate.cluster.tls.caFile)
 

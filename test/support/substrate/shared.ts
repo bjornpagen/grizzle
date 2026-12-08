@@ -1,11 +1,11 @@
 import { databaseDropped } from "@bjornpagen/testing/resources"
 import { regex } from "arkregex"
-import { Array as Arr, Effect, Option, type Scope, String as Str } from "effect"
+import { Array as Arr, Effect, Formatter, Option, type Scope, String as Str } from "effect"
 import { Client } from "pg"
 import { installationRoleOf } from "#compiler/core/identity.ts"
 import { trusted } from "#compiler/core/trusted.ts"
-import { InitializedCluster, lentVariable } from "#test/support/cluster.ts"
-import { adminUrl } from "#test/support/env.ts"
+import { InitializedCluster, lentVariable, type TlsMember } from "#test/support/cluster.ts"
+import { adminUrl, pgCluster } from "#test/support/env.ts"
 import { devSession, type PgConnection, type SqlError, sqlErrorOf } from "#test/support/pg.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
 import { allocatingPid } from "#test/support/substrate/names.ts"
@@ -39,6 +39,7 @@ export const superuserClient = (
 ): Effect.Effect<SuperuserClient, SqlError, Scope.Scope> =>
 	Effect.map(
 		cluster.budget.opened(
+			applicationName,
 			Effect.acquireRelease(
 				Effect.suspend(() => {
 					const c = new Client({
@@ -64,16 +65,51 @@ export const superuserClient = (
 	)
 
 /**
+ * The connections `member` admits of its users, as its server states them: max_connections less the slots PostgreSQL
+ * keeps for superusers and for pg_use_reserved_connections (PostgreSQL 19.0 postinit.c InitPostgres, which refuses a
+ * connection past them). Read over a budget of its own of the one superuser's session it holds, as the member is
+ * first reached and before any budget over it exists, so the budget every holder on it draws from is the member's own
+ * statement of what it admits (connections.ts workerConnections) and never a guess.
+ */
+export const admittedConnections = (member: TlsMember): Effect.Effect<number, SqlError> =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const client = yield* superuserClient(
+				budgeted(member, connectionBudget(1)),
+				pgCluster.owner,
+				"grizzle-admitted connections"
+			)
+			const answered = yield* client.query(
+				"SELECT current_setting('max_connections')::int4 - current_setting('superuser_reserved_connections')::int4 - current_setting('reserved_connections')::int4",
+				[]
+			)
+			return yield* Option.match(
+				Option.flatMap(Option.flatMap(Arr.head(answered), Arr.head), Option.fromNullishOr),
+				{
+					onNone: () =>
+						Effect.die(
+							new Error(
+								`the connections the member admits read as no value: ${Formatter.format(answered)}`
+							)
+						),
+					onSome: (admitted) => Effect.succeed(Number(admitted))
+				}
+			)
+		})
+	)
+
+/**
  * A child process's place, lent by a case (substrate.ts Substrate.lentLayer): `width` of the permits of the case's
- * budget set aside for the current scope (ConnectionBudget within), and the environment that names them, the case's
- * member and its database to the child (cluster.ts lentVariable), whose connections draw from them, so the worker and
- * its children hold no more than the worker's budget. ConnectionBudgetExhausted, a defect, when fewer are free.
+ * budget set aside for the current scope as one grant (ConnectionBudget within), and the environment that names them,
+ * the case's member and its database to the child (cluster.ts lentVariable), whose connections draw from them, so the
+ * worker and its children hold no more than the worker's budget. ConnectionBudgetExhausted, a defect, when fewer are
+ * free.
  */
 export const lend = (
 	place: Readonly<{ cluster: BudgetedCluster; database: string }>,
 	width: number
 ): Effect.Effect<Readonly<Record<string, string>>, never, Scope.Scope> =>
-	Effect.as(place.cluster.budget.within(width), {
+	Effect.as(place.cluster.budget.within("a child process's place", width), {
 		[lentVariable]: `${place.cluster.port}:${width}:${place.database}`
 	})
 
@@ -139,7 +175,7 @@ export const sweep = (
 	Effect.scoped(
 		Effect.gen(function* () {
 			const cluster = yield* swept
-			const admin = yield* devSession(cluster, Option.none())
+			const admin = yield* devSession(cluster, "grizzle-sweep admin")
 			const databases = yield* admin.queryValues(
 				"SELECT datname::text FROM pg_catalog.pg_database WHERE datname::text ~ '^gz_t_' ORDER BY 1",
 				[]

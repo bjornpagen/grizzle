@@ -25,7 +25,7 @@
  */
 import type { Pending } from "@bjornpagen/testing/features"
 import { followed, steered } from "@bjornpagen/testing/gen"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect, Formatter, Option } from "effect"
 import {
 	inductiveNeeds,
@@ -72,7 +72,16 @@ export const inductive = property.explore(
 			kind: "second-implementation",
 			name: "the worlds model (test/support/worlds/model) over a drawn state: the one action's allowed observations, the stored relations, every open session's probe and every invariant"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/world-model/inductive.test.ts#inductive:fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff.3:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the case held its worker's owner, its substrate's admin and six sessions of its pools when its world's stored read asked for a ninth connection, past the worker's guessed budget of 8, a pool at its 4-CPU allowance and two sessions widened by its substrate's two, and the case died ConnectionBudgetExhausted (S-HOSTLAW's run, floor seed 0x0d0e1df5, case 3; main 7c0c7d80; test/support/substrate/connections.ts workerConnections)",
+				since: "2026-12-07"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/sql/print.ts",

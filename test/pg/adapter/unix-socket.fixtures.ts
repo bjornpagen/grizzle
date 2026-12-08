@@ -78,7 +78,10 @@ export const runOverSocket = (path: SocketPath, c: Case<SocketPath>) =>
 		const s = yield* Substrate
 		const schema = yield* s.schema(freshSchema)
 		const login = yield* substrateLogin(schema, "socketeer", roleDefaults)
-		yield* s.cluster.budget.within(2)
+		yield* s.cluster.budget.within(
+			"a session over the member's Unix socket and its CancelRequest",
+			2
+		)
 		const session = yield* sessionOver(path, login.role)
 		const facts = yield* connectionFacts(session)
 		yield* s.cluster.budget.hold(facts.pid)

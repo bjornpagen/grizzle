@@ -1,7 +1,7 @@
 import type { PgMember } from "@bjornpagen/testing/pg"
 import { ModuleClosure, type NeedFailed } from "@bjornpagen/testing/property"
 import { type DatabaseTemplate, Template } from "@bjornpagen/testing/resources"
-import { Array as Arr, Effect, Option, Redacted, String as Str } from "effect"
+import { Array as Arr, Effect, Redacted, String as Str } from "effect"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import { pin } from "#pg/pin.ts"
@@ -34,10 +34,7 @@ export const baseTemplate: DatabaseTemplate = Template.database({
 			Effect.gen(function* () {
 				const cluster = yield* memberBudget(target.member)
 				const failed = sqlNeedFailed("grizzle base template", `the settings of ${target.name}`)
-				const admin = yield* Effect.mapError(
-					devSession(cluster, Option.some("grizzle base template")),
-					failed
-				)
+				const admin = yield* Effect.mapError(devSession(cluster, "grizzle base template"), failed)
 				yield* Effect.mapError(configureDatabase(admin, target.name), failed)
 			})
 		)

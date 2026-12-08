@@ -41,7 +41,7 @@
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { assertThat, containsElement, not } from "@bjornpagen/testing/matcher"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import {
@@ -259,7 +259,16 @@ export const aFunctionNamedByItsContentStandsAcrossARosterChangeExactlyWhenItsCo
 			kind: "postgresql",
 			name: "PostgreSQL's dependencies, OIDs, relfilenodes and xmins of the functions and what calls them against the content model, its verdicts on the migration and the writer, its privileges, and its catalog against a fresh installation's"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/pg/closed/row-renames.test.ts#aFunctionNamedByItsContentStandsAcrossARosterChangeExactlyWhenItsContentDoesAndSoDoesEverythingCallingIt:1fff.2:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"the case held its worker's owner, its substrate's admin, owner, writer, reader and closed codes owner and two sessions of its pools when its fresh installation's owner asked for a ninth connection, past the worker's guessed budget of 8, a pool at its 4-CPU allowance and two sessions widened by its substrate's two, and the case died ConnectionBudgetExhausted before its migration ran (main 48c44406; test/support/substrate/connections.ts workerConnections)",
+				since: "2026-12-07"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/diff/declared.ts",

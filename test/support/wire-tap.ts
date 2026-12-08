@@ -1071,7 +1071,8 @@ export const makeTap = (cluster: BudgetedCluster): Tap => {
 	const endpoint = memoryEndpoint(material, serve)
 	return {
 		transport: cluster.budget.transport(
-			memoryTransport(material, () => (reachable ? endpoint() : unreachableConnection()))
+			memoryTransport(material, () => (reachable ? endpoint() : unreachableConnection())),
+			"a tapped session"
 		),
 		mark: () => events.length,
 		since: (mark) => windowOf(events.slice(mark)),

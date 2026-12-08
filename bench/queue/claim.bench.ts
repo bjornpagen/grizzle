@@ -61,6 +61,7 @@ import {
 } from "#bench/queue/support/queue.ts"
 
 import { appendAll, indices } from "@bjornpagen/grizzle-text/base/array"
+import { processors } from "@bjornpagen/testing/workers"
 import {
 	type BeforeCommit,
 	installWrites,
@@ -91,7 +92,6 @@ import { toInstant } from "#test/support/fixtures/api/domains.ts"
 import { lawIdOf } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { member } from "#test/support/served-db.ts"
-import { connectionsPerWorker } from "#test/support/substrate/connections.ts"
 import { beginReadCommitted, type RawSession } from "#test/support/substrate/session.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 
@@ -110,12 +110,13 @@ import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
  *
  * Holders. A holder is one claimer: a serverless instance that runs a claim loop. Each is its own client
  * with its own DbLayer and so its own session pool, on direct connections; a holder runs one operation at a time, so
- * its pool holds one backend but while it replaces one it retired (holderConnections), and the server-side width, the "width" the reference p95 is quoted at, is the holder count,
- * which the record reports as observed (the worker role's backends sampled from pg_stat_activity during each load).
- * The holders share the cluster's max_connections with everything else on it, so their number is what the budget of the
- * bench's database of its own (test/support/substrate/connections.ts connectionsPerWorker, budget.ts) leaves after the
- * bench's own connections (holderCount below), at both scales. The reference's 256 holders at a width of 16 are what a record is read
- * against, not a load this machine reproduces.
+ * its pool holds one backend but while it replaces one it retired, and the server-side width, the "width" the
+ * reference p95 is quoted at, is the holder count, which the record reports as observed (the worker role's backends
+ * sampled from pg_stat_activity during each load). Their number is the bench's own load, one holder for each CPU of
+ * the run's allowance (holderCount below), at both scales, every connection of theirs drawn from the budget of the
+ * bench's database of its own, what its member admits (test/support/substrate/connections.ts workerConnections,
+ * budget.ts). The reference's 256 holders at a width of 16 are what a record is read against, not a load this machine
+ * reproduces.
  *
  * Each holder operation is a claim as the queue's holder runs it: pick, the item it claims next and its seat, a read its
  * Db serves, then the claim of the row pick returned through the runtime's own application (the claim's served member,
@@ -159,26 +160,16 @@ interface Options extends Readonly<Record<string, unknown>> {
 }
 
 /**
- * The connections the bench holds besides its holders, at its peak (the probe beside the first group's holders), each
- * drawn from the bench's budget: the substrate's admin, the two observers, the enqueuer's Db and the probing Db, one
- * backend each.
+ * The holders, the bench's own load: one for each CPU of the run's allowance (@bjornpagen/testing/workers processors,
+ * the run's report of the CPUs it may keep busy), so a claim's server-side width is what the machine runs at once, and
+ * no count of the test tier's budget sizes it. Each holder holds two backends at its peak, its pool's session and the
+ * session that replaces one it retired while the retired one ends (a retired session goes back to pg's Pool with an
+ * error, which ends it with a Terminate and opens the next ask's client at once,
+ * packages/grizzle/src/adapter/wire/session.ts), every one drawn from the bench's budget beside its own five (the
+ * substrate's admin, the two observers, the enqueuer's Db and the probing Db), which its member admits. The SKIP LOCKED
+ * baseline runs as many owner sessions, after every holder's Db is closed.
  */
-const benchConnections = 5
-
-/**
- * The connections one holder holds at its peak, each drawn from the bench's budget: its pool's session, and the session
- * that replaces one it retired while the retired one ends. A retired session goes back to pg's Pool with an error, which
- * ends it with a Terminate and opens the next ask's client at once (packages/grizzle/src/adapter/wire/session.ts), so for
- * one round trip the holder holds both backends. The bench retries transient failures, which retire sessions, so
- * every holder may be there at once.
- */
-const holderConnections = ["its session", "the session replacing one it retired"].length
-
-/**
- * The holders, as many as the bench's budget leaves beside the bench's own connections, each at its peak
- * (holderConnections). The SKIP LOCKED baseline runs as many owner sessions, after every holder's Db is closed.
- */
-const holderCount = Math.floor((connectionsPerWorker - benchConnections) / holderConnections)
+const holderCount = processors
 
 /** A lane a holder claims on: its work's kind and slot, and the resource its leases take seats of. */
 interface Lane {

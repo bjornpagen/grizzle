@@ -702,12 +702,15 @@ text match. A type agreement's requirements are its property's situations, which
   session of the login that has taken on its role (`worldSession`, `worldPsql`). A schedule's direct actors take on
   their role through a login of their own, so a grizzle writer's actor is the one backend of its login.
 - **The connection budget:** every connection test support opens on the cluster draws one permit of its holder's
-  budget for its life (`test/support/substrate/budget.ts`): a runner worker's on its member (`test/support/runner.ts`
-  `WorkerBudgets`), a bench's or a Vitest file's in a database of its own (`Substrate.isolatedLayer`), each of
-  `connectionsPerWorker` permits, a test's pool, one connection per core, and the two sessions its substrate holds
-  (`test/support/substrate/connections.ts`), and a child a case spawns draws from the permits the case lends it. Past
-  its width an open is refused at once with `ConnectionBudgetExhausted`, a defect of the test that asked, and nothing
-  ever waits its turn for the cluster: no lease, no lock and no queue stand between a process and its connections.
+  budget for its life, as it opens, by its label (`test/support/substrate/budget.ts`): a runner worker's on its member
+  (`test/support/runner.ts` `WorkerBudgets`), a bench's or a Vitest file's in a database of its own
+  (`Substrate.isolatedLayer`), each the worker's share of the connections its member admits, read from the server
+  (`test/support/substrate/connections.ts` `workerConnections`), so the workers a member serves never hold more than it
+  admits, and a child a case spawns, a command line's run and a test's sessions over a Unix socket draw from the
+  permits the case grants them. No holder's count is guessed beside another's. Past its width an open is refused at
+  once with `ConnectionBudgetExhausted`, which names every holder that held the budget, a defect of the test that
+  asked, and nothing ever waits its turn for the cluster: no lease, no lock and no queue stand between a process and
+  its connections.
 
 **The oracles:**
 

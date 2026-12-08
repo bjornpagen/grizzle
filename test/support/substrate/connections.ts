@@ -1,3 +1,4 @@
+import type { Family } from "@bjornpagen/testing/pg"
 import { processors } from "@bjornpagen/testing/workers"
 
 /**
@@ -9,74 +10,52 @@ import { processors } from "@bjornpagen/testing/workers"
 export const testPoolMax: number = processors
 
 /**
- * The sessions a substrate holds for its life besides a test's pool: its database's owner's, and the observer's that
- * reads other backends' lock waits (substrate.ts build).
+ * What holds connections on the cluster, as a budget counts it (budget.ts ConnectionBudget) and as its refusal names
+ * it: `session`, one connection test support opens and sees close (a session of test/support/pg.ts, a socket of a
+ * transport, a psql writer, a superuser's client), by its label; or `granted`, `width` connections set aside at once for
+ * a holder that opens its own where no budget sees them (a child process's place, shared.ts lend; a command line's
+ * run, pg/cli/support.ts commandConnections; the sessions a test opens over a Unix socket, which grizzle opens itself).
  */
-const substrateSessions = ["owner", "observer"] as const
+export type Holder =
+	| Readonly<{ kind: "session"; label: string }>
+	| Readonly<{ kind: "granted"; label: string; width: number }>
+
+/** The connections `holder` holds at most at once, the one count every draw of a budget takes: a session's one, a grant's width. */
+export const connectionsOf = (holder: Holder): number =>
+	holder.kind === "session" ? 1 : holder.width
 
 /**
- * The connections each substrate adds to its holder's budget for its life (substrate.ts substrateHeld): its own
- * sessions (substrateSessions), so a case that holds n substrates at once (lowering's five fresh databases, a
- * rule-seeding search's) is granted n substrates' sessions beside its one pool, whatever the run's width.
+ * The connections one worker's budget grants on its member (budget.ts ConnectionBudget, test/support/runner.ts
+ * WorkerBudgets), of the member's `admitted`, the connections it admits of its users (max_connections less the slots
+ * PostgreSQL reserves, read from the server as the worker first reaches it), and the run's `workers`, spread over the
+ * members of `family`: the member's share of them, floored.
+ *
+ * The invariant it keeps: every connection a worker opens on its member draws from the worker's one budget there as it
+ * opens, the toolchain's owner and builder sessions, every substrate's own, its held clones', a case's pools, sessions,
+ * psql writers and superuser clients alike, and each grant set aside for what opens its own (Holder `granted`); and the
+ * budgets of the workers a member serves together grant no more than it admits. So the cluster is never oversubscribed,
+ * and no count of a holder's sessions is guessed beside a pool's: a connection past the budget is a defect at the asker,
+ * which the refusal names with every holder that held the budget (budget.ts ConnectionBudgetExhausted). Where the
+ * budget was a guess, one pool and the few sessions a worker was thought to hold (testPoolMax and two), each holder it
+ * did not count rode that guess's slack, and a case past it died: a world's stored read asking for a ninth connection
+ * beside the worker's owner, its substrate's admin and observer, a psql writer and four sessions of its pools
+ * (test/schedules/worlds/fence.test.ts), and a fresh installation's owner beside the worker's owner, its substrate's
+ * admin, owner, writer, reader and closed codes owner and two sessions of its pools (test/pg/closed/row-renames.test.ts),
+ * each ConnectionBudgetExhausted at 8 on 2026-12-07.
  *
  * @limitKind derived
  * @owner grizzle's network test tier (test/support/substrate/connections.ts)
  * @unit connections
- * @scope the client backends one substrate holds on its member at once, outside a test's pool
- * @derivation a substrate opens its owner's session as it builds and its observer's the first time a barrier polls,
- *   and no other session of its own for its life but one superuser session as a case's releases, its observer's
- *   closed, that resets its database's statement statistics (substrate.ts trackedStatementsReset)
- * @from substrateSessions
+ * @scope the client backends one test worker holds on one member at once, every opener of the worker drawing from it
+ * @derivation a member admits `admitted` connections of its users and serves ⌈workers / members⌉ of a run's workers,
+ *   members one for a family of one and ⌈workers / workersPerMember⌉ for a spread one, worker i on member i mod their
+ *   count: the toolchain's own sizing of a member (@bjornpagen/testing/pg settings.ts membersOf and shareOf, which its
+ *   package does not export), stated again here as its second implementation, so the share's budgets together hold at
+ *   most what the member admits
+ * @from the member's max_connections, superuser_reserved_connections and reserved_connections (PostgreSQL 19.0, read
+ *   where the budget is made), and pg.config.ts's family
  */
-export const substrateConnections = substrateSessions.length
-
-/**
- * The sessions a worker's own clone of a template holds for the worker's life, outside every case (substrate.ts
- * heldTransactions): the owner connection that resets the clone after each case.
- */
-const heldCloneSessions = ["reset"] as const
-
-/**
- * The connections each of a worker's own clones (Substrate.rolledBack) adds to its worker's budget for the clone's life
- * (substrate.ts heldTransactions), the worker's: a worker keeps every need it readied open across properties, so a warm
- * worker holds one clone's reset connection for each rolled-back need any property readied there, a count no case
- * states, and a case of a full pool beside them asked past a budget that granted none of them
- * (forms.test.ts aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget in the full suite, 2026-12-07:
- * ConnectionBudgetExhausted at 68, its first case on a warm worker; alone, in a fresh worker, it passed).
- *
- * @limitKind derived
- * @owner grizzle's network test tier (test/support/substrate/connections.ts)
- * @unit connections
- * @scope the client backends one held clone holds on its member at once, outside every case
- * @derivation a held clone opens its reset connection as it is cloned and holds it, and no other, until it is dropped;
- *   each case's own session on it is the case's (substrate.ts caseSession)
- * @from heldCloneSessions
- */
-export const heldCloneConnections = heldCloneSessions.length
-
-/**
- * The sessions a worker holds on its member outside every substrate and pool: the toolchain resources' owner session,
- * held for the worker's life (its creates, clones and drops), and the one session a template's build or a clone's
- * replay holds beside it at once (test/support/runner.ts ownerSession, superuserSession).
- */
-const holderSessions = ["resources owner", "a build's session"] as const
-
-/**
- * The connections one test worker's budget grants on its member before any substrate (budget.ts ConnectionBudget,
- * test/support/runner.ts WorkerBudgets): one test's full pool (testPoolMax) and the sessions the worker holds outside
- * every substrate (holderSessions). Each substrate the worker's case holds widens it by its own sessions while it lives
- * (substrateConnections), so the budget is the case's real demand: its substrates' sessions and one pool, where it was
- * one pool and one substrate's whatever the case held, and a case of five fresh databases under a 16-CPU allowance
- * asked past it (lowering and rule-seeding under grizzle.slice's quota, 2026-11-24: ConnectionBudgetExhausted at 18,
- * their peak 21 connections). Each clone the worker holds across its cases widens it alike (heldCloneConnections). A
- * substrate in a database of its own (substrate.ts isolatedLayer) holds as many.
- *
- * @limitKind derived
- * @owner grizzle's network test tier (test/support/substrate/connections.ts)
- * @unit connections
- * @scope the client backends one test worker, file or bench holds on its member at once outside its substrates
- * @derivation a worker runs one case at a time, whose pool holds testPoolMax sessions at most beside the worker's own
- *   (holderSessions); every opener of the worker draws from the one budget, so it holds no more
- * @from {@link testPoolMax}, holderSessions
- */
-export const connectionsPerWorker = testPoolMax + holderSessions.length
+export const workerConnections = (admitted: number, family: Family, workers: number): number => {
+	const members = family.kind === "one" ? 1 : Math.ceil(workers / family.workersPerMember)
+	return Math.floor(admitted / Math.ceil(workers / members))
+}

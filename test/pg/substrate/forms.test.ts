@@ -3,15 +3,15 @@
  * case (Substrate.fresh), and one owner transaction a case on the worker's own clone (Substrate.rolledBack). Each case
  * writes into what it was given and requires to find what its form promises: the template's installation and no row an
  * earlier case wrote, every login of the installation logging in with the credentials the case derives from the
- * member's owner password. A case that holds several fresh clones at once and a full pool's sessions beside them holds
- * every connection within its worker's budget, which each substrate widens by its own sessions. A case that turns
+ * member's owner password. A case that holds several fresh clones at once and a full pool's sessions beside them draws
+ * every connection from its worker's one budget, the worker's share of what its member admits. A case that turns
  * pg_stat_statements on in its fresh clone leaves none of the clone's entries once it is released.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Order, Scope } from "effect"
+import { Array as Arr, Effect, Option, Order, Scope } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { quoteIdent, quoteString } from "#compiler/core/text.ts"
 import {
@@ -19,6 +19,7 @@ import {
 	immutableTruncateTriggerName
 } from "#compiler/physical/ddl/immutable.ts"
 import {
+	caseWorker,
 	databaseOid,
 	entriesOf,
 	loggedIn,
@@ -41,7 +42,11 @@ import { pgCluster } from "#test/support/env.ts"
 import { Account, Work } from "#test/support/fixtures/api/work.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { Served } from "#test/support/served-db.ts"
-import { testPoolMax } from "#test/support/substrate/connections.ts"
+import {
+	connectionsOf,
+	testPoolMax,
+	workerConnections
+} from "#test/support/substrate/connections.ts"
 import { connect } from "#test/support/substrate/session.ts"
 import { baseSubstrate, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -114,26 +119,24 @@ export const aWorkerPlansATemplateOnceForItsBuildAndEveryCase = property.exhaust
 )
 
 /**
- * One owner transaction a case on the worker's own clone, rolled back after it, so the next finds no row of it, and
- * holding no transaction id until the case writes: a logical slot's making waits for every transaction holding one
- * (substrate.ts transactionBegan), so a case's transaction holds one only once its own write assigns it.
- */
-/**
  * A case that holds `count` fresh clones at once, each of a template of its own and so a need of its own (a case's
  * need is one value however often it takes it), each its own substrate, and a full pool's sessions on one of them
  * (testPoolMax, one for each CPU of the run's allowance), on a worker that holds `held` clones of its own across its
- * cases (Substrate.rolledBack, each its reset connection open until the worker ends), holds every connection within its
- * worker's budget: each substrate widens the budget by its own sessions for its life (substrate.ts substrateHeld), and
- * each held clone by its reset connection for its life (substrate.ts heldTransactions), so the budget is what the
- * worker holds, its held clones' connections, its case's substrates' sessions and one pool, at any count and any width,
- * where one pool and one substrate's sessions were the whole budget and a case of five fresh databases under a 16-CPU
- * allowance asked past it (lowering and rule-seeding under grizzle.slice's quota, 2026-11-24), and the held clones of the
- * properties a warm worker readied before asked past it in the full suite (2026-12-07, ConnectionBudgetExhausted at 68).
+ * cases (Substrate.rolledBack, each its reset connection open until the worker ends), draws every connection from the
+ * worker's one budget on its member as it opens, which is the worker's share of what the member admits: every substrate
+ * holds that one budget, its holders name each held clone's reset session, each substrate's admin session and the
+ * pool's every session, together within its width, and its width is what the member, read here, admits of the worker
+ * among the run's workers (test/support/substrate/connections.ts workerConnections). Where the budget was a guess, one
+ * pool and a few sessions, widened by each substrate's and each held clone's own, every holder it did not count rode
+ * its slack, and a case past it died: a world's stored read asking for a ninth connection beside the worker's owner,
+ * its substrate's admin and observer, a psql writer and four sessions of its pools (test/schedules/worlds/fence.test.ts,
+ * 2026-12-07, ConnectionBudgetExhausted at 8).
  */
-export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.exhaust(
+export const aCaseOfFreshSubstratesAndAFullPoolDrawsFromItsWorkersOneBudget = property.exhaust(
 	finite((source): readonly [number, number] => [source.draw(int(1, 4)), source.draw(int(0, 4))]),
 	{
 		needs: {
+			worker: caseWorker,
 			first: Substrate.fresh(heldWorkTemplates.first),
 			second: Substrate.fresh(heldWorkTemplates.second),
 			third: Substrate.fresh(heldWorkTemplates.third),
@@ -145,7 +148,7 @@ export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.e
 		},
 		situations: [],
 		check:
-			({ first, second, third, fourth, firstHeld, secondHeld, thirdHeld, fourthHeld }) =>
+			({ worker, first, second, third, fourth, firstHeld, secondHeld, thirdHeld, fourthHeld }) =>
 			([count, held]) =>
 				Effect.gen(function* () {
 					yield* Effect.forEach(
@@ -158,8 +161,10 @@ export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.e
 						(need) => need
 					)
 					const own = yield* first
-					const { substrate } = Arr.lastNonEmpty(Arr.prepend(taken, own))
-					const pool = yield* Effect.forEach(
+					const substrates = Arr.map(Arr.prepend(taken, own), (t) => t.substrate)
+					const { budget } = own.substrate.cluster
+					const substrate = Arr.lastNonEmpty(substrates)
+					yield* Effect.forEach(
 						Array.from({ length: testPoolMax }, (_, at) => at),
 						(at) =>
 							connect(substrate.cluster, {
@@ -169,36 +174,77 @@ export const aCaseOfFreshSubstratesAndAFullPoolStaysWithinItsBudget = property.e
 							}),
 						{ concurrency: "unbounded" }
 					)
-					const answered = yield* Effect.forEach(
-						pool,
-						(session) => session.queryValues("SELECT 1", []),
-						{ concurrency: "unbounded" }
+					const holders = budget.holders()
+					const holding = (label: string) =>
+						Arr.length(Arr.filter(holders, (holder) => holder.label === label))
+					const answered = yield* substrate.admin.queryValues(
+						"SELECT current_setting('max_connections')::int4 - current_setting('superuser_reserved_connections')::int4 - current_setting('reserved_connections')::int4",
+						[]
 					)
-					assert.deepEqual(answered.length, testPoolMax)
+					const admitted = Number(Option.getOrThrow(Option.flatMap(Arr.head(answered), Arr.head)))
+					const { workers } = yield* worker
+					assert.deepEqual(
+						{
+							oneBudget: Arr.every(substrates, (s) => s.cluster.budget === budget),
+							heldClones: holding("grizzle-substrate rolled back") >= held,
+							admins: holding("grizzle-substrate admin") >= count,
+							pool: Arr.map(
+								Array.from({ length: testPoolMax }, (_, at) => at),
+								(at) => holding(`grizzle-substrate pool ${at}`)
+							),
+							within:
+								Arr.reduce(holders, 0, (sum, holder) => sum + connectionsOf(holder)) <=
+								budget.width,
+							width: budget.width
+						},
+						{
+							oneBudget: true,
+							heldClones: true,
+							admins: true,
+							pool: Array.from({ length: testPoolMax }, () => 1),
+							within: true,
+							width: workerConnections(admitted, pgCluster.sizing.family, workers)
+						}
+					)
 				}),
 		oracle: {
 			kind: "specification",
-			name: "a case holding any count of fresh substrates at once and a full pool beside them, on a worker holding any count of clones of its own, opens every connection it asks for, its worker's budget granting each held clone's connection, each substrate's sessions and one pool"
+			name: "every connection a case of any count of fresh substrates and a full pool holds, on a worker holding any count of clones of its own, is drawn from the worker's one budget on its member, each held clone's, each substrate's and the pool's every session together within it, and that budget is the worker's share of what the member admits"
 		},
 		box: "every count of fresh clones a case holds at once beside a full pool, one to four, each of a template of its own, by every count of clones its worker holds across its cases, none to four",
 		kept: [],
 		kills: [
 			{
-				file: "test/support/substrate/substrate.ts",
-				original: "\tcluster.budget.widened(substrateConnections)\n",
-				replacement: "\tEffect.void\n",
-				why: "A worker's budget is one pool and a few sessions whatever its case holds, sized by the CPUs alone, so a case of several fresh substrates asks past it under a narrow allowance (lowering and rule-seeding under grizzle.slice's 16-CPU quota, 2026-11-24: ConnectionBudgetExhausted at 18); the property fails, its pool's sessions refused."
+				file: "test/support/pg.ts",
+				original:
+					"\tcluster.budget.opened(options.applicationName, connectOnce(cluster, options, types))\n",
+				replacement: "\tconnectOnce(cluster, options, types)\n",
+				why: "A session opens without drawing from its holder's budget, so the worker's budget does not count it and holds past it unseen; the property fails, the pool's sessions no holders of the budget."
 			},
 			{
 				file: "test/support/substrate/substrate.ts",
-				original: "\t\t\t\t\tyield* cluster.budget.widened(heldCloneConnections)\n",
-				replacement: "",
-				why: "A worker's held clones draw their reset connections from the budget its cases are granted, as before: a warm worker holding the clones of the properties it readied leaves a case's full pool fewer than it was sized for (the full suite, 2026-12-07: ConnectionBudgetExhausted at 68 on this property's first case); the property fails at three held clones or more."
+				original: "\t\t\t\t\t\tconnect(cluster, {\n\t\t\t\t\t\t\tdatabase: database.name,\n",
+				replacement:
+					"\t\t\t\t\t\tconnect(budgeted(cluster, connectionBudget(1)), {\n\t\t\t\t\t\t\tdatabase: database.name,\n",
+				why: "A worker's held clone draws its reset connection from a budget of its own, as a holder the worker's budget is widened for rather than one it counts, so the member serves more than the worker's budget states; the property fails at one held clone or more."
+			},
+			{
+				file: "test/support/runner.ts",
+				original:
+					"\t\t\tconnectionBudget(workerConnections(admitted, pgCluster.sizing.family, worker.workers))\n",
+				replacement:
+					"\t\t\tconnectionBudget(workerConnections(admitted, pgCluster.sizing.family, worker.workers) + 1)\n",
+				why: "A worker's budget grants more than its share of what its member admits, so the workers a member serves together may hold past its max_connections, refused by the server (53300) rather than at the asker; the property fails, its width past the member's share."
 			}
 		]
 	}
 )
 
+/**
+ * One owner transaction a case on the worker's own clone, rolled back after it, so the next finds no row of it, and
+ * holding no transaction id until the case writes: a logical slot's making waits for every transaction holding one
+ * (substrate.ts transactionBegan), so a case's transaction holds one only once its own write assigns it.
+ */
 export const rolledBack = property.exhaust(finite(int(1, 4)), {
 	needs: { work: Substrate.rolledBack(workTemplate) },
 	situations: [],

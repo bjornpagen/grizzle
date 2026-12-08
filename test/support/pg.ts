@@ -181,23 +181,24 @@ export interface PgConnection {
 
 /**
  * A test-support connection's login: the database, the login role and its password, and the application name the
- * server records, if any. Every one reaches the cluster at the pin's host and port over verify-full TLS, the server's
- * certificate chained to the initialised cluster's CA and naming the host.
+ * server records, which the budget it draws from names it by (substrate/budget.ts ConnectionBudget opened). Every one
+ * reaches the cluster at the pin's host and port over verify-full TLS, the server's certificate chained to the
+ * initialised cluster's CA and naming the host.
  */
 interface SessionOptions {
 	readonly database: string
 	readonly username: string
 	readonly password: Redacted.Redacted
-	readonly applicationName: Option.Option<string>
+	readonly applicationName: string
 }
 
 /**
  * A session as the migration identity grizzle_dev in its own database, with the application name the server records,
- * if any, drawing one of the cluster's budget's permits for its life (session).
+ * drawing one of the cluster's budget's permits for its life (session).
  */
 export const devSession = (
 	cluster: BudgetedCluster,
-	applicationName: Option.Option<string>
+	applicationName: string
 ): Effect.Effect<PgConnection, SqlError, Scope.Scope> =>
 	session(cluster, {
 		database: pgCluster.owner,
@@ -588,10 +589,7 @@ const connectOnce = (
 			user: options.username,
 			password: Redacted.value(options.password),
 			options: harnessSessionOptions,
-			...Option.match(options.applicationName, {
-				onNone: () => ({}),
-				onSome: (name) => ({ application_name: name })
-			}),
+			application_name: options.applicationName,
 			/** pg sets the SNI to the host whenever the host is a name, so the name verified is checked explicitly. */
 			ssl: {
 				ca: target.ca,
@@ -682,16 +680,16 @@ const connectOnce = (
 /**
  * The one verify-full connection every test helper opens, the raw sessions of the substrate included: the server
  * certificate must chain to the cluster's CA and name the host. It draws one of the cluster's budget's permits before it
- * connects, given back once the connection has ended or failed (substrate/budget.ts ConnectionBudget opened), and dies
- * with ConnectionBudgetExhausted when none is free.
+ * connects, as the session its application name names, given back once the connection has ended or failed
+ * (substrate/budget.ts ConnectionBudget opened), and dies with ConnectionBudgetExhausted when none is free.
  * It has no connect deadline of its own: a connect is judged by what the server answers, and the budget it draws from
- * keeps its holder within the connections its member was sized for (substrate/connections.ts connectionsPerWorker).
+ * keeps its holder within the connections its member admits of it (substrate/connections.ts workerConnections).
  */
 export const session = (
 	cluster: BudgetedCluster,
 	options: SessionOptions
 ): Effect.Effect<PgConnection, SqlError, Scope.Scope> =>
-	cluster.budget.opened(connectOnce(cluster, options, types))
+	cluster.budget.opened(options.applicationName, connectOnce(cluster, options, types))
 
 /**
  * A session as `session` opens it whose every value is the server's text, or null, whatever its column's type: what a
@@ -702,7 +700,7 @@ export const textSession = (
 	cluster: BudgetedCluster,
 	options: SessionOptions
 ): Effect.Effect<PgConnection, SqlError, Scope.Scope> =>
-	cluster.budget.opened(connectOnce(cluster, options, serverText))
+	cluster.budget.opened(options.applicationName, connectOnce(cluster, options, serverText))
 
 /** The session pool of a test's DbLayer: one session per core (testPoolMax), each kept for the layer's life. */
 export const clusterPool: PoolBounds = { max: testPoolMax }
@@ -710,18 +708,21 @@ export const clusterPool: PoolBounds = { max: testPoolMax }
 /**
  * The local cluster's transport as a plain Node caller writes it: a new net.Socket for every connection, to the pin's
  * host and port, verify-full TLS against the cluster's CA naming the pin's host. Each socket draws one of the cluster's
- * budget's permits while it lives (substrate/budget.ts ConnectionBudget transport): a DbLayer's pool stays lazy, and each
- * session it opens draws as it opens.
+ * budget's permits while it lives as a pool's session in `database` (substrate/budget.ts ConnectionBudget transport): a
+ * DbLayer's pool stays lazy, and each session it opens draws as it opens.
  */
-const clusterTransport = (cluster: BudgetedCluster): DirectTlsTransport =>
-	cluster.budget.transport({
-		kind: "directTls",
-		host: pgPin.host,
-		port: cluster.port,
-		open: () => new net.Socket(),
-		ca: cluster.tls.ca,
-		servername: pgPin.host
-	})
+const clusterTransport = (cluster: BudgetedCluster, database: string): DirectTlsTransport =>
+	cluster.budget.transport(
+		{
+			kind: "directTls",
+			host: pgPin.host,
+			port: cluster.port,
+			open: () => new net.Socket(),
+			ca: cluster.tls.ca,
+			servername: pgPin.host
+		},
+		`a pool's session in ${database}`
+	)
 
 /**
  * A connection to the local cluster's `database` as a plain Node caller writes one, on grizzle's public path: the pg
@@ -734,7 +735,7 @@ export const clusterConnection = (
 	password: Redacted.Redacted | ConnectionPassword
 ): PasswordConnection => ({
 	driver: pgDriver,
-	transport: clusterTransport(cluster),
+	transport: clusterTransport(cluster, database),
 	database,
 	password: Redacted.isRedacted(password) ? () => Effect.succeed(password) : password
 })
@@ -846,7 +847,7 @@ export const configureDatabase = (
 export const freshDatabase = (cluster: BudgetedCluster): Effect.Effect<string, SqlError> =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const admin = yield* devSession(cluster, Option.none())
+			const admin = yield* devSession(cluster, "grizzle-fresh database")
 			const name = `gz_t_${process.pid}_${randomHex(8)}`
 			yield* admin.query(`CREATE DATABASE "${name}" TEMPLATE "${pgCluster.template}"`, [])
 			yield* configureDatabase(admin, name)

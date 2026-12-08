@@ -1,6 +1,6 @@
 import type { PgMember, Platform } from "@bjornpagen/testing/pg"
-import type { Need, NeedFailed as NeedFailedError, WorkerIndex } from "@bjornpagen/testing/property"
-import { NeedFailed } from "@bjornpagen/testing/property"
+import type { Need, NeedFailed as NeedFailedError } from "@bjornpagen/testing/property"
+import { NeedFailed, WorkerIndex } from "@bjornpagen/testing/property"
 import {
 	DatabasePrefix,
 	PgCluster,
@@ -13,8 +13,8 @@ import { overTls } from "#test/support/cluster.ts"
 import { pgCluster } from "#test/support/env.ts"
 import { type SqlError, textSession } from "#test/support/pg.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
-import { connectionsPerWorker } from "#test/support/substrate/connections.ts"
-import { superuserClient } from "#test/support/substrate/shared.ts"
+import { workerConnections } from "#test/support/substrate/connections.ts"
+import { admittedConnections, superuserClient } from "#test/support/substrate/shared.ts"
 
 /**
  * grizzle's services for the toolchain's runner (`toolchain-test`, test.config.ts): its local cluster (pg.config.ts) as
@@ -23,8 +23,8 @@ import { superuserClient } from "#test/support/substrate/shared.ts"
  *
  * A worker reaches one member of the cluster for its life (PgCluster memberOf), and every connection it opens on the
  * member draws from its one budget there, the toolchain's owner and builder sessions (`connect`) as much as a case's
- * substrate, sessions and psql writers: so a worker holds at most the connections its member was sized for
- * (connections.ts connectionsPerWorker), and one past them is a defect of the test that asked, never a wait.
+ * substrate, sessions and psql writers: so a worker holds at most its share of the connections its member admits
+ * (connections.ts workerConnections), and one past them is a defect of the test that asked, never a wait.
  */
 declare module "@bjornpagen/testing/property" {
 	interface RunnerServices {
@@ -34,9 +34,10 @@ declare module "@bjornpagen/testing/property" {
 }
 
 /**
- * The worker's connection budget on each member of the cluster it reaches, of connectionsPerWorker permits (budget.ts
- * ConnectionBudget): made the first time it is asked for on a member and kept for the worker's life, every later ask
- * answering the same, so every opener of the worker on a member draws from one count.
+ * The worker's connection budget on each member of the cluster it reaches (budget.ts ConnectionBudget), of the worker's
+ * share of the connections the member admits (connections.ts workerConnections): made the first time it is asked for
+ * on a member and kept for the worker's life, every later ask, a concurrent one included, answering the same, so every
+ * opener of the worker on a member draws from one count.
  */
 export class WorkerBudgets extends Context.Service<
 	WorkerBudgets,
@@ -73,26 +74,43 @@ const clusterFailed = (doing: string) => sqlNeedFailed("grizzle cluster", doing)
 const prefix = DatabasePrefix("gz_")
 
 /**
- * The budgets of one worker, by member name (WorkerBudgets on), each made the first time it is asked for, over the
- * member as grizzle reaches it (cluster.ts overTls): a member of no TLS fails the need that reached it.
+ * The budget of `worker` on `member`, over the member as grizzle reaches it (cluster.ts overTls): the worker's share of
+ * the connections the member admits, read from it (shared.ts admittedConnections) among the run's workers over the
+ * family's members (connections.ts workerConnections). A member of no TLS fails the need that reached it.
  */
-const workerBudgets = (): Context.Service.Shape<typeof WorkerBudgets> => {
-	const budgets = new Map<string, BudgetedCluster>()
+const budgetOn = (
+	member: PgMember,
+	worker: Context.Service.Shape<typeof WorkerIndex>
+): Effect.Effect<BudgetedCluster, NeedFailedError> =>
+	Effect.gen(function* () {
+		const reached = yield* Effect.mapError(overTls(member), (refused) =>
+			NeedFailed.make({ need: "grizzle cluster", message: refused.message })
+		)
+		const admitted = yield* Effect.mapError(
+			admittedConnections(reached),
+			clusterFailed(`the connections member ${member.name} admits`)
+		)
+		return budgeted(
+			reached,
+			connectionBudget(workerConnections(admitted, pgCluster.sizing.family, worker.workers))
+		)
+	})
+
+/**
+ * The budgets of `worker`, by member name (WorkerBudgets on), each made once, the first time it is asked for
+ * (budgetOn), and every ask on the member, a concurrent one included, answering that one budget.
+ */
+const workerBudgets = (
+	worker: Context.Service.Shape<typeof WorkerIndex>
+): Context.Service.Shape<typeof WorkerBudgets> => {
+	const budgets = new Map<string, Effect.Effect<BudgetedCluster, NeedFailedError>>()
 	return {
 		on: (member) =>
 			Effect.suspend(() =>
-				Option.match(Option.fromUndefinedOr(budgets.get(member.name)), {
-					onSome: Effect.succeed,
-					onNone: () =>
-						Effect.mapBoth(overTls(member), {
-							onFailure: (refused) =>
-								NeedFailed.make({ need: "grizzle cluster", message: refused.message }),
-							onSuccess: (reached) => {
-								const budget = budgeted(reached, connectionBudget(connectionsPerWorker))
-								budgets.set(member.name, budget)
-								return budget
-							}
-						})
+				Option.getOrElse(Option.fromUndefinedOr(budgets.get(member.name)), () => {
+					const budget = Effect.runSync(Effect.cached(budgetOn(member, worker)))
+					budgets.set(member.name, budget)
+					return budget
 				})
 			)
 	}
@@ -114,7 +132,7 @@ const ownerSession =
 					database,
 					username: member.owner,
 					password: cluster.password,
-					applicationName: Option.some("grizzle-resources owner")
+					applicationName: "grizzle-resources owner"
 				}),
 				clusterFailed(`a session in ${database} on member ${member.name}`)
 			)
@@ -157,8 +175,8 @@ const superuserSession =
  */
 export const grizzleCluster: Layer.Layer<PgCluster | WorkerBudgets, never, Platform | WorkerIndex> =
 	Layer.unwrap(
-		Effect.sync(() => {
-			const budgets = workerBudgets()
+		Effect.map(WorkerIndex, (worker) => {
+			const budgets = workerBudgets(worker)
 			return Layer.merge(
 				PgCluster.layer({
 					prefix,

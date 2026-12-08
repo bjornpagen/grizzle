@@ -105,7 +105,7 @@ export const connect = (
 		database: options.database,
 		username: options.credentials.role,
 		password: options.credentials.password,
-		applicationName: Option.some(`grizzle-substrate ${options.label}`)
+		applicationName: `grizzle-substrate ${options.label}`
 	})
 
 /**
