@@ -2325,6 +2325,22 @@ const boundValue = (b: Binding, types: ColumnPgTypes | undefined): Expr | undefi
 	}
 }
 
+/** The values `bound`'s bindings bind their columns at (`boundValue`), by column, read in `table`. */
+const boundValues = (
+	bound: ReadonlyArray<Binding>,
+	table: BindTable | undefined
+): ReadonlyMap<string, Expr> =>
+	new Map(
+		bound.flatMap((b) => {
+			const value = boundValue(b, table?.types.get(b.column))
+			return value === undefined ? [] : [[b.column, value] as const]
+		})
+	)
+
+/** `e` with each column of `alias` that `values` holds read as its value there (`columnsRead`). */
+const readAtValues = (e: Expr, alias: string, values: ReadonlyMap<string, Expr>): Expr =>
+	columnsRead(e, (x) => (x.table === alias ? values.get(x.column) : undefined))
+
 /**
  * The conditions of the read `alias` of `table` its bindings `bound` let it read at their values (Law 2), each beside
  * the condition it is read in place of: each of `conditions`, its level's, but a binding's (`bindings`) and an opaque
@@ -2344,18 +2360,13 @@ const fixedReads = (
 	alias: string,
 	table: BindTable | undefined
 ): ReadonlyArray<readonly [Expr, Expr]> => {
-	const values = new Map<string, Expr>(
-		bound.flatMap((b) => {
-			const value = boundValue(b, table?.types.get(b.column))
-			return value === undefined ? [] : [[b.column, value] as const]
-		})
-	)
+	const values = boundValues(bound, table)
 	const readsBound = (c: Expr): boolean =>
 		exprFacts(c).columns.some((x) => x.table === alias && values.has(x.column))
 	return conditions
 		.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))
 		.flatMap((c) => {
-			const read = columnsRead(c, (x) => (x.table === alias ? values.get(x.column) : undefined))
+			const read = readAtValues(c, alias, values)
 			return qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []
 		})
 }
@@ -2801,6 +2812,29 @@ const besideArms = (
 		case "search":
 			return { arms: () => false, conjuncts: [] }
 	}
+}
+
+/**
+ * The conjuncts an OR's arm `arm` reads beside it (`besideArms`), as its seek states them: each read with every column
+ * of `written` the arm's equalities bind read as the value they bind it at (`boundValues`, `columnsRead`), as
+ * `fixedReads` reads a condition at its read's values, each as its read states it (`asCondition`). Every row the arm
+ * reaches holds its column at that value, so a comparison of it there is the same comparison of the value: beside
+ * `x = $3`, a range's `x >= $1 AND x <= $2` is `$3 >= $1 AND $3 <= $2`, a condition of the value alone, which reads no
+ * row, a gate PostgreSQL tests once above the arm's scan (createplan.c create_gating_plan), no index's to answer
+ * (Binder `#armed`). So the arm's scan reads x once, by its equality, where the range stood a filter of each entry the
+ * equality found, the column read again (Law 2), and no arm was read by a seek.
+ */
+const besideArm = (
+	beside: ReadonlyArray<Expr>,
+	arm: ReadonlyArray<Expr>,
+	written: string,
+	table: BindTable
+): ReadonlyArray<Expr> => {
+	const values = boundValues(
+		arm.flatMap((c) => bindingOf(c, written, table) ?? []),
+		table
+	)
+	return beside.flatMap((c) => asCondition(readAtValues(c, written, values)))
 }
 
 /**
@@ -6757,17 +6791,19 @@ class Binder {
 	 * of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone, each of whose
 	 * arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it compares the
 	 * table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served (`#reached`) and answers
-	 * every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never arms. An Allen mask's
-	 * disjunct is such an arm. Its GiST descent reads one atom, and the disjunct's other atoms of the range recheck that
-	 * descent's candidates (OneAccess `allen` `rechecks`), so its read is judged by its rows. A seek of each arm, its
-	 * conjuncts beside each arm before it excluded (`excludedArm`), so a row the OR admits is read once, by the first arm
-	 * that holds it; its column the first its first arm's index condition binds. Each seek is read through the index its
-	 * advice names (INDEX_SCAN), where a BitmapOr's heap scan names none (BITMAP_HEAP_SCAN), so the read is pinned to its
-	 * arms' indexes by construction. An Append reads its members in turn (nodeAppend.c), so a take's first rows read the
-	 * first arms alone; read through, a later arm reads the rows of the arms before it that its index condition matches
-	 * and its exclusion discards, the seeks' work the sum of the arms' matches, at most k times the read's rows for k
-	 * arms. None else, the read whole: an arm no index serves leaves its OR a filter of every row, and one its index
-	 * serves in part, past an Allen relation's rechecks, reads the rows its filter removes, unbounded.
+	 * every conjunct of its arm that reads a row of the read (`wholly`), the conjuncts beside it read at the values it
+	 * fixes (`besideArm`), one that reads no row a gate its seek states, which PostgreSQL tests once; an arm an OR of its
+	 * own is a filter of its arm, never arms. An Allen mask's disjunct is such an arm. Its GiST descent reads one atom,
+	 * and the disjunct's other atoms of the range recheck that descent's candidates (OneAccess `allen` `rechecks`), so
+	 * its read is judged by its rows. A seek of each arm, its conjuncts and the ones it reads beside it, beside each arm
+	 * before it excluded (`excludedArm`), so a row the OR admits is read once, by the first arm that holds it; its column
+	 * the first its first arm's index condition binds. Each seek is read through the index its advice names
+	 * (INDEX_SCAN), where a BitmapOr's heap scan names none (BITMAP_HEAP_SCAN), so the read is pinned to its arms'
+	 * indexes by construction. An Append reads its members in turn (nodeAppend.c), so a take's first rows read the first
+	 * arms alone; read through, a later arm reads the rows of the arms before it that its index condition matches and
+	 * its exclusion discards, the seeks' work the sum of the arms' matches, at most k times the read's rows for k arms.
+	 * None else, the read whole: an arm no index serves leaves its OR a filter of every row, and one its index serves in
+	 * part, past an Allen relation's rechecks, reads the rows its filter removes, unbounded.
 	 */
 	#armed(
 		table: BindTable,
@@ -6783,7 +6819,8 @@ class Binder {
 		const [armed] = conditions.flatMap((c): ReadonlyArray<Split> => {
 			const arms = armsOf(c)
 			const served = arms.flatMap((arm) => {
-				const conjuncts = [...beside.conjuncts, ...arm]
+				const stated = [...besideArm(beside.conjuncts, arm, written, table), ...arm]
+				const conjuncts = stated.filter((s) => qualifiersOf(s).has(written))
 				return [
 					this.#reached(
 						table,
@@ -6798,15 +6835,14 @@ class Binder {
 					)
 				]
 					.filter(wholly(conjuncts))
-					.map((reached) => ({ conjuncts: arm, access: reached }))
+					.map((reached) => ({ conjuncts: arm, stated, access: reached }))
 			})
 			return isNonEmpty(served) && served.length === arms.length
 				? [
 						{
 							taken: [c, ...beside.conjuncts],
 							seeks: mapNonEmpty(served, (arm, at) => [
-								...beside.conjuncts,
-								...arm.conjuncts,
+								...arm.stated,
 								...served.slice(0, at).map((before) => excludedArm(before.conjuncts))
 							]),
 							column: defined(

@@ -228,45 +228,46 @@ export const specified = (b: Bounds): ReadonlyArray<Read> =>
 export const ors = [
 	"an OR of x, each arm a seek of the range",
 	"an OR of id, which the range binds not, a filter",
-	"an OR of x one of whose arms the range meets not, that arm pruned"
+	"an OR of x one of whose arms the range meets not, that arm pruned",
+	"an OR of x at two points, each a seek of its point the range gates"
 ] as const
 
 export type Or = (typeof ors)[number]
 
 const x = col("r", "x")
 
+const placeholder = (n: number): Expr => param(n, types.integer)
+
 /**
- * `SELECT r.id FROM r WHERE r.k = 1 AND r.x >= low AND r.x <= high AND (arm OR arm')`: x between $1 and $2 beside an OR
- * of x at $3 and $4, or of id at them; or x between 5 and 9 beside an OR of x below 3 or at least $1.
+ * Each OR's range of x, its low and high, and the OR's two arms: x between $1 and $2 beside an OR of x below $3 or at
+ * least $4, of id at $3 or $4, or of x at $3 or $4; or x between 5 and 9 beside an OR of x below 3 or at least $1.
  */
+const ranges: { readonly [O in Or]: readonly [Expr, Expr, readonly [Expr, Expr]] } = {
+	"an OR of x, each arm a seek of the range": [
+		placeholder(1),
+		placeholder(2),
+		[binary("<=", x, placeholder(3)), binary(">=", x, placeholder(4))]
+	],
+	"an OR of id, which the range binds not, a filter": [
+		placeholder(1),
+		placeholder(2),
+		[eq(col("r", "id"), placeholder(3)), eq(col("r", "id"), placeholder(4))]
+	],
+	"an OR of x one of whose arms the range meets not, that arm pruned": [
+		lit.int(5, types.integer),
+		lit.int(9, types.integer),
+		[binary("<=", x, lit.int(3, types.integer)), binary(">=", x, placeholder(1))]
+	],
+	"an OR of x at two points, each a seek of its point the range gates": [
+		placeholder(1),
+		placeholder(2),
+		[eq(x, placeholder(3)), eq(x, placeholder(4))]
+	]
+}
+
+/** `SELECT r.id FROM r WHERE r.k = 1 AND r.x >= low AND r.x <= high AND (arm OR arm')`, of each OR (`ranges`). */
 export const rangeStatementOf = (o: Or): Select => {
-	const [low, high, arms] =
-		o === "an OR of x, each arm a seek of the range"
-			? [
-					param(1, types.integer),
-					param(2, types.integer),
-					[
-						binary("<=", x, param(3, types.integer)),
-						binary(">=", x, param(4, types.integer))
-					] as const
-				]
-			: o === "an OR of id, which the range binds not, a filter"
-				? [
-						param(1, types.integer),
-						param(2, types.integer),
-						[
-							eq(col("r", "id"), param(3, types.integer)),
-							eq(col("r", "id"), param(4, types.integer))
-						] as const
-					]
-				: [
-						lit.int(5, types.integer),
-						lit.int(9, types.integer),
-						[
-							binary("<=", x, lit.int(3, types.integer)),
-							binary(">=", x, param(1, types.integer))
-						] as const
-					]
+	const [low, high, arms] = ranges[o]
 	return select(
 		keyedSet(
 			[target(col("r", "id"))],
@@ -298,22 +299,37 @@ const seeksOf = (bound: Select): ReadonlyArray<ReadonlyArray<Expr>> => {
 const readsX = (e: Expr): boolean =>
 	e.kind === "binary" && e.left.kind === "column" && e.left.column === "x"
 
+/** Whether a condition compares a placeholder on its left, the range read at an arm's point, which reads no row. */
+const gates = (e: Expr): boolean => e.kind === "binary" && e.left.kind === "param"
+
 /**
- * What the specification states of each OR, as the count of the seeks the read reads and, of each, the comparisons of
- * x it holds: an OR of x two seeks, each the range's two bounds and its arm; an OR of id one read, its two bounds the
- * range's, the OR a filter; an OR of x one of whose arms the range meets not one seek, the other arm's.
+ * What the specification states of each OR, as the seeks the read reads and, of each, the comparisons of x it holds
+ * and its gates: an OR of x two seeks, each the range's two bounds and its arm; an OR of id one read, its two bounds
+ * the range's, the OR a filter; an OR of x one of whose arms the range meets not one seek, the other arm's; an OR of x
+ * at two points two seeks, each its point's equality, x read once, and the range's two bounds read at the point, gates.
  */
-export const rangeSpecified = (o: Or): ReadonlyArray<number> => {
+export const rangeSpecified = (o: Or): ReadonlyArray<readonly [number, number]> => {
 	switch (o) {
 		case "an OR of x, each arm a seek of the range":
-			return [3, 3]
+			return [
+				[3, 0],
+				[3, 0]
+			]
 		case "an OR of id, which the range binds not, a filter":
-			return [2]
+			return [[2, 0]]
 		case "an OR of x one of whose arms the range meets not, that arm pruned":
-			return [3]
+			return [[3, 0]]
+		case "an OR of x at two points, each a seek of its point the range gates":
+			return [
+				[1, 2],
+				[1, 2]
+			]
 	}
 }
 
-/** The comparisons of x each seek of the bound read holds (`rangeSpecified`). */
-export const xComparisonsOf = (bound: Select): ReadonlyArray<number> =>
-	Arr.map(seeksOf(bound), (seek) => Arr.filter(seek, readsX).length)
+/** The comparisons of x and the gates each seek of the bound read holds (`rangeSpecified`). */
+export const seekConditionsOf = (bound: Select): ReadonlyArray<readonly [number, number]> =>
+	Arr.map(seeksOf(bound), (seek) => [
+		Arr.filter(seek, readsX).length,
+		Arr.filter(seek, gates).length
+	])

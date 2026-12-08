@@ -16,11 +16,13 @@
  * A range beside an OR of a column it binds reads each of the OR's arms by a seek of its own (sql/bind.ts besideArms,
  * Binder `#armed`), the range's bounds beside the arm, so its column is read once, by each seek's index condition,
  * never again in a filter beside the range's (Law 2), and a seek whose arm the range meets not is an arm of the seeks'
- * union no value meets, pruned.
+ * union no value meets, pruned. An arm that fixes the column at a point reads the range's bounds at the point
+ * (sql/bind.ts besideArm), `$3 >= $1 AND $3 <= $2` beside `x = $3`, gates that read no row, so its equality answers
+ * every condition of its seek that reads one.
  *
- * Property: over R, a read at `k = 1`, a range of x and an OR, of x, of id or of x one of whose arms the range meets not,
- * reads the seeks the specification states (bounds-meet.fixtures.ts `rangeSpecified`), each with the comparisons of x
- * it holds.
+ * Property: over R, a read at `k = 1`, a range of x and an OR, of x, of id, of x one of whose arms the range meets not,
+ * or of x at two points, reads the seeks the specification states (bounds-meet.fixtures.ts `rangeSpecified`), each
+ * with the comparisons of x and the gates it holds.
  *
  * Oracle: the specification of the binding's bounds (sql/bind.ts contradictoryClass) and of its arms (Binder
  * `#armed`).
@@ -49,9 +51,9 @@ import {
 	rangeSpecified,
 	rangeStatementOf,
 	readsOf,
+	seekConditionsOf,
 	specified,
-	unionOf,
-	xComparisonsOf
+	unionOf
 } from "#test/unit/sql/bounds-meet.fixtures.ts"
 
 /** Every bound of a column: each comparison at each of its type's two constants. */
@@ -158,9 +160,9 @@ export const aRangeBesideAnOrOfItsKeyReadsEachArmByASeek = property.exhaust(
 				c.note(o)
 				const bound = bindSelect(rangeStatementOf(o), new AdviceScope(), catalog)
 				assert.deepEqual(
-					xComparisonsOf(bound.statement),
+					seekConditionsOf(bound.statement),
 					rangeSpecified(o),
-					`${o}: the comparisons of x each seek holds`
+					`${o}: the comparisons of x and the gates each seek holds`
 				)
 			}),
 		oracle: {
@@ -168,7 +170,7 @@ export const aRangeBesideAnOrOfItsKeyReadsEachArmByASeek = property.exhaust(
 			name: "the binding's arms of an OR (sql/bind.ts Binder #armed)"
 		},
 		show: Formatter.format,
-		box: "a read of R at k = 1 and a range of x beside each of three ORs",
+		box: "a read of R at k = 1 and a range of x beside each of four ORs",
 		kept: [],
 		kills: [
 			{
@@ -177,6 +179,18 @@ export const aRangeBesideAnOrOfItsKeyReadsEachArmByASeek = property.exhaust(
 					"\t\t\t\tarms: (c) => exprFacts(c).columns.some((x) => x.table === written && bound.has(x.column)),\n",
 				replacement: "\t\t\t\tarms: () => false,\n",
 				why: "A range's OR is never read by its arms: an OR of x is a filter beside the range, x read again at each entry the range finds (Law 2), as serving's UUID range beside `u <= $6 OR u = '0000…'` was."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn beside.flatMap((c) => asCondition(readAtValues(c, written, values)))\n",
+				replacement: "\treturn beside\n",
+				why: "An arm's seek reads the range beside it as the range stands, `x >= $1 AND x <= $2` beside `x = $3`, which the arm's equality answers not: the OR of points stays a filter of the range's one read, x read again at each entry the range finds (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\tconst conjuncts = stated.filter((s) => qualifiersOf(s).has(written))\n",
+				replacement: "\t\t\t\tconst conjuncts = stated\n",
+				why: "An arm's gates are asked of its index, `$3 >= $1`, which reads no row and which no index answers: the OR of points stays a filter of the range's one read, x read again at each entry the range finds (Law 2)."
 			}
 		]
 	}
