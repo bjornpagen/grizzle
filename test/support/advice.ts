@@ -522,37 +522,57 @@ interface ColumnRef {
 
 /**
  * A condition's lexemes as VERBOSE prints it: a string literal; a cast's `::`; an operator of two characters, `<>`,
- * `<=`, `>=` or `!=`; a double-quoted identifier (1); a bare identifier (2); a dot (3); an opening parenthesis (4); the
- * equality `=` (5); and any other character, whitespace among them.
+ * `<=`, `>=` or `!=`; a double-quoted identifier (1); a bare identifier (2), a keyword among them (`conditionKeywords`);
+ * a dot (3); an opening parenthesis (4) and a closing one (5); the equality `=` (6); and any other character, whitespace
+ * among them.
  */
 const conditionLexeme = () =>
 	regex(
-		`'(?:[^']|'')*'|::|<>|<=|>=|!=|"((?:[^"]|"")*)"|([A-Za-z\\u0080-\\u00ff_][A-Za-z\\u0080-\\u00ff_0-9$]*)|(\\.)|(\\()|(=)|[\\s\\S]`,
+		`'(?:[^']|'')*'|::|<>|<=|>=|!=|"((?:[^"]|"")*)"|([A-Za-z\\u0080-\\u00ff_][A-Za-z\\u0080-\\u00ff_0-9$]*)|(\\.)|(\\()|(\\))|(=)|[\\s\\S]`,
 		"uy"
 	)
 
 /**
- * A condition's lexeme as `columnsIn` and `equalitiesIn` read it: an identifier, a dot, a cast, a call's parenthesis,
- * the equality, or another.
+ * The keywords ruleutils prints a condition's Boolean structure and its tests by, each a bare word in upper case, which
+ * no identifier is: quote_identifier quotes every name holding an upper-case letter.
+ */
+const conditionKeywords = ["AND", "OR", "NOT", "IS", "NULL", "TRUE", "FALSE", "UNKNOWN"] as const
+type ConditionKeyword = (typeof conditionKeywords)[number]
+
+/**
+ * A condition's lexeme as the laws read it: an identifier, a keyword, a dot, a cast, a call's or a group's opening
+ * parenthesis and a closing one, the equality, or another.
  */
 type ConditionToken =
 	| { readonly kind: "ident"; readonly name: string }
-	| { readonly kind: "dot" | "cast" | "open" | "eq" | "other" }
+	| { readonly kind: "keyword"; readonly name: ConditionKeyword }
+	| { readonly kind: "dot" | "cast" | "open" | "close" | "eq" | "other" }
 
 const conditionTokens = (condition: string): ReadonlyArray<ConditionToken> =>
 	Arr.flatMap(lexemes(conditionLexeme(), condition), (m): ReadonlyArray<ConditionToken> => {
-		const [whole, quoted, bare, dot, open, eq] = m
+		const [whole, quoted, bare, dot, open, close, eq] = m
 		if (quoted !== undefined) {
 			return [{ kind: "ident", name: Str.replaceAll('""', '"')(quoted) }]
 		}
 		if (bare !== undefined) {
-			return [{ kind: "ident", name: bare }]
+			return [
+				Option.match(
+					Arr.findFirst(conditionKeywords, (k) => k === bare),
+					{
+						onNone: (): ConditionToken => ({ kind: "ident", name: bare }),
+						onSome: (name): ConditionToken => ({ kind: "keyword", name })
+					}
+				)
+			]
 		}
 		if (dot !== undefined) {
 			return [{ kind: "dot" }]
 		}
 		if (open !== undefined) {
 			return [{ kind: "open" }]
+		}
+		if (close !== undefined) {
+			return [{ kind: "close" }]
 		}
 		if (eq !== undefined) {
 			return [{ kind: "eq" }]
@@ -568,10 +588,12 @@ const conditionTokens = (condition: string): ReadonlyArray<ConditionToken> =>
  * quote_identifier quotes it: two identifiers a dot joins, outside every string literal, that no `::` types and no `(`
  * calls.
  */
-const columnsIn = (condition: string): ReadonlyArray<ColumnRef> => {
-	const tokens = conditionTokens(condition)
-	return Arr.flatMap(tokens, (_, at) => Option.toArray(columnAt(tokens, at)))
-}
+const columnsIn = (condition: string): ReadonlyArray<ColumnRef> =>
+	columnsOf(conditionTokens(condition))
+
+/** The columns `tokens` name (see `columnsIn`). */
+const columnsOf = (tokens: ReadonlyArray<ConditionToken>): ReadonlyArray<ColumnRef> =>
+	Arr.flatMap(tokens, (_, at) => Option.toArray(columnAt(tokens, at)))
 
 /** The column `alias.column` the tokens start at `at`, none where they start none (see `columnsIn`). */
 const columnAt = (tokens: ReadonlyArray<ConditionToken>, at: number): Option.Option<ColumnRef> => {
@@ -601,15 +623,16 @@ const equalitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, Col
 	)
 }
 
+type Tokens = ReadonlyArray<ConditionToken>
+
 /**
- * Each equality a scan's filter states between two columns of its own row, `a.x = a.y`, either side as itself or cast,
+ * Each equality `tokens` state between two columns of one row, `a.x = a.y`, either side as itself or cast,
  * `(a.x)::smallint = (a.y)::smallint`, as PostgreSQL prints the equality of two columns of one domain over its base.
  */
-const rowEqualitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
-	const tokens = conditionTokens(condition)
+const rowEqualitiesOf = (tokens: Tokens): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
 	const castFrom = (at: number): Option.Option<ColumnRef> =>
 		tokens[at]?.kind === "open" &&
-		tokens[at + 4]?.kind === "other" &&
+		tokens[at + 4]?.kind === "close" &&
 		tokens[at + 5]?.kind === "cast"
 			? columnAt(tokens, at + 1)
 			: Option.none()
@@ -629,6 +652,146 @@ const rowEqualitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, 
 	)
 }
 
+/** The depth of parentheses each of `tokens` stands at, a closing one at the depth of the one it closes. */
+const depthsOf = (tokens: Tokens): ReadonlyArray<number> =>
+	Arr.map(
+		Arr.scan(tokens, { depth: 0, at: 0 }, (s, t) => {
+			switch (t.kind) {
+				case "open":
+					return { depth: s.depth + 1, at: s.depth }
+				case "close":
+					return { depth: s.depth - 1, at: s.depth - 1 }
+				case "ident":
+				case "keyword":
+				case "dot":
+				case "cast":
+				case "eq":
+				case "other":
+					return { depth: s.depth, at: s.depth }
+			}
+		}).slice(1),
+		(s) => s.at
+	)
+
+/** Whether `t` is the keyword `word` at the top of its condition, outside every parenthesis. */
+const topKeyword = (
+	t: ConditionToken,
+	depth: number | undefined,
+	word: ConditionKeyword
+): boolean => t.kind === "keyword" && t.name === word && depth === 0
+
+/** `tokens` without the parentheses ruleutils wraps a whole expression in, `(a)` read as `a`. */
+const ungrouped = (tokens: Tokens): Tokens => {
+	const depths = depthsOf(tokens)
+	const closed = Arr.findFirstIndex(
+		tokens,
+		(t, at) => at > 0 && t.kind === "close" && depths[at] === 0
+	)
+	return tokens[0]?.kind === "open" && Option.contains(closed, tokens.length - 1)
+		? ungrouped(tokens.slice(1, -1))
+		: tokens
+}
+
+/** The operands `tokens` join by `word` at their top, the whole where they join none. */
+const operandsAt = (tokens: Tokens, word: ConditionKeyword): ReadonlyArray<Tokens> => {
+	const depths = depthsOf(tokens)
+	const cuts = Arr.flatMap(tokens, (t, at) => (topKeyword(t, depths[at], word) ? [at] : []))
+	return Arr.map([-1, ...cuts], (from, i) => tokens.slice(from + 1, cuts[i] ?? tokens.length))
+}
+
+/** Whether `tokens` are one column, `a.x`. */
+const isColumn = (tokens: Tokens): boolean =>
+	tokens.length === 3 && Option.isSome(columnAt(tokens, 0))
+
+/**
+ * An expression of a condition as ruleutils prints it, its wrapping parentheses removed, by the kinds
+ * match_clause_to_indexcol (PostgreSQL 19's indxpath.c) tells apart: an OR of its arms, an AND of its conjuncts, a NOT
+ * of its argument, a test of its argument, `IS` and what follows it (a NullTest's `NULL` or `NOT NULL`, a BooleanTest's
+ * `TRUE`, `NOT TRUE`, `FALSE`, `NOT FALSE`, `UNKNOWN` or `NOT UNKNOWN`, or the `DISTINCT FROM` of a DistinctExpr), a
+ * column alone, and an operator's, a call's, an array comparison's or a row comparison's other expression.
+ */
+type ConditionExpr =
+	| { readonly kind: "or"; readonly arms: ReadonlyArray<Tokens> }
+	| { readonly kind: "and"; readonly conjuncts: ReadonlyArray<Tokens> }
+	| { readonly kind: "not"; readonly argument: Tokens }
+	| { readonly kind: "test"; readonly argument: Tokens; readonly test: string }
+	| { readonly kind: "column" }
+	| { readonly kind: "operator"; readonly tokens: Tokens }
+
+const conditionExprOf = (grouped: Tokens): ConditionExpr => {
+	const tokens = ungrouped(grouped)
+	const depths = depthsOf(tokens)
+	const arms = operandsAt(tokens, "OR")
+	const conjuncts = operandsAt(tokens, "AND")
+	const [first, ...argument] = tokens
+	const is = Arr.findFirstIndex(tokens, (t, at) => topKeyword(t, depths[at], "IS"))
+	return arms.length > 1
+		? { kind: "or", arms }
+		: conjuncts.length > 1
+			? { kind: "and", conjuncts }
+			: first !== undefined && topKeyword(first, depths[0], "NOT")
+				? { kind: "not", argument }
+				: Option.match(is, {
+						onSome: (at) => ({
+							kind: "test",
+							argument: tokens.slice(0, at),
+							test: Arr.join(
+								Arr.map(tokens.slice(at + 1), (t) => (t.kind === "keyword" ? t.name : t.kind)),
+								" "
+							)
+						}),
+						onNone: () => (isColumn(tokens) ? { kind: "column" } : { kind: "operator", tokens })
+					})
+}
+
+/**
+ * Whether PostgreSQL 19 could take an expression of a scan's condition as an index qual of an index of the row it
+ * scans, by match_clause_to_indexcol's own cases (indxpath.c): an operator, a call, an array comparison or a row
+ * comparison, unless the operand opposite every column it reads is another of the row's own, as in an equality of two
+ * of its columns (match_opclause_to_indexcol takes an operand that reads none of the row); an OR whose every arm is
+ * one (match_orclause_to_indexcol, and a BitmapOr's arms), an AND arm by any conjunct of it; a NullTest, an index that
+ * searches nulls; and, on an index of a Boolean column (match_boolean_index_clause), the column alone, its NOT, its
+ * IS TRUE and its IS FALSE. No other NOT is one: negate_clause (prepqual.c) folds a negated operator into its
+ * negator, so a NOT EXPLAIN prints is of an operator with none, `-|-` among them, or of a sub-link, and no index holds
+ * it; nor is another test, a DistinctExpr among them.
+ */
+const indexable = (tokens: Tokens): boolean => {
+	const e = conditionExprOf(tokens)
+	switch (e.kind) {
+		case "or":
+			return Arr.every(e.arms, indexable)
+		case "and":
+			return Arr.some(e.conjuncts, indexable)
+		case "not":
+			return isColumn(ungrouped(e.argument))
+		case "test":
+			switch (e.test) {
+				case "NULL":
+				case "NOT NULL":
+					return true
+				case "TRUE":
+				case "FALSE":
+					return isColumn(ungrouped(e.argument))
+				default:
+					return false
+			}
+		case "column":
+			return true
+		case "operator":
+			return rowEqualitiesOf(e.tokens).length === 0
+	}
+}
+
+/**
+ * The columns a scan's filter reads in conjuncts no index could hold (`indexable`): no binding, but conditions
+ * PostgreSQL can only check at each row its scan reads, as an equality of two of the row's own columns and the NOT of
+ * an operator with no negator are.
+ */
+const unindexedIn = (condition: string): ReadonlyArray<ColumnRef> =>
+	Arr.flatMap(operandsAt(ungrouped(conditionTokens(condition)), "AND"), (c) =>
+		indexable(c) ? [] : columnsOf(c)
+	)
+
 /**
  * One node of a plan as the laws read it: its type, the alias EXPLAIN displays for the relation occurrence it scans and
  * the occurrence's target (none where it scans none: see `targetsOf`), the index it reads, whether the planner disabled it (`Disabled: true`, a path advice forbade that nothing
@@ -646,9 +809,9 @@ export interface LawNode {
 	readonly disabled: boolean
 	readonly indexCond: ReadonlyArray<ColumnRef>
 	readonly filter: ReadonlyArray<ColumnRef>
-	/** Each equality its filter states between two columns of the row it scans, `a.x = a.y`: no binding, but a relation
-	 * of the row's own columns, which no index condition holds. */
-	readonly related: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
+	/** The columns its filter reads in conjuncts no index condition could hold (`indexable`), an equality of two of the
+	 * row's own columns and the NOT of an operator with no negator among them: no binding, but a check at each row. */
+	readonly unindexed: ReadonlyArray<ColumnRef>
 	readonly joined: ReadonlyArray<ColumnRef>
 	readonly equated: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
 	/** Each equality of two columns its Hash Cond or Merge Cond states, a set join's pairing of its outer and inner side. */
@@ -708,9 +871,9 @@ const lawNodeOf = (targets: ReadonlyMap<number, string>, o: Json): LawNode => ({
 	disabled: o["Disabled"] === true,
 	indexCond: columnsAt(o, ["Index Cond", "TID Cond"]),
 	filter: columnsAt(o, ["Filter"]),
-	related: Option.match(textAt(o, "Filter"), {
+	unindexed: Option.match(textAt(o, "Filter"), {
 		onNone: () => [],
-		onSome: rowEqualitiesIn
+		onSome: unindexedIn
 	}),
 	joined: columnsAt(o, ["Join Filter", "Hash Cond", "Merge Cond"]),
 	equated: Option.match(textAt(o, "Join Filter"), { onNone: () => [], onSome: equalitiesIn }),
@@ -1451,9 +1614,11 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 /**
  * Law 2 over `scope`, `planned`: every column each read binds that its index stores is in the index condition of the one
  * scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
- * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in an equality of two of the
- * row's own columns, which no index condition can hold (a match binding one variable at two fields, one of them bound:
- * `bool = jsonb_insert` beside bool's membership), and none it binds is in a condition
+ * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in a conjunct no index condition
+ * could hold, by PostgreSQL's own cases (`indexable`): an equality of two of the row's own columns (a match binding one
+ * variable at two fields, one of them bound: `bool = jsonb_insert` beside bool's membership), or the NOT of an operator
+ * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition
+ * `range_40 << c`), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
  * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
  * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
@@ -1466,12 +1631,12 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
 	const names = (refs: ReadonlyArray<ColumnRef>, alias: string, column: string): boolean =>
 		Arr.some(refs, (r) => r.alias === alias && r.column === column)
-	/** Whether a scan's filter reads `alias.column` outside each equality it states between two of the row's own
-	 * columns (LawNode `related`), which relates the row's columns and binds none. */
+	/** Whether a scan's filter reads `alias.column` in a conjunct an index condition could hold, outside each it could
+	 * not (LawNode `unindexed`), which binds none. */
 	const filters = (n: LawNode, alias: string, column: string): boolean => {
 		const at = (refs: ReadonlyArray<ColumnRef>) =>
 			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
-		return at(n.filter) > at(Arr.flatMap(n.related, ([a, b]) => [a, b]))
+		return at(n.filter) > at(n.unindexed)
 	}
 	/** The aliases of the scans under `n`, of the stored ones alone where `stored`. */
 	const scannedUnder = (n: LawNode, stored: boolean): ReadonlySet<string> =>

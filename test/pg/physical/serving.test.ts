@@ -280,6 +280,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 read at `r.between(v14, 0, 0)` beside `r.or([r.eq(v14, 0), r.eq(v15, 0)])`, v14 its field0 and v15 its field1: the read REL_0_X_0's field_0, bound by its Index Scan of __rel_0_x_0_ix_bool_field_0, was read again in its filter, the disjunction, at each row the index found, with every table skewed, never vacuumed, counted empty, analyzed and large (Law 2). A BETWEEN of one bound twice is a range of one point, which bound field_0 as a range and left the disjunction open; it is the point's equality, `field_0 = 0` (sql/build.ts between, atPoints), which binds field_0 at 0, and PostgreSQL 19 reads the read with that equality its index condition and no filter of field_0",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.0.1.0.1.2.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.pa8.0.0.0.0.0.8ff.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read before a range of rel0_0, `r.allen(v5, 1, v9)` beside `r.not(Rel0x0, { Bool: v4, range40: v9 })`: Allen's before compiles to `range_40 << c AND NOT range_40 -|- c`, and PostgreSQL 19 reads the read REL_0_X_0 by its GiST index of range_40 with `range_40 << c` its index condition and `NOT (range_40 -|- c)` its filter, with every table skewed, never vacuumed, counted empty, analyzed and large. The filter restates no binding: `-|-` has no negator (pg_operator), so negate_clause leaves the NOT, which match_clause_to_indexcol takes for no index (indxpath.c). Law 2 read every filter conjunct as one an index could hold; it reads a bound column in the filter only in a conjunct PostgreSQL's own cases could take as an index qual (test/support/advice.ts indexable)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -378,6 +386,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"\tatPoints(expr, [low, ...distinctConjuncts([low, high], opaque).slice(1)], () => ({\n",
 				replacement: "\tatPoints(expr, [low, high], () => ({\n",
 				why: "A BETWEEN's bounds are two points even where they are one expression, so it is printed as written, a range of one point: Rel0x0 read at `field_0 BETWEEN 0 AND 0` beside `field_0 = 0 OR field_1 = 0` binds field_0 as a range, the disjunction no binding's, and reads field_0 again in its filter at each row its Index Scan finds (Law 2)."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: '\t\tcase "not":\n\t\t\treturn isColumn(ungrouped(e.argument))\n',
+				replacement: '\t\tcase "not":\n\t\t\treturn true\n',
+				why: "A NOT is read as a conjunct an index could hold, whatever it negates: Rel0x0 read before a range, `range_40 << c AND NOT range_40 -|- c`, whose index condition is the `<<` and whose filter the NOT no index takes, is read as binding range_40 and reading it again in its filter (Law 2)."
 			}
 		]
 	})

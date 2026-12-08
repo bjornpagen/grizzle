@@ -128,9 +128,15 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 	kills: [
 		{
 			file: "test/support/advice.ts",
-			original: "\t\treturn at(n.filter) > at(Arr.flatMap(n.related, ([a, b]) => [a, b]))\n",
+			original: "\t\treturn at(n.filter) > at(n.unindexed)\n",
 			replacement: "\t\treturn false\n",
 			why: "A bound column read in a scan's filter passes Law 2 whatever reads it there: the probe re-checking f2's binding in its filter beside an equality of the row's own columns passes."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "\t\t\treturn rowEqualitiesOf(e.tokens).length === 0\n",
+			replacement: "\t\t\treturn true\n",
+			why: "An equality of two of a row's own columns is read as a conjunct an index could hold: the probe beside `bool = jsonb_insert`, bound at bool alone, is read as reading its bound column again in its filter (Law 2)."
 		},
 		{
 			file: "test/support/advice.ts",
