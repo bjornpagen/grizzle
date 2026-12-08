@@ -40,12 +40,15 @@ export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; read
  * One index search of a read (PlanScan `index`, `bitmap`): its index, its request or the IndexRef it resolved to, the
  * installed columns its binding binds (`bound`), each an index condition of the search's scan, and those of them its
  * equalities bind at no value (`loose`, sql/bind.ts bindsAtValue), a float's, whose -0 = 0 reaches its rows of either
- * sign, which a condition of its scan's filter may read (Law 2).
+ * sign, which a condition of its scan's filter may read (Law 2); and whether its equalities hold a key of its table
+ * whole, each at one value, a key lookup's (`keyed`, sql/requests.ts AccessUse), so it reaches one row at most, which a
+ * join's filter of its other columns re-checks alone (Law 2).
  */
 export interface IndexSearch<I> {
 	readonly index: I
 	readonly bound: ReadonlyArray<string>
 	readonly loose: ReadonlyArray<string>
+	readonly keyed: boolean
 }
 
 /**
@@ -207,6 +210,7 @@ const resolvedItem = (
 					index: resolve.index(scan.index, scan.needs),
 					bound: scan.bound,
 					loose: scan.loose,
+					keyed: scan.keyed,
 					needs: scan.needs
 				}
 			}
@@ -215,7 +219,14 @@ const resolvedItem = (
 			return {
 				alias: item.alias,
 				scan: resolve.pinned(scan.index, scan.needs)
-					? { kind: "bitmap", index, bound: scan.bound, loose: scan.loose, needs: scan.needs }
+					? {
+							kind: "bitmap",
+							index,
+							bound: scan.bound,
+							loose: scan.loose,
+							keyed: scan.keyed,
+							needs: scan.needs
+						}
 					: { kind: "seq" }
 			}
 		}

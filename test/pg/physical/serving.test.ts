@@ -416,6 +416,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 0's matches of Rel0x0 joined at `r.allen(v2, 2016, v5)`, both range_40: mask 2016's entry is one disjunct of range operators, `A &> B AND B &< A` (allen/table.generated.ts), and PostgreSQL 19 read B's occurrence, REL_0_X_0_1, per row of A's through its GiST index of range_40, `range_40 &< c` its index condition and `c &> range_40` its filter, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-LOWER's gate at main ae0afe76, shrunk). The filter restates no binding: `&>` has no commutator (pg_operator oprcom 0), so match_opclause_to_indexcol takes it only with the indexed column at its left, as `&<` holds range_40 (indxpath.c); Law 2 reads each conjunct at the row whose column it judges (test/support/advice.ts heldOperator)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.0.1.0.0.1.2.1.0.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read at its key, `Bool = 0` in one arm of a UNION and `Bool = 1` in the other, each crossed with the rows of a relation parameter's unnest and anti-joined to Rel0x0 again at the parameter's Bool: each arm's Index Scan of its key reaches one row, which its Nested Loop's Join Filter re-checks at the parameter's fixed0 and range40 (`fixed_0 = r4.c6 AND range_40 = r4.c7`), and Law 2 read those equalities as a binding of a stored read lost to a plain join, where a probe of the read for each parameter row would descend once a row (sql/plan.ts IndexSearch `keyed`, lane S-LOWER's case).",
+				since: "2026-12-08"
 			}
 		],
 		kills: [

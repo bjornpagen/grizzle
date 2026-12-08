@@ -925,7 +925,8 @@ export const pinGen: Gen<Pin> = (source) => source.draw(element(pinBox))
 
 /**
  * A pin's read as a plan of one level: Rack read through the bitmap of its search, which binds its columns, none at no
- * value: each it binds by equality a uuid, whose `=` is identity (sql/bind.ts bindsAtValue).
+ * value: each it binds by equality a uuid, whose `=` is identity (sql/bind.ts bindsAtValue); a search document's
+ * match, no key lookup's (IndexSearch `keyed`).
  */
 export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 	levels: [
@@ -941,6 +942,7 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 						index: pin.search,
 						bound: Arr.map(pin.search.keys, (k) => keyTermText(k.column)),
 						loose: [],
+						keyed: false,
 						needs: pin.needs
 					}
 				}

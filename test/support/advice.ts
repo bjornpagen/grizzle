@@ -18,13 +18,14 @@
  *   of its occurrence's scan, never in that scan's filter but one an `=` binds at no value (sql/plan.ts IndexSearch
  *   `loose`), a float's, whose -0 = 0 reaches its rows of either sign, which a condition of the filter may read; and no
  *   column it binds is in a condition a join pairs its sides by: advice pins an index and a join, never which clauses
- *   become index conditions, so the statement's shape (a probe) must carry the binding; an item the plan derives whole
- *   and hashes, an attachment's child no declared-key prefix binds, is paired with its parents by a hash by design,
- *   O(N + P), whatever columns of its reads the hash's condition names (LawScope `derived`). A bound column the index
- *   does not store is a residual filter on what the stored ones reach, a key bound in full leaving one row, the rows it
- *   reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside its scalar prefix, advised
- *   BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index condition holds every
- *   column it binds and its matched one.
+ *   become index conditions, so the statement's shape (a probe) must carry the binding, and no join's filter equates a
+ *   stored read's column with another's but a key lookup's (IndexSearch `keyed`), whose one row at most it re-checks;
+ *   an item the plan derives whole and hashes, an attachment's child no declared-key prefix binds, is paired with its
+ *   parents by a hash by design, O(N + P), whatever columns of its reads the hash's condition names (LawScope
+ *   `derived`). A bound column the index does not store is a residual filter on what the stored ones reach, a key bound
+ *   in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside
+ *   its scalar prefix, advised BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index
+ *   condition holds every column it binds and its matched one.
  * - **Law 3, scope.** Every target of a scope is one item's (an alias, `@` the level it stands in: a role's whole view
  *   stands under its body's one alias at every level that reads it), every level it names is named once, and every
  *   atom of the scope's advice is matched in exactly one of its statements: PostgreSQL applies one advice string to
@@ -1047,13 +1048,15 @@ export type RoutineFiring =
 /**
  * A read the binding law judges: the alias of its relation's occurrence, its target (the alias, `@` the level the scope
  * named where the read stands in one), the columns its index condition binds, and those its equalities bind at no value
- * (sql/plan.ts IndexSearch `loose`), none of a TID read's.
+ * (sql/plan.ts IndexSearch `loose`), none of a TID read's; and whether it is a key lookup's (IndexSearch `keyed`), one
+ * row at most, a TID read's not.
  */
 export interface BoundRead {
 	readonly alias: string
 	readonly target: string
 	readonly bound: ReadonlyArray<string>
 	readonly loose: ReadonlyArray<string>
+	readonly keyed: boolean
 	/** The columns its index stores as themselves (physical/indexes/ref.ts IndexRef `stores`), the tuple id for a tid read. */
 	readonly stores: ReadonlyArray<string>
 }
@@ -1179,11 +1182,21 @@ const planFacts = (
 							target,
 							bound: item.scan.bound,
 							loose: item.scan.loose,
+							keyed: item.scan.keyed,
 							stores: item.scan.index.stores
 						}
 					]
 				case "tid":
-					return [{ alias: item.alias, target, bound: ["ctid"], loose: [], stores: ["ctid"] }]
+					return [
+						{
+							alias: item.alias,
+							target,
+							bound: ["ctid"],
+							loose: [],
+							keyed: false,
+							stores: ["ctid"]
+						}
+					]
 				case "seq":
 				case "rows":
 				case "catalog":
@@ -1712,10 +1725,12 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * `range_40 << c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index
  * condition `range_40 <@ c`), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
- * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
- * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
- * side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set
- * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A join that hashes an item the
+ * binding the statement's shape lost to a plain join, which the binder makes a probe, unless the read is a key lookup's
+ * (BoundRead `keyed`), its table's key held whole at one value, whose one row at most the filter re-checks where a
+ * probe of it would descend for each row before it; nor, in a keyed scope (LawScope `reading`), does a hash or merge
+ * join pair a column of a stored read on its inner side with a column of its outer side, a binding lost to a set join
+ * (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set join's inner, whether the equality
+ * is a Join Filter, a Hash Cond or a Merge Cond). A join that hashes an item the
  * plan derives whole (`hashedWhole`, LawScope `derived`), the read inside that item and the outer side reading nothing
  * of it, is the item's pairing with its parents by design, and neither its pairing of a stored read nor a column a read
  * of the item binds in its condition is a binding lost: an attachment's child no declared-key prefix binds (cte-policy
@@ -1760,9 +1775,13 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			Arr.flatten(Arr.filter(scope.derived, (d) => !Arr.some(d, (t) => outside.has(t))))
 		)
 	}
+	const keyed = new Set(Arr.flatMap(scope.reads, (r) => (r.keyed ? [r.target] : [])))
 	const lost = Arr.flatMap(statements, (nodes) => {
+		/** The aliases of the statement's stored reads, each but a key lookup's (BoundRead `keyed`), one row at most. */
 		const storedAliases = new Set(
-			Arr.flatMap(nodes, (n) => (n.stored ? Option.toArray(n.alias) : []))
+			Arr.flatMap(nodes, (n) =>
+				n.stored && !Option.exists(n.target, (t) => keyed.has(t)) ? Option.toArray(n.alias) : []
+			)
 		)
 		const filtered = Arr.flatMap(nodes, (n) =>
 			Arr.flatMap(n.equated, ([a, b]) =>

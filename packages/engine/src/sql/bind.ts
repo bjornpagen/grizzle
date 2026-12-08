@@ -2644,10 +2644,20 @@ const looseOf = (table: BindTable, fixing: ReadonlyArray<Binding>): ReadonlyArra
 	atNoValue(table, columnsOf(fixing.filter((b) => b.op === "=")))
 
 /**
- * The index search of a read through one index by `access` (Served, Binder `tableEntry`): the request of the index it
- * reads through, the columns its index condition binds (IndexSearch `bound`) and those its equalities bind at no value
- * (`loose`, `looseOf`), which the plan law reads it by; a range's key, an Allen relation's, a network's or a search
- * document's column, which no equality binds, is none of them.
+ * The search through `index` that binds `bound`, `loose` of them at no value (IndexSearch): keyed where `index` is a key
+ * lookup's, its equalities a key of its table whole (`lookupUse`, `holdsKey`), so it reaches one row at most.
+ */
+const searchAt = (
+	index: AccessIndexRequest,
+	bound: ReadonlyArray<string>,
+	loose: ReadonlyArray<string>
+): IndexSearch<AccessIndexRequest> => ({ index, bound, loose, keyed: index.use === "key lookup" })
+
+/**
+ * The index search of a read through one index by `access` (Served, Binder `tableEntry`, `searchAt`): the request of
+ * the index it reads through, the columns its index condition binds (IndexSearch `bound`) and those its equalities bind
+ * at no value (`loose`, `looseOf`), which the plan law reads it by; a range's key, an Allen relation's, a network's or a
+ * search document's column, which no equality binds, is none of them.
  */
 const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequest> => {
 	switch (access.kind) {
@@ -2655,44 +2665,39 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 			const [c0, ...cs] = columnsOf(access.eq)
 			return c0 === undefined
 				? defect("a seek binding a column at least")
-				: {
-						index: requestOf(
-							table,
-							[c0, ...cs],
-							[],
-							lookupUse(access.eq, access.keyed, access.equal)
-						),
-						bound: [c0, ...cs],
-						loose: looseOf(table, access.eq)
-					}
+				: searchAt(
+						requestOf(table, [c0, ...cs], [], lookupUse(access.eq, access.keyed, access.equal)),
+						[c0, ...cs],
+						looseOf(table, access.eq)
+					)
 		}
 		case "row":
-			return {
-				index: requestOf(table, access.columns, [], "row equality"),
-				bound: access.columns,
-				loose: looseOf(table, access.eq)
-			}
+			return searchAt(
+				requestOf(table, access.columns, [], "row equality"),
+				access.columns,
+				looseOf(table, access.eq)
+			)
 		case "ordered":
-			return {
-				index: orderedRequest(table, access, access.use),
-				bound: columnsOf(access.eq),
-				loose: looseOf(table, access.eq)
-			}
+			return searchAt(
+				orderedRequest(table, access, access.use),
+				columnsOf(access.eq),
+				looseOf(table, access.eq)
+			)
 		case "nearest":
-			return {
-				index: keyedRequest(
+			return searchAt(
+				keyedRequest(
 					table,
 					"hnsw",
 					[{ column: access.column, term: "column", dir: "asc", opclass: access.cosine }],
 					0,
 					"approximate vector retrieval"
 				),
-				bound: [],
-				loose: []
-			}
+				[],
+				[]
+			)
 		case "range":
-			return {
-				index: keyedRequest(
+			return searchAt(
+				keyedRequest(
 					table,
 					"btree",
 					[
@@ -2702,13 +2707,13 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					columnsOf(access.eq).length,
 					access.use
 				),
-				bound: [...columnsOf(access.eq), access.key.column],
-				loose: looseOf(table, access.eq)
-			}
+				[...columnsOf(access.eq), access.key.column],
+				looseOf(table, access.eq)
+			)
 		case "allen": {
 			const bound = [...columnsOf(access.eq), access.column]
-			return {
-				index: keyedRequest(
+			return searchAt(
+				keyedRequest(
 					table,
 					"gist",
 					ascending(bound),
@@ -2716,21 +2721,21 @@ const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequ
 					"range predicate"
 				),
 				bound,
-				loose: looseOf(table, access.eq)
-			}
+				looseOf(table, access.eq)
+			)
 		}
 		case "network":
-			return {
-				index: keyedRequest(table, "gist", ascending([access.column]), 0, "network containment"),
-				bound: [access.column],
-				loose: []
-			}
+			return searchAt(
+				keyedRequest(table, "gist", ascending([access.column]), 0, "network containment"),
+				[access.column],
+				[]
+			)
 		case "search":
-			return {
-				index: keyedRequest(table, "gin", ascending([access.column]), 0, "text search"),
-				bound: [access.column],
-				loose: []
-			}
+			return searchAt(
+				keyedRequest(table, "gin", ascending([access.column]), 0, "text search"),
+				[access.column],
+				[]
+			)
 	}
 }
 
@@ -6358,9 +6363,11 @@ class Binder {
 							? { kind: "rows" }
 							: {
 									kind: "index",
-									index: drivenRequest(stored.table, [h0, ...hs], reach),
-									bound: held,
-									loose: atNoValue(stored.table, held),
+									...searchAt(
+										drivenRequest(stored.table, [h0, ...hs], reach),
+										held,
+										atNoValue(stored.table, held)
+									),
 									needs: tableColumns(stored, [...new Set([...delivered, ...held])].toSorted())
 								}
 				}
@@ -6805,11 +6812,7 @@ class Binder {
 						? { source: read({ kind: "whole" }), scan: { kind: "seq" } }
 						: indexed(
 								{ kind: "whole" },
-								{
-									index: keyedRequest(table, "btree", ascending(key), 0, "predicate scan"),
-									bound: [],
-									loose: []
-								}
+								searchAt(keyedRequest(table, "btree", ascending(key), 0, "predicate scan"), [], [])
 							)
 				}
 				case "seek": {
@@ -7188,11 +7191,11 @@ class Binder {
 			filter.push(this.expr(c, inside))
 		}
 		const predicate = predicateOf(table, written, held, this.#catalog)
-		const { index: request, bound, loose } = searchOf(table, access)
+		const search = searchOf(table, access)
 		const delivered =
 			needs.length > 0
 				? needs
-				: [...new Set(bound.flatMap((c) => probedColumns(probedKeyOf(table, c))))].toSorted()
+				: [...new Set(search.bound.flatMap((c) => probedColumns(probedKeyOf(table, c))))].toSorted()
 		const [d0, ...ds] = delivered.map((c): DrivenColumn => ({ read: c, as: c }))
 		if (d0 === undefined) {
 			return defect("a probe delivering a column at least")
@@ -7206,9 +7209,8 @@ class Binder {
 					alias: itemAlias(stored, inner),
 					scan: {
 						kind: "index",
-						index: predicate === undefined ? request : { ...request, predicate },
-						bound,
-						loose,
+						...search,
+						index: predicate === undefined ? search.index : { ...search.index, predicate },
 						needs: tableColumns(stored, delivered)
 					}
 				}
@@ -7597,16 +7599,18 @@ class Binder {
 							alias,
 							scan: {
 								kind: "index",
-								index: requestOf(
-									catalogTable,
-									[b0, ...bs],
-									[],
-									holdsKey(catalogTable, new Set(driven.map((b) => b.column)))
-										? "key lookup"
-										: "join key"
+								...searchAt(
+									requestOf(
+										catalogTable,
+										[b0, ...bs],
+										[],
+										holdsKey(catalogTable, new Set(driven.map((b) => b.column)))
+											? "key lookup"
+											: "join key"
+									),
+									boundColumns,
+									looseOf(catalogTable, kept)
 								),
-								bound: boundColumns,
-								loose: looseOf(catalogTable, kept),
 								needs: writtenNeeds(this.#read(written))
 							}
 						},
@@ -7647,9 +7651,7 @@ class Binder {
 							alias,
 							scan: {
 								kind: "index",
-								index: sought,
-								bound: boundColumns,
-								loose: looseOf(catalogTable, seeking),
+								...searchAt(sought, boundColumns, looseOf(catalogTable, seeking)),
 								needs: writtenNeeds(this.#needed(written))
 							}
 						}

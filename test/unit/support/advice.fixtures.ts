@@ -254,6 +254,42 @@ const plainPlan: unknown = [
 ]
 
 /**
+ * a key lookup of node at its whole key, (doc, f1, f2) at the statement's values, driving a nested loop over the rows
+ * of an unnest of a parameter, its Join Filter re-checking n.v against each (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN,
+ * COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane G-SERVE, on tables of the box's shape).
+ */
+const lookupPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			Disabled: false,
+			"Join Filter": "(n.v = u.x)",
+			Plans: [
+				{
+					"Node Type": "Index Scan",
+					"Index Name": "node_pkey",
+					"Relation Name": "node",
+					Alias: "n",
+					"Scan RTI": 1,
+					Disabled: false,
+					"Index Cond": "((n.doc = $1) AND (n.f1 = 1) AND (n.f2 = $2))"
+				},
+				{ "Node Type": "Function Scan", Alias: "u", "Scan RTI": 2, Disabled: false }
+			]
+		},
+		"Supplied Plan Advice":
+			"INDEX_SCAN(n public.node_pkey) /* matched */\nJOIN_ORDER(n u) /* matched */\nNESTED_LOOP_PLAIN(u) /* matched */\nNO_GATHER(n) /* matched */\nNO_GATHER(u) /* matched */\n",
+		"Generated Plan Advice":
+			"JOIN_ORDER(n u)\nNESTED_LOOP_PLAIN(u)\nINDEX_SCAN(n public.node_pkey)\nNO_GATHER(n u)",
+		"Range Table": [
+			{ RTI: 1, Alias: "n ()" },
+			{ RTI: 2, Alias: "u (x)" },
+			{ RTI: 3, Eref: "unnamed_join (doc, f1, f2, v, x)" }
+		]
+	}
+]
+
+/**
  * a set join of doc and node by doc, node hashed whole on its inner side, under HASH_JOIN(n) (PostgreSQL 19.0, EXPLAIN
  * (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane PHYS, on tables of the box's shape).
  */
@@ -829,7 +865,11 @@ const emptiedPlan: unknown = [
  *   (LawScope `derived`), as an attachment's child no declared-key prefix binds is derived once for every parent
  *   (cte-policy attachmentRead `whole`): Law 2 admits it;
  * - `within`: the same plan in a keyed scope whose plan derives doc and node whole in one item, their join inside it: a
- *   binding lost to a set join, as `hashed` (Law 2).
+ *   binding lost to a set join, as `hashed` (Law 2);
+ * - `lookup`: a key lookup of node at its whole key (BoundRead `keyed`), at the statement's values, driving a nested
+ *   loop over an unnest of a parameter, its Join Filter n.v = u.x re-checking the one row it reaches: Law 2 admits it;
+ * - `unkeyed`: the same plan, its read claimed bound at (doc, f1, f2) by an equality lookup's search, no key lookup's:
+ *   the Join Filter's equality a binding of node lost (Law 2).
  */
 export const adviceCases = [
 	"probe",
@@ -853,7 +893,9 @@ export const adviceCases = [
 	"hashed",
 	"filled",
 	"derived",
-	"within"
+	"within",
+	"lookup",
+	"unkeyed"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -874,6 +916,7 @@ const nodeRead: BoundRead = {
 	target: "n@s",
 	bound: ["doc", "f1", "f2"],
 	loose: [],
+	keyed: false,
 	stores: ["doc", "f1", "f2"]
 }
 
@@ -918,6 +961,17 @@ const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
 	sql: "SELECT n.v FROM doc d CROSS JOIN node n WHERE n.doc = d.doc AND d.owner = $1",
 	params: 1
 })
+
+const lookupAdvice =
+	"JOIN_ORDER(n u) NESTED_LOOP_PLAIN(u) INDEX_SCAN(n public.node_pkey) NO_GATHER(n u)"
+
+/** The key lookup's flight: node read at (doc, f1, f2), by a key lookup where `keyed`, joined to u's rows. */
+const lookupFlight = (keyed: boolean): LawScope =>
+	flight(lookupAdvice, ["n", "u"], ["n", "u"], [], [{ ...nodeRead, target: "n", keyed }], {
+		label: "the key lookup",
+		sql: "SELECT n.v FROM node n CROSS JOIN unnest($3::int[]) u(x) WHERE n.doc = $1 AND n.f1 = 1 AND n.f2 = $2 AND u.x = n.v",
+		params: 3
+	})
 
 /** Each case's scope and the plans PostgreSQL made under it. */
 const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
@@ -987,7 +1041,16 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["d", "n"],
 			["d", "n"],
 			[],
-			[{ alias: "n", target: "n", bound: ["f1", "f2"], loose: [], stores: ["f1", "f2"] }],
+			[
+				{
+					alias: "n",
+					target: "n",
+					bound: ["f1", "f2"],
+					loose: [],
+					keyed: false,
+					stores: ["f1", "f2"]
+				}
+			],
 			{
 				label: "the plain join",
 				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1",
@@ -1012,6 +1075,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 					target: "n@exists_1",
 					bound: ["doc", "f1", "f2"],
 					loose: [],
+					keyed: false,
 					stores: ["doc", "f1", "f2"]
 				}
 			],
@@ -1040,7 +1104,9 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			aliases: ["r1", "r1"],
 			targets: ["r1", "r1"],
 			levels: [],
-			reads: [{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] }],
+			reads: [
+				{ alias: "r1", target: "r1", bound: ["doc"], loose: [], keyed: false, stores: ["doc"] }
+			],
 			catalog: [],
 			derived: [],
 			statements: [
@@ -1078,12 +1144,13 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r2", "r3@r4", "r4"],
 			levels: ["r4"],
 			reads: [
-				{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] },
+				{ alias: "r1", target: "r1", bound: ["doc"], loose: [], keyed: false, stores: ["doc"] },
 				{
 					alias: "r3",
 					target: "r3@r4",
 					bound: ["doc", "f1", "f2"],
 					loose: [],
+					keyed: false,
 					stores: ["doc", "f1", "f2"]
 				}
 			],
@@ -1125,6 +1192,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 					target: "r5@r6",
 					bound: ["doc", "f1", "f2"],
 					loose: [],
+					keyed: false,
 					stores: ["doc", "f1", "f2"]
 				}
 			],
@@ -1148,9 +1216,10 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 					target: "r10@r8",
 					bound: ["doc", "f1", "f2"],
 					loose: [],
+					keyed: false,
 					stores: ["doc", "f1", "f2"]
 				},
-				{ alias: "r9", target: "r9", bound: ["ctid"], loose: [], stores: ["ctid"] }
+				{ alias: "r9", target: "r9", bound: ["ctid"], loose: [], keyed: false, stores: ["ctid"] }
 			],
 			{
 				label: "the delete",
@@ -1183,12 +1252,20 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r4", "v1@r4", "r6", "v1@r6"],
 			levels: ["r4", "r6"],
 			reads: [
-				{ alias: "v1", target: "v1@r4", bound: ["doc", "f1"], loose: [], stores: ["doc", "f1"] },
+				{
+					alias: "v1",
+					target: "v1@r4",
+					bound: ["doc", "f1"],
+					loose: [],
+					keyed: false,
+					stores: ["doc", "f1"]
+				},
 				{
 					alias: "v1",
 					target: "v1@r6",
 					bound: ["doc", "f1", "f2"],
 					loose: [],
+					keyed: false,
 					stores: ["doc", "f1", "f2"]
 				}
 			],
@@ -1219,7 +1296,16 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["v1n3", "v1n1", "r1"],
 			["v1n3@v1n2", "v1n1@r1", "r1"],
 			["v1n2", "r1"],
-			[{ alias: "v1n3", target: "v1n3@v1n2", bound: ["kind"], loose: [], stores: ["kind", "id"] }],
+			[
+				{
+					alias: "v1n3",
+					target: "v1n3@v1n2",
+					bound: ["kind"],
+					loose: [],
+					keyed: false,
+					stores: ["kind", "id"]
+				}
+			],
 			{
 				label: "Emptied at an id",
 				sql: "SELECT r1.kind::text AS kind, r1.w::text AS w FROM reader.emptied AS r1 WHERE r1.id = $1::integer ORDER BY r1.kind, r1.w",
@@ -1252,13 +1338,15 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 		{ ...hashedFlight, derived: [["d", "n"]] },
 		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
 	],
+	lookup: [lookupFlight(true), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
+	unkeyed: [lookupFlight(false), { inForce: lookupAdvice, plans: [read(lookupPlan)] }],
 	unadvised: [
 		flight(
 			"INDEX_SCAN(r1 public.doc_pkey) NO_GATHER(r1)",
 			["r1"],
 			["r1"],
 			[],
-			[{ alias: "r1", target: "r1", bound: ["doc"], loose: [], stores: ["doc"] }],
+			[{ alias: "r1", target: "r1", bound: ["doc"], loose: [], keyed: false, stores: ["doc"] }],
 			{
 				label: "the doc read",
 				sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",

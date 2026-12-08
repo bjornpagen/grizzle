@@ -757,6 +757,7 @@ const keyedBy = (installation: Installation, index: PlannedIndex, probe: Probe):
  * before the run its budget reads: a backend's first scan of an index reads the catalog rows of its operator classes'
  * support functions, which PostgreSQL counts in the scan's buffers, pages of no plan (serving's run at f819a5df0: a GiST
  * probe of one row read 28 to 52 pages, past 6, in the first state alone, and within its bound in every later one).
+ * Its plan claims no key lookup (IndexSearch `keyed`): its one read joins nothing whose filter could re-check it.
  */
 const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) =>
 	Effect.gen(function* () {
@@ -780,6 +781,7 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 								index: host,
 								bound: probe.conditioned,
 								loose: probe.loose,
+								keyed: false,
 								needs: probe.reads
 							}
 						}

@@ -22,15 +22,17 @@
  *   its filter (Law 2); for doc and node joined as a set join by a hash, node on its inner side, in a keyed scope, the
  *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design,
  *   nor in a keyed scope whose plan derives node whole in an item it hashes, as an attachment's child no key prefix
- *   binds, but the binding lost where it derives doc and node in one item, their join inside it (Law 2). And over a box
- *   of runs PostgreSQL 19.0 measured of a bitmap read, its pages in shared buffers, the budget finds none for an EXISTS
- *   stopped at its first row, a semi join's four loops each stopped at its match, each reading the block its read
- *   stream pins ahead past the Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS
- *   over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its bound.
+ *   binds, but the binding lost where it derives doc and node in one item, their join inside it (Law 2); none for a
+ *   key lookup of node at its whole key driving a nested loop whose Join Filter re-checks its one row against an
+ *   unnest's, but the binding lost where its plan claims no key lookup (Law 2). And over a box of runs PostgreSQL 19.0
+ *   measured of a bitmap read, its pages in shared buffers, the budget finds none for an EXISTS stopped at its first
+ *   row, a semi join's four loops each stopped at its match, each reading the block its read stream pins ahead past the
+ *   Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS over its relation evicted,
+ *   whose stream reads farther ahead once a read waits, the pages past its bound.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
  *   LAWS2, and lane G-SERVE's of the bitmap read's runs on PostgreSQL 19.
- * - **Box, exhausted:** the twenty-two cases, the plain join's plan under two claims, the set join's under four scopes;
- *   and the four runs.
+ * - **Box, exhausted:** the twenty-four cases, the plain join's plan under two claims, the set join's under four
+ *   scopes, the key lookup's under two claims; and the four runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -116,6 +118,10 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 	within: [
 		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
 	],
+	lookup: [],
+	unkeyed: [
+		"the flight: its Nested Loop filters n.v = u.x after joining, a binding of a stored read no index condition holds"
+	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -141,7 +147,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item, and a key lookup's nested loop re-checking its one row in a Join Filter, claimed a key lookup and claimed none",
 	kept: [],
 	kills: [
 		{
@@ -210,6 +216,19 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: "storedAliases.has(a.alias) || storedAliases.has(b.alias)",
 			replacement: "false",
 			why: "An equality a nested loop's Join Filter states between a stored read's column and another's is read as no lost binding: a keyed read printed as a plain join, its binding claimed nowhere, passes Law 2 (e3 P1)."
+		},
+		{
+			file: "test/support/advice.ts",
+			original:
+				"n.stored && !Option.exists(n.target, (t) => keyed.has(t)) ? Option.toArray(n.alias) : []",
+			replacement: "n.stored ? Option.toArray(n.alias) : []",
+			why: "A key lookup's read is held to a probe's binding of its other columns: node read at its whole key, its one row re-checked by a nested loop's Join Filter against an unnest's rows, is refused as a binding lost to a plain join, where a probe of it would descend for each row."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "(r.keyed ? [r.target] : [])",
+			replacement: "[r.target]",
+			why: "Every read is taken as a key lookup's, one row at most: node claimed bound at (doc, f1, f2) by an equality lookup, its rows filtered against an unnest's after joining, passes Law 2."
 		},
 		{
 			file: "test/support/advice.ts",

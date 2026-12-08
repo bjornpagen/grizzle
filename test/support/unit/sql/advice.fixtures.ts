@@ -85,11 +85,19 @@ const indexGen: Gen<IndexRef> = (source) =>
 		returns: source.draw(boolean)
 	})
 
-/** An index search: its index, the columns it binds, and some of them, those its equalities bind at no value. */
+/**
+ * An index search: its index, the columns it binds, some of them, those its equalities bind at no value, and whether it
+ * is a key lookup's (IndexSearch).
+ */
 const searchGen: Gen<IndexSearch<IndexRef>> = (source) => {
 	const index = source.draw(indexGen)
 	const bound = source.draw(someColumns)
-	return { index, bound, loose: Arr.filter(bound, () => source.draw(boolean)) }
+	return {
+		index,
+		bound,
+		loose: Arr.filter(bound, () => source.draw(boolean)),
+		keyed: source.draw(boolean)
+	}
 }
 
 const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
