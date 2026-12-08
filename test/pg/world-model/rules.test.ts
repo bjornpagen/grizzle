@@ -49,6 +49,14 @@ export const rules = programProperty({
 			reason:
 				"the same seed's shrink, its 21st case failing in the run (toolchain 881b22a3's best so far, the shrink stopped there): the same put and deletion of one Opening fact in one stratum, refused at compile by the crossing of Opening's removed side",
 			since: "2026-12-05"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/rules.test.ts#rules:-:0.0.0.0.0.0.0.4.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1s.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.hw.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4mwk.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.6dpj.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1pj.0.r9v.0.0.0.0.0.0.0.1bd.0.0.0.0.0.0.0.i8h7.0.2zs0xk.0.2a38f.0.0.0.0.0.uznd5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"S-ISO's run at main 77e014cf (handoff/rules-merge-delete-22P02.tok, partly shrunk): a direct writer's MERGE deleting Event at one key no stored row holds, beside another Event row, under claims a read of which refuses (22P02) and a row security that reads them; its plan probes Event's key index, judges no row and reads no claim, so the world answers ok, where the model judged a MERGE by every row of its relation and allowed only the refusal (model/session/direct.ts scanned, MERGE-DELETE-JUDGES)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -79,6 +87,14 @@ export const rules = programProperty({
 			replacement:
 				"\tconst displaces = spec === undefined || Arr.some(spec.fields, (f) => !Arr.contains(spec.key, f.name))\n",
 			why: "The model's put sides as they stood before RULES-RANGE-PUT-SIDES, a pure set's put an addition alone: Opening, keyed by (room, hours) WITHOUT OVERLAPS, is a pure set, so a stratum that deletes one of its facts and puts it has one maker of each side, the model wants the ChangeSet accepted, and grizzle refuses it at compile (ReadBackCrossesStatements): both of RULES-RANGE-PUT-SIDES's kept cases fail ModelMismatch."
+		},
+		{
+			file: "test/support/worlds/model/session/direct.ts",
+			original:
+				"\t\tunderClaims(policyJudgment(policy), atKeys(relation, keys).length > 0, then)\n",
+			replacement:
+				"\t\tunderClaims(policyJudgment(policy), factsIn(session.view, relation).length > 0, then)\n",
+			why: "A keyed write judged as though every plan scanned its table, a row at none of its keys among the rows it judges, the rule merge-delete held before MERGE-DELETE-JUDGES: the kept MERGE of Event at a key no row holds, beside another Event row, is a ModelMismatch, ok observed where the model allows only the claims' 22P02."
 		}
 	]
 })

@@ -796,24 +796,28 @@ export const directBranches = (
 			? undefined
 			: { written: w, policy: policyOf(state, role.name, relation) }
 	}
-	/** The rows a delete or update targets at a key: only those row security admits. */
-	const targeted = (relation: string, key: HostFact, policy: Policy): ReadonlyArray<HostFact> =>
-		Arr.filter(factsIn(session.view, relation), (f) => atKey(f, key) && member(policy, f))
+	/** The rows of `relation` at one of `keys`: those a keyed write's statement reaches. */
+	const atKeys = (relation: string, keys: ReadonlyArray<HostFact>): ReadonlyArray<HostFact> =>
+		Arr.filter(factsIn(session.view, relation), (f) => Arr.some(keys, (k) => atKey(f, k)))
+	/** The rows a keyed write targets at its keys: only those row security admits. */
+	const targeted = (
+		relation: string,
+		keys: ReadonlyArray<HostFact>,
+		policy: Policy
+	): ReadonlyArray<HostFact> => Arr.filter(atKeys(relation, keys), (f) => member(policy, f))
 	/**
-	 * A delete's or update's outcome as row security judges the rows it scans: it judges a row at the key; one at no key
-	 * only where its plan scans the table rather than the key's index, so a key no row holds may read no claim.
+	 * A keyed write's outcome as row security judges the rows it scans, a DELETE's, an UPDATE's and a MERGE's alike: every
+	 * plan judges a row at one of its keys, whether it probes the key's index or scans the table, so a faulty claim its
+	 * judgment reads first refuses it; a row at none of its keys only a plan that scans the table judges, so where no row
+	 * is at its keys it is refused or answered as its judgments are without the claims, whichever plan it is.
 	 */
 	const scanned = (
 		relation: string,
-		key: HostFact,
+		keys: ReadonlyArray<HostFact>,
 		policy: Policy,
 		then: () => Arr.NonEmptyReadonlyArray<Branch>
 	): Arr.NonEmptyReadonlyArray<Branch> =>
-		underClaims(
-			policyJudgment(policy),
-			Arr.some(factsIn(session.view, relation), (f) => atKey(f, key)),
-			then
-		)
+		underClaims(policyJudgment(policy), atKeys(relation, keys).length > 0, then)
 	/**
 	 * The CHECK laws of each law domain a statement's values break, each domain's once, as PostgreSQL alone reports
 	 * them: by the domain, every law its CHECK serves, never the field.
@@ -893,6 +897,36 @@ export const directBranches = (
 		return first === undefined
 			? [viewIs(after)]
 			: [lawRefused(after)(first), ...Arr.map(rest, lawRefused(after))]
+	}
+	/**
+	 * A keyed delete at `keys`, a DELETE's one key or a MERGE's source keys: the rows row security admits at them gone,
+	 * and a row two of its keys match refused instead (21000, MERGE command cannot affect row a second time), which one
+	 * key never meets.
+	 */
+	const keyedDelete = (
+		relation: string,
+		keys: ReadonlyArray<HostFact>
+	): Arr.NonEmptyReadonlyArray<Branch> => {
+		const parsed = parseFaults(relation, keys)
+		if (parsed !== undefined) {
+			return [parsed]
+		}
+		const at = write(relation)
+		if (at === undefined || !deletable(base, at.written)) {
+			return [refused("42501")]
+		}
+		return scanned(relation, keys, at.policy, () => {
+			const gone = targeted(relation, keys, at.policy)
+			if (Arr.some(gone, (f) => Arr.filter(keys, (k) => atKey(f, k)).length > 1)) {
+				return [refused("other")]
+			}
+			const after = new Map(session.view)
+			after.set(
+				relation,
+				Arr.filter(factsIn(session.view, relation), (f) => !gone.includes(f))
+			)
+			return judged(after)
+		})
 	}
 	/** Whether the transaction's view holds a fact of an occurrence's stored relation. */
 	const holdsFact = (source: Source): boolean => factsIn(session.view, source.name).length > 0
@@ -1192,25 +1226,8 @@ export const directBranches = (
 				return judged(after)
 			})
 		}
-		case "delete": {
-			const parsed = parseFault(statement.relation, statement.key)
-			if (parsed !== undefined) {
-				return [parsed]
-			}
-			const at = write(statement.relation)
-			if (at === undefined || !deletable(base, at.written)) {
-				return [refused("42501")]
-			}
-			return scanned(statement.relation, statement.key, at.policy, () => {
-				const gone = targeted(statement.relation, statement.key, at.policy)
-				const after = new Map(session.view)
-				after.set(
-					statement.relation,
-					Arr.filter(factsIn(session.view, statement.relation), (f) => !gone.includes(f))
-				)
-				return judged(after)
-			})
-		}
+		case "delete":
+			return keyedDelete(statement.relation, [statement.key])
 		case "update": {
 			const at = write(statement.relation)
 			const fields = Record.keys(statement.set)
@@ -1230,8 +1247,8 @@ export const directBranches = (
 			}
 			const fault = rowFault(base, factCells(base, statement.relation, statement.set, fields))
 			const checks = fault?.kind === "checks" ? lawsOf(fault.fields) : []
-			return scanned(statement.relation, statement.key, at.policy, () => {
-				const old = targeted(statement.relation, statement.key, at.policy)
+			return scanned(statement.relation, [statement.key], at.policy, () => {
+				const old = targeted(statement.relation, [statement.key], at.policy)
 				const [check, ...more] = checks
 				if (old.length > 0 && check !== undefined) {
 					return [domainRefused(check), ...Arr.map(more, domainRefused)]
@@ -1378,35 +1395,8 @@ export const directBranches = (
 				return resolved()
 			})
 		}
-		case "merge-delete": {
-			const parsed = parseFaults(statement.relation, statement.keys)
-			if (parsed !== undefined) {
-				return [parsed]
-			}
-			const at = write(statement.relation)
-			if (at === undefined || !deletable(base, at.written)) {
-				return [refused("42501")]
-			}
-			const stored = factsIn(session.view, statement.relation)
-			const matched = Arr.filter(stored, (f) => Arr.some(statement.keys, (k) => atKey(f, k)))
-			/**
-			 * The rows MERGE deletes, those row security admits; a row two of its source keys match it refuses instead (21000,
-			 * MERGE command cannot affect row a second time).
-			 */
-			const removed = (): Arr.NonEmptyReadonlyArray<Branch> => {
-				const gone = Arr.filter(matched, (f) => member(at.policy, f))
-				if (Arr.some(gone, (f) => Arr.filter(statement.keys, (k) => atKey(f, k)).length > 1)) {
-					return [refused("other")]
-				}
-				const after = new Map(session.view)
-				after.set(
-					statement.relation,
-					Arr.filter(stored, (f) => !gone.includes(f))
-				)
-				return judged(after)
-			}
-			return underClaims(policyJudgment(at.policy), stored.length > 0, removed)
-		}
+		case "merge-delete":
+			return keyedDelete(statement.relation, statement.keys)
 		case "prepare": {
 			const read = statement.read
 			if (read.kind === "view") {
