@@ -414,12 +414,6 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				why: "A query in parentheses of no clause is no query PostgreSQL pulls up to the fence: read 0's derived table, its union's one arm `((SELECT … WHERE false))`, is bound as a level of its own unfenced, PostgreSQL pulls it up through the parentheses, and NO_GATHER(r5) is matched in none of its statements (Law 3, the kept case of an all-empty union over the closed Bool)."
 			},
 			{
-				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\treturn length === -1\n",
-				replacement: "\treturn length === -1 && key.some((f) => held.bound.has(f))\n",
-				why: "A key held wholly at its parent's codes is a prefix of constants again: Rel0x0's attachment counted at its parent's Bool, its key, reads its child whole, a Hash Join of Rel0x0 by `bool` its parents bind (Law 2, the kept case of the attachment counted at a boolean key)."
-			},
-			{
 				file: "test/support/oracle/public/generate.ts",
 				original: "\t\tthis.#vars = vars\n",
 				replacement: "\t\tthis.#vars = { next: 0 }\n",

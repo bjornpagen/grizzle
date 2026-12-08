@@ -1,4 +1,4 @@
-/** What attachment-whole.test.ts reads: its schema, its read and one case's run. */
+/** What attachment-whole.test.ts reads: its schema, its two reads and one case's run of each. */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
@@ -25,7 +25,11 @@ import type { CaseConnection } from "#test/support/substrate/substrate.ts"
 
 /** A board's tasks, each by whether it is done and its number: a key led by a column of a code's type, a bool. */
 const Task = relation("Task", { done: bool, id: int4, weight: int4 }, ["done", "id"])
-const Board = schema("AttachmentWhole", [Task], [])
+
+/** A board's lanes, one for its done tasks and one for the rest: a key whose one column is of a code's type, a bool. */
+const Lane = relation("Lane", { done: bool, cap: int4 }, ["done"])
+
+const Board = schema("AttachmentWhole", [Task, Lane], [])
 
 /**
  * Every task, each with how many tasks share its state (`peers`): an attachment correlated at `done`, a column of a
@@ -48,20 +52,44 @@ const boardRead = query(Board)
 		"array"
 	)
 
-/** The schema installed through its first migration, with a reader whose workload's indexes the read earns. */
+/**
+ * Every task, each with its lane's cap (`lane`), the greatest of the caps Lane holds at its `done`: an attachment
+ * correlated at `done`, a column of a code's type held as a constant, which holds Lane's key wholly, one row whatever
+ * its columns' types (lower/optimize/cte-policy KeyHold `whole`), so the policy reads the child for each task at its
+ * key (attachmentRead `perKey`), a probe of Lane at `done`. A fold grouped at `done`, as serving.test.ts's kept case
+ * counts Rel0x0 at its parent's Bool, so the child's rows are its groups at the key (cte-policy keyPrefixLength) and
+ * KeyHold alone reads them per key or whole. Lane derived whole and hashed costs no more: its key's two values hold it
+ * to two rows, so either reads O(P) for P tasks, and the plan's shape alone tells them apart.
+ */
+const laneRead = query(Board)
+	.rule((r) => {
+		const { done, id, weight } = v(Task, "task")
+		return r.match(Task, { done, id, weight }).find({ done, id, weight })
+	})
+	.attach(
+		"lane",
+		(task) =>
+			query(Board).rule((r) => {
+				const { cap } = v(Lane, "lane")
+				return r.match(Lane, { done: task.done, cap }).find({ cap: r.max(cap) })
+			}),
+		"array"
+	)
+
+/** The schema installed through its first migration, with a reader whose workload's indexes the reads earn. */
 export const wholeTemplate = fullWorldTemplate({
 	declaredIn: import.meta,
 	name: "attachment whole",
 	fixture: Board,
-	programs: { boardRead },
+	programs: { boardRead, laneRead },
 	contexts: [],
 	label: "attachment_whole",
 	ambient: ordinarySession
 })
 
 /**
- * A case: the board's `tasks` tasks, task g done where g is even, and the pg_class state Task stands in as the load
- * ends (test/support/advice.ts PgClassState).
+ * A case: the board's `tasks` tasks, task g done where g is even, its two lanes, and the pg_class state its tables
+ * stand in as the load ends (test/support/advice.ts PgClassState).
  */
 export interface WholeCase {
 	readonly tasks: number
@@ -73,18 +101,58 @@ export const wholeGen: Gen<WholeCase> = (s) => ({
 	state: s.draw(element(pgClassStates))
 })
 
-export type WholeFeature = `its table ${PgClassState}`
+export type WholeFeature = `its tables ${PgClassState}`
 
 /** Whether a plan joins by a hash: the child the policy derives whole, joined to its parents. */
 const hashes = (plan: PlanNode): boolean =>
 	Arr.some([...planNodes(plan)], (n) => n.nodeType === "Hash Join")
 
 /**
- * One case in its one transaction, which the case's end rolls back: the board's tasks stored and stood in the case's
- * pg_class state, and the read of the board run under its carried advice once the plan laws hold over it
- * (test/support/advice.ts servedRun), its child joined to the tasks by a hash. Its Hash Join pairs the child's `done`
- * with its task's, a stored read on its inner side that its outer side binds, which the plan derives whole
- * (advice.ts LawScope `derived`), so Law 2 reads it as no binding lost.
+ * The plan of `read`, named `label`, in one case's one transaction, which the case's end rolls back: the board's tasks
+ * and its two lanes, the first two units', stored and stood in the case's pg_class state, and the read run under its
+ * carried advice once the plan laws hold over it (test/support/advice.ts servedRun), with its statement's text.
+ */
+const boardPlan = (
+	installed: Installed,
+	connection: CaseConnection,
+	c: WholeCase,
+	read: unknown,
+	label: string
+) =>
+	Effect.gen(function* () {
+		const session = caseTransaction(connection)
+		const task = namesOf(installed).table(Task)
+		const lane = namesOf(installed).table(Lane)
+		yield* standIn(
+			session,
+			{
+				tables: [task, lane],
+				units: c.tasks,
+				load: (from, to) =>
+					Effect.andThen(
+						connection.query(
+							`INSERT INTO ${task} SELECT g % 2 = 0, g, g % 7 FROM generate_series(${String(from)}, ${String(to)}) AS g`,
+							[]
+						),
+						Effect.asVoid(
+							connection.query(
+								`INSERT INTO ${lane} SELECT g % 2 = 0, g * 10 FROM generate_series(${String(from)}, LEAST(${String(to)}, 2)) AS g`,
+								[]
+							)
+						)
+					)
+			},
+			c.state
+		)
+		const served = yield* servedRead(installed, fullWorldRole(installed, Board, []), read, label)
+		const plan = yield* servedRun(session, served, {})
+		return { plan, sql: served.statement.sql }
+	})
+
+/**
+ * One case of the read of the board (boardPlan), its child joined to the tasks by a hash. Its Hash Join pairs the
+ * child's `done` with its task's, a stored read on its inner side that its outer side binds, which the plan derives
+ * whole (advice.ts LawScope `derived`), so Law 2 reads it as no binding lost.
  */
 export const runWhole = (
 	installed: Installed,
@@ -93,33 +161,42 @@ export const runWhole = (
 	k: Case<WholeFeature>
 ) =>
 	Effect.gen(function* () {
-		const session = caseTransaction(connection)
-		const task = namesOf(installed).table(Task)
-		yield* standIn(
-			session,
-			{
-				tables: [task],
-				units: c.tasks,
-				load: (from, to) =>
-					Effect.asVoid(
-						connection.query(
-							`INSERT INTO ${task} SELECT g % 2 = 0, g, g % 7 FROM generate_series(${String(from)}, ${String(to)}) AS g`,
-							[]
-						)
-					)
-			},
-			c.state
-		)
-		const read = yield* servedRead(
+		const { plan, sql } = yield* boardPlan(
 			installed,
-			fullWorldRole(installed, Board, []),
+			connection,
+			c,
 			boardRead,
 			"the read of the board"
 		)
-		const plan = yield* servedRun(session, read, {})
 		assert.ok(
 			hashes(plan),
-			`${Formatter.format(c)}: the read of the board joins its child by no hash\n${read.statement.sql}`
+			`${Formatter.format(c)}: the read of the board joins its child by no hash\n${sql}`
 		)
-		k.note(`its table ${c.state}`)
+		k.note(`its tables ${c.state}`)
+	})
+
+/**
+ * One case of the read of each task's lane (boardPlan), its child read for each task at Lane's key, joined by no hash:
+ * a Hash Join is Lane derived whole and paired with its tasks' `done`, which Law 2 reads as no binding lost (advice.ts
+ * LawScope `derived`) and no cost law refuses, Lane two rows.
+ */
+export const runLane = (
+	installed: Installed,
+	connection: CaseConnection,
+	c: WholeCase,
+	k: Case<WholeFeature>
+) =>
+	Effect.gen(function* () {
+		const { plan, sql } = yield* boardPlan(
+			installed,
+			connection,
+			c,
+			laneRead,
+			"the read of each task's lane"
+		)
+		assert.ok(
+			!hashes(plan),
+			`${Formatter.format(c)}: the read of each task's lane joins its child by a hash\n${sql}`
+		)
+		k.note(`its tables ${c.state}`)
 	})

@@ -1,20 +1,32 @@
 /**
- * An attachment whose child no declared-key prefix binds is derived once for every parent and joined to them by a hash
- * (lower/optimize/cte-policy attachmentRead `whole`, O(N + P)), and the plan laws read it so: its Hash Join pairs the
- * child's column with its parent's, a stored read on its inner side that its outer side binds, which the plan derives
- * whole (test/support/advice.ts LawScope `derived`), so Law 2 reads no binding lost to it. A pairing the plan states as
- * a probe and PostgreSQL hashes stays lost. Before, Law 2 read every stored read on a set join's inner side in a keyed
- * scope as a binding lost, so this read, the policy's own choice, was refused in every pg_class state (lane S-ATTACH's
- * probe at main 4995fc8f, 2026-12-08): "its Hash Join pairs ... as a set join, a stored read on its inner side that its
- * outer side binds, which no index condition holds".
+ * An attachment's child is derived whole exactly where no declared-key prefix binds it: derived once for every parent
+ * and joined to them by a hash (lower/optimize/cte-policy attachmentRead `whole`, O(N + P)), and the plan laws read it
+ * so: its Hash Join pairs the child's column with its parent's, a stored read on its inner side that its outer side
+ * binds, which the plan derives whole (test/support/advice.ts LawScope `derived`), so Law 2 reads no binding lost to
+ * it. A pairing the plan states as a probe and PostgreSQL hashes stays lost. Before, Law 2 read every stored read on a
+ * set join's inner side in a keyed scope as a binding lost, so this read, the policy's own choice, was refused in every
+ * pg_class state (lane S-ATTACH's probe at main 4995fc8f, 2026-12-08): "its Hash Join pairs ... as a set join, a stored
+ * read on its inner side that its outer side binds, which no index condition holds".
  *
- * On PostgreSQL 19, a board's tasks (attachment-whole.fixtures.ts): Task keyed by whether it is done and its number,
- * every task read with how many tasks share its state, an attachment correlated at `done`, a bool, which a read holds
- * as a constant that starts no key prefix (cte-policy KeyHold `none`); its table in each pg_class state
- * (test/support/advice.ts PgClassState), the read run under its carried advice once the plan laws hold over it.
+ * A key held wholly is one row whatever its columns' types (cte-policy KeyHold `whole`), so a child that reads a
+ * relation whose key is of codes alone, held wholly at its parent's codes, is bound by its correlation on that key and
+ * probed for each parent at it (attachmentRead `perKey`), never derived whole. No cost law tells the two apart: a key
+ * of codes holds at most as many rows as its codes have values (C, the product of their rosters' sizes, a bool's two),
+ * so the child derived whole and hashed reads O(C + P) for P parents and its probes O(P log C), both O(P). The second
+ * property pins the plan's shape, not its cost. Once Law 2 read a child the plan derives whole as no binding lost (main
+ * 744775b6), serving.test.ts's kept case of an attachment counted at a boolean key, which Law 2 had refused as Rel0x0
+ * hashed by `bool`, passed with KeyHold reading a key of codes as a prefix of constants again: that kill survived it
+ * (main d339dead, 2026-12-08), and is the second property's.
  *
- * Oracle: the specification, the plan laws over the read's plan in each pg_class state (test/support/advice.ts
- * lawsHold), its child joined by a hash.
+ * On PostgreSQL 19, a board's tasks and lanes (attachment-whole.fixtures.ts): Task keyed by whether it is done and its
+ * number, every task read with how many tasks share its state, an attachment correlated at `done`, a bool, which a read
+ * holds as a constant that starts no key prefix (cte-policy KeyHold `none`); Lane keyed by `done` alone, every task
+ * read with its lane's cap, a fold of Lane grouped at `done`, an attachment correlated at `done` that holds Lane's key
+ * wholly (KeyHold `whole`); its tables in each pg_class state (test/support/advice.ts PgClassState), each read run
+ * under its carried advice once the plan laws hold over it.
+ *
+ * Oracle: the specification, the plan laws over each read's plan in each pg_class state (test/support/advice.ts
+ * lawsHold), the first read's child joined by a hash and the second's by none.
  *
  * Features: each pg_class state.
  */
@@ -22,12 +34,22 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	runLane,
 	runWhole,
 	type WholeFeature,
 	wholeGen,
 	wholeTemplate
 } from "#test/pg/lower-shapes/attachment-whole.fixtures.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
+
+/** Each pg_class state its tables stand in, the situations of both properties. */
+const states = [
+	"its tables never vacuumed",
+	"its tables counted empty",
+	"its tables analyzed",
+	"its tables skewed",
+	"its tables large"
+] as const satisfies ReadonlyArray<Reached<WholeFeature>>
 
 /**
  * Every task with how many share its state plans as its advice carries, its child derived whole and hashed, and the
@@ -38,13 +60,7 @@ import { Substrate } from "#test/support/substrate/substrate.ts"
 export const anAttachmentNoKeyPrefixBindsIsDerivedWholeAndHashedAndThePlanLawsHold =
 	property.explore(wholeGen, {
 		needs: { stored: Substrate.rolledBack(wholeTemplate) },
-		situations: [
-			"its table never vacuumed",
-			"its table counted empty",
-			"its table analyzed",
-			"its table skewed",
-			"its table large"
-		] satisfies ReadonlyArray<Reached<WholeFeature>>,
+		situations: states,
 		check:
 			({ stored }, c) =>
 			(drawn) =>
@@ -63,6 +79,39 @@ export const anAttachmentNoKeyPrefixBindsIsDerivedWholeAndHashedAndThePlanLawsHo
 				original: "\tderived: derivedWhole(plan)\n",
 				replacement: "\tderived: []\n",
 				why: "The laws read no level the plan derives whole: the child's Task, hashed on the Hash Join's inner side and paired with its task's done, reads as a keyed read bound as a set join, and Law 2 refuses the policy's own choice (lane S-ATTACH's probe at main 4995fc8f)."
+			}
+		]
+	})
+
+/**
+ * Every task with its lane's cap, a child that reads a relation whose key is of codes alone, held wholly at its task's,
+ * plans as its advice carries, its child probed for each task at its key and joined by no hash, and the plan laws hold
+ * over it, in any pg_class state: the plan's shape, which no cost law reads, Lane two rows.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const anAttachmentHoldingAKeyOfCodesWhollyIsProbedAtItsKeyAndJoinedByNoHash =
+	property.explore(wholeGen, {
+		needs: { stored: Substrate.rolledBack(wholeTemplate) },
+		situations: states,
+		check:
+			({ stored }, c) =>
+			(drawn) =>
+				Effect.gen(function* () {
+					const { connection, value } = yield* stored
+					yield* runLane(value.installed, connection, drawn, c)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the plan laws over the read's plan in each pg_class state, its child, keyed by a code alone, probed for each parent at its key and joined by no hash"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\treturn length === -1\n",
+				replacement: "\treturn length === -1 && key.some((f) => held.bound.has(f))\n",
+				why: "A key held wholly at its parent's codes is a prefix of constants again (KeyHold `none`): each task's lane's cap, a fold of Lane keyed by `done` alone, is derived whole, grouped by `done`, and joined to the tasks by a hash, which Law 2 reads as no binding lost and no cost law refuses, where the policy probes Lane at its key."
 			}
 		]
 	})
