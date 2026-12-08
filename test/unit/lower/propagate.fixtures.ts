@@ -317,8 +317,9 @@ const changeOf = (program: Program) => {
 }
 
 /**
- * The order a filter states its two conjuncts in, each fixing the child of the shared query of every visit at a
- * parameter of its own: `child` then `other`, or `other` then `child`.
+ * The order a program states two holdings of one child in, each at a parameter of its own, `child` then `other` or
+ * `other` then `child`: a filter's two conjuncts, each fixing the child of the shared query of every visit (twiceOf),
+ * or a region's two sources, each a binding of the child's stages' paths (pairedOf).
  */
 export type Twice = "child first" | "other first"
 
@@ -353,6 +354,32 @@ const twiceOf = (order: Twice) => {
 			})
 		)
 }
+
+/**
+ * A read-back of Visit at the rows two bindings of the child's stages' paths, one at `child` and one at `other`, both
+ * give, in the order `order` states them: each source holds the child at its own parameter, which hold together only
+ * where the two parameters are one value.
+ */
+const pairedOf = (order: Twice) =>
+	ChangeSet.empty(Ledger)
+		.insert(l.Visit, due)
+		.read("paired", () =>
+			query(Ledger).rule((r) => {
+				const a = due.bind({ child: r.param("child", Child) })
+				const b = due.bind({ child: r.param("other", Child) })
+				const { child, stage, path } = v(l.Visit, "x")
+				const [first, second] = order === "child first" ? [a, b] : [b, a]
+				return r
+					.match(first, { child, stage, path })
+					.match(second, { child, stage, path })
+					.match(l.Visit, { child, stage, path })
+					.find({ child, stage, path })
+			})
+		)
+
+/** Every statement the paired program's flight may send, its sources in the order `order` states (pairedOf). */
+export const pairedSent = (order: Twice): ReadonlyArray<Sent> =>
+	sentOfChange(`paired, ${order}`, pairedOf(order))
 
 /** Every statement the twice program's flight may send, its filter's conjuncts in the order `order` states (twiceOf). */
 export const twiceSent = (order: Twice): ReadonlyArray<Sent> =>

@@ -23,6 +23,7 @@ import { Array as Arr, Effect } from "effect"
 import {
 	childReadsOf,
 	deliveredParamsOf,
+	pairedSent,
 	type Program,
 	programGen,
 	sentOf,
@@ -162,9 +163,45 @@ export const aKeyAFilterFixesAtTwoParametersIsDeliveredAlikeInEitherOrderOfItsCo
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
-				original: "\treturn heldValues(given, headNonEmpty)\n",
+				original: "\treturn heldValues(given)\n",
 				replacement: "\treturn new Map(given.toReversed())\n",
 				why: "A column a filter's conjuncts fix at two parameters is held at the one stated first: the read-back delivers its child as `$child` where the filter states child first, and as `$other` where it states other first."
+			}
+		]
+	})
+
+/**
+ * A key two sources of a region hold at two parameters restricts the stored read it joins them to alike in either order
+ * of the sources: the region holds the child's class at a value only where its sources give it one (propagate
+ * classValues, heldValues), and a source bound at `$child` beside one bound at `$other` gives it two, which only the order
+ * of the sources would pick one of.
+ */
+export const aKeyTwoSourcesHoldAtTwoParametersRestrictsTheReadItJoinsAlikeInEitherOrderOfTheSources =
+	property.exhaust(finite(twiceGen), {
+		box: "Visit read at the rows two bindings of the child's stages' paths give, one at the parameter child and one at other, in either order",
+		needs: {},
+		situations: [],
+		check: (_, k: Case<Twice>) => (order) =>
+			Effect.sync(() => {
+				k.note(order)
+				const reads = (o: Twice) => Arr.map(pairedSent(o), childReadsOf)
+				assert.deepEqual(
+					reads(order),
+					reads(order === "child first" ? "other first" : "child first"),
+					`${order}: each statement's stored reads read at their child by the parameters the other order reads them by`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each statement's stored reads of a unit relation, read at their child by the same parameters in either order of the region's sources"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original: "\treturn { classOf, values: heldValues(pairs) }\n",
+				replacement: "\treturn { classOf, values: new Map(pairs.toReversed()) }\n",
+				why: "A class two sources hold at two parameters is held at the one its first source gives: the read-back reads Visit at `child = $child` where the source bound at child comes first, and at `child = $other` where the other does."
 			}
 		]
 	})
