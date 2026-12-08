@@ -58,9 +58,9 @@ export const aProbeOfATextAConcatenationNamesReadsItsRowsAsAPointLookup = proper
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\t\treturn { conjunct: c, column: left, side: c.left, value: c.right, schema: c.schema, op: "=" }\n',
+					'\t\t\treturn { conjunct: c, ...left, side: c.left, value: c.right, schema: c.schema, op: "=" }\n',
 				replacement:
-					'\t\t\treturn c.right.kind === "column" || c.right.kind === "param" || c.right.kind === "literal" ? { conjunct: c, column: left, side: c.left, value: c.right, schema: c.schema, op: "=" } : undefined\n',
+					'\t\t\treturn c.right.kind === "column" || c.right.kind === "param" || c.right.kind === "literal" ? { conjunct: c, ...left, side: c.left, value: c.right, schema: c.schema, op: "=" } : undefined\n',
 				why: "An equality of a column with a term over another match's columns binds nothing: the probe's plan asks no index over the identifier, so it reads Ref through its key's package alone, every reference of the package a loop."
 			}
 		]

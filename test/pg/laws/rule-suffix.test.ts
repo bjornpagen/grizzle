@@ -114,7 +114,7 @@ export const aForbiddenSuffixIsJudgedByASeekOfItsReferencesBesideAnyNumberOfOthe
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t? { column: of.column, term: "suffix" }\n',
+				original: '\t\t? { column: of.column, computed: undefined, term: "suffix" }\n',
 				replacement: "\t\t? undefined\n",
 				why: "The binding reads no range of a suffix key: the judged read of Ref is a scan its plan states and its advice forces, its suffix range a filter, so the probe reads every reference, more rows beside more keys, and locks Ref whole."
 			},

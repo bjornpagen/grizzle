@@ -18,7 +18,10 @@
  * where the binder's request at both was a B-tree coverage refused (UnrepresentableKey, unboundedText). A computed key
  * of money, a cast of a to money or to the money domain T's m is declared by, which no hash class serves, binds as m
  * does: its 8 bytes are a width a bound sizes (requests.ts computedKeyType), which a B-tree entry holds (requests.ts
- * holdsEquality), where the binder read each as a filter.
+ * holdsEquality), where the binder read each as a filter. A row's membership whose item is e cast to its domain's base,
+ * `(e::integer, b) IN (…)`, is the missed index `(a, b) IN (…)` is: the cast is a relabel PostgreSQL's index matching
+ * strips, e as it reads it (sql/bind.ts relabeled), which the binding judges a column as it binds one (sql/bind.ts
+ * keyOf), where it read e's cast as no key of T and the read whole beside it.
  *
  * Property: over T(a, b, f, v, d, e, m) keyed by a and S(k, w) keyed by k (bind.fixtures.ts `catalog`), each form of a
  * conjunct over T's a and b and two values (bind-equalities.fixtures.ts `equalityForms`), each read of T where it stands:
@@ -104,7 +107,7 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			kind: "second-implementation",
 			name: "a reading of each conjunct apart from the binder's: its equalities key by key (bind-equalities.fixtures.ts outcomeOf)"
 		},
-		box: "nineteen forms of a conjunct over T's a and b, each at S's columns after S, at literals, and in a DELETE's target using S",
+		box: "twenty forms of a conjunct over T's a and b, one of e for a, each at S's columns after S, at literals, and in a DELETE's target using S",
 		kept: [],
 		kills: [
 			{
@@ -159,8 +162,14 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\tconst key = keyNameOf(c.expr, alias, table, undefined, keys)\n",
-				replacement: '\t\tconst key = keyNameOf(c.expr, alias, table, undefined, "columns")\n',
+				original: '\tconst key = keyOf(e, alias, table, undefined, "keys")\n',
+				replacement: '\tconst key = keyOf(e, alias, undefined, undefined, "keys")\n',
+				why: "An index holds a column as it is written, not as PostgreSQL reads it: `(e::integer, b) IN (…)` is a row of a computed key no index holds, a filter, T read whole beside it at each row of S, where the B-tree of (e, b) the missed index names serves it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tconst key = keyOf(c.expr, alias, table, undefined, keys)\n",
+				replacement: '\t\tconst key = keyOf(c.expr, alias, table, undefined, "columns")\n',
 				why: "A computed key's membership in a list binds nothing: `t.a * 2 IN (s.k, s.w)` is a membership no binding reads, the missed-index error, where an index of the expression serves it."
 			},
 			{
@@ -198,8 +207,8 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t(side !== undefined && btreeColumn(table, computedName(side)) !== undefined) ||\n",
-				replacement: "\t\tside !== undefined ||\n",
+					"\t\t\t(key.computed === undefined || btreeColumn(table, key.column) !== undefined)) ||\n",
+				replacement: "\t\t\ttrue) ||\n",
 				why: "A set's union is read as a side an index holds: the read of T whole beside its equality, a filter, is the missed-index error, where no index of a bit string serves it."
 			},
 			{

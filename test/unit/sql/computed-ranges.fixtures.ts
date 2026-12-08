@@ -4,6 +4,7 @@
  */
 
 import { Array as Arr } from "effect"
+import type { TypeRef } from "#compiler/core/literal.ts"
 import type { Expr, Select } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
 import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
@@ -11,9 +12,11 @@ import {
 	and,
 	binary,
 	call,
+	cast,
 	col,
 	eq,
 	keyedSet,
+	namedType,
 	param,
 	select,
 	table,
@@ -23,11 +26,16 @@ import {
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
+
+/** The domain `app.d_domain` over integer, which R's d is declared by. */
+const dDomain: TypeRef = namedType(installedTypes("app"), "d_domain", [])
 
 /**
- * R(k, s, n) keyed by k: k an integer, s an int4range, which GiST serves by its Allen relations, and n a text, each of
- * the PostgreSQL type its BindTable `types` states, by which a computed key's endpoint of s is an int4 and a case fold
- * of n a text no bound sizes (sql/requests.ts computedKeyType).
+ * R(k, s, n, d) keyed by k: k an integer, s an int4range, which GiST serves by its Allen relations, n a text, and d of
+ * the domain `app.d_domain` over integer, each of the PostgreSQL type its BindTable `types` states, by which a computed
+ * key's endpoint of s is an int4, a case fold of n a text no bound sizes (sql/requests.ts computedKeyType), and d's cast
+ * to integer its base, which PostgreSQL makes no conversion of (sql/bind.ts relabeled).
  */
 const rTable: BindTable = {
 	relation: "R",
@@ -40,7 +48,11 @@ const rTable: BindTable = {
 			"s",
 			{ kind: "allen", column: { kind: "field", field: "s" }, holds: "many", fixesOrder: true }
 		],
-		["n", { kind: "text", column: { kind: "field", field: "n" }, holds: "many", fixesOrder: true }]
+		["n", { kind: "text", column: { kind: "field", field: "n" }, holds: "many", fixesOrder: true }],
+		[
+			"d",
+			{ kind: "scalar", column: { kind: "field", field: "d" }, holds: "many", fixesOrder: true }
+		]
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },
@@ -48,9 +60,10 @@ const rTable: BindTable = {
 	types: new Map([
 		["k", { own: types.integer, base: types.integer }],
 		["s", { own: types.int4range, base: types.int4range }],
-		["n", { own: types.text, base: types.text }]
+		["n", { own: types.text, base: types.text }],
+		["d", { own: dDomain, base: types.integer }]
 	]),
-	namedFamilies: new Map()
+	namedFamilies: new Map([[dDomain.name, "int4"]])
 }
 
 /** The catalog of R alone, of the schema `app`. */
@@ -66,14 +79,18 @@ export const catalog: ReadCatalog = {
 /**
  * The reads a case binds, each a situation: a range's lower bound ranged, between two values, and fixed beside its
  * upper bound ranged, as an Allen relation's key arm reads a range (allen/table.ts); a range's width ranged, the
- * difference of its endpoints, an int4; and a text's case fold ranged, `lower` of a text, which no bound sizes.
+ * difference of its endpoints, an int4; a text's case fold ranged, `lower` of a text, which no bound sizes; and a
+ * domain's field cast to its base between two values, a cast PostgreSQL makes no conversion of, which a binding binds as
+ * the field, and which no comparison's uncasting strips from a BETWEEN (sql/uncast.ts), as none does from a view's
+ * conjunct pushed past its barrier (sql/bind.ts relabeled).
  */
 export const computedRanges = [
 	"a range's lower bound ranged",
 	"a range's lower bound between two values",
 	"a range's lower bound fixed beside its upper bound ranged",
 	"a range's width ranged",
-	"a text's case fold ranged"
+	"a text's case fold ranged",
+	"a domain's field cast to its base between two values"
 ] as const
 
 export type ComputedRange = (typeof computedRanges)[number]
@@ -103,6 +120,16 @@ const conjunctsOf = (read: ComputedRange): Arr.NonEmptyReadonlyArray<Expr> => {
 			return [binary(">", binary("-", upperS, lowerS), param(1, types.integer))]
 		case "a text's case fold ranged":
 			return [binary(">=", call("lower", [col("r", "n")]), param(1, types.text))]
+		case "a domain's field cast to its base between two values":
+			return [
+				{
+					kind: "between",
+					expr: cast(col("r", "d"), types.integer),
+					low: param(1, types.integer),
+					high: param(2, types.integer),
+					not: false
+				}
+			]
 	}
 }
 
@@ -145,7 +172,8 @@ const upperKey = '("pg_catalog"."upper"("s"))'
  * The request the specification states of each read: a range of a computed key a B-tree entry holds, a range's endpoint
  * of its subtype and the difference of two, is a B-tree's range of the key's expression, past the computed keys its
  * equalities fix; a range of one no bound sizes, a text's case fold, is a filter of the read whole, which asks no index,
- * since no hash index orders a value.
+ * since no hash index orders a value; a range of a field's cast PostgreSQL makes no conversion of is the field's, which
+ * a B-tree of the field serves, as the cast's equality binds the field (sql/bind.ts keyOf).
  */
 export const specified = (read: ComputedRange): Array<Asked> => {
 	switch (read) {
@@ -165,5 +193,7 @@ export const specified = (read: ComputedRange): Array<Asked> => {
 			]
 		case "a text's case fold ranged":
 			return []
+		case "a domain's field cast to its base between two values":
+			return [{ method: "btree", keys: ["d"], fixed: 0, use: "range" }]
 	}
 }

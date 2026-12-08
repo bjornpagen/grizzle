@@ -5,7 +5,8 @@
  * a to the set domain (bind.fixtures.ts `sBits`) in a union with a constant set, which no index holds; two equate a's
  * text and b's, each a computed key whose value no bound sizes, in either order; two equate a's money, a cast of a to
  * the money domain T's m is declared by (bind.fixtures.ts `mMoney`) or to money itself, which no hash class serves and
- * a B-tree entry holds.
+ * a B-tree entry holds; one is a row's membership whose item is e cast to the base of the domain it is declared by, e
+ * as PostgreSQL reads it (sql/bind.ts relabeled).
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -46,6 +47,7 @@ export const equalityForms = [
 	"an IS TRUE of the equalities",
 	"an IS TRUE of a row equality",
 	"a row's membership in a list of rows",
+	"a row's membership in a list of rows, of e cast to its domain's base",
 	"an equality of a computed column",
 	"equalities of the columns' identities of arithmetic",
 	"a row equality of a column's float zero sum",
@@ -113,6 +115,8 @@ const conjunctOf = (form: EqualityForm, x: Expr, y: Expr): Expr => conjunctOver(
  * domain T's m is declared by, `a::app.m_money = x::app.m_money`: no hash class serves money, but its 8 bytes are a
  * width a bound sizes (T's `namedFamilies`), which a B-tree entry holds, so a key, as m itself is; and an equality of a
  * computed builtin money is a's value cast to money itself, `a::money = x::money`, of the same 8 bytes, so a key alike.
+ * A row's membership of e cast to its domain's base, `(e::integer, b) IN ((x, y), (y, x))`, is of e as PostgreSQL reads
+ * it, a relabel its index matching strips, so a row an index holds item by item, the missed index `(a, b)`'s is.
  */
 const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr => {
 	const a = col(alias, "a")
@@ -135,6 +139,8 @@ const conjunctOver = (alias: string, form: EqualityForm, x: Expr, y: Expr): Expr
 			return { kind: "isTrue", expr: eq(row([a, b]), row([x, y])) }
 		case "a row's membership in a list of rows":
 			return isIn(row([a, b]), [row([x, y]), row([y, x])])
+		case "a row's membership in a list of rows, of e cast to its domain's base":
+			return isIn(row([cast(col(alias, "e"), types.integer), b]), [row([x, y]), row([y, x])])
 		case "an equality of a computed column":
 			return eq(binary("*", a, lit.int(2, types.integer)), x)
 		case "equalities of the columns' identities of arithmetic":

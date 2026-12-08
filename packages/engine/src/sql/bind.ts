@@ -749,12 +749,14 @@ const columnOf = (e: Expr): { readonly table: string; readonly column: string } 
 }
 
 /**
- * A computed key a side of an equality is (requests.ts ComputedKey), before its columns are read as the table's: the
- * side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed, the name its
- * bindings bind it by (`computedName`), and the columns it reads by their installed names, in their first occurrence's
- * order. None for a column, through a collation (`columnOf`), which binds as itself, a row, whose items an index holds
- * as columns, one by one (a row equality decomposed, a row's membership the missed index it is), a suffix key, which a
- * range ranges (`rangedKeyOf`), and any side no function of `alias`'s columns alone (requests.ts rowFunction).
+ * A computed key a side of an equality or a range is (requests.ts ComputedKey), before its columns are read as the
+ * table's: the side's expression with its columns unqualified, as CREATE INDEX states them, that expression as printed,
+ * the name its bindings bind it by (`computedName`), and the columns it reads by their installed names, in their first
+ * occurrence's order. None for a column, through a collation (`columnOf`), a row, whose items an index holds as
+ * columns, one by one (a row equality decomposed, a row's membership the missed index it is), a suffix key, which a
+ * range ranges (`rangedKeyOf`), and any side no function of `alias`'s columns alone (requests.ts rowFunction). A column
+ * of `alias` through a cast PostgreSQL makes no conversion of is a function of its columns, which `keyOf` judges the
+ * column before it asks for a computed key (`relabeled`), so no key of a binding or a range is both.
  */
 interface ComputedSide {
 	readonly expr: Expr
@@ -807,9 +809,10 @@ const keyTyping = (table: BindTable): KeyTyping<string> => ({
 })
 
 /**
- * The computed key a conjunct over `alias` compares with a value reading none of it (`computedSideOf`), and how: by an
- * equality its binding binds (`bindingOf`, `boundSideOf`), which a hash index on the key serves where no B-tree entry
- * holds its value; or by a range (`rangeSideOf`), which a B-tree entry alone serves, ordering the key's values.
+ * The computed key a conjunct over `alias` compares with a value reading none of it, its key's (SideKey `computed`),
+ * and how: by an equality its binding binds (`bindingOf`), which a hash index on the key serves where no B-tree entry
+ * holds its value; or by a range (`rangeSideOf`), which a B-tree entry alone serves, ordering the key's values. None
+ * where the key is a column (`keyOf`).
  */
 const comparedSideOf = (
 	c: Expr,
@@ -817,13 +820,11 @@ const comparedSideOf = (
 	table: BindTable
 ): { readonly side: ComputedSide; readonly by: "equality" | "range" } | undefined => {
 	const binding = bindingOf(c, alias, table)
-	const bound = binding === undefined ? undefined : boundSideOf(binding, alias)
-	if (bound !== undefined) {
-		return { side: bound, by: "equality" }
-	}
-	const ranged = rangeSideOf(c, alias)
-	const side = ranged === undefined ? undefined : computedSideOf(ranged.keyed, alias)
-	return side === undefined ? undefined : { side, by: "range" }
+	const [side, by]: readonly [ComputedSide | undefined, "equality" | "range"] =
+		binding === undefined
+			? [rangeSideOf(c, alias, table)?.key.computed, "range"]
+			: [binding.computed, "equality"]
+	return side === undefined ? undefined : { side, by }
 }
 
 /**
@@ -1354,54 +1355,60 @@ const readBy = (walk: (t: Transform) => unknown): ColumnsByAlias => {
 }
 
 /**
- * A binding of `alias`'s column a conjunct states, its key `side` as the conjunct writes it: an equality of the column,
- * through a collation, with a value that reads no column of `alias` (`=`), its membership in a list of such values (`in`,
- * the list a row of them), or its equality with an element of such an array (`any`).
+ * A binding of `alias`'s key a conjunct states (SideKey, a column or a computed key), its key `side` as the conjunct
+ * writes it: an equality of the key with a value that reads no column of `alias` (`=`), its membership in a list of such
+ * values (`in`, the list a row of them), or its equality with an element of such an array (`any`).
  */
-type Binding = {
+type Binding = SideKey & {
 	readonly conjunct: Expr
-	readonly column: string
 	readonly side: Expr
 	readonly schema: string | undefined
 } & (
-	| { readonly op: "="; readonly value: Expr }
-	| {
-			readonly op: "in"
-			readonly value: {
-				readonly kind: "row"
-				readonly items: Extract<Expr, { readonly kind: "inList" }>["list"]
-			}
-	  }
-	| { readonly op: "any"; readonly value: Expr }
-)
+		| { readonly op: "="; readonly value: Expr }
+		| {
+				readonly op: "in"
+				readonly value: {
+					readonly kind: "row"
+					readonly items: Extract<Expr, { readonly kind: "inList" }>["list"]
+				}
+		  }
+		| { readonly op: "any"; readonly value: Expr }
+	)
 
 /**
- * The name a binding binds a side of a conjunct over `alias`, read in `table`, by: its column's name where the side is a
- * column of `alias` as PostgreSQL reads it (`relabeled`, through a collation and the casts it makes no conversion of); a
- * computed key's (`computedName`) where it is a computed key of `alias`
- * (`computedSideOf`) and the comparison is the builtin one (`schema` none), which a computed key's expression index reads;
- * none for any other side. `columns` alone reads no computed key.
+ * A key of `alias` a side of a conjunct is (`keyOf`): the name a binding binds it by (`column`), and the computed key it
+ * is (`computed`), none for a column, whose name is its own.
  */
-const keyNameOf = (
+interface SideKey {
+	readonly column: string
+	readonly computed: ComputedSide | undefined
+}
+
+/**
+ * The key of `alias`, read in `table`, a side of a conjunct over it is (SideKey), as a binding binds it, a range ranges
+ * it (`rangedKeyOf`) and an index holds it (`indexHeld`), the one judgement of which key a side is: a column of `alias`
+ * as PostgreSQL reads it (`relabeled`, through a collation and the casts it makes no conversion of), by its name; a
+ * computed key of `alias` (`computedSideOf`) where the comparison is the builtin one (`schema` none), which a computed
+ * key's expression index reads, by its name (`computedName`); none for any other side. `columns` alone reads no
+ * computed key.
+ */
+const keyOf = (
 	e: Expr,
 	alias: string,
 	table: BindTable | undefined,
 	schema: string | undefined,
 	keys: "columns" | "keys"
-): string | undefined => {
+): SideKey | undefined => {
 	const ref = relabeled(e, alias, table)?.ref
 	if (ref !== undefined) {
-		return ref.column
-	}
-	if (columnOf(e) !== undefined) {
-		return undefined
+		return { column: ref.column, computed: undefined }
 	}
 	const side = keys === "keys" && schema === undefined ? computedSideOf(e, alias) : undefined
-	return side === undefined ? undefined : computedName(side)
+	return side === undefined ? undefined : { column: computedName(side), computed: side }
 }
 
 /**
- * A conjunct as a binding of the read of `alias`: an equality of one of its keys (`keyNameOf`, its columns alone for
+ * A conjunct as a binding of the read of `alias`: an equality of one of its keys (`keyOf`, its columns alone for
  * `columns`, its computed keys too for `keys`), an IN list, or an `= ANY` of an array, a sublink's ARRAY(...) among them,
  * whose value its level fixes where the sublink reads nothing of the level (`freeQualifiersOf`), so a seek reads the
  * rows at the array's values; none for a conjunct holding any other sublink or a VOLATILE call (`opaque`).
@@ -1413,33 +1420,33 @@ const bindingBy = (
 	keys: "columns" | "keys"
 ): Binding | undefined => {
 	if (c.kind === "equalsAny") {
-		const key = opaque(c.expr) ? undefined : keyNameOf(c.expr, alias, table, c.schema, keys)
+		const key = opaque(c.expr) ? undefined : keyOf(c.expr, alias, table, c.schema, keys)
 		return key !== undefined &&
 			(c.array.kind === "array" || !opaque(c.array)) &&
 			!freeQualifiersOf(c.array).has(alias)
-			? { conjunct: c, column: key, side: c.expr, value: c.array, schema: c.schema, op: "any" }
+			? { conjunct: c, ...key, side: c.expr, value: c.array, schema: c.schema, op: "any" }
 			: undefined
 	}
 	if (opaque(c)) {
 		return undefined
 	}
 	if (c.kind === "binary" && c.op === "=") {
-		const left = keyNameOf(c.left, alias, table, c.schema, keys)
+		const left = keyOf(c.left, alias, table, c.schema, keys)
 		if (left !== undefined && !qualifiersOf(c.right).has(alias)) {
-			return { conjunct: c, column: left, side: c.left, value: c.right, schema: c.schema, op: "=" }
+			return { conjunct: c, ...left, side: c.left, value: c.right, schema: c.schema, op: "=" }
 		}
-		const right = keyNameOf(c.right, alias, table, c.schema, keys)
+		const right = keyOf(c.right, alias, table, c.schema, keys)
 		if (right !== undefined && !qualifiersOf(c.left).has(alias)) {
-			return { conjunct: c, column: right, side: c.right, value: c.left, schema: c.schema, op: "=" }
+			return { conjunct: c, ...right, side: c.right, value: c.left, schema: c.schema, op: "=" }
 		}
 		return undefined
 	}
 	if (c.kind === "inList" && !c.not) {
-		const key = keyNameOf(c.expr, alias, table, undefined, keys)
+		const key = keyOf(c.expr, alias, table, undefined, keys)
 		return key !== undefined && !c.list.some((x) => qualifiersOf(x).has(alias))
 			? {
 					conjunct: c,
-					column: key,
+					...key,
 					side: c.expr,
 					value: { kind: "row", items: c.list },
 					schema: undefined,
@@ -1492,24 +1499,18 @@ const wholly =
 	(access: OneAccess): access is Served =>
 		throughIndex(access) && conjuncts.every((c) => accessConjuncts(access).includes(c))
 
-/** The computed key a binding of `alias` binds (`computedSideOf`), its key side's, none for a column's. */
-const boundSideOf = (b: Binding, alias: string): ComputedSide | undefined =>
-	[computedSideOf(b.side, alias)].find(
-		(side) => side !== undefined && computedName(side) === b.column
-	)
-
 /**
- * Whether an index of `alias`, read in `table`, holds `e`: a column of it (`columnOf`), a computed key of it
- * (`computedSideOf`) the table holds as a column of its own (`computedName`), which a binding of the read states
+ * Whether an index of `alias`, read in `table`, holds `e`: a key of it (`keyOf`), a column as PostgreSQL reads it or a
+ * computed key the table holds as a column of its own (`computedName`), which a binding of the read states
  * (`withComputedKeys`), or a row of such items, which an index holds item by item. A computed key the table holds no
  * column for, whose value no index holds (requests.ts holdsEquality, a set's union among them) or one beside the read's
  * least unbounded key (requests.ts boundComputedKeys), is a filter, never a missed index.
  */
 const indexHeld = (e: Expr, alias: string, table: BindTable): boolean => {
-	const side = computedSideOf(e, alias)
+	const key = keyOf(e, alias, table, undefined, "keys")
 	return (
-		columnOf(e)?.table === alias ||
-		(side !== undefined && btreeColumn(table, computedName(side)) !== undefined) ||
+		(key !== undefined &&
+			(key.computed === undefined || btreeColumn(table, key.column) !== undefined)) ||
 		(e.kind === "row" && e.items.every((item) => indexHeld(item, alias, table)))
 	)
 }
@@ -1838,33 +1839,30 @@ const passesBarrier = (c: Expr, written: string, leaky: ReadonlySet<string>): bo
 const rangeOperators: ReadonlySet<string> = new Set(["<", "<=", ">", ">="])
 
 /**
- * A key a range of a read ranges: a column of it, a computed key of it by the name its bindings bind it by
- * (`computedName`), which only a table that holds the key as a column of its own ranges (`withComputedKeys`), or the
- * suffix key of a text column of it (sql/suffix.ts suffixKeyOf), which a judged read's suffix test states as a range
- * (sql/suffix.ts seekingSuffixes).
+ * A key a range of a read ranges: a key a binding binds (SideKey, `keyOf`), a column of it or a computed key of it,
+ * which only a table that holds the key as a column of its own ranges (`withComputedKeys`); or the suffix key of a text
+ * column of it (sql/suffix.ts suffixKeyOf), by the column's name, no computed key, which a judged read's suffix test
+ * states as a range (sql/suffix.ts seekingSuffixes).
  */
-interface RangedKey {
-	readonly column: string
+interface RangedKey extends SideKey {
 	readonly term: "column" | "suffix"
 }
 
 /**
- * The key of `alias` a side of a range is (RangedKey): its column, through a collation, its column's suffix key, or a
- * computed key of it (`computedSideOf`), which is neither.
+ * The key of `alias`, read in `table`, a side of a range is (RangedKey): the key a binding of the side binds (`keyOf`),
+ * a column through a collation or a cast PostgreSQL makes no conversion of, or a computed key, so a side ranges the key
+ * it binds; else its column's suffix key, which no binding binds.
  */
-const rangedKeyOf = (e: Expr, alias: string): RangedKey | undefined => {
-	const ref = columnOf(e)
-	if (ref !== undefined) {
-		return ref.table === alias ? { column: ref.column, term: "column" } : undefined
+const rangedKeyOf = (e: Expr, alias: string, table: BindTable): RangedKey | undefined => {
+	const bound = keyOf(e, alias, table, undefined, "keys")
+	if (bound !== undefined) {
+		return { ...bound, term: "column" }
 	}
 	const text = suffixKeyText(e)
 	const of = text === undefined ? undefined : columnOf(text)
-	const computed = computedSideOf(e, alias)
 	return of?.table === alias
-		? { column: of.column, term: "suffix" }
-		: computed === undefined
-			? undefined
-			: { column: computedName(computed), term: "column" }
+		? { column: of.column, computed: undefined, term: "suffix" }
+		: undefined
 }
 
 /** Whether two ranged keys are one key. */
@@ -1872,23 +1870,24 @@ const sameRanged = (a: RangedKey, b: RangedKey): boolean =>
 	a.column === b.column && a.term === b.term
 
 /**
- * A range of a key of `alias` a conjunct states: an ordering comparison of it with a value reading no column of it, the
- * key's side (`keyed`) and the value's.
+ * A range of a key of `alias`, read in `table`, a conjunct states (`rangedKeyOf`): an ordering comparison of it with a
+ * value reading no column of it, the key's side (`keyed`) and the value's.
  */
 const rangeOf = (
 	c: Expr,
-	alias: string
+	alias: string,
+	table: BindTable
 ):
 	| { readonly conjunct: Expr; readonly key: RangedKey; readonly keyed: Expr; readonly value: Expr }
 	| undefined => {
 	if (c.kind !== "binary" || !rangeOperators.has(c.op) || c.schema !== undefined || opaque(c)) {
 		return undefined
 	}
-	const left = rangedKeyOf(c.left, alias)
+	const left = rangedKeyOf(c.left, alias, table)
 	if (left !== undefined && !qualifiersOf(c.right).has(alias)) {
 		return { conjunct: c, key: left, keyed: c.left, value: c.right }
 	}
-	const right = rangedKeyOf(c.right, alias)
+	const right = rangedKeyOf(c.right, alias, table)
 	return right !== undefined && !qualifiersOf(c.left).has(alias)
 		? { conjunct: c, key: right, keyed: c.right, value: c.left }
 		: undefined
@@ -1903,7 +1902,8 @@ const leftSide = (op: string): RangeSide => (op === ">" || op === ">=" ? "lower"
 /** The side of `alias`'s key a range conjunct bounds (`rangeOf`), or BETWEEN's two, with the key and its side. */
 const rangeSideOf = (
 	c: Expr,
-	alias: string
+	alias: string,
+	table: BindTable
 ):
 	| {
 			readonly key: RangedKey
@@ -1913,12 +1913,12 @@ const rangeSideOf = (
 	  }
 	| undefined => {
 	if (c.kind === "between" && !c.not && !opaque(c)) {
-		const key = rangedKeyOf(c.expr, alias)
+		const key = rangedKeyOf(c.expr, alias, table)
 		return key !== undefined && !qualifiersOf(c.low).has(alias) && !qualifiersOf(c.high).has(alias)
 			? { key, keyed: c.expr, value: { kind: "row", items: [c.low, c.high] }, side: "both" }
 			: undefined
 	}
-	const r = rangeOf(c, alias)
+	const r = rangeOf(c, alias, table)
 	if (r === undefined || c.kind !== "binary") {
 		return undefined
 	}
@@ -6523,7 +6523,7 @@ class Binder {
 			}
 		}
 		const ranges = conjuncts.flatMap((c) => {
-			const r = rangeSideOf(c, written)
+			const r = rangeSideOf(c, written, table)
 			if (r === undefined || !fixed(r.value)) {
 				return []
 			}

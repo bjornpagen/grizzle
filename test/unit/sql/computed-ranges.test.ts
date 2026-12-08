@@ -4,12 +4,15 @@
  * (sql/requests.ts rangeSubtype), which a B-tree entry holds, so an Allen relation's key arm, an endpoint fixed beside
  * another ranged (allen/table.ts), reads one B-tree of the two endpoints, where each endpoint was read as a value no
  * bound sizes and its range a filter of the read whole. `lower` of a text is its case fold, a text no bound sizes, so a
- * range of it stays a filter: no hash index orders a value.
+ * range of it stays a filter: no hash index orders a value. A range's side names the key a binding of it binds
+ * (sql/bind.ts keyOf), so a field's cast PostgreSQL makes no conversion of ranges the field, as its equality binds
+ * it, where the range read the cast as a computed key of its own.
  *
- * Property: over R(k, s, n) keyed by k, s an int4range and n a text, each read binds the requests the specification
- * states (computed-ranges.fixtures.ts `specified`): a range's lower bound ranged and between two values, one B-tree
- * range of `lower(s)`; fixed beside its upper bound ranged, one B-tree range of `lower(s)` then `upper(s)`, fixed by
- * one; a range's width ranged, one B-tree range of `upper(s) - lower(s)`; a text's case fold ranged, no request.
+ * Property: over R(k, s, n, d) keyed by k, s an int4range, n a text and d of a domain over integer, each read binds the
+ * requests the specification states (computed-ranges.fixtures.ts `specified`): a range's lower bound ranged and
+ * between two values, one B-tree range of `lower(s)`; fixed beside its upper bound ranged, one B-tree range of
+ * `lower(s)` then `upper(s)`, fixed by one; a range's width ranged, one B-tree range of `upper(s) - lower(s)`; a text's
+ * case fold ranged, no request; d's cast to integer, its domain's base, between two values, one B-tree range of d.
  *
  * Oracle: the specification of the binding's access rules (sql/bind.ts #classified).
  *
@@ -50,19 +53,25 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			}),
 		oracle: { kind: "specification", name: "the binding's access rules (sql/bind.ts #classified)" },
 		show: Formatter.format,
-		box: "each of the five reads of R",
+		box: "each of the six reads of R",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t: { column: computedName(computed), term: "column" }\n',
-				replacement: "\t\t\t: undefined\n",
+				original: '\tconst bound = keyOf(e, alias, table, undefined, "keys")\n',
+				replacement: '\tconst bound = keyOf(e, alias, table, undefined, "columns")\n',
 				why: "A computed key is no ranged key again: a range's lower bound ranged is a filter of the read whole, every row of R read, where a B-tree of the bound reaches the rows the range holds."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\treturn side === undefined ? undefined : { side, by: "range" }\n',
-				replacement: "\treturn undefined\n",
+				original: '\tconst bound = keyOf(e, alias, table, undefined, "keys")\n',
+				replacement: '\tconst bound = keyOf(e, alias, undefined, undefined, "keys")\n',
+				why: "A range judges its key apart from a binding: d's cast to its base between two values asks a B-tree of the cast, an index more, where the cast's equality binds d and PostgreSQL reads the range through d's own B-tree."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t? [rangeSideOf(c, alias, table)?.key.computed, "range"]\n',
+				replacement: '\t\t\t? [undefined, "range"]\n',
 				why: "A range of a computed key adds no column of it to the table: the read ranges none, the range of the lower bound a filter of the read whole."
 			},
 			{

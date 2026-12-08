@@ -1148,9 +1148,9 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
-						'\t\t\treturn { conjunct: c, column: right, side: c.right, value: c.left, schema: c.schema, op: "=" }\n',
+						'\t\t\treturn { conjunct: c, ...right, side: c.right, value: c.left, schema: c.schema, op: "=" }\n',
 					replacement:
-						'\t\t\treturn { conjunct: c, column: right, side: c.left, value: c.left, schema: c.schema, op: "=" }\n',
+						'\t\t\treturn { conjunct: c, ...right, side: c.left, value: c.left, schema: c.schema, op: "=" }\n',
 					why: "An equality stated value first is restated over its value: `$1 = b` read `$1 = CASE WHEN $1 <> $2 THEN $1 ELSE NULLIF($1, $1) END`, which reads no b, every row read where $1 is no point."
 				},
 				{
