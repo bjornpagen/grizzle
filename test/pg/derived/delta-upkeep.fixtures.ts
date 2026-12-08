@@ -284,6 +284,8 @@ const deltaAims = {
 			]
 		}
 	},
+	/** The holders open, so the delete is a writer's, which Standing's checked form serves at its COMMIT; a data step's
+	 * bracket re-derives Standing whole (dataStepBracket). */
 	"a fact two rules derive lost one derivation": (s) => {
 		const c = caseGen(s)
 		const [one, two] = [s.draw(element(["Visit", "Presented"] as const)), "Suspension" as const]
@@ -292,6 +294,7 @@ const deltaAims = {
 		const at = s.draw(int(0, 3))
 		return {
 			...c,
+			open: true,
 			standing: [
 				{ holder: one, unless: [], tag: 0 },
 				{ holder: two, unless: [], tag: 0 }
@@ -304,7 +307,7 @@ const deltaAims = {
 						{ kind: "insert", row: rowAt(two, stage, k, at) }
 					]
 				},
-				{ kind: c.open ? "writer" : "data step", writes: [{ kind: "delete", pick: 0 }] }
+				{ kind: "writer", writes: [{ kind: "delete", pick: 0 }] }
 			]
 		}
 	},
@@ -593,6 +596,11 @@ export const deltaRun = (
 		const stored = (name: string) =>
 			opened.analysis.schema.canonicalNamed(name)?.holding.kind === "stored"
 		const upkeeps = opened.installed.installation.laws.theory.upkeeps
+		/** Whether Standing is kept by its checked form, whose lost rule deletes a candidate no other arm derives. */
+		const checkedStanding = Arr.some(
+			upkeeps,
+			(u) => u.relation === "Standing" && u.form.kind === "delta" && u.form.lost.kind === "checked"
+		)
 		/** The name Pairs' rows are read by: its own, or, imported and stored, its canonical relation's, the one canonical
 		 * relation of the case no derived relation names, which an upkeep keeps; an imported Pairs held in no table has
 		 * none. */
@@ -657,12 +665,14 @@ export const deltaRun = (
 				":"
 			)}`
 		/**
-		 * The situations a write of `row` that adds it (`gains`) or removes it reaches against the rows standing before it:
-		 * a removal of one of two derivations of a fact of Standing, its rules' tags alike, their holders' rows agreeing; a
-		 * fact of Standing a negation withdraws or gives back, a row of a rule's holder standing at the negation's key. A
-		 * negation of the fact's other derivations is not read: the situation is the write's, which the upkeep reads.
+		 * The situations a write of `row` by `by` that adds it (`gains`) or removes it reaches against the rows standing
+		 * before it: a writer's removal of one of two derivations of a fact Standing's checked form keeps, its rules' tags
+		 * alike, their holders' rows agreeing, which the form's lost rule checks against the other (analysis/theory/
+		 * query.ts lostFacts); a fact of Standing a negation withdraws or gives back, a row of a rule's holder standing at
+		 * the negation's key. A negation of the fact's other derivations is not read: the situation is the write's, which
+		 * the upkeep reads.
 		 */
-		const standingNotes = (row: Row, gains: boolean): void => {
+		const standingNotes = (row: Row, gains: boolean, by: Transaction["kind"]): void => {
 			if (
 				gains &&
 				stored("Pairs") &&
@@ -713,21 +723,25 @@ export const deltaRun = (
 									r.at === row.at
 							)
 					)
-					if (twice) {
+					if (twice && by === "writer" && checkedStanding) {
 						reached.note("a fact two rules derive lost one derivation")
 					}
 				}
 			}
 		}
-		/** A write's statements, each row it inserts, deletes or updates kept in `standing` as the write leaves it. */
-		const statementsOf = (w: Row, kind: "insert" | "delete"): ReadonlyArray<string> => {
+		/** A write's statements by `by`, each row it inserts, deletes or updates kept in `standing` as the write leaves it. */
+		const statementsOf = (
+			w: Row,
+			kind: "insert" | "delete",
+			by: Transaction["kind"]
+		): ReadonlyArray<string> => {
 			const at = Arr.findFirstIndex(standing, (r) => key(r) === key(w))
 			if (kind === "insert" && Option.isNone(at)) {
-				standingNotes(w, true)
+				standingNotes(w, true, by)
 				standing.push(w)
 			}
 			if (kind === "delete" && Option.isSome(at)) {
-				standingNotes(w, false)
+				standingNotes(w, false, by)
 				standing.splice(at.value, 1)
 			}
 			return [sqlOf(opened.installed.names, { kind, row: w })]
@@ -747,12 +761,12 @@ export const deltaRun = (
 				reached.note("a data step deleted a holder's row")
 			}
 			if (w.kind === "delete") {
-				return statementsOf(picked, "delete")
+				return statementsOf(picked, "delete", by)
 			}
 			const to: Row = { ...picked, [moved[picked.into]]: w.to }
-			standingNotes(picked, false)
+			standingNotes(picked, false, by)
 			standing.splice(standing.indexOf(picked), 1)
-			standingNotes(to, true)
+			standingNotes(to, true, by)
 			standing.push(to)
 			return [sqlOf(opened.installed.names, { kind: "update", row: picked, to: w.to })]
 		}
@@ -773,9 +787,12 @@ export const deltaRun = (
 			const writes = Arr.flatMap(t.writes, (w): ReadonlyArray<string> => {
 				switch (w.kind) {
 					case "insert":
-						return statementsOf(w.row, "insert")
+						return statementsOf(w.row, "insert", t.kind)
 					case "churn":
-						return [...statementsOf(w.row, "insert"), ...statementsOf(w.row, "delete")]
+						return [
+							...statementsOf(w.row, "insert", t.kind),
+							...statementsOf(w.row, "delete", t.kind)
+						]
 					case "delete":
 					case "update":
 						return pickedOf(w, t.kind)

@@ -95,6 +95,14 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 				reason:
 					"an open visit's instant moved by a data step, Standing's fact of it withdrawn and given again at one key of Standing, the visit's own: the order of the delta form's two calls decides it, the gain's insert a conflict on that key while the removal has not run. The first kept case's end is closed, and a data step of closed holders ends in the installation's re-check, which makes each stored relation over them its definition's rows again, so it passes whichever call runs first (lane S-ISO, the gain-before-removal kill's witness)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/derived/delta-upkeep.test.ts#aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCommit:3fffff.d:1.0.0.0.0.1.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a writer's delete of an open visit where a suspension of the same session and instant derives Standing's fact of that tag too: Standing's checked form deletes a candidate only where no arm whose head meets the fact derives it at COMMIT (analysis/theory/query.ts lostFacts), and the suspension's still does. The aim of this situation drew a closed case half the time and deleted in a data step, whose bracket re-derives Standing whole, and its note fired there too, so no case read the check (the query.ts kill survived every witness)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
