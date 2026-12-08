@@ -5,6 +5,7 @@ import type { ConstraintName, EntryName, StoredRelationName } from "#compiler/co
 import type { TypeRef } from "#compiler/core/literal.ts"
 import type { CopyHops } from "#compiler/ir/copies.ts"
 import type { DagTemplates } from "#compiler/ir/dag-digest.ts"
+import type { WriteOp } from "#compiler/ir/desc.ts"
 import { columnReads } from "#compiler/ir/expr.ts"
 import type { HeadName } from "#compiler/ir/instant.ts"
 import { generationOf, type LawField, type RelationInfo } from "#compiler/ir/law.ts"
@@ -637,9 +638,19 @@ export const castKeeps = (heading: Heading, relation: RelationInfo, field: strin
 	)
 }
 
-/** The heading a deletion compares a relation's facts as over `fields`: each field's unrefined type. */
-export const compareHeading = (fields: ReadonlyArray<LawField>): Heading =>
-	fields.map((f) => ({ name: f.name, type: unrefined(f.type) }))
+/** The type a member of each operation reads a column of type `t` at (`readHeading`): an addition's as it writes it, a
+ * domain's or a refinement's domain included; a deletion's as it compares it against stored facts, unrefined. */
+const readType: Readonly<Record<WriteOp, (t: ScalarType) => ScalarType>> = {
+	insert: (t) => t,
+	put: (t) => t,
+	delete: unrefined
+}
+
+/** The heading a member of `op` is read at, its facts carrying `heading` (`readType`), wherever it is read: a deletion's
+ * is unrefined (`CastInto` "compare"), so a value outside a domain matches no fact instead of raising its check where
+ * the member's sources are conformed to one heading (write/frontend/dag.ts GlueBuilder conform) or it fills a carrier. */
+export const readHeading = (op: WriteOp, heading: Heading): Heading =>
+	heading.map((c) => ({ name: c.name, type: readType[op](c.type) }))
 
 /** One column a write statement returns: its value, its result text (lower/delivery.ts), and its name. */
 export interface ReturnedColumn {

@@ -127,6 +127,30 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"mutable G0R1 (a, b, c int4, d bool, key [a, b, c, d]) under the selected key key(on(select(G0R1, d), a, b)), beside G0R0 (a, b) and G0R2 (a): its writer's statement 1 met the same refusal at install, the key's check at the law column bound at b alone, unit a_integer's a unbound where it binds b (lane S-WRITE's find, lane S-ISO)",
 			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.1.pa8.cn4.0.8ff.0.0.0.0.0.0.0.0.0.0.0.1.0.1.2.3.0.0.0.0.0.0.0.0.0.0.0.4.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.2.1.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.1.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.0.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.5.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				'two deletions of G0R0 in one stratum, `delete G0R0 []` beside `delete G0R0 project G0R0 where a = $p0 find { a: a, b: b, c: a }` over G0R0 {"abcd", 0, ""}, c of the narrow text `^.{0,3}$` read from a, a text6, and p0 "abcd": the union of their sources was conformed to the heading G0R0\'s facts are written at, casting "abcd" into c\'s domain, which refused it (23514), where a deletion compares its member and a value outside a domain matches no fact, so both realizations answer no-change (lane S-WRITE)',
+			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.11xc.0.0.0.8ff.0.0.0.0.0.0.0.0.0.pa8.0.0.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.pa8.0.0.0.1.2.2.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.5.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1"
+			),
+			reason:
+				'two deletions of G0R0 in one stratum, `delete G0R0 []` beside `delete G0R0 project G0R1 where a = $p0 find { a: a, b: a, c: a, d: c }` over an empty G0R0 and G0R1 {0, 0, "abcd"}, d a text under a pattern read from G0R1\'s c, a text6, and p0 0: the conservative realization conformed the union of their sources into d\'s domain, whose pattern refused "abcd", where a deletion compares its member and a value outside a domain matches no fact, so both realizations answer no-change (lane S-LOWER, red at main ff54af38; the class of the kept case above)',
+			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.pa8.0.0.8ff.0.0.0.0.0.0.0.0.0.0.cn4.0.cn4.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.2.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.1.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.pa8.0.0.0.0.0.2.1.0.5.0.0.0.0.0.0.0.0.0.0.0.0.1.0.5.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				'two deletions of G0R0 in one stratum, `delete G0R0 []` beside `delete G0R0 project G0R1 where a = $p0 find { a: a, b: a, c: b }` over an empty G0R0 and G0R1 {0, "abcd"}, c a text under a pattern read from G0R1\'s b, a text6, and p0 0: the conservative realization conformed the union of their sources into c\'s domain, whose pattern refused "abcd" as an invariant, where a deletion compares its member and a value outside a domain matches no fact, so both realizations answer no-change (lane S-HOSTLAW, seed 0x2d55bdd0, case 337, red at main af38334a; the class of the kept cases above)',
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -227,6 +251,13 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			original: "\t\t(plain &&\n",
 			replacement: "\t\t(false &&\n",
 			why: "The host discharge drops its keyed rung: a plain containment into a closed target a key holds apart, which grizzle holds by its foreign key, immediate into a pure set it references whole, is expected judged at COMMIT where it is unit-local, so a stratum that breaks it, which PostgreSQL refuses at that stratum's end, is expected to run on to a later stratum that repairs it."
+		},
+		{
+			file: "packages/engine/src/write/frontend/compile.ts",
+			original:
+				"\t\t\t\t\t\t\t\t\t: sourceOf(reads, relation.name, readHeading(act.op, carried))\n",
+			replacement: "\t\t\t\t\t\t\t\t\t: sourceOf(reads, relation.name, carried)\n",
+			why: "A deletion's sources are conformed to the heading its relation's facts are written at, not the one it compares them at (insert/statement.ts readHeading): the kept two deletions of G0R0 cast a member's \"abcd\" into c's narrow text, whose domain refuses it, where the deletion matches no fact and answers no-change."
 		}
 	]
 })

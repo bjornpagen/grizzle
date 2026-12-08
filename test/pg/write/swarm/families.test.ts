@@ -513,6 +513,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"SWARM-SELECTED-CONTAINMENT's rotating-stream case at grizzle 572fa732 (seed 0x10635e0b, case 83): every relation immutable, the law contained(on(select(R15, c5 > 0), world, \"v\"), on(P1, world, \"x\")), a selected side that compares, joined within the unit over the world, which grizzle's rule judge holds at COMMIT (laws/model/plan.ts containmentDischarge); the insert's later stratum adds P1's row at x 0 the first stratum's R15 rows name, so the write commits, where the host model, reading no source selection, expected the containment's immediate foreign key to refuse the first statement",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.r.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.1.3.3.1.1.0.0.0.0.0.0.0.1.2.1.3.0.1.3.3.0.1.0.0.0.0.0.0.0.1.0.2.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0"
+				),
+				reason:
+					"SWARM-SLOT-HEADING, drawn by lane S-WRITE's fuzz round against DELETE-COMPARE-HEADING before it landed: R0 owns the counted family 0 of R1 beside a plain set R0 is held into; after a first insert and a follow-up inserting an R1 member, a delete of everything by its rows reads R0's delete slot in two statements of the program. Once a deletion's sources are conformed to its unrefined read heading (write/insert/statement.ts readHeading), the whole path declared the slot's InputSet at that heading where its other reader declares the slot's own, and the compile died on the internal error that every statement that reads member slot slot:0:delete:none:P0 declares its heading alike (write/program/slot-carriers.ts); the InputSet now takes its slot's heading (write/frontend/dag.ts GlueBuilder inputSet) and its reader conforms it",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -567,6 +575,13 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				original: '\treturn judgeHolds(source, target) ? "judge" : "native"\n',
 				replacement: '\treturn "native"\n',
 				why: "The host model holds a containment with a selected side that compares, local at a unit over immutable relations, by its foreign key, where grizzle's rule judge holds it at COMMIT (containmentDischarge's last rung): the kept SWARM-SELECTED-CONTAINMENT insert, whose later stratum adds the P1 row its first stratum's selected R15 rows name, is expected refused at its first statement and commits."
+			},
+			{
+				file: "packages/engine/src/write/frontend/compile.ts",
+				original: "\t\t\t\t: [glue.inputSet(reads.slot, relation), ...reads.roots],\n",
+				replacement:
+					"\t\t\t\t: [glue.inputSet({ slot: reads.slot.slot, heading }, relation), ...reads.roots],\n",
+				why: "A described deletion's slot is declared at the heading its reader takes, the deletion's unrefined, where every other statement that reads the slot declares the slot's own: the kept SWARM-SLOT-HEADING delete of everything by its rows dies on the internal error that every statement that reads member slot slot:0:delete:none:P0 declares its heading alike."
 			}
 		]
 	})

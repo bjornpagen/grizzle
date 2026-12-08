@@ -59,7 +59,6 @@ import {
 import { buildInsert } from "#compiler/write/insert/protocol.ts"
 import {
 	type CarrierResult,
-	compareHeading,
 	type DeleteResult,
 	type EntryCheckResult,
 	factHeading,
@@ -67,6 +66,7 @@ import {
 	keyFirst,
 	proposalOf,
 	type PutPayload,
+	readHeading,
 	type StatementShare,
 	writeContext,
 	type WriteNames,
@@ -252,8 +252,10 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				const fields = Arr.filter(keyFirst(info.relation), (f) =>
 					Arr.some(info.heading, (c) => c.name === f.name)
 				)
-				const heading = action.op === "delete" ? compareHeading(fields) : factHeading(fields)
-				const carrier = supply.next(heading, nodeRows([reads.node], "a member"))
+				const carrier = supply.next(
+					readHeading(action.op, factHeading(fields)),
+					nodeRows([reads.node], "a member")
+				)
 				carry(carrier, { kind: "member", node: reads.node }, s, {
 					kind: "member",
 					relations: [info.relation.name],

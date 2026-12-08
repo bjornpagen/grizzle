@@ -171,7 +171,7 @@ import {
 } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, payloadOf, primaryKeyShape } from "#compiler/write/frontend/targets.ts"
 import { type RelationInput, relationInput } from "#compiler/write/insert/input.ts"
-import { isCarried, keyFirst, factHeading } from "#compiler/write/insert/statement.ts"
+import { isCarried, keyFirst, factHeading, readHeading } from "#compiler/write/insert/statement.ts"
 import {
 	entryUniques,
 	type RelationUniques,
@@ -2602,8 +2602,10 @@ const compile = (
 
 	const glue = new GlueBuilder(merger.dag)
 
-	/** The sources of a draft as one node of the heading `heading` its reader takes: the slot's InputSet, the described
-	 * members' roots, or their Union, each conformed to `heading`. */
+	/** The sources of a draft as one node of the heading `heading` its reader takes, a deletion's unrefined
+	 * (insert/statement.ts readHeading): the slot's InputSet at the slot's own heading (GlueBuilder inputSet), the
+	 * described members' roots, or their Union, each conformed to `heading`, so a deletion's member is conformed as it
+	 * compares, never cast into a domain it may fall outside. */
 	const sourceOf = (
 		reads: Extract<DraftReads, { readonly kind: "described" }>,
 		relation: string,
@@ -2616,7 +2618,7 @@ const compile = (
 		return glue.union(
 			reads.slot === undefined
 				? reads.roots
-				: [glue.inputSet(reads.slot.slot, relation, heading), ...reads.roots],
+				: [glue.inputSet(reads.slot, relation), ...reads.roots],
 			heading
 		)
 	}
@@ -2645,7 +2647,7 @@ const compile = (
 						const name = entry.entry.entry
 						const node = substitute(entry.fill, entryRowsParam, (input) =>
 							reads.kind === "slot"
-								? glue.inputSet(reads.slot.slot, name, input)
+								? glue.conform(glue.inputSet(reads.slot, name), input)
 								: sourceOf(reads, name, input)
 						)
 						return {
@@ -2666,7 +2668,7 @@ const compile = (
 							const node =
 								reads.slot === undefined && more.length === 0
 									? first
-									: sourceOf(reads, relation.name, carried)
+									: sourceOf(reads, relation.name, readHeading(act.op, carried))
 							return {
 								source: { kind: "described", node },
 								reads: { kind: "described", node },
@@ -2734,7 +2736,7 @@ const compile = (
 					? { kind: "slot", input: unit.reads.slot.input }
 					: {
 							kind: "described",
-							node: sourceOf(unit.reads, unit.relation.name, unit.heading)
+							node: sourceOf(unit.reads, unit.relation.name, readHeading("delete", unit.heading))
 						}
 			precheckMember(stratum, unit.relation, source, unit.claims)
 			const stated = keyFirst(unit.relation).filter((f) =>

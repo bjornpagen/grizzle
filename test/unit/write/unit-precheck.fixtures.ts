@@ -19,9 +19,13 @@ import {
 import { str } from "#compiler/public/text.ts"
 
 const Name = str.regex("^[a-z]{1,8}$")
+/** A text of every pattern, wider than a Name. */
+const Label = str.regex("^.*$", "su")
 
 const CoachOf = relation("CoachOf", { coach: Name, child: Name }, ["coach", "child"])
 const Enrolled = relation("Enrolled", { class: Name, child: Name }, ["class", "child"])
+/** Each class's package, a Label: a session's package read from it may fall outside a Name. */
+const Package = relation("Package", { class: Name, pkg: Label }, ["class"])
 const TestSession = relation(
 	"TestSession",
 	{ child: Name, stage: natural, pkg: Name, items: drawn(natural) },
@@ -36,13 +40,13 @@ const ItemSession = relation("ItemSession", { child: Name, stage: natural, item:
 const Session = context("Session", { sub: Name })
 
 /**
- * A coach's sessions, each a unit of the Learner its child names, its items nested under it, and two classes it reads
- * sessions to close by: no read of either is a Learner's member, so a delete of what one gives is prechecked against
- * the coach's claims.
+ * A coach's sessions, each a unit of the Learner its child names, its items nested under it, and the classes and their
+ * packages it reads sessions to close by: no read of them is a Learner's member, so a delete of what one gives is
+ * prechecked against the coach's claims.
  */
 const base = schema(
 	"UnitPrecheck",
-	[CoachOf, Enrolled, TestSession, ItemSession],
+	[CoachOf, Enrolled, Package, TestSession, ItemSession],
 	[
 		unit("Learner", { child: Name }),
 		mutable(TestSession),
@@ -66,13 +70,17 @@ export const coach = role(base, "coach", wholeEntriesOf(base), {
 })
 
 /**
- * What a delete's source reads beside a class's enrolments: `a class`, the class alone; or `a class's coach`, the
+ * What a delete's source reads beside a class's enrolments: `a class`, the class alone; `a class's coach`, the
  * coaches of its children equal to a parameter, which the write's DAG restates with the parameter read where the
- * coach's column was.
+ * coach's column was; or `a class's package`, the class's package, a Label the delete compares a session's Name with.
  */
-export type ClosingSource = "a class" | "a class's coach"
+export type ClosingSource = "a class" | "a class's coach" | "a class's package"
 
-export const sourceGen: Gen<ClosingSource> = element<ClosingSource>(["a class", "a class's coach"])
+export const sourceGen: Gen<ClosingSource> = element<ClosingSource>([
+	"a class",
+	"a class's coach",
+	"a class's package"
+])
 
 /** A stage's sessions of a package closed for each child of a class. */
 const ofClass = query(base).rule((r) => {
@@ -93,8 +101,24 @@ const ofClassCoach = query(base).rule((r) => {
 		.find({ child, stage: r.param("stage", natural), pkg: by })
 })
 
+/** A stage's sessions closed for each child of a class whose package is the class's own, a Label. */
+const ofClassPackage = query(base).rule((r) => {
+	const { child } = v(Enrolled, "e")
+	const { pkg } = v(Package, "p")
+	const of = r.param("class", Name)
+	return r
+		.match(Enrolled, { class: of, child })
+		.match(Package, { class: of, pkg })
+		.find({ child, stage: r.param("stage", natural), pkg })
+})
+
+/** Each source's query (ClosingSource). */
+const sources = {
+	"a class": ofClass,
+	"a class's coach": ofClassCoach,
+	"a class's package": ofClassPackage
+} as const
+
 /** A stage's sessions closed for each child of a class, read as `source` says. */
 export const closing = (source: ClosingSource) =>
-	source === "a class"
-		? ChangeSet.empty(base).delete(TestSession, ofClass)
-		: ChangeSet.empty(base).delete(TestSession, ofClassCoach)
+	ChangeSet.empty(base).delete(TestSession, sources[source])

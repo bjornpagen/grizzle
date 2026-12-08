@@ -55,12 +55,12 @@ import {
 } from "#compiler/write/insert/input.ts"
 import { writesMet } from "#compiler/write/insert/protocol.ts"
 import {
-	compareHeading,
 	factHeading,
 	keyFirst,
 	type Proposal,
 	proposalOf,
-	type PutPayload
+	type PutPayload,
+	readHeading
 } from "#compiler/write/insert/statement.ts"
 import type { OutsideProbe } from "#compiler/write/insert/unique.ts"
 
@@ -720,7 +720,7 @@ const familyStepsOf = (
 		const node = c.source.node
 		const fields = keyFirst(c.relation).filter((f) => node.heading.some((h) => h.name === f.name))
 		const carrier = supply.next(
-			compareHeading(fields),
+			readHeading("delete", factHeading(fields)),
 			nodeRows([node], `a member of ${c.relation.name}`)
 		)
 		const input = { kind: "carrier", carrier, family: [], proof: unproved } as const
@@ -879,8 +879,10 @@ const sequentialSteps = (
 		const fields = keyFirst(relation).filter((f) =>
 			action.info.heading.some((c) => c.name === f.name)
 		)
-		const heading = action.op === "delete" ? compareHeading(fields) : factHeading(fields)
-		const carrier = supply.next(heading, nodeRows([reads.node], `a member of ${relation.name}`))
+		const carrier = supply.next(
+			readHeading(action.op, factHeading(fields)),
+			nodeRows([reads.node], `a member of ${relation.name}`)
+		)
 		memberFills.push({ kind: "member", carrier, node: reads.node, relation: relation.name })
 		return { kind: "reread", draft, input: { kind: "carrier", carrier, family: [], proof } }
 	}

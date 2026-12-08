@@ -133,12 +133,16 @@ export class GlueBuilder {
 		return builtExpr(spec, ExprId(`${allocatedKinds.expr}${this.#expr}`))
 	}
 
-	/** A write's enumerated member slot of `relation` as a source of `heading`. */
-	inputSet(slot: ParamId, relation: string, heading: Heading): RelNode {
+	/**
+	 * A write's enumerated member slot of `relation` as a source of the heading its facts carry, the slot's own: every
+	 * statement that reads a slot declares its arrays at that one heading (write/program/slot-carriers.ts), so a reader
+	 * that takes another, a deletion's unrefined (write/insert/statement.ts readHeading), conforms the slot to it.
+	 */
+	inputSet(slot: { readonly slot: ParamId; readonly heading: Heading }, relation: string): RelNode {
 		return this.#add({
 			kind: "InputSet",
-			input: { kind: "member", slot, relation },
-			heading,
+			input: { kind: "member", slot: slot.slot, relation },
+			heading: slot.heading,
 			meta: conservativeMeta,
 			loc: undefined
 		})
@@ -149,7 +153,8 @@ export class GlueBuilder {
 	 * column whose type differs into the heading's type. A described member's column enters its field at the field's own
 	 * type (check/member.ts checkMemberHeading), so it differs only in a text's pattern and byte bound, the column
 	 * domain's own: a refined field's domain cast validates it where it is written, and the binary coercion delivers it as
-	 * the field's text of every value.
+	 * the field's text of every value. A deletion's heading is unrefined (write/insert/statement.ts readHeading), so no
+	 * column it conforms is cast into a domain.
 	 */
 	conform(arm: RelNode, heading: Heading): RelNode {
 		const delivered = arm.heading
