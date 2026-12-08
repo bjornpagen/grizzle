@@ -27,7 +27,8 @@
  *   adapter/admission/drift.ts advised), its catalogs as the template left them or analyzed after each doubling: the
  *   rows it examines after the second and the third are at most those after the one before.
  * - **Oracle:** EXPLAIN ANALYZE's counts of each node of the read's generic plan (bench/harness/explain.ts
- *   rowsScannedAndPaired).
+ *   rowsScannedAndPaired), as the totals their rounded averages admit: refused only where a count's least passes the
+ *   most of one before it.
  * - **Box, exhausted:** each read, the description and the privileges read, over each size, under each statistics state.
  * - **Kills:** a description under no advice; the privileges read's members unadvised; the functions of a
  *   description read by pronamespace; an index's constraint found by conindid alone; the

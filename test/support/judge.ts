@@ -2,7 +2,13 @@
 
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Exit, Option, Record as Rec, String as Str } from "effect"
-import { type PlanNode, parsePlan, readWork, storedScan } from "#bench/harness/explain.ts"
+import {
+	indexMethods,
+	type PlanNode,
+	parsePlan,
+	readWork,
+	storedScan
+} from "#bench/harness/explain.ts"
 import {
 	type Identity,
 	identifierOf,
@@ -700,15 +706,19 @@ export interface JudgePlan<S extends JudgeRunStatement> {
 	readonly plan: PlanNode
 }
 
-/** One EXPLAIN ANALYZE of `sql` over `params`, its plan. */
+/**
+ * One EXPLAIN ANALYZE of `sql` over `params`, its plan, read with the access methods of the database's indexes, read by
+ * `values` after it, the two run in that order (bench/harness/explain.ts indexMethods).
+ */
 const explained = <E>(
 	values: Values<E>,
 	sql: string,
 	params: ReadonlyArray<unknown>
 ): Effect.Effect<PlanNode, E> =>
-	Effect.map(
+	Effect.zipWith(
 		values(`EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) ${sql}`, params),
-		(rows) => succeeded(parsePlan(rows[0]?.[0]), "one EXPLAIN plan").plan
+		indexMethods(values),
+		(rows, methods) => succeeded(parsePlan(rows[0]?.[0], methods), "one EXPLAIN plan").plan
 	)
 
 /**

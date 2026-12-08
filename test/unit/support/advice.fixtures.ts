@@ -12,7 +12,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Result } from "effect"
-import { parsePlan } from "#bench/harness/explain.ts"
+import { type IndexMethods, parsePlan } from "#bench/harness/explain.ts"
 import {
 	type AdvisedPlan,
 	advisedPlanOf,
@@ -1848,12 +1848,15 @@ const runs: { readonly [C in BudgetCase]: readonly [string, unknown] } = {
 	evicted: ["the EXISTS, rs evicted", evictedRun]
 }
 
+/** The access method of each index the runs scan: rs_b, their one, a B-tree as the database the runs came from built it. */
+const runMethods: IndexMethods = new Map([["rs_b", "btree"]])
+
 /** The problems the budget finds with a case's run: rs_b its one index, of height 2, and no table read whole. */
 export const budgetProblemsOf = (c: BudgetCase): ReadonlyArray<string> => {
 	const [label, run] = runs[c]
 	return budgetOver(
 		label,
-		Result.getOrThrow(parsePlan(run)).plan,
+		Result.getOrThrow(parsePlan(run, runMethods)).plan,
 		new Map([["rs_b", 2]]),
 		new Map(),
 		new Set()

@@ -1,11 +1,16 @@
 /** What the properties of catalog-reads.test.ts read: the stray objects' situations, the reaches and the work counted. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Order, pipe, String as Str } from "effect"
 import { descriptionAdvice, descriptions } from "#adapter/admission/drift.ts"
 import { privilegesAdvice, privilegesQuery } from "#adapter/admission/roles.ts"
-import { explainServerStatement, rowsScannedAndPaired } from "#bench/harness/explain.ts"
+import {
+	admittedText,
+	explainServerStatement,
+	rowsScannedAndPaired,
+	type Totals
+} from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
@@ -455,8 +460,8 @@ const drifting =
 /**
  * The rows `read` examines over `s`, run once in a transaction of the pinned connection `pinned` and planned as the
  * drift check plans it (drifting): every row each scan of its plan reads, its filters' among them, and every pair its
- * joins examine, over all of their loops (bench/harness/explain.ts rowsScannedAndPaired), EXPLAIN ANALYZE's counts of
- * the plan's own nodes. Rows, not blocks: a probe's blocks grow with its index's height, the logarithm of the database's
+ * joins examine, over all of their loops (bench/harness/explain.ts rowsScannedAndPaired), as the totals EXPLAIN
+ * ANALYZE's rounded counts of the plan's own nodes admit. Rows, not blocks: a probe's blocks grow with its index's height, the logarithm of the database's
  * rows, which a read keyed by its schema's objects pays too; its rows do not. Its plan's, not the backend's
  * (pg_stat_get_xact_tuples_returned): a backend's counts hold too the probes its catalog caches reload by, which any
  * session's DDL of a shared catalog (a CREATE ROLE) sets off whenever it commits.
@@ -478,9 +483,20 @@ const rowsExamined = (pinned: PgConnection, read: CountedRead, s: string, owner:
 	})
 
 /**
+ * Whether `counts`, in the order they were counted, admit counts that never grow: each one's least at most the most of
+ * every one before it, so that some counts they admit each stand at most at the one before, refused only where the
+ * figures prove a count grew.
+ */
+const admitNoGrowth = (counts: ReadonlyArray<Totals>): boolean =>
+	Arr.every(counts, (count, at) =>
+		Arr.every(Arr.take(counts, at), (before) => count.least <= before.most)
+	)
+
+/**
  * One case: a schema of `units` units, then the database doubled three times by objects no schema read holds, its
  * catalogs analyzed after each where `statistics` says so, the read's examined rows counted after each: never more
- * than at the doubling before, so the read examines its schema's own rows and none of the database's others.
+ * than at the doubling before (`admitNoGrowth`), so the read examines its schema's own rows and none of the database's
+ * others.
  */
 export const workOf = (read: CountedRead, units: number, statistics: Statistics) =>
 	Effect.gen(function* () {
@@ -490,7 +506,7 @@ export const workOf = (read: CountedRead, units: number, statistics: Statistics)
 		for (const statement of schemaStatements(quoteIdent(s), units)) {
 			yield* pinned.query(statement, [])
 		}
-		const counts: Array<number> = []
+		const counts: Array<Totals> = []
 		for (const [ordinal, times] of doublings.entries()) {
 			yield* pinned.query(grown(times, ordinal, `${s}__`), [])
 			if (statistics === "analyzed") {
@@ -499,10 +515,12 @@ export const workOf = (read: CountedRead, units: number, statistics: Statistics)
 			const count = yield* rowsExamined(pinned, read, s, substrate.owner.role)
 			counts.push(count)
 		}
-		assertThat(
-			counts,
-			isSortedBy(Order.flip(Order.Number)),
-			`${read} of ${String(units)} units, ${statistics}: the rows examined at the database doubled, then doubled again, then again, never grow`
+		assert.ok(
+			admitNoGrowth(counts),
+			`${read} of ${String(units)} units, ${statistics}: the rows examined at the database doubled, then doubled again, then again, never grow: ${Arr.join(
+				Arr.map(counts, (c) => admittedText(c, "rows")),
+				"; "
+			)}`
 		)
 	}).pipe(Effect.scoped)
 

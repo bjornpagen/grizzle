@@ -16,9 +16,9 @@
  * first. The bound is derived, not tuned: the check is exact for a linear cost, a·k + b incrementing by a·n and then by
  * 2a·n, Δ(4n − 2n) = 2·Δ(2n − n), whatever the sign of its fixed part, and a quadratic one shows four times, c·k²
  * incrementing by 3c·n² and then by 12c·n², past the bound by 6c·n² at every size. The figures are read back from
- * EXPLAIN's averages over a node's loops, which PostgreSQL rounds, so each is known within its slack
- * (rowsScannedAndPairedSlack, derived from the digits EXPLAIN prints), and the law holds the second increment to twice
- * the first within the slack the three figures add: no threshold chosen, no clock.
+ * EXPLAIN's averages over a node's loops, which PostgreSQL rounds, so each is the totals its print admits
+ * (bench/harness/explain.ts admittedTotals), and the law refuses only what they prove, a second increment past twice
+ * the first for every count they admit (test/support/growth.ts admitsLinearGrowth): no threshold chosen, no clock.
  *
  * Its red, G-PUT's plan of test/pg/write/carrier-keys' items moved at 1,024 owners: the removals statement read each
  * touched group's kept count and least changed slot by scalar subqueries of the touched rows at each touched row,
@@ -72,17 +72,8 @@ import {
 	type Shape,
 	sketchGen
 } from "#test/pg/write/move-cost/move-cost.fixtures.ts"
+import { admitsLinearGrowth } from "#test/support/growth.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-
-/**
- * Whether figures `f` at n, 2n and 4n, each within its slack `e` of the true count, grow no faster than linearly: the
- * true counts' second increment is at most twice their first, so the figures' is at most twice theirs plus the slack
- * the three add, e(4n) + 3·e(2n) + 2·e(n).
- */
-const linear = (
-	[f1, f2, f4]: readonly [number, number, number],
-	[e1, e2, e4]: readonly [number, number, number]
-): boolean => f4 - f2 - 2 * (f2 - f1) <= e4 + 3 * e2 + 2 * e1
 
 /** The rows moving a family's members reads grow no faster than linearly with the members moved. */
 export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMembersMoved =
@@ -108,7 +99,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 							)
 						}
 						assert.ok(
-							linear([n.read, twice.read, four.read], [n.slack, twice.slack, four.slack]),
+							admitsLinearGrowth([n.read, twice.read, four.read]),
 							`${sketch.shape}: its write reads rows faster than linearly: ${Arr.join(
 								Arr.map([n, twice, four], costText),
 								"; "
@@ -120,7 +111,7 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 				),
 		oracle: {
 			kind: "specification",
-			name: "linear growth: over n, 2n and 4n moved members, a cost of a fixed part and a part per member increments over the second step exactly twice what it increments over the first, and a quadratic one four times, within the slack EXPLAIN's rounded averages leave each figure"
+			name: "linear growth: over n, 2n and 4n moved members, a cost of a fixed part and a part per member increments over the second step exactly twice what it increments over the first, and a quadratic one four times, refused only where every count EXPLAIN's rounded averages admit breaks it"
 		},
 		box: "each shape at n, 2n and 4n owners' members moved, each size on a fresh installation of 8,192 owners of three members each, at n of 128 and of 256",
 		kept: [],

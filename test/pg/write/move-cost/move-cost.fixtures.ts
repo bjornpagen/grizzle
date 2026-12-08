@@ -4,7 +4,7 @@ import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect } from "effect"
-import { rowsScannedAndPaired, rowsScannedAndPairedSlack } from "#bench/harness/explain.ts"
+import { admittedText, rowsScannedAndPaired, summed, type Totals } from "#bench/harness/explain.ts"
 import {
 	attemptLabel,
 	explainedChange,
@@ -267,16 +267,15 @@ const writeOf = (s: Schema, shape: Shape, keys: number) => {
  * analyzed its tables when the write began. */
 interface Cost {
 	readonly keys: number
-	readonly read: number
-	/** How far `read` may stand from the rows the write's statements truly read and paired (rowsScannedAndPairedSlack). */
-	readonly slack: number
-	readonly statements: ReadonlyArray<number>
+	/** The rows the write's statements read and paired, as EXPLAIN's rounded averages admit them (rowsScannedAndPaired). */
+	readonly read: Totals
+	readonly statements: ReadonlyArray<Totals>
 	readonly analyzed: number
 }
 
 export const costText = (c: Cost): string =>
-	`${c.read} ± ${c.slack} rows read and paired at ${c.keys} owners (by statement: ${Arr.join(
-		Arr.map(c.statements, String),
+	`${admittedText(c.read, "rows read and paired")} at ${c.keys} owners (by statement: ${Arr.join(
+		Arr.map(c.statements, (s) => admittedText(s, "rows")),
 		", "
 	)})`
 
@@ -325,8 +324,7 @@ export const costOf = (shape: Shape, keys: number) =>
 			const statements = Arr.map(plans, (p) => rowsScannedAndPaired(p.plan))
 			return {
 				keys,
-				read: Arr.reduce(statements, 0, (sum, r) => sum + r),
-				slack: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
+				read: summed(statements),
 				statements,
 				analyzed: Number(analyzed[0]?.[0])
 			} satisfies Cost

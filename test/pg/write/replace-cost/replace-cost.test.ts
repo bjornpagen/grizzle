@@ -19,9 +19,10 @@
  * nodes holds n − 1 children, so a read of each node's parent finds n − 1 rows, 99, 199 and 399, which no ratio of
  * sizes admits, since a negative fixed part more than doubles; a cost with any term above linear increments by more than
  * twice, at every size. The figures are read back from EXPLAIN's averages over a node's loops, which PostgreSQL rounds
- * (199 rows over 200 loops print as 0.99 a loop, read back as 198), so each figure is known within its slack
- * (rowsScannedAndPairedSlack, derived from the digits EXPLAIN prints), and the law holds the second increment to twice
- * the first within the slack the three figures add: no threshold chosen, no clock. A kept-row judgement that reads a
+ * (199 rows over 200 loops print as 0.99 a loop, which admits totals from 197 to 199), so each figure is the totals its
+ * print admits (bench/harness/explain.ts admittedTotals), and the law refuses only what they prove, a second increment
+ * past twice the first for every count they admit (test/support/growth.ts admitsLinearGrowth): no threshold chosen, no
+ * clock. A kept-row judgement that reads a
  * row's group, its earlier siblings or its path once per row grows by more, as does a nested loop pairing each row
  * with every row of the unit, its pairs counted as the inner side hands them up at each loop. The unit's placements
  * cross: each a member of its Doc's counted family and of its assembly's, so a replace beside a new Doc placing one of
@@ -45,8 +46,8 @@
  * lookup sought at its keys reads none of it. Its first child changed in a complete tree at 100 rows a family, such a
  * lookup's borrow statement and guard read and paired 26,905 rows beside 3,200 rows a family and 14,105 beside 1,600.
  * So the borrow statement and guard are measured at n beside half the second unit too, and read there the rows they
- * read beside the whole of it, within the slack the two figures add: what they read is constant in the size of the
- * unit beside.
+ * read beside the whole of it, some count the two figures admit alike (bench/harness/explain.ts admitsSame): what they
+ * read is constant in the size of the unit beside.
  * The borrow statement is ungrouped, so each aggregate of its arms' keys stands under a COALESCE whose last argument is
  * the empty array of its type, the array it hands the borrow function and records for the guard where its arms find no
  * key, as the structural audit asks of an aggregate an empty input makes NULL. The pages the statements read and
@@ -68,6 +69,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
+import { admitsSame } from "#bench/harness/explain.ts"
 import {
 	beside,
 	costOf,
@@ -76,17 +78,8 @@ import {
 	features,
 	sketchGen
 } from "#test/pg/write/replace-cost/replace-cost.fixtures.ts"
+import { admitsLinearGrowth } from "#test/support/growth.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
-
-/**
- * Whether figures `f` at n, 2n and 4n, each within its slack `e` of the true count, grow no faster than linearly: the
- * true counts' second increment is at most twice their first, so the figures' is at most twice theirs plus the slack
- * the three add, e(4n) + 3·e(2n) + 2·e(n).
- */
-const linear = (
-	[f1, f2, f4]: readonly [number, number, number],
-	[e1, e2, e4]: readonly [number, number, number]
-): boolean => f4 - f2 - 2 * (f2 - f1) <= e4 + 3 * e2 + 2 * e1
 
 /**
  * The rows replacing a stored unit reads grow no faster than linearly with the unit, and its borrow statement and guard
@@ -118,29 +111,19 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 						}
 						const sizes = Arr.join(Arr.map([n.cost, twice.cost, four.cost], costText), "; ")
 						assert.ok(
-							linear(
-								[n.cost.read, twice.cost.read, four.cost.read],
-								[n.cost.readSlack, twice.cost.readSlack, four.cost.readSlack]
-							),
+							admitsLinearGrowth([n.cost.read, twice.cost.read, four.cost.read]),
 							`${sketch.situation} in ${sketch.tree}: its unit delete reads rows faster than linearly: ${sizes}`
 						)
 						assert.ok(
-							linear(
-								[n.cost.borrowed, twice.cost.borrowed, four.cost.borrowed],
-								[n.cost.borrowedSlack, twice.cost.borrowedSlack, four.cost.borrowedSlack]
-							),
+							admitsLinearGrowth([n.cost.borrowed, twice.cost.borrowed, four.cost.borrowed]),
 							`${sketch.situation} in ${sketch.tree}: its borrow statement and guard read rows faster than linearly: ${sizes}`
 						)
 						assert.ok(
-							Math.abs(n.cost.borrowed - apart.cost.borrowed) <=
-								n.cost.borrowedSlack + apart.cost.borrowedSlack,
+							admitsSame(n.cost.borrowed, apart.cost.borrowed),
 							`${sketch.situation} in ${sketch.tree}: its borrow statement and guard read rows of the unit beside it: ${costText(n.cost)}; ${costText(apart.cost)}`
 						)
 						assert.ok(
-							linear(
-								[n.cost.written, twice.cost.written, four.cost.written],
-								[n.cost.writtenSlack, twice.cost.writtenSlack, four.cost.writtenSlack]
-							),
+							admitsLinearGrowth([n.cost.written, twice.cost.written, four.cost.written]),
 							`${sketch.situation} in ${sketch.tree}: its replace reads rows faster than linearly: ${sizes}`
 						)
 					}),
@@ -149,7 +132,7 @@ export const theRowsReplacingAStoredUnitReadsGrowNoFasterThanLinearlyWithTheUnit
 				),
 		oracle: {
 			kind: "specification",
-			name: "linear growth: over n, 2n and 4n rows, a cost of a fixed part and a part per row increments over the second step exactly twice what it increments over the first, whatever the sign of its fixed part, and a cost above linear by more, within the slack EXPLAIN's rounded averages leave each figure; and the rows the borrow statement and guard read at n the same beside half the unit beside, within the slack of the two figures, the rows a lookup finds at its keys"
+			name: "linear growth: over n, 2n and 4n rows, a cost of a fixed part and a part per row increments over the second step exactly twice what it increments over the first, whatever the sign of its fixed part, and a cost above linear by more, refused only where every count EXPLAIN's rounded averages admit breaks it; and the rows the borrow statement and guard read at n the same beside half the unit beside, some count the two figures admit alike, the rows a lookup finds at its keys"
 		},
 		box: "each situation of the box at units of n, 2n and 4n nodes, lines and tags, each size on a fresh installation, at n of 100 and of 200, and at n beside half the unit beside",
 		kept: [

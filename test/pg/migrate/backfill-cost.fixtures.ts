@@ -10,6 +10,7 @@ import { readMeta } from "#adapter/boundary/meta.ts"
 import { advisedSteps } from "#adapter/migrate/apply.ts"
 import {
 	explainStatementWith,
+	indexMethods,
 	parsePlan,
 	type PlanNode,
 	rowsTouched
@@ -238,7 +239,8 @@ export const costAt = (shape: Shape, size: number) =>
 							}),
 							[]
 						)
-						plans.push(succeeded(parsePlan(rows[0]?.[0]), "one EXPLAIN plan").plan)
+						const methods = yield* indexMethods(pinned.queryValues)
+						plans.push(succeeded(parsePlan(rows[0]?.[0], methods), "one EXPLAIN plan").plan)
 					} else {
 						yield* pinned.query(s, [])
 					}

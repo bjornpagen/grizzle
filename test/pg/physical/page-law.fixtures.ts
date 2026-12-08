@@ -61,7 +61,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Option, Result } from "effect"
-import { parsePlan } from "#bench/harness/explain.ts"
+import { type IndexMethods, parsePlan } from "#bench/harness/explain.ts"
 import { type RelationPages, scanProblems } from "#test/pg/physical/page-law.ts"
 
 export const armCases = [
@@ -740,8 +740,16 @@ const tPages: ReadonlyMap<string, RelationPages> = new Map([
 	]
 ])
 
+/** The access method of each index the runs scan: t_b, t_e and g_p B-trees, g_r the GiST index of r. */
+const runMethods: IndexMethods = new Map([
+	["t_b", "btree"],
+	["t_e", "btree"],
+	["g_p", "btree"],
+	["g_r", "gist"]
+])
+
 /** The problems the page law finds with a case's run, no scan of it a catalog's. */
 export const armProblemsOf = (c: ArmCase): ReadonlyArray<string> => {
 	const [label, run] = runs[c]
-	return scanProblems(Result.getOrThrow(parsePlan(run)).plan, label, new Set(), tPages)
+	return scanProblems(Result.getOrThrow(parsePlan(run, runMethods)).plan, label, new Set(), tPages)
 }

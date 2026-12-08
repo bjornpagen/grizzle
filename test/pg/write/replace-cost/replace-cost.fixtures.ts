@@ -6,10 +6,13 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, atMost, each, where } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Option, Result } from "effect"
 import {
+	admittedText,
+	type Explained,
 	type PlanNode,
 	planNodes,
 	rowsScannedAndPaired,
-	rowsScannedAndPairedSlack
+	summed,
+	type Totals
 } from "#bench/harness/explain.ts"
 import {
 	attemptLabel,
@@ -235,27 +238,26 @@ const assembliesOf = (units: ReadonlyArray<{ readonly doc: bigint; readonly rows
 
 /**
  * What one size's write cost: the rows its unit delete read and paired, the rows its borrow statement and guard did,
- * the rows all its statements did, and the pages they read and the temp they wrote.
+ * the rows all its statements did, each as EXPLAIN's rounded averages admit them (`readAndPaired`), and the pages they
+ * read and the temp they wrote.
  */
 interface Cost {
 	readonly rows: number
 	/** The rows of each family of the unit stored beside the one replaced (`beside`). */
 	readonly beside: number
-	readonly read: number
-	/** How far `read` may stand from the rows the unit delete truly read and paired (rowsScannedAndPairedSlack). */
-	readonly readSlack: number
-	readonly borrowed: number
-	/** How far `borrowed` may stand from the rows the borrow statement and its guard truly read and paired. */
-	readonly borrowedSlack: number
-	readonly written: number
-	/** How far `written` may stand from the rows the write's statements truly read and paired. */
-	readonly writtenSlack: number
+	readonly read: Totals
+	readonly borrowed: Totals
+	readonly written: Totals
 	readonly pages: number
 	readonly temp: number
 }
 
 export const costText = (c: Cost): string =>
-	`${c.read} ± ${c.readSlack} rows read and paired by the unit delete at ${c.rows} rows a family beside ${c.beside} (its borrow statement and guard ${c.borrowed} ± ${c.borrowedSlack}, the write's statements ${c.written} ± ${c.writtenSlack}, ${c.pages} pages read, ${c.temp} temp pages written)`
+	`${admittedText(c.read, "rows read and paired by the unit delete")} at ${c.rows} rows a family beside ${c.beside} (its borrow statement and guard ${admittedText(c.borrowed, "rows")}, the write's statements ${admittedText(c.written, "rows")}, ${c.pages} pages read, ${c.temp} temp pages written)`
+
+/** The rows `plans` read and paired, as their nodes' rounded averages admit them (rowsScannedAndPaired). */
+const readAndPaired = (plans: ReadonlyArray<Explained>): Totals =>
+	summed(Arr.map(plans, (p) => rowsScannedAndPaired(p.plan)))
 
 /** Whether a plan deletes: a ModifyTable node of a DELETE. */
 const deletes = (plan: PlanNode): boolean =>
@@ -351,16 +353,9 @@ export const costOf = (situation: Situation, tree: TreeShape, rows: number, besi
 				cost: {
 					rows,
 					beside: besideRows,
-					read: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
-					readSlack: Arr.reduce(unit, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
-					borrowed: Arr.reduce(borrows, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
-					borrowedSlack: Arr.reduce(
-						borrows,
-						0,
-						(sum, p) => sum + rowsScannedAndPairedSlack(p.plan)
-					),
-					written: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
-					writtenSlack: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan)),
+					read: readAndPaired(unit),
+					borrowed: readAndPaired(borrows),
+					written: readAndPaired(plans),
 					pages: Arr.reduce(
 						plans,
 						0,

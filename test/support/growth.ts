@@ -20,11 +20,16 @@
  *   item before it": a size that makes m(k − 1) at its k-th item, a copy of every member before it, totals
  *   m·L(L − 1)/2 over L items, a second difference of m·n² over n, 2n and 3n on its own, so any size whose second
  *   difference reaches it makes, on average, at least that copy.
+ * - `admitsLinearGrowth`: over n, 2n and 4n, the totals a rounded print admits (bench/harness/explain.ts Totals), each a
+ *   range of counts: whether some counts they admit increment over the second step, twice as wide as the first, at most
+ *   twice the first's. The claim "grows no faster than linearly" of a figure PostgreSQL prints as rounded averages,
+ *   refused only where every count the figures admit breaks it.
  *
  * Neither form holds a size that changes shape above some size of its dimension, an object that appears only past a
  * threshold, whose step lands in one increment alone: a suite that measures such a size states it in its header.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import type { Totals } from "#bench/harness/explain.ts"
 
 /** A size of one dimension's input: what a suite measures (AST nodes, calls) at each size of the dimension. */
 type Measure = (size: number) => number
@@ -77,3 +82,15 @@ export const fewerThanACopy = (f: Measure, n: number, members: number, what: str
 		`${what} grows as a copy of the ${members} members of every item before each, or faster: ${text}, a second difference of ${after - before}, at least ${copy}`
 	)
 }
+
+/**
+ * Whether totals at n, 2n and 4n, each the counts a rounded print admits (bench/harness/explain.ts Totals), admit counts
+ * that grow no faster than linearly: counts whose increment over the second step, twice as wide as the first, is at
+ * most twice the first's, f(4n) − f(2n) ≤ 2·(f(2n) − f(n)). The bound is exact for a cost of a fixed part and a part
+ * per item, a·n + b incrementing by a·n and then by 2a·n whatever the sign of b, and a quadratic one shows four times,
+ * c·n² incrementing by 3c·n² and then by 12c·n². The second increment less twice the first, f(4n) − 3·f(2n) + 2·f(n),
+ * is least at f(4n)'s least, f(2n)'s most and f(n)'s least, so the claim is refused only where even that is above none:
+ * only what the figures prove, no slack chosen.
+ */
+export const admitsLinearGrowth = ([n, twice, four]: readonly [Totals, Totals, Totals]): boolean =>
+	four.least - 3 * twice.most + 2 * n.least <= 0

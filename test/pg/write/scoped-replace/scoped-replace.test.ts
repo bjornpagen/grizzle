@@ -10,8 +10,9 @@
  * explained with ANALYZE in its place and its transaction rolled back (bench/write/support/writes.ts explainedChange),
  * then multiplies the background by four, twice, measuring each time, with no planner setting and no ANALYZE. The
  * oracle: the rows the statements read and pair (bench/harness/explain.ts rowsScannedAndPaired) at each larger size are at
- * most the first size's, within what EXPLAIN's rounded per-loop figures leave (rowsScannedAndPairedSlack), never a clock; and the replace, applied, leaves the scope holding exactly the facts it put, its fresh key
- * among them.
+ * most the first size's, as the totals EXPLAIN's rounded per-loop figures admit, refused only where the least a larger
+ * size's admit passes the most the first size's do, never a clock; and the replace, applied, leaves the scope holding
+ * exactly the facts it put, its fresh key among them.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"

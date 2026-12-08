@@ -41,9 +41,12 @@ import {
 	ranOf,
 	readWorkOf,
 	reasonOf,
+	rechecksNone,
 	retriedCases,
 	type RetryFeature,
-	tiedToTheEven
+	tiedToTheEven,
+	unnamedIndexFails,
+	unprintedOf
 } from "#test/unit/bench/harness.fixtures.ts"
 
 /**
@@ -158,7 +161,10 @@ export const theGateCatalogGivesEveryCatalogGateExactlyOneBenchFileInItsOwnersDi
 
 /**
  * A node's figure printed as its average over its loops is read as the totals whose average prints it: its own total
- * among them, and no total past one that prints otherwise at either end, a tie printf breaks either way admitted.
+ * among them, and no total past one that prints otherwise at either end, a tie printf breaks either way admitted; a
+ * count of removed rows it does not print, of a condition it does not hold, as none; the rows a B-tree's recheck
+ * removed, which its scan never makes, as none whatever it prints; and a plan whose scan reads an index of no method
+ * its database's catalog names, as malformed.
  *
  * Budget: 300 independent cases, each the parse of one printed node; its space is aimed at each of its situations
  * (countedCases), so its steered phase is one case per situation, derived.
@@ -169,7 +175,16 @@ export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAv
 		check: (_, k: Case<CountedFeature>) => (c) =>
 			Effect.sync(() => {
 				const t = admittedOf(c)
-				const at = `${c.total} ${c.of} over ${c.loops} loops, admitted ${t.least} to ${t.most}`
+				const at = `${c.total} ${c.of} over ${c.loops} loops of a ${c.method} scan, admitted ${t.least} to ${t.most}`
+				for (const [count, totals] of unprintedOf(c)) {
+					assert.deepEqual(totals, { least: 0, most: 0 }, `${at}: ${count}, unprinted, none`)
+				}
+				assert.ok(unnamedIndexFails(c), `${at}: read with no method of r_i, malformed`)
+				if (rechecksNone(c)) {
+					assert.deepEqual(t, { least: 0, most: 0 }, `${at}: a B-tree's recheck, none`)
+					k.note("a B-tree's recheck, none whatever it prints")
+					return
+				}
 				assert.ok(t.least <= c.total && c.total <= t.most, `${at}: its own total among them`)
 				assert.ok(!printsAlike(c, t.least - 1) && !printsAlike(c, t.most + 1), `${at}: none past`)
 				assert.ok(printsAlike(c, t.least) || printsAlike(c, t.least + 1), `${at}: its least`)
@@ -217,17 +232,55 @@ export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAv
 			},
 			{
 				file: "bench/harness/explain.ts",
-				original:
-					'\t\treturned: admittedTotals(num(o, "Actual Rows"), 2, num(o, "Actual Loops")),\n',
-				replacement:
-					'\t\treturned: admittedTotals(num(o, "Actual Rows"), 0, num(o, "Actual Loops")),\n',
+				original: '\t\treturned: admittedTotals(num(o, "Actual Rows"), 2, loops),\n',
+				replacement: '\t\treturned: admittedTotals(num(o, "Actual Rows"), 0, loops),\n',
 				why: "Actual Rows read as printed to no decimals: 0.12 over 8 loops, one row, is read as any total up to 4."
 			},
 			{
 				file: "bench/harness/explain.ts",
-				original: '\t\t\t0,\n\t\t\tnum(o, "Actual Loops")\n',
-				replacement: '\t\t\t2,\n\t\t\tnum(o, "Actual Loops")\n',
-				why: "The rows a filter removed read as printed to two decimals: 5 rows over 3 loops, printed 2, are read as 6 alone."
+				original: "onSome: (printed) => admittedTotals(printed, 0, loops)",
+				replacement: "onSome: (printed) => admittedTotals(printed, 2, loops)",
+				why: "The rows a condition removed read as printed to two decimals: 5 rows over 3 loops, printed 2, are read as 6 alone."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "\t\t\tonNone: () => none,\n",
+				replacement: "\t\t\tonNone: () => admittedTotals(0, 0, loops),\n",
+				why: "A count a node does not print read as a print of 0: a scan with no filter over 3000 loops is read as having removed up to 1500 rows by it, which a law's bound then grants."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original:
+					'removedByIndexRecheck: rechecks(indexMethod) ? removed("Rows Removed by Index Recheck") : none,',
+				replacement:
+					'removedByIndexRecheck: rechecks(indexMethod) ? removed("Rows Removed by Filter") : none,',
+				why: "The rows an index recheck removed read from the filter's count: a recheck that removed rows beside a filter that removed none is read as none."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original:
+					'const rechecks = (method: Option.Option<string>): boolean => !Option.contains(method, "btree")',
+				replacement: "const rechecks = (method: Option.Option<string>): boolean => true",
+				why: "A B-tree read as rechecking: its scan's recheck count printed 0 over 3000 loops is read as up to 1500 rows removed, which a law's bound then grants, though nbtree never marks a row for a recheck."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original:
+					'const rechecks = (method: Option.Option<string>): boolean => !Option.contains(method, "btree")',
+				replacement: "const rechecks = (method: Option.Option<string>): boolean => false",
+				why: "Every index read as never rechecking: a hash or GiST scan whose recheck removed rows is read as having removed none, below its own total."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "methods.get(name) ?? fail(`index ",
+				replacement: 'methods.get(name) ?? "btree" ?? fail(`index ',
+				why: "An index of no method its database names read as a B-tree: a plan read with the methods of another database, or none, is read as one whose every scan rechecks none, where it is malformed."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: '\t\tremovedByJoinFilter: removed("Rows Removed by Join Filter"),\n',
+				replacement: '\t\tremovedByJoinFilter: removed("Rows Removed by Filter"),\n',
+				why: "The pairs a join filter removed read from the filter's count: a join filter that removed pairs beside no filter is read as none."
 			}
 		]
 	})

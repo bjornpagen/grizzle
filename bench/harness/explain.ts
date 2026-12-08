@@ -174,11 +174,19 @@ export interface PlanNode extends NodeKeys {
 	readonly actualRows: number
 	readonly actualLoops: number
 	/**
+	 * The access method of the index the node scans (`index`), as its database's catalog names it (`IndexMethods`): an
+	 * Index Scan's, an Index Only Scan's or a Bitmap Index Scan's; none on a node that scans no index.
+	 */
+	readonly indexMethod: Option.Option<string>
+	/**
 	 * Over all of its loops, the totals its printed averages admit (`admittedTotals`): the rows it returned, and those its
-	 * filter removed.
+	 * filter, its index recheck and its join filter removed. A scan whose index rechecks no row removes none by its
+	 * recheck, whatever it prints (`rechecks`).
 	 */
 	readonly returned: Totals
 	readonly removedByFilter: Totals
+	readonly removedByIndexRecheck: Totals
+	readonly removedByJoinFilter: Totals
 	readonly rowsRemovedByFilter: number
 	readonly rowsRemovedByIndexRecheck: number
 	readonly rowsRemovedByJoinFilter: number
@@ -349,13 +357,71 @@ const admittedTotals = (printed: number, digits: number, loops: number): Totals 
 }
 
 /**
+ * The access method of each index of a database, by its name: what EXPLAIN never prints of the index a scan reads
+ * (`index`, explain.c ExplainIndexScanDetails), and what says whether the scan rechecks a row it reads (`rechecks`). A
+ * name that two schemas of the database give indexes of two methods is none of theirs (`indexMethodsSql`), so a plan
+ * that scans an index of a name it holds no method of is MalformedPlan.
+ */
+export type IndexMethods = ReadonlyMap<string, string>
+
+/** Each index name of the database and its access method, a partitioned index's among them. */
+const indexMethodsSql =
+	"SELECT c.relname::text, min(a.amname::text) FROM pg_catalog.pg_class AS c JOIN pg_catalog.pg_am AS a ON a.oid = c.relam WHERE c.relkind IN ('i', 'I') GROUP BY c.relname HAVING count(DISTINCT a.amname) = 1"
+
+/** One statement run on a connection: its rows of values, as the driver decodes them. */
+type Values<E> = (
+	sql: string,
+	params: ReadonlyArray<unknown>
+) => Effect.Effect<ReadonlyArray<ReadonlyArray<unknown>>, E>
+
+/**
+ * The access methods of the indexes of the database `values` runs on (`IndexMethods`), read by a statement of their
+ * own, run after the EXPLAIN whose plan they read, on its connection: it reads pg_class and pg_am, catalog facts its
+ * transaction's snapshot never changes, and no table a measurement counts the scans of.
+ */
+export const indexMethods = <E>(values: Values<E>): Effect.Effect<IndexMethods, E> =>
+	Effect.map(
+		values(indexMethodsSql, []),
+		(rows) => new Map(trusted<ReadonlyArray<readonly [string, string]>>(rows))
+	)
+
+/**
+ * Whether a scan of an index of `method` may recheck a row its index returns, and so remove it: every scan but one of a
+ * B-tree's. PostgreSQL prints the count of the rows an index recheck removed for every Index Scan with an index
+ * condition and every Index Only Scan with a recheck condition, the conditions it reads its index by (REL_19_0
+ * explain.c ExplainNode), but counts a row only where the index's access method marks a match it returns for a recheck
+ * (nodeIndexscan.c IndexNext, nodeIndexonlyscan.c IndexOnlyNext, `xs_recheck`), which a B-tree never does (nbtree.c
+ * btgettuple): its scan removes none, where its print of 0 over many loops admits half a row a loop. A hash rechecks
+ * every match (hash.c hashgettuple), a GiST or an SP-GiST index each one its class's consistent function asks it to
+ * (rangetypes_gist.c multirange_gist_consistent; btree_gist's inet and timetz classes), and a Bitmap Heap Scan, which
+ * scans no index itself, each row of a lossy page, so their prints admit what their rounding does.
+ */
+const rechecks = (method: Option.Option<string>): boolean => !Option.contains(method, "btree")
+
+/** The totals of no figure: none. */
+const none: Totals = { least: 0, most: 0 }
+
+/**
+ * The totals several figures admit together, the one sum of them: the least of their sum is the sum of their leasts, the
+ * most the sum of their mosts.
+ */
+export const summed = (ts: Iterable<Totals>): Totals =>
+	Iterator.from(ts).reduce(
+		(sum, t) => ({ least: sum.least + t.least, most: sum.most + t.most }),
+		none
+	)
+
+/**
+ * Whether two figures' totals admit one count alike: some count lies between the least and the most of each, so the two
+ * may have counted the same rows, and a claim that they did is refused only where no count is admitted by both.
+ */
+export const admitsSame = (a: Totals, b: Totals): boolean => a.least <= b.most && b.least <= a.most
+
+/**
  * The rows a scan's own read selected over all of its loops, before its filter tested them: those it returned and those
  * its filter removed, each a leaf entry its index search matched or a row its table read reached.
  */
-export const selectedRows = (n: PlanNode): Totals => ({
-	least: n.returned.least + n.removedByFilter.least,
-	most: n.returned.most + n.removedByFilter.most
-})
+export const selectedRows = (n: PlanNode): Totals => summed([n.returned, n.removedByFilter])
 
 /**
  * A total as a law's bound counts it, `what` it counts: the most its print admits, beside the part of it the print's
@@ -497,25 +563,40 @@ const evaluatedOf = (o: Json): ReadonlyArray<string> =>
 		)
 	)
 
-const parseNode = (o: Json, walCapture: boolean): PlanNode => {
+const parseNode = (o: Json, walCapture: boolean, methods: IndexMethods): PlanNode => {
+	const keys = nodeKeys(o)
 	const sortMethod = optStr(o, "Sort Method")
 	const hashBuckets = optNum(o, "Hash Buckets")
 	const cacheKey = optStr(o, "Cache Key")
+	const loops = num(o, "Actual Loops")
+	const indexMethod = Option.map(
+		keys.index,
+		(name) =>
+			methods.get(name) ?? fail(`index ${name} is of no one method its database's catalog names`)
+	)
+	/**
+	 * The totals a count of the rows a condition removed admits, printed to no decimals; none where the node prints no
+	 * count, having no such condition (`removedRows`), not the totals a print of 0 admits over its loops.
+	 */
+	const removed = (key: string): Totals =>
+		Option.match(optNum(o, key), {
+			onNone: () => none,
+			onSome: (printed) => admittedTotals(printed, 0, loops)
+		})
 	return {
-		...nodeKeys(o),
+		...keys,
 		startupCost: num(o, "Startup Cost"),
 		totalCost: num(o, "Total Cost"),
 		planRows: num(o, "Plan Rows"),
 		planWidth: num(o, "Plan Width"),
 		/** Under ANALYZE PostgreSQL prints both for every node, 0 and 0 for one the executor never ran. */
 		actualRows: num(o, "Actual Rows"),
-		actualLoops: num(o, "Actual Loops"),
-		returned: admittedTotals(num(o, "Actual Rows"), 2, num(o, "Actual Loops")),
-		removedByFilter: admittedTotals(
-			removedRows(o, "Rows Removed by Filter"),
-			0,
-			num(o, "Actual Loops")
-		),
+		actualLoops: loops,
+		indexMethod,
+		returned: admittedTotals(num(o, "Actual Rows"), 2, loops),
+		removedByFilter: removed("Rows Removed by Filter"),
+		removedByIndexRecheck: rechecks(indexMethod) ? removed("Rows Removed by Index Recheck") : none,
+		removedByJoinFilter: removed("Rows Removed by Join Filter"),
 		rowsRemovedByFilter: removedRows(o, "Rows Removed by Filter"),
 		rowsRemovedByIndexRecheck: removedRows(o, "Rows Removed by Index Recheck"),
 		rowsRemovedByJoinFilter: removedRows(o, "Rows Removed by Join Filter"),
@@ -540,7 +621,7 @@ const parseNode = (o: Json, walCapture: boolean): PlanNode => {
 		buffers: buffers(o),
 		evaluates: evaluatedOf(o),
 		wal: wal(o, walCapture),
-		children: Arr.map(children(o), (c) => parseNode(c, walCapture))
+		children: Arr.map(children(o), (c) => parseNode(c, walCapture, methods))
 	}
 }
 
@@ -596,11 +677,11 @@ const serialized = (o: Json): Serialization => ({
 	buffers: buffers(o)
 })
 
-const readPlan = (value: unknown): Explained => {
+const readPlan = (value: unknown, methods: IndexMethods): Explained => {
 	const top = topOf(value)
 	const plan = objectAt(top, "Plan")
 	return {
-		plan: parseNode(plan, walCaptured(plan)),
+		plan: parseNode(plan, walCaptured(plan), methods),
 		planningMs: num(top, "Planning Time"),
 		executionMs: num(top, "Execution Time"),
 		planningBuffers: buffers(objectAt(top, "Planning")),
@@ -619,10 +700,13 @@ const readPlan = (value: unknown): Explained => {
 
 /**
  * One EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) result, WAL and SERIALIZE as the capture ran, read
- * exactly: a reader never guesses at a field, and anything it cannot read is MalformedPlan.
+ * exactly with `methods`, the access methods of its database's indexes (`indexMethods`): a reader never guesses at a
+ * field, and anything it cannot read is MalformedPlan.
  */
-export const parsePlan = (value: unknown): Result.Result<Explained, MalformedPlan> =>
-	reading(() => readPlan(value))
+export const parsePlan = (
+	value: unknown,
+	methods: IndexMethods
+): Result.Result<Explained, MalformedPlan> => reading(() => readPlan(value, methods))
 
 /**
  * The plan tree of one EXPLAIN (..., FORMAT JSON) result without ANALYZE, such as a GENERIC_PLAN: no actual figures,
@@ -673,13 +757,21 @@ export const planLabels = (cell: unknown): ReadonlyArray<PlanLabel> =>
 		}))
 	)
 
-const parseRows = (
+/**
+ * The one EXPLAIN ANALYZE result of `rows`, which `values` ran, read with the access methods of its database's indexes
+ * that `values` reads after it (`indexMethods`).
+ */
+export const explainedOn = <E>(
+	values: Values<E>,
 	rows: ReadonlyArray<ReadonlyArray<unknown>>
-): Effect.Effect<Explained, MalformedPlan> => Effect.fromResult(parsePlan(rows[0]?.[0]))
+): Effect.Effect<Explained, E | MalformedPlan> =>
+	Effect.flatMap(indexMethods(values), (methods) =>
+		Effect.fromResult(parsePlan(rows[0]?.[0], methods))
+	)
 
 /**
  * Runs `sql` under EXPLAIN on `session`, with `params` bound as the statement's own parameters: a custom plan for those
- * values.
+ * values, read with the methods of the indexes it scans, read on `session` after it (`explainedOn`).
  */
 export const explain = (
 	session: BenchSession,
@@ -687,7 +779,9 @@ export const explain = (
 	params: ReadonlyArray<unknown>,
 	options: ExplainOptions
 ): Effect.Effect<Explained, SqlError | MalformedPlan> =>
-	Effect.flatMap(session.values(explainStatementWith(sql, options), params), parseRows)
+	Effect.flatMap(session.values(explainStatementWith(sql, options), params), (rows) =>
+		explainedOn(session.values, rows)
+	)
 
 export type PlanMode = "generic" | "custom"
 
@@ -740,7 +834,8 @@ const preparedExplain = (
  * A server statement planned as `mode`: R04 "test generic and custom plans separately". The statement is PREPAREd
  * with its own casts typing its parameters and EXPLAIN EXECUTEd once with `params` as literals (`preparedExplain`). Its
  * name is the mode's alone: the statement is released before the effect ends, so no two are prepared on a session at
- * once. Like every EXPLAIN here it executes the statement. The session must not be in a failed transaction.
+ * once. Like every EXPLAIN here it executes the statement, and its plan is read with the methods of the indexes it
+ * scans, read on `session` after it (`explainedOn`). The session must not be in a failed transaction.
  */
 export const explainServerStatement = (
 	session: BenchSession,
@@ -758,7 +853,7 @@ export const explainServerStatement = (
 			mode,
 			(execute) => explainStatementWith(execute, options)
 		),
-		parseRows
+		(rows) => explainedOn(session.values, rows)
 	)
 
 /**
@@ -807,50 +902,45 @@ export const ownPages = (n: PlanNode, plan: PlanNode): number =>
  * A scan that read at most one row in all is a probe its parent starts with and stops after: a hash or merge join's
  * first row of one side, read before it finds the other side empty, or an EXISTS's one row. The planner takes or
  * skips such a probe by its estimates, whatever a write's size, so it is no read that grows with the write and counts
- * nothing; every other scan counts what it read.
+ * nothing; every other scan counts what it read. Each end of the totals its print admits is counted so, a count that
+ * never falls as the rows read rise, so the totals hold what every read the print admits counts.
  */
-const readByScan = (n: PlanNode): number => {
-	const read = (n.actualRows + n.rowsRemovedByFilter + n.rowsRemovedByIndexRecheck) * n.actualLoops
-	return read > 1 ? read : 0
+const readByScan = (n: PlanNode): Totals => {
+	const read = summed([selectedRows(n), n.removedByIndexRecheck])
+	const counted = (rows: number): number => (rows > 1 ? rows : 0)
+	return { least: counted(read.least), most: counted(read.most) }
 }
 
 /**
- * The rows a plan read and paired: each scan's rows over all of its loops (`readByScan`), a scan of a stored relation's,
- * of a carrier's, of a CTE's, of a recursion's worktable or of a function's; and every pair a join examined and its
- * join filter removed. A sort, a hash, a window or an aggregate reads rows a scan below it counted, and so does a
- * Subquery Scan, which passes on the rows of the plan beneath it and which the planner keeps or elides by the plan it
- * picks for that subquery, so whichever of them the planner chooses for a step, the figure is the same; a scan run
- * again for each row of another, a worktable reread at every step, a join examining pairs past its keys, or a nested
- * loop pairing its outer rows with an inner side no counted scan reads (`loopPairs`) is counted every time.
+ * The totals of the rows a plan read and paired, as its nodes' printed averages admit them (`admittedTotals`): each
+ * scan's rows over all of its loops (`readByScan`), a scan of a stored relation's, of a carrier's, of a CTE's, of a
+ * recursion's worktable or of a function's; and every pair a join examined and its join filter removed. A sort, a hash,
+ * a window or an aggregate reads rows a scan below it counted, and so does a Subquery Scan, which passes on the rows of
+ * the plan beneath it and which the planner keeps or elides by the plan it picks for that subquery, so whichever of
+ * them the planner chooses for a step, the figure is the same; a scan run again for each row of another, a worktable
+ * reread at every step, a join examining pairs past its keys, or a nested loop pairing its outer rows with an inner
+ * side no counted scan reads (`loopPairs`) is counted every time. A law over the figure refuses only what its totals
+ * prove: the rows a plan truly read and paired lie between their least and their most.
  */
-export const rowsScannedAndPaired = (plan: PlanNode): number =>
-	Math.round(
-		Iterator.from(planNodes(plan)).reduce(
-			(sum, n) =>
-				sum +
-				(countedScan(n) ? readByScan(n) : 0) +
-				n.rowsRemovedByJoinFilter * n.actualLoops +
-				loopPairs(n),
-			0
-		)
+export const rowsScannedAndPaired = (plan: PlanNode): Totals =>
+	summed(
+		planNodes(plan).flatMap((n) => [
+			countedScan(n) ? readByScan(n) : none,
+			n.removedByJoinFilter,
+			loopPairs(n)
+		])
 	)
-
-/** The inner side of a nested loop whose rows no counted scan reads (`loopPairs`), none for any other node. */
-const uncountedInner = (n: PlanNode): PlanNode | undefined => {
-	const inner = n.nodeType === "Nested Loop" ? n.children[1] : undefined
-	return inner === undefined || countedScan(inner) ? undefined : inner
-}
 
 /**
  * The pairs a nested loop forms from an inner side that is no counted scan (a Materialize, a sort, a function's rows, a
  * sub-plan's result): every row the inner side hands it over all of its loops, each one pair of an outer row and an
- * inner one. A counted scan on the inner side counts those rows already (`readByScan`), each the pair its loop's key
- * bound; any other inner side reads its rows once and hands them up again at every loop, so a cross product's pairs,
- * which no scan rereads and no join filter removes, are counted here.
+ * inner one; none for any other node. A counted scan on the inner side counts those rows already (`readByScan`), each
+ * the pair its loop's key bound; any other inner side reads its rows once and hands them up again at every loop, so a
+ * cross product's pairs, which no scan rereads and no join filter removes, are counted here.
  */
-const loopPairs = (n: PlanNode): number => {
-	const inner = uncountedInner(n)
-	return inner === undefined ? 0 : inner.actualRows * inner.actualLoops
+const loopPairs = (n: PlanNode): Totals => {
+	const inner = n.nodeType === "Nested Loop" ? n.children[1] : undefined
+	return inner === undefined || countedScan(inner) ? none : inner.returned
 }
 
 /** Whether `rowsScannedAndPaired` counts a node's reads: a scan, but a bitmap's index half and a Subquery Scan. */
@@ -858,29 +948,6 @@ const countedScan = (n: PlanNode): boolean =>
 	Str.endsWith(" Scan")(n.nodeType) &&
 	n.nodeType !== "Bitmap Index Scan" &&
 	n.nodeType !== "Subquery Scan"
-
-/**
- * How far `rowsScannedAndPaired` may stand from the rows the plan truly read and paired. PostgreSQL prints a node run
- * more than once by its averages over its loops: its rows to two decimals, its filter's, its recheck's and its join
- * filter's counts to none (REL_19_0 explain.c, ExplainNode's "Actual Rows", show_instrumentation_count), so a total read
- * back from an average is off by up to half its last digit times the loops: 0.005 a loop for rows, 0.5 a loop for each
- * count a condition makes. A node run once prints its totals, exact. The sum, with the half the figure's own rounding
- * adds, bounds the figure's error: a law over the figure holds the true count to it within this much.
- */
-export const rowsScannedAndPairedSlack = (plan: PlanNode): number =>
-	0.5 +
-	Iterator.from(planNodes(plan)).reduce((sum, n) => {
-		const inner = uncountedInner(n)
-		const pairs = inner === undefined || inner.actualLoops <= 1 ? 0 : 0.005 * inner.actualLoops
-		if (n.actualLoops <= 1) {
-			return sum + pairs
-		}
-		const counts =
-			(countedScan(n)
-				? 0.005 + (Option.isSome(n.filter) ? 0.5 : 0) + (Option.isSome(n.recheckCond) ? 0.5 : 0)
-				: 0) + (n.joinFilter.kind === "filter" ? 0.5 : 0)
-		return sum + pairs + counts * n.actualLoops
-	}, 0)
 
 export const findNodes = (
 	plan: PlanNode,

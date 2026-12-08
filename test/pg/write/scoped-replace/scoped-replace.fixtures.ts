@@ -5,7 +5,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, atMost } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect } from "effect"
-import { rowsScannedAndPaired, rowsScannedAndPairedSlack } from "#bench/harness/explain.ts"
+import { admittedText, rowsScannedAndPaired, summed, type Totals } from "#bench/harness/explain.ts"
 import {
 	attemptLabel,
 	explainedChange,
@@ -106,21 +106,19 @@ const applied = (db: OpenedDb, changes: unknown, what: string) =>
 	})
 
 /**
- * The rows the replace's statements read and pair, each explained with ANALYZE in its place, rolled back, and how far
- * that figure may stand from the rows they truly read and paired, EXPLAIN's per-loop figures being rounded
- * (rowsScannedAndPairedSlack).
+ * The rows the replace's statements read and pair, each explained with ANALYZE in its place, rolled back, as the totals
+ * EXPLAIN's rounded per-loop figures admit (rowsScannedAndPaired).
  */
 const replaceWork = (db: OpenedDb, s: Schema, held: number) =>
-	Effect.map(explainedChange(db, replaceOf(s, held), {}), (plans) => ({
-		rows: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPaired(p.plan)),
-		slack: Arr.reduce(plans, 0, (sum, p) => sum + rowsScannedAndPairedSlack(p.plan))
-	}))
+	Effect.map(explainedChange(db, replaceOf(s, held), {}), (plans) =>
+		summed(Arr.map(plans, (p) => rowsScannedAndPaired(p.plan)))
+	)
 
 /**
  * One case on a fresh installation: the replaced scope's facts and `background` other scopes stored, the replace's work
  * measured; the background multiplied by four and measured again, and again; each measure at most the first's rows read
- * and paired, within what EXPLAIN's rounding leaves, however many rows R holds beside the scope, at 1 + `held` +
- * `background`, four times it and sixteen times it. Then the
+ * and paired, refused only where the least its figures admit passes the most the first's do, however many rows R holds
+ * beside the scope, at 1 + `held` + `background`, four times it and sixteen times it. Then the
  * replace applied, every statement of it through the structural audit, and the scope holding exactly the facts put,
  * every other scope as it stood.
  */
@@ -147,13 +145,12 @@ export const runReplace = (d: ReplaceCase, noteReached: (f: ReplaceFeature) => v
 				"the scope's facts"
 			)
 			const sizes = [d.background, 4 * d.background, 16 * d.background] as const
-			const work: Array<{ readonly size: number; readonly rows: number; readonly slack: number }> =
-				[]
+			const work: Array<{ readonly size: number; readonly rows: Totals }> = []
 			let stood = 0
 			for (const size of sizes) {
 				yield* applied(db, backgroundOf(S, stood + 2, size + 1), `${size} background scopes`)
 				stood = size
-				work.push({ size, ...(yield* replaceWork(db, S, d.held)) })
+				work.push({ size, rows: yield* replaceWork(db, S, d.held) })
 			}
 			const [first, ...later] = work
 			if (first === undefined) {
@@ -161,9 +158,9 @@ export const runReplace = (d: ReplaceCase, noteReached: (f: ReplaceFeature) => v
 			}
 			for (const w of later) {
 				assertThat(
-					w.rows,
-					atMost(first.rows + first.slack + w.slack),
-					`replacing ${d.held} facts reads and pairs at most the ${String(first.rows)} ± ${String(first.slack)} rows beside ${first.size} other scopes beside ${w.size}, within ± ${String(w.slack)}: the scope's rows and the input's, whatever R holds beside them`
+					w.rows.least,
+					atMost(first.rows.most),
+					`replacing ${d.held} facts reads and pairs at most the ${admittedText(first.rows, "rows")} beside ${first.size} other scopes beside ${w.size}, where it read and paired ${admittedText(w.rows, "rows")}: the scope's rows and the input's, whatever R holds beside them`
 				)
 			}
 			const replace = replaceOf(S, d.held)

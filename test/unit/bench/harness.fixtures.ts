@@ -15,6 +15,7 @@ import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Option, Path, Result, String as Str } from "effect"
 import { repoRoot } from "#bench/cold/identity.ts"
 import {
+	type IndexMethods,
 	ownPages,
 	type PlanNode,
 	parsePlan,
@@ -318,30 +319,62 @@ export const gatesNeed = {
 	)
 } as const satisfies Need<unknown>
 
+/** The counts of the rows a condition removed, each of which a node prints only where it holds the condition. */
+const removedCounts = [
+	"Rows Removed by Filter",
+	"Rows Removed by Index Recheck",
+	"Rows Removed by Join Filter"
+] as const
+type RemovedCount = (typeof removedCounts)[number]
+
+/** The condition whose rows each count counts, as EXPLAIN names it on an Index Scan: its recheck its index condition's. */
+const conditionOf: Readonly<Record<RemovedCount, string>> = {
+	"Rows Removed by Filter": "Filter",
+	"Rows Removed by Index Recheck": "Index Cond",
+	"Rows Removed by Join Filter": "Join Filter"
+}
+
 /** The figures of a node PostgreSQL 19 prints as an average over its loops, each to its own decimals. */
-const averaged = ["Actual Rows", "Rows Removed by Filter"] as const
+const averaged = ["Actual Rows", ...removedCounts] as const
 type Averaged = (typeof averaged)[number]
 
 /**
  * The decimals each figure's average is printed to (REL_19_0 explain.c: ExplainNode prints "Actual Rows" to two,
- * show_instrumentation_count the rows a filter removed to none).
+ * show_instrumentation_count the rows a filter, an index recheck or a join filter removed to none).
  */
 const digitsOf: Readonly<Record<Averaged, number>> = {
 	"Actual Rows": 2,
-	"Rows Removed by Filter": 0
+	"Rows Removed by Filter": 0,
+	"Rows Removed by Index Recheck": 0,
+	"Rows Removed by Join Filter": 0
 }
 
 /** The totals the reader admits for each figure (bench/harness/explain.ts PlanNode). */
 const totalsOf: Readonly<Record<Averaged, (n: PlanNode) => Totals>> = {
 	"Actual Rows": (n) => n.returned,
-	"Rows Removed by Filter": (n) => n.removedByFilter
+	"Rows Removed by Filter": (n) => n.removedByFilter,
+	"Rows Removed by Index Recheck": (n) => n.removedByIndexRecheck,
+	"Rows Removed by Join Filter": (n) => n.removedByJoinFilter
 }
 
-/** A count a node made over its loops, `of` the figure PostgreSQL prints its average as. */
+/**
+ * The access methods of the index a counted scan reads: a B-tree's, whose scan never rechecks a row, and two whose may
+ * (bench/harness/explain.ts `rechecks`).
+ */
+const methodsDrawn = ["btree", "hash", "gist"] as const
+
+/** The methods of `methodsDrawn` whose scan may recheck a row, so that a print of its recheck admits what it rounds. */
+const rechecking = ["hash", "gist"] as const
+
+/**
+ * A count a node made over its loops, `of` the figure PostgreSQL prints its average as, the node a scan of an index of
+ * `method`.
+ */
 interface Counted {
 	readonly total: number
 	readonly loops: number
 	readonly of: Averaged
+	readonly method: string
 }
 
 /**
@@ -390,18 +423,42 @@ const noBuffers = Arr.join(
 )
 
 /**
- * The EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) text of a filtered scan whose figure `of` averages `total` over its loops,
- * printed as PostgreSQL 19 prints it (`printf`), its other averaged figure none.
+ * The EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) text of an Index Scan of r_i whose figure `of` averages `total` over its
+ * loops, printed as PostgreSQL 19 prints it (`printf`): its rows none where `of` is a removed count, and of the removed
+ * counts `of`'s alone, beside its condition, as a node prints the count of each condition it holds and of no other
+ * (REL_19_0 explain.c show_instrumentation_count). An Index Scan holds no join filter, but the reader reads each count
+ * alike on any node.
  */
 const runOf = (c: Counted): string => {
-	const figure = (f: Averaged): string =>
-		f === c.of ? Option.getOrThrow(printf(c.total, c.loops, digitsOf[f])) : "0"
-	return `[{"Plan": {"Node Type": "Seq Scan", "Parallel Aware": false, "Relation Name": "r", "Alias": "r", "Startup Cost": 0.00, "Total Cost": 1.00, "Plan Rows": 1, "Plan Width": 4, "Actual Rows": ${figure("Actual Rows")}, "Actual Loops": ${c.loops}, "Filter": "(a = 1)", "Rows Removed by Filter": ${figure("Rows Removed by Filter")}, ${noBuffers}}, "Planning": {${noBuffers}}, "Planning Time": 0.100, "Triggers": [], "Settings": {}, "Execution Time": 0.200}]`
+	const printed = Option.getOrThrow(printf(c.total, c.loops, digitsOf[c.of]))
+	const counts = Arr.map(
+		Arr.filter(removedCounts, (f) => f === c.of),
+		(f) => `"${conditionOf[f]}": "(a = 1)", "${f}": ${printed}, `
+	)
+	return `[{"Plan": {"Node Type": "Index Scan", "Parallel Aware": false, "Scan Direction": "Forward", "Index Name": "r_i", "Relation Name": "r", "Alias": "r", "Startup Cost": 0.00, "Total Cost": 1.00, "Plan Rows": 1, "Plan Width": 4, "Actual Rows": ${c.of === "Actual Rows" ? printed : "0"}, "Actual Loops": ${c.loops}, ${Arr.join(counts, "")}${noBuffers}}, "Planning": {${noBuffers}}, "Planning Time": 0.100, "Triggers": [], "Settings": {}, "Execution Time": 0.200}]`
 }
 
-/** The totals the reader admits for `c`'s figure, read from the run PostgreSQL prints of it (`runOf`). */
-export const admittedOf = (c: Counted): Totals =>
-	totalsOf[c.of](Result.getOrThrow(parsePlan(runOf(c))).plan)
+/** The plan the reader reads from the run PostgreSQL prints of `c` (`runOf`), r_i an index of `c`'s method. */
+const planOf = (c: Counted): PlanNode =>
+	Result.getOrThrow(parsePlan(runOf(c), new Map([["r_i", c.method]]))).plan
+
+/** Whether `c` counts the rows a B-tree's recheck removed, which its scan never makes, whatever its run prints. */
+export const rechecksNone = (c: Counted): boolean =>
+	c.of === "Rows Removed by Index Recheck" && c.method === "btree"
+
+/** Whether the reader fails the run of `c` read with no method of the index its scan reads. */
+export const unnamedIndexFails = (c: Counted): boolean =>
+	Result.isFailure(parsePlan(runOf(c), new Map()))
+
+/** The totals the reader admits for `c`'s figure. */
+export const admittedOf = (c: Counted): Totals => totalsOf[c.of](planOf(c))
+
+/** The totals the reader admits for each removed count the run of `c` does not print, by the count. */
+export const unprintedOf = (c: Counted): ReadonlyArray<readonly [RemovedCount, Totals]> =>
+	Arr.map(
+		Arr.filter(removedCounts, (f) => f !== c.of),
+		(f) => [f, totalsOf[f](planOf(c))] as const
+	)
 
 /** Whether `total` over `c`'s loops prints `c`'s figure as `c`'s own total does (`printf`); never a negative one. */
 export const printsAlike = (c: Counted, total: number): boolean =>
@@ -426,32 +483,43 @@ export type CountedFeature =
 	| "rounded to nothing"
 	| "a tie broken to the even"
 	| "rounded over its loops"
+	| "a B-tree's recheck, none whatever it prints"
 
-/** A count over up to 3000 loops, a node never run among them, of up to three rows a loop. */
+/**
+ * A count over up to 3000 loops, a node never run among them, of up to three rows a loop, on a scan of an index of any
+ * method drawn.
+ */
 const countedGen: Gen<Counted> = (source) => {
 	const loops = source.draw(int(0, 3000))
 	return {
 		total: source.draw(int(0, 3 * loops)),
 		loops,
-		of: source.draw(element(averaged))
+		of: source.draw(element(averaged)),
+		method: source.draw(element(methodsDrawn))
 	}
 }
 
 /**
  * A count whose average prints as none though it counted some: below half a last digit a loop, over more loops than
- * twice the digit's tenths, so the rows of a scan inside a nested loop that finds one row in hundreds print 0.00.
+ * twice the digit's tenths, so the rows of a scan inside a nested loop that finds one row in hundreds print 0.00; its
+ * index's method one that rechecks, as of each aim at a rounding.
  */
 const roundedToNothingGen: Gen<Counted> = (source) => {
 	const of = source.draw(element(averaged))
 	const twice = 2 * 10 ** digitsOf[of]
 	const loops = source.draw(int(twice + 1, 3000))
-	return { total: source.draw(int(1, Math.floor((loops - 1) / twice))), loops, of }
+	return {
+		total: source.draw(int(1, Math.floor((loops - 1) / twice))),
+		loops,
+		of,
+		method: source.draw(element(rechecking))
+	}
 }
 
 /**
  * A count whose average lies exactly on the midpoint above an even figure, where printf takes the even figure and
  * toFixed the one above: 4j + 1 halves for no decimals (0.5 prints 0, 2.5 prints 2), 4j + 1 eighths for two (0.125
- * prints 0.12, 1.125 prints 1.12).
+ * prints 0.12, 1.125 prints 1.12); its index's method one that rechecks.
  */
 const tieGen: Gen<Counted> = (source) => {
 	const of = source.draw(element(averaged))
@@ -459,23 +527,48 @@ const tieGen: Gen<Counted> = (source) => {
 	return {
 		total: part * (4 * source.draw(int(0, 7)) + 1),
 		loops: (digitsOf[of] === 0 ? 2 : 8) * part,
-		of
+		of,
+		method: source.draw(element(rechecking))
 	}
 }
 
-/** Counts aimed at each situation (CountedFeature), every other drawn from `countedGen`. */
+/**
+ * Counts aimed at each situation (CountedFeature), every other drawn from `countedGen`: each aim at a rounding on a scan
+ * of an index that rechecks, whose every figure the print's rounding admits, and one at a B-tree's recheck over loops
+ * enough that a print of it admits rows.
+ */
 export const countedCases = aimed(countedGen, {
-	"never run": (source) => ({ total: 0, loops: 0, of: source.draw(element(averaged)) }),
+	"never run": (source) => ({
+		total: 0,
+		loops: 0,
+		of: source.draw(element(averaged)),
+		method: source.draw(element(rechecking))
+	}),
 	"exact at one loop": (source) => ({
 		total: source.draw(int(0, 3000)),
 		loops: 1,
-		of: source.draw(element(averaged))
+		of: source.draw(element(averaged)),
+		method: source.draw(element(rechecking))
 	}),
 	"rounded to nothing": roundedToNothingGen,
 	"a tie broken to the even": tieGen,
 	"rounded over its loops": (source) => {
 		const loops = source.draw(int(2, 3000))
-		return { total: source.draw(int(loops, 3 * loops)), loops, of: source.draw(element(averaged)) }
+		return {
+			total: source.draw(int(loops, 3 * loops)),
+			loops,
+			of: source.draw(element(averaged)),
+			method: source.draw(element(rechecking))
+		}
+	},
+	"a B-tree's recheck, none whatever it prints": (source) => {
+		const loops = source.draw(int(2, 3000))
+		return {
+			total: source.draw(int(0, 3 * loops)),
+			loops,
+			of: "Rows Removed by Index Recheck",
+			method: "btree"
+		}
 	}
 } satisfies { readonly [S in CountedFeature]: Space<Counted> })
 
@@ -755,6 +848,9 @@ const joinedRun: unknown = [
 	}
 ]
 
+/** The access method of each index the runs scan: g_pkey, their one, the B-tree of app.g's primary key. */
+const initPlanMethods: IndexMethods = new Map([["g_pkey", "btree"]])
+
 /** Each case's run. */
 const initPlanRuns: { readonly [C in InitPlanCase]: unknown } = {
 	sorted: sortedRun,
@@ -766,7 +862,7 @@ const initPlanRuns: { readonly [C in InitPlanCase]: unknown } = {
  * itself (bench/harness/explain.ts ownPages).
  */
 export const ownPagesOf = (c: InitPlanCase): ReadonlyArray<readonly [string, number]> => {
-	const plan = Result.getOrThrow(parsePlan(initPlanRuns[c])).plan
+	const plan = Result.getOrThrow(parsePlan(initPlanRuns[c], initPlanMethods)).plan
 	return Arr.map(
 		[...planNodes(plan)],
 		(n) =>
@@ -1129,6 +1225,6 @@ const cteRuns: { readonly [C in CteRunCase]: unknown } = {
 	looped: loopedRun
 }
 
-/** A case's run's work by the rows its scans read (bench/harness/explain.ts readWork). */
+/** A case's run's work by the rows its scans read (bench/harness/explain.ts readWork), its scans of no index. */
 export const readWorkOf = (c: CteRunCase): number =>
-	readWork(Result.getOrThrow(parsePlan(cteRuns[c])).plan)
+	readWork(Result.getOrThrow(parsePlan(cteRuns[c], new Map())).plan)

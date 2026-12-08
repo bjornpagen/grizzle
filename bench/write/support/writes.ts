@@ -29,6 +29,7 @@ import {
 	explain,
 	type Explained,
 	explainStatementWith,
+	indexMethods,
 	type MalformedPlan,
 	parsePlan
 } from "#bench/harness/explain.ts"
@@ -1082,14 +1083,16 @@ const explainPlans = (label: StatementLabel): boolean => label.kind !== "carrier
  * The plans of one application of a ChangeSet value on the Db `opened`, as observedChange applies it, its program's
  * statements each run under EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, SETTINGS, FORMAT JSON) in its place in the
  * transaction that writes, a carrier's emptying as it is (`explainPlans`), which ends by ROLLBACK
- * (explainingSession), with the call's parameters `params` and the ChangeSet's own facts.
- * The attempt's outcome is no ChangeSet's: its statements answered plans, which it cannot read, so it is not kept.
+ * (explainingSession), with the call's parameters `params` and the ChangeSet's own facts, each plan read with the
+ * access methods of the database's indexes, read on the substrate's inspection connection after the write rolls back
+ * (`indexMethods`). The attempt's outcome is no ChangeSet's: its statements answered plans, which it cannot read, so it
+ * is not kept.
  */
 export const explainedChange = (
 	opened: OpenedDb,
 	changes: unknown,
 	params: ParamMap
-): Effect.Effect<ReadonlyArray<Explained>, MalformedPlan> =>
+): Effect.Effect<ReadonlyArray<Explained>, MalformedPlan, Substrate> =>
 	Effect.gen(function* () {
 		const observed = yield* observedChange(opened, changes, attemptLabel, { kind: "none" })
 		const texts = new Set(
@@ -1128,8 +1131,9 @@ export const explainedChange = (
 				})
 			)
 		)
+		const methods = yield* Effect.orDie(indexMethods((yield* Substrate).admin.queryValues))
 		return yield* Effect.forEach(plans, (text) =>
-			Effect.fromResult(parsePlan(trustedJson<unknown>(text)))
+			Effect.fromResult(parsePlan(trustedJson<unknown>(text), methods))
 		)
 	})
 

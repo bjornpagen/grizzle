@@ -89,9 +89,8 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 			},
 			{
 				file: "bench/harness/explain.ts",
-				original:
-					"\tleast: n.returned.least + n.removedByFilter.least,\n\tmost: n.returned.most + n.removedByFilter.most\n",
-				replacement: "\tleast: n.returned.least,\n\tmost: n.returned.most\n",
+				original: "summed([n.returned, n.removedByFilter])",
+				replacement: "summed([n.returned])",
 				why: "A search's matches without those its filter removed: the overlap's later arm, its Index Scan of t_e, is refused as reading 112 pages past 44, and the descent's Index Scan of g_r as reading 163 past 44."
 			},
 			{

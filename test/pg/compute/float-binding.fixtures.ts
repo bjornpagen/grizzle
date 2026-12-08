@@ -10,8 +10,8 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Option, Record as Rec } from "effect"
 import {
+	explainedOn,
 	explainStatementWith,
-	parsePlan,
 	type PlanNode,
 	planNodes
 } from "#bench/harness/explain.ts"
@@ -556,7 +556,7 @@ export const subplansOf = (
 						explainStatementWith(text, { serialize: { kind: "off" }, wal: false, verbose: false }),
 						[]
 					)
-					const explained = yield* Effect.fromResult(parsePlan(rows[0]?.[0]))
+					const explained = yield* explainedOn(session.queryValues, rows)
 					for (const n of subplansRun(explained.plan)) {
 						ran.push(
 							`${lowering.name}: a subplan's ${n.nodeType} ran ${n.actualLoops} times\n${text}`
