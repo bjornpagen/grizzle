@@ -3345,10 +3345,10 @@ const engineVerdict = (
 
 /**
  * The verdict the types are held to. The engine builds a whole case before it judges any value or precondition, so it
- * names a case's first refusal; the types judge each argument at its own position, a when's branch (branchedVerdict)
- * among them, so every Refusal an argument's position states (positionalVerdicts) is printed whatever the case's other
- * arguments hold. The engine's verdict stands where it names one of those, or where no position states one; else the
- * case is judged by the first position's, as the types judge it.
+ * names a case's first refusal; TypeScript judges every call of a case at its own site, a when's branch
+ * (branchedVerdict) among them, whatever the case's other calls hold, and reports of a call its first failing argument
+ * alone (positionalVerdicts). The engine's verdict stands where it names one a call states, or where no call states
+ * one; else the case is judged by the first call's, as the types judge it.
  */
 const verdictOf = (
 	spec: CaseSpec,
@@ -3369,36 +3369,64 @@ const namedBy = (v: Verdict): ComputeRefusal | undefined =>
 		: undefined
 
 /**
- * The verdicts the positions of a case's arguments state, each of its own, whatever the case's other arguments hold: a
- * constant its domain refuses (refutesConstant) or a call over a JavaScript value its domain refuses (refutesValue),
- * which the engine reaches only once it has built every call (contested); and a JavaScript boolean opposite a
- * comparison's first operand (comparesBoolean), refused by both sides for one reason, which the engine reaches only once
- * it has built the comparison's first operand.
+ * The verdicts a case's calls state, each at its own site, whatever the case's other calls hold: Type.literal's of a
+ * constant its domain refuses (refutesConstant), and each call's over a JavaScript value, of its first argument, in
+ * order, whose position states one (argumentVerdicts), the one TypeScript reports of the call.
  */
 const positionalVerdicts = (
 	spec: CaseSpec,
 	fields: ReadonlySet<FieldName>
 ): ReadonlyArray<Verdict> => [
-	...(refutesConstant(spec) || refutesValue(spec, fields)
+	...(refutesConstant(spec)
 		? [{ kind: "contested", claim: { kind: "refusal", refusal: domainRefusal } } satisfies Verdict]
 		: []),
-	...(comparesBoolean(spec)
-		? [{ kind: "refused", claim: { kind: "refusal", refusal: booleanRefusal } } satisfies Verdict]
-		: [])
+	...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1))
 ]
+
+/** The Refusal of a JavaScript value as a first operand (types/compute/scalar.ts FirstTerm). */
+const firstRefusal: ComputeRefusal =
+	"a term first: a literal takes its place opposite a term, never first"
 
 /** The Refusal of a comparison of a term with a JavaScript boolean (types/compute/scalar.ts NoBooleanLiteral). */
 const booleanRefusal: ComputeRefusal =
 	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
 
 /**
- * Whether a case compares a term with a JavaScript boolean at any depth: a comparison's other operand, a range's bound
- * or a list's member, the positions the types refuse a boolean at by that position alone (NoBooleanLiteral).
+ * The verdicts a call over a JavaScript value's positions state of their arguments by the argument alone, in the order
+ * TypeScript checks them (types/compute/compute.ts). Its first operand's, a JavaScript value refused by name (FirstTerm),
+ * where the call's own verdict names it: the engine reads a first operand before any other operand's value, and the
+ * types state it but beside a refused call's result (First), which the engine builds, and refuses, first. Then a
+ * JavaScript boolean's opposite the first operand, a comparison's other operand, a range's bound or a list's member
+ * (comparedValuesOf), refused by both sides for one reason (NoBooleanLiteral), which the engine reaches only once it has
+ * built the first operand. Then a value's its domain refuses (DomainAdmits), where the call's own verdict names it,
+ * which the types state only where the call takes every operand: the call refuses the value as its own requirement,
+ * Num.within a bound as an operation an operand, and every call over it, a when's branch reading its subject among
+ * them, takes a refused call's result, which states no refusal of its own; the engine reaches the value only once it
+ * has built every call, and names first a call over it it refuses for its operand's type, Num.floor over
+ * Num.add(cell.cents, -1n), an exact integer (contested).
  */
-const comparesBoolean = (spec: CaseSpec): boolean =>
-	Arr.some(valueCallsOf(spec), (call) =>
-		Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")
-	)
+const argumentVerdicts = (
+	call: CaseSpec,
+	fields: ReadonlySet<FieldName>
+): ReadonlyArray<Verdict> => {
+	const own = namedBy(valueVerdict(call, fields, new Set()))
+	return [
+		...(own === firstRefusal
+			? [{ kind: "refused", claim: { kind: "refusal", refusal: firstRefusal } } satisfies Verdict]
+			: []),
+		...(Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")
+			? [{ kind: "refused", claim: { kind: "refusal", refusal: booleanRefusal } } satisfies Verdict]
+			: []),
+		...(own === domainRefusal
+			? [
+					{
+						kind: "contested",
+						claim: { kind: "refusal", refusal: domainRefusal }
+					} satisfies Verdict
+				]
+			: [])
+	]
+}
 
 /** The JavaScript values a call compares opposite its first operand: none but a comparison's, a range's and a list's. */
 const comparedValuesOf = (call: CaseSpec): ReadonlyArray<Lit> => {
@@ -3432,24 +3460,6 @@ const refutesConstant = (spec: CaseSpec): boolean =>
 			domainTyped.has(o.field) &&
 			literalRefused(AsTyped, o.field, o.lit.value)
 	)
-
-/**
- * Whether a case holds a call over a JavaScript value its domain refuses where the types decide it (DomainAdmits):
- * the call, judged as a case of its own, is refused for that alone. The call refuses the value as its own requirement,
- * Num.within a bound as an operation an operand, and every call over it, a when's branch reading its subject among
- * them, takes a refused call's result, which states no refusal of its own; the engine reaches the value only once it
- * has built every call, and names first a call over it it refuses for its operand's type, Num.floor over
- * Num.add(cell.cents, -1n), an exact integer. So the value's refusal is the case's whatever the engine names first.
- */
-const refutesValue = (spec: CaseSpec, fields: ReadonlySet<FieldName>): boolean =>
-	Arr.some(valueCallsOf(spec), (call) => {
-		const own = valueVerdict(call, fields, new Set())
-		return (
-			(own.kind === "refused" || own.kind === "contested") &&
-			own.claim.kind === "refusal" &&
-			own.claim.refusal === domainRefusal
-		)
-	})
 
 /**
  * The calls a case holds over a JavaScript value, at every depth, each as a case of its own: a term or a predicate with

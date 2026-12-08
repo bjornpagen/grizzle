@@ -100,7 +100,7 @@ export const compute = agreement(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.3.0.0.1.5.g.0.0.0.3.1.0.3"
 				),
 				reason:
-					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first (refutesValue), as a range guard's bound's was",
+					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first (argumentVerdicts), as a range guard's bound's was",
 				since: "2026-12-03"
 			},
 			{
@@ -110,13 +110,30 @@ export const compute = agreement(
 				reason:
 					"the full suite at ba3abb8b (seed 0xf577f057, case 316), shrunk: Logic.eq(Num.add(cell.small, cell.id), true), two faults in one case, operands of two types inside the first operand and a boolean compared opposite it, where the engine stops at the addition it builds first and the types refuse the boolean at its own position, whatever the first operand is: a position's Refusal is the case's (positionalVerdicts)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.4.2.1.0.0.0.1.e.0"
+				),
+				reason:
+					"S-TYPECLI's fuzz at main 166897fe (seed 0xe6eb41e9, case 3458): Logic.in(0, [true]), two faults in one call, a literal first and a boolean listed, where TypeScript reports a call's first failing argument alone, the literal's by FirstTerm, and the agreement expected the boolean's Refusal, which every position stated whatever the call's earlier arguments held: a call's verdict is its first failing argument's (argumentVerdicts)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
 			{
 				file: "test/support/agreement/compute.ts",
-				original: "\t...(comparesBoolean(spec)\n",
-				replacement: "\t...(false\n",
+				original:
+					"\t...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1))\n",
+				replacement:
+					"\t...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(Arr.reverse(argumentVerdicts(call, fields)), 1))\n",
+				why: "A call's verdict is its last failing argument's, not its first's, so a call with a literal first and a boolean listed is expected the boolean's Refusal, where TypeScript reports the literal's alone: the kept Logic.in(0, [true]) fails."
+			},
+			{
+				file: "test/support/agreement/compute.ts",
+				original:
+					'\t\t...(Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")\n',
+				replacement: "\t\t...(false\n",
 				why: "A boolean compared opposite a term is no position's Refusal of its own, so a case that also faults inside the first operand is expected the engine's first reason, structural, where the types name the boolean by its Refusal: the kept Logic.eq(Num.add(cell.small, cell.id), true) fails."
 			},
 			{
