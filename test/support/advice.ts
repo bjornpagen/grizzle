@@ -531,14 +531,14 @@ interface ColumnRef {
 }
 
 /**
- * A condition's lexemes as VERBOSE prints it: a string literal; a cast's `::`; an operator of two characters, `<>`,
- * `<=`, `>=` or `!=`; a double-quoted identifier (1); a bare identifier (2), a keyword among them (`conditionKeywords`);
- * a dot (3); an opening parenthesis (4) and a closing one (5); the equality `=` (6); and any other character, whitespace
- * among them.
+ * A condition's lexemes as VERBOSE prints it: a string literal; a cast's `::`; a double-quoted identifier (1); a bare
+ * identifier (2), a keyword among them (`conditionKeywords`); a dot (3); an opening parenthesis (4) and a closing one
+ * (5); an operator (6), a run of the characters scan.l reads one of (`op_chars`), which ruleutils prints between
+ * spaces, the equality `=` among them; and any other character, whitespace among them.
  */
 const conditionLexeme = () =>
 	regex(
-		`'(?:[^']|'')*'|::|<>|<=|>=|!=|"((?:[^"]|"")*)"|([A-Za-z\\u0080-\\u00ff_][A-Za-z\\u0080-\\u00ff_0-9$]*)|(\\.)|(\\()|(\\))|(=)|[\\s\\S]`,
+		`'(?:[^']|'')*'|::|"((?:[^"]|"")*)"|([A-Za-z\\u0080-\\u00ff_][A-Za-z\\u0080-\\u00ff_0-9$]*)|(\\.)|(\\()|(\\))|([~!@#^&|\\x60?+*/%<>=\\-]+)|[\\s\\S]`,
 		"uy"
 	)
 
@@ -550,17 +550,22 @@ const conditionKeywords = ["AND", "OR", "NOT", "IS", "NULL", "TRUE", "FALSE", "U
 type ConditionKeyword = (typeof conditionKeywords)[number]
 
 /**
- * A condition's lexeme as the laws read it: an identifier, a keyword, a dot, a cast, a call's or a group's opening
- * parenthesis and a closing one, the equality, or another.
+ * A condition's lexeme as the laws read it: an identifier, a keyword, an operator by its name, a dot, a cast, a call's
+ * or a group's opening parenthesis and a closing one, or another.
  */
 type ConditionToken =
 	| { readonly kind: "ident"; readonly name: string }
 	| { readonly kind: "keyword"; readonly name: ConditionKeyword }
-	| { readonly kind: "dot" | "cast" | "open" | "close" | "eq" | "other" }
+	| { readonly kind: "operator"; readonly name: string }
+	| { readonly kind: "dot" | "cast" | "open" | "close" | "other" }
+
+/** Whether `t` is the equality `=`. */
+const isEquality = (t: ConditionToken | undefined): boolean =>
+	t?.kind === "operator" && t.name === "="
 
 const conditionTokens = (condition: string): ReadonlyArray<ConditionToken> =>
 	Arr.flatMap(lexemes(conditionLexeme(), condition), (m): ReadonlyArray<ConditionToken> => {
-		const [whole, quoted, bare, dot, open, close, eq] = m
+		const [whole, quoted, bare, dot, open, close, operator] = m
 		if (quoted !== undefined) {
 			return [{ kind: "ident", name: Str.replaceAll('""', '"')(quoted) }]
 		}
@@ -584,8 +589,8 @@ const conditionTokens = (condition: string): ReadonlyArray<ConditionToken> =>
 		if (close !== undefined) {
 			return [{ kind: "close" }]
 		}
-		if (eq !== undefined) {
-			return [{ kind: "eq" }]
+		if (operator !== undefined) {
+			return [{ kind: "operator", name: operator }]
 		}
 		if (whole === "::") {
 			return [{ kind: "cast" }]
@@ -627,40 +632,13 @@ const columnAt = (tokens: ReadonlyArray<ConditionToken>, at: number): Option.Opt
 const equalitiesIn = (condition: string): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
 	const tokens = conditionTokens(condition)
 	return Arr.flatMap(tokens, (t, at) =>
-		t.kind === "eq"
+		isEquality(t)
 			? Option.toArray(Option.all([columnAt(tokens, at - 3), columnAt(tokens, at + 1)] as const))
 			: []
 	)
 }
 
 type Tokens = ReadonlyArray<ConditionToken>
-
-/**
- * Each equality `tokens` state between two columns of one row, `a.x = a.y`, either side as itself or cast,
- * `(a.x)::smallint = (a.y)::smallint`, as PostgreSQL prints the equality of two columns of one domain over its base.
- */
-const rowEqualitiesOf = (tokens: Tokens): ReadonlyArray<readonly [ColumnRef, ColumnRef]> => {
-	const castFrom = (at: number): Option.Option<ColumnRef> =>
-		tokens[at]?.kind === "open" &&
-		tokens[at + 4]?.kind === "close" &&
-		tokens[at + 5]?.kind === "cast"
-			? columnAt(tokens, at + 1)
-			: Option.none()
-	const left = (eq: number): Option.Option<ColumnRef> =>
-		Option.orElse(columnAt(tokens, eq - 3), () =>
-			tokens[eq - 2]?.kind === "cast" ? castFrom(eq - 7) : Option.none()
-		)
-	const right = (eq: number): Option.Option<ColumnRef> =>
-		Option.orElse(columnAt(tokens, eq + 1), () => castFrom(eq + 1))
-	return Arr.flatMap(tokens, (t, at) =>
-		t.kind === "eq"
-			? Arr.filter(
-					Option.toArray(Option.all([left(at), right(at)] as const)),
-					([a, b]) => a.alias === b.alias
-				)
-			: []
-	)
-}
 
 /** The depth of parentheses each of `tokens` stands at, a closing one at the depth of the one it closes. */
 const depthsOf = (tokens: Tokens): ReadonlyArray<number> =>
@@ -673,9 +651,9 @@ const depthsOf = (tokens: Tokens): ReadonlyArray<number> =>
 					return { depth: s.depth - 1, at: s.depth - 1 }
 				case "ident":
 				case "keyword":
+				case "operator":
 				case "dot":
 				case "cast":
-				case "eq":
 				case "other":
 					return { depth: s.depth, at: s.depth }
 			}
@@ -755,23 +733,50 @@ const conditionExprOf = (grouped: Tokens): ConditionExpr => {
 }
 
 /**
- * Whether PostgreSQL 19 could take an expression of a scan's condition as an index qual of an index of the row it
- * scans, by match_clause_to_indexcol's own cases (indxpath.c): an operator, a call, an array comparison or a row
- * comparison, unless the operand opposite every column it reads is another of the row's own, as in an equality of two
- * of its columns (match_opclause_to_indexcol takes an operand that reads none of the row); an OR whose every arm is
- * one (match_orclause_to_indexcol, and a BitmapOr's arms), an AND arm by any conjunct of it; a NullTest, an index that
+ * The operators grizzle prints that have no commutator (pg_operator `oprcom` 0): a range's and a multirange's
+ * overleft and overright, which an index holds only with the column it searches at their left.
+ */
+const uncommuted: ReadonlyArray<string> = ["&<", "&>"]
+
+/**
+ * Whether an index of `row` could hold an operator's expression, `tokens`, as an index qual, by
+ * match_opclause_to_indexcol (indxpath.c), its operands either side of the operator at its top: one of them reads the
+ * row and the other none of it, the row's at the right only by the operator's commutator, which it commutes the
+ * expression by. So an equality of two of the row's own columns is none, nor an Allen relation's rechecked atom
+ * `B &> A` at A's scan, beside its index condition `A <@ B`. An expression of no operator at its top, a call, is one
+ * where it reads the row (match_funcclause_to_indexcol).
+ */
+const heldOperator = (row: string, tokens: Tokens): boolean => {
+	const depths = depthsOf(tokens)
+	const reads = (side: Tokens): boolean => Arr.some(columnsOf(side), (c) => c.alias === row)
+	const [top] = Arr.flatMap(tokens, (t, at) =>
+		t.kind === "operator" && depths[at] === 0 ? [{ at, name: t.name }] : []
+	)
+	if (top === undefined) {
+		return reads(tokens)
+	}
+	const left = reads(tokens.slice(0, top.at))
+	const right = reads(tokens.slice(top.at + 1))
+	return left ? !right : right && !uncommuted.includes(top.name)
+}
+
+/**
+ * Whether PostgreSQL 19 could take an expression of a scan's condition as an index qual of an index of `row`, the
+ * relation occurrence it scans, by match_clause_to_indexcol's own cases (indxpath.c): an operator, a call, an array
+ * comparison or a row comparison by its operands (`heldOperator`); an OR whose every arm is one
+ * (match_orclause_to_indexcol, and a BitmapOr's arms), an AND arm by any conjunct of it; a NullTest, an index that
  * searches nulls; and, on an index of a Boolean column (match_boolean_index_clause), the column alone, its NOT, its
  * IS TRUE and its IS FALSE. No other NOT is one: negate_clause (prepqual.c) folds a negated operator into its
  * negator, so a NOT EXPLAIN prints is of an operator with none, `-|-` among them, or of a sub-link, and no index holds
  * it; nor is another test, a DistinctExpr among them.
  */
-const indexable = (tokens: Tokens): boolean => {
+const indexable = (row: string, tokens: Tokens): boolean => {
 	const e = conditionExprOf(tokens)
 	switch (e.kind) {
 		case "or":
-			return Arr.every(e.arms, indexable)
+			return Arr.every(e.arms, (arm) => indexable(row, arm))
 		case "and":
-			return Arr.some(e.conjuncts, indexable)
+			return Arr.some(e.conjuncts, (conjunct) => indexable(row, conjunct))
 		case "not":
 			return isColumn(ungrouped(e.argument))
 		case "test":
@@ -788,18 +793,18 @@ const indexable = (tokens: Tokens): boolean => {
 		case "column":
 			return true
 		case "operator":
-			return rowEqualitiesOf(e.tokens).length === 0
+			return heldOperator(row, e.tokens)
 	}
 }
 
 /**
- * The columns a scan's filter reads in conjuncts no index could hold (`indexable`): no binding, but conditions
- * PostgreSQL can only check at each row its scan reads, as an equality of two of the row's own columns and the NOT of
- * an operator with no negator are.
+ * The columns a scan's filter reads in conjuncts no index of their own row could hold (`indexable`): no binding, but
+ * conditions PostgreSQL can only check at each row its scan reads, as an equality of two of the row's own columns, the
+ * NOT of an operator with no negator and an operator with no commutator at the row's right are.
  */
 const unindexedIn = (condition: string): ReadonlyArray<ColumnRef> =>
 	Arr.flatMap(operandsAt(ungrouped(conditionTokens(condition)), "AND"), (c) =>
-		indexable(c) ? [] : columnsOf(c)
+		Arr.filter(columnsOf(c), (column) => !indexable(column.alias, c))
 	)
 
 /**
@@ -819,8 +824,9 @@ export interface LawNode {
 	readonly disabled: boolean
 	readonly indexCond: ReadonlyArray<ColumnRef>
 	readonly filter: ReadonlyArray<ColumnRef>
-	/** The columns its filter reads in conjuncts no index condition could hold (`indexable`), an equality of two of the
-	 * row's own columns and the NOT of an operator with no negator among them: no binding, but a check at each row. */
+	/** The columns its filter reads in conjuncts no index of their row could hold (`indexable`), an equality of two of the
+	 * row's own columns, the NOT of an operator with no negator and an operator with no commutator at the row's right
+	 * among them: no binding, but a check at each row. */
 	readonly unindexed: ReadonlyArray<ColumnRef>
 	readonly joined: ReadonlyArray<ColumnRef>
 	readonly equated: ReadonlyArray<readonly [ColumnRef, ColumnRef]>
@@ -1672,9 +1678,10 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
  * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in a conjunct no index condition
  * could hold, by PostgreSQL's own cases (`indexable`): an equality of two of the row's own columns (a match binding one
- * variable at two fields, one of them bound: `bool = jsonb_insert` beside bool's membership), or the NOT of an operator
+ * variable at two fields, one of them bound: `bool = jsonb_insert` beside bool's membership), the NOT of an operator
  * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition
- * `range_40 << c`), and none it binds is in a condition
+ * `range_40 << c`), or an operator with no commutator at the row's right (another, `c &> range_40` beside the index
+ * condition `range_40 <@ c`), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
  * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
  * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer

@@ -149,8 +149,8 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
-			original: "\t\t\treturn rowEqualitiesOf(e.tokens).length === 0\n",
-			replacement: "\t\t\treturn true\n",
+			original: "return left ? !right : right",
+			replacement: "return left ? true : right",
 			why: "An equality of two of a row's own columns is read as a conjunct an index could hold: the probe beside `bool = jsonb_insert`, bound at bool alone, is read as reading its bound column again in its filter (Law 2)."
 		},
 		{

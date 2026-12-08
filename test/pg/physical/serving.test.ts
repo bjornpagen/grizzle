@@ -400,6 +400,22 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 0's attachment whose child reads A and PathLength, PathLength through its B-tree of bool at A's HashAclitem and correlated with its parent at Bool, fixed0, field0 and range80, which no declared-key prefix binds, so the child is derived whole (cte-policy attachmentRead `whole`) and joined to its parents by a Hash Join whose Hash Cond names PATH_LENGTH.bool, fixed_0 and range_80, the child's DISTINCT outputs, its binding held in its index condition and filter: Law 2 read those columns as bound and read in a join's condition, where its set-join check read the same join as the item's pairing with its parents by design (test/support/advice.ts hashedWhole) (lane S-ATTACH's fuzz at main 6b3b4210)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.2.0.1.1.1.1.1.0.1.1.1.0.1.1.1.0.0.1.0.1.2.0.1.1.1.1.0.1.0.0.1.2.1.0.1.0.1.0.1.2.0.1.0.1.2.1.2.1.1.0.0.0.1.0.1.1.1.1.0.0.3.0.2.t.4i.loj.h4n.1.ywn.1.1gd.uv9.xlf.nzo.0.1.2.xsa.m5d.cv0.1ajr.seb.13yi.10zn.k7p.id6.kxw.16nm.v5h.13iz.pj3.qn9.ai4.y2g.551.ao9.dkp.2c7.70.mch.khm.1amb.k01.rh8.iip.uum.gqq.103v.jif.82j.8m1.xtq.8nf.59x.2.da0.o49.51w.89u.v44.hif.blv.11hz.yq1.kun.1bzp.jgm.12gk.2b.fug.gzo.1bz.yn8.wnd.fzq.zkm.1ejp.8j3.kh9.0.0.0.1.1c4u.17t0.rzd.0.0.0.n.u26.xwu.0.snm.1aw0.gp7.cfk.1.1.1.fgp.143z.1.1.1.10nf.13iw.15eg.1.t8q.1.9ju.10cc.fp9.kyf.op4.4z0.k48.tkg.139h.eas.1c0w.w30.ihf.1269.zl1.qn.vdx.so5.z5j.0.0.1696.1aqu.0.0.0.yu3.0.0.0.1.1k8.7k7.2pi.1.1.1.wii.dkx.6nd.8ao.wi2.f42.bu9.tbw.dxb.6x5.333.tkq.bbq.okx.0.dhp.15mm.15dz.0.0.0.l2m.0.0.0.jwx.1c4z.o5u.a1s.1eh2.5tr.z3c.17.1afu.12na.1d62.1dsh.yhe.38.5m2.hlc.wtu.7vy.5ad.17ns.1.d4k.kqz.rg9.19iz.drg.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"read 0's matches of BrinBloomConsistent joined at `r.allen(v8, 7627, v3)`, both range_40: mask 7627's entry is a range formula, `A @> B OR (A <@ B AND B &> A) OR A << B OR A >> B` (allen/table.generated.ts), each disjunct a GiST descent of one atom, and the `<@` arm's Index Only Scan of BRIN_BLOOM_CONSISTENT_2 held `range_40 <@ c` as its index condition and `c &> range_40` in its filter, a recheck of its candidates (sql/bind.ts OneAccess `rechecks`), with every table skewed, never vacuumed, counted empty, analyzed and large (red at main 37631b2f). The filter restates no binding: `&>` has no commutator (pg_operator oprcom 0), so match_opclause_to_indexcol holds it only with the indexed column at its left, and range_40 stands at its right (indxpath.c). Law 2 read every operator as one an index could hold but an equality of two of the row's own columns; it reads each conjunct at the row whose column it judges, by the operands either side of its operator (test/support/advice.ts heldOperator)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.0.1.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.kik.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"read 0's matches of Rel0x0 joined at `r.allen(v2, 2016, v5)`, both range_40: mask 2016's entry is one disjunct of range operators, `A &> B AND B &< A` (allen/table.generated.ts), and PostgreSQL 19 read B's occurrence, REL_0_X_0_1, per row of A's through its GiST index of range_40, `range_40 &< c` its index condition and `c &> range_40` its filter, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-LOWER's gate at main ae0afe76, shrunk). The filter restates no binding: `&>` has no commutator (pg_operator oprcom 0), so match_opclause_to_indexcol takes it only with the indexed column at its left, as `&<` holds range_40 (indxpath.c); Law 2 reads each conjunct at the row whose column it judges (test/support/advice.ts heldOperator)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -526,6 +542,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: '\t\tcase "not":\n\t\t\treturn isColumn(ungrouped(e.argument))\n',
 				replacement: '\t\tcase "not":\n\t\t\treturn true\n',
 				why: "A NOT is read as a conjunct an index could hold, whatever it negates: mask 3358's `&&` arm, PathNpoints read per row of PgGetSequenceData through its GiST index of range_80, `range_80 && c` its index condition and `NOT (range_80 &< c)` its filter, the NOT no index takes, is read as binding range_80 and reading it again in its filter (Law 2, the kept case of mask 3358's arms)."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "right && !uncommuted.includes(top.name)",
+				replacement: "right",
+				why: "An operator with no commutator is read as one an index could hold with the row's column at its right: mask 7627's `<@` arm, BRIN_BLOOM_CONSISTENT_2 read through its GiST index of range_40, `range_40 <@ c` its index condition and `c &> range_40` its filter, the recheck no index takes, is read as binding range_40 and reading it again in its filter (Law 2, the kept case of mask 7627's arms)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
