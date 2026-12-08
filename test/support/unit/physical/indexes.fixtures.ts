@@ -26,6 +26,9 @@ import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { indexMaxKeys } from "#compiler/schema/representability.ts"
+import type { Expr } from "#compiler/sql/ast.ts"
+import { wholeViewAlias } from "#compiler/sql/naming.ts"
+import type { ReadPlan } from "#compiler/sql/plan.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -781,6 +784,136 @@ export const coverReads = (
 		needs: ["c", cover.read]
 	}
 }
+
+/** Where a pin's read stands (`Pin`): what of Rack's indexes beside its arms' landings is a path of it. */
+export type PinFeature =
+	| "arms on two columns, each keyed by its own index alone"
+	| "an arm's column keyed past its first by a second index"
+	| "arms on one column the read reads alone, which its index stores"
+	| "arms on one column the read reads beside another"
+	| "a partial index on the relation"
+
+/**
+ * A pin: a bitmap read of Rack, the OR of `arms`, each an equality lookup of one column, reading the installed columns
+ * `needs`, installed beside the reads `beside`; and whether its bitmap is pinned to its arms' landings
+ * (physical/indexes/coverage.ts pinnedIn), which where it stands (`place`) decides.
+ */
+export interface Pin {
+	readonly place: PinFeature
+	readonly arms: Arr.NonEmptyReadonlyArray<AccessIndexRequest>
+	readonly beside: ReadonlyArray<AccessIndexRequest>
+	readonly needs: ReadonlyArray<string>
+	readonly pinned: boolean
+}
+
+/** An equality lookup of Rack's `field`, every row's. */
+const rackLookup = (field: string): AccessIndexRequest => ({
+	relation: "Rack",
+	keys: [rackKey(field, "asc")],
+	method: "btree",
+	fixed: 1,
+	role: "access",
+	use: "equality lookup"
+})
+
+/** Rack's column `column`, unqualified, as a partial index's predicate states it. */
+const rackColumn = (column: string): Expr => ({ kind: "column", table: undefined, column })
+
+/** A take seek of Rack ordering by e then c, which the plan creates an index of (e, c) for: c keyed past its first. */
+const eThenC: AccessIndexRequest = {
+	relation: "Rack",
+	keys: [rackKey("e", "asc"), rackKey("c", "asc")],
+	method: "btree",
+	fixed: 0,
+	role: "access",
+	use: "take seek"
+}
+
+/** An equality lookup of Rack's e among the rows where c > d alone, which a partial index of e serves. */
+const partialLookup: AccessIndexRequest = {
+	...rackLookup("e"),
+	predicate: {
+		expr: {
+			kind: "binary",
+			op: ">",
+			left: rackColumn("c"),
+			right: rackColumn("d"),
+			schema: undefined
+		},
+		text: "c > d",
+		reads: [
+			{ kind: "field", field: "c" },
+			{ kind: "field", field: "d" }
+		]
+	}
+}
+
+/** The box: an OR of two equality lookups of Rack in each place. */
+const pinBox: Arr.NonEmptyReadonlyArray<Pin> = [
+	{
+		place: "arms on two columns, each keyed by its own index alone",
+		arms: [rackLookup("c"), rackLookup("d")],
+		beside: [],
+		needs: ["c", "d", "e"],
+		pinned: true
+	},
+	{
+		place: "an arm's column keyed past its first by a second index",
+		arms: [rackLookup("c"), rackLookup("d")],
+		beside: [eThenC],
+		needs: ["c", "d", "e"],
+		pinned: false
+	},
+	{
+		place: "arms on one column the read reads alone, which its index stores",
+		arms: [rackLookup("c"), rackLookup("c")],
+		beside: [],
+		needs: ["c"],
+		pinned: false
+	},
+	{
+		place: "arms on one column the read reads beside another",
+		arms: [rackLookup("c"), rackLookup("c")],
+		beside: [],
+		needs: ["c", "e"],
+		pinned: true
+	},
+	{
+		place: "a partial index on the relation",
+		arms: [rackLookup("c"), rackLookup("d")],
+		beside: [partialLookup],
+		needs: ["c", "d", "e"],
+		pinned: false
+	}
+]
+
+export const pinGen: Gen<Pin> = (source) => source.draw(element(pinBox))
+
+/** A pin's read as a plan of one level: Rack read through a bitmap, a search of each arm binding its columns. */
+export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
+	levels: [
+		{
+			kind: "joins",
+			name: { kind: "top" },
+			problem: {
+				kind: "item",
+				item: {
+					alias: wholeViewAlias({ schema: "app", name: "rack" }),
+					scan: {
+						kind: "bitmap",
+						searches: Arr.map(pin.arms, (index) => ({
+							index,
+							bound: Arr.map(index.keys, (k) => keyTermText(k.column))
+						})),
+						needs: pin.needs
+					}
+				}
+			},
+			appended: []
+		}
+	],
+	instances: []
+})
 
 /**
  * `r` stated with the columns it binds by equality in the reverse order, every other key where it stands: an access

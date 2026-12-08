@@ -17,7 +17,8 @@ import { str } from "#compiler/public/text.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
-import { scannedItems } from "#compiler/sql/plan.ts"
+import type { IndexRef } from "#compiler/sql/index-ref.ts"
+import { type PlanScan, scanIndexes, scannedItems } from "#compiler/sql/plan.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
 /**
@@ -102,7 +103,7 @@ export const snapIndexes = (installation: Installation): ReadonlyArray<ReadonlyA
 
 /** A read of Snap through one of its indexes: how the scan reads it, and the index by its definition. */
 export interface SnapRead {
-	readonly scan: "index" | "bitmap"
+	readonly scan: PlanScan<IndexRef>["kind"]
 	readonly keys: ReadonlySet<string>
 	readonly unique: boolean
 }
@@ -120,12 +121,12 @@ export const recheckReadsOfSnap = (installation: Installation): ReadonlyArray<Sn
 	return Arr.flatMap(rechecks, (r) =>
 		Arr.flatMap(r.plan.levels, (level) =>
 			Arr.flatMap(scannedItems(level), ({ scan }) =>
-				scan.kind === "index" || scan.kind === "bitmap"
-					? Arr.map(
-							Arr.filter(snaps, (i) => i.index.name === scan.index.name.name),
-							(i): SnapRead => ({ scan: scan.kind, keys: new Set(keyColumns(i)), unique: i.unique })
-						)
-					: []
+				Arr.flatMap(scanIndexes(scan), (index) =>
+					Arr.map(
+						Arr.filter(snaps, (i) => i.index.name === index.name.name),
+						(i): SnapRead => ({ scan: scan.kind, keys: new Set(keyColumns(i)), unique: i.unique })
+					)
+				)
 			)
 		)
 	)

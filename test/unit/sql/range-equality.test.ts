@@ -1,10 +1,10 @@
 /**
- * A range's equality is bound as an equality (sql/bind.ts matchOperators, physical/access/catalog.ts columnOf): a range's
- * `=` joins its read's bindings and the B-tree lookup they ask, as any column's does, and only its Allen relations ask
- * GiST. The public oracle's floor case 7 met the GiST route: `r.not(Rel0x0, { field0, range40 })`, two equalities, a
- * vector's and a range's, asked a GiST index of the vector through btree_gist, which has no class of it, and grizzle
- * refused a read a B-tree of the two columns serves (UnrepresentableKey, "field field0 has no btree_gist operator
- * class").
+ * A range's equality is bound as an equality (sql/bind.ts Binder #oneAccess, physical/access/catalog.ts columnOf): a
+ * range's `=` joins its read's bindings and the B-tree lookup they ask, as any column's does, and only its Allen
+ * relations ask GiST. The public oracle's floor case 7 met the GiST route: `r.not(Rel0x0, { field0, range40 })`, two
+ * equalities, a vector's and a range's, asked a GiST index of the vector through btree_gist, which has no class of it,
+ * and grizzle refused a read a B-tree of the two columns serves (UnrepresentableKey, "field field0 has no btree_gist
+ * operator class").
  *
  * Property: over R(k, x, s, t) keyed by k, x a vector and s and t ranges, each read binds the requests the specification
  * states (range-equality.fixtures.ts `specified`): a range's equality beside a vector's and alone, one B-tree equality
@@ -58,8 +58,8 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\tallen: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-"]),\n',
-				replacement: '\tallen: new Set(["&&", "@>", "<@", "<<", ">>", "&<", "&>", "-|-", "="]),\n',
+				original: "\t\t\t\t.filter((c) => !bindings.some((b) => b.conjunct === c))\n",
+				replacement: "",
 				why: "A range's equality matched as an Allen relation again: the read of floor case 7 asks GiST of a vector through btree_gist, which has no class of it, and the range's equality alone a GiST index where a B-tree serves it."
 			},
 			{

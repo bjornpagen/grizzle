@@ -41,8 +41,12 @@ import {
  * workload's one read is advised only where it is served (adapter/served/project.ts), which the draft's own snapshot
  * resolves; a read resolved here is the compile's internal compiler error.
  */
-const noInstallation: IndexResolver = (request) =>
-	defect(`the read of ${request.relation}, resolved where no installation stands`)
+const noInstallation: IndexResolver = {
+	index: (request) =>
+		defect(`the read of ${request.relation}, resolved where no installation stands`),
+	pinned: ([request]) =>
+		defect(`the read of ${request.relation}, resolved where no installation stands`)
+}
 
 /** Generate and DbLayer.make compile a login's programs alike at the select list's bound and beside it: what generate drafts opens the layer, and what the layer refuses refuses the draft with the layer's own refusal. */
 export const generateAndDbLayerMakeCompileALoginsProgramsAlikeAtTheSelectListsBoundAndBesideItWhatGenerateDraftsOpensTheLayerAndWhatTheLayerRefusesRefusesTheDraftWithTheLayersOwnRefusal =

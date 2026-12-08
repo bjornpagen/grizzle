@@ -20,17 +20,20 @@
  *   bigints) creates an index whose every column of few values follows every column of many values: GiST places an
  *   entry and splits a page by its first column, so a column of few values first ties its entries and a probe follows
  *   more of them down (physical/indexes/engine.ts withinBlock measured 7 to 10 buffers against 4 or 5). Each column's
- *   class is stated here, from its type.
+ *   class is stated here, from its type;
+ * - a bitmap read is read through its arms' landings exactly where no other index of its relation is a path of it
+ *   (physical/indexes/coverage.ts pinnedIn), and whole else.
  *
  * Whether the index a request lands on serves it, and whether a created index is needed, is PostgreSQL's to judge in the
  * database suites: nothing here states which index serves which request.
  *
  * Oracle: the engine's specification stated over the requests: one index each, the arrival order's metamorphic invariance,
- * and the refusal each planted request names.
+ * the refusal each planted request names, and the bitmap paths of a read PostgreSQL builds (indxpath.c).
  *
  * Features: served by an installed or a created index, several requests on one created index, a GiST key serving a
  * B-tree probe, a membership lookup of the columns a GiST index leads served by a B-tree alone, an ordered and a range request, each planted refusal, two methods on one column list, two indexes on
- * one column list, a law request of two blocks, and one beside an index of its columns in another block order.
+ * one column list, a law request of two blocks, one beside an index of its columns in another block order, and a bitmap
+ * read in each place that decides its pin.
  */
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -43,6 +46,7 @@ import type { InstalledIndex } from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { onlyIndex } from "#compiler/sql/index-ref.ts"
+import { levelItems, resolvePlan } from "#compiler/sql/plan.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
 import { refused, succeeded } from "#test/support/assert.ts"
 import {
@@ -60,6 +64,10 @@ import {
 	installShelf,
 	keyField,
 	leadsWithBlocks,
+	type Pin,
+	type PinFeature,
+	pinGen,
+	pinPlan,
 	plantedRequests,
 	rackGen,
 	rackReads,
@@ -651,7 +659,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 						Arr.findFirst(installation.indexSet.indexes, (x) => keysOf(x) === keys),
 						() => new Error(`Rack's created index of (${keys})`)
 					).ref.name.name
-				const landed = installation.resolve(lookup, needs)
+				const landed = installation.resolve.index(lookup, needs)
 				assert.equal(
 					landed.name.name,
 					named(`c, ${cover.read}`),
@@ -662,7 +670,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 					`a read of (${Arr.join(needs, ", ")}) through the index it lands on is index-only`
 				)
 				assert.equal(
-					installation.resolve(lookup, undefined).name.name,
+					installation.resolve.index(lookup, undefined).name.name,
 					named("c, d"),
 					"the lookup on c resolved with no columns it reads, as planning lands it, lands on the set's first index, (c, d)"
 				)
@@ -679,6 +687,103 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 					"\t\tmapInput(\n\t\t\tcompareBooleans,\n\t\t\t(c: InstalledIndex) => needs !== undefined && !onlyIndex(c.ref, needs)\n\t\t),\n",
 				replacement: "",
 				why: "A landing reads no read's columns, as it did at 28ef03b0: the set's one order breaks the tie alone, and the lookup reading e lands on (c, d), which holds no e, in every arrival order."
+			}
+		]
+	})
+
+/**
+ * A bitmap read is read through its arms' landings exactly where no other index of its relation is a path of it
+ * (physical/indexes/coverage.ts pinnedIn, sql/plan.ts resolvePlan), and whole else. Its advice, BITMAP_HEAP_SCAN, names
+ * no index (contrib/pg_plan_advice/README, its section "Scan Advice"), so PostgreSQL's costs choose its bitmap among
+ * every bitmap path of the read, ANDed or alone (indxpath.c create_index_paths, choose_bitmap_and), and those are its
+ * landings' alone where each arm's columns are keys of no index but its landing, at any key column
+ * (match_clauses_to_index, build_paths_for_OR), no index stores every column the read reads, whose full scan is then an
+ * index-only path of it (check_index_only), and no index is partial, whose full scan is a path wherever the read's
+ * conditions imply its predicate (predtest.c). Over an OR of two equality lookups of Rack: on c and d, each keyed by
+ * its own index alone, pinned; on c and d beside a take seek whose index of (e, c) keys c past its first, whole; on c
+ * twice, reading c alone, which c's index stores, whole, and reading e beside it, pinned; on c and d beside a partial
+ * index of e, whole.
+ *
+ * The box is exhausted: its five places.
+ */
+export const aBitmapReadIsReadThroughItsArmsLandingsExactlyWhereNoOtherIndexOfItsRelationIsAPathOfIt =
+	property.exhaust(finite(pinGen), {
+		box: "an OR of two equality lookups of Rack in each of five places",
+		needs: {},
+		situations: [
+			"arms on two columns, each keyed by its own index alone",
+			"an arm's column keyed past its first by a second index",
+			"arms on one column the read reads alone, which its index stores",
+			"arms on one column the read reads beside another",
+			"a partial index on the relation"
+		] satisfies ReadonlyArray<Reached<PinFeature>>,
+		check: (_, c: Case<PinFeature>) => (pin: Pin) =>
+			Effect.sync(() => {
+				c.note(pin.place)
+				const installation: Installation = succeeded(installRack([...pin.arms, ...pin.beside]))
+				const read = `the OR of lookups on (${Arr.join(
+					Arr.map(pin.arms, (r) => Arr.join(boundColumns(r), ", ")),
+					"), ("
+				)}) reading (${Arr.join(pin.needs, ", ")}), where ${pin.place},`
+				assert.equal(
+					installation.resolve.pinned(pin.arms, pin.needs),
+					pin.pinned,
+					`${read} is ${pin.pinned ? "" : "not "}pinned to its arms' landings`
+				)
+				assert.deepEqual(
+					Arr.map(
+						Arr.flatMap(resolvePlan(pinPlan(pin), installation.resolve).levels, levelItems),
+						(item) => item.scan.kind
+					),
+					[pin.pinned ? "bitmap" : "seq"],
+					`${read} is read ${pin.pinned ? "through its bitmap" : "whole"}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "PostgreSQL's bitmap paths of each place's read (indxpath.c), its arms' landings' alone or not"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\t\t\tkeyed.length === 1 &&\n",
+				replacement: "\t\t\tkeyed.length >= 1 &&\n",
+				why: "A bitmap read pinned whatever other index keys an arm's column: the index of (e, c) is a bitmap path of the arm on c beside its landing on (c) (build_paths_for_OR), which PostgreSQL's costs may choose, and the read is held to a bitmap its advice does not pin."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					"\t\t\tindex.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
+				replacement:
+					"\t\t\tindex.keys.slice(0, 1).some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
+				why: "An arm's column held keyed only by an index it leads: the index of (e, c) keys c past its first, which PostgreSQL matches the arm's condition at all the same (match_clauses_to_index), and the read is held to its landings' bitmap where that index's is a path of it."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original: "\trequests.every((request) => {\n",
+				replacement: "\trequests.some((request) => {\n",
+				why: "A bitmap read pinned where one arm alone is: the arm on d keyed by its landing alone pins the read while the arm on c, which the index of (e, c) keys too, is a path PostgreSQL's costs may choose."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					"\t\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
+				replacement: "\t\t\tstanding.every((index) => !onlyIndex(index.ref, needs))\n",
+				why: "A partial index held no path of the read: PostgreSQL scans one whole for a bitmap wherever the read's conditions imply its predicate, which coverage proves nothing of, and the read is held to its landings' bitmap beside Rack's partial index of e."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					"\t\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
+				replacement: "\t\t\tstanding.every((index) => index.predicate === undefined)\n",
+				why: "An index storing every column the read reads held no path of it: an index-only scan of (c) whole answers the OR of two lookups of c that reads c alone (check_index_only), and the read is held to its bitmap."
+			},
+			{
+				file: "packages/engine/src/sql/plan.ts",
+				original: '\t\t\t\t\t: { kind: "seq" }\n',
+				replacement: '\t\t\t\t\t: { kind: "bitmap", searches, needs: scan.needs }\n',
+				why: "A bitmap read resolved to its bitmap whatever its pin: the plan states its arms' landings where PostgreSQL's costs choose among every bitmap path of it, the index of (e, c)'s, a full scan of (c), a partial index's."
 			}
 		]
 	})
@@ -805,7 +910,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						),
 						`the index ${r.relation}'s request landed on`
 					)
-					const ref = installation.resolve({ ...r, keys: [...r.keys] }, undefined)
+					const ref = installation.resolve.index({ ...r, keys: [...r.keys] }, undefined)
 					assert.deepEqual(
 						{
 							name: ref.name.name,
@@ -837,7 +942,8 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 					Option.getOrUndefined(
 						Arr.findFirst(
 							installation.indexes,
-							(x) => x.index.name === installation.resolve(unplannedKeyRead, undefined).name.name
+							(x) =>
+								x.index.name === installation.resolve.index(unplannedKeyRead, undefined).name.name
 						)
 					),
 					"the index Ledger's key read resolves to"
@@ -849,11 +955,11 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 					`a read by Ledger's key, which no request asks, resolves to its key's index, not ${key.index.name}`
 				)
 				assert.throwsAny(
-					() => installation.resolve(unplannedRequest, undefined),
+					() => installation.resolve.index(unplannedRequest, undefined),
 					"a request by a column its relation does not hold resolves to none"
 				)
 				assert.throwsAny(
-					() => installation.resolve(unservedRead, undefined),
+					() => installation.resolve.index(unservedRead, undefined),
 					"a request no index of its relation serves resolves to none"
 				)
 			}),

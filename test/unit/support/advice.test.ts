@@ -18,10 +18,15 @@
  *   advice reached no transaction, a plan under no advice (Law 1); none for the probe beside an equality of two of its
  *   row's own columns, which no index condition holds, and for it re-checking a binding in its filter, the column in
  *   its filter (Law 2); for doc and node joined as a set join by a hash, node on its inner side, in a keyed scope, the
- *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design.
- * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3 and lanes LAWS and
- *   LAWS2.
- * - **Box, exhausted:** the nineteen cases, the plain join's plan under two claims, the set join's under two scopes.
+ *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design;
+ *   none for a read of an OR through a BitmapOr of a Bitmap Index Scan for each arm, each a search its index holds
+ *   whole, its filter none; for a read of an OR of two Allen arms through the same BitmapOr, each arm held in part, its
+ *   filter rechecking the whole OR, the range read in its filter, and for the first plan claimed as a read of one
+ *   search, a bitmap of more Bitmap Index Scans than it searches by (Law 2).
+ * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
+ *   LAWS2, and lane G-SERVE's of the OR on PostgreSQL 19.
+ * - **Box, exhausted:** the twenty-two cases, the plain join's plan under two claims, the set join's under two scopes,
+ *   the OR's under two.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -98,6 +103,11 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
 	],
 	filled: [],
+	ored: [],
+	partial: ["the flight: r1.r is bound, read in its filter of its Bitmap Heap Scan of r1"],
+	lone: [
+		"the flight: the read r1 is a Bitmap Heap Scan of r1 over BitmapOr, where its bitmap is built by Bitmap Index Scans alone, at most 1, one for each of its searches"
+	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -123,7 +133,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope and in a whole one",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, a set join by a hash in a keyed scope and in a whole one, a read of an OR through a BitmapOr, claimed as two searches and as one, and of an OR of two Allen arms each held in part",
 	kept: [],
 	kills: [
 		{
@@ -183,7 +193,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		},
 		{
 			file: "test/support/advice.ts",
-			original: "const stored = read.stores.includes(column)",
+			original: "const stored = search.stores.includes(column)",
 			replacement: "const stored = true",
 			why: "Every column a read binds held to its index condition, one its index does not store among them: the sibling's f2, a residual filter on the rows (doc, f1) reach, is refused, where Law 2 admits it and the budget holds the rows (INDEXES' rule)."
 		},
@@ -204,6 +214,18 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: "\t\t\t\t(a) => !Arr.some(a.relations, (r) => catalog.has(r.alias))\n",
 			replacement: "\t\t\t\t() => true\n",
 			why: "A system catalog's read, its plan item's scan `catalog`, is held to advice grizzle never carries for it: PostgreSQL's own index of pg_class fails Law 1 for a catalog read, which stays cost-chosen."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: '\t\t\t\tc.nodeType === "BitmapOr" ? c.children : [c]\n',
+			replacement: "\t\t\t\t[c]\n",
+			why: "A BitmapOr read as no bitmap a Bitmap Index Scan builds: the OR's read, a Bitmap Heap Scan over a BitmapOr of a Bitmap Index Scan for each arm, is refused as a bitmap built by other nodes."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "\t\t\t\t\tbitmaps.length !== under.length ||\n\t\t\t\t\tbitmaps.length > arms)\n",
+			replacement: "\t\t\t\t\tbitmaps.length !== under.length)\n",
+			why: "A bitmap of more Bitmap Index Scans than its read's searches passes as the read's: the read claiming one search, planned as a BitmapOr of two, passes, its second Bitmap Index Scan a search the binder asked none of."
 		},
 		{
 			file: "test/support/advice.ts",

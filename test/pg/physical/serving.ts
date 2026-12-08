@@ -777,12 +777,14 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 						kind: "item",
 						item: {
 							alias,
-							scan: {
-								kind: host.method === "gin" ? "bitmap" : "index",
-								index: host,
-								bound: probe.conditioned,
-								needs: probe.reads
-							}
+							scan:
+								host.method === "gin"
+									? {
+											kind: "bitmap",
+											searches: [{ index: host, bound: probe.conditioned }],
+											needs: probe.reads
+										}
+									: { kind: "index", index: host, bound: probe.conditioned, needs: probe.reads }
 						}
 					},
 					appended: []
@@ -837,7 +839,7 @@ export const judgeServing = (
 		const problems: Array<string> = []
 		for (const index of installation.indexes) {
 			for (const request of index.requests) {
-				const host = installation.resolve(request, undefined)
+				const host = installation.resolve.index(request, undefined)
 				const served = yield* probeProblems(judging, request, host)
 				for (const problem of served.problems) {
 					problems.push(problem)

@@ -1888,8 +1888,9 @@ export const fencedTagsStatement = (): Select => {
  * derivedEquality): a = b alone (`alone`); beside b's equality with a value, stated (`valued`), or held by every arm of
  * an OR as a NOT of `b <> $1` (`negated`) or as a row's item (`rowed`), which PostgreSQL lifts to the top as b = $1
  * (clauses.c negate_clause, parse_expr.c make_row_comparison_op, prepqual.c find_duplicate_ors), where the binding
- * reads a NOT or a row stated at the top as its equalities already (sql/bind.ts conjunctsOf); after b's equality with
- * f, a third column of the row, stated (`chained`) or as `b IN (f, f)`, whose two equalities PostgreSQL makes one
+ * reads a NOT or a row stated at the top as its equalities already (sql/bind.ts conjunctsOf), each arm beside an
+ * inequality no index holds, of f or of e, so the read is whole (Binder #armed `wholly`); after b's equality with f, a
+ * third column of the row, stated (`chained`) or as `b IN (f, f)`, whose two equalities PostgreSQL makes one
  * (parse_expr.c transformAExprIn, prepqual.c find_duplicate_ors) (`listed`); in a probe of T at b by S's key, a = f
  * (`probed`), or a = b, b the binding's (`bound`); and beside an EXISTS of S at b (`existing`) or a NOT EXISTS of it
  * (`excluded`), whose correlation s.k = b is its sub-select's, a level of its own, which joins no class of T's.
@@ -1964,25 +1965,31 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 			or([
 				and([
 					not(binary("<>", col("t", "b"), param(1, types.integer))),
-					eq(col("t", "f"), param(2, types.integer))
+					binary("<>", col("t", "f"), param(2, types.integer))
 				]),
 				and([
 					not(binary("<>", col("t", "b"), param(1, types.integer))),
-					eq(col("t", "f"), param(3, types.integer))
+					binary("<>", col("t", "f"), param(3, types.integer))
 				])
 			])
 		],
 		rowed: [
 			ab,
 			or([
-				eq(
-					row([col("t", "b"), col("t", "f")]),
-					row([param(1, types.integer), param(2, types.integer)])
-				),
-				eq(
-					row([col("t", "b"), col("t", "f")]),
-					row([param(1, types.integer), param(3, types.integer)])
-				)
+				and([
+					eq(
+						row([col("t", "b"), col("t", "f")]),
+						row([param(1, types.integer), param(2, types.integer)])
+					),
+					binary("<>", col("t", "e"), param(4, types.integer))
+				]),
+				and([
+					eq(
+						row([col("t", "b"), col("t", "f")]),
+						row([param(1, types.integer), param(3, types.integer)])
+					),
+					binary("<>", col("t", "e"), param(5, types.integer))
+				])
 			])
 		],
 		chained: [eq(col("t", "b"), col("t", "f")), ab],
@@ -2003,6 +2010,73 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 		)
 	)
 }
+
+/**
+ * A shape of an arm of an OR of T's conditions (sql/bind.ts Binder #armed), at placeholders of its own: an equality of
+ * b, a column of many values (`keyed`), equalities of b and e, both of many (`paired`), and a range of e (`ranged`),
+ * each the every condition of one index; b's equality beside d's, which no B-tree holds (`filtered`), or beside e's
+ * inequality, which no index holds (`unequal`), each its index's in part, its second conjunct a filter past the index's
+ * conditions; and f's equality alone, a column of few values, which no index serves (`few`).
+ */
+export type OrArm = "keyed" | "paired" | "ranged" | "filtered" | "unequal" | "few"
+
+export const orArms: Arr.NonEmptyReadonlyArray<OrArm> = [
+	"keyed",
+	"paired",
+	"ranged",
+	"filtered",
+	"unequal",
+	"few"
+]
+
+/**
+ * The columns the index search of each arm binds (sql/plan.ts PlanScan `bitmap`), where one index holds its every
+ * conjunct as a condition; none where its index holds it in part or no index serves it.
+ */
+const orArmSearches: Readonly<Record<OrArm, ReadonlyArray<string> | undefined>> = {
+	keyed: ["b"],
+	paired: ["b", "e"],
+	ranged: ["e"],
+	filtered: undefined,
+	unequal: undefined,
+	few: undefined
+}
+
+/** The columns the index search of `arm` binds where one index holds it whole (`orArmSearches`). */
+export const orArmSearch = (arm: OrArm): ReadonlyArray<string> | undefined => orArmSearches[arm]
+
+/** Each arm's conjunction (`OrArm`), its placeholders from $`at`. */
+const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
+	keyed: (at) => eq(col("t", "b"), param(at, types.integer)),
+	paired: (at) =>
+		and([
+			eq(col("t", "b"), param(at, types.integer)),
+			eq(col("t", "e"), param(at + 1, types.integer))
+		]),
+	ranged: (at) => binary(">", col("t", "e"), param(at, types.integer)),
+	filtered: (at) =>
+		and([
+			eq(col("t", "b"), param(at, types.integer)),
+			eq(col("t", "d"), param(at + 1, types.integer))
+		]),
+	unequal: (at) =>
+		and([
+			eq(col("t", "b"), param(at, types.integer)),
+			binary("<>", col("t", "e"), param(at + 1, types.integer))
+		]),
+	few: (at) => eq(col("t", "f"), param(at, types.integer))
+}
+
+/** T read at an OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from $3. */
+export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
+	select(
+		keyedSet(
+			[target(col("t", "a"))],
+			[table("app", "t", "t")],
+			or([orArmAt[arms[0]](1), orArmAt[arms[1]](3)]),
+			"a read of T at an OR of two arms"
+		)
+	)
 
 /**
  * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the

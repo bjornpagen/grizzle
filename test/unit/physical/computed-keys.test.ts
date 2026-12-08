@@ -89,7 +89,7 @@ export const aReadByAComputedKeyReadsAnIndexOfItsExpression = property.exhaust(
 						: []
 				)
 				const host = defined(created[0], `the created index serving the read by ${read}`)
-				const ref = installation.resolve(request, undefined)
+				const ref = installation.resolve.index(request, undefined)
 				const expected = served(read)
 				assert.deepEqual(
 					{

@@ -327,7 +327,7 @@ const boundColumns = (source: FromSource): ReadonlyArray<string> => {
 		case "whole":
 		case "tid":
 		case "nearest":
-		case "search":
+		case "bitmap":
 			return []
 	}
 }

@@ -1048,7 +1048,7 @@ class ScopeWalk {
 					bound(access.bound)
 					condition(access.condition)
 					return
-				case "search":
+				case "bitmap":
 					condition(access.condition)
 					return
 				case "tid":

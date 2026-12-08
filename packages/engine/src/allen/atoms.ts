@@ -8,6 +8,7 @@ import {
 	intersectMasks,
 	uniteMasks
 } from "#compiler/allen/mask.ts"
+import { type IndexedOperand, rangeOpsServes } from "#compiler/core/opclass.ts"
 
 /**
  * The nine range operators by their pg_operator.oprcode. A range operator's identity in the IR is its code with the
@@ -55,11 +56,18 @@ const bFirst = (op: RangeOperator, aFirstHolds: AllenMask): AllenAtom => ({
 export const atomOperands = <T>(atom: AllenAtom, a: T, b: T): readonly [T, T] =>
 	atom.first === "A" ? [a, b] : [b, a]
 
+/** The operand of an atom's operator that A is, by the range the operator reads first (`AllenAtom.first`). */
+const operandOfA: { readonly [F in AllenAtom["first"]]: IndexedOperand } = {
+	A: "first",
+	B: "second"
+}
+
 /**
- * Whether a GiST range_ops index on A can serve the atom unnegated: exactly when A is the operator's first operand,
- * every A-first spelling being a range_ops strategy with A as its indexed operand.
+ * Whether a GiST range_ops index on A can serve the atom unnegated: exactly when range_ops serves its operator with A
+ * the operand it is (core/opclass.ts `rangeOpsServes`), every A-first atom, never B &< A or B &> A.
  */
-export const atomIndexable = (atom: AllenAtom): boolean => atom.first === "A"
+export const atomIndexable = (atom: AllenAtom): boolean =>
+	rangeOpsServes(atom.op, operandOfA[atom.first])
 
 /**
  * The relations each operator holds for with A first: its definition over the endpoints of two nonempty half-open

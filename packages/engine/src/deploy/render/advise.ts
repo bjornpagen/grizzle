@@ -51,7 +51,13 @@ import {
 import { bindBlock, type BoundReads, bindStatement } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope, validationAliases } from "#compiler/sql/naming.ts"
-import { joinPlans, type ReadPlan, resolvePlan, scannedItems } from "#compiler/sql/plan.ts"
+import {
+	joinPlans,
+	type ReadPlan,
+	resolvePlan,
+	scanIndexes,
+	scannedItems
+} from "#compiler/sql/plan.ts"
 
 /**
  * A draft as its file writes it: a data step bound (see the header) with the plan its advice is printed of, a statement
@@ -143,12 +149,10 @@ const stepReads = (landing: StepLanding): BoundReads => ({
 	serves: (request) => landing.serving(request) !== undefined
 })
 
-/** Every index a plan's reads read through, in its order. */
+/** Every index a plan's reads read through, in its order (sql/plan.ts scanIndexes). */
 const indexesOf = (plan: ReadPlan<IndexRef>): ReadonlyArray<ObjectName> =>
 	plan.levels.flatMap((level) =>
-		scannedItems(level).flatMap((item) =>
-			item.scan.kind === "index" || item.scan.kind === "bitmap" ? [item.scan.index.name] : []
-		)
+		scannedItems(level).flatMap((item) => scanIndexes(item.scan).map((index) => index.name))
 	)
 
 /** A draft bound once (boundSteps): as its file writes it, and the plans its binding handed on, each read resolved

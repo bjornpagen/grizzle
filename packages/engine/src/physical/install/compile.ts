@@ -1,5 +1,6 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
@@ -559,6 +560,12 @@ export const installationOfPlan = (
 				/** The request a read of the routine asks index planning for: its own, or its requester's law's. */
 				const askedAs = (r: AccessIndexRequest): IndexRequest | undefined =>
 					by === undefined ? r : routineRequests(b, by, [r])[0]
+				/** The request a read of the routine resolves by (`askedAs`), every one of a relation an index serves. */
+				const resolvedAs = (r: AccessIndexRequest): IndexRequest =>
+					defined(
+						askedAs(r),
+						`the request of ${fn.name.name}'s read of ${r.relation}, a relation an index serves`
+					)
 				const bound =
 					asked.kind === "bound"
 						? asked.routine
@@ -566,15 +573,10 @@ export const installationOfPlan = (
 								const request = askedAs(r)
 								return request !== undefined && serving(request) !== undefined
 							})
-				const resolved = resolvePlan(bound.plan, (r, needs) =>
-					resolve(
-						defined(
-							askedAs(r),
-							`the request of ${fn.name.name}'s read of ${r.relation}, a relation an index serves`
-						),
-						needs
-					)
-				)
+				const resolved = resolvePlan(bound.plan, {
+					index: (r, needs) => resolve.index(resolvedAs(r), needs),
+					pinned: (rs, needs) => resolve.pinned(mapNonEmpty(rs, resolvedAs), needs)
+				})
 				return [
 					fn,
 					{

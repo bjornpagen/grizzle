@@ -290,7 +290,7 @@ export const atScaleAMatchOfAMarkerWordFewLessonsHoldReadsLessonThroughTheGINInd
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\tstated.flat().some((c) => c !== access.conjunct && qualifiersOf(c).has(written))\n",
+					"\t\t\tstated.flat().some((c) => c !== restriction && qualifiersOf(c).has(written))\n",
 				replacement: "\t\t\tstated.flat().some(() => false)\n",
 				why: "A match shares its level with its filters: the bitmap heap scan's advice names no index, and PostgreSQL ANDs the GIN index's bitmap with ofSubject's (subject, grade) B-tree for the subject and grade beside it, touching that B-tree's pages past the GIN descent and the marker's heap pages; the buffer check fails."
 			},

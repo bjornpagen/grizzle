@@ -288,9 +288,23 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 read before a range of rel0_0, `r.allen(v5, 1, v9)` beside `r.not(Rel0x0, { Bool: v4, range40: v9 })`: Allen's before compiles to `range_40 << c AND NOT range_40 -|- c`, and PostgreSQL 19 reads the read REL_0_X_0 by its GiST index of range_40 with `range_40 << c` its index condition and `NOT (range_40 -|- c)` its filter, with every table skewed, never vacuumed, counted empty, analyzed and large. The filter restates no binding: `-|-` has no negator (pg_operator), so negate_clause leaves the NOT, which match_clause_to_indexcol takes for no index (indxpath.c). Law 2 read every filter conjunct as one an index could hold; it reads a bound column in the filter only in a conjunct PostgreSQL's own cases could take as an index qual (test/support/advice.ts indexable)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.0.1.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.0.1.2.1.2.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.0.2.0.0.0.0.0.iyo.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])`, v0 its Bool, its key, and v3 its fixed0, beside a second match of Rel0x0: no one index serves the OR, so the binding read Rel0x0 whole and asked no index, and its Seq Scan of rel_0_x_0 read 128 pages, past the 6 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-PLAN's case, on the property's rotating stream at seed 0x1d34fb9c, red at main 6af00bd5). An OR each of whose arms one index holds whole, the arm's every conjunct a condition of it (sql/bind.ts wholly), is a read of its arms, a BitmapOr of an index search for each, as generate_bitmap_or_paths reads one (Binder #armed, LevelAccess `bitmap`), its requests asking each arm's index, the one decider of an arm's access driving the index the engine creates for it (sql/plan.ts scanIndexes); it is read so where its bitmap is pinned to its arms' indexes, no other index of the relation a bitmap path of it, since its advice, BITMAP_HEAP_SCAN, names no index (physical/indexes/coverage.ts pinnedIn), and whole else",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\treturn armed ?? { kind: "whole" }\n',
+				replacement: '\t\treturn { kind: "whole" }\n',
+				why: "An OR is never read by its arms: Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])` is a Seq Scan of 128 pages, past its 6 (the kept case of the OR of two equalities)."
+			},
 			{
 				file: "test/support/wire.ts",
 				original: '\ttypeof param === "string" ? param : arrayInputText(param)\n',

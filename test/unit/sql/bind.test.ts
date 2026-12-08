@@ -54,6 +54,7 @@ import {
 	worldGen
 } from "#test/support/unit/physical/constants.fixtures.ts"
 import {
+	armedStatement,
 	type BindFeature,
 	bindAims,
 	bindCaseGen,
@@ -72,6 +73,8 @@ import {
 	type FoldedInputFeature,
 	foldedInputStatement,
 	literalPointStatement,
+	orArmSearch,
+	orArms,
 	ownEqualities,
 	ownEqualityPredicate,
 	ownEqualityStatement,
@@ -700,8 +703,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\t\t\t\tif (b === undefined || btreeColumn(table, b.column) === undefined) {\n",
-				replacement: "\t\t\t\t\t\tif (b === undefined) {\n",
+					"\t\treturn b !== undefined && btreeColumn(table, b.column) !== undefined ? [b] : []\n",
+				replacement: "\t\treturn b !== undefined ? [b] : []\n",
 				why: "An equality of a column no B-tree holds is bound: the read asks an index of a column no B-tree keys, an internal compiler error of the binding's."
 			}
 		]
@@ -1828,8 +1831,9 @@ const ownEqualitySituation = {
  * class of a value as each member's equality with the value, and one of a third member as a chain of its members in
  * the order it meets them, which proves no predicate of the two where that order parts them. Over a whole read of T at
  * a = b alone, beside b's equality with $1, stated or held by every arm of an OR as `NOT (b <> $1)` or as an item of
- * `ROW(b, f) = ROW($1, $n)`, which PostgreSQL lifts to the top (prepqual.c find_duplicate_ors), and after b = f, stated
- * or as `b IN (f, f)`, over a probe of T at b by S's key at a = f or at a = b, and beside an EXISTS or a NOT EXISTS of
+ * `ROW(b, f) = ROW($1, $n)`, which PostgreSQL lifts to the top (prepqual.c find_duplicate_ors), each arm beside an
+ * inequality no index holds, so the read is whole (sql/bind.ts Binder #armed `wholly`), and after b = f, stated or as
+ * `b IN (f, f)`, over a probe of T at b by S's key at a = f or at a = b, and beside an EXISTS or a NOT EXISTS of
  * S at b, whose correlation is its sub-select's, a level of its own, which PostgreSQL holds in no class of T's (a
  * subplan's, or an anti join's clause, an outer join's: initsplan.c distribute_qual_to_rels): T's request's predicate
  * is a = b, a = f, or none.
@@ -1873,7 +1877,7 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				kind: "postgresql",
 				name: "PostgreSQL 19's equivalence classes (equivclass.c generate_base_implied_equalities_no_const) and predicate proof (predtest.c)"
 			},
-			box: "T read whole at a = b beside each of nothing, b = $1, (NOT (b <> $1) AND f = $2) OR (NOT (b <> $1) AND f = $3), ROW(b, f) = ROW($1, $2) OR ROW(b, f) = ROW($1, $3), EXISTS (SELECT 1 FROM S WHERE s.k = t.b) and its NOT EXISTS, and after each of b = f and b IN (f, f), and probed at b by S's key at a = f or a = b",
+			box: "T read whole at a = b beside each of nothing, b = $1, (NOT (b <> $1) AND f <> $2) OR (NOT (b <> $1) AND f <> $3), (ROW(b, f) = ROW($1, $2) AND e <> $4) OR (ROW(b, f) = ROW($1, $3) AND e <> $5), EXISTS (SELECT 1 FROM S WHERE s.k = t.b) and its NOT EXISTS, and after each of b = f and b IN (f, f), and probed at b by S's key at a = f or a = b",
 			kept: [],
 			kills: [
 				{
@@ -1893,13 +1897,13 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 					file: "packages/engine/src/sql/bind.ts",
 					original: '\t\t\t\t: x.kind === "binary" && (x.op === "=" || x.op === "<>")\n',
 					replacement: '\t\t\t\t: x.kind === "binary" && x.op === "="\n',
-					why: "A NOT of an inequality joins no class: T read at a = b beside (NOT (b <> $1) AND f = $2) OR (NOT (b <> $1) AND f = $3), whose common arm PostgreSQL holds at its top as b = $1 (clauses.c negate_clause, prepqual.c find_duplicate_ors), asks the partial index at a = b, which it never proves."
+					why: "A NOT of an inequality joins no class: T read at a = b beside (NOT (b <> $1) AND f <> $2) OR (NOT (b <> $1) AND f <> $3), whose common arm PostgreSQL holds at its top as b = $1 (clauses.c negate_clause, prepqual.c find_duplicate_ors), asks the partial index at a = b, which it never proves."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\tfor (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {\n",
 					replacement: "\t\tfor (const c of stated) {\n",
-					why: "A row equality joins its rows' class alone: T read at a = b beside ROW(b, f) = ROW($1, $2) OR ROW(b, f) = ROW($1, $3), whose arms PostgreSQL holds as b = $1 AND f = $2 and b = $1 AND f = $3, their common b = $1 at its top, asks the partial index at a = b, which it never proves."
+					why: "A row equality joins its rows' class alone: T read at a = b beside (ROW(b, f) = ROW($1, $2) AND e <> $4) OR (ROW(b, f) = ROW($1, $3) AND e <> $5), whose arms PostgreSQL holds as b = $1 AND f = $2 AND e <> $4 and b = $1 AND f = $3 AND e <> $5, their common b = $1 at its top, asks the partial index at a = b, which it never proves."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
@@ -1926,6 +1930,117 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 					replacement:
 						"\t;((at: Expr, f: (x: Expr) => void) => visitExpr(at, { ...inertVisitor, expr: f }))(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
 					why: "A sub-link's correlation joins its reader's classes: T read at a = b beside an EXISTS or a NOT EXISTS of S at b holds s.k in b's class, a value, and asks no partial index, reading every row by a Seq Scan, though PostgreSQL plans the EXISTS as a subplan and the NOT EXISTS as an anti join, neither of whose clauses joins a class of T's, and proves a = b by the equality as stated."
+				}
+			]
+		}
+	)
+
+/** A read as the OR's property compares it: its scan's kind, and the columns each search binds where it is a bitmap's. */
+interface ArmedRead {
+	readonly kind: string
+	readonly searches: ReadonlyArray<ReadonlyArray<string>>
+}
+
+/** Each shape an arm of T's OR takes (bind.fixtures.ts OrArm), as a situation. */
+const orArmSituation = {
+	keyed: "an arm of an equality of a column of many values",
+	paired: "an arm of equalities of two columns of many values",
+	ranged: "an arm of a range of a column of many values",
+	filtered: "an arm of an equality beside one of a column no B-tree holds",
+	unequal: "an arm of an equality beside an inequality",
+	few: "an arm of an equality of a column of few values alone"
+} as const
+
+/**
+ * An OR of a read's conditions is read through a bitmap of an index search for each arm exactly where one index holds
+ * each arm whole, its every conjunct a condition of the index (sql/bind.ts Binder #armed, `wholly`), and whole else: a
+ * BitmapOr's heap scan reads every row each arm's index conditions admit, and PostgreSQL matches an index to each arm of
+ * an OR or uses none (indxpath.c generate_bitmap_or_paths), so an arm no index serves leaves no bitmap, and one its
+ * index serves in part reads the rows its filter then removes, which no page bound holds. Over T read at an OR of two
+ * arms, each b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m or f = $n: T's one item is a
+ * bitmap whose searches bind each arm's columns in order, asking an index for each, where every arm is of the first
+ * three, and a Seq Scan asking none else.
+ *
+ * The box is exhausted: its 36 ordered pairs of arms.
+ */
+export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHoldsEachArmWhole =
+	property.exhaust(
+		finite((source) => [source.draw(element(orArms)), source.draw(element(orArms))] as const),
+		{
+			needs: {},
+			situations: [
+				"an arm of an equality of a column of many values",
+				"an arm of equalities of two columns of many values",
+				"an arm of a range of a column of many values",
+				"an arm of an equality beside one of a column no B-tree holds",
+				"an arm of an equality beside an inequality",
+				"an arm of an equality of a column of few values alone",
+				"every arm one index's whole, a bitmap of its arms",
+				"an arm no index holds whole, the read whole"
+			],
+			check:
+				(
+					_,
+					c: Case<
+						| (typeof orArmSituation)[keyof typeof orArmSituation]
+						| "every arm one index's whole, a bitmap of its arms"
+						| "an arm no index holds whole, the read whole"
+					>
+				) =>
+				(arms) =>
+					Effect.sync(() => {
+						c.note(orArmSituation[arms[0]])
+						c.note(orArmSituation[arms[1]])
+						const searches = Arr.flatMapNullishOr(arms, orArmSearch)
+						const armed = searches.length === arms.length
+						c.note(
+							armed
+								? "every arm one index's whole, a bitmap of its arms"
+								: "an arm no index holds whole, the read whole"
+						)
+						const bound = bindSelect(armedStatement(arms), new AdviceScope(), catalog)
+						const printed = printStatement(bound.statement)
+						assert.deepEqual(
+							Arr.map(Arr.flatMap(bound.plan.levels, levelItems), (item): ArmedRead => ({
+								kind: item.scan.kind,
+								searches:
+									item.scan.kind === "bitmap" ? Arr.map(item.scan.searches, (s) => s.bound) : []
+							})),
+							[armed ? { kind: "bitmap", searches } : { kind: "seq", searches: [] }],
+							`T's read is ${armed ? "a bitmap of its arms" : "whole"}\n${printed}`
+						)
+						assert.deepEqual(
+							Arr.map(planRequests(bound.plan), (r) => r.relation),
+							armed ? ["T", "T"] : [],
+							`T's requests, one for each search\n${printed}`
+						)
+					}),
+			oracle: {
+				kind: "postgresql",
+				name: "PostgreSQL 19's BitmapOr of an index path for each arm of an OR, or none (indxpath.c generate_bitmap_or_paths, build_paths_for_OR)"
+			},
+			box: "T read at an OR of two arms, each of b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m and f = $n",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\t\t].filter(wholly(conjuncts))\n",
+					replacement: "\t\t\t\t].filter(throughIndex)\n",
+					why: "An arm its index serves in part is served: T read at (b = $1 AND d = $2) OR b = $3 is a bitmap of b's index twice, whose heap scan reads every row at b = $1 that d = $2 then removes, rows no page bound holds. Btrecordcmp's Allen mask, two arms an `A <@ B` search beside its filters and a third `A << B`, was read so: a BitmapOr of 132 pages, past the 14 of its bound, with every table skewed, the `<<` arm alone 17781 of its 20000 TIDs over 126 index pages."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\tthroughIndex(access) && conjuncts.every((c) => accessConjuncts(access).includes(c))\n",
+					replacement:
+						"\t\tthroughIndex(access) && conjuncts.some((c) => accessConjuncts(access).includes(c))\n",
+					why: "An arm is held whole where its index holds one conjunct of it: T read at (b = $1 AND e <> $2) OR b = $3 is a bitmap of b's index twice, whose heap scan reads every row at b = $1 that e <> $2 then removes."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\t\t\treturn isNonEmpty(served) && served.length === c.args.length\n",
+					replacement: "\t\t\treturn isNonEmpty(served)\n",
+					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $3 is a bitmap of b's index alone, which never finds the rows at f = $3, advised a bitmap PostgreSQL never plans, since it matches an index to each arm of an OR or uses none (indxpath.c generate_bitmap_or_paths)."
 				}
 			]
 		}

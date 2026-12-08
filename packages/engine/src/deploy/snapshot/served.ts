@@ -26,7 +26,12 @@ import type { ReferenceChoice } from "#compiler/laws/model/plan.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import type { NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import type { InstalledParams, TextDomainNames } from "#compiler/physical/ddl/domains.ts"
-import { type IndexSet, indexHosts, landingIn } from "#compiler/physical/indexes/coverage.ts"
+import {
+	type IndexSet,
+	indexHosts,
+	landingIn,
+	pinnedIn
+} from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { InstalledBorrows } from "#compiler/physical/install/compile.ts"
 import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
@@ -307,8 +312,8 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
 
 /**
  * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/coverage.ts
- * landingIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts CheckedSchema
- * installedAs), with the columns its read reads: what a served compile from the snapshot resolves
+ * landingIn, pinnedIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts
+ * CheckedSchema installedAs), with the columns its read reads: what a served compile from the snapshot resolves
  * every read of its programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A
  * request no index the snapshot records serves is a program read through an index the installation does not hold,
  * refused where it is compiled as UninstalledIndex, thrown for the refusal-catching compile of its program: a snapshot
@@ -319,19 +324,22 @@ export const snapshotResolver = (
 	installedAs: (relation: string) => string
 ): IndexResolver => {
 	const hosts = indexHosts(snapshot.derived.indexSet)
-	return (request, needs) => {
-		const landing = landingIn(hosts, installedAs, request, needs)
-		if (landing.kind === "served") {
-			return landing.index
-		}
-		throw new Refusal(
-			CompileError.make({
-				_tag: "UninstalledIndex",
-				at: SourceLoc("served compile", []),
-				request: landing.label,
-				why: landing.why
-			})
-		)
+	return {
+		index: (request, needs) => {
+			const landing = landingIn(hosts, installedAs, request, needs)
+			if (landing.kind === "served") {
+				return landing.index
+			}
+			throw new Refusal(
+				CompileError.make({
+					_tag: "UninstalledIndex",
+					at: SourceLoc("served compile", []),
+					request: landing.label,
+					why: landing.why
+				})
+			)
+		},
+		pinned: (requests, needs) => pinnedIn(hosts, installedAs, requests, needs)
 	}
 }
 

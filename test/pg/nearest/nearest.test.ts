@@ -182,10 +182,9 @@ export const aSearchWhoseQueryVectorIsAStoredItemsByItsKeyAnswersWhatReadingTheI
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t\t\treturn indexed(\n\t\t\t\t\t\t{ kind: "nearest", column: access.column },\n',
+				original: '\t\t\t\t\treturn through({ kind: "nearest", column: access.column }, access)\n',
 				replacement:
-					'\t\t\t\t\treturn { source: read({ kind: "whole" }), scan: { kind: "seq" } }\n\t\t\t\t\treturn indexed(\n\t\t\t\t\t\t{ kind: "nearest", column: access.column },\n',
+					'\t\t\t\t\treturn { source: read({ kind: "whole" }), scan: { kind: "seq" } }\n',
 				why: "A nearest read's HNSW access is carried as a whole read: its advice states SEQ_SCAN of Lesson, which PostgreSQL obeys, sorting every lesson by its distance, so no search is served from the HNSW index; the plan situation is never reached."
 			}
 		]

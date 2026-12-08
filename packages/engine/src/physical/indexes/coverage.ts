@@ -943,6 +943,41 @@ export const landingIn = (
 }
 
 /**
+ * Whether a bitmap read of the searches `requests`, one of each, read with the installed columns `needs`, reads through
+ * their landings alone (`landingIn`) among the indexes `hosts` admits of its relation. Its advice names no index
+ * (BITMAP_HEAP_SCAN, contrib/pg_plan_advice/README, its section "Scan Advice"), so PostgreSQL's costs choose its bitmap
+ * among every bitmap path of the read, ANDed or alone (indxpath.c create_index_paths, choose_bitmap_and), and these are
+ * the landings' alone where:
+ * - each request's keys are keys of no index of the relation but its landing: a path of an arm or of a search is one of
+ *   each index a condition of it matches at any of its key columns, a B-tree's past its first among them
+ *   (match_clauses_to_index, build_paths_for_OR);
+ * - no index of the relation stores every column the read reads (sql/index-ref.ts onlyIndex): its full scan is then a
+ *   path of the read (check_index_only, build_index_paths `index_only_scan`), a bitmap's too where it is unordered
+ *   (get_index_paths);
+ * - no index of the relation is partial: its full scan is a path wherever the read's conditions imply its predicate
+ *   (`useful_predicate`), which predtest.c proves and coverage models none of.
+ * Else the read is whole (sql/plan.ts resolvePlan).
+ */
+export const pinnedIn = (
+	hosts: IndexHosts,
+	installedAs: (relation: string) => string,
+	requests: NonEmptyReadonlyArray<IndexRequest>,
+	needs: ReadonlyArray<string>
+): boolean =>
+	requests.every((request) => {
+		const standing = (hosts.byRelation.get(installedAs(request.relation)) ?? [])
+			.map((c) => c.index)
+			.filter(hosts.admits)
+		const keyed = standing.filter((index) =>
+			index.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))
+		)
+		return (
+			keyed.length === 1 &&
+			standing.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))
+		)
+	})
+
+/**
  * The index of `hosts` each request lands on (`landingIn`), by the request alone, none where no index it admits serves it:
  * what a migration's data step reads through, its requests planned no index (sql/bind.ts BoundReads `whole`), each read
  * at a constant sought where an index serves it and read whole beside its filter where none does, which its binding asks
@@ -957,17 +992,22 @@ export const servingOf =
 
 /**
  * The resolver of `hosts` (IndexHosts): the index each request lands on (`landingIn`), read with the columns its read reads
- * where they are given, as `servingOf` finds it where none are, every request one an index serves. A request no index
- * `hosts` admits serves is a missed index, the asker's internal compiler error, never an index guessed.
+ * where they are given, as `servingOf` finds it where none are, every request one an index serves; and whether a bitmap
+ * read is pinned to its landings (`pinnedIn`). A request no index `hosts` admits serves is a missed index, the asker's
+ * internal compiler error, never an index guessed.
  */
-export const resolverOf =
-	(hosts: IndexHosts, installedAs: (relation: string) => string): IndexResolver =>
-	(request, needs) => {
+export const resolverOf = (
+	hosts: IndexHosts,
+	installedAs: (relation: string) => string
+): IndexResolver => ({
+	index: (request, needs) => {
 		const landing = landingIn(hosts, installedAs, request, needs)
 		return landing.kind === "served"
 			? landing.index
 			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)
-	}
+	},
+	pinned: (requests, needs) => pinnedIn(hosts, installedAs, requests, needs)
+})
 
 /** A key's identity in a chain's sets: its column's text and its class. */
 export const keyIdentity = (k: IndexKey): string =>

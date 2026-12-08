@@ -84,6 +84,14 @@ const indexGen: Gen<IndexRef> = (source) =>
 		returns: source.draw(boolean)
 	})
 
+/** One search of a bitmap read: an index, and the columns its binding fixes. */
+const searchGen: Gen<{ readonly index: IndexRef; readonly bound: ReadonlyArray<string> }> = (
+	source
+) => ({
+	index: source.draw(indexGen),
+	bound: source.draw(someColumns)
+})
+
 const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
 	switch (source.draw(int(0, 5))) {
 		case 0:
@@ -97,8 +105,7 @@ const scanGen: Gen<PlanScan<IndexRef>> = (source) => {
 		case 3:
 			return {
 				kind: "bitmap",
-				index: source.draw(indexGen),
-				bound: source.draw(someColumns),
+				searches: [source.draw(searchGen), ...source.draw(array(searchGen, { min: 0, max: 2 }))],
 				needs: source.draw(someColumns)
 			}
 		default:

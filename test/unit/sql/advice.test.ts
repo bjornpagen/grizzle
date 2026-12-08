@@ -10,9 +10,9 @@
  * of one item or a tree of them, a join's members joined by a nested loop or a hash join, a member a tree of its own to
  * two levels deep, its first a problem planned apart or a joined one a group on the join's inner side, its items'
  * range-table order drawn apart from their join order; or a UNION ALL's append level; each item read whole, through
- * an index, at tuple ids or as rows of no stored relation; an index of several access methods, whether it returns what it stores, the columns
- * it stores and the ones its read needs drawn from one small pool, and its name and schema plain, capitalized, quoted,
- * or a tag's name.
+ * an index, through a bitmap of one to three index searches, at tuple ids or as rows of no stored relation; an index of
+ * several access methods, whether it returns what it stores, the columns it stores and the ones its read needs drawn
+ * from one small pool, and its name and schema plain, capitalized, quoted, or a tag's name.
  *
  * Properties, for every plan: the advice parses (pg_plan_advice's grammar, a second implementation of its reading of
  * identifiers, targets and indexes), and its atoms are the plan's (CARRY-DOMAIN.md §5) as a multiset: a join order per
@@ -23,8 +23,8 @@
  * Oracle: a specification, the domain's atoms of the plan, and an independent reading of the printed text.
  *
  * Features: a join order, a hash join, an index-only scan, an index scan of a covering index that returns nothing, a
- * sequential scan, a tid scan, a named level, a quoted name, a tag's name, a member joining several items nested, and
- * one on a join's inner side named as its set.
+ * sequential scan, a tid scan, a bitmap heap scan, a named level, a quoted name, a tag's name, a member joining several
+ * items nested, and one on a join's inner side named as its set.
  */
 
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"

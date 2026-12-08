@@ -72,9 +72,10 @@ export const theCommittedAllenTableIsTheOfflineMinimizationsTableEntryForEntryWh
 		kills: [
 			{
 				file: "packages/engine/src/allen/atoms.ts",
-				original: 'export const atomIndexable = (atom: AllenAtom): boolean => atom.first === "A"',
-				replacement: "export const atomIndexable = (atom: AllenAtom): boolean => true",
-				why: 'Operator mutant (boolean-return) at packages/engine/src/allen/atoms.ts:62 in atomIndexable: `atom.first === "A"` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6).'
+				original:
+					"export const atomIndexable = (atom: AllenAtom): boolean =>\n\trangeOpsServes(atom.op, operandOfA[atom.first])\n",
+				replacement: "export const atomIndexable = (atom: AllenAtom): boolean => true\n",
+				why: 'Operator mutant (boolean-return) at packages/engine/src/allen/atoms.ts:69 in atomIndexable: `rangeOpsServes(atom.op, operandOfA[atom.first])` becomes `true`; the property fails (lane CATCH, grizzle 0baff5d6, its original `atom.first === "A"` since read from the operands range_ops serves, core/opclass.ts rangeOpsServes, lane G-SERVE).'
 			}
 		]
 	})

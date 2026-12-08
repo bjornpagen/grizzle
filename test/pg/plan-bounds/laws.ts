@@ -23,6 +23,7 @@ import {
 } from "#test/pg/plan-bounds/shapes.ts"
 import {
 	type AdvisedPlan,
+	boundInEvery,
 	type LawNode,
 	lawNodes,
 	lawsOver,
@@ -202,10 +203,11 @@ const holdsKey = (o: Observed, relation: string, bound: ReadonlyArray<string>): 
  *   part of them, which a unit's history grows.
  * - A read's binding is the model's (shapes.ts askedOf): its `doc`, and its `k0` where it binds it, or its `k0` alone,
  *   reach every occurrence of a member in a live derived relation's definition, as the rule's shared variables equate
- *   them, and the stored table of a stored one; the plan binds each scan of such a relation by them (its read's bound
- *   columns, by the scan's target), or by a whole key of the relation (`holdsKey`), a read of at most one row, as a probe of a key
- *   of `k0` alone is. A read's join inside its unit may hash the rows its binding already bounds: its own rows are the
- *   unit's at the binding, so the bound is the read's binding reaching every scan, not each join's.
+ *   them, and the stored table of a stored one; the plan binds each scan of such a relation by them (the columns each
+ *   search of its read binds, by the scan's target, test/support/advice.ts boundInEvery), or by a whole key of the
+ *   relation (`holdsKey`), a read of at most one row, as a probe of a key of `k0` alone is. A read's join inside its
+ *   unit may hash the rows its binding already bounds: its own rows are the unit's at the binding, so the bound is the
+ *   read's binding reaching every scan, not each join's.
  */
 export const keyedReach = (s: ShapeSketch, o: Observed): ReadonlyArray<string> => {
 	const tables = relationsByTable(s, o)
@@ -226,7 +228,7 @@ export const keyedReach = (s: ShapeSketch, o: Observed): ReadonlyArray<string> =
 							onSome: (target) =>
 								Option.match(
 									Arr.findFirst(call.scope.reads, (r) => r.target === target),
-									{ onNone: (): ReadonlyArray<string> => [], onSome: (r) => r.bound }
+									{ onNone: (): ReadonlyArray<string> => [], onSome: boundInEvery }
 								)
 						})
 						const byKey = holdsKey(o, relation, bound)
