@@ -168,9 +168,15 @@ export interface PlanNode extends NodeKeys {
 	readonly totalCost: number
 	readonly planRows: number
 	readonly planWidth: number
-	/** Per loop, as PostgreSQL reports them: a node's total output is actualRows × actualLoops. */
+	/** Per loop, as PostgreSQL prints them, each rounded: a law reads a node's totals as their print admits them. */
 	readonly actualRows: number
 	readonly actualLoops: number
+	/**
+	 * Over all of its loops, the totals its printed averages admit (`admittedTotals`): the rows it returned, and those its
+	 * filter removed.
+	 */
+	readonly returned: Totals
+	readonly removedByFilter: Totals
 	readonly rowsRemovedByFilter: number
 	readonly rowsRemovedByIndexRecheck: number
 	readonly rowsRemovedByJoinFilter: number
@@ -310,6 +316,48 @@ const optNum = (o: Json, key: string): Option.Option<number> =>
  */
 const removedRows = (o: Json, key: string): number => Option.getOrElse(optNum(o, key), () => 0)
 
+/** The integer totals over a node's loops a figure it prints admits, the least and the most (`admittedTotals`). */
+export interface Totals {
+	readonly least: number
+	readonly most: number
+}
+
+/**
+ * The totals over `loops` loops whose average PostgreSQL prints as `printed` at `digits` decimals, the one reading of a
+ * node's rounded figures. A node prints each figure as its total over its loops divided by them (REL_19_0 explain.c,
+ * ExplainNode's "Actual Rows" to two decimals, show_instrumentation_count's removed rows to none; ExplainPropertyFloat
+ * prints "%.*f", to the nearest), so a total prints `printed` where its average lies within half a last digit of it: 5
+ * rows over 2300 loops print 0.00, as every total up to 11 does. A total whose average lies on the midpoint itself is
+ * admitted whichever way printf breaks the tie, so each end stands at most one total past the print's own. A node run
+ * once prints its totals, exact, and one never run prints 0 over 0 loops, a total of none.
+ */
+const admittedTotals = (printed: number, digits: number, loops: number): Totals => {
+	const twice = 2 * 10 ** digits
+	const scaled = Math.round(printed * 10 ** digits)
+	return {
+		least: Math.max(0, Math.ceil(((2 * scaled - 1) * loops) / twice)),
+		most: Math.floor(((2 * scaled + 1) * loops) / twice)
+	}
+}
+
+/**
+ * The rows a scan's own read selected over all of its loops, before its filter tested them: those it returned and those
+ * its filter removed, each a leaf entry its index search matched or a row its table read reached.
+ */
+export const selectedRows = (n: PlanNode): Totals => ({
+	least: n.returned.least + n.removedByFilter.least,
+	most: n.returned.most + n.removedByFilter.most
+})
+
+/**
+ * A total as a law's bound counts it, `what` it counts: the most its print admits, beside the part of it the print's
+ * rounding leaves unshown where there is one, so a bound that grants rows no figure shows were read says so.
+ */
+export const admittedText = (t: Totals, what: string): string =>
+	t.most > t.least
+		? `${t.most} ${what}, up to ${t.most - t.least} of them its averages round away`
+		: `${t.most} ${what}`
+
 /** A text key EXPLAIN may omit, read once: none when it is absent. */
 const optStr = (o: Json, key: string): Option.Option<string> => {
 	const value = o[key]
@@ -434,6 +482,12 @@ const parseNode = (o: Json, walCapture: boolean): PlanNode => {
 		/** Under ANALYZE PostgreSQL prints both for every node, 0 and 0 for one the executor never ran. */
 		actualRows: num(o, "Actual Rows"),
 		actualLoops: num(o, "Actual Loops"),
+		returned: admittedTotals(num(o, "Actual Rows"), 2, num(o, "Actual Loops")),
+		removedByFilter: admittedTotals(
+			removedRows(o, "Rows Removed by Filter"),
+			0,
+			num(o, "Actual Loops")
+		),
 		rowsRemovedByFilter: removedRows(o, "Rows Removed by Filter"),
 		rowsRemovedByIndexRecheck: removedRows(o, "Rows Removed by Index Recheck"),
 		rowsRemovedByJoinFilter: removedRows(o, "Rows Removed by Join Filter"),

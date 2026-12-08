@@ -4,6 +4,8 @@
  * - The harness's caller-side retry retries exactly what grizzle classifies as a TransientFailure, up to its policy:
  *   a model of the documented classification judges generated scripts of attempts.
  * - Every gate of the catalog has exactly one bench file, in its owner's directory: an audit of the real tree.
+ * - A node's figure, printed as its average over its loops, is read as the totals that print it: a model of C's printf
+ *   rounding judges generated counts.
  *
  * Each property states its oracle and requires the situations its oracle tells apart.
  */
@@ -19,12 +21,17 @@ import { gateOwner, ownerDirectories } from "#bench/harness/rules.ts"
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
 import { catalogIds } from "#test/unit/bench/harness.dictionary.ts"
 import {
+	admittedOf,
+	countedCases,
+	type CountedFeature,
 	gatesNeed,
 	modelOf,
+	printsAlike,
 	ranOf,
 	reasonOf,
 	retriedCases,
-	type RetryFeature
+	type RetryFeature,
+	tiedToTheEven
 } from "#test/unit/bench/harness.fixtures.ts"
 
 /**
@@ -133,6 +140,82 @@ export const theGateCatalogGivesEveryCatalogGateExactlyOneBenchFileInItsOwnersDi
 				replacement:
 					'export const storedOnly = (t: ScalarType): boolean => capsOf(t).every((c) => c !== "storage")',
 				why: "Operator mutant (comparison) at packages/engine/src/scalar/registry.ts:53 in storedOnly: `===` becomes `!==`; the property fails (lane CATCH, grizzle 0baff5d6)."
+			}
+		]
+	})
+
+/**
+ * A node's figure printed as its average over its loops is read as the totals whose average prints it: its own total
+ * among them, and no total past one that prints otherwise at either end, a tie printf breaks either way admitted.
+ *
+ * Budget: 300 independent cases, each the parse of one printed node; its space is aimed at each of its situations
+ * (countedCases), so its steered phase is one case per situation, derived.
+ */
+export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAveragePrintsIt =
+	property.explore(countedCases, {
+		needs: {},
+		check: (_, k: Case<CountedFeature>) => (c) =>
+			Effect.sync(() => {
+				const t = admittedOf(c)
+				const at = `${c.total} ${c.of} over ${c.loops} loops, admitted ${t.least} to ${t.most}`
+				assert.ok(t.least <= c.total && c.total <= t.most, `${at}: its own total among them`)
+				assert.ok(!printsAlike(c, t.least - 1) && !printsAlike(c, t.most + 1), `${at}: none past`)
+				assert.ok(printsAlike(c, t.least) || printsAlike(c, t.least + 1), `${at}: its least`)
+				assert.ok(printsAlike(c, t.most) || printsAlike(c, t.most - 1), `${at}: its most`)
+				if (c.loops === 0) {
+					k.note("never run")
+				}
+				if (c.loops === 1) {
+					k.note("exact at one loop")
+				}
+				if (c.total > 0 && printsAlike({ ...c, total: 0 }, c.total)) {
+					k.note("rounded to nothing")
+				}
+				if (tiedToTheEven(c)) {
+					k.note("a tie broken to the even")
+				}
+				if (c.loops > 1 && !printsAlike(c, 0)) {
+					k.note("rounded over its loops")
+				}
+			}),
+		oracle: {
+			kind: "second-implementation",
+			name: "a model of glibc's printf rounding the double total / loops to the decimals explain.c prints each figure to"
+		},
+		budget: { floor: 300 },
+		kept: [],
+		kills: [
+			{
+				file: "bench/harness/explain.ts",
+				original: "\t\tmost: Math.floor(((2 * scaled + 1) * loops) / twice)\n",
+				replacement: "\t\tmost: Math.floor((2 * scaled * loops) / twice)\n",
+				why: "A figure read as its average times its loops at most: 5 rows over 2300 loops, printed 0.00, are read as none, below their own total."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "\t\tleast: Math.max(0, Math.ceil(((2 * scaled - 1) * loops) / twice)),\n",
+				replacement: "\t\tleast: Math.max(0, Math.ceil((2 * scaled * loops) / twice)),\n",
+				why: "A figure read as its average times its loops at least: a total whose average rounds up to its print, 9 rows over 1000 loops printed 0.01, is read as 10 at least, above its own total."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: "\t\tleast: Math.max(0, Math.ceil(((2 * scaled - 1) * loops) / twice)),\n",
+				replacement: "\t\tleast: Math.ceil(((2 * scaled - 1) * loops) / twice),\n",
+				why: "A least past none: a figure printed 0 over hundreds of loops admits a negative total, two and more below any that prints it."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original:
+					'\t\treturned: admittedTotals(num(o, "Actual Rows"), 2, num(o, "Actual Loops")),\n',
+				replacement:
+					'\t\treturned: admittedTotals(num(o, "Actual Rows"), 0, num(o, "Actual Loops")),\n',
+				why: "Actual Rows read as printed to no decimals: 0.12 over 8 loops, one row, is read as any total up to 4."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: '\t\t\t0,\n\t\t\tnum(o, "Actual Loops")\n',
+				replacement: '\t\t\t2,\n\t\t\tnum(o, "Actual Loops")\n',
+				why: "The rows a filter removed read as printed to two decimals: 5 rows over 3 loops, printed 2, are read as 6 alone."
 			}
 		]
 	})

@@ -59,11 +59,13 @@ import { fromEngine } from "#adapter/engine.ts"
 import type { PageRuntime } from "#adapter/page/template.ts"
 import { compiledPageTemplateFor, roleLocks } from "#adapter/served/forms.ts"
 import {
+	admittedText,
 	explain,
 	explainServerStatement,
 	type MalformedPlan,
 	type PlanNode,
-	planNodes
+	planNodes,
+	selectedRows
 } from "#bench/harness/explain.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
 import { nominal } from "#compiler/core/brand.ts"
@@ -2575,9 +2577,6 @@ interface BudgetFacts {
 	readonly pages: ReadonlyMap<string, number>
 }
 
-/** The rows a scan's index condition or table read selected, over all of its loops: those it returned and filtered. */
-const selectedRows = (n: PlanNode): number => (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops
-
 /** A scan past `bound` pages, the problem it is, after the node's name; none within it. */
 const pastBound = (n: PlanNode, bound: number, what: string): ReadonlyArray<string> => {
 	const read = ownPages(n)
@@ -2586,8 +2585,8 @@ const pastBound = (n: PlanNode, bound: number, what: string): ReadonlyArray<stri
 
 /**
  * The leaves a backward scan's descents read past their height that no row it selected pays for: one a descent that
- * selects no row, of `searches` descents selecting `rows` rows, at most every descent but one when some row was
- * selected; none for a forward scan.
+ * selects no row, of `searches` descents selecting at least `rows` rows, at most every descent but one when some row
+ * was selected; none for a forward scan.
  *
  * A forward descent lands on the leaf holding the first entry at or past its bound and stops at that leaf's high key
  * when no row follows (PostgreSQL 19.0, nbtreadpage.c _bt_readpage checks the high key of a page it read past its last
@@ -2607,10 +2606,11 @@ const unpaidLeftSiblings = (n: PlanNode, searches: number, rows: number): number
 
 /**
  * An index scan's budget: at most one descent an evaluation, unless its index condition binds an array (`= ANY`), each
- * of its index's height, and walking backward a leaf more a descent that selects no row (`unpaidLeftSiblings`); then
- * each row its index condition selected, its leaf entry and its heap tuple for an index scan, its leaf entry for an
- * index-only scan, beside its heap fetches and a visibility map page a descent, and a posting page a tuple id a bitmap
- * index scan returns, whose heap its Bitmap Heap Scan reads.
+ * of its index's height, and walking backward a leaf more a descent that selects no row (`unpaidLeftSiblings`, of the
+ * fewest rows its print admits); then each row its index condition selected (selectedRows, the most its print admits),
+ * its leaf entry and its heap tuple for an index scan, its leaf entry for an index-only scan, beside its heap fetches
+ * and a visibility map page a descent, and a posting page a tuple id a bitmap index scan returns, whose heap its Bitmap
+ * Heap Scan reads.
  */
 const indexBudget =
 	(leafAndHeap: (n: PlanNode, rows: number, searches: number) => Option.Option<number>) =>
@@ -2625,7 +2625,7 @@ const indexBudget =
 			{
 				onNone: () => [" read an index of no known height, or printed no Index Searches"],
 				onSome: ({ searches, height }) =>
-					Option.match(leafAndHeap(n, rows, searches), {
+					Option.match(leafAndHeap(n, rows.most, searches), {
 						onNone: () => [" printed no Heap Fetches"],
 						onSome: (pages) => [
 							...(Option.exists(n.indexCond, Str.includes("= ANY (")) || searches <= n.actualLoops
@@ -2633,8 +2633,8 @@ const indexBudget =
 								: [` descended ${searches} times over ${n.actualLoops} evaluations`]),
 							...pastBound(
 								n,
-								searches * height + unpaidLeftSiblings(n, searches, rows) + pages,
-								`${searches} descents of ${height} pages, ${unpaidLeftSiblings(n, searches, rows)} left siblings and ${rows} rows`
+								searches * height + unpaidLeftSiblings(n, searches, rows.least) + pages,
+								`${searches} descents of ${height} pages, ${unpaidLeftSiblings(n, searches, rows.least)} left siblings and ${admittedText(rows, "rows")}`
 							)
 						]
 					})
@@ -2682,10 +2682,10 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 	"Tid Scan": (facts) =>
 		pastBound(
 			facts.node,
-			selectedRows(facts.node) + facts.node.actualLoops,
-			`${selectedRows(facts.node)} rows by their ids`
+			selectedRows(facts.node).most + facts.node.actualLoops,
+			`${admittedText(selectedRows(facts.node), "rows")} by their ids`
 		),
-	"Bitmap Index Scan": indexBudget((n) => Option.some(n.actualRows * n.actualLoops)),
+	"Bitmap Index Scan": indexBudget((_, rows) => Option.some(rows)),
 	"Bitmap Heap Scan": (facts) =>
 		Option.match(facts.node.heapBlocks, {
 			onNone: () => [" printed no Heap Blocks"],

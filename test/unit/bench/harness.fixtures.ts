@@ -2,6 +2,7 @@
 
 import { assert } from "@bjornpagen/testing/assert"
 import {
+	aimed,
 	array,
 	boolean,
 	element,
@@ -11,8 +12,9 @@ import {
 	type Space
 } from "@bjornpagen/testing/gen"
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
-import { Array as Arr, Cause, Effect, Option, Path, String as Str } from "effect"
+import { Array as Arr, Cause, Effect, Option, Path, Result, String as Str } from "effect"
 import { repoRoot } from "#bench/cold/identity.ts"
+import { type PlanNode, parsePlan, type Totals } from "#bench/harness/explain.ts"
 import {
 	type DiscardedAttempt,
 	type OperationResult,
@@ -308,3 +310,164 @@ export const gatesNeed = {
 		})
 	)
 } as const satisfies Need<unknown>
+
+/** The figures of a node PostgreSQL 19 prints as an average over its loops, each to its own decimals. */
+const averaged = ["Actual Rows", "Rows Removed by Filter"] as const
+type Averaged = (typeof averaged)[number]
+
+/**
+ * The decimals each figure's average is printed to (REL_19_0 explain.c: ExplainNode prints "Actual Rows" to two,
+ * show_instrumentation_count the rows a filter removed to none).
+ */
+const digitsOf: Readonly<Record<Averaged, number>> = {
+	"Actual Rows": 2,
+	"Rows Removed by Filter": 0
+}
+
+/** The totals the reader admits for each figure (bench/harness/explain.ts PlanNode). */
+const totalsOf: Readonly<Record<Averaged, (n: PlanNode) => Totals>> = {
+	"Actual Rows": (n) => n.returned,
+	"Rows Removed by Filter": (n) => n.removedByFilter
+}
+
+/** A count a node made over its loops, `of` the figure PostgreSQL prints its average as. */
+export interface Counted {
+	readonly total: number
+	readonly loops: number
+	readonly of: Averaged
+}
+
+/**
+ * The text C's printf prints for `total` over `loops` at `digits` decimals ("%.*f", explain.c ExplainPropertyFloat):
+ * the double total / loops, its exact binary value rounded to the nearest, an exact tie to the even, as glibc rounds;
+ * none for a total over no loops, a count no node never run makes. PostgreSQL prints a node never run as 0.
+ */
+const printf = (total: number, loops: number, digits: number): Option.Option<string> => {
+	if (loops === 0) {
+		return total === 0 ? Option.some("0") : Option.none()
+	}
+	const view = new DataView(new ArrayBuffer(8))
+	view.setFloat64(0, total / loops)
+	const bits = view.getBigUint64(0)
+	const biased = Number((bits >> 52n) & 0x7ffn)
+	const fraction = bits & 0xfffffffffffffn
+	const mantissa = biased === 0 ? fraction : fraction | 0x10000000000000n
+	const shift = Math.max(biased, 1) - 1075
+	const scale = 10n ** BigInt(digits)
+	const over = 1n << BigInt(Math.max(-shift, 0))
+	const value = mantissa * scale * (1n << BigInt(Math.max(shift, 0)))
+	const quotient = value / over
+	const twiceRest = 2n * (value % over)
+	const rounded =
+		twiceRest < over || (twiceRest === over && quotient % 2n === 0n) ? quotient : quotient + 1n
+	const whole = String(rounded / scale)
+	return Option.some(
+		digits === 0 ? whole : `${whole}.${Str.padStart(digits, "0")(String(rounded % scale))}`
+	)
+}
+
+/** Every buffer counter a node of EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) prints, each none. */
+const noBuffers = Arr.join(
+	Arr.map(
+		[
+			"Shared Hit",
+			"Shared Read",
+			"Shared Dirtied",
+			"Shared Written",
+			"Local Hit",
+			"Local Read"
+		].concat(["Local Dirtied", "Local Written", "Temp Read", "Temp Written"]),
+		(counter) => `"${counter} Blocks": 0`
+	),
+	", "
+)
+
+/**
+ * The EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) text of a filtered scan whose figure `of` averages `total` over its loops,
+ * printed as PostgreSQL 19 prints it (`printf`), its other averaged figure none.
+ */
+const runOf = (c: Counted): string => {
+	const figure = (f: Averaged): string =>
+		f === c.of ? Option.getOrThrow(printf(c.total, c.loops, digitsOf[f])) : "0"
+	return `[{"Plan": {"Node Type": "Seq Scan", "Parallel Aware": false, "Relation Name": "r", "Alias": "r", "Startup Cost": 0.00, "Total Cost": 1.00, "Plan Rows": 1, "Plan Width": 4, "Actual Rows": ${figure("Actual Rows")}, "Actual Loops": ${c.loops}, "Filter": "(a = 1)", "Rows Removed by Filter": ${figure("Rows Removed by Filter")}, ${noBuffers}}, "Planning": {${noBuffers}}, "Planning Time": 0.100, "Triggers": [], "Settings": {}, "Execution Time": 0.200}]`
+}
+
+/** The totals the reader admits for `c`'s figure, read from the run PostgreSQL prints of it (`runOf`). */
+export const admittedOf = (c: Counted): Totals =>
+	totalsOf[c.of](Result.getOrThrow(parsePlan(runOf(c))).plan)
+
+/** Whether `total` over `c`'s loops prints `c`'s figure as `c`'s own total does (`printf`); never a negative one. */
+export const printsAlike = (c: Counted, total: number): boolean =>
+	total >= 0 &&
+	Option.contains(
+		printf(total, c.loops, digitsOf[c.of]),
+		Option.getOrThrow(printf(c.total, c.loops, digitsOf[c.of]))
+	)
+
+/** Whether `c`'s average lies on a midpoint printf breaks to the even figure, where toFixed breaks it up. */
+export const tiedToTheEven = (c: Counted): boolean =>
+	c.loops > 0 &&
+	!Option.contains(
+		printf(c.total, c.loops, digitsOf[c.of]),
+		(c.total / c.loops).toFixed(digitsOf[c.of])
+	)
+
+/** What a count of `printsAlike` reads its totals over. */
+export type CountedFeature =
+	| "never run"
+	| "exact at one loop"
+	| "rounded to nothing"
+	| "a tie broken to the even"
+	| "rounded over its loops"
+
+/** A count over up to 3000 loops, a node never run among them, of up to three rows a loop. */
+const countedGen: Gen<Counted> = (source) => {
+	const loops = source.draw(int(0, 3000))
+	return {
+		total: source.draw(int(0, 3 * loops)),
+		loops,
+		of: source.draw(element(averaged))
+	}
+}
+
+/**
+ * A count whose average prints as none though it counted some: below half a last digit a loop, over more loops than
+ * twice the digit's tenths, so the rows of a scan inside a nested loop that finds one row in hundreds print 0.00.
+ */
+const roundedToNothingGen: Gen<Counted> = (source) => {
+	const of = source.draw(element(averaged))
+	const twice = 2 * 10 ** digitsOf[of]
+	const loops = source.draw(int(twice + 1, 3000))
+	return { total: source.draw(int(1, Math.floor((loops - 1) / twice))), loops, of }
+}
+
+/**
+ * A count whose average lies exactly on the midpoint above an even figure, where printf takes the even figure and
+ * toFixed the one above: 4j + 1 halves for no decimals (0.5 prints 0, 2.5 prints 2), 4j + 1 eighths for two (0.125
+ * prints 0.12, 1.125 prints 1.12).
+ */
+const tieGen: Gen<Counted> = (source) => {
+	const of = source.draw(element(averaged))
+	const part = source.draw(int(1, 375))
+	return {
+		total: part * (4 * source.draw(int(0, 7)) + 1),
+		loops: (digitsOf[of] === 0 ? 2 : 8) * part,
+		of
+	}
+}
+
+/** Counts aimed at each situation (CountedFeature), every other drawn from `countedGen`. */
+export const countedCases = aimed(countedGen, {
+	"never run": (source) => ({ total: 0, loops: 0, of: source.draw(element(averaged)) }),
+	"exact at one loop": (source) => ({
+		total: source.draw(int(0, 3000)),
+		loops: 1,
+		of: source.draw(element(averaged))
+	}),
+	"rounded to nothing": roundedToNothingGen,
+	"a tie broken to the even": tieGen,
+	"rounded over its loops": (source) => {
+		const loops = source.draw(int(2, 3000))
+		return { total: source.draw(int(loops, 3 * loops)), loops, of: source.draw(element(averaged)) }
+	}
+} satisfies { readonly [S in CountedFeature]: Space<Counted> })

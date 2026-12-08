@@ -41,12 +41,14 @@
  *   (test/support/advice.ts PgClassState), so a covering index costs its pages and the heap's, and W is the heap's
  *   pages. An index walked for every row reads its pages beside the heap's, past W.
  *
- * A scan of PostgreSQL's catalogs (LawScope `catalog`) is PostgreSQL's to plan and is left out, as the budget leaves it.
+ * Every count of rows is over the scan's loops, the most its printed averages admit (bench/harness/explain.ts
+ * admittedTotals), and its bound names the part of it their rounding leaves unshown. A scan of PostgreSQL's catalogs
+ * (LawScope `catalog`) is PostgreSQL's to plan and is left out, as the budget leaves it.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
-import type { MalformedPlan, PlanNode } from "#bench/harness/explain.ts"
-import { planNodes } from "#bench/harness/explain.ts"
+import type { MalformedPlan, PlanNode, Totals } from "#bench/harness/explain.ts"
+import { admittedText, planNodes, selectedRows } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { floatLiteral, VectorText } from "#compiler/ir/carriers.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
@@ -515,12 +517,6 @@ const conditioned = (n: PlanNode, partial: ReadonlySet<string>): boolean =>
 	n.nodeType === "Tid Range Scan" ||
 	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))
 
-/** A node's rows over all of its loops. */
-const rowsOf = (n: PlanNode): number => n.actualRows * n.actualLoops
-
-/** The rows a scan's index search matched over all of its loops: those it returns and those its filter removed. */
-const matchesOf = (n: PlanNode): number => (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops
-
 /** Whether a top-level conjunct of a filter (topConjuncts) is an arm's exclusion (sql/bind.ts excludedArm). */
 const excludesArm = (conjunct: string): boolean =>
 	Arr.every(topConjuncts(conjunct), Str.endsWith(" IS NOT TRUE"))
@@ -570,20 +566,20 @@ interface Keying extends Paid {
 	readonly searches: number
 }
 
-/** The rows a keyed read pays for, over all of its loops, and what they are (see the header). */
+/** The rows a keyed read pays for, over all of its loops as its print admits them, and what they are (see the header). */
 interface Paid {
-	readonly rows: number
+	readonly rows: Totals
 	readonly of: "rows" | "candidates"
 }
 
 /**
  * What a scan's own read pays for (see the header), its relation's GiST indexes `gist`: where it searches one
- * (`searchers`), its candidates, the rows its search matched (matchesOf); else the rows it returns.
+ * (`searchers`), its candidates, the rows its search matched (selectedRows); else the rows it returns.
  */
 const paidOf = (n: PlanNode, gist: ReadonlySet<string>): Paid =>
 	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => gist.has(i)))
-		? { rows: matchesOf(n), of: "candidates" }
-		: { rows: rowsOf(n), of: "rows" }
+		? { rows: selectedRows(n), of: "candidates" }
+		: { rows: n.returned, of: "rows" }
 
 /**
  * How many of a node's rows the plan above it asks for: `every` one, or `taken`, as many as a Limit above it takes,
@@ -712,7 +708,7 @@ const keyingsOf = (
 					{
 						by: "its index condition, its exclusion of the arms before it past it",
 						searches: searchesOf(n),
-						rows: matchesOf(n),
+						rows: selectedRows(n),
 						of: "rows" as const
 					}
 				]
@@ -731,8 +727,8 @@ const keyingsOf = (
 				...own,
 				{
 					by: `the ${join.nodeType} that reads it`,
-					searches: Arr.reduce(other, 0, (sum, c) => sum + rowsOf(c)),
-					rows: rowsOf(join),
+					searches: Arr.reduce(other, 0, (sum, c) => sum + c.returned.most),
+					rows: join.returned,
 					of: "rows"
 				}
 			]
@@ -766,8 +762,8 @@ const boundOf = (
 				onNonEmpty: (keyings) =>
 					Arr.reduce(
 						Arr.map(keyings, (k) => ({
-							pages: 2 * (k.searches * height + k.rows),
-							what: `a keyed read by ${k.by}, 2 × (${k.searches} searches of ${height} levels + ${k.rows} ${k.of})`
+							pages: 2 * (k.searches * height + k.rows.most),
+							what: `a keyed read by ${k.by}, 2 × (${k.searches} searches of ${height} levels + ${admittedText(k.rows, k.of)})`
 						})),
 						{ pages: 0, what: "" },
 						(widest, b) => (b.pages > widest.pages ? b : widest)

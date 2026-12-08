@@ -70,10 +70,10 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 				why: "An OR's later arm keyed by the rows it returns alone: its Index Scan of t_e, which reads the 2000 rows the first arm returned to discard them, is refused as reading 112 pages past 44."
 			},
 			{
-				file: "test/pg/physical/page-law.ts",
+				file: "bench/harness/explain.ts",
 				original:
-					"const matchesOf = (n: PlanNode): number => (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops\n",
-				replacement: "const matchesOf = (n: PlanNode): number => n.actualRows * n.actualLoops\n",
+					"\tleast: n.returned.least + n.removedByFilter.least,\n\tmost: n.returned.most + n.removedByFilter.most\n",
+				replacement: "\tleast: n.returned.least,\n\tmost: n.returned.most\n",
 				why: "A search's matches without those its filter removed: the overlap's later arm, its Index Scan of t_e, is refused as reading 112 pages past 44, and the descent's Index Scan of g_r as reading 163 past 44."
 			},
 			{
