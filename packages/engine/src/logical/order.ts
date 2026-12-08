@@ -5,7 +5,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { CompileError, type ProseTag, prose } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import type { KeyClasses, KeyFactors } from "#compiler/ir/keys.ts"
+import { heldKey, type KeyClasses, type KeyFactors } from "#compiler/ir/keys.ts"
 import type {
 	CompletedOrder,
 	GroupOrders,
@@ -106,13 +106,7 @@ const statedKeys = (
  */
 const holdsKey = (subject: OrderSubject, keys: ReadonlyArray<OrderKey>): boolean => {
 	const settled = new Set([...keys.map((k) => k.column), ...subject.fixed])
-	return subject.keys.some((factors) =>
-		factors.every((alternatives) =>
-			alternatives.some((classes) =>
-				classes.every((members) => members.some((c) => settled.has(c)))
-			)
-		)
-	)
+	return subject.keys.some((choices) => heldKey(choices, (c) => settled.has(c)) !== undefined)
 }
 
 /**

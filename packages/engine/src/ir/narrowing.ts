@@ -7,6 +7,7 @@
  * rows it reads (dag.ts meaningDigestWithin, rowsDigestWithin), where the DAG itself is built once and analyzed once.
  */
 import type { NodeId } from "#compiler/core/ids.ts"
+import { claimsWithin } from "#compiler/ir/keys.ts"
 import type { Base, Delta, Heading, RefKinds, RelNode } from "#compiler/ir/rel.ts"
 
 /**
@@ -88,8 +89,8 @@ export class Narrowing {
 
 	/**
 	 * `node` as the statement reads it: a narrowed source over the heading it was narrowed to, its keys and generations
-	 * those of the columns it keeps (narrowedSource), its logical keys those its heading holds (demand/editor.ts
-	 * restrictMeta), its label and the rest of its metadata its own; every other node as it stands. One object for each
+	 * those of the columns it keeps (narrowedSource), its logical keys what its heading keeps of them (ir/keys.ts
+	 * claimsWithin), its label and the rest of its metadata its own; every other node as it stands. One object for each
 	 * source, so a store keyed by node (dag-digest.ts DagTemplates) writes it once.
 	 */
 	node(node: RelNode): RelNode {
@@ -108,7 +109,7 @@ export class Narrowing {
 				id: node.id,
 				meta: {
 					...meta,
-					logicalKeys: meta.logicalKeys.filter((k) => k.key.every((c) => names.has(c)))
+					logicalKeys: claimsWithin(meta.logicalKeys, (c) => names.has(c))
 				}
 			}
 		})

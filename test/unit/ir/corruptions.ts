@@ -4,7 +4,7 @@ import type { Broken, Corruption } from "@bjornpagen/testing/lsw"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { ExprId, NodeId, VarId } from "#compiler/core/ids.ts"
 import { sortedUnique, type TableExpr } from "#compiler/ir/expr.ts"
-import { keyIn } from "#compiler/ir/keys.ts"
+import { heldKey } from "#compiler/ir/keys.ts"
 import type { Exact } from "#compiler/ir/proof.ts"
 import {
 	type DagTable,
@@ -229,7 +229,7 @@ const totalOver = (dag: DagTable, input: NodeId, ordered: ReadonlyArray<string>)
 	const holds = (c: string) => covered.has(c)
 	return (
 		Arr.every(node.heading, (c) => covered.has(c.name)) ||
-		Arr.some(node.meta.logicalKeys, (k) => keyIn(k, holds) !== undefined) ||
+		Arr.some(node.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
 		Arr.some(declared, (key) => Arr.every(key, holds))
 	)
 }
@@ -269,7 +269,7 @@ const keyBound = (child: TableNode, correlated: ReadonlyArray<string>): boolean 
 	const declared = child.kind === "Base" ? [child.primaryKey, ...child.keys] : []
 	const holds = (c: string) => bound.has(c)
 	return (
-		Arr.some(child.meta.logicalKeys, (k) => keyIn(k, holds) !== undefined) ||
+		Arr.some(child.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
 		Arr.some(declared, (key) => Arr.every(key, holds))
 	)
 }
@@ -1585,7 +1585,7 @@ const orders: ReadonlyArray<DagCorruption> = [
 							...n,
 							meta: {
 								...n.meta,
-								logicalKeys: [...n.meta.logicalKeys, statedKey(Arr.reverse([...claimed.key]))]
+								logicalKeys: [...n.meta.logicalKeys, statedKey(Arr.reverse([...claimed.proof.key]))]
 							}
 						}),
 						atNode(n.id, "meta", "logicalKeys", n.meta.logicalKeys.length),
@@ -1602,7 +1602,8 @@ const orders: ReadonlyArray<DagCorruption> = [
 			Arr.map(
 				Arr.filter(
 					nodesOf(dag),
-					(n) => n.meta.card === "many" && !Arr.some(n.meta.logicalKeys, (k) => k.key.length === 0)
+					(n) =>
+						n.meta.card === "many" && !Arr.some(n.meta.logicalKeys, (k) => k.proof.key.length === 0)
 				),
 				(n) =>
 					site(
@@ -2268,14 +2269,14 @@ export const liveVariants = (dag: DagTable): ReadonlyArray<LiveVariant> => [
 		if (first === undefined) {
 			return []
 		}
-		const key = first.key
+		const key = first.proof.key
 		const extra = Arr.findFirst(n.heading, (c) => !key.includes(c.name))
 		if (Option.isNone(extra)) {
 			return []
 		}
 		const superkey: KeySet = [...key, extra.value.name]
 		const claimed = Arr.some(
-			Arr.map(n.meta.logicalKeys, (k) => k.key),
+			Arr.map(n.meta.logicalKeys, (k) => k.proof.key),
 			(k) => k.length === superkey.length && Arr.every(superkey, (c) => k.includes(c))
 		)
 		return claimed

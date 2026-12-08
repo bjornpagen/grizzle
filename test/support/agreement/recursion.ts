@@ -10,7 +10,7 @@ import { headingsOf } from "#compiler/core/decoder.ts"
 import type { CompileReason, CompileReasonTag } from "#compiler/core/errors.ts"
 import type { Refused } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { type KeyClasses, type KeyProof, keyFactors } from "#compiler/ir/keys.ts"
+import { type KeyClaim, type KeyClasses } from "#compiler/ir/keys.ts"
 import { queryOver, type QueryValue, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { int4 } from "#compiler/scalar/pg.ts"
@@ -467,13 +467,13 @@ interface Proved {
 
 /**
  * The engine's keys of a compiled query's root as a type, each a key over the union of its columns' names, every class
- * of equal columns among them (ir/keys.ts keyFactors), as the type evidence states a key (KeyOver).
+ * of equal columns among them (ir/keys.ts KeyClaim), as the type evidence states a key (KeyOver).
  */
 const keysType = (root: {
-	readonly meta: { readonly logicalKeys: ReadonlyArray<KeyProof> }
+	readonly meta: { readonly logicalKeys: ReadonlyArray<KeyClaim> }
 }): string => {
 	const keys = Arr.flatMap(root.meta.logicalKeys, (k) =>
-		Arr.reduce(keyFactors(k), [[]], (chosen: ReadonlyArray<KeyClasses>, alternatives) =>
+		Arr.reduce(k.choices, [[]], (chosen: ReadonlyArray<KeyClasses>, alternatives) =>
 			Arr.flatMap(chosen, (key) => Arr.map(alternatives, (a): KeyClasses => [...key, ...a]))
 		)
 	)

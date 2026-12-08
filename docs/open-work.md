@@ -138,6 +138,15 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   gated carrier (`some`). Unreachable today: a fill's rows come from absence only through an ungrouped aggregate's 0,
   an outer join's NULL or a scalar subquery's NULL, and the grammar has none of them. If it ever gains one, the gate
   takes `every` over the carriers the write reads that a fill wrote after the first fact.
+- **TAKE-ORDER-COVERS.** A take's or an ordered result's completed order (`ir/rel.ts` CompletedOrder, GroupOrders)
+  names its columns but not the key they cover, so whether it is total is derived again wherever it is asked
+  (`logical/order.ts` completeOrder, `test/support/oracle/dag-validate.ts` requireTotalOrder), and a rewrite that
+  narrows a take's input (the late fetch, `lower/optimize/demand`) keeps a claim the order rests on without knowing which
+  one. REWRITE-TAKE-ORDER's red, the late fetch narrowing away the stated column of a stage's key held through another
+  of its minimal keys, is fixed where every narrowing keeps each claim its columns still hold (`ir/keys.ts`
+  claimsWithin, heldKey); no failing case is left. Fix: a completed order carries its cover (the heading, a declared
+  key, or the KeyClaim it completes over), so a narrowing that drops the cover cannot build the take and the validator
+  reads the cover instead of searching for one.
 
 ## 2. Test-suite cost with known causes
 

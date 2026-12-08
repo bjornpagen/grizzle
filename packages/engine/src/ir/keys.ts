@@ -397,26 +397,6 @@ const standIns = (
 }
 
 /**
- * The columns of `key` that `holds` holds, each the key's own column or else its first member it holds; undefined when
- * some column has neither.
- */
-const classKeyIn = (
-	key: KeySet,
-	members: ReadonlyMap<string, ReadonlyArray<string>>,
-	holds: (column: string) => boolean
-): KeySet | undefined => {
-	const out: Array<string> = []
-	for (const k of key) {
-		const stand = holds(k) ? k : members.get(k)?.find(holds)
-		if (stand === undefined) {
-			return undefined
-		}
-		out.push(stand)
-	}
-	return out
-}
-
-/**
  * A proof's key as independent choices in key order, each its minimal keys: a factor of several minimal keys at its
  * first key column, its key's own first; and each column of a factor of one minimal key alone, chosen apart from the
  * others since one minimal key is the product of its columns.
@@ -434,29 +414,13 @@ const choicesOf = (
 		.toSorted((a, b) => proof.key.indexOf(a.at) - proof.key.indexOf(b.at))
 		.map((choice) => choice.keys)
 
-/**
- * A key of a proof whose columns `holds` holds: of each choice, its first minimal key whose columns, each itself or a
- * column of its class, `holds` holds; undefined when some choice has none.
- */
-export const keyIn = (proof: KeyProof, holds: (column: string) => boolean): KeySet | undefined => {
-	const members = standIns(proof.members)
-	const out: Array<string> = []
-	for (const choice of choicesOf(proof)) {
-		const found = choice.map((k) => classKeyIn(k, members, holds)).find((k) => k !== undefined)
-		if (found === undefined) {
-			return undefined
-		}
-		appendAll(out, found)
-	}
-	return out
-}
-
 /** A key over classes of equal columns: each class's columns, its key column first. */
 export type KeyClasses = ReadonlyArray<NonEmptyReadonlyArray<string>>
 
 /**
- * A proof's keys over its choices and classes: each choice's minimal keys, its key's own first, each over its classes.
- * One minimal key of each choice, one column of each of its classes, together, are a key.
+ * Keys over choices and classes: each choice's minimal keys, a proof's own key first, each over its classes. One minimal
+ * key of each choice, one column of each of its classes, together, are a key; none of them is the one the keys are
+ * stated by.
  */
 export type KeyFactors = ReadonlyArray<NonEmptyReadonlyArray<KeyClasses>>
 
@@ -468,6 +432,75 @@ export const keyFactors = (proof: KeyProof): KeyFactors => {
 	const members = standIns(proof.members)
 	return choicesOf(proof).map((choice) => mapNonEmpty(choice, (k) => classesOf(k, members)))
 }
+
+/**
+ * A key of `choices` whose columns `holds` holds: of each choice, its first minimal key each of whose classes holds a
+ * column `holds` holds, by the class's first such column; undefined when some choice has none. The one reading of
+ * whether columns hold a key: a proof's (keyIn), a node's claim's (rel.ts MetaSpec), an order's (logical/order.ts).
+ */
+export const heldKey = (
+	choices: KeyFactors,
+	holds: (column: string) => boolean
+): KeySet | undefined => {
+	const out: Array<string> = []
+	for (const alternatives of choices) {
+		const found = alternatives
+			.map((classes): ReadonlyArray<string | undefined> =>
+				classes.map((members) => members.find(holds))
+			)
+			.find((key): key is ReadonlyArray<string> => key.every((c) => c !== undefined))
+		if (found === undefined) {
+			return undefined
+		}
+		appendAll(out, found)
+	}
+	return out
+}
+
+/** A key of a proof whose columns `holds` holds: one over its choices and classes (heldKey). */
+export const keyIn = (proof: KeyProof, holds: (column: string) => boolean): KeySet | undefined =>
+	heldKey(keyFactors(proof), holds)
+
+/**
+ * A key a node claims of its own heading (ir/rel.ts MetaSpec): its choices over the node's columns (KeyFactors), and
+ * the proof it rests on, relative to the node it was proved at (Implication). The analysis claims each proof it makes
+ * of a node over the proof's own choices (claimOf); a rewrite carries a node's claims to a node it builds of it, and
+ * one narrowing the node to some of its columns keeps what they keep of each claim (claimsWithin). A claim states no
+ * column a class or a choice is stated by: each column of a class, each minimal key of a choice, holds it alike.
+ */
+export interface KeyClaim {
+	readonly choices: KeyFactors
+	readonly proof: KeyProof
+}
+
+/** Each proof's claim, made once: so an analysis that claims a node's proofs again claims the very claims it did. */
+const claims = new WeakMap<KeyProof, KeyClaim>()
+
+/** The claim of a proof at the node it was proved at: the proof's own choices (keyFactors). */
+export const claimOf = (proof: KeyProof): KeyClaim =>
+	claims.getOrInsertComputed(proof, () => Object.freeze({ choices: keyFactors(proof), proof }))
+
+/**
+ * The claims of a node narrowed to the columns `holds` holds: of each class its columns `holds` holds, of each choice
+ * its minimal keys whose every class keeps one, and each claim whose every choice keeps one, its proof carried. So the
+ * narrowing keeps a key exactly when it keeps a column of each class of a minimal key of each choice: what its rows
+ * still tell apart (a key of a set is a key of every projection that retains it), whichever column stood for it.
+ */
+export const claimsWithin = (
+	of: ReadonlyArray<KeyClaim>,
+	holds: (column: string) => boolean
+): ReadonlyArray<KeyClaim> =>
+	of.flatMap((claim) => {
+		const choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>
+			alternatives.flatMap((classes) => {
+				const kept: ReadonlyArray<ReadonlyArray<string>> = classes.map((members) =>
+					members.filter(holds)
+				)
+				return kept.every(isNonEmpty) ? [kept] : []
+			})
+		)
+		return choices.every(isNonEmpty) ? [Object.freeze({ choices, proof: claim.proof })] : []
+	})
 
 /**
  * The key with an alternative of one of its factors in place of that factor's key columns, in key order then its own:

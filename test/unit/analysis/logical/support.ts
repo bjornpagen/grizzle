@@ -271,7 +271,7 @@ export const logicalUnsound = (
 	const kernel = new KeyKernel(dag, env)
 	const nodes = topoOrder(dag)
 	for (const node of nodes) {
-		for (const proof of node.meta.logicalKeys) {
+		for (const { proof } of node.meta.logicalKeys) {
 			const [fault] = kernel.check(proof, node)
 			if (fault !== undefined) {
 				return unsound(
@@ -305,7 +305,7 @@ export const logicalUnsound = (
 		if (node.kind === "ApproximateNearest") {
 			note("an approximate search")
 		}
-		const logicalKeys = Arr.flatMap(node.meta.logicalKeys, claimedVariants)
+		const logicalKeys = Arr.flatMap(node.meta.logicalKeys, (claim) => claimedVariants(claim.proof))
 		for (const { heading, rows } of ref.evaluations.of(node)) {
 			if (card !== "many" && rows.length > 1) {
 				return unsound(`${node.id} (${node.kind}) claims ${card} and has ${rows.length} rows`)
@@ -330,7 +330,7 @@ export const logicalUnsound = (
 		const parent = ref.eval(a.parent, noBindings)
 		const child = ref.eval(a.child, noBindings)
 		const meta = a.child.meta
-		const childKeys = Arr.flatMap(meta.logicalKeys, claimedVariants)
+		const childKeys = Arr.flatMap(meta.logicalKeys, (claim) => claimedVariants(claim.proof))
 		note(`delivered ${a.delivered}`)
 		for (const prow of parent.rows) {
 			const matched = Arr.filter(child.rows, (crow) =>
@@ -383,7 +383,7 @@ export const kernelRefusesCorruptions = (dag: RelDag, env: KernelEnv): Soundness
 	const kernel = new KeyKernel(dag, env)
 	const nodes = topoOrder(dag)
 	for (const node of nodes) {
-		for (const proof of node.meta.logicalKeys) {
+		for (const { proof } of node.meta.logicalKeys) {
 			const basis = proof.basis
 			if (basis.kind !== "rows") {
 				continue

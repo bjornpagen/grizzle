@@ -297,7 +297,9 @@ const minimalSets = (
  */
 const keysExact = (shared: SharedChild, c: Case<ClaimFeature>, at: string): void => {
 	const truth = minimalSets(Arr.flatMap(shared.candidates, (k) => (k.holds ? [k.columns] : [])))
-	const claimed = minimalSets(Arr.flatMap(shared.attach.child.meta.logicalKeys, claimedVariants))
+	const claimed = minimalSets(
+		Arr.flatMap(shared.attach.child.meta.logicalKeys, (claim) => claimedVariants(claim.proof))
+	)
 	c.note("a shared child")
 	if (truth.length > 1) {
 		c.note("a shared child of several minimal keys")

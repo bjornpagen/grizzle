@@ -11,7 +11,7 @@ import type { CompileReason } from "#compiler/core/errors.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { type Refused, unkeyedAggregateRefusals } from "#compiler/core/refusals.ts"
 import { jsonText } from "#compiler/core/trusted.ts"
-import { type KeyClasses, type KeyProof, keyFactors } from "#compiler/ir/keys.ts"
+import { type KeyClaim, type KeyClasses } from "#compiler/ir/keys.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import type { Card } from "#compiler/ir/rel.ts"
 import { rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -3488,7 +3488,7 @@ const built = (spec: QuerySpec, reading: ClosedReading): QueryValue => {
 
 /**
  * What the engine proves of a query's root: its cardinality, and its minimal keys, every key
- * its proofs state (ir/keys.ts keyFactors), each over its classes of equal columns: one column of each class, together,
+ * its claims state (ir/keys.ts KeyClaim), each over its classes of equal columns: one column of each class, together,
  * are a key. Each class is in name order, and a key's classes by their first names. And the query as the types see it:
  * its records, the decoded record of each heading group, and its parameters, as ./heading.ts writes them.
  */
@@ -3546,12 +3546,12 @@ type Verdict =
 	| { readonly kind: "refused"; readonly refused: RefusedQuery }
 
 /**
- * Every key a key proof states, each over its classes: one minimal key of each of its factors (ir/keys.ts keyFactors),
+ * Every key a key claim states, each over its classes: one minimal key of each of its choices (ir/keys.ts KeyClaim),
  * each class its column and the columns its members state equal to it, in name order, the classes by their first
  * names.
  */
-const keysInNameOrder = (k: KeyProof): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> => {
-	const keys = Arr.reduce(keyFactors(k), [[]], (chosen: ReadonlyArray<KeyClasses>, alternatives) =>
+const keysInNameOrder = (k: KeyClaim): ReadonlyArray<ReadonlyArray<ReadonlyArray<string>>> => {
+	const keys = Arr.reduce(k.choices, [[]], (chosen: ReadonlyArray<KeyClasses>, alternatives) =>
 		Arr.flatMap(chosen, (key) => Arr.map(alternatives, (a): KeyClasses => [...key, ...a]))
 	)
 	return Arr.map(keys, (classes) =>

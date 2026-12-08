@@ -36,7 +36,7 @@ import {
 	type TypedLiteral,
 	storedColumn
 } from "#compiler/ir/expr.ts"
-import { type KeyProof, soleFactor } from "#compiler/ir/keys.ts"
+import { claimOf, type KeyClaim, soleFactor } from "#compiler/ir/keys.ts"
 import {
 	type AggregateSpecOver,
 	builtSides,
@@ -394,16 +394,17 @@ const plainRegion: RegionOptions = {
 
 /**
  * A key a fixture states of a node it builds, where a test hands a lowering the keys the logical analysis would prove:
- * a proof whose derivation is the statement alone, on no premise, which no key kernel reads.
+ * the claim of a proof whose derivation is the statement alone, on no premise, which no key kernel reads.
  */
-export const statedKey = (key: KeySet): KeyProof => ({
-	key,
-	basis: { kind: "rows", implication: { from: key, steps: [] } },
-	members: [],
-	factors: soleFactor(key),
-	premises: [],
-	context: "queryLocal"
-})
+export const statedKey = (key: KeySet): KeyClaim =>
+	claimOf({
+		key,
+		basis: { kind: "rows", implication: { from: key, steps: [] } },
+		members: [],
+		factors: soleFactor(key),
+		premises: [],
+		context: "queryLocal"
+	})
 
 export const asc = (...columns: ReadonlyArray<string>): CompletedOrder => ({
 	keys: Arr.map(columns, (column) => ({ column, dir: "asc" as const }))

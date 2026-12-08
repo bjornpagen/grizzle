@@ -6,7 +6,7 @@ import {
 import type { ParamId } from "#compiler/core/ids.ts"
 import { type FactColumn, factOperand, factSet } from "#compiler/ir/compare.ts"
 import { contextAdmits } from "#compiler/ir/evidence.ts"
-import { type KeyProof, keyIn } from "#compiler/ir/keys.ts"
+import { heldKey, type KeyProof } from "#compiler/ir/keys.ts"
 import { type LawField, type RelationInfo, type ColumnKey, columnKeyOf } from "#compiler/ir/law.ts"
 import { always, needing, type Needs } from "#compiler/ir/needs.ts"
 import type { Heading, RelNode } from "#compiler/ir/rel.ts"
@@ -636,7 +636,7 @@ export const readInputFields = (
 
 /** The proof that a described member is unique on the primary key `key` by the write DAG's evidence: some logical key
  * of its node, its proof holding in the transaction context (`step` 6), is a subset of `key` by a column of each of its
- * classes (ir/keys.ts keyIn), so two distinct rows
+ * classes (ir/keys.ts heldKey), so two distinct rows
  * agreeing on `key` would agree on that key; or nothing proved. This is the proof that a described member projects a
  * key of a stored relation.
  *
@@ -648,12 +648,13 @@ export const readInputFields = (
  * check stays: an elision fires only with its evidence. */
 export const keyUniqueByEvidence = (node: RelNode, relation: RelationInfo): KeyUniqueness => {
 	const key = relation.primaryKey
-	for (const proof of node.meta.logicalKeys) {
+	for (const claim of node.meta.logicalKeys) {
 		if (
-			contextAdmits("transaction", proof.context) &&
-			keyIn(proof, (f) => key.includes(f) && castKeeps(node.heading, relation, f)) !== undefined
+			contextAdmits("transaction", claim.proof.context) &&
+			heldKey(claim.choices, (f) => key.includes(f) && castKeeps(node.heading, relation, f)) !==
+				undefined
 		) {
-			return { kind: "proved", proof }
+			return { kind: "proved", proof: claim.proof }
 		}
 	}
 	return { kind: "unproved" }

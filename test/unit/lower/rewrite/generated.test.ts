@@ -258,8 +258,31 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 		evidence: "transaction",
 		situations: [],
 		aims: [],
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds@small-stack:-:1.1.0.1.4.0.0.0.0.0.0.1.8.0.0.0.0.0.0.0.0.7.2.2.3.b.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.b.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.f.0.0.0.0.1.1.0.0.0.1.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1"
+				),
+				reason:
+					"a take of a three-occurrence match whose stage key's stated column the late fetch narrows away, held through another of its minimal keys (the S-LOWER fuzz's red REWRITE-TAKE-ORDER): the fetch keeps the key, so the validator finds the second firing's take totally ordered",
+				since: "2026-12-07"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/ir/keys.ts",
+				original:
+					"\t\tconst choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>\n\t\t\talternatives.flatMap(",
+				replacement:
+					"\t\tconst choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>\n\t\t\talternatives.slice(0, 1).flatMap(",
+				why: "A narrowing judges each choice by the minimal key it is stated by: the late fetch drops the stage's key held through another of its minimal keys, and the validator refuses the take above it as not totally ordered."
+			},
+			{
+				file: "packages/engine/src/ir/keys.ts",
+				original: "\t\t\t\t\tmembers.filter(holds)\n",
+				replacement: "\t\t\t\t\t(holds(members[0]) ? members : [])\n",
+				why: "A narrowing judges each class by the column it is stated by, as the late fetch did by its proof's key: the fetch drops the stage's key, and the validator refuses the take above it as not totally ordered."
+			},
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original: 'r.kind === "derived" && level === 0',

@@ -22,6 +22,7 @@ import {
 } from "#compiler/ir/dag.ts"
 import { exprClosure, readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
+import { heldKey } from "#compiler/ir/keys.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
@@ -698,8 +699,8 @@ const extendedChain = (
 	 * of each arm, so it leads a stored relation the values bind at its unit alone and is read first: edullm's
 	 * AttemptValueAt, an attempt's values instant, two rules each at the attempt's key by the call's values, leads the values
 	 * recorded at its instant, each then a seek of (learner, instant), where read after them every value of the learner was
-	 * read at the learner alone; any other source whose seek holds one of its keys (MetaSpec logicalKeys, a fold's
-	 * grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a stored relation a
+	 * read at the learner alone; any other source whose seek holds one of its keys by a column of each of its classes
+	 * (MetaSpec logicalKeys, ir/keys.ts heldKey, a fold's grouping columns among them), ranked `key`, at most one row of it at each binding, so it leads a stored relation a
 	 * prefix binds, after which it was derived again for each row of the prefix at the same key: qti-pie's member
 	 * controls read the nearest stated scope of a member, a fold at the member's place, after the stated attempts of every
 	 * scope of its test, and derived it once for each, 350 rows for one session beside a test of 42 members, where read
@@ -753,7 +754,9 @@ const extendedChain = (
 				bound: { rank: "key", length: Math.max(1, keyPrefixLength(source, at)), derived: false }
 			}
 		}
-		if (source.meta.logicalKeys.some((k) => k.key.every((c) => seek.includes(c)))) {
+		if (
+			source.meta.logicalKeys.some((k) => heldKey(k.choices, (c) => seek.includes(c)) !== undefined)
+		) {
 			return {
 				at: seek,
 				bound: {

@@ -17,7 +17,7 @@ import {
 } from "#compiler/ir/dag.ts"
 import { strongest, type TemplateContext } from "#compiler/ir/evidence.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
-import { type KeyProof, keyFactors, keyIn } from "#compiler/ir/keys.ts"
+import { claimOf, type KeyClaim, type KeyProof, keyFactors, keyIn } from "#compiler/ir/keys.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	type AttachDelivery,
@@ -147,13 +147,13 @@ const sameKeySets = (a: ReadonlyArray<KeySet>, b: ReadonlyArray<KeySet>): boolea
 		}))
 
 /**
- * Whether two key lists are the same proofs, each the very proof the other is. A proof is relative to the node holding
+ * Whether two key lists are the same claims, each the very claim the other is. A proof is relative to the node holding
  * it (ir/keys.ts Implication), so one a rename or a rewrite carries to another node (rel.ts MetaSpec) may name that
- * node's occurrences and conjuncts no more: only the proof an analysis computes of a node holds of it, and a node whose
- * meta carries another is rebuilt with its own. A leaf's proofs are its relation's reading's (logical/props.ts
- * leafProps), one object however many analyses read it.
+ * node's occurrences and conjuncts no more: only the claim of a proof an analysis computes of a node holds of it
+ * (ir/keys.ts claimOf, one claim of each proof), and a node whose meta carries another is rebuilt with its own. A leaf's
+ * proofs are its relation's reading's (logical/props.ts leafProps), one object however many analyses read it.
  */
-const sameClaims = (a: ReadonlyArray<KeyProof>, b: ReadonlyArray<KeyProof>): boolean =>
+const sameClaims = (a: ReadonlyArray<KeyClaim>, b: ReadonlyArray<KeyClaim>): boolean =>
 	a === b || (a.length === b.length && a.every((k, i) => k === b[i]))
 
 /** Whether two metadata records make the same claims: the structural fields are the constructor's, never claimed. */
@@ -162,7 +162,7 @@ const sameMeta = (a: MetaSpec, b: MetaSpec): boolean =>
 
 /** The claims the analysis makes of a node: its proved keys, its cardinality and the context they hold in. */
 const claimsOf = (props: Props): MetaSpec => ({
-	logicalKeys: props.keys,
+	logicalKeys: props.keys.map(claimOf),
 	card: props.card,
 	context: props.context
 })

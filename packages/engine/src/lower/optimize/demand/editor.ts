@@ -15,6 +15,7 @@ import {
 	storedColumn
 } from "#compiler/ir/expr.ts"
 import { drive, Fold } from "#compiler/ir/fold.ts"
+import { claimsWithin } from "#compiler/ir/keys.ts"
 import {
 	type Cell,
 	type EditNode,
@@ -53,13 +54,13 @@ export const derivedMeta = (from: MetaSpec): MetaSpec => ({
 })
 
 /**
- * A node's metadata with its logical keys restricted to the columns of `heading`: a key of a set is a key of every
- * projection that retains it.
+ * A node's metadata with its logical keys narrowed to the columns of `heading` (ir/keys.ts claimsWithin): a key of a set
+ * is a key of every projection that retains it, by any column of each of its classes.
  */
 export const restrictMeta = (meta: MetaSpec, heading: Heading): MetaSpec => {
 	const names = new Set(heading.map((c) => c.name))
 	return {
-		logicalKeys: meta.logicalKeys.filter((k) => k.key.every((c) => names.has(c))),
+		logicalKeys: claimsWithin(meta.logicalKeys, (c) => names.has(c)),
 		card: meta.card,
 		context: meta.context
 	}

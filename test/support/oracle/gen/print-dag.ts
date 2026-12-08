@@ -335,7 +335,9 @@ const printMeta = (n: RelNode, free: ReadonlyArray<VarId>): string => {
 	if (m.logicalKeys.length > 0) {
 		parts.push(
 			`keys${Arr.join(
-				Arr.map(m.logicalKeys, (k) => list(k.key)),
+				Arr.map(m.logicalKeys, (k) =>
+					list(Arr.flatMap(k.choices, ([first]) => Arr.map(first, ([column]) => column)))
+				),
 				""
 			)}`
 		)

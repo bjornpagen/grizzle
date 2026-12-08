@@ -47,8 +47,8 @@ import {
 	type FixedWitness,
 	type Implication,
 	type KeyBasis,
+	heldKey,
 	type KeyProof,
-	keyIn,
 	type Rule,
 	type LiteralSeparation,
 	type Separation,
@@ -709,12 +709,13 @@ class Checker {
 		const { meta, heading } = node
 		const seen: Array<ReadonlySet<string>> = []
 		for (const [i, claimed] of meta.logicalKeys.entries()) {
-			const key = claimed.key
+			/** The key the claim states first: each choice's first minimal key, by each class's first column. */
+			const key = Arr.flatMap(claimed.choices, ([first]) => Arr.map(first, ([column]) => column))
 			this.requireColumns(
 				"a logical key names heading columns",
 				[...path, "logicalKeys", i],
 				heading,
-				key,
+				claimed.choices.flat(3),
 				"a logical key column"
 			)
 			if (key.length === 0 && meta.card === "many") {
@@ -1194,7 +1195,7 @@ class Checker {
 		const holds = (c: string) => covered.has(c)
 		if (
 			Arr.every(input.heading, (c) => covered.has(c.name)) ||
-			Arr.some(input.meta.logicalKeys, (k) => keyIn(k, holds) !== undefined) ||
+			Arr.some(input.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
 			Arr.some(declared, (k) => Arr.every(k, holds))
 		) {
 			return
@@ -1260,7 +1261,7 @@ class Checker {
 		const declared = child.kind === "Base" ? [child.primaryKey, ...child.keys] : []
 		const holds = (c: string) => bound.has(c)
 		const keyBound =
-			Arr.some(child.meta.logicalKeys, (k) => keyIn(k, holds) !== undefined) ||
+			Arr.some(child.meta.logicalKeys, (k) => heldKey(k.choices, holds) !== undefined) ||
 			Arr.some(declared, (k) => Arr.every(k, holds))
 		if (node.delivered === "one" && card !== "one") {
 			this.report(
@@ -2445,7 +2446,12 @@ const implicationBody: S.Shape<Implication> = S.struct({
 
 const nodeMetaShape: S.Shape<NodeMeta> = S.struct({
 	paramDeps: S.uniqueIds("parameter dependencies", S.branded(ParamId, S.nonEmptyString)),
-	logicalKeys: S.array(keyProofShape),
+	logicalKeys: S.array(
+		S.struct({
+			choices: S.array(S.nonEmptyArray(S.array(S.nonEmptyArray(S.nonEmptyString)))),
+			proof: keyProofShape
+		})
+	),
 	card: S.literalsShape(["many", "atMostOne", "one"]),
 	reads: S.uniqueStrings("relation names", S.nonEmptyString),
 	context: evidenceContextShape

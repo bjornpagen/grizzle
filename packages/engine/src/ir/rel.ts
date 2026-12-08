@@ -26,7 +26,7 @@ import type {
 import type {
 	ContainedDependency,
 	GeneratedRead,
-	KeyProof,
+	KeyClaim,
 	ViewKey,
 	ViewRead
 } from "#compiler/ir/keys.ts"
@@ -83,14 +83,16 @@ export type DeclaredKey = NonEmptyReadonlyArray<string>
 /** The metadata a builder states of a node: everything but the structural fields, which construction computes. */
 export interface MetaSpec {
 	/**
-	 * The keys relative to the node's inputs, parameters and, inside an attachment, the parent's variables, each a
-	 * distinct set of heading columns: the logical analysis's minimal keys, each with its proof (ir/keys.ts KeyProof),
-	 * a node a rewrite builds as much as one the checker built; the empty key, at most one row, only on a node of card
-	 * atMostOne or one. A proof is relative to the node it was proved at (ir/keys.ts Implication), naming its
-	 * occurrences and conjuncts: a rename or a rewrite of the DAG carries the claim and leaves the proof describing the
-	 * node it was proved at, and an analysis of the DAG proves every node again (logical/annotate.ts sameClaims).
+	 * The keys relative to the node's inputs, parameters and, inside an attachment, the parent's variables, each
+	 * claimed over the node's own heading, distinct: the logical analysis's minimal keys, each over its choices and
+	 * classes with its proof (ir/keys.ts KeyClaim), a node a rewrite builds as much as one the checker built; the empty
+	 * key, at most one row, only on a node of card atMostOne or one. A proof is relative to the node it was proved at
+	 * (ir/keys.ts Implication), naming its occurrences and conjuncts: a rename or a rewrite of the DAG carries the
+	 * claim and leaves the proof describing the node it was proved at, a narrowing keeping of the claim what its
+	 * heading keeps (ir/keys.ts claimsWithin), and an analysis of the DAG proves every node again (logical/annotate.ts
+	 * sameClaims).
 	 */
-	readonly logicalKeys: ReadonlyArray<KeyProof>
+	readonly logicalKeys: ReadonlyArray<KeyClaim>
 	readonly card: Card
 	/** The minimum evidence context the node's evidence requires. */
 	readonly context: EvidenceContext
