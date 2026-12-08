@@ -367,8 +367,8 @@ export const aSiteAUnionsColumnsKeyIsKeyedOnceAtEachChoiceOfItsArmsItsWorkLinear
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\tfor (const [i, arm] of union.arms.entries()) {\n",
-				replacement: "\tfor (const [i, arm] of union.arms.slice(0, 2).entries()) {\n",
+				original: "\tconst each = union.arms.map((arm, i) =>\n",
+				replacement: "\tconst each = union.arms.slice(0, 2).map((arm, i) =>\n",
 				why: "A lookup's key field takes the values of the first two arms of a UNION alone: Src's row at a third arm's key is learned at no site."
 			}
 		]

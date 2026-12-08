@@ -76,14 +76,14 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\t\tplace.fields.every((f) => key.some((k) => k.field === f.field))\n",
+				original: "\t\t\tplace.fields.every((f) => key.includes(f.field))\n",
 				replacement: "\t\t\tfalse\n",
 				why: "No lookup is held: the learner's session, a row of the unit it borrows, keys no package, so the package's documents are read at no key."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: '\t\tlookup.read.base !== "positive"\n',
-				replacement: '\t\tlookup.read.mode !== "positive"\n',
+				original: '\t\tread.base !== "positive"\n',
+				replacement: '\t\tread.mode !== "positive"\n',
 				why: "A learned lookup judged by its raw mode: the session read again beneath the insert's refusal probe keys no package, the documents' read beneath it is unsealed, the probe is no longer neutral and the session's read there an absence (the first draft of this landing, red on the session outside every unit)."
 			},
 			{
@@ -96,15 +96,14 @@ export const aMemberWhoseKeyARowAnotherReadFindsHoldsBorrowsAtThatRowsFieldLearn
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
 				original:
-					"\t\tconst key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined\n",
-				replacement: "\t\tconst key = point !== undefined && covers(point) ? point : undefined\n",
+					"\t\t\tdeclared !== undefined && covers(declared) ? declared : covers(fields) ? fields : undefined\n",
+				replacement: "\t\t\tdeclared !== undefined && covers(declared) ? declared : undefined\n",
 				why: "A held lookup only at a whole declared key, never the set of a unit's rows at its key: the package each session of the learner's child holds is read at no key, though no other call writes those sessions while the call holds Learner there (qti-pie's ledger: Package content at the packages of a learner's item sessions found at its child and stage, about 70 reads)."
 			},
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tconst sites = sitesOf(field.lookup, [field.field])\n",
-				replacement:
-					"\t\tconst sites = reads.length < 0 ? sitesOf(field.lookup, [field.field]) : undefined\n",
+				original: "\t\t\t\tconst sought = sitesOf(field.lookup, [field.field])\n",
+				replacement: '\t\t\t\tconst sought: Sought = { kind: "decided", sites: undefined }\n',
 				why: "A lookup is a key site only at bindings the call holds, never at a column another lookup's row holds: the current stage's session, read at the stage the learner's Current row holds, is no lookup, so the documents are read at no key (qti-pie's ledger: 217 of its 320 unit reads binding no unit key, Package content at a package learned through a chain of the learner's rows)."
 			}
 		]

@@ -188,8 +188,8 @@ export const aClosedRelationsLookupAtAnyWholeDeclaredKeyIsLearned = property.exh
 		kills: [
 			{
 				file: "packages/engine/src/analysis/isolation/borrows.ts",
-				original: "\t\tif (held[0] !== undefined) {\n\t\t\treturn held[0]\n\t\t}\n",
-				replacement: "\t\treturn held[0]\n",
+				original: "\treturn declared === undefined ||\n",
+				replacement: "\treturn places.length > 0 ||\n\t\tdeclared === undefined ||\n",
 				why: "A unit's relation is looked up only where a unit key holds it, as before CLOSED-LOOKUP: closed Assignment at number finds no site, and the TestContent its row keys is read and deleted at no key of Test, `key` faults (metis start#2 Test, L4)."
 			},
 			{

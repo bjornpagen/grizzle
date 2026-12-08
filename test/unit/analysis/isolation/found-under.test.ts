@@ -201,9 +201,9 @@ export const aHeldLookupsKeyIsReadAtItsClasssLeastHeldSite = property.exhaust(fi
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
 			original:
-				'\t\tif (sites !== undefined) {\n\t\t\tfound.push(mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field })))\n\t\t}\n',
+				'\t\t\t\t\t\t\tfound.push(\n\t\t\t\t\t\t\t\tmapNonEmpty(sought.sites, (site): FoundKey => ({\n\t\t\t\t\t\t\t\t\tkind: "found",\n\t\t\t\t\t\t\t\t\tsite,\n\t\t\t\t\t\t\t\t\tcolumn: field.field\n\t\t\t\t\t\t\t\t}))\n\t\t\t\t\t\t\t)\n',
 			replacement:
-				'\t\tif (sites !== undefined) {\n\t\t\treturn mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field }))\n\t\t}\n',
+				'\t\t\t\t\t\t\treturn {\n\t\t\t\t\t\t\t\tvalues: mapNonEmpty(sought.sites, (site): Chosen => ({ value: { kind: "found", site, column: field.field }, choice })),\n\t\t\t\t\t\t\t\twaits\n\t\t\t\t\t\t\t}\n',
 			why: "A held lookup's key is the first site of its class, not its least held: person last, Assignment's child is read at its class's first column, Open's, a lookup held under Learner, so Learner's borrow reads a lookup held under Learner and the property fails."
 		}
 	]

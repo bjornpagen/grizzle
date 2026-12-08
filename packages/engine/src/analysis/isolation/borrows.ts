@@ -1115,13 +1115,29 @@ const groupText = (
 }
 
 /**
- * The sites of a lookup a key's values reach (keyValues), at `columns`: lookupSite's, or, within a search, the sites the
- * search has decided (searchedSites).
+ * What a search holds of the sites of a lookup a key's values reach (SitesOf): the sites it decided, none where it
+ * found none (`decided`), or none yet, the lookup still under way, its sites a later round's (`underWay`,
+ * searchedSites), which no value of it stands for.
  */
-type SitesOf = (
-	lookup: SiteRead,
-	columns: NonEmptyReadonlyArray<string>
-) => NonEmptyReadonlyArray<LookupSite> | undefined
+type Sought =
+	| { readonly kind: "decided"; readonly sites: NonEmptyReadonlyArray<LookupSite> | undefined }
+	| { readonly kind: "underWay" }
+
+/**
+ * The sites of a lookup a key's values reach (keyValues), at `columns`: lookupSite's, each decided, or, within a search,
+ * the sites the search has decided and the lookups still under way (searchedSites).
+ */
+type SitesOf = (lookup: SiteRead, columns: NonEmptyReadonlyArray<string>) => Sought
+
+/**
+ * The values the call holds a field at (keyValues), none where it holds none, and the lookups still under way they met
+ * (`waits`, Sought `underWay`), each of which, once decided, could add a value fewer held lookups stand under, or one
+ * where there is none: none for a source, which no lookup's value betters, so the values are final where it is none.
+ */
+interface Keyed {
+	readonly values: NonEmptyReadonlyArray<Chosen> | undefined
+	readonly waits: number
+}
 
 /**
  * What the call holds a field a lookup binds at, from the body the lookup stands in (`reads`), as the values one of
@@ -1136,51 +1152,65 @@ type SitesOf = (
  * of that arm, else each arm's, each with the choice of that arm, where every arm holds some, each row holding one
  * arm's, every arm's lookups met (`sitesOf`) though one before it holds none, so a search meets them all in one round
  * (searchedSites). An arm's chain stands apart from the reads the chain to its UNION passed through (`path`, Standing
- * `seen`), which it walks no further, so the arms end. None for a constant, which keys no lock, or any other.
+ * `seen`), which it walks no further, so the arms end. None for a constant, which keys no lock, or any other. Each
+ * lookup under way it meets a wait (Keyed `waits`), none past a source.
  */
-const keyValues = (
-	reach: Reach,
-	standing: Standing,
-	choice: Choice,
-	sitesOf: SitesOf
-): NonEmptyReadonlyArray<Chosen> | undefined => {
+const keyValues = (reach: Reach, standing: Standing, choice: Choice, sitesOf: SitesOf): Keyed => {
 	const found: Array<NonEmptyReadonlyArray<FoundKey>> = []
 	const unions: Array<UnionAt> = []
+	let waits = 0
 	for (const field of fieldAts(reach, standing)) {
-		if (field.kind === "source") {
-			return [{ value: field.source, choice }]
-		}
-		if (field.kind === "union") {
-			unions.push(field)
-			continue
-		}
-		const sites = sitesOf(field.lookup, [field.field])
-		if (sites !== undefined) {
-			found.push(mapNonEmpty(sites, (site) => ({ kind: "found", site, column: field.field })))
+		switch (field.kind) {
+			case "source":
+				return { values: [{ value: field.source, choice }], waits: 0 }
+			case "union":
+				unions.push(field)
+				break
+			case "lookup": {
+				const sought = sitesOf(field.lookup, [field.field])
+				switch (sought.kind) {
+					case "decided":
+						if (sought.sites !== undefined) {
+							found.push(
+								mapNonEmpty(sought.sites, (site): FoundKey => ({
+									kind: "found",
+									site,
+									column: field.field
+								}))
+							)
+						}
+						break
+					case "underWay":
+						waits += 1
+						break
+				}
+				break
+			}
 		}
 	}
 	const least = leastHeldOf(found, (f) => f.site)
 	if (least !== undefined) {
-		return mapNonEmpty(least, (value) => ({ value, choice }))
+		return { values: mapNonEmpty(least, (value) => ({ value, choice })), waits }
 	}
 	for (const union of unions) {
 		const arm = choice.get(union.rows)
 		if (arm !== undefined) {
-			return keyValues(reach, armAt(union, arm), choice, sitesOf)
+			const chosen = keyValues(reach, armAt(union, arm), choice, sitesOf)
+			return { values: chosen.values, waits: waits + chosen.waits }
 		}
 	}
 	const [union] = unions
 	if (union === undefined) {
-		return undefined
+		return { values: undefined, waits }
 	}
-	const values: Array<Chosen> = []
-	let every = true
-	for (const [i, arm] of union.arms.entries()) {
-		const each = keyValues(reach, arm, new Map([...choice, [union.rows, i]]), sitesOf)
-		every &&= each !== undefined
-		appendAll(values, each ?? [])
+	const each = union.arms.map((arm, i) =>
+		keyValues(reach, arm, new Map([...choice, [union.rows, i]]), sitesOf)
+	)
+	const values = each.flatMap((e) => e.values ?? [])
+	return {
+		values: each.every((e) => e.values !== undefined) && isNonEmpty(values) ? values : undefined,
+		waits: each.reduce((n, e) => n + e.waits, waits)
 	}
-	return every && isNonEmpty(values) ? values : undefined
 }
 
 /** A value the call holds a field at (keyValues), and the choice of arms (Choice) of the rows it is read from. */
@@ -1202,9 +1232,10 @@ const keyValue = (
 	path: ReadonlySet<ReadFact>
 ): KeySource | FoundKey | undefined => {
 	const [one, ...more] =
-		keyValues(reach, standingAt(reads, by, path, ""), new Map(), (lookup, columns) =>
-			lookupSite(at, reach, lookup, columns)
-		) ?? []
+		keyValues(reach, standingAt(reads, by, path, ""), new Map(), (lookup, columns) => ({
+			kind: "decided",
+			sites: lookupSite(at, reach, lookup, columns)
+		})).values ?? []
 	return isNonEmpty(more) || one === undefined || !oneValue(one.value) ? undefined : one.value
 }
 
@@ -1754,8 +1785,13 @@ const atColumns = (
 ): NonEmptyReadonlyArray<LookupSite> | undefined =>
 	sites === undefined ? undefined : mapNonEmpty(sites, (site) => ({ ...site, columns }))
 
-/** Each read's sites as a search decided them (searchedSites), none where it found none. */
-type KeptSites = WeakMap<ReadFact, { readonly site: NonEmptyReadonlyArray<LookupSite> | undefined }>
+/** A read's sites as a search decided them (searchedSites), none where it found none. */
+interface Kept {
+	readonly site: NonEmptyReadonlyArray<LookupSite> | undefined
+}
+
+/** Each read's sites as a search decided them (Kept). */
+type KeptSites = WeakMap<ReadFact, Kept>
 
 /**
  * Each lookup's sites, by the installation and the read (lookupSite), as the search that first reached the read decided
@@ -1768,11 +1804,15 @@ const lookupSites = new WeakMap<BorrowInstallation, KeptSites>()
 /**
  * The sites of `start` (lookupSite), every lookup its search reaches decided and kept (`kept`): the lookups a key's values
  * reach (keyValues `sitesOf`) are met breadth first and searched in rounds, each read once a round (siteOfLookup)
- * against the sites the rounds before decided, a read still under way holding none, which cuts each cycle among the
- * reads under way. A read is decided where its search met no read under way: each site it reads is final, so its own
- * are those a search of every path to it finds, the least held of them (leastHeldOf). Where a round decides none so, the
- * reads under way are bound around a cycle, and each that finds a site with those under way cut is decided at it, a
- * key the call holds whatever it lacks; where none does, none under way can find one, and each is decided at none.
+ * against the sites the rounds before decided, a read still under way holding none (Sought `underWay`), which cuts each
+ * cycle among the reads under way. A read is decided where no read under way its search met can change its sites
+ * (Searched `final`): each site its key reads is final, so its own are those a search of every path to it finds, the
+ * least held of them (leastHeldOf), and no field that waits on a read under way enters its key or the place it is read
+ * at, were each such field bound: a field bound back to the read by a row its key finds (`FROM current AS c, session
+ * AS s WHERE c.child = $1 AND s.child = $1 AND s.stage = c.stage`, c's stage bound to s's) keys none of c's rows, so c
+ * is decided before s, which its stage waits on. Where a round decides none so, the reads under way are bound around a
+ * cycle, and each that finds a site with those under way cut is decided at it, a key the call holds whatever it lacks;
+ * where none does, none under way can find one, and each is decided at none.
  * Each round decides a read, so the rounds are at most the reads, and each read is searched at most once a round:
  * linear in the reads and the rounds, where a search of every path to each read, cut at the reads of its path and kept
  * by the cuts it took (lane M-ALLOC), searched each read again for every set of reads its paths cut it at, exponential
@@ -1787,7 +1827,7 @@ const searchedSites = (
 	kept: KeptSites
 ): NonEmptyReadonlyArray<LookupSite> | undefined => {
 	const searched = new Map([[start.read, { lookup: start, columns }]])
-	const decided = new Map<ReadFact, NonEmptyReadonlyArray<LookupSite> | undefined>()
+	const decided = new Map<ReadFact, Kept>()
 	while (decided.size < searched.size) {
 		const round = new Map(decided)
 		const cut = new Map<ReadFact, NonEmptyReadonlyArray<LookupSite>>()
@@ -1795,43 +1835,100 @@ const searchedSites = (
 			if (round.has(read)) {
 				continue
 			}
-			const underWay = new Set<ReadFact>()
-			const site = siteOfLookup(at, reach, one.lookup, one.columns, (lookup, its) => {
-				const known = kept.get(lookup.read)
+			const site = siteOfLookup(at, reach, one.lookup, one.columns, (lookup, its): Sought => {
+				const known = kept.get(lookup.read) ?? round.get(lookup.read)
 				if (known !== undefined) {
-					return atColumns(known.site, its)
+					return { kind: "decided", sites: atColumns(known.site, its) }
 				}
-				if (!round.has(lookup.read)) {
-					if (!searched.has(lookup.read)) {
-						searched.set(lookup.read, { lookup, columns: its })
-					}
-					underWay.add(lookup.read)
-				}
-				return atColumns(round.get(lookup.read), its)
+				searched.getOrInsert(lookup.read, { lookup, columns: its })
+				return { kind: "underWay" }
 			})
-			if (underWay.size === 0) {
-				decided.set(read, site)
-			} else if (site !== undefined) {
-				cut.set(read, site)
+			if (site.final) {
+				decided.set(read, { site: site.sites })
+			} else if (site.sites !== undefined) {
+				cut.set(read, site.sites)
 			}
 		}
 		if (decided.size === round.size) {
 			for (const read of searched.keys()) {
 				if (!decided.has(read) && (cut.size === 0 || cut.has(read))) {
-					decided.set(read, cut.get(read))
+					decided.set(read, { site: cut.get(read) })
 				}
 			}
 		}
 	}
-	for (const [read, site] of decided) {
-		kept.set(read, { site })
+	for (const [read, known] of decided) {
+		kept.set(read, known)
 	}
-	return decided.get(start.read)
+	return defined(decided.get(start.read), "a search's start, decided once its search ends").site
+}
+
+/**
+ * A lookup's sites as one round of a search finds them (siteOfLookup), and whether they are `final`, no later round's
+ * able to change them: no field its key or the place it is read at takes, were every field that waits on a lookup
+ * under way (Keyed `waits`) bound besides (KeyShape), waits on one, so whichever values those lookups come to hold, the
+ * fields it binds take the shape they take now, at the values they hold now.
+ */
+interface Searched {
+	readonly sites: NonEmptyReadonlyArray<LookupSite> | undefined
+	readonly final: boolean
+}
+
+/**
+ * Where a lookup's rows are read as a key site, by which of the fields it binds the call holds (lookupSite): the
+ * `fields` of its key, and its `site` at the keys the call holds them at: held under the first unit place they cover
+ * (writtenPlaces), at its declared key where that covers the place, else at every one of them, in that order; else
+ * learned at its declared key, where its relation is unchanged and it is read positively; none for any other. Binding
+ * more fields moves it to the same place or one before, at the same declared key or one before, so the shape a lookup
+ * takes with more fields bound, its key's fields all among those it binds already, is the one it takes now.
+ */
+interface KeyShape {
+	readonly fields: NonEmptyReadonlyArray<string>
+	readonly site: (keys: KeyTuples) => LookupSite
+}
+
+/** The shape of a lookup's key site (KeyShape) where it binds `fields`, in its group's order, read at `columns`. */
+const keyShape = (
+	at: BorrowInstallation,
+	read: ReadFact,
+	columns: NonEmptyReadonlyArray<string>,
+	fields: ReadonlyArray<string>
+): KeyShape | undefined => {
+	const relation = read.relation
+	const facts = at.relations.get(relation)
+	const declared = facts === undefined ? undefined : keyIn(facts, fields)
+	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
+	for (const place of places) {
+		const covers = (key: ReadonlyArray<string>): boolean =>
+			place.fields.every((f) => key.includes(f.field))
+		const key =
+			declared !== undefined && covers(declared) ? declared : covers(fields) ? fields : undefined
+		if (key !== undefined && isNonEmpty(key)) {
+			return {
+				fields: key,
+				site: (keys) => ({
+					kind: "held",
+					relation,
+					keys,
+					columns,
+					under: { kind: "unit", unit: place.unit }
+				})
+			}
+		}
+	}
+	return declared === undefined ||
+		!isNonEmpty(declared) ||
+		at.changed.has(relation) ||
+		read.base !== "positive"
+		? undefined
+		: { fields: declared, site: (keys) => ({ kind: "learned", relation, keys, columns }) }
 }
 
 /**
  * A lookup's sites (lookupSite), searched once a round (searchedSites), the sites of each lookup its key's values reach
- * as `sitesOf` holds them.
+ * as `sitesOf` holds them: the shape (keyShape) the fields it binds to what the call holds take (keyValues), each
+ * field's values in the key's order; final (Searched) where the shape they take with every field a lookup under way
+ * meets bound besides (`open`) takes no field that meets one.
  */
 const siteOfLookup = (
 	at: BorrowInstallation,
@@ -1839,59 +1936,46 @@ const siteOfLookup = (
 	lookup: SiteRead,
 	columns: NonEmptyReadonlyArray<string>,
 	sitesOf: SitesOf
-): NonEmptyReadonlyArray<LookupSite> | undefined => {
+): Searched => {
 	const within = new Set([lookup.read])
-	const relation = lookup.read.relation
-	const facts = at.relations.get(relation)
-	/** The fields the lookup binds to what the call holds (keyValues), and its declared key among them, each field's
-	 * bindings in the key's order. */
-	const bound = (lookup.read.group?.bound ?? []).flatMap((b): ReadonlyArray<KeyChoices> => {
-		const values = keyValues(
-			reach,
-			standingAt(lookup.reads, b.by, within, b.field),
-			new Map(),
-			sitesOf
-		)
-		return values === undefined ? [] : [{ field: b.field, values }]
-	})
-	const declared =
-		facts === undefined
-			? undefined
-			: keyIn(
-					facts,
-					bound.map((b) => b.field)
-				)
-	const point = declared?.flatMap((field) => bound.filter((b) => b.field === field))
-	const places = at.units.has(relation) ? writtenPlaces(at, relation) : []
-	if (isNonEmpty(places)) {
-		const held = places.flatMap((place): ReadonlyArray<NonEmptyReadonlyArray<LookupSite>> => {
-			const covers = (key: ReadonlyArray<KeyChoices>): boolean =>
-				place.fields.every((f) => key.some((k) => k.field === f.field))
-			const key = point !== undefined && covers(point) ? point : covers(bound) ? bound : undefined
-			return key !== undefined && isNonEmpty(key)
-				? [
-						[
-							{
-								kind: "held",
-								relation,
-								keys: keyChoices(key),
-								columns,
-								under: { kind: "unit", unit: place.unit }
-							}
-						]
-					]
-				: []
-		})
-		if (held[0] !== undefined) {
-			return held[0]
-		}
+	const fields = (lookup.read.group?.bound ?? []).map((b) => ({
+		field: b.field,
+		keyed: keyValues(reach, standingAt(lookup.reads, b.by, within, b.field), new Map(), sitesOf)
+	}))
+	const bound = fields.flatMap(({ field, keyed }): ReadonlyArray<KeyChoices> =>
+		keyed.values === undefined ? [] : [{ field, values: keyed.values }]
+	)
+	const waiting = new Set(fields.filter((f) => f.keyed.waits > 0).map((f) => f.field))
+	const open = keyShape(
+		at,
+		lookup.read,
+		columns,
+		fields.filter((f) => f.keyed.values !== undefined || waiting.has(f.field)).map((f) => f.field)
+	)
+	const shape = keyShape(
+		at,
+		lookup.read,
+		columns,
+		bound.map((b) => b.field)
+	)
+	return {
+		sites:
+			shape === undefined
+				? undefined
+				: [
+						shape.site(
+							keyChoices(
+								mapNonEmpty(shape.fields, (field) =>
+									defined(
+										bound.find((b) => b.field === field),
+										"a field of a lookup's key shape it binds"
+									)
+								)
+							)
+						)
+					],
+		final: (open?.fields ?? []).every((field) => !waiting.has(field))
 	}
-	return point === undefined ||
-		!isNonEmpty(point) ||
-		at.changed.has(relation) ||
-		lookup.read.base !== "positive"
-		? undefined
-		: [{ kind: "learned", relation, keys: keyChoices(point), columns }]
 }
 
 /** A field a lookup binds with the values one of which each row holds there, each with its choice of arms (keyValues). */

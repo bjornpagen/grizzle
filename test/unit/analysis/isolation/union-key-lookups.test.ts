@@ -256,14 +256,15 @@ export const aLookupAtAUnionKeyIsASiteAtEveryArm = property.exhaust(cases, {
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\tfor (const [i, arm] of union.arms.entries()) {\n",
-			replacement: "\tfor (const [i, arm] of union.arms.slice(0, 1).entries()) {\n",
+			original: "\tconst each = union.arms.map((arm, i) =>\n",
+			replacement: "\tconst each = union.arms.slice(0, 1).map((arm, i) =>\n",
 			why: "A lookup at a UNION-bound key is a site at its first arm's key alone: Package is borrowed at the lookup at :child and not at the other arm's, whose rows' packages go unlocked, and where the other arm reaches no site the delete is keyed regardless; the property fails."
 		},
 		{
 			file: "packages/engine/src/analysis/isolation/borrows.ts",
-			original: "\t\tevery &&= each !== undefined\n",
-			replacement: "",
+			original:
+				"\t\tvalues: each.every((e) => e.values !== undefined) && isNonEmpty(values) ? values : undefined,\n",
+			replacement: "\t\tvalues: isNonEmpty(values) ? values : undefined,\n",
 			why: "A UNION key's value is taken where any arm has one, not every: Note's person reaches no site, yet the delete borrows Package at the lookup at :child alone, leaving the Note person's Session rows' packages unlocked; the property fails."
 		}
 	]
