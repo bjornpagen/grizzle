@@ -1859,6 +1859,7 @@ export type KeptFixed =
 	| "a float's column, whose -0 = 0"
 	| "a binding an earlier item drives"
 	| "a sublinked condition"
+	| "a column bound at two values"
 
 /** What a case of the fixed reads' property reaches. */
 export type FixedFeature =
@@ -1876,7 +1877,8 @@ export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
 	"a condition read at the value folding false",
 	"a float's column, whose -0 = 0",
 	"a binding an earlier item drives",
-	"a sublinked condition"
+	"a sublinked condition",
+	"a column bound at two values"
 ]
 
 /**
@@ -1887,7 +1889,8 @@ export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
  * - `folded`: `e = 1` and `b > 0 OR e = 1`;
  * - `kept`, a condition no value is read in (KeptFixed): `e = $1::bigint` and `b > e`; `e = $1` and `e > $2`; `e = 1`
  *   and `(e > 1 AND b > 0) OR (e > 2 AND b > 1)`; `g = $1::double precision` and `b > g`; T read beside S at
- *   `e = s.k::integer` and `b > e`; and `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`.
+ *   `e = s.k::integer` and `b > e`; `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`; and
+ *   `e = $1`, `e = $2` and `b > e`.
  */
 export type FixedCase =
 	| { readonly kind: "read"; readonly at: "base" | "own"; readonly valueFirst: boolean }
@@ -1988,6 +1991,13 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 								)
 							)
 						),
+						ofT,
+						"e"
+					)
+				case "a column bound at two values":
+					return level(
+						[at(types.integer), eq(e, param(2, types.integer))],
+						binary(">", b, e),
 						ofT,
 						"e"
 					)

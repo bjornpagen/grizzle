@@ -62,6 +62,7 @@ import {
 	rangeOpsServes
 } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
+import { groupedSets, membersOf } from "#compiler/core/set.ts"
 import {
 	type FoldedNumber,
 	type FoldTarget,
@@ -2325,15 +2326,29 @@ const boundValue = (b: Binding, types: ColumnPgTypes | undefined): Expr | undefi
 	}
 }
 
-/** The values `bound`'s bindings bind their columns at (`boundValue`), by column, read in `table`. */
+/**
+ * The values `bound`'s bindings bind their columns at (`boundValue`), by column, read in `table`: each column every
+ * binding of which binds it at one value (`exprText`), at that value. A column bound at two values holds both at every
+ * row the read reaches, so either could stand for it, and only the order of its bindings would pick one: it is read at
+ * none, every condition of it stated as written.
+ */
 const boundValues = (
 	bound: ReadonlyArray<Binding>,
 	table: BindTable | undefined
 ): ReadonlyMap<string, Expr> =>
 	new Map(
-		bound.flatMap((b) => {
-			const value = boundValue(b, table?.types.get(b.column))
-			return value === undefined ? [] : [[b.column, value] as const]
+		[
+			...groupedSets(
+				bound.flatMap((b) => {
+					const value = boundValue(b, table?.types.get(b.column))
+					return value === undefined ? [] : [[b.column, value] as const]
+				})
+			)
+		].flatMap(([column, values]) => {
+			const [value, ...others] = membersOf(values)
+			return others.every((other) => exprText(other) === exprText(value))
+				? [[column, value] as const]
+				: []
 		})
 	)
 

@@ -117,3 +117,7 @@ export const groupedSets = <K, V>(
 	}
 	return nominal<ReadonlyMap<K, ReadonlySet<V>>, ReadonlyMap<K, NonEmptyReadonlySet<V>>>()(groups)
 }
+
+/** A nonempty set's members (NonEmptyReadonlySet), in the order they were given: at least one. */
+export const membersOf = <A>(set: NonEmptyReadonlySet<A>): NonEmptyReadonlyArray<A> =>
+	nominal<ReadonlyArray<A>, NonEmptyReadonlyArray<A>>()([...set])

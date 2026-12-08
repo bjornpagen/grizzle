@@ -1287,8 +1287,8 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				if (drawn.kind === "kept") {
 					c.note(drawn.why)
 					assert.ok(
-						conditionsReading(bound.statement, level.column) >= 2,
-						`${level.column} read by a condition beside its binding, as written\n${shown}`
+						conditionsReading(bound.statement, level.column) >= level.conjuncts.length,
+						`${level.column} read by each of its level's conjuncts, as written\n${shown}`
 					)
 				}
 				if (
@@ -1349,7 +1349,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			kind: "specification",
 			name: "the rows the level as written holds of, in SQL's three values"
 		},
-		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding b's point at the value; a condition folding true at it; and six conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
+		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding b's point at the value; a condition folding true at it; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
 		kept: [],
 		kills: [
 			{
@@ -1413,6 +1413,12 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				original: "\t\t.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))\n",
 				replacement: "\t\t.filter((c) => !bindings.has(c) && readsBound(c))\n",
 				why: "A sublinked condition is read at the value, its sublink's levels read under the read's alias with it: `EXISTS (.. s.k = t.e ..)` read `EXISTS (.. s.k = $1 ..)`, which a sublink declaring t again would read as its own t's."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\treturn others.every((other) => exprText(other) === exprText(value))\n",
+				replacement: "\t\t\treturn true\n",
+				why: "A column bound at two values is read at the first: `e = $1 AND e = $2 AND b > e` read `b > $1`, a value the order of its bindings alone picks, `$2` had they been stated the other way."
 			}
 		]
 	}
