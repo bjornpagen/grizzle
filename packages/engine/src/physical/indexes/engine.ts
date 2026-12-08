@@ -35,7 +35,12 @@ import {
 } from "#compiler/core/order.ts"
 import { fewestSharingGroups } from "#compiler/ir/chains.ts"
 import type { LawIndexRequest } from "#compiler/ir/law.ts"
-import { fieldColumnType, lawColumnType, type PhysicalNames } from "#compiler/ir/physical.ts"
+import {
+	baseTypeRef,
+	fieldColumnType,
+	lawColumnType,
+	type PhysicalNames
+} from "#compiler/ir/physical.ts"
 import {
 	type AskedIndexRequest,
 	askerText,
@@ -89,7 +94,12 @@ import {
 } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import type { Node } from "#compiler/physical/obligations/graph.ts"
-import { datumBound, indexMaxKeys, isFixedWidth } from "#compiler/schema/representability.ts"
+import {
+	datumBound,
+	indexMaxKeys,
+	isFixedWidth,
+	pgDatumBound
+} from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
 import {
 	cast,
@@ -106,7 +116,8 @@ import {
 	type IndexColumn,
 	type IndexKey,
 	type KeyTerm,
-	keyTermText
+	keyTermText,
+	rangeSubtype
 } from "#compiler/sql/requests.ts"
 import { suffixKeyOf } from "#compiler/sql/suffix.ts"
 import { installationTypes } from "#compiler/sql/type-schemas.ts"
@@ -131,9 +142,10 @@ export interface PlannedIndex extends KeyedIndex {
 }
 
 /**
- * A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order, and each
+ * A relation's table as coverage reads it (IndexedTable), each column of its target by its text, in text order, each
  * named type of fixed-width base a field of it is declared by (`fieldColumnType` under `names`) by its name, with its
- * values' datum, the base's.
+ * values' datum, the base's, and each range column's endpoints' datum, its base's subtype's (`baseTypeRef`,
+ * sql/requests.ts rangeSubtype), as the binding reads a column's base (physical/access/catalog.ts fieldTypes).
  */
 const coveredRelationOf = (
 	target: BuiltTarget,
@@ -160,6 +172,12 @@ const coveredRelationOf = (
 					return type.kind === "named" && !type.array ? [[type.name, datum] as const] : []
 				})
 				.toSorted(([a], [b]) => compareStrings(a, b))
+		),
+		endpoints: Object.fromEntries(
+			fields.flatMap(([text, field]) => {
+				const subtype = rangeSubtype(baseTypeRef(names, field.type))
+				return subtype === undefined ? [] : [[text, pgDatumBound(subtype)] as const]
+			})
 		),
 		stored
 	}

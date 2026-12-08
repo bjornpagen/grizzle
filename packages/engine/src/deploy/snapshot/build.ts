@@ -1672,6 +1672,12 @@ const derivedForm = <S>(d: SnapshotDerived, units: Units<S>): RecordOf<S> => ({
 							{ bytes: x.bytes, align: x.align, family: x.family }
 						])
 					),
+					endpoints: Object.fromEntries(
+						Object.entries(t.endpoints).map(([column, x]) => [
+							column,
+							{ bytes: x.bytes, align: x.align, family: x.family }
+						])
+					),
 					stored: t.stored
 				}
 			])

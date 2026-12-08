@@ -90,8 +90,8 @@ export const aReadByAFieldsCastToItsDomainReadsABTreeOfTheCast = property.exhaus
 		kills: [
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\tnamed: (name) => (Object.hasOwn(types, name) ? types[name] : undefined),\n",
-				replacement: "\tnamed: () => undefined,\n",
+				original: "\t\tnamed: (name) => entryOf(relation.types, name),\n",
+				replacement: "\t\tnamed: () => undefined,\n",
 				why: "A cast to a domain is read as a value no bound sizes: the read by the id's cast beside the org's finds no index, no B-tree entry holding either, and the installation is refused as UnrepresentableKey (the docs world's Doc, isolation-claims case 221); a cast alone is served by a hash index, where a B-tree of the expression holds it."
 			},
 			{

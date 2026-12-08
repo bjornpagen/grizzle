@@ -150,6 +150,15 @@ const nodesOf = (e: Expr): ReadonlyArray<Expr> => {
 }
 
 /**
+ * The names of the columns `e` reads, each once, in their first occurrence's order (`nodesOf`): the order a computed
+ * key's columns are read in (RowExpression `reads`, sql/bind.ts computedSideOf), so the column a name of its
+ * expression reads is the read at that name's place.
+ */
+export const readNames = (e: Expr): ReadonlyArray<string> => [
+	...new Set(nodesOf(e).flatMap((x) => (x.kind === "column" ? [x.column] : [])))
+]
+
+/**
  * Whether `e` is a function of the columns of `alias` alone, read in no other way: every column it reads `alias`'s,
  * every call a plain call of an IMMUTABLE function of one row (no aggregate, window or set-returning call), every other
  * node a value of its operands (`rowValued`), so no parameter, clock, sublink or outer value; and it reads a column. The
@@ -268,8 +277,13 @@ const fixedTypes: Readonly<Partial<Record<string, ComputedKeyType>>> = {
 	money: "money"
 }
 
-/** The builtin functions of one fixed-width result type, whatever their arguments' (PostgreSQL 19's pg_proc). */
-const fixedResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType>>> = {
+/**
+ * The type of each builtin function's value a bound sizes (PostgreSQL 19's pg_proc): one fixed-width type whatever its
+ * arguments', or an endpoint of the range it reads (`endpoint`), `lower` and `upper`, its range's subtype, which the
+ * type of the column it reads states (KeyTyping `endpoint`), never the function's name: of a text the two are its case
+ * folded, a text no bound sizes.
+ */
+const callResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType | "endpoint">>> = {
 	width_bucket: "int4",
 	char_length: "int4",
 	octet_length: "int4",
@@ -287,8 +301,25 @@ const fixedResults: Readonly<Partial<Record<BuiltinFunctionName, ComputedKeyType
 	lower_inc: "bool",
 	upper_inc: "bool",
 	lower_inf: "bool",
-	upper_inf: "bool"
+	upper_inf: "bool",
+	lower: "endpoint",
+	upper: "endpoint"
 }
+
+/** The range types grizzle stores a range as (ir/physical.ts baseTypeRef), each by its subtype, its endpoints' type. */
+const rangeSubtypes: Readonly<Partial<Record<string, ComputedKeyType>>> = {
+	int4range: "int4",
+	int8range: "int8",
+	daterange: "date"
+}
+
+/**
+ * The subtype of the range type `type` is, its endpoints' fixed-width type (`rangeSubtypes`); none for any other type,
+ * an array of ranges among them, or none. The one judgement of a range column's endpoints, the binder's (sql/bind.ts
+ * keyTyping, by a column's base) and coverage's (physical/indexes/engine.ts coveredRelationOf, by a field's).
+ */
+export const rangeSubtype = (type: TypeRef | undefined): ComputedKeyType | undefined =>
+	type?.kind === "builtin" && !type.array ? rangeSubtypes[type.name] : undefined
 
 /** The operators whose value is a boolean, whatever their operands' types. */
 const predicates: ReadonlySet<BinaryOperator> = new Set<BinaryOperator>([
@@ -315,15 +346,17 @@ const numericFamilies: ReadonlySet<string> = new Set(["int2", "int4", "int8", "f
 
 /**
  * How a reader of computed keys reads a fixed-width type (`computedKeyType`), as `T`: a builtin one's, by its PostgreSQL
- * name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value; and the
+ * name; a named type's, none where the reader holds no fixed-width base of it, so no bound sizes its value; the
+ * endpoints' of the range column of a name, by its subtype (`rangeSubtype`), none for a column of no range; and the
  * family of either, by which an arithmetic's operands are of one type. Coverage reads each as its datum
- * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`), the binder as its family
- * (sql/bind.ts withComputedKeys, by BindTable `namedFamilies`), each named type of fixed-width base the table's fields
- * are declared by alike, so the two judge every computed key alike.
+ * (physical/indexes/coverage.ts keyDatum, a named type's by IndexedTable `types`, an endpoint's by its `endpoints`), the
+ * binder as its family (sql/bind.ts withComputedKeys, by BindTable `namedFamilies` and `types`), each named type of
+ * fixed-width base and each range the table's fields are declared by alike, so the two judge every computed key alike.
  */
 export interface KeyTyping<T> {
 	readonly builtin: (type: ComputedKeyType) => T
 	readonly named: (name: string) => T | undefined
+	readonly endpoint: (column: string) => T | undefined
 	readonly family: (type: T) => string
 }
 
@@ -334,11 +367,11 @@ const fixedOf = <T>(type: ComputedKeyType | undefined, typing: KeyTyping<T>): T 
 /**
  * The fixed-width type of a computed key's value, by what its expression states (ComputedKey `expr`), as `typing` reads
  * it: a cast to a fixed-width scalar or a literal of one (`fixedTypes`), or to a named type by `typing`'s, a domain's
- * its base's, a builtin function of one fixed-width result type (`fixedResults`), a predicate's boolean, an arithmetic
- * of two operands of one integer or float type that type, a negation its operand's; none for any other value, which no
- * bound sizes (a text's, a numeric's), so no B-tree entry holds it. The one judgement of a computed key's width, the
- * binder's (sql/bind.ts withComputedKeys, through `boundComputedKeys`) and coverage's (physical/indexes/coverage.ts
- * keyDatum).
+ * its base's, a builtin function's by its result (`callResults`), one fixed-width type or an endpoint of the range
+ * column it reads, its range's subtype, a predicate's boolean, an arithmetic of two operands of one integer or float
+ * type that type, a negation its operand's; none for any other value, which no bound sizes (a text's, a numeric's, an
+ * endpoint of a range no column holds), so no B-tree entry holds it. The one judgement of a computed key's width, the binder's (sql/bind.ts withComputedKeys, through
+ * `boundComputedKeys`) and coverage's (physical/indexes/coverage.ts keyDatum).
  */
 export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined => {
 	switch (e.kind) {
@@ -375,8 +408,15 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 		}
 		case "negate":
 			return computedKeyType(e.expr, typing)
-		case "call":
-			return e.fn.kind === "builtin" ? fixedOf(fixedResults[e.fn.name], typing) : undefined
+		case "call": {
+			const result = e.fn.kind === "builtin" ? callResults[e.fn.name] : undefined
+			const [range] = e.args
+			return result === "endpoint"
+				? range?.kind === "column"
+					? typing.endpoint(range.column)
+					: undefined
+				: fixedOf(result, typing)
+		}
 		case "access":
 		case "array":
 		case "attribute":

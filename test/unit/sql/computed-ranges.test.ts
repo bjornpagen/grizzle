@@ -1,0 +1,88 @@
+/**
+ * A range of a computed key a B-tree entry holds is a range of an index of the key's expression (sql/bind.ts
+ * withComputedKeys, rangedKeyOf): an endpoint of a range column, `lower(s)` or `upper(s)`, is of the range's subtype
+ * (sql/requests.ts rangeSubtype), which a B-tree entry holds, so an Allen relation's key arm, an endpoint fixed beside
+ * another ranged (allen/table.ts), reads one B-tree of the two endpoints, where each endpoint was read as a value no
+ * bound sizes and its range a filter of the read whole. `lower` of a text is its case fold, a text no bound sizes, so a
+ * range of it stays a filter: no hash index orders a value.
+ *
+ * Property: over R(k, s, n) keyed by k, s an int4range and n a text, each read binds the requests the specification
+ * states (computed-ranges.fixtures.ts `specified`): a range's lower bound ranged and between two values, one B-tree
+ * range of `lower(s)`; fixed beside its upper bound ranged, one B-tree range of `lower(s)` then `upper(s)`, fixed by
+ * one; a range's width ranged, one B-tree range of `upper(s) - lower(s)`; a text's case fold ranged, no request.
+ *
+ * Oracle: the specification of the binding's access rules (sql/bind.ts #classified).
+ *
+ * Features: each read.
+ */
+
+import { assert } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { element, finite } from "@bjornpagen/testing/gen"
+import { type Case, property } from "@bjornpagen/testing/property"
+import { Effect, Formatter } from "effect"
+import { bindSelect } from "#compiler/sql/bind.ts"
+import { AdviceScope } from "#compiler/sql/naming.ts"
+import {
+	catalog,
+	type ComputedRange,
+	computedRanges,
+	requestsOf,
+	specified,
+	statementOf
+} from "#test/unit/sql/computed-ranges.fixtures.ts"
+
+/** Every read of R binds the requests the specification states: a range of a computed key a B-tree entry holds a B-tree's range of it. */
+export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
+	finite((source) => source.draw(element(computedRanges))),
+	{
+		needs: {},
+		situations: computedRanges satisfies ReadonlyArray<Reached<ComputedRange>>,
+		check: (_, c: Case<ComputedRange>) => (read) =>
+			Effect.sync(() => {
+				c.note(read)
+				const bound = bindSelect(statementOf(read), new AdviceScope(), catalog)
+				assert.deepEqual(
+					requestsOf(bound.plan),
+					specified(read),
+					`${read}: the requests R is read through`
+				)
+			}),
+		oracle: { kind: "specification", name: "the binding's access rules (sql/bind.ts #classified)" },
+		show: Formatter.format,
+		box: "each of the five reads of R",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t: { column: computedName(computed), term: "column" }\n',
+				replacement: "\t\t\t: undefined\n",
+				why: "A computed key is no ranged key again: a range's lower bound ranged is a filter of the read whole, every row of R read, where a B-tree of the bound reaches the rows the range holds."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\treturn side === undefined ? undefined : { side, by: "range" }\n',
+				replacement: "\treturn undefined\n",
+				why: "A range of a computed key adds no column of it to the table: the read ranges none, the range of the lower bound a filter of the read whole."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\t\t\t\tcompared.by === "equality" &&\n',
+				replacement: "",
+				why: "A hash index is taken to order a computed key: the text's case fold, a value no bound sizes, ranged through a B-tree whose entry is proved to hold no value of it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tendpoint: (column) => rangeSubtype(table.types.get(column)?.base),\n",
+				replacement: "\tendpoint: () => undefined,\n",
+				why: "A range's endpoint is read as a value no bound sizes: its range is a filter of the read whole, and its equality beside another endpoint's range a hash index's, where coverage holds both in one B-tree entry."
+			},
+			{
+				file: "packages/engine/src/sql/requests.ts",
+				original: "\t\t\t\t\t? typing.endpoint(range.column)\n",
+				replacement: "\t\t\t\t\t? undefined\n",
+				why: "`lower` and `upper` of a range are read as values no bound sizes, as they are of a text: an Allen relation's key arm ranges its endpoints through no index, every row of R read."
+			}
+		]
+	}
+)

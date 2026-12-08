@@ -39,7 +39,6 @@ import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
-import type { Expr } from "#compiler/sql/ast.ts"
 import { type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
 import {
 	type AccessUse,
@@ -49,7 +48,8 @@ import {
 	type IndexKey,
 	type KeyTerm,
 	type KeyTyping,
-	keyTermText
+	keyTermText,
+	readNames
 } from "#compiler/sql/requests.ts"
 
 /** A native object's column as an index names it, by its arm. */
@@ -88,43 +88,46 @@ export const readColumn = (c: Exclude<KeyTerm, ComputedKey>): IndexColumn =>
 export const readColumns = (c: KeyTerm): NonEmptyReadonlyArray<IndexColumn> =>
 	c.kind === "computed" ? c.reads : [readColumn(c)]
 
+/** What one of `relation`'s records (IndexedTable) holds at `key`, a column's text or a type's name: none for a key it
+ * does not hold. */
+const entryOf = <V>(record: Readonly<Record<string, V>>, key: string): V | undefined =>
+	Object.hasOwn(record, key) ? record[key] : undefined
+
 /** What a column of `relation` holds, by its text (`keyTermText`): none for a column it does not hold. */
-const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undefined => {
-	const text = keyTermText(column)
-	return Object.hasOwn(relation.holds, text) ? relation.holds[text] : undefined
+const columnHolds = (relation: IndexedTable, column: IndexColumn): Holds | undefined =>
+	entryOf(relation.holds, keyTermText(column))
+
+/**
+ * A computed key's type as coverage reads it on `relation` (sql/requests.ts KeyTyping): its datum, a builtin's by
+ * pgDatumBound; a named type's by `types`, the datums of the named types of fixed-width base its relation's columns are
+ * declared by (IndexedTable `types`), so a cast of a column of a domain over uuid or an integer through its base back to
+ * the domain, a CoerceToDomain no index of the column serves (sql/bind.ts relabeled) and which a union's arm reads its
+ * relation's column as, is the domain's base; and an endpoint's of a column of the key's by its range's (IndexedTable
+ * `endpoints`), the column its expression reads by that name the key's read at the name's place (sql/requests.ts
+ * readNames, RowExpression `reads`).
+ */
+const datumTyping = (relation: IndexedTable, key: ComputedKey): KeyTyping<DatumBound> => {
+	const names = readNames(key.expr)
+	return {
+		builtin: pgDatumBound,
+		named: (name) => entryOf(relation.types, name),
+		endpoint: (column) => {
+			const read = key.reads[names.indexOf(column)]
+			return read === undefined ? undefined : entryOf(relation.endpoints, keyTermText(read))
+		},
+		family: (datum) => datum.family
+	}
 }
 
-/**
- * A computed key's type as coverage reads it (sql/requests.ts KeyTyping): its datum, a builtin's by pgDatumBound and a
- * named type's by `types`, the datums of the named types of fixed-width base its relation's columns are declared by
- * (IndexedTable `types`), so a cast of a column of a domain over uuid or an integer through its base back to the domain,
- * a CoerceToDomain no index of the column serves (sql/bind.ts relabeled) and which a union's arm reads its relation's
- * column as, is the domain's base.
- */
-const datumTyping = (types: Readonly<Record<string, DatumBound>>): KeyTyping<DatumBound> => ({
-	builtin: pgDatumBound,
-	named: (name) => (Object.hasOwn(types, name) ? types[name] : undefined),
-	family: (datum) => datum.family
-})
-
-/**
- * A computed key's datum, by the type its expression states (sql/requests.ts computedKeyType) over its relation's
- * `types` (`datumTyping`); none for a value no bound sizes (a text's, a numeric's), which no B-tree entry holds.
- */
-const computedDatum = (
-	e: Expr,
-	types: Readonly<Record<string, DatumBound>>
-): DatumBound | undefined => computedKeyType(e, datumTyping(types))
-
 /** A key's widest datum on `relation`: its column's (IndexedTable `datums`), a suffix key's with the sentinel's byte
- * (`suffixDatum`), a computed key's by the type its expression states (`computedDatum`, over the relation's `types`);
- * none for a text of no byte bound, a bytes field or a computed key of no fixed-width type, which no entry holds. */
+ * (`suffixDatum`), a computed key's by the type its expression states (sql/requests.ts computedKeyType, over the
+ * relation, `datumTyping`); none for a text of no byte bound, a bytes field or a computed key of no fixed-width type,
+ * which no entry holds. */
 export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | undefined => {
 	if (k.column.kind === "computed") {
-		return computedDatum(k.column.expr, relation.types)
+		return computedKeyType(k.column.expr, datumTyping(relation, k.column))
 	}
-	const text = keyTermText(readColumn(k.column))
-	const datum = Object.hasOwn(relation.datums, text) ? relation.datums[text] : undefined
+	const datum = entryOf(relation.datums, keyTermText(readColumn(k.column)))
 	return k.column.kind === "suffix" && datum !== undefined ? suffixDatum(datum) : datum
 }
 
@@ -199,13 +202,16 @@ export const predicateText = (r: IndexRequest): string | undefined =>
  * each named type of fixed-width base its fields are declared by (ir/physical.ts fieldColumnType: a declared domain,
  * named by its definition's digest, a closed id's roster domain, by its roster), by the type's name, which names it in
  * every installation, whatever schema holds it: a value of one is its base's, whatever the type's CHECK admits, as a
- * computed key's cast to the type is (`computedDatum`); and whether it is a stored derived relation's table, a lookup of
- * which by equalities of columns no B-tree entry holds reads a hash index.
+ * computed key's cast to the type is (`datumTyping`); the datum of each range column's endpoints, its range's subtype's
+ * (sql/requests.ts rangeSubtype), by the column's text, which a computed key's `lower` or `upper` of it is; and whether
+ * it is a stored derived relation's table, a lookup of which by equalities of columns no B-tree entry holds reads a hash
+ * index.
  */
 export interface IndexedTable {
 	readonly holds: Readonly<Record<string, Holds>>
 	readonly datums: Readonly<Record<string, DatumBound>>
 	readonly types: Readonly<Record<string, DatumBound>>
+	readonly endpoints: Readonly<Record<string, DatumBound>>
 	readonly stored: boolean
 }
 
