@@ -703,6 +703,15 @@ const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
 	distinctConjuncts(conjunctsIn(e), opaque)
 
 /**
+ * The arms a read reads a conjunct by (Binder `#armed`), each arm's conjuncts (`conjunctsOf`), as PostgreSQL reads an
+ * OR by a BitmapOr of an index path of each arm (indxpath.c generate_bitmap_or_paths): none where the conjunct is no
+ * OR, or one holding a sublink or a volatile call (`opaque`), which no index serves. A key an arm ranges or binds is a
+ * key of the read's table as any conjunct's is (`withComputedKeys`), so the index an arm asks is one its table holds.
+ */
+const armsOf = (c: Expr): ReadonlyArray<ReadonlyArray<Expr>> =>
+	c.kind === "or" && !opaque(c) ? c.args.map(conjunctsOf) : []
+
+/**
  * A column of `alias`, read in `table`, a side of a comparison is as PostgreSQL reads it: through a collation, which
  * keeps the column's order, and through each cast PostgreSQL makes no conversion of, its own type at each (`at`): a
  * cast to the type the value already has, of which its parser makes no node (parse_coerce.c coerce_type returns its
@@ -828,13 +837,14 @@ const comparedSideOf = (
 }
 
 /**
- * `table` with a column for each computed key `conjuncts` equate with or range by a value reading none of `alias`
- * (`comparedSideOf`; BindColumn, a scalar's of many values), named as its bindings bind it (`computedName`), so a read
- * binds or ranges it as it does a column, its request a key of the computed key's expression (requests.ts ComputedKey),
- * whose text, the key's identity, is the
- * expression read in no schema of the catalog's `installed`, the installation's (sql/type-schemas.ts digestedHooks): so
- * the index of a key over a function or a type of the installation, a cast to one of its domains among them, is named
- * alike in every installation, a fresh install of a migrated history under another name naming it as the history did.
+ * `table` with a column for each computed key `conjuncts` and the arms of each OR of them (`armsOf`) equate with or
+ * range by a value reading none of `alias` (`comparedSideOf`; BindColumn, a scalar's of many values), named as its
+ * bindings bind it (`computedName`), so a read binds or ranges it as it does a column, an arm's at the arm's own access
+ * (Binder `#armed`), its request a key of the computed key's expression (requests.ts ComputedKey), whose text, the
+ * key's identity, is the expression read in no schema of the catalog's `installed`, the installation's
+ * (sql/type-schemas.ts digestedHooks): so the index of a key over a function or a type of the installation, a cast to
+ * one of its domains among them, is named alike in every installation, a fresh install of a migrated history under
+ * another name naming it as the history did.
  * `table` itself where none does, where a column the key reads is none of the table's, a computed key's or a search
  * document's, or where no index holds the key's value (requests.ts holdsEquality): a value no bound sizes (`keyTyping`),
  * which no B-tree entry is proved to hold, of a type no hash class serves (requests.ts unhashedValue, by the catalog's
@@ -843,7 +853,10 @@ const comparedSideOf = (
  * binding, and the read whole beside it as before any computed key was bound (docs/limits.md "Keys and indexes"). Of
  * the keys whose value no bound sizes, which a hash index holds one alone, the table holds one, the least by its text,
  * by the canonical rule requests.ts boundComputedKeys states, whatever order the conjuncts state them in: the others'
- * equalities filters beside the read, which asks one index in every compile.
+ * equalities filters beside the read, which asks one index in every compile. An arm's key is the table's where a
+ * B-tree entry holds it alone (requests.ts computedKeyType): no hash index orders a value, so an arm's range of one no
+ * bound sizes, which the table held for another arm's equality, would range a B-tree no entry of which holds it, and
+ * the read's one such key is its conjuncts', which an arm's would leave a filter of the read whole.
  */
 const withComputedKeys = (
 	table: BindTable,
@@ -853,7 +866,7 @@ const withComputedKeys = (
 ): BindTable => {
 	const digested = new Transform(digestedHooks(catalog.installed))
 	const typing = keyTyping(table)
-	const candidates = conjuncts.flatMap((c): ReadonlyArray<readonly [string, ComputedKey]> => {
+	const candidatesOf = (c: Expr): ReadonlyArray<readonly [string, ComputedKey]> => {
 		const compared = comparedSideOf(c, alias, table)
 		if (
 			compared === undefined ||
@@ -894,7 +907,12 @@ const withComputedKeys = (
 						}
 					] as const
 				]
-	})
+	}
+	const armed = conjuncts
+		.flatMap((c) => armsOf(c).flat())
+		.flatMap(candidatesOf)
+		.filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)
+	const candidates = [...conjuncts.flatMap(candidatesOf), ...armed]
 	const kept = new Set(
 		boundComputedKeys(
 			candidates.map(([, key]) => key),
@@ -5949,7 +5967,7 @@ class Binder {
 		const conditions = pools.flat()
 		const classes = (): LevelClasses =>
 			levelClasses(conditions.flatMap(equalitiesIn), new Set([written]))
-		/** The stored table, with a column for each computed key its conjuncts equate (`withComputedKeys`). */
+		/** The stored table, with a column for each computed key its conjuncts and their arms compare (`withComputedKeys`). */
 		const table =
 			stored === undefined
 				? undefined
@@ -6393,11 +6411,12 @@ class Binder {
 	/**
 	 * A read of an OR of its conditions' arms (Classified `arms`), as generate_bitmap_or_paths (PostgreSQL 19's
 	 * indxpath.c) reads one, a BitmapOr of an index path of each arm (build_paths_for_OR), the read's rows their union:
-	 * the first OR of `pools`, no sublink nor volatile call in it (`opaque`), reading the read's columns and values its
-	 * level fixes alone, each of whose arms reaches its rows through one index (`#oneAccess`), its conjuncts its own,
-	 * its bindings their B-tree ones (`btreeBindings`), is served (`#reached`) and binds every conjunct of its arm
-	 * (`wholly`); an arm an OR of its own is a filter of its arm, never arms. Else whole: an arm no index serves leaves
-	 * its OR a filter of every row, and one its index serves in part reads the rows its filter removes, unbounded.
+	 * the first OR of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone,
+	 * each of whose arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it
+	 * compares the table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served
+	 * (`#reached`) and binds every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never
+	 * arms. Else whole: an arm no index serves leaves its OR a filter of every row, and one its index serves in part
+	 * reads the rows its filter removes, unbounded.
 	 */
 	#armed(
 		table: BindTable,
@@ -6408,12 +6427,12 @@ class Binder {
 		const fixed = fixedBy(enclosing)
 		const own = fixedBy((a) => a === written || enclosing(a))
 		const [armed] = pools.flat().flatMap((c): ReadonlyArray<Classified> => {
-			if (c.kind !== "or" || opaque(c) || !own(c)) {
+			if (!own(c)) {
 				return []
 			}
-			const served = c.args.flatMap((arm) => {
-				const conjuncts = conjunctsOf(arm)
-				return [
+			const arms = armsOf(c)
+			const served = arms.flatMap((conjuncts) =>
+				[
 					this.#reached(
 						table,
 						this.#oneAccess(
@@ -6426,8 +6445,8 @@ class Binder {
 						)
 					)
 				].filter(wholly(conjuncts))
-			})
-			return isNonEmpty(served) && served.length === c.args.length
+			)
+			return isNonEmpty(served) && served.length === arms.length
 				? [{ kind: "arms", conjunct: c, arms: served }]
 				: []
 		})

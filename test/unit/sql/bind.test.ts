@@ -2038,7 +2038,7 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\treturn isNonEmpty(served) && served.length === c.args.length\n",
+					original: "\t\t\treturn isNonEmpty(served) && served.length === arms.length\n",
 					replacement: "\t\t\treturn isNonEmpty(served)\n",
 					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $3 is a bitmap of b's index alone, which never finds the rows at f = $3, advised a bitmap PostgreSQL never plans, since it matches an index to each arm of an OR or uses none (indxpath.c generate_bitmap_or_paths)."
 				}

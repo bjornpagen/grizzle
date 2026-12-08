@@ -17,6 +17,7 @@ import {
 	eq,
 	keyedSet,
 	namedType,
+	or,
 	param,
 	select,
 	table,
@@ -82,7 +83,10 @@ export const catalog: ReadCatalog = {
  * difference of its endpoints, an int4; a text's case fold ranged, `lower` of a text, which no bound sizes; and a
  * domain's field cast to its base between two values, a cast PostgreSQL makes no conversion of, which a binding binds as
  * the field, and which no comparison's uncasting strips from a BETWEEN (sql/uncast.ts), as none does from a view's
- * conjunct pushed past its barrier (sql/bind.ts relabeled).
+ * conjunct pushed past its barrier (sql/bind.ts relabeled); and three ORs, read by their arms (sql/bind.ts armsOf):
+ * a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged, two arms of an Allen relation's
+ * cover; a text's case fold fixed, or ranged, a key no bound sizes in both arms; and a text's upper case fixed beside
+ * an OR of its case fold fixed or a range's lower bound ranged, two keys no bound sizes, a conjunct's and an arm's.
  */
 export const computedRanges = [
 	"a range's lower bound ranged",
@@ -90,7 +94,10 @@ export const computedRanges = [
 	"a range's lower bound fixed beside its upper bound ranged",
 	"a range's width ranged",
 	"a text's case fold ranged",
-	"a domain's field cast to its base between two values"
+	"a domain's field cast to its base between two values",
+	"a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged",
+	"a text's case fold fixed, or ranged",
+	"a text's upper case fixed beside its case fold fixed or a range's lower bound ranged"
 ] as const
 
 export type ComputedRange = (typeof computedRanges)[number]
@@ -98,6 +105,8 @@ export type ComputedRange = (typeof computedRanges)[number]
 const lowerS: Expr = call("lower", [col("r", "s")])
 
 const upperS: Expr = call("upper", [col("r", "s")])
+
+const lowerN: Expr = call("lower", [col("r", "n")])
 
 /** The conjuncts of a read, over R under the alias `r`. */
 const conjunctsOf = (read: ComputedRange): Arr.NonEmptyReadonlyArray<Expr> => {
@@ -119,7 +128,7 @@ const conjunctsOf = (read: ComputedRange): Arr.NonEmptyReadonlyArray<Expr> => {
 		case "a range's width ranged":
 			return [binary(">", binary("-", upperS, lowerS), param(1, types.integer))]
 		case "a text's case fold ranged":
-			return [binary(">=", call("lower", [col("r", "n")]), param(1, types.text))]
+			return [binary(">=", lowerN, param(1, types.text))]
 		case "a domain's field cast to its base between two values":
 			return [
 				{
@@ -129,6 +138,20 @@ const conjunctsOf = (read: ComputedRange): Arr.NonEmptyReadonlyArray<Expr> => {
 					high: param(2, types.integer),
 					not: false
 				}
+			]
+		case "a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged":
+			return [
+				or([
+					and([eq(lowerS, param(1, types.integer)), binary("<", upperS, param(2, types.integer))]),
+					binary(">=", lowerS, param(3, types.integer))
+				])
+			]
+		case "a text's case fold fixed, or ranged":
+			return [or([eq(lowerN, param(1, types.text)), binary(">=", lowerN, param(2, types.text))])]
+		case "a text's upper case fixed beside its case fold fixed or a range's lower bound ranged":
+			return [
+				eq(call("upper", [col("r", "n")]), param(1, types.text)),
+				or([eq(lowerN, param(2, types.text)), binary(">=", lowerS, param(3, types.integer))])
 			]
 	}
 }
@@ -173,7 +196,10 @@ const upperKey = '("pg_catalog"."upper"("s"))'
  * of its subtype and the difference of two, is a B-tree's range of the key's expression, past the computed keys its
  * equalities fix; a range of one no bound sizes, a text's case fold, is a filter of the read whole, which asks no index,
  * since no hash index orders a value; a range of a field's cast PostgreSQL makes no conversion of is the field's, which
- * a B-tree of the field serves, as the cast's equality binds the field (sql/bind.ts keyOf).
+ * a B-tree of the field serves, as the cast's equality binds the field (sql/bind.ts keyOf). An OR's arms are each read
+ * as a read of the arm alone, each its own request, where every arm reaches its rows through an index, and none
+ * otherwise: an arm's key no bound sizes, which no B-tree entry holds, is no key of the read, its conjunct's the one
+ * the read binds, its lookup, which a hash index on it serves (physical/indexes/coverage.ts coveredOf).
  */
 export const specified = (read: ComputedRange): Array<Asked> => {
 	switch (read) {
@@ -195,5 +221,16 @@ export const specified = (read: ComputedRange): Array<Asked> => {
 			return []
 		case "a domain's field cast to its base between two values":
 			return [{ method: "btree", keys: ["d"], fixed: 0, use: "range" }]
+		case "a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged":
+			return [
+				{ method: "btree", keys: [lowerKey, upperKey], fixed: 1, use: "range" },
+				{ method: "btree", keys: [lowerKey], fixed: 0, use: "range" }
+			]
+		case "a text's case fold fixed, or ranged":
+			return []
+		case "a text's upper case fixed beside its case fold fixed or a range's lower bound ranged":
+			return [
+				{ method: "btree", keys: ['("pg_catalog"."upper"("n"))'], fixed: 1, use: "equality lookup" }
+			]
 	}
 }

@@ -6,13 +6,20 @@
  * bound sizes and its range a filter of the read whole. `lower` of a text is its case fold, a text no bound sizes, so a
  * range of it stays a filter: no hash index orders a value. A range's side names the key a binding of it binds
  * (sql/bind.ts keyOf), so a field's cast PostgreSQL makes no conversion of ranges the field, as its equality binds
- * it, where the range read the cast as a computed key of its own.
+ * it, where the range read the cast as a computed key of its own. An OR's arm ranges a computed key a B-tree entry
+ * holds as a conjunct does (sql/bind.ts armsOf, withComputedKeys), so an Allen relation's cover by key arms reads each
+ * arm through a B-tree of the endpoints, where the arms' keys were none of the table's and the OR a filter of the read
+ * whole. An arm's key no bound sizes is none of the table's: no hash index orders a value, so another arm's range of
+ * it would range a B-tree no entry of which holds it, and the read's one such key is its conjuncts'.
  *
  * Property: over R(k, s, n, d) keyed by k, s an int4range, n a text and d of a domain over integer, each read binds the
  * requests the specification states (computed-ranges.fixtures.ts `specified`): a range's lower bound ranged and
  * between two values, one B-tree range of `lower(s)`; fixed beside its upper bound ranged, one B-tree range of
  * `lower(s)` then `upper(s)`, fixed by one; a range's width ranged, one B-tree range of `upper(s) - lower(s)`; a text's
- * case fold ranged, no request; d's cast to integer, its domain's base, between two values, one B-tree range of d.
+ * case fold ranged, no request; d's cast to integer, its domain's base, between two values, one B-tree range of d; the
+ * lower bound fixed beside the upper ranged, or the lower bound ranged, each arm's B-tree range; a text's case fold
+ * fixed, or ranged, no request; and its upper case fixed beside an OR of its case fold fixed or the lower bound ranged,
+ * the upper case's lookup alone.
  *
  * Oracle: the specification of the binding's access rules (sql/bind.ts #classified).
  *
@@ -53,7 +60,7 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			}),
 		oracle: { kind: "specification", name: "the binding's access rules (sql/bind.ts #classified)" },
 		show: Formatter.format,
-		box: "each of the six reads of R",
+		box: "each of the nine reads of R",
 		kept: [],
 		kills: [
 			{
@@ -85,6 +92,18 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 				original: "\tendpoint: (column) => rangeSubtype(table.types.get(column)?.base),\n",
 				replacement: "\tendpoint: () => undefined,\n",
 				why: "A range's endpoint is read as a value no bound sizes: its range is a filter of the read whole, and its equality beside another endpoint's range a hash index's, where coverage holds both in one B-tree entry."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t.flatMap((c) => armsOf(c).flat())\n",
+				replacement: "\t\t.flatMap(() => [])\n",
+				why: "An arm's computed key is none of the table's: the lower bound fixed beside the upper ranged, or the lower bound ranged, is a filter of the read whole, every row of R read, where a B-tree of the endpoints reaches each arm's rows, as an Allen relation's key arm reads a range (allen/table.ts)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t.filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)\n",
+				replacement: "",
+				why: "An arm's key no bound sizes is the table's: a text's case fold fixed, or ranged, ranges a B-tree of the case fold no entry of which is proved to hold it, and its upper case fixed beside an OR of its case fold fixed is a filter, the read's one key no bound sizes the arm's case fold."
 			},
 			{
 				file: "packages/engine/src/sql/requests.ts",
