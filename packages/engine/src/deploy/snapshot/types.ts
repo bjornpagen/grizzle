@@ -1,3 +1,4 @@
+import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import type { UncheckedDelta, UnitLocalityCondition } from "#compiler/core/causes.ts"
@@ -164,6 +165,19 @@ export interface SnapshotLevel {
 	readonly fingerprint: SchemaFingerprint
 	readonly laws: ReadonlyArray<DescribedLaw>
 }
+
+/**
+ * The PostgreSQL schema a relation record's table or roster domain stands in: its declaring level's (SnapshotRelation
+ * `level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every level above it
+ * installs its relations in a schema of its own. The draft's renames (deploy/diff/declared.ts) and the lock count
+ * (deploy/locks/demand.ts) each read it here, beside the record, which loads nothing of the compiler.
+ */
+export const levelSchemaOf = (
+	snapshot: Pick<DeploySnapshot, "levels">,
+	r: Exclude<SnapshotRelation, { readonly kind: "derived" }>
+): string =>
+	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
+		.schema
 
 /** A login of an installation as the snapshot records it, under its declared name: its PostgreSQL role, whose name
  * the naming door derives from the installation's and the login's (core/identity.ts identity.login). A declared rename

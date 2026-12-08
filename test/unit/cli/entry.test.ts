@@ -16,27 +16,36 @@
  * A command over the committed files alone, `names` and the four that connect, loads its command's module and none of
  * the compiler: neither the configuration's installations nor any module of the engine's analysis or lowering, where
  * every command loaded the whole compiler and every schema of the configuration (qti-pie's migrate spent 6.3 s of CPU
- * before its first statement). Oracle: the deploy path as cli/run.ts and cli/migrate.ts state it, read off the same
- * load hook.
+ * before its first statement), and from 48c44406a the lock demand read a level's schema through the declared diff
+ * (deploy/diff/declared.ts), which loaded 55 modules of the compiler on every such command, 519 of the packages where it
+ * loads 375. Oracle: the architecture's committed zones (.fallowrc.json, entry.fixtures.ts committedZones), every zone a
+ * module these commands load lies in but the command line's entry (cli-entry). Each committed zone's rule allows by
+ * value only committed zones, so no module these commands load can import a module of the compiler even in one step:
+ * fallow's architecture check refuses the import. And each command loads modules of the committed zones and the entry
+ * alone, every module the committed-<zone>s and the entry name among them, read off the same load hook.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { helpText } from "#cli/usage.ts"
 import {
-	compilerAreas,
+	commandLineEntry,
+	committedZoneGen,
 	deployLineGen,
 	entryCaseGen,
 	helpLineGen,
+	isCommittedPart,
+	isCommittedZone,
 	mainRefusal,
 	probedBin,
 	probedDeploy,
 	runEntry,
 	usageModules
 } from "#test/unit/cli/entry.fixtures.ts"
+import { packageSources, rulesOf, zoneOf, zonesOf } from "#test/unit/entry/dsl.fixtures.ts"
 
 /**
  * main.ts run as the program exits 2 naming the bin and runs nothing, and the bin runs the command line, so no entry
@@ -133,8 +142,9 @@ export const theUsageLoadsTheBinTheUsageAndTheEnginesUsageFacadeAloneAndPrintsTh
 	})
 
 /**
- * A command over the committed files alone loads its command's module and none of the compiler, and never imports the
- * configuration's installations.
+ * A command over the committed files alone loads its command's module and none of the compiler: modules of the committed
+ * zones and the command line's entry alone, every module the committed-<zone>s and the entry name among them, and never
+ * the configuration's installations.
  */
 export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImportsTheInstallations =
 	property.exhaust(finite(deployLineGen), {
@@ -144,22 +154,37 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 		check: (resources) => (argv) =>
 			Effect.gen(function* () {
 				const checkout = yield* resources.checkout
+				const zones = yield* zonesOf(checkout)
 				const ran = yield* probedDeploy(checkout, argv)
 				const line = `bin.ts ${Arr.join(argv, " ")}`
 				assert.ok(
 					Arr.contains(ran.loaded, "packages/grizzle/src/cli/migrate.ts"),
 					`${line} reached its command:\n${ran.stderr}`
 				)
+				const ours = Arr.filter(ran.loaded, Str.startsWith("packages/"))
 				assert.deepEqual(
-					Arr.filter(ran.loaded, (m) => Arr.some(compilerAreas, (area) => Str.startsWith(area)(m))),
+					Arr.flatMap(ours, (file) => {
+						const zone = zoneOf(zones, file)
+						return isCommittedZone(zone) || zone === commandLineEntry ? [] : [`${file} (${zone})`]
+					}),
 					[],
-					`${line} loads none of the compiler`
+					`${line} loads a module outside the committed zones and the command line's entry`
+				)
+				const sources = yield* packageSources(checkout)
+				const named = Arr.filter(sources, (file) => {
+					const zone = zoneOf(zones, file)
+					return isCommittedPart(zone) || zone === commandLineEntry
+				})
+				assert.deepEqual(
+					Arr.difference(named, ours),
+					[],
+					`${line} loads every module the committed-<zone>s and the command line's entry name`
 				)
 				assert.ok(!ran.installations, `${line} imported the installations`)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the deploy path as cli/run.ts and cli/migrate.ts state it: its command's module, the engine's plan/migrate.ts facade"
+			name: "the architecture's committed zones (.fallowrc.json, entry.fixtures.ts committedZones) and the command line's entry (cli-entry)"
 		},
 		kept: [],
 		kills: [
@@ -190,6 +215,63 @@ export const aCommandOverTheCommittedFilesAloneLoadsNoneOfTheCompilerAndNeverImp
 				replacement:
 					'\tyield* Effect.promise(() => config.installations())\n\tswitch (command.kind) {\n\t\tcase "names": {',
 				why: "A command over the committed files imports the configuration's installations, every schema with them, as every command did."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original:
+					'import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"',
+				replacement:
+					'import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"\nimport "#compiler/deploy/diff/declared.ts"',
+				why: "The lock demand loads the declared diff again, as it did from 48c44406a, which read a level's schema through it: every command over the committed files loads the draft's renames and 55 modules of the compiler beneath them."
+			},
+			{
+				file: ".fallowrc.json",
+				original: '\t\t\t\t\t"packages/engine/src/deploy/locks/**",\n',
+				replacement: "",
+				why: "A migration's lock demand is deploy's again, whose rule allows the compiler by value: the commands load modules of a zone outside the committed ones."
 			}
 		]
 	})
+
+/**
+ * Each committed zone has a rule, and it allows by value only committed zones: the committed zones are closed under every
+ * import fallow admits, so no module a command over the committed files loads reaches another zone's in one step or in
+ * many.
+ */
+export const eachCommittedZoneAllowsByValueOnlyCommittedZones = property.exhaust(
+	finite(committedZoneGen),
+	{
+		box: "every committed zone of .fallowrc.json",
+		needs: { checkout: Checkout.dir },
+		situations: [],
+		check: (resources) => (zone) =>
+			Effect.gen(function* () {
+				const checkout = yield* resources.checkout
+				const rules = yield* rulesOf(checkout)
+				const rule = Arr.findFirst(rules, (r) => r.from === zone)
+				assert.ok(Option.isSome(rule), `${zone} has a rule`)
+				assert.deepEqual(
+					Arr.filter(
+						Option.match(rule, { onNone: () => [], onSome: (r) => r.allow }),
+						(allowed) => !isCommittedZone(allowed)
+					),
+					[],
+					`${zone} allows a value import of a zone outside the committed ones`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the architecture's committed zones (.fallowrc.json, entry.fixtures.ts committedZones)"
+		},
+		kept: [],
+		kills: [
+			{
+				file: ".fallowrc.json",
+				original: '"from": "committed-install",\n\t\t\t\t"allow": [\n\t\t\t\t\t"browser-core",',
+				replacement:
+					'"from": "committed-install",\n\t\t\t\t"allow": [\n\t\t\t\t\t"browser-core",\n\t\t\t\t\t"install",',
+				why: "committed-install allows install by value: the lock demand may import the declared diff again, as 48c44406a did, and the compiler beneath it in one step."
+			}
+		]
+	}
+)

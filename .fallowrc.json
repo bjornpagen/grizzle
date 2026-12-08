@@ -167,10 +167,88 @@
 				]
 			},
 			{
-				// What only generate, check and migrate load: drafting and rendering a migration, migrate's decision of a
-				// pending folder against the ledger (deploy/ledger/decide.ts), a migration's lock demand (deploy/locks), the
-				// installation's DDL and its indexes, a data step's re-check (physical/ddl/recheck.ts), the workload's access
-				// compile, and their facade (plan/migration.ts). No
+				// What the commands over the committed files alone load (names, migrate, drift, roles and uninstall: cli/migrate.ts
+				// deployCommand) beside the command line's entry (cli-entry). Each committed-<zone> holds the part of <zone> they load:
+				// migrate's decision of a pending folder against the ledger (deploy/ledger/decide.ts), a migration's lock demand
+				// (deploy/locks), the readers of the committed snapshot, manifest and folders, the shell's migration, drift and role
+				// readers, and the commands' facade (plan/migrate.ts), with plan/usage.ts, the command line's usage's facade over one
+				// module of constants (deploy/ledger/layout.ts), which `grizzle --help` loads alone. Each committed-<zone>'s rule allows
+				// by value only what <zone>'s did of the committed zones (the committed-<zone>s and the zones beside them that the
+				// commands load: test/unit/cli/entry.fixtures.ts committedZones), naming every other zone by type alone, and a zone that
+				// allowed <zone> allows committed-<zone> alike. So no module these commands load imports the compiler (analysis/,
+				// lower/), the installations' compile or generate's drafting, even in one step: fallow's architecture check refuses the
+				// import, as it refuses the lock count's read of a level's schema through the draft's renames (deploy/diff/declared.ts),
+				// which loaded 55 modules of the compiler on every such command. test/unit/cli/entry.test.ts holds a program over each
+				// command to these zones, and their rules.
+				"name": "committed-install",
+				"patterns": [
+					"packages/engine/src/plan/migrate.ts",
+					"packages/engine/src/plan/usage.ts",
+					"packages/engine/src/deploy/admission/{manifest,proof}.ts",
+					"packages/engine/src/deploy/diff/{aside,plan}.ts",
+					"packages/engine/src/deploy/ledger/decide.ts",
+					"packages/engine/src/deploy/locks/**",
+					"packages/engine/src/deploy/render/{folder,markers,parts,variables}.ts",
+					"packages/engine/src/physical/ddl/literal.ts"
+				]
+			},
+			{
+				"name": "committed-deploy",
+				"patterns": [
+					"packages/engine/src/deploy/admission/roles.ts",
+					"packages/engine/src/deploy/ledger/{layout,ledger}.ts",
+					"packages/engine/src/deploy/snapshot/{objects,read,recorded,served,types}.ts"
+				]
+			},
+			{
+				"name": "committed-physical",
+				"patterns": [
+					"packages/engine/src/physical/ddl/{definer,immutable,ledger,startup}.ts",
+					"packages/engine/src/physical/indexes/coverage.ts",
+					"packages/engine/src/physical/obligations/graph.ts"
+				]
+			},
+			{
+				"name": "committed-laws",
+				"patterns": ["packages/engine/src/laws/model/rows.ts"]
+			},
+			{
+				"name": "committed-program",
+				"patterns": ["packages/engine/src/program/session.ts"]
+			},
+			{
+				"name": "committed-adapter-install",
+				"patterns": [
+					"packages/grizzle/src/adapter/admission/{drift,expectation,roles}.ts",
+					"packages/grizzle/src/adapter/boundary/{laid-out,meta,snapshot}.ts",
+					"packages/grizzle/src/adapter/migrate/**"
+				]
+			},
+			{
+				"name": "committed-adapter",
+				"patterns": [
+					"packages/grizzle/src/adapter/boundary/files.ts",
+					"packages/grizzle/src/adapter/wire/statement.ts"
+				]
+			},
+			{
+				"name": "committed-cli",
+				"patterns": [
+					"packages/grizzle/src/cli/{args,committed,config,connection,errors,files,files-check,migrate,names,phases,refusals,renames,report,usage}.ts"
+				]
+			},
+			{
+				// The command line's entry: the bin, the command line it loads (main.ts) and its run (run.ts), which loads a command's
+				// module by a dynamic import, the committed files' (cli/migrate.ts) or generate's and check's
+				// (cli/compile-commands.ts), so a command over the committed files never loads the other's. Its rule allows by value
+				// the committed zones and cli, of which it imports compile-commands.ts alone, by that import.
+				"name": "cli-entry",
+				"patterns": ["packages/grizzle/src/cli/{bin,main,run}.ts"]
+			},
+			{
+				// What generate and check load beyond the commands over the committed files (committed-install): drafting and
+				// rendering a migration, the installation's DDL and its indexes, a data step's re-check
+				// (physical/ddl/recheck.ts), the workload's access compile, and their facade (plan/migration.ts). No
 				// zone a login's runtime loads imports one, so DbLayer.make and a Db load none of them; plan/serve.ts is the
 				// runtime's facade. What a served compile reads at the runtime is no installer's: the binder's catalog of the
 				// installation (physical/access/catalog.ts) and its roles' world views (world-views.ts), coverage, the one
@@ -178,21 +256,11 @@
 				// (physical/indexes/coverage.ts landingIn, deploy/snapshot/served.ts snapshotResolver), the index a read
 				// resolves to (physical/indexes/ref.ts), and an exact numeric's storage, which a variant's arm reads
 				// (physical/numeric/storage.ts); the engine that plans and creates the indexes by coverage, and the chains its
-				// indexes share, are the installer's. plan/usage.ts is the command line's usage's facade over one module of
-				// constants (deploy/ledger/layout.ts, of the deploy zone, which the ledger's names are bounded by too), which
-				// `grizzle --help` loads alone. plan/migrate.ts is the facade of
-				// the commands over the committed files alone (migrate, drift, roles, uninstall, names), over the readers they
-				// need and none of the compiler.
+				// indexes share, are the installer's.
 				"name": "install",
 				"patterns": [
-					"packages/engine/src/plan/migrate.ts",
 					"packages/engine/src/plan/migration.ts",
-					"packages/engine/src/plan/usage.ts",
-					"packages/engine/src/deploy/admission/manifest.ts",
-					"packages/engine/src/deploy/admission/proof.ts",
 					"packages/engine/src/deploy/diff/**",
-					"packages/engine/src/deploy/ledger/decide.ts",
-					"packages/engine/src/deploy/locks/**",
 					"packages/engine/src/deploy/phases/**",
 					"packages/engine/src/deploy/render/**",
 					"packages/engine/src/laws/model/restate.ts",
@@ -201,7 +269,6 @@
 					"packages/engine/src/physical/date/storage.ts",
 					"packages/engine/src/physical/ddl/column-checks.ts",
 					"packages/engine/src/physical/ddl/advance.ts",
-					"packages/engine/src/physical/ddl/literal.ts",
 					"packages/engine/src/physical/ddl/rules.ts",
 					"packages/engine/src/physical/ddl/recheck.ts",
 					"packages/engine/src/physical/ddl/tables.ts",
@@ -216,20 +283,13 @@
 				]
 			},
 			{
-				// The shell's migration, drift, role and manifest readers and its reader of a committed snapshot, which only the
-				// command line and the compile and locks entries run, the one compile
-				// of a login's workload, whose served file generate writes and check holds to it, the queries a call of it may
-				// plan, which the compile entry projects (adapter/served/planned.ts, @bjornpagen/grizzle/compile
-				// plannedQueriesOf), and the lock demand a migrations directory states (@bjornpagen/grizzle/locks).
+				// The one compile of a login's workload, which only the command line and the compile and locks entries run,
+				// whose served file generate writes and check holds to it, the queries a call of it may plan, which the compile
+				// entry projects (adapter/served/planned.ts, @bjornpagen/grizzle/compile plannedQueriesOf), and the lock demand
+				// a migrations directory states (@bjornpagen/grizzle/locks). The shell's migration, drift, role and manifest
+				// readers and its reader of a committed snapshot are committed-adapter-install's.
 				"name": "adapter-install",
 				"patterns": [
-					"packages/grizzle/src/adapter/admission/drift.ts",
-					"packages/grizzle/src/adapter/admission/expectation.ts",
-					"packages/grizzle/src/adapter/admission/roles.ts",
-					"packages/grizzle/src/adapter/boundary/laid-out.ts",
-					"packages/grizzle/src/adapter/boundary/meta.ts",
-					"packages/grizzle/src/adapter/boundary/snapshot.ts",
-					"packages/grizzle/src/adapter/migrate/**",
 					"packages/grizzle/src/adapter/public/compile.ts",
 					"packages/grizzle/src/adapter/public/locks.ts",
 					"packages/grizzle/src/adapter/served/compile.ts",
@@ -793,12 +853,66 @@
 				"allowTypeOnly": ["types", "write"]
 			},
 			{
+				"from": "committed-install",
+				"allow": [
+					"browser-core",
+					"codec",
+					"committed-deploy",
+					"committed-laws",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"decode",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-query",
+					"dsl-scalar",
+					"dsl-schema",
+					"dsl-text",
+					"dsl-text-language",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"live-served",
+					"live-wire",
+					"scalar",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"analysis",
+					"check",
+					"deploy",
+					"install",
+					"ir-sql",
+					"laws",
+					"logical",
+					"lower",
+					"physical",
+					"program",
+					"query",
+					"schema",
+					"types",
+					"write"
+				]
+			},
+			{
 				"from": "install",
 				"allow": [
 					"analysis",
 					"browser-core",
 					"check",
 					"codec",
+					"committed-deploy",
+					"committed-install",
+					"committed-laws",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"decode",
 					"deploy",
@@ -808,7 +922,6 @@
 					"dsl-query",
 					"dsl-scalar",
 					"dsl-schema",
-					"sql-printer",
 					"dsl-text",
 					"dsl-text-language",
 					"dsl-write",
@@ -829,8 +942,61 @@
 					"schema",
 					"served",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
+					"write"
+				]
+			},
+			{
+				"from": "committed-adapter-install",
+				"allow": [
+					"adapter-decode",
+					"adapter-runtime",
+					"browser-core",
+					"codec",
+					"committed-adapter",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"decode",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-query",
+					"dsl-runtime",
+					"dsl-scalar",
+					"dsl-schema",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live-served",
+					"openapi",
+					"runtime",
+					"scalar",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"adapter",
+					"adapter-install",
+					"analysis",
+					"check",
+					"deploy",
+					"install",
+					"logical",
+					"lower",
+					"physical",
+					"plan",
+					"program",
+					"query",
+					"schema",
+					"types",
 					"write"
 				]
 			},
@@ -844,6 +1010,12 @@
 					"browser-core",
 					"check",
 					"codec",
+					"committed-adapter",
+					"committed-adapter-install",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"decode",
 					"deploy",
@@ -855,7 +1027,6 @@
 					"dsl-runtime",
 					"dsl-scalar",
 					"dsl-schema",
-					"sql-printer",
 					"dsl-write",
 					"grizzle-text",
 					"install",
@@ -873,6 +1044,7 @@
 					"schema",
 					"served",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
 					"write"
@@ -894,7 +1066,16 @@
 					"scalar",
 					"values"
 				],
-				"allowTypeOnly": ["sql-printer", "dsl-write", "laws", "lower", "sql", "types", "write"]
+				"allowTypeOnly": [
+					"sql-printer",
+					"dsl-write",
+					"laws",
+					"committed-laws",
+					"lower",
+					"sql",
+					"types",
+					"write"
+				]
 			},
 			{
 				"from": "dsl-core",
@@ -994,6 +1175,7 @@
 					"decode",
 					"ir",
 					"laws",
+					"committed-laws",
 					"logical",
 					"lower",
 					"query",
@@ -1029,12 +1211,15 @@
 					"decode",
 					"ir",
 					"laws",
+					"committed-laws",
 					"live",
 					"live-model",
 					"logical",
 					"lower",
 					"physical",
+					"committed-physical",
 					"program",
+					"committed-program",
 					"query",
 					"runtime",
 					"scalar",
@@ -1068,6 +1253,7 @@
 					"core",
 					"ir",
 					"program",
+					"committed-program",
 					"public",
 					"query",
 					"scalar",
@@ -1092,6 +1278,7 @@
 				],
 				"allowTypeOnly": [
 					"adapter",
+					"committed-adapter",
 					"adapter-decode",
 					"adapter-runtime",
 					"analysis",
@@ -1100,14 +1287,17 @@
 					"core",
 					"decode",
 					"deploy",
+					"committed-deploy",
 					"ir",
 					"live",
 					"live-model",
 					"logical",
 					"lower",
 					"physical",
+					"committed-physical",
 					"plan",
 					"program",
+					"committed-program",
 					"query",
 					"runtime",
 					"scalar",
@@ -1138,7 +1328,7 @@
 			{
 				"from": "dsl-index",
 				"allow": ["credential", "dsl-adapter", "dsl-engine-index", "grizzle-text"],
-				"allowTypeOnly": ["adapter", "adapter-runtime"]
+				"allowTypeOnly": ["adapter", "committed-adapter", "adapter-runtime"]
 			},
 			{
 				"from": "core",
@@ -1315,23 +1505,42 @@
 				]
 			},
 			{
-				// The law model attaches the described public Law to each constraint it plans: Law is plain data, so naming
-				// its type couples nothing at run time.
-				"from": "laws",
+				"from": "committed-laws",
 				"allow": [
-					"analysis",
 					"browser-core",
 					"core",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-scalar",
 					"dsl-schema",
+					"grizzle-text",
+					"ir",
+					"scalar",
+					"sql",
 					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": ["analysis", "laws", "schema", "types"]
+			},
+			{
+				// The law model attaches the described public Law to each constraint it plans: Law is plain data, so naming
+				// its type couples nothing at run time.
+				"from": "laws",
+				"allow": [
+					"analysis",
+					"browser-core",
+					"committed-laws",
+					"core",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-scalar",
+					"dsl-schema",
 					"grizzle-text",
 					"ir",
 					"scalar",
 					"schema",
 					"sql",
+					"sql-printer",
 					"values"
 				],
 				"allowTypeOnly": ["types"]
@@ -1401,6 +1610,7 @@
 					"ir",
 					"ir-sql",
 					"laws",
+					"committed-laws",
 					"logical",
 					"lower",
 					"query",
@@ -1415,11 +1625,53 @@
 				]
 			},
 			{
+				"from": "committed-physical",
+				"allow": [
+					"browser-core",
+					"committed-laws",
+					"core",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-runtime",
+					"dsl-scalar",
+					"dsl-schema",
+					"dsl-text",
+					"dsl-text-language",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"runtime",
+					"scalar",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"analysis",
+					"check",
+					"committed-install",
+					"install",
+					"ir-sql",
+					"laws",
+					"logical",
+					"lower",
+					"physical",
+					"schema",
+					"text-sql",
+					"types",
+					"write"
+				]
+			},
+			{
 				"from": "physical",
 				"allow": [
 					"analysis",
 					"browser-core",
 					"check",
+					"committed-laws",
+					"committed-physical",
 					"core",
 					"dsl-core",
 					"dsl-ir",
@@ -1447,15 +1699,15 @@
 					"values",
 					"write"
 				],
-				"allowTypeOnly": ["install"]
+				"allowTypeOnly": ["install", "committed-install"]
 			},
 			{
-				"from": "program",
+				"from": "committed-program",
 				"allow": [
-					"analysis",
 					"browser-core",
-					"check",
 					"codec",
+					"committed-laws",
+					"committed-physical",
 					"core",
 					"decode",
 					"dsl-core",
@@ -1465,7 +1717,53 @@
 					"dsl-runtime",
 					"dsl-scalar",
 					"dsl-schema",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"runtime",
+					"scalar",
+					"served",
+					"sql",
 					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"analysis",
+					"check",
+					"ir-sql",
+					"laws",
+					"logical",
+					"lower",
+					"physical",
+					"program",
+					"query",
+					"schema",
+					"served-spine",
+					"types",
+					"write"
+				]
+			},
+			{
+				"from": "program",
+				"allow": [
+					"analysis",
+					"browser-core",
+					"check",
+					"codec",
+					"committed-laws",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"decode",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-query",
+					"dsl-runtime",
+					"dsl-scalar",
+					"dsl-schema",
 					"dsl-write",
 					"grizzle-text",
 					"ir",
@@ -1483,20 +1781,54 @@
 					"served",
 					"served-spine",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
 					"write"
 				]
 			},
 			{
-				"from": "deploy",
+				"from": "committed-deploy",
 				"allow": [
 					"browser-core",
+					"committed-laws",
+					"committed-physical",
 					"core",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-schema",
+					"dsl-text",
+					"dsl-text-language",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"sql",
 					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"committed-install",
+					"deploy",
+					"install",
+					"ir-sql",
+					"laws",
+					"lower",
+					"physical",
+					"schema"
+				]
+			},
+			{
+				"from": "deploy",
+				"allow": [
+					"browser-core",
+					"committed-deploy",
+					"committed-laws",
+					"committed-physical",
+					"core",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-schema",
 					"dsl-text",
 					"dsl-text-language",
 					"grizzle-text",
@@ -1509,9 +1841,10 @@
 					"physical",
 					"schema",
 					"sql",
+					"sql-printer",
 					"values"
 				],
-				"allowTypeOnly": ["install"]
+				"allowTypeOnly": ["install", "committed-install"]
 			},
 			{
 				"from": "public",
@@ -1533,6 +1866,7 @@
 					"grizzle-text",
 					"ir",
 					"program",
+					"committed-program",
 					"query",
 					"scalar",
 					"schema",
@@ -1561,9 +1895,11 @@
 					"sql-printer",
 					"dsl-write",
 					"laws",
+					"committed-laws",
 					"live-served",
 					"lower",
 					"physical",
+					"committed-physical",
 					"runtime",
 					"sql",
 					"types",
@@ -1580,6 +1916,7 @@
 					"core",
 					"decode",
 					"deploy",
+					"committed-deploy",
 					"dsl-core",
 					"dsl-ir",
 					"dsl-program",
@@ -1598,7 +1935,9 @@
 					"live-wire",
 					"lower",
 					"physical",
+					"committed-physical",
 					"program",
+					"committed-program",
 					"query",
 					"runtime",
 					"scalar",
@@ -1610,7 +1949,7 @@
 					"values",
 					"write"
 				],
-				"allowTypeOnly": ["laws"]
+				"allowTypeOnly": ["laws", "committed-laws"]
 			},
 			{
 				// A session's password Effect fails with the config's CredentialError (credential), which a grizzle.config.ts
@@ -1640,6 +1979,7 @@
 				],
 				"allowTypeOnly": [
 					"adapter",
+					"committed-adapter",
 					"analysis",
 					"browser-core",
 					"check",
@@ -1647,6 +1987,7 @@
 					"core",
 					"decode",
 					"deploy",
+					"committed-deploy",
 					"dsl-program",
 					"dsl-query",
 					"dsl-schema",
@@ -1654,13 +1995,17 @@
 					"dsl-text",
 					"dsl-write",
 					"install",
+					"committed-install",
 					"ir",
 					"laws",
+					"committed-laws",
 					"logical",
 					"lower",
 					"physical",
+					"committed-physical",
 					"plan",
 					"program",
+					"committed-program",
 					"query",
 					"reader",
 					"runtime",
@@ -1697,6 +2042,7 @@
 				],
 				"allowTypeOnly": [
 					"adapter",
+					"committed-adapter",
 					"analysis",
 					"browser-core",
 					"check",
@@ -1704,6 +2050,7 @@
 					"core",
 					"decode",
 					"deploy",
+					"committed-deploy",
 					"dsl-adapter",
 					"dsl-program",
 					"dsl-query",
@@ -1712,13 +2059,17 @@
 					"dsl-text",
 					"dsl-write",
 					"install",
+					"committed-install",
 					"ir",
 					"laws",
+					"committed-laws",
 					"logical",
 					"lower",
 					"physical",
+					"committed-physical",
 					"plan",
 					"program",
+					"committed-program",
 					"query",
 					"reader",
 					"runtime",
@@ -1874,7 +2225,57 @@
 					"live-wire",
 					"plan-runtime"
 				],
-				"allowTypeOnly": ["adapter", "dsl-adapter", "plan", "served", "types"]
+				"allowTypeOnly": ["adapter", "committed-adapter", "dsl-adapter", "plan", "served", "types"]
+			},
+			{
+				"from": "committed-adapter",
+				"allow": [
+					"adapter-decode",
+					"adapter-runtime",
+					"browser-core",
+					"codec",
+					"committed-deploy",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"credential",
+					"decode",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-query",
+					"dsl-runtime",
+					"dsl-scalar",
+					"dsl-schema",
+					"dsl-write",
+					"grizzle-text",
+					"ir",
+					"live",
+					"live-model",
+					"runtime",
+					"scalar",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"adapter",
+					"analysis",
+					"check",
+					"deploy",
+					"logical",
+					"lower",
+					"physical",
+					"plan",
+					"program",
+					"query",
+					"schema",
+					"served-spine",
+					"types",
+					"write"
+				]
 			},
 			{
 				"from": "adapter",
@@ -1885,6 +2286,10 @@
 					"browser-core",
 					"check",
 					"codec",
+					"committed-adapter",
+					"committed-deploy",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"credential",
 					"decode",
@@ -1897,7 +2302,6 @@
 					"dsl-runtime",
 					"dsl-scalar",
 					"dsl-schema",
-					"sql-printer",
 					"dsl-write",
 					"grizzle-text",
 					"ir",
@@ -1915,9 +2319,93 @@
 					"served",
 					"served-spine",
 					"sql",
+					"sql-printer",
 					"types",
 					"values",
 					"write"
+				]
+			},
+			{
+				"from": "committed-cli",
+				"allow": [
+					"adapter-runtime",
+					"browser-core",
+					"committed-adapter",
+					"committed-adapter-install",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-runtime",
+					"dsl-schema",
+					"grizzle-text",
+					"ir",
+					"live-served",
+					"openapi",
+					"runtime",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"adapter",
+					"adapter-install",
+					"cli",
+					"deploy",
+					"install",
+					"physical",
+					"plan",
+					"program",
+					"schema",
+					"types"
+				]
+			},
+			{
+				"from": "cli-entry",
+				"allow": [
+					"adapter-runtime",
+					"browser-core",
+					"cli",
+					"committed-adapter",
+					"committed-adapter-install",
+					"committed-cli",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
+					"core",
+					"dsl-adapter",
+					"dsl-core",
+					"dsl-ir",
+					"dsl-program",
+					"dsl-runtime",
+					"dsl-schema",
+					"grizzle-text",
+					"ir",
+					"live-served",
+					"openapi",
+					"runtime",
+					"served",
+					"sql",
+					"sql-printer",
+					"values"
+				],
+				"allowTypeOnly": [
+					"adapter",
+					"adapter-install",
+					"deploy",
+					"install",
+					"physical",
+					"plan",
+					"program",
+					"schema",
+					"types"
 				]
 			},
 			{
@@ -1927,6 +2415,13 @@
 					"adapter-install",
 					"adapter-runtime",
 					"browser-core",
+					"committed-adapter",
+					"committed-adapter-install",
+					"committed-cli",
+					"committed-deploy",
+					"committed-install",
+					"committed-physical",
+					"committed-program",
 					"core",
 					"deploy",
 					"dsl-adapter",
@@ -1935,7 +2430,6 @@
 					"dsl-program",
 					"dsl-runtime",
 					"dsl-schema",
-					"sql-printer",
 					"grizzle-text",
 					"install",
 					"ir",
@@ -1948,6 +2442,7 @@
 					"schema",
 					"served",
 					"sql",
+					"sql-printer",
 					"types",
 					"values"
 				]
@@ -1959,6 +2454,7 @@
 				"from": "cli-generator-grizzle-tier",
 				"allow": [
 					"adapter",
+					"committed-adapter",
 					"adapter-runtime",
 					"cli-generator",
 					"cli-generator-model",
@@ -1977,6 +2473,7 @@
 					"grizzle-text",
 					"http",
 					"program",
+					"committed-program",
 					"public",
 					"query",
 					"runtime-entry",

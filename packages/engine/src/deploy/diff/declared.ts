@@ -1,4 +1,4 @@
-import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -58,6 +58,7 @@ import {
 } from "#compiler/deploy/snapshot/recorded.ts"
 import {
 	type DeploySnapshot,
+	levelSchemaOf,
 	type SnapshotContent,
 	type SnapshotLogin,
 	type SnapshotRelation,
@@ -1308,15 +1309,6 @@ const lawColumnRenames = (
 		}
 	}
 }
-
-/**
- * The PostgreSQL schema a relation record's table or roster domain stands in: its declaring level's (SnapshotRelation
- * `level`, SnapshotLevel `schema`), the root's only for a relation the root declares, since every level above it
- * installs its relations in a schema of its own.
- */
-export const levelSchemaOf = (snapshot: Pick<DeploySnapshot, "levels">, r: Held): string =>
-	defined(snapshot.levels[r.level], `level ${r.level} of the snapshot, which declares ${r.ident}`)
-		.schema
 
 /** The object of a relation record in a manifest: its table's or its roster domain's, in its level's schema. */
 const holderOf = (

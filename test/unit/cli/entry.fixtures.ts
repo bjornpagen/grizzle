@@ -104,16 +104,84 @@ export const deployLineGen: Gen<ReadonlyArray<string>> = (source) => [
 const installationsFile = "installations.ts"
 
 /**
- * The compiler's modules, by their directory in the checkout: what a command over the committed files alone never loads
- * (the engine's plan/migrate.ts facade, which its deploy path imports, holds none of them).
+ * The committed zones, in code point order: every zone of .fallowrc.json a module the commands over the committed files
+ * load lies in, but the command line's entry (commandLineEntry). Each committed-<zone> is the part of <zone> they load:
+ * the commands' facade (plan/migrate.ts), a migration's lock demand, the ledger's decision, the readers of the committed
+ * snapshot, manifest and folders, the shell's migration, drift and role readers, and the commands' own modules. Beside
+ * them are the zones they share with the authoring entry, which the configuration file imports (the dsl-<zone>s,
+ * browser-core, credential, values, grizzle-text), with the runtime (the runtime's and the shell's runtime and decode
+ * sites, the served file's readers, the codecs, live and its model, wire and served members, the core, the IR and the
+ * scalars), the OpenAPI document's names the committed files' layout reads (openapi and the facades it reads), and the
+ * SQL a migration's statements are read and printed by (sql, sql-printer). None is the compiler's: no schema, check,
+ * analysis, laws, logical, query, lower, write, physical, deploy, program, plan or install zone, but the committed-<zone>
+ * part of five of them.
  */
-export const compilerAreas: Arr.NonEmptyReadonlyArray<string> = [
-	"packages/engine/src/analysis/",
-	"packages/engine/src/lower/",
-	"packages/grizzle/src/cli/compile-commands.ts",
-	"packages/grizzle/src/cli/generate.ts",
-	"packages/grizzle/src/cli/installations.ts"
-]
+const committedZones = [
+	"adapter-decode",
+	"adapter-runtime",
+	"browser-core",
+	"codec",
+	"committed-adapter",
+	"committed-adapter-install",
+	"committed-cli",
+	"committed-deploy",
+	"committed-install",
+	"committed-laws",
+	"committed-physical",
+	"committed-program",
+	"core",
+	"credential",
+	"decode",
+	"dsl-adapter",
+	"dsl-allen",
+	"dsl-core",
+	"dsl-engine-index",
+	"dsl-index",
+	"dsl-ir",
+	"dsl-program",
+	"dsl-public",
+	"dsl-query",
+	"dsl-runtime",
+	"dsl-scalar",
+	"dsl-schema",
+	"dsl-text",
+	"dsl-text-language",
+	"dsl-write",
+	"grizzle-text",
+	"ir",
+	"live",
+	"live-model",
+	"live-served",
+	"live-wire",
+	"openapi",
+	"openapi-document",
+	"plan-client",
+	"plan-openapi",
+	"plan-runtime",
+	"reader",
+	"runtime",
+	"scalar",
+	"served",
+	"sql",
+	"sql-printer",
+	"values"
+] as const
+
+export const committedZoneGen: Gen<(typeof committedZones)[number]> = element(committedZones)
+
+/** Whether `zone` is one of the committed zones. */
+export const isCommittedZone = (zone: string): boolean =>
+	Arr.some(committedZones, (z) => z === zone)
+
+/**
+ * The command line's entry, the bin, main.ts and run.ts: the one zone the commands over the committed files load that is
+ * no committed zone, since run.ts loads generate's and check's module (cli/compile-commands.ts) by a dynamic import of
+ * its own, as it loads theirs (cli/migrate.ts), and its rule allows cli for that import.
+ */
+export const commandLineEntry = "cli-entry"
+
+/** Whether `zone` is a committed-<zone>, the part of <zone> the commands over the committed files load. */
+export const isCommittedPart: (zone: string) => boolean = Str.startsWith("committed-")
 
 /**
  * The bin of the checkout at `checkout` run over `argv` as probedBin runs it, in a directory holding a configuration

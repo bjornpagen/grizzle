@@ -4,7 +4,6 @@ import { nominal } from "#compiler/core/brand.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { ownsIndex } from "#compiler/deploy/diff/aside.ts"
-import { levelSchemaOf } from "#compiler/deploy/diff/declared.ts"
 import {
 	alterationStatement,
 	type Draft,
@@ -14,7 +13,7 @@ import {
 import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
-import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
+import { type DeploySnapshot, levelSchemaOf } from "#compiler/deploy/snapshot/types.ts"
 import { type RowColumn, rowBytes, toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import { varlenaHeaderBytes } from "#compiler/scalar/values/fault.ts"
 import {
