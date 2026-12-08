@@ -158,12 +158,16 @@ const setForms = (
 	return out
 }
 
-/** An input whose repeats its consumer observes, and why, as the verifier's own consumer table states it. */
-interface Observing {
-	readonly consumer: string
+/** An input whose repeats its reader observes, and why, as the verifier's own consumer table states it. */
+export interface Observing {
+	/** The node that reads the input, or the program's result, which reads a root. */
+	readonly reader: RelNode | "result"
 	readonly input: RelNode
 	readonly why: string
 }
+
+const readerLabel = (reader: Observing["reader"]): string =>
+	reader === "result" ? "the program's result" : nodeLabel(reader)
 
 /**
  * The verifier's own consumer table, stated from the README's meaning of each node and shared with nothing the engine
@@ -172,15 +176,18 @@ interface Observing {
  * and the program's public result observe their input's repeats; every other consumer passes them on, where the
  * analysis's uniqueness of the consumer carries them, or ignores them (an emptiness test, a grouping without
  * aggregates, a set operator, recursion's UNION, a law's violation query). The pinned set forms are judged by setForms.
+ * It states meaning alone: the engine's observations for work (analysis/physical/consumers.ts: a region's lone factor,
+ * an occurrence before a step, a projection that calls a function) change no reader's rows, so a plan without their
+ * DISTINCT is slower, never wrong, and only the elisions that read its rows as a set answer for it here.
  */
-const observingEdges = (
+export const observingEdges = (
 	dag: RelDag,
 	order: ReadonlyArray<RelNode>,
 	roots: RootObservation
 ): ReadonlyArray<Observing> => [
 	...Arr.flatMap(order, (node): ReadonlyArray<Observing> => {
 		const by = (input: RelNode, why: string): ReadonlyArray<Observing> => [
-			{ consumer: nodeLabel(node), input, why }
+			{ reader: node, input, why }
 		]
 		switch (node.kind) {
 			case "Take":
@@ -225,7 +232,7 @@ const observingEdges = (
 		roots === "result" && root.kind !== "Forbid"
 			? [
 					{
-						consumer: "the program's result",
+						reader: "result",
 						input: root,
 						why: "the program's result is a public set"
 					}
@@ -251,7 +258,7 @@ const obligations = (
 			: [
 					problem(
 						"unprovedMultiplicity",
-						`${o.consumer} reading ${nodeLabel(o.input)}`,
+						`${readerLabel(o.reader)} reading ${nodeLabel(o.input)}`,
 						`a proof or a placed duplicate elimination for the repeats it observes on (${Arr.join(props.columns, ", ")}), because ${o.why}`
 					)
 				]

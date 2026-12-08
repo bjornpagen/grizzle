@@ -14,7 +14,7 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { propsUnder, unplaced } from "#compiler/analysis/physical/analyze.ts"
 import { placeDeduplication } from "#compiler/lower/optimize/dedup/place.ts"
@@ -111,8 +111,23 @@ export const structuralObligationVerificationReportsEachBreakOfAPlacedPlanUnderI
 			kind: "specification",
 			name: "each planted break's rule, and no problem in the plan the placement builds"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/lower/dedup/verify.test.ts#structuralObligationVerificationReportsEachBreakOfAPlacedPlanUnderItsRuleAndPassesThePlanUnbroken@small-stack:-:2.1.0.0.1.3.0.0.0.0.1.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.11xc.0"
+				),
+				reason:
+					"A tagged union whose arm reads a product of a base table and a region over another, the region's lone factor, which its product reads DISTINCT for work alone (R17.placement into the product, whose own DISTINCT R17.elide.combinedJoinKeys elides): the break removed that DISTINCT, which no reader reads as a set, and kept its placement certificate, so the verifier rightly reported stale certificates and no reader seeing repeats (bare main's seed 0xf3529007 case 95, and lane S-LOWER's fuzz seed 0x34ea070e case 416, at 03504f9c)",
+				since: "2026-12-08"
+			}
+		],
 		kills: [
+			{
+				file: "test/unit/lower/dedup/verify.fixtures.ts",
+				original: "Arr.filter(p.placements, (placed) => readAsSet(dag, placed))",
+				replacement: "p.placements",
+				why: "A placed DISTINCT removed at every placement, its work-alone ones included: the kept tagged union's lone factor is reported as stale certificates and no reader seeing repeats, and the break's rule fails (lane S-LOWER)."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/dedup/place.ts",
 				original: "\t\t\tplacementCerts.push(cert.value)",

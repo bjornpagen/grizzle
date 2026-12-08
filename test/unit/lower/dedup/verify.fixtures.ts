@@ -22,7 +22,7 @@ import {
 	type DeclaredParamSlot,
 	flight
 } from "#compiler/lower/conservative/types.ts"
-import type { DedupPlan } from "#compiler/lower/optimize/dedup/plan.ts"
+import type { DedupPlan, Placement } from "#compiler/lower/optimize/dedup/plan.ts"
 import {
 	conservativeStatement,
 	type DeliveredPart,
@@ -60,7 +60,10 @@ import {
 	witnessRoot
 } from "#test/support/oracle/mutants/cases.ts"
 import type { ChannelProgram } from "#test/support/oracle/verify/channels.ts"
-import type { PlanUnderVerification } from "#test/support/oracle/verify/multiplicity.ts"
+import {
+	observingEdges,
+	type PlanUnderVerification
+} from "#test/support/oracle/verify/multiplicity.ts"
 import type { VerificationProblem } from "#test/support/oracle/verify/problems.ts"
 import { pickGen } from "#test/support/pick.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -212,6 +215,15 @@ const site = (plan: PlanUnderVerification, context: TemplateContext): PlanSite =
 	union: false
 })
 
+/** Whether the verifier's own table reads a placement's input as a set at its consumer, the program's result its roots. */
+const readAsSet = (dag: RelDag, placed: Placement): boolean =>
+	Arr.some(
+		observingEdges(dag, topoOrder(dag), "result"),
+		(o) =>
+			o.input.id === placed.input &&
+			o.reader === (placed.consumer.kind === "result" ? "result" : placed.consumer.node)
+	)
+
 export const planBreaks: Readonly<
 	Record<
 		PlanBreak,
@@ -314,22 +326,29 @@ export const planBreaks: Readonly<
 				(n) => site({ ...p, realization: { ...p.realization, [n.id]: "distinct" } }, p.context)
 			)
 	},
-	/** A DISTINCT the plan places, removed with its placement certificate: what read it as a set sees repeats. */
+	/**
+	 * A DISTINCT the plan places for a reader that reads its rows as a set by their meaning, as the verifier's own table
+	 * states it (multiplicity.ts observingEdges), removed with every placement certificate naming it, the one input of
+	 * each: that reader sees repeats. A DISTINCT placed for work alone (a region's lone factor, an occurrence before a
+	 * step) changes no reader's rows: without it the plan is slower, and no reader sees repeats.
+	 */
 	"a placed DISTINCT removed": {
 		expect: including("unprovedMultiplicity"),
-		sites: (p) =>
-			Arr.map(p.placements, (placed) =>
-				site(
-					{
-						...p,
-						certificates: Arr.filter(
-							p.certificates,
-							(c) => !(c.rule === "R17.placement" && c.outputs.includes(placed.node))
-						),
-						realization: { ...p.realization, [placed.node]: "plain" }
-					},
-					p.context
-				)
+		sites: (p, dag) =>
+			Arr.map(
+				Arr.filter(p.placements, (placed) => readAsSet(dag, placed)),
+				(placed) =>
+					site(
+						{
+							...p,
+							certificates: Arr.filter(
+								p.certificates,
+								(c) => !(c.rule === "R17.placement" && c.inputs.includes(placed.node))
+							),
+							realization: { ...p.realization, [placed.node]: "plain" }
+						},
+						p.context
+					)
 			)
 	},
 	/** A union the plan realizes as UNION, its arms not told apart, realized as UNION ALL. */
