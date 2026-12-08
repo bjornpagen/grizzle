@@ -238,10 +238,14 @@ const entryOf = (echo: Echo): readonly [ScrubEntry, string] => {
 	}
 }
 
-/** The plain text an echo sits between: no character of any value's alphabet, so nothing of it joins a form. */
+/**
+ * The plain text an echo sits between: the prefix ends with `:` and the suffix opens with `;`, which no form opens or
+ * closes with, so no form occurs again across the plain text. A suffix opening with a space, which a value holds,
+ * joined a value of spaces: the form occurred again one character on, and the scrub rightly redacted the space with it.
+ */
 const PREFIX = "got:"
 
-const SUFFIX = " ;end"
+const SUFFIX = ";end"
 
 /**
  * A chunk's end inside the echo: a proper prefix of the form (its first character at least), with a stripped character
