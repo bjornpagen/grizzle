@@ -57,9 +57,23 @@ export const isolationWrites = programProperty({
 			reason:
 				"alpha's View0 key probe (physical/ddl/roles.ts writePlan), an EXISTS over Share at the probed doc and user whose NOT EXISTS reads the membership of View0's filter at that Share row: the membership held the Session claims, which it reads twice, in its match and under its negation, as a MATERIALIZED CTE inside that sub-link, which PostgreSQL runs again for every Share row it is read at, so the plan check refused the installation (main's red at 6a84bf56, from RED-D2's sub-link check 47eea4ef)",
 			since: "2026-12-05"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/isolation-writes.test.ts#isolationWrites:-:1.0.1.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.1.1.3.0.0.0.0.1.1.0.35.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"alpha's insert of {doc, plan_via: 1} through View0, a query entry over Org whose filter reads Doc at the Org's id and Org again there, read back by its delta: the filter reads the target the ChangeSet writes, so grizzle refused the read-back when it compiled, its delta not what the ChangeSet wrote to View0 (write/frontend/compile.ts deltaOf), where the worlds model's definition reads held Org once, as a set, and judged the delta Org's, the insert outside-world (main's red at febef3f6, found by HAND-GRANT-UNIT's gate at rotating seed 0x5d5620d3, case 213)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/worlds/model/session/apply.ts",
+			original: "\t\tArr.filter(read, (r) => r === first.target).length === 1\n",
+			replacement: "\t\tread.includes(first.target)\n",
+			why: "A written entry's definition reads its target once, as a set holds it, where its filter reads it again: the fifth kept case's read-back of View0's delta, whose filter reads Org beside its supplying occurrence, is judged Org's delta and the insert outside-world, where grizzle refuses the read-back when it compiles."
+		},
 		{
 			file: "packages/engine/src/write/frontend/compile.ts",
 			original:

@@ -236,16 +236,6 @@ const judge = (
 	}
 }
 
-/** The base relations a query entry's filter reads: every relation its rule matches or negates but its own target. */
-const filterReads = (w: QueryWritten): ReadonlySet<string> =>
-	new Set(
-		Arr.flatMap(w.rules, (r) =>
-			Arr.flatMap([...r.matches, ...r.negations.flat()], (o) =>
-				o.source.kind === "ordinary" && o.source.name !== w.target ? [o.source.name] : []
-			)
-		)
-	)
-
 /** The key law of a relation's key: its primary key's or a candidate key's, as the host schema names it. */
 const keyLawOf = (
 	state: ModelState,
@@ -520,19 +510,22 @@ const allInTerms = (
 	terms: Readonly<Record<string, string>>
 ): ReadonlyArray<HostFact> => uniqueFacts(Arr.map(facts, (f) => inTerms(f, terms)))
 
-/** The base relations a role relation's definition reads: a whole entry's relation, every relation a query matches. */
-const definitionReads = (role: RoleSpec, relation: string): ReadonlySet<string> => {
+/**
+ * The base relations a role relation's definition reads, each once for every occurrence that reads it: a whole
+ * entry's relation, once; each relation a query entry's rule matches or negates, so a written entry reads its target
+ * once at its supplying occurrence and again wherever its filter reads it too (schema/entry.ts EntryFilter: the filter
+ * re-points the supplying occurrence at the row and keeps every other).
+ */
+const definitionReads = (role: RoleSpec, relation: string): ReadonlyArray<string> => {
 	const entry = roleEntryOf(role, relation)
 	if (entry === undefined) {
-		return new Set()
+		return []
 	}
 	return entry.kind === "whole"
-		? new Set([entry.relation])
-		: new Set(
-				Arr.flatMap(entry.rules, (r) =>
-					Arr.flatMap([...r.matches, ...r.negations.flat()], (o) =>
-						o.source.kind === "ordinary" ? [o.source.name] : []
-					)
+		? [entry.relation]
+		: Arr.flatMap(entry.rules, (r) =>
+				Arr.flatMap([...r.matches, ...r.negations.flat()], (o) =>
+					o.source.kind === "ordinary" ? [o.source.name] : []
 				)
 			)
 }
@@ -552,11 +545,13 @@ type DeltaOf =
 
 /**
  * A read-back's delta (docs/reads-and-writes.md "Writes": `read` delivers a query over the post-change state and the change's own
- * delta): empty when the ChangeSet writes nothing the relation's definition reads; the target's delta, in the
- * relation's terms, when the relation is written and the ChangeSet writes nothing else its definition reads, or when
- * the relation is a whole entry over a target the ChangeSet writes through another entry, whose delta is the target's
- * own; otherwise which facts moved in or out depends on more than the change, and the read-back is refused when it
- * compiles.
+ * delta), as grizzle's compile knows it (write/frontend/compile.ts deltaOf): empty when the ChangeSet writes nothing
+ * the relation's definition reads; the target's delta, in the relation's terms, when every write the definition reads
+ * is through the relation itself and the definition reads its target once, at its supplying occurrence; or the
+ * relation's own when it is a whole entry, the ChangeSet writing it through another entry beside it. Otherwise
+ * something the ChangeSet writes could move facts into or out of the relation, a relation its filter reads, its
+ * target among them, or its target through another entry, so which facts moved depends on more than the change, and
+ * the read-back is refused when it compiles.
  */
 const deltaOf = (
 	base: BaseSpec,
@@ -565,21 +560,19 @@ const deltaOf = (
 	written: ReadonlyArray<Written>
 ): DeltaOf => {
 	const read = definitionReads(role, relation)
-	const touched = new Set(
-		Arr.filter(
-			Arr.map(written, (w) => w.target),
-			(t) => read.has(t)
-		)
-	)
-	if (touched.size === 0) {
+	const touched = Arr.filter(written, (w) => read.includes(w.target))
+	const [first] = touched
+	if (first === undefined) {
 		return { kind: "untouched" }
 	}
-	const through = Option.getOrUndefined(Arr.findFirst(written, (w) => w.entry === relation))
-	if (through !== undefined && touched.size === 1 && touched.has(through.target)) {
-		return { kind: "written", target: through.target, terms: termsOf(base, through) }
+	if (
+		Arr.every(touched, (w) => w.entry === relation) &&
+		Arr.filter(read, (r) => r === first.target).length === 1
+	) {
+		return { kind: "written", target: first.target, terms: termsOf(base, first) }
 	}
 	const entry = roleEntryOf(role, relation)
-	return entry?.kind === "whole" && touched.size === 1 && touched.has(entry.relation)
+	return entry?.kind === "whole"
 		? {
 				kind: "beside",
 				target: entry.relation,
@@ -719,15 +712,16 @@ export const compileRefused = (
 		Arr.map(ops, (op) => ({ op, written: writtenNamed(base, role, op.relation) }))
 	)
 	const written = writtenThrough(base, role, strata)
-	/** Whether no query a stratum writes reads a relation the stratum writes. */
+	/** Whether no entry a stratum writes reads, beside its own target, a relation the stratum writes. */
 	const disjoint = Arr.every(layers, (ops) => {
 		const targets = new Set(
 			Arr.flatMap(ops, (w) => (w.written === undefined ? [] : [w.written.target]))
 		)
 		return Arr.every(
 			ops,
-			(w) =>
-				w.written?.kind !== "query" || !Arr.some([...filterReads(w.written)], (r) => targets.has(r))
+			({ written: w }) =>
+				w === undefined ||
+				!Arr.some(definitionReads(role, w.entry), (r) => r !== w.target && targets.has(r))
 		)
 	})
 	/** Whether no op and relation is written by two strata. */
