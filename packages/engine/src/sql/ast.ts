@@ -814,6 +814,11 @@ export type LevelAccess =
 	| {
 			readonly kind: "ordered"
 			readonly bound: ReadonlyArray<SeekBinding>
+			/**
+			 * The columns `bound` binds by an `=` that fixes no order, a vector's, which its level's ORDER BY states first,
+			 * each of one value in every row it reads (sql/bind.ts orderedIndex), so its index's order is the ORDER BY's.
+			 */
+			readonly leading: ReadonlyArray<string>
 			readonly order: NonEmptyReadonlyArray<OrderedColumn>
 			readonly use: OrderedUse
 	  }

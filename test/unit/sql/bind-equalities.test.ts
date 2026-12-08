@@ -205,8 +205,9 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\tkept.has(key) ? [[name, { kind: "scalar", column: key, holds: "many" }] as const] : []\n',
-				replacement: '\t\t[[name, { kind: "scalar", column: key, holds: "many" }] as const]\n',
+					'\t\tkept.has(key)\n\t\t\t? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n\t\t\t: []\n',
+				replacement:
+					'\t\t[[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n',
 				why: "Every computed key an equality binds is bound: the read of T is keyed at a's text and b's, two values no bound sizes, which no B-tree entry is proved to hold, and coverage refuses the request (UnrepresentableKey, unboundedText), as the positions filter's install was."
 			},
 			{

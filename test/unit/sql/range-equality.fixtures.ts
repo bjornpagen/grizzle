@@ -28,18 +28,25 @@ import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 const rTable: BindTable = {
 	relation: "R",
 	columns: new Map([
-		["k", { kind: "scalar", column: { kind: "field", field: "k" }, holds: "many" }],
+		[
+			"k",
+			{ kind: "scalar", column: { kind: "field", field: "k" }, holds: "many", fixesOrder: true }
+		],
 		[
 			"x",
 			{
 				kind: "vector",
 				column: { kind: "field", field: "x" },
 				holds: "many",
+				fixesOrder: false,
 				cosine: { kind: "vectorCosine", schema: "vector_ext" }
 			}
 		],
-		["s", { kind: "allen", column: { kind: "field", field: "s" }, holds: "many" }],
-		["t", { kind: "allen", column: { kind: "field", field: "t" }, holds: "many" }]
+		[
+			"s",
+			{ kind: "allen", column: { kind: "field", field: "s" }, holds: "many", fixesOrder: true }
+		],
+		["t", { kind: "allen", column: { kind: "field", field: "t" }, holds: "many", fixesOrder: true }]
 	]),
 	keys: [["k"]],
 	hashRow: { kind: "none" },

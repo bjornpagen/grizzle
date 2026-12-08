@@ -67,6 +67,7 @@ const catalogCapabilities = [
 	"equality",
 	"gist",
 	"hashing",
+	"mergeableEquality",
 	"minMax",
 	"ordering",
 	"sum"
@@ -98,7 +99,7 @@ export const exclusions: Readonly<
 	 * A bytes value is stored and read back whole, and that is all (scalar/bytes.ts): no key, unique, containment,
 	 * comparison or aggregate reads one.
 	 */
-	bytes: ["equality", "gist", "hashing", "minMax", "ordering"],
+	bytes: ["equality", "gist", "hashing", "mergeableEquality", "minMax", "ordering"],
 	/**
 	 * A digest is an identifier: two are one or not, and ordered only so a B-tree indexes its keys (scalar/native.ts), so
 	 * no aggregate of the language takes the least or greatest of digests, though PostgreSQL 18 and later have min(bytea)
@@ -115,7 +116,7 @@ export const exclusions: Readonly<
 	 * (scalar/native.ts, ir/scalar.ts SearchType): no key, rule or comparison reads one, so its equality, B-tree and
 	 * GiST classes are none of the language's.
 	 */
-	tsvector: ["equality", "gist", "ordering"],
+	tsvector: ["equality", "gist", "mergeableEquality", "ordering"],
 	/**
 	 * A variant has equality and hashing and no stated order (scalar/native.ts, ir/scalar.ts VariantType): its
 	 * composite's B-tree order is the tag's code, then the arm's fields, an order of codes no roster states, so no
@@ -162,6 +163,8 @@ export const nativeOf = (db: CaseSession, type: string, poly: string | undefined
 			SELECT
 				EXISTS (SELECT FROM pg_catalog.pg_operator o WHERE o.oprname = '=' AND o.oprleft IN (SELECT oid FROM t)
 					AND o.oprright IN (SELECT oid FROM t) AND o.oprresult = 'bool'::regtype)::text,
+				EXISTS (SELECT FROM pg_catalog.pg_operator o WHERE o.oprname = '=' AND o.oprleft IN (SELECT oid FROM t)
+					AND o.oprright IN (SELECT oid FROM t) AND o.oprresult = 'bool'::regtype AND o.oprcanmerge)::text,
 				EXISTS (SELECT FROM pg_catalog.pg_opclass c JOIN pg_catalog.pg_am a ON a.oid = c.opcmethod
 					WHERE c.opcdefault AND a.amname = 'btree' AND c.opcintype IN (SELECT oid FROM t))::text,
 				EXISTS (SELECT FROM pg_catalog.pg_opclass c JOIN pg_catalog.pg_am a ON a.oid = c.opcmethod
@@ -187,12 +190,11 @@ export const nativeOf = (db: CaseSession, type: string, poly: string | undefined
 				)}}`
 			]
 		)
-		const [equality, ordering, hashing, gist, sum, avg, minMax, boolAgg] = Arr.map(
-			rows[0] ?? [],
-			(v) => v === "true"
-		)
+		const [equality, mergeableEquality, ordering, hashing, gist, sum, avg, minMax, boolAgg] =
+			Arr.map(rows[0] ?? [], (v) => v === "true")
 		const offered: Record<(typeof catalogCapabilities)[number], boolean | undefined> = {
 			equality,
+			mergeableEquality,
 			ordering,
 			hashing,
 			gist,

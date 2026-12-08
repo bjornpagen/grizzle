@@ -13,6 +13,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"storage",
@@ -24,6 +25,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"rangeEndpoint",
@@ -36,6 +38,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"rangeEndpoint",
@@ -48,6 +51,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"storage",
@@ -59,6 +63,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"storage",
@@ -70,19 +75,55 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"ordering",
 		"storage",
 		"sum"
 	],
 	/** No hash operator class and no avg(money). */
-	money: ["equality", "expressionIndex", "gist", "minMax", "ordering", "storage", "sum"],
+	money: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage",
+		"sum"
+	],
 	/** r.min and r.max lower to bool_and and bool_or; there is no min(boolean), sum or avg. */
-	bool: ["boolAgg", "equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
+	bool: [
+		"boolAgg",
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
 	/** PostgreSQL 19 has no min(uuid) or max(uuid). */
-	uuid: ["equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
+	uuid: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
 	/** date_ops for B-tree and hash, btree_gist's gist_date_ops, and min and max (date_smaller, date_larger). */
-	date: ["equality", "expressionIndex", "gist", "hashing", "minMax", "ordering", "storage"],
+	date: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
 	/**
 	 * inet's B-tree, hash and GiST classes, network_ops' inet_ops (PostgreSQL 19 makes GiST's inet_ops the default class
 	 * of inet and cidr, and btree_gist 1.9 its own gist_inet_ops no default), min and max (network_smaller,
@@ -93,6 +134,7 @@ export const nativeCapabilities = {
 		"expressionIndex",
 		"gist",
 		"hashing",
+		"mergeableEquality",
 		"minMax",
 		"netContainment",
 		"ordering",
@@ -102,8 +144,26 @@ export const nativeCapabilities = {
 	 * cidr reads inet's operators and classes through its binary coercion to inet. PostgreSQL has no min or max over
 	 * cidr: inet's would deliver an inet, of another text than the cidr it chose.
 	 */
-	cidr: ["equality", "expressionIndex", "gist", "hashing", "netContainment", "ordering", "storage"],
-	text: ["equality", "expressionIndex", "gist", "hashing", "minMax", "ordering", "storage"],
+	cidr: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"netContainment",
+		"ordering",
+		"storage"
+	],
+	text: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
 	/**
 	 * bytea has equality, a B-tree and a hash class, but grizzle admits storage alone: a bytes value is written and read
 	 * back whole, so no key, rule, computation, parameter or filter reads one.
@@ -114,21 +174,64 @@ export const nativeCapabilities = {
 	 * compare its bytes. PostgreSQL's min(bytea) and max(bytea) are none of the language's: a digest is an identifier,
 	 * ordered only so a B-tree indexes its keys, so no aggregate takes the least or greatest of digests.
 	 */
-	sha256: ["equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
+	sha256: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
 	/** A closed id is its code, a smallint under its roster's domain, ordered by code: int2's classes and order. */
-	code: ["equality", "expressionIndex", "gist", "hashing", "minMax", "ordering", "storage"],
+	code: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"storage"
+	],
 	/**
 	 * bit has a B-tree class, bit_ops, and a BRIN class, and no hash or GiST class (pg_opclass.dat), and PostgreSQL has
 	 * no min or max over it. Its own algebra is the set algebra: &, |, ~ and bit_count.
 	 */
-	bits: ["equality", "expressionIndex", "setAlgebra", "storage"],
+	bits: ["equality", "expressionIndex", "mergeableEquality", "setAlgebra", "storage"],
 	/** No min or max over a range; GiST is range_ops, the operator class every Allen atom uses. */
-	range4: ["equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
-	range8: ["equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
-	rangeDate: ["equality", "expressionIndex", "gist", "hashing", "ordering", "storage"],
+	range4: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	range8: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
+	rangeDate: [
+		"equality",
+		"expressionIndex",
+		"gist",
+		"hashing",
+		"mergeableEquality",
+		"ordering",
+		"storage"
+	],
 	/**
 	 * pgvector's B-tree vector_ops gives equality and vector_cmp order; there is no hash or GiST class,
-	 * and its sum and avg are not language aggregates. vectorDistance is cosine_distance over the cosine domain.
+	 * and its sum and avg are not language aggregates. vectorDistance is cosine_distance over the cosine domain. Its `=`
+	 * merges nothing (vector--0.8.7.sql creates it without MERGES): PostgreSQL makes no equivalence class of a vector
+	 * column it binds, so an order past one still sorts by it (pathkeys.c pathkey_is_redundant), no mergeableEquality.
 	 */
 	vector: ["equality", "ordering", "storage", "vectorDistance"],
 	/**
@@ -142,12 +245,21 @@ export const nativeCapabilities = {
 	 * names the operations a term of it takes; a field of it is stored and read back as every value type's field is,
 	 * which no admission reads off a capability (storage marks a type of storage alone, storedOnly).
 	 */
-	exactInteger: ["avg", "equality", "expressionIndex", "hashing", "minMax", "ordering", "sum"],
+	exactInteger: [
+		"avg",
+		"equality",
+		"expressionIndex",
+		"hashing",
+		"mergeableEquality",
+		"minMax",
+		"ordering",
+		"sum"
+	],
 	/**
 	 * Numeric's over amounts at scale 2, an exact money field's among them, reached through money's STABLE cast: no
 	 * expression index, no avg.
 	 */
-	exactMoney: ["equality", "hashing", "minMax", "ordering", "sum"],
+	exactMoney: ["equality", "hashing", "mergeableEquality", "minMax", "ordering", "sum"],
 	/**
 	 * A variant is a domain over a composite (ir/scalar.ts VariantType): record_eq, hash_record and record_cmp read two
 	 * absent attributes as equal, so it compares equal, hashes and indexes as the sum it is, tag then the arm's fields;
@@ -155,7 +267,7 @@ export const nativeCapabilities = {
 	 * It has no stated order, no aggregate and no GiST class: its record order, the tag's code and then the arm's fields,
 	 * only breaks a completed order's ties (scalar/registry.ts breaksTies).
 	 */
-	variant: ["equality", "hashing", "storage"]
+	variant: ["equality", "hashing", "mergeableEquality", "storage"]
 } as const satisfies { readonly [C in Carrier]: ReadonlyArray<Capability> }
 
 /**
@@ -168,6 +280,7 @@ export const unorderedCodeCapabilities = [
 	"expressionIndex",
 	"gist",
 	"hashing",
+	"mergeableEquality",
 	"storage"
 ] as const satisfies ReadonlyArray<Capability>
 

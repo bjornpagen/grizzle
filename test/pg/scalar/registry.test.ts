@@ -270,10 +270,18 @@ export const descriptorsAgainstThePostgreSQL19CatalogClaimsOnlyNativeCapabilitie
 		kills: [
 			{
 				file: "packages/engine/src/scalar/native.ts",
-				original: '\tbits: ["equality", "expressionIndex", "setAlgebra", "storage"],',
+				original:
+					'\tbits: ["equality", "expressionIndex", "mergeableEquality", "setAlgebra", "storage"],',
 				replacement:
-					'\tbits: ["equality", "expressionIndex", "ordering", "setAlgebra", "storage"],',
+					'\tbits: ["equality", "expressionIndex", "mergeableEquality", "ordering", "setAlgebra", "storage"],',
 				why: "A set claims an ordering; the carriers property fails."
+			},
+			{
+				file: "packages/engine/src/scalar/native.ts",
+				original: '\tvector: ["equality", "ordering", "storage", "vectorDistance"],',
+				replacement:
+					'\tvector: ["equality", "mergeableEquality", "ordering", "storage", "vectorDistance"],',
+				why: "A vector claims an equality that fixes an order, which pgvector's `=` is not (no MERGES); the carriers property fails."
 			}
 		]
 	})

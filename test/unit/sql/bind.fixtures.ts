@@ -106,6 +106,8 @@ export type BindFeature =
 	| "a probe of a group in its order, an ordered seek of its group then its order"
 	| "a probe of a group's last row, an ordered seek of its group then its order"
 	| "a probe in an order no B-tree holds, an internal compiler error"
+	| "a probe at a vector in an order past it, its ORDER BY led by the vector, whose `=` fixes no order"
+	| "a probe at a vector in an order of it, an ordered seek of its group's other columns then its order"
 
 export const bindFeatures = [
 	"a seek at a literal",
@@ -139,7 +141,9 @@ export const bindFeatures = [
 	"one byte string bound alone, an equality lookup",
 	"a probe of a group in its order, an ordered seek of its group then its order",
 	"a probe of a group's last row, an ordered seek of its group then its order",
-	"a probe in an order no B-tree holds, an internal compiler error"
+	"a probe in an order no B-tree holds, an internal compiler error",
+	"a probe at a vector in an order past it, its ORDER BY led by the vector, whose `=` fixes no order",
+	"a probe at a vector in an order of it, an ordered seek of its group's other columns then its order"
 ] as const
 
 /** The domain T's e is declared by, `app.e_domain`, over integer. */
@@ -184,7 +188,8 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "a" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -192,7 +197,8 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "b" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -200,7 +206,8 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "f" },
-				holds: "few"
+				holds: "few",
+				fixesOrder: true
 			}
 		],
 		[
@@ -209,6 +216,7 @@ const tTable: BindTable = {
 				kind: "vector",
 				column: { kind: "field", field: "v" },
 				holds: "many",
+				fixesOrder: false,
 				cosine: defaultOpclass
 			}
 		],
@@ -217,7 +225,8 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "e" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -225,7 +234,8 @@ const tTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "m" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		]
 	]),
@@ -250,7 +260,8 @@ const sTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "k" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -258,7 +269,8 @@ const sTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "w" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		]
 	]),
@@ -281,7 +293,8 @@ const uTable: BindTable = {
 			{
 				kind: "bytes",
 				column: { kind: "field", field: "p" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -289,7 +302,8 @@ const uTable: BindTable = {
 			{
 				kind: "bytes",
 				column: { kind: "field", field: "q" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		],
 		[
@@ -297,7 +311,8 @@ const uTable: BindTable = {
 			{
 				kind: "scalar",
 				column: { kind: "field", field: "x" },
-				holds: "many"
+				holds: "many",
+				fixesOrder: true
 			}
 		]
 	]),
@@ -412,7 +427,8 @@ export type FixedColumn = "a" | "b" | "f" | "v" | "d"
  * derived UNION S's EXISTS equates at a with S's key, each other arm a read of S (`nested`), rule-whole's reach of a
  * region's roots; or none, U read at a parameter of each of its byte strings or of p alone (`hashed`); or after S, T's
  * rows at b = S.k probed in an order of a or of d, every one or the last (`ordered`), the stored group a write reads
- * in its order (write/probe.ts probeGroup).
+ * in its order (write/probe.ts probeGroup); or T's rows at b = S.k and v = S.w probed in an order of a, or of v then a
+ * (`vector`), a vector's `=` fixing no order past it (sql/bind.ts orderedIndex).
  */
 type Place =
 	| { readonly kind: "top" }
@@ -437,6 +453,7 @@ type Place =
 	| { readonly kind: "tagged" }
 	| { readonly kind: "hashed"; readonly both: boolean }
 	| { readonly kind: "ordered"; readonly how: "group" | "last"; readonly order: "a" | "d" }
+	| { readonly kind: "vector"; readonly ordered: boolean }
 
 export interface BindCase {
 	readonly place: Place
@@ -476,6 +493,8 @@ const places: Arr.NonEmptyReadonlyArray<Place> = [
 	{ kind: "ordered", how: "group", order: "a" },
 	{ kind: "ordered", how: "last", order: "a" },
 	{ kind: "ordered", how: "last", order: "d" },
+	{ kind: "vector", ordered: false },
+	{ kind: "vector", ordered: true },
 	{ kind: "tagged" }
 ]
 
@@ -515,6 +534,13 @@ export const bindAims = {
 		how: "last",
 		order: "d"
 	}),
+	"a probe at a vector in an order past it, its ORDER BY led by the vector, whose `=` fixes no order":
+		caseAt({
+			kind: "vector",
+			ordered: false
+		}),
+	"a probe at a vector in an order of it, an ordered seek of its group's other columns then its order":
+		caseAt({ kind: "vector", ordered: true }),
 	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there":
 		caseAt({ kind: "nested" }),
 	"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once":
@@ -718,18 +744,29 @@ export const statementOf = (c: BindCase): Select => {
 				)
 			)
 		}
-		case "ordered": {
+		case "ordered":
+		case "vector": {
 			const probed: FromSource = {
 				kind: "probe",
 				table: objectName("app", "t"),
 				inner: "q",
-				by: {
-					kind: c.place.how,
-					columns: [
-						{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined }
-					],
-					order: [c.place.order]
-				},
+				by:
+					c.place.kind === "ordered"
+						? {
+								kind: c.place.how,
+								columns: [
+									{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined }
+								],
+								order: [c.place.order]
+							}
+						: {
+								kind: "group",
+								columns: [
+									{ key: { kind: "column", column: "b" }, value: col("s", "k"), schema: undefined },
+									{ key: { kind: "column", column: "v" }, value: col("s", "w"), schema: undefined }
+								],
+								order: c.place.ordered ? ["v", "a"] : ["a"]
+							},
 				filter: [],
 				columns: [{ read: "a", as: "x" }],
 				alias: "pr"
@@ -996,6 +1033,7 @@ export const specified = (c: BindCase): SpecifiedRead => {
 		case "context":
 		case "hashed":
 		case "ordered":
+		case "vector":
 			return { kind: "whole" }
 		case "world":
 			return c.place.leaky ? { kind: "whole" } : { kind: "index", probe: false, bound: ["a"] }

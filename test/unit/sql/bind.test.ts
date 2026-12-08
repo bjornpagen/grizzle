@@ -151,6 +151,32 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					)
 					return
 				}
+				if (drawn.place.kind === "vector") {
+					const requests = Arr.filter(planRequests(bound.plan), (r) => r.relation === "T")
+					assert.deepEqual(
+						Arr.map(requests, (r) => ({
+							use: r.use,
+							keys: Arr.map(r.keys, (k) => keyTermText(k.column)),
+							fixed: r.fixed
+						})),
+						[{ use: "take seek", keys: ["b", "v", "a"], fixed: 1 }],
+						"T's group at b and v probed in an order of a, or of v then a, is an ordered seek of b then v then a: v's `=` fixes no order past it, so the index orders by it after b"
+					)
+					const [, vAt, aAt] =
+						regex(' ORDER BY "(\\w+)"\\."v", "(\\w+)"\\."a"\\)').exec(
+							printStatement(bound.statement)
+						) ?? []
+					assert.ok(
+						vAt !== undefined && vAt === aAt,
+						"the probe's ORDER BY is led by v, of one value in its every row, so the index's order of v then a is the ORDER BY's"
+					)
+					c.note(
+						drawn.place.ordered
+							? "a probe at a vector in an order of it, an ordered seek of its group's other columns then its order"
+							: "a probe at a vector in an order past it, its ORDER BY led by the vector, whose `=` fixes no order"
+					)
+					return
+				}
 				if (drawn.place.kind === "context") {
 					const { source, levels } = contextLevel(bound.statement, bound.plan)
 					const inner = Option.match(source, { onNone: () => "none", onSome: (s) => s.inner })
@@ -525,9 +551,22 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t\t"take seek"\n',
-				replacement: '\t\t\t\t"join key"\n',
+				original: '\t\t\t\t: orderedRequest(table, index, "take seek")\n',
+				replacement: '\t\t\t\t: orderedRequest(table, index, "join key")\n',
 				why: "A probe of a group in its order, or of its last row, asks for a lookup of its group and order columns, each fixed by equality in any order, which an index of its order first and its group after serves: read through it, the probe reads every row of its group and sorts them for each row it is driven by, as replace-cost's counted family read its tags' last index for each tag it appended (10,300, 40,600 and 161,200 rows at 100, 200 and 400 tags, lane REDS5's diagnosis at main 83aaa65f), where the ordered seek reads one row."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\tconst leading = equated(false).filter((c) => !order.some((o) => o.column === c))\n",
+				replacement: "\tconst leading = equated(false).filter(() => false)\n",
+				why: "A vector's `=` leads no order: T's group at b and v probed in an order of a asks an ordered seek of b then a, which no index of v serves in that order, PostgreSQL reading v's order before a's and sorting above it for each driving row (serving's ordered probe of a vector's group at main 7c0c7d80)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\treturn concatNonEmpty(index?.leading ?? [], order)\n",
+				replacement: "\t\t\treturn order\n",
+				why: "A probe's ORDER BY is not led by its vector: its index orders by b, v then a, and its ORDER BY of a alone is no order of it, a Sort above the index for each driving row."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",

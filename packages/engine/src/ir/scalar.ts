@@ -144,7 +144,9 @@ export const rangeCarriers = [
 ] as const satisfies ReadonlyArray<Carrier>
 
 /**
- * The operation capability vocabulary: storage, equality, ordering, hashing used for bucketing, the
+ * The operation capability vocabulary: storage, equality, ordering, hashing used for bucketing, an equality that fixes
+ * an order (`mergeableEquality`: its `=` is mergejoinable, pg_operator.oprcanmerge, so PostgreSQL holds a column it binds
+ * in an equivalence class and drops the column from every order past it, pathkeys.c pathkey_is_redundant), the
  * aggregate overload families, range endpoints, expression-index eligibility, GiST, the set algebra of a set over a
  * roster (union, intersection, difference, cardinality, subset and disjointness, and the singleton of a closed id of
  * it), the containment of PostgreSQL's network address types (`<<=`, `<<` and `&&`), PostgreSQL's full text search of a search document (its match and its ranks), and the admitted extension
@@ -157,6 +159,7 @@ export const capabilities = [
 	"expressionIndex",
 	"gist",
 	"hashing",
+	"mergeableEquality",
 	"minMax",
 	"netContainment",
 	"ordering",

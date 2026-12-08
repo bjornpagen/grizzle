@@ -34,6 +34,7 @@ import {
 } from "#compiler/ir/physical.ts"
 import {
 	baseOf,
+	capsOf,
 	fewValued,
 	isRangeCarrier,
 	nativeNames,
@@ -84,7 +85,9 @@ interface ColumnInstallation {
  * vector, whose distance HNSW serves under the installation's cosine class, a text or a scalar, holding few values or
  * many, a byte string and a text of no byte bound among them; where neither, a column no B-tree keys, whose equality
  * binds nothing: a set's bit string, which a key counts at the most codes a roster numbers, past any entry, and a vector
- * past one entry, whose distance HNSW serves all the same.
+ * past one entry, whose distance HNSW serves all the same. A B-tree's states whether its `=` fixes an order past it, its
+ * type's mergeableEquality (sql/bind.ts BindColumn `fixesOrder`); every bookkeeping table's column's does, a boolean's,
+ * a text's, a digest's and an integer's.
  */
 const columnOf = (
 	field: TargetField,
@@ -93,8 +96,9 @@ const columnOf = (
 	installation: ColumnInstallation
 ): BindColumn => {
 	const carrier = baseOf(field.type).carrier
+	const fixesOrder = capsOf(field.type).includes("mergeableEquality")
 	if (isRangeCarrier(carrier)) {
-		return { kind: "allen", column, holds: "many" }
+		return { kind: "allen", column, holds: "many", fixesOrder }
 	}
 	if (carrier === "tsvector") {
 		return { kind: "search", column }
@@ -112,15 +116,15 @@ const columnOf = (
 	}
 	const holds = fewValued[carrier] ? "few" : "many"
 	if (carrier === "vector") {
-		return { kind: "vector", column, holds, cosine }
+		return { kind: "vector", column, holds, fixesOrder, cosine }
 	}
 	if (carrier === "inet" || carrier === "cidr") {
-		return { kind: "network", column, holds }
+		return { kind: "network", column, holds, fixesOrder }
 	}
 	if (field.desc.kind === "bytea") {
-		return { kind: "bytes", column, holds }
+		return { kind: "bytes", column, holds, fixesOrder }
 	}
-	return { kind: carrier === "text" ? "text" : "scalar", column, holds }
+	return { kind: carrier === "text" ? "text" : "scalar", column, holds, fixesOrder }
 }
 
 /**
@@ -448,12 +452,41 @@ const ledgerHead = (schema: string): ReadonlyMap<NameKey, BindTable> =>
 			{
 				relation: ledgerHeadTableName,
 				columns: new Map<string, BindColumn>([
-					["head", { kind: "scalar", column: { kind: "field", field: "head" }, holds: "few" }],
-					["folder", { kind: "text", column: { kind: "field", field: "folder" }, holds: "many" }],
-					["target", { kind: "scalar", column: { kind: "field", field: "target" }, holds: "many" }],
+					[
+						"head",
+						{
+							kind: "scalar",
+							column: { kind: "field", field: "head" },
+							holds: "few",
+							fixesOrder: true
+						}
+					],
+					[
+						"folder",
+						{
+							kind: "text",
+							column: { kind: "field", field: "folder" },
+							holds: "many",
+							fixesOrder: true
+						}
+					],
+					[
+						"target",
+						{
+							kind: "scalar",
+							column: { kind: "field", field: "target" },
+							holds: "many",
+							fixesOrder: true
+						}
+					],
 					[
 						"complete",
-						{ kind: "scalar", column: { kind: "field", field: "complete" }, holds: "few" }
+						{
+							kind: "scalar",
+							column: { kind: "field", field: "complete" },
+							holds: "few",
+							fixesOrder: true
+						}
 					]
 				]),
 				keys: [["head"]],
@@ -524,7 +557,7 @@ const judgeLogTable = (
 ): BindTable => {
 	const scalar = (field: string): readonly [string, BindColumn] => [
 		field,
-		{ kind: "scalar", column: { kind: "field", field }, holds: "many" }
+		{ kind: "scalar", column: { kind: "field", field }, holds: "many", fixesOrder: true }
 	]
 	return {
 		relation: s.table.name,

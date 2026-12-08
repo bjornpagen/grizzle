@@ -45,6 +45,7 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	concatNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
@@ -224,17 +225,23 @@ type Holds = "many" | "few"
  * A text of no byte bound is a text's like any other: a read binding one asks for it, and the index engine decides what
  * serves the request or refuses it (physical/indexes/engine.ts refusedUndigested), the one place of the rule of what
  * serves a value no B-tree entry holds and a hash class serves.
+ * A B-tree's column states whether an `=` binding it fixes an order past it (`fixesOrder`, its type's mergeableEquality,
+ * ir/scalar.ts capabilities): PostgreSQL holds a column a mergejoinable `=` binds to a value in an equivalence class with
+ * the value and drops it from every index order past it (pathkeys.c pathkey_is_redundant), and keeps a vector's, whose
+ * `=` merges nothing, so an order past a bound vector is no order of the index (`orderedIndex`).
  */
 export type BindColumn =
 	| {
 			readonly kind: "scalar" | "text" | "network" | "bytes"
 			readonly column: IndexColumn | ComputedKey
 			readonly holds: Holds
+			readonly fixesOrder: boolean
 	  }
 	| {
 			readonly kind: "vector"
 			readonly column: IndexColumn
 			readonly holds: Holds
+			readonly fixesOrder: boolean
 			readonly cosine: IndexOpclass
 	  }
 	| {
@@ -242,6 +249,7 @@ export type BindColumn =
 			readonly kind: "allen"
 			readonly column: IndexColumn
 			readonly holds: Holds
+			readonly fixesOrder: boolean
 	  }
 	| { readonly kind: "search"; readonly column: IndexColumn }
 	| { readonly kind: "scalar"; readonly column: IndexColumn }
@@ -854,7 +862,9 @@ const withComputedKeys = (
 		)
 	)
 	const added = candidates.flatMap(([name, key]): ReadonlyArray<readonly [string, BindColumn]> =>
-		kept.has(key) ? [[name, { kind: "scalar", column: key, holds: "many" }] as const] : []
+		kept.has(key)
+			? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]
+			: []
 	)
 	return added.length === 0 ? table : { ...table, columns: new Map([...table.columns, ...added]) }
 }
@@ -1640,23 +1650,99 @@ const drivenRequest = (
 			return requestOf(table, bound, [], "key lookup")
 		case "rows":
 			return requestOf(table, bound, [], "join key")
-		case "ordered":
-			return requestOf(
+		case "ordered": {
+			const index = orderedIndex(
 				table,
-				bound,
-				reach.order
-					.filter((c) => !bound.includes(c))
-					.map((c) =>
-						btreeColumn(table, c) === undefined
-							? defect(
-									`an ordered read of ${table.relation} in an order of ${c}, which no B-tree column of its table holds`
-								)
-							: c
-					),
-				"take seek"
+				bound.map((column) => ({ column, op: "=" as const })),
+				reach.order.map((column) =>
+					btreeColumn(table, column) === undefined
+						? defect(
+								`an ordered read of ${table.relation} in an order of ${column}, which no B-tree column of its table holds`
+							)
+						: { column, dir: "asc" as const }
+				),
+				true
 			)
+			return index === undefined
+				? requestOf(table, bound, [], "join key")
+				: orderedRequest(table, index, "take seek")
+		}
 	}
 }
+
+/**
+ * The index an ordered read of `table` reads, at `bound`, its bindings' columns each by its operator, in the order
+ * `order` (`orderedOf`, `drivenRequest`), the one rule of it: first the columns an `=` binds whose equality fixes an
+ * order past them (BindColumn `fixesOrder`), in `bound`'s order; then the order the read states, led by each column an
+ * `=` binds whose equality fixes none (a vector's) and the order does not name (`leading`), then `order` past the fixed
+ * columns, each column once. PostgreSQL drops from an index's order a column a mergejoinable `=` binds to a value and
+ * keeps every other (pathkeys.c pathkey_is_redundant), so a vector's `=` leaves its column in the index's order; it has
+ * one value in every row the read returns, its B-tree class's `=` the equality it binds (vector_ops), so an ORDER BY led
+ * by it orders the rows as the read's own does, and its statement states it first (LevelAccess `ordered` `leading`,
+ * ProbeBy `order`), which the index's order then is, no Sort above it. None where a column a membership binds is not in
+ * the order: its rows hold each of its values, so no ORDER BY may be led by it; nor where a column would lead an ORDER
+ * BY that none may lead (`leads`, a DISTINCT's): a read that seeks its bound columns instead and sorts the rows they
+ * reach.
+ */
+const orderedIndex = (
+	table: BindTable,
+	bound: ReadonlyArray<Pick<Binding, "column" | "op">>,
+	order: ReadonlyArray<OrderedColumn>,
+	leads: boolean
+): OrderedIndex | undefined => {
+	const equated = (fixes: boolean) => [
+		...new Set(
+			bound
+				.filter((b) => b.op === "=" && btreeColumn(table, b.column)?.fixesOrder === fixes)
+				.map((b) => b.column)
+		)
+	]
+	const fixed = equated(true)
+	const leading = equated(false).filter((c) => !order.some((o) => o.column === c))
+	const past = order.filter(
+		(o, at) => !fixed.includes(o.column) && order.findIndex((p) => p.column === o.column) === at
+	)
+	return (leads || leading.length === 0) &&
+		bound.every((b) => b.op === "=" || past.some((o) => o.column === b.column))
+		? {
+				fixed,
+				leading,
+				order: [...leading.map((column) => ({ column, dir: "asc" as const })), ...past]
+			}
+		: undefined
+}
+
+/**
+ * An ordered read's index (`orderedIndex`): its fixed columns, then its order, its leading columns first, which its
+ * statement's ORDER BY states ahead of its own.
+ */
+interface OrderedIndex {
+	readonly fixed: ReadonlyArray<string>
+	readonly leading: ReadonlyArray<string>
+	readonly order: ReadonlyArray<OrderedColumn>
+}
+
+/** The request of an ordered read of `table` through `index`, a B-tree's, its fixed columns ascending, then its order. */
+const orderedRequest = (
+	table: BindTable,
+	index: OrderedIndex,
+	use: AccessUse
+): AccessIndexRequest =>
+	keyedRequest(
+		table,
+		"btree",
+		[
+			...ascending(index.fixed),
+			...index.order.map((o) => ({
+				column: o.column,
+				term: "column" as const,
+				dir: o.dir,
+				opclass: defaultOpclass
+			}))
+		],
+		index.fixed.length,
+		use
+	)
 
 /**
  * Whether PostgreSQL pushes the conjunct `c` past a security barrier into the view `written` reads (allpaths.c
@@ -1811,6 +1897,11 @@ const matchOf = (
 interface OrderIntent {
 	readonly tag: AccessTag
 	readonly orderBy: ReadonlyArray<OrderItem>
+	/**
+	 * Whether the ORDER BY may be led by a column of one value (`orderedIndex`): a level of no DISTINCT, whose ORDER BY
+	 * PostgreSQL holds to its targets (42P10).
+	 */
+	readonly leads: boolean
 }
 
 /**
@@ -2093,6 +2184,8 @@ type Classified =
 	| {
 			readonly kind: "ordered"
 			readonly eq: ReadonlyArray<Binding>
+			readonly fixed: ReadonlyArray<string>
+			readonly leading: ReadonlyArray<string>
 			readonly order: NonEmptyReadonlyArray<OrderedColumn>
 			readonly use: OrderedUse
 	  }
@@ -2115,8 +2208,8 @@ type Classified =
 /**
  * The index order a level's LIMIT states of `table`'s read under `written` (OrderIntent), where its ORDER BY orders that
  * read: an approximate search's distance, `<=>`, of one of its vectors from a fixed one (`nearest`); the longest leading
- * prefix of a take's or a page's ORDER BY that is B-tree columns of the read, past the ones its equalities `equal` fix
- * (`ordered`). A prefix short of the whole ORDER BY is the order-prefix proof: the first k rows in the whole order are
+ * prefix of a take's or a page's ORDER BY that is B-tree columns of the read, past the ones its `bindings` fix, as
+ * `orderedIndex` reads them (`ordered`), none where one they bind stands between those and the prefix. A prefix short of the whole ORDER BY is the order-prefix proof: the first k rows in the whole order are
  * among the rows of the read's first tie groups in the prefix's, so read through an index in that order, PostgreSQL
  * sorts each tie group alone (an Incremental Sort, which enable_sort never disables: costsize.c cost_incremental_sort)
  * and stops once k rows are out, its work the tie groups it reaches times what each row joins, never the whole input
@@ -2128,15 +2221,11 @@ const orderedOf = (
 	table: BindTable,
 	written: string,
 	order: OrderIntent,
-	equal: ReadonlySet<string>,
+	bindings: ReadonlyArray<Binding>,
 	fixed: (e: Expr) => boolean
 ):
 	| Extract<Classified, { readonly kind: "nearest" }>
-	| {
-			readonly kind: "ordered"
-			readonly order: NonEmptyReadonlyArray<OrderedColumn>
-			readonly use: OrderedUse
-	  }
+	| Omit<Extract<Classified, { readonly kind: "ordered" }>, "eq">
 	| undefined => {
 	switch (order.tag.kind) {
 		case "nearest": {
@@ -2164,14 +2253,24 @@ const orderedOf = (
 				if (ref?.table !== written || btreeColumn(table, ref.column) === undefined) {
 					break
 				}
-				if (!equal.has(ref.column) && !columns.some((c) => c.column === ref.column)) {
-					columns.push({ column: ref.column, dir: item.direction === "ASC" ? "asc" : "desc" })
-				}
+				columns.push({ column: ref.column, dir: item.direction === "ASC" ? "asc" : "desc" })
 			}
-			const [c0, ...cs] = columns
-			return c0 === undefined
+			const index = orderedIndex(
+				table,
+				bindings.toSorted((x, y) => compareStrings(x.column, y.column)),
+				columns,
+				order.leads
+			)
+			const [c0, ...cs] = index?.order ?? []
+			return index === undefined || c0 === undefined
 				? undefined
-				: { kind: "ordered", order: [c0, ...cs], use: order.tag.use }
+				: {
+						kind: "ordered",
+						fixed: index.fixed,
+						leading: index.leading,
+						order: [c0, ...cs],
+						use: order.tag.use
+					}
 		}
 	}
 }
@@ -2259,21 +2358,7 @@ const accessRequest = (
 		case "row":
 			return requestOf(table, access.columns, [], "row equality")
 		case "ordered":
-			return keyedRequest(
-				table,
-				"btree",
-				[
-					...ascending(columnsOf(access.eq)),
-					...access.order.map((o) => ({
-						column: o.column,
-						term: "column" as const,
-						dir: o.dir,
-						opclass: defaultOpclass
-					}))
-				],
-				columnsOf(access.eq).length,
-				access.use
-			)
+			return orderedRequest(table, access, access.use)
 		case "nearest":
 			return keyedRequest(
 				table,
@@ -5125,8 +5210,6 @@ class Binder {
 						? takenThrough(b, stated.orderBy, true)
 						: undefined
 		const orderBy = taken?.orderBy ?? stated.orderBy
-		const order: OrderIntent | undefined =
-			limit?.kind === "access" ? { tag: limit.access, orderBy } : undefined
 		const tail: Tail = limit?.kind === "access" ? { ...stated, orderBy, limit: limit.expr } : stated
 		const tailUnder = (under: Env): Tail => {
 			const rename = this.renamer(under)
@@ -5139,8 +5222,20 @@ class Binder {
 		switch (b.kind) {
 			case "core": {
 				const folded = taken?.core ?? readCore(b, tail.orderBy)
-				const bound = this.core(folded, env, name, order)
-				return { body: bound.core, tail: tailUnder(bound.env), items: bound.items }
+				const bound = this.core(
+					folded,
+					env,
+					name,
+					limit?.kind === "access"
+						? { tag: limit.access, orderBy, leads: folded.distinct === false }
+						: undefined
+				)
+				const under = tailUnder(bound.env)
+				return {
+					body: bound.core,
+					tail: { ...under, orderBy: [...bound.leading, ...under.orderBy] },
+					items: bound.items
+				}
 			}
 			case "select": {
 				const bound = this.#bound(b, env, name)
@@ -5218,6 +5313,8 @@ class Binder {
 		readonly core: SelectCore
 		readonly env: Env
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
+		/** The items its ORDER BY states first: its ordered read's leading columns (LevelAccess `ordered`). */
+		readonly leading: ReadonlyArray<OrderItem>
 	} {
 		const depth = env.depth + 1
 		/**
@@ -5306,11 +5403,20 @@ class Binder {
 			this.#level(name, bound, frame.where, antis)
 		}
 		const items = bound.map((b) => b.item)
+		const first = bound[0]?.source
+		const leading =
+			first?.kind === "read" && first.access.kind === "ordered"
+				? first.access.leading.map((c): OrderItem => ({
+						expr: col(first.alias, c),
+						direction: "ASC"
+					}))
+				: []
 		if (c.distinct === false) {
 			return {
 				core: { ...frame, distinct: false, rows: c.rows, targets: rename.targets(c.targets) },
 				env: here,
-				items
+				items,
+				leading
 			}
 		}
 		const [t0, ...ts] = rename.targets(c.targets)
@@ -5318,7 +5424,7 @@ class Binder {
 			return defect("a DISTINCT core of a target at least")
 		}
 		const distinct = c.distinct === true ? true : { on: rename.nonEmptyExprs(c.distinct.on) }
-		return { core: { ...frame, distinct, targets: [t0, ...ts] }, env: here, items }
+		return { core: { ...frame, distinct, targets: [t0, ...ts] }, env: here, items, leading }
 	}
 
 	/**
@@ -5595,18 +5701,33 @@ class Binder {
 		step: Step
 	): BoundEntry {
 		const by = source.by
+		const columns = by.columns.map((c) =>
+			c.key.kind === "column"
+				? c.key.column
+				: defect(
+						`a stated probe of ${source.table.name} by a computed key, which only a binding states`
+					)
+		)
+		const table = this.#stored(source.table)?.table
+		/** A group's order, led by each column it binds whose `=` fixes no order (`orderedIndex`). */
+		const ordered = (order: NonEmptyReadonlyArray<string>): NonEmptyReadonlyArray<string> => {
+			const index =
+				table === undefined
+					? undefined
+					: orderedIndex(
+							table,
+							columns.map((column) => ({ column, op: "=" as const })),
+							order.map((column) => ({ column, dir: "asc" as const })),
+							true
+						)
+			return concatNonEmpty(index?.leading ?? [], order)
+		}
 		const { inner, inside } = this.#driven(
 			source.table,
 			source.inner,
-			by.columns.map((c) =>
-				c.key.kind === "column"
-					? c.key.column
-					: defect(
-							`a stated probe of ${source.table.name} by a computed key, which only a binding states`
-						)
-			),
+			columns,
 			by.kind === "group" || by.kind === "last"
-				? { kind: "ordered", order: by.order }
+				? { kind: "ordered", order: ordered(by.order) }
 				: { kind: by.kind === "arbiter" ? "key" : by.kind },
 			source.columns.map((c) => c.read),
 			alias
@@ -5617,7 +5738,7 @@ class Binder {
 				? { kind: by.kind, columns: by.columns.map(value) }
 				: by.kind === "rows"
 					? { kind: "rows", columns: mapNonEmpty(by.columns, value) }
-					: { kind: by.kind, columns: mapNonEmpty(by.columns, value), order: by.order }
+					: { kind: by.kind, columns: mapNonEmpty(by.columns, value), order: ordered(by.order) }
 		return {
 			source: {
 				...source,
@@ -6014,7 +6135,13 @@ class Binder {
 				}
 				case "ordered":
 					return indexed(
-						{ kind: "ordered", bound: sought(access.eq), order: access.order, use: access.use },
+						{
+							kind: "ordered",
+							bound: sought(access.eq),
+							leading: access.leading,
+							order: access.order,
+							use: access.use
+						},
 						accessRequest(table, access),
 						columnsOf(access.eq)
 					)
@@ -6153,7 +6280,7 @@ class Binder {
 			return { kind: "search", column: search.column, conjunct: search.conjunct }
 		}
 		if (order !== undefined) {
-			const ordered = orderedOf(table, written, order, equal, fixed)
+			const ordered = orderedOf(table, written, order, bindings, fixed)
 			if (ordered !== undefined) {
 				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
 			}
