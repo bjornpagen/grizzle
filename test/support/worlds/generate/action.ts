@@ -44,6 +44,7 @@ import { catalogVariants, worldFunctionsOf } from "#test/support/worlds/invalid/
 import { claimsArms } from "#test/support/worlds/invalid/claims.ts"
 import {
 	baseFactGen,
+	dbWriter,
 	liveOpGen,
 	opStrata,
 	type FactWriter
@@ -91,7 +92,7 @@ import {
 	updatableFields,
 	writtenOf
 } from "#test/support/worlds/model/session/writes.ts"
-import { step } from "#test/support/worlds/model/step.ts"
+import { sessionView, step } from "#test/support/worlds/model/step.ts"
 import type {
 	BaseSpec,
 	Action,
@@ -127,17 +128,6 @@ const readerOf = (state: ModelState, session: number): Reader =>
 		onNone: (): Reader => ({ kind: "none" }),
 		onSome: (w): Reader => ({ kind: "role", role: w.role })
 	})
-
-/** An open Db session's role and claims; none for a session that is no open Db. */
-const dbWriter = (state: ModelState, session: number): Option.Option<FactWriter> => {
-	const s = state.sessions[session]
-	return s?.kind === "db"
-		? Option.map(
-				Arr.findFirst(state.install.roles, (r) => r.name === s.role),
-				(role): FactWriter => ({ role, facts: s.facts })
-			)
-		: Option.none()
-}
 
 /**
  * Who a call through a session writes as: an open Db's role and claims; through a session that is no open Db (whose
@@ -909,39 +899,42 @@ const strataOfKind = (state: ModelState, kind: ActionKind, focus: RoleFocus): St
 		case "open-db":
 			return openDbStrata(state, focus)
 		case "read": {
-			const readOf = (session: number, relation: string, writer: FactWriter) =>
-				map(viaArms(state, writer.role, writer.facts, relation).live, (via): Action => ({
+			/** A read through a session is drawn in the state its call is judged in (model/step.ts sessionView). */
+			const readOf = (session: number, relation: string) => {
+				const view = sessionView(state, session)
+				const writer = writerOf(view, session)
+				return map(viaArms(view, writer.role, writer.facts, relation).live, (via): Action => ({
 					kind: "read",
 					session,
 					relation,
 					via
 				}))
-			const relations = (session: number) =>
-				armsStrata(
+			}
+			const relations = (session: number) => {
+				const view = sessionView(state, session)
+				return armsStrata(
 					relationArms(
-						state,
-						readerOf(state, session),
-						preferredBy(readerOf(state, session), (r) => Record.keys(r.entries))
+						view,
+						readerOf(view, session),
+						preferredBy(readerOf(view, session), (r) => Record.keys(r.entries))
 					)
 				)
+			}
 			return bySession(
 				state,
 				"read",
 				(session) => (source) =>
 					source.draw(
-						readOf(
-							session,
-							source.draw(liveOf(relations(session), "a read's relations")),
-							writerOf(state, session)
-						)
+						readOf(session, source.draw(liveOf(relations(session), "a read's relations")))
 					),
 				(session) => {
-					const writer = writerOf(state, session)
+					const view = sessionView(state, session)
+					const writer = writerOf(view, session)
 					return [
-						chainStrata(relations(session), (relation) => readOf(session, relation, writer)),
+						chainStrata(relations(session), (relation) => readOf(session, relation)),
 						...Arr.map(Record.keys(writer.role.entries), (relation) =>
 							mapStrata(
-								armsStrata(viaArms(state, writer.role, writer.facts, relation)),
+								armsStrata(viaArms(view, writer.role, writer.facts, relation)),
 								(via): Action => ({
 									kind: "read",
 									session,

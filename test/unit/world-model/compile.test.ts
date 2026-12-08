@@ -15,12 +15,16 @@
  * model admits, through a query entry and written whole. A witness whose turn aims at a situation no witness reached
  * yet writes under the documents base's README-shaped worlds, its action aimed at it (caseSpace): the exhaustive box
  * offers an apply the model admits past its compile, one it refuses there, and one of each addition, so the aimed draw
- * takes one (generate/weights.ts Aims `every`).
+ * takes one (generate/weights.ts Aims `every`). A closed change, a put or a delete of an immutable relation, which no
+ * draw states, is judged by the same check over a fixed box of each through each relation a role of the README-shaped
+ * worlds writes (closedChangeGen).
  *
  * The oracle is a second implementation: the worlds model's compile rules against grizzle's compile of the write the
  * executor serves.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import type { Reached } from "@bjornpagen/testing/features"
+import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Record as Rec, Result } from "effect"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -32,10 +36,60 @@ import { plannedWrite } from "#test/support/worlds/execute/session.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
 import { settle, step } from "#test/support/worlds/model/step.ts"
 import {
+	type CompileCase,
 	caseSpace,
+	closedChangeGen,
 	type CompileFeature,
 	refusalOf
 } from "#test/unit/world-model/compile.fixtures.ts"
+
+/**
+ * A case's apply compiles exactly where the model admits it past its compile: the model refuses it there on every
+ * branch or on none, and grizzle refuses the write the executor serves, when it plans it or when it serves its members
+ * offline, exactly where the model does. A case notes its verdict, and an admitted one its additions.
+ */
+const compilesWhereAdmitted =
+	(c: Case<CompileFeature>) =>
+	({ install, built, names, role, session, state, action }: CompileCase) =>
+		Effect.gen(function* () {
+			if (action.kind !== "apply") {
+				return assert.fail(`an apply, not ${action.kind}`)
+			}
+			const branches = Arr.map(step(state, action), (s) => settle(s, () => names))
+			const refused = Arr.filter(branches, (b) => b.observation.kind === "compile-refused")
+			assert.ok(
+				refused.length === 0 || refused.length === branches.length,
+				`the model refuses ${Formatter.format(action)} when it compiles on some branches only`
+			)
+			const drafted = yield* Effect.orDie(draftedWrites(built, install.base.name))
+			const value = defined(built.roles[role.name], `the role ${role.name} as built`)
+			const write = yield* plannedWrite(install.base, { role, value }, action.strata, action.reads)
+			const refusal: CompileError | UnservedMember | undefined = Result.isFailure(write)
+				? write.failure
+				: refusalOf(
+						offlineServed(
+							value,
+							parsedChange(write.success.changes),
+							new Set(Rec.keys(session.facts)),
+							drafted
+						)
+					)
+			if (refused.length === 0) {
+				if (refusal !== undefined) {
+					return assert.fail(
+						`the model admits ${Formatter.format(action)} past its compile, and grizzle refuses it: ${messageOf(refusal)}`
+					)
+				}
+				c.note("compiled")
+				c.noteAll(additionsOf(state, action))
+				return
+			}
+			assert.ok(
+				refusal !== undefined,
+				`the model refuses ${Formatter.format(action)} when it compiles, and grizzle compiles it`
+			)
+			c.note("compile-refused")
+		})
 
 /**
  * The worlds model's compile rules compile a write exactly where the model admits it past its compile.
@@ -45,53 +99,7 @@ import {
 export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsItPastItsCompile =
 	property.explore(caseSpace, {
 		needs: {},
-		check:
-			(_, c: Case<CompileFeature>) =>
-			({ install, built, names, role, session, state, action }) =>
-				Effect.gen(function* () {
-					if (action.kind !== "apply") {
-						return assert.fail(`an apply, not ${action.kind}`)
-					}
-					const branches = Arr.map(step(state, action), (s) => settle(s, () => names))
-					const refused = Arr.filter(branches, (b) => b.observation.kind === "compile-refused")
-					assert.ok(
-						refused.length === 0 || refused.length === branches.length,
-						`the model refuses ${Formatter.format(action)} when it compiles on some branches only`
-					)
-					const drafted = yield* Effect.orDie(draftedWrites(built, install.base.name))
-					const value = defined(built.roles[role.name], `the role ${role.name} as built`)
-					const write = yield* plannedWrite(
-						install.base,
-						{ role, value },
-						action.strata,
-						action.reads
-					)
-					const refusal: CompileError | UnservedMember | undefined = Result.isFailure(write)
-						? write.failure
-						: refusalOf(
-								offlineServed(
-									value,
-									parsedChange(write.success.changes),
-									new Set(Rec.keys(session.facts)),
-									drafted
-								)
-							)
-					if (refused.length === 0) {
-						if (refusal !== undefined) {
-							return assert.fail(
-								`the model admits ${Formatter.format(action)} past its compile, and grizzle refuses it: ${messageOf(refusal)}`
-							)
-						}
-						c.note("compiled")
-						c.noteAll(additionsOf(state, action))
-						return
-					}
-					assert.ok(
-						refusal !== undefined,
-						`the model refuses ${Formatter.format(action)} when it compiles, and grizzle compiles it`
-					)
-					c.note("compile-refused")
-				}),
+		check: (_, c: Case<CompileFeature>) => compilesWhereAdmitted(c),
 		oracle: {
 			kind: "second-implementation",
 			name: "the worlds model's compile rules, against grizzle's served compile of the write"
@@ -169,3 +177,38 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			}
 		]
 	})
+
+/**
+ * The worlds model's compile rules refuse every closed change, as grizzle does.
+ *
+ * Property: over the closed changes of the documents base's README-shaped worlds (compile.fixtures.ts closedChangeGen),
+ * a put and a delete of no facts through each immutable relation a role writes, applied alone through the role's Db
+ * with no claims over the empty reality, the write compiles exactly where the model admits it past its compile, as a
+ * drawn apply does above (compilesWhereAdmitted): grizzle refuses each when it compiles (core/refusals.ts
+ * closedChangeRefusals), and so must the model. No draw states a closed change (model/session/writes.ts writtenOps),
+ * so this box is the model's one witness of refusing it. Oracle: a second implementation, the worlds model's compile
+ * rules against grizzle's compile of the write the executor serves.
+ */
+export const theWorldsModelsCompileRulesRefuseEveryClosedChangeAsGrizzleDoes = property.exhaust(
+	finite(closedChangeGen),
+	{
+		box: "the closed changes of the documents base's README-shaped worlds: a put and a delete of no facts through each immutable relation a role writes, the job's Org and the admin's Org and Visit (6 cases)",
+		needs: {},
+		situations: ["compile-refused"] satisfies ReadonlyArray<Reached<CompileFeature>>,
+		check: (_, c: Case<CompileFeature>) => compilesWhereAdmitted(c),
+		oracle: {
+			kind: "second-implementation",
+			name: "the worlds model's compile rules, against grizzle's served compile of the write"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "test/support/worlds/model/session/apply.ts",
+				original:
+					"\t\t\t\t({ op, written }) => written === undefined || !writtenOps(base, written).includes(op.kind)\n",
+				replacement: "\t\t\t\t({ written }) => written === undefined\n",
+				why: "The model's compile takes every op through a relation the role writes, a put or a delete of a closed one among them, and leaves grizzle's refusal of a closed relation's change to the SQL phase: the model admits each closed change past its compile, and grizzle refuses it there; this property fails."
+			}
+		]
+	}
+)

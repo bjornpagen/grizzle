@@ -110,6 +110,17 @@ const snapshotView = (state: ModelState, s: DbSessionState): ModelState =>
 			}
 
 /**
+ * The state a read through session `id` is drawn in (generate/action.ts, generate/enumerate.ts): an open Db's is the
+ * one its call is judged in (snapshotView), so a Db draws only the reads its snapshot's installation declares
+ * (generate/reads.ts viaArms), whose indexes that installation holds; through any other session it is the state
+ * itself, since grizzle refuses the call at the handle.
+ */
+export const sessionView = (state: ModelState, id: number): ModelState => {
+	const s = dbSessionAt(state, id)
+	return s === undefined ? state : snapshotView(state, s)
+}
+
+/**
  * A grizzle call through a Db session: refused as a stale handle when the id names no open Db. grizzle answers it on
  * the host first, by the Db's own snapshot, and a refusal there sends nothing and changes nothing. A call that sends SQL
  * then meets its transaction's prologue, run as the login (docs/operations.md "Deploying"): the ledger's lock, which the

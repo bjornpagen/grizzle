@@ -20,6 +20,7 @@ import {
 	sameFact,
 	selectionOf
 } from "#test/support/worlds/model/host.ts"
+import { dbSessionAt } from "#test/support/worlds/model/session/state.ts"
 import {
 	installedRole,
 	keysOf,
@@ -46,6 +47,18 @@ export interface FactWriter {
 	readonly role: RoleSpec
 	readonly facts: ContextFacts
 }
+
+/**
+ * An open Db session's role, as the installation of `state` holds it, and its claims' facts; none for a session that is
+ * no open Db: who a call through the session writes and reads as (generate/action.ts, generate/enumerate.ts).
+ */
+export const dbWriter = (state: ModelState, session: number): Option.Option<FactWriter> =>
+	Option.flatMap(Option.fromUndefinedOr(dbSessionAt(state, session)), (s) =>
+		Option.map(
+			Arr.findFirst(state.install.roles, (r) => r.name === s.role),
+			(role): FactWriter => ({ role, facts: s.facts })
+		)
+	)
 
 type QueryWritten = Extract<Written, { readonly kind: "query" }>
 

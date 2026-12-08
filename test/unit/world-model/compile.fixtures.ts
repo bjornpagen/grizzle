@@ -9,6 +9,7 @@ import { type Built, buildInstall } from "#test/support/worlds/execute/build.ts"
 import { namesOfBuilt } from "#test/support/worlds/execute/names.ts"
 import { additionsOf } from "#test/support/worlds/features.ts"
 import { actionGen } from "#test/support/worlds/generate/action.ts"
+import { knownNonEmpty } from "#test/support/worlds/generate/domain.ts"
 import { contextsRead } from "#test/support/worlds/generate/entries.ts"
 import { defaultScope } from "#test/support/worlds/generate/enumerate.ts"
 import { installGen } from "#test/support/worlds/generate/install.ts"
@@ -22,12 +23,16 @@ import {
 import { liveFactsGen } from "#test/support/worlds/invalid/tokens.ts"
 import { docsBase, docsInstall } from "#test/support/worlds/model/bases/docs.ts"
 import { hostSchemaOf } from "#test/support/worlds/model/host.ts"
+import { noFacts } from "#test/support/worlds/model/session/state.ts"
+import { entryOps, writtenOf, writtenOps } from "#test/support/worlds/model/session/writes.ts"
 import { initialState } from "#test/support/worlds/model/step.ts"
 import type {
 	Action,
 	AdditionFeature,
 	Allowed,
+	ContextFacts,
 	DbSessionState,
+	EntryOp,
 	InstalledNames,
 	InstallSpec,
 	ModelState,
@@ -64,48 +69,73 @@ export interface CompileCase {
 
 /**
  * A case of a sketch of `sketches`: the sketch, then its reality, its role, its session's facts, its weights and its
- * action, drawn in that order over its installation as built and named. What the reality and the facts are values of
- * is the built installation's names, so the space builds it, as the check would.
+ * action, drawn in that order over its installation as built and named (builtOf).
  */
 const caseOf =
 	(sketches: Gen<CompileSketch>): Gen<CompileCase> =>
 	(source) => {
 		const sketch = source.draw(sketches)
-		const install = installOf(sketch)
-		const built = Effect.runSync(Effect.orDie(buildInstall(install, install.base.name)))
-		const names = Effect.runSync(namesOfBuilt(install, built, atDeclaredName))
+		const { install, built, names } = builtOf(installOf(sketch))
 		const host = hostSchemaOf(install.base, names)
 		const loaded = initialState(install, names, source.draw(realityGen(install.base, host)))
 		const writers = Arr.filter(install.roles, (r) => r.write.length > 0)
 		const role = source.draw(
 			element(Arr.isReadonlyArrayNonEmpty(writers) ? writers : install.roles)
 		)
-		const login = defined(
-			Option.getOrUndefined(Arr.findFirst(install.logins, (l) => l.roles.includes(role.name))),
-			`a login holding ${role.name}`
+		const db = dbOf(
+			loaded,
+			role,
+			source.draw(liveFactsGen(loaded, contextsRead(install.base, role)))
 		)
-		const session: DbSessionState = {
-			kind: "db",
-			login: login.name,
-			role: role.name,
-			facts: source.draw(liveFactsGen(loaded, contextsRead(install.base, role))),
-			claims: "admitted",
-			connection: 0,
-			snapshot: { version: loaded.version, install, names, host },
-			guard: "held"
-		}
-		const state: ModelState = { ...loaded, sessions: [session] }
 		const weights = appliesOnly(source.draw(weightsGen))
 		return {
 			install,
 			built,
 			names,
-			role,
-			session,
-			state,
-			action: source.draw(actionGen(state, aimedWeights(sketch, weights)))
+			...db,
+			action: source.draw(actionGen(db.state, aimedWeights(sketch, weights)))
 		}
 	}
+
+/**
+ * An installation as a case's check reads it: built under its base's name, and named by its declared names. What a
+ * case's reality and facts are values of is the built installation's names, so a space builds it, as the check would.
+ */
+const builtOf = (install: InstallSpec): Pick<CompileCase, "install" | "built" | "names"> => {
+	const built = Effect.runSync(Effect.orDie(buildInstall(install, install.base.name)))
+	return { install, built, names: Effect.runSync(namesOfBuilt(install, built, atDeclaredName)) }
+}
+
+/**
+ * A case's Db and the state holding it: a session of `role` whose claims hold `facts`, through the first login holding
+ * the role, the one session of `loaded`, its snapshot the installation `loaded` holds.
+ */
+const dbOf = (
+	loaded: ModelState,
+	role: RoleSpec,
+	facts: ContextFacts
+): Pick<CompileCase, "role" | "session" | "state"> => {
+	const login = defined(
+		Option.getOrUndefined(Arr.findFirst(loaded.install.logins, (l) => l.roles.includes(role.name))),
+		`a login holding ${role.name}`
+	)
+	const session: DbSessionState = {
+		kind: "db",
+		login: login.name,
+		role: role.name,
+		facts,
+		claims: "admitted",
+		connection: 0,
+		snapshot: {
+			version: loaded.version,
+			install: loaded.install,
+			names: loaded.names,
+			host: loaded.host
+		},
+		guard: "held"
+	}
+	return { role, session, state: { ...loaded, sessions: [session] } }
+}
 
 /**
  * A case of a drawn installation; and where a witness's turn aims at a situation no witness reached yet, one whose
@@ -116,6 +146,38 @@ export const caseSpace: Aimed<CompileCase, CompileFeature> = aimed(caseOf(drawnS
 	"compile-refused": caseOf(constant<CompileSketch>({ kind: "aimed", aim: "compile-refused" })),
 	"addition:entry": caseOf(constant<CompileSketch>({ kind: "aimed", aim: "addition:entry" })),
 	"addition:whole": caseOf(constant<CompileSketch>({ kind: "aimed", aim: "addition:whole" }))
+})
+
+/**
+ * The closed changes of the documents base's README-shaped worlds (docsInstall): through each relation a role writes,
+ * each op its writes there refuse (model/session/writes.ts writtenOps), which are an immutable relation's put and
+ * delete, of no facts. No draw states one, since a drawn op is one its role may state (invalid/facts.ts entryKinds).
+ */
+const closedChanges = knownNonEmpty(
+	Arr.flatMap(docsInstall.roles, (role) =>
+		Arr.flatMap(writtenOf(docsInstall.base, role), (w) =>
+			Arr.map(
+				Arr.filter(entryOps, (kind) => !writtenOps(docsInstall.base, w).includes(kind)),
+				(kind) => ({ role, op: { relation: w.entry, kind, facts: [] } satisfies EntryOp })
+			)
+		)
+	),
+	"docsInstall's closed changes"
+)
+
+/**
+ * A case of a closed change (closedChanges): applied alone, reading nothing back, through its role's Db with no
+ * claims over the empty reality of docsInstall.
+ */
+export const closedChangeGen: Gen<CompileCase> = map(element(closedChanges), ({ role, op }) => {
+	const { install, built, names } = builtOf(docsInstall)
+	return {
+		install,
+		built,
+		names,
+		...dbOf(initialState(install, names, new Map()), role, noFacts),
+		action: { kind: "apply", session: 0, strata: [[op]], reads: [] }
+	}
 })
 
 /**

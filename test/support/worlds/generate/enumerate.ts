@@ -36,7 +36,12 @@ import { declaredReadsOf } from "#test/support/worlds/generate/reads.ts"
 import { actionKinds } from "#test/support/worlds/generate/weights.ts"
 import { enumeratePerturbations, worldFunctionsOf } from "#test/support/worlds/invalid/catalog.ts"
 import { refusedClaimSettings } from "#test/support/worlds/invalid/claims.ts"
-import { entryKinds, opKinds, type FactWriter } from "#test/support/worlds/invalid/facts.ts"
+import {
+	dbWriter,
+	entryKinds,
+	opKinds,
+	type FactWriter
+} from "#test/support/worlds/invalid/facts.ts"
 import { jsonObject, treeText } from "#test/support/worlds/invalid/json.ts"
 import {
 	rosterMigrations,
@@ -54,6 +59,7 @@ import {
 	writtenAt,
 	writtenOf
 } from "#test/support/worlds/model/session/writes.ts"
+import { sessionView } from "#test/support/worlds/model/step.ts"
 import {
 	type Action,
 	type ActionKind,
@@ -504,17 +510,6 @@ const openActions = (state: ModelState, scoped: Scoped): ReadonlyArray<Action> =
 	]
 }
 
-/** The Db role of a session, when it is an open Db's. */
-const roleAt = (state: ModelState, session: number): Option.Option<FactWriter> => {
-	const s = state.sessions[session]
-	return s?.kind === "db"
-		? Option.map(
-				Arr.findFirst(state.install.roles, (r) => r.name === s.role),
-				(role): FactWriter => ({ role, facts: s.facts })
-			)
-		: Option.none()
-}
-
 /** One entry another role holds and the given role does not: the box's representative of another world's handle. */
 const otherEntry = (state: ModelState, role: RoleSpec): ReadonlyArray<string> =>
 	Arr.filter(
@@ -530,14 +525,15 @@ const firstEntryName = (state: ModelState): string =>
 	Rec.keys(state.install.roles[0].entries)[0] ?? state.install.base.relations[0].name
 
 /**
- * The reads of the box at a session, each a read its role declares (RoleSpec `reads`): each relation of its role
- * executed, then on its first relation every other path once (compiled, `get` by a row's key, by that key with each
- * field the role declares left out, by a key no row holds and by a key of another shape, a page of no row), another
- * role's relation, and each relation's page of one row from the first page and from the last, and each attachment and
- * recursive read the role declares of it; a session that is no Db reads the installation's first relation.
+ * The reads of the box at a session, in the state its call is judged in (sessionBoxes, model/step.ts sessionView), each
+ * a read its role declares (RoleSpec `reads`): each relation of its role executed, then on its first relation every
+ * other path once (compiled, `get` by a row's key, by that key with each field the role declares left out, by a key no
+ * row holds and by a key of another shape, a page of no row), another role's relation, and each relation's page of one
+ * row from the first page and from the last, and each attachment and recursive read the role declares of it; a session
+ * that is no Db reads the installation's first relation.
  */
 const readActions = (state: ModelState, session: number, scoped: Scoped): ReadonlyArray<Action> => {
-	const db = roleAt(state, session)
+	const db = dbWriter(state, session)
 	if (Option.isNone(db)) {
 		return [{ kind: "read", session, relation: firstEntryName(state), via: { kind: "execute" } }]
 	}
@@ -766,7 +762,7 @@ const applyActions = (
 	session: number,
 	scoped: Scoped
 ): ReadonlyArray<Action> => {
-	const db = roleAt(state, session)
+	const db = dbWriter(state, session)
 	if (Option.isNone(db)) {
 		const name = firstEntryName(state)
 		return [
@@ -1431,7 +1427,10 @@ type SessionBox = (state: ModelState, session: number, scoped: Scoped) => Readon
 
 /** The box's actions of each session kind through one session (boxKinds lists them over every session). */
 const sessionBoxes: { readonly [K in SessionKind]: SessionBox } = {
-	read: (state, session, scoped) => readActions(state, session, scoped),
+	read: (state, session, scoped) => {
+		const view = sessionView(state, session)
+		return readActions(view, session, scopedOf(view, scoped.scope))
+	},
 	apply: (state, session, scoped) => applyActions(state, session, scoped),
 	close: (_state, session) => [{ kind: "close", session }],
 	direct: (state, session, scoped) =>
