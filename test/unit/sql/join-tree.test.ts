@@ -226,6 +226,14 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 				reason:
 					"Ten entries, the third a LATERAL derived table, e0's x fixed and equal to e1's, e3's and twice to e2's: the binding takes the WHERE's conjuncts once each before it reads them at the values its level fixes (sql/bind.ts conjunctsOf), so e2's x is fixed by the one clause, pushed into its query, and nothing links e2; a binding that read both copies at the values read the second, e2's x fixed by the first, as `$1 = $1`, no entry, and stated it as written, a lateral read of e0 that joined e2 after e0 and e1 (rotating 0x85f235d5, case 18)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/sql/join-tree.test.ts#aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCanRun@small-stack:0:0.3.1.0.1.0.0.1.1.0.0.0.2.7.0.1.1.1.8.0.1.1.1.2.3.1.4.1"
+				),
+				reason:
+					"Ten entries, e0 a LATERAL derived table equal at y to e7's and to e8's, two CTE scans whose y is fixed: the binding reads `e0.y = e7.y` at the values as `e0.y = $1`, pushed into e0's query, and `e0.y = e8.y` as `$1 = $1`, a fix restated, which it states nowhere (sql/bind.ts restatesFix), so nothing links e0 at the level; the model kept the second clause as the level's, a link of e0 to e8, and refused the tree's cross product of e0 and e1 (floor 0x4c5ee93e, case 24)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -258,9 +266,9 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
-				replacement: "\tconjunctsIn(e)\n",
-				why: "A conjunct a level states twice is read twice at the values the level fixes: beside `e0.x = $1`, the first `e0.x = e2.x` fixes e2's x and is pushed into the LATERAL derived table e2 as `$1 = e2.x`, and the second, e2's x fixed by the first, reads no entry and stands as written, a lateral read of e0 that joins e2 after it, though nothing links them (the kept case of e0's x equal twice to e2's)."
+				original: "\t\t\tif (fixed !== c && restatesFix(r)) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "A fix restated stays a condition: beside `e7.y = $1 AND e8.y = $1`, `e0.y = e7.y` reads `e0.y = $1`, pushed into the LATERAL derived table e0, and `e0.y = e8.y` reads `$1 = $1` and stands as written, a filter true of every row the level reads that links e0 to e8, where nothing else links e0 at the level (the kept case of e0 equal at y to e7's and e8's)."
 			}
 		]
 	})

@@ -560,7 +560,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tconst fixes = levelFixes(inner, [...where, ...inner.flatMap(onConjuncts)], free, typing)\n",
+					"\t\tconst fixes = levelFixes(\n\t\t\tinner.map((t) => t.entry),\n\t\t\t[...where, ...inner.flatMap((t) => t.on)],\n\t\t\tfree,\n\t\t\ttyping\n\t\t)\n",
 				replacement: "\t\tconst fixes: Fixes = new Map()\n",
 				why: "No condition is read at the value its binding fixes: Rel0x0 read at its key `Bool = 0` beside `range40 @> Bool` reads `range_40 @> bool` again in its Index Scan's filter at each row its key found, bool bound and read twice (the kept case of ff54)."
 			},

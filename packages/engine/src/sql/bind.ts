@@ -723,9 +723,10 @@ const conjunctsIn = (e: Expr | undefined): ReadonlyArray<Expr> =>
  * The conjuncts of a condition, each AND's arguments in turn, each as PostgreSQL reads it (`asRead`), each once
  * (sql/build.ts distinctConjuncts, one that holds a sublink or a VOLATILE call, `opaque`, every time): a conjunct a
  * lowering states twice binds one read once, never an index condition and a filter of one column beside it (Law 2).
- * Each is taken once before its level reads it at the values it fixes (Binder `#fixedLevel`), where a copy reads
- * apart from the one it copies: beside `e0.x = $1`, a first `e0.x = e2.x` fixes e2.x and reads `$1 = e2.x`, and a
- * second, e2.x fixed by the first, reads `$1 = $1`, no entry, so stands as written, a lateral read of e0 beside it.
+ * Each is taken once before its level reads it at the values it fixes (Binder `#fixedLevel`), which knows the `=`
+ * that fixes a column by identity (Fix `by`), so a copy reads apart from the one it copies: beside `e0.x = $1`, a first
+ * `e0.x = e2.x` fixes e2.x and reads `$1 = e2.x`, and a second, e2.x fixed by the first, reads `$1 = $1`, a fix
+ * restated (`restatesFix`).
  */
 const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
 	distinctConjuncts(conjunctsIn(e), opaque)
@@ -2978,6 +2979,20 @@ const fixedRead = (c: Expr, fixes: Fixes, by: Expr): Expr =>
 				const fix = x.table === undefined ? undefined : fixes.get(x.table)?.get(x.column)
 				return fix === undefined || fix.by === by ? undefined : fix.value
 			})
+
+/**
+ * Whether `read`, a conjunct its level read at the values it fixes (`fixedRead`), restates a fix: a builtin `=` of one
+ * value with itself (`exprText`), each side the value or a column fixed at it. The `=` that fixed the column held it
+ * equal to the value at every row the level reaches, so the value is no NULL there, and the column's equality is
+ * identity (`bindsAtValue`): the read is true of every such row, a fact the fix states already, so it is stated
+ * nowhere, as `b = $1` beside `b = $1` is stated once. The README's topModels read `r9.c30 = r8.c11`, r9's c30 its
+ * LATERAL query fixes at r8.c11, as `r8.c11 = r8.c11`, true of every row of r8 that r9 joins, r9 joining none at NULL.
+ */
+const restatesFix = (read: Expr): boolean =>
+	read.kind === "binary" &&
+	read.op === "=" &&
+	read.schema === undefined &&
+	exprText(read.left) === exprText(read.right)
 
 /**
  * The columns of `entries`, a level's, that `stated`, its conjuncts, fix (Fixes), each value reading none of `level`'s
@@ -5924,10 +5939,11 @@ class Binder {
 	 * the WHERE and of each inner join's ON with every column of an inner entry fixed read as its value (`fixedRead`),
 	 * and each LEFT JOIN's ON with its own entry's alone, whose columns are NULL where it matches no row; each compared
 	 * bare (`#uncast`) and stated in place of the conjunct where it still reads an entry of the level and admits its
-	 * rows (`admits`), taken where it folds true (`asCondition`), a conjunct that fixes a column keeping it; and every
-	 * conjunct of the WHERE, each stated once (`conjunctsOf`), compared bare, read at the values or not, each once
+	 * rows (`admits`), taken where it folds true (`asCondition`), stated nowhere where it restates a fix
+	 * (`restatesFix`), a conjunct that fixes a column keeping it; and every conjunct of the WHERE, each stated once
+	 * (`conjunctsOf`), compared bare, read at the values or not, each once
 	 * (sql/build.ts distinctConjuncts, an `opaque` one every time), so a conjunct its read at the values states again
-	 * (`y = x AND y = $1` beside `x = $1`, the first read `y = $1`, the second as written) binds one read once, never
+	 * (`y > x AND y > $1` beside `x = $1`, the first read `y > $1`, the second as written) binds one read once, never
 	 * an index condition and a filter of one column beside it (Law 2). So a conjunct is placed by what it reads once
 	 * each fixed column is its value, and a read reads its fixed column once, by its index condition, never again in a
 	 * filter beside it at each row the index finds (Law 2): `x = $1 AND r @> x` reads `x = $1 AND r @> $1`; one that
@@ -5947,12 +5963,25 @@ class Binder {
 		const typing = this.#uncast.typing
 		const level = writtenAliases(entries)
 		const free = new Set([...level, ...beside])
-		const inner = entries.filter((e) => e.join !== "left")
-		const fixes = levelFixes(inner, [...where, ...inner.flatMap(onConjuncts)], free, typing)
+		/**
+		 * Each entry beside its ON's conjuncts, taken once (`onConjuncts` takes each anew, `asRead`), so the `=` that
+		 * fixes a column is the very conjunct read beside it (Fix `by`), never a copy reading its own column at its value.
+		 */
+		const taken = entries.map((entry) => ({ entry, on: onConjuncts(entry) }))
+		const inner = taken.filter((t) => t.entry.join !== "left")
+		const fixes = levelFixes(
+			inner.map((t) => t.entry),
+			[...where, ...inner.flatMap((t) => t.on)],
+			free,
+			typing
+		)
 		const compared = (c: Expr): Expr => transformExpr(c, this.#uncast.hooks)
 		const read = (c: Expr, by: Fixes): ReadonlyArray<Expr> => {
 			const fixed = fixedRead(c, by, c)
 			const r = compared(fixed)
+			if (fixed !== c && restatesFix(r)) {
+				return []
+			}
 			return fixed !== c && [...qualifiersOf(r)].some((a) => level.has(a)) && admits(r)
 				? asCondition(r)
 				: [c]
@@ -5962,25 +5991,25 @@ class Binder {
 		for (const c of stated) {
 			where.push(c)
 		}
-		const fixedEntry = (entry: Entry): Entry => {
+		const fixedEntry = ({ entry, on: conjuncts }: (typeof taken)[number]): Entry => {
 			switch (entry.join) {
 				case "item":
 				case "cross":
 					return entry
 				case "on": {
-					const on = conjunction(onConjuncts(entry).flatMap((c) => read(c, fixes)))
+					const on = conjunction(conjuncts.flatMap((c) => read(c, fixes)))
 					return on === undefined
 						? { join: "cross", source: entry.source }
 						: { join: "on", source: entry.source, on }
 				}
 				case "left": {
-					const own = levelFixes([entry], onConjuncts(entry), free, typing)
-					const on = conjunction(onConjuncts(entry).flatMap((c) => read(c, own)))
+					const own = levelFixes([entry], conjuncts, free, typing)
+					const on = conjunction(conjuncts.flatMap((c) => read(c, own)))
 					return { join: "left", source: entry.source, on: on ?? lit.bool(true) }
 				}
 			}
 		}
-		return entries.map(fixedEntry)
+		return taken.map(fixedEntry)
 	}
 
 	/**

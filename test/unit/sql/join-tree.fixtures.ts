@@ -253,15 +253,22 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 			}
 		}
 	}
+	/** Whether an end of a clause reads $1 once each column the level fixes is read so, but the one it fixes itself. */
+	const readAtValue = (cl: Clause) => (e: string) => fixes.has(e) && fixes.get(e) !== cl
 	/**
 	 * The one entry a clause reads once each column the level fixes is read as $1 but the one it fixes itself
 	 * (sql/bind.ts Binder `#fixedLevel`): the other end's, where exactly one end reads $1; none where it reads both
-	 * ends, or neither, the clause then as it stands.
+	 * ends (`restated`), or neither, the clause then as it stands.
 	 */
 	const own = (cl: Clause): number | undefined => {
-		const [from, to] = Arr.map(ends(cl), (e) => fixes.has(e) && fixes.get(e) !== cl)
+		const [from, to] = Arr.map(ends(cl), readAtValue(cl))
 		return from === to ? undefined : from ? cl.to : cl.from
 	}
+	/**
+	 * Whether a clause restates a fix: an equality reading $1 at both ends, `$1 = $1`, true of every row the fixes
+	 * admit, which the binding states nowhere (sql/bind.ts restatesFix); an order reading both stands as written.
+	 */
+	const restated = (cl: Clause): boolean => cl.equal && Arr.every(ends(cl), readAtValue(cl))
 	/**
 	 * The columns of CTE scans the level states equal to $1: each fixed column, and each end of a clause read at the fixed
 	 * values whose equality reads a scan's column alone, a member of the fixed value's class. One that reads a LATERAL
@@ -277,8 +284,11 @@ export const levelFacts = (c: TreeCase): LevelFacts => {
 				: [at === cl.to ? [cl.to, cl.toColumn] : [cl.from, cl.fromColumn]]
 		})
 	]
-	/** The clauses as they stand: each moved into its LATERAL derived table, a lateral read, or the level's. */
-	const clauses = Arr.filter(distinct, (cl) => own(cl) === undefined)
+	/**
+	 * The clauses as they stand, none restating a fix: each moved into its LATERAL derived table, a lateral read, or the
+	 * level's.
+	 */
+	const clauses = Arr.filter(distinct, (cl) => own(cl) === undefined && !restated(cl))
 	const kept = Arr.filter(clauses, (cl) => c.entries[cl.to] === "scan")
 	const reads = Arr.map(
 		c.entries,

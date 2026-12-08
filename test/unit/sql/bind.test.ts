@@ -123,6 +123,7 @@ import {
 	readsNoRow,
 	seekConditionsOf,
 	seeksOf,
+	selfEqualities,
 	specified,
 	statementOf,
 	topJoins,
@@ -422,6 +423,18 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 								"a reader's conjunct over a column its derived table fixes, placed where the value is"
 							)
 						}
+						if (drawn.place.reader === "key") {
+							assert.equal(
+								selfEqualities(bound.statement),
+								0,
+								`the reader's d.a = s.k, which d's query fixes d.a at, reads s.k = s.k at d.a's value, a fix restated, stated nowhere\n${printStatement(bound.statement)}`
+							)
+							if (!Arr.contains(drawn.fixed, "a")) {
+								c.note(
+									"a reader's equality restating the value its derived table fixes a column at, stated nowhere"
+								)
+							}
+						}
 						break
 					}
 					case "union": {
@@ -542,6 +555,12 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 					"\t\tconst entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)\n",
 				replacement: "\t\tconst entries = innerHoisted(among.entries, where)\n",
 				why: "A reader's conjunct over a column its derived table fixes is pushed into the derived table, a filter over the column its binding fixes: page-keys' email window, the page's bound `number <= $2 AND (number < $2 OR number = $2 AND status > $3)` inside the probe of assignment at (child, number) = r86's, read in the filter of assignment_pk's index scan of the number it binds (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\tif (fixed !== c && restatesFix(r)) {\n",
+				replacement: "\t\t\tif (false) {\n",
+				why: "A reader's equality restating the value its derived table fixes a column at stays a condition: the README's topModels read `r9.c30 = r8.c11`, r9's c30 its LATERAL query fixes at r8.c11, as `r8.c11 = r8.c11`, a filter of r8 true of every row r9 joins, stated beside the fix that makes it so."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -1255,9 +1274,10 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
  * over integer, $1 typed at its base or at the domain, beside `b > e`, each stated either way round, reads `b > $1` in
  * its place, no condition but its binding reading e; beside `g = $2::double precision` and `g <> e`, g a float's, whose
  * binding binds it at no value, reads `g <> $1`, a point g's binding gates (excluding), no `<>` among its conditions;
- * at `e = 1` beside `b > 0 OR e = 1`, which the value folds true, reads its binding alone; at `e = $1` beside `b = e`
- * and `b = $1`, the first read `b = $1`, which the second states, reads `b = $1` once; at `e = $1` beside `b = e`
- * and `b = $2`, b held at $1 through e and at $2, reads each as written. A condition stands as written where the value
+ * at `e = 1` beside `b > 0 OR e = 1`, which the value folds true, reads its binding alone; at `e = $1` beside `b > e`
+ * and `b > $1`, the first read `b > $1`, which the second states, reads `b > $1` once; at `e = $1` beside `b = e`
+ * and `b = $2`, b held at $1 through e and at $2, reads each as written; at `e = $1` and `b = $1` beside `b = e`, read
+ * `$1 = $1`, a fix restated (restatesFix), reads its two bindings alone. A condition stands as written where the value
  * is of another type, an int8; where it reads e alone, `e > $2`; where its read at the value folds false; where the
  * column is a float's, whose -0 = 0; where an earlier item drives the binding; where it holds a sublink; and where the
  * column is bound at two values, `e = $2` beside `e = $1`. For every b, e and g over 0, 1, 2 and NULL and each
@@ -1266,7 +1286,7 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
 export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue = property.exhaust(
 	finite((source): FixedCase => {
 		const kind = source.draw(
-			element(["read", "pointed", "folded", "restated", "chained", "kept"] as const)
+			element(["read", "pointed", "folded", "restated", "chained", "equated", "kept"] as const)
 		)
 		switch (kind) {
 			case "read":
@@ -1279,6 +1299,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			case "folded":
 			case "restated":
 			case "chained":
+			case "equated":
 				return { kind }
 			case "kept":
 				return { kind, why: source.draw(element(keptFixed)) }
@@ -1294,6 +1315,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			"a condition read at the value folding true",
 			"a condition its read at the value states again, stated once",
 			"an equality with a column bound at two values, stated as written",
+			"an equality of two columns each fixed at one value, a fix restated, stated nowhere",
 			...keptFixed
 		],
 		check: (_, c: Case<FixedFeature>) => (drawn) =>
@@ -1351,7 +1373,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 						c.note("a condition its read at the value states again, stated once")
 						assert.ok(
 							seek.length === 2 && reading("b") === 1 && reading("e") === 1,
-							`b = e read b = $1 at e's value, the b = $1 beside it stated once\n${shown}`
+							`b > e read b > $1 at e's value, the b > $1 beside it stated once\n${shown}`
 						)
 						break
 					case "chained":
@@ -1359,6 +1381,15 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 						assert.ok(
 							seek.length === 3 && reading("b") === 2 && reading("e") === 2,
 							`b = e as written, neither b nor e read at a value\n${shown}`
+						)
+						break
+					case "equated":
+						c.note(
+							"an equality of two columns each fixed at one value, a fix restated, stated nowhere"
+						)
+						assert.ok(
+							seek.length === 2 && reading("b") === 1 && reading("e") === 1,
+							`b = e read $1 = $1 at the value each binding fixes, a fix restated, stated nowhere\n${shown}`
 						)
 						break
 					case "kept":
@@ -1380,7 +1411,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			kind: "specification",
 			name: "the rows the level as written holds of, in SQL's three values"
 		},
-		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding g's point at the value, g a float's; a condition folding true at it; an equality of b and e beside b's at the value, which its read states again; an equality of b and e beside e's at the value and b's at another, both stated as written; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
+		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding g's point at the value, g a float's; a condition folding true at it; a bound of b by e beside b's by the value, which its read states again; an equality of b and e beside e's at the value and b's at another, both stated as written; an equality of b and e beside each one's binding at the value, stated nowhere; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
 		kept: [],
 		kills: [
 			{
@@ -1450,7 +1481,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				original:
 					"\t\tconst stated = distinctConjuncts(where.flatMap((c) => read(c, fixes)).map(compared), opaque)\n",
 				replacement: "\t\tconst stated = where.flatMap((c) => read(c, fixes)).map(compared)\n",
-				why: "A condition its read at the value states again is stated twice: `e = $1 AND b = e AND b = $1` reads `b = e` as `b = $1` beside the `b = $1` written, b read twice where one binds it, an index condition and a filter of one column (Law 2)."
+				why: "A condition its read at the value states again is stated twice: `e = $1 AND b > e AND b > $1` reads `b > e` as `b > $1` beside the `b > $1` written, b read twice where one condition bounds it, an index condition and a filter of one column (Law 2)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -1463,6 +1494,12 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				original: "\tfor (let grew = refused.size > 0; grew;) {\n",
 				replacement: "\tfor (let grew = false; grew;) {\n",
 				why: "A column equated with one bound at two values is read at the value the order of the equalities picks: `e = $1 AND b = e AND b = $2` refuses b alone and reads `b = e` as `b = $1`, where stated `b = $2` first it would refuse e and read `$2 = e`."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\texprText(read.left) === exprText(read.right)\n",
+				replacement: "\tfalse\n",
+				why: "A fix restated stays a condition: `e = $1 AND b = $1 AND b = e` reads `b = e` as `$1 = $1`, a filter beside both bindings, e and b each read twice where one binds each (Law 2)."
 			}
 		]
 	}

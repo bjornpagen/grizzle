@@ -46,6 +46,7 @@ import {
 	derived,
 	eq,
 	exists,
+	exprText,
 	grouped,
 	isIn,
 	keyedRead,
@@ -108,6 +109,7 @@ export type BindFeature =
 	| "a reader's conjunct moved beneath a fence, binding the read there"
 	| "a reader's conjunct over a column its derived table fixes, placed where the value is"
 	| "a reader's conjunct over a column its derived table holds at two values, stated in its rows as written"
+	| "a reader's equality restating the value its derived table fixes a column at, stated nowhere"
 	| "a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there"
 	| "a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once"
 	| "byte strings bound together, one equality of their row"
@@ -145,6 +147,7 @@ export const bindFeatures = [
 	"a reader's conjunct moved beneath a fence, binding the read there",
 	"a reader's conjunct over a column its derived table fixes, placed where the value is",
 	"a reader's conjunct over a column its derived table holds at two values, stated in its rows as written",
+	"a reader's equality restating the value its derived table fixes a column at, stated nowhere",
 	"a reader's conjunct moved through every arm of a fenced UNION nested in another's arm, binding the read there",
 	"a reader's numeric tag excludes an arm of a derived UNION ALL, its other arm the body, T read once",
 	"byte strings bound together, one equality of their row",
@@ -458,12 +461,14 @@ export type FixedColumn = "a" | "b" | "f" | "v" | "d"
  * session's context read instead, its claims document's row written `m`; or in the first arm of a UNION ALL with S's, the statement's own or a derived
  * table its top reads; or in a MATERIALIZED CTE beside a read of S an EXISTS or a NOT EXISTS of its WHERE tests at b
  * against S's key, over that CTE or over a VALUES list (`exists`); or in a LATERAL derived table fenced by OFFSET 0
- * after S, its level equating its a with S's key (`fenced`); or in a fenced arm of a UNION that is the second arm of a
- * derived UNION S's EXISTS equates at a with S's key, each other arm a read of S (`nested`), rule-whole's reach of a
- * region's roots; or none, U read at a parameter of each of its byte strings or of p alone (`hashed`); or after S, T's
- * rows at b = S.k probed in an order of a or of d, every one or the last (`ordered`), the stored group a write reads
- * in its order (write/probe.ts probeGroup); or T's rows at b = S.k and v = S.w probed in an order of a, or of v then a
- * (`vector`), a vector's `=` fixing no order past it (sql/bind.ts orderedIndex).
+ * after S, its level equating its a with S's key (`fenced`), or its query fixing its a at S's key and its level
+ * bounding that a, the bound alone or beside an equality of that a with S's key again (`fixed through`, `reader`); or
+ * in a fenced arm of a UNION that is the second arm of a derived UNION S's EXISTS equates at a with S's key, each other
+ * arm a read of S (`nested`), rule-whole's reach of a region's roots; or none, U read at a parameter of each of its
+ * byte strings or of p alone (`hashed`); or after S, T's rows at b = S.k probed in an order of a or of d, every one or
+ * the last (`ordered`), the stored group a write reads in its order (write/probe.ts probeGroup); or T's rows at b = S.k
+ * and v = S.w probed in an order of a, or of v then a (`vector`), a vector's `=` fixing no order past it (sql/bind.ts
+ * orderedIndex).
  */
 type Place =
 	| { readonly kind: "top" }
@@ -483,7 +488,7 @@ type Place =
 			readonly pinned: boolean
 	  }
 	| { readonly kind: "fenced" }
-	| { readonly kind: "fixed through" }
+	| { readonly kind: "fixed through"; readonly reader: "bound" | "key" }
 	| { readonly kind: "nested" }
 	| { readonly kind: "tagged" }
 	| { readonly kind: "hashed"; readonly both: boolean }
@@ -524,7 +529,8 @@ const places: Arr.NonEmptyReadonlyArray<Place> = [
 	{ kind: "exists", not: true, over: "values", pinned: false },
 	{ kind: "exists", not: true, over: "values", pinned: true },
 	{ kind: "fenced" },
-	{ kind: "fixed through" },
+	{ kind: "fixed through", reader: "bound" },
+	{ kind: "fixed through", reader: "key" },
 	{ kind: "nested" },
 	{ kind: "hashed", both: true },
 	{ kind: "hashed", both: false },
@@ -553,8 +559,9 @@ export const bindCaseGen: Gen<BindCase> = (source) =>
  * steered phase reach their situations whatever the box holds beside them: a probe's ordered seek, of its group or its
  * last row, its internal error, the nested fenced UNION's pushed conjunct, a read of T binding f, a column of few
  * values, alone, which the box's draw of every column at even odds reaches one case in thirty-two, and each place one
- * of the box's thirty arms alone reaches: a UNION ALL in parentheses, a NOT EXISTS beside its level side's fixed value,
- * and a bound over a column a derived table fixes.
+ * of the box's thirty-one arms alone reaches: a UNION ALL in parentheses, an EXISTS of a set, a NOT EXISTS beside its
+ * level side's fixed value, a world view's read either side of its barrier, a bound over a column a derived table
+ * fixes, and an equality restating the value it fixes the column at.
  */
 export const bindAims = {
 	"a probe of a group in its order, an ordered seek of its group then its order": caseAt({
@@ -599,6 +606,18 @@ export const bindAims = {
 		kind: "union",
 		at: "parenthesized"
 	}),
+	"a world view's read planned under its body's aliases, the reader's qual pushed past its barrier":
+		caseAt({
+			kind: "world",
+			leaky: false
+		}),
+	"a world view's read whose qual its barrier keeps out": caseAt({ kind: "world", leaky: true }),
+	"an EXISTS of a set read through a fenced item, a subplan": caseAt({
+		kind: "exists",
+		not: false,
+		over: "cte",
+		pinned: false
+	}),
 	"a NOT EXISTS whose level side its level fixes, anti-joined by a nested loop": caseAt({
 		kind: "exists",
 		not: true,
@@ -608,16 +627,23 @@ export const bindAims = {
 	"a reader's conjunct over a column its derived table fixes, placed where the value is": (
 		source
 	): BindCase => ({
-		place: { kind: "fixed through" },
+		place: { kind: "fixed through", reader: "bound" },
 		fixed: Arr.filter(fixedColumns, (f) => f !== "a" && source.draw(boolean)),
 		ranged: false
 	}),
 	"a reader's conjunct over a column its derived table holds at two values, stated in its rows as written":
 		(source): BindCase => ({
-			place: { kind: "fixed through" },
+			place: { kind: "fixed through", reader: "bound" },
 			fixed: Arr.filter(fixedColumns, (f) => f === "a" || source.draw(boolean)),
 			ranged: false
-		})
+		}),
+	"a reader's equality restating the value its derived table fixes a column at, stated nowhere": (
+		source
+	): BindCase => ({
+		place: { kind: "fixed through", reader: "key" },
+		fixed: Arr.filter(fixedColumns, (f) => f !== "a" && source.draw(boolean)),
+		ranged: false
+	})
 } as const satisfies { readonly [S in BindFeature]?: Gen<BindCase> }
 
 /** The conjunct of T's WHERE fixing `column`: a literal's, a placeholder's, and v's through pgvector's `=`. */
@@ -787,7 +813,12 @@ export const statementOf = (c: BindCase): Select => {
 				keyedSet(
 					[target(col("d", "b"))],
 					[sRead, derived(inner, "d", true)],
-					binary("<", col("d", "a"), lit.int(10, types.integer)),
+					c.place.reader === "key"
+						? and([
+								binary("<", col("d", "a"), lit.int(10, types.integer)),
+								eq(col("d", "a"), col("s", "k"))
+							])
+						: binary("<", col("d", "a"), lit.int(10, types.integer)),
 					"a read of S beside T's rows at its key, bounded over T's"
 				)
 			)
@@ -1503,6 +1534,29 @@ export const boundsBelowTen = (
 	}
 }
 
+/**
+ * How many equalities the bound statement states of one value with itself (sql/build.ts exprText), `s.k = s.k`, each
+ * a builtin `=` at any of its levels.
+ */
+export const selfEqualities = (bound: Select): number => {
+	let found = 0
+	new Transform({
+		...identityHooks,
+		expr: (e) => {
+			if (
+				e.kind === "binary" &&
+				e.op === "=" &&
+				e.schema === undefined &&
+				exprText(e.left) === exprText(e.right)
+			) {
+				found += 1
+			}
+			return e
+		}
+	}).statement(bound)
+	return found
+}
+
 /** A value the excluded points' evaluation reads: an integer, a Boolean, an array of integers, or SQL's NULL (`undefined`). */
 export type Valued = number | boolean | undefined | ReadonlyArray<number | undefined>
 
@@ -1905,6 +1959,7 @@ export type FixedFeature =
 	| "a condition read at the value folding true"
 	| "a condition its read at the value states again, stated once"
 	| "an equality with a column bound at two values, stated as written"
+	| "an equality of two columns each fixed at one value, a fix restated, stated nowhere"
 	| KeptFixed
 
 /** Every case of the fixed reads' property whose condition stands as written (KeptFixed). */
@@ -1924,8 +1979,9 @@ export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
  *   condition stated value first, `$1 = e` and `e < b`, where `valueFirst`;
  * - `pointed`: `g = $2::double precision`, `e = $1` and `g <> e`, g a float's, whose binding binds it at no value;
  * - `folded`: `e = 1` and `b > 0 OR e = 1`;
- * - `restated`: `e = $1`, `b = e` and `b = $1`, the second read `b = $1` at e's value, which the third states;
+ * - `restated`: `e = $1`, `b > e` and `b > $1`, the second read `b > $1` at e's value, which the third states;
  * - `chained`: `e = $1`, `b = e` and `b = $2`, b held at $1 through e and at $2, so neither is read at a value;
+ * - `equated`: `e = $1`, `b = $1` and `b = e`, the third read `$1 = $1`, a fix restated (sql/bind.ts restatesFix);
  * - `kept`, a condition no value is read in (KeptFixed): `e = $1::bigint` and `b > e`; `e = $1` and `e > $2`; `e = 1`
  *   and `(e > 1 AND b > 0) OR (e > 2 AND b > 1)`; `g = $1::double precision` and `b > g`; T read beside S at
  *   `e = s.k::integer` and `b > e`; `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`; and
@@ -1937,6 +1993,7 @@ export type FixedCase =
 	| { readonly kind: "folded" }
 	| { readonly kind: "restated" }
 	| { readonly kind: "chained" }
+	| { readonly kind: "equated" }
 	| { readonly kind: "kept"; readonly why: KeptFixed }
 
 /**
@@ -1991,9 +2048,16 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 		case "folded":
 			return level([eq(e, one)], or([binary(">", b, zero), eq(e, one)]), ofT, "e")
 		case "restated":
-			return level([at(types.integer), eq(b, e)], eq(b, param(1, types.integer)), ofT, "e")
+			return level(
+				[at(types.integer), binary(">", b, e)],
+				binary(">", b, param(1, types.integer)),
+				ofT,
+				"e"
+			)
 		case "chained":
 			return level([at(types.integer), eq(b, e)], eq(b, param(2, types.integer)), ofT, "e")
+		case "equated":
+			return level([at(types.integer), eq(b, param(1, types.integer))], eq(b, e), ofT, "e")
 		case "kept":
 			switch (c.why) {
 				case "a value of another type":
