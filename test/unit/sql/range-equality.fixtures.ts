@@ -11,6 +11,8 @@ import {
 	eq,
 	keyedSet,
 	lit,
+	not,
+	or,
 	param,
 	select,
 	table,
@@ -100,7 +102,11 @@ const computedEquality: Expr = eq(
 	param(4, types.integer)
 )
 
-/** The statement of a read: R's k at its conjuncts, under the alias `r`. */
+/** R's k at `where`, under the alias `r`. */
+const readAt = (where: Expr): Select =>
+	select(keyedSet([target(col("r", "k"))], [table("app", "r", "r")], where, "a read of R"))
+
+/** The statement of a read: R's k at its conjuncts. */
 export const statementOf = (read: RangeRead): Select => {
 	const conjuncts: Arr.NonEmptyReadonlyArray<Expr> =
 		read === "a range's equality beside a vector's"
@@ -111,13 +117,31 @@ export const statementOf = (read: RangeRead): Select => {
 					? [rangeEquality, allen]
 					: [computedEquality, rangeEquality, allen]
 	const [only, ...rest] = conjuncts
-	return select(
-		keyedSet(
-			[target(col("r", "k"))],
-			[table("app", "r", "r")],
-			rest.length === 0 ? only : and(conjuncts),
-			"a read of R"
-		)
+	return readAt(rest.length === 0 ? only : and(conjuncts))
+}
+
+/**
+ * The reads of an OR of two disjuncts of t's Allen relation with $3, each a situation: the first t's GiST descent
+ * `t && $3` beside a NOT of an atom no index serves, of t, `NOT $3 &< t`, or of s, `NOT $3 &< s`; the second
+ * `t -|- $3`. A range formula's disjuncts are such (allen/table.generated.ts), mask 3358's `A && B AND NOT B &< A`
+ * among them (physical/serving.test.ts).
+ */
+export const disjunctReads = [
+	"a descent beside a NOT of its range's atom",
+	"a descent beside a NOT of another range's atom"
+] as const
+
+export type DisjunctRead = (typeof disjunctReads)[number]
+
+/** The statement of a read of `disjunctReads`: R's k at its OR. */
+export const disjunctStatementOf = (read: DisjunctRead): Select => {
+	const negated =
+		read === "a descent beside a NOT of its range's atom" ? col("r", "t") : col("r", "s")
+	return readAt(
+		or([
+			and([allen, not(binary("&<", param(3, types.int4range), negated))]),
+			binary("-|-", col("r", "t"), param(3, types.int4range))
+		])
 	)
 }
 
@@ -133,6 +157,9 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>) =>
 		})
 	)
 
+/** A request as a read asks it of R (`requestsOf`). */
+type Asked = ReturnType<typeof requestsOf>[number]
+
 /**
  * The request the specification states of each read: a range's equality is an equality like any column's, a B-tree's
  * (pgvector's `=` and range_ops' B-tree class), so beside a vector's equality and alone it is one equality lookup of
@@ -141,9 +168,6 @@ export const requestsOf = (plan: ReadPlan<AccessIndexRequest>) =>
  * key's equality too, that same request, the computed key a filter beside it, since a GiST index the plan creates keys
  * columns alone (sql/bind.ts #classified).
  */
-/** A request as a read asks it of R (`requestsOf`). */
-type Asked = ReturnType<typeof requestsOf>[number]
-
 export const specified = (read: RangeRead): Array<Asked> => {
 	switch (read) {
 		case "a range's equality beside a vector's":
@@ -155,3 +179,17 @@ export const specified = (read: RangeRead): Array<Asked> => {
 			return [{ method: "gist", keys: ["s", "t"], fixed: 1, use: "range predicate" }]
 	}
 }
+
+/**
+ * The requests the specification states of each read of `disjunctReads`: beside a NOT of t's own atom, a GiST request
+ * of t for each disjunct, each read by its own descent, the NOT testing that descent's candidates (sql/bind.ts
+ * OneAccess `rechecks`); beside a NOT of s's, none, the read whole: the NOT is a filter of another column, which removes
+ * rows past the descent's index condition that no page bound holds (Binder #armed).
+ */
+export const disjunctSpecified = (read: DisjunctRead): Array<Asked> =>
+	read === "a descent beside a NOT of its range's atom"
+		? [
+				{ method: "gist", keys: ["t"], fixed: 0, use: "range predicate" },
+				{ method: "gist", keys: ["t"], fixed: 0, use: "range predicate" }
+			]
+		: []

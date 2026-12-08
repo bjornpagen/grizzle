@@ -56,6 +56,7 @@ import {
 	defaultOpclass,
 	type IndexedOperand,
 	type IndexOpclass,
+	isRangeOperator,
 	rangeOpsServes
 } from "#compiler/core/opclass.ts"
 import { compareStrings, type Direction } from "#compiler/core/order.ts"
@@ -1476,14 +1477,28 @@ const btreeBindings = (
 const throughIndex = (access: OneAccess): access is Served => access.kind !== "whole"
 
 /**
- * Whether `access` reaches an OR's arm through one index whose conditions are the arm's every conjunct, `conjuncts`
- * (`accessConjuncts`), none a filter past them: rows past an index condition, which its filter removes, are rows no
- * page bound holds (Binder `#armed`).
+ * Whether `access` reaches an OR's arm through one index search that answers every conjunct of the arm, `conjuncts`
+ * (`answered`). Rows past an index condition that a filter of anything else removes are rows no page bound holds
+ * (Binder `#armed`).
  */
 const wholly =
 	(conjuncts: ReadonlyArray<Expr>) =>
 	(access: OneAccess): access is Served =>
-		throughIndex(access) && conjuncts.every((c) => accessConjuncts(access).includes(c))
+		throughIndex(access) && conjuncts.every((c) => answered(access).includes(c))
+
+/**
+ * The conjuncts one search of a read's `access` answers (OneAccess): its index's conditions (`accessConjuncts`), and an
+ * Allen relation's rechecks (`rechecks`), the atoms of its range and their NOTs, which test its GiST descent's
+ * candidates.
+ *
+ * The page law judges such a read as it judges a strict cell's: a keyed read, 2 × (S × h + R) pages for its S searches
+ * and R rows (test/pg/physical/page-law.ts). The candidates its rechecks discard count as no rows of its own. No
+ * B-tree bounds a box (docs/open-work.md ALLEN-2D-CELLS).
+ */
+const answered = (access: OneAccess): ReadonlyArray<Expr> =>
+	access.kind === "allen"
+		? [...accessConjuncts(access), ...access.rechecks]
+		: accessConjuncts(access)
 
 /**
  * Whether an index of `alias`, read in `table`, holds `e`: a key of it (`keyOf`), a column as PostgreSQL reads it or a
@@ -1964,14 +1979,16 @@ const servedOperand: {
 }
 
 /**
- * A match of `alias`'s column of `kind` a conjunct states (`servedOperand`): the column on the side an index of it
- * serves, through a collation, and a value reading no column of `alias` on the other.
+ * A match of `alias`'s column of `kind` a conjunct states, its operator one `serves` takes with the column the operand it
+ * is (an index of the kind's, `servedOperand`): the column through a collation, and a value reading no column of `alias`
+ * on the other side.
  */
 const matchOf = (
 	c: Expr,
 	alias: string,
 	kind: MatchKind,
-	kindOf: (column: string) => BindColumn["kind"] | undefined
+	kindOf: (column: string) => BindColumn["kind"] | undefined,
+	serves: (op: string, indexed: IndexedOperand) => boolean
 ): { readonly column: string; readonly value: Expr } | undefined => {
 	if (c.kind !== "binary" || c.schema !== undefined || opaque(c)) {
 		return undefined
@@ -1984,7 +2001,7 @@ const matchOf = (
 		if (
 			ref?.table === alias &&
 			kindOf(ref.column) === kind &&
-			servedOperand[kind](c.op, indexed) &&
+			serves(c.op, indexed) &&
 			!qualifiersOf(other).has(alias)
 		) {
 			return { column: ref.column, value: other }
@@ -2385,6 +2402,14 @@ type OneAccess =
 			readonly eq: ReadonlyArray<Binding>
 			readonly column: string
 			readonly conjunct: Expr
+			/**
+			 * The read's atoms of `column`, `conjunct` among them, and the NOT of each: a range operator of the column on
+			 * either side (`matchOf`, core/opclass.ts isRangeOperator), an Allen mask's disjunct (allen/lower.ts buildAllen),
+			 * each tested on the candidates the one descent of `conjunct` finds, an index condition where range_ops serves it
+			 * and a filter where it is a NOT or of the column second, as `B &< A`, which no index takes. An OR's arms read
+			 * the values their level fixes alone (Binder `#armed`), so each arm's rechecks are tested in its scan.
+			 */
+			readonly rechecks: ReadonlyArray<Expr>
 	  }
 	| { readonly kind: "network"; readonly column: string; readonly conjunct: Expr }
 	| { readonly kind: "search"; readonly column: string; readonly conjunct: Expr }
@@ -6480,20 +6505,22 @@ class Binder {
 	}
 
 	/**
-	 * A read no one index serves split by the arms of an OR of its conditions (Split), the arms PostgreSQL 19 reads an
-	 * OR by (indxpath.c generate_bitmap_or_paths, build_paths_for_OR), each read by an index scan of its own: the first
-	 * OR of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone, each of
-	 * whose arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it compares
-	 * the table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served (`#reached`) and
-	 * binds every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never arms. A seek of
-	 * each arm, its conjuncts beside each arm before it excluded (`excludedArm`), so a row the OR admits is read once, by
-	 * the first arm that holds it; its column the first its first arm's index condition binds. Each seek is read through
-	 * the index its advice names (INDEX_SCAN), where a BitmapOr's heap scan names none (BITMAP_HEAP_SCAN), so the read is
-	 * pinned to its arms' indexes by construction. An Append reads its members in turn (nodeAppend.c), so a take's first
-	 * rows read the first arms alone; read through, a later arm reads the rows of the arms before it that its index
-	 * condition matches and its exclusion discards, the seeks' work the sum of the arms' matches, at most k times the
-	 * read's rows for k arms. None else, the read whole: an arm no index serves leaves its OR a filter of every row, and
-	 * one its index serves in part reads the rows its filter removes, unbounded.
+	 * A read no one index serves split by the arms of an OR of its conditions (Split), the arms PostgreSQL 19 reads an OR
+	 * by (indxpath.c generate_bitmap_or_paths, build_paths_for_OR), each read by an index scan of its own: the first OR
+	 * of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone, each of whose
+	 * arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it compares the
+	 * table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served (`#reached`) and answers
+	 * every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never arms. An Allen mask's
+	 * disjunct is such an arm. Its GiST descent reads one atom, and the disjunct's other atoms of the range recheck that
+	 * descent's candidates (OneAccess `allen` `rechecks`), so its read is judged by its rows. A seek of each arm, its
+	 * conjuncts beside each arm before it excluded (`excludedArm`), so a row the OR admits is read once, by the first arm
+	 * that holds it; its column the first its first arm's index condition binds. Each seek is read through the index its
+	 * advice names (INDEX_SCAN), where a BitmapOr's heap scan names none (BITMAP_HEAP_SCAN), so the read is pinned to its
+	 * arms' indexes by construction. An Append reads its members in turn (nodeAppend.c), so a take's first rows read the
+	 * first arms alone; read through, a later arm reads the rows of the arms before it that its index condition matches
+	 * and its exclusion discards, the seeks' work the sum of the arms' matches, at most k times the read's rows for k
+	 * arms. None else, the read whole: an arm no index serves leaves its OR a filter of every row, and one its index
+	 * serves in part, past an Allen relation's rechecks, reads the rows its filter removes, unbounded.
 	 */
 	#armed(
 		table: BindTable,
@@ -6611,7 +6638,7 @@ class Binder {
 			conjuncts
 				.filter((c) => !bindings.some((b) => b.conjunct === c))
 				.flatMap((c) => {
-					const m = matchOf(c, written, kind, kindOf)
+					const m = matchOf(c, written, kind, kindOf, servedOperand[kind])
 					return m !== undefined && fixed(m.value) ? [{ conjunct: c, column: m.column }] : []
 				})
 				.toSorted((x, y) => compareStrings(x.column, y.column))[0]
@@ -6660,7 +6687,12 @@ class Binder {
 					(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"
 				),
 				column: allen.column,
-				conjunct: allen.conjunct
+				conjunct: allen.conjunct,
+				rechecks: conjuncts.filter(
+					(c) =>
+						matchOf(c.kind === "not" ? c.expr : c, written, "allen", kindOf, isRangeOperator)
+							?.column === allen.column
+				)
 			}
 		}
 		if (ranged !== undefined) {

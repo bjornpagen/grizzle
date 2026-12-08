@@ -65,3 +65,10 @@ const rangeSpellings: ReadonlyMap<string, { readonly [I in IndexedOperand]: stri
  */
 export const rangeOpsServes = (op: string, indexed: IndexedOperand): boolean =>
 	rangeSpellings.get(op)?.[indexed] !== undefined
+
+/**
+ * Whether `op` is a range operator (`rangeSpellings`), whichever operand of it the range is: an Allen atom's operator
+ * (allen/atoms.ts), which tests a GiST descent's candidates where no index serves it, as `B &< A` tests A's (sql/bind.ts
+ * OneAccess `rechecks`).
+ */
+export const isRangeOperator = (op: string): boolean => rangeSpellings.has(op)

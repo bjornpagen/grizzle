@@ -2248,9 +2248,9 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original:
-						"\t\tthroughIndex(access) && conjuncts.every((c) => accessConjuncts(access).includes(c))\n",
+						"\t\tthroughIndex(access) && conjuncts.every((c) => answered(access).includes(c))\n",
 					replacement:
-						"\t\tthroughIndex(access) && conjuncts.some((c) => accessConjuncts(access).includes(c))\n",
+						"\t\tthroughIndex(access) && conjuncts.some((c) => answered(access).includes(c))\n",
 					why: "An arm is held whole where its index holds one conjunct of it: T read at (b = $1 AND e <> $2) OR b = $3 is two index scans of b's index, the first of which reads every row at b = $1 that e <> $2 then removes."
 				},
 				{

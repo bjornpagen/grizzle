@@ -2,14 +2,17 @@
  * The page law keys an arm of an OR read by its arms past its first by the rows its index condition matched
  * (test/pg/physical/page-law.ts `excludesEarlierArms`): those it returns and those its exclusion of the arms before it
  * removed, each a row an earlier arm returned, so the read is held to the sum of each arm's own searches and matches;
- * and no other scan is keyed so.
+ * a GiST search by its candidates (`paidOf`), the rows it returns and those its filter removed, each a leaf entry its
+ * descent returned; and no other scan is keyed past the rows it returns.
  *
  * - **Property:** over a box of runs PostgreSQL 19.0 measured (page-law.fixtures.ts), the law finds none for an OR's
- *   later arm whose index matches nearly every row the first returned, its exclusion discarding them; and for a scan
- *   whose filter removes the rows its index matched by a condition of its own beside an exclusion, and for a Seq Scan
- *   whose filter is an exclusion alone, each the pages past the rows it returns.
- * - **Oracle:** the specification: each run's problems, stated, from lane G-SERVE's measurements on PostgreSQL 19.0.
- * - **Box, exhausted:** the three runs.
+ *   later arm whose index matches nearly every row the first returned, its exclusion discarding them, and none for a
+ *   GiST search whose filter, its range's other atom, removes nearly every entry its descent returned; and for a
+ *   B-tree's scan whose filter removes the rows its index matched by a condition of its own beside an exclusion, and
+ *   for a Seq Scan whose filter is an exclusion alone, each the pages past the rows it returns.
+ * - **Oracle:** the specification: each run's problems, stated, from lane G-SERVE's measurements on PostgreSQL 19.0
+ *   and lane S-LOWER's of the GiST search.
+ * - **Box, exhausted:** the four runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -32,16 +35,16 @@ const expected: { readonly [C in ArmCase]: ReadonlyArray<string> } = {
 	],
 	sweep: [
 		"the sweep: its Seq Scan of r5 read 109 pages, past 44 (a keyed read by its own conditions, 2 × (1 searches of 2 levels + 20 rows))"
-	]
+	],
+	descent: []
 }
 
 /**
  * Each run's problems under the page law are the ones the specification states: an OR's later arm within the rows its
- * index matched, and every other scan within the rows it returns.
+ * index matched, a GiST search within its candidates, and every other scan within the rows it returns.
  */
-export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAndNoOtherScanIs = property.exhaust(
-	finite(armBox),
-	{
+export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandidatesAndNoOtherScanIs =
+	property.exhaust(finite(armBox), {
 		needs: {},
 		situations: armCases satisfies ReadonlyArray<Reached<ArmCase>>,
 		check: (_, k: Case<ArmCase>) => (c) =>
@@ -51,9 +54,9 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAndNoOtherScanIs = pr
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each measured run's pages within its own rows, or an OR's later arm's within its matches, stated"
+			name: "each measured run's pages within its own rows, an OR's later arm's within its matches, a GiST search's within its candidates, stated"
 		},
-		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, and a sweep of an exclusion alone",
+		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, and a GiST search its filter rechecks",
 		kept: [],
 		kills: [
 			{
@@ -64,9 +67,10 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAndNoOtherScanIs = pr
 			},
 			{
 				file: "test/pg/physical/page-law.ts",
-				original: "\t\t\t\t\t\trows: (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops\n",
-				replacement: "\t\t\t\t\t\trows: n.actualRows * n.actualLoops\n",
-				why: "An OR's later arm keyed by its returned rows, not its matches: the overlap's Index Scan of t_e is refused as reading 112 pages past 44."
+				original:
+					"const matchesOf = (n: PlanNode): number => (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops\n",
+				replacement: "const matchesOf = (n: PlanNode): number => n.actualRows * n.actualLoops\n",
+				why: "A search's matches without those its filter removed: the overlap's later arm, its Index Scan of t_e, is refused as reading 112 pages past 44, and the descent's Index Scan of g_r as reading 163 past 44."
 			},
 			{
 				file: "test/pg/physical/page-law.ts",
@@ -81,7 +85,19 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAndNoOtherScanIs = pr
 				original: "\tArr.some(searchers(n), (s) => Option.isSome(s.indexCond)) &&\n",
 				replacement: "\ttrue &&\n",
 				why: "A scan of no index condition keyed as an arm's: the sweep, a Seq Scan of 109 pages for 20 rows, passes."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original:
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => gist.has(i)))\n\t\t? { rows:",
+				replacement: "\tfalse\n\t\t? { rows:",
+				why: "A GiST search keyed by the rows it returns, as a B-tree's: the descent's Index Scan of g_r, which returns the 2020 entries `&&` holds for its filter to remove 2000, is refused as reading 163 pages past 44."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "(s) => Option.exists(s.index, (i) => gist.has(i)))\n",
+				replacement: "(s) => Option.isSome(s.index))\n",
+				why: "The candidates term applied to a B-tree's search, every index's search paying for its matches: the partial read, an Index Scan of t_e's B-tree whose own condition `a % 1000 = 5` removes 1980 of the rows its index matched, passes, where a B-tree's search pays for the rows it returns alone."
 			}
 		]
-	}
-)
+	})

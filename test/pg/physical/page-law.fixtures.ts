@@ -1,11 +1,11 @@
 /**
  * What page-law.test.ts reads: its box of runs PostgreSQL 19.0 measured of scans the page law keys by an arm of an OR
- * (page-law.ts `excludesEarlierArms`), each as EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON)
- * EXECUTE printed its generic plan, the keys its reader never reads left out. Each was measured on a scratch
- * PostgreSQL 19.0 (lane G-SERVE) over app.t (a, b, e) keyed by a, 20000 rows in 109 heap pages, its pages in shared
- * buffers, beside a B-tree of b and one of e, each of height 2: b is 1 at every tenth row, 2000 rows, and e is 1 at
- * those and at 20 more, 2020 rows, and 2 at 2000 others, each of b other than 1. Each run's settings leave its scan
- * one path.
+ * (page-law.ts `excludesEarlierArms`) or by a GiST search's candidates (`paidOf`), each as EXPLAIN (ANALYZE, BUFFERS,
+ * VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON) EXECUTE printed its generic plan, the keys its reader never reads left
+ * out. Each was measured on a scratch PostgreSQL 19.0 (lane G-SERVE) over app.t (a, b, e) keyed by a, 20000 rows in 109
+ * heap pages, its pages in shared buffers, beside a B-tree of b and one of e, each of height 2: b is 1 at every tenth
+ * row, 2000 rows, and e is 1 at those and at 20 more, 2020 rows, and 2 at 2000 others, each of b other than 1. Each
+ * run's settings leave its scan one path.
  *
  * - `overlap`: grizzle's read of `b = $1 OR e = $3` by its arms (sql/bind.ts Binder `#armed`), as it prints it, at b
  *   and e 1: the first arm's Index Scan of t_b returns its 2000 rows in 112 pages, and the second's of t_e matches
@@ -17,6 +17,16 @@
  *   condition leaves its rows unbound.
  * - `sweep`: a Seq Scan whose filter is an arm's exclusion alone, `(a > 20) IS NOT TRUE`: 109 pages for 20 rows, a
  *   sweep for a few rows no index condition reads.
+ *
+ * And a run of a GiST search (page-law.ts `paidOf`), measured on PostgreSQL 19.0 (lane S-LOWER) over app.g (a, r) keyed
+ * by a, r an int4range, 20000 rows in 128 heap pages, its pages in shared buffers, its key's B-tree and a GiST index of
+ * r, g_r, each of height 2: r is [0, 1000000) at every tenth row, 2000 rows, each holding the probe [100000, 120000);
+ * [100000 + a, 100000 + a + 5) inside it at the 20 rows a ≡ 5 (mod 1000); and a short range past it at every other row.
+ *
+ * - `descent`: an Allen arm's read, `r && $1 AND NOT ($1 &< r)` (a disjunct of mask 3358, its range's other atom
+ *   rechecked, sql/bind.ts OneAccess `rechecks`), at the probe: the Index Scan of g_r descends to the 2020 entries
+ *   `&&` holds, its filter removes the 2000 wide ones, which end past the probe, and returns 20 in 163 pages, within the
+ *   2 × (1 × 2 + 2020) its candidates key it by, past the 2 × (1 × 2 + 20) of the rows it returns.
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
@@ -24,7 +34,7 @@ import { Option, Result } from "effect"
 import { parsePlan } from "#bench/harness/explain.ts"
 import { type RelationPages, scanProblems } from "#test/pg/physical/page-law.ts"
 
-export const armCases = ["overlap", "partial", "sweep"] as const
+export const armCases = ["overlap", "partial", "sweep", "descent"] as const
 
 export type ArmCase = (typeof armCases)[number]
 
@@ -239,16 +249,65 @@ const sweepRun: unknown = [
 	}
 ]
 
+/** The GiST search of an Allen arm, its range's other atom its filter (`armCases` `descent`). */
+const descentRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "g_r",
+			"Relation Name": "g",
+			Schema: "app",
+			Alias: "r1",
+			"Startup Cost": 0.15,
+			"Total Cost": 460.15,
+			"Plan Rows": 133,
+			"Plan Width": 4,
+			"Actual Rows": 20,
+			"Actual Loops": 1,
+			"Index Cond": "(r1.r && $1)",
+			"Rows Removed by Index Recheck": 0,
+			Filter: "(NOT ($1 &< r1.r))",
+			"Rows Removed by Filter": 2000,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 163,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.006,
+		Triggers: [],
+		"Execution Time": 0.296
+	}
+]
+
 /** Each case's run and the label its problems are named after. */
 const runs: { readonly [C in ArmCase]: readonly [string, unknown] } = {
 	overlap: ["the arms of the OR", overlapRun],
 	partial: ["the partial read", partialRun],
-	sweep: ["the sweep", sweepRun]
+	sweep: ["the sweep", sweepRun],
+	descent: ["the descent", descentRun]
 }
 
-/** app.t's pages: its 109 heap pages, its B-trees each of height 2, none partial. */
+/**
+ * The relations' pages: app.t's 109 heap pages, its B-trees each of height 2, none partial and none GiST; app.g's 128,
+ * its B-tree and its GiST index g_r each of height 2, none partial.
+ */
 const tPages: ReadonlyMap<string, RelationPages> = new Map([
-	['"app"."t"', { heap: 109, height: Option.some(2), partial: new Set<string>() }]
+	[
+		'"app"."t"',
+		{ heap: 109, height: Option.some(2), partial: new Set<string>(), gist: new Set<string>() }
+	],
+	[
+		'"app"."g"',
+		{ heap: 128, height: Option.some(2), partial: new Set<string>(), gist: new Set(["g_r"]) }
+	]
 ])
 
 /** The problems the page law finds with a case's run, no scan of it a catalog's. */

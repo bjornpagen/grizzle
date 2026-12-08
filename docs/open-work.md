@@ -96,9 +96,10 @@ paths are under `packages/engine/src/`.
   the other 7,324 by a range formula (`allen/table.generated.ts`, `scripts/gen/allen/generate.ts`): each of those holds
   `overlaps`, `during`, `contains` or `overlappedBy` where no arm inside it does, a cell that ranges both endpoints of
   the probed range strictly, a box over (lower, upper) that no one B-tree seeks. GiST range_ops serves those masks,
-  each disjunct a descent whose candidates its other atoms recheck, and the page law gives such a read 2×(S×h+R); but
-  a GiST descent over a box has no index-backed worst-case bound on PostgreSQL 19, its pages bounded by no count of
-  the rows the box holds. A range tree over (lower, upper) would read O(log² n + k).
+  each disjunct a descent whose candidates its other atoms recheck (sql/bind.ts OneAccess `rechecks`), and the page
+  law gives such a read 2×(S×h+R), R its candidates (test/pg/physical/page-law.ts `paidOf`); but a GiST descent over a
+  box has no index-backed worst-case bound on PostgreSQL 19, its pages bounded by no count of the rows the box holds. A
+  range tree over (lower, upper) would read O(log² n + k).
 
 ### Coarser locks
 

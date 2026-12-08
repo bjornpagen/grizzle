@@ -19,6 +19,15 @@
  *   page, so it pays at most a leaf page and a heap page. A keyed read is so within S × (h + 1) + 2R pages, and
  *   S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf. A read that sweeps a relation for a
  *   few rows, or an index whose condition leaves its rows unbound, past them.
+ * - A keyed read that searches a GiST index: R its candidates, each leaf entry its search returned, the rows it returns
+ *   and those its filter removed. A GiST search descends to every leaf entry whose key its condition is consistent with
+ *   and returns each (gistget.c gistScanPage), whose heap tuple is fetched before the filter tests it (an Allen arm's
+ *   other atoms of its range, sql/bind.ts OneAccess `rechecks`): each candidate pays a leaf page and a heap page, as a
+ *   B-tree's row does. The operator classes grizzle's GiST indexes take, range_ops, inet_ops and btree_gist's, answer
+ *   exactly at a leaf (rangetypes_gist.c range_gist_consistent, network_gist.c inet_gist_consistent, btree_gist's
+ *   gbt_*_consistent), so no index recheck removes a candidate. A descent whose consistent keys reach pages past its
+ *   candidates' reads past them: a box over a range's (lower, upper), which no GiST key bounds (docs/open-work.md
+ *   ALLEN-2D-CELLS).
  * - An arm of an OR read by its arms past its first (sql/bind.ts Binder `#armed`), a keyed read whose filter is its
  *   exclusion of the arms before it alone (sql/bind.ts excludedArm): R the rows its index condition matched, those its
  *   exclusion removed among them, each a row an earlier arm returned. An OR read by its arms so reads within the sum of
@@ -324,12 +333,14 @@ export const runValues = (
 
 /**
  * What a relation's scans are bounded by: its heap's pages, and its tallest index's height, if any index stands on it;
- * and its partial indexes, by name, each of whose predicate conditions a scan through it (`conditioned`).
+ * its partial indexes, by name, each of whose predicate conditions a scan through it (`conditioned`); and its GiST
+ * indexes, by name, a search of each paying for its candidates (`paidOf`).
  */
 export interface RelationPages {
 	readonly heap: number
 	readonly height: Option.Option<number>
 	readonly partial: ReadonlySet<string>
+	readonly gist: ReadonlySet<string>
 }
 
 /** A scan's relation, qualified by the schema VERBOSE prints beside it, as a regclass reads it. */
@@ -340,8 +351,8 @@ const qualifiedRelation = (n: PlanNode): Option.Option<string> =>
 	)
 
 /**
- * `relation`'s heap pages and its tallest index's height (heightsOf), as pg_class's files hold them now, and the names
- * of its partial indexes (pg_index.indpred).
+ * `relation`'s heap pages and its tallest index's height (heightsOf), as pg_class's files hold them now, the names of
+ * its partial indexes (pg_index.indpred), and the names of its GiST indexes (pg_am.amname).
  */
 const relationPages = (
 	session: HeldTransaction,
@@ -364,6 +375,12 @@ const relationPages = (
 				"WHERE i.indrelid = $1::text::pg_catalog.regclass AND i.indpred IS NOT NULL",
 			[relation]
 		)
+		const gist = yield* session.values(
+			"SELECT c.relname::text FROM pg_catalog.pg_index AS i JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid " +
+				"JOIN pg_catalog.pg_am AS a ON a.oid = c.relam " +
+				"WHERE i.indrelid = $1::text::pg_catalog.regclass AND a.amname = 'gist'",
+			[relation]
+		)
 		const heights = yield* heightsOf(
 			read,
 			Arr.map(indexes, (row) => String(row[0]))
@@ -374,7 +391,8 @@ const relationPages = (
 				onEmpty: () => Option.none(),
 				onNonEmpty: (hs) => Option.some(Arr.max(hs, Order.Number))
 			}),
-			partial: new Set(Arr.map(partial, (row) => String(row[0])))
+			partial: new Set(Arr.map(partial, (row) => String(row[0]))),
+			gist: new Set(Arr.map(gist, (row) => String(row[0])))
 		}
 	})
 
@@ -500,6 +518,9 @@ const conditioned = (n: PlanNode, partial: ReadonlySet<string>): boolean =>
 /** A node's rows over all of its loops. */
 const rowsOf = (n: PlanNode): number => n.actualRows * n.actualLoops
 
+/** The rows a scan's index search matched over all of its loops: those it returns and those its filter removed. */
+const matchesOf = (n: PlanNode): number => (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops
+
 /** Whether a top-level conjunct of a filter (topConjuncts) is an arm's exclusion (sql/bind.ts excludedArm). */
 const excludesArm = (conjunct: string): boolean =>
 	Arr.every(topConjuncts(conjunct), Str.endsWith(" IS NOT TRUE"))
@@ -539,15 +560,30 @@ const identifierCharacter = (c: string): boolean =>
 	c === "$"
 
 /**
- * How a read keys one evaluation of an occurrence: the searches a keyed path makes and the rows it matches. A scan's own
- * read keys it by its searches (searchesOf) and the rows it returns; a join whose conditions read the occurrence keys it
- * by one search a row of the join's other input, matching at most the rows the join returns.
+ * How a read keys one evaluation of an occurrence: the searches a keyed path makes and the rows it pays for, `of` what
+ * they are, the rows it matches or a GiST search's candidates (`paidOf`). A scan's own read keys it by its searches
+ * (searchesOf) and the rows it pays for; a join whose conditions read the occurrence keys it by one search a row of the
+ * join's other input, matching at most the rows the join returns.
  */
-interface Keying {
+interface Keying extends Paid {
 	readonly by: string
 	readonly searches: number
-	readonly rows: number
 }
+
+/** The rows a keyed read pays for, over all of its loops, and what they are (see the header). */
+interface Paid {
+	readonly rows: number
+	readonly of: "rows" | "candidates"
+}
+
+/**
+ * What a scan's own read pays for (see the header), its relation's GiST indexes `gist`: where it searches one
+ * (`searchers`), its candidates, the rows its search matched (matchesOf); else the rows it returns.
+ */
+const paidOf = (n: PlanNode, gist: ReadonlySet<string>): Paid =>
+	Arr.some(searchers(n), (s) => Option.exists(s.index, (i) => gist.has(i)))
+		? { rows: matchesOf(n), of: "candidates" }
+		: { rows: rowsOf(n), of: "rows" }
 
 /**
  * How many of a node's rows the plan above it asks for: `every` one, or `taken`, as many as a Limit above it takes,
@@ -656,27 +692,28 @@ const ownKey = (n: PlanNode, asked: Demand, partial: ReadonlySet<string>): Optio
 
 /**
  * The keyings of the scan `n` under `ancestors`, its plan's nodes from the root to its parent, asked `asked`, its
- * relation's partial indexes `partial`: its own read's (`ownKey`); an arm's past the first of an OR read by its arms
- * (`excludesEarlierArms`), by the rows its index condition matched, those its exclusion of the arms before it removed
- * among them; and the nearest join's above it whose conditions read its occurrence.
+ * relation's `pages`: its own read's (`ownKey`), by what it pays for (`paidOf`); an arm's past the first of an OR read
+ * by its arms (`excludesEarlierArms`), by the rows its index condition matched, those its exclusion of the arms before
+ * it removed among them; and the nearest join's above it whose conditions read its occurrence.
  */
 const keyingsOf = (
 	n: PlanNode,
 	ancestors: ReadonlyArray<PlanNode>,
 	asked: Demand,
-	partial: ReadonlySet<string>
+	pages: RelationPages
 ): ReadonlyArray<Keying> => {
 	const own: ReadonlyArray<Keying> = [
-		...Option.match(ownKey(n, asked, partial), {
+		...Option.match(ownKey(n, asked, pages.partial), {
 			onNone: () => [],
-			onSome: (by) => [{ by, searches: searchesOf(n), rows: rowsOf(n) }]
+			onSome: (by) => [{ by, searches: searchesOf(n), ...paidOf(n, pages.gist) }]
 		}),
 		...(excludesEarlierArms(n)
 			? [
 					{
 						by: "its index condition, its exclusion of the arms before it past it",
 						searches: searchesOf(n),
-						rows: (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops
+						rows: matchesOf(n),
+						of: "rows" as const
 					}
 				]
 			: [])
@@ -695,7 +732,8 @@ const keyingsOf = (
 				{
 					by: `the ${join.nodeType} that reads it`,
 					searches: Arr.reduce(other, 0, (sum, c) => sum + rowsOf(c)),
-					rows: rowsOf(join)
+					rows: rowsOf(join),
+					of: "rows"
 				}
 			]
 		}
@@ -723,13 +761,13 @@ const boundOf = (
 	return Option.match(pages.height, {
 		onNone: () => whole,
 		onSome: (height) =>
-			Arr.match(keyingsOf(n, ancestors, asked, pages.partial), {
+			Arr.match(keyingsOf(n, ancestors, asked, pages), {
 				onEmpty: () => whole,
 				onNonEmpty: (keyings) =>
 					Arr.reduce(
 						Arr.map(keyings, (k) => ({
 							pages: 2 * (k.searches * height + k.rows),
-							what: `a keyed read by ${k.by}, 2 × (${k.searches} searches of ${height} levels + ${k.rows} rows)`
+							what: `a keyed read by ${k.by}, 2 × (${k.searches} searches of ${height} levels + ${k.rows} ${k.of})`
 						})),
 						{ pages: 0, what: "" },
 						(widest, b) => (b.pages > widest.pages ? b : widest)

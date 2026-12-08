@@ -344,6 +344,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 0's matches of Btrecordcmp joined at `r.allen(v11, 43, v15)`, mask 43 (before, meets, starts, finishes): its entry was three disjuncts of range operators, `NOT A @> B AND A <@ B AND B &< A`, `NOT A @> B AND A <@ B AND B &> A` and `A << B`, two of which no index holds whole, since no GiST index on A serves B &< A or B &> A, so the binder read A's table whole, its Seq Scan of btrecordcmp_2 171 pages, past the 10 of a keyed read by its own conditions, with every table counted empty (red at 03b03327). The entry is now the mask's cover by key arms (allen/table.generated.ts), `lower(A) = lower(B) AND upper(A) < upper(B)`, `lower(A) > lower(B) AND upper(A) = upper(B)` and `upper(A) <= lower(B)`, each arm held whole by one B-tree of A's endpoints and read through it (sql/bind.ts #armed): the requests on (lower(range_80), upper(range_80)), (upper(range_80), lower(range_80)) and upper(range_80), computed keys each probe states as its expression (serving.ts keyOf)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.1.0.1.1.1.0.1.2.1.1.1.2.1.0.0.1.0.1.1.1.2.1.1.1.0.1.2.1.2.1.2.1.0.1.1.1.1.0.1.2.1.2.0.1.1.1.0.0.1.2.0.1.1.0.1.0.0.0.0.1.1.0.0.0.3.1.2.1t.ujl.19x3.2.f5p.1.ajl.8n8.uys.ry7.0.dsr.1.mec.15m6.1.10ba.0.1.2.e84.1wf.t16.4on.1efr.d84.d70.c5.q95.103q.go.dks.qz8.16lb.434.19sn.10j3.kky.1btk.tdg.1czx.971.17cd.107g.800.8e.16h1.15m8.1b5f.3wm.ipk.plg.2.1j3.1bw5.kkl.yrn.1e9t.yoa.k.hb3.17iq.rnt.1d7s.ktj.90l.hl1.2tb.mta.39s.gx3.tcm.2o7.1drn.99b.1bki.lr7.1ee7.i5u.inv.17bc.5k5.0.0.0.1.mjk.1aty.1ei6.0.0.0.g5t.4.9ko.0.126g.1dk4.prs.16mb.enx.18du.1.1ccw.1e86.13w.im7.1.m9i.1bu7.10po.ngz.13th.109i.g8l.k2y.yk3.ccs.15hf.g8k.iff.p9.qp.7w6.16hn.1eka.ebs.k7d.ha1.8xe.rqi.1csx.13q9.rm0.w6g.la8.1agz.1.50o.0.qm7.nsd.2yg.0.z4l.kyf.1ect.zgq.5cm.9.1.19l8.e8h.kj8.12ok.16go.5p.q68.15qk.6x4.8yn.5t2.w05.1bhf.3ra.znm.wia.0.19ya.15dk.ppo.0.ymz.dka.14xu.0.18tk.1ekf.1cit.1br4.8jy.16vm.epp.lkx.19b1.1cfa.78l.1ekc.146e.ece.dzv.1b52.1a3i.kmk.ekg.1ek2.1eat.fcp.1e0k.138p.u4n.1awd.oks.md.0.1ih.n22.9w2.nhy.172s.vus.16jm.3dn.26e.7zo.1b7a.1d3f.knd.wsn.thz.1ekc.jjj.lso.9e3.6th.191t.5ho.6f.qfb.r4y.55.52d.c48.q4w.4th.4z3.13r8.125x.3lu.xtp.bde.n5k.1.1.1.1.1.0.0.1.1.0.0.1.0.0.1.0"
+				),
+				reason:
+					"read 0's PgGetSequenceData joined to its match of PathNpoints at `r.allen(v6, 3358, v10)`, both range_80: mask 3358's entry is a range formula, `(A && B AND NOT B &< A) OR (A @> B AND NOT A &< B) OR A -|- B` (allen/table.generated.ts), each disjunct a GiST descent of one atom beside a NOT no index takes, and the binder judged each arm by its index's conditions alone, refused every arm with a NOT and read PathNpoints whole: its Seq Scan of path_npoints read 501 pages, past the 12 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-PHYS's gate case). An Allen descent answers its range's other atoms as rechecks of its candidates (sql/bind.ts OneAccess `rechecks`, answered), so each arm is read per row of PgGetSequenceData through the GiST index of PathNpoints' range_80, its NOT the filter; and the page law keys a GiST search by its candidates (page-law.ts paidOf): the `&&` arm's and the `@>` arm's Index Only Scans each read 283 pages for 423 candidates, 141 a loop over 3, their filters removing every one, within the 2 × (3 searches of 2 levels + 423 candidates) they key",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -465,7 +473,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				file: "test/support/advice.ts",
 				original: '\t\tcase "not":\n\t\t\treturn isColumn(ungrouped(e.argument))\n',
 				replacement: '\t\tcase "not":\n\t\t\treturn true\n',
-				why: "A NOT is read as a conjunct an index could hold, whatever it negates: Rel0x0 read before a range, `range_40 << c AND NOT range_40 -|- c`, whose index condition is the `<<` and whose filter the NOT no index takes, is read as binding range_40 and reading it again in its filter (Law 2)."
+				why: "A NOT is read as a conjunct an index could hold, whatever it negates: mask 3358's `&&` arm, PathNpoints read per row of PgGetSequenceData through its GiST index of range_80, `range_80 && c` its index condition and `NOT (range_80 &< c)` its filter, the NOT no index takes, is read as binding range_80 and reading it again in its filter (Law 2, the kept case of mask 3358's arms)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -478,6 +486,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: `\t\t\t? {\n\t\t\t\t\tname: \`(\${printExpr(term.expr)})\`,\n\t\t\t\t\tsql: \`(\${printExpr(term.expr)})\`,\n\t\t\t\t\treads: Arr.map(term.reads, installed)\n\t\t\t\t}\n`,
 				replacement: "\t\t\t? ofColumn(installed(term.reads[0]!))\n",
 				why: "A probe states a computed key as the bare column it reads: mask 43's three key arms ask Btrecordcmp's B-trees of (lower(range_80), upper(range_80)), (upper(range_80), lower(range_80)) and upper(range_80), and each probe, conditioned on range_80 itself, is planned through another index or a Bitmap Heap Scan, never the B-tree it resolves to (the kept case of mask 43's key arms)."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original: "AND a.amname = 'gist'\",\n",
+				replacement: 'AND false",\n',
+				why: "A relation's GiST indexes read as none, each search of one keyed by the rows it returns, as a B-tree's: mask 3358's `&&` arm and `@>` arm, each an Index Only Scan of PathNpoints' GiST index of range_80 whose filter removes its 423 candidates, read 283 pages past the 12 of their 0 rows (the kept case of mask 3358's arms)."
 			}
 		]
 	})
