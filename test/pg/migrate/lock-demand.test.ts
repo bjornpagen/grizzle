@@ -304,6 +304,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 2's publish adds R2's foreign key over a vector column to R1's key: its pg_constraint row names pgvector's `=` as its key's equality, which PostgreSQL 19 locks to the end, an extension's operator unpinned, and the count left out, so the file held 16 locks past the 15 its meta stated (main 21ce89d8 and 626e44e2's parent, lane S-PHYS)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:h.0.0.2.0.0.0.2.3.0.2.0.0.0.3.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.6.2.3.6.2.3.1.2.b.2.d.2.8.1.5.9.1.2.1.f.3.4.3.1.1.1.c.5.3.1.2.2.1.2.c.0.1.5.1.1.1.2.5.1.g.1.1.t.1.1.3.2.5.7.1.0.1.7.5.0.1.3.4.7.2.8.1.0.1.0.1.1.0.9z2.1ti.wix.c.0.0.2.5.5pa.10jx.244.1.2.7.h.1.4.k9n.1b9e.0.i.2.b.7.1.1.l.1dur.17gd.j.1.e.1.1.l0.1.0.3nv.oen.1dg0.5.1.4.1.2.1.rm.93.li.4.1.5.1.0.13l8.14f7.138e.0.1.p.1.0.0.0.2.11hu.jx2.w4o.q.0.1.1ekc.7ah.13y2.l.0.0.0.1.1.1"
+			),
+			reason:
+				"step 2's setup renames R0 to Q0 and R1 to Q1, and each key of theirs through its aside name to its target's, a RENAME CONSTRAINT that renames the key's index with it; its validate checks Q1's containment in Q0 over the stored rows again, reading Q0 and Q1 with every index of each, each key's under the name its last rename gave it, which a catalog leaving a renamed key's index under no name counts none of: the file held 26 locks past the 25 such a count stated (lane S-PHYS, a fuzz of that kill at main 07048682)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -329,7 +337,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			file: "packages/engine/src/deploy/locks/demand.ts",
 			original: "\t\t\t\t\tindexes.set(s.to, columns)\n",
 			replacement: "",
-			why: "A key renamed leaves its index under no name the catalog holds once its old one is taken, so a later statement reading the table counts none of it: a file after the rename holds past its count."
+			why: "A key renamed leaves its index under no name the catalog holds once its old one is taken, so a later statement reading the table counts none of it: the kept case's validate, checking Q1's containment in Q0 after its setup renamed their three keys twice each, holds 26 locks past the 25 it counts."
 		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
