@@ -288,7 +288,7 @@ const guarded = (pattern: PatternValue): ExprDesc => ({
 	otherwise: literal(true)
 })
 
-/** D: the rows of T whose text matches the pattern, by id. */
+/** D: the rows of T whose text matches the pattern, by id and text. */
 const matching = (pattern: PatternValue) =>
 	decodedQuery({
 		kind: "rules",
@@ -311,7 +311,7 @@ const matching = (pattern: PatternValue) =>
 						args: [{ kind: "var", var: "t" }, literal(pattern)]
 					}
 				],
-				head: { id: { kind: "var", var: "id" } },
+				head: { id: { kind: "var", var: "id" }, t: { kind: "var", var: "t" } },
 				interiors: [],
 				attach: []
 			}
@@ -321,12 +321,15 @@ const matching = (pattern: PatternValue) =>
 /**
  * The case's schema over one pattern: T, its text bounded, and S at its base; a row check of the pattern, a row check of
  * its guard, a key over the rows of T it keeps and a containment from them into S, each reading T's field `keyed`; and
- * above the base D, the rows of T the pattern keeps, a live derived relation, with a key over it.
+ * above the base D, the rows of T the pattern keeps, a live derived relation, with a key over its id and one over its
+ * text. D's key over id is T's, which nothing judges; its key over t is judged over T's session delta, whose rows are
+ * selected by the pattern (physical/ddl/deltas.ts DeltaSelections), so the selection's name reads the pattern by its
+ * language. It reads no field `keyed` names, so a rename of that field leaves it as it stands.
  */
 const schemaOver = (pattern: PatternValue, keyed: string, bound: number): SchemaDesc => ({
 	name: "Judged",
 	relations: [{ kind: "derived", name: "D", level: 1, query: matching(pattern) }],
-	statements: [key(on("D", ["id"]))],
+	statements: [key(on("D", ["id"])), key(on("D", ["t"]))],
 	bases: [
 		{
 			name: "Spelled",
