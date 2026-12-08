@@ -41,6 +41,7 @@ import {
 	evaluatedAsItStands,
 	factSetCore,
 	headingTargets,
+	keptEnv,
 	LowerContext,
 	nodeLabel,
 	refuseStep,
@@ -604,7 +605,8 @@ const driverRows = (cx: LowerContext, driver: WindowDriver, values: ColumnMap): 
  * them (rows.ts drivenRows), its columns by the driver's names: the unit row where the call's points fix the whole
  * prefix; else P's chain from the call's values, DISTINCT over c̄, printed as every chain is (lower/shapes/region
  * chainSelect), the region held at the call's values of P's classes, its restriction (restrictedEnv), as a region read
- * at a restriction it holds is.
+ * at a restriction it holds is, for the one read its rows serve, the filter over it on its spine (DriverValues `kept`,
+ * keptEnv).
  */
 const driverValues = (
 	cx: LowerContext,
@@ -619,17 +621,21 @@ const driverValues = (
 		isNonEmpty(read) ? read : undefined,
 		"a window's value set, a column of the driver its chain reads"
 	)
-	const env = restrictedEnv(
-		emptyEnv,
-		new Map([
-			[
-				region,
-				driver.values.restriction.map((r) => ({
-					column: r.column,
-					value: equalTo(lowerExpr(cx, r.value, emptyEnv))
-				}))
-			]
-		])
+	const env = keptEnv(
+		restrictedEnv(
+			emptyEnv,
+			new Map([
+				[
+					region,
+					driver.values.restriction.map((r) => ({
+						column: r.column,
+						value: equalTo(lowerExpr(cx, r.value, emptyEnv))
+					}))
+				]
+			])
+		),
+		region,
+		driver.values.kept
 	)
 	const chain = defined(
 		chainSelect(

@@ -19,7 +19,6 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, type Carrier } from "#compiler/ir/scalar.ts"
-import { conjuncts } from "#compiler/logical/props.ts"
 import {
 	type ColumnEqualities,
 	columnIn,
@@ -35,6 +34,7 @@ import {
 	heldEnv,
 	heldUnder,
 	holdsInside,
+	keptOf,
 	type LowerContext,
 	type NodeLowerer,
 	noRestriction,
@@ -335,29 +335,16 @@ interface ReaderComparison {
 }
 
 /**
- * The conjuncts of the region's only reader, a filter, each of which compares one variable of the region by `fns` with a
- * value read from no relation, a parameter or a literal through operators and casts, with that variable; none when
- * anything else reads the region.
+ * The conjuncts the read `env` lowers the region for keeps its rows at (context.ts Kept), its reader's, a filter's, each
+ * of which compares one variable of the region by `fns` with a value read from no relation, a parameter or a literal
+ * through operators and casts, with that variable; none where the region is lowered for no one read alone.
  */
 const readerComparisons = (
 	node: NodeOf<"MatchRegion">,
-	cx: LowerContext,
+	env: Env,
 	fns: ReadonlySet<string>
-): ReadonlyArray<ReaderComparison> => {
-	const index = cx.index
-	const [filter, ...others] = index.readersOf(node)
-	if (filter === undefined || others.length > 0 || index.isRoot(node)) {
-		return []
-	}
-	if (filter.kind !== "Filter") {
-		return []
-	}
-	/** Every expression that reads the region's columns is one of the filter's own. */
-	const own = new Set(exprClosure([filter.pred]))
-	if (!index.columnReadsOf(node.id).every((e) => own.has(e))) {
-		return []
-	}
-	return conjuncts(filter.pred).flatMap((e) => {
+): ReadonlyArray<ReaderComparison> =>
+	keptOf(env, node).flatMap((e) => {
 		const fn = e.kind === "op" ? nativeOp(e.op) : undefined
 		if (e.kind !== "op" || fn === undefined || !fns.has(fn.fn) || e.args.length !== 2) {
 			return []
@@ -376,7 +363,6 @@ const readerComparisons = (
 		const v = node.vars.find((x) => x.name === ref.name)
 		return v === undefined ? [] : [{ conjunct: e, op: fn, v }]
 	})
-}
 
 /** The region columns bound to `v`. */
 const columnsOf = (v: VarDecl, parts: ReturnType<typeof regionParts>): ReadonlyArray<Expr> =>
@@ -388,16 +374,17 @@ const columnsOf = (v: VarDecl, parts: ReturnType<typeof regionParts>): ReadonlyA
 	)
 
 /**
- * The region columns its only reader fixes: each column bound to a variable the reader equates with a value read from
- * no relation, which the chain may start at as at a column the region's own conditions fix (chainOrder).
+ * The region columns the read `env` lowers it for fixes (`readerComparisons`): each column bound to a variable its
+ * reader equates with a value read from no relation, which the chain may start at as at a column the region's own
+ * conditions fix (chainOrder).
  */
 const readerFixed = (
 	node: NodeOf<"MatchRegion">,
-	cx: LowerContext,
+	env: Env,
 	parts: ReturnType<typeof regionParts>,
 	within: ReadonlySet<string>
 ): ReadonlyArray<RegionColumn> =>
-	readerComparisons(node, cx, equalityFns).flatMap(({ v }) =>
+	readerComparisons(node, env, equalityFns).flatMap(({ v }) =>
 		columnsOf(v, parts).flatMap((c) =>
 			c.kind === "column" && c.table !== undefined && within.has(c.table)
 				? [{ alias: c.table, column: c.column }]
@@ -406,8 +393,9 @@ const readerFixed = (
 	)
 
 /**
- * The copies of the bounds the region's only reader places on a variable several columns bind, each on one further
- * column (see the head of this file); none when anything else reads the region.
+ * The copies of the bounds the read `env` lowers the region for places on a variable several columns bind
+ * (`readerComparisons`), each on one further column (see the head of this file); none where the region is lowered for
+ * no one read alone.
  *
  * The variable is one side of the comparison, the other side reads no relation.
  */
@@ -418,7 +406,7 @@ const impliedBounds = (
 	parts: ReturnType<typeof regionParts>
 ): ReadonlyArray<Expr> => {
 	const out: Array<Expr> = []
-	for (const { conjunct: e, op, v } of readerComparisons(node, cx, orderFns)) {
+	for (const { conjunct: e, op, v } of readerComparisons(node, env, orderFns)) {
 		const carrier = baseOf(v.type).carrier
 		if (!orderedCarriers.has(carrier) || operandCarriers(op.operands).some((a) => a !== carrier)) {
 			continue
@@ -443,11 +431,11 @@ const impliedBounds = (
  * - It starts at the occurrence the evidence makes most selective: one whose columns fixed by values from outside the
  *   region (constants, parameters, outer correlations) determine a physical key of its source, so it delivers at most
  *   one row; else one its statement derives once (a CTE, lower/optimize/cte-policy), which no index reads;
- *   else one with any fixed column; else the first placed. A column is fixed by a condition of the region, or by its
- *   only reader, a filter, that equates the variable bound to it with a value read from no relation: the parameter a
- *   rule's probe holds its row at reaches PostgreSQL there, and a chain that started elsewhere would plan its first
- *   subproblem, every relation it holds, before the parameter met any of them. An occurrence that reads another
- *   (LATERAL) never starts.
+ *   else one with any fixed column; else the first placed. A column is fixed by a condition of the region, or by the
+ *   reader the region is lowered for, a filter (context.ts Kept), that equates the variable bound to it with a value
+ *   read from no relation: the parameter a rule's probe holds its row at reaches PostgreSQL there, and a chain that
+ *   started elsewhere would plan its first subproblem, every relation it holds, before the parameter met any of them.
+ *   An occurrence that reads another (LATERAL) never starts.
  * - It continues with an occurrence a condition joins to those already chained, preferring one whose fixed columns and
  *   columns equated to chained ones determine a key (no fan-out), then one with a fixed column, then the first placed,
  *   and only when none is joined, one the query itself leaves unconnected. A LATERAL occurrence follows everything it
@@ -464,12 +452,13 @@ const impliedBounds = (
  * may bound a variable that several occurrences bind, `v >= $1` for a variable bound to both `work.key` and
  * `wanted.key`. The variable takes its value from the first column bound to it, so PostgreSQL sees the bound on that
  * column alone: it propagates equalities through a join, never ranges, and the other source is read from the start of
- * its index (a merge join) or in full, its cost the relation's size. So when the region's only reader is a
- * filter, each of its conjuncts that compares one such variable with an order operator against a value read from no
- * relation is also written on every other column bound to that variable. An equality of an ordered carrier is its
- * B-tree order's equality, so each copy holds exactly where the reader's conjunct holds, and the copy is a comparison
- * of the same type, total like the conjunct it copies: the region keeps every binding its reader keeps, and nothing
- * else reads it.
+ * its index (a merge join) or in full, its cost the relation's size. So when the region is lowered for one read whose
+ * reader is a filter (context.ts Kept), each of the filter's conjuncts that compares one such variable with an order
+ * operator against a value read from no relation is also written on every other column bound to that variable. An
+ * equality of an ordered carrier is its B-tree order's equality, so each copy holds exactly where the reader's conjunct
+ * holds, and the copy is a comparison of the same type, total like the conjunct it copies: the region keeps every
+ * binding its reader keeps, and that read alone reads this lowering of it. A body several reads read, a CTE of a class
+ * of copies, is lowered for none of them (context.ts sharedEnv), so it states no one reader's bound.
  */
 export const regionLowerer =
 	(facts: ShapeFacts, once: (node: RelNode) => boolean): NodeLowerer<"MatchRegion"> =>
@@ -568,7 +557,7 @@ const regionSelect = (
 		first,
 		others,
 		termsIn,
-		readerFixed(node, cx, lowered, within),
+		readerFixed(node, env, lowered, within),
 		facts,
 		within,
 		once

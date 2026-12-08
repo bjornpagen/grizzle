@@ -37,6 +37,7 @@ import {
 	type NodeDispatch,
 	type NodeLowerer,
 	restrictedRead,
+	sharedEnv,
 	withLeading
 } from "#compiler/lower/conservative/context.ts"
 import {
@@ -672,6 +673,16 @@ const cteMaterialization = (strategy: CteStrategy): NonNullable<Cte["materialize
 			: undefined
 
 /**
+ * `scope`, where the CTE `decision` shares `node` is defined, with what the read that defines it keeps of its rows
+ * (context.ts Kept), where that read is its only one (CteDecision `references`, a node read once per row of another);
+ * none where several read it, a node read twice or a class of copies, each read reading its one body.
+ */
+const bodyEnv = (decision: CteDecision, node: RelNode, scope: Env, read: Env): Env =>
+	decision.references === 1 && read.kept?.node === node
+		? { ...scope, kept: read.kept }
+		: sharedEnv(scope)
+
+/**
  * The one dispatch: a node to its kind's plug-in, or, for a node
  * the CTE policy shares, a read of its statement-level CTE, defined at its first use in the statement. The CTE policy
  * shares only uncorrelated nodes off every recursion's feedback (cte-policy rule 3), so the body is lowered outside any
@@ -756,12 +767,11 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 				const keys = state.keys.once.get(node.id)
 				const statement = cx.atStatementRoot(dispatch)
 				const region = holdingRegion(node, statement)
+				const within = bodyEnv(decision, node, emptyEnv, env)
 				const body = (): OperandSelect =>
 					keys === undefined
-						? plugIn(node, statement, emptyEnv)
-						: keyed.body(node, keys, state.keyScope(statement), (within) =>
-								plugIn(node, within, emptyEnv)
-							)
+						? plugIn(node, statement, within)
+						: keyed.body(node, keys, state.keyScope(statement), (at) => plugIn(node, at, within))
 				return cteAtFirstUse(cx, node, state.log, decision.copies, materialized, () =>
 					region === undefined ? body() : state.withHeldCtes(region.id, emptyEnv, body)
 				)
@@ -771,7 +781,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 				return held === undefined
 					? plugIn(node, cx, env)
 					: cteAtFirstUse(cx, node, held.table, node.id, materialized, () =>
-							plugIn(node, cx, held.env)
+							plugIn(node, cx, bodyEnv(decision, node, held.env, env))
 						)
 			}
 		}

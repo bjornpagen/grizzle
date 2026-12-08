@@ -1,19 +1,18 @@
 /**
  * What a lowering asks of its DAG about a node beside the node itself, who reads it (lower/conservative/dag-index.ts
  * DagIndex), is answered from one index of the DAG built at the lowering's first question: the nodes that take a node
- * as an input, the column references that read a label's heading, and the roots. Each question walked the whole DAG
- * again before, a region's for its only reader (region/index.ts readerComparisons) and a take's for its union's
- * (take/index.ts armBoundable): work linear in the DAG for every node asked, quadratic over a DAG of many.
+ * as an input, and the roots. Each question walked the whole DAG again before, a take's for its union's (take/index.ts
+ * armBoundable): work linear in the DAG for every node asked, quadratic over a DAG of many.
  *
- * The box, drawn: a union of two to six arms, each a region a filter bounds by a parameter, a region two arms read, a
- * region matching one source twice, or the first row of a union of two regions.
+ * The box, drawn: a union of two to six arms, each a region two arms read, one through a filter bounding it by a
+ * parameter, a region matching one source twice, or the first row of a union of two regions.
  *
  * Properties: every answer of the index is the walk's it replaced (a second implementation); and a lowering of the
- * whole program builds the index once, its build visiting each node of the DAG once, however many regions and takes it
- * asks about. Kills: a node's readers filed against topological order; and the index built again at each question, the
- * walk each question took before.
+ * whole program builds the index once, at its first question, its build visiting each node of the DAG once however
+ * many takes ask it, and never where none does. Kills: a node's readers filed against topological order; and the index
+ * built again at each question, the walk each question took before.
  *
- * Features: a node two read, a reader of one input at two edges, a bounded region, a take's union.
+ * Features: a node two read, a reader of one input at two edges, a take's union.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -25,7 +24,7 @@ import { edgesOf, inputsOf } from "#compiler/ir/rel.ts"
 import { DagIndex } from "#compiler/lower/conservative/dag-index.ts"
 import { armsGen, lowered, programOf, walked } from "#test/unit/lower/shapes/dag-index.fixtures.ts"
 
-type Situation = "a node two read" | "an input at two edges" | "a bounded region" | "a take's union"
+type Situation = "a node two read" | "an input at two edges" | "a take's union"
 
 /** Every answer of a DAG's index is the walk's it replaced. */
 export const everyAnswerOfADagsIndexIsTheWalksItReplaced = property.explore(armsGen, {
@@ -33,7 +32,6 @@ export const everyAnswerOfADagsIndexIsTheWalksItReplaced = property.explore(arms
 	situations: [
 		"a node two read",
 		"an input at two edges",
-		"a bounded region",
 		"a take's union"
 	] satisfies ReadonlyArray<Reached<Situation>>,
 	check: (_, c: Case<Situation>) => (drawn) =>
@@ -44,12 +42,6 @@ export const everyAnswerOfADagsIndexIsTheWalksItReplaced = property.explore(arms
 			const nodes = topoOrder(dag)
 			for (const node of nodes) {
 				assert.deepEqual(index.readersOf(node), walk.readersOf(node), `the readers of ${node.id}`)
-				assert.deepEqual(
-					new Set(index.columnReadsOf(node.id)),
-					new Set(walk.columnReadsOf(node.id)),
-					`the column reads of ${node.id}`
-				)
-				assert.equal(index.columnReadsOf(node.id).length, walk.columnReadsOf(node.id).length)
 				assert.equal(index.isRoot(node), walk.isRoot(node), `whether ${node.id} is a root`)
 			}
 			assert.equal(index.visited, nodes.length, "the build visits each node once")
@@ -58,9 +50,6 @@ export const everyAnswerOfADagsIndexIsTheWalksItReplaced = property.explore(arms
 			}
 			if (Arr.some(nodes, (n) => edgesOf(n).length > inputsOf(n).length)) {
 				c.note("an input at two edges")
-			}
-			if (Arr.contains(drawn, "bounded")) {
-				c.note("a bounded region")
 			}
 			if (Arr.contains(drawn, "first of a union")) {
 				c.note("a take's union")
@@ -81,7 +70,10 @@ export const everyAnswerOfADagsIndexIsTheWalksItReplaced = property.explore(arms
 	]
 })
 
-/** A lowering builds its DAG's index once, visiting each node once, however many nodes it asks about. */
+/**
+ * A lowering builds its DAG's index once, at its first question, visiting each node once however many nodes it asks
+ * about, and never where it asks about none.
+ */
 export const aLoweringBuildsItsDagsIndexOnceVisitingEachNodeOnceHoweverManyNodesItAsksAbout =
 	property.explore(armsGen, {
 		needs: {},
@@ -89,12 +81,12 @@ export const aLoweringBuildsItsDagsIndexOnceVisitingEachNodeOnceHoweverManyNodes
 		check: () => (drawn) =>
 			Effect.sync(() => {
 				const query = programOf(drawn)
-				const { visits, regions } = lowered(query)
-				assert.ok(regions >= 2, "the lowering asks about two regions at least")
+				const { visits, takes } = lowered(query)
+				const nodes = topoOrder(query.dag).length
 				assert.equal(
 					visits,
-					topoOrder(query.dag).length,
-					`the index's builds visit the DAG's ${topoOrder(query.dag).length} nodes once over ${regions} regions`
+					takes > 0 ? nodes : 0,
+					`the index's builds visit the DAG's ${nodes} nodes once over ${takes} takes, and never where no take asks`
 				)
 			}),
 		oracle: {
@@ -107,7 +99,7 @@ export const aLoweringBuildsItsDagsIndexOnceVisitingEachNodeOnceHoweverManyNodes
 				file: "packages/engine/src/lower/conservative/context.ts",
 				original: "\t\tconst made = this.#shared.index\n",
 				replacement: "\t\tconst made: DagIndex | undefined = undefined\n",
-				why: "Every question builds the index again, the walk of the whole DAG each region's and each take's question took before: the builds visit the DAG once per question, two regions at least, and the search fails."
+				why: "Every question builds the index again, the walk of the whole DAG each take's question took before: a take asks two, whether its union is a root and who reads it, so the builds visit the DAG twice for each take, and the search fails."
 			}
 		]
 	})

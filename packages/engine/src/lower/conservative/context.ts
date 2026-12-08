@@ -19,7 +19,7 @@ import { TextsMap } from "#compiler/core/text.ts"
 import { type FactColumn, factSet, operatorSchemaOf, typedEq } from "#compiler/ir/compare.ts"
 import { DagTemplates } from "#compiler/ir/dag-digest.ts"
 import { type NodeScope, nodeScopes, type OuterRefs } from "#compiler/ir/dag.ts"
-import { exprClosure } from "#compiler/ir/expr.ts"
+import { exprClosure, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { Fold } from "#compiler/ir/fold.ts"
 import type { Narrowing } from "#compiler/ir/narrowing.ts"
 import {
@@ -140,6 +140,26 @@ export interface Env {
 	 * root's query leads its WITH with, defined at its first read, which every read of it reads (`restrictedRead`).
 	 */
 	readonly held: ReadonlyMap<RelNode, Held>
+	/**
+	 * What the read this scope lowers a node for keeps of the node's rows (Kept): none in a scope of its own (`emptyEnv`,
+	 * `envOf`), and none for a body several reads read (`sharedEnv`).
+	 */
+	readonly kept: Kept | undefined
+}
+
+/**
+ * The rows one read of a node keeps (Env `kept`): `node`, and the conjuncts its reader, a filter, keeps them at
+ * (lower/conservative/filter), so a lowering of the node for that read alone may state of its rows whatever holds on
+ * every row the read keeps (lower/shapes/region impliedBounds, readerFixed). It is the read's own, never its node's: a
+ * body every read of a node reads, a CTE of a class of copies or a node held once for several reads, is lowered where
+ * no read's is (`sharedEnv`), since what one read keeps another may not. Two rules' regions of one class of copies
+ * (cte-policy copyClasses), each under a filter of its own, read one CTE, whose body the first lowered at its filter's
+ * `field1 > 1` (an empty rule's): the second rule's `field1 > -1` read no row of its fact, its count none where the
+ * reference counted one (the public oracle's interior count, 2026-12-08), when the reader was asked of the DAG.
+ */
+export interface Kept {
+	readonly node: RelNode
+	readonly conjuncts: ReadonlyArray<ScalarExpr>
 }
 
 /**
@@ -173,7 +193,26 @@ const relationsInScope = (env: Env): ReadonlySet<string> =>
 		)
 	)
 
-export const emptyEnv: Env = { columns: new Map(), restricted: new Map(), held: new Map() }
+export const emptyEnv: Env = {
+	columns: new Map(),
+	restricted: new Map(),
+	held: new Map(),
+	kept: undefined
+}
+
+/** `env` lowering `node` for a read that keeps its rows at `conjuncts` alone (Env `kept`). */
+export const keptEnv = (env: Env, node: RelNode, conjuncts: ReadonlyArray<ScalarExpr>): Env => ({
+	...env,
+	kept: { node, conjuncts }
+})
+
+/** The conjuncts the read `env` lowers `node` for keeps its rows at (Env `kept`); none for another node's read. */
+export const keptOf = (env: Env, node: RelNode): ReadonlyArray<ScalarExpr> =>
+	env.kept?.node === node ? env.kept.conjuncts : []
+
+/** `env` for a body lowered once that several reads read: no one read's kept rows (Env `kept`). */
+export const sharedEnv = (env: Env): Env =>
+	env.kept === undefined ? env : { ...env, kept: undefined }
 
 /**
  * Whether a node restricted in a scope (`restrictedEnv`) restricts its own rows inside: a union, each arm at the values
@@ -347,11 +386,12 @@ export const heldInside = <V>(
 	return placed
 }
 
-/** A scope of `entries` alone, no node restricted in it. */
+/** A scope of `entries` alone, no node restricted in it and no read's kept rows. */
 export const envOf = (entries: Iterable<readonly [NodeId, ColumnMap]>): Env => ({
 	columns: new Map(entries),
 	restricted: new Map(),
-	held: new Map()
+	held: new Map(),
+	kept: undefined
 })
 
 /** `env` with `entries` in scope too, each node it restricts restricted still. */
@@ -360,7 +400,7 @@ export const extendEnv = (env: Env, entries: Iterable<readonly [NodeId, ColumnMa
 	for (const [id, map] of entries) {
 		columns.set(id, map)
 	}
-	return { columns, restricted: env.restricted, held: env.held }
+	return { columns, restricted: env.restricted, held: env.held, kept: env.kept }
 }
 
 /** The ids of a node's subtree through data inputs, itself included, once a node (its subtree is immutable). */
@@ -406,7 +446,8 @@ export const restrictedEnv = (env: Env, restricted: ReadonlyMap<RelNode, ColumnE
 									now.every((e) => [...valueRelations(e.value)].every((r) => held.inScope.has(r))))
 						)
 					)
-				)
+				),
+				kept: env.kept
 			}
 
 /**
@@ -425,15 +466,16 @@ export const heldEnv = (env: Env, held: ReadonlyMap<RelNode, CteTable<RelNode>>)
 		held: new Map([
 			...[...held].map(([node, table]) => [node, { table, inScope }] as const),
 			...env.held
-		])
+		]),
+		kept: env.kept
 	}
 }
 
 /**
  * A read of a node a restriction reaches in `env`, lowered by `lower`: where a row site's root holds it (`heldEnv`), a
  * read of its one MATERIALIZED CTE in the root's query, defined at its first read, its rows kept at the restriction
- * inside it (LowerContext keptAt), so the root derives it once for each of its evaluations, never once for each read;
- * where none does, lowered where it is read.
+ * inside it (LowerContext keptAt), so the root derives it once for each of its evaluations, never once for each read,
+ * its body lowered for every read of it (`sharedEnv`); where none does, lowered where it is read.
  */
 export const restrictedRead = (
 	cx: LowerContext,
@@ -445,7 +487,7 @@ export const restrictedRead = (
 	return held === undefined
 		? lower(cx, env)
 		: cteAtFirstUse(cx, node, held.table, node, "MATERIALIZED", () =>
-				cx.keptAt(node, lower(cx, env), env)
+				cx.keptAt(node, lower(cx, sharedEnv(env)), env)
 			)
 }
 

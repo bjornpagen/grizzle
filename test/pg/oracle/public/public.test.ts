@@ -26,7 +26,7 @@ import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
  * schema through its migration on a database of its own, as each case of the search installed its own.
  *
  * It searches with the runner's budget (runner/limits.ts searchRuns, steeredCases). Its kills plant a delivery in no
- * stated order, and each side of the refusals docs/limits.md states of an index of a text of no byte bound, which its
+ * stated order, a CTE several reads read lowered at one read's kept rows (the interior count's kept case), and each side of the refusals docs/limits.md states of an index of a text of no byte bound, which its
  * aimed witnesses reach (suite.ts aims): seek.ts missing an equality in a connective, a membership, a range, a take seek
  * or a page seek, so grizzle's refusal reads as one of an installation the rule admits, and grizzle admitting one, so
  * its installation reads as one the rule refuses. Issue #3's catch, which two kept cases hold, was cured by a
@@ -122,6 +122,14 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				reason:
 					"lane S-PLAN's GiST red, the coordinator's handoff at aa64a085, not shrunk: Rel0x0 { Bool: vector, ..., range80: range8 } read at a vector literal and its range80 holding another read's int8 (r.pointIn), an Allen relation after the vector's equality, whose GiST request (Bool, range80) was refused as UnrepresentableKey (no btree_gist class of vector) where a GiST index of range80 serves it, the vector's equality a filter beside it: a GiST entry leaves out an equality its class holds no datum of, as a B-tree's leaves out one that overfills it (schema/representability.ts lookupEntry)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.1.0.1.0.1.0.0.1.0.1.0.1.0.1.2.1.0.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.4.0.0.0.0.0.0.0.35s.0.0.0.0.0.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.8ff.xpn.0.pa8.0.1.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.1.0.0"
+				),
+				reason:
+					"lane S-TYPECLI's interior count, shrunk from the coordinator's handoff: one fact of Rel0x0 and two rules, each a match of Rel0x0 binding v9 at field1, an interior and a second match of Rel0x0 at the same v9, counted, the first under `v7 = 0, v9 > 1, v7 = 1`, empty, the second under `v7 = 1, v9 > -1`: the two regions are one class of copies (cte-policy copyClasses), one NOT MATERIALIZED CTE whose body the first rule's region lowered with its filter's `field1 > 1` copied onto the second match's field1 (region/index.ts impliedBounds, its reader asked of the DAG), so the second rule read no row and the count none where the reference counted one. What a reader keeps is now its read's own (lower/conservative/context.ts Kept), and a body several reads read is lowered for none of them",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -207,6 +215,12 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 					"\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? { ...p, lead, bound } : undefined\n",
 				replacement: "\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? p : undefined\n",
 				why: "A GiST placement read as leaving nothing out again: the GiST index of a read binding a vector beside a range's Allen relation holds the range alone, its entry leaving the vector's equality out, and serves none of the placements its request states, the index engine's internal error."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/index.ts",
+				original: "\tdecision.references === 1 && read.kept?.node === node\n",
+				replacement: "\tread.kept?.node === node\n",
+				why: "A CTE several reads read lowered at the rows its first read keeps again: two rules' regions of one class of copies read one body that states the first rule's filter's bound on the second's match, so the second rule reads none of the rows its own filter keeps and counts none where the reference counts one."
 			}
 		]
 	}

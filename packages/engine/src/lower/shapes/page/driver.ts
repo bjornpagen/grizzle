@@ -152,7 +152,8 @@ export interface DriverColumn {
  * `restriction`, each class of P the call fixes, by a variable of `region` binding it, at its value, where the chain
  * starts and which its read holds (a filter's value over the region: an email's users). `region` is D's, or the right
  * side's of the value set's existence test where P is that (`testedValues`), whose variables `read` and `restriction`
- * name.
+ * name; `kept`, the conjuncts the filter over `region` on its spine keeps its rows at (Spine `kept`), the one read the
+ * chain's rows serve (lower/conservative/context.ts Kept).
  */
 export interface DriverValues {
 	readonly region: NodeOf<"MatchRegion">
@@ -160,6 +161,7 @@ export interface DriverValues {
 	readonly steps: ReadonlyArray<ChainStep>
 	readonly read: ReadonlyArray<{ readonly column: string; readonly var: VarDecl }>
 	readonly restriction: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
+	readonly kept: ReadonlyArray<ScalarExpr>
 }
 
 /**
@@ -235,7 +237,8 @@ interface Tested {
 
 /**
  * The region D reads, each column of a node on the spine as the region reads it, the filters' fixings and comparisons
- * of the region's columns to statement values, and the existence tests D passes through (Tested).
+ * of the region's columns to statement values, the existence tests D passes through (Tested), and the conjuncts the
+ * filter reading the region keeps its rows at (`kept`), none where the spine reads it otherwise.
  */
 interface Spine {
 	readonly region: NodeOf<"MatchRegion">
@@ -243,6 +246,7 @@ interface Spine {
 	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
 	readonly ranges: ReadonlyArray<ColumnRange>
 	readonly tests: ReadonlyArray<Tested>
+	readonly kept: ReadonlyArray<ScalarExpr>
 }
 
 /** The end a comparison's function states of its left operand: `<` and `<=` an upper end, `>` and `>=` a lower one. */
@@ -344,7 +348,8 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				? {
 						...below,
 						fixings: [...below.fixings, ...mapped],
-						ranges: [...below.ranges, ...compared]
+						ranges: [...below.ranges, ...compared],
+						kept: node.input === below.region ? conjuncts(node.pred) : below.kept
 					}
 				: undefined
 		}
@@ -378,7 +383,8 @@ const spineOf = (node: RelNode): Spine | undefined => {
 				column: (name) => (heading.has(name) ? { kind: "region", name } : undefined),
 				fixings: [],
 				ranges: [],
-				tests: []
+				tests: [],
+				kept: []
 			}
 		}
 		case "Base":
@@ -409,13 +415,15 @@ const spineOf = (node: RelNode): Spine | undefined => {
  * The value set an existence test D passes through reads (see the header), P where the region holds none of it: its
  * right side's region, under filters each conjunct of which fixes a column to a statement value or reads statement
  * values alone, and projections, comparing none and testing none (spineOf); its fixings; and each pair of its
- * condition, column pairs alone (Tested `pairs`), as the column of D's region and the right region's column it equates.
- * None for an anti-join, whose right side's rows are those R's rows lie outside, or for any other test.
+ * condition, column pairs alone (Tested `pairs`), as the column of D's region and the right region's column it equates;
+ * and what its spine's filter over the region keeps (Spine `kept`). None for an anti-join, whose right side's rows are
+ * those R's rows lie outside, or for any other test.
  */
 interface TestedValues {
 	readonly region: NodeOf<"MatchRegion">
 	readonly fixings: ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }>
 	readonly pairs: ReadonlyArray<{ readonly region: string; readonly right: string }>
+	readonly kept: ReadonlyArray<ScalarExpr>
 }
 
 /** The value set `test` reads (TestedValues), none where it is none. */
@@ -432,7 +440,7 @@ const testedValues = (test: Tested): TestedValues | undefined => {
 		return column === undefined ? [] : [{ region: p.region, right: column }]
 	})
 	return pairs.length === test.pairs.length
-		? { region: right.region, fixings: right.fixings, pairs }
+		? { region: right.region, fixings: right.fixings, pairs, kept: right.kept }
 		: undefined
 }
 
@@ -646,6 +654,7 @@ export const windowDriver = (
 			ranges,
 			guard,
 			tested,
+			spine.kept,
 			facts
 		)
 		if (driver !== undefined) {
@@ -674,6 +683,7 @@ const driverAt = (
 	ranges: ReadonlyArray<ColumnRange & { readonly class: VarId }>,
 	guard: ReadonlySet<Occurrence>,
 	tested: TestedValues | undefined,
+	kept: ReadonlyArray<ScalarExpr>,
 	facts: DriverFacts
 ): Omit<WindowDriver, "rows" | "reader"> | undefined => {
 	/** The driver's column of each class it binds; a class it binds twice equates two of its columns, a filter. */
@@ -708,7 +718,17 @@ const driverAt = (
 	]
 	const pointColumns = new Set(points.map((f) => f.column))
 	const after = chainFrom(region, o, classOf, fixedValue, guard, facts)
-	const values = valueChain(region, o, after.reached, guard, classOf, columnOf, fixedValue, tested)
+	const values = valueChain(
+		region,
+		o,
+		after.reached,
+		guard,
+		classOf,
+		columnOf,
+		fixedValue,
+		tested,
+		kept
+	)
 	if (values === undefined) {
 		return undefined
 	}
@@ -801,7 +821,8 @@ const driverAt = (
  * reads needs no condition here: several rows of P beside one driver row would tell D's rows apart, so D's key holds it,
  * the page's completion orders by it, and rule (iii) refuses an order column no driver's. Where the region holds no
  * occurrence of P, P is the value set an existence test D passes through reads, where it does (`tested`, testedChain);
- * none where the region holds P beside it, two sets of the prefix's rows, which no program reads.
+ * none where the region holds P beside it, two sets of the prefix's rows, which no program reads. What the filter over
+ * the region on D's spine keeps of its rows is the chain's (`spineKept`, DriverValues `kept`).
  */
 const valueChain = (
 	region: NodeOf<"MatchRegion">,
@@ -811,14 +832,15 @@ const valueChain = (
 	classOf: (v: VarDecl) => VarId,
 	columnOf: ReadonlyMap<VarId, string>,
 	fixedValue: ReadonlyMap<VarId, ScalarExpr>,
-	tested: TestedValues | undefined
+	tested: TestedValues | undefined,
+	spineKept: ReadonlyArray<ScalarExpr>
 ): Omit<DriverValues, "points"> | undefined => {
 	const before = region.occurrences.filter(
 		(x) => x !== driver && !guard.has(x) && !after.includes(x)
 	)
 	if (!isNonEmpty(before)) {
 		return tested === undefined
-			? { region, steps: [], read: [], restriction: [] }
+			? { region, steps: [], read: [], restriction: [], kept: spineKept }
 			: testedChain(
 					tested,
 					(column) => classOfColumn(region, classOf, column),
@@ -869,7 +891,13 @@ const valueChain = (
 		}
 	}
 	return read.size > 0
-		? { region, steps, read: [...read.values()], restriction: [...restriction.values()] }
+		? {
+				region,
+				steps,
+				read: [...read.values()],
+				restriction: [...restriction.values()],
+				kept: spineKept
+			}
 		: undefined
 }
 
@@ -906,7 +934,9 @@ const testedChain = (
 		region.occurrences,
 		tested.fixings.map((f) => f.column)
 	)
-	return steps === undefined ? undefined : { region, steps, read, restriction: tested.fixings }
+	return steps === undefined
+		? undefined
+		: { region, steps, read, restriction: tested.fixings, kept: tested.kept }
 }
 
 /** An end the window's interval leaves open. */
