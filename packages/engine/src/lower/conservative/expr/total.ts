@@ -22,6 +22,7 @@ import {
 import type { Expr, OperandSelect, Select } from "#compiler/sql/ast.ts"
 import {
 	and,
+	between,
 	binary,
 	call,
 	cast,
@@ -45,6 +46,7 @@ import {
 	types
 } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
+import { holdsVolatile } from "#compiler/sql/transform.ts"
 
 /**
  * The SQL rendering of the two Totalities whose computation is not the native overload's (scalar/compute/registry.ts):
@@ -275,9 +277,7 @@ const exactIn = (
 		case "ge":
 			return y === undefined ? undefined : ge(x, y)
 		case "between":
-			return y === undefined || z === undefined
-				? undefined
-				: { kind: "between", expr: x, low: y, high: z, not: false }
+			return y === undefined || z === undefined ? undefined : between(x, y, z, holdsVolatile)
 		case "in": {
 			const members = inMembers(operands)
 			return members === false ? lit.bool(false) : isIn(x, members)
@@ -521,13 +521,8 @@ const special = (x: Expr, carrier: "float4" | "float8"): Expr =>
 	)
 
 /** Whether a float operand's magnitude lies in [2^-k, 2^k]. */
-const moderate = (x: Expr, k: number, carrier: "float4" | "float8"): Expr => ({
-	kind: "between",
-	expr: call("abs", [x]),
-	low: floatLit(2 ** -k, carrier),
-	high: floatLit(2 ** k, carrier),
-	not: false
-})
+const moderate = (x: Expr, k: number, carrier: "float4" | "float8"): Expr =>
+	between(call("abs", [x]), floatLit(2 ** -k, carrier), floatLit(2 ** k, carrier), holdsVolatile)
 
 /**
  * The exact numeric value of a float or money expression: a double's bits (sql/build.ts exactNumericOfDouble), which

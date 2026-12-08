@@ -272,6 +272,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 read at its own `Bool = fixed0`, `r.match(Rel0x0, { Bool: v6, …, fixed0: v6 })`, beside a match of q0 bound at v6 and a NOT EXISTS of it, `r.not(q0.bind({ p0_0: v6, p0_1: v6 }), { Bool: v7 })`, q0 reading Rel0x0 at its Bool, the parameter: the engine created no index for the equality and advised SEQ_SCAN, and the Seq Scan of rel_0_x_0 read its 187 pages, past the 4 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (a shrink of the kept case of Task_2_Note's gated membership, red at edf5944c, which left that case for this one; RangeRecv's `DsimpleInit = fixed0` beside a NOT EXISTS of MultirangeIntersect at its fixed0 read alike). The classes of a level's equalities read every depth of its conditions (sql/bind.ts walkedEqualities), its sub-links' too: the NOT EXISTS's correlation at v6 held the Bool of q0's Rel0x0, a column of the sub-link's level, in Bool's class, a value, so derivedEquality refused `bool = fixed_0` as the read's predicate. PostgreSQL plans a NOT EXISTS as an anti join, whose clauses reading its left side are an outer join's and join none of its classes (initsplan.c), or as a SubPlan, and an EXISTS the binder writes behind a fence subselect.c convert_EXISTS_sublink_to_join refuses, a SubPlan too, so it proves the partial index by the equality as stated: a level's equalities are its own level's (visitLevelExpr)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.2.1.0.1.2.1.2.1.0.1.0.1.0.1.2.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.4.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.pa8.0.2.0.0.0.0.0.a44.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read at `r.between(v14, 0, 0)` beside `r.or([r.eq(v14, 0), r.eq(v15, 0)])`, v14 its field0 and v15 its field1: the read REL_0_X_0's field_0, bound by its Index Scan of __rel_0_x_0_ix_bool_field_0, was read again in its filter, the disjunction, at each row the index found, with every table skewed, never vacuumed, counted empty, analyzed and large (Law 2). A BETWEEN of one bound twice is a range of one point, which bound field_0 as a range and left the disjunction open; it is the point's equality, `field_0 = 0` (sql/build.ts between, atPoints), which binds field_0 at 0, and PostgreSQL 19 reads the read with that equality its index condition and no filter of field_0",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -363,6 +371,13 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				replacement:
 					"\t;((at: Expr, f: (x: Expr) => void) => visitExpr(at, { ...inertVisitor, expr: f }))(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
 				why: "A sub-link's correlation joins its reader's classes: Rel0x0 read at `Bool = fixed0` beside a NOT EXISTS correlated at its Bool asks no partial index at `bool = fixed_0` and reads its 187 pages by a Seq Scan, past the 4 of a keyed read by its own conditions (the kept case of its NOT EXISTS, every table skewed, never vacuumed, counted empty, analyzed and large)."
+			},
+			{
+				file: "packages/engine/src/sql/build.ts",
+				original:
+					"\tatPoints(expr, [low, ...distinctConjuncts([low, high], opaque).slice(1)], () => ({\n",
+				replacement: "\tatPoints(expr, [low, high], () => ({\n",
+				why: "A BETWEEN's bounds are two points even where they are one expression, so it is printed as written, a range of one point: Rel0x0 read at `field_0 BETWEEN 0 AND 0` beside `field_0 = 0 OR field_1 = 0` binds field_0 as a range, the disjunction no binding's, and reads field_0 again in its filter at each row its Index Scan finds (Law 2)."
 			}
 		]
 	})

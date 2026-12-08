@@ -321,16 +321,39 @@ export const binary = (op: BinaryOperator, left: Expr, right: Expr): Expr => ({
 export const eq = (left: Expr, right: Expr): Expr => binary("=", left, right)
 
 /**
- * `expr IN (items)`: the equality with an item of one, as PostgreSQL parses and stores `expr IN (item)`
- * (parse_expr.c transformAExprIn), so a membership has one spelling, of one text, deparse and identity, whichever
- * spelling its source wrote, and an IN list of more.
+ * `expr` at the values `points`: the equality with a point of one, so a condition of one value has one spelling, `=`, of
+ * one text, deparse and identity, whichever spelling its source wrote (an IN list of one item, a BETWEEN of one bound
+ * twice); `many` the condition of two or more.
  */
-export const isIn = (expr: Expr, items: NonEmptyReadonlyArray<Expr>): Expr => {
-	const [first, second, ...rest] = items
-	return second === undefined
-		? eq(expr, first)
-		: { kind: "inList", expr, list: [first, second, ...rest], not: false }
+const atPoints = (
+	expr: Expr,
+	points: NonEmptyReadonlyArray<Expr>,
+	many: (points: readonly [Expr, Expr, ...Array<Expr>]) => Expr
+): Expr => {
+	const [first, second, ...rest] = points
+	return second === undefined ? eq(expr, first) : many([first, second, ...rest])
 }
+
+/**
+ * `expr IN (items)`: the equality with an item of one (`atPoints`), as PostgreSQL parses and stores `expr IN (item)`
+ * (parse_expr.c transformAExprIn), and an IN list of more.
+ */
+export const isIn = (expr: Expr, items: NonEmptyReadonlyArray<Expr>): Expr =>
+	atPoints(expr, items, (list) => ({ kind: "inList", expr, list, not: false }))
+
+/**
+ * `expr BETWEEN low AND high`, its bounds the range's points: one where they are one expression (`distinctConjuncts`,
+ * by text, a bound that holds a VOLATILE call, `opaque`, each evaluation of which may differ, two), the equality with it
+ * (`atPoints`), since x >= a AND x <= a holds exactly where x = a under one B-tree operator family's order.
+ */
+export const between = (expr: Expr, low: Expr, high: Expr, opaque: (e: Expr) => boolean): Expr =>
+	atPoints(expr, [low, ...distinctConjuncts([low, high], opaque).slice(1)], () => ({
+		kind: "between",
+		expr,
+		low,
+		high,
+		not: false
+	}))
 export const ne = (left: Expr, right: Expr): Expr => binary("<>", left, right)
 export const lt = (left: Expr, right: Expr): Expr => binary("<", left, right)
 export const le = (left: Expr, right: Expr): Expr => binary("<=", left, right)

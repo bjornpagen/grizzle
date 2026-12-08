@@ -22,6 +22,7 @@ import {
 } from "#compiler/sql/ast.ts"
 import {
 	and,
+	between,
 	binary,
 	call,
 	cast,
@@ -33,6 +34,7 @@ import {
 	qualifiedCall,
 	types
 } from "#compiler/sql/build.ts"
+import { holdsVolatile } from "#compiler/sql/transform.ts"
 
 type OpForm = { readonly kind: "binary"; readonly op: BinaryOperator } | { readonly kind: "negate" }
 
@@ -270,7 +272,7 @@ const keyword = (name: Construct, args: ReadonlyArray<Expr>): Expr | undefined =
 			return isNonEmpty(args) ? { kind: name, args } : undefined
 		case "between":
 			return args.length === 3 && first !== undefined && second !== undefined && third !== undefined
-				? { kind: "between", expr: first, low: second, high: third, not: false }
+				? between(first, second, third, holdsVolatile)
 				: undefined
 		case "in": {
 			const members = inMembers(args)
