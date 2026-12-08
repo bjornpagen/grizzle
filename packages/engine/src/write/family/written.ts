@@ -841,7 +841,8 @@ type DrawStart =
  * A family write's draw of the members of its groups, the additions' appends and the removals' redraws alike: the family
  * and its member relation, the columns its fill layout draws at the member's position, in fill order, where each group
  * starts (`DrawStart`), the owner columns its owner copies read (`OwnerReads`), the member columns the rows carry, by key,
- * and the rows themselves at their final slots, in the shape `rows` gives them (scan.ts ScanRows).
+ * each field of the family's group among them, which are the rows' group (scan.ts scanGroup), and the rows themselves at
+ * their final slots, in the shape `rows` gives them (scan.ts ScanRows).
  */
 interface FamilyDraw {
 	readonly family: Family
@@ -873,7 +874,6 @@ export const drawnScan = (
 			: { kind: "stored", seed: seedOf(w, supply, ctes, draw, draw.start.groups) }
 	const rows: ScanRows = {
 		name: supply.relation(internal("drawn rows")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("drawn row group key"))),
 		slot: supply.column(internal("drawn row slot")),
 		first: supply.column(internal("drawn row first slot")),
 		count: supply.column(internal("drawn row count")),

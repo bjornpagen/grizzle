@@ -155,6 +155,7 @@ import {
 	type Read as ScanRead,
 	readAt,
 	type Scanned,
+	scanGroup,
 	scannedValue,
 	sameGroupExprs,
 	type Shaped
@@ -1712,9 +1713,6 @@ const redraw = (
 			): ReadonlyArray<ReturnType<typeof targetAs>> => {
 				const ownerLeft = leftAt(g)
 				return [
-					...mapNonEmpty(rows.group, (c, i) =>
-						targetAs(col(g, defined(groups.group[i], "a group column")), c)
-					),
 					targetAs(cast(slot, bigint), rows.slot),
 					targetAs(col(g, groups.first), rows.first),
 					targetAs(col(g, groups.kept), rows.count),
@@ -1939,15 +1937,10 @@ const redraw = (
 				ctes,
 				{
 					query: select(unionAll("disjoint", [firstArm, ...restArms])),
-					/** Each column of the rows and its value at an updated member's row (`OverlaidColumn`): the member's group,
-					 * key and every column as the stratum leaves it, and its copy of each owner column, and of its slot and its
-					 * group's first slot and count, a value of each's type. */
+					/** Each column of the rows and its value at an updated member's row (`OverlaidColumn`): the member's key
+					 * and every column as the stratum leaves it, its group's fields among them, and its copy of each owner
+					 * column, and of its slot and its group's first slot and count, a value of each's type. */
 					columns: [
-						...mapNonEmpty(family.group, (g, i) => ({
-							name: defined(rows.group[i], "a drawn row's group column"),
-							type: w.cx.typeRef(g.member.type),
-							at: (u: UpdatedRow) => u.at(columnKeyOf(g.member.name))
-						})),
 						{ name: rows.slot, type: bigint, at: () => lit.int(0, bigint) },
 						{ name: rows.first, type: bigint, at: () => lit.int(0, bigint) },
 						{ name: rows.count, type: bigint, at: () => lit.int(0, bigint) },
@@ -2438,7 +2431,7 @@ const recountLasts = (
 							sameGroupExprs(
 								w.names,
 								family,
-								r.scan.group.map((c) => col(s, c)),
+								scanGroup(family, r.scan).map((c) => col(s, c)),
 								g1,
 								r.groups.group
 							),
@@ -2899,7 +2892,8 @@ const redrawArm = (
 				kind: "group",
 				family,
 				alias: m,
-				at: (pair) => col(h, defined(r.scan.group[family.group.indexOf(pair)], "a redrawn group"))
+				at: (pair) =>
+					col(h, defined(scanGroup(family, r.scan)[family.group.indexOf(pair)], "a redrawn group"))
 			}
 		],
 		where: eq(col(m, installed(w, relation.name, family.shape.index)), col(h, r.scan.slot)),

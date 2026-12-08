@@ -550,7 +550,6 @@ const backfillLowering = (installation: Installation): ScanLowering => ({
 
 /** The names the rows a backfill scans give what the scan reads of them beside the member's own columns, and what its
  * derivation draws, none a field's, since no declared name starts with an underscore, nor a law column's. */
-const groupName = (k: number): string => `__group_${k}`
 const slotName = "__slot"
 const firstName = "__first"
 const countName = "__count"
@@ -630,19 +629,18 @@ const scanReads = (
 	return [...out.values()]
 }
 
-/** Where a scan's rows stand: each row's group, its slot and its group's count, over the rows' source. */
+/** Where a scan's rows stand: each row's slot and its group's count, over the rows' source. */
 interface Slots {
-	readonly group: NonEmptyReadonlyArray<Expr>
 	readonly slot: Expr
 	readonly count: Expr
 }
 
 /**
  * The served scan of a family (write/family/scan.ts scanOf), run over stored rows from slot 0: the rows CTE `name`, each
- * row of `source` (alias `alias`) that `where` keeps with its group, slot, its group's first drawn slot, 0, and count
- * (`slots`), the columns `through` names, which the scan passes on, and every column `reads` holds by its table
- * column's name; and the scan of `drawn` over them, every group drawn whole from the family's base, as a write's scan
- * draws a group its owner inserts.
+ * row of `source` (alias `alias`) that `where` keeps with its slot, its group's first drawn slot, 0, and count
+ * (`slots`), the columns `through` names, which the scan passes on, and every column `reads` holds and each field of the
+ * family's group, its group (scan.ts scanGroup), by its table column's name; and the scan of `drawn` over them, every
+ * group drawn whole from the family's base, as a write's scan draws a group its owner inserts.
  */
 const scanOver = (
 	installation: Installation,
@@ -655,10 +653,12 @@ const scanOver = (
 	drawn: ReadonlyArray<FillColumn>,
 	reads: ReadonlyArray<NativeColumn>
 ): { readonly rows: Cte; readonly scan: Scan } => {
-	const columns = rowColumns(reads, columnOf)
+	const columns = rowColumns(
+		[...family.group.map((g): NativeColumn => ({ kind: "field", field: g.member })), ...reads],
+		columnOf
+	)
 	const rows: ScanRows = {
 		name,
-		group: mapNonEmpty(slots.group, (_, k) => groupName(k)),
 		slot: slotName,
 		first: firstName,
 		count: countName,
@@ -674,7 +674,6 @@ const scanOver = (
 					"keyed",
 					[
 						...through.map((c) => targetAs(col(source.alias, c), c)),
-						...mapNonEmpty(slots.group, (g, k) => targetAs(g, groupName(k))),
 						targetAs(slots.slot, slotName),
 						targetAs(lit.int(0n, types.bigint), firstName),
 						targetAs(slots.count, countName),
@@ -751,7 +750,6 @@ const memberDerivation = (
 		"__rows",
 		{ from: { kind: "table", table, alias: "m" }, alias: "m", where: undefined },
 		{
-			group: mapNonEmpty(group, (g) => col("m", g)),
 			slot: drawIndex
 				? binary(
 						"-",
@@ -1173,7 +1171,6 @@ const treeDerivation = (
 			name,
 			{ from: cteRefAs(rankedName, "r"), alias: "r", where },
 			{
-				group: mapNonEmpty(parent, (p) => col("r", p)),
 				slot: col("r", slotName),
 				count: col("r", countName)
 			},

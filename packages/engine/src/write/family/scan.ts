@@ -107,12 +107,13 @@ export interface PerGroup extends Shaped {
 }
 
 /**
- * The members a scan walks, one row per member at its final slot: its group's key, its slot, its group's first drawn
- * slot and count, every column of the member the family's rules read, every column of its owner its owner copies
- * read (`owner`), as the members copy them, and the columns it passes through by name, read by no rule (`through`):
- * a backfill's tid of the row a member is stored at, none of a write's.
+ * The members a scan walks, one row per member at its final slot: its slot, its group's first drawn slot and count,
+ * every column of the member the family's rules read and each field of its group, whose columns are the row's group
+ * (`scanGroup`), every column of its owner its owner copies read (`owner`), as the members copy them, and the columns
+ * it passes through by name, read by no rule (`through`): a backfill's tid of the row a member is stored at, none of a
+ * write's.
  */
-export interface ScanRows extends PerGroup {
+export interface ScanRows extends Shaped {
 	readonly slot: string
 	readonly first: string
 	readonly count: string
@@ -120,14 +121,24 @@ export interface ScanRows extends PerGroup {
 	readonly through: ReadonlyArray<string>
 }
 
-/** A scan's own rows: the members it walked, each with the columns it carries and the ones it drew, by key, and those it
- * passed through by name. */
-export interface Scanned extends PerGroup {
+/** A scan's own rows: the members it walked, each with the columns it carries, its group's fields among them
+ * (`scanGroup`), and the ones it drew, by key, and those it passed through by name. */
+export interface Scanned extends Shaped {
 	readonly slot: string
 	readonly first: string
 	readonly count: string
 	readonly through: ReadonlyArray<string>
 }
+
+/** The columns of a family's member rows that hold each row's group, in the family's group order: its member's group
+ * fields, each the column `rows` holds it in, so a row states its group once, in the fields a member is stored with. */
+export const scanGroup = (family: Family, rows: Shaped): NonEmptyReadonlyArray<string> =>
+	mapNonEmpty(family.group, (g) =>
+		defined(
+			rows.columns.get(columnKeyOf(g.member.name)),
+			`the group field ${g.member.name} of ${rows.name}`
+		)
+	)
 
 /** What a scan draws: a family's member columns, each with its rule, in the order the family fills them. */
 interface ScanSpec {
@@ -379,7 +390,6 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 	const rows = spec.rows
 	const drawnKeys = drawnKeysOf(spec)
 	const carried = [...rows.columns].filter(([key]) => !drawnKeys.has(key))
-	const group = mapNonEmpty(spec.family.group, () => supply.column(internal("scan group")))
 	const slot = supply.column(internal("scan slot"))
 	const first = supply.column(internal("scan first slot"))
 	const count = supply.column(internal("scan count"))
@@ -388,7 +398,9 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 		...spec.drawn.map((c) => [columnKey(c.column), supply.column(internal("scan drawn"))] as const)
 	])
 	const { through } = rows
-	const out: Scanned = { name, group, slot, first, count, columns, through }
+	const out: Scanned = { name, slot, first, count, columns, through }
+	/** Each row's group, its group fields' columns, which no rule draws, so every layer carries them as the rows do. */
+	const group = scanGroup(spec.family, out)
 	const own = new Map<ColumnKey, string>(
 		[...rows.columns.keys()].map((key) => [
 			key,
@@ -428,9 +440,6 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 		provedCore(
 			"keyed",
 			[
-				...mapNonEmpty(rows.group, (c, i) =>
-					targetAs(col(r, c), defined(group[i], "a scan group column"))
-				),
 				targetAs(col(r, rows.slot), slot),
 				targetAs(col(r, rows.first), first),
 				targetAs(col(r, rows.count), count),
@@ -467,7 +476,7 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 					sameGroupExprs(
 						lowering.names,
 						spec.family,
-						rows.group.map((c) => col(r1, c)),
+						scanGroup(spec.family, rows).map((c) => col(r1, c)),
 						s1,
 						stored.group
 					)
@@ -537,9 +546,7 @@ export const scanOf = (lowering: ScanLowering, supply: NameSupply, spec: ScanSpe
 	const body = select(
 		provedCore(
 			"keyed",
-			[...group, slot, first, count, ...through, ...columns.values()].map((n) =>
-				targetAs(col(top, n), n)
-			),
+			[slot, first, count, ...through, ...columns.values()].map((n) => targetAs(col(top, n), n)),
 			[derived(below, top, false)],
 			undefined
 		)

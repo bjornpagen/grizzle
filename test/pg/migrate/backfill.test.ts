@@ -346,11 +346,11 @@ export const keyedForest = property.explore(aimed(forestGen, treeAims), {
 			why: "A copy along a tree's parent is drawn from the node at the parent's start under any root value; two trees sharing a start disagree with the pre-order reference."
 		},
 		{
-			file: "packages/engine/src/deploy/diff/backfill.ts",
-			original: '\t\t\t\tgroup: mapNonEmpty(parent, (p) => col("r", p)),',
+			file: "packages/engine/src/write/family/scan.ts",
+			original: "\t\t\trows.columns.get(columnKeyOf(g.member.name)),\n",
 			replacement:
-				'\t\t\t\tgroup: mapNonEmpty(parent, () => col("r", parent[parent.length - 1] ?? parent[0])),',
-			why: "A fold over a tree's siblings is partitioned by their parent's start alone; two trees sharing a start disagree with the pre-order reference."
+				"\t\t\trows.columns.get(columnKeyOf((family.group[family.group.length - 1] ?? g).member.name)),\n",
+			why: "A scan's rows are grouped by their family's last group field alone, a fold over a tree's siblings partitioned by their parent's start; two trees sharing a start disagree with the pre-order reference."
 		}
 	]
 })

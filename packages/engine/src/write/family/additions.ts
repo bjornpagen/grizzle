@@ -173,6 +173,7 @@ import {
 	readAt,
 	type ScanRows,
 	type Scanned,
+	scanGroup,
 	scannedValue,
 	sameGroupExprs,
 	type Shaped
@@ -665,7 +666,12 @@ export const additionsSql = (
 					if (family.owner.mutable) {
 						memberSeams.push({
 							family,
-							groups: { name: scan.name, group: scan.group, first: scan.first, count: scan.count },
+							groups: {
+								name: scan.name,
+								group: scanGroup(family, scan),
+								first: scan.first,
+								count: scan.count
+							},
 							where: (g) => eq(col(g, scan.slot), col(g, scan.first))
 						})
 					}
@@ -1906,9 +1912,6 @@ const appendScan = (
 							provedCore(
 								"keyed",
 								[
-									...mapNonEmpty(rows.group, (c, i) =>
-										targetAs(defined(aGroup[i], "a group key"), c)
-									),
 									targetAs(
 										cast(
 											binary("-", binary("+", kept, rowNumber(aGroup, aKey)), lit.int(1, bigint)),
@@ -2258,7 +2261,6 @@ const wholeRows = (
 		provedCore(
 			"keyed",
 			[
-				...mapNonEmpty(rows.group, (c, i) => targetAs(defined(uGroup[i], "a group key"), c)),
 				targetAs(col(u.alias, u.slot), rows.slot),
 				targetAs(lit.int(0, bigint), rows.first),
 				targetAs(count(), rows.count),
@@ -2568,7 +2570,7 @@ const withHostDrawn = (
 	const drawnAt = (key: ColumnKey): Expr =>
 		cast(hostAt(key), w.cx.baseTypeRef(defined(drawnType.get(key), "a drawn column's type")))
 	const hostGroup = family.group.map((g) => hostAt(columnKeyOf(g.member.name)))
-	const columns = [...union.group, union.slot, union.first, union.count, ...union.columns.values()]
+	const columns = [union.slot, union.first, union.count, ...union.columns.values()]
 	const fromScan = provedCore(
 		"keyed",
 		columns.map((c) => targetAs(col(sc, c), c)),
@@ -2578,7 +2580,6 @@ const withHostDrawn = (
 	const fromHost = provedCore(
 		"keyed",
 		[
-			...mapNonEmpty(union.group, (c, i) => targetAs(defined(hostGroup[i], "a group key"), c)),
 			targetAs(cast(drawnAt(columnKey(family.shape.index)), bigint), union.slot),
 			targetAs(lit.int(0, bigint), union.first),
 			targetAs(countOver(hostGroup), union.count),
@@ -2649,7 +2650,7 @@ const candidatesOf = (
 				...mapNonEmpty(family.group, (g, i) =>
 					typedEq(
 						g.owner.type,
-						col(s, defined(scan.group[i], "a scan group column")),
+						col(s, defined(scanGroup(family, scan)[i], "a scan group column")),
 						col(a, columnAt(d.appended, columnKeyOf(g.owner.name))),
 						w.names
 					)
@@ -2945,7 +2946,7 @@ const appendLasts = (
 				"keyed",
 				[
 					...mapNonEmpty(last.group, (c, i) =>
-						targetAs(col(sc, defined(scan.group[i], "a scan group column")), c)
+						targetAs(col(sc, defined(scanGroup(family, scan)[i], "a scan group column")), c)
 					),
 					targetAs(col(sc, scan.count), last.count),
 					...ends.map((e) =>
@@ -2979,7 +2980,7 @@ const appendLasts = (
 						simpleSelect(
 							[target(one)],
 							[cteRefAs(scan.name, sc)],
-							sameGroupExprs(w.names, family, putKey, sc, scan.group)
+							sameGroupExprs(w.names, family, putKey, sc, scanGroup(family, scan))
 						)
 					)
 				})
