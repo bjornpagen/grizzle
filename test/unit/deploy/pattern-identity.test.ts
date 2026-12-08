@@ -49,8 +49,8 @@ export const twoSpellingsOfAPatternInstallOneIdentityExactlyWhenTheySpellOneLang
 		check: (_, c: Case<SpellingCaseFeature>) => (s) =>
 			Effect.sync(() => {
 				c.note(s.respelling)
-				const first = installedOf(s.first)
-				const second = installedOf(s.second)
+				const first = installedOf(s.first, s.bound)
+				const second = installedOf(s.second, s.bound)
 				const oneLanguage = s.first.pattern === s.second.pattern
 				c.note(oneLanguage ? "one language, two spellings" : "two languages")
 				if (oneLanguage) {
@@ -155,7 +155,7 @@ export const aDeclaredFieldRenameRenamesTheLawColumnsOverItByTheirDefinitions = 
 		budget: { floor: 4 },
 		check: (_, c: Case<"renamed">) => (r) =>
 			Effect.sync(() => {
-				const drafted = fieldRenamedOver(installedOf(r.pattern), r.pattern, r.to)
+				const drafted = fieldRenamedOver(installedOf(r.pattern, r.bound), r.pattern, r.to)
 				assert.deepEqual(
 					Arr.filter(drafted.statements, worksOverRows),
 					[],

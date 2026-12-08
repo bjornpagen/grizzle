@@ -1,5 +1,7 @@
 /** What the property of pattern-identity.test.ts reads: its patterns, their spellings, its schema and its snapshots. */
 
+import { folded, type RegexNode } from "@bjornpagen/grizzle-text/regex/ir"
+import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { nonEmpty } from "@bjornpagen/testing/assert"
 import { aimed, array, boolean, element, type Gen, int, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str, Struct } from "effect"
@@ -75,18 +77,77 @@ const respelled = (source: string, respelling: Respelling): string => {
 	}
 }
 
-/** A case: a pattern over a family's alphabet, and the second spelling a respelling writes it as. */
+/**
+ * The fewest code points a match of `source` consumes, by its parsed IR: a set one, a sequence its items' sum, an
+ * alternation its least arm's, a repetition its least count of its body's, an anchor or the empty string none.
+ */
+const fewestCodePoints = (source: string): number => {
+	const parsed = parsePattern(source, "u")
+	if (!parsed.ok || parsed.value.kind === "never") {
+		throw new Error(`an admitted pattern parses to a live language: /${source}/u`)
+	}
+	return folded(new Map<RegexNode, number>(), parsed.value, (node, of) => {
+		switch (node.kind) {
+			case "empty":
+			case "start":
+			case "end":
+				return 0
+			case "set":
+				return 1
+			case "seq":
+				return Arr.reduce(node.items, 0, (sum, item) => sum + of(item))
+			case "alt":
+				return Arr.reduce(node.arms, Number.POSITIVE_INFINITY, (least, arm) =>
+					Math.min(least, of(arm))
+				)
+			case "repeat":
+				return node.min * of(node.body)
+		}
+	})
+}
+
+/** The most code points one bounded quantifier of T's text admits (parse.ts regexMaxRepeat). */
+const repeatBound = 255
+
+/**
+ * The bound of T's text over `source`: 16 code points, or as many as its shortest match where that is longer, so some
+ * text of T's matches every pattern the case draws, and its field's language and the pattern's meet. An
+ * admittedPatternOver pattern matches some text of no fixed length: one whose shortest match passes T's bound is
+ * refused, rightly, as no admitted value of its type. A bound past 255 is spelled as copies of `.{0,255}` in sequence.
+ */
+const boundOver = (source: string): number => Math.max(16, fewestCodePoints(source))
+
+/** T's text field bounded at `bound` code points. */
+const textWithin = (bound: number) =>
+	f.regex(
+		`^${Str.repeat(Math.floor(bound / repeatBound))(`.{0,${repeatBound}}`)}.{0,${bound % repeatBound}}$`,
+		"su"
+	)
+
+/**
+ * A case: a pattern over a family's alphabet, the second spelling a respelling writes it as, and the bound of T's text
+ * both are installed over, the first's (boundOver): every respelling's language holds the first's, so its shortest match
+ * is no longer.
+ */
 interface SpellingCase {
 	readonly first: PatternValue
 	readonly second: PatternValue
 	readonly respelling: Respelling
+	readonly bound: number
 }
+
+/** The case of `pattern` and its respelling `respelling`. */
+const spellingCaseOf = (pattern: string, respelling: Respelling): SpellingCase => ({
+	first: spelled(pattern),
+	second: spelled(respelled(pattern, respelling)),
+	respelling,
+	bound: boundOver(pattern)
+})
 
 const spellingCaseGen: Gen<SpellingCase> = (source) => {
 	const { alphabet } = source.draw(element(families))
 	const pattern = source.draw(admittedPatternOver(alphabet))
-	const respelling = source.draw(element(respellings))
-	return { first: spelled(pattern), second: spelled(respelled(pattern, respelling)), respelling }
+	return spellingCaseOf(pattern, source.draw(element(respellings)))
 }
 
 /** What a spelling case reaches: its respelling, and whether its two spellings spell one language or two. */
@@ -98,7 +159,7 @@ const respelledCase =
 	(source) => {
 		const { alphabet } = source.draw(element(families))
 		const pattern = source.draw(admittedPatternOver(alphabet))
-		return { first: spelled(pattern), second: spelled(respelled(pattern, respelling)), respelling }
+		return spellingCaseOf(pattern, respelling)
 	}
 
 /**
@@ -118,11 +179,7 @@ const anotherLanguageCase: Gen<SpellingCase> = (source) => {
 		"a family's ASCII letters and digits"
 	)
 	const pattern = Arr.join(source.draw(array(element(letters), { min: 1, max: 3 })), "")
-	return {
-		first: spelled(pattern),
-		second: spelled(respelled(pattern, "another language")),
-		respelling: "another language"
-	}
+	return spellingCaseOf(pattern, "another language")
 }
 
 /**
@@ -266,7 +323,7 @@ const matching = (pattern: PatternValue) =>
  * its guard, a key over the rows of T it keeps and a containment from them into S, each reading T's field `keyed`; and
  * above the base D, the rows of T the pattern keeps, a live derived relation, with a key over it.
  */
-const schemaOver = (pattern: PatternValue, keyed: string): SchemaDesc => ({
+const schemaOver = (pattern: PatternValue, keyed: string, bound: number): SchemaDesc => ({
 	name: "Judged",
 	relations: [{ kind: "derived", name: "D", level: 1, query: matching(pattern) }],
 	statements: [key(on("D", ["id"]))],
@@ -274,7 +331,7 @@ const schemaOver = (pattern: PatternValue, keyed: string): SchemaDesc => ({
 		{
 			name: "Spelled",
 			relations: [
-				relation("T", { id: f.integer, t: f.regex("^.{0,16}$", "su"), [keyed]: f.integer }, ["id"]),
+				relation("T", { id: f.integer, t: textWithin(bound), [keyed]: f.integer }, ["id"]),
 				relation("S", { u: f.integer }, ["u"])
 			],
 			statements: [
@@ -288,8 +345,9 @@ const schemaOver = (pattern: PatternValue, keyed: string): SchemaDesc => ({
 	]
 })
 
-/** The case's schema over `pattern`, its keyed selection and containment reading T's field u. */
-const schemaOf = (pattern: PatternValue): SchemaDesc => schemaOver(pattern, "u")
+/** The case's schema over `pattern`, T's text within `bound`, its keyed selection and containment reading T's field u. */
+const schemaOf = (pattern: PatternValue, bound: number): SchemaDesc =>
+	schemaOver(pattern, "u", bound)
 
 /** The names a declared rename may give T's field u: the dictionary's admitted names whose conversion no field of T
  * holds. */
@@ -298,16 +356,24 @@ const renameTargets = nonEmpty(
 	"an admitted name no field of T converts to"
 )
 
-/** A case of a declared field rename: a pattern over a family's alphabet, and the name T's field u is renamed to. */
+/**
+ * A case of a declared field rename: a pattern over a family's alphabet, the bound of T's text over it (boundOver), and
+ * the name T's field u is renamed to.
+ */
 interface RenameCase {
 	readonly pattern: PatternValue
+	readonly bound: number
 	readonly to: string
 }
 
 const renameCaseGen: Gen<RenameCase> = (source) => {
 	const { alphabet } = source.draw(element(families))
-	const pattern = spelled(source.draw(admittedPatternOver(alphabet)))
-	return { pattern, to: source.draw(element(renameTargets)).declared }
+	const drawn = source.draw(admittedPatternOver(alphabet))
+	return {
+		pattern: spelled(drawn),
+		bound: boundOver(drawn),
+		to: source.draw(element(renameTargets)).declared
+	}
 }
 
 /** The rename cases, aimed at their one situation by themselves: every case declares u's rename, so it renames u. */
@@ -327,7 +393,7 @@ export const fieldRenamedOver = (
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly rowSteps: ReadonlyArray<string>
 } => {
-	const schema = schemaOver(pattern, to)
+	const schema = schemaOver(pattern, to, first.bound)
 	const declared: Declarations = {
 		writes: [],
 		renames: [
@@ -353,14 +419,15 @@ export const fieldRenamedOver = (
 	return { statements: statementsOf(plan.steps), rowSteps: rowStepsOf(plan.steps) }
 }
 
-/** The case's schema over `pattern` compiled, and its snapshot, installed from nothing. */
+/** The case's schema over `pattern` and T's text within `bound` compiled, and its snapshot, installed from nothing. */
 export interface Installed {
 	readonly installation: Installation
 	readonly snapshot: DeploySnapshot
+	readonly bound: number
 }
 
-export const installedOf = (pattern: PatternValue): Installed => {
-	const installation = compile(schemaOf(pattern), asDrafted)
+export const installedOf = (pattern: PatternValue, bound: number): Installed => {
+	const installation = compile(schemaOf(pattern, bound), asDrafted)
 	const { snapshot } = succeeded(
 		generate({
 			installation,
@@ -371,7 +438,7 @@ export const installedOf = (pattern: PatternValue): Installed => {
 			name: "installed"
 		})
 	)
-	return { installation, snapshot }
+	return { installation, snapshot, bound }
 }
 
 /**
@@ -384,7 +451,7 @@ export const respelledOver = (
 	second: PatternValue,
 	firstPattern: PatternValue
 ): { readonly change: "none" | "schema"; readonly installsFirst: boolean } => {
-	const schema = schemaOf(second)
+	const schema = schemaOf(second, first.bound)
 	const codes = succeeded(draftCodes(schema, fromSnapshot(first.snapshot), noDeclarations))
 	const installation = compile(schema, { ...asDrafted, codes: installedCodes(codes) })
 	const { change } = succeeded(
