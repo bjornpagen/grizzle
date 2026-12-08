@@ -70,6 +70,7 @@ import {
 } from "#compiler/scalar/compute/cast.ts"
 import { neg } from "#compiler/scalar/compute/numeric.ts"
 import { Numeric } from "#compiler/scalar/values/decimal.ts"
+import { compareValues } from "#compiler/scalar/values/identity.ts"
 import { uuidIn } from "#compiler/scalar/values/uuid.ts"
 import {
 	type AccessTag,
@@ -2769,6 +2770,40 @@ const accessConjuncts = (access: OneAccess): ReadonlyArray<Expr> => {
 }
 
 /**
+ * The ORs of a read's conditions it reads by their arms (Binder `#armed`), by how its access reaches its rows (OneAccess),
+ * and the conjuncts each arm's seek states beside the arm's own: a whole read's every OR, a filter of each row it
+ * reaches, none beside; a range's ORs that read a column its index condition binds (IndexSearch `bound`), which its scan
+ * would read again in a filter at each entry its condition finds (Law 2), its index's conditions beside each arm
+ * (`accessConjuncts`), so each seek reads the column once, by the range and its arm; none of any other access, whose
+ * OR stays a filter.
+ */
+const besideArms = (
+	table: BindTable,
+	written: string,
+	access: OneAccess
+): { readonly arms: (c: Expr) => boolean; readonly conjuncts: ReadonlyArray<Expr> } => {
+	switch (access.kind) {
+		case "whole":
+			return { arms: () => true, conjuncts: [] }
+		case "range": {
+			const bound = new Set(searchOf(table, access).bound)
+			return {
+				arms: (c) => exprFacts(c).columns.some((x) => x.table === written && bound.has(x.column)),
+				conjuncts: accessConjuncts(access)
+			}
+		}
+		case "seek":
+		case "row":
+		case "ordered":
+		case "nearest":
+		case "allen":
+		case "network":
+		case "search":
+			return { arms: () => false, conjuncts: [] }
+	}
+}
+
+/**
  * One entry of a level's FROM, flattened from its items and join chains in order: its source, and how it joins the
  * entries before it, a FROM list's item or a chain's first (`item`), an inner join on a condition, a LEFT JOIN on one,
  * or a cross join.
@@ -4215,54 +4250,88 @@ const constantOf = (e: Expr): Exclude<Folded, null> | undefined => {
 }
 
 /**
- * Whether a core's WHERE holds a class of two unequal constants, as PostgreSQL's equivalence classes conclude no row
- * (equivclass.c generate_base_implied_equalities_const, a false `const = const` it folds): the classes of its builtin
- * `=` conjuncts (`levelClasses`), one holding two values that fold to constants `constantsCompare` finds unequal
- * (`Bool = 1 AND Bool = 0`), or a constant a builtin `<>` of a member excludes (`Bool = 0 AND Bool <> 0`, the class's
- * constant read into the `<>`, a false `const <> const`).
+ * A builtin comparison the binding folds (`comparisons`), holding no sublink or VOLATILE call (`opaque`), as an
+ * equivalence class and a bound of one read it (`contradictoryClass`).
+ */
+type Compared = Extract<Expr, { readonly kind: "binary" }> & { readonly op: Comparison }
+
+/** Each comparison with its operands swapped: `a op b` is `b converse[op] a`. */
+const converse: { readonly [O in Comparison]: Comparison } = {
+	"=": "=",
+	"<>": "<>",
+	"<": ">",
+	"<=": ">=",
+	">": "<",
+	">=": "<="
+}
+
+/** A bound of a class's members (`contradictoryClass`): every value of the class stands in `op` to `constant`. */
+interface Bound {
+	readonly op: Comparison
+	readonly constant: Exclude<Folded, null>
+}
+
+/**
+ * The comparison two bounds' constants stand in wherever a value meets both (`meets`), by the bounds' operators, the
+ * first's then the second's: a fixed value `= a` meets a bound `op b` only where `a op b`; an upper bound `< a` or
+ * `<= a` meets a lower one `> b` or `>= b` only where `a > b`, or `a >= b` where both are closed. None for any other
+ * pair, which values of any type may meet both of: two upper bounds, two lower ones, a `<>` beside any bound but a fixed
+ * value; and none of a lower bound first, which `contradictoryClass` reads in both orders, so its upper one first.
+ */
+const meeting: { readonly [O in Comparison]: Partial<Record<Comparison, Comparison>> } = {
+	"=": { "=": "=", "<>": "<>", "<": "<", "<=": "<=", ">": ">", ">=": ">=" },
+	"<>": {},
+	"<": { ">": ">", ">=": ">" },
+	"<=": { ">": ">", ">=": ">=" },
+	">": {},
+	">=": {}
+}
+
+/**
+ * Whether a value may meet both bounds: no comparison of their constants decides it (`meeting`), or their constants
+ * stand in it, or the binding compares no such pair (`constantsCompare`).
+ */
+const meets = (x: Bound, y: Bound): boolean => {
+	const op = meeting[x.op][y.op]
+	return op === undefined || constantsCompare(x.constant, y.constant, op) !== false
+}
+
+/**
+ * Whether a core's WHERE holds a class whose bounds no value meets: the classes of its builtin `=` conjuncts
+ * (`levelClasses`), as PostgreSQL's equivalence classes make them, and each comparison of a member column with a value
+ * that folds to a constant (`constantOf`), `=`, `<>`, `<`, `<=`, `>` or `>=` (Compared), a bound of the column's class
+ * (Bound), read with the column first (`converse`); two bounds of one class that no value meets both of (`meets`). So
+ * two unequal constants (`Bool = 1 AND Bool = 0`, equivclass.c generate_base_implied_equalities_const's false
+ * `const = const`), a constant a `<>` excludes (`Bool = 0 AND Bool <> 0`, the class's constant read into the `<>`), a
+ * constant outside a bound (`k = 5 AND k < 3`), and a lower bound above an upper one, or equal to it where either is
+ * open (`u >= 'ffff…' AND u <= 'a0ee…'`), which PostgreSQL does not prove, so the binding reads its level `WHERE false`
+ * (`emptyArm`), and PostgreSQL plans no read of it.
  */
 const contradictoryClass = (where: Expr | undefined): boolean => {
-	const compared = conjunctsOf(where).flatMap((c) =>
-		c.kind === "binary" && (c.op === "=" || c.op === "<>") && c.schema === undefined && !opaque(c)
-			? [c]
-			: []
+	const compared = conjunctsOf(where).filter(
+		(c): c is Compared =>
+			c.kind === "binary" && comparisons[c.op] !== undefined && c.schema === undefined && !opaque(c)
 	)
 	const classes = levelClasses(
 		compared.filter((c) => c.op === "="),
 		new Set(compared.flatMap((c) => [...qualifiersOf(c)]))
 	)
-	const excluded = new Map<string, Array<Exclude<Folded, null>>>()
+	const bounds = new Map<string, Array<Bound>>()
 	for (const c of compared) {
-		if (c.op !== "<>") {
-			continue
-		}
-		for (const [side, value] of [
-			[c.left, c.right],
-			[c.right, c.left]
+		for (const [side, value, op] of [
+			[c.left, c.right, c.op],
+			[c.right, c.left, converse[c.op]]
 		] as const) {
 			const column = columnOf(side)
 			const constant = constantOf(value)
 			if (column !== undefined && constant !== undefined) {
-				excluded
+				bounds
 					.getOrInsertComputed(classes.root(`${column.table}.${column.column}`), () => [])
-					.push(constant)
+					.push({ op, constant })
 			}
 		}
 	}
-	return [...classes.fixed].some(([cls, values]) => {
-		const constants = values.flatMap((v) => {
-			const constant = constantOf(v)
-			return constant === undefined ? [] : [constant]
-		})
-		return (
-			constants.some((v, at) =>
-				constants.slice(at + 1).some((w) => constantsCompare(v, w, "=") === false)
-			) ||
-			constants.some((v) =>
-				(excluded.get(cls) ?? []).some((w) => constantsCompare(v, w, "=") === true)
-			)
-		)
-	})
+	return [...bounds.values()].some((held) => held.some((x) => held.some((y) => !meets(x, y))))
 }
 
 /**
@@ -4616,7 +4685,7 @@ type Folded = FoldedNumber | boolean | Spelled | null
 
 /**
  * A text or a UUID by its literal's text, a UUID's in uuid_out's one spelling of it (scalar/values/uuid.ts uuidIn), so
- * two of one kind are equal exactly where their texts are.
+ * two of one kind are equal exactly where their texts are, and ordered as their type orders them (`spelledOrders`).
  */
 interface Spelled {
 	readonly kind: "text" | "uuid"
@@ -4890,8 +4959,11 @@ const negated = (n: FoldedNumber): FoldedNumber | undefined => {
 	}
 }
 
+/** A comparison of the order two values stand in, which the binding folds of constants (`comparisons`). */
+type Comparison = "=" | "<>" | "<" | "<=" | ">" | ">="
+
 /** The comparisons the binding folds, each by the order it holds between its operands. */
-const comparisons: Partial<Record<BinaryOperator, "=" | "<>" | "<" | "<=" | ">" | ">=">> = {
+const comparisons: Partial<Record<BinaryOperator, Comparison>> = {
 	"=": "=",
 	"<>": "<>",
 	"<": "<",
@@ -4905,7 +4977,7 @@ const comparisons: Partial<Record<BinaryOperator, "=" | "<>" | "<" | "<=" | ">" 
  * where either is a constant the binding does not fold; NULL where either is; else the comparison's truth
  * (`constantsCompare`), unfoldable where the binding compares no such pair.
  */
-const comparedFold = (l: Fold, r: Fold, op: "=" | "<>" | "<" | "<=" | ">" | ">="): Fold =>
+const comparedFold = (l: Fold, r: Fold, op: Comparison): Fold =>
 	l === open || r === open
 		? open
 		: l === unfoldable || r === unfoldable
@@ -4917,19 +4989,16 @@ const comparedFold = (l: Fold, r: Fold, op: "=" | "<>" | "<" | "<=" | ">" | ">="
 /**
  * Whether two constants stand in the comparison `op`, as PostgreSQL's operator for their types compares them: two
  * numbers of the numeric family by scalar/compute/cast.ts foldCompare; booleans by false before true; texts and UUIDs of
- * one kind by their equality alone (a text's order is its collation's); undefined for any other pair.
+ * one kind by their type's order (`spelledOrders`); undefined for any other pair.
  */
 const constantsCompare = (
 	l: Exclude<Folded, null>,
 	r: Exclude<Folded, null>,
-	op: "=" | "<>" | "<" | "<=" | ">" | ">="
+	op: Comparison
 ): boolean | undefined => {
 	const order = constantsOrder(l, r)
 	if (order === undefined) {
 		return undefined
-	}
-	if (order === "unordered") {
-		return op === "=" ? false : op === "<>" ? true : undefined
 	}
 	switch (op) {
 		case "=":
@@ -4948,14 +5017,23 @@ const constantsCompare = (
 }
 
 /**
- * How `l` stands against `r` (`constantsCompare`): −1, 0 or 1 where their type orders them, `unordered` for two texts
- * or UUIDs that differ, whose order the binding does not read; undefined for a pair of no common type, or two numbers
- * PostgreSQL's comparison of raises on.
+ * The order of two spelled constants of one kind (Spelled), their type's, as scalar/values/identity.ts compareValues
+ * holds it of their carrier: a text's its code points', the order of pg_c_utf8, every grizzle column's and expression's
+ * collation, and of C.UTF-8, the database's default a literal compares under (sql/ast.ts Collation, sql/uncast.ts); a
+ * UUID's its sixteen bytes', uuid_cmp's memcmp, which its one spelling, lowercase hex digits at fixed hyphens, orders
+ * alike.
  */
-const constantsOrder = (
-	l: Exclude<Folded, null>,
-	r: Exclude<Folded, null>
-): number | "unordered" | undefined => {
+const spelledOrders: { readonly [K in Spelled["kind"]]: (a: string, b: string) => -1 | 0 | 1 } = {
+	text: (a, b) => compareValues({ carrier: "text" }, a, b),
+	uuid: (a, b) => compareValues({ carrier: "uuid" }, a, b)
+}
+
+/**
+ * How `l` stands against `r` (`constantsCompare`): −1, 0 or 1 where their type orders them, a spelled constant's by its
+ * kind's order (`spelledOrders`); undefined for a pair of no common type, or two numbers PostgreSQL's comparison of
+ * raises on.
+ */
+const constantsOrder = (l: Exclude<Folded, null>, r: Exclude<Folded, null>): number | undefined => {
 	if (typeof l === "boolean" || typeof r === "boolean") {
 		return typeof l === "boolean" && typeof r === "boolean" ? Number(l) - Number(r) : undefined
 	}
@@ -4966,9 +5044,7 @@ const constantsOrder = (
 		return order?.ok === true ? order.value : undefined
 	}
 	return "kind" in l && "kind" in r && l.kind === r.kind
-		? l.text === r.text
-			? 0
-			: "unordered"
+		? spelledOrders[l.kind](l.text, r.text)
 		: undefined
 }
 
@@ -6390,16 +6466,17 @@ class Binder {
 		 *   of the index the range asks, its equalities, the range and its own bounds its index condition alone; the
 		 *   excluded points no filter of any scan reads, where one scan read the column in its index condition and again
 		 *   in its filter, each entry at a point read and discarded (Law 2);
-		 * - a read no one index serves, of an OR of its conditions each of whose arms one index holds whole (`#armed`), a
-		 *   seek of each arm beside the arms before it excluded.
+		 * - a read no one index serves, or a range beside an OR that reads a column it binds, of an OR of its conditions
+		 *   each of whose arms one index holds whole beside the range (`#armed`), a seek of each arm beside the arms before
+		 *   it excluded.
 		 * The read is the UNION ALL of the seeks, a derived table under the read's alias, every column the statement names
 		 * of it its own, PostgreSQL's append relation of them at the read's level.
 		 */
 		const split: Split | undefined =
 			shaping.kind === "range" && isNonEmpty(excluded)
 				? rangeSplit(shaping, excluded, written)
-				: shaping.kind === "whole" && table !== undefined
-					? this.#armed(table, written, stated, enclosingIn(here))
+				: table !== undefined
+					? this.#armed(table, written, stated, enclosingIn(here), shaping)
 					: undefined
 		if (split !== undefined) {
 			for (const c of split.taken) {
@@ -6696,17 +6773,18 @@ class Binder {
 		table: BindTable,
 		written: string,
 		pools: ReadonlyArray<ReadonlyArray<Expr>>,
-		enclosing: (a: string) => boolean
+		enclosing: (a: string) => boolean,
+		access: OneAccess
 	): Split | undefined {
 		const fixed = fixedBy(enclosing)
 		const own = fixedBy((a) => a === written || enclosing(a))
-		const [armed] = pools.flat().flatMap((c): ReadonlyArray<Split> => {
-			if (!own(c)) {
-				return []
-			}
+		const beside = besideArms(table, written, access)
+		const conditions = pools.flat().filter(own).filter(beside.arms)
+		const [armed] = conditions.flatMap((c): ReadonlyArray<Split> => {
 			const arms = armsOf(c)
-			const served = arms.flatMap((conjuncts) =>
-				[
+			const served = arms.flatMap((arm) => {
+				const conjuncts = [...beside.conjuncts, ...arm]
+				return [
 					this.#reached(
 						table,
 						this.#oneAccess(
@@ -6720,13 +6798,14 @@ class Binder {
 					)
 				]
 					.filter(wholly(conjuncts))
-					.map((access) => ({ conjuncts, access }))
-			)
+					.map((reached) => ({ conjuncts: arm, access: reached }))
+			})
 			return isNonEmpty(served) && served.length === arms.length
 				? [
 						{
-							taken: [c],
+							taken: [c, ...beside.conjuncts],
 							seeks: mapNonEmpty(served, (arm, at) => [
+								...beside.conjuncts,
 								...arm.conjuncts,
 								...served.slice(0, at).map((before) => excludedArm(before.conjuncts))
 							]),

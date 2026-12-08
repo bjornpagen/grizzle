@@ -470,7 +470,10 @@ type Place =
 export interface BindCase {
 	readonly place: Place
 	readonly fixed: ReadonlyArray<FixedColumn>
-	/** Whether T's level also orders its column b against a literal, `t.b > 7`, at the top alone. */
+	/**
+	 * Whether T's level also orders its column b against a literal, `t.b >= 7`, at the top alone: a bound a fixed b's 7
+	 * meets, so the level reads a row (sql/bind.ts contradictoryClass).
+	 */
 	readonly ranged: boolean
 }
 
@@ -615,7 +618,7 @@ export const statementOf = (c: BindCase): Select => {
 					whereOf([
 						...fixed,
 						...Arr.take(fixed, 1),
-						...(c.ranged ? [binary(">", col("t", "b"), lit.int(7, types.integer))] : [])
+						...(c.ranged ? [binary(">=", col("t", "b"), lit.int(7, types.integer))] : [])
 					]),
 					"a read of T"
 				)
