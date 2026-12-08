@@ -623,7 +623,7 @@ export class Transform {
 					? access
 					: { ...access, bound, condition }
 			}
-			case "bitmap": {
+			case "search": {
 				const condition = this.expr(access.condition)
 				return condition === access.condition ? access : { ...access, condition }
 			}
@@ -2227,7 +2227,7 @@ class Visit {
 									}
 									this.expr(access.condition)
 									return
-								case "bitmap":
+								case "search":
 									this.expr(access.condition)
 									return
 								case "tid":

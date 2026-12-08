@@ -18,13 +18,9 @@
  *   of its occurrence's scan, never in that scan's filter, and no column it binds is in a condition a join pairs its
  *   sides by: advice pins an index and a join, never which clauses become index conditions, so the statement's shape (a
  *   probe) must carry the binding. A bound column the index does not store is a residual filter on what the stored ones
- *   reach, a key bound in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read
- *   (advised BITMAP_HEAP_SCAN: a GIN search beside its scalar prefix, one search, or an OR of its conditions, a search an
- *   arm, sql/plan.ts PlanScan `bitmap`) is a Bitmap Heap Scan over one Bitmap Index Scan, or over a BitmapOr of them, one
- *   at most for each of its searches, whose index conditions hold every column its searches bind and their matched ones.
- *   Its OR is in no filter: the binder serves an OR only where one index holds each arm whole (sql/bind.ts wholly), and
- *   PostgreSQL drops a clause its index conditions repeat (createplan.c create_bitmap_scan_plan), where an arm held in
- *   part leaves the whole OR in the filter.
+ *   reach, a key bound in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN
+ *   search beside its scalar prefix, advised BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan,
+ *   whose index condition holds every column it binds and its matched one.
  * - **Law 3, scope.** Every target of a scope is one item's (an alias, `@` the level it stands in: a role's whole view
  *   stands under its body's one alias at every level that reads it), every level it names is named once, and every
  *   atom of the scope's advice is matched in exactly one of its statements: PostgreSQL applies one advice string to
@@ -804,7 +800,7 @@ const unindexedIn = (condition: string): ReadonlyArray<ColumnRef> =>
  * filter's, and a join's, the Join Filter, Hash Cond and Merge Cond it pairs its sides by, with each equality its Join
  * Filter states between two columns and each its Hash Cond or Merge Cond pairs its sides by; and whether it scans a
  * stored relation. A Bitmap Heap Scan's Recheck Cond repeats
- * its Bitmap Index Scans' index conditions, and is no filter.
+ * its Bitmap Index Scan's index condition, and is no filter.
  */
 export interface LawNode {
 	readonly nodeType: string
@@ -1013,30 +1009,16 @@ export type RoutineFiring =
 	| { readonly kind: "capture"; readonly table: ObjectName }
 
 /**
- * A search of an index a read makes (BoundRead `searches`): the columns its index condition binds, and the columns its
- * index stores as themselves (physical/indexes/ref.ts IndexRef `stores`), the tuple id for a tid read.
- */
-export interface BoundSearch {
-	readonly bound: ReadonlyArray<string>
-	readonly stores: ReadonlyArray<string>
-}
-
-/**
  * A read the binding law judges: the alias of its relation's occurrence, its target (the alias, `@` the level the scope
- * named where the read stands in one), and the index searches it makes, an index or a tid read's one, a bitmap read's
- * one for each search its bitmap is built by (sql/plan.ts PlanScan `bitmap`).
+ * named where the read stands in one), and the columns its index condition binds.
  */
 export interface BoundRead {
 	readonly alias: string
 	readonly target: string
-	readonly searches: Arr.NonEmptyReadonlyArray<BoundSearch>
+	readonly bound: ReadonlyArray<string>
+	/** The columns its index stores as themselves (physical/indexes/ref.ts IndexRef `stores`), the tuple id for a tid read. */
+	readonly stores: ReadonlyArray<string>
 }
-
-/** The columns every search of `read` binds: those its index conditions fix at each row it reaches. */
-export const boundInEvery = (read: BoundRead): ReadonlyArray<string> =>
-	Arr.filter(Arr.headNonEmpty(read.searches).bound, (column) =>
-		Arr.every(read.searches, (search) => search.bound.includes(column))
-	)
 
 /**
  * One statement of a scope: its label; its text, every parameter a typed placeholder (`$n::type`); and the parameters it
@@ -1090,7 +1072,7 @@ const targetAt = (level: PlanLevel<IndexRef>, alias: string): string =>
 /**
  * The names and reads of a plan of one scope (sql/plan.ts ReadPlan), as a LawScope holds them: each scanned item's
  * alias and target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
- * name, and each read's binding, an index read's bound columns, a bitmap read's each search's, and a TID read's ctid.
+ * name, and each read's binding, an index or bitmap read's bound columns and a TID read's ctid.
  */
 const planFacts = (
 	plan: ReadPlan<IndexRef>
@@ -1107,26 +1089,12 @@ const planFacts = (
 			const target = targetAt(level, item.alias)
 			switch (item.scan.kind) {
 				case "index":
-					return [
-						{
-							alias: item.alias,
-							target,
-							searches: [{ bound: item.scan.bound, stores: item.scan.index.stores }]
-						}
-					]
 				case "bitmap":
 					return [
-						{
-							alias: item.alias,
-							target,
-							searches: Arr.map(item.scan.searches, (search) => ({
-								bound: search.bound,
-								stores: search.index.stores
-							}))
-						}
+						{ alias: item.alias, target, bound: item.scan.bound, stores: item.scan.index.stores }
 					]
 				case "tid":
-					return [{ alias: item.alias, target, searches: [{ bound: ["ctid"], stores: ["ctid"] }] }]
+					return [{ alias: item.alias, target, bound: ["ctid"], stores: ["ctid"] }]
 				case "seq":
 				case "rows":
 				case "catalog":
@@ -1645,14 +1613,13 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
 }
 
 /**
- * Law 2 over `scope`, `planned`: every column each search of each read binds that its index stores is in the index
- * condition of the one scan of its target among the scope's statements (a scan's target its range table entry's,
- * `targetsOf`, its conditions naming it by the alias EXPLAIN displays), a bitmap read's the union of its Bitmap Index
- * Scans', never in that scan's filter but in a conjunct no index condition could hold, by PostgreSQL's own cases
- * (`indexable`): an equality of two of the row's own columns (a match binding one variable at two fields, one of them
- * bound: `bool = jsonb_insert` beside bool's membership), or the NOT of an operator with no negator (an Allen
- * relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition `range_40 << c`), and none it binds is
- * in a condition
+ * Law 2 over `scope`, `planned`: every column each read binds that its index stores is in the index condition of the one
+ * scan of its target among the scope's statements (a scan's target its range table entry's, `targetsOf`, its
+ * conditions naming it by the alias EXPLAIN displays), never in that scan's filter but in a conjunct no index condition
+ * could hold, by PostgreSQL's own cases (`indexable`): an equality of two of the row's own columns (a match binding one
+ * variable at two fields, one of them bound: `bool = jsonb_insert` beside bool's membership), or the NOT of an operator
+ * with no negator (an Allen relation's rechecked atom, `NOT (range_40 -|- c)` beside the index condition
+ * `range_40 << c`), and none it binds is in a condition
  * a join of that statement pairs its sides by; and no join's filter equates a column of a stored read with another's, a
  * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
  * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
@@ -1730,48 +1697,32 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			}
 			const { scan, nodes } = found
 			const shown = Option.getOrElse(scan.alias, () => read.alias)
-			const arms = read.searches.length
-			/** The nodes a Bitmap Heap Scan's bitmap is built by, its one child or each child of a BitmapOr, and the
-			 * Bitmap Index Scans among them. */
-			const under = Arr.flatMap(scan.children, (c) =>
-				c.nodeType === "BitmapOr" ? c.children : [c]
-			)
-			const bitmaps = Arr.filter(under, (c) => c.nodeType === "Bitmap Index Scan")
+			const bitmaps = Arr.filter(scan.children, (c) => c.nodeType === "Bitmap Index Scan")
+			const [bitmap, ...others] = bitmaps
 			if (
 				scan.nodeType === "Bitmap Heap Scan" &&
-				(scan.children.length !== 1 ||
-					bitmaps.length === 0 ||
-					bitmaps.length !== under.length ||
-					bitmaps.length > arms)
+				(bitmap === undefined || others.length > 0 || scan.children.length !== 1)
 			) {
 				return [
-					`${scope.label}: the read ${read.target} is a ${nodeText(scan)} over ${Arr.join(Arr.map(scan.children, nodeText), ", ")}, where its bitmap is built by Bitmap Index Scans alone, at most ${arms}, one for each of its searches`
+					`${scope.label}: the read ${read.target} is a ${nodeText(scan)} over ${scan.children.length} nodes, where one Bitmap Index Scan serves it`
 				]
 			}
-			const indexCond = Arr.isReadonlyArrayNonEmpty(bitmaps)
-				? Arr.flatMap(bitmaps, (b) => b.indexCond)
-				: scan.indexCond
-			return Arr.dedupe(
-				Arr.flatMap(read.searches, (search) =>
-					Arr.flatMap(search.bound, (column) => {
-						const stored = search.stores.includes(column)
-						const where = [
-							...(!stored || names(indexCond, shown, column)
-								? []
-								: ["outside its index condition"]),
-							...(stored && filters(scan, shown, column) ? ["in its filter"] : []),
-							...(Arr.some(nodes, (n) => names(n.joined, shown, column))
-								? ["in a join's condition"]
-								: [])
+			const indexCond = bitmap === undefined ? scan.indexCond : bitmap.indexCond
+			return Arr.flatMap(read.bound, (column) => {
+				const stored = read.stores.includes(column)
+				const where = [
+					...(!stored || names(indexCond, shown, column) ? [] : ["outside its index condition"]),
+					...(stored && filters(scan, shown, column) ? ["in its filter"] : []),
+					...(Arr.some(nodes, (n) => names(n.joined, shown, column))
+						? ["in a join's condition"]
+						: [])
+				]
+				return where.length === 0
+					? []
+					: [
+							`${scope.label}: ${read.target}.${column} is bound, read ${Arr.join(where, " and ")} of its ${nodeText(scan)}`
 						]
-						return where.length === 0
-							? []
-							: [
-									`${scope.label}: ${read.target}.${column} is bound, read ${Arr.join(where, " and ")} of its ${nodeText(scan)}`
-								]
-					})
-				)
-			)
+			})
 		})
 	]
 }

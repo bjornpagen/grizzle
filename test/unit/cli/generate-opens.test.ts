@@ -44,7 +44,7 @@ import {
 const noInstallation: IndexResolver = {
 	index: (request) =>
 		defect(`the read of ${request.relation}, resolved where no installation stands`),
-	pinned: ([request]) =>
+	pinned: (request) =>
 		defect(`the read of ${request.relation}, resolved where no installation stands`)
 }
 

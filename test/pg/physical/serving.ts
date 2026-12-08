@@ -777,14 +777,12 @@ const probeProblems = (judging: Judging, request: IndexRequest, host: IndexRef) 
 						kind: "item",
 						item: {
 							alias,
-							scan:
-								host.method === "gin"
-									? {
-											kind: "bitmap",
-											searches: [{ index: host, bound: probe.conditioned }],
-											needs: probe.reads
-										}
-									: { kind: "index", index: host, bound: probe.conditioned, needs: probe.reads }
+							scan: {
+								kind: host.method === "gin" ? "bitmap" : "index",
+								index: host,
+								bound: probe.conditioned,
+								needs: probe.reads
+							}
 						}
 					},
 					appended: []

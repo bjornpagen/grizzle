@@ -11,7 +11,6 @@
  * read no index serves is a missed index, the internal compiler error of whatever compile asked it (docs/limits.md "Keys and
  * indexes").
  */
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { nominal } from "#compiler/core/brand.ts"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
@@ -44,14 +43,10 @@ export const onlyIndex = (index: IndexRef, needs: ReadonlyArray<string>): boolea
 /**
  * How a plan's index reads resolve (sql/plan.ts resolvePlan), each read with the installed columns it reads (`needs`,
  * sql/plan.ts PlanScan): the index each access request lands on (`index`), which its landing prefers an index holding,
- * and whether a bitmap read of several requests' searches is pinned to their landings (`pinned`), else read whole. An
- * installation's resolver (physical/indexes/ref.ts IndexResolver), which resolves every request, a law's too, read at a
- * plan's.
+ * and whether a bitmap read's search is pinned to its landing (`pinned`), else read whole. An installation's resolver
+ * (physical/indexes/ref.ts IndexResolver), which resolves every request, a law's too, read at a plan's.
  */
 export interface PlanResolver {
 	readonly index: (request: AccessIndexRequest, needs: ReadonlyArray<string>) => IndexRef
-	readonly pinned: (
-		requests: NonEmptyReadonlyArray<AccessIndexRequest>,
-		needs: ReadonlyArray<string>
-	) => boolean
+	readonly pinned: (request: AccessIndexRequest, needs: ReadonlyArray<string>) => boolean
 }

@@ -19,6 +19,10 @@
  *   page, so it pays at most a leaf page and a heap page. A keyed read is so within S × (h + 1) + 2R pages, and
  *   S × (h + 1) ≤ 2 × S × h for h ≥ 1, an index of one page its root and its leaf. A read that sweeps a relation for a
  *   few rows, or an index whose condition leaves its rows unbound, past them.
+ * - An arm of an OR read by its arms past its first (sql/bind.ts Binder `#armed`), a keyed read whose filter is its
+ *   exclusion of the arms before it alone (sql/bind.ts excludedArm): R the rows its index condition matched, those its
+ *   exclusion removed among them, each a row an earlier arm returned. An OR read by its arms so reads within the sum of
+ *   each arm's own searches and matches, the rows of its arms read through at most k times its rows for k arms.
  * - A whole read, a scan that conditions nothing and is asked every row it can return, or one of a relation no index
  *   stands on (a filter that tests each row against another relation's rows through a SubPlan, an existence test the
  *   scan is the outer input of, as a Nested Loop's outer is, conditions none of its own row): at most W pages an evaluation, W the smallest structure that holds every column it reads, as pg_class's
@@ -496,6 +500,20 @@ const conditioned = (n: PlanNode, partial: ReadonlySet<string>): boolean =>
 /** A node's rows over all of its loops. */
 const rowsOf = (n: PlanNode): number => n.actualRows * n.actualLoops
 
+/** Whether a top-level conjunct of a filter (topConjuncts) is an arm's exclusion (sql/bind.ts excludedArm). */
+const excludesArm = (conjunct: string): boolean =>
+	Arr.every(topConjuncts(conjunct), Str.endsWith(" IS NOT TRUE"))
+
+/**
+ * Whether a scan reads an arm of an OR read by its arms past its first (sql/bind.ts Binder `#armed`): through an index
+ * condition (`searchers`), its filter each arm before it excluded alone (`excludesArm`), which no index condition
+ * holds. The rows its filter removes are rows its index condition matched that an earlier arm holds, each read by that
+ * arm.
+ */
+const excludesEarlierArms = (n: PlanNode): boolean =>
+	Arr.some(searchers(n), (s) => Option.isSome(s.indexCond)) &&
+	Option.exists(n.filter, (filter) => Arr.every(topConjuncts(filter), excludesArm))
+
 /** A join's conditions: its Join Filter, its hash keys and its merge keys. */
 const joinConditions = (n: PlanNode): ReadonlyArray<string> => [
 	...(n.joinFilter.kind === "filter" ? [n.joinFilter.condition] : []),
@@ -638,8 +656,9 @@ const ownKey = (n: PlanNode, asked: Demand, partial: ReadonlySet<string>): Optio
 
 /**
  * The keyings of the scan `n` under `ancestors`, its plan's nodes from the root to its parent, asked `asked`, its
- * relation's partial indexes `partial`: its own read's (`ownKey`), and the nearest join's above it whose conditions read
- * its occurrence.
+ * relation's partial indexes `partial`: its own read's (`ownKey`); an arm's past the first of an OR read by its arms
+ * (`excludesEarlierArms`), by the rows its index condition matched, those its exclusion of the arms before it removed
+ * among them; and the nearest join's above it whose conditions read its occurrence.
  */
 const keyingsOf = (
 	n: PlanNode,
@@ -647,10 +666,21 @@ const keyingsOf = (
 	asked: Demand,
 	partial: ReadonlySet<string>
 ): ReadonlyArray<Keying> => {
-	const own: ReadonlyArray<Keying> = Option.match(ownKey(n, asked, partial), {
-		onNone: () => [],
-		onSome: (by) => [{ by, searches: searchesOf(n), rows: rowsOf(n) }]
-	})
+	const own: ReadonlyArray<Keying> = [
+		...Option.match(ownKey(n, asked, partial), {
+			onNone: () => [],
+			onSome: (by) => [{ by, searches: searchesOf(n), rows: rowsOf(n) }]
+		}),
+		...(excludesEarlierArms(n)
+			? [
+					{
+						by: "its index condition, its exclusion of the arms before it past it",
+						searches: searchesOf(n),
+						rows: (n.actualRows + n.rowsRemovedByFilter) * n.actualLoops
+					}
+				]
+			: [])
+	]
 	const nearest = Option.flatMap(n.alias, (alias) =>
 		Arr.findLastIndex(ancestors, (a) => Arr.some(joinConditions(a), (c) => reads(c, alias)))
 	)
@@ -726,8 +756,53 @@ const placed = (
 ]
 
 /**
+ * The scans of `plan` the law bounds, placed (`placed`): each of one relation (`scanTypes`) evaluated at least once,
+ * but a scan of PostgreSQL's catalogs, its alias among `catalog` (LawScope `catalog`).
+ */
+const boundedScans = (plan: PlanNode, catalog: ReadonlySet<string>): ReadonlyArray<Placed> =>
+	Arr.filter(
+		placed(plan, [], "every"),
+		({ node: n }) =>
+			scanTypes.has(n.nodeType) &&
+			n.actualLoops > 0 &&
+			!Option.exists(n.alias, (a) => catalog.has(a))
+	)
+
+/** The relation a scan reads, qualified (`qualifiedRelation`); a scan of none fails, named after `label`. */
+const relationOf = (n: PlanNode, label: string): string =>
+	Option.getOrElse(qualifiedRelation(n), () =>
+		assert.fail(`${label}: a ${n.nodeType} of no relation`)
+	)
+
+/**
+ * The page law over `plan`, a run of a read as EXPLAIN (ANALYZE, BUFFERS, VERBOSE) printed it, named `label`: the
+ * problem of each scan it bounds (`boundedScans`, `catalog` the aliases of the catalogs it reads) that reads past its
+ * bound (see the header), `pages` each relation's by its qualified name; none where every scan reads within its bound.
+ */
+export const scanProblems = (
+	plan: PlanNode,
+	label: string,
+	catalog: ReadonlySet<string>,
+	pages: ReadonlyMap<string, RelationPages>
+): ReadonlyArray<string> =>
+	Arr.flatMap(boundedScans(plan, catalog), ({ node: n, ancestors, asked }) => {
+		const relation = relationOf(n, label)
+		const bound = boundOf(
+			n,
+			ancestors,
+			asked,
+			defined(pages.get(relation), `the pages of ${relation}`)
+		)
+		return scanPages(n) > bound.pages
+			? [
+					`${label}: its ${scanText(n)} read ${scanPages(n)} pages, past ${bound.pages} (${bound.what})`
+				]
+			: []
+	})
+
+/**
  * The page law over `read` run at `run`, its scope's advice in force in the transaction `session` holds open (plannedScope
- * holds it): each scan's problem (see the header), each named after the read and its values; none where every scan
+ * holds it): each scan's problem (`scanProblems`), each named after the read and its values; none where every scan
  * reads within its bound. `known` caches each relation's pages for the state the transaction stands in.
  */
 export const pageLaw = (
@@ -744,27 +819,14 @@ export const pageLaw = (
 			read.params(run.values)
 		)
 		const catalog = new Set(read.scope.catalog)
-		const problems: Array<string> = []
-		for (const { node: n, ancestors, asked } of placed(plan, [], "every")) {
-			if (
-				!scanTypes.has(n.nodeType) ||
-				n.actualLoops === 0 ||
-				Option.exists(n.alias, (a) => catalog.has(a))
-			) {
-				continue
-			}
-			const relation = Option.getOrElse(qualifiedRelation(n), () =>
-				assert.fail(`${read.scope.label}: a ${n.nodeType} of no relation`)
+		const label = `${read.scope.label} ${run.label}`
+		for (const relation of new Set(
+			Arr.map(boundedScans(plan, catalog), ({ node }) => relationOf(node, label))
+		)) {
+			known.set(
+				relation,
+				known.get(relation) ?? (yield* relationPages(session, superuser, relation))
 			)
-			const cached = known.get(relation)
-			const pages = cached ?? (yield* relationPages(session, superuser, relation))
-			known.set(relation, pages)
-			const bound = boundOf(n, ancestors, asked, pages)
-			if (scanPages(n) > bound.pages) {
-				problems.push(
-					`${read.scope.label} ${run.label}: its ${scanText(n)} read ${scanPages(n)} pages, past ${bound.pages} (${bound.what})`
-				)
-			}
 		}
-		return problems
+		return scanProblems(plan, label, catalog, known)
 	})

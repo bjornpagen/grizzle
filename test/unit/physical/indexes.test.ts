@@ -21,7 +21,7 @@
  *   entry and splits a page by its first column, so a column of few values first ties its entries and a probe follows
  *   more of them down (physical/indexes/engine.ts withinBlock measured 7 to 10 buffers against 4 or 5). Each column's
  *   class is stated here, from its type;
- * - a bitmap read is read through its arms' landings exactly where no other index of its relation is a path of it
+ * - a bitmap read is read through its search's landing exactly where no other index of its relation is a path of it
  *   (physical/indexes/coverage.ts pinnedIn), and whole else.
  *
  * Whether the index a request lands on serves it, and whether a created index is needed, is PostgreSQL's to judge in the
@@ -692,43 +692,41 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 	})
 
 /**
- * A bitmap read is read through its arms' landings exactly where no other index of its relation is a path of it
+ * A bitmap read is read through its search's landing exactly where no other index of its relation is a path of it
  * (physical/indexes/coverage.ts pinnedIn, sql/plan.ts resolvePlan), and whole else. Its advice, BITMAP_HEAP_SCAN, names
  * no index (contrib/pg_plan_advice/README, its section "Scan Advice"), so PostgreSQL's costs choose its bitmap among
  * every bitmap path of the read, ANDed or alone (indxpath.c create_index_paths, choose_bitmap_and), and those are its
- * landings' alone where each arm's columns are keys of no index but its landing, at any key column
- * (match_clauses_to_index, build_paths_for_OR), no index stores every column the read reads, whose full scan is then an
- * index-only path of it (check_index_only), and no index is partial, whose full scan is a path wherever the read's
- * conditions imply its predicate (predtest.c). Over an OR of two equality lookups of Rack: on c and d, each keyed by
- * its own index alone, pinned; on c and d beside a take seek whose index of (e, c) keys c past its first, whole; on c
- * twice, reading c alone, which c's index stores, whole, and reading e beside it, pinned; on c and d beside a partial
- * index of e, whole.
+ * landing's alone where its search's columns are keys of no index but its landing, at any key column
+ * (match_clauses_to_index), no index stores every column the read reads, whose full scan is then an index-only path of
+ * it (check_index_only), and no index is partial, whose full scan is a path wherever the read's conditions imply its
+ * predicate (predtest.c). Over a search of Rack's c: beside a lookup of d, its own index alone keying c, pinned; beside
+ * a take seek whose index of (e, c) keys c past its first, whole; reading c alone, which c's index stores, whole;
+ * beside a partial index of e, whole.
  *
- * The box is exhausted: its five places.
+ * The box is exhausted: its four places.
  */
-export const aBitmapReadIsReadThroughItsArmsLandingsExactlyWhereNoOtherIndexOfItsRelationIsAPathOfIt =
+export const aBitmapReadIsReadThroughItsSearchsLandingExactlyWhereNoOtherIndexOfItsRelationIsAPathOfIt =
 	property.exhaust(finite(pinGen), {
-		box: "an OR of two equality lookups of Rack in each of five places",
+		box: "a search of Rack's c in each of four places",
 		needs: {},
 		situations: [
-			"arms on two columns, each keyed by its own index alone",
-			"an arm's column keyed past its first by a second index",
-			"arms on one column the read reads alone, which its index stores",
-			"arms on one column the read reads beside another",
+			"a search keyed by its own index alone",
+			"a search's column keyed past its first by a second index",
+			"a search the read reads alone, which its index stores",
 			"a partial index on the relation"
 		] satisfies ReadonlyArray<Reached<PinFeature>>,
 		check: (_, c: Case<PinFeature>) => (pin: Pin) =>
 			Effect.sync(() => {
 				c.note(pin.place)
-				const installation: Installation = succeeded(installRack([...pin.arms, ...pin.beside]))
-				const read = `the OR of lookups on (${Arr.join(
-					Arr.map(pin.arms, (r) => Arr.join(boundColumns(r), ", ")),
-					"), ("
-				)}) reading (${Arr.join(pin.needs, ", ")}), where ${pin.place},`
+				const installation: Installation = succeeded(installRack([pin.search, ...pin.beside]))
+				const read = `the search of (${Arr.join(boundColumns(pin.search), ", ")}) reading (${Arr.join(
+					pin.needs,
+					", "
+				)}), where ${pin.place},`
 				assert.equal(
-					installation.resolve.pinned(pin.arms, pin.needs),
+					installation.resolve.pinned(pin.search, pin.needs),
 					pin.pinned,
-					`${read} is ${pin.pinned ? "" : "not "}pinned to its arms' landings`
+					`${read} is ${pin.pinned ? "" : "not "}pinned to its landing`
 				)
 				assert.deepEqual(
 					Arr.map(
@@ -741,49 +739,44 @@ export const aBitmapReadIsReadThroughItsArmsLandingsExactlyWhereNoOtherIndexOfIt
 			}),
 		oracle: {
 			kind: "specification",
-			name: "PostgreSQL's bitmap paths of each place's read (indxpath.c), its arms' landings' alone or not"
+			name: "PostgreSQL's bitmap paths of each place's read (indxpath.c), its search's landing's alone or not"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\t\t\tkeyed.length === 1 &&\n",
-				replacement: "\t\t\tkeyed.length >= 1 &&\n",
-				why: "A bitmap read pinned whatever other index keys an arm's column: the index of (e, c) is a bitmap path of the arm on c beside its landing on (c) (build_paths_for_OR), which PostgreSQL's costs may choose, and the read is held to a bitmap its advice does not pin."
+				original: "\t\tkeyed.length === 1 &&\n",
+				replacement: "\t\tkeyed.length >= 1 &&\n",
+				why: "A bitmap read pinned whatever other index keys its search's column: the index of (e, c) is a bitmap path of the search of c beside its landing on (c) (match_clauses_to_index), which PostgreSQL's costs may choose, and the read is held to a bitmap its advice does not pin."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\t\tindex.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
+					"\t\tindex.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
 				replacement:
-					"\t\t\tindex.keys.slice(0, 1).some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
-				why: "An arm's column held keyed only by an index it leads: the index of (e, c) keys c past its first, which PostgreSQL matches the arm's condition at all the same (match_clauses_to_index), and the read is held to its landings' bitmap where that index's is a path of it."
-			},
-			{
-				file: "packages/engine/src/physical/indexes/coverage.ts",
-				original: "\trequests.every((request) => {\n",
-				replacement: "\trequests.some((request) => {\n",
-				why: "A bitmap read pinned where one arm alone is: the arm on d keyed by its landing alone pins the read while the arm on c, which the index of (e, c) keys too, is a path PostgreSQL's costs may choose."
+					"\t\tindex.keys.slice(0, 1).some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))\n",
+				why: "A search's column held keyed only by an index it leads: the index of (e, c) keys c past its first, which PostgreSQL matches the search's condition at all the same (match_clauses_to_index), and the read is held to its landing's bitmap where that index's is a path of it."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
-				replacement: "\t\t\tstanding.every((index) => !onlyIndex(index.ref, needs))\n",
-				why: "A partial index held no path of the read: PostgreSQL scans one whole for a bitmap wherever the read's conditions imply its predicate, which coverage proves nothing of, and the read is held to its landings' bitmap beside Rack's partial index of e."
+					"\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
+				replacement: "\t\tstanding.every((index) => !onlyIndex(index.ref, needs))\n",
+				why: "A partial index held no path of the read: PostgreSQL scans one whole for a bitmap wherever the read's conditions imply its predicate, which coverage proves nothing of, and the read is held to its landing's bitmap beside Rack's partial index of e."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
 				original:
-					"\t\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
-				replacement: "\t\t\tstanding.every((index) => index.predicate === undefined)\n",
-				why: "An index storing every column the read reads held no path of it: an index-only scan of (c) whole answers the OR of two lookups of c that reads c alone (check_index_only), and the read is held to its bitmap."
+					"\t\tstanding.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))\n",
+				replacement: "\t\tstanding.every((index) => index.predicate === undefined)\n",
+				why: "An index storing every column the read reads held no path of it: an index-only scan of (c) whole answers the search of c that reads c alone (check_index_only), and the read is held to its bitmap."
 			},
 			{
 				file: "packages/engine/src/sql/plan.ts",
 				original: '\t\t\t\t\t: { kind: "seq" }\n',
-				replacement: '\t\t\t\t\t: { kind: "bitmap", searches, needs: scan.needs }\n',
-				why: "A bitmap read resolved to its bitmap whatever its pin: the plan states its arms' landings where PostgreSQL's costs choose among every bitmap path of it, the index of (e, c)'s, a full scan of (c), a partial index's."
+				replacement:
+					'\t\t\t\t\t: { kind: "bitmap", index, bound: scan.bound, needs: scan.needs }\n',
+				why: "A bitmap read resolved to its bitmap whatever its pin: the plan states its search's landing where PostgreSQL's costs choose among every bitmap path of it, the index of (e, c)'s, a full scan of (c), a partial index's."
 			}
 		]
 	})

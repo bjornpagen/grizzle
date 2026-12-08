@@ -1,6 +1,5 @@
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { isAsciiDigit } from "@bjornpagen/grizzle-text/text"
 import { installationOrder } from "#compiler/analysis/isolation/borrows.ts"
@@ -575,7 +574,7 @@ export const installationOfPlan = (
 							})
 				const resolved = resolvePlan(bound.plan, {
 					index: (r, needs) => resolve.index(resolvedAs(r), needs),
-					pinned: (rs, needs) => resolve.pinned(mapNonEmpty(rs, resolvedAs), needs)
+					pinned: (r, needs) => resolve.pinned(resolvedAs(r), needs)
 				})
 				return [
 					fn,

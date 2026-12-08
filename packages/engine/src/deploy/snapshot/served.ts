@@ -339,7 +339,7 @@ export const snapshotResolver = (
 				})
 			)
 		},
-		pinned: (requests, needs) => pinnedIn(hosts, installedAs, requests, needs)
+		pinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)
 	}
 }
 

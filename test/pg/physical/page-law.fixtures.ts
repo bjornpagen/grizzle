@@ -1,0 +1,258 @@
+/**
+ * What page-law.test.ts reads: its box of runs PostgreSQL 19.0 measured of scans the page law keys by an arm of an OR
+ * (page-law.ts `excludesEarlierArms`), each as EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF, SETTINGS, FORMAT JSON)
+ * EXECUTE printed its generic plan, the keys its reader never reads left out. Each was measured on a scratch
+ * PostgreSQL 19.0 (lane G-SERVE) over app.t (a, b, e) keyed by a, 20000 rows in 109 heap pages, its pages in shared
+ * buffers, beside a B-tree of b and one of e, each of height 2: b is 1 at every tenth row, 2000 rows, and e is 1 at
+ * those and at 20 more, 2020 rows, and 2 at 2000 others, each of b other than 1. Each run's settings leave its scan
+ * one path.
+ *
+ * - `overlap`: grizzle's read of `b = $1 OR e = $3` by its arms (sql/bind.ts Binder `#armed`), as it prints it, at b
+ *   and e 1: the first arm's Index Scan of t_b returns its 2000 rows in 112 pages, and the second's of t_e matches
+ *   2020, of which its exclusion of the first, `(b = $1) IS NOT TRUE`, removes the 2000 the first returned, and
+ *   returns 20 in 112 pages, within the 2 × (1 × 2 + 2020) its matches key it by, past the 2 × (1 × 2 + 20) of the
+ *   rows it returns.
+ * - `partial`: a scan of t_e at e 2 whose filter is an arm's exclusion beside a condition of its own, `a % 1000 = 5`,
+ *   which removes 1980 of the 2000 rows it matched, none an earlier arm's: 113 pages for 20 rows, an index whose
+ *   condition leaves its rows unbound.
+ * - `sweep`: a Seq Scan whose filter is an arm's exclusion alone, `(a > 20) IS NOT TRUE`: 109 pages for 20 rows, a
+ *   sweep for a few rows no index condition reads.
+ */
+
+import { element, type Gen } from "@bjornpagen/testing/gen"
+import { Option, Result } from "effect"
+import { parsePlan } from "#bench/harness/explain.ts"
+import { type RelationPages, scanProblems } from "#test/pg/physical/page-law.ts"
+
+export const armCases = ["overlap", "partial", "sweep"] as const
+
+export type ArmCase = (typeof armCases)[number]
+
+export const armBox: Gen<ArmCase> = (source) => source.draw(element(armCases))
+
+/** The counters each measured node and each run's planning printed 0 of: every one but its shared hits and reads. */
+const untouched: { readonly [counter: string]: number } = {
+	"Shared Dirtied Blocks": 0,
+	"Shared Written Blocks": 0,
+	"Local Hit Blocks": 0,
+	"Local Read Blocks": 0,
+	"Local Dirtied Blocks": 0,
+	"Local Written Blocks": 0,
+	"Temp Read Blocks": 0,
+	"Temp Written Blocks": 0
+}
+
+/** The settings of the runs through an index: every path but an index scan disabled, no worker. */
+const indexScansAlone: { readonly [setting: string]: string } = {
+	plan_cache_mode: "force_generic_plan",
+	enable_seqscan: "off",
+	enable_bitmapscan: "off",
+	max_parallel_workers_per_gather: "0"
+}
+
+/** The settings of the sweep: every path but a Seq Scan disabled, no worker. */
+const seqScansAlone: { readonly [setting: string]: string } = {
+	plan_cache_mode: "force_generic_plan",
+	enable_indexscan: "off",
+	enable_bitmapscan: "off",
+	max_parallel_workers_per_gather: "0"
+}
+
+/** The OR read by its arms (`armCases` `overlap`). */
+const overlapRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Append",
+			"Parallel Aware": false,
+			"Startup Cost": 0.29,
+			"Total Cost": 16.64,
+			"Plan Rows": 2,
+			"Plan Width": 4,
+			"Actual Rows": 2020,
+			"Actual Loops": 1,
+			"Shared Hit Blocks": 224,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Subquery Scan",
+					"Parent Relationship": "Member",
+					"Parallel Aware": false,
+					Alias: "r2",
+					"Startup Cost": 0.29,
+					"Total Cost": 8.31,
+					"Plan Rows": 1,
+					"Plan Width": 4,
+					"Actual Rows": 2000,
+					"Actual Loops": 1,
+					"Shared Hit Blocks": 112,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Index Scan",
+							"Parent Relationship": "Subquery",
+							"Parallel Aware": false,
+							"Scan Direction": "Forward",
+							"Index Name": "t_b",
+							"Relation Name": "t",
+							Schema: "app",
+							Alias: "r3",
+							"Startup Cost": 0.29,
+							"Total Cost": 8.3,
+							"Plan Rows": 1,
+							"Plan Width": 12,
+							"Actual Rows": 2000,
+							"Actual Loops": 1,
+							"Index Cond": "(r3.b = $1)",
+							"Rows Removed by Index Recheck": 0,
+							"Index Searches": 1,
+							"Shared Hit Blocks": 112,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				},
+				{
+					"Node Type": "Subquery Scan",
+					"Parent Relationship": "Member",
+					"Parallel Aware": false,
+					Alias: "r4",
+					"Startup Cost": 0.29,
+					"Total Cost": 8.32,
+					"Plan Rows": 1,
+					"Plan Width": 4,
+					"Actual Rows": 20,
+					"Actual Loops": 1,
+					"Shared Hit Blocks": 112,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Index Scan",
+							"Parent Relationship": "Subquery",
+							"Parallel Aware": false,
+							"Scan Direction": "Forward",
+							"Index Name": "t_e",
+							"Relation Name": "t",
+							Schema: "app",
+							Alias: "r5",
+							"Startup Cost": 0.29,
+							"Total Cost": 8.31,
+							"Plan Rows": 1,
+							"Plan Width": 12,
+							"Actual Rows": 20,
+							"Actual Loops": 1,
+							"Index Cond": "(r5.e = $3)",
+							"Rows Removed by Index Recheck": 0,
+							Filter: "((r5.b = $1) IS NOT TRUE)",
+							"Rows Removed by Filter": 2000,
+							"Index Searches": 1,
+							"Shared Hit Blocks": 112,
+							"Shared Read Blocks": 0,
+							...untouched
+						}
+					]
+				}
+			]
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 6,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.216,
+		Triggers: [],
+		"Execution Time": 0.637
+	}
+]
+
+/** The scan of an exclusion beside a condition of its own (`armCases` `partial`). */
+const partialRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Index Scan",
+			"Parallel Aware": false,
+			"Scan Direction": "Forward",
+			"Index Name": "t_e",
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r5",
+			"Startup Cost": 0.29,
+			"Total Cost": 8.31,
+			"Plan Rows": 1,
+			"Plan Width": 4,
+			"Actual Rows": 20,
+			"Actual Loops": 1,
+			"Index Cond": "(r5.e = $3)",
+			"Rows Removed by Index Recheck": 0,
+			Filter: "(((r5.b = $1) IS NOT TRUE) AND ((r5.a % $2) = 5))",
+			"Rows Removed by Filter": 1980,
+			"Index Searches": 1,
+			"Shared Hit Blocks": 113,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		Settings: indexScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 6,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.064,
+		Triggers: [],
+		"Execution Time": 0.376
+	}
+]
+
+/** The sweep of an exclusion alone (`armCases` `sweep`). */
+const sweepRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Seq Scan",
+			"Parallel Aware": false,
+			"Relation Name": "t",
+			Schema: "app",
+			Alias: "r5",
+			"Startup Cost": 0,
+			"Total Cost": 359,
+			"Plan Rows": 13333,
+			"Plan Width": 4,
+			"Actual Rows": 20,
+			"Actual Loops": 1,
+			Filter: "((r5.a > $1) IS NOT TRUE)",
+			"Rows Removed by Filter": 19980,
+			"Shared Hit Blocks": 109,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		Settings: seqScansAlone,
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.018,
+		Triggers: [],
+		"Execution Time": 0.523
+	}
+]
+
+/** Each case's run and the label its problems are named after. */
+const runs: { readonly [C in ArmCase]: readonly [string, unknown] } = {
+	overlap: ["the arms of the OR", overlapRun],
+	partial: ["the partial read", partialRun],
+	sweep: ["the sweep", sweepRun]
+}
+
+/** app.t's pages: its 109 heap pages, its B-trees each of height 2, none partial. */
+const tPages: ReadonlyMap<string, RelationPages> = new Map([
+	['"app"."t"', { heap: 109, height: Option.some(2), partial: new Set<string>() }]
+])
+
+/** The problems the page law finds with a case's run, no scan of it a catalog's. */
+export const armProblemsOf = (c: ArmCase): ReadonlyArray<string> => {
+	const [label, run] = runs[c]
+	return scanProblems(Result.getOrThrow(parsePlan(run)).plan, label, new Set(), tPages)
+}

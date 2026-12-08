@@ -12,9 +12,8 @@
  * - every lookup, an equality on each of its columns, resolves to an index of its relation that leads with exactly its
  *   columns or is unique with every key among them, by the specification of coverage (docs/limits.md "Keys and indexes"), apart
  *   from the rule both resolvers read, so a mutation of that rule breaks the two together and is caught;
- * - the snapshot's resolver pins a bitmap read of each relation's access requests, reading the columns their landings
- *   store, to their landings as the installation's own does (physical/indexes/coverage.ts pinnedIn), or holds it whole
- *   as it does;
+ * - the snapshot's resolver pins a bitmap read of each access request, reading the columns its landing stores, to its
+ *   landing as the installation's own does (physical/indexes/coverage.ts pinnedIn), or holds it whole as it does;
  * - a read by a key no request asked resolves through the snapshot to that key's index (the kept case: a put compiled
  *   against an installation whose workload never held it, its probe of the facts it displaces by the key, which the
  *   resolution table of the planned requests alone refused as a missed index);
@@ -129,18 +128,12 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					)
 					c.note("a lookup resolved to an index the specification admits")
 				}
-				for (const relation of Arr.dedupe(Arr.map(access, (r) => r.relation))) {
-					const arms = Arr.filter(access, (r) => r.relation === relation)
-					if (!Arr.isReadonlyArrayNonEmpty(arms)) {
-						continue
-					}
-					const needs = Arr.dedupe(
-						Arr.flatMap(arms, (r) => installation.resolve.index(r, undefined).stores)
-					)
+				for (const r of access) {
+					const needs = installation.resolve.index(r, undefined).stores
 					assert.equal(
-						resolve.pinned(arms, needs),
-						installation.resolve.pinned(arms, needs),
-						`the OR of the access requests of ${relation} reading (${Arr.join(needs, ", ")}) is pinned through the snapshot as through its installation`
+						resolve.pinned(r, needs),
+						installation.resolve.pinned(r, needs),
+						`a bitmap read of the ${r.use} of ${r.relation} reading (${Arr.join(needs, ", ")}) is pinned through the snapshot as through its installation`
 					)
 					c.note("a bitmap read's pin read through the snapshot")
 				}
@@ -191,10 +184,9 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 			},
 			{
 				file: "packages/engine/src/deploy/snapshot/served.ts",
-				original:
-					"\t\tpinned: (requests, needs) => pinnedIn(hosts, installedAs, requests, needs)\n",
+				original: "\t\tpinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)\n",
 				replacement: "\t\tpinned: () => true\n",
-				why: "A served compile from the snapshot holds every bitmap read to its arms' landings: a read of a relation another index of keys an arm's column, or one index stores whole, is a bitmap there where generate's advice reads it whole."
+				why: "A served compile from the snapshot holds every bitmap read to its landing: a read of a relation another index of keys its column, or one index stores whole, is a bitmap there where generate's advice reads it whole."
 			}
 		]
 	}

@@ -54,7 +54,11 @@ import {
 	worldGen
 } from "#test/support/unit/physical/constants.fixtures.ts"
 import {
+	armedCondition,
 	armedStatement,
+	armHeld,
+	armParams,
+	armRows,
 	type BindFeature,
 	bindAims,
 	bindCaseGen,
@@ -984,8 +988,8 @@ export const aRangeItsLevelExcludesAtPointsIsReadAsItsDisjointSeeksEachItsIndexR
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\tif (shaping.kind === "range" && isNonEmpty(excluded)) {\n',
-					replacement: "\t\tif (false) {\n",
+					original: "\t\t\t\t? rangeSplit(shaping, excluded, written)\n",
+					replacement: "\t\t\t\t? undefined\n",
 					why: "One scan reads the range with the excluded points in its filter: its index condition binds b and its filter reads b again, each entry at a point read and discarded (Law 2), one seek where k + 1 stand."
 				},
 				{
@@ -1935,10 +1939,10 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 		}
 	)
 
-/** A read as the OR's property compares it: its scan's kind, and the columns each search binds where it is a bitmap's. */
+/** A read as the OR's property compares it: its scan's kind, and the columns its index search binds. */
 interface ArmedRead {
 	readonly kind: string
-	readonly searches: ReadonlyArray<ReadonlyArray<string>>
+	readonly bound: ReadonlyArray<string>
 }
 
 /** Each shape an arm of T's OR takes (bind.fixtures.ts OrArm), as a situation. */
@@ -1952,14 +1956,16 @@ const orArmSituation = {
 } as const
 
 /**
- * An OR of a read's conditions is read through a bitmap of an index search for each arm exactly where one index holds
- * each arm whole, its every conjunct a condition of the index (sql/bind.ts Binder #armed, `wholly`), and whole else: a
- * BitmapOr's heap scan reads every row each arm's index conditions admit, and PostgreSQL matches an index to each arm of
- * an OR or uses none (indxpath.c generate_bitmap_or_paths), so an arm no index serves leaves no bitmap, and one its
- * index serves in part reads the rows its filter then removes, which no page bound holds. Over T read at an OR of two
- * arms, each b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m or f = $n: T's one item is a
- * bitmap whose searches bind each arm's columns in order, asking an index for each, where every arm is of the first
- * three, and a Seq Scan asking none else.
+ * An OR of a read's conditions is read through its arms exactly where one index holds each arm whole, its every
+ * conjunct a condition of the index (sql/bind.ts Binder #armed, `wholly`), and whole else: the read is the UNION ALL of
+ * a seek of each arm, an index scan of the arm's index, each later arm beside the arms before it excluded, and
+ * PostgreSQL matches an index to each arm of an OR or uses none (indxpath.c generate_bitmap_or_paths), so an arm no
+ * index serves leaves its OR a filter of every row, and one its index serves in part reads the rows its filter then
+ * removes, which no page bound holds. Over T read at an OR of two arms, each b = $n, b = $n AND e = $m, e > $n, b = $n
+ * AND d = $m, b = $n AND e <> $m or f = $n: T's items are an index scan of each arm, in order, binding its columns and
+ * asking an index for each, where every arm is of the first three, and one Seq Scan asking none else; and a row of T,
+ * each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in exactly one seek where the OR holds it, and in
+ * none else.
  *
  * The box is exhausted: its 36 ordered pairs of arms.
  */
@@ -1975,7 +1981,7 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				"an arm of an equality beside one of a column no B-tree holds",
 				"an arm of an equality beside an inequality",
 				"an arm of an equality of a column of few values alone",
-				"every arm one index's whole, a bitmap of its arms",
+				"every arm one index's whole, a UNION ALL of its arms",
 				"an arm no index holds whole, the read whole"
 			],
 			check:
@@ -1983,7 +1989,7 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 					_,
 					c: Case<
 						| (typeof orArmSituation)[keyof typeof orArmSituation]
-						| "every arm one index's whole, a bitmap of its arms"
+						| "every arm one index's whole, a UNION ALL of its arms"
 						| "an arm no index holds whole, the read whole"
 					>
 				) =>
@@ -1995,38 +2001,64 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 						const armed = searches.length === arms.length
 						c.note(
 							armed
-								? "every arm one index's whole, a bitmap of its arms"
+								? "every arm one index's whole, a UNION ALL of its arms"
 								: "an arm no index holds whole, the read whole"
 						)
 						const bound = bindSelect(armedStatement(arms), new AdviceScope(), catalog)
 						const printed = printStatement(bound.statement)
+						const items = Arr.flatMap(bound.plan.levels, scannedItems)
+						const reads = Arr.flatMap(items, (item): ReadonlyArray<ArmedRead> => {
+							switch (item.scan.kind) {
+								case "index":
+								case "bitmap":
+									return [{ kind: item.scan.kind, bound: item.scan.bound }]
+								case "seq":
+								case "tid":
+								case "catalog":
+									return [{ kind: item.scan.kind, bound: [] }]
+								case "rows":
+									return []
+							}
+						})
 						assert.deepEqual(
-							Arr.map(Arr.flatMap(bound.plan.levels, levelItems), (item): ArmedRead => ({
-								kind: item.scan.kind,
-								searches:
-									item.scan.kind === "bitmap" ? Arr.map(item.scan.searches, (s) => s.bound) : []
-							})),
-							[armed ? { kind: "bitmap", searches } : { kind: "seq", searches: [] }],
-							`T's read is ${armed ? "a bitmap of its arms" : "whole"}\n${printed}`
+							reads,
+							armed
+								? Arr.map(searches, (columns): ArmedRead => ({ kind: "index", bound: columns }))
+								: [{ kind: "seq", bound: [] }],
+							`T's read is ${armed ? "a UNION ALL of its arms" : "whole"}\n${printed}`
 						)
 						assert.deepEqual(
 							Arr.map(planRequests(bound.plan), (r) => r.relation),
 							armed ? ["T", "T"] : [],
-							`T's requests, one for each search\n${printed}`
+							`T's requests, one for each arm\n${printed}`
 						)
+						const seeks = seeksOf(bound.statement)
+						const condition = armedCondition(arms)
+						for (const row of armRows) {
+							for (const params of armParams) {
+								const held = Arr.filter(seeks, (seek) =>
+									Arr.every(seek, (c) => armHeld(c, row, params) === true)
+								).length
+								assert.equal(
+									held,
+									armHeld(condition, row, params) === true ? 1 : 0,
+									`${Formatter.format(row)} under ${Arr.join(Arr.map(params, String), ", ")}: in ${String(held)} seeks\n${printed}`
+								)
+							}
+						}
 					}),
 			oracle: {
 				kind: "postgresql",
-				name: "PostgreSQL 19's BitmapOr of an index path for each arm of an OR, or none (indxpath.c generate_bitmap_or_paths, build_paths_for_OR)"
+				name: "PostgreSQL 19's match of an index path to each arm of an OR, or none (indxpath.c generate_bitmap_or_paths, build_paths_for_OR)"
 			},
 			box: "T read at an OR of two arms, each of b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m and f = $n",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t].filter(wholly(conjuncts))\n",
-					replacement: "\t\t\t\t].filter(throughIndex)\n",
-					why: "An arm its index serves in part is served: T read at (b = $1 AND d = $2) OR b = $3 is a bitmap of b's index twice, whose heap scan reads every row at b = $1 that d = $2 then removes, rows no page bound holds. Btrecordcmp's Allen mask, two arms an `A <@ B` search beside its filters and a third `A << B`, was read so: a BitmapOr of 132 pages, past the 14 of its bound, with every table skewed, the `<<` arm alone 17781 of its 20000 TIDs over 126 index pages."
+					original: "\t\t\t\t\t.filter(wholly(conjuncts))\n",
+					replacement: "\t\t\t\t\t.filter(throughIndex)\n",
+					why: "An arm its index serves in part is served: T read at (b = $1 AND d = $2) OR b = $3 is two index scans of b's index, the first of which reads every row at b = $1 that d = $2 then removes, rows no page bound holds. Btrecordcmp's Allen mask, two arms an `A <@ B` search beside its filters and a third `A << B`, was read so through a BitmapOr: 132 pages, past the 14 of its bound, with every table skewed, the `<<` arm alone 17781 of its 20000 TIDs over 126 index pages."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
@@ -2034,13 +2066,26 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 						"\t\tthroughIndex(access) && conjuncts.every((c) => accessConjuncts(access).includes(c))\n",
 					replacement:
 						"\t\tthroughIndex(access) && conjuncts.some((c) => accessConjuncts(access).includes(c))\n",
-					why: "An arm is held whole where its index holds one conjunct of it: T read at (b = $1 AND e <> $2) OR b = $3 is a bitmap of b's index twice, whose heap scan reads every row at b = $1 that e <> $2 then removes."
+					why: "An arm is held whole where its index holds one conjunct of it: T read at (b = $1 AND e <> $2) OR b = $3 is two index scans of b's index, the first of which reads every row at b = $1 that e <> $2 then removes."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
 					original: "\t\t\treturn isNonEmpty(served) && served.length === arms.length\n",
 					replacement: "\t\t\treturn isNonEmpty(served)\n",
-					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $3 is a bitmap of b's index alone, which never finds the rows at f = $3, advised a bitmap PostgreSQL never plans, since it matches an index to each arm of an OR or uses none (indxpath.c generate_bitmap_or_paths)."
+					why: "An OR is read by the arms an index serves: T read at b = $1 OR f = $3 is an index scan of b's index alone, which never finds the rows at f = $3, PostgreSQL matching an index to each arm of an OR or using none (indxpath.c generate_bitmap_or_paths)."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original:
+						"\t\t\t\t\t\t\t\t...served.slice(0, at).map((before) => excludedArm(before.conjuncts))\n",
+					replacement: "",
+					why: "An OR's later arm reads the rows of the arms before it again: T read at b = $1 OR b = $3, at $1 = $3 = 0, reads the row at b = 0 in both seeks, twice, where the OR holds it once."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\tnot({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })\n',
+					replacement: "\tnot(conjunction(arm) ?? lit.bool(true))\n",
+					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $3 reads a row of b NULL and e = 1, at $3 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
 				}
 			]
 		}

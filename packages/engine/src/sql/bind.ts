@@ -139,6 +139,7 @@ import {
 	keyedRead,
 	lit,
 	noNegativeZero,
+	not,
 	operandSelect,
 	operandUnionAll,
 	qualifiedCall,
@@ -158,6 +159,7 @@ import {
 	ViewScope
 } from "#compiler/sql/naming.ts"
 import type {
+	IndexSearch,
 	JoinedMember,
 	JoinMember,
 	JoinMethod,
@@ -2276,15 +2278,36 @@ const pointGaps = (
 }
 
 /**
- * How a stored read reaches its rows, classified (Binder `#classified`): the equalities it binds (`eq`), each a
- * Binding, then what its LevelAccess states past them, every conjunct it takes the read's own; or, of an OR, the access
- * of each of its arms (`arms`), their union its rows, read as a BitmapOr of them (LevelAccess `bitmap`).
+ * A range read split around the points `excluded` its level excludes its key's column at (Split, Binder `tableEntry`):
+ * a seek of each gap between them (`pointGaps`), each beside the range's equalities and its own bounds, which the split
+ * takes from its level with the points' `<>`s.
  */
-type Classified =
-	| OneAccess
-	| { readonly kind: "arms"; readonly conjunct: Expr; readonly arms: NonEmptyReadonlyArray<Served> }
+const rangeSplit = (
+	range: Extract<OneAccess, { readonly kind: "range" }>,
+	excluded: NonEmptyReadonlyArray<Point>,
+	written: string
+): Split => {
+	const kept = [...range.eq.map((b) => b.conjunct), ...range.conjuncts]
+	const gaps = pointGaps(
+		col(written, range.key.column),
+		ascendingPoints(
+			mapNonEmpty(excluded, (p) => p.value),
+			`${written}_points`
+		)
+	)
+	return {
+		taken: [...kept, ...excluded.map((p) => p.conjunct)],
+		seeks: mapNonEmpty(gaps, (bounds) => [...kept, ...bounds]),
+		column: range.key.column
+	}
+}
 
-/** How a stored read reaches its rows through one index, or whole (Classified). */
+/**
+ * How a stored read reaches its rows, classified (Binder `#classified`): through one index, the equalities it binds
+ * (`eq`), each a Binding, then what its LevelAccess states past them, every conjunct it takes the read's own, a search
+ * document's match (`search`) through a bitmap of its GIN index's one search, which serves the match by a bitmap alone,
+ * any other through its index's scan; or whole.
+ */
 type OneAccess =
 	| { readonly kind: "whole" }
 	| {
@@ -2320,10 +2343,36 @@ type OneAccess =
 			readonly column: string
 			readonly conjunct: Expr
 	  }
-	| { readonly kind: "network" | "search"; readonly column: string; readonly conjunct: Expr }
+	| { readonly kind: "network"; readonly column: string; readonly conjunct: Expr }
+	| { readonly kind: "search"; readonly column: string; readonly conjunct: Expr }
 
-/** A read through one index (OneAccess): what each of a read's index searches is. */
+/**
+ * A read through one index (OneAccess), which makes one index search (`searchOf`), as each arm of an OR read by its
+ * arms does (Binder `#armed`).
+ */
 type Served = Exclude<OneAccess, { readonly kind: "whole" }>
+
+/**
+ * A read split into seeks (Binder `tableEntry`), their UNION ALL its rows, each seek a read of the table as a source of
+ * its own: the conjuncts of its level the seeks state in its place (`taken`), the conditions of each seek (`seeks`),
+ * and a column every seek reads, delivered where the statement names none of the read's (`column`). A range split
+ * around the points its level excludes (`excludedPoints`), a seek of each gap between them; or an OR read by its arms
+ * (Binder `#armed`), a seek of each arm.
+ */
+interface Split {
+	readonly taken: ReadonlyArray<Expr>
+	readonly seeks: NonEmptyReadonlyArray<ReadonlyArray<Expr>>
+	readonly column: string
+}
+
+/**
+ * An arm of an OR that its later arms exclude (Binder `#armed`): its conjuncts' conjunction, TRUE of none, not true,
+ * false and null alike, `NOT (… IS TRUE)`, which PostgreSQL holds as `(…) IS NOT TRUE` (clauses.c negate_clause), so a
+ * row the OR admits is read by the first arm that holds it alone. No index holds it (test/support/advice.ts
+ * indexable), a filter of each later arm's scan.
+ */
+const excludedArm = (arm: ReadonlyArray<Expr>): Expr =>
+	not({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })
 
 /**
  * The index order a level's LIMIT states of `table`'s read under `written` (OrderIntent), where its ORDER BY orders that
@@ -2344,8 +2393,8 @@ const orderedOf = (
 	bindings: ReadonlyArray<Binding>,
 	fixed: (e: Expr) => boolean
 ):
-	| Extract<Classified, { readonly kind: "nearest" }>
-	| Omit<Extract<Classified, { readonly kind: "ordered" }>, "eq">
+	| Extract<OneAccess, { readonly kind: "nearest" }>
+	| Omit<Extract<OneAccess, { readonly kind: "ordered" }>, "eq">
 	| undefined => {
 	switch (order.tag.kind) {
 		case "nearest": {
@@ -2463,58 +2512,83 @@ const lookupUse = (
 const columnsOf = (fixing: ReadonlyArray<Binding>): ReadonlyArray<string> =>
 	[...new Set(fixing.map((b) => b.column))].toSorted()
 
-/** The request of a read of `table` by `access` (Binder `tableEntry`), the index it reads through. */
-const accessRequest = (table: BindTable, access: Served): AccessIndexRequest => {
+/**
+ * The index search of a read through one index by `access` (Served, Binder `tableEntry`): the request of the index it
+ * reads through, and the columns its index condition binds (IndexSearch `bound`), which the plan law reads it by.
+ */
+const searchOf = (table: BindTable, access: Served): IndexSearch<AccessIndexRequest> => {
 	switch (access.kind) {
 		case "seek": {
 			const [c0, ...cs] = columnsOf(access.eq)
 			return c0 === undefined
 				? defect("a seek binding a column at least")
-				: requestOf(table, [c0, ...cs], [], lookupUse(access.eq, access.keyed, "equality lookup"))
+				: {
+						index: requestOf(
+							table,
+							[c0, ...cs],
+							[],
+							lookupUse(access.eq, access.keyed, "equality lookup")
+						),
+						bound: [c0, ...cs]
+					}
 		}
 		case "row":
-			return requestOf(table, access.columns, [], "row equality")
+			return { index: requestOf(table, access.columns, [], "row equality"), bound: access.columns }
 		case "ordered":
-			return orderedRequest(table, access, access.use)
+			return { index: orderedRequest(table, access, access.use), bound: columnsOf(access.eq) }
 		case "nearest":
-			return keyedRequest(
-				table,
-				"hnsw",
-				[{ column: access.column, term: "column", dir: "asc", opclass: access.cosine }],
-				0,
-				"approximate vector retrieval"
-			)
+			return {
+				index: keyedRequest(
+					table,
+					"hnsw",
+					[{ column: access.column, term: "column", dir: "asc", opclass: access.cosine }],
+					0,
+					"approximate vector retrieval"
+				),
+				bound: []
+			}
 		case "range":
-			return keyedRequest(
-				table,
-				"btree",
-				[
-					...ascending(columnsOf(access.eq)),
-					{ ...access.key, dir: "asc", opclass: defaultOpclass }
-				],
-				columnsOf(access.eq).length,
-				access.use
-			)
-		case "allen":
-			return keyedRequest(
-				table,
-				"gist",
-				ascending([...columnsOf(access.eq), access.column]),
-				columnsOf(access.eq).length,
-				"range predicate"
-			)
+			return {
+				index: keyedRequest(
+					table,
+					"btree",
+					[
+						...ascending(columnsOf(access.eq)),
+						{ ...access.key, dir: "asc", opclass: defaultOpclass }
+					],
+					columnsOf(access.eq).length,
+					access.use
+				),
+				bound: [...columnsOf(access.eq), access.key.column]
+			}
+		case "allen": {
+			const bound = [...columnsOf(access.eq), access.column]
+			return {
+				index: keyedRequest(
+					table,
+					"gist",
+					ascending(bound),
+					columnsOf(access.eq).length,
+					"range predicate"
+				),
+				bound
+			}
+		}
 		case "network":
-			return keyedRequest(table, "gist", ascending([access.column]), 0, "network containment")
+			return {
+				index: keyedRequest(table, "gist", ascending([access.column]), 0, "network containment"),
+				bound: [access.column]
+			}
 		case "search":
-			return keyedRequest(table, "gin", ascending([access.column]), 0, "text search")
+			return {
+				index: keyedRequest(table, "gin", ascending([access.column]), 0, "text search"),
+				bound: [access.column]
+			}
 	}
 }
 
-/**
- * The conjuncts a read's `access` binds (Classified), its index's conditions; none for a whole or a nearest read; an
- * OR's for a read of its arms, whose bitmap its arms' index searches build.
- */
-const accessConjuncts = (access: Classified): ReadonlyArray<Expr> => {
+/** The conjuncts a read's `access` binds (OneAccess), its index's conditions; none for a whole or a nearest read. */
+const accessConjuncts = (access: OneAccess): ReadonlyArray<Expr> => {
 	switch (access.kind) {
 		case "whole":
 		case "nearest":
@@ -2529,71 +2603,7 @@ const accessConjuncts = (access: Classified): ReadonlyArray<Expr> => {
 			return [...access.eq.map((b) => b.conjunct), access.conjunct]
 		case "network":
 		case "search":
-		case "arms":
 			return [access.conjunct]
-	}
-}
-
-/**
- * The restriction a bitmap read's bitmap is built of (Classified): a search document's match, which a GIN index
- * serves, and an OR, whose arms' index searches a BitmapOr unites; none for a read through one index's scan, or whole.
- */
-const bitmapRestriction = (access: Classified): Expr | undefined => {
-	switch (access.kind) {
-		case "search":
-		case "arms":
-			return access.conjunct
-		case "whole":
-		case "seek":
-		case "row":
-		case "ordered":
-		case "nearest":
-		case "range":
-		case "allen":
-		case "network":
-			return undefined
-	}
-}
-
-/**
- * The index searches a read's `access` makes (Classified), each through the index its request asks (`accessRequest`):
- * an arm's each for a read of an OR's arms, a BitmapOr of them, its own one for any other.
- */
-const searchesOf = (
-	access: Exclude<Classified, { readonly kind: "whole" }>
-): NonEmptyReadonlyArray<Served> => {
-	switch (access.kind) {
-		case "arms":
-			return access.arms
-		case "seek":
-		case "row":
-		case "ordered":
-		case "nearest":
-		case "range":
-		case "allen":
-		case "network":
-		case "search":
-			return [access]
-	}
-}
-
-/** The columns an index search by `access` binds (Served): its index condition's, which the plan law reads it by. */
-const boundColumns = (access: Served): ReadonlyArray<string> => {
-	switch (access.kind) {
-		case "seek":
-		case "ordered":
-			return columnsOf(access.eq)
-		case "row":
-			return access.columns
-		case "nearest":
-			return []
-		case "range":
-			return [...columnsOf(access.eq), access.key.column]
-		case "allen":
-			return [...columnsOf(access.eq), access.column]
-		case "network":
-		case "search":
-			return [access.column]
 	}
 }
 
@@ -4956,12 +4966,11 @@ class Binder {
 	}
 
 	/**
-	 * A read of `table` by `access`, as its binding reaches it: every index search it makes served (`searchesOf`,
+	 * A read of `table` through one index by `access`, as its binding reaches it: its search served (`searchOf`,
 	 * `#serves`), else whole, its conjuncts its filters.
 	 */
-	#reached<A extends Classified>(table: BindTable, access: A): A | { readonly kind: "whole" } {
-		return access.kind === "whole" ||
-			searchesOf(access).every((search) => this.#serves(accessRequest(table, search)))
+	#reached(table: BindTable, access: OneAccess): OneAccess {
+		return access.kind === "whole" || this.#serves(searchOf(table, access).index)
 			? access
 			: { kind: "whole" }
 	}
@@ -6087,24 +6096,16 @@ class Binder {
 			)
 		}
 		const self = this.#declared(here, written, alias, here.depth, place, undefined)
-		const access: Classified =
+		const access: OneAccess =
 			table === undefined
 				? { kind: "whole" }
 				: this.#classified(table, written, pools, bindings, enclosingIn(here), order)
-		/**
-		 * The points a range's column its level's conjuncts also exclude, `<>` a value the level fixes: the column's values
-		 * the read reaches are the range minus the points, k points k + 1 disjoint ranges, each one seek of the index the
-		 * range asks, its equalities, the range and its own bounds its index condition alone. The read is the UNION ALL of
-		 * the seeks, a derived table under the read's alias, every column the statement names of it its own, PostgreSQL's
-		 * append relation of them at the read's level; the excluded points no filter of any scan reads, where one scan read
-		 * the column in its index condition and again in its filter, each entry at a point read and discarded (Law 2).
-		 */
 		/**
 		 * The access the read's own conjuncts give it, the restrictions a world view's reader puts on it aside: what
 		 * shapes the read, a split into seeks or none, as its installation bound it, so a restriction changes the access
 		 * path of the read the installed text holds and never its levels (Binder `#world`, the minted names).
 		 */
-		const shaping: Classified =
+		const shaping: OneAccess =
 			table === undefined || !isNonEmpty(restricted)
 				? access
 				: this.#classified(table, written, stated, owned, enclosingIn(here), order)
@@ -6123,32 +6124,42 @@ class Binder {
 			take(p.conjunct)
 		}
 		const excluded = points.filter((p) => !p.outside)
-		if (shaping.kind === "range" && isNonEmpty(excluded)) {
-			const column = shaping.key.column
-			const kept = [...shaping.eq.map((b) => b.conjunct), ...shaping.conjuncts]
-			for (const c of [...kept, ...excluded.map((p) => p.conjunct)]) {
+		/**
+		 * The read split into seeks (Split), as its own conjuncts shape it, each seek through one index, its index
+		 * condition that index's alone:
+		 * - a range around the points its level's conjuncts also exclude, `<>` a value the level fixes (`rangeSplit`): the
+		 *   column's values the read reaches are the range minus the points, k points k + 1 disjoint ranges, each one seek
+		 *   of the index the range asks, its equalities, the range and its own bounds its index condition alone; the
+		 *   excluded points no filter of any scan reads, where one scan read the column in its index condition and again
+		 *   in its filter, each entry at a point read and discarded (Law 2);
+		 * - a read no one index serves, of an OR of its conditions each of whose arms one index holds whole (`#armed`), a
+		 *   seek of each arm beside the arms before it excluded.
+		 * The read is the UNION ALL of the seeks, a derived table under the read's alias, every column the statement names
+		 * of it its own, PostgreSQL's append relation of them at the read's level.
+		 */
+		const split: Split | undefined =
+			shaping.kind === "range" && isNonEmpty(excluded)
+				? rangeSplit(shaping, excluded, written)
+				: shaping.kind === "whole" && table !== undefined
+					? this.#armed(table, written, stated, enclosingIn(here))
+					: undefined
+		if (split !== undefined) {
+			for (const c of split.taken) {
 				take(c)
 			}
-			const delivered = isNonEmpty(delivers) ? delivers : [column]
+			const delivered = isNonEmpty(delivers) ? delivers : [split.column]
 			const targets = delivered.map((c, at) => targetAs(col(written, c), `c${String(at + 1)}`))
 			this.#delivered.set(alias, new Map(delivered.map((c, at) => [c, `c${String(at + 1)}`])))
-			const [g0, ...gs] = pointGaps(
-				col(written, column),
-				ascendingPoints(
-					mapNonEmpty(excluded, (p) => p.value),
-					`${written}_points`
-				)
-			)
 			/**
 			 * Each seek reads the table as a source of its own, which no restriction keys: a seek is read through its
 			 * wrapper, fenced (`armed`), which PostgreSQL pushes no qual past, so a world view reader's restriction is a
 			 * filter above the seeks, never a condition of their reads.
 			 */
-			const seek = (bounds: ReadonlyArray<Expr>) =>
-				core(targets, [{ ...source }], conjunction([...kept, ...bounds]))
+			const seek = (conditions: ReadonlyArray<Expr>) =>
+				core(targets, [{ ...source }], conjunction(conditions))
 			const seeks: Extract<FromSource, { readonly kind: "derived" }> = {
 				kind: "derived",
-				query: operandSelect(operandUnionAll([seek(g0), ...gs.map(seek)])),
+				query: operandSelect(operandUnionAll(mapNonEmpty(split.seeks, seek))),
 				alias: written,
 				lateral: false
 			}
@@ -6166,29 +6177,26 @@ class Binder {
 			)
 		}
 		/**
-		 * A bitmap read's restriction (`bitmapRestriction`) beside another conjunct reading the read: the restriction
-		 * alone a level of its own, a fenced derived table under the read's alias delivering every column the statement
-		 * names of it, each under its own name, its other conjuncts above it, where its read is bound again, its
-		 * restriction its one conjunct. A bitmap heap scan's advice names no index (pg_plan_advice's README), and
+		 * A search document's match beside another conjunct reading the read: the match alone a level of its own, a fenced
+		 * derived table under the read's alias delivering every column the statement names of it, each under its own
+		 * name, its other conjuncts above it. A bitmap heap scan's advice names no index (pg_plan_advice's README), and
 		 * PostgreSQL ANDs into a bitmap every index a restriction of the relation matches (indxpath.c choose_bitmap_and),
 		 * so a read whose level also held its filters was free to range them through a B-tree beside the GIN index, as
 		 * matching's read of Lesson ranged its subject's grades through ofSubject's (subject, grade) index, every lesson of
-		 * the subject a read of that index, and beside an OR's BitmapOr; fenced, the bitmap's one restriction is the match,
-		 * which only the GIN index serves, or the OR, which its arms' indexes serve, and the read touches its descents and
-		 * the heap pages of its matches alone.
+		 * the subject a read of that index; fenced, the bitmap's one restriction is the match, which only the GIN index
+		 * serves, and the read touches its descent and the heap pages of its matches alone.
 		 */
-		const restriction = bitmapRestriction(access)
-		const restrictedApart =
-			restriction !== undefined &&
-			stated.flat().some((c) => c !== restriction && qualifiersOf(c).has(written))
-		if (restrictedApart) {
-			take(restriction)
+		if (
+			access.kind === "search" &&
+			stated.flat().some((c) => c !== access.conjunct && qualifiersOf(c).has(written))
+		) {
+			take(access.conjunct)
 			const [t0, ...ts] = delivers.map((c) => targetAs(col(written, c), c))
 			const matchedAlone = operandSelect(
 				core(
 					t0 === undefined ? [targetAs(lit.int(1, types.integer), "one")] : [t0, ...ts],
 					[{ ...source }],
-					restriction
+					access.conjunct
 				)
 			)
 			return {
@@ -6236,9 +6244,9 @@ class Binder {
 						),
 						this.#catalog
 					)
-		/** The read's request, of the partial index of its predicate where it has one. */
-		const asked = (request: AccessIndexRequest): AccessIndexRequest =>
-			predicate === undefined ? request : { ...request, predicate }
+		/** The read's search, of the partial index of its predicate where it has one. */
+		const asked = (search: IndexSearch<AccessIndexRequest>): IndexSearch<AccessIndexRequest> =>
+			predicate === undefined ? search : { ...search, index: { ...search.index, predicate } }
 		const sought = (fixing: ReadonlyArray<Binding>): ReadonlyArray<SeekBinding> =>
 			fixing.map((b) => ({ column: b.column, condition: moved(b.conjunct) }))
 		const read = (levelAccess: LevelAccess): FromSource => ({
@@ -6247,13 +6255,16 @@ class Binder {
 			alias,
 			access: levelAccess
 		})
+		/**
+		 * The read through an index scan of `search`, its access `levelAccess`: never a search document's match, which its
+		 * GIN index serves by a bitmap alone (`case "search"`).
+		 */
 		const indexed = (
-			levelAccess: LevelAccess,
-			request: AccessIndexRequest,
-			bound: ReadonlyArray<string>
+			levelAccess: Exclude<LevelAccess, { readonly kind: "search" }>,
+			search: IndexSearch<AccessIndexRequest>
 		): { readonly source: FromSource; readonly scan: PlanItem<AccessIndexRequest>["scan"] } => ({
 			source: read(levelAccess),
-			scan: { kind: "index", index: asked(request), bound, needs }
+			scan: { kind: "index", ...asked(search), needs }
 		})
 		const bound = ((): {
 			readonly source: FromSource
@@ -6265,9 +6276,11 @@ class Binder {
 					scan: systemCatalog(source.table) ? { kind: "catalog" } : { kind: "rows" }
 				}
 			}
-			/** The read through the index `served` asks, which binds its bound columns (`boundColumns`). */
-			const through = (levelAccess: LevelAccess, served: Served) =>
-				indexed(levelAccess, accessRequest(table, served), boundColumns(served))
+			/** The read through the one index search `served` makes (`searchOf`), a search document's match's none. */
+			const through = (
+				levelAccess: Exclude<LevelAccess, { readonly kind: "search" }>,
+				served: Exclude<Served, { readonly kind: "search" }>
+			) => indexed(levelAccess, searchOf(table, served))
 			switch (access.kind) {
 				case "whole": {
 					this.#keyedWhole(table, pools.flat(), written, (q) => earlier(q) || enclosingIn(here)(q))
@@ -6280,8 +6293,10 @@ class Binder {
 						? { source: read({ kind: "whole" }), scan: { kind: "seq" } }
 						: indexed(
 								{ kind: "whole" },
-								keyedRequest(table, "btree", ascending(key), 0, "predicate scan"),
-								[]
+								{
+									index: keyedRequest(table, "btree", ascending(key), 0, "predicate scan"),
+									bound: []
+								}
 							)
 				}
 				case "seek": {
@@ -6360,22 +6375,17 @@ class Binder {
 						access
 					)
 				/**
-				 * A bitmap read: its restriction (`bitmapRestriction`) the condition its Bitmap Heap Scan reads, its bitmap
-				 * built by each of its index searches (`searchesOf`), a GIN index's match one, an OR's arms one each, which a
-				 * BitmapOr unites (PlanScan `bitmap`).
+				 * A search document's match, the condition its Bitmap Heap Scan reads, its bitmap built by its GIN index's
+				 * one search (`searchOf`, PlanScan `bitmap`).
 				 */
 				case "search":
-				case "arms":
 					return {
-						source: read({ kind: "bitmap", condition: moved(access.conjunct) }),
-						scan: {
-							kind: "bitmap",
-							searches: mapNonEmpty(searchesOf(access), (search) => ({
-								index: asked(accessRequest(table, search)),
-								bound: boundColumns(search)
-							})),
-							needs
-						}
+						source: read({
+							kind: "search",
+							column: access.column,
+							condition: moved(access.conjunct)
+						}),
+						scan: { kind: "bitmap", ...asked(searchOf(table, access)), needs }
 					}
 			}
 		})()
@@ -6390,8 +6400,7 @@ class Binder {
 
 	/**
 	 * How a stored read reaches its rows (`tableEntry`) as its binding reaches it (`#reached`), its level's enclosing
-	 * levels' relations `enclosing`, whose columns it fixes: through one index (`#oneAccess`), else through each arm of
-	 * an OR of its conditions (`#armed`), else whole.
+	 * levels' relations `enclosing`, whose columns it fixes: through one index (`#oneAccess`), else whole.
 	 */
 	#classified(
 		table: BindTable,
@@ -6400,33 +6409,38 @@ class Binder {
 		bindings: ReadonlyArray<Binding>,
 		enclosing: (a: string) => boolean,
 		order: OrderIntent | undefined
-	): Classified {
-		const one = this.#reached(
+	): OneAccess {
+		return this.#reached(
 			table,
 			this.#oneAccess(table, written, pools, bindings, fixedBy(enclosing), order)
 		)
-		return one.kind === "whole" ? this.#armed(table, written, pools, enclosing) : one
 	}
 
 	/**
-	 * A read of an OR of its conditions' arms (Classified `arms`), as generate_bitmap_or_paths (PostgreSQL 19's
-	 * indxpath.c) reads one, a BitmapOr of an index path of each arm (build_paths_for_OR), the read's rows their union:
-	 * the first OR of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone,
-	 * each of whose arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it
-	 * compares the table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served
-	 * (`#reached`) and binds every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never
-	 * arms. Else whole: an arm no index serves leaves its OR a filter of every row, and one its index serves in part
-	 * reads the rows its filter removes, unbounded.
+	 * A read no one index serves split by the arms of an OR of its conditions (Split), the arms PostgreSQL 19 reads an
+	 * OR by (indxpath.c generate_bitmap_or_paths, build_paths_for_OR), each read by an index scan of its own: the first
+	 * OR of `pools` read by its arms (`armsOf`), reading the read's columns and values its level fixes alone, each of
+	 * whose arms reaches its rows through one index (`#oneAccess`), its conjuncts its own, the computed keys it compares
+	 * the table's (`withComputedKeys`), its bindings their B-tree ones (`btreeBindings`), is served (`#reached`) and
+	 * binds every conjunct of its arm (`wholly`); an arm an OR of its own is a filter of its arm, never arms. A seek of
+	 * each arm, its conjuncts beside each arm before it excluded (`excludedArm`), so a row the OR admits is read once, by
+	 * the first arm that holds it; its column the first its first arm's index condition binds. Each seek is read through
+	 * the index its advice names (INDEX_SCAN), where a BitmapOr's heap scan names none (BITMAP_HEAP_SCAN), so the read is
+	 * pinned to its arms' indexes by construction. An Append reads its members in turn (nodeAppend.c), so a take's first
+	 * rows read the first arms alone; read through, a later arm reads the rows of the arms before it that its index
+	 * condition matches and its exclusion discards, the seeks' work the sum of the arms' matches, at most k times the
+	 * read's rows for k arms. None else, the read whole: an arm no index serves leaves its OR a filter of every row, and
+	 * one its index serves in part reads the rows its filter removes, unbounded.
 	 */
 	#armed(
 		table: BindTable,
 		written: string,
 		pools: ReadonlyArray<ReadonlyArray<Expr>>,
 		enclosing: (a: string) => boolean
-	): Classified {
+	): Split | undefined {
 		const fixed = fixedBy(enclosing)
 		const own = fixedBy((a) => a === written || enclosing(a))
-		const [armed] = pools.flat().flatMap((c): ReadonlyArray<Classified> => {
+		const [armed] = pools.flat().flatMap((c): ReadonlyArray<Split> => {
 			if (!own(c)) {
 				return []
 			}
@@ -6444,13 +6458,27 @@ class Binder {
 							undefined
 						)
 					)
-				].filter(wholly(conjuncts))
+				]
+					.filter(wholly(conjuncts))
+					.map((access) => ({ conjuncts, access }))
 			)
 			return isNonEmpty(served) && served.length === arms.length
-				? [{ kind: "arms", conjunct: c, arms: served }]
+				? [
+						{
+							taken: [c],
+							seeks: mapNonEmpty(served, (arm, at) => [
+								...arm.conjuncts,
+								...served.slice(0, at).map((before) => excludedArm(before.conjuncts))
+							]),
+							column: defined(
+								searchOf(table, served[0].access).bound[0],
+								"a column the first arm's index condition binds"
+							)
+						}
+					]
 				: []
 		})
-		return armed ?? { kind: "whole" }
+		return armed
 	}
 
 	/**

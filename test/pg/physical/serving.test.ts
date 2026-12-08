@@ -294,15 +294,15 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.1.0.1.0.1.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.0.0.1.2.1.2.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.0.2.0.0.0.0.0.iyo.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 				),
 				reason:
-					"Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])`, v0 its Bool, its key, and v3 its fixed0, beside a second match of Rel0x0: no one index serves the OR, so the binding read Rel0x0 whole and asked no index, and its Seq Scan of rel_0_x_0 read 128 pages, past the 6 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-PLAN's case, on the property's rotating stream at seed 0x1d34fb9c, red at main 6af00bd5). An OR each of whose arms one index holds whole, the arm's every conjunct a condition of it (sql/bind.ts wholly), is a read of its arms, a BitmapOr of an index search for each, as generate_bitmap_or_paths reads one (Binder #armed, LevelAccess `bitmap`), its requests asking each arm's index, the one decider of an arm's access driving the index the engine creates for it (sql/plan.ts scanIndexes); it is read so where its bitmap is pinned to its arms' indexes, no other index of the relation a bitmap path of it, since its advice, BITMAP_HEAP_SCAN, names no index (physical/indexes/coverage.ts pinnedIn), and whole else",
+					"Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])`, v0 its Bool, its key, and v3 its fixed0, beside a second match of Rel0x0: no one index serves the OR, so the binding read Rel0x0 whole and asked no index, and its Seq Scan of rel_0_x_0 read 128 pages, past the 6 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-PLAN's case, on the property's rotating stream at seed 0x1d34fb9c, red at main 6af00bd5). An OR each of whose arms one index holds whole, the arm's every conjunct a condition of it (sql/bind.ts wholly), is a read of its arms (Binder #armed): the UNION ALL of an index scan of each arm, each later arm beside the arms before it excluded, `(arm) IS NOT TRUE` its filter, so a row the OR admits is read once; each scan is pinned to its arm's index by construction, its advice INDEX_SCAN naming it, and its requests ask each arm's index, the one decider of an arm's access driving the index the engine creates for it (sql/plan.ts scanIndexes). An Append reads its arms in turn, so a take's first rows read the first arms alone; read through, a later arm reads and discards the rows of the arms before it that its index condition matches, the work the sum of the arms' matches, at most k times the read's rows for k arms, which the page law's arm keying holds (test/pg/physical/page-law.ts excludesEarlierArms)",
 				since: "2026-12-07"
 			}
 		],
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\treturn armed ?? { kind: "whole" }\n',
-				replacement: '\t\treturn { kind: "whole" }\n',
+				original: "\t\t\t\t\t? this.#armed(table, written, stated, enclosingIn(here))\n",
+				replacement: "\t\t\t\t\t? undefined\n",
 				why: "An OR is never read by its arms: Rel0x0 read at `r.or([r.eq(v0, 0), r.eq(v3, 0d)])` is a Seq Scan of 128 pages, past its 6 (the kept case of the OR of two equalities)."
 			},
 			{
@@ -325,8 +325,8 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\tif (shaping.kind === "range" && isNonEmpty(excluded)) {\n',
-				replacement: "\t\tif (false) {\n",
+				original: "\t\t\t\t? rangeSplit(shaping, excluded, written)\n",
+				replacement: "\t\t\t\t? undefined\n",
 				why: "A read excluding a point of its range is one scan, the `<>` in its filter: DateSubtract's B1, bound by its range in the index condition, is read again in the filter (Law 2), each entry at the point read and discarded."
 			},
 			{

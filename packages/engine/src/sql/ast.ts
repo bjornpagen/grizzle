@@ -784,15 +784,14 @@ export interface OrderedColumn {
  * `bound` columns bound to values its level fixes; at the tuple id `at` reads, a column of a probe of the same table
  * that found the row, the target of a write bound by another item of its statement (`tid`); or by an index order its
  * shape stated (AccessTag: `ordered`, `nearest`) or a predicate the binding pass classified by its operator and its
- * column's kind (`range`, `allen`, `network`, `bitmap`), after the equality prefix `bound` it adds:
+ * column's kind (`range`, `allen`, `network`, `search`), after the equality prefix `bound` it adds:
  * - `ordered`: its level's ORDER BY read in the index's order, `order` the columns it orders by, bounded by its LIMIT;
  * - `range`: `column` bounded by `conditions`, fixed values on one side or both, or a text column's prefix;
  * - `allen`: `column`, a range, in the Allen relation `condition` states, GiST, its scalar prefix through btree_gist;
  * - `network`: `column`, an inet or cidr, in the containment `condition` states, GiST under inet_ops;
  * - `nearest`: `column`, a vector, read in the order of its distance from the query's, which its level's ORDER BY
  *   states, HNSW, no prefix;
- * - `bitmap`: a bitmap read of the rows `condition` admits, no prefix: a search document's match of a query, GIN, or
- *   an OR, a BitmapOr of an index search of each of its arms (sql/plan.ts PlanScan `bitmap`).
+ * - `search`: `column`, a search document, matching `condition`'s query, GIN, a bitmap read, no prefix.
  * Each condition is printed as a conjunct of its level's WHERE, or of the ON of the join step its read is the source
  * of, the bound ones first (`readConditions`); an order stays its level's ORDER BY.
  */
@@ -837,7 +836,7 @@ export type LevelAccess =
 			readonly condition: Expr
 	  }
 	| { readonly kind: "nearest"; readonly column: string }
-	| { readonly kind: "bitmap"; readonly condition: Expr }
+	| { readonly kind: "search"; readonly column: string; readonly condition: Expr }
 
 /**
  * A FROM item that is no join chain: a relation, a CTE reference, a derived table, a function's rows, a relation
@@ -1034,7 +1033,7 @@ export const readConditions = (source: FromSource): ReadonlyArray<Expr> => {
 		case "allen":
 		case "network":
 			return [...access.bound.map((b) => b.condition), access.condition]
-		case "bitmap":
+		case "search":
 			return [access.condition]
 		case "tid":
 			return [

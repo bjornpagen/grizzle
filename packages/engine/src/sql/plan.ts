@@ -37,19 +37,24 @@ export type JoinMethod = "nestedLoop" | "hash"
 export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; readonly name: Alias }
 
 /**
+ * One index search of a read (PlanScan `index`, `bitmap`): its index, its request or the IndexRef it resolved to, and
+ * the installed columns its binding fixes (`bound`), each an index condition of the search's scan (Law 2).
+ */
+export interface IndexSearch<I> {
+	readonly index: I
+	readonly bound: ReadonlyArray<string>
+}
+
+/**
  * How an item of a level is read, by the index type `I` of its stage:
  * - `seq`: a stored relation read whole;
- * - `index`: a stored relation read through an index, `index` its request or the IndexRef it resolved to, `bound` the
- *   installed columns its binding fixes by equality, each an index condition of its scan (Law 2), and `needs` every
- *   installed column of it the statement reads, its bound ones among them, and a write's target's tuple id, which no
- *   index stores (sql/bind.ts writtenNeeds): what an index-only scan must store;
- * - `bitmap`: a stored relation read through a bitmap its index searches build (`searches`), each search an index, its
- *   request or the IndexRef it resolved to, and the installed columns its binding fixes (`bound`), each an index
- *   condition of the search's Bitmap Index Scan beneath the heap scan (Law 2), and `needs` as an index read's: a search
- *   document's match, one search, which a GIN index serves by a bitmap alone, or an OR of the read's conditions, a
- *   search per arm, each arm one index holds whole (sql/bind.ts wholly), which PostgreSQL unites in a BitmapOr;
- *   resolved where its bitmap is pinned to its searches' indexes alone (sql/index-ref.ts PlanResolver `pinned`), which
- *   its advice names none of, else read whole;
+ * - `index`: a stored relation read through an index, its one search (IndexSearch), and `needs` every installed column
+ *   of it the statement reads, its bound ones among them, and a write's target's tuple id, which no index stores
+ *   (sql/bind.ts writtenNeeds): what an index-only scan must store;
+ * - `bitmap`: a stored relation read through the bitmap of its one search (IndexSearch), its bound columns an index
+ *   condition of the Bitmap Index Scan beneath its heap scan (Law 2), and `needs` as an index read's: a search
+ *   document's match, which a GIN index serves by a bitmap alone; resolved where its bitmap is pinned to its search's
+ *   index alone (sql/index-ref.ts PlanResolver `pinned`), which its advice names none of, else read whole;
  * - `tid`: a stored relation read at the tuple ids a probe of it found, each a TID condition of its scan;
  * - `rows`: no stored relation: a probe's or a derived table's rows, a CTE's scan, a function's, arrays' or VALUES rows,
  *   each a range-table entry of the level, which no scan item names;
@@ -61,20 +66,8 @@ export type PlanName = { readonly kind: "top" } | { readonly kind: "named"; read
  */
 export type PlanScan<I> =
 	| { readonly kind: "seq" }
-	| {
-			readonly kind: "index"
-			readonly index: I
-			readonly bound: ReadonlyArray<string>
-			readonly needs: ReadonlyArray<string>
-	  }
-	| {
-			readonly kind: "bitmap"
-			readonly searches: NonEmptyReadonlyArray<{
-				readonly index: I
-				readonly bound: ReadonlyArray<string>
-			}>
-			readonly needs: ReadonlyArray<string>
-	  }
+	| ({ readonly kind: "index"; readonly needs: ReadonlyArray<string> } & IndexSearch<I>)
+	| ({ readonly kind: "bitmap"; readonly needs: ReadonlyArray<string> } & IndexSearch<I>)
 	| { readonly kind: "tid" }
 	| { readonly kind: "rows" }
 	| { readonly kind: "catalog" }
@@ -172,13 +165,12 @@ export const levelItems = <I>(level: PlanLevel<I>): ReadonlyArray<PlanItem<I>> =
 export const scannedItems = <I>(level: PlanLevel<I>): ReadonlyArray<PlanItem<I>> =>
 	level.kind === "joins" ? [...levelItems(level), ...level.appended] : level.members
 
-/** Every index a scan reads through, in order: an index read's one, a bitmap read's one per search, no other's. */
+/** Every index a scan reads through: an index read's or a bitmap read's one, no other's. */
 export const scanIndexes = <I>(scan: PlanScan<I>): ReadonlyArray<I> => {
 	switch (scan.kind) {
 		case "index":
-			return [scan.index]
 		case "bitmap":
-			return scan.searches.map((search) => search.index)
+			return [scan.index]
 		case "seq":
 		case "tid":
 		case "rows":
@@ -194,9 +186,9 @@ export const planRequests = (
 	plan.levels.flatMap((level) => scannedItems(level).flatMap((item) => scanIndexes(item.scan)))
 
 /**
- * An item with its index read resolved by `resolve`, read with the columns it reads: a bitmap read's searches each to
- * its index, the read whole where its bitmap is not pinned to them (PlanResolver `pinned`), each search's request
- * resolved first, so a missed index of one is never a read made whole.
+ * An item with its index read resolved by `resolve`, read with the columns it reads: a bitmap read's search to its
+ * index, the read whole where its bitmap is not pinned to it (PlanResolver `pinned`), its request resolved first, so a
+ * missed index is never a read made whole.
  */
 const resolvedItem = (
 	item: PlanItem<AccessIndexRequest>,
@@ -215,17 +207,11 @@ const resolvedItem = (
 				}
 			}
 		case "bitmap": {
-			const searches = mapNonEmpty(scan.searches, (search) => ({
-				index: resolve.index(search.index, scan.needs),
-				bound: search.bound
-			}))
+			const index = resolve.index(scan.index, scan.needs)
 			return {
 				alias: item.alias,
-				scan: resolve.pinned(
-					mapNonEmpty(scan.searches, (search) => search.index),
-					scan.needs
-				)
-					? { kind: "bitmap", searches, needs: scan.needs }
+				scan: resolve.pinned(scan.index, scan.needs)
+					? { kind: "bitmap", index, bound: scan.bound, needs: scan.needs }
 					: { kind: "seq" }
 			}
 		}

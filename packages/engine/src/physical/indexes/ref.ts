@@ -2,7 +2,6 @@
  * The resolution of an installation's index requests to the indexes it holds (sql/index-ref.ts IndexRef, which a plan
  * names): every request, a law's and an access's, resolved by the coverage rule (physical/indexes/coverage.ts resolverOf).
  */
-import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 
@@ -12,15 +11,12 @@ import type { IndexRef } from "#compiler/sql/index-ref.ts"
  *   read with the installed columns the read through it reads (`needs`, sql/plan.ts PlanScan), which its landing prefers
  *   an index holding (coverage.ts hostOrder), the request's own landing where no read's columns are given, as planning
  *   lands it; a request no index of them serves its asker's internal compiler error;
- * - `pinned`: whether a bitmap read of the searches `requests`, read with the columns `needs`, reads through their
- *   landings alone among the installation's indexes (coverage.ts pinnedIn), which its advice names none of.
+ * - `pinned`: whether a bitmap read of the search `request`, read with the columns `needs`, reads through its landing
+ *   alone among the installation's indexes (coverage.ts pinnedIn), which its advice names none of.
  */
 export interface IndexResolver {
 	readonly index: (request: IndexRequest, needs: ReadonlyArray<string> | undefined) => IndexRef
-	readonly pinned: (
-		requests: NonEmptyReadonlyArray<IndexRequest>,
-		needs: ReadonlyArray<string>
-	) => boolean
+	readonly pinned: (request: IndexRequest, needs: ReadonlyArray<string>) => boolean
 }
 
 /**

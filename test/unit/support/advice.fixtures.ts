@@ -11,13 +11,12 @@
  */
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { type Array as Arr, Result } from "effect"
+import { Result } from "effect"
 import { parsePlan } from "#bench/harness/explain.ts"
 import {
 	type AdvisedPlan,
 	advisedPlanOf,
 	type BoundRead,
-	type BoundSearch,
 	budgetOver,
 	type LawScope,
 	lawsOver,
@@ -553,92 +552,6 @@ const tidPlan: unknown = [
 	}
 ]
 
-/**
- * A read of an OR of two arms, each an operator of the range t's GiST index holds whole, through a BitmapOr of a Bitmap
- * Index Scan of the index for each arm, its Recheck Cond the OR and its filter none, measured on lane G-SERVE's private
- * cluster over t (id, r int4range under a GiST index) (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE,
- * VERBOSE, RANGE_TABLE, FORMAT JSON)).
- */
-const oredPlan: unknown = [
-	{
-		Plan: {
-			"Node Type": "Bitmap Heap Scan",
-			"Relation Name": "t",
-			Schema: "public",
-			Alias: "r1",
-			"Scan RTI": 1,
-			Disabled: false,
-			"Recheck Cond": "((r1.r << $1) OR (r1.r && $2))",
-			Plans: [
-				{
-					"Node Type": "BitmapOr",
-					Disabled: false,
-					Plans: [
-						{
-							"Node Type": "Bitmap Index Scan",
-							"Index Name": "t_r_idx",
-							Disabled: false,
-							"Index Cond": "(r1.r << $1)"
-						},
-						{
-							"Node Type": "Bitmap Index Scan",
-							"Index Name": "t_r_idx",
-							Disabled: false,
-							"Index Cond": "(r1.r && $2)"
-						}
-					]
-				}
-			]
-		},
-		"Supplied Plan Advice": "BITMAP_HEAP_SCAN(r1) /* matched */\nNO_GATHER(r1) /* matched */\n",
-		"Generated Plan Advice": "BITMAP_HEAP_SCAN(r1)\nNO_GATHER(r1)",
-		"Range Table": [{ RTI: 1, Alias: "r1 ()" }]
-	}
-]
-
-/**
- * A read of an OR of two Allen arms, each an indexable atom of the range beside a rechecked one, as allen/atoms.ts
- * compiles a formula of two disjuncts, through the same BitmapOr, each arm's Bitmap Index Scan holding its atom alone,
- * its Filter rechecking the whole OR, measured as `oredPlan` was.
- */
-const partialPlan: unknown = [
-	{
-		Plan: {
-			"Node Type": "Bitmap Heap Scan",
-			"Relation Name": "t",
-			Schema: "public",
-			Alias: "r1",
-			"Scan RTI": 1,
-			Disabled: false,
-			"Recheck Cond": "((r1.r << $1) OR (r1.r && $1))",
-			Filter: "(((r1.r << $1) AND (NOT (r1.r -|- $1))) OR ((r1.r && $1) AND (NOT (r1.r @> $1))))",
-			Plans: [
-				{
-					"Node Type": "BitmapOr",
-					Disabled: false,
-					Plans: [
-						{
-							"Node Type": "Bitmap Index Scan",
-							"Index Name": "t_r_idx",
-							Disabled: false,
-							"Index Cond": "(r1.r << $1)"
-						},
-						{
-							"Node Type": "Bitmap Index Scan",
-							"Index Name": "t_r_idx",
-							Disabled: false,
-							"Index Cond": "(r1.r && $1)"
-						}
-					]
-				}
-			]
-		},
-		"Supplied Plan Advice": "BITMAP_HEAP_SCAN(r1) /* matched */\nNO_GATHER(r1) /* matched */\n",
-		"Generated Plan Advice": "BITMAP_HEAP_SCAN(r1)\nNO_GATHER(r1)",
-		"Range Table": [{ RTI: 1, Alias: "r1 ()" }]
-	}
-]
-
 /** a statement planned under no advice (PostgreSQL 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON)). */
 const unadvisedPlan: unknown = [
 	{
@@ -830,15 +743,7 @@ const catalogPlan: unknown = [
  * - `hashed`: doc and node joined by doc as a set join, node hashed whole on its inner side, in a keyed scope: a binding
  *   lost to a set join, which the binder makes a probe (Law 2);
  * - `filled`: the same plan in a whole scope, a data step's, whose reads are whole by design and joined by a hash:
- *   Law 2 admits it;
- * - `ored`: a read of an OR of two arms through a BitmapOr of a Bitmap Index Scan for each, a search an arm its index
- *   holds whole, its filter none (createplan.c create_bitmap_scan_plan drops a clause its index conditions repeat):
- *   Law 2 admits it;
- * - `partial`: a read of an OR of two Allen arms through the same BitmapOr, each arm's index condition its indexable
- *   atom alone, its Filter rechecking the whole OR: the range read in its filter, which Law 2 refuses, as the binder
- *   reads such an OR whole (sql/bind.ts wholly);
- * - `lone`: the `ored` plan, its read claiming one search: a bitmap of more Bitmap Index Scans than the read searches
- *   by, which Law 2 refuses.
+ *   Law 2 admits it.
  */
 export const adviceCases = [
 	"probe",
@@ -859,10 +764,7 @@ export const adviceCases = [
 	"related",
 	"rechecked",
 	"hashed",
-	"filled",
-	"ored",
-	"partial",
-	"lone"
+	"filled"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -881,7 +783,8 @@ const probeStatement: ScopeStatement = {
 const nodeRead: BoundRead = {
 	alias: "n",
 	target: "n@s",
-	searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
+	bound: ["doc", "f1", "f2"],
+	stores: ["doc", "f1", "f2"]
 }
 
 /**
@@ -921,46 +824,8 @@ const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
 	params: 1
 })
 
-const oredAdvice = "BITMAP_HEAP_SCAN(r1) NO_GATHER(r1)"
-
-/** An OR read's flight, `statement`, its read searching t's GiST index once for each of `arms`. */
-const oredFlight = (
-	arms: Arr.NonEmptyReadonlyArray<BoundSearch>,
-	statement: ScopeStatement
-): LawScope =>
-	flight(oredAdvice, ["r1"], ["r1"], [], [{ alias: "r1", target: "r1", searches: arms }], statement)
-
-/** The OR of two arms its index holds whole (`oredPlan`). */
-const oredStatement: ScopeStatement = {
-	label: "the OR read",
-	sql: "SELECT r1.id FROM public.t AS r1 WHERE r1.r << $1::int4range OR r1.r && $2::int4range",
-	params: 2
-}
-
-/** The OR of two Allen arms its index holds in part (`partialPlan`). */
-const partialStatement: ScopeStatement = {
-	label: "the OR read",
-	sql: "SELECT r1.id FROM public.t AS r1 WHERE (r1.r << $1::int4range AND NOT r1.r -|- $1::int4range) OR (r1.r && $1::int4range AND NOT r1.r @> $1::int4range)",
-	params: 1
-}
-
-/** A search of t's GiST index of r, bound at r. */
-const rangeSearch: BoundSearch = { bound: ["r"], stores: ["r"] }
-
 /** Each case's scope and the plans PostgreSQL made under it. */
 const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } = {
-	ored: [
-		oredFlight([rangeSearch, rangeSearch], oredStatement),
-		{ inForce: oredAdvice, plans: [read(oredPlan)] }
-	],
-	partial: [
-		oredFlight([rangeSearch, rangeSearch], partialStatement),
-		{ inForce: oredAdvice, plans: [read(partialPlan)] }
-	],
-	lone: [
-		oredFlight([rangeSearch], oredStatement),
-		{ inForce: oredAdvice, plans: [read(oredPlan)] }
-	],
 	related: [
 		flight(probeAdvice, ["d", "s", "n"], ["d", "s", "n@s"], ["s"], [nodeRead], probeStatement),
 		{ inForce: probeAdvice, plans: [read(relatedPlan)] }
@@ -993,7 +858,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["d", "s", "n"],
 			["d", "s", "n@s"],
 			["s"],
-			[{ ...nodeRead, searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1"] }] }],
+			[{ ...nodeRead, stores: ["doc", "f1"] }],
 			probeStatement
 		),
 		{
@@ -1027,7 +892,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["d", "n"],
 			["d", "n"],
 			[],
-			[{ alias: "n", target: "n", searches: [{ bound: ["f1", "f2"], stores: ["f1", "f2"] }] }],
+			[{ alias: "n", target: "n", bound: ["f1", "f2"], stores: ["f1", "f2"] }],
 			{
 				label: "the plain join",
 				sql: "SELECT n.v FROM doc d JOIN node n ON n.doc = d.doc AND n.f1 = 1 AND n.f2 = $2 WHERE d.owner = $1",
@@ -1050,7 +915,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 				{
 					alias: "n",
 					target: "n@exists_1",
-					searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
+					bound: ["doc", "f1", "f2"],
+					stores: ["doc", "f1", "f2"]
 				}
 			],
 			{
@@ -1078,7 +944,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			aliases: ["r1", "r1"],
 			targets: ["r1", "r1"],
 			levels: [],
-			reads: [{ alias: "r1", target: "r1", searches: [{ bound: ["doc"], stores: ["doc"] }] }],
+			reads: [{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
 			catalog: [],
 			statements: [
 				{
@@ -1115,12 +981,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r2", "r3@r4", "r4"],
 			levels: ["r4"],
 			reads: [
-				{ alias: "r1", target: "r1", searches: [{ bound: ["doc"], stores: ["doc"] }] },
-				{
-					alias: "r3",
-					target: "r3@r4",
-					searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
-				}
+				{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] },
+				{ alias: "r3", target: "r3@r4", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
 			],
 			catalog: [],
 			statements: [
@@ -1153,13 +1015,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r5", "r6"],
 			["r5@r6", "r6"],
 			["r6"],
-			[
-				{
-					alias: "r5",
-					target: "r5@r6",
-					searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
-				}
-			],
+			[{ alias: "r5", target: "r5@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }],
 			{
 				label: "the EXISTS",
 				sql: "SELECT EXISTS (SELECT FROM (SELECT FROM public.node AS r5 WHERE r5.doc = $1::int8 AND r5.f1 = $2::int8 AND r5.f2 = $3::int8 LIMIT 1) AS r6)",
@@ -1175,12 +1031,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r7", "r8", "r9", "r10@r8"],
 			["r8"],
 			[
-				{
-					alias: "r10",
-					target: "r10@r8",
-					searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
-				},
-				{ alias: "r9", target: "r9", searches: [{ bound: ["ctid"], stores: ["ctid"] }] }
+				{ alias: "r10", target: "r10@r8", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] },
+				{ alias: "r9", target: "r9", bound: ["ctid"], stores: ["ctid"] }
 			],
 			{
 				label: "the delete",
@@ -1213,16 +1065,8 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			targets: ["r1", "r4", "v1@r4", "r6", "v1@r6"],
 			levels: ["r4", "r6"],
 			reads: [
-				{
-					alias: "v1",
-					target: "v1@r4",
-					searches: [{ bound: ["doc", "f1"], stores: ["doc", "f1"] }]
-				},
-				{
-					alias: "v1",
-					target: "v1@r6",
-					searches: [{ bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }]
-				}
+				{ alias: "v1", target: "v1@r4", bound: ["doc", "f1"], stores: ["doc", "f1"] },
+				{ alias: "v1", target: "v1@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
 			],
 			catalog: [],
 			statements: [
@@ -1266,7 +1110,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			["r1"],
 			["r1"],
 			[],
-			[{ alias: "r1", target: "r1", searches: [{ bound: ["doc"], stores: ["doc"] }] }],
+			[{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
 			{
 				label: "the doc read",
 				sql: "SELECT r1.owner FROM public.doc AS r1 WHERE r1.doc = $1::int8",

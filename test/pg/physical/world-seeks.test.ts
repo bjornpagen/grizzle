@@ -78,8 +78,8 @@ export const aWorldViewSplitIntoSeeksAtInstallIsReadThroughThemNoReadersQualRest
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tcore(targets, [{ ...source }], conjunction([...kept, ...bounds]))\n",
-				replacement: "\t\t\t\tcore(targets, [source], conjunction([...kept, ...bounds]))\n",
+				original: "\t\t\t\tcore(targets, [{ ...source }], conjunction(conditions))\n",
+				replacement: "\t\t\t\tcore(targets, [source], conjunction(conditions))\n",
 				why: "Each seek reads the reader's restriction as its own: grizzle binds the document in each seek's index condition, where PostgreSQL, stopped by the seek's OFFSET 0 fence, applies it above the seeks (Law 2: the document is bound, read outside its index condition)."
 			}
 		]

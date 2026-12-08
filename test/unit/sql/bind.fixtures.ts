@@ -1517,6 +1517,58 @@ const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boo
 	">=": (l, r) => l >= r
 }
 
+/**
+ * What a condition of a seek of T's OR states of `row` under the placeholders `params` ($n the n-th, from $1), in SQL's
+ * three values, its NULL `undefined`: T's columns, placeholders, Boolean literals, casts, the comparison operators,
+ * AND, OR, NOT and IS TRUE, the forms `armedCondition`'s arms take and each later arm's exclusion of the arms before it
+ * (sql/bind.ts excludedArm).
+ */
+export const armHeld = (
+	e: Expr,
+	row: ArmRow,
+	params: ReadonlyArray<number>
+): boolean | number | undefined => {
+	const value = (x: Expr): boolean | number | undefined => armHeld(x, row, params)
+	if (e.kind === "column") {
+		return row[e.column]
+	}
+	if (e.kind === "param") {
+		return params[e.slot.number - 1]
+	}
+	if (e.kind === "literal" && e.value.kind === "bool") {
+		return e.value.value
+	}
+	if (e.kind === "cast") {
+		return value(e.expr)
+	}
+	if (e.kind === "and" || e.kind === "or") {
+		const held = Arr.map(e.args, value)
+		const decided = e.kind === "or"
+		return Arr.some(held, (v) => v === decided)
+			? decided
+			: Arr.every(held, (v) => v === !decided)
+				? !decided
+				: undefined
+	}
+	if (e.kind === "not") {
+		const v = value(e.expr)
+		return typeof v === "boolean" ? !v : undefined
+	}
+	if (e.kind === "isTrue") {
+		return value(e.expr) === true
+	}
+	if (e.kind !== "binary") {
+		throw new Error(`no ${e.kind} in a seek of an OR`)
+	}
+	const compare = comparisons[e.op]
+	if (compare === undefined) {
+		throw new Error(`no operator ${e.op} in a seek of an OR`)
+	}
+	const l = value(e.left)
+	const r = value(e.right)
+	return typeof l === "number" && typeof r === "number" ? compare(l, r) : undefined
+}
+
 /** Whether a seek's conditions are an index range alone: comparisons of T's columns with values, none a `<>`. */
 export const rangeAlone = (conditions: ReadonlyArray<Expr>): boolean =>
 	Arr.every(
@@ -2030,7 +2082,7 @@ export const orArms: Arr.NonEmptyReadonlyArray<OrArm> = [
 ]
 
 /**
- * The columns the index search of each arm binds (sql/plan.ts PlanScan `bitmap`), where one index holds its every
+ * The columns the index search of each arm binds (sql/plan.ts PlanScan `index`), where one index holds its every
  * conjunct as a condition; none where its index holds it in part or no index serves it.
  */
 const orArmSearches: Readonly<Record<OrArm, ReadonlyArray<string> | undefined>> = {
@@ -2067,16 +2119,37 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 	few: (at) => eq(col("t", "f"), param(at, types.integer))
 }
 
-/** T read at an OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from $3. */
+/** T's OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from $3. */
+export const armedCondition = (arms: readonly [OrArm, OrArm]): Expr =>
+	or([orArmAt[arms[0]](1), orArmAt[arms[1]](3)])
+
+/** T read at its OR of `arms` (`armedCondition`). */
 export const armedStatement = (arms: readonly [OrArm, OrArm]): Select =>
 	select(
 		keyedSet(
 			[target(col("t", "a"))],
 			[table("app", "t", "t")],
-			or([orArmAt[arms[0]](1), orArmAt[arms[1]](3)]),
+			armedCondition(arms),
 			"a read of T at an OR of two arms"
 		)
 	)
+
+/** A row of T an OR's seeks are judged over (`armHeld`): each column's value, SQL's NULL where it holds none. */
+export type ArmRow = Readonly<Partial<Record<string, number>>>
+
+/** Every row of T over the columns `armedCondition`'s arms read, b, d, e and f, each 0, 1 or NULL. */
+export const armRows: ReadonlyArray<ArmRow> = Arr.flatMap([0, 1, undefined], (b) =>
+	Arr.flatMap([0, 1, undefined], (d) =>
+		Arr.flatMap([0, 1, undefined], (e) => Arr.map([0, 1, undefined], (f) => ({ b, d, e, f })))
+	)
+)
+
+/** Every value of `armedCondition`'s four placeholders, $1 to $4, each 0 or 1. */
+export const armParams: ReadonlyArray<ReadonlyArray<number>> = Arr.flatMap([0, 1], (p1) =>
+	Arr.flatMap([0, 1], (p2) =>
+		Arr.flatMap([0, 1], (p3) => Arr.map([0, 1], (p4) => [p1, p2, p3, p4]))
+	)
+)
 
 /**
  * A cast of T's e a chain states (castChainStatement): to e's own domain, to its base type, to another domain over the

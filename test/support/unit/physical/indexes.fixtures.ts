@@ -785,22 +785,21 @@ export const coverReads = (
 	}
 }
 
-/** Where a pin's read stands (`Pin`): what of Rack's indexes beside its arms' landings is a path of it. */
+/** Where a pin's read stands (`Pin`): what of Rack's indexes beside its search's landing is a path of it. */
 export type PinFeature =
-	| "arms on two columns, each keyed by its own index alone"
-	| "an arm's column keyed past its first by a second index"
-	| "arms on one column the read reads alone, which its index stores"
-	| "arms on one column the read reads beside another"
+	| "a search keyed by its own index alone"
+	| "a search's column keyed past its first by a second index"
+	| "a search the read reads alone, which its index stores"
 	| "a partial index on the relation"
 
 /**
- * A pin: a bitmap read of Rack, the OR of `arms`, each an equality lookup of one column, reading the installed columns
- * `needs`, installed beside the reads `beside`; and whether its bitmap is pinned to its arms' landings
+ * A pin: a bitmap read of Rack by the one search `search`, an equality lookup of one column, reading the installed
+ * columns `needs`, installed beside the reads `beside`; and whether its bitmap is pinned to its search's landing
  * (physical/indexes/coverage.ts pinnedIn), which where it stands (`place`) decides.
  */
 export interface Pin {
 	readonly place: PinFeature
-	readonly arms: Arr.NonEmptyReadonlyArray<AccessIndexRequest>
+	readonly search: AccessIndexRequest
 	readonly beside: ReadonlyArray<AccessIndexRequest>
 	readonly needs: ReadonlyArray<string>
 	readonly pinned: boolean
@@ -848,39 +847,32 @@ const partialLookup: AccessIndexRequest = {
 	}
 }
 
-/** The box: an OR of two equality lookups of Rack in each place. */
+/** The box: a search of Rack's c in each place. */
 const pinBox: Arr.NonEmptyReadonlyArray<Pin> = [
 	{
-		place: "arms on two columns, each keyed by its own index alone",
-		arms: [rackLookup("c"), rackLookup("d")],
-		beside: [],
+		place: "a search keyed by its own index alone",
+		search: rackLookup("c"),
+		beside: [rackLookup("d")],
 		needs: ["c", "d", "e"],
 		pinned: true
 	},
 	{
-		place: "an arm's column keyed past its first by a second index",
-		arms: [rackLookup("c"), rackLookup("d")],
+		place: "a search's column keyed past its first by a second index",
+		search: rackLookup("c"),
 		beside: [eThenC],
 		needs: ["c", "d", "e"],
 		pinned: false
 	},
 	{
-		place: "arms on one column the read reads alone, which its index stores",
-		arms: [rackLookup("c"), rackLookup("c")],
+		place: "a search the read reads alone, which its index stores",
+		search: rackLookup("c"),
 		beside: [],
 		needs: ["c"],
 		pinned: false
 	},
 	{
-		place: "arms on one column the read reads beside another",
-		arms: [rackLookup("c"), rackLookup("c")],
-		beside: [],
-		needs: ["c", "e"],
-		pinned: true
-	},
-	{
 		place: "a partial index on the relation",
-		arms: [rackLookup("c"), rackLookup("d")],
+		search: rackLookup("c"),
 		beside: [partialLookup],
 		needs: ["c", "d", "e"],
 		pinned: false
@@ -889,7 +881,7 @@ const pinBox: Arr.NonEmptyReadonlyArray<Pin> = [
 
 export const pinGen: Gen<Pin> = (source) => source.draw(element(pinBox))
 
-/** A pin's read as a plan of one level: Rack read through a bitmap, a search of each arm binding its columns. */
+/** A pin's read as a plan of one level: Rack read through the bitmap of its search, which binds its columns. */
 export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 	levels: [
 		{
@@ -901,10 +893,8 @@ export const pinPlan = (pin: Pin): ReadPlan<AccessIndexRequest> => ({
 					alias: wholeViewAlias({ schema: "app", name: "rack" }),
 					scan: {
 						kind: "bitmap",
-						searches: Arr.map(pin.arms, (index) => ({
-							index,
-							bound: Arr.map(index.keys, (k) => keyTermText(k.column))
-						})),
+						index: pin.search,
+						bound: Arr.map(pin.search.keys, (k) => keyTermText(k.column)),
 						needs: pin.needs
 					}
 				}

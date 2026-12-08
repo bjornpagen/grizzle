@@ -26,11 +26,10 @@
  *   no index stores, sql/bind.ts writtenNeeds), else `INDEX_SCAN(t <index>)`, each
  *   disabling every other index of the relation and every other scan kind; `BITMAP_HEAP_SCAN(t)` through a bitmap,
  *   which names no index (pg_plan_advice's README: a bitmap heap scan takes no index specification), so the binding
- *   gives each bitmap read one restriction, a level of its own wherever another conjunct reads it (sql/bind.ts Binder
- *   tableEntry): a search document's match, which exactly one index of the set serves, or an OR of the read's
- *   conditions, each arm of which one index holds whole (sql/bind.ts wholly), read through its bitmap where no other
- *   index of the set is a bitmap path of it (sql/plan.ts PlanScan `bitmap`, sql/index-ref.ts PlanResolver `pinned`),
- *   else whole; `TID_SCAN(t)` at tuple ids;
+ *   gives each bitmap read one restriction, its match, a level of its own wherever another conjunct reads it
+ *   (sql/bind.ts Binder tableEntry), which exactly one index of the set serves, read through its bitmap where no other
+ *   index of the set is a bitmap path of it (sql/index-ref.ts PlanResolver `pinned`), else whole; `TID_SCAN(t)` at
+ *   tuple ids;
  * - `NO_GATHER(t)` for every item, every range-table entry of the level, a UNION ALL's members it flattens into an
  *   append relation among them, so no read runs in parallel; but for a relation of PostgreSQL's system catalogs, whose
  *   read the advice holds no item of (sql/plan.ts PlanScan `catalog`).

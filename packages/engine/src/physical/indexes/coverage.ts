@@ -943,14 +943,13 @@ export const landingIn = (
 }
 
 /**
- * Whether a bitmap read of the searches `requests`, one of each, read with the installed columns `needs`, reads through
- * their landings alone (`landingIn`) among the indexes `hosts` admits of its relation. Its advice names no index
- * (BITMAP_HEAP_SCAN, contrib/pg_plan_advice/README, its section "Scan Advice"), so PostgreSQL's costs choose its bitmap
- * among every bitmap path of the read, ANDed or alone (indxpath.c create_index_paths, choose_bitmap_and), and these are
- * the landings' alone where:
- * - each request's keys are keys of no index of the relation but its landing: a path of an arm or of a search is one of
- *   each index a condition of it matches at any of its key columns, a B-tree's past its first among them
- *   (match_clauses_to_index, build_paths_for_OR);
+ * Whether a bitmap read of the search `request`, read with the installed columns `needs`, reads through its landing
+ * alone (`landingIn`) among the indexes `hosts` admits of its relation. Its advice names no index (BITMAP_HEAP_SCAN,
+ * contrib/pg_plan_advice/README, its section "Scan Advice"), so PostgreSQL's costs choose its bitmap among every bitmap
+ * path of the read, ANDed or alone (indxpath.c create_index_paths, choose_bitmap_and), and these are its landing's
+ * alone where:
+ * - the request's keys are keys of no index of the relation but its landing: a path of the search is one of each index
+ *   a condition of it matches at any of its key columns, a B-tree's past its first among them (match_clauses_to_index);
  * - no index of the relation stores every column the read reads (sql/index-ref.ts onlyIndex): its full scan is then a
  *   path of the read (check_index_only, build_index_paths `index_only_scan`), a bitmap's too where it is unordered
  *   (get_index_paths);
@@ -961,21 +960,20 @@ export const landingIn = (
 export const pinnedIn = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string,
-	requests: NonEmptyReadonlyArray<IndexRequest>,
+	request: IndexRequest,
 	needs: ReadonlyArray<string>
-): boolean =>
-	requests.every((request) => {
-		const standing = (hosts.byRelation.get(installedAs(request.relation)) ?? [])
-			.map((c) => c.index)
-			.filter(hosts.admits)
-		const keyed = standing.filter((index) =>
-			index.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))
-		)
-		return (
-			keyed.length === 1 &&
-			standing.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))
-		)
-	})
+): boolean => {
+	const standing = (hosts.byRelation.get(installedAs(request.relation)) ?? [])
+		.map((c) => c.index)
+		.filter(hosts.admits)
+	const keyed = standing.filter((index) =>
+		index.keys.some((k) => requestColumns(request).some((c) => sameColumn(c, k.column)))
+	)
+	return (
+		keyed.length === 1 &&
+		standing.every((index) => index.predicate === undefined && !onlyIndex(index.ref, needs))
+	)
+}
 
 /**
  * The index of `hosts` each request lands on (`landingIn`), by the request alone, none where no index it admits serves it:
@@ -993,7 +991,7 @@ export const servingOf =
 /**
  * The resolver of `hosts` (IndexHosts): the index each request lands on (`landingIn`), read with the columns its read reads
  * where they are given, as `servingOf` finds it where none are, every request one an index serves; and whether a bitmap
- * read is pinned to its landings (`pinnedIn`). A request no index `hosts` admits serves is a missed index, the asker's
+ * read is pinned to its landing (`pinnedIn`). A request no index `hosts` admits serves is a missed index, the asker's
  * internal compiler error, never an index guessed.
  */
 export const resolverOf = (
@@ -1006,7 +1004,7 @@ export const resolverOf = (
 			? landing.index
 			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)
 	},
-	pinned: (requests, needs) => pinnedIn(hosts, installedAs, requests, needs)
+	pinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)
 })
 
 /** A key's identity in a chain's sets: its column's text and its class. */
