@@ -497,6 +497,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"SWARM-QUERIED-REFILL's rotating-stream case at grizzle 8191e2f5 (seed 0x9f144089, case 619): R0 owns the ordered family 1 of R1 and the counted family 2 of R4, whose members copy R0's v into c6, and R1 owns the counted family 0 of R4, whose members copy R1's index and copies; a follow-up puts R0's row 1 twice, so its second put is a query member, and appends an R1 row, which re-places R1's rows. Family 0's refill rewrites R4's rows, which the query put's cascade into c6 reaches, so the compile refuses the step as StaleDerivedRead, cause queryCascade naming R4 (write/frontend/refill.ts queriedWay), where the oracle counted a query put only where it left a value stale and expected the step refused by family 0's owner-into-members law",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.0.0.0.1.0.1.3.1.1.1.1.0.1.0.1.0.0.3.1.0.1.0.1.1.1.0.0.0.3.0.0.1.0.1.1.1.0.1.7.3.0.1.0.0.6.1.0.1.0.1.0.6.1.0.1.0.2.1.1.0.0.1.0.0.6.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.3.0.0.0.0.0.1.0.0.2.0.0.8.0.0.0.0.0.0.0.0.2.0.0.3.0.0.0.5.0.0.0.0.0.0.0.0.0.1.0.0"
+				),
+				reason:
+					"SWARM-UNDRAWN-WAY's case, drawn by lane S-WRITE's search at grizzle ad0c93ab: R6 owns the ordered family 0 of R8, and R8 the counted family 1 of R2, whose members copy R8's index in family 0 along their owner axis (c1), every relation mutable; after a first insert, a delete of everything by its rows deletes R8's and R2's rows in one stratum. R8's delete re-places its family 0 rows and redraws their index, which R2's copy reads, a way its removals statement refills on R2's rows, which the stratum deletes too, so the compile refuses the step as StaleDerivedRead, cause rewritten naming R2 (write/frontend/refill.ts), where the reference found the edit's copy refilled and expected the delete written",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -539,6 +547,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				original: '\t\t\t\t\t{ kind: "queryCascade", relation: member.name }\n',
 				replacement: '\t\t\t\t\t{ kind: "query" }\n',
 				why: "A put from a query whose cascade reaches rows a refill rewrites is refused with the cause of one that leaves a value stale, whose sentence names the refilled family's reader as the value reading the cascaded column, which it need not read: the kept SWARM-QUERIED-REFILL follow-up, a query put of R0 whose cascade into R4's c6 reaches the R4 rows family 0's refill rewrites, leaves no value stale, and its refusal names R4.c4, a copy of R1's index."
+			},
+			{
+				file: "packages/engine/src/write/frontend/refill.ts",
+				original: '\t\tif (way.root.kind !== "put" && removed.has(member)) {\n',
+				replacement: "\t\tif (false) {\n",
+				why: "Grizzle refills a member's rows only where its stratum neither puts nor deletes them: the kept SWARM-UNDRAWN-WAY delete of everything, whose delete of R8 redraws the index R2's members copy in rows the same stratum deletes, compiles, where the reference refuses it as a way no statement of its stratum draws (fill.ts ReferenceCause, rewritten)."
 			}
 		]
 	})

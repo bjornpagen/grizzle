@@ -37,7 +37,6 @@ import {
 	type CopySource,
 	factStates,
 	type FamilyKind,
-	familyNamed,
 	type FillSpec,
 	fillSpecGen,
 	fixedMember,
@@ -57,12 +56,14 @@ import {
 	openedCopyMembers,
 	type Planted,
 	plantedGen,
+	type ReferenceCause,
 	relationName,
 	type SourceClass,
 	sourceClassOf,
 	sourcesFor,
 	type SpecWrite,
 	type StaleSpec,
+	statesCause,
 	uuidOfRow,
 	verdictOf,
 	writesVerdict,
@@ -110,6 +111,8 @@ export type FillSituation =
 	| "refused: the write a refill starts from, beside a plain put named first"
 	| "refilled: a fold over a copy"
 	| "refused: a refill of an immutable relation's rows"
+	| "refused: refills reaching a family they refill again"
+	| "refused: a way no statement of its stratum draws"
 	| "refused: a put from a query that a refill would draw"
 	| "refused: a role that does not hold a relation a refill writes or reads"
 	| "compiled: a role that holds every relation a refill writes and reads"
@@ -230,10 +233,8 @@ const orderedBySchema = (
  * A compiled ChangeSet of `writes` judged against the reference's verdict (fill.ts `writesVerdict`): compiled where it
  * is written, noting every value it refills, or refused as UnorderableStratum where the schema's own keys and copies
  * order the cycle it names (`orderedBySchema`), which no reference of refills models; else refused with
- * StaleDerivedRead naming a refill of an immutable relation's rows the reference names, refills on a cycle the
- * reference finds, a tree whose values the reference finds stale, a refill whose own change a value reads, or a family
- * member's own write reaching a value grizzle refills only from a plain relation's put, at the write a refused
- * refill's path starts from.
+ * StaleDerivedRead for one of the causes the reference finds (fill.ts ReferenceCause, `statesCause`), at the write a
+ * refused refill's way starts from.
  */
 const judged = (
 	spec: FillSpec,
@@ -279,75 +280,23 @@ const judged = (
 		`${label}: the refusal names the write a refused refill's path starts from, one of ${Formatter.format(verdict.origins)}, not ${named.op} ${named.member}`
 	)
 	const cause = reason.cause
-	switch (verdict.kind) {
-		case "refused":
-			assert.equal(cause.kind, "immutable", `${label}: a refill of an immutable relation's rows`)
-			if (cause.kind === "immutable") {
-				assert.ok(
-					verdict.immutable.includes(cause.relation),
-					`an immutable relation the reference finds a refill updates, not ${cause.relation}: ${Formatter.format(verdict.immutable)}`
-				)
-			}
-			note("refused: a refill of an immutable relation's rows")
-			return
-		case "cycle":
-			assert.equal(cause.kind, "cycle", `${label}: refills that reach a family they refill again`)
-			if (cause.kind === "cycle") {
-				const onCycle = Arr.map(verdict.cycle, (k) => familyNamed(spec, k))
-				assert.ok(
-					Arr.every(cause.refills, (f) =>
-						Arr.some(onCycle, (g) => g.owner === f.owner && g.count === f.count)
-					),
-					`refills on a cycle the reference finds: ${Formatter.format(cause.refills)} among ${Formatter.format(onCycle)}`
-				)
-			}
-			return
-		case "tree":
-			assert.equal(cause.kind, "tree", `${label}: a refill of a tree's values`)
-			if (cause.kind === "tree") {
-				const tree = cause.tree
-				assert.ok(
-					Arr.some(verdict.trees, (k) => {
-						const named = familyNamed(spec, k)
-						return named.owner === tree.owner && named.count === tree.count
-					}),
-					`a tree whose values the reference finds stale, not ${Formatter.format(tree)}: ${Formatter.format(Arr.map(verdict.trees, (k) => familyNamed(spec, k)))}`
-				)
-			}
-			note("refused: a refill of a tree's values")
-			return
-		case "chained":
-			assert.equal(cause.kind, "chained", `${label}: a refill reading another refill's change`)
-			if (cause.kind === "chained") {
-				const from = cause.refill
-				assert.ok(
-					Arr.some(verdict.refills, (k) => {
-						const named = familyNamed(spec, k)
-						return named.owner === from.owner && named.count === from.count
-					}),
-					`a family the writes refill, not ${Formatter.format(from)}: ${Formatter.format(Arr.map(verdict.refills, (k) => familyNamed(spec, k)))}`
-				)
-			}
-			note("refused: a refill reading another refill's change")
-			return
-		case "edit":
-			assert.equal(
-				cause.kind,
-				"edit",
-				`${label}: a member's own write reaching another family's value`
-			)
-			if (cause.kind === "edit") {
-				const reached = cause.family
-				assert.ok(
-					Arr.some(verdict.families, (k) => {
-						const named = familyNamed(spec, k)
-						return named.owner === reached.owner && named.count === reached.count
-					}),
-					`a family the reference finds a member's write reaches, not ${Formatter.format(reached)}: ${Formatter.format(Arr.map(verdict.families, (k) => familyNamed(spec, k)))}`
-				)
-			}
-			note("refused: a member's own write reaching another family's value")
-	}
+	const stated = defined(
+		Option.getOrUndefined(Arr.findFirst(verdict.causes, (c) => statesCause(spec, c, cause))),
+		`${label}: refused for a cause the reference finds, one of ${Formatter.format(verdict.causes)}, not ${Formatter.format(cause)}`
+	)
+	note(refusalSituations[stated.kind])
+}
+
+/** The situation a refusal for each cause the reference finds reaches (fill.ts ReferenceCause). */
+const refusalSituations: { readonly [K in ReferenceCause["kind"]]: FillSituation } = {
+	immutable: "refused: a refill of an immutable relation's rows",
+	cycle: "refused: refills reaching a family they refill again",
+	tree: "refused: a refill of a tree's values",
+	chained: "refused: a refill reading another refill's change",
+	edit: "refused: a member's own write reaching another family's value",
+	passed: "refused: a way no statement of its stratum draws",
+	rewritten: "refused: a way no statement of its stratum draws",
+	edits: "refused: a way no statement of its stratum draws"
 }
 
 /** Whether a family is a tree, whose own relation a whole delete of its root removes as its rows, never below them. */

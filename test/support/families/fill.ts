@@ -43,7 +43,7 @@ import { defined, nonEmpty } from "@bjornpagen/testing/assert"
 import { boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { keep, type Swarm, swarm, swarmChoice } from "@bjornpagen/testing/swarm"
 import { Array as Arr, Option, Order, pipe, Record as Rec, String as Str } from "effect"
-import type { ChangedColumn, DerivedReader, FamilyName } from "#compiler/core/causes.ts"
+import type { ChangedColumn, DerivedReader, FamilyName, StaleCause } from "#compiler/core/causes.ts"
 import type { MemberShape } from "#compiler/ir/family.ts"
 import { accumulated, drawn, natural, int8 } from "#compiler/public/fields.ts"
 import { type AnyFamily, type RowScalars, schema, type Statement } from "#compiler/public/schema.ts"
@@ -1922,7 +1922,7 @@ export interface CascadeSpec {
 }
 
 /** Family `f` as a refusal names it. */
-export const familyNamed = (spec: FillSpec, f: number): FamilyName => ({
+const familyNamed = (spec: FillSpec, f: number): FamilyName => ({
 	owner: relationName(familyAt(spec, f).owner),
 	count: countName(f)
 })
@@ -3328,23 +3328,69 @@ export const followUpMembers = (
 }
 
 /**
+ * A cause the reference states for refusing a ChangeSet's refills, as a StaleDerivedRead names it (core/causes.ts
+ * StaleCause), its families by place: a refill that would change the rows of the immutable `relation` (`immutable`);
+ * refills that reach a family they refill again, every family the refusal names among `refills` (`cycle`); a value of
+ * the tree `family` (`tree`); a value that reads what the refill of `family` itself changes (`chained`); a value of
+ * `family` a family member's own write reaches (`edit`); or a way no statement of the stratum draws: a plain
+ * relation's put whose cascade passes the rows of `relation`, which the stratum puts or deletes (`passed`), a member's
+ * write whose refill rewrites rows of `relation`, which the stratum puts or deletes (`rewritten`), or a member refilled
+ * from the edits of two of `relations` (`edits`).
+ */
+export type ReferenceCause =
+	| { readonly kind: "immutable" | "passed" | "rewritten"; readonly relation: string }
+	| { readonly kind: "cycle"; readonly refills: Arr.NonEmptyReadonlyArray<number> }
+	| { readonly kind: "tree" | "chained" | "edit"; readonly family: number }
+	| { readonly kind: "edits"; readonly relations: Arr.NonEmptyReadonlyArray<string> }
+
+/** Whether the StaleDerivedRead cause `stated` is the reference's `cause`: of its kind, at its relation, every relation
+ * or family it names among the cause's, a family named by its owner and count. */
+export const statesCause = (spec: FillSpec, cause: ReferenceCause, stated: StaleCause): boolean => {
+	const named = (k: number, name: FamilyName): boolean => {
+		const at = familyNamed(spec, k)
+		return at.owner === name.owner && at.count === name.count
+	}
+	switch (cause.kind) {
+		case "immutable":
+		case "passed":
+		case "rewritten":
+			return stated.kind === cause.kind && stated.relation === cause.relation
+		case "cycle":
+			return (
+				stated.kind === "cycle" &&
+				Arr.every(stated.refills, (f) => Arr.some(cause.refills, (k) => named(k, f)))
+			)
+		case "tree":
+			return stated.kind === "tree" && named(cause.family, stated.tree)
+		case "chained":
+			return stated.kind === "chained" && named(cause.family, stated.refill)
+		case "edit":
+			return stated.kind === "edit" && named(cause.family, stated.family)
+		case "edits":
+			return (
+				stated.kind === "edits" &&
+				Arr.every(stated.relations, (relation) => cause.relations.includes(relation))
+			)
+	}
+}
+
+/**
  * The reference's verdict on a ChangeSet of `writes` over a stored instance of an admitted specification, with every
- * value it leaves stale (`refillsOf`): written, each stale value drawn again by a refill of its family; refused, where
- * a refill would change the rows of an immutable relation: a refilled family's members, or its owner, whose family is
- * fixed when it is inserted (StaleDerivedRead, `immutable`, the compiler naming any of `immutable`); or, failing that,
- * cycle, where refills reach a family they refill again (StaleDerivedRead, `cycle`, every family the compiler names
- * among `cycle`, the families whose refill reaches them again); or, failing those, tree, where a value it leaves stale
- * is a tree's, which grizzle draws only when a node is written (StaleDerivedRead, `tree`, the tree the compiler names
- * one of `trees`); or, failing those, chained, where a value it leaves stale reads what a refill itself changes, which
- * grizzle does not refill again in turn (StaleDerivedRead, `chained`, the refill the compiler names one of `refills`,
- * the families the writes refill); or, failing those, edit, where a stale value starts at a family member's write and
- * is neither the copy a re-placed owner's members hold of the edit's redrawn column nor its own family's members' copy
- * of an append's recount, through no further owner axis (StaleDerivedRead, `edit`, the family the compiler names one of
- * `families`). A refusal names the write a refused refill's path starts from, one of `origins`. Every verdict holds
- * the cascades that reach rows a refill rewrites, or an edited relation's copies through an owner whose copied column
- * the cascade changes, which the edit's copies read (`reaching`, write/frontend/refill.ts `reaches`): a member relation
- * of a refilled family, or one the writes edit, a family's member that is not its own tree's, the counted members an
- * insert's nesting writes among them.
+ * value it leaves stale (`refillsOf`): written, each stale value drawn again by a refill of its family; or refused, for
+ * any of `causes` (ReferenceCause), the first of these that holds: a refill would change the rows of an immutable
+ * relation, a refilled family's members, or its owner, whose family is fixed when it is inserted (`immutable`); refills
+ * reach a family they refill again (`cycle`, the families whose refill reaches them again); a value it leaves stale is
+ * a tree's, which grizzle draws only when a node is written (`tree`); a value it leaves stale reads what a refill
+ * itself changes, which grizzle does not refill again in turn (`chained`, any family the writes refill); a stale value
+ * starts at a family member's write and is neither the copy a re-placed owner's members hold of the edit's redrawn
+ * column nor its own family's members' copy of an append's recount, through no further owner axis (`edit`); a way to a
+ * stale value passes, before the member its last owner axis carries it into, the rows of a member the stratum puts or
+ * deletes, the way of a plain relation's put (`passed`), or ends in them, the way of a member's write (`rewritten`); or
+ * a member is refilled from the edits of two relations (`edits`). A refusal names the write a refused way starts from,
+ * one of `origins`. Every verdict holds the cascades that reach rows a refill rewrites, or an edited relation's copies
+ * through an owner whose copied column the cascade changes, which the edit's copies read (`reaching`,
+ * write/frontend/refill.ts `reaches`): a member relation of a refilled family, or one the writes edit, a family's member
+ * that is not its own tree's, the counted members an insert's nesting writes among them.
  */
 export type WritesVerdict = {
 	readonly stale: ReadonlyArray<StaleSpec>
@@ -3353,43 +3399,31 @@ export type WritesVerdict = {
 	| { readonly kind: "written" }
 	| {
 			readonly kind: "refused"
-			readonly immutable: Arr.NonEmptyReadonlyArray<string>
-			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
-	  }
-	| {
-			readonly kind: "cycle"
-			readonly cycle: Arr.NonEmptyReadonlyArray<number>
-			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
-	  }
-	| {
-			readonly kind: "tree"
-			readonly trees: Arr.NonEmptyReadonlyArray<number>
-			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
-	  }
-	| {
-			readonly kind: "chained"
-			readonly refills: Arr.NonEmptyReadonlyArray<number>
-			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
-	  }
-	| {
-			readonly kind: "edit"
-			readonly families: Arr.NonEmptyReadonlyArray<number>
+			readonly causes: Arr.NonEmptyReadonlyArray<ReferenceCause>
 			readonly origins: Arr.NonEmptyReadonlyArray<SpecWrite>
 	  }
 )
+
+/** A rule the reference refuses refills by: the stale values it refuses, and the causes it states for them, which
+ * every value of `at` gives. */
+interface Refusal {
+	readonly at: ReadonlyArray<StaleSpec>
+	readonly causes: ReadonlyArray<ReferenceCause>
+}
 
 /** The reference's verdict on a ChangeSet of `writes` (`WritesVerdict`). */
 export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>): WritesVerdict => {
 	const { stale, cascades, cycle } = refillsOf(spec, writes)
 	const refilled = new Set(Arr.map(stale, (s) => familyAt(spec, s.family).member))
+	/** Whether a write of relation `r` edits it as a family's member: of a family but its own tree. */
+	const asMember = (r: number): boolean =>
+		Arr.some(spec.families, (f) => f.member === r && !(f.kind === "tree" && f.owner === f.member))
+	/** Whether relation `r` is a family's member, whose write's statements draw its ways (write/frontend/refill.ts
+	 * memberWay), as an insert's, its own or a nested member's, are; a plain relation's are its put's. */
+	const managed = (r: number): boolean => Arr.some(spec.families, (f) => f.member === r)
 	const edits = new Set(
 		Arr.flatMap(writes, (w) => [
-			...(Arr.some(
-				spec.families,
-				(f) => f.member === w.relation && !(f.kind === "tree" && f.owner === f.member)
-			)
-				? [w.relation]
-				: []),
+			...Arr.filter([w.relation], asMember),
 			...(w.op === "insert"
 				? Arr.flatMap(spec.families, (f) =>
 						f.kind === "counted" && nestedBy(spec, w.relation).has(f.member) ? [f.member] : []
@@ -3404,62 +3438,21 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 	const reach = { stale, reaching }
 	const sameWrite = (a: SpecWrite, b: SpecWrite): boolean =>
 		a.relation === b.relation && a.op === b.op
-	/** Each stale value of a family whose refill would change an immutable relation's rows, with those relations. */
-	const fixed = Arr.flatMap(stale, (s) => {
+	const families = (at: ReadonlyArray<StaleSpec>): ReadonlyArray<number> =>
+		Arr.sort(Arr.dedupe(Arr.map(at, (s) => s.family)), Order.Number)
+	const memberOf = (k: number): string => relationName(familyAt(spec, k).member)
+	/** The relations whose rows the refill of a stale value's family would change, each immutable one. */
+	const immutableOf = (s: StaleSpec): ReadonlyArray<string> => {
 		const f = familyAt(spec, s.family)
-		const relations = [
-			...(relationAt(spec, f.member).mutable ? [] : [relationName(f.member)]),
-			...(relationAt(spec, f.owner).mutable ? [] : [relationName(f.owner)])
-		]
-		return Arr.isReadonlyArrayNonEmpty(relations) ? [{ s, relations }] : []
-	})
-	if (Arr.isReadonlyArrayNonEmpty(fixed)) {
-		return {
-			kind: "refused",
-			...reach,
-			immutable: Arr.dedupe(Arr.flatMap(fixed, ({ relations }) => relations)),
-			origins: Arr.dedupeWith(
-				Arr.map(fixed, ({ s }) => s.origin),
-				sameWrite
-			)
-		}
+		return Arr.map(
+			Arr.filter([f.member, f.owner], (r) => !relationAt(spec, r).mutable),
+			relationName
+		)
 	}
+	const fixed = Arr.filter(stale, (s) => Arr.isReadonlyArrayNonEmpty(immutableOf(s)))
 	const cyclic = Arr.filter(stale, (s) => cycle.includes(s.family))
-	if (Arr.isReadonlyArrayNonEmpty(cyclic)) {
-		return {
-			kind: "cycle",
-			...reach,
-			cycle: Arr.sort(Arr.dedupe(Arr.map(cyclic, (s) => s.family)), Order.Number),
-			origins: Arr.dedupeWith(
-				Arr.map(cyclic, (s) => s.origin),
-				sameWrite
-			)
-		}
-	}
 	const treed = Arr.filter(stale, (s) => familyAt(spec, s.family).kind === "tree")
-	if (Arr.isReadonlyArrayNonEmpty(treed)) {
-		return {
-			kind: "tree",
-			...reach,
-			trees: Arr.sort(Arr.dedupe(Arr.map(treed, (s) => s.family)), Order.Number),
-			origins: Arr.dedupeWith(
-				Arr.map(treed, (s) => s.origin),
-				sameWrite
-			)
-		}
-	}
 	const chained = Arr.filter(stale, (s) => s.from === "refill")
-	if (Arr.isReadonlyArrayNonEmpty(chained) && Arr.isReadonlyArrayNonEmpty(stale)) {
-		return {
-			kind: "chained",
-			...reach,
-			refills: Arr.sort(Arr.dedupe(Arr.map(stale, (s) => s.family)), Order.Number),
-			origins: Arr.dedupeWith(
-				Arr.map(chained, (s) => s.origin),
-				sameWrite
-			)
-		}
-	}
 	/** The columns family `k`'s owner carries of it: its count, its fold's end and its last copies. */
 	const ownerColumns = (k: number): ReadonlyArray<string> => [
 		countName(k),
@@ -3500,19 +3493,104 @@ export const writesVerdict = (spec: FillSpec, writes: ReadonlyArray<SpecWrite>):
 			relationAt(spec, f.owner).mutable
 		)
 	}
-	const edited = Arr.filter(
-		stale,
-		(s) => Arr.some(spec.families, (f) => f.member === s.origin.relation) && !refilledOfMember(s)
+	const edited = Arr.filter(stale, (s) => managed(s.origin.relation) && !refilledOfMember(s))
+	/** The relations the stratum puts or deletes as a family's members, whose removals statements redraw their rows. */
+	const removed = new Set(
+		Arr.map(
+			Arr.filter(writes, (w) => w.op !== "insert" && asMember(w.relation)),
+			(w) => relationName(w.relation)
+		)
 	)
-	return Arr.isReadonlyArrayNonEmpty(edited)
-		? {
-				kind: "edit",
+	/** Where the way of a plain relation's put and of a member's write, or an insert's, meets rows no statement of its
+	 * stratum draws again, and what a refusal names there (write/frontend/refill.ts `passed`, `rewritten`): along the
+	 * way's owner axes, the members a put's cascade passes before the last, its refilled member, and the last alone, the
+	 * member a member's write refills. */
+	const undrawnBy: {
+		readonly [K in "plain" | "member"]: {
+			readonly kind: "passed" | "rewritten"
+			readonly along: (hops: ReadonlyArray<number>) => ReadonlyArray<number>
+		}
+	} = {
+		plain: { kind: "passed", along: (hops) => Arr.dropRight(hops, 1) },
+		member: { kind: "rewritten", along: (hops) => Arr.takeRight(hops, 1) }
+	}
+	/** The way to stale value `s` no statement of its stratum draws: its first owner axis whose member the stratum puts or
+	 * deletes where it meets them, its axes the families whose owner axes carry its change and last, of an owner reader,
+	 * its own family's (write/frontend/refill.ts PlainRefillWay `hops`). */
+	const undrawnOf = (
+		s: StaleSpec
+	): Option.Option<{ readonly kind: "passed" | "rewritten"; readonly relation: string }> => {
+		const by = undrawnBy[s.origin.op === "put" && !managed(s.origin.relation) ? "plain" : "member"]
+		return Option.map(
+			Arr.findFirst(by.along(s.reader.kind === "owner" ? [...s.hops, s.family] : s.hops), (k) =>
+				removed.has(memberOf(k))
+			),
+			(k) => ({ kind: by.kind, relation: memberOf(k) })
+		)
+	}
+	const undrawn = Arr.flatMap(stale, (s) =>
+		Option.toArray(Option.map(undrawnOf(s), (cause) => ({ s, cause })))
+	)
+	const undrawnFound = Arr.map(undrawn, ({ cause }) => cause)
+	const undrawnCauses = Arr.dedupeWith(
+		undrawnFound,
+		(a, b) => a.kind === b.kind && a.relation === b.relation
+	)
+	/** Each member refilled from the edits of two relations or more, the stale values those edits reach on it: an edit, a
+	 * member's put or delete, refills a member in its own removals statement (write/frontend/refill.ts `edits`). */
+	const twiceEdited = Arr.filter(
+		Rec.values(
+			Arr.groupBy(
+				Arr.filter(stale, (s) => managed(s.origin.relation) && s.origin.op !== "insert"),
+				(s) => memberOf(s.family)
+			)
+		),
+		(at) => Arr.dedupe(Arr.map(at, (s) => s.origin.relation)).length > 1
+	)
+	/** The rules the reference refuses refills by, in the order grizzle judges them. */
+	const refusals: ReadonlyArray<Refusal> = [
+		{
+			at: fixed,
+			causes: Arr.map(Arr.dedupe(Arr.flatMap(fixed, immutableOf)), (relation) => ({
+				kind: "immutable",
+				relation
+			}))
+		},
+		{
+			at: cyclic,
+			causes: Arr.match(families(cyclic), {
+				onEmpty: () => [],
+				onNonEmpty: (refills) => [{ kind: "cycle", refills }]
+			})
+		},
+		{ at: treed, causes: Arr.map(families(treed), (family) => ({ kind: "tree", family })) },
+		{ at: chained, causes: Arr.map(families(stale), (family) => ({ kind: "chained", family })) },
+		{ at: edited, causes: Arr.map(families(edited), (family) => ({ kind: "edit", family })) },
+		{ at: Arr.map(undrawn, ({ s }) => s), causes: undrawnCauses },
+		{
+			at: Arr.flatten(twiceEdited),
+			causes: Arr.map(twiceEdited, (at) => ({
+				kind: "edits",
+				relations: Arr.dedupe(Arr.map(at, (s) => relationName(s.origin.relation)))
+			}))
+		}
+	]
+	return Option.match(
+		Arr.findFirst(refusals, (r) => Arr.isReadonlyArrayNonEmpty(r.at)),
+		{
+			onNone: (): WritesVerdict => ({ kind: "written", ...reach }),
+			onSome: (r): WritesVerdict => ({
+				kind: "refused",
 				...reach,
-				families: Arr.sort(Arr.dedupe(Arr.map(edited, (s) => s.family)), Order.Number),
-				origins: Arr.dedupeWith(
-					Arr.map(edited, (s) => s.origin),
-					sameWrite
+				causes: nonEmpty(r.causes, "the causes the reference states for a refused refill"),
+				origins: nonEmpty(
+					Arr.dedupeWith(
+						Arr.map(r.at, (s) => s.origin),
+						sameWrite
+					),
+					"the writes a refused refill's ways start from"
 				)
-			}
-		: { kind: "written", ...reach }
+			})
+		}
+	)
 }

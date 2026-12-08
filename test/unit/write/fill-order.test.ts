@@ -31,8 +31,10 @@
  * - **A later write compiles wherever its refills can be written** (fill.ts `writesVerdict`, a second implementation
  *   of analysis/theory/refill.ts): each relation's own insert, put and delete the rules admit, and a drawn follow-up
  *   over the stored instance (an owner's put beside appends to its families), compile, every value they leave stale
- *   drawn again by a refill of its family; only a refill that would update an immutable relation's rows in place is
- *   refused, StaleDerivedRead naming one the reference names. A write the reference finds written may still be refused
+ *   drawn again by a refill of its family; a refill the reference refuses is refused, StaleDerivedRead for a cause the
+ *   reference finds (fill.ts ReferenceCause): an immutable relation's rows updated in place, refills on a cycle, a
+ *   tree's values, a value reading another refill's change, a member's own write reaching another family's value, or a
+ *   way no statement of its stratum draws. A write the reference finds written may still be refused
  *   as UnorderableStratum, which no reference of refills models, where the cycle it names is the schema's own: each
  *   of its family statements ordered before the next by an immediate reference or an owner copy of a drawn column the
  *   schema states (fill-order.fixtures.ts orderedBySchema), a certificate read off the schema, never a second
