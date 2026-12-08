@@ -700,7 +700,7 @@ const justificationOrder: Comparator<IndexRequest> = (a, b) => {
  * a law's probe's, its suffix seek's or an order's, that no key serves once every other request of their relation has
  * landed or created its index, are planned together (`chainsOf`): each needs a chain of sets its index must lead with,
  * and they are grouped into the fewest indexes whose groups' sets are each one chain, two orders sharing one only when
- * they direct the keys they both order by alike or each opposite (`together`; indexes/chains.ts fewestSharingGroups),
+ * they direct the keys they both order by alike or each opposite (`together`; ir/chains.ts fewestSharingGroups),
  * each index ordering its columns along its chain, each block's columns in the heading's order (`withinBlock`); each
  * lands on its own chain's index, where an index of another chain that serves it too would leave its own ordered for a
  * request it never serves (a seek ordered by f2 with nothing bound, grouped with a lookup of (doc, f2) beside a chain
@@ -1196,7 +1196,7 @@ interface Chain {
 /**
  * The fewest B-trees whose leading columns are exactly each set the chained requests no index serves need (`setsOf`):
  * the requests are grouped so that every group's sets are one chain under inclusion, in the fewest groups
- * (indexes/chains.ts fewestSharingGroups), and each group is one index that orders its columns along its chain, drafted
+ * (ir/chains.ts fewestSharingGroups), and each group is one index that orders its columns along its chain, drafted
  * as blocks of its chain's sets less the set before each, each block's columns in heading order (`keysOf`), every key an
  * equality where any request it holds binds it so.
  */

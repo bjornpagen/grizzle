@@ -340,6 +340,14 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				reason:
 					"Booking's take seeks of (room desc, id desc) and (id desc, room desc), arriving in the reverse order (seed 0x465d4349, case 475): the plan holds the two equal, each block a set, so the walk created their indexes in the order they arrived in, and the installation listed them in it, the statements alike; the planned set stands in its one order (physical/indexes/coverage.ts indexOrder)",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/physical/indexes.test.ts#theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeInAnyArrivalOrderAndRefusesWhatItCannotCreate:-:3.0.1.0.0.0.0.1.0.0.1.2.0.0.0.1.0.0.2.0.0.2.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Event's key lookups of (tenant) and (created) beside a law's probe of the one block {tenant, created} (seed 0x691c058a, case 104, drawn against the plan left in arrival order): the chain cover (ir/chains.ts fewestSharingGroups) puts the law's set in a chain with one of the two lookups' and leaves the other its own index, either cover as few, so the order it meets them in decides which; arriving as tenant, created, law, the walk planned (tenant, created) and (created), and as created, law, tenant, (created, tenant) and (tenant). The plan's canonical order (physical/indexes/engine.ts canonical) is the walk's order whatever order the requests arrive in, the one witness of it, which the fix of 28ef03b0 (the set's one order after the walk) left with none",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
