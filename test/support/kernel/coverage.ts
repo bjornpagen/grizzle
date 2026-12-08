@@ -1,12 +1,12 @@
-import { type Profiler, Session } from "node:inspector"
+import type { Coverage } from "@bjornpagen/testing/calls"
 import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
-import { defect } from "#compiler/plan/runtime.ts"
 
 /**
- * V8's precise coverage of the process at function granularity, the counter every count of calls reads: its one session,
- * its restart and its take, each answered in the turn that asks it, and the readings of a take. What a count's window
- * holds is its caller's: one synchronous block in the process that runs a test (kernel/calls.ts), or a process of its own
- * for work that waits on I/O (kernel/count-child.ts); a test names the functions it counts by its CountedFunction.
+ * The readings of a take of V8's precise coverage at function granularity, which every count of calls reads through the
+ * testing library's call counter (@bjornpagen/testing/calls): a process counts calls from its start, in the one mode it
+ * never leaves, so a count is exact whatever the process ran before it (coverage.ts there). What a count's window holds
+ * is its caller's: one synchronous block in the process that runs a test (kernel/calls.ts), or a process of its own for
+ * work that waits on I/O (kernel/count-child.ts); a test names the functions it counts by its CountedFunction.
  */
 
 /**
@@ -16,77 +16,6 @@ import { defect } from "#compiler/plan/runtime.ts"
 export interface CountedFunction {
 	readonly file: string
 	readonly name: string
-}
-
-declare global {
-	var grizzleCallCounts: Session | undefined
-}
-
-/** V8's precise coverage of the process, as one take of it holds it: each script's functions and their counts. */
-export type Coverage = ReadonlyArray<Profiler.ScriptCoverage>
-
-/**
- * What `post` hands its callback, read as the post returns: a session connected on the process's own thread answers
- * each post before it returns (node:inspector Session.connect), so every step of a count runs in the turn that asks
- * it. A reply that comes later is a defect of that premise, and the count would hold the turns between.
- */
-const answered = <A>(
-	method: string,
-	post: (reply: (error: Error | null, value: A) => void) => void
-): A => {
-	const replies: Array<{ readonly error: Error | null; readonly value: A }> = []
-	post((error, value) => {
-		replies.push({ error, value })
-	})
-	const [reply] = replies
-	if (reply === undefined) {
-		return defect(`the inspector answered ${method} after its post returned`)
-	}
-	if (reply.error !== null) {
-		return defect(`the inspector refused ${method}: ${reply.error.message}`)
-	}
-	return reply.value
-}
-
-/**
- * Counting from cold: precise coverage started again, which V8 does in full each time it is asked (Coverage::SelectMode):
- * it deoptimizes every function and clears every invocation count. A process may run the code under test hot before
- * its counting starts (a runner's worker is warm across properties, and an optimization of that code may still be in
- * flight when the session starts), and code optimized before counting began counts no call inlined into it, so each
- * count starts here, over code that runs or is optimized again under counting.
- */
-export const restart = (session: Session): void =>
-	answered<void>("Profiler.startPreciseCoverage", (reply) =>
-		session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: false }, (error) =>
-			reply(error, undefined)
-		)
-	)
-
-/** The counts since the last take, which taking resets. */
-export const take = (session: Session): Coverage =>
-	answered<Coverage>("Profiler.takePreciseCoverage", (reply) =>
-		session.post("Profiler.takePreciseCoverage", (error, taken) => reply(error, taken.result))
-	)
-
-/**
- * The process's session counting every function's calls, V8's precise coverage at function granularity, started once
- * and never stopped: only that mode counts a call TurboFan inlined into its caller, which block coverage drops, and it
- * counts exactly only over code optimized after it started. Stopping it would end counting for the whole process, so
- * nothing does; the session lives as long as the process.
- */
-export const counting = (): Session => {
-	const running = globalThis.grizzleCallCounts
-	if (running !== undefined) {
-		return running
-	}
-	const session = new Session()
-	session.connect()
-	answered<void>("Profiler.enable", (reply) =>
-		session.post("Profiler.enable", (error) => reply(error, undefined))
-	)
-	restart(session)
-	globalThis.grizzleCallCounts = session
-	return session
 }
 
 /** Each site's calls in a take of the counts (kernel/calls.ts callCounts). */

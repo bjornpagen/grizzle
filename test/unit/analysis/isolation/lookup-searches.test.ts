@@ -31,6 +31,7 @@
 
 import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { boolean, finite, int, type Space } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -212,7 +213,7 @@ const searchSites = {
 
 export const eachLookupIsSearchedOnceARound = property.exhaust(finite(chains), {
 	box: "W(v) under unit W deleted at Head's v; Head and `width` reads a level, `depth` levels, each read keyed by the reads of the next and by Head, as a class (any one) or a UNION (every member); the last level at a parameter or at Head alone",
-	needs: {},
+	needs: { calls: callCounting },
 	situations: [],
 	check: () => (chain: Chain) =>
 		Effect.gen(function* () {

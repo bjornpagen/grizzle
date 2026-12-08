@@ -18,6 +18,7 @@
  * each login, under the snapshot.json text the draft lays out.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -178,7 +179,7 @@ const compiledOver = (config: Parameters<typeof resolveConfig>[0]) =>
  */
 export const aDraftCollectsItsInstallationsArtifactObjectsOnceHoweverManyLevelsBelowItsLoginsStandOn =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a ChangeSet over the level below",
 			"a ChangeSet over the configured level"
@@ -282,7 +283,7 @@ const frontEndWork = Object.freeze({
  */
 export const aLoginsChangeSetsFrontEndsAreCompiledOnceAcrossTheDraftsPlanAndItsServedCompileOverALevelBelowAsOverTheConfiguredLevel =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a ChangeSet over the level below",
 			"a ChangeSet over the configured level"
@@ -361,7 +362,7 @@ const decodeWork = Object.freeze({
  */
 export const theServedFilesDecodeTheirDraftsSnapshotOnceHoweverManyLoginsCompileUnderIt =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a ChangeSet over the level below",
 			"a ChangeSet over the configured level"

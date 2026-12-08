@@ -33,6 +33,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -64,7 +65,7 @@ export const aWritesCompileWritesEachNodesAndExpressionsTemplateOnceWhicheverOfI
 			)
 		),
 		{
-			needs: { isolate: compileTemplates.need },
+			needs: { isolate: compileTemplates.need, calls: callCounting },
 			situations: [
 				"an evaluation key digested",
 				"a read-back's query digested",

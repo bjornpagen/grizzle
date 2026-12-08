@@ -18,6 +18,7 @@
 
 import { xsdPattern } from "@bjornpagen/grizzle-text/regex/xsd"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -80,7 +81,7 @@ const budgetOf = (arms: ReadonlyArray<ReadonlyArray<Atom>>): number =>
 /** Reading a pattern builds a set for each class, character and alternative it writes, and none for an escape. */
 export const readingAnXmlSchemaPatternBuildsASetForEachClassCharacterAndAlternativeItWritesAndNoneForAnEscape =
 	property.explore(constructionCaseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a positive class",
 			"a negative class",

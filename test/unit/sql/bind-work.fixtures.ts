@@ -1,5 +1,6 @@
 /** What bind-work.test.ts reads: its levels by size and the calls the binding makes binding one. */
 
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { Effect } from "effect"
 import type { Expr, Select } from "#compiler/sql/ast.ts"
 import { bindSelect } from "#compiler/sql/bind.ts"
@@ -63,7 +64,9 @@ const levelOf = (n: number): Select => {
 }
 
 /** The calls of each site the binding of the level of `n` entries makes (bindSelect), counted alone. */
-export const bindingWork = (n: number): Effect.Effect<Readonly<Record<Site, number>>> =>
+export const bindingWork = (
+	n: number
+): Effect.Effect<Readonly<Record<Site, number>>, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => bindSelect(levelOf(n), new AdviceScope(), catalog)),

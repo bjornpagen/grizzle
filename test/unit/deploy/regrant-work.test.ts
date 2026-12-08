@@ -11,6 +11,7 @@
  * privilege of k roles, metis's suite installation 12 s of its draft's diff.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -25,7 +26,7 @@ import { grownCounts } from "#test/unit/deploy/regrant-work.fixtures.ts"
 export const aMigrationGrantsKRoleWorldsAgainInWorkLinearInK = property.exhaust(
 	finite((source) => source.draw(element([3, 4, 8, 16]))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (readers) =>
 			Effect.gen(function* () {

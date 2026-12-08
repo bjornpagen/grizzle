@@ -549,7 +549,11 @@ export default defineConfig(
 		restrictedGlobals: [],
 		restrictedProperties: [],
 		restrictions: RESTRICTIONS,
-		unassignedImports: [],
+		/**
+		 * A counting child's first import, which starts its process's call counting before any module whose calls it counts
+		 * loads (test/support/kernel/count-child.ts).
+		 */
+		unassignedImports: ["@bjornpagen/testing/calls-start"],
 		environment: {
 			library: ["packages/engine/src", "packages/grizzle/src", "packages/openapi/src"],
 			/**

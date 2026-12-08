@@ -210,13 +210,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ### Harness
 
-- **REGION-WORK-FLAKE (B).** V8 counts one call twice in a function that earned an optimization request before the
-  worker's precise-count session started, once per function per worker. `test/support/kernel/calls.ts`
-  `startCounting` fixes the one property that met it, but every count of the suite (154 call sites in 98 test files)
-  over a function made hot earlier in the worker can read one call too many. Cure: start the precise-count session when
-  the worker starts, or a counting worker kind in `vendor/toolchain` (the runner forks with `process.execArgv`;
-  `test.config.ts`'s `smallStack` is the per-kind precedent), after measuring what precise count from worker start
-  costs across the unit tier.
 - **OFFLINE-LOCKS.** `test/support/worlds/execute/offline.ts` is a second compile path: it judges no borrow fault and
   does no regrouping, and it compiles some inserts generate refuses (an arbitration lookup of an immutable target whose
   law key leaves out its unit's key). No suite reaches the gap, since the worlds model follows generate. Fix: compile

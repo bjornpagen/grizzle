@@ -17,6 +17,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, uniqueArray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -89,7 +90,7 @@ const derivationSites = Object.freeze({
  */
 export const aTextsDerivedLanguagesAreAnalyzedOnceForItsOwnLanguageHoweverManyCompilesTypeThem =
 	property.explore(patternsGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"one pattern",
 			"several patterns",

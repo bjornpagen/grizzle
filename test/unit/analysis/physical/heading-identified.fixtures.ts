@@ -1,5 +1,6 @@
 /** What heading-identified.test.ts reads: its chains of filters over one row, and the key reductions their analysis runs. */
 
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { analyzePhysical, unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -45,7 +46,7 @@ const analyzed = (depth: number) =>
  * never timed, after a chain one deep is analyzed uncounted: the Work schema's fixture, made at its first read, reduces
  * keys of its own.
  */
-export const reductionsOf = (depth: number): Effect.Effect<number> =>
+export const reductionsOf = (depth: number): Effect.Effect<number, never, CallCounter> =>
 	Effect.flatMap(
 		Effect.sync(() => analyzed(1)),
 		() =>

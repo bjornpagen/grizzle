@@ -20,6 +20,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -42,7 +43,7 @@ export const theCompileAndCertificationExtractEachCompiledWritesFactsOnce = prop
 	finite(drawnGen),
 	{
 		box: "each primary, with a declared function or none",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a login served",
 			"a member refused by the borrow rules",

@@ -15,6 +15,7 @@
  * three.
  */
 import { defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -30,7 +31,7 @@ type Feature = (typeof features)[number]
 export const theBindingWalksEachConjunctOnceAndItsWorkGrowsLinearly = property.exhaust(
 	finite(() => 1),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: features satisfies ReadonlyArray<Reached<Feature>>,
 		check: (_, c: Case<Feature>) => (half) =>
 			Effect.gen(function* () {

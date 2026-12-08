@@ -17,6 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -40,7 +41,7 @@ type ChainFeature = "a chain of one definition" | "a chain of several"
  */
 export const aCheckedSchemaChecksDigestsAndAnalyzesEachQueryItsDefinitionsReadOnce =
 	property.exhaust(finite(int(1, 9)), {
-		needs: {},
+		needs: { calls: callCounting },
 		box: "chains of one to nine live definitions, each reading the one below it",
 		situations: ["a chain of one definition", "a chain of several"] satisfies ReadonlyArray<
 			Reached<ChainFeature>

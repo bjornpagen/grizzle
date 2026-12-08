@@ -24,6 +24,7 @@
  */
 
 import { assert, assertVariant, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -317,7 +318,7 @@ const keySites = Object.freeze({
  * keyed), read off V8's call counts (kernel/calls.ts callCounts).
  */
 export const aNestedWriteKeysEachFactAndEachRowOnce = property.explore(setGen, {
-	needs: {},
+	needs: { calls: callCounting },
 	budget: { floor: 10, steered: 0 },
 	situations: [],
 	check: () => (facts) =>

@@ -27,6 +27,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -181,7 +182,7 @@ type ClosureWork = "a canonical comparison" | "a composition"
  */
 export const theTheoryOfDisjointCopiesOfABoxComparesAndComposesOnceForEachCopyAsEachCopyAlone =
 	property.explore(boxGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a canonical comparison", "a composition"] satisfies ReadonlyArray<
 			Reached<ClosureWork>
 		>,
@@ -257,7 +258,7 @@ type Held = "a region fact" | "no region fact"
 export const aSchemasTheoryAndItsLawsViolationQueriesMakeItsRegionFactsOnce = property.explore(
 	boxGen,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a region fact", "no region fact"] satisfies ReadonlyArray<Reached<Held>>,
 		check: (_, k: Case<Held>) => (box) =>
 			Effect.gen(function* () {

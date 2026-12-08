@@ -17,6 +17,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, type Gen, int, uniqueArray } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -81,7 +82,7 @@ const checks = [1, 2, 3] as const
  */
 export const theCheckedSchemasOverOneClosedRelationAdmitEachPatternItsRowsHoldOnceBetweenThem =
 	property.explore(patternsGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one pattern", "several patterns"] satisfies ReadonlyArray<
 			Reached<AdmissionFeature>
 		>,

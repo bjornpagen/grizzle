@@ -11,6 +11,7 @@
  * Oracle: the counted calls of the installation's compile (kernel/calls.ts callCounts of printPlannedQuery): none.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -40,7 +41,7 @@ const plannedSites = Object.freeze({
 export const anInstallationPrintsNoneOfItsRoutinesPlannedQueries = property.exhaust(
 	finite(unitCaseGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (c) =>
 			Effect.gen(function* () {

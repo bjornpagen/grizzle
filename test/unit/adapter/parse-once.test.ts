@@ -14,6 +14,7 @@
  * meta as deploy/render/folder.ts statedAdvice and statedLocks read the file's text afresh.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option } from "effect"
@@ -74,7 +75,7 @@ const passesOf = (handed: ReturnType<typeof folders>, applies: number) =>
 export const aFoldersTextsAreSplitAndWalkedOnceHoweverManyTimesMigrateChecksAndAppliesThem =
 	property.exhaust(finite(int(1, 3)), {
 		box: "the shop's chain of three drafted folders, reviewed, parsed one, two or three times over the same texts",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (applies) =>
 			Effect.gen(function* () {

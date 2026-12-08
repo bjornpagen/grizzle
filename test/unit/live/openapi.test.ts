@@ -57,6 +57,7 @@
  * role reading none, a login no role of which reads a context, a schema shared, a wire node shared.
  */
 
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { followed, type Gen, map, steeredAtList } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -268,7 +269,7 @@ export const aLoginsOpenAPIDocumentIsShortEachTextDependingOnWhatItMayDependOnAl
  */
 export const aLoginsOpenAPIDocumentBuildsOneWitnessSchemaPerRoleAndOneSetOfSlotSchemasPerMember =
 	property.explore(oneDocument, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (document) => documentBuildsOncePerRoleAndMember(document),
 		oracle: {

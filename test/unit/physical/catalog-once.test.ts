@@ -12,6 +12,7 @@
  * draft's against one role's: as many walks whatever the roles.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -42,7 +43,7 @@ const walksOf = (roles: number) =>
 export const aLawModelIsWalkedIntoACatalogOnceWhateverTheRolesReadingIt = property.exhaust(
 	finite((source) => source.draw(element([2, 3, 8, 16]))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (roles) =>
 			Effect.gen(function* () {

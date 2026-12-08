@@ -16,6 +16,7 @@
  */
 
 import { defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -31,7 +32,7 @@ import {
 /** The copy plan writes the form of no candidate whose shape no other holds, so its work is linear in its statement. */
 export const theCopyPlansWorkIsLinearInItsStatementWritingNoFormOfACandidateWhoseShapeNoOtherHolds =
 	property.exhaust(finite(halfGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["depths 2, 4 and 6", "depths 4, 8 and 12"] satisfies ReadonlyArray<
 			ReachedOf<Reached>
 		>,

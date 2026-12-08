@@ -16,6 +16,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
@@ -108,7 +109,7 @@ export const aViewsNumberDeterminesItsLearnerExactlyWhereEveryRuleDrawsThemFromA
 export const aUnionsDrawsAreItsDistinctDrawsWhateverItsArmsAndPaths = property.exhaust(
 	finite(unionGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"one arm, one path",
 			"one arm, several paths",
@@ -174,7 +175,7 @@ export const aUnionsDrawsAreItsDistinctDrawsWhateverItsArmsAndPaths = property.e
 export const aSchemasDeclaredContainmentsAreCollectedOnceWhateverItsDefinitions = property.exhaust(
 	finite(viewCountGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one view", "several views"],
 		check: (_, k: Case<"one view" | "several views">) => (count: ViewCount) =>
 			Effect.gen(function* () {

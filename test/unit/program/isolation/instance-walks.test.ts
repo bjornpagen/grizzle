@@ -19,6 +19,7 @@
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -129,7 +130,7 @@ const statementOf = (d: Drawn): SqlStatement => {
 /** A statement's query CTEs are walked once for each polarity and count they are read at, however many writes read them. */
 export const aStatementsQueryCtesAreWalkedOnceForEachPolarityAndCountTheyAreReadAtHoweverManyWritesReadThem =
 	property.exhaust(finite(drawnGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a chain read by several writes",
 			"a chain read at two polarities",

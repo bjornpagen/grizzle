@@ -14,6 +14,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -48,7 +49,7 @@ const classed = (box: Box) =>
  */
 export const copiesOfOneSubQueryAreOneClassAndTheClassingWritesTheTemplatesOfTheCopiesAlone =
 	property.exhaust(finite(boxGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"one copy",
 			"several copies",

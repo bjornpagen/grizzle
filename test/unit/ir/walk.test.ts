@@ -17,6 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { aimed, map, steeredAtList, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -418,7 +419,7 @@ const callAims = {
  */
 export const theFunctionsADescriptionCallsAreReadOnceForEachPartItSharesAndAreEveryOneItsCallsName =
 	property.explore(aimed(exprs, callAims), {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75 },
 		check: (_, c: Case<"a call named">) => (e) =>
 			Effect.gen(function* () {

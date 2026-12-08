@@ -11,6 +11,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -85,7 +86,7 @@ const lowering = (steps: Steps) => {
 export const aRegionsChainRenamesNothingWhereNoKeySetCarriesAColumn = property.exhaust(
 	finite((s) => s.draw(element(sizes))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a chain of two steps", "a chain of eight steps"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,

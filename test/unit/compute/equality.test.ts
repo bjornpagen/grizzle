@@ -18,6 +18,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -96,7 +97,7 @@ const orderSites = Object.freeze({
 /** An equality of two values agrees with their type's order, and of a carrier equal by identity reads no order. */
 export const anEqualityOfTwoValuesAgreesWithTheirTypesOrderAndOfACarrierEqualByIdentityReadsNoOrder =
 	property.exhaust(space, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"eq of equal values",
 			"eq of unequal values",

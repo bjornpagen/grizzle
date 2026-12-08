@@ -22,6 +22,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
@@ -250,7 +251,7 @@ const decodeAll = (rows: Readonly<Record<Top, ReadonlyArray<unknown>>>) =>
 /** A decoder plans each heading, parses each pattern and splits each nesting once, whatever the rows it decodes. */
 export const aDecoderPlansEachHeadingParsesEachPatternAndSplitsEachNestingOnceWhateverTheRowsItDecodes =
 	property.explore(doubledGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 3, steered: 0 },
 		situations: [],
 		check: () => (rows) =>
@@ -389,7 +390,7 @@ const readSites = Object.freeze({
  * counts, kernel/calls.ts callCounts), and decode alone reads some.
  */
 export const decodeAndTheInsertOfWhatItAdmittedReadEachRowOnceInAll = property.explore(doubledGen, {
-	needs: {},
+	needs: { calls: callCounting },
 	budget: { floor: 3, steered: 0 },
 	situations: [],
 	check: () => (drawn) =>

@@ -1,6 +1,7 @@
 /** What evaluation-reads.test.ts reads: its space, the chains of one-row filters, and the work their analysis does. */
 
 import { assert } from "@bjornpagen/testing/assert"
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Effect } from "effect"
 import { analyzePhysical, unplaced } from "#compiler/analysis/physical/analyze.ts"
@@ -57,7 +58,7 @@ const chainAt = (c: Chain, depth: number) => {
  * The calls of exprsOf (ir/rel.ts) analyzing case `c`'s chain `depth` deep: the expressions of a node read once for
  * each subtree that asks what its evaluation reads, counted, never timed.
  */
-const readsWork = (c: Chain, depth: number): Effect.Effect<number> =>
+const readsWork = (c: Chain, depth: number): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => {
@@ -80,7 +81,10 @@ const readsWork = (c: Chain, depth: number): Effect.Effect<number> =>
  * subtrees above it ask what their evaluation reads; where each subtree asking walked itself whole and read every
  * expression in it, a filter k deep read k nodes' expressions again, and the reads grew with the square of the depth.
  */
-export const judgedChain = (c: Chain, note: (r: Reached) => void): Effect.Effect<void> =>
+export const judgedChain = (
+	c: Chain,
+	note: (r: Reached) => void
+): Effect.Effect<void, never, CallCounter> =>
 	Effect.gen(function* () {
 		note(c.read === "whole" ? "a chain read whole" : "a chain read by a region")
 		if (c.depth === 1) {

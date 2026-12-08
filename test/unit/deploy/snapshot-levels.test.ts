@@ -15,6 +15,7 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property } from "@bjornpagen/testing/property"
@@ -151,7 +152,7 @@ export const snapshotJsonReadsBackAsTheSnapshotWrittenOfTheSameFingerprintWhatev
  */
 export const eachLevelRecordsTheLawsItsSchemaAloneStatesThatTheLevelBelowDoesNotAndTargetStateBuildsNoTheory =
 	property.exhaust(finite(leveledGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"Cents used at root",
 			"Cents used at level",

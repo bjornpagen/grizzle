@@ -28,6 +28,7 @@
  * numeric(1, 2), whose parse raised 10 to a negative power.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -305,7 +306,7 @@ const boundSites = Object.freeze({
 export const anExactIntegersSchemaIsBuiltOfItsDigitCountAloneSpellingNoBound = property.exhaust(
 	finite(digitCounts),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (digits) =>
 			Effect.gen(function* () {

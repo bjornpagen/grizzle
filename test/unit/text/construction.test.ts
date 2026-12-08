@@ -25,6 +25,7 @@ import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { buildNfa, type Nfa } from "@bjornpagen/grizzle-text/regex/nfa"
 import { parsePattern } from "@bjornpagen/grizzle-text/regex/parse"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { allOf, assertThat, isSortedBy, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -64,7 +65,7 @@ const noteAlternation = (c: Case<Situation>, alternation: Alternation): void => 
 /** The whole construction keys each state's distinct steps once, and makes and is charged what the construction atom by atom makes and is charged. */
 export const theWholeConstructionKeysEachStatesDistinctStepsOnceAndSpendsWhatTheConstructionAtomByAtomSpends =
 	property.explore(alternationsGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a flat alternation",
 			"words under prefixes",

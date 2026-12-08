@@ -15,6 +15,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -49,15 +50,15 @@ const strays = (c: Case<Strays>, t: Ticking): void =>
 const windowKill = Object.freeze({
 	file: "test/support/kernel/calls.ts",
 	original:
-		"\t\tconst exit = Effect.runSyncExitWith(context)(effect)\n\t\tconst coverage = take(session)\n\t\treturn Effect.map(exit, (value) => [value, coverage] as const)\n",
+		"\t\t\tconst exit = Effect.runSyncExitWith(context)(effect)\n\t\t\tconst coverage = calls.take()\n\t\t\treturn Effect.map(exit, (value) => [value, coverage] as const)\n",
 	replacement:
-		"\t\treturn Effect.andThen(\n\t\t\tEffect.promise(() => new Promise((resolve) => setImmediate(resolve))),\n\t\t\tEffect.map(effect, (value) => [value, take(session)] as const)\n\t\t)\n"
+		"\t\t\treturn Effect.andThen(\n\t\t\t\tEffect.promise(() => new Promise((resolve) => setImmediate(resolve))),\n\t\t\t\tEffect.map(effect, (value) => [value, calls.take()] as const)\n\t\t\t)\n"
 })
 
 /** A synchronous count holds its work's calls alone, whatever this process queued beside it. */
 export const aSynchronousCountHoldsItsWorksCallsAloneWhateverTheProcessQueuedBesideIt =
 	property.exhaust(finite(tickingGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["strays that tick", "no stray"] satisfies ReadonlyArray<Reached<Strays>>,
 		check: (_, c: Case<Strays>) => (t) =>
 			Effect.gen(function* () {
@@ -82,7 +83,7 @@ export const aSynchronousCountHoldsItsWorksCallsAloneWhateverTheProcessQueuedBes
 
 /** Work that waits cannot be counted in the test's process: in a synchronous count it dies, a defect. */
 export const workThatWaitsDiesInASynchronousCount = property.exhaust(finite(tickingGen), {
-	needs: {},
+	needs: { calls: callCounting },
 	situations: [],
 	check: () => (t) =>
 		Effect.gen(function* () {
@@ -111,10 +112,14 @@ export const workThatWaitsDiesInASynchronousCount = property.exhaust(finite(tick
 	]
 })
 
-/** A counting child's count holds its work's calls alone, whatever the test's process runs beside it. */
+/**
+ * A counting child's count holds its work's calls alone, whatever the test's process runs beside it. Its check counts
+ * nothing in the test's process, but its needs count calls there, so its kill, which counts the work in that process,
+ * counts exactly and is killed by the strays alone.
+ */
 export const aCountingChildsCountHoldsItsWorksCallsAloneWhateverTheTestsProcessRunsBesideIt =
 	property.exhaust(finite(tickingGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["strays that tick", "no stray"] satisfies ReadonlyArray<Reached<Strays>>,
 		check: (_, c: Case<Strays>) => (t) =>
 			Effect.gen(function* () {
@@ -136,7 +141,7 @@ export const aCountingChildsCountHoldsItsWorksCallsAloneWhateverTheTestsProcessR
 				original:
 					"\t\tconst ran = yield* run(\n\t\t\tprocess.execPath,\n\t\t\t[...hardenedNode, entry, at.module, at.name, jsonText(argument)],\n\t\t\t{ ...runOptions, env }\n\t\t)\n",
 				replacement:
-					'\t\tconst coverage = yield* Effect.promise(() => import("#test/support/kernel/coverage.ts"))\n\t\tconst loaded = yield* Effect.promise(() => import(import.meta.dirname + "/../../../" + at.module))\n\t\tconst session = coverage.counting()\n\t\tconst inProcess = {\n\t\t\tsites: (effect: Effect.Effect<unknown>, sites: Record<string, { file: string; name: string }>) =>\n\t\t\t\tEffect.suspend(() => {\n\t\t\t\t\tcoverage.restart(session)\n\t\t\t\t\tcoverage.take(session)\n\t\t\t\t\treturn Effect.map(effect, (value) => [value, coverage.siteCounts(coverage.take(session), sites)])\n\t\t\t\t})\n\t\t}\n\t\tconst value = yield* Effect.scoped(loaded[at.name](argument, inProcess))\n\t\tconst ran = { status: 0, stderr: "", stdout: jsonText(value) }\n',
+					'\t\tconst { processCalls } = yield* Effect.promise(() => import("@bjornpagen/testing/calls"))\n\t\tconst coverage = yield* Effect.promise(() => import("#test/support/kernel/coverage.ts"))\n\t\tconst loaded = yield* Effect.promise(() => import(import.meta.dirname + "/../../../" + at.module))\n\t\tconst inProcess = {\n\t\t\tsites: (effect: Effect.Effect<unknown>, sites: Record<string, { file: string; name: string }>) =>\n\t\t\t\tEffect.suspend(() => {\n\t\t\t\t\tprocessCalls.restart()\n\t\t\t\t\tprocessCalls.take()\n\t\t\t\t\treturn Effect.map(effect, (value) => [value, coverage.siteCounts(processCalls.take(), sites)])\n\t\t\t\t})\n\t\t}\n\t\tconst value = yield* Effect.scoped(loaded[at.name](argument, inProcess))\n\t\tconst ran = { status: 0, stderr: "", stdout: jsonText(value) }\n',
 				why: "The work runs in the test's process, its window holding its wait, so the strays the test's process queued tick inside the window and its count holds their calls."
 			}
 		]

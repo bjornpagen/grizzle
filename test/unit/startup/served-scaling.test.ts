@@ -27,6 +27,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -81,7 +82,7 @@ const callsAt = (scale: Scale) =>
 export const generatesCompileOfAServedLoginDoesEachRequestWriteAndRosterUseOnce = property.exhaust(
 	finite(int(1, 2)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		box: "the generated schema's scale at its base and at twice it, each counted site's calls at the scale, twice it and three times it",
 		situations: ["the base scale", "twice the base"] satisfies ReadonlyArray<Reached<ScaleFeature>>,
 		check: (_, c: Case<ScaleFeature>) => (base) =>

@@ -24,6 +24,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Result } from "effect"
@@ -50,7 +51,7 @@ import {
 /** An admitted pattern is parsed where its program compiles, once a table whatever reads it, and never per row. Its budget is its suite's before it was a property (test/unit/text/parse-once.test.ts at 4ca3036a): 40 runs and 40 steered cases. */
 export const anAdmittedPatternIsParsedWhereItsProgramCompilesOnceATableWhateverReadsItAndNeverPerRow =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 10, steered: 40 },
 		situations: [
 			"one pattern",

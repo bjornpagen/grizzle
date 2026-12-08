@@ -16,6 +16,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, String as Str } from "effect"
@@ -83,7 +84,7 @@ const sketches: readonly [Sketch, Sketch, Sketch] = [
 export const aReadBacksSurroundingsDigestNoViewOfItsCatalog = property.exhaust(
 	finite((s) => ({ sketch: s.draw(element(sketches)), more: s.draw(element([1, 8, 64])) })),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		box: "three sketches, by an insert, a delete and a put, their read-backs reading nothing, a delta and a state beside M's, each compiled again over views of 1, 8 or 64 containments more",
 		situations: [],
 		check: () => (d) =>

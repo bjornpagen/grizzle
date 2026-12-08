@@ -38,6 +38,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -66,7 +67,7 @@ export const aCompiledWriteHoldsNoneOfItsCompilesFoldsThoseAliveWhileItIsHeldAre
 			)
 		),
 		{
-			needs: { isolate: compiledHolds.need },
+			needs: { isolate: compiledHolds.need, calls: callCounting },
 			situations: ["one member", "several members"],
 			check:
 				({ isolate }, k: Case<Feature>) =>
@@ -96,7 +97,7 @@ export const aWritesCompileHoldsOneAnalysisAtATimeWhenItsRestatementsAnalysisSta
 	property.exhaust(
 		finite((source) => source.draw(element<1 | 8>([1, 8]))),
 		{
-			needs: { isolate: compiledHolds.need },
+			needs: { isolate: compiledHolds.need, calls: callCounting },
 			situations: ["one member", "several members"],
 			check:
 				({ isolate }, k: Case<Feature>) =>

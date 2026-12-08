@@ -19,6 +19,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -39,7 +40,7 @@ import {
 /** An insert's computed record is evaluated once, by one CTE of the statement that writes every row carrying it. */
 export const anInsertsComputedRecordIsEvaluatedOnceByOneCteOfTheStatementWritingEveryRowCarryingIt =
 	property.exhaust(finite(computingGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"depth 0",
 			"depth 1",

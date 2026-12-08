@@ -20,6 +20,7 @@
  */
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -94,7 +95,7 @@ export const anInstallationsNamesAreStatedOnceForEveryRoleOverIt = property.exha
 	finite((source) => source.draw(element([1, 2, 4, 8]))),
 	{
 		box: "one relation with a generated field, a login of 1, 2, 4 or 8 roles each inserting into it",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (roles: number) =>
 			Effect.gen(function* () {
@@ -132,7 +133,7 @@ export const aRolesBaseIsMadeOnceOverEveryPass = property.exhaust(
 	finite((source) => source.draw(element([1, 2, 4]))),
 	{
 		box: "one relation with a generated field, a login of 1, 2 or 4 roles each inserting into it, compiled twice",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (roles: number) =>
 			Effect.gen(function* () {

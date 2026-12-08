@@ -50,6 +50,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
@@ -270,7 +271,7 @@ const keysStated = (box: Box): ReadonlyArray<string> => {
 export const aSiteAUnionsColumnsKeyIsKeyedOnceAtEachChoiceOfItsArmsItsWorkLinearInThem =
 	property.exhaust(finite(boxGen), {
 		box: "an insert of Item under U at F = (p, q[, r]), its arbitration binding F to UNIONs of 2, 3 or 4 parameters, or to Src's fields at the row Src's point lookup finds at K = (x, y[, z]) bound so; every field at one UNION's rows or the last at a second's",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a bound site",
 			"a learned site",
@@ -471,7 +472,7 @@ const choicesBound = (nest: Nest): number => {
 export const aSiteAtSiblingUnionsNestedInAnArmKeysWithinTheProductOfOneMoreThanEachFieldsArms =
 	property.exhaust(finite(nestGen), {
 		box: "an insert of Item under U at F = (p, q); p bound to a UNION A of n arms, its first :p0 or like the rest, each other the field p of the rows two reads X and Y of Src find, X binding it to a UNION B, Y to a UNION C, each of n arms each the field p of the row a point lookup of Src finds at K = (k); q the field q of the row each of B's lookups finds, held at :q; n = 2, 3, 4",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a parameter arm", "every arm a lookup's", "four arms"] satisfies ReadonlyArray<
 			Reached<NestFeature>
 		>,

@@ -36,6 +36,7 @@ import {
 	xmlWhitespace
 } from "@bjornpagen/grizzle-text/text"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { array, element, type Gen, weighted } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -214,7 +215,7 @@ const innerRuns = (text: string): number => Str.split(trimmed(text), whitespaceR
  */
 export const whitespaceFacetsAndTokensAreTheCodePointWalksAndReadATextByCodeUnitDecodingNoCodePoint =
 	property.explore(spacedGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a run collapsed",
 			"a text no facet changes",

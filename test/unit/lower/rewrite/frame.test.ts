@@ -23,6 +23,7 @@
  * that rewrote and one that changed nothing.
  */
 
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -497,7 +498,7 @@ export const aFinishAfterAnEditKeepsTheNodeOfEveryCellTheEditLeftAsItWasAndFolds
  */
 export const aRewriteReadsHowEachCellIsReadOffTheStatesCellsWorkedOutOnceAStateAndComputesNoDemand =
 	property.explore(queryCaseGen(defaultGenConfig), {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a simplification that rewrote",
@@ -580,7 +581,7 @@ export const howEachCellIsReadIsTheEditorsReachKeptAsEveryEditMovesItAndAStateRe
 	property.explore(
 		(s) => ({ query: s.draw(queryCaseGen(defaultGenConfig)), edits: s.draw(reachEdits) }),
 		{
-			needs: {},
+			needs: { calls: callCounting },
 			budget: { floor: 30, steered: 120 },
 			situations: [
 				"a cell's inputs taken out of reach",
@@ -866,7 +867,7 @@ export const aRedirectionRewritesExactlyTheCellsThatReadTheRedirectedCellAndLeav
  */
 export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneNodeAndIsAtEveryStateThePotentialReadAfresh =
 	property.explore(queryCaseGen(defaultGenConfig), {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a simplification that rewrote",
@@ -993,7 +994,7 @@ export const theSimplificationPotentialReadsEachFilterOnceWhileItsInputHoldsOneN
 export const aRewriteReadsEachStatesReadersOffItsCellsWorkedOutAtMostOnceAState = property.explore(
 	queryCaseGen(defaultGenConfig),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: readersFeatures satisfies ReadonlyArray<Reached<ReadersFeature>>,
 		check: (_, c: Case<ReadersFeature>) => (generated) =>
@@ -1042,7 +1043,7 @@ export const aRewriteReadsEachStatesReadersOffItsCellsWorkedOutAtMostOnceAState 
 export const aStateOfTheCellsReadsWhatEachNodeReadsOffTheNodeWorkedOutOnceANode = property.explore(
 	queryCaseGen(defaultGenConfig),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: ["a pass that set a node"] satisfies ReadonlyArray<
 			Reached<"a pass that set a node">
@@ -1102,7 +1103,7 @@ export const aStateOfTheCellsReadsWhatEachNodeReadsOffTheNodeWorkedOutOnceANode 
 export const aRunOfFramesBuildsAnEditorOnlyWhereTheFrameBeforeItChangedTheDAG = property.explore(
 	queryCaseGen(defaultGenConfig),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a frame reopened a held editor",

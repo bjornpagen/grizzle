@@ -15,6 +15,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -79,7 +80,7 @@ export const aRewritePassComputesThePhysicalPropertiesOfTheCellsItsDecisionsWeig
 	property.exhaust(
 		finite((s) => s.draw(element(heights))),
 		{
-			needs: {},
+			needs: { calls: callCounting },
 			situations: [
 				"a spine of one projection",
 				"a spine of eight projections"

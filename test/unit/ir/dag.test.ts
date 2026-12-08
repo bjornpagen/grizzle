@@ -20,6 +20,7 @@
 
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite, type Gen, int, map, shuffled } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
@@ -348,7 +349,7 @@ const walkDagAt = (feature: WalkFeature): Gen<ValidDag> => {
  */
 export const aTopologicalOrderWalksEachNodesEdgesAsThePostorderOverItsInputsAndBuildsNoInputList =
 	property.explore(aimedDags(walkSituations, walkDagAt), {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75, steered: walkSituations.length },
 		situations: walkSituations,
 		check: (_, c: Case<WalkFeature>) => (d) =>

@@ -10,6 +10,7 @@
  * box's kinds.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -122,7 +123,7 @@ export const theWorldsGeneratorsEnumerateAFiniteBoxDuplicateFreeUpToRenamingCove
  */
 export const aStatesMigrationsAreTheSameInstallationsAtEveryEnumerationAndEachIsDraftedOnce =
 	property.explore(walks, {
-		needs: {},
+		needs: { calls: callCounting },
 		show: showWalk,
 		situations: [
 			"an installation of the box",

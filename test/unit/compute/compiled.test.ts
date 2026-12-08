@@ -21,6 +21,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { agree, exact } from "@bjornpagen/testing/oracle"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -43,7 +44,7 @@ import {
 /** A table is compiled once, where it is first evaluated: every later row's evaluation compiles nothing, and agrees with the NULL language. */
 export const aTableIsCompiledOnceWhereItIsFirstEvaluatedEveryLaterRowsEvaluationCompilesNothingAndAgreesWithTheNullLanguage =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a check holds",
 			"a check breaks",
@@ -160,7 +161,7 @@ export const aTableIsCompiledOnceWhereItIsFirstEvaluatedEveryLaterRowsEvaluation
 /** An admitted row is read once: both its sources evaluate it over one reading, each column read and its items computed once. */
 export const anAdmittedRowIsReadOnceBothItsSourcesEvaluateItOverOneReadingEachColumnReadAndItsItemsComputedOnce =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a row selected",
 			"a row its selection leaves",

@@ -35,6 +35,7 @@
 
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array, finite, type Gen, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -81,7 +82,7 @@ const counted = {
 
 /** A role's members are prepared once and compiled once. */
 export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(finite(loginsGen), {
-	needs: {},
+	needs: { calls: callCounting },
 	box: "every login of one or two roles, each role's workload one or two of Room's insert, Hold's put and Plain's insert and put",
 	situations: ["one program of a role", "several programs of a role"] satisfies ReadonlyArray<
 		Reached<Situation>
@@ -130,7 +131,7 @@ export const aRolesMembersArePreparedOnceAndCompiledOnce = property.exhaust(fini
 /** A one-role login's compile holds one member's prepared write at a time, from its preparation to its compile, and no prepared write or placement past it. */
 export const aRolesCompileHoldsEachPreparedWriteUntilItsMemberCompilesAndNoPlacementPastTheCompileThatReadIt =
 	property.exhaust(finite(oneRoleGen), {
-		needs: { isolate: preparedOnce.need },
+		needs: { isolate: preparedOnce.need, calls: callCounting },
 		box: "every one-role login, its workload one or two of Room's insert, Hold's put and Plain's insert and put",
 		situations: [],
 		check:

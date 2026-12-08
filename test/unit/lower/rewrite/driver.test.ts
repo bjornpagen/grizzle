@@ -19,6 +19,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int, subset } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -164,7 +165,7 @@ export const theDriversWorkAtAFiringIsTheRegionItsEditsReachNeverTheCellsTheyLea
 		})),
 		{
 			box: "a chain of 8 to 16 regions under one to three filters that always hold, and the chain twice as long",
-			needs: {},
+			needs: { calls: callCounting },
 			situations: [],
 			check: () => (box) =>
 				Effect.gen(function* () {

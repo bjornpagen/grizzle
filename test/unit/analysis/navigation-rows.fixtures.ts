@@ -1,5 +1,6 @@
 /** What navigation-rows.test.ts reads: its schema, its space, the member it navigates and the reference's answers. */
 
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { array, boolean, element, type Gen, int } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record as Rec, String as Str } from "effect"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
@@ -434,7 +435,9 @@ const isNavigate = (key: string): boolean => Str.endsWith(" navigate")(key)
  * attempted at `patterns`, the members sharing the write's one navigation (write/frontend/compile.ts): each binding
  * pattern's import of it one query, navigated once (Navigation `navigated`), however many members read it so.
  */
-export const navigationsOf = (patterns: ReadonlyArray<Pattern>): Effect.Effect<number> =>
+export const navigationsOf = (
+	patterns: ReadonlyArray<Pattern>
+): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		everyCallCount(
 			Effect.sync(() => {

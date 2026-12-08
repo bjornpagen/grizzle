@@ -73,6 +73,7 @@
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { assertThat, setOf } from "@bjornpagen/testing/matcher"
@@ -176,7 +177,7 @@ import { sharedChain } from "#test/unit/analysis/logical/shared-chain.fixtures.t
 export const aClosureFiresEachRowAsPassesInTableOrderWouldVisitingEachAtMostOnce = property.explore(
 	closureSpace,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75 },
 		check:
 			(_, c: Case<ClosureFeature>) =>
@@ -498,7 +499,7 @@ export const aClosureThroughAStageReadsTheRowsHoldingThroughItAlone = property.e
  */
 export const aClosureVisitDecidesARowWithNothingLeftToReachInAFewWordsReadsLinearInTheTable =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 4", "from n = 6"] satisfies ReadonlyArray<Reached<CyclePoint>>,
 		check: (_, c: Case<CyclePoint>) => (half) =>
 			Effect.gen(function* () {
@@ -555,7 +556,7 @@ export const aClosureVisitDecidesARowWithNothingLeftToReachInAFewWordsReadsLinea
  */
 export const aKeySearchTestsACandidateAgainstTheKeysFoundByTheirTrieNeverOneByOne =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 4", "from n = 6"] satisfies ReadonlyArray<Reached<CyclePoint>>,
 		check: (_, c: Case<CyclePoint>) => (half) =>
 			Effect.gen(function* () {
@@ -618,7 +619,7 @@ export const aKeySearchTestsACandidateAgainstTheKeysFoundByTheirTrieNeverOneByOn
  */
 export const theFactorSearchJudgesADependencyByAClosureThatStopsAtItsTargetsFiringsLinearInTheTable =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from m = 4", "from m = 6"] satisfies ReadonlyArray<Reached<FactorPoint>>,
 		check: (_, c: Case<FactorPoint>) => (half) =>
 			Effect.gen(function* () {
@@ -672,7 +673,7 @@ export const theFactorSearchJudgesADependencyByAClosureThatStopsAtItsTargetsFiri
 export const aKeySearchAllocatesItsScratchOnceHoweverManySearchesItRuns = property.exhaust(
 	finite(int(2, 3)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from m = 8", "from m = 12"] satisfies ReadonlyArray<Reached<ScratchPoint>>,
 		check: (_, c: Case<ScratchPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -735,7 +736,7 @@ export const aKeySearchAllocatesItsScratchOnceHoweverManySearchesItRuns = proper
  */
 export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColumns =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from m = 8", "from m = 12"] satisfies ReadonlyArray<Reached<ReadingPoint>>,
 		check: (_, c: Case<ReadingPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -817,7 +818,7 @@ export const aNodesStepsReadTheirSourcesOffItsReadingIndexedOnceAffineInItsColum
  */
 export const aNodesPropertiesCostTheSameAtEveryDepthItsInputsDroppedColumnsKeptOnceForEachSetOfStepsReachingThem =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 20", "from n = 30"] satisfies ReadonlyArray<Reached<DepthPoint>>,
 		check: (_, c: Case<DepthPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -888,7 +889,7 @@ export type ProductPoint = "from k = 8" | "from k = 12"
  */
 export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInTheFactors =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from k = 8", "from k = 12"] satisfies ReadonlyArray<Reached<ProductPoint>>,
 		check: (_, c: Case<ProductPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -954,7 +955,7 @@ export const aProductsKeySearchesReadEachDependencyOnceForAllItsFactorsAffineInT
  */
 export const aClosureReadsTheRowsItReachesNeverTheWholeTableAffineInAProductsFactors =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from k = 8", "from k = 12"] satisfies ReadonlyArray<Reached<ProductPoint>>,
 		check: (_, c: Case<ProductPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -1014,7 +1015,7 @@ export const aClosureReadsTheRowsItReachesNeverTheWholeTableAffineInAProductsFac
 export const aSetOfAttributesIsHeldOnceItsWordsReadOnceAnAddLinearInTheSets = property.exhaust(
 	finite(int(8, 9)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 16", "from n = 18"] satisfies ReadonlyArray<Reached<SetsPoint>>,
 		check: (_, c: Case<SetsPoint>) => (half) =>
 			Effect.gen(function* () {
@@ -1063,7 +1064,7 @@ export const aSetOfAttributesIsHeldOnceItsWordsReadOnceAnAddLinearInTheSets = pr
 /** Each node's attributes and dependencies are interned once, however many closures read them. */
 export const eachNodesAttributesAndDependenciesAreInternedOnceHoweverManyClosuresReadThem =
 	property.exhaust(finite(int(1, 6)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one relation", "several relations"] satisfies ReadonlyArray<
 			Reached<InterningFeature>
 		>,
@@ -1114,7 +1115,7 @@ export const eachNodesAttributesAndDependenciesAreInternedOnceHoweverManyClosure
 export const aRelationsReadingIsAnalyzedOnceHoweverManyQueriesReadIt = property.exhaust(
 	finite(int(1, 6)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one query of a reading", "several queries of a reading"] satisfies ReadonlyArray<
 			Reached<ReadingFeature>
 		>,
@@ -1191,7 +1192,7 @@ const walks = ["engine/src/ir/fold.ts", "engine/src/ir/rel.ts", "engine/src/ir/d
  */
 export const aCompilesLaterAnalysisOfASharedSubDagReadsItsRecordAndWalksNoneOfItsNodes =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 4", "from n = 6"] satisfies ReadonlyArray<Reached<SharedPoint>>,
 		check: (_, c: Case<SharedPoint>) => (step) =>
 			Effect.gen(function* () {
@@ -1277,7 +1278,7 @@ export const aCompilesLaterAnalysisOfASharedSubDagReadsItsRecordAndWalksNoneOfIt
 export const aVersionOfAnnotatedNodesAnnotatesTheNodesItBuiltAlone = property.exhaust(
 	finite(int(2, 3)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from n = 4", "from n = 6"] satisfies ReadonlyArray<Reached<SharedPoint>>,
 		check: (_, c: Case<SharedPoint>) => (step) =>
 			Effect.gen(function* () {

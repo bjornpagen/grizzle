@@ -31,6 +31,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array, Effect, Formatter } from "effect"
@@ -290,7 +291,7 @@ const formOf = (artifact: WriteArtifact): Form | "after" => {
 export const aReadBacksLoweringIsKeptByTheDeclarationsOfTheParametersItReads = property.exhaust(
 	finite((s) => drawnOf(s.draw(element(["rides", "alone"] as const)), s.draw(element(changes)))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		box: "a read-back of M riding M's insert or the first of two of a ChangeSet of reads alone, beside another member reading a relation parameter, an int4 scalar or a checked one, `now` stated or clocked and the clock the transaction's or moved, two ChangeSets differing in one of them",
 		situations: [],
 		check: () => (d) =>

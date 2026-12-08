@@ -23,6 +23,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { type CallCounter, callCounting } from "@bjornpagen/testing/calls"
 import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -107,7 +108,7 @@ const writeOf = (depth: number, reads: 1 | 2) => {
 }
 
 /** The annotations (logical/props.ts logicalPropsOf) while the case's write compiles, over a subject of its own. */
-const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number> => {
+const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number, never, CallCounter> => {
 	const checked = checking(Analyses)
 	const options = writeOver(succeeded(testArtifacts(Analyses, testCompile)))
 	const desc = descOf(writeOf(depth, reads))
@@ -125,7 +126,7 @@ const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number> => {
 /** A write's second read-back annotates its own nodes alone, the chain it reads beside the first annotated once for the compile. */
 export const aWritesSecondReadBackAnnotatesItsOwnNodesAloneTheChainItReadsBesideTheFirstAnnotatedOnceForTheCompile =
 	property.exhaust(finite(depthGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a chain one level deep", "a deeper chain"],
 		check: (_, k) => (depth) =>
 			Effect.gen(function* () {

@@ -17,6 +17,7 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, contains, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
@@ -447,7 +448,7 @@ export const theExistencePassWorksARegionsShapeOutAgainOnlyWhereAnEditReachedIts
 	property.explore(
 		(s) => ({ query: s.draw(queryCaseGen(defaultGenConfig)), edits: s.draw(reachEdits) }),
 		{
-			needs: {},
+			needs: { calls: callCounting },
 			budget: { floor: 30, steered: 120 },
 			situations: [
 				"a region an edit reached",

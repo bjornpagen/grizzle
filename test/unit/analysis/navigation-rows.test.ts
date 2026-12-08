@@ -23,6 +23,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -128,7 +129,7 @@ export const aMemberOverTheCallsRowsReadsEachDefinitionBesideThemByThemAndDerive
 export const aDefinitionTheCallsRowsBindIsNavigatedOnceForEachSetOfColumnsTheyBind =
 	property.exhaust(finite(patternsGen), {
 		box: "one to three members of one write, each reading the sittings attempted beside the call's rows at a pattern",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a pattern read once",
 			"a pattern read twice",

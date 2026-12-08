@@ -30,6 +30,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -273,7 +274,7 @@ export const aCastIntoATextTypeHoldingEveryValueOfItsOperandIsProvedByTheOneJudg
 export const aFiniteLanguageWhoseLongestMemberFitsItsBoundIsMeasuredWithNoWalk = property.explore(
 	fitCaseGen,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["fits exactly", "fits with room"] satisfies ReadonlyArray<Reached<FitFeature>>,
 		check: (_, k: Case<FitFeature>) => (c) =>
 			Effect.gen(function* () {

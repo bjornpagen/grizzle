@@ -19,6 +19,7 @@
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, finite, map } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -294,7 +295,7 @@ const walkSpellings = (box: WalkBox): ReadonlyArray<PatternValue> => {
 export const aFrozenSchemasPatternsAreWalkedOnceHoweverManyPlansSpellIt = property.exhaust(
 	finite(map(boolean, (two): WalkBox => (two ? "two languages" : "one language"))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one language", "two languages"] satisfies ReadonlyArray<WalkBox>,
 		check: (_, k: Case<WalkBox>) => (box) =>
 			Effect.gen(function* () {

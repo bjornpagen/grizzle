@@ -1,5 +1,6 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -22,7 +23,7 @@ import {
 /** The analysis of k joined relations of two keys each computes linearly many closures and key searches in k, never 2^k. */
 export const theAnalysisOfKJoinedRelationsOfTwoKeysEachComputesLinearlyManyClosuresAndKeySearchesInKNever2K =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from k = 4", "from k = 6"] satisfies ReadonlyArray<Reached<Point>>,
 		check: (_, c: Case<Point>) => (half) =>
 			Effect.gen(function* () {
@@ -71,7 +72,7 @@ export const theAnalysisOfKJoinedRelationsOfTwoKeysEachComputesLinearlyManyClosu
  */
 export const theAnalysisOfKClassesOfSColumnsThatDetermineOneAnotherInOneFactorComputesLinearlyManyClosuresInKNeverSToTheK =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["classes of two columns", "classes of three columns"] satisfies ReadonlyArray<
 			Reached<ClassPoint>
 		>,
@@ -166,7 +167,7 @@ export const theAnalysisOfKClassesOfSColumnsThatDetermineOneAnotherInOneFactorCo
  */
 export const theKeySearchsWitnessesFireRowsLinearInTheFactorsNeverClosingTheWholeTableForEach =
 	property.exhaust(finite(int(2, 3)), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["from k = 4", "from k = 6"] satisfies ReadonlyArray<Reached<Point>>,
 		check: (_, c: Case<Point>) => (half) =>
 			Effect.gen(function* () {

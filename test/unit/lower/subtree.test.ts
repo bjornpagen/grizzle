@@ -12,6 +12,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -76,7 +77,7 @@ const walkedCost = (node: RelNode): ReturnType<typeof costClass> => {
 export const aNodesSubtreeReadsAndCostAreItsOwnAndItsInputsEachWorkedOutOnce = property.explore(
 	generatedDags,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75, steered: 300 },
 		situations: [
 			"a node over a shared input",

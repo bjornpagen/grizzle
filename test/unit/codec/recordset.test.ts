@@ -21,6 +21,7 @@
  */
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -638,7 +639,7 @@ const keySites = Object.freeze({
 export const relationNormalizationKeysEachFactOnceAndSortsTheKeysAsTheyAre = property.explore(
 	orderedSets,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 3, steered: 0 },
 		situations: [],
 		check: () => (set) =>

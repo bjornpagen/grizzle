@@ -22,6 +22,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { steeredAt } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -73,7 +74,7 @@ export const theBorrowRulesPlaceEachReadOfAStatementOnceForEveryModeItTakesHowev
 			"a case of no such read": situationAim("a case of no such read")
 		}),
 		{
-			needs: {},
+			needs: { calls: callCounting },
 			budget: { floor: 15, steered: situations.length },
 			situations,
 			check: (_, c: Case<Situation>) => (drawn: Drawn) =>

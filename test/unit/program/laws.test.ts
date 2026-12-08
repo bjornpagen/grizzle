@@ -60,6 +60,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter, Option, Order, Record as Rec } from "effect"
@@ -100,7 +101,7 @@ import {
 /** LawsOf lists exactly the laws the installation can report, each once, in the schema's canonical order. Its budget is its suite's before it was a property (test/unit/program/laws.test.ts at 4ca3036a): 120 runs and 120 steered cases. */
 export const lawsOfListsExactlyTheLawsTheInstallationCanReportEachOnceInTheSchemasCanonicalOrder =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: [
 			"a pattern grizzle erases",

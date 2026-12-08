@@ -21,6 +21,7 @@
 
 import { codePoints, compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { array } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -299,7 +300,7 @@ const lookupCompares = <V>(map: TextsMap<V>, key: ReadonlyArray<string>) =>
  */
 export const aTextsMapHoldsListsWhoseDigestsMeetApartAndALookupComparesAtMostItsBucketsHeight =
 	property.explore(spelledText, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 1, steered: 0 },
 		situations: [],
 		check: () => (prefix) =>
@@ -422,7 +423,7 @@ type ColumnSorted =
  */
 export const aSetOfIdentitiesSortedThroughItsColumnsStandsInCodePointOrderReadingEachIdentityOnce =
 	property.explore((source) => source.draw(array(tuple, { min: 0, max: 64 })), {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75, steered: 0 },
 		situations: [
 			"a set out of its order",

@@ -1,5 +1,6 @@
 /** What the properties of generate.test.ts read: its spaces, models and helpers. */
 
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, type Gen, int, type Space } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Order, Record } from "effect"
 import { callCounts } from "#test/support/kernel/calls.ts"
@@ -228,7 +229,9 @@ const drafts = {
  * How many installations the worlds model drafts reading what grizzle compiles of each of `installs`, the indexes it
  * creates (model/session/compiled.ts createdIndexes), counted by `drafts` (V8's call counts, test/support/kernel/calls.ts).
  */
-export const draftsReading = (installs: ReadonlyArray<InstallSpec>): Effect.Effect<number> =>
+export const draftsReading = (
+	installs: ReadonlyArray<InstallSpec>
+): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => Arr.map(installs, createdIndexes)),

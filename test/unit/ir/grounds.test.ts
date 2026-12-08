@@ -11,6 +11,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { premiseText } from "#compiler/ir/evidence.ts"
@@ -40,7 +41,7 @@ const groundingSites = {
  */
 export const aProofsGroundsAreItsDerivationsAndEachDerivationIsGroundedOnceHoweverManyProofsCarryIt =
 	property.explore(groundsSpace, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 75 },
 		check: (_, c: Case<GroundsFeature>) => (recipe) =>
 			Effect.gen(function* () {

@@ -18,6 +18,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -109,7 +110,7 @@ export const aJoinTheStatementsPartsReadJoinedToACarriedPartIsComputedOnceAtTheK
 export const aWritesSingleStatementIsTheOnePrintOfThePartsItComposes = property.exhaust(
 	finite(boxGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["by the open items", "alone"],
 		check: (_, k: Case<Content>) => (box) =>
 			Effect.gen(function* () {

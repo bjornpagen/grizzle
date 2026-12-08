@@ -51,6 +51,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { type CallCounter, callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
@@ -187,7 +188,7 @@ export const aChainOfBoundQueriesEachLevelReadingTheOneBelowInTwoRulesIsOneNodeP
 	})
 
 /** The checks of imports (check/checker.ts #importAt) while a write of `members` readers of the call compiles. */
-const importChecks = (members: Readers): Effect.Effect<number> =>
+const importChecks = (members: Readers): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => compiled(Shared, readersOf(members))),
@@ -199,7 +200,7 @@ const importChecks = (members: Readers): Effect.Effect<number> =>
 /** The checks of one compile check each closed import once, however many members read it. */
 export const theChecksOfOneCompileCheckEachClosedImportOnceHoweverManyMembersReadIt =
 	property.exhaust(finite(readersGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one member", "several members"],
 		check: (_, k) => (members) =>
 			Effect.gen(function* () {
@@ -223,7 +224,7 @@ export const theChecksOfOneCompileCheckEachClosedImportOnceHoweverManyMembersRea
 	})
 
 /** The annotations (logical/props.ts logicalPropsOf) while a write of the top of a float chain `depth` deep compiles. */
-const floatAnnotations = (depth: FloatDepth): Effect.Effect<number> =>
+const floatAnnotations = (depth: FloatDepth): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => compiled(Floats, floatChainWriteOf(depth))),
@@ -235,7 +236,7 @@ const floatAnnotations = (depth: FloatDepth): Effect.Effect<number> =>
 /** A compile's completions annotate each level of a chain of closed imports a fixed number of times, however deep. */
 export const aCompilesCompletionsAnnotateEachLevelOfAChainOfClosedImportsAFixedNumberOfTimesHoweverDeep =
 	property.exhaust(finite(floatDepthGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["two levels", "more levels"],
 		check: (_, k) => (depth) =>
 			Effect.gen(function* () {
@@ -267,7 +268,7 @@ export const aCompilesCompletionsAnnotateEachLevelOfAChainOfClosedImportsAFixedN
 	})
 
 /** The nodes whose facts a closed import's record takes (check/checker.ts #nodeFacts) while a float chain compiles. */
-const recordedNodes = (depth: FloatDepth): Effect.Effect<number> =>
+const recordedNodes = (depth: FloatDepth): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		callCounts(
 			Effect.sync(() => compiled(Floats, floatChainWriteOf(depth))),
@@ -279,7 +280,7 @@ const recordedNodes = (depth: FloatDepth): Effect.Effect<number> =>
 /** A compile's closed-import records take each level of a chain's own nodes once, however deep the chain. */
 export const aCompilesClosedImportRecordsTakeEachLevelsOwnNodesOnceHoweverDeepTheChain =
 	property.exhaust(finite(floatDepthGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["two levels", "more levels"],
 		check: (_, k) => (depth) =>
 			Effect.gen(function* () {

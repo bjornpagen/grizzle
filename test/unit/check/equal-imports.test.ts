@@ -32,6 +32,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -180,7 +181,7 @@ export const theInternedProgramReadsTheRowsOfItsImportsBuiltApart = property.exp
  * compiles' checks begin alike.
  */
 export const aCompileDigestsItsImportsForItselfAlone = property.exhaust(shapeGen, {
-	needs: {},
+	needs: { calls: callCounting },
 	situations,
 	check: (_, c: Case<Situation>) => (shape) =>
 		Effect.gen(function* () {

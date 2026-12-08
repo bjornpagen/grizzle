@@ -18,6 +18,7 @@
  */
 
 import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -91,7 +92,7 @@ export const aLoginsProgramsCompiledApartThroughOneCompilerMakeEachRolesViewOnce
 	finite((source) => source.draw(element([1, 2, 4]))),
 	{
 		box: "one relation, a login of 1, 2 or 4 roles each reading it and inserting into it, its programs compiled apart under its snapshot",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (roles: number) =>
 			Effect.gen(function* () {

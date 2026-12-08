@@ -15,6 +15,7 @@
  * Features: a whole rule's statement and a probe's.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -25,7 +26,7 @@ import { printsAt, type Reached, shapeGen } from "#test/unit/physical/composed-p
 export const anInstallationsCompilePrintsNoStatementItComposesIntoAnother = property.exhaust(
 	finite(shapeGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a whole rule's statement", "a probe's statement"] satisfies ReadonlyArray<
 			ReachedOf<Reached>
 		>,

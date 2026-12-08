@@ -24,6 +24,7 @@
  * one of none, met on two tables; a capture and a constraint trigger; a trigger function no trigger runs; a routine.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf, setOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -57,7 +58,7 @@ const sites = Object.freeze({
  */
 export const thePlannedGraphOutlinesEachBodyOnceAndIdentifiesEachQueryOncePerRelationItReadsARowOf =
 	property.explore(sketchGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"one function fired by several events on one table",
 			"one function on two tables",

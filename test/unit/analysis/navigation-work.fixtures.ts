@@ -2,6 +2,7 @@
 
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import { assert } from "@bjornpagen/testing/assert"
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
@@ -143,7 +144,7 @@ const facts = succeeded(buildTheory(checking(Base))).regionFacts
 const isNavigation = (file: string): boolean => Str.endsWith("analysis/theory/navigate.ts")(file)
 
 /** The calls of navigation's functions navigating case `c`'s read at `depth`: its work, counted, never timed. */
-const navigationWork = (c: Chain, depth: number): Effect.Effect<number> =>
+const navigationWork = (c: Chain, depth: number): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(
 		everyCallCount(
 			Effect.sync(() =>
@@ -171,7 +172,7 @@ const isDigesting = (file: string): boolean => Str.endsWith("core/fingerprint.ts
  * its own, whose checks ask the identity of each query they import once for their session (check/session.ts
  * ResolvedImports), so the count is navigation's own digesting whatever case ran before it.
  */
-const digestWork = (c: Chain, depth: number): Effect.Effect<number> =>
+const digestWork = (c: Chain, depth: number): Effect.Effect<number, never, CallCounter> =>
 	Effect.gen(function* () {
 		yield* Effect.sync(() => succeeded(descIdentity(readAt(c, depth))))
 		const own = queryColumns(checking(Base), loc)
@@ -195,7 +196,10 @@ const digestWork = (c: Chain, depth: number): Effect.Effect<number> =>
  * more, what the third level added to the second, each level's frozen parts digested once for every identity and import
  * key of it; where each identity and key digested its query anew, every level digested the whole chain below it again.
  */
-export const digestedChain = (c: Chain, note: (r: Reached) => void): Effect.Effect<void> =>
+export const digestedChain = (
+	c: Chain,
+	note: (r: Reached) => void
+): Effect.Effect<void, never, CallCounter> =>
 	Effect.gen(function* () {
 		note(
 			c.reads === 1 ? "a level reading the one below once" : "a level reading the one below twice"
@@ -224,7 +228,10 @@ export const digestedChain = (c: Chain, note: (r: Reached) => void): Effect.Effe
  * unions below them, read the unions' rules again at every read of them, or navigated a level again at every read of
  * it, a level was worked once for every path down to it, and each level doubled the work below it.
  */
-export const judgedChain = (c: Chain, note: (r: Reached) => void): Effect.Effect<void> =>
+export const judgedChain = (
+	c: Chain,
+	note: (r: Reached) => void
+): Effect.Effect<void, never, CallCounter> =>
 	Effect.gen(function* () {
 		note(
 			c.reads === 1 ? "a level reading the one below once" : "a level reading the one below twice"

@@ -22,6 +22,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -32,7 +33,7 @@ import { type Reached, secondDraft, shapeGen } from "#test/unit/deploy/created-c
 export const aMigrationCompilesARulesCheckOnlyWhereATableItStartsFromMayHoldARow = property.exhaust(
 	finite(shapeGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["checks over held tables", "no check over created tables"] satisfies ReadonlyArray<
 			ReachedOf<Reached>
 		>,
@@ -76,7 +77,7 @@ export const aMigrationCompilesARulesCheckOnlyWhereATableItStartsFromMayHoldARow
  * Budget: every shape of the box, each second draft counted once.
  */
 export const aDraftBindsEachDataStepOnce = property.exhaust(finite(shapeGen), {
-	needs: {},
+	needs: { calls: callCounting },
 	situations: [],
 	check: () => (shape) =>
 		Effect.gen(function* () {

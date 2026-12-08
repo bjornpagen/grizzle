@@ -27,6 +27,7 @@
  * (grizzle d7eb312e).
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case as CaseOf, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -141,7 +142,7 @@ const labelCounts = (copies: number) =>
 export const aRequestManyReadsMakeIsLabelledOnceOfEveryAskerOnce = property.exhaust(
 	finite((source) => source.draw(element([2, 3, 8, 32]))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (copies) =>
 			Effect.gen(function* () {

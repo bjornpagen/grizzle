@@ -14,6 +14,7 @@
  * Features: a share of one copy; a share of four.
  */
 
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -78,7 +79,7 @@ const meetsOf = (copies: number) =>
 export const theNodesOverAShareAreMetOnceForItsEveryCopyAffineInItsCopies = property.exhaust(
 	finite((s) => s.draw(element([1, 2, 3, 4] as const))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a share of one copy", "a share of four copies"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,

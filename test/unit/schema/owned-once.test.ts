@@ -11,6 +11,7 @@
  * Oracle: the specification, BuiltSchemaContent's JSDoc: one Owned per built schema, read by every reader.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { ownsOf, readsOf, shapes } from "#test/unit/schema/owned-once.fixtures.ts"
@@ -62,7 +63,7 @@ export const aBuiltSchemaIsOwnedOnce = property.exhaust(shapes, {
  */
 export const aProgramsRecordsOwnNoLevelAndEachSchemasCompileOwnsItOnce = property.exhaust(shapes, {
 	box: "a schema alone or extended, with a role over its top level or none, and 1, 3 or 12 records over each level",
-	needs: {},
+	needs: { calls: callCounting },
 	situations: [],
 	check: () => (shape) =>
 		Effect.map(ownsOf(shape), (owns) =>

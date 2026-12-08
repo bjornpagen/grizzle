@@ -25,6 +25,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -122,7 +123,7 @@ export const anImportsHeadingIsCheckedOncePerInstallationHoweverManyProbesNaviga
 		finite((source) => source.draw(element(["one reader", "three readers"] as const))),
 		{
 			box: "an installation of one and of three derived relations reading a query whose head fixes a literal",
-			needs: {},
+			needs: { calls: callCounting },
 			situations: ["one reader", "three readers"] satisfies ReadonlyArray<
 				Reached<"one reader" | "three readers">
 			>,
@@ -185,7 +186,7 @@ export const aWholeRulesWalkCopiesOnlyTheQueriesItChanges = property.exhaust(
 	finite((source) => source.draw(element(["one reader", "three readers"] as const))),
 	{
 		box: "an installation of one and of three checked derived relations reading a query of a stored relation",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one reader", "three readers"] satisfies ReadonlyArray<
 			Reached<"one reader" | "three readers">
 		>,

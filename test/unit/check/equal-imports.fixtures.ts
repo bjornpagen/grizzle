@@ -3,6 +3,7 @@
  * program's checked nodes, statements, rows by the reference and digesting.
  */
 
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { element, finite, type Gen, subarray } from "@bjornpagen/testing/gen"
 import { Array as Arr, Effect, Formatter, Order, String as Str } from "effect"
 import { checkQuery } from "#compiler/check/index.ts"
@@ -237,7 +238,7 @@ export const checkedOf = (shape: Shape, copies: Copies): LogicalQuery =>
 const isDigesting = (file: string): boolean => Str.endsWith("core/fingerprint.ts")(file)
 
 /** The calls of the identity digests' functions while `check` runs: its digesting, counted, never timed. */
-export const digestingOf = (check: () => LogicalQuery): Effect.Effect<number> =>
+export const digestingOf = (check: () => LogicalQuery): Effect.Effect<number, never, CallCounter> =>
 	Effect.map(everyCallCount(Effect.sync(check), isDigesting), ([, counts]) =>
 		Arr.reduce([...counts.values()], 0, (sum, n) => sum + n)
 	)

@@ -23,6 +23,7 @@
  */
 
 import { assert, assertVariant, containsEqual, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
@@ -343,7 +344,7 @@ export const aBindSpellsNoFamilysOrLayoutsKeyForARowItFills = property.exhaust(
 		n: source.draw(element([3, 4, 5] as const))
 	})),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a chain", "a star"] satisfies ReadonlyArray<Reached<ShapeFeature>>,
 		check: (_, c: Case<ShapeFeature>) => (box) =>
 			Effect.gen(function* () {

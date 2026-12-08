@@ -2,6 +2,7 @@
  * counts. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import type { CallCounter } from "@bjornpagen/testing/calls"
 import { Array as Arr, Effect } from "effect"
 import { draftMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
@@ -88,7 +89,7 @@ export interface RegrantCounts {
  * alone at `readers` roles: each role's world view of its relation, which reads it whole, is created again, its grants
  * with it (diff.ts regrantWorld).
  */
-export const grownCounts = (readers: number): Effect.Effect<RegrantCounts> =>
+export const grownCounts = (readers: number): Effect.Effect<RegrantCounts, never, CallCounter> =>
 	Effect.suspend(() => {
 		const first = drafted(
 			installationOf(readers, false),

@@ -17,6 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -81,7 +82,7 @@ const evaluateCase = (c: ReadsCase, schema: (typeof schemasOfCopies)[number]["sc
  */
 export const anEvaluatorReadsExactlyTheRelationsItsSourcesEvaluateEachOnceAndChecksExactlyTheirDefinitionsHoweverManyRelationsItsSchemaHolds =
 	property.exhaust(finite(readsCaseGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a stored relation read",
 			"a derived relation read",

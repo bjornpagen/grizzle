@@ -17,6 +17,7 @@
  *   definition and one for each compiled statement, metis's suite generate spent 10 s there.
  */
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -36,7 +37,7 @@ const workOf = (relations: number, stored: number) =>
 export const aStoredRelationsKeyProofCostsItsPremisesNeverTheTheorysKeyLawsAgain = property.exhaust(
 	finite((source) => [source.draw(element([2, 4, 8])), source.draw(element([2, 4, 8]))] as const),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (pair) =>
 			Effect.gen(function* () {
@@ -81,7 +82,7 @@ export const aStoredRelationsKeyProofCostsItsPremisesNeverTheTheorysKeyLawsAgain
 export const everyEvidenceCatalogReadsTheClosedEvidenceTheLawModelBuiltOnce = property.exhaust(
 	finite((source) => source.draw(element([2, 4, 8]))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (stored) =>
 			Effect.gen(function* () {

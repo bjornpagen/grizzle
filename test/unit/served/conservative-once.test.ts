@@ -21,6 +21,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -118,7 +119,7 @@ export const sessionsUnderOneSnapshotMakeTheirRolesArtifactsOnce = property.exha
 	finite((source) => source.draw(element([1, 2, 3]))),
 	{
 		box: "one relation, a role reading it and paging it, 1, 2 or 3 sessions under the login's snapshot each reading once",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (sessions: number) =>
 			Effect.gen(function* () {

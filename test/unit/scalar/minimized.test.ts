@@ -21,6 +21,7 @@ import { minimalDfa } from "@bjornpagen/grizzle-text/regex/dfa"
 import { inclusion } from "@bjornpagen/grizzle-text/regex/inclusion"
 import { regexDfaLimits } from "@bjornpagen/grizzle-text/regex/limits"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -76,7 +77,7 @@ export const everyVerdictOfACompilesProofsIsTheVerdictOverMembersMinimizedAfresh
 /** A compile minimizes each distinct pattern its proofs compare once, however many proofs compare it. */
 export const aCompileMinimizesEachDistinctPatternItsProofsCompareOnceHoweverManyProofsCompareIt =
 	property.explore(boxGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (proofs) =>
 			Effect.gen(function* () {

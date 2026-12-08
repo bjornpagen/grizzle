@@ -27,6 +27,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
@@ -102,7 +103,7 @@ export const guardedKeysAtStartupDecideEachRelationsObjectsBeyondItsPrimaryKeyOn
 export const theInstallOrderComparesItsObjectsWithinABinaryHeapsBoundOnItsPushes = property.exhaust(
 	finite(relationsGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (r) =>
 			Effect.gen(function* () {

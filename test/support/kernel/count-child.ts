@@ -8,34 +8,29 @@
  * Its windows (ChildCounts) may hold a wait: the process runs nothing but the work, so no turn of its event loop the
  * wait gives up runs anything else, and each window's counts are the calls of the work's effect inside it. Every module
  * the work loads is evaluated as it is imported, before its first window, or by the work itself. A window exists only
- * here, handed to the work, so no test's process holds one.
+ * here, handed to the work, so no test's process holds one. The process counts calls from its start, its first import
+ * (@bjornpagen/testing/calls-start), before any module whose calls it counts loads.
  */
+import "@bjornpagen/testing/calls-start"
 import { pathToFileURL } from "node:url"
 import { jsonText, type Json } from "@bjornpagen/grizzle-text/utf8"
+import { type Coverage, processCalls } from "@bjornpagen/testing/calls"
 import * as NodeServices from "@effect/platform-node/NodeServices"
 import { Effect } from "effect"
 import { trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { defect } from "#compiler/plan/runtime.ts"
 import type { ChildCounts, ChildWork } from "#test/support/kernel/child-counts.ts"
-import {
-	type Coverage,
-	counting,
-	keptCounts,
-	restart,
-	siteCounts,
-	take
-} from "#test/support/kernel/coverage.ts"
+import { keptCounts, siteCounts } from "#test/support/kernel/coverage.ts"
 
 /** The calls `effect` makes, which may wait, in this process alone: from the counts' restart to their take. */
 const windowed = <A, E, R>(
 	effect: Effect.Effect<A, E, R>
 ): Effect.Effect<readonly [A, Coverage], E, R> =>
 	Effect.gen(function* () {
-		const session = counting()
-		restart(session)
-		take(session)
+		processCalls.restart()
+		processCalls.take()
 		const value = yield* effect
-		return [value, take(session)] as const
+		return [value, processCalls.take()] as const
 	})
 
 const counts: ChildCounts = {

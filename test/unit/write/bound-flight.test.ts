@@ -25,6 +25,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -44,7 +45,7 @@ type Situation =
 export const aWriteBindsEachSingleStatementOfItsFlightOnceWhereverAPassRewroteItAndHoweverOftenItsFlightSettles =
 	property.exhaust(finite(flightGen), {
 		box: "the call's own items inserted, deleted, put or none, logged or not, and picks into Pick with the parameter, with their own codes or none, beside them or after them, over closed relations and in a unit",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a single statement admitted",
 			"a flight staging a slot",

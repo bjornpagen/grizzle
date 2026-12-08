@@ -17,6 +17,7 @@
  */
 
 import { indices } from "@bjornpagen/grizzle-text/base/array"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
@@ -53,7 +54,7 @@ import {
 /** The text analysis runs once for each distinct pattern a schema's fields declare, whatever reads it. Its budget is its suite's before it was a property (test/unit/text/analysis-once.test.ts at 4ca3036a): 60 runs and 60 steered cases. */
 export const theTextAnalysisRunsOnceForEachDistinctPatternASchemasFieldsDeclareWhateverReadsIt =
 	property.explore(caseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 15, steered: 60 },
 		situations: [
 			"one pattern",

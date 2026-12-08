@@ -16,6 +16,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -31,7 +32,7 @@ type Situation =
 
 /** Every question asked of a table asks each of its dependencies at most once for each stage it closes through. */
 export const everyQuestionOfATableAsksEachDependencyAtMostOnceAStage = property.explore(specGen, {
-	needs: {},
+	needs: { calls: callCounting },
 	situations: [
 		"a table of one stage",
 		"a table of two stages",

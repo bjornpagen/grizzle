@@ -14,6 +14,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
@@ -52,7 +53,7 @@ export const anInclusionJudgmentIsMadeOnceHoweverOftenItsCompileAsksIt = propert
 		asked: s.draw(element([8, 64]))
 	})),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		box: "three pairs of languages, one for each path of the judgment, each judged 8 or 64 times against once",
 		situations: [],
 		check:

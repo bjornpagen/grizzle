@@ -34,6 +34,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { agree, exact } from "@bjornpagen/testing/oracle"
@@ -247,7 +248,7 @@ const loweredTimesGen: Gen<{ readonly sc: ShareCase; readonly times: 2 | 3 }> = 
  */
 export const loweringAnExpressionReadsNoClosedRelationsRowsItsValuesAndTheHostsReadsAreTheInstallations =
 	property.explore(loweredTimesGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"a closed read's values",
 			"two lowerings",
@@ -336,7 +337,7 @@ const factoringWork = Object.freeze({
  */
 export const aFactoringTriesASubtermsValuesOnlyWhereTheOtherArmMayBeTheArmAtOneOfThem =
 	property.explore(apartGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a read alone", "a read beside a leaf"] satisfies ReadonlyArray<
 			Reached<ApartRead>
 		>,

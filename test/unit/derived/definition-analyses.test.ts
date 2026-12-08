@@ -24,6 +24,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { type CallCounter, callCounting } from "@bjornpagen/testing/calls"
 import { finite, type Gen, int, map } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
@@ -94,7 +95,7 @@ const schemaOf = (depth: number, reads: 1 | 2) => {
 }
 
 /** The annotations (logical/props.ts logicalPropsOf) while the case's installation compiles. */
-const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number> => {
+const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number, never, CallCounter> => {
 	const owned = succeeded(ownedInput(schemaOf(depth, reads)), "the case's schema is owned")
 	return Effect.map(
 		callCounts(
@@ -113,7 +114,7 @@ const annotations = (depth: number, reads: 1 | 2): Effect.Effect<number> => {
 /** An installation's second stored definition annotates its own nodes alone, the chain it reads beside the first annotated once for the installation. */
 export const anInstallationsSecondDefinitionAnnotatesItsOwnNodesAloneTheChainItReadsBesideTheFirstAnnotatedOnceForTheInstallation =
 	property.exhaust(finite(depthGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a chain one level deep", "a deeper chain"],
 		check: (_, k) => (depth) =>
 			Effect.gen(function* () {

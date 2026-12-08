@@ -20,6 +20,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { assertThat, elementsAre, setOf } from "@bjornpagen/testing/matcher"
@@ -257,7 +258,7 @@ export const aChangeSetStampsAPlaceItsInsertLeavesOutAndWritesItsRelationByInser
 /** A stamped nesting is one statement that writes its owner and every member, its head stamped by one CTE that every row it carries joins. */
 export const aStampedNestingIsOneStatementWritingItsOwnerAndEveryMemberItsHeadStampedByOneCte =
 	property.exhaust(finite(stampedNestingGen), {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [
 			"one sequence of members",
 			"members two deep and two sequences"

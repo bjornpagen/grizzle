@@ -18,6 +18,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -89,7 +90,7 @@ export const aClassOfJoinedReadsSettlesInEvaluationsLinearInItsEdges = property.
 	finite((source) => source.draw(element([3, 4, 5, 6, 7, 8]))),
 	{
 		box: "r0 at $1 and EXISTS over app.s s1..s<n-1>, s1.c_a = r0.c_a, each s<i>.c_a = s<i+1>.c_a, n from 3 to 8",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => (n: number) =>
 			Effect.gen(function* () {

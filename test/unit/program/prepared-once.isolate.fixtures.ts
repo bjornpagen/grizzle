@@ -1,4 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { CallCounter, processCalls } from "@bjornpagen/testing/calls"
 import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
@@ -109,8 +110,10 @@ const heapOverCompile = (
 }
 
 /**
- * A one-role login's compile and the heap around it (heapOverCompile), on code the call counter's restart left cold.
- * Its login and answer are the test's own data, through the trusted door both ways.
+ * A one-role login's compile and the heap around it (heapOverCompile), on code the restart of this thread's call counter
+ * left cold (@bjornpagen/testing/calls processCalls, which counts as its worker does, prepared-once.test.ts's property
+ * holding callCounting among its needs). Its login and answer are the test's own data, through the trusted door both
+ * ways.
  */
 export const compiledHeap = preparedOnce.entry(
 	{
@@ -125,6 +128,6 @@ export const compiledHeap = preparedOnce.entry(
 					cold
 				),
 				([heap]) => heap
-			)
+			).pipe(Effect.provideService(CallCounter, processCalls))
 		)
 )

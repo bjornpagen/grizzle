@@ -22,6 +22,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
 import { assertPrintedOnce, printedOnce } from "#compiler/sql/print-once.ts"
@@ -135,7 +136,7 @@ const reprintSites = {
 export const aPrintedStatementPrintedAgainIsHeldToNeitherInvariantASecondTime = property.explore(
 	statementGen,
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: printOnceFeatures,
 		check: (_, k: Case<PrintOnceFeature>) => (shape: StatementShape) =>
 			Effect.gen(function* () {

@@ -17,6 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -103,7 +104,7 @@ const chainWork = (region: NodeOf<"MatchRegion">, columns: ReadonlyArray<string>
 export const aRegionsChainAsksEachOccurrencesBoundOnceAndOncePerVariableItBinds = property.exhaust(
 	finite((s) => s.draw(element([2, 3, 4, 5, 6, 7, 8] as const))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a chain of two steps", "a chain of eight steps"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,
@@ -144,7 +145,7 @@ export const aRegionsChainAsksEachOccurrencesBoundOnceAndOncePerVariableItBinds 
 export const aNestOfRegionsIsChainedInWorkLinearInItsDepth = property.exhaust(
 	finite((s) => s.draw(element([1, 2, 3, 4, 5] as const))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a nest of one region", "a nest of five regions"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,

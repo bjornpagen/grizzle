@@ -37,6 +37,7 @@
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Formatter } from "effect"
@@ -71,7 +72,7 @@ const sqlOf = (entries: ReadonlyArray<ServableEntry>): ReadonlyArray<string> =>
 /** The served compile takes each member's front end from its workload's plan, and compiles none of its own. */
 export const theServedCompileTakesEachMembersFrontEndFromItsWorkloadsPlanAndCompilesNoneOfItsOwn =
 	property.explore(rolesGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["one program", "several programs of a role"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,

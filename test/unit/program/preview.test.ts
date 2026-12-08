@@ -30,6 +30,7 @@
 
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -210,7 +211,7 @@ const relationWork = {
 /** The preview of the palette's rows does the same work over the palette alone and beside the families and stamps, and a second call compiles no front end. */
 export const thePreviewOfThePalettesRowsDoesTheSameWorkOverThePaletteAloneAndBesideTheFamiliesAndStampsAndASecondCallCompilesNoFrontEnd =
 	property.explore(previewCostCaseGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["rows given", "a refusal"] satisfies ReadonlyArray<Reached<PreviewCostFeature>>,
 		check: (_, c: Case<PreviewCostFeature>) => (k: PreviewCostCase) =>
 			Effect.gen(function* () {

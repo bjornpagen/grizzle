@@ -13,6 +13,7 @@
  * Features: a chain read whole and by a region; a chain one deep and sixteen deep.
  */
 
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached as ReachedOf } from "@bjornpagen/testing/features"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -36,7 +37,7 @@ const box =
 export const analyzingAChainOfOneRowFiltersReadsEachFiltersExpressionsOnce = property.exhaust(
 	finite(chainGen),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations,
 		check: (_, c: Case<Reached>) => (chain) => judgedChain(chain, c.note),
 		oracle: {

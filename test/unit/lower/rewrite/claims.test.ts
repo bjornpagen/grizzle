@@ -26,6 +26,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { element, finite, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
@@ -213,7 +214,7 @@ const annotations = Object.freeze({
 /** The claims of a compile's rewrite pipeline cost the nodes its passes build. */
 export const theClaimsOfACompilesRewritePipelineCostTheNodesItsPassesBuildAtMostItsInputsAndEachRebuiltFormsNewNodes =
 	property.explore(plans, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 30, steered: 120 },
 		situations: ["a pass that rewrote the DAG", "context transaction"],
 		check:

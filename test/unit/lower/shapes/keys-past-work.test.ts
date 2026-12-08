@@ -15,6 +15,7 @@
  * Features: a nest of one region; a nest of four.
  */
 
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -77,7 +78,7 @@ const walkOf = (depth: number) =>
 export const aKeySetReadPastANestOfRegionsFollowsEachRegionOnceAffineInItsDepth = property.exhaust(
 	finite((s) => s.draw(element([1, 2, 3, 4] as const))),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["a nest of one region", "a nest of four regions"] satisfies ReadonlyArray<
 			Reached<Situation>
 		>,

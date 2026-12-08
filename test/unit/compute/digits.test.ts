@@ -10,6 +10,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import type { Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -103,7 +104,7 @@ export const aTypesBoundsAtALimitMakeNoPowerOfTenHoweverOftenTheyAreRead = prope
 	finite((source) => source.draw(int(1, 1))),
 	{
 		box: "an exact integer of numeric's own limit, its bounds read twice",
-		needs: {},
+		needs: { calls: callCounting },
 		situations: [],
 		check: () => () =>
 			Effect.gen(function* () {

@@ -23,6 +23,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { boolean, element, type Gen } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -89,7 +90,7 @@ const agree = (
 /** A write compile lowers each distinct read-back once, a lowering asked for again under the same names taking the program kept for it. */
 export const aWriteCompileLowersEachDistinctReadBackOnceALoweringAskedForAgainUnderTheSameNamesTakingTheProgramKeptForIt =
 	property.explore(drawnGen, {
-		needs: {},
+		needs: { calls: callCounting },
 		budget: { floor: 10, steered: 40 },
 		situations: [
 			"a sketch compiled again, its read-back's lowerings all kept",

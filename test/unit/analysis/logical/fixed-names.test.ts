@@ -32,6 +32,7 @@
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
+import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
@@ -152,7 +153,7 @@ const chainEnv = { context: "transaction", containments: [], keyedViews: false }
 export const anOfferedNameIsFoundAmongTheNamesItsColumnHoldsInOneLookup = property.exhaust(
 	finite(int(1, 3)),
 	{
-		needs: {},
+		needs: { calls: callCounting },
 		situations: ["m = 4", "m = 8", "m = 12"] satisfies ReadonlyArray<Reached<ChainPoint>>,
 		check: (_, c: Case<ChainPoint>) => (k) =>
 			Effect.gen(function* () {

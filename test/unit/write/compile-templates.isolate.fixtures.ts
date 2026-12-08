@@ -1,3 +1,4 @@
+import { CallCounter, processCalls } from "@bjornpagen/testing/calls"
 import { census } from "@bjornpagen/testing/census"
 import { isolate } from "@bjornpagen/testing/isolate"
 import { Effect } from "effect"
@@ -183,7 +184,9 @@ export const templated = compileTemplates.entry(
 	(shape) => {
 		const { compile } = compileOf(shape)
 		const before = storesAlive()
-		const { value, written, read, counts } = Effect.runSync(templatesOf(compile))
+		const { value, written, read, counts } = Effect.runSync(
+			templatesOf(compile).pipe(Effect.provideService(CallCounter, processCalls))
+		)
 		const after = storesAlive()
 		return {
 			before,
