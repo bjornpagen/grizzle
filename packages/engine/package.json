@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle-engine",
 	"private": true,
-	"description": "The compiler behind @bjornpagen/grizzle: turns TypeScript tables, rules, permissions and queries into PostgreSQL 19 SQL",
+	"description": "The pure compiler behind @bjornpagen/grizzle: checks, analyzes, and lowers TypeScript schemas, invariants, roles, and workloads into PostgreSQL 19 SQL, plan advice, borrow proofs, and snapshot migrations",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",

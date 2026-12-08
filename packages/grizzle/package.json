@@ -1,7 +1,7 @@
 {
 	"name": "@bjornpagen/grizzle",
 	"private": true,
-	"description": "Declare your tables, rules, permissions and queries in TypeScript, and get PostgreSQL 19 constraints, row-level security, indexes, reviewed SQL migrations and exactly typed queries",
+	"description": "A relational compiler and Effect runtime for PostgreSQL 19: compile TypeScript schemas, invariants, roles, and workloads into reviewed SQL migrations, proven plans, lock-ordered READ COMMITTED writes, live streams, HTTP APIs, and typed clients",
 	"license": "0BSD",
 	"author": "Bjorn Pagen <11238136+bjornpagen@users.noreply.github.com>",
 	"type": "module",

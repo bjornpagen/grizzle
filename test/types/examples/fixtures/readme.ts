@@ -634,9 +634,6 @@ const unpriced: g.Infer<typeof Micros> = 2_500_000n
 
 export const prices = [price, unpriced] as const
 
-/** A search indexer reads every post; it writes nothing. */
-export const Indexer = g.login(Blog, "indexer", [g.role(Blog, "crawler", g.wholeEntriesOf(Blog))])
-
 const preview = Result.getOrThrow(gCompile.insertPreview(Books))
 const stored = Result.getOrThrow(
 	preview({
@@ -648,3 +645,6 @@ const stored = Result.getOrThrow(
 	})
 )
 assert.deepEqual(stored.Entry, [{ id: "JE-1", memo: "Rent", postings: 2n, total: 0n }])
+
+/** A search indexer reads every post; it writes nothing. */
+export const Indexer = g.login(Blog, "indexer", [g.role(Blog, "crawler", g.wholeEntriesOf(Blog))])

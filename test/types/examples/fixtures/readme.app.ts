@@ -1,12 +1,14 @@
 import net from "node:net"
 import { Signer } from "@aws-sdk/rds-signer"
 import * as g from "@bjornpagen/grizzle"
+import * as gClient from "@bjornpagen/grizzle/client"
+import * as gHttp from "@bjornpagen/grizzle/http"
 import * as gRuntime from "@bjornpagen/grizzle/runtime"
 import { verifyToken } from "@clerk/backend"
-import { Config, Effect, Layer, ManagedRuntime, Redacted, Schema } from "effect"
+import { Config, Effect, Layer, ManagedRuntime, Redacted, Result, Schema } from "effect"
 import pgDriver from "pg"
 import type config from "#test/types/examples/fixtures/readme.ts"
-import type { Indexer, TrackerApp, UsageApi } from "#test/types/examples/fixtures/readme.ts"
+import type { Indexer, TrackerApp, UsageApi, Web } from "#test/types/examples/fixtures/readme.ts"
 
 /**
  * The README's application: every ```ts block of README.md that runs in the application, reading a login's served
@@ -16,10 +18,11 @@ import type { Indexer, TrackerApp, UsageApi } from "#test/types/examples/fixture
  * readme.ts's, imported as types alone, as the README's application imports them. Typechecked, never executed.
  */
 declare const webFile: unknown
+declare const webOpenApi: unknown
 declare const TrackerServed: gRuntime.ServedLogin<typeof TrackerApp>
 declare const UsageServed: gRuntime.ServedLogin<typeof UsageApi>
 declare const IndexerServed: gRuntime.ServedLogin<typeof Indexer>
-/** The CA bundle and Clerk's public key ./certs.ts exports (README "4. The config"). */
+/** The CA bundle and Clerk's public key ./certs.ts exports (README "3. Configuration"). */
 declare const caPem: string
 declare const clerkJwtKey: string
 /** The database password a Worker's secret binding holds, which the Worker reads (README "Logins, connecting and RDS IAM"). */
@@ -82,6 +85,18 @@ export const GET = (request: Request) =>
 		})
 	)
 
+/** Serve every program of `Web` at `POST /web/<role>/<program>` as `text/event-stream`. */
+export const handler = gHttp.httpHandler({ logins: [WebServed], heartbeatMs: 15_000 })
+
+/** Browser-safe typed client built from `Web`'s type and OpenAPI document alone. */
+export const client = (token: string) =>
+	Result.getOrThrow(
+		gClient.clientOf<typeof Web>(webOpenApi, "web", {
+			url: new URL("https://api.example.com"),
+			token: Redacted.make(token)
+		})
+	)
+
 /** The caller's token names their organization; every read and write is held to it. */
 export const projectTasks = (token: string, project: string) =>
 	Effect.gen(function* () {
@@ -113,6 +128,36 @@ export const calls = (workspace: string) =>
 		})
 		return [...first, ...next]
 	})
+
+/** A post as the client sends it, decoded with Effect Schema. */
+const NewPost = Schema.Struct({ slug: Schema.String, title: Schema.String, body: Schema.String })
+
+/** POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post. */
+export const POST = (request: Request) =>
+	web.runPromise(
+		Effect.gen(function* () {
+			const token = bearer(request)
+			if (token === undefined) {
+				return 401
+			}
+			const post = yield* Effect.flatMap(
+				Effect.promise(() => request.json()),
+				Schema.decodeUnknownEffect(NewPost)
+			)
+			const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
+			const outcome = yield* db.workload.write.once({
+				params: {},
+				facts: { insert: { MyPost: [{ ...post, status: "draft" }] } }
+			})
+			return outcome._tag === "accepted" ? 201 : 200
+		}).pipe(
+			Effect.catchTags({
+				refused: () => Effect.succeed(409),
+				SchemaError: () => Effect.succeed(422)
+			}),
+			Effect.map((status) => new Response(null, { status }))
+		)
+	)
 
 /** The indexer signs a fresh RDS IAM token, for the role it signs in as, for every connection it opens. */
 export const IndexerLayer = gRuntime.DbLayer.make({
@@ -149,36 +194,6 @@ export const EdgeIndexerLayer = gRuntime.DbLayer.make({
 	login: IndexerServed,
 	pool: { max: 1 }
 })
-
-/** A post as the client sends it, decoded with Effect Schema. */
-const NewPost = Schema.Struct({ slug: Schema.String, title: Schema.String, body: Schema.String })
-
-/** POST /posts: 201 written, 200 already there, 409 refused by a rule, 422 not a post. */
-export const POST = (request: Request) =>
-	web.runPromise(
-		Effect.gen(function* () {
-			const token = bearer(request)
-			if (token === undefined) {
-				return 401
-			}
-			const post = yield* Effect.flatMap(
-				Effect.promise(() => request.json()),
-				Schema.decodeUnknownEffect(NewPost)
-			)
-			const db = yield* gRuntime.Db.open(WebServed.roles.member, { token })
-			const outcome = yield* db.workload.write.once({
-				params: {},
-				facts: { insert: { MyPost: [{ ...post, status: "draft" }] } }
-			})
-			return outcome._tag === "accepted" ? 201 : 200
-		}).pipe(
-			Effect.catchTags({
-				refused: () => Effect.succeed(409),
-				SchemaError: () => Effect.succeed(422)
-			}),
-			Effect.map((status) => new Response(null, { status }))
-		)
-	)
 
 /** "The indexer's layer needs nothing else: its login reads nothing live." */
 export type IndexerNeedsNothing = Expect<Equals<Layer.Services<typeof IndexerLayer>, never>>
