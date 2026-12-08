@@ -312,6 +312,30 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 1's int4 parameter p1_0 compared at `>=` with its own v5, NumericExp, beside an import of read 0, whose own v5 a match bound to HalfvecNe's float8 Bool: each read minted its variables from 0, so the page law's homes (page-law.ts homesOf), one map by id across a read and the queries it imports, took read 0's Bool for p1_0's home and ran the read at a float8's stored value, which p1_0's codec refused (integerType). A variable's id is now its case's, one serial for every read (generate.ts ReadScope), so an id names one variable across a read and its imports",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.0.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.2.0.1.0.1.2.1.2.0.1.0.0.1.0.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read at its key, `Bool = 0`, beside `range40 @> Bool`, a condition of the bound column and range40: the read REL_0_X_0's bool, bound by its Index Scan of __rel_0_x_0_pk, was read again in its filter, `range_40 @> bool` at each row its key found; the binder reads its level's conditions of a column its binding fixes at the value (sql/bind.ts fixedReads), `range_40 @> 0`, bool read once, by its index condition.",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.2.0.0.1.2.0.1.2.1.0.1.0.1.1.1.0.1.0.1.2.1.2.1.2.1.1.1.2.1.1.1.2.1.0.1.2.1.0.1.1.1.2.1.2.0.1.1.1.0.0.0.1.0.0.0.0.2.3.0.1.1a.16.2c6.vz7.1.1c1m.2.1k0.lfk.18o8.sxo.a8u.16rl.kba.0.1.1.dkm.5dn.fpf.112o.wl6.r42.fy5.101b.eo2.1ede.n8z.1dlg.10uv.lcx.vwt.c.rpk.lhx.1ek6.3y.n85.kay.yc5.90a.dm.4az.ai7.wel.iva.se1.tft.0.1.zoe.rfo.wgw.hsp.16uq.r5j.3zq.0.0.0.1.1adk.0.2.1cwx.11hv.gg3.17xr.17fk.r6u.18fu.28m.10yo.6p.0.1eka.kzv.ltl.0.1cj4.41g.kzd.1bvr.p3u.rwx.1.8v.v2a.16jt.3j3.1.a5g.kqr.15zk.3i8.dxk.1aqg.11eg.5vv.45p.qci.vpv.l.6g7.3x.vki.5k1.cxj.qhx.wvm.5o1.nzt.68o.1b5c.zai.gq4.2.wlh.141c.1a26.1add.zac.2.2y.1e9p.12wb.j65.18o1.215.j2f.r1c.aiw.12v3.n3t.xy1.se1.0.azj.98p.1b5x.lsw.thx.jod.1.hjw.zeh.14ls.7a8.186n.1898.12ug.2v2.86u.9qp.1brs.4x2.qpz.x3g.7a4.1c30.lbr.1do0.7vv.adb.0.1x3.ks2.v3l.0.lit.8g.d61.417.7k5.1d8d.gsn.56.13us.5ei.1aqa.wb1.xvn.h7r.x4c.o6o.7ht.1efq.1ekd.ws5.hlb.dr9.kni.156j.17wf.1ap7.ga.tzx.ov3.rcp.ds4.ukg.rgs.1bh7.n6r.1ekd.12x4.67l.1eke.156y.edd.r5z.frj.60.0.pkn.9jt.u1n.ii9.1ekc.df8.1ekc.h94.1kc.l81.149j.jj.pvj.v52.v0d.5mr.vz3.1cw1.x26.ci9.ck8.cyx.1e9y.17qw.1ekf.1.1.1.0.1.1.1.1.0.0.0.1.0.0.1.0.0.0.1.0.1.0.0.0.0.0.0.0"
+				),
+				reason:
+					"PgWalSummaryContents read three times by its index of range80, tick0 and fixed0, at `tick0 = 1`, beside `tick0 > 1 OR Bool <> 1`: each read's tick_0, bound by its index condition, was read again in its filter's disjunction; read at tick0's value, `1 > 1 OR bool <> 1`, the filter reads bool alone, which PostgreSQL folds to `bool <> 1`, tick_0 read once.",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.0.1.0.0.0.1.0.0.1.0.0.1.0.1.2.1.0.1.0.1.2.1.0.0.0.1.0.1.2.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 taken one at its key, `Bool = 0`, beside `range40 @> Bool`, two reads of it: ff54's case under a take, whose level is the read's own, so its conditions are read at bool's value as a level's are, `range_40 @> 0` in the take, bool read once by each read's index condition.",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -434,6 +458,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: '\t\tcase "not":\n\t\t\treturn isColumn(ungrouped(e.argument))\n',
 				replacement: '\t\tcase "not":\n\t\t\treturn true\n',
 				why: "A NOT is read as a conjunct an index could hold, whatever it negates: Rel0x0 read before a range, `range_40 << c AND NOT range_40 -|- c`, whose index condition is the `<<` and whose filter the NOT no index takes, is read as binding range_40 and reading it again in its filter (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\town.filter((b) => !b.driven),\n",
+				replacement: "\t\t\t[],\n",
+				why: "No condition is read at the value its binding fixes: Rel0x0 read at its key `Bool = 0` beside `range40 @> Bool` reads `range_40 @> bool` again in its Index Scan's filter at each row its key found, bool bound and read twice (the kept case of ff54)."
 			}
 		]
 	})

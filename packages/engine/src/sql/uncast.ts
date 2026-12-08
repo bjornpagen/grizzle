@@ -39,7 +39,7 @@ import type { TypeRef } from "#compiler/core/literal.ts"
 import type { BinaryOperator, Expr, FromSource, OperandBody } from "#compiler/sql/ast.ts"
 import { nameKey, selectColumns } from "#compiler/sql/ast.ts"
 import type { ColumnPgTypes, ReadCatalog } from "#compiler/sql/bind.ts"
-import { sameTypeRef, types } from "#compiler/sql/build.ts"
+import { sameTypeRef, typeAsWritten, types } from "#compiler/sql/build.ts"
 import { type AstHooks, identityHooks } from "#compiler/sql/transform.ts"
 
 /** The comparisons a B-tree serves, each of two scalars of one type family. */
@@ -130,67 +130,22 @@ const uncastHooks = (
 	delivered: (e: Extract<Expr, { readonly kind: "column" }>) => ReadonlyArray<Expr> | undefined
 ): AstHooks => {
 	/**
-	 * The type an expression is typed at as written: a placeholder's, a literal's, a cast's, a stored column's own, and a
-	 * derived table's or a CTE's column's, the one type every expression that delivers it is typed at (`delivered`), as
-	 * PostgreSQL resolves a set operation's column to a domain only where every arm delivers that domain.
+	 * The type an expression is typed at as written (sql/build.ts typeAsWritten): a placeholder's, a literal's, a cast's,
+	 * a stored column's own, and a derived table's or a CTE's column's, the one type every expression that delivers it is
+	 * typed at (`delivered`), as PostgreSQL resolves a set operation's column to a domain only where every arm delivers
+	 * that domain.
 	 */
-	const typedAt = (e: Expr): TypeRef | undefined => {
-		switch (e.kind) {
-			case "param":
-			case "literal":
-			case "cast":
-			case "composite":
-				return e.type
-			case "collate":
-				return typedAt(e.expr)
-			case "column": {
-				const own = typesOf(e)?.own
-				if (own !== undefined) {
-					return own
-				}
-				const [first, ...rest] = (delivered(e) ?? []).map(typedAt)
-				return first !== undefined && rest.every((t) => t !== undefined && sameTypeRef(t, first))
-					? first
-					: undefined
+	const typedAt = (e: Expr): TypeRef | undefined =>
+		typeAsWritten(e, (column) => {
+			const own = typesOf(column)?.own
+			if (own !== undefined) {
+				return own
 			}
-			case "excluded":
-			case "returning":
-			case "clock":
-			case "access":
-			case "binary":
-			case "negate":
-			case "and":
-			case "or":
-			case "not":
-			case "isTrue":
-			case "between":
-			case "inList":
-			case "equalsAny":
-			case "exists":
-			case "subquery":
-			case "array":
-			case "rowCompare":
-			case "imageDiffers":
-			case "rowJson":
-			case "case":
-			case "greatest":
-			case "least":
-			case "coalesce":
-			case "call":
-			case "domainValue":
-			case "user":
-			case "plVar":
-			case "plSpecial":
-			case "field":
-			case "regclass":
-			case "complement":
-			case "lowerAscii":
-			case "nullif":
-			case "subscript":
-			case "attribute":
-				return undefined
-		}
-	}
+			const [first, ...rest] = (delivered(column) ?? []).map(typedAt)
+			return first !== undefined && rest.every((t) => t !== undefined && sameTypeRef(t, first))
+				? first
+				: undefined
+		})
 	/**
 	 * The stored column `e` is, under casts that keep its value, in an equality whose other sides are typed `compared`
 	 * (none in any other comparison); none where it is no such column.

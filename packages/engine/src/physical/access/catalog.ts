@@ -35,6 +35,7 @@ import {
 import {
 	baseOf,
 	capsOf,
+	equalityIsIdentity,
 	fewValued,
 	isRangeCarrier,
 	nativeNames,
@@ -207,20 +208,23 @@ const domainKey = (type: TypeRef): string | undefined =>
 
 /**
  * A field's column's PostgreSQL types (sql/bind.ts ColumnPgTypes): the type the installer declares it by, a domain's, a
- * text refinement's or a roster's among them (ir/physical.ts fieldColumnType), over the field's base type.
+ * text refinement's or a roster's among them (ir/physical.ts fieldColumnType), over the field's base type, its equality
+ * identity as its type's is (ir/scalar.ts equalityIsIdentity).
  */
 const fieldTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => ({
 	own: fieldColumnType(names, type).type,
-	base: baseTypeRef(names, type)
+	base: baseTypeRef(names, type),
+	identity: equalityIsIdentity(type)
 })
 
 /**
  * A law column's PostgreSQL types (sql/bind.ts ColumnPgTypes): its held field's base type, which the installer declares
- * it by, a domain's never (ir/physical.ts lawColumnType).
+ * it by, a domain's never (ir/physical.ts lawColumnType), its equality identity as the field's type's is
+ * (ir/scalar.ts equalityIsIdentity).
  */
 const lawTypes = (names: PhysicalNames, type: ScalarType): ColumnPgTypes => {
 	const own = lawColumnType(names, type).type
-	return { own, base: own }
+	return { own, base: own, identity: equalityIsIdentity(type) }
 }
 
 /**

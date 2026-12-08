@@ -126,6 +126,65 @@ export const sameTypeRef = (a: TypeRef, b: TypeRef): boolean => {
 	}
 }
 
+/**
+ * The type an expression is typed at as written, before any operator reads it: a placeholder's, a literal's, a cast's
+ * and a composite's, each of which the printer states (sql/print.ts printLiteral), through a collation, and a column's
+ * as `column` reads it; none for any other expression, whose type the operator or function its operands resolve
+ * decides.
+ */
+export const typeAsWritten = (
+	e: Expr,
+	column: (c: Extract<Expr, { readonly kind: "column" }>) => TypeRef | undefined
+): TypeRef | undefined => {
+	switch (e.kind) {
+		case "param":
+		case "literal":
+		case "cast":
+		case "composite":
+			return e.type
+		case "collate":
+			return typeAsWritten(e.expr, column)
+		case "column":
+			return column(e)
+		case "excluded":
+		case "returning":
+		case "clock":
+		case "access":
+		case "binary":
+		case "negate":
+		case "and":
+		case "or":
+		case "not":
+		case "isTrue":
+		case "between":
+		case "inList":
+		case "equalsAny":
+		case "exists":
+		case "subquery":
+		case "array":
+		case "rowCompare":
+		case "imageDiffers":
+		case "rowJson":
+		case "case":
+		case "greatest":
+		case "least":
+		case "coalesce":
+		case "call":
+		case "domainValue":
+		case "user":
+		case "plVar":
+		case "plSpecial":
+		case "field":
+		case "regclass":
+		case "complement":
+		case "lowerAscii":
+		case "nullif":
+		case "subscript":
+		case "attribute":
+			return undefined
+	}
+}
+
 export const types = {
 	smallint: builtinType("smallint"),
 	integer: builtinType("integer"),

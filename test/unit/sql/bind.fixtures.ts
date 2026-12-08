@@ -16,6 +16,7 @@ import type {
 	LevelAccess,
 	OperandBody,
 	OperandSelect,
+	ProbedKey,
 	Select,
 	SelectCore
 } from "#compiler/sql/ast.ts"
@@ -175,10 +176,11 @@ const namedBase: ReadCatalog["namedBase"] = (type) => {
 }
 
 /**
- * T(a, b, f, v, d, e, m) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
+ * T(a, b, f, v, d, e, m, g) keyed by a: a and b of many values, f of few (a roster's handle), v a vector, of many, which
  * pgvector's B-tree class keys by its own `=`, d none a B-tree holds (a text of no byte bound), e of many, of the
- * domain `app.e_domain` over integer (`eDomain`), and m of many, of the domain `app.m_money` over money (`mMoney`),
- * whose 8 bytes a B-tree entry holds; S(k, w) keyed by k.
+ * domain `app.e_domain` over integer (`eDomain`), m of many, of the domain `app.m_money` over money (`mMoney`), whose
+ * 8 bytes a B-tree entry holds, and g of many, a double precision, whose equality is no identity (-0 = 0); S(k, w)
+ * keyed by k.
  */
 const tTable: BindTable = {
 	relation: "T",
@@ -237,14 +239,24 @@ const tTable: BindTable = {
 				holds: "many",
 				fixesOrder: true
 			}
+		],
+		[
+			"g",
+			{
+				kind: "scalar",
+				column: { kind: "field", field: "g" },
+				holds: "many",
+				fixesOrder: true
+			}
 		]
 	]),
 	keys: [["a"]],
 	hashRow: { kind: "none" },
 	digests: new Map(),
 	types: new Map([
-		["e", { own: eDomain, base: types.integer }],
-		["m", { own: mMoney, base: types.money }]
+		["e", { own: eDomain, base: types.integer, identity: true }],
+		["m", { own: mMoney, base: types.money, identity: true }],
+		["g", { own: types.double, base: types.double, identity: false }]
 	]),
 	namedFamilies: new Map([
 		[eDomain.name, "int4"],
@@ -1518,15 +1530,17 @@ const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boo
 }
 
 /**
- * What a condition of a seek of T's OR states of `row` under the placeholders `params` ($n the n-th, from $1), in SQL's
- * three values, its NULL `undefined`: T's columns, placeholders, Boolean literals, casts, the comparison operators,
- * AND, OR, NOT and IS TRUE, the forms `armedCondition`'s arms take and each later arm's exclusion of the arms before it
- * (sql/bind.ts excludedArm).
+ * What a condition of a seek of T states of `row` under the placeholders `params` ($n the n-th, from $1, NULL where
+ * `undefined`), in SQL's three values, its NULL `undefined`: T's columns, placeholders, Boolean and integer literals,
+ * casts, the comparison operators, AND, OR, NOT, IS TRUE, a searched CASE and NULLIF, the forms `armedCondition`'s arms
+ * take, each later arm's exclusion of the arms before it (sql/bind.ts excludedArm), and `fixedStatement`'s conditions,
+ * each as written or read at a bound value (sql/bind.ts fixedReads), a binding among them gated at its points
+ * (sql/bind.ts gatedBinding).
  */
 export const armHeld = (
 	e: Expr,
 	row: ArmRow,
-	params: ReadonlyArray<number>
+	params: ReadonlyArray<number | undefined>
 ): boolean | number | undefined => {
 	const value = (x: Expr): boolean | number | undefined => armHeld(x, row, params)
 	if (e.kind === "column") {
@@ -1538,8 +1552,24 @@ export const armHeld = (
 	if (e.kind === "literal" && e.value.kind === "bool") {
 		return e.value.value
 	}
+	if (e.kind === "literal" && e.value.kind === "int") {
+		return Number(e.value.value)
+	}
 	if (e.kind === "cast") {
 		return value(e.expr)
+	}
+	if (e.kind === "case" && e.operand === undefined) {
+		return Option.match(
+			Arr.findFirst(e.whens, (w) => value(w.when) === true),
+			{
+				onNone: () => value(e.else),
+				onSome: (w) => value(w.result)
+			}
+		)
+	}
+	if (e.kind === "nullif") {
+		const v = value(e.expr)
+		return v !== undefined && v === value(e.absent) ? undefined : v
 	}
 	if (e.kind === "and" || e.kind === "or") {
 		const held = Arr.map(e.args, value)
@@ -1558,11 +1588,11 @@ export const armHeld = (
 		return value(e.expr) === true
 	}
 	if (e.kind !== "binary") {
-		throw new Error(`no ${e.kind} in a seek of an OR`)
+		throw new Error(`no ${e.kind} in a seek of T`)
 	}
 	const compare = comparisons[e.op]
 	if (compare === undefined) {
-		throw new Error(`no operator ${e.op} in a seek of an OR`)
+		throw new Error(`no operator ${e.op} in a seek of T`)
 	}
 	const l = value(e.left)
 	const r = value(e.right)
@@ -1737,6 +1767,210 @@ export const gatedStatement = (c: GatedCase): Select => {
 
 /** Whether `e` is a `<>`, a comparison that excludes one point. */
 export const excludes = (e: Expr): boolean => e.kind === "binary" && e.op === "<>"
+
+/** A case of the fixed reads' property whose condition no bound value is read in, stated as it is written. */
+export type KeptFixed =
+	| "a value of another type"
+	| "a condition of the bound column alone"
+	| "a condition read at the value folding false"
+	| "a float's column, whose -0 = 0"
+	| "a binding an earlier item drives"
+	| "a sublinked condition"
+
+/** What a case of the fixed reads' property reaches. */
+export type FixedFeature =
+	| "a value of the column's base type"
+	| "a value of the column's own domain"
+	| "a binding and its condition stated value first"
+	| "a condition read at the value a point of another binding"
+	| "a condition read at the value folding true"
+	| KeptFixed
+
+/** Every case of the fixed reads' property whose condition stands as written (KeptFixed). */
+export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
+	"a value of another type",
+	"a condition of the bound column alone",
+	"a condition read at the value folding false",
+	"a float's column, whose -0 = 0",
+	"a binding an earlier item drives",
+	"a sublinked condition"
+]
+
+/**
+ * A level of T at a binding of one of its columns at a value its level fixes, beside a condition of the column and b:
+ * - `read`: `e = $1` and `b > e`, $1 typed at e's base, integer, or at its own domain (`at`), the binding and the
+ *   condition stated value first, `$1 = e` and `e < b`, where `valueFirst`;
+ * - `pointed`: `b = $2`, `e = $1` and `b <> e`, b of no types (BindTable `types`), whose binding binds it at no value;
+ * - `folded`: `e = 1` and `b > 0 OR e = 1`;
+ * - `kept`, a condition no value is read in (KeptFixed): `e = $1::bigint` and `b > e`; `e = $1` and `e > $2`; `e = 1`
+ *   and `(e > 1 AND b > 0) OR (e > 2 AND b > 1)`; `g = $1::double precision` and `b > g`; T read beside S at
+ *   `e = s.k::integer` and `b > e`; and `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`.
+ */
+export type FixedCase =
+	| { readonly kind: "read"; readonly at: "base" | "own"; readonly valueFirst: boolean }
+	| { readonly kind: "pointed" }
+	| { readonly kind: "folded" }
+	| { readonly kind: "kept"; readonly why: KeptFixed }
+
+/**
+ * A fixed reads' case's level (FixedCase): its statement, the conjuncts its WHERE states, and the column its binding
+ * binds at a value, which a kept case's condition beside it reads still.
+ */
+export interface FixedLevel {
+	readonly statement: Select
+	readonly conjuncts: Arr.NonEmptyReadonlyArray<Expr>
+	readonly column: "e" | "g"
+}
+
+/** A fixed reads' case's level (FixedLevel), every placeholder an integer but where the case types it otherwise. */
+export const fixedStatement = (c: FixedCase): FixedLevel => {
+	const [b, e, g] = [col("t", "b"), col("t", "e"), col("t", "g")]
+	const [zero, one, two] = [
+		lit.int(0, types.integer),
+		lit.int(1, types.integer),
+		lit.int(2, types.integer)
+	]
+	const level = (
+		bindings: Arr.NonEmptyReadonlyArray<Expr>,
+		condition: Expr,
+		from: ReadonlyArray<FromItem>,
+		column: "e" | "g"
+	): FixedLevel => {
+		const conjuncts: Arr.NonEmptyReadonlyArray<Expr> = [...bindings, condition]
+		return {
+			statement: select(
+				keyedSet(
+					[target(col("t", "a")), target(b)],
+					from,
+					and(conjuncts),
+					"a level of T at a bound column, beside a condition of it"
+				)
+			),
+			conjuncts,
+			column
+		}
+	}
+	const ofT: ReadonlyArray<FromItem> = [table("app", "t", "t")]
+	const at = (type: TypeRef): Expr => eq(e, param(1, type))
+	switch (c.kind) {
+		case "read": {
+			const value = param(1, c.at === "base" ? types.integer : eDomain)
+			return c.valueFirst
+				? level([eq(value, e)], binary("<", e, b), ofT, "e")
+				: level([eq(e, value)], binary(">", b, e), ofT, "e")
+		}
+		case "pointed":
+			return level(
+				[eq(b, param(2, types.integer)), at(types.integer)],
+				binary("<>", b, e),
+				ofT,
+				"e"
+			)
+		case "folded":
+			return level([eq(e, one)], or([binary(">", b, zero), eq(e, one)]), ofT, "e")
+		case "kept":
+			switch (c.why) {
+				case "a value of another type":
+					return level([at(types.bigint)], binary(">", b, e), ofT, "e")
+				case "a condition of the bound column alone":
+					return level([at(types.integer)], binary(">", e, param(2, types.integer)), ofT, "e")
+				case "a condition read at the value folding false":
+					return level(
+						[eq(e, one)],
+						or([
+							and([binary(">", e, one), binary(">", b, zero)]),
+							and([binary(">", e, two), binary(">", b, one)])
+						]),
+						ofT,
+						"e"
+					)
+				case "a float's column, whose -0 = 0":
+					return level([eq(g, param(1, types.double))], binary(">", b, g), ofT, "g")
+				case "a binding an earlier item drives":
+					return level(
+						[eq(e, cast(col("s", "k"), types.integer))],
+						binary(">", b, e),
+						[table("app", "s", "s"), ...ofT],
+						"e"
+					)
+				case "a sublinked condition":
+					return level(
+						[at(types.integer)],
+						exists(
+							operandSelect(
+								keyedRead(
+									[target(one)],
+									[table("app", "s", "s")],
+									and([eq(col("s", "k"), e), eq(col("s", "w"), b)])
+								)
+							)
+						),
+						ofT,
+						"e"
+					)
+			}
+	}
+}
+
+/** Whether `e` reads a column named `column`, at any depth of it. */
+export const readsColumn = (e: Expr, column: string): boolean => {
+	let found = false
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			found ||= x.kind === "column" && x.column === column
+			return x
+		}
+	}).expr(e)
+	return found
+}
+
+/** Whether a probe's key (ProbedKey) binds a column `column`: the column itself, or a computed key's reading it. */
+const keyBinds = (key: ProbedKey, column: string): boolean => {
+	switch (key.kind) {
+		case "column":
+			return key.column === column
+		case "computed":
+			return key.columns.includes(column)
+	}
+}
+
+/**
+ * How many conditions of the bound statement read a column `column`, at every level of it: its WHERE's conjuncts, its
+ * reads' (sql/ast.ts levelConditions), and each probe's, a key binding it and a filter.
+ */
+export const conditionsReading = (bound: Select, column: string): number => {
+	let count = 0
+	new Transform({
+		...identityHooks,
+		core: (c) => {
+			count += Arr.filter([...conjunctsIn(c.where), ...levelConditions(c.from)], (x) =>
+				readsColumn(x, column)
+			).length
+			return c
+		},
+		fromSource: (source) => {
+			if (source.kind === "probe") {
+				count +=
+					Arr.filter(source.by.columns, (p) => keyBinds(p.key, column)).length +
+					Arr.filter(source.filter, (x) => readsColumn(x, column)).length
+			}
+			return source
+		}
+	}).statement(bound)
+	return count
+}
+
+/** Every row of T over the columns `fixedStatement`'s levels read, b, e and g, each 0, 1, 2 or NULL. */
+export const fixedRows: ReadonlyArray<ArmRow> = Arr.flatMap([0, 1, 2, undefined], (b) =>
+	Arr.flatMap([0, 1, 2, undefined], (e) => Arr.map([0, 1, 2, undefined], (g) => ({ b, e, g })))
+)
+
+/** Every value of `fixedStatement`'s two placeholders, $1 and $2, each 0, 1, 2 or NULL. */
+export const fixedParams: ReadonlyArray<ReadonlyArray<number | undefined>> = Arr.flatMap(
+	[0, 1, 2, undefined],
+	(p1) => Arr.map([0, 1, 2, undefined], (p2) => [p1, p2])
+)
 
 /**
  * A reader of a derived UNION ALL of two tagged arms, tag 0 every row of T and tag 1 T's rows at `b = $1`, at

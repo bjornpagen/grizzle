@@ -59,10 +59,10 @@ const rTable: BindTable = {
 	hashRow: { kind: "none" },
 	digests: new Map(),
 	types: new Map([
-		["k", { own: types.integer, base: types.integer }],
-		["s", { own: types.int4range, base: types.int4range }],
-		["n", { own: types.text, base: types.text }],
-		["d", { own: dDomain, base: types.integer }]
+		["k", { own: types.integer, base: types.integer, identity: true }],
+		["s", { own: types.int4range, base: types.int4range, identity: true }],
+		["n", { own: types.text, base: types.text, identity: true }],
+		["d", { own: dDomain, base: types.integer, identity: true }]
 	]),
 	namedFamilies: new Map([[dDomain.name, "int4"]])
 }

@@ -90,6 +90,12 @@ import {
 	type ExcludedFeature,
 	excludedStatement,
 	excludes,
+	conditionsReading,
+	type FixedCase,
+	type FixedFeature,
+	fixedParams,
+	fixedRows,
+	fixedStatement,
 	type GatedCase,
 	type GatedFeature,
 	gatedItems,
@@ -102,10 +108,12 @@ import {
 	itemOf,
 	joinedMembers,
 	keepsValue,
+	keptFixed,
 	placeholdersRead,
 	printedTwiceOf,
 	rangeAlone,
 	readsAsColumn,
+	readsColumn,
 	readsNoRow,
 	seekConditionsOf,
 	seeksOf,
@@ -1159,13 +1167,190 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\treturn f === true || f === open\n",
-					replacement: "\t\treturn true\n",
+					original: "\treturn f === true || f === open\n",
+					replacement: "\treturn true\n",
 					why: "Every point is gated, an item's `<>` grizzle folds to nothing among them: `b = abs(-1) AND b <> 1` read `b = CASE WHEN abs(-1) <> 1 THEN abs(-1) ELSE NULLIF(abs(-1), abs(-1)) END`, which PostgreSQL folds to `b = NULL`, a Result of a false one-time filter that replaces the scan the read's advice names."
 				}
 			]
 		}
 	)
+
+/**
+ * A read bound at a value its level fixes reads its level's other conditions of the bound column at that value, the
+ * column read once, by its binding (sql/bind.ts fixedReads, boundValue): a level of T at `e = $1`, e of a domain over
+ * integer, $1 typed at its base or at the domain, beside `b > e`, each stated either way round, reads `b > $1` in its
+ * place, no condition but its binding reading e; beside `b = $2` and `b <> e`, b of no types, reads `b <> $1`, a point
+ * b's binding gates (excluding), no `<>` among its conditions; at `e = 1` beside `b > 0 OR e = 1`, which the value folds
+ * true, reads its binding alone. A condition stands as written where the value is of another type, an int8; where it
+ * reads e alone, `e > $2`; where its read at the value folds false; where the column is a float's, whose -0 = 0; where
+ * an earlier item drives the binding; and where it holds a sublink. For every b, e and g over 0, 1, 2 and NULL and each
+ * placeholder over 0, 1, 2 and NULL, a row of T is read exactly where the level as written holds of it.
+ */
+export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue = property.exhaust(
+	finite((source): FixedCase => {
+		const kind = source.draw(element(["read", "pointed", "folded", "kept"] as const))
+		switch (kind) {
+			case "read":
+				return {
+					kind,
+					at: source.draw(element(["base", "own"] as const)),
+					valueFirst: source.draw(element([false, true]))
+				}
+			case "pointed":
+			case "folded":
+				return { kind }
+			case "kept":
+				return { kind, why: source.draw(element(keptFixed)) }
+		}
+	}),
+	{
+		needs: {},
+		situations: [
+			"a value of the column's base type",
+			"a value of the column's own domain",
+			"a binding and its condition stated value first",
+			"a condition read at the value a point of another binding",
+			"a condition read at the value folding true",
+			...keptFixed
+		],
+		check: (_, c: Case<FixedFeature>) => (drawn) =>
+			Effect.sync(() => {
+				const level = fixedStatement(drawn)
+				const bound = bindSelect(level.statement, new AdviceScope(), catalog)
+				const shown = printStatement(bound.statement)
+				if (drawn.kind === "kept") {
+					c.note(drawn.why)
+					assert.ok(
+						conditionsReading(bound.statement, level.column) >= 2,
+						`${level.column} read by a condition beside its binding, as written\n${shown}`
+					)
+				}
+				if (
+					drawn.kind === "kept" &&
+					(drawn.why === "a binding an earlier item drives" ||
+						drawn.why === "a sublinked condition")
+				) {
+					return
+				}
+				const [seek, ...others] = seeksOf(bound.statement)
+				if (seek === undefined || others.length > 0) {
+					assert.fail(`one read\n${shown}`)
+				}
+				const reading = (column: string): number =>
+					Arr.filter(seek, (x) => readsColumn(x, column)).length
+				switch (drawn.kind) {
+					case "read":
+						c.note(
+							drawn.at === "base"
+								? "a value of the column's base type"
+								: "a value of the column's own domain"
+						)
+						if (drawn.valueFirst) {
+							c.note("a binding and its condition stated value first")
+						}
+						assert.ok(
+							reading("e") === 1 && seek.length === level.conjuncts.length,
+							`e read by its binding alone, its condition read at $1\n${shown}`
+						)
+						break
+					case "pointed":
+						c.note("a condition read at the value a point of another binding")
+						assert.ok(
+							!Arr.some(seek, excludes) && reading("b") === 1 && reading("e") === 1,
+							`b and e read by their bindings alone, no <> among the read's conditions\n${shown}`
+						)
+						break
+					case "folded":
+						c.note("a condition read at the value folding true")
+						assert.equal(seek.length, 1, `the read's binding alone\n${shown}`)
+						break
+					case "kept":
+						break
+				}
+				for (const params of fixedParams) {
+					for (const row of fixedRows) {
+						const held = Arr.every(seek, (x) => armHeld(x, row, params) === true)
+						const written = Arr.every(level.conjuncts, (x) => armHeld(x, row, params) === true)
+						assert.equal(
+							held,
+							written,
+							`${Formatter.format(row)} under ${Arr.join(Arr.map(params, shownValue), ", ")}: read ${String(held)}\n${shown}`
+						)
+					}
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the rows the level as written holds of, in SQL's three values"
+		},
+		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding b's point at the value; a condition folding true at it; and six conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\ttypes.identity &&\n",
+				replacement: "\t\t\t\ttrue &&\n",
+				why: "A float's column is read at its value: `g = $1::double precision AND b > g` read `b > $1::double precision`, where a row's g = -0 the value 0 equals, each read apart by an operator that tells them apart."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
+				replacement: "\t\t\t\ttrue\n",
+				why: "A value of another type is read in place of the column: `e = $1::bigint AND b > e` read `b > $1::bigint`, an int8 comparison where the condition stated an integer's."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
+				replacement: "\t\t\t\tsameTypeRef(at, types.base)\n",
+				why: "A value typed at the column's own domain is no value of it: `$1 = e AND e < b` keeps `e < b`, e read again in a filter beside its binding."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))\n",
+				replacement: "\t\t\t\tsameTypeRef(at, types.own)\n",
+				why: "A value typed at the column's base is no value of it: `e = $1 AND b > e` keeps `b > e`, e read again in a filter beside its binding."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\treturn qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []\n",
+				replacement: "\t\t\treturn admits(read) ? [[c, read] as const] : []\n",
+				why: "A condition of the bound column alone is read at the value: `e = $1 AND e > $2` read `$1 > $2`, a condition of no column of the read, which PostgreSQL reads as a one-time filter its advice names no scan of."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\treturn qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []\n",
+				replacement: "\t\t\treturn qualifiersOf(read).has(alias) ? [[c, read] as const] : []\n",
+				why: "A condition whose read at the value folds false is read so: `(e > 1 AND b > 0) OR (e > 2 AND b > 1)` at `e = 1` read `(1 > 1 AND b > 0) OR (1 > 2 AND b > 1)`, which PostgreSQL folds to a false one-time filter, a Result in place of the scan the read's advice names."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\ttake(condition, ...asCondition(read))\n",
+				replacement: "\t\t\ttake(condition, read)\n",
+				why: "A condition whose read at the value folds true stays a condition: `b > 0 OR e = 1` at `e = 1` read `b > 0 OR 1 = 1`, a filter PostgreSQL folds away beside the binding, the read holding a conjunct it states nowhere."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t\texcludedPoints(stated.flat(), written, b.column, fixed),\n",
+				replacement: "\t\t\t\t\texcludedPoints(conditions, written, b.column, fixed),\n",
+				why: "The points are read off the conditions as stated, before they are read at the bound values: `b <> e` at `e = $1` reads `b <> $1`, a point b's binding no longer gates, a `<>` left as a filter beside it."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\town.filter((b) => !b.driven),\n",
+				replacement: "\t\t\town,\n",
+				why: "A binding an earlier item drives fixes no value of its level: the probe's `b > e` at `e = s.k::integer` read `b > s.k::integer`, the read's condition read as one of S's row."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))\n",
+				replacement: "\t\t.filter((c) => !bindings.has(c) && readsBound(c))\n",
+				why: "A sublinked condition is read at the value, its sublink's levels read under the read's alias with it: `EXISTS (.. s.k = t.e ..)` read `EXISTS (.. s.k = $1 ..)`, which a sublink declaring t again would read as its own t's."
+			}
+		]
+	}
+)
 
 /**
  * The constant folder reads a constant as PostgreSQL's input reads it, or folds it to nothing (sql/bind.ts uuidOf,
@@ -1438,8 +1623,8 @@ export const aComparisonOfAColumnUnderCastsComparesItBareExactlyWhereEveryCastKe
 			kills: [
 				{
 					file: "packages/engine/src/sql/uncast.ts",
-					original: "\t\t\t\tconst [first, ...rest] = (delivered(e) ?? []).map(typedAt)\n",
-					replacement: "\t\t\t\tconst [first, ...rest]: ReadonlyArray<TypeRef | undefined> = []\n",
+					original: "\t\t\tconst [first, ...rest] = (delivered(column) ?? []).map(typedAt)\n",
+					replacement: "\t\t\tconst [first, ...rest]: ReadonlyArray<TypeRef | undefined> = []\n",
 					why: "A derived table's output is typed at nothing: metis's ops read compares `number::<the stage domain>` with r37.c106, an output delivering a stage, and keeps the CoerceToDomain PostgreSQL reads whole, its read of __stored_6r73zmaei2 never sought at number."
 				},
 				{

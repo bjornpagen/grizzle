@@ -148,6 +148,7 @@ import {
 	select,
 	target,
 	targetAs,
+	typeAsWritten,
 	types,
 	withAmong
 } from "#compiler/sql/build.ts"
@@ -268,11 +269,14 @@ export type BindColumn =
 /**
  * The PostgreSQL types of a stored column (BindTable `types`), what a cast of it is read against (`relabeled`): its own,
  * the type its table declares it by, a domain among them; and its base, a domain's base type, its own for a column of
- * no domain.
+ * no domain. With them, whether its equality is identity (ir/scalar.ts equalityIsIdentity), two values it holds equal
+ * one value, so a row its equality holds at a value holds that very value (`boundValue`): every column's but a float's,
+ * whose -0 = 0.
  */
 export interface ColumnPgTypes {
 	readonly own: TypeRef
 	readonly base: TypeRef
+	readonly identity: boolean
 }
 
 /** A column a B-tree holds (BindColumn). */
@@ -2074,27 +2078,37 @@ const itemsOf = (b: Binding, elements: string): NonEmptyReadonlyArray<Expr> =>
 	b.op === "any" ? [col(elements, "e")] : valuesOf(b)
 
 /**
+ * Whether a condition admits the rows of the read that states it, as the binding folds it (`foldedConstant`): it folds
+ * true or stays open, a run's values deciding it. Not where it folds false, NULL or to a constant the binding does not
+ * fold (`unfoldable`), which PostgreSQL folds the read by as well, a Result of a false one-time filter no advice names
+ * (PostgreSQL 19.0's EXPLAIN of `h = CASE WHEN 0 <> 0 THEN 0 ELSE NULLIF(0, 0) END`), so the condition it would be read
+ * in place of stays as it stands (`gates`, `fixedReads`).
+ */
+const admits = (e: Expr): boolean => {
+	const f = foldedConstant(e)
+	return f === true || f === open
+}
+
+/** A condition as its read states it: none where it folds true (`foldedConstant`), a fact of every row; else itself. */
+const asCondition = (e: Expr): ReadonlyArray<Expr> => (foldedConstant(e) === true ? [] : [e])
+
+/**
  * Whether a binding of `alias`'s column gates a point a `<>` of the column excludes (`excludedPoints`), its array's
  * elements read under `elements`: the `<>` read at each item the binding reads the column at (`itemsOf`, `readAs`)
- * folds (`foldedConstant`) true, no item the point, or stays open, a run's values deciding it, so the binding restated
- * reaches no row at the point (`gatedBinding`) and the `<>` holds of every row it reaches. Not where one folds false,
- * NULL or to a constant the binding does not fold (`unfoldable`), which PostgreSQL folds the item's gate by as well:
- * the gated item a NULL, an equality with it NULL and the read no scan at all, a Result of a false one-time filter no
- * advice names (PostgreSQL 19.0's EXPLAIN of `h = CASE WHEN 0 <> 0 THEN 0 ELSE NULLIF(0, 0) END`), so its `<>` stays the
- * read's filter.
+ * admits the read's rows (`admits`), true, no item the point, or open, a run's values deciding it, so the binding
+ * restated reaches no row at the point (`gatedBinding`) and the `<>` holds of every row it reaches. Not where one folds
+ * false, NULL or to a constant the binding does not fold: the gated item a NULL, an equality with it NULL and the read
+ * no scan at all, so its `<>` stays the read's filter.
  */
 const gates = (b: Binding, p: Point, alias: string, elements: string): boolean =>
-	itemsOf(b, elements).every((item) => {
-		const f = foldedConstant(readAs(p.conjunct, alias, b.column, item))
-		return f === true || f === open
-	})
+	itemsOf(b, elements).every((item) => admits(readAs(p.conjunct, alias, b.column, item)))
 
 /**
  * A binding of the read `alias` restated to reach no row at the points `points` of its column, each one it gates
  * (`gates`), its array's elements read under `elements`: each item it reads the column at (`itemsOf`) read
  * where the `<>` of each point holds of it, the column read as the item (`readAs`), and a NULL of its type where one
  * does not, which no row's column equals, `CASE WHEN <item> <> <point> THEN <item> ELSE NULLIF(<item>, <item>) END`, an
- * item whose every `<>` folds true (`foldedConstant`) as it stands; an array's elements those its unnest delivers where
+ * item whose every `<>` folds true (`asCondition`) as it stands; an array's elements those its unnest delivers where
  * each `<>` holds of them, `= ANY (ARRAY(SELECT DISTINCT e FROM unnest(<array>) AS <elements>(e) WHERE e <> <point>))`,
  * an InitPlan PostgreSQL runs once, the array's NULL elements and a NULL point excluded as the `<>` excludes them. So
  * the read's access path reaches only rows its `<>`s admit, the column read once, by its index condition, never again in
@@ -2107,12 +2121,7 @@ const gatedBinding = (
 	elements: string
 ): Binding => {
 	const gate = (item: Expr): Expr | undefined =>
-		conjunction(
-			points.flatMap((p) => {
-				const at = readAs(p.conjunct, alias, b.column, item)
-				return foldedConstant(at) === true ? [] : [at]
-			})
-		)
+		conjunction(points.flatMap((p) => asCondition(readAs(p.conjunct, alias, b.column, item))))
 	const gated = (item: Expr): Expr => {
 		const when = gate(item)
 		return when === undefined
@@ -2183,6 +2192,66 @@ const excluding = (
 		binding: isNonEmpty(gated) ? gatedBinding(b, gated, alias, elements) : b,
 		holds: gated.map((p) => p.conjunct)
 	}
+}
+
+/**
+ * The value a binding binds its column at, which every row the read reaches holds there (`fixedReads`): an equality's
+ * value, where the column's equality is identity (ColumnPgTypes `identity`), a row it holds equal to the value holding
+ * that very value, and the value is typed as written (sql/build.ts typeAsWritten) at the column's own type or its base,
+ * so an operator that reads the column reads the value by the same operator, PostgreSQL resolving one of a domain at its
+ * base's (parse_oper.c). None of a float's column, whose -0 = 0; of a value of another type, an int4 column bound at an
+ * int8, whose operators differ, or of a type its writing states not; nor of a membership, whose row holds any item.
+ */
+const boundValue = (b: Binding, types: ColumnPgTypes | undefined): Expr | undefined => {
+	switch (b.op) {
+		case "=": {
+			const at = typeAsWritten(b.value, () => undefined)
+			return types !== undefined &&
+				types.identity &&
+				at !== undefined &&
+				(sameTypeRef(at, types.own) || sameTypeRef(at, types.base))
+				? b.value
+				: undefined
+		}
+		case "in":
+		case "any":
+			return undefined
+	}
+}
+
+/**
+ * The conditions of the read `alias` of `table` its bindings `bound` let it read at their values (Law 2), each beside
+ * the condition it is read in place of: each of `conditions`, its level's, but a binding's (`bindings`) and an opaque
+ * one (`opaque`), that reads a column a binding binds at a value (`boundValue`), read with every such column read as
+ * its value (`columnsRead`), where it still reads the read, so it stays a condition of the read placed where it stood,
+ * and admits the read's rows (`admits`). The read reaches its rows at each binding's value alone, a condition of the
+ * bound column at each of them the same condition of the value, so PostgreSQL reads the value where it read the column,
+ * the column read once, by the read's index condition, never again in a filter beside it at each row the index finds:
+ * `x = $1 AND r @> x` read `x = $1 AND r @> $1`. A condition that reads the read at bound columns alone, a point or a
+ * range of one (`excluding`, `outsideRange`), stays as it stands, as one does whose read at the values folds false, a
+ * false one-time filter no advice names.
+ */
+const fixedReads = (
+	bound: ReadonlyArray<Binding>,
+	bindings: ReadonlySet<Expr>,
+	conditions: ReadonlyArray<Expr>,
+	alias: string,
+	table: BindTable | undefined
+): ReadonlyArray<readonly [Expr, Expr]> => {
+	const values = new Map<string, Expr>(
+		bound.flatMap((b) => {
+			const value = boundValue(b, table?.types.get(b.column))
+			return value === undefined ? [] : [[b.column, value] as const]
+		})
+	)
+	const readsBound = (c: Expr): boolean =>
+		exprFacts(c).columns.some((x) => x.table === alias && values.has(x.column))
+	return conditions
+		.filter((c) => !bindings.has(c) && !opaque(c) && readsBound(c))
+		.flatMap((c) => {
+			const read = columnsRead(c, (x) => (x.table === alias ? values.get(x.column) : undefined))
+			return qualifiersOf(read).has(alias) && admits(read) ? [[c, read] as const] : []
+		})
 }
 
 /**
@@ -6003,6 +6072,20 @@ class Binder {
 		const implied = impliedBy(stating, stating, written, here)
 		for (const b of implied) {
 			take(b.conjunct)
+		}
+		/**
+		 * The read's conditions read at the values its own bindings its level fixes bind their columns at (`fixedReads`),
+		 * an earlier item driving none of them, every binding's conjunct as it stands: each in its pool in place of the
+		 * condition it reads at them, taken where it folds true (`asCondition`).
+		 */
+		for (const [condition, read] of fixedReads(
+			own.filter((b) => !b.driven),
+			new Set(stating.map((b) => b.conjunct)),
+			stated.flat(),
+			written,
+			table
+		)) {
+			take(condition, ...asCondition(read))
 		}
 		/**
 		 * The read's own bindings, its level's conjuncts' (`stated`), each beside the points its level excludes its column
