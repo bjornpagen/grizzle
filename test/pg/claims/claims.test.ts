@@ -559,6 +559,14 @@ export const aRoleWithAScopeReadsAndWritesItsWorldEveryLawOverEveryRow = propert
 				why: "A key the borrows read from a context finds no heading: the scope's precheck binds its unit at the session's claim, which no context of the write's own DAG reads, and generate dies installing the claims-scoped role."
 			},
 			{
+				file: "packages/engine/src/write/entry/precheck.ts",
+				original:
+					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
+				replacement:
+					"\t\t\t\t\t\t\tnames: w.cx.options.names,\n\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\tcomposing: undefined\n",
+				why: "A claims membership inlined into its precheck composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and generate dies installing the claims-scoped role, the precheck of each of seven student programs an ICE at the printer's scope check (sql/scope.ts)."
+			},
+			{
 				file: "packages/engine/src/write/family/additions.ts",
 				original: '\t\tu !== member.uniques.arbiter || key.kind === "own"\n',
 				replacement: "\t\ttrue\n",

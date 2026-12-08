@@ -162,14 +162,6 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 				why: "A put of a relation a read-back reads a delta of is split by its unique values: its added rows are its update's and its insert half's, two statements', and the compile refuses the read-back Doc's put serves."
 			},
 			{
-				file: "packages/engine/src/write/entry/precheck.ts",
-				original:
-					"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
-				replacement:
-					"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: undefined\n",
-				why: "An entry's membership inlined into its admission's statement composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and View2's admitted put is an ICE at the printer's scope check (sql/scope.ts)."
-			},
-			{
 				file: "packages/engine/src/core/errors.ts",
 				original: '\tError.isError(value) && "_tag" in value && value._tag === "CompileError"',
 				replacement: "\tfalse",

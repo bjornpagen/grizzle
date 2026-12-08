@@ -65,9 +65,25 @@ export const isolationWrites = programProperty({
 			reason:
 				"alpha's insert of {doc, plan_via: 1} through View0, a query entry over Org whose filter reads Doc at the Org's id and Org again there, read back by its delta: the filter reads the target the ChangeSet writes, so grizzle refused the read-back when it compiled, its delta not what the ChangeSet wrote to View0 (write/frontend/compile.ts deltaOf), where the worlds model's definition reads held Org once, as a set, and judged the delta Org's, the insert outside-world (main's red at febef3f6, found by HAND-GRANT-UNIT's gate at rotating seed 0x5d5620d3, case 213)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/isolation-writes.test.ts#isolationWrites:-:0.3.1.1.0.3.2.1.7.1.0.1.3.1.0.0.0.0.2.2.0.3.0.0.0.8.3.spozcn.1.1qvzaah.1.1ddnla7.1.bgrxps.1.1s72h98.1.1s4twcj.1.1nkaytn.1.1oe0re6.1.1egbaaq.1.1jzbexs.1.18ebco.1.esr2ii.1.x94dzq.1.1s49sya.1.138qrds.1.16fogt6.1.6fks5g.1.117auzn.1.wee7bq.1.a3yu0j.1.vjhzow.1.1vsnlc3.1.lfbdak.1.vkx8yq.1.rdd3j5.1.k7yaqw.1.ppfxv6.1.1cbye6l.1.o305f3.1.128c3sn.1.ug4bu.1.1ecspj5.1.r0yl55.1.1gibbsf.1.1gqvh8w.1.b9o6we.1.qy0a6f.1.1bvkjjg.1.jwq5l0.1.1ubqotp.1.12u3est.1.a6jdzx.1.1cf95n1.1.94t3hd.1.hhxd6c.1.1dn3hzk.1.1395te8.1.1rf5xd4.1.1cmeh38.1.1mp7hin.1.1m73dov.1.1o7isvm.1.9lodop.1.y44xts.1.fe9s7u.1.1cc6i4l.1.qwj0dm.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0"
+			),
+			reason:
+				"the editor's write program over Docs, its entries TenantDoc (Doc at its Tenant's org), PlanOrg (Org at plan >= 1) and EdNote (Note at author u_ed): a filtered entry's filter, inlined into its admission's statement, reads the input's row under the statement's aliases, so it names its own FROM items past the statement's (write/entry/precheck.ts membershipOf), where naming them from r1 again gives one of them the alias of the input whose row it reads and the program is an ICE at the printer's scope check (sql/scope.ts); the witness of the precheck's filtered-entry kill, moved here from compile.test.ts, whose View2 put no longer reaches the collision since S-PUSH's 9e7095ef (found by lane S-ISO's fuzz of that kill's mutant)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
+		{
+			file: "packages/engine/src/write/entry/precheck.ts",
+			original:
+				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
+			replacement:
+				"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: undefined\n",
+			why: "A filtered entry's filter inlined into its admission's statement composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and the sixth kept case's editor write program is an ICE at the printer's scope check (sql/scope.ts), where compile.test.ts's View2 put, which met it until 9e7095ef, no longer reaches the collision."
+		},
 		{
 			file: "test/support/worlds/model/session/apply.ts",
 			original: "\t\tArr.filter(read, (r) => r === first.target).length === 1\n",
