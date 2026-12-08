@@ -187,7 +187,7 @@ export const aSuccessorsUpkeepReadsOneRowPastTheCutForEachRowBeforeItHoweverMany
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
+				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
 				replacement: "\t\t\t\t\t? undefined\n",
 				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session past the item and sorts them for the one past the cut, 24 rows where 8 bound the upkeep, growing with the session."
 			}
@@ -262,7 +262,7 @@ export const aFoldThatDerivesOneFactAtAUnitReadsOneRowOfItAtItsUpkeepHoweverMany
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t\t? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))\n",
+				original: "\t\t\t\t\t? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))\n",
 				replacement: "\t\t\t\t\t? undefined\n",
 				why: "The take's fenced pass-through projections stand between its ORDER BY and Moment's read again: PostgreSQL reads every moment of the session and sorts them for the last, 23 rows where 7 bound Latest's upkeep, growing with the session."
 			},

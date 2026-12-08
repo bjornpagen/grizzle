@@ -606,9 +606,8 @@ export const everyReadIsBoundAsItsLevelFixesItWhereItStandsUnderTheScopesOneAlia
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original:
-					'\t\t\t\tif (b.op === "UNION ALL" && name !== undefined && !this.#recursions.has(b)) {\n',
-				replacement: "\t\t\t\tif (name === undefined && name !== undefined) {\n",
+				original: '\t\t\t\t\ttext.op === "UNION ALL" &&\n\t\t\t\t\tname !== undefined &&\n',
+				replacement: "\t\t\t\t\tname === undefined &&\n\t\t\t\t\tname !== undefined &&\n",
 				why: "A UNION ALL's query names no append level: PostgreSQL flattens it into an append relation of its arms' items, whose NO_GATHER no advice carries (LAWS' Law 1 on cross-step's and held-scope's served reads, NO_GATHER(r3), NO_GATHER(r5))."
 			},
 			{
@@ -1874,7 +1873,7 @@ export const aWorldReaderBindsTheColumnExactlyWherePostgreSQLReadsThePushedConju
 	)
 
 /**
- * An arm proven empty is pruned only where it reads no placeholder (sql/bind.ts pruned): a reader at `tag = 1` of a
+ * An arm proven empty is pruned only where it reads no placeholder (sql/bind.ts unplanned): a reader at `tag = 1` of a
  * union whose tag-0 arm reads no placeholder prunes that arm, the other read alone; at `tag = 0` the tag-1 arm, which
  * reads $1 and nothing else in the statement does, stays in the text read `WHERE false` beside $1, so $1 is
  * a slot the text uses, as every placeholder of a statement is.
@@ -1925,9 +1924,9 @@ export const anArmProvenEmptyIsPrunedOnlyWhereItReadsNoPlaceholder = property.ex
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"const pruned = (b: OperandBody): typeof noRow | undefined =>\n\treadsPlaceholder(b) ? undefined : noRow\n",
+					"const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>\n\treadsPlaceholder(b) ? beneathEmpty(b) : noRow\n",
 				replacement:
-					"const pruned = (b: OperandBody): typeof noRow | undefined =>\n\treadsPlaceholder(b) ? noRow : noRow\n",
+					"const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>\n\treadsPlaceholder(b) ? noRow : noRow\n",
 				why: "An arm proven empty is pruned though it reads a placeholder: the tag-1 arm's $1, which nothing else reads, leaves the text, a parameter slot it no longer uses, which PostgreSQL cannot type."
 			}
 		]
@@ -1936,7 +1935,7 @@ export const anArmProvenEmptyIsPrunedOnlyWhereItReadsNoPlaceholder = property.ex
 
 /**
  * A set operation every arm of which its own conditions prove empty is an empty read, never a refusal (sql/bind.ts
- * Binder body): its first arm read `WHERE false`, delivering its heading and no row, the other arms gone, as PostgreSQL
+ * statedSetOp): its first arm read `WHERE false`, delivering its heading and no row, the other arms gone, as PostgreSQL
  * plans a Result of a false one-time filter. SWEEP-WRITE's six program reds on 40e581f and census 5's constant texts
  * died on the refusal.
  */
@@ -1960,9 +1959,10 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\tconst left = kept === noRow ? emptied(first) : kept\n",
+				original:
+					"\treturn namedAs(b, setOver(b, s0 === undefined ? [beneathEmpty(b.arms[0])] : [s0, ...ss]))\n",
 				replacement:
-					'\t\t\tconst left = kept === noRow ? defect("a set operation every arm of which its own conditions prove empty") : kept\n',
+					'\treturn namedAs(b, setOver(b, s0 === undefined ? defect("a set operation every arm of which its own conditions prove empty") : [s0, ...ss]))\n',
 				why: "A set operation every arm of which is empty is refused, as before: SWEEP-WRITE's program reads and the constant texts' installation die on the refusal."
 			}
 		]
@@ -1971,7 +1971,7 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 
 /**
  * A set operation its own conditions leave one arm of is that arm, sorted as the operation sorted and its outputs named
- * as the operation named them, whichever arm is kept (sql/bind.ts keptArms, namedAs, sortOver): a refusal guard's two
+ * as the operation named them, whichever arm is kept (sql/bind.ts statedSetOp, namedAs, sortOver): a refusal guard's two
  * arms, one read `WHERE false`, sorted by rank then DETAIL, its first row (write/refusal.ts sourcedRefusalGuard). Its
  * ORDER BY reads the kept core's targets, as a core's ORDER BY reads its FROM, never the union's output names, which
  * PostgreSQL refuses there (42703) and the printer never prints (sql/scope.ts); its reader reads detail, which the second
@@ -2015,14 +2015,16 @@ export const aSetOperationLeftOneArmIsThatArmSortedAndNamedAsTheOperation = prop
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\t\treturn this.body(left, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, left) })\n",
-				replacement: "\t\t\treturn this.body(left, env, name, stated)\n",
+					"\t\t\treturn this.body(text, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, text) })\n",
+				replacement: "\t\t\treturn this.body(text, env, name, stated)\n",
 				why: "The kept core keeps the union's ORDER BY over rank and detail, unqualified, which its level does not read: the printer refuses the statement (42703), as S-ISO's guard died."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\treturn kept === noRow ? noRow : namedAs(b, kept)\n",
-				replacement: "\treturn kept\n",
+				original:
+					"\treturn namedAs(b, setOver(b, s0 === undefined ? [beneathEmpty(b.arms[0])] : [s0, ...ss]))\n",
+				replacement:
+					"\treturn setOver(b, s0 === undefined ? [beneathEmpty(b.arms[0])] : [s0, ...ss])\n",
 				why: "The second arm kept names its outputs r2 and d2, so the guard's reader reads a detail the CTE does not hold."
 			},
 			{

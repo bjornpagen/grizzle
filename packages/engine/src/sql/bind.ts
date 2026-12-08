@@ -3748,9 +3748,24 @@ const takenThrough = (
 	return takenThrough(folded, ordered, one) ?? { core: folded, orderBy: ordered }
 }
 
-/** A query fenced by OFFSET 0 where PostgreSQL would pull it up (sql/pull-up.ts simpleQuery), so it is planned apart. */
+/**
+ * A query fenced by OFFSET 0 where PostgreSQL would pull it up (sql/pull-up.ts simpleQuery), so it is planned apart:
+ * through parentheses of no clause (`clauseFree`), the query they hold, which PostgreSQL's parser reads as the query
+ * itself (gram.y select_with_parens), `((SELECT … WHERE false))` a set operation that states one arm reads as.
+ */
 const fenced = (q: OperandSelect): OperandSelect =>
-	simpleQuery(q) ? { ...q, offset: lit.int(0, types.bigint) } : q
+	q.body.kind === "select" && clauseFree(q)
+		? { ...q, body: fenced(q.body) }
+		: simpleQuery(q)
+			? { ...q, offset: lit.int(0, types.bigint) }
+			: q
+
+/**
+ * Whether a query states no WITH, ORDER BY, LIMIT or OFFSET: in parentheses, one PostgreSQL's parser reads as the query
+ * they hold (gram.y select_with_parens).
+ */
+const clauseFree = (q: OperandSelect): boolean =>
+	q.with === undefined && q.orderBy.length === 0 && q.limit === undefined && q.offset === undefined
 
 /** The written alias a wrapper takes (`wrapped`): one no lowering writes, whose scope's alias the binding mints. */
 const wrapperAlias = "__wrapped"
@@ -3817,10 +3832,7 @@ const armed = (q: OperandSelect): OperandSelect => (appendMember(q) ? q : wrappe
  * select_with_parens), so its members stand at the reader's level too, never at a level of the derived table's own.
  */
 const pulledUnion = (q: OperandSelect): boolean =>
-	q.with === undefined &&
-	q.orderBy.length === 0 &&
-	q.limit === undefined &&
-	q.offset === undefined &&
+	clauseFree(q) &&
 	(q.body.kind === "select"
 		? pulledUnion(q.body)
 		: q.body.kind === "setOp" && q.body.op === "UNION ALL")
@@ -4060,56 +4072,76 @@ const pushedBody = (
 
 /**
  * A set operation over its arms, each kept or taking `noRow`, an arm PostgreSQL plans no read of (allpaths.c
- * set_append_rel_size, relation_excluded_by_constraints): a UNION or a UNION ALL keeps its other arms, an INTERSECT
- * takes no row, an EXCEPT takes none where its first arm takes none and keeps its other arms; one arm kept is the body,
- * deduplicated where its operator deduplicated it (`distinctOf`), and none kept takes no row. The one judgement of an
- * arm proven empty, whether a reader's conjunct pushed into it leaves it no row (`pushedCore`) or its own conditions
- * do (`emptyArm`). What it keeps names its outputs as the set operation did (`namedAs`), whichever arm is kept.
+ * set_append_rel_size, relation_excluded_by_constraints): the arms it plans (`plannedArms`), over which it is the
+ * operation (`setOver`), and none kept takes no row. The one judgement of an arm proven empty, whether a reader's
+ * conjunct pushed into it leaves it no row (`pushedCore`) or its own conditions do (`emptyArm`). What it keeps names its
+ * outputs as the set operation did (`namedAs`), whichever arm is kept.
  */
 const keptArms = (
 	b: Extract<OperandBody, { readonly kind: "setOp" }>,
 	arms: ReadonlyArray<SetOperand | typeof noRow>
 ): OperandBody | typeof noRow => {
-	const kept = survivingArms(b, arms)
-	return kept === noRow ? noRow : namedAs(b, kept)
+	const [k0, ...ks] = plannedArms(b, arms)
+	return k0 === undefined ? noRow : namedAs(b, setOver(b, [k0, ...ks]))
 }
 
-/** The arms of a set operation `keptArms` keeps, as they stand. */
-const survivingArms = (
+/**
+ * The arms of a set operation PostgreSQL plans, of its arms each kept or taking `noRow`, as they stand: a UNION's or a
+ * UNION ALL's kept arms, which skip an arm of no row (prepunion.c, allpaths.c set_append_rel_size); none of an
+ * INTERSECT one of whose arms takes none, or of an EXCEPT whose first takes none, which PostgreSQL plans as no row
+ * whatever its other arms are, else its kept arms.
+ */
+const plannedArms = (
 	b: Extract<OperandBody, { readonly kind: "setOp" }>,
 	arms: ReadonlyArray<SetOperand | typeof noRow>
-): OperandBody | typeof noRow => {
+): ReadonlyArray<SetOperand> => {
 	const kept = arms.filter((arm): arm is SetOperand => arm !== noRow)
-	const [k0, k1, ...ks] = kept
 	switch (b.op) {
 		case "INTERSECT":
-			return kept.length < arms.length || k0 === undefined || k1 === undefined
-				? noRow
-				: { ...b, arms: [k0, k1, ...ks] }
+			return kept.length < arms.length ? [] : kept
 		case "EXCEPT":
-			return arms[0] === noRow || k0 === undefined
-				? noRow
-				: k1 === undefined
-					? distinctOf(k0)
-					: { ...b, arms: [k0, k1, ...ks] }
+			return arms[0] === noRow ? [] : kept
 		case "UNION":
-			return k0 === undefined
-				? noRow
-				: k1 === undefined
-					? distinctOf(k0)
-					: { ...b, arms: [k0, k1, ...ks] }
-		case "UNION ALL": {
-			if (k0 === undefined) {
-				return noRow
-			}
-			if (b.rows === "oneRow" || b.rows === "operand") {
-				return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
-			}
-			return k1 === undefined
-				? setArm(k0)
-				: { ...b, arms: [setArm(k0), setArm(k1), ...ks.map(setArm)] }
-		}
+		case "UNION ALL":
+			return kept
 	}
+}
+
+/**
+ * A set operation over arms of its own, `kept`, in order: the operation over them where two or more; the one alone,
+ * deduplicated where its operator deduplicates (`distinctOf`) and a set where a UNION ALL's proof requires one of each
+ * arm (`setArm`).
+ */
+const setOver = (
+	b: Extract<OperandBody, { readonly kind: "setOp" }>,
+	kept: NonEmptyReadonlyArray<SetOperand>
+): OperandBody => {
+	const [k0, k1, ...ks] = kept
+	if (b.op !== "UNION ALL") {
+		return k1 === undefined ? distinctOf(k0) : { ...b, arms: [k0, k1, ...ks] }
+	}
+	if (b.rows === "oneRow" || b.rows === "operand") {
+		return k1 === undefined ? k0 : { ...b, arms: [k0, k1, ...ks] }
+	}
+	return k1 === undefined ? setArm(k0) : { ...b, arms: [setArm(k0), setArm(k1), ...ks.map(setArm)] }
+}
+
+/**
+ * A set operation as its text states it, by the one judgement of its arms (`judgedArms`) PostgreSQL plans it by
+ * (`plannedArms`): each arm PostgreSQL plans, as it stands, and each other arm that reads a placeholder, read beneath
+ * an empty level (`beneathEmpty`), `WHERE false` beside its placeholders, so every placeholder stays a slot the text
+ * uses; where it states neither, its first arm read so, which delivers its heading and no row. An arm read so is one
+ * PostgreSQL plans no read of, a dummy child its set operation skips, and the text it stands in is no row where no
+ * arm is planned (prepunion.c, allpaths.c set_append_rel_size); its own conditions prove it empty (`emptyArm`), so
+ * Binder `body` plans no member of it. Over them the set operation (`setOver`), its outputs named as it named them
+ * (`namedAs`), whichever arm leads.
+ */
+const statedSetOp = (b: Extract<OperandBody, { readonly kind: "setOp" }>): OperandBody => {
+	const planned = plannedArms(b, judgedArms(b))
+	const [s0, ...ss] = b.arms
+		.map((a) => (planned.includes(a) ? a : unplanned(a)))
+		.filter((a): a is SetOperand => a !== noRow)
+	return namedAs(b, setOver(b, s0 === undefined ? [beneathEmpty(b.arms[0])] : [s0, ...ss]))
 }
 
 /**
@@ -4233,18 +4265,18 @@ const constantFalse = (where: Expr | undefined): boolean =>
 /**
  * Whether a body reads a placeholder, at any depth, a relation input's arrays among them (sql/transform.ts
  * placeholderReadings): a statement's every placeholder is a parameter slot its text uses, so an arm reading one is
- * never pruned from the text, only read as `WHERE false` (`emptied`).
+ * never pruned from the text, only read as `WHERE false` (`unplanned`).
  */
 const readsPlaceholder = (b: OperandBody): boolean =>
 	placeholderReadings(b.kind === "select" ? b : operandSelect(b)).length > 0
 
 /**
- * The one prune of an arm proven empty (`pushedCore`'s folded false and its `emptyArm`, Binder `body`'s): `noRow`, the
- * arm gone from the text, where it reads no placeholder; none where it reads one, which stays in the text read
- * `WHERE false` beside its placeholders (`emptyWhere`), so every placeholder stays a slot the text uses.
+ * An arm proven empty as the text states it, one PostgreSQL plans no read of (`pushedCore`'s folded false and its
+ * `emptyArm`, `statedSetOp`'s): where it reads a placeholder, read beneath an empty level (`beneathEmpty`), `WHERE false`
+ * beside its placeholders, so every placeholder stays a slot the text uses; else `noRow`, gone from the text.
  */
-const pruned = (b: OperandBody): typeof noRow | undefined =>
-	readsPlaceholder(b) ? undefined : noRow
+const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>
+	readsPlaceholder(b) ? beneathEmpty(b) : noRow
 
 /**
  * The WHERE of a level its own conditions prove empty: `false`, and beside it, where its conditions read placeholders,
@@ -4261,23 +4293,6 @@ const emptyWhere = (where: Expr | undefined): Expr => {
 				binary(">=", call("num_nonnulls", placeholders), lit.int(0, types.integer))
 			])
 		: lit.bool(false)
-}
-
-/**
- * A body read as empty (`emptyWhere`): its leading core, its own, its query's body's or its first arm's, its WHERE
- * `false` beside its placeholders, which `core` reads as a level that is empty (`statesFalse`).
- */
-const emptied = <B extends OperandBody>(b: B): B => {
-	switch (b.kind) {
-		case "core":
-			return { ...b, where: emptyWhere(b.where) }
-		case "select":
-			return { ...b, body: emptied(b.body) }
-		case "setOp": {
-			const [first, ...rest] = b.arms
-			return { ...b, arms: [emptied(first), ...rest] }
-		}
-	}
 }
 
 /**
@@ -4370,14 +4385,14 @@ const statesFalse = (where: Expr | undefined): boolean =>
  * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`) or a conjunct folding to false
  * (`constantFalse`), or which inner-joins a derived
  * table proven empty, and which aggregates nothing outside a GROUP BY (an aggregate of no rows is one row); a query
- * whose body is; a set operation all of whose arms are kept by none (`keptArms`).
+ * whose body is; a set operation PostgreSQL plans no arm of (`plannedArms`).
  */
 const emptyArm = (b: OperandBody): boolean => {
 	switch (b.kind) {
 		case "select":
 			return emptyArm(b.body)
 		case "setOp":
-			return keptArms(b, judgedArms(b)) === noRow
+			return plannedArms(b, judgedArms(b)).length === 0
 		case "core": {
 			const ungroupedAggregate =
 				b.groupBy.length === 0 &&
@@ -4553,12 +4568,11 @@ const pushedCore = (
 		where: conjunction(distinctConjuncts([...conjunctsOf(body.where), substituted], opaque))
 	}
 	/**
-	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made: pruned,
-	 * or, reading a placeholder, its WHERE `false` beside its placeholders (`emptied`), so no later binding has to prove
-	 * it again.
+	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made
+	 * (`unplanned`), so no later binding has to prove it again.
 	 */
 	const proven = value !== open || (folds && emptyArm(pushed))
-	return proven ? (pruned(pushed) ?? emptied(pushed)) : pushed
+	return proven ? unplanned(pushed) : pushed
 }
 
 /**
@@ -5515,26 +5529,14 @@ class Binder {
 		readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>>
 	} {
 		/**
-		 * A set operation's arms its own conditions prove empty (`emptyArm`) are gone, as PostgreSQL plans no read of
-		 * them (`keptArms`), the one judgement a reader's conjunct pushed into an arm reaches too (`pushedCore`); a world
-		 * view's body (ViewScope) keeps every arm, each minting the names its installation's did.
+		 * A set operation as PostgreSQL plans it (`#text`): its text states each arm PostgreSQL plans, each a member of its
+		 * append relation, and an arm its own conditions prove empty only where it reads a placeholder, read `WHERE false`,
+		 * no member (`arm`); the one arm it states is the body, sorted as the operation sorted (`sortOver`).
 		 */
-		/**
-		 * The arms of a set operation its own conditions prove empty (`emptyArm`), each pruned (`pruned`) or, reading a
-		 * placeholder, kept and read `WHERE false` (`emptied`); every arm empty and none kept, the set operation is an
-		 * empty read, its first arm read `WHERE false`, which delivers its heading and no row, as PostgreSQL plans a
-		 * Result of a false one-time filter (`core`). A world view's body (ViewScope) keeps every arm, each minting the
-		 * names its installation's did.
-		 */
-		const judged =
-			b.kind === "setOp" && !this.#recursions.has(b) && !(this.#scope instanceof ViewScope)
-				? b.arms.map((a) => (emptyArm(a) ? (pruned(a) ?? emptied(a)) : a))
-				: []
-		if (b.kind === "setOp" && judged.includes(noRow)) {
-			const kept = keptArms(b, judged)
-			const [first] = b.arms
-			const left = kept === noRow ? emptied(first) : kept
-			return this.body(left, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, left) })
+		const judges = this.#judges(b)
+		const text = this.#text(b)
+		if (text.kind !== b.kind) {
+			return this.body(text, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, text) })
 		}
 		const limit = stated.limit
 		/**
@@ -5545,12 +5547,12 @@ class Binder {
 		 * once its order was cut away, 23 rows where 7 bound it.
 		 */
 		const taken =
-			b.kind !== "core"
+			text.kind !== "core"
 				? undefined
 				: limit?.kind === "access" && limit.access.kind === "ordered"
-					? takenThrough(b, stated.orderBy, oneRowLimit(limit.expr))
+					? takenThrough(text, stated.orderBy, oneRowLimit(limit.expr))
 					: limit !== undefined && stated.orderBy.length === 0 && oneRowLimit(limit)
-						? takenThrough(b, stated.orderBy, true)
+						? takenThrough(text, stated.orderBy, true)
 						: undefined
 		const orderBy = taken?.orderBy ?? stated.orderBy
 		const tail: Tail = limit?.kind === "access" ? { ...stated, orderBy, limit: limit.expr } : stated
@@ -5562,9 +5564,9 @@ class Binder {
 				offset: tail.offset === undefined ? undefined : rename.expr(tail.offset)
 			}
 		}
-		switch (b.kind) {
+		switch (text.kind) {
 			case "core": {
-				const folded = taken?.core ?? readCore(b, tail.orderBy)
+				const folded = taken?.core ?? readCore(text, tail.orderBy)
 				const bound = this.core(
 					folded,
 					env,
@@ -5581,46 +5583,83 @@ class Binder {
 				}
 			}
 			case "select": {
-				const bound = this.#bound(b, env, name)
+				const bound = this.#bound(text, env, name)
 				return { body: bound.query, tail: tailUnder(env), items: bound.items }
 			}
 			case "setOp": {
-				const [a0, a1, ...as] = b.arms
-				const one = this.arm(a0, env)
-				const two = this.arm(a1, env)
-				const rest = as.map((a) => this.arm(a, env))
+				const [a0, a1, ...as] = text.arms
+				const one = this.arm(a0, env, judges)
+				const two = this.arm(a1, env, judges)
+				const rest = as.map((a) => this.arm(a, env, judges))
 				const arms = [one.arm, two.arm, ...rest.map((a) => a.arm)] as const
-				const members: NonEmptyReadonlyArray<PlanItem<AccessIndexRequest>> = [
-					one.item,
-					two.item,
-					...rest.map((a) => a.item)
-				]
-				if (b.op === "UNION ALL" && name !== undefined && !this.#recursions.has(b)) {
+				const members = [one, two, ...rest].flatMap((a) => a.items)
+				if (
+					text.op === "UNION ALL" &&
+					name !== undefined &&
+					!this.#recursions.has(text) &&
+					isNonEmpty(members)
+				) {
 					this.#levels.push({ kind: "append", name, members })
 				}
-				if (b.op === "UNION ALL" && b.rows !== "oneRow" && b.rows !== "operand") {
+				if (text.op === "UNION ALL" && text.rows !== "oneRow" && text.rows !== "operand") {
 					return {
 						body: {
-							...b,
+							...text,
 							arms: [setArm(arms[0]), setArm(arms[1]), ...arms.slice(2).map(setArm)]
 						},
 						tail: tailUnder(env),
 						items: members
 					}
 				}
-				return { body: { ...b, arms }, tail: tailUnder(env), items: members }
+				return { body: { ...text, arms }, tail: tailUnder(env), items: members }
 			}
 		}
 	}
 
 	/**
+	 * Whether the binding states the body `b` by the one judgement of its arms (`statedSetOp`), a set operation's: but a
+	 * world view's body (ViewScope) and a recursion, which keep every arm as it stands, each a member, each minting the
+	 * names its installation's did.
+	 */
+	#judges(b: OperandBody): b is Extract<OperandBody, { readonly kind: "setOp" }> {
+		return b.kind === "setOp" && !this.#recursions.has(b) && !(this.#scope instanceof ViewScope)
+	}
+
+	/**
+	 * The body `b` as PostgreSQL plans it, the text the binding states: a set operation it judges (`#judges`) as stated
+	 * (`statedSetOp`), any other as it stands.
+	 */
+	#text(b: OperandBody): OperandBody {
+		return this.#judges(b) ? statedSetOp(b) : b
+	}
+
+	/**
+	 * A derived table's query as PostgreSQL plans it, by which its reader's level reads it (Binder `derivedEntry`): a
+	 * query of no clause (`clauseFree`), its body as the binding states it (`#text`), through the parentheses of one that
+	 * holds a query (gram.y select_with_parens); any other as it stands, which PostgreSQL never pulls up, whatever its
+	 * body (prepjointree.c is_simple_subquery). So a UNION ALL its own conditions leave one arm of reads as that arm, a
+	 * level of its own and never an append relation, fenced where PostgreSQL would pull it up (`pulledUnion`, `fenced`).
+	 */
+	#derivedText(q: OperandSelect): OperandSelect {
+		if (!clauseFree(q)) {
+			return q
+		}
+		const body = this.#text(q.body)
+		return { ...q, body: body.kind === "select" ? this.#derivedText(body) : body }
+	}
+
+	/**
 	 * A set operation's arm, its one item with it (`armed`): a level PostgreSQL names itself, or pulls up into the append
-	 * relation of a UNION ALL, so it reads its relations through that item.
+	 * relation of a UNION ALL, so it reads its relations through that item. Of a set operation PostgreSQL plans as its
+	 * text states it (`judged`, Binder `body`'s `statedSetOp`), the item is a member where PostgreSQL plans the arm and
+	 * none where the arm's own conditions prove it empty (`emptyArm`), a dummy child the set operation skips (prepunion.c,
+	 * allpaths.c set_append_rel_size), which its text states only for its placeholders.
 	 */
 	arm(
 		arm: SetOperand,
-		env: Env
-	): { readonly arm: SetOperand; readonly item: PlanItem<AccessIndexRequest> } {
+		env: Env,
+		judged: boolean
+	): { readonly arm: SetOperand; readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>> } {
 		const query = arm.kind === "core" ? operandSelect(arm) : arm
 		const bound = this.#bound(armed(query), env, undefined)
 		const [item, ...others] = bound.items
@@ -5638,7 +5677,7 @@ class Binder {
 				q.body.kind === "core"
 					? q.body
 					: q,
-			item
+			items: judged && emptyArm(arm) ? [] : [item]
 		}
 	}
 
@@ -7039,13 +7078,14 @@ class Binder {
 	/**
 	 * A derived table's entry: each conjunct of its level that reads its columns beside values its place fixes, a
 	 * parameter, a literal or an enclosing level's column, and that its query takes (`pushedInto`), pushed in first; its
-	 * query bound as a level its alias names, fenced where PostgreSQL would pull it up. The table is LATERAL, read per row
-	 * before it, where the lowering wrote it so or where a conjunct that also reads an earlier item of its level binds a
-	 * stored read of its query (`#keyedBy`), read at that key as a probe is, and then every conjunct reading earlier items
-	 * is pushed in too: the table's decision, made once over every conjunct before any moves, so no conjunct's place among
-	 * them decides whether it is pushed. Otherwise each stays the level's, a set join's condition, so the table is derived
-	 * once and joined as a set (`levelJoins`), never derived again for each row before it, a CTE's scan or a fold over
-	 * every row read once.
+	 * query as PostgreSQL plans it (`#derivedText`) bound as the members of the append relation PostgreSQL pulls up into
+	 * its reader's level (`pulledUnion`), else as a level its alias names, fenced where PostgreSQL would pull it up. The
+	 * table is LATERAL, read per row before it, where the lowering wrote it so or where a conjunct that also reads an
+	 * earlier item of its level binds a stored read of its query (`#keyedBy`), read at that key as a probe is, and then
+	 * every conjunct reading earlier items is pushed in too: the table's decision, made once over every conjunct before
+	 * any moves, so no conjunct's place among them decides whether it is pushed. Otherwise each stays the level's, a set
+	 * join's condition, so the table is derived once and joined as a set (`levelJoins`), never derived again for each row
+	 * before it, a CTE's scan or a fold over every row read once.
 	 */
 	derivedEntry(
 		entry: Entry,
@@ -7092,10 +7132,11 @@ class Binder {
 			this.#declared(here, written, alias, here.depth, place, undefined)
 		)
 		const reads = lateral ? here : outer
-		const appended = pulledUnion(query)
+		const text = this.#derivedText(query)
+		const appended = pulledUnion(text)
 		const bound = appended
-			? this.#bound(query, reads, undefined)
-			: { query: this.query(fenced(query), reads, { kind: "named", name: alias }), items: [] }
+			? this.#bound(text, reads, undefined)
+			: { query: this.query(fenced(text), reads, { kind: "named", name: alias }), items: [] }
 		return {
 			source: { kind: "derived", query: bound.query, alias, lateral },
 			step,

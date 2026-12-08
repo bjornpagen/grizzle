@@ -376,9 +376,43 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"read 0 matches Rel0x0 twice under `r.or([r.eq(v0, 0), r.eq(v5, 0)])`, ordered by Bool: its statement 1 reads Rel0x0 whole, its Seq Scan's filter `(InitPlan exists_1).col1 OR (bool = 0 AND (InitPlan exists_2).col1)` running the first EXISTS's InitPlan, an Index Only Scan of 3 pages that PostgreSQL hangs on the Sort above it. The budget took the InitPlan's pages out of the Sort's and left them in the Seq Scan's, refusing it as reading 170 pages past its table's 167. An InitPlan runs where an expression first reads it, so a node's own pages are its buffers less those of each InitPlan its own expressions read, wherever it hangs (bench/harness/explain.ts ownPages, `evaluates`): the Seq Scan's are its 167 (lane S-ATTACH's case)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.2.0.1.2.0.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"read 0, a paged union of two rules over the closed Bool, each held at two unequal codes, `r.eq(v4, Red), r.eq(v4, Green)` and Green beside Blue, so its own conditions prove every arm empty, and no arm reads a placeholder: the union states its first arm alone, `((SELECT … WHERE false))`, but its reader's derived table was taken for the UNION ALL PostgreSQL pulls up as an append relation before its arms were judged (Binder derivedEntry, pulledUnion), and PostgreSQL pulls the one arm up through its parentheses as a plain sub-query, so NO_GATHER(r5), the derived table's, was matched in none of its statements, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-ATTACH, sql/bind.ts Binder #derivedText, fenced)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.2.0.1.2.0.0.1.0.1.0.1.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.coy.eiq.11d0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.16y2.0.0.0.0.0.0.0.0.0.1.0.0.0.0.kfb.0.0.0.1eh2.xur.182s.3ec.hvl.0.0.0.jv4.5.1cjk.eyf.0.8u2.3gz.1628.0.18o1.0.0.0.35h.f.5uv.1dys.m37.6t.1ekc.g7s.3.vpy.15mh.1a1i.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1dnx.5vf.qw2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1eke.8b0.1doi.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.ie6.jpk.cdm.1ekb.3kx.smi.op6.1awt.inp.x5b.0.0.0.0.0.0.ymy.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.s0s.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1dr2.0.0.0.108o.113l.boi.35v.ol4.0.0.0.ze3.7jr.fmx.bw.0.1dxb.0.jml.0.1eka.0.0.0.1.90s.wte.8ps.19pj.19ii.1dli.oux.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.nsi.172i.1boi.11c0.1eae.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.1.1.4.2.4.0.0.0.0.0.0.0.1.0.0"
+				),
+				reason:
+					"read 1, a paged union of two rules over Rel2x0 at its parameters, each held at two unequal codes of Bool, `r.eq(v22, Blue), r.eq(v22, Green)` and Red beside Blue, so its own conditions prove every arm empty while each reads its placeholders: each arm stays in the text read `WHERE false` beside them, a dummy child PostgreSQL skips, yet each arm's item was a member of its reader's append relation, NO_GATHER(r4) and NO_GATHER(r8) matched and failed and carried where PostgreSQL planned neither, with every table skewed, never vacuumed, counted empty, analyzed and large (lane S-ATTACH, sql/bind.ts statedSetOp, Binder arm)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\titems: judged && emptyArm(arm) ? [] : [item]\n",
+				replacement: "\t\t\titems: [item]\n",
+				why: "An arm its own conditions prove empty is a member of its set operation's append relation again: read 1's union of two arms each at two unequal codes, each read WHERE false beside its placeholders, carries NO_GATHER(r4) and NO_GATHER(r8), which PostgreSQL plans no read of (Law 1, the kept case of a union every arm of which is empty at its parameters)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tconst text = this.#derivedText(query)\n",
+				replacement: "\t\tconst text = query\n",
+				why: "A derived table is bound by its query before its arms are judged: read 0's union of two empty arms states its first arm alone, yet its reader takes it for an append relation, and NO_GATHER(r5) is matched in none of its statements (Law 3, the kept case of an all-empty union over the closed Bool)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tq.body.kind === "select" && clauseFree(q)\n',
+				replacement: '\tq.body.kind === "select" && false\n',
+				why: "A query in parentheses of no clause is no query PostgreSQL pulls up to the fence: read 0's derived table, its union's one arm `((SELECT … WHERE false))`, is bound as a level of its own unfenced, PostgreSQL pulls it up through the parentheses, and NO_GATHER(r5) is matched in none of its statements (Law 3, the kept case of an all-empty union over the closed Bool)."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original: "\treturn length === -1\n",
