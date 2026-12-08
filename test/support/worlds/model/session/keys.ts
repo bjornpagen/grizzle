@@ -53,7 +53,9 @@ import type {
  *   them and every two arms are told apart on them (Definition.keyed), whichever keys the search lists. A union key
  *   holding different keys of different arms, which no one arm states beside the separators, is one.
  * - A rule with no row: one of its negations negates only occurrences its own matches imply (each a match's source,
- *   every field it binds bound to the match's term there), so every binding its body makes is one the negation refuses. A union's arm with no row contributes none; a world relation every arm of which
+ *   every field it binds bound to the match's term there), so every binding its body makes is one the negation refuses;
+ *   or its equalities fix one class of its variables (the classes of its equalities of two variables) to two different
+ *   constants, which no binding holds at once. A union's arm with no row contributes none; a world relation every arm of which
  *   has no row is empty, and a read of it is at most one row whatever it binds.
  * - A key by derivation: the read binds the fields, and every arm derives every head field from them through its
  *   sources' keys (a source's one fact at its key's values, the empty key for a context) and its equalities, so a row
@@ -154,6 +156,29 @@ const fixedTerm = (t: Term): boolean =>
 const constantText = (t: Term): string | undefined =>
 	t.kind === "literal" ? valueText(t.value) : t.kind === "handle" ? valueText(t.member) : undefined
 
+/** Each variable's class under a rule's equalities of two variables, by a member every variable of the class reaches. */
+const classesOf = (rule: Rule): ((name: string) => string) => {
+	const joined = new Map<string, string>()
+	const classOf = (name: string): string => {
+		let at = name
+		for (let up = joined.get(at); up !== undefined; up = joined.get(at)) {
+			at = up
+		}
+		return at
+	}
+	for (const c of rule.comparisons) {
+		if (c.op !== "=" || c.left.kind !== "var" || c.right.kind !== "var") {
+			continue
+		}
+		const x = classOf(c.left.name)
+		const y = classOf(c.right.name)
+		if (x !== y) {
+			joined.set(y, x)
+		}
+	}
+	return classOf
+}
+
 /** One rule as the region and projection grizzle builds of it. */
 interface Arm {
 	/** Its head fields in canonical order. */
@@ -216,25 +241,8 @@ const armOf = (base: BaseSpec, rule: Rule): Arm => {
 		}
 		return known
 	}
-	/** Each variable's class under the equalities of two variables, by a member every variable of the class reaches. */
-	const joined = new Map<string, string>()
-	const classOf = (name: string): string => {
-		let at = name
-		for (let up = joined.get(at); up !== undefined; up = joined.get(at)) {
-			at = up
-		}
-		return at
-	}
-	for (const c of equalities) {
-		if (c.left.kind !== "var" || c.right.kind !== "var") {
-			continue
-		}
-		const x = classOf(c.left.name)
-		const y = classOf(c.right.name)
-		if (x !== y) {
-			joined.set(y, x)
-		}
-	}
+	/** Each variable's class under the equalities of two variables (classesOf). */
+	const classOf = classesOf(rule)
 	/** The variables nothing determines: a scan of a relation of at most one fact, a literal's or a context's equality. */
 	const fixedVars = closure([])
 	/** The variable a head field copies, none for a literal or a context field. */
@@ -560,11 +568,48 @@ const impliedBy = (negated: Occurrence, positive: Occurrence): boolean =>
 		Option.exists(Option.fromNullishOr(positive.fields[field]), (t) => sameTerm(t, term))
 	)
 
-/** Whether a rule has no row: one of its negations negates only occurrences its own matches imply (impliedBy). */
-const emptied = (rule: Rule): boolean =>
+/** Whether one of a rule's negations negates only occurrences its own matches imply (impliedBy). */
+const negatesOwnMatch = (rule: Rule): boolean =>
 	Arr.some(rule.negations, (negation) =>
 		Arr.every(negation, (n) => Arr.some(rule.matches, (o) => impliedBy(n, o)))
 	)
+
+/**
+ * Whether a rule's equalities fix one class of its variables (classesOf) to two different constants (constantText),
+ * which no binding holds at once.
+ */
+const fixedApart = (rule: Rule): boolean => {
+	const classOf = classesOf(rule)
+	/** The constant each class is fixed to so far, by its text. */
+	const fixedTo = new Map<string, string>()
+	for (const c of rule.comparisons) {
+		if (c.op !== "=") {
+			continue
+		}
+		for (const [x, k] of [
+			[c.left, c.right],
+			[c.right, c.left]
+		] as const) {
+			const text = constantText(k)
+			if (x.kind !== "var" || text === undefined) {
+				continue
+			}
+			const at = classOf(x.name)
+			const held = fixedTo.get(at)
+			if (held !== undefined && held !== text) {
+				return true
+			}
+			fixedTo.set(at, text)
+		}
+	}
+	return false
+}
+
+/**
+ * Whether a rule has no row: a negation of its own match (negatesOwnMatch), or its equalities fixing one class of its
+ * variables to two different constants (fixedApart).
+ */
+const emptied = (rule: Rule): boolean => negatesOwnMatch(rule) || fixedApart(rule)
 
 /** A union's arms as its plain semantics reads them: those holding rows (emptied). */
 const semanticArms = (rules: ReadonlyArray<Rule>): ReadonlyArray<Rule> =>

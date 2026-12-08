@@ -186,8 +186,8 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
  * violation is an engine correctness red, never the model's word); completeness over the committed class, the keys of
  * primary and declared keys, dependencies through bindings and equalities, a negation as a filter and separated union
  * arms (session/keys.ts header), proved exactly where the semantics keys them. Outside that class, a view arm its own
- * negation empties or a union of identical arms, a semantic key grizzle does not prove is a situation noted, never a
- * failure: grizzle's proofs there are partial (reds/worlds-keys-model-gaps.txt).
+ * negation or its equalities empty or a union of identical arms, a semantic key grizzle does not prove is a situation
+ * noted, never a failure: grizzle's proofs there are partial (reds/worlds-keys-model-gaps.txt).
  *
  * Every situation is aimed (host.fixtures.ts keysAt): an installation holding Doc whole, whose id is a key and whose
  * words is none; a view of a share beside one organization that negates the two together at the terms it matches
@@ -196,7 +196,9 @@ export const theWorldsModelsHostSemanticsHoldsInAWritableEntryExactlyTheTargetFa
  * semantics one arm), which grizzle does not prove. Each reason a semantic key holds beyond the committed rules is a
  * situation (keyReason). The rotating stream found the split: unions of arms each negating its Doc (seed 0xc076db3f,
  * case 109), of arms reading Org's plan at one id (TEST_SEED=13, case 52) and of arms one negating what the other
- * matches (case 277), each keyed by grizzle where the model, which stated the committed rules alone, did not.
+ * matches (case 277), each keyed by grizzle where the model, which stated the committed rules alone, did not; and a
+ * union beside an arm whose equalities fix its no to 1 and to 0 (seed 0x732c6201, case 122), keyed by grizzle where the
+ * model read that arm's no as the first constant it is equated to.
  */
 export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow =
 	property.explore(keysSpace, {
@@ -286,6 +288,14 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 				reason:
 					"a union of Doc where words is 0, keyed by its org (Doc's key (org, words)), and of Doc beside the tenant's organization under one id where words is 1, keyed by its owner: (org, owner, words) holds a key of each arm beside the separator words, a key no one arm states, which grizzle proves and the semantics read as none while it searched each arm's keys apart",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/world-model/host.test.ts#theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactlyWhereGrizzlesLogicalAnalysisProvesItsReadAtMostOneRow:-:0.0.0.0.1.1.1.3.1.1.1.0.0.0.0.0.0.0.1.0.0.0.0.1.1.1.0.0.0.0.0.1.0.4.0.1j.0.0.2.0.0.0.0.0.0.0.0.0.2.1.0.1.2.1.0.0.2.0.0"
+				),
+				reason:
+					"a union of every Visit's seq beside no 0 and of Visit where no is 1 and no is 0, an arm with no row: seq is a key, which grizzle proves by no fixed to 0 in both arms and the semantics read as none while it read the second arm's no as 1, the first constant it is equated to, alone",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -303,6 +313,13 @@ export const theWorldsModelsHostSemanticsProvesARoleRelationsFieldSetAKeyExactly
 					"\tArr.some(rule.negations, (negation) =>\n\t\tArr.every(negation, (n) => Arr.some(rule.matches, (o) => impliedBy(n, o)))\n\t)",
 				replacement: "\trule.negations.length < 0",
 				why: "The semantics reads an arm whose negation negates its own match as holding rows: grizzle keys a view of shares beside one organization that does not stand by its doc, which the semantics calls no key, an unsound proof."
+			},
+			{
+				file: "test/support/worlds/model/session/keys.ts",
+				original:
+					"const emptied = (rule: Rule): boolean => negatesOwnMatch(rule) || fixedApart(rule)",
+				replacement: "const emptied = (rule: Rule): boolean => negatesOwnMatch(rule)",
+				why: "The semantics reads an arm whose equalities fix one variable to two constants as holding rows: grizzle keys the kept union of every Visit's seq beside no 0 and of Visit where no is 1 and no is 0 by seq, which the semantics calls no key, an unsound proof."
 			},
 			{
 				file: "test/support/worlds/model/session/keys.ts",
