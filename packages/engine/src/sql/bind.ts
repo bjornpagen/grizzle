@@ -739,11 +739,16 @@ const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
 /**
  * The arms a read reads a conjunct by (Binder `#armed`), each arm's conjuncts (`conjunctsOf`), as PostgreSQL reads an
  * OR by a BitmapOr of an index path of each arm (indxpath.c generate_bitmap_or_paths): none where the conjunct is no
- * OR, or one holding a sublink or a volatile call (`opaque`), which no index serves. A key an arm ranges or binds is a
- * key of the read's table as any conjunct's is (`withComputedKeys`), so the index an arm asks is one its table holds.
+ * OR. An arm's sublink or VOLATILE call (`opaque`) is its own conjunct's to judge, as every classifier of a conjunct
+ * judges one: no binding or range holds it, so its arm is no index's whole (`wholly`) and its OR a filter of the read
+ * whole, but a sublink's ARRAY(...) a key is `= ANY` of (`bindingBy`), whose value its level fixes, a seek of its
+ * arm's index as it is of a conjunct's: its arm's seek and a later arm's exclusion of it (`excludedArm`) each read the
+ * array as an InitPlan once, one value under the statement's snapshot. A key an arm
+ * ranges or binds is a key of the read's table as any conjunct's is (`withComputedKeys`), so the index an arm asks is
+ * one its table holds.
  */
 const armsOf = (c: Expr): ReadonlyArray<ReadonlyArray<Expr>> =>
-	c.kind === "or" && !opaque(c) ? c.args.map(conjunctsOf) : []
+	c.kind === "or" ? c.args.map(conjunctsOf) : []
 
 /**
  * A column of `alias`, read in `table`, a side of a comparison is as PostgreSQL reads it: through a collation, which

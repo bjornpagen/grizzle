@@ -146,6 +146,7 @@ import {
 	readsNoRow,
 	seekConditionsOf,
 	seeksOf,
+	readAliasesOf,
 	selfEqualities,
 	specified,
 	statementOf,
@@ -2731,7 +2732,10 @@ const orArmSituation = {
 	ranged: "an arm of a range of a column of many values",
 	filtered: "an arm of an equality beside one of a column no B-tree holds",
 	unequal: "an arm of an equality beside an inequality",
-	few: "an arm of an equality of a column of few values alone"
+	few: "an arm of an equality of a column of few values alone",
+	existing: "an arm of an equality beside an EXISTS",
+	volatile: "an arm of an equality beside one of a VOLATILE call",
+	arrayed: "an arm of an = ANY of a sub-select's ARRAY(...)"
 } as const
 
 /**
@@ -2740,13 +2744,19 @@ const orArmSituation = {
  * a seek of each arm, an index scan of the arm's index, each later arm beside the arms before it excluded, and
  * PostgreSQL matches an index to each arm of an OR or uses none (indxpath.c generate_bitmap_or_paths), so an arm no
  * index serves leaves its OR a filter of every row, and one its index serves in part reads the rows its filter then
- * removes, which no page bound holds. Over T read at an OR of two arms, each b = $n, b = $n AND e = $m, e > $n, b = $n
- * AND d = $m, b = $n AND e <> $m or f = $n: T's items are an index scan of each arm, in order, binding its columns and
- * asking an index for each, where every arm is of the first three, and one Seq Scan asking none else; and a row of T,
- * each of its columns 0, 1 or NULL and each placeholder 0 or 1, is in exactly one seek where the OR holds it, and in
- * none else.
+ * removes, which no page bound holds. An arm's sublink or VOLATILE call is its own conjunct's to judge: a VOLATILE
+ * call no index condition reads, so its arm is its index's in part and its OR read whole; an EXISTS that reads no
+ * column of T a gate its arm's seek evaluates once, so its arm is one seek of b's index; and a sub-select's ARRAY(...)
+ * b is `= ANY` of an InitPlan its level fixes, which b's index seeks as it seeks a parameter's array, so its arm is one
+ * seek, and a later arm's exclusion of either reads the sub-select again, its value the statement's. Over T read at an OR of two
+ * arms, each b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m, f = $n, b = $n AND EXISTS
+ * (SELECT 1 FROM S WHERE k = $m), b = $n AND e = app.drawn() (VOLATILE) or b = ANY (ARRAY(SELECT k FROM S)): T's items
+ * are an index scan of each arm, in order, binding its columns and asking an index for each, where every arm is of the
+ * first three or the last two, and one Seq Scan asking none else, S's sub-selects read on levels of their own; and a row
+ * of T, each of its columns 0, 1 or NULL and each placeholder 0 or 1, beside S's one row at k = 1, is in exactly one
+ * seek where the OR holds it, and in none else.
  *
- * The box is exhausted: its 36 ordered pairs of arms.
+ * The box is exhausted: its 81 ordered pairs of arms.
  */
 export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHoldsEachArmWhole =
 	property.exhaust(
@@ -2760,6 +2770,9 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				"an arm of an equality beside one of a column no B-tree holds",
 				"an arm of an equality beside an inequality",
 				"an arm of an equality of a column of few values alone",
+				"an arm of an equality beside an EXISTS",
+				"an arm of an equality beside one of a VOLATILE call",
+				"an arm of an = ANY of a sub-select's ARRAY(...)",
 				"every arm one index's whole, a UNION ALL of its arms",
 				"an arm no index holds whole, the read whole"
 			],
@@ -2785,7 +2798,12 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 						)
 						const bound = bindSelect(armedStatement(arms), new AdviceScope(), catalog)
 						const printed = printStatement(bound.statement)
-						const items = Arr.flatMap(bound.plan.levels, scannedItems)
+						/** T's items, not S's, which its sub-selects read on levels of their own. */
+						const sAliases = readAliasesOf(bound.statement, "s")
+						const items = Arr.filter(
+							Arr.flatMap(bound.plan.levels, scannedItems),
+							(item) => !sAliases.has(item.alias)
+						)
 						const reads = Arr.flatMap(items, (item): ReadonlyArray<ArmedRead> => {
 							switch (item.scan.kind) {
 								case "index":
@@ -2807,7 +2825,10 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 							`T's read is ${armed ? "a UNION ALL of its arms" : "whole"}\n${printed}`
 						)
 						assert.deepEqual(
-							Arr.map(planRequests(bound.plan), (r) => r.relation),
+							Arr.map(
+								Arr.filter(planRequests(bound.plan), (r) => r.relation === "T"),
+								(r) => r.relation
+							),
 							armed ? ["T", "T"] : [],
 							`T's requests, one for each arm\n${printed}`
 						)
@@ -2830,7 +2851,7 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 				kind: "postgresql",
 				name: "PostgreSQL 19's match of an index path to each arm of an OR, or none (indxpath.c generate_bitmap_or_paths, build_paths_for_OR)"
 			},
-			box: "T read at an OR of two arms, each of b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m and f = $n",
+			box: "T read at an OR of two arms, each of b = $n, b = $n AND e = $m, e > $n, b = $n AND d = $m, b = $n AND e <> $m, f = $n, b = $n AND EXISTS (SELECT 1 FROM S WHERE k = $m), b = $n AND e = app.drawn() and b = ANY (ARRAY(SELECT k FROM S))",
 			kept: [],
 			kills: [
 				{
@@ -2865,6 +2886,12 @@ export const anOrOfAReadsConditionsIsReadThroughItsArmsExactlyWhereOneIndexHolds
 					original: '\tnot({ kind: "isTrue", expr: conjunction(arm) ?? lit.bool(true) })\n',
 					replacement: "\tnot(conjunction(arm) ?? lit.bool(true))\n",
 					why: "A later arm excludes the arms before it by their NOT: T read at b = $1 OR e > $3 reads a row of b NULL and e = 1, at $3 = 0, in no seek, its first arm NULL there and the NOT of it NULL, where the OR holds it by its second arm."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: '\tc.kind === "or" ? c.args.map(conjunctsOf) : []\n',
+					replacement: '\tc.kind === "or" && !opaque(c) ? c.args.map(conjunctsOf) : []\n',
+					why: "An OR holding a sublink is read whole: T read at b = $1 OR b = ANY (ARRAY(SELECT k FROM S)) is a Seq Scan of every row, where its arms are two seeks of b's index, the ARRAY(...) an InitPlan its level fixes, read as a parameter's array is."
 				}
 			]
 		}

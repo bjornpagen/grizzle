@@ -22,7 +22,14 @@ import type {
 	Select,
 	SelectCore
 } from "#compiler/sql/ast.ts"
-import { levelConditions, nameKey, readConditions, selectColumns } from "#compiler/sql/ast.ts"
+import {
+	bodyPositionNames,
+	firstCore,
+	levelConditions,
+	nameKey,
+	readConditions,
+	selectColumns
+} from "#compiler/sql/ast.ts"
 import {
 	type BindTable,
 	type BindView,
@@ -67,6 +74,7 @@ import {
 	orderedLimit,
 	param,
 	provedCore,
+	qualifiedCall,
 	sameTypeRef,
 	select,
 	setOperation,
@@ -1486,6 +1494,21 @@ const bodyConditions = (body: OperandBody): ReadonlyArray<Expr> => {
 	]
 }
 
+/** The aliases `bound` reads app.`name` under: each of its reads, its sub-selects' among them. */
+export const readAliasesOf = (bound: Select, name: string): ReadonlySet<string> => {
+	const aliases = new Set<string>()
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			if (source.kind === "read" && source.table.name === name) {
+				aliases.add(source.alias)
+			}
+			return source
+		}
+	}).statement(bound)
+	return aliases
+}
+
 /**
  * The seeks a bound level of T reads (`excludedStatement` bound): the arms of the UNION ALL its FROM's derived table
  * reads, each its conditions; one seek, the level's own, where its FROM reads T itself.
@@ -1810,10 +1833,55 @@ const comparisons: Readonly<Partial<Record<string, (l: number, r: number) => boo
 }
 
 /**
+ * The rows a sub-select of an arm finds beside T's `row` under `params` (`armHeld`), each by its output's names: under
+ * its one FROM item, S's rows (`armSRows`) or a derived table's, as the binder fences a sub-select, those its WHERE
+ * and its read's own conditions (sql/ast.ts levelConditions) hold, each target's value.
+ */
+const armSelectRows = (
+	query: OperandSelect,
+	row: ArmRow,
+	params: ReadonlyArray<number | undefined>
+): ReadonlyArray<ArmRow> => {
+	const core = firstCore(query.body)
+	const [item, ...others] = core.from
+	if (item === undefined || others.length > 0 || core.among.length > 0) {
+		throw new Error("no sub-select of T's arms but one of a single FROM item")
+	}
+	const names = bodyPositionNames(query.body)
+	const rows = item.kind === "derived" ? armSelectRows(item.query, row, params) : armSRows
+	return Arr.flatMap(rows, (r): ReadonlyArray<ArmRow> => {
+		const at = { ...row, ...r }
+		return Arr.every(
+			[...conjunctsIn(core.where), ...levelConditions(core.from)],
+			(c) => armHeld(c, at, params) === true
+		)
+			? [
+					Rec.fromEntries(
+						Arr.map(core.targets, (t, i) => {
+							const held = armHeld(t.expr, at, params)
+							return [names[i] ?? String(i), typeof held === "number" ? held : undefined] as const
+						})
+					)
+				]
+			: []
+	})
+}
+
+/** S's rows a sub-select of an arm reads (`armHeld`): one, at k = 1, so a placeholder 0 finds none and 1 finds it. */
+const armSRows: ReadonlyArray<ArmRow> = [{ k: 1 }]
+
+/**
+ * The one value `armHeld` reads app.drawn(), the VOLATILE call of an arm, at: an arm holding it is no index's whole, so
+ * the read is whole and its every seek and its condition evaluate the call where the statement does, once a row.
+ */
+const armDrawn = 0
+
+/**
  * What a condition of a seek of T states of `row` under the placeholders `params` ($n the n-th, from $1, NULL where
  * `undefined`), in SQL's three values, its NULL `undefined`: T's columns, placeholders, Boolean and integer literals,
  * casts, the comparison operators, AND, OR, NOT, IS TRUE, a searched CASE and NULLIF, LEAST and GREATEST of the
- * arguments not NULL, NULL where every one is, the forms `armedCondition`'s arms take, each later arm's exclusion of the
+ * arguments not NULL, NULL where every one is, an EXISTS and an `= ANY` of an ARRAY(...) over S's rows (`armSRows`),
+ * the VOLATILE app.drawn() at one value (`armDrawn`), the forms `armedCondition`'s arms take, each later arm's exclusion of the
  * arms before it (sql/bind.ts excludedArm), `fixedStatement`'s conditions, each as written or read at a bound value
  * (sql/bind.ts Binder `#fixedLevel`), a binding among them gated at its points (sql/bind.ts gatedBinding), and the
  * gaps of a walk split around its points (`walkStatement`, sql/bind.ts pointGaps).
@@ -1824,6 +1892,26 @@ export const armHeld = (
 	params: ReadonlyArray<number | undefined>
 ): boolean | number | undefined => {
 	const value = (x: Expr): boolean | number | undefined => armHeld(x, row, params)
+	if (e.kind === "exists") {
+		const any = armSelectRows(e.query, row, params).length > 0
+		return e.not ? !any : any
+	}
+	if (e.kind === "equalsAny" && e.array.kind === "array") {
+		const v = value(e.expr)
+		const items = Arr.map(armSelectRows(e.array.query, row, params), (r) => Rec.values(r)[0])
+		return items.length === 0
+			? false
+			: v === undefined
+				? undefined
+				: Arr.some(items, (i) => i === v)
+					? true
+					: Arr.some(items, (i) => i === undefined)
+						? undefined
+						: false
+	}
+	if (e.kind === "call" && !e.star && e.fn.kind === "qualified" && e.fn.volatility === "VOLATILE") {
+		return armDrawn
+	}
 	if (e.kind === "column") {
 		return row[e.column]
 	}
@@ -2906,9 +2994,21 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
  * b, a column of many values (`keyed`), equalities of b and e, both of many (`paired`), and a range of e (`ranged`),
  * each the every condition of one index; b's equality beside d's, which no B-tree holds (`filtered`), or beside e's
  * inequality, which no index holds (`unequal`), each its index's in part, its second conjunct a filter past the index's
- * conditions; and f's equality alone, a column of few values, which no index serves (`few`).
+ * conditions; f's equality alone, a column of few values, which no index serves (`few`); b's equality beside e's
+ * equality with a VOLATILE call (`volatile`), its index's in part, the call no index condition; b's equality beside an
+ * EXISTS of S at a placeholder (`existing`), which reads no column of T, a gate of its seek, one index's whole; and b's
+ * `= ANY` of an ARRAY(...) of S's keys (`arrayed`), a sublink its level fixes, one index's whole.
  */
-type OrArm = "keyed" | "paired" | "ranged" | "filtered" | "unequal" | "few"
+type OrArm =
+	| "keyed"
+	| "paired"
+	| "ranged"
+	| "filtered"
+	| "unequal"
+	| "few"
+	| "existing"
+	| "volatile"
+	| "arrayed"
 
 export const orArms: Arr.NonEmptyReadonlyArray<OrArm> = [
 	"keyed",
@@ -2916,7 +3016,10 @@ export const orArms: Arr.NonEmptyReadonlyArray<OrArm> = [
 	"ranged",
 	"filtered",
 	"unequal",
-	"few"
+	"few",
+	"existing",
+	"volatile",
+	"arrayed"
 ]
 
 /**
@@ -2929,7 +3032,10 @@ const orArmSearches: Readonly<Record<OrArm, ReadonlyArray<string> | undefined>> 
 	ranged: ["e"],
 	filtered: undefined,
 	unequal: undefined,
-	few: undefined
+	few: undefined,
+	existing: ["b"],
+	volatile: undefined,
+	arrayed: ["b"]
 }
 
 /** The columns the index search of `arm` binds where one index holds it whole (`orArmSearches`). */
@@ -2954,7 +3060,42 @@ const orArmAt: Readonly<Record<OrArm, (at: number) => Expr>> = {
 			eq(col("t", "b"), param(at, types.integer)),
 			binary("<>", col("t", "e"), param(at + 1, types.integer))
 		]),
-	few: (at) => eq(col("t", "f"), param(at, types.integer))
+	few: (at) => eq(col("t", "f"), param(at, types.integer)),
+	existing: (at) =>
+		and([
+			eq(col("t", "b"), param(at, types.integer)),
+			exists(
+				operandSelect(
+					keyedRead(
+						[target(lit.int(1, types.integer))],
+						[table("app", "s", "s")],
+						eq(col("s", "k"), param(at + 1, types.integer))
+					)
+				)
+			)
+		]),
+	volatile: (at) =>
+		and([
+			eq(col("t", "b"), param(at, types.integer)),
+			eq(
+				col("t", "e"),
+				qualifiedCall(
+					{ kind: "qualified", schema: "app", name: "drawn", volatility: "VOLATILE" },
+					[]
+				)
+			)
+		]),
+	arrayed: () => ({
+		kind: "equalsAny",
+		expr: col("t", "b"),
+		array: {
+			kind: "array",
+			query: select(
+				keyedSet([target(col("s", "k"))], [table("app", "s", "s")], undefined, "S's keys")
+			)
+		},
+		schema: undefined
+	})
 }
 
 /** T's OR of `arms` (`OrArm`), its first arm's placeholders from $1, its second's from $3. */

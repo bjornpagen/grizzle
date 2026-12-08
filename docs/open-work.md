@@ -624,14 +624,6 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
 - **HELDBY-KILL.** `write/frontend/compile.ts`'s owner-copy need (`heldBy(f.owner, to)`) has no witness: a fill-order
   case whose members copy an owner's generated column in the stratum that inserts the owner, orderable only by reading
   the generation's inputs from the owner's input rows.
-- **ARMS-OPAQUE.** `sql/bind.ts` `armsOf` reads no OR that holds a sublink or a VOLATILE call by its arms
-  (`!opaque(c)`, Binder `#armed`'s test before ALLEN-2D-CELLS step 2), and nothing witnesses it: no read the binder's
-  tests draw has such an OR (`test/unit/sql/bind.fixtures.ts` `orArms`, `test/unit/sql/computed-ranges.fixtures.ts`'s
-  ORs). Nor is it known to be PostgreSQL's rule: indxpath.c generate_bitmap_or_paths builds each arm's index path from
-  the arm's indexable clauses, so `(b = $1 AND EXISTS (...)) OR b = $2` may read by a BitmapOr of b's index, the
-  sublink a filter of the rows it rechecks. Fix: draw an OR whose arm holds a sub-select and one whose arm holds a
-  volatile call beside an indexable clause, judge each against PostgreSQL's plan (`test/pg/physical/serving.ts`), and
-  keep the check where PostgreSQL reads the OR whole, else delete it.
 - **PAGE-KEYS-CONTAINMENT-KILL.** `test/pg/lower-shapes/page-keys.test.ts`'s kill of `lower/shapes/page/driver.ts`'s
   containment step reading a key among all of the target's fields, not its containment's target fields
   (`facts.keyAmong(source, targetFields(c))`), survives: its marked window (each sitting's marks with their tags'
