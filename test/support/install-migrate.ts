@@ -203,9 +203,21 @@ export const freshCatalog = (planned: VersionPlanner): FreshCatalog =>
 		const substrate = yield* Substrate
 		const fresh = yield* substrate.schema({ create: false, label: "fresh" })
 		const plan = yield* planned(fresh)
+		return yield* freshImage(plan)
+	}).pipe(Effect.scoped)
+
+/**
+ * The catalog image of `plan`'s fresh-install script, run under the name it was planned under, which its caller holds
+ * (freshCatalog).
+ */
+export const freshImage = (
+	plan: RealInstallPlan
+): Effect.Effect<CatalogImage, SqlError | TransactionRolledBack, Substrate> =>
+	Effect.gen(function* () {
+		const substrate = yield* Substrate
 		yield* transaction(substrate.admin, filledSql(plan.drafted, substrate.database))
 		return yield* catalogImage(plan.installation)
-	}).pipe(Effect.scoped)
+	})
 
 /**
  * Asserts that the migrated schema holds the catalog the fresh-install script of the same installation, planned with

@@ -47,7 +47,14 @@ import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { checkInstalled, installedScope } from "#test/support/catalog/installed.ts"
-import { type Catalog, readCatalog, readCatalogWith } from "#test/support/catalog/read.ts"
+import {
+	type Catalog,
+	type CatalogGrant,
+	type CatalogMembership,
+	type CatalogWorld,
+	readCatalog,
+	readCatalogWith
+} from "#test/support/catalog/read.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
 import { describedLogin, describedPlan } from "#test/support/generate-draft.ts"
 import { isBookkeepingObject, parsedSchemaName } from "#test/support/kernel/naming.ts"
@@ -345,78 +352,6 @@ const byKindAndName: Order.Order<ReadonlyArray<string>> = Order.combine(
 	Order.mapInput(Order.String, (d: ReadonlyArray<string>) => d[1] ?? "")
 )
 
-/** A grant of an ACL: its grantee and its privilege. */
-interface Grant {
-	readonly grantee: string
-	readonly privilege: string
-}
-
-/** Grants by grantee, then by privilege. */
-const byGrantee: Order.Order<Grant> = Order.combine(
-	Order.mapInput(Order.String, (g: Grant) => g.grantee),
-	Order.mapInput(Order.String, (g: Grant) => g.privilege)
-)
-
-/** A grant of an ACL list, which holds nothing else. */
-const isGrant = (x: unknown): x is Grant =>
-	typeof x === "object" &&
-	x !== null &&
-	"grantee" in x &&
-	typeof x.grantee === "string" &&
-	"privilege" in x &&
-	typeof x.privilege === "string" &&
-	Rec.keys(x).length === 2
-
-/** One side of a role's membership, which a list holds per other role. */
-interface Membership {
-	readonly role: string
-	readonly inherit: boolean
-	readonly set: boolean
-	readonly admin: boolean
-}
-
-const isMembership = (x: unknown): x is Membership =>
-	typeof x === "object" &&
-	x !== null &&
-	"role" in x &&
-	typeof x.role === "string" &&
-	"inherit" in x &&
-	typeof x.inherit === "boolean" &&
-	"set" in x &&
-	typeof x.set === "boolean" &&
-	"admin" in x &&
-	typeof x.admin === "boolean"
-
-/** An object of the catalog with every field it holds beside `F`. */
-type WithRest<F> = F & Readonly<Record<string, unknown>>
-
-/** An object readCatalog orders by name. */
-type Named = WithRest<{ readonly name: string }>
-
-/** The parts of a catalog comparable reads: every object keeps all of its fields. */
-type ComparableCatalog = WithRest<{
-	readonly tables: ReadonlyArray<
-		WithRest<{ readonly name: string; readonly columns: ReadonlyArray<Named> }>
-	>
-	readonly indexes: ReadonlyArray<WithRest<{ readonly name: string; readonly table: string }>>
-	readonly domains: ReadonlyArray<Named>
-	readonly sequences: ReadonlyArray<Named>
-	readonly functions: ReadonlyArray<WithRest<{ readonly name: string; readonly args: string }>>
-	readonly triggers: ReadonlyArray<
-		WithRest<{ readonly name: string; readonly table: string; readonly definition: string }>
-	>
-	readonly statistics: ReadonlyArray<Named>
-	readonly policies: ReadonlyArray<WithRest<{ readonly name: string; readonly table: string }>>
-	readonly roles: ReadonlyArray<Named>
-	readonly worlds: ReadonlyArray<Named>
-	readonly wholes: ReadonlyArray<Named>
-	readonly foreignGrants: ReadonlyArray<
-		WithRest<{ readonly schema: string; readonly grantee: string; readonly privilege: string }>
-	>
-	readonly otherTypes: ReadonlyArray<string>
-	readonly publishedTables: ReadonlyArray<WithRest<{ readonly table: string }>>
-}>
-
 /**
  * Every name an installation minted under one of its levels' schema identities whose spelling depends on it, as the
  * text that names it under any schemas. A hashed name (a filter function's or a key probe's, whose stem and digest both
@@ -490,34 +425,156 @@ export const installationAbstraction = (installation: Installation): ((text: str
 }
 
 /**
- * `items` in the order of `keys`, compared in turn: a list readCatalog orders by its objects' names, ordered again once
- * the names are abstracted. An installation-scoped hashed name's stem and digest differ from one installation to the
- * next, so the order of the installed names is no order between two installations (core/identity.ts
- * compareIdentities).
+ * How one list of the catalog compares between two installations, each list its objects hold listed too (Lists): by its
+ * keys, `by`, read once its names are abstracted (installationAbstraction), a set (`set`); or by none, which keeps the
+ * order readCatalog reads it in, the sort being stable, where that order means something (`sequence`): the levels root
+ * first, a view's and a key's columns by their positions, a function's settings and a view's options as their
+ * statements state them. readCatalog orders every set by its objects' installed names, and an installation-scoped
+ * hashed name's stem and digest differ from one installation to the next, so the order of the installed names is no
+ * order between two installations (core/identity.ts compareIdentities): a role's world lists its views' instances, each
+ * hashed (core/identity.ts roleViewInstance), in one order under one schema and in another under the next.
  */
-const ordered = <A>(
+interface Listing<A> {
+	readonly by: ReadonlyArray<(item: A) => string>
+	readonly lists: Lists<A>
+}
+
+/**
+ * The listing (Listing) of each list an object of the catalog holds: of every field of `A` whose value is a list, so a
+ * list readCatalog reads anew compares only once its order is stated. A name holds none.
+ */
+type Lists<A> = A extends string
+	? Readonly<Record<string, never>>
+	: {
+			readonly [
+				Field in keyof A as A[Field] extends ReadonlyArray<unknown> ? Field : never
+			]: A[Field] extends ReadonlyArray<infer Item> ? Listing<Item> : never
+		}
+
+/** A set, by `by` (Listing). */
+const set = <A>(
+	by: Arr.NonEmptyReadonlyArray<(item: A) => string>,
+	lists: Lists<A>
+): Listing<A> => ({ by, lists })
+
+/** A sequence, by no key (Listing). */
+const sequence = <A>(lists: Lists<A>): Listing<A> => ({ by: [], lists })
+
+/** Names, a set of them: a schema's functions and types, a rule's or a body's calls, a role's settings and roles. */
+const names: Listing<string> = set([(name) => name], {})
+
+/**
+ * An ACL's grants, a set by grantee and privilege: an ACL lists its grantees in the order they were granted, which a
+ * migration that revokes and grants a role's privileges again changes, and readCatalog orders a grant list by
+ * privilege alone.
+ */
+const grantList: Listing<CatalogGrant> = set([(g) => g.grantee, (g) => g.privilege], {})
+
+/** One side of a role's memberships, a set by the other role. */
+const memberships: Listing<CatalogMembership> = set([(m) => m.role], {})
+
+/** The schemas of views (CatalogWorld), the roles' worlds or the levels' schemas of whole views, each by name. */
+const views: Listing<CatalogWorld> = set([(w) => w.name], {
+	grants: grantList,
+	relations: set([(r) => r.name], {
+		options: sequence({}),
+		grants: grantList,
+		columns: sequence({}),
+		calls: names
+	}),
+	functions: names,
+	types: names
+})
+
+/**
+ * How each list of the catalog compares (Listing): a table's columns by name, since a column a migration adds comes
+ * after the others, where a fresh install declares it in its place, and grizzle states no column order (`keys` columns
+ * by name too); the functions by name, then by arguments, which tell overloads of one name apart; the triggers by table
+ * and name, then by definition, since PostgreSQL's internal foreign-key triggers on one table share a name once their
+ * OIDs are left out, and differ by the table their foreign key is on; the default ACLs by role, schema (none first) and
+ * object type.
+ */
+const catalogLists: Lists<Catalog> = {
+	levels: sequence({}),
+	schemaGrants: grantList,
+	tables: set([(t) => t.name], {
+		columns: set([(c) => c.name], {}),
+		constraints: set([(k) => k.name], { columns: sequence({}), referencedColumns: sequence({}) }),
+		grants: grantList,
+		columnGrants: set([(g) => g.column, (g) => g.grantee, (g) => g.privilege], {})
+	}),
+	indexes: set([(x) => x.name], { columns: sequence({}) }),
+	domains: set([(d) => d.name], {
+		constraints: set([(k) => k.name], { calls: names }),
+		grants: grantList
+	}),
+	sequences: set([(s) => s.name], { grants: grantList }),
+	functions: set([(f) => f.name, (f) => f.args], {
+		config: sequence({}),
+		grants: grantList,
+		calls: names
+	}),
+	triggers: set([(t) => t.table, (t) => t.name, (t) => t.definition], {}),
+	statistics: set([(s) => s.name], { columns: names, kinds: names }),
+	policies: set([(p) => p.table, (p) => p.name], { roles: names }),
+	roles: set([(r) => r.name], {
+		config: names,
+		databaseConfig: names,
+		memberOf: memberships,
+		members: memberships,
+		inherits: names
+	}),
+	worlds: views,
+	wholes: views,
+	foreignGrants: set([(g) => g.schema, (g) => g.grantee, (g) => g.privilege], {}),
+	defaultAcls: set(
+		[(d) => d.role, (d) => Option.getOrElse(d.schema, () => ""), (d) => d.objectType],
+		{ grants: grantList }
+	),
+	otherTypes: names,
+	publishedTables: set([(p) => p.publication, (p) => p.schema, (p) => p.table], {})
+}
+
+/** `items` as `listing` states (Listing), by its keys read under `text`, every list each holds listed in turn. */
+const listed = <A>(
 	items: ReadonlyArray<A>,
-	keys: ReadonlyArray<(item: A) => string>
+	listing: Listing<A>,
+	text: (value: string) => string
 ): ReadonlyArray<A> =>
-	Arr.sort(items, Order.combineAll(Arr.map(keys, (key) => Order.mapInput(Order.String, key))))
+	Arr.sort(
+		Arr.map(items, (item) => holding(item, listing.lists, text)),
+		Order.combineAll(
+			Arr.map(listing.by, (key) => Order.mapInput(Order.String, (item: A) => text(key(item))))
+		)
+	)
+
+/** `item` with each list it holds listed as `lists` states (Lists), each key read under `text`. */
+const holding = <A>(item: A, lists: Lists<A>, text: (value: string) => string): A =>
+	Arr.reduce(
+		Rec.toEntries(trusted<Readonly<Record<string, Listing<unknown>>>>(lists)),
+		item,
+		(held, [field, listing]) => {
+			const fields = trusted<Readonly<Record<string, unknown>>>(held)
+			return trusted<A>({
+				...fields,
+				[field]: listed(trusted<ReadonlyArray<unknown>>(fields[field]), listing, text)
+			})
+		}
+	)
 
 /** A catalog with its installation abstracted (installationAbstraction), so two installations under different names
  * compare, without the migrations ledger, its file name domain and its guard trigger, which only a migrated
- * installation holds (kernel/naming.ts isBookkeepingObject), with each table's columns by name: a column a migration
- * adds comes after the others, where a fresh install declares it in its place, and grizzle states no column order
- * (`keys` columns by name too), and with every list readCatalog orders by name ordered by the abstracted names
- * (`ordered`). Every other name is compared as it is, since no name has a history. */
+ * installation holds (kernel/naming.ts isBookkeepingObject), and without the ledger the live source's publication
+ * publishes beside the relations (deploy/ledger/ledger.ts publishingLedger), which a fresh install leaves aside like
+ * the ledger itself, with each of its lists as catalogLists states. Every other name is compared as it is, since no
+ * name has a history. */
 const comparable = (
 	catalog: Catalog,
 	schema: string,
 	abstract: (text: string) => string
 ): { readonly [Part in keyof Catalog]: unknown } => {
 	/** Every name and text of the catalog with the schema's name replaced, and PostgreSQL's internal foreign-key triggers
-	 * without the OID it names them by. An ACL lists its grantees in the order they were granted, which a migration that
-	 * revokes and grants a role's privileges again changes; readCatalog orders its grant lists by privilege alone, so
-	 * they compare as sets, ordered by grantee and privilege. A role's memberships, which readCatalog orders by the
-	 * other role's name, are ordered again once the names are replaced, since that order depends on the schema's name,
-	 * and so is every list of the catalog readCatalog orders by its objects' names (`ordered`). */
+	 * without the OID it names them by. */
 	const text = (value: string): string =>
 		pipe(
 			abstract(value),
@@ -528,82 +585,25 @@ const comparable = (
 			return text(value)
 		}
 		if (Arr.isArray(value)) {
-			const items = Arr.map(value, normal)
-			const grantList = Arr.filter(items, isGrant)
-			if (items.length > 0 && grantList.length === items.length) {
-				return Arr.sort(grantList, byGrantee)
-			}
-			const memberships = Arr.filter(items, isMembership)
-			if (items.length > 0 && memberships.length === items.length) {
-				return Arr.sort(
-					memberships,
-					Order.mapInput(Order.String, (m: Membership) => m.role)
-				)
-			}
-			return items
+			return Arr.map(value, normal)
 		}
 		if (typeof value !== "object" || value === null) {
 			return value
 		}
 		return Rec.fromEntries(Arr.map(Rec.toEntries(value), ([k, v]) => [text(k), normal(v)]))
 	}
-	const c = trusted<ComparableCatalog>(normal(catalog))
-	return {
-		schema: c["schema"],
-		levels: c["levels"],
-		owner: c["owner"],
-		schemaGrants: c["schemaGrants"],
-		tables: ordered(
-			Arr.map(
-				Arr.filter(c.tables, (t) => !isBookkeepingObject(schema, t.name)),
-				(t) => ({ ...t, columns: ordered(t.columns, [(x) => x.name]) })
-			),
-			[(t) => t.name]
-		),
-		indexes: ordered(
-			Arr.filter(c.indexes, (x) => !isBookkeepingObject(schema, x.name)),
-			[(x) => x.name]
-		),
-		enumLabels: c["enumLabels"],
-		domains: ordered(
-			Arr.filter(c.domains, (d) => !isBookkeepingObject(schema, d.name)),
-			[(x) => x.name]
-		),
-		sequences: ordered(c.sequences, [(x) => x.name]),
-		/** By name, then by arguments, which tell overloads of one name apart. */
-		functions: ordered(c.functions, [(f) => f.name, (f) => f.args]),
-		/** By table and name, then by definition: PostgreSQL's internal foreign-key triggers on one table share a name
-		 * once their OIDs are left out, and differ by the table their foreign key is on. */
-		triggers: ordered(
-			Arr.filter(c.triggers, (t) => !isBookkeepingObject(schema, t.table)),
-			[(t) => t.table, (t) => t.name, (t) => t.definition]
-		),
-		statistics: ordered(c.statistics, [(x) => x.name]),
-		/** The live source's publication publishes the ledger a migration creates beside the relations
-		 * (deploy/ledger/ledger.ts publishingLedger), which a fresh install leaves aside like the ledger itself. */
-		publishedTables: Arr.filter(c.publishedTables, (p) => !isBookkeepingObject(schema, p.table)),
-		policies: ordered(c.policies, [(p) => p.table, (p) => p.name]),
-		roles: ordered(c.roles, [(r) => r.name]),
-		worlds: ordered(c.worlds, [(w) => w.name]),
-		wholes: ordered(c.wholes, [(w) => w.name]),
-		foreignGrants: ordered(c.foreignGrants, [
-			(g) => g.schema,
-			(g) => g.grantee,
-			(g) => g.privilege
-		]),
-		/** Ordered as read, by role, schema (none first) and object type, under the abstracted names. */
-		defaultAcls: Arr.map(
-			ordered(catalog.defaultAcls, [
-				(d) => text(d.role),
-				(d) => text(Option.getOrElse(d.schema, () => "")),
-				(d) => d.objectType
-			]),
-			normal
-		),
-		/** readCatalog orders the types by their physical names, which a hashed name's digest spells per installation
-		 * (a rule's delta row type's), so two installations of one schema list them in different orders. */
-		otherTypes: ordered(c.otherTypes, [(t) => t])
+	const aside: Catalog = {
+		...catalog,
+		tables: Arr.filter(catalog.tables, (t) => !isBookkeepingObject(schema, t.name)),
+		indexes: Arr.filter(catalog.indexes, (x) => !isBookkeepingObject(schema, x.name)),
+		domains: Arr.filter(catalog.domains, (d) => !isBookkeepingObject(schema, d.name)),
+		triggers: Arr.filter(catalog.triggers, (t) => !isBookkeepingObject(schema, t.table)),
+		publishedTables: Arr.filter(
+			catalog.publishedTables,
+			(p) => !isBookkeepingObject(schema, p.table)
+		)
 	}
+	return trusted(normal(holding(aside, catalogLists, text)))
 }
 
 /** The catalog of every level's schema an installation reached: its absence is a defect of the test. */
