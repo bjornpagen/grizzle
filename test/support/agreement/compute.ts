@@ -1048,22 +1048,6 @@ const kinOf = (field: FieldName): Arr.NonEmptyReadonlyArray<FieldName> =>
 const otherOperand = (d: Drawing, first: Operand, depth: number): Operand =>
 	otherOperandOf(d, first, depth).operand
 
-/**
- * An operand beside `first`: drawn opposite it (otherOperand), or, where `first` is a literal, a fault of its own that
- * both sides refuse by one reason (refused: a literal first), the field the operand was drawn over, the operand drawn as
- * ever and kept by no case (Drawing unkept), so the case carries one fault, its other operands valid, and its draws
- * are every other case's, no tape moved. Under two faults which reason comes first is evaluation order, not meaning: the
- * engine stops at the first operand built, a typed literal its field refuses built before the comparison that reads it,
- * where the types name the literal first.
- */
-const besideOperand = (d: Drawing, first: Operand, depth: number): Operand => {
-	if (first.kind !== "literal") {
-		return otherOperand(d, first, depth)
-	}
-	const { field } = d.unkept(() => otherOperandOf(d, first, depth))
-	return { kind: "field", field }
-}
-
 /** An operand opposite `first` (otherOperand), with the field it is drawn over. */
 const otherOperandOf = (
 	d: Drawing,
@@ -1075,13 +1059,13 @@ const otherOperandOf = (
 }
 
 /**
- * An operand a comparison reads opposite `first` (besideOperand), drawn as ever, so no tape moves; where the engine may
+ * An operand a comparison reads opposite `first` (otherOperand), drawn as ever, so no tape moves; where the engine may
  * read it and `first` as one term (oneOperand), a comparison it refuses as one the term's type decides, which no type
  * states, a new parameter of the field it was drawn over instead, the case keeping none of the draw (Drawing keptWhere).
  */
 const comparedOperand = (d: Drawing, first: Operand, depth: number): Operand => {
 	if (first.kind === "literal") {
-		return besideOperand(d, first, depth)
+		return otherOperand(d, first, depth)
 	}
 	const { operand, field } = d.keptWhere(
 		() => otherOperandOf(d, first, depth),
@@ -1486,7 +1470,7 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
 			args:
 				d.from([0, 1]) === 0
 					? [finiteOperand(d), finiteOperand(d), finiteOperand(d), d.param("int")]
-					: [first, besideOperand(d, first, 0), besideOperand(d, first, 0), d.param("int")]
+					: [first, otherOperand(d, first, 0), otherOperand(d, first, 0), d.param("int")]
 		}
 	}
 	return {
@@ -1506,7 +1490,7 @@ const applyOver = (d: Drawing, fn: ApplyFn, depth: number): TermSpec => {
  * `parameters` says, as a when's subject is. A within's subject is no constant, its field read where one is drawn, the
  * case keeping none of the draw: Num.within is a BETWEEN of its subject and two literals of its type, which the engine
  * refuses where a bound is one term with a constant subject (oneOperand). A match's pattern is a lexical form a third
- * of the time, and otherwise drawn beside its subject (patternBeside).
+ * of the time, and otherwise drawn opposite its subject (otherOperand).
  */
 const guardOf = (
 	d: Drawing,
@@ -1536,7 +1520,7 @@ const guardOf = (
 				pattern:
 					d.from([0, 1, 2]) === 0
 						? { kind: "lexical", field: d.from(lexicalFields) }
-						: patternBeside(d, x)
+						: otherOperand(d, x, 0)
 			}
 		}
 		case "nonzero":
@@ -1549,23 +1533,6 @@ const guardOf = (
 
 const guardKinds = [...tests, "within", "matches"] as const
 type GuardKind = (typeof guardKinds)[number]
-
-/**
- * A match's pattern opposite its subject `x` (otherOperand), drawn as ever, so no tape moves; where the subject is a
- * constant, whose value its field may refuse, a constant pattern, which both sides refuse by one reason (refused: a
- * literal pattern), would be a fault beside the subject's, so the pattern is the field it was drawn over instead, a
- * text term the schema holds, the case keeping none of the draw (Drawing keptWhere): a case carries one fault. Under two
- * which reason comes first is evaluation order, not meaning: the engine stops at the subject's constant, built before
- * the match that reads it, where the types name the pattern.
- */
-const patternBeside = (d: Drawing, x: Operand): Operand => {
-	const faultBeside = (pattern: Operand): boolean => constant(x) && pattern.kind === "typed"
-	const { operand, field } = d.keptWhere(
-		() => otherOperandOf(d, x, 0),
-		(drawn) => !faultBeside(drawn.operand)
-	)
-	return faultBeside(operand) ? { kind: "field", field } : operand
-}
 
 /**
  * The operations a when's branch applies to the guarded subject: a partial operation of it (a division by it, its
