@@ -129,17 +129,19 @@ export const keyDatum = (relation: IndexedTable, k: IndexKey): DatumBound | unde
 }
 
 /**
- * The B-tree entry over `keys` on `relation`, each key in its role (`roleOf`), as lookupEntry holds it
- * (schema/representability.ts): the places of the keys that fit it, each equality left out a filter beside it, or its
- * fault. A law column, which a guard or a predecessor's first slot leaves NULL, gives the entry its null bitmap; a field
- * is NOT NULL.
+ * The entry of an index of `method` over `keys` on `relation`, each key in its role (`roleOf`), as lookupEntry holds it
+ * (schema/representability.ts): the places of the keys it holds, each equality it cannot hold or that overfills it left
+ * out a filter beside it, or its fault. A law column, which a guard or a predecessor's first slot leaves NULL, gives the
+ * entry its null bitmap; a field is NOT NULL.
  */
 export const fittingKeys = (
+	method: IndexMethod,
 	relation: IndexedTable,
 	keys: NonEmptyReadonlyArray<IndexKey>,
 	roleOf: (k: IndexKey, at: number) => EntryRole
 ): ReturnType<typeof lookupEntry> =>
 	lookupEntry(
+		method,
 		mapNonEmpty(keys, (k, at) => ({
 			name: keyTermText(k.column),
 			datum: keyDatum(relation, k),
@@ -699,17 +701,17 @@ export const statedOf = (request: IndexRequest, relation: IndexedTable, label: s
 
 /**
  * A request as coverage reads it (see engine.ts `planIndexes`): as it states itself on its relation's table (Stated), its
- * placements those an index serving it holds, and the keys a B-tree of its own leaves out of its entry, each an
- * equality its reads apply as a filter beside the index (`fittingKeys`), none where every key fits or its index is no
- * B-tree: an index holding the rest serves it too.
+ * placements those an index serving it holds, and the keys an index of its own leaves out of its entry, each an
+ * equality its reads apply as a filter beside the index (`fittingKeys`), a B-tree's that overfill it and a GiST
+ * index's of a type no GiST class serves among them, none where every key fits: an index holding the rest serves it too.
  */
 export interface Covered extends Stated {
 	readonly filtered: ReadonlyArray<IndexKey>
 }
 
 /**
- * A stated request as coverage reads it (Covered): its entry's keys judged where its own index is a B-tree; a lookup of a
- * stored derived relation's table by equalities of one column no B-tree entry holds, or of any table by the equality of
+ * A stated request as coverage reads it (Covered): its entry's keys judged by its own index's access method; a lookup of
+ * a stored derived relation's table by equalities of one column no B-tree entry holds, or of any table by the equality of
  * one computed key alone (requests.ts ComputedKey), whose value no bound sizes, reads a hash index on it, its entry the
  * value's 4-byte hash code, a computed key beside other equalities a filter beside the B-tree over them, the binder
  * asking no computed key no index holds (sql/requests.ts holdsEquality), of a type no hash class serves that no bound
@@ -721,12 +723,10 @@ export interface Covered extends Stated {
  */
 export const coveredOf = (stated: Stated): Covered => {
 	const { request, relation, keys, roles, placements, label } = stated
-	const entry =
-		methodOf(placements.own) === "btree"
-			? fittingKeys(relation, keys, (_, at) => defined(roles[at], "a role per key"))
-			: undefined
+	const entry = fittingKeys(methodOf(placements.own), relation, keys, (_, at) =>
+		defined(roles[at], "a role per key")
+	)
 	if (
-		entry !== undefined &&
 		!entry.ok &&
 		entry.error.kind === "unboundedText" &&
 		roles.every((role) => role === "equality") &&
@@ -740,8 +740,7 @@ export const coveredOf = (stated: Stated): Covered => {
 	}
 	return {
 		...stated,
-		filtered:
-			entry === undefined || !entry.ok ? [] : keys.filter((_, at) => !entry.value.held.includes(at))
+		filtered: entry.ok ? keys.filter((_, at) => !entry.value.includes(at)) : []
 	}
 }
 
@@ -769,10 +768,10 @@ export const without = (
 ): ReadonlyArray<IndexKey> => keys.filter((k) => !left.some((l) => sameKey(k, l)))
 
 /**
- * A placement without the keys `left`, the equalities a request's entry leaves out as filters (Planned `filtered`): an
+ * A placement without the keys `left`, the equalities a request's entry leaves out as filters (Covered `filtered`): an
  * index that holds the rest serves the request, its reads applying the filters beside it; none where no key would place
- * it. A GiST and a unique index's placements leave nothing out, since only a B-tree's entry leaves an equality out, and
- * an order's keys stay directed, since none is an equality (BlocksPlacement `directed`).
+ * it. A unique index's placement leaves nothing out, since fewer keys to hold its every key among admit no unique index
+ * more, and an order's keys stay directed, since none is an equality (BlocksPlacement `directed`).
  */
 export const leavingOut = (
 	p: IndexPlacement,
@@ -786,7 +785,11 @@ export const leavingOut = (
 			})
 			return isNonEmpty(blocks) ? { ...p, blocks } : undefined
 		}
-		case "placed":
+		case "placed": {
+			const lead = without(p.lead, left)
+			const bound = without(p.bound, left)
+			return isNonEmpty(lead) && isNonEmpty(bound) ? { ...p, lead, bound } : undefined
+		}
 		case "keyed":
 			return p
 	}

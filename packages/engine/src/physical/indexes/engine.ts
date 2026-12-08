@@ -89,14 +89,7 @@ import {
 } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import type { Node } from "#compiler/physical/obligations/graph.ts"
-import {
-	datumBound,
-	gistEntryBytes,
-	gistMaxItemSize,
-	indexMaxKeys,
-	isFixedWidth,
-	keyDatums
-} from "#compiler/schema/representability.ts"
+import { datumBound, indexMaxKeys, isFixedWidth } from "#compiler/schema/representability.ts"
 import type { ColumnDefinition, CreateIndex, IndexKey as SqlIndexKey } from "#compiler/sql/ast.ts"
 import {
 	cast,
@@ -1282,50 +1275,16 @@ const createIndex = (
 		})
 		return proposed
 	}
-	/** The index's keys: a B-tree's that fit its entry, every other method's as proposed. */
+	/** The index's keys: those of its proposed keys its access method's entry holds (`fittingKeys`), each equality it
+	 * leaves out a filter beside it. */
 	const heldKeys = (): NonEmptyReadonlyArray<IndexKey> => {
 		if (proposed.length > indexMaxKeys) {
 			return unrepresentable({ kind: "columns", limit: indexMaxKeys })
 		}
-		switch (method) {
-			case "btree": {
-				const entry = fittingKeys(planned.relation, proposed, roleOf)
-				return entry.ok
-					? mapNonEmpty(entry.value.held, (at) => defined(proposed[at], "a held key"))
-					: unrepresentable(entry.error)
-			}
-			case "gist": {
-				const columns = keyDatums(
-					proposed.map((k) => ({
-						field: keyTermText(k.column),
-						desc: targetField(
-							k.column.kind === "computed"
-								? defect(
-										`a GiST key of the computed key ${keyTermText(k.column)}, which no request asks`
-									)
-								: readColumn(k.column)
-						).desc
-					}))
-				)
-				if (!columns.ok) {
-					return unrepresentable(columns.error)
-				}
-				const bytes = gistEntryBytes(columns.value)
-				return !bytes.ok
-					? unrepresentable({ kind: "gistOperatorClass", field: bytes.error })
-					: bytes.value > gistMaxItemSize
-						? unrepresentable({
-								kind: "gistEntry",
-								bytes: bytes.value,
-								limit: gistMaxItemSize
-							})
-						: proposed
-			}
-			case "hnsw":
-			case "gin":
-			case "hash":
-				return proposed
-		}
+		const entry = fittingKeys(method, planned.relation, proposed, roleOf)
+		return entry.ok
+			? mapNonEmpty(entry.value, (at) => defined(proposed[at], "a held key"))
+			: unrepresentable(entry.error)
 	}
 	const keys = heldKeys()
 	if (

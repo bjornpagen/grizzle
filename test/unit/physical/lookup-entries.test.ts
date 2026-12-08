@@ -236,17 +236,15 @@ export const aDraftedLookupNeverIndexesAColumnThatDoesNotFitItsEntryLeavingEachS
 			},
 			{
 				file: "packages/engine/src/schema/representability.ts",
-				original:
-					"const widest = rest.reduce((w, i) => (widthOf(at(i)) > widthOf(at(w)) ? i : w), first)",
+				original: "const widest = rest.reduce((w, i) => (widthOf(i) > widthOf(w) ? i : w), first)",
 				replacement:
-					"const widest = rest.reduce((w, i) => (widthOf(at(i)) < widthOf(at(w)) ? i : w), first)",
+					"const widest = rest.reduce((w, i) => (widthOf(i) < widthOf(w) ? i : w), first)",
 				why: "The narrowest equality left out first: a lookup over an integer and a text of no bound leaves the integer out, then the text, and is refused where an index of the integer serves it."
 			},
 			{
 				file: "packages/engine/src/schema/representability.ts",
-				original: '\treturn ordered.length === 0\n\t\t? Result.err({\n\t\t\t\tkind: "btreeEntry",',
-				replacement:
-					'\treturn ordered.length >= 0\n\t\t? Result.err({\n\t\t\t\tkind: "btreeEntry",',
+				original: '\t\treturn ordered.length === 0\n\t\t\t? {\n\t\t\t\t\tkind: "btreeEntry",',
+				replacement: '\t\treturn ordered.length >= 0\n\t\t\t? {\n\t\t\t\t\tkind: "btreeEntry",',
 				why: "An index past the limit for the keys it reads in their order refused for its bytes alone, never naming the varlenas whose byte bound or precision is the law it breaks."
 			},
 			{

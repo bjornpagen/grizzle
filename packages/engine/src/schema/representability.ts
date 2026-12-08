@@ -1,10 +1,14 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
-import { isNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	isNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
-import { type EntryRole, namedatalen } from "#compiler/core/identity.ts"
+import { type EntryRole, type IndexMethod, namedatalen } from "#compiler/core/identity.ts"
 import {
 	blockSize,
 	heapTupleHeaderBytes,
@@ -446,7 +450,7 @@ export const btreeMaxItemSize =
  *   entry's one ItemIdData, as gistfitpage counts it
  * @from {@link blockSize}, {@link maxAlign}, {@link pageHeaderBytes}, {@link gistOpaqueBytes}, {@link itemIdBytes}
  */
-export const gistMaxItemSize =
+const gistMaxItemSize =
 	blockSize - pageHeaderBytes - alignUp(gistOpaqueBytes, maxAlign) - itemIdBytes
 
 /**
@@ -989,16 +993,23 @@ const keyGistEntryBytes = (datums: ReadonlyArray<GistDatum>): number => {
 	return alignUp(size, maxAlign)
 }
 
+/**
+ * Whether a GiST class holds a datum, by its family (GistFamily): the one reading of it, a declared range key's
+ * (gistEntryBytes) and a lookup's GiST entry's (`gistLookup`) alike.
+ */
+const isGistDatum = (d: DatumBound): d is GistDatum =>
+	d.family !== "vector" && d.family !== "record"
+
 /** The most bytes a GiST tuple over these fields' datums can reach, or the first field btree_gist cannot index. */
 export const gistEntryBytes = (
 	fields: ReadonlyArray<{ readonly field: string; readonly datum: DatumBound }>
 ): Result.Result<number, string> => {
 	const keys: Array<GistDatum> = []
 	for (const { field, datum } of fields) {
-		if (datum.family === "vector" || datum.family === "record") {
+		if (!isGistDatum(datum)) {
 			return Result.err(field)
 		}
-		keys.push({ bytes: datum.bytes, align: datum.align, family: datum.family })
+		keys.push(datum)
 	}
 	return Result.ok(keyGistEntryBytes(keys))
 }
@@ -1114,7 +1125,7 @@ const exactKeyFields = (fields: KeyFields): KeyFault | undefined =>
  * key's and an inherited one's after their exact fields (boundedKeyDatums), and an index the index engine requests
  * (physical/indexes/engine.ts).
  */
-export const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> =>
+const keyDatums = (fields: KeyFields): Result.Result<KeyDatums, KeyFault> =>
 	datumsBy(fields, (desc) => datumBound(desc))
 
 /** A key's fields with their descriptors and the datum its index entry holds for each, in key order. */
@@ -1173,7 +1184,7 @@ export const btreeEntry = (
 }
 
 /**
- * A column a lookup's B-tree may hold: its name, its widest datum (none for a text of no byte bound or a bytes field,
+ * A column a lookup's index may hold: its name, its widest datum (none for a text of no byte bound or a bytes field,
  * which no entry holds), whether it may hold NULL, and what the lookup does with it (core/identity.ts EntryRole).
  */
 export interface LookupColumn {
@@ -1183,71 +1194,153 @@ export interface LookupColumn {
 	readonly role: EntryRole
 }
 
-/** The bytes a lookup's column is counted at where it is left out, a column of no bound the widest of all. */
-const widthOf = (c: LookupColumn): number => c.datum?.bytes ?? Number.POSITIVE_INFINITY
+/** A lookup's column an entry holds, and the datum its access method's class holds of it. */
+interface HeldColumn<D extends DatumBound> {
+	readonly column: LookupColumn
+	readonly datum: D
+}
 
 /**
- * The columns of `columns` a lookup's B-tree entry holds, by their places in order, and its bytes, proved within
- * BTMaxItemSize in any order of them (`btreeEntry`), or the lookup's fault. Every column, where they fit; otherwise each
- * column the lookup binds by equality is left out, the widest first (`widthOf`), the first of two as wide, until the
- * rest fit: a column left out is a filter the lookup's reads apply beside the index, never a column of it, since no
- * index holds a column by an image of it. A column it reads in its order or matches a prefix of stays, which only an
- * index holding it serves: one of no byte bound is refused as unbounded, and an entry those still overfill names those
- * of them a byte bound or a precision would shrink, its varlenas (`orderedColumns`), or is refused for its bytes where
- * it holds none. A
- * lookup left no column is refused by the widest it binds, as unbounded or for its bytes.
+ * How an access method's entry sizes a lookup's columns (`sized`): the datum its class holds of a column, or why it
+ * holds none of it; the most bytes an entry of held columns reaches in any order of them; the most it may reach; and
+ * the fault of held columns whose entry can pass it.
+ */
+interface SizedEntry<D extends DatumBound> {
+	readonly held: (c: LookupColumn) => Result.Result<D, KeyFault>
+	readonly bytes: (held: ReadonlyArray<HeldColumn<D>>) => number
+	readonly limit: number
+	readonly refused: (held: ReadonlyArray<HeldColumn<D>>, bytes: number) => KeyFault
+}
+
+/**
+ * The places, in order, of the columns of a lookup an index of one access method holds (`lookupEntry`), or the
+ * lookup's fault.
+ */
+type Lookup = (
+	columns: NonEmptyReadonlyArray<LookupColumn>
+) => Result.Result<NonEmptyReadonlyArray<number>, KeyFault>
+
+/**
+ * The columns of a lookup an entry `entry` sizes holds, by their places in order, or the lookup's fault. Every column,
+ * where the entry holds each and they fit its limit; otherwise each column the lookup binds by equality is left out,
+ * one the entry holds none of first, then the widest, the first of two as wide, until the rest fit: a column left out
+ * is a filter the lookup's reads apply beside the index, never a column of it, since no index holds a column by an
+ * image of it. A column it reads in its order, matches a prefix of or ranges stays, which only an index holding it
+ * serves, and the entry refuses one it holds none of, or held columns that still overfill it (SizedEntry `refused`). A
+ * lookup left no column is refused by the widest it binds.
+ */
+const sized =
+	<D extends DatumBound>(entry: SizedEntry<D>): Lookup =>
+	(columns) => {
+		const at = (i: number): LookupColumn => defined(columns[i], "a lookup column at its place")
+		const heldAt = (places: ReadonlyArray<number>) =>
+			Result.each(places, (i) =>
+				Result.map(entry.held(at(i)), (datum): HeldColumn<D> => ({ column: at(i), datum }))
+			)
+		const fits = (places: ReadonlyArray<number>): boolean => {
+			const held = heldAt(places)
+			return held.ok && entry.bytes(held.value) <= entry.limit
+		}
+		const widthOf = (i: number): number => {
+			const held = entry.held(at(i))
+			return held.ok ? held.value.bytes : Number.POSITIVE_INFINITY
+		}
+		let places: ReadonlyArray<number> = columns.map((_, i) => i)
+		while (!fits(places)) {
+			const [first, ...rest] = places.filter((i) => at(i).role === "equality")
+			if (first === undefined) {
+				break
+			}
+			const widest = rest.reduce((w, i) => (widthOf(i) > widthOf(w) ? i : w), first)
+			places = places.filter((i) => i !== widest)
+		}
+		if (fits(places) && isNonEmpty(places)) {
+			return Result.ok(places)
+		}
+		const blamed = heldAt(
+			isNonEmpty(places)
+				? places
+				: [columns.reduce((w, _, i) => (widthOf(i) > widthOf(w) ? i : w), 0)]
+		)
+		return Result.err(
+			blamed.ok ? entry.refused(blamed.value, entry.bytes(blamed.value)) : blamed.error
+		)
+	}
+
+/** The datum of a column an entry of any method holds a datum of, none for a column of no bound. */
+const boundedDatum = (c: LookupColumn): Result.Result<DatumBound, KeyFault> =>
+	c.datum === undefined ? Result.err({ kind: "unboundedText", field: c.name }) : Result.ok(c.datum)
+
+/**
+ * A lookup's B-tree entry, proved within BTMaxItemSize in any order of its columns (`btreeEntryBytes`): an entry those
+ * it reads in its order or matches a prefix of still overfill names those of them a byte bound or a precision would
+ * shrink, its varlenas (`orderedColumns`), and is refused for its bytes where it holds none.
+ */
+const btreeLookup = sized<DatumBound>({
+	held: boundedDatum,
+	bytes: (held) =>
+		btreeEntryBytes(
+			held.map((h) => ({ name: h.column.name, datum: h.datum, nullable: h.column.nullable }))
+		),
+	limit: btreeMaxItemSize,
+	refused: (held, bytes) => {
+		const ordered = held.flatMap((h) =>
+			h.column.role === "equality" || isFixedWidth(h.datum)
+				? []
+				: [{ field: h.column.name, role: h.column.role, bytes: h.datum.bytes }]
+		)
+		return ordered.length === 0
+			? {
+					kind: "btreeEntry",
+					bytes,
+					limit: btreeMaxItemSize,
+					datums: held.map((h) => ({ field: h.column.name, bytes: h.datum.bytes }))
+				}
+			: { kind: "orderedColumns", bytes, limit: btreeMaxItemSize, columns: ordered }
+	}
+})
+
+/**
+ * A lookup's GiST entry, each column's datum through its family's class (`isGistDatum`), a column of a family no GiST
+ * class serves held by none, proved within a GiST page (`keyGistEntryBytes`).
+ */
+const gistLookup = sized<GistDatum>({
+	held: (c) =>
+		Result.flatMap(boundedDatum(c), (datum) =>
+			isGistDatum(datum)
+				? Result.ok(datum)
+				: Result.err({ kind: "gistOperatorClass", field: c.name })
+		),
+	bytes: (held) => keyGistEntryBytes(held.map((h) => h.datum)),
+	limit: gistMaxItemSize,
+	refused: (_, bytes) => ({ kind: "gistEntry", bytes, limit: gistMaxItemSize })
+})
+
+/**
+ * A lookup's entry under an access method whose entry holds a column by no datum of its own but by its image, whatever
+ * its bytes: a hash index's 4-byte hash code, a GIN index's lexemes and an HNSW index's graph node. Every column.
+ */
+const wholeLookup: Lookup = (columns) => Result.ok(mapNonEmpty(columns, (_, at) => at))
+
+/** Each access method's lookup entry (`lookupEntry`). */
+const lookupEntries: { readonly [M in IndexMethod]: Lookup } = {
+	btree: btreeLookup,
+	gist: gistLookup,
+	hash: wholeLookup,
+	gin: wholeLookup,
+	hnsw: wholeLookup
+}
+
+/**
+ * The columns of `columns` an index of `method` holds, by their places in order, or the lookup's fault
+ * (`lookupEntries`): the one rule of what a lookup's index holds, which planning drafts each created index's keys by
+ * (physical/indexes/engine.ts createIndex) and coverage reads the equalities an index leaves out as filters by
+ * (physical/indexes/coverage.ts coveredOf), whatever the method.
  */
 export const lookupEntry = (
+	method: IndexMethod,
 	columns: NonEmptyReadonlyArray<LookupColumn>
-): Result.Result<
-	{ readonly held: NonEmptyReadonlyArray<number>; readonly bytes: BtreeEntryBytes },
-	KeyFault
-> => {
-	const at = (i: number): LookupColumn => defined(columns[i], "a lookup column at its place")
-	const entryOf = (held: ReadonlyArray<number>): ReadonlyArray<EntryColumn> =>
-		held.flatMap((i) => {
-			const c = at(i)
-			return c.datum === undefined ? [] : [{ name: c.name, datum: c.datum, nullable: c.nullable }]
-		})
-	const fits = (held: ReadonlyArray<number>): boolean =>
-		held.every((i) => at(i).datum !== undefined) &&
-		btreeEntryBytes(entryOf(held)) <= btreeMaxItemSize
-	let held: ReadonlyArray<number> = columns.map((_, i) => i)
-	while (!fits(held)) {
-		const [first, ...rest] = held.filter((i) => at(i).role === "equality")
-		if (first === undefined) {
-			break
-		}
-		const widest = rest.reduce((w, i) => (widthOf(at(i)) > widthOf(at(w)) ? i : w), first)
-		held = held.filter((i) => i !== widest)
-	}
-	if (fits(held) && isNonEmpty(held)) {
-		return Result.ok({ held, bytes: provedEntry(btreeEntryBytes(entryOf(held))) })
-	}
-	const blame = isNonEmpty(held)
-		? held
-		: [columns.reduce((w, c, i) => (widthOf(c) > widthOf(at(w)) ? i : w), 0)]
-	const unbounded = blame.find((i) => at(i).datum === undefined)
-	if (unbounded !== undefined) {
-		return Result.err({ kind: "unboundedText", field: at(unbounded).name })
-	}
-	const entry = entryOf(blame)
-	const bytes = btreeEntryBytes(entry)
-	const ordered = blame.flatMap((i) => {
-		const c = at(i)
-		return c.role === "equality" || c.datum === undefined || isFixedWidth(c.datum)
-			? []
-			: [{ field: c.name, role: c.role, bytes: c.datum.bytes }]
-	})
-	return ordered.length === 0
-		? Result.err({
-				kind: "btreeEntry",
-				bytes,
-				limit: btreeMaxItemSize,
-				datums: entry.map((c) => ({ field: c.name, bytes: c.datum.bytes }))
-			})
-		: Result.err({ kind: "orderedColumns", bytes, limit: btreeMaxItemSize, columns: ordered })
-}
+): Result.Result<NonEmptyReadonlyArray<number>, KeyFault> => lookupEntries[method](columns)
 
 /** A text's varlena at no bytes: its four-byte header, aligned to 4. */
 const textHeader = fixed(varlenaHeaderBytes, 4, "text")

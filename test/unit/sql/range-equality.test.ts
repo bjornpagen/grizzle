@@ -10,7 +10,7 @@
  * states (range-equality.fixtures.ts `specified`): a range's equality beside a vector's and alone, one B-tree equality
  * lookup of the columns bound; beside another range's Allen relation, one GiST request, the equality ahead of the range;
  * and beside a computed key's equality too, that same GiST request, the computed key a filter beside it, since a GiST
- * index the plan creates keys columns alone (physical/indexes/engine.ts `heldKeys`). The served oracle's draws
+ * index the plan creates keys columns alone. The served oracle's draws
  * (installed-types.test.ts, file.test.ts) met the computed route: a CASE over a column equated beside a range's Allen
  * relation asked GiST of the computed key, which the index engine holds no GiST key of, an internal error.
  *
@@ -67,7 +67,7 @@ export const aRangesEqualityIsBoundAsAnEquality = property.exhaust(
 				original:
 					'\t\t\t\teq: bindings.filter(\n\t\t\t\t\t(b) => b.op === "=" && table.columns.get(b.column)?.column.kind !== "computed"\n\t\t\t\t),\n',
 				replacement: '\t\t\t\teq: bindings.filter((b) => b.op === "="),\n',
-				why: "A computed key's equality joined a range's Allen relation's GiST request again: the read beside it asks a GiST key of the computed key, which the index engine holds none of (physical/indexes/engine.ts heldKeys), the internal error of the served oracle's draws."
+				why: "A computed key's equality joined a range's Allen relation's GiST request again: the read beside it asks a GiST key of the computed key, an expression, where a GiST index the plan creates keys columns alone: the served oracle's draws' internal error."
 			}
 		]
 	}

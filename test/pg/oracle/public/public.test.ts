@@ -114,6 +114,14 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				reason:
 					"lane PARKED's floor case 7, shrunk: r.not(Rel0x0, { field0: v5, range40: v6 }), equalities of a vector(3) and an int4 range, which asked a GiST index of the vector through btree_gist and was refused as UnrepresentableKey (no btree_gist class of vector), where a B-tree of the two columns serves it: a range's equality is a B-tree's (sql/bind.ts matchOperators)",
 				since: "2026-11-30"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/public/public.test.ts#agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm:-:0.4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.3.0.3.0.18y7.0.0.0.pa8.0.35s.0.0.0.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.3.0.2.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0"
+				),
+				reason:
+					"lane S-PLAN's GiST red, the coordinator's handoff at aa64a085, not shrunk: Rel0x0 { Bool: vector, ..., range80: range8 } read at a vector literal and its range80 holding another read's int8 (r.pointIn), an Allen relation after the vector's equality, whose GiST request (Bool, range80) was refused as UnrepresentableKey (no btree_gist class of vector) where a GiST index of range80 serves it, the vector's equality a filter beside it: a GiST entry leaves out an equality its class holds no datum of, as a B-tree's leaves out one that overfills it (schema/representability.ts lookupEntry)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -186,6 +194,19 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 				original: '\t\t\tlimit: orderedLimit("page seek", orderBy, limit),\n',
 				replacement: "\t\t\tlimit,\n",
 				why: "A page's LIMIT stated of no index order, so no index of its order is asked, and a page whose order's keyed prefix holds a text of no byte bound is admitted where the rule refuses its seek."
+			},
+			{
+				file: "packages/engine/src/schema/representability.ts",
+				original: "\tgist: gistLookup,\n",
+				replacement: "\tgist: wholeLookup,\n",
+				why: "A GiST entry read as holding every column again, whatever its class: the GiST index of a read binding a vector beside a range's Allen relation keys the vector, which btree_gist has no class of, and PostgreSQL refuses to create it."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					"\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? { ...p, lead, bound } : undefined\n",
+				replacement: "\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? p : undefined\n",
+				why: "A GiST placement read as leaving nothing out again: the GiST index of a read binding a vector beside a range's Allen relation holds the range alone, its entry leaving the vector's equality out, and serves none of the placements its request states, the index engine's internal error."
 			}
 		]
 	}

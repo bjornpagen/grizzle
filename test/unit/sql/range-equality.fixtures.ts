@@ -70,7 +70,7 @@ export const catalog: ReadCatalog = {
  * its range, two equalities), a range's equality alone, a range's equality beside another range's Allen relation, and
  * both beside a computed key's equality, the GiST computed-key ICE of the served oracle's draws (installed-types.test.ts,
  * file.test.ts): a CASE over a column equated beside a range's Allen relation asked GiST of the computed key, which
- * the index engine holds no GiST key of (physical/indexes/engine.ts `heldKeys`).
+ * the index engine then held no GiST key of, an internal error.
  */
 export const rangeReads = [
 	"a range's equality beside a vector's",

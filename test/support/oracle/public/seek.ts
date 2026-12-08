@@ -80,6 +80,7 @@ const entryHolds = (columns: ReadonlyArray<Column>): boolean => {
 	return (
 		!Arr.isArrayNonEmpty(declared) ||
 		lookupEntry(
+			"btree",
 			Arr.map(declared, (c) => ({
 				name: c.name,
 				datum: datumBound(fieldDescOf(c.type)),
