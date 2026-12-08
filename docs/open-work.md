@@ -322,6 +322,16 @@ paths are under `packages/engine/src/`.
 - **NAME-CLASH.** Two concepts share the name `ServedInput`: `live/program.ts`'s public `ServedInput<X>` and
   `packages/grizzle/src/adapter/served/login.ts`'s login input `{login, owned}`. One needs a name of its own.
 
+- **COMPUTE-DRAW-WIDEN.** `test/support/agreement/compute.ts` `besideOperand` (a comparison's literal first) and
+  `patternBeside` (a match's pattern) keep a typed constant its field refuses out of the operand beside them, because
+  the agreement could not judge the two faults. It now judges them (`overRefusedConstants`), and their kills survive
+  as equivalent, so both were retired. Widen both draws to `otherOperand`, and re-shrink or re-date the kept tokens
+  whose draws move.
+- **COMPUTE-IN-REFUSED-FIRST.** `Logic.in(<a structurally refused term>, [true])`: the `in` signature skips its
+  values' check where its first operand is refused (`AnyRefused<[A]>`), but the agreement's `argumentVerdicts` still
+  states the boolean's Refusal. No case has been drawn yet. Fix: state a call's later arguments' Refusals only where
+  its first operand is admitted.
+
 ## 4. Consumers at v1
 
 metis, den and qti-pie are pinned to v1.0.1 with every installation regenerated from scratch. edullm is not: its

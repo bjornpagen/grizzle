@@ -3380,8 +3380,134 @@ const positionalVerdicts = (
 	...(refutesConstant(spec)
 		? [{ kind: "contested", claim: { kind: "refusal", refusal: domainRefusal } } satisfies Verdict]
 		: []),
-	...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1))
+	...Arr.flatMap(valueCallsOf(spec), (call) => Arr.take(argumentVerdicts(call, fields), 1)),
+	...overRefusedConstants(spec, fields)
 ]
+
+/**
+ * Whether the types refuse a constant at its own Type.literal as a value of no host of its field, a uuid's "2.50", and
+ * read it in every call over it as a parameter of the field: the engine refuses it, where it refuses no parameter of
+ * the field, and for no domain's predicate (literalRefused) nor any value the types admit at its type (standInAt), at
+ * a field of no value facts (factFree). TypeScript infers a refused constant's type from the value as written, so a
+ * number's facts stand, Type.literal(Cell.fields.dec, 0) finite under Type.cast; and a constant the types admit keeps
+ * its own, as toRate(2n) is nonnegative under Num.sqrt.
+ */
+const constantRefused = (field: FieldName, l: Lit): boolean => {
+	const compiles = (out: (r: RuleValue) => unknown): boolean => {
+		const built = Result.try(() =>
+			queryOver(Cells).rule((r: RuleValue) => {
+				const cell = varsOver(Cell, "cell")
+				return r.match(Cell, { id: cell["id"] }).find({ out: out(r) })
+			})
+		)
+		return Result.isSuccess(built) && compileTemplate(built.success, undefined, testCompile).ok
+	}
+	return (
+		factFree.has(Cell.fields[field].sql) &&
+		Option.isNone(standInAt(l, field)) &&
+		!literalRefused(written, field, l.value) &&
+		compiles((r) => r.param("q", Cell.fields[field])) &&
+		!compiles(() => computeCore.literal(Cell.fields[field], l.value))
+	)
+}
+
+/**
+ * The SQL types whose terms carry no value facts a call over them reads, no sign, bound or finiteness, and whose fields
+ * Type.literal takes: a closed id's it refuses as a roster's (NotRoster), so no call over it is read at the field.
+ */
+const factFree: ReadonlySet<string> = new Set(["text", "uuid", "date", "bool"])
+
+/**
+ * The verdict on a case's calls over the constants the types refuse at their own Type.literal (constantRefused), where
+ * it names a Refusal: the case with each such constant read as a parameter of its field, one of each field. TypeScript
+ * judges Type.literal at its own site and every call over it at its own, over Type.literal's declared type, its
+ * field's, of the field's declared facts alone, as a parameter's are; the engine stops at the constant and reaches no
+ * call over it.
+ * So Logic.cond over Logic.le(cell.id, Type.literal(Cell.fields.id, toId("2.50"))), Num.add(cell.small, cell.small)
+ * and cell.small refuses its exact branch beside a plain one by the family's Refusal whatever the uuid.
+ */
+const overRefusedConstants = (
+	spec: CaseSpec,
+	fields: ReadonlySet<FieldName>
+): ReadonlyArray<Verdict> => {
+	if (!Arr.some(operandsOf(spec), (o) => o.kind === "typed" && constantRefused(o.field, o.lit))) {
+		return []
+	}
+	const read = mapOperands(spec, (o) =>
+		o.kind === "typed" && constantRefused(o.field, o.lit)
+			? { kind: "param", name: `q_${o.field}`, field: o.field }
+			: o
+	)
+	const over = valueVerdict(read, fields, new Set())
+	return namedBy(over) === undefined ? [] : [over]
+}
+
+/** A case with each operand at every depth, a term's own after its operands', replaced by `f`'s. */
+const mapOperands = (spec: CaseSpec, f: (o: Operand) => Operand): CaseSpec => {
+	const ofOperand = (o: Operand): Operand =>
+		f(o.kind === "term" ? { kind: "term", term: ofTerm(o.term) } : o)
+	const ofGuard = (g: GuardSpec): GuardSpec => {
+		switch (g.kind) {
+			case "test":
+				return { ...g, x: ofOperand(g.x) }
+			case "within":
+				return { ...g, x: ofOperand(g.x) }
+			case "matches":
+				return { ...g, x: ofOperand(g.x), pattern: ofOperand(g.pattern) }
+		}
+	}
+	const ofPred = (p: PredSpec): PredSpec => {
+		switch (p.kind) {
+			case "compare":
+				return { ...p, a: ofOperand(p.a), b: ofOperand(p.b) }
+			case "between":
+				return { ...p, a: ofOperand(p.a), low: ofOperand(p.low), high: ofOperand(p.high) }
+			case "in":
+				return { ...p, a: ofOperand(p.a) }
+			case "guard":
+				return { ...p, guard: ofGuard(p.guard) }
+		}
+	}
+	const ofTerm = (t: TermSpec): TermSpec => {
+		switch (t.kind) {
+			case "apply":
+				return { ...t, args: Arr.map(t.args, ofOperand) }
+			case "cast":
+				return { ...t, x: ofOperand(t.x) }
+			case "endpoint":
+				return { ...t, s: ofOperand(t.s) }
+			case "cond":
+				return {
+					...t,
+					p: ofPred(t.p),
+					whenTrue: ofOperand(t.whenTrue),
+					otherwise: ofOperand(t.otherwise)
+				}
+			case "when":
+				return {
+					...t,
+					guard: ofGuard(t.guard),
+					body: ofTerm(t.body),
+					otherwise: ofOperand(t.otherwise)
+				}
+		}
+	}
+	switch (spec.kind) {
+		case "term":
+			return { kind: "term", term: ofTerm(spec.term) }
+		case "predicate":
+			return { kind: "predicate", pred: ofPred(spec.pred) }
+		case "aggregate":
+			return { ...spec, of: ofOperand(spec.of) }
+		case "value":
+		case "member":
+		case "bytes":
+		case "digest":
+		case "closed":
+		case "lexical":
+			return spec
+	}
+}
 
 /** The Refusal of a JavaScript value as a first operand (types/compute/scalar.ts FirstTerm). */
 const firstRefusal: ComputeRefusal =
@@ -3411,7 +3537,7 @@ const argumentVerdicts = (
 ): ReadonlyArray<Verdict> => {
 	const own = namedBy(valueVerdict(call, fields, new Set()))
 	return [
-		...(own === firstRefusal
+		...(own === firstRefusal && firstOperandOf(call)?.kind === "literal"
 			? [{ kind: "refused", claim: { kind: "refusal", refusal: firstRefusal } } satisfies Verdict]
 			: []),
 		...(Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")
@@ -3426,6 +3552,39 @@ const argumentVerdicts = (
 				]
 			: [])
 	]
+}
+
+/**
+ * A call's first operand, as written: a when's branch's call judged as a case of its own reads its guarded parameter
+ * at no subject, which the engine builds as no term, so its FirstTerm is the case's only where a literal stands first,
+ * never over the parameter, Text.concat(g, "2.50").
+ */
+const firstOperandOf = (call: CaseSpec): Operand | undefined => {
+	switch (call.kind) {
+		case "term":
+			switch (call.term.kind) {
+				case "apply":
+					return call.term.args[0]
+				case "cast":
+					return call.term.x
+				case "endpoint":
+					return call.term.s
+				case "cond":
+				case "when":
+					return undefined
+			}
+		case "predicate":
+			return call.pred.kind === "guard" ? call.pred.guard.x : call.pred.a
+		case "aggregate":
+			return call.of
+		case "value":
+		case "member":
+		case "bytes":
+		case "digest":
+		case "closed":
+		case "lexical":
+			return undefined
+	}
 }
 
 /** The JavaScript values a call compares opposite its first operand: none but a comparison's, a range's and a list's. */
