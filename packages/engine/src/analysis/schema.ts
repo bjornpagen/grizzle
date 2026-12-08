@@ -1362,37 +1362,47 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 	}
 
 	/**
-	 * How a COMMIT's statements read the schema's derived relations, a stored relation's fill, upkeep and meaning and every
-	 * rule the judge tests: `rows` of a statement that writes nothing, every stored relation's table that serves read, but
-	 * no canonical relation read in place of its form (ir/derived.ts noForms), so a fill reads no table whose upkeep its
-	 * own COMMIT runs after it, nor its own. An upkeep's and the judge's queries hold no such form: the theory reads each
-	 * stored canonical relation a definition imports by its name (`storedImport`), as it reads a named one.
+	 * How a COMMIT's statements read the schema's derived relations, each stored relation's upkeep and every rule the
+	 * judge tests: `rows` of a statement that writes nothing, every stored relation's table that serves read, and no
+	 * canonical relation read in place of its form (ir/derived.ts noForms). Their queries hold no stored relation's form:
+	 * the theory reads each stored canonical relation a definition imports by its name (`storedImport`), as it reads a
+	 * named one, and an upkeep runs after the upkeep of each it reads so (physical/ddl/rules.ts stratumOf), never after
+	 * one a node's form would match beside them.
 	 */
-	definitionRows(): DerivedRows {
+	committedRows(): DerivedRows {
 		return { ...this.rows(noneWritten), forms: noForms }
 	}
 
-	/** The stored canonical relations as the lowering reads them in place of their forms (ir/derived.ts CanonicalForms). */
-	#forms: CanonicalForms | undefined
-
-	/** `#forms`, gathered once from the canonical relations. */
-	#storedForms(): CanonicalForms {
-		const known = this.#forms
-		if (known !== undefined) {
-			return known
+	/**
+	 * How the stored relation `relation`'s definition is read where it is stated whole, by its table's fill, its record,
+	 * its re-check's refill and its meaning: as its upkeep reads it (`committedRows`), each stored canonical relation the
+	 * definition imports, at any depth (closedImportsOf), read by its table in place of its form, where the theory reads it
+	 * by its name (`storedImport`). Each reads its definition as checked (analyze.ts DerivedRelationAnalysis `query`),
+	 * whose nodes are its imports' forms (ir/derived.ts storedForms). So each statement is as large as its own
+	 * definition, whatever stands beneath it, where one spelling every import in place held the fan to the depth's power
+	 * of copies of the relations beneath (qti-pie's forward_branch_rule, a 354 KB fill and a 2.08 MB record). Each such
+	 * table is filled before it, its CREATE naming the table (physical/obligations/graph.ts namedEdges), and refilled
+	 * before it, in the upkeep order (physical/ddl/recheck.ts). No import of a definition is its own form, and no other
+	 * form a node of it may match is read so: nothing orders the relation after that one's table.
+	 */
+	definitionRows(relation: string): DerivedRows {
+		const imported = new Set(
+			closedImportsOf(this.canonicalOf(relation).subject.query).map((q) => this.#importForms.get(q))
+		)
+		return {
+			...this.rows(noneWritten),
+			forms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))
 		}
-		const stored = new Map<string, StoredForm>()
-		const shapes = new Set<string>()
-		for (const c of this.canonical.values()) {
-			if (c.holding.kind === "stored") {
-				stored.set(c.digest, { relation: c.subject.name, read: c.definition.read })
-				shapes.add(c.shape)
-			}
-		}
-		const forms: CanonicalForms = { stored, shapes }
-		this.#forms = forms
-		return forms
 	}
+
+	/** The stored canonical relations, gathered once. */
+	readonly #stored = once(() =>
+		[...this.canonical.values()].filter((c) => c.holding.kind === "stored")
+	)
+
+	/** The stored canonical relations as the lowering reads them in place of their forms (ir/derived.ts CanonicalForms),
+	 * gathered once. */
+	readonly #storedForms = once(() => formsOf(this.#stored()))
 
 	/** How a statement of a write that writes the relations `written` reads this schema's derived relations
 	 * (ir/derived.ts DerivedRows): `serves`, and `definition` where a table does not. */
@@ -2089,6 +2099,18 @@ const storedTables =
 	(named: ReadonlyMap<string, CanonicalRelation>) =>
 	(relation: string): boolean =>
 		named.get(relation)?.holding.kind === "stored"
+
+/** The stored canonical relations `relations` as the lowering reads them in place of their forms (ir/derived.ts
+ * CanonicalForms): each form's digest with its relation's name and how a Base over its table reads it, and its shape. */
+const formsOf = (relations: ReadonlyArray<CanonicalRelation>): CanonicalForms => ({
+	stored: new Map(
+		relations.map((c): readonly [string, StoredForm] => [
+			c.digest,
+			{ relation: c.subject.name, read: c.definition.read }
+		])
+	),
+	shapes: new Set(relations.map((c) => c.shape))
+})
 
 /** The checker's reading of an owned schema, every relation and statement of it, serving no program's closed import
  * (checkedReality). A pass that reads it again takes the one its caller holds (program/schema.ts SchemaArtifacts.checked,

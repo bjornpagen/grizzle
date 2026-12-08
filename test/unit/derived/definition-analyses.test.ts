@@ -17,8 +17,11 @@
  * Property, counting the calls of logical/props.ts logicalPropsOf while the installation compiles: a second W adds to
  * the installation's annotations what it adds over a chain one level deep, however deep the chain both read. Oracle:
  * specification, a definition annotates its own nodes, never the sub-DAG an earlier definition of its installation
- * annotated. Kill: each definition is annotated through a store of its own, so the second W annotates the chain again,
- * the more the deeper it is.
+ * annotated. No kill: the chain's levels are stored imports, and a definition reads each stored import it reads by its
+ * table (analysis/schema.ts definitionRows; test/unit/physical/upkeep-size.test.ts witnesses it for a fill), so neither
+ * W lowers a node of the chain, whether or not the definitions share a store; the shared store serves the live imports
+ * a definition reads in place, and a chain of those would grow the upkeeps, each annotated through a store of its own,
+ * with its depth.
  *
  * Features: a chain one level deep, and deeper.
  */
@@ -134,13 +137,5 @@ export const anInstallationsSecondDefinitionAnnotatesItsOwnNodesAloneTheChainItR
 		},
 		box: "an installation of one or two derived relations, each every row of the top of a chain of 1, 2, 4 or 8 queries over Item at a bound of its own, each level two rules reading every column of the level below",
 		kept: [],
-		kills: [
-			{
-				file: "packages/engine/src/physical/derived/objects.ts",
-				original: "\t\t\trows: b.checked.definitionRows(),\n\t\t\tanalyses\n",
-				replacement:
-					"\t\t\trows: b.checked.definitionRows(),\n\t\t\tanalyses: definitionAnalyses()\n",
-				why: "Each definition is annotated through a store of its own, as before the installation's definitions shared one: the second W annotates the chain the first did again, the more the deeper it is, and the property fails."
-			}
-		]
+		kills: []
 	})

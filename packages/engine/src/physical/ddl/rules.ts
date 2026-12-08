@@ -342,7 +342,7 @@ const loweredJudged = (
 	extent: RegionExtent
 ): Compiled => {
 	/** The judge's query as the lowering reads it, its derived relations read as a COMMIT's statements read them
-	 * (analysis/schema.ts CheckedSchema definitionRows, ir/derived.ts servedQuery): an upkeep runs after the upkeep of
+	 * (analysis/schema.ts CheckedSchema committedRows, ir/derived.ts servedQuery): an upkeep runs after the upkeep of
 	 * each stored relation it reads (`stratumOf`) and a rule's after every upkeep, so each stored relation's table is
 	 * current where it is read, and each stored relation, named or a definition's import, stands in the query by its name,
 	 * never its definition (analysis/theory/query.ts LiveReading `stored`). */
@@ -360,7 +360,7 @@ const loweredJudged = (
 				{ read: "region", label, clock: noClock, session: new CheckSession(b.checked.patterns) }
 			)
 		),
-		b.checked.definitionRows()
+		b.checked.committedRows()
 	)
 	const program = unwrap(
 		Result.flatMap(

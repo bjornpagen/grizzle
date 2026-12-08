@@ -15,7 +15,8 @@ import { defect } from "@bjornpagen/grizzle-text/base/invariant"
  *   INSERT reaches the judge, which runs at the end of each statement once SET CONSTRAINTS ALL IMMEDIATE holds. Rows
  *   that stand equal are untouched, a row that differs past its key is updated, and every other is inserted or deleted;
  *   the judge then reads the table's own changes from its captures as it reads an upkeep's. In the judge's upkeep order,
- *   level by level, each after every stored relation it reads;
+ *   level by level, each after every stored relation it reads, a definition's import among them, which its definition
+ *   reads by its table as its fill does (analysis/schema.ts CheckedSchema definitionRows);
  * - each rule over a query that reads a closed relation is checked over every row (Installation ruleChecks), its
  *   violation raising 23000 under the law's identity as a migration's check of a law does (`violationCheck`), so a
  *   step that breaks it is refused naming the law, and rolled back with its transaction.

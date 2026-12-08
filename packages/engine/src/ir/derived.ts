@@ -180,7 +180,9 @@ export interface StoredForm {
 export const formShape = (shapes: Fold<RelNode, string>, node: RelNode): string =>
 	`${shapes.of(node)}\u0000${node.meta.reads.join("\u0000")}`
 
-/** No canonical relation read in place of its form: what a stored relation's own fill, upkeep and meaning read. */
+/** No canonical relation read in place of its form: what an upkeep and the judge read, whose queries name every stored
+ * import (analysis/schema.ts CheckedSchema committedRows), and a verdict, which reads every derived relation through its
+ * definition (CheckedSchema expanded). */
 export const noForms: CanonicalForms = Object.freeze({
 	stored: new Map<string, StoredForm>(),
 	shapes: new Set<string>()
@@ -191,6 +193,9 @@ export const noForms: CanonicalForms = Object.freeze({
  * no outer value, whose shape is a stored form's root's and whose digest names that form (CanonicalForms), none for
  * any other. A form reads no parameter, so a node that reads one has a digest no form has. Its digests are its own
  * (ir/dag.ts CanonicalDigests), held by it alone, so they go with the walk that reads them and no served DAG holds them.
+ * A form is a checked DAG's (analysis/schema.ts CheckedSchema): a node an analysis restated keeps the cardinality and
+ * evidence context it claims in its form (ir/dag-digest.ts rowsNode), so a served DAG is one as checked, annotated
+ * after (analysis/derived/analyze.ts DerivedRelationAnalysis `query`).
  */
 const storedForms = (rows: DerivedRows): ((node: RelNode) => StoredForm | undefined) => {
 	const shapes = nodeShapes(unnarrowed)

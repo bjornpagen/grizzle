@@ -8,6 +8,14 @@
  * the queries beneath it in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, which a fresh session
  * planned in 1,875 and 1,231 ms and ran in 4.6 and 21 ms; a learner's write planned 18 to 22 s cold.
  *
+ * So is the stored relation's definition where the installation states it whole, its fill, the record its table's
+ * CREATE holds in the manifest and its re-check's refill: each reads the stored relation it imports, at any depth, by its
+ * table, as its upkeep does (analysis/schema.ts CheckedSchema definitionRows), the definition read as the schema checked
+ * it, whose nodes are its imports' forms (analysis/derived/analyze.ts DerivedRelationAnalysis `query`). Each spelled
+ * every import in place, the fan to the depth's power of copies of the relations beneath: forward_branch_rule's fill
+ * 354 KB and its record 2.08 MB (qti-pie pantry), a chain of six imported levels' fill 22 KB and its re-check 250 KB
+ * (edullm).
+ *
  * Box: D, stored over the written T joined to the top of a stack of one to four levels of stored derivations, each over
  * every derivation of the level below, one or two of them, and the written N, named or imported, the top computing a
  * declared function's value beside its fields or not, and Linked, live, reading the top across documents under a check
@@ -16,7 +24,8 @@
  * Oracle: specification, D's and Small's definitions, the same at every depth, fan and naming, which bound their
  * statements: D's upkeep and Small's judge hold the nodes they hold over one named derivation of a top computing the
  * same, statement by statement, and call none of the top's functions, which the top's own upkeep computes, and every
- * derivation of the stack is stored and upkept.
+ * derivation of the stack is stored and upkept; D's fill, its record and its refills hold the nodes they hold over one
+ * named derivation, and its fill reads the tables its upkeep reads, T's and the top's.
  *
  * Features: each depth, each fan, each naming, and a top that computes a declared function's value or nothing.
  */
@@ -31,8 +40,13 @@ import {
 	type Naming,
 	sizesOf,
 	type Stack,
-	stackGen
+	stackGen,
+	type Whole
 } from "#test/unit/physical/upkeep-size.fixtures.ts"
+
+/** D's statements stated whole, as a message names them: its fill's nodes, its record's and each refill's. */
+const wholeText = (w: Whole): string =>
+	`${w.fill} (fill), ${w.record} (record) and [${Arr.join(Arr.map(w.refills, String), ", ")}] (refills)`
 
 type StackFeature =
 	| `depth ${1 | 2 | 3 | 4}`
@@ -41,7 +55,7 @@ type StackFeature =
 	| `the top computes ${Computes}`
 
 /** D's upkeep and Small's judge hold, statement by statement, the nodes they hold over one named derivation, at every
- * depth, fan and naming. */
+ * depth, fan and naming, and so do D's fill, its record and its refills. */
 export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem =
 	property.exhaust(finite(stackGen), {
 		needs: {},
@@ -82,6 +96,16 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					`Small's judge over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} holds ${Arr.join(Arr.map(at.judge, String), ", ")} nodes, over one ${Arr.join(Arr.map(one.judge, String), ", ")}: each derivation beneath Linked is read as its table`
 				)
 				assert.deepEqual(
+					at.fillReads,
+					at.upkeepReads,
+					`D's fill over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} reads ${Arr.join(at.fillReads, ", ")}, where its upkeep reads ${Arr.join(at.upkeepReads, ", ")}: T and the top, each by its table, and no derivation beneath the top`
+				)
+				assert.deepEqual(
+					at.whole,
+					one.whole,
+					`D's fill, its record and its re-check's refills over ${stack.depth} ${stack.naming} derivations of fan ${stack.fan} hold ${wholeText(at.whole)} nodes, over one ${wholeText(one.whole)}: each states D's own definition, the top read as its table`
+				)
+				assert.deepEqual(
 					[at.calls.upkeep, at.calls.judge],
 					[0, 0],
 					"D's upkeep and Small's judge call none of the top's functions: they read the top's computed column from its table"
@@ -103,7 +127,7 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 					"test/unit/physical/upkeep-size.test.ts#aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsWhateverStoredDerivationsStandBeneathThem:-:3.1.1.0"
 				),
 				reason:
-					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here D's INSERT held 7,335 nodes where over one named derivation it holds 143, and Small's judge 7,292 where 78",
+					"forward_branch_rule's shape: four levels of imported stored queries, each read by both of the level above, as qti-pie's ForwardBranchRule reads targetedBranchRuleRows, commonSectionRows and fixedBackwardRows over the queries beneath them (qti-pie 97d0637e, edullm-bd's slow-query profile): its upkeep spelled them in place, a 253 KB DELETE and a 242 KB INSERT reading qti.node 228 times, 1,875 and 1,231 ms to plan on a fresh session; here D's INSERT held 7,335 nodes where over one named derivation it holds 143, and Small's judge 7,292 where 78; and its fill, its record and its re-check's refill spelled them in place, forward_branch_rule's fill 354 KB and its record 2.08 MB: here D's fill and record held 646 nodes and its refill 665, where 32 and 51",
 				since: "2026-11-26"
 			},
 			{
@@ -142,6 +166,24 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 				original: "\t\tconst stored = storedSource(source, this.env.live.stored)",
 				replacement: "\t\tconst stored = undefined",
 				why: "A law's arms read a stored import's definition in place (Flattener), which inPlace refuses, an internal compiler error, so Small fails to compile over every imported stack."
+			},
+			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original: "\t\t\tforms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))",
+				replacement: "\t\t\tforms: noForms",
+				why: "No statement of a definition stated whole reads a stored import by its table, as before: D's fill and record over four imported levels of fan two hold 646 nodes and its refill 665, reading N in place of the top, where over one named derivation they hold 32 and 51; the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/schema.ts",
+				original: "\t\t\tforms: formsOf(this.#stored().filter((c) => imported.has(c.digest)))",
+				replacement: "\t\t\tforms: this.#storedForms()",
+				why: "Every stored form is read by its table, the definition's own among them: D's fill reads D's own table, 10 nodes, which nothing filled before it; the property fails."
+			},
+			{
+				file: "packages/engine/src/analysis/derived/analyze.ts",
+				original: "\t\tquery: checked,\n",
+				replacement: "\t\tquery: { ...checked, dag: analyzed.dag },\n",
+				why: "The fill reads its definition as the analysis restated it, each node under the cardinality and evidence context it claims, which a form's rows form keeps (ir/dag-digest.ts rowsNode): no node is its import's form, so the fill, the record and the refill spell every import in place, 646 and 665 nodes; the property fails."
 			}
 		]
 	})

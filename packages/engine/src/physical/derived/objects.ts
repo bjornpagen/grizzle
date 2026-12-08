@@ -165,8 +165,9 @@ const viewObjects = (
 			names: b.names,
 			catalog,
 			/** Its upkeep runs in level order at COMMIT, so a lower level's table is current when it reads it, and it reads
-			 * no canonical relation in place of its form (analysis/schema.ts CheckedSchema definitionRows). */
-			rows: b.checked.definitionRows(),
+			 * each stored relation it imports by its table, as its upkeep does (analysis/schema.ts CheckedSchema
+			 * definitionRows): its fill, its record and its re-check's refill state its own definition alone. */
+			rows: b.checked.definitionRows(name),
 			analyses
 		})
 	)

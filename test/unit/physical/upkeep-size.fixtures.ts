@@ -1,6 +1,7 @@
 /**
  * What upkeep-size.test.ts reads: stacks of stored derivations under a stored relation and a law, the size of the
- * relation's upkeep and of the law's judge.
+ * relation's upkeep and of the law's judge, and of the relation's definition where the installation states it whole,
+ * its fill, its record and its re-check's refill.
  *
  * A stack is forward_branch_rule's shape cut to its bones (qti-pie pantry src/qti/overlay-queries/tests.ts
  * ForwardBranchRule over targetedBranchRuleRows, commonSectionRows and fixedBackwardRows, each over the queries below
@@ -16,7 +17,8 @@
  */
 
 import { element, type Gen, int } from "@bjornpagen/testing/gen"
-import { Array as Arr, Order } from "effect"
+import { Array as Arr, Option, Order } from "effect"
+import { fillStatement } from "#compiler/physical/derived/objects.ts"
 import { installOptions } from "#compiler/physical/install/compile.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import { Fn } from "#compiler/public/compute.ts"
@@ -29,12 +31,26 @@ import { derivedBuilder, relationBuilder as relation } from "#compiler/schema/re
 import { schemaBuilder as schema } from "#compiler/schema/schema.ts"
 import { checkBuilder, unitBuilder } from "#compiler/schema/statements.ts"
 import type { RowTerm, rowHelpers } from "#compiler/schema/terms.ts"
-import type { Expr, OperandSelect } from "#compiler/sql/ast.ts"
-import { inertVisitor, visitSelect } from "#compiler/sql/transform.ts"
+import {
+	type CreateStoredTable,
+	type Expr,
+	nameKey,
+	type OperandSelect,
+	type SqlStatement
+} from "#compiler/sql/ast.ts"
+import { printObjectName } from "#compiler/sql/print.ts"
+import {
+	identityHooks,
+	inertVisitor,
+	Transform,
+	visitDml,
+	visitSelect
+} from "#compiler/sql/transform.ts"
 import type { AnySchema } from "#compiler/types/schema/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { judgedStatementsOf, upkeepReadsOf } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
+import { tableOfSource } from "#test/support/sql.ts"
 
 /** How the derivations beneath D and Linked are declared: each a derived relation of its own name, or a query the level
  * above imports, which admission stores alike, by its canonical form (analysis/derived/canonical.ts). */
@@ -214,20 +230,32 @@ const stackSchemaOf = (stack: Stack) => {
 	)
 }
 
-/** How many nodes a query holds: its expressions, FROM items, WITH clauses and set operations, at every depth. */
-const nodesOf = (statement: OperandSelect): number => {
+/** How many nodes a walk of a statement meets (`visit`, by sql/transform.ts's visitor): its expressions, FROM items,
+ * WITH clauses and set operations, at every depth. */
+const nodesIn = (visit: (visitor: typeof inertVisitor) => undefined): number => {
 	let nodes = 0
 	const count = (): void => {
 		nodes += 1
 	}
-	visitSelect(statement, {
-		...inertVisitor,
-		expr: count,
-		fromItem: count,
-		with: count,
-		setOp: count
-	})
+	visit({ ...inertVisitor, expr: count, fromItem: count, with: count, setOp: count })
 	return nodes
+}
+
+/** How many nodes a query holds (`nodesIn`). */
+const nodesOf = (statement: OperandSelect): number =>
+	nodesIn((visitor) => visitSelect(statement, visitor))
+
+/** The tables a query names in a FROM, at any depth, each printed once, in code point order. */
+const tablesOf = (statement: OperandSelect): ReadonlyArray<string> => {
+	const tables = new Set<string>()
+	new Transform({
+		...identityHooks,
+		fromSource: (source) => {
+			Option.map(Option.fromNullishOr(tableOfSource(source)), (t) => tables.add(printObjectName(t)))
+			return source
+		}
+	}).select(statement)
+	return Arr.sort(tables, Order.String)
 }
 
 /** How many calls of the installed function `name` a query holds, at every depth. */
@@ -245,14 +273,30 @@ const callsOf = (statement: OperandSelect, name: string): number => {
 /**
  * The sizes of a stack's statements over the top, in nodes: each statement of D's upkeep (support/judge.ts
  * upkeepReadsOf), in its body's order, and each statement the judge tests Small by, smallest first, since their order
- * is their parts' names'; how many stored relations are upkept; and the calls of `compile` D's upkeep and Small's
- * judge hold, and the top's own upkeep.
+ * is their parts' names'; D's definition where the installation states it whole (`Whole`); how many stored relations
+ * are upkept; and the calls of `compile` D's upkeep and Small's judge hold, and the top's own upkeep.
  */
 export interface Sizes {
 	readonly upkeep: ReadonlyArray<number>
 	readonly judge: ReadonlyArray<number>
+	readonly whole: Whole
 	readonly upkept: number
 	readonly calls: { readonly upkeep: number; readonly judge: number; readonly top: number }
+	/** The tables D's fill reads, printed, in code point order, and those of T and the top, the stored relation D's
+	 * upkeep reads beside T. */
+	readonly fillReads: ReadonlyArray<string>
+	readonly upkeepReads: ReadonlyArray<string>
+}
+
+/**
+ * D's definition where the installation states it whole, in nodes: its fill (physical/derived/objects.ts
+ * fillStatement), the record its table's CREATE holds in the manifest, and each refill of its table by the re-check of a
+ * data step (physical/ddl/recheck.ts), its MERGE.
+ */
+export interface Whole {
+	readonly fill: number
+	readonly record: number
+	readonly refills: ReadonlyArray<number>
 }
 
 export const sizesOf = (stack: Stack): Sizes => {
@@ -273,16 +317,38 @@ export const sizesOf = (stack: Stack): Sizes => {
 				)
 			: []
 	)
+	const table = nameKey(installation.names.relation("D"))
+	const record = Option.getOrThrow(
+		Arr.findFirst(
+			Arr.flatMap(installation.manifest.objects, (o) => o.ddl),
+			(st: SqlStatement): st is CreateStoredTable =>
+				st.kind === "createStoredTable" && nameKey(st.name) === table
+		)
+	)
+	const refills = Arr.filter(
+		installation.recheck?.refills ?? [],
+		(r) => nameKey(r.statement.table) === table
+	)
 	const sum = (statements: ReadonlyArray<OperandSelect>): number =>
 		Arr.reduce(statements, 0, (n, statement) => n + callsOf(statement, compiled))
 	return {
 		upkeep: Arr.map(upkeep, nodesOf),
 		judge: Arr.sort(Arr.map(judged, nodesOf), Order.Number),
+		whole: {
+			fill: nodesOf(fillStatement(record).query),
+			record: nodesOf(record.query),
+			refills: Arr.map(refills, (r) => nodesIn((visitor) => visitDml(r.statement, visitor)))
+		},
 		upkept: installation.laws.theory.upkeeps.length,
 		calls: {
 			upkeep: sum(upkeep),
 			judge: sum(judged),
 			top: sum(Arr.flatMap(top, (relation) => upkeepReadsOf(installation, relation)))
-		}
+		},
+		fillReads: tablesOf(fillStatement(record).query),
+		upkeepReads: Arr.sort(
+			Arr.map(["T", ...top], (relation) => printObjectName(installation.names.relation(relation))),
+			Order.String
+		)
 	}
 }

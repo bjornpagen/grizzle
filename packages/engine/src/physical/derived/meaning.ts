@@ -31,9 +31,10 @@ export const definitionMeanings = (installation: Installation): ReadonlyMap<stri
 	const stated = new StatedFacts(installation.checked.closed)
 	return new Map(
 		analysis.order.map((a) => {
-			/** As its fill reads it: a lower level's stored relation by its table, a live one by its definition, whose
-			 * meaning is then its own (ir/derived.ts servedQuery). */
-			const served = servedQuery(a.query, installation.checked.definitionRows())
+			/** As its fill reads it (physical/derived/objects.ts viewObjects): a lower level's stored relation and each
+			 * stored relation it imports by its table, a live one by its definition, whose meaning is then its own
+			 * (ir/derived.ts servedQuery, analysis/schema.ts CheckedSchema definitionRows). */
+			const served = servedQuery(a.query, installation.checked.definitionRows(a.name))
 			const pruned = unwrap(
 				lastPrune(
 					{ query: { dag: rooted([served.dag.roots[0]]), params: [] }, held: undefined },
