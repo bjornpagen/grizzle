@@ -116,6 +116,14 @@ paths are under `packages/engine/src/`.
   d < '2026-01-01'`). No failing case is known; `test/unit/sql/bounds-meet.test.ts` draws integer, text and UUID
   pairs. Fix: a per-level transitive model of each class's bounds, closing its order edges through columns and
   placeholders, and an order for each literal type the binding folds.
+- **LAW-IDENTIFIER-DIGESTS.** A family's drawn law columns (`next`, `index`, `predecessor`) and a fold's accumulators
+  state their family's law by its identifier, the law's spelled hashed name (`core/identity.ts` `identity.lawColumn`,
+  whose parts are `[column.kind, column.family]`, `family: Identifier<"law">`), not by what the law is. A change that
+  respells the law respells every column of its family and every key and foreign key over them: CLIPPED-ARRAY's stem
+  budget respelled FragmentScope.prints's counted law, and with it 3 drawn columns, 3 keys and 2 foreign keys in
+  Pantry and in Ledger, 8 renames of each consumer's next migration that no change of theirs asked for. Fix: a law
+  column's identity states its family's law by the law's identity parts, so only the law's own objects follow its
+  spelling.
 
 ### Coarser locks
 
@@ -298,6 +306,13 @@ paths are under `packages/engine/src/`.
   seal read of that shape in `sealReads` would witness it.
 - **NAME-CLASH.** Two concepts share the name `ServedInput`: `live/program.ts`'s public `ServedInput<X>` and
   `packages/grizzle/src/adapter/served/login.ts`'s login input `{login, owned}`. One needs a name of its own.
+- **CLUSTER-COLLECT-NOISE.** A run beside other lanes' runs may print "the cluster was not collected before the run
+  (its stale clones and templates stay)", a NeedFailed of the local cluster: psql reading member 0's block size finds
+  no server at its socket (`No such file or directory`, or `server closed the connection unexpectedly`)
+  (`vendor/toolchain/packages/testing/src/runner/run.ts` `collected`). Lane S-MODEL met it in about 20 gate, kill and
+  hunt logs at 50% width; no verdict changed with it, and the run's exit is its verdicts'. Its stale clones and
+  templates stay until a later collection. Not traced: whether the member stopped under the collection or never
+  started. Fix: the collection waits for the member it reads, or reads none the run did not start.
 
 - **COMPUTE-IN-REFUSED-FIRST.** `Logic.in(<a structurally refused term>, [true])`: the `in` signature skips its
   values' check where its first operand is refused (`AnyRefused<[A]>`), but the agreement's `argumentVerdicts` still
