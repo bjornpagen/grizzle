@@ -360,6 +360,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"ToRegproc read per row through its index on (range_40, Bool, Isparallel): its Index Scan ran 2300 loops, 2300 descents of 2 levels, and 5 of its keys each matched a row, which EXPLAIN prints as 0.00 rows a loop; the budget read the product of that average and its loops, none, and refused its 4604 pages past 4600. A figure printed as an average over its loops is read as the totals whose average prints it (bench/harness/explain.ts admittedTotals), up to 11 rows here, so its 4604 pages hold within the 4622 the most of them admits (lane G-SERVE's case)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.2.1.0.1.2.0.1.0.1.0.1.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.xpn.0.0.0.guu.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"Rel0x0 read by a union of two rules, `r.gt(v4, 0), r.lt(v6, 0)` and `r.gt(v4, 1), r.lt(v6, 1)`, each arm an Index Scan of a partial B-tree of bool at its tick0 bound: the first's, at `tick_0 < 0`, holds no entry over the filled rows, its metapage naming no root, so its one descent reads that metapage twice, 2 pages where its root level read 1 (test/support/advice.ts heightReaders).",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -492,6 +500,12 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: "AND a.amname = 'gist'\",\n",
 				replacement: 'AND false",\n',
 				why: "A relation's GiST indexes read as none, each search of one keyed by the rows it returns, as a B-tree's: mask 3358's `&&` arm and `@>` arm, each an Index Only Scan of PathNpoints' GiST index of range_80 whose filter removes its 423 candidates, read 283 pages past the 12 of their 0 rows (the kept case of mask 3358's arms)."
+			},
+			{
+				file: "test/support/advice.ts",
+				original: "(CASE WHEN root = 0 THEN 2 ELSE level + 1 END)::text",
+				replacement: "(level + 1)::text",
+				why: "A rootless B-tree's descent read as its root level's one page: Rel0x0's arm through its partial B-tree at `tick_0 < 0`, which holds no entry, is refused as reading 2 pages past 1 (the kept case of the union's empty arm)."
 			}
 		]
 	})

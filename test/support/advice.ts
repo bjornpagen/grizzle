@@ -2466,9 +2466,9 @@ const pageWord = (hex: string, at: number): number =>
 	Number.parseInt(Str.slice(2 * at + 2, 2 * at + 4)(hex), 16) * 256
 
 /**
- * The heights of the indexes `indexes` names, each qualified and quoted: its levels from root to leaf, the pages one
- * descent reads, by its access method (`heightReaders`). Each read is the bootstrap superuser's: pageinspect reads raw
- * pages, which no other role may. An index of another method has no height, and the budget refuses a scan of it.
+ * The heights of the indexes `indexes` names, each qualified and quoted: the pages one descent reads, by its access
+ * method (`heightReaders`). Each read is the bootstrap superuser's: pageinspect reads raw pages, which no other role
+ * may. An index of another method has no height, and the budget refuses a scan of it.
  */
 export const heightsOf = (
 	read: SuperuserRead,
@@ -2492,7 +2492,11 @@ export const heightsOf = (
 
 /**
  * How an index's height is read, by its access method:
- * - `btree`: its metapage's root level plus one (pageinspect's bt_metap, in the template's pageinspect_ext);
+ * - `btree`: its metapage's root level plus one, the pages from its root to a leaf, its metapage read at planning
+ *   (plancat.c get_relation_info, nbtpage.c _bt_getrootheight caching it); or two where its metapage names no root, an
+ *   index holding no entry since it was built (a partial index whose predicate no row meets), whose metapage no read
+ *   caches, so a descent reads it twice, for the tree's version (nbtsearch.c _bt_first's _bt_metaversion) and for its
+ *   root (nbtpage.c _bt_getroot), and reads nothing else (pageinspect's bt_metap, in the template's pageinspect_ext);
  * - `gin`: its entry tree records no level (ginblock.h GinPageOpaqueData), so its height is the length of its leftmost
  *   path, walked from its root (GIN_ROOT_BLKNO, block 1) down each internal page's first downlink (its first line
  *   pointer's entry tuple, whose t_tid block is the child, GinGetDownlink) to a leaf (GIN_LEAF): a B-tree's every leaf
@@ -2511,8 +2515,10 @@ const heightReaders: Readonly<
 > = {
 	btree: (read, index) =>
 		Effect.map(
-			read(`SELECT (level + 1)::text FROM pageinspect_ext.bt_metap(${quoteString(index)})`),
-			(rows) => Number(cellOf(rows, `the root level of ${index}`))
+			read(
+				`SELECT (CASE WHEN root = 0 THEN 2 ELSE level + 1 END)::text FROM pageinspect_ext.bt_metap(${quoteString(index)})`
+			),
+			(rows) => Number(cellOf(rows, `the pages a descent of ${index} reads`))
 		),
 	hash: (read, index) => {
 		const page = (block: string) =>
