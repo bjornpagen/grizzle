@@ -17,16 +17,17 @@
  * - **Kills:** a reach that drops a composite type's relation; one that drops an index.
  * - **Features:** each situation.
  *
- * And the work each read does is its schema's own: the rows it examines in pg_catalog (every row a sequential scan
- * returns and every entry an index scan returns, the backend's own counts) never grow as the database grows by objects
- * no schema read holds.
+ * And the work each read does is its schema's own: the rows its plan examines (every row each scan of it reads, its
+ * filters' among them, and every pair its joins examine, over all of their loops) never grow as the database grows by
+ * objects no schema read holds.
  *
  * - **Property:** a schema of one unit and of four (catalog-reads.fixtures.ts schemaStatements), then the database
  *   doubled three times by unrelated tables, indexes, views, types, functions and statistics objects, each read's rows
- *   counted after each doubling, its caches warm, planned as the drift check plans it (a generic plan under the
- *   read's advice, adapter/admission/drift.ts advised), its catalogs as the template left them or analyzed after each
- *   doubling: the rows it examines after the second and the third are at most those after the one before.
- * - **Oracle:** PostgreSQL's per-transaction counts (pg_stat_get_xact_tuples_returned) of each catalog relation.
+ *   counted after each doubling, planned as the drift check plans it (a generic plan under the read's advice,
+ *   adapter/admission/drift.ts advised), its catalogs as the template left them or analyzed after each doubling: the
+ *   rows it examines after the second and the third are at most those after the one before.
+ * - **Oracle:** EXPLAIN ANALYZE's counts of each node of the read's generic plan (bench/harness/explain.ts
+ *   rowsScannedAndPaired).
  * - **Box, exhausted:** each read, the description and the privileges read, over each size, under each statistics state.
  * - **Kills:** a description under no advice; the privileges read's members unadvised; the functions of a
  *   description read by pronamespace; an index's constraint found by conindid alone; the
@@ -110,7 +111,7 @@ export const aCatalogReadExaminesItsSchemasRowsAndNoneOfTheDatabasesOthers = pro
 				),
 		oracle: {
 			kind: "postgresql",
-			name: "the backend's per-transaction counts of the rows each pg_catalog relation returned to the read"
+			name: "EXPLAIN ANALYZE's counts of the rows each scan of the read's generic plan read and each of its joins paired"
 		},
 		box: "the description and the privileges read over a schema of one and of four units, the database doubled three times, its catalogs as grown and analyzed",
 		kept: [],

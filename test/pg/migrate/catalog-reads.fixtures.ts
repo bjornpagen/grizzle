@@ -1,10 +1,11 @@
 /** What the properties of catalog-reads.test.ts read: the stray objects' situations, the reaches and the work counted. */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
-import { assertThat, setOf } from "@bjornpagen/testing/matcher"
+import { assertThat, isSortedBy, setOf } from "@bjornpagen/testing/matcher"
 import { Array as Arr, Effect, Order, pipe, String as Str } from "effect"
 import { descriptionAdvice, descriptions } from "#adapter/admission/drift.ts"
 import { privilegesAdvice, privilegesQuery } from "#adapter/admission/roles.ts"
+import { explainServerStatement, rowsScannedAndPaired } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import type { PgConnection } from "#test/support/pg.ts"
 import { freshSchema, Substrate } from "#test/support/substrate/substrate.ts"
@@ -433,21 +434,6 @@ export const workFeatures: ReadonlyArray<WorkFeature> = Arr.map(workCases, (w) =
  */
 const doublings = [2, 2, 2] as const
 
-/**
- * The oids of pg_catalog's tables and indexes, every relation a catalog read examines rows of, read before the counted
- * transaction.
- */
-const catalogsRead = `SELECT pg_catalog.array_agg(c.oid)::text FROM pg_catalog.pg_class AS c WHERE c.relnamespace = 'pg_catalog'::pg_catalog.regnamespace AND c.relkind IN ('r', 'i')`
-
-/**
- * The rows the backend examined in the relations $1 since its counts were last flushed: every row a sequential scan
- * returned and every index entry an index scan returned (pg_stat_get_xact_tuples_returned, a backend's pending counts,
- * which it flushes when idle at most once a second, or at its next idle after pg_stat_force_next_flush), whose
- * reading examines none. Rows, not blocks: a probe's blocks grow with its index's height, the logarithm of the
- * database's rows, which a read keyed by its schema's objects pays too; its rows do not.
- */
-const examined = `SELECT pg_catalog.sum(pg_catalog.pg_stat_get_xact_tuples_returned(o))::text FROM pg_catalog.unnest($1::pg_catalog.oid[]) AS o`
-
 /** The statement and parameters of `read` over the schema `s`, the owner `owner`'s privileges for the second. */
 const readOf = (read: CountedRead, s: string, owner: string) =>
 	read === "description"
@@ -467,39 +453,34 @@ const drifting =
 	"SELECT pg_catalog.set_config('plan_cache_mode', 'force_generic_plan', true), pg_catalog.set_config('pg_plan_advice.advice', $1, true)"
 
 /**
- * The rows `read` examines over `s`, alone in a transaction of the pinned connection `pinned`, planned as the drift
- * check plans it (drifting), the backend's counts
- * flushed at the idle before it, so they count the transaction's alone, and its caches warmed by the read run once
- * before, so they count the read's own work: the growth's DDL resets a backend's catalog caches, whose reloading
- * probes catalog indexes a number of times no read decides.
+ * The rows `read` examines over `s`, run once in a transaction of the pinned connection `pinned` and planned as the
+ * drift check plans it (drifting): every row each scan of its plan reads, its filters' among them, and every pair its
+ * joins examine, over all of their loops (bench/harness/explain.ts rowsScannedAndPaired), EXPLAIN ANALYZE's counts of
+ * the plan's own nodes. Rows, not blocks: a probe's blocks grow with its index's height, the logarithm of the database's
+ * rows, which a read keyed by its schema's objects pays too; its rows do not. Its plan's, not the backend's
+ * (pg_stat_get_xact_tuples_returned): a backend's counts hold too the probes its catalog caches reload by, which any
+ * session's DDL of a shared catalog (a CREATE ROLE) sets off whenever it commits.
  */
-const rowsExamined = (
-	pinned: PgConnection,
-	catalogs: string,
-	read: CountedRead,
-	s: string,
-	owner: string
-) =>
+const rowsExamined = (pinned: PgConnection, read: CountedRead, s: string, owner: string) =>
 	Effect.gen(function* () {
 		const { sql, advice, params } = readOf(read, s, owner)
-		const asDriftReads = Effect.gen(function* () {
-			yield* pinned.query("BEGIN", [])
-			yield* pinned.query(drifting, [advice])
-			yield* pinned.queryValues(sql, params)
-		})
-		yield* asDriftReads
+		yield* pinned.query("BEGIN", [])
+		yield* pinned.query(drifting, [advice])
+		const explained = yield* explainServerStatement(
+			{ values: pinned.queryValues },
+			sql,
+			params,
+			"generic",
+			{ serialize: { kind: "off" }, wal: false, verbose: false }
+		)
 		yield* pinned.query("ROLLBACK", [])
-		yield* pinned.query("SELECT pg_catalog.pg_stat_force_next_flush()", [])
-		yield* asDriftReads
-		const [row] = yield* pinned.queryValues(examined, [catalogs])
-		yield* pinned.query("ROLLBACK", [])
-		return BigInt(String(defined(defined(row, "a count")[0], "the count")))
+		return rowsScannedAndPaired(explained.plan)
 	})
 
 /**
  * One case: a schema of `units` units, then the database doubled three times by objects no schema read holds, its
- * catalogs analyzed after each where `statistics` says so, the read's examined rows counted after each: never more than at the doubling before, so the read examines its schema's
- * own rows and none of the database's others.
+ * catalogs analyzed after each where `statistics` says so, the read's examined rows counted after each: never more
+ * than at the doubling before, so the read examines its schema's own rows and none of the database's others.
  */
 export const workOf = (read: CountedRead, units: number, statistics: Statistics) =>
 	Effect.gen(function* () {
@@ -509,27 +490,18 @@ export const workOf = (read: CountedRead, units: number, statistics: Statistics)
 		for (const statement of schemaStatements(quoteIdent(s), units)) {
 			yield* pinned.query(statement, [])
 		}
-		const counted = Effect.flatMap(pinned.queryValues(catalogsRead, []), (rows) =>
-			rowsExamined(
-				pinned,
-				String(defined(defined(rows[0], "a row")[0], "the oids")),
-				read,
-				s,
-				substrate.owner.role
-			)
-		)
-		const counts: Array<bigint> = []
+		const counts: Array<number> = []
 		for (const [ordinal, times] of doublings.entries()) {
 			yield* pinned.query(grown(times, ordinal, `${s}__`), [])
 			if (statistics === "analyzed") {
 				yield* substrate.superuser(analyzeCatalogs)
 			}
-			const count = yield* counted
+			const count = yield* rowsExamined(pinned, read, s, substrate.owner.role)
 			counts.push(count)
 		}
-		assert.deepEqual(
-			Arr.map(counts, String),
-			Arr.map(Arr.sort(counts, Order.flip(Order.BigInt)), String),
+		assertThat(
+			counts,
+			isSortedBy(Order.flip(Order.Number)),
 			`${read} of ${String(units)} units, ${statistics}: the rows examined at the database doubled, then doubled again, then again, never grow`
 		)
 	}).pipe(Effect.scoped)
