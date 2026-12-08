@@ -9,8 +9,11 @@
  * it, where the range read the cast as a computed key of its own. An OR's arm ranges a computed key a B-tree entry
  * holds as a conjunct does (sql/bind.ts armsOf, withComputedKeys), so an Allen relation's cover by key arms reads each
  * arm through a B-tree of the endpoints, where the arms' keys were none of the table's and the OR a filter of the read
- * whole. An arm's key no bound sizes is none of the table's: no hash index orders a value, so another arm's range of
- * it would range a B-tree no entry of which holds it, and the read's one such key is its conjuncts'.
+ * whole. An arm's equality of a key no bound sizes is a lookup as a conjunct's is, so a case fold's equality or the
+ * key's reads each arm by its own index, a hash index on the fold and the key's B-tree, where the arm's key was none of
+ * the table's and the OR a filter of the read whole: no range ranges such a key (sql/bind.ts rangedKeyOf), whatever key
+ * the table holds, so another arm's range of it is a filter of its arm, and the read's one such key is its conjuncts'
+ * where they hold one (sql/requests.ts boundComputedKeys), its arms read only where its conjuncts' access is whole.
  *
  * Property: over R(k, s, n, d) keyed by k, s an int4range, n a text and d of a domain over integer, each read binds the
  * requests the specification states (computed-ranges.fixtures.ts `specified`): a range's lower bound ranged and
@@ -18,8 +21,8 @@
  * `lower(s)` then `upper(s)`, fixed by one; a range's width ranged, one B-tree range of `upper(s) - lower(s)`; a text's
  * case fold ranged, no request; d's cast to integer, its domain's base, between two values, one B-tree range of d; the
  * lower bound fixed beside the upper ranged, or the lower bound ranged, each arm's B-tree range; a text's case fold
- * fixed, or ranged, no request; and its upper case fixed beside an OR of its case fold fixed or the lower bound ranged,
- * the upper case's lookup alone.
+ * fixed, or ranged, no request; a text's case fold fixed, or the key fixed, the case fold's lookup and the key's; and
+ * its upper case fixed beside an OR of its case fold fixed or the lower bound ranged, the upper case's lookup alone.
  *
  * Oracle: the specification of the binding's access rules (sql/bind.ts #classified).
  *
@@ -60,7 +63,7 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			}),
 		oracle: { kind: "specification", name: "the binding's access rules (sql/bind.ts #classified)" },
 		show: Formatter.format,
-		box: "each of the nine reads of R",
+		box: "each of the ten reads of R",
 		kept: [],
 		kills: [
 			{
@@ -77,15 +80,17 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t? [rangeSideOf(c, alias, table)?.key.computed, "range"]\n',
-				replacement: '\t\t\t? [undefined, "range"]\n',
+				original:
+					"\tbindingOf(c, alias, table)?.computed ?? rangeSideOf(c, alias, table)?.key.computed\n",
+				replacement: "\tbindingOf(c, alias, table)?.computed\n",
 				why: "A range of a computed key adds no column of it to the table: the read ranges none, the range of the lower bound a filter of the read whole."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: '\t\t\t\t\tcompared.by === "equality" &&\n',
-				replacement: "",
-				why: "A hash index is taken to order a computed key: the text's case fold, a value no bound sizes, ranged through a B-tree whose entry is proved to hold no value of it."
+				original:
+					"\t\treturn bound.computed === undefined ||\n\t\t\tcomputedKeyType(bound.computed.expr, keyTyping(table)) !== undefined\n",
+				replacement: "\t\treturn true\n",
+				why: "A hash index is taken to order a computed key: the text's case fold, a value no bound sizes, ranged through a B-tree whose entry is proved to hold no value of it, which the index engine refuses (unboundedText); and a case fold's equality, or its range, ranges the fold the first arm's lookup holds."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
@@ -95,15 +100,24 @@ export const aRangeOfAComputedKeyIsARangeOfItsIndex = property.exhaust(
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t.flatMap((c) => armsOf(c).flat())\n",
-				replacement: "\t\t.flatMap(() => [])\n",
+				original:
+					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf)\n",
+				replacement: "\tconst armed = conjuncts.flatMap(() => []).flatMap(candidatesOf)\n",
 				why: "An arm's computed key is none of the table's: the lower bound fixed beside the upper ranged, or the lower bound ranged, is a filter of the read whole, every row of R read, where a B-tree of the endpoints reaches each arm's rows, as an Allen relation's key arm reads a range (allen/table.ts)."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t.filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)\n",
-				replacement: "",
-				why: "An arm's key no bound sizes is the table's: a text's case fold fixed, or ranged, ranges a B-tree of the case fold no entry of which is proved to hold it, and its upper case fixed beside an OR of its case fold fixed is a filter, the read's one key no bound sizes the arm's case fold."
+				original:
+					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf)\n",
+				replacement:
+					"\tconst armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf).filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)\n",
+				why: "An arm's key no bound sizes is none of the table's: a text's case fold fixed, or the key fixed, is a filter of the read whole, every row of R read, where a hash index on the fold and the key's B-tree serve its arms, a seek of each."
+			},
+			{
+				file: "packages/engine/src/sql/requests.ts",
+				original: "\tconst [least] = [keys.conjuncts, keys.arms].flatMap((of) =>\n",
+				replacement: "\tconst [least] = [[...keys.conjuncts, ...keys.arms]].flatMap((of) =>\n",
+				why: "An arm's key no bound sizes displaces its conjuncts': a text's upper case fixed beside an OR of its case fold fixed or a range's lower bound ranged holds the case fold, the least by its text, the upper case's equality a filter, and reads its arms, the fold's lookup and a B-tree range of the lower bound, where the upper case's lookup alone reads the rows the AND admits."
 			},
 			{
 				file: "packages/engine/src/sql/requests.ts",

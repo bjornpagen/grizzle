@@ -453,21 +453,26 @@ export const computedKeyType = <T>(e: Expr, typing: KeyTyping<T>): T | undefined
 }
 
 /**
- * The computed keys of `keys` a read binds, the rest of them each a filter beside its access (sql/bind.ts
- * withComputedKeys): every one whose value a bound sizes (`computedKeyType`, as `typing` reads it), which a B-tree entry
- * holds, and of those whose value no bound sizes the least by its text (`keyTermText`, the key's identity), whose
- * equality alone a hash index on it serves and which a B-tree over other equalities leaves a filter
- * (physical/indexes/coverage.ts coveredOf). Two such keys no index holds together, a B-tree's entry neither and a hash
- * index one key alone, so the read binds the first in the canonical order of their texts, whatever order its conjuncts
- * state them in: one program asks one index in every compile (docs/limits.md "Keys and indexes").
+ * The computed keys a read binds of those its conjuncts and the arms of its ORs compare (`keys`), the rest of them each
+ * a filter beside its access (sql/bind.ts withComputedKeys): every one whose value a bound sizes (`computedKeyType`, as
+ * `typing` reads it), which a B-tree entry holds, and of those whose value no bound sizes one, the least by its text
+ * (`keyTermText`, the key's identity) of its conjuncts', else of its arms', whose equality alone a hash index on it
+ * serves and which a B-tree over other equalities leaves a filter (physical/indexes/coverage.ts coveredOf). Two such
+ * keys no index holds together, a B-tree's entry neither and a hash index one key alone, so the read binds the first in
+ * the canonical order of their texts, whatever order its conjuncts state them in: one program asks one index in every
+ * compile (docs/limits.md "Keys and indexes"). A read reads its arms only where its conjuncts' access is whole
+ * (sql/bind.ts Binder `#armed`), so its conjuncts' key comes first: an arm's in its place would leave the conjuncts'
+ * lookup a filter and the read whole beside it.
  */
 export const boundComputedKeys = <K extends ComputedKey, T>(
-	keys: ReadonlyArray<K>,
+	keys: { readonly conjuncts: ReadonlyArray<K>; readonly arms: ReadonlyArray<K> },
 	typing: KeyTyping<T>
 ): ReadonlyArray<K> => {
 	const sized = (k: K): boolean => computedKeyType(k.expr, typing) !== undefined
-	const [least] = keys.filter((k) => !sized(k)).toSorted((a, b) => compareStrings(a.text, b.text))
-	return keys.filter((k) => sized(k) || k.text === least?.text)
+	const [least] = [keys.conjuncts, keys.arms].flatMap((of) =>
+		of.filter((k) => !sized(k)).toSorted((a, b) => compareStrings(a.text, b.text))
+	)
+	return [...keys.conjuncts, ...keys.arms].filter((k) => sized(k) || k.text === least?.text)
 }
 
 /**

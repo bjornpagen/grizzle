@@ -175,13 +175,13 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\tif (\n\t\t\tcompared === undefined ||\n\t\t\t!holdsEquality({\n\t\t\t\tentry: computedKeyType(compared.side.expr, typing) !== undefined,\n\t\t\t\thashed:\n\t\t\t\t\tcompared.by === "equality" &&\n\t\t\t\t\t!unhashedValue(\n\t\t\t\t\t\tcompared.side.expr,\n\t\t\t\t\t\t(column) => table.types.get(column)?.base,\n\t\t\t\t\t\tcatalog.namedBase\n\t\t\t\t\t)\n\t\t\t})\n\t\t) {\n',
-				replacement: "\t\tif (compared === undefined) {\n",
+					"\t\tif (\n\t\t\tside === undefined ||\n\t\t\t!holdsEquality({\n\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n\t\t\t\thashed: !unhashedValue(\n\t\t\t\t\tside.expr,\n\t\t\t\t\t(column) => table.types.get(column)?.base,\n\t\t\t\t\tcatalog.namedBase\n\t\t\t\t)\n\t\t\t})\n\t\t) {\n",
+				replacement: "\t\tif (side === undefined) {\n",
 				why: "A set's union is read as a computed key: the read of T is keyed at the union of a's set with '01', which coverage plans as a hash index, no bound sizing a bit string, and PostgreSQL refuses the index (42704: no default operator class for access method hash), as the positions aggregate's install did."
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\tentry: computedKeyType(compared.side.expr, typing) !== undefined,\n",
+				original: "\t\t\t\tentry: computedKeyType(side.expr, typing) !== undefined,\n",
 				replacement: "\t\t\t\tentry: false,\n",
 				why: "A computed key binds only where a hash class serves its value: a's cast to the money domain, of 8 bytes a B-tree entry holds, is a filter and T read whole, where a B-tree of the expression serves the read, as it serves m's own equality."
 			},
@@ -201,9 +201,9 @@ export const everyEqualityOfAStoredTablesColumnsWithDrivingValuesBindsItsReadOrI
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					'\t\tkept.has(key)\n\t\t\t? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n\t\t\t: []\n',
+					'\t\t\tkept.has(key)\n\t\t\t\t? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n\t\t\t\t: []\n',
 				replacement:
-					'\t\t[[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n',
+					'\t\t\t[[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]\n',
 				why: "Every computed key an equality binds is bound: the read of T is keyed at a's text and b's, two values no bound sizes, which no B-tree entry is proved to hold, and coverage refuses the request (UnrepresentableKey, unboundedText), as the positions filter's install was."
 			},
 			{

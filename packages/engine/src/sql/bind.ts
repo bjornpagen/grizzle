@@ -802,21 +802,11 @@ const keyTyping = (table: BindTable): KeyTyping<string> => ({
 /**
  * The computed key a conjunct over `alias` compares with a value reading none of it, its key's (SideKey `computed`),
  * and how: by an equality its binding binds (`bindingOf`), which a hash index on the key serves where no B-tree entry
- * holds its value; or by a range (`rangeSideOf`), which a B-tree entry alone serves, ordering the key's values. None
- * where the key is a column (`keyOf`).
+ * holds its value; or by a range (`rangeSideOf`), which a B-tree entry alone serves, ordering the key's values, so a
+ * range's key is one a B-tree entry holds (`rangedKeyOf`). None where the key is a column (`keyOf`).
  */
-const comparedSideOf = (
-	c: Expr,
-	alias: string,
-	table: BindTable
-): { readonly side: ComputedSide; readonly by: "equality" | "range" } | undefined => {
-	const binding = bindingOf(c, alias, table)
-	const [side, by]: readonly [ComputedSide | undefined, "equality" | "range"] =
-		binding === undefined
-			? [rangeSideOf(c, alias, table)?.key.computed, "range"]
-			: [binding.computed, "equality"]
-	return side === undefined ? undefined : { side, by }
-}
+const comparedSideOf = (c: Expr, alias: string, table: BindTable): ComputedSide | undefined =>
+	bindingOf(c, alias, table)?.computed ?? rangeSideOf(c, alias, table)?.key.computed
 
 /**
  * `table` with a column for each computed key `conjuncts` and the arms of each OR of them (`armsOf`) equate with or
@@ -833,12 +823,11 @@ const comparedSideOf = (
  * `namedBase`), a set's union of a code's bit with a constant set among them, or a range's of any type, which no hash
  * index orders, so its comparison is a filter, never a
  * binding, and the read whole beside it as before any computed key was bound (docs/limits.md "Keys and indexes"). Of
- * the keys whose value no bound sizes, which a hash index holds one alone, the table holds one, the least by its text,
- * by the canonical rule requests.ts boundComputedKeys states, whatever order the conjuncts state them in: the others'
- * equalities filters beside the read, which asks one index in every compile. An arm's key is the table's where a
- * B-tree entry holds it alone (requests.ts computedKeyType): no hash index orders a value, so an arm's range of one no
- * bound sizes, which the table held for another arm's equality, would range a B-tree no entry of which holds it, and
- * the read's one such key is its conjuncts', which an arm's would leave a filter of the read whole.
+ * the keys whose value no bound sizes, which a hash index holds one alone, the table holds one, the least by its text of
+ * its conjuncts', else of its arms', by the canonical rule requests.ts boundComputedKeys states, whatever order the
+ * conjuncts state them in: the others' equalities filters beside the read, which asks one index in every compile. No
+ * range ranges such a key (`rangedKeyOf`), so an arm's equality of one holds it as a conjunct's does, and another arm's
+ * range of it is a filter of its arm.
  */
 const withComputedKeys = (
 	table: BindTable,
@@ -849,23 +838,20 @@ const withComputedKeys = (
 	const digested = new Transform(digestedHooks(catalog.installed))
 	const typing = keyTyping(table)
 	const candidatesOf = (c: Expr): ReadonlyArray<readonly [string, ComputedKey]> => {
-		const compared = comparedSideOf(c, alias, table)
+		const side = comparedSideOf(c, alias, table)
 		if (
-			compared === undefined ||
+			side === undefined ||
 			!holdsEquality({
-				entry: computedKeyType(compared.side.expr, typing) !== undefined,
-				hashed:
-					compared.by === "equality" &&
-					!unhashedValue(
-						compared.side.expr,
-						(column) => table.types.get(column)?.base,
-						catalog.namedBase
-					)
+				entry: computedKeyType(side.expr, typing) !== undefined,
+				hashed: !unhashedValue(
+					side.expr,
+					(column) => table.types.get(column)?.base,
+					catalog.namedBase
+				)
 			})
 		) {
 			return []
 		}
-		const { side } = compared
 		const reads = side.names.map((n) => {
 			const read = table.columns.get(n)
 			return read?.kind === "search" ? undefined : read?.column
@@ -890,21 +876,19 @@ const withComputedKeys = (
 					] as const
 				]
 	}
-	const armed = conjuncts
-		.flatMap((c) => armsOf(c).flat())
-		.flatMap(candidatesOf)
-		.filter(([, key]) => computedKeyType(key.expr, typing) !== undefined)
-	const candidates = [...conjuncts.flatMap(candidatesOf), ...armed]
+	const own = conjuncts.flatMap(candidatesOf)
+	const armed = conjuncts.flatMap((c) => armsOf(c).flat()).flatMap(candidatesOf)
 	const kept = new Set(
 		boundComputedKeys(
-			candidates.map(([, key]) => key),
+			{ conjuncts: own.map(([, key]) => key), arms: armed.map(([, key]) => key) },
 			typing
 		)
 	)
-	const added = candidates.flatMap(([name, key]): ReadonlyArray<readonly [string, BindColumn]> =>
-		kept.has(key)
-			? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]
-			: []
+	const added = [...own, ...armed].flatMap(
+		([name, key]): ReadonlyArray<readonly [string, BindColumn]> =>
+			kept.has(key)
+				? [[name, { kind: "scalar", column: key, holds: "many", fixesOrder: true }] as const]
+				: []
 	)
 	return added.length === 0 ? table : { ...table, columns: new Map([...table.columns, ...added]) }
 }
@@ -1849,13 +1833,19 @@ interface RangedKey extends SideKey {
 
 /**
  * The key of `alias`, read in `table`, a side of a range is (RangedKey): the key a binding of the side binds (`keyOf`),
- * a column through a collation or a cast PostgreSQL makes no conversion of, or a computed key, so a side ranges the key
- * it binds; else its column's suffix key, which no binding binds.
+ * a column through a collation or a cast PostgreSQL makes no conversion of, or a computed key a B-tree entry holds, its
+ * value one a bound sizes (requests.ts computedKeyType, as `keyTyping` reads `table`), so a side ranges the key it binds;
+ * else its column's suffix key, which no binding binds. None for a computed key no bound sizes: a hash index on it,
+ * which serves its equality alone (`withComputedKeys`), orders nothing, and a B-tree no entry of which is proved to hold
+ * it is refused (physical/indexes/engine.ts createIndex), so its range is a filter, whatever key its table holds.
  */
 const rangedKeyOf = (e: Expr, alias: string, table: BindTable): RangedKey | undefined => {
 	const bound = keyOf(e, alias, table, undefined, "keys")
 	if (bound !== undefined) {
-		return { ...bound, term: "column" }
+		return bound.computed === undefined ||
+			computedKeyType(bound.computed.expr, keyTyping(table)) !== undefined
+			? { ...bound, term: "column" }
+			: undefined
 	}
 	const text = suffixKeyText(e)
 	const of = text === undefined ? undefined : columnOf(text)
@@ -6472,7 +6462,7 @@ class Binder {
 	 * - the one range past its equalities, of the column bounded on both sides first, then the least by name, where a
 	 *   column it or they bind holds many values (`range`, a text column bounded on both sides a prefix search), as the
 	 *   workload's access paths have always ranged a read, a computed key a B-tree entry holds among the columns
-	 *   (`withComputedKeys`), as a range's endpoint is (requests.ts rangeSubtype);
+	 *   (`rangedKeyOf`), as a range's endpoint is (requests.ts rangeSubtype);
 	 * - its equalities where one holds many values (`seek`);
 	 * - a network's containment (`network`), the equalities filters;
 	 * - else whole: no conjunct an index serves, or equalities of few values alone, a roster's share of the rows.

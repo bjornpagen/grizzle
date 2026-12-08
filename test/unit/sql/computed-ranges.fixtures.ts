@@ -85,8 +85,9 @@ export const catalog: ReadCatalog = {
  * the field, and which no comparison's uncasting strips from a BETWEEN (sql/uncast.ts), as none does from a view's
  * conjunct pushed past its barrier (sql/bind.ts relabeled); and three ORs, read by their arms (sql/bind.ts armsOf):
  * a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged, two arms of an Allen relation's
- * cover; a text's case fold fixed, or ranged, a key no bound sizes in both arms; and a text's upper case fixed beside
- * an OR of its case fold fixed or a range's lower bound ranged, two keys no bound sizes, a conjunct's and an arm's.
+ * cover; a text's case fold fixed, or ranged, a key no bound sizes in both arms; a text's case fold fixed, or the key
+ * fixed, a key no bound sizes an arm's equality alone; and a text's upper case fixed beside an OR of its case fold
+ * fixed or a range's lower bound ranged, two keys no bound sizes, a conjunct's and an arm's.
  */
 export const computedRanges = [
 	"a range's lower bound ranged",
@@ -97,6 +98,7 @@ export const computedRanges = [
 	"a domain's field cast to its base between two values",
 	"a range's lower bound fixed beside its upper bound ranged, or its lower bound ranged",
 	"a text's case fold fixed, or ranged",
+	"a text's case fold fixed, or the key fixed",
 	"a text's upper case fixed beside its case fold fixed or a range's lower bound ranged"
 ] as const
 
@@ -148,6 +150,8 @@ const conjunctsOf = (read: ComputedRange): Arr.NonEmptyReadonlyArray<Expr> => {
 			]
 		case "a text's case fold fixed, or ranged":
 			return [or([eq(lowerN, param(1, types.text)), binary(">=", lowerN, param(2, types.text))])]
+		case "a text's case fold fixed, or the key fixed":
+			return [or([eq(lowerN, param(1, types.text)), eq(col("r", "k"), param(2, types.integer))])]
 		case "a text's upper case fixed beside its case fold fixed or a range's lower bound ranged":
 			return [
 				eq(call("upper", [col("r", "n")]), param(1, types.text)),
@@ -198,8 +202,10 @@ const upperKey = '("pg_catalog"."upper"("s"))'
  * since no hash index orders a value; a range of a field's cast PostgreSQL makes no conversion of is the field's, which
  * a B-tree of the field serves, as the cast's equality binds the field (sql/bind.ts keyOf). An OR's arms are each read
  * as a read of the arm alone, each its own request, where every arm reaches its rows through an index, and none
- * otherwise: an arm's key no bound sizes, which no B-tree entry holds, is no key of the read, its conjunct's the one
- * the read binds, its lookup, which a hash index on it serves (physical/indexes/coverage.ts coveredOf).
+ * otherwise: an arm's equality of a key no bound sizes is a lookup, which a hash index on it serves
+ * (physical/indexes/coverage.ts coveredOf), as a conjunct's is, and a range of it reaches no index, which leaves its
+ * OR a filter of the read whole; the read's one such key is its conjuncts' where they hold one, the lookup a read of
+ * them alone, its arms read only where its conjuncts' access is whole.
  */
 export const specified = (read: ComputedRange): Array<Asked> => {
 	switch (read) {
@@ -228,6 +234,16 @@ export const specified = (read: ComputedRange): Array<Asked> => {
 			]
 		case "a text's case fold fixed, or ranged":
 			return []
+		case "a text's case fold fixed, or the key fixed":
+			return [
+				{
+					method: "btree",
+					keys: ['("pg_catalog"."lower"("n"))'],
+					fixed: 1,
+					use: "equality lookup"
+				},
+				{ method: "btree", keys: ["k"], fixed: 1, use: "key lookup" }
+			]
 		case "a text's upper case fixed beside its case fold fixed or a range's lower bound ranged":
 			return [
 				{ method: "btree", keys: ['("pg_catalog"."upper"("n"))'], fixed: 1, use: "equality lookup" }
