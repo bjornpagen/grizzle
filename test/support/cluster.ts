@@ -93,13 +93,17 @@ const firstMember: Effect.Effect<
  * writing nothing and reading no other member (memberAtPort), so a process reaches the one member its parent's case runs
  * on at the cost of that member's read: a command line child reads one member a command, where it read every member of
  * the family (commandLineWorkflow's steered case 12 at cbafe522 spent its process tree's 60 s CPU budget on those
- * reads). A port no member is at fails, naming the members' ports.
+ * reads). It is read through a hold of the family this process makes for the read (@bjornpagen/testing/pg
+ * familyHeld), so never mid-stop; the run's worker that started the case holds the family past it. A port no member is
+ * at fails, naming the members' ports.
  */
 export const memberAt = (
 	port: number
 ): Effect.Effect<TlsMember, ClusterFailed | SocketOnlyMember, Platform> =>
 	Effect.flatMap(
-		Effect.flatMap(runFamily, (family) => memberAtPort(family, port)),
+		Effect.scoped(
+			Effect.flatMap(Effect.flatMap(runFamily, familyHeld), (held) => memberAtPort(held, port))
+		),
 		overTls
 	)
 
