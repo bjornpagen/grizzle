@@ -18,15 +18,16 @@
  *   advice reached no transaction, a plan under no advice (Law 1); none for the probe beside an equality of two of its
  *   row's own columns, which no index condition holds, and for it re-checking a binding in its filter, the column in
  *   its filter (Law 2); for doc and node joined as a set join by a hash, node on its inner side, in a keyed scope, the
- *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design.
- *   And over a box of runs PostgreSQL 19.0 measured of a bitmap read, its pages in shared buffers, the budget finds
- *   none for an EXISTS stopped at its first row, a semi join's four loops each stopped at its match, each reading the
- *   block its read stream pins ahead past the Heap Blocks it prints, and a whole read, which reads none past them; and
- *   for the EXISTS over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its
- *   bound.
+ *   binding lost to it (Law 2), and none for the same plan in a whole scope, a data step's, joined by a hash by design,
+ *   nor in a keyed scope whose plan derives node whole in an item it hashes, as an attachment's child no key prefix
+ *   binds, but the binding lost where it derives doc and node in one item, their join inside it (Law 2). And over a box
+ *   of runs PostgreSQL 19.0 measured of a bitmap read, its pages in shared buffers, the budget finds none for an EXISTS
+ *   stopped at its first row, a semi join's four loops each stopped at its match, each reading the block its read
+ *   stream pins ahead past the Heap Blocks it prints, and a whole read, which reads none past them; and for the EXISTS
+ *   over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its bound.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
  *   LAWS2, and lane G-SERVE's of the bitmap read's runs on PostgreSQL 19.
- * - **Box, exhausted:** the nineteen cases, the plain join's plan under two claims, the set join's under two scopes;
+ * - **Box, exhausted:** the twenty-one cases, the plain join's plan under two claims, the set join's under four scopes;
  *   and the four runs.
  */
 
@@ -108,6 +109,10 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
 	],
 	filled: [],
+	derived: [],
+	within: [
+		"the flight: its Hash Join pairs d.doc = n.doc as a set join, a stored read on its inner side that its outer side binds, which no index condition holds"
+	],
 	unadvised: [
 		"the flight: its vehicle holds no INDEX_SCAN(r1 public.doc_pkey)",
 		"the flight: its vehicle holds no NO_GATHER(r1)",
@@ -133,7 +138,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope and in a whole one",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item",
 	kept: [],
 	kills: [
 		{
@@ -184,6 +189,18 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 				"(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))",
 			replacement: "false",
 			why: "A hash join that hashes a stored read on its inner side by a column its outer side binds is read as no lost binding: a keyed read bound as a set join, the whole table hashed for each statement, passes Law 2."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "(m) => m.stored && !Option.exists(m.target, (t) => whole.has(t))",
+			replacement: "(m) => m.stored",
+			why: "A stored read the join hashes in an item its plan derives whole is held to a probe's binding: node, derived whole in an item of its own and hashed, as an attachment's child no key prefix binds, is refused as a binding lost to a set join (lane S-ATTACH's probe at main 4995fc8f)."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "Arr.filter(scope.derived, (d) => !Arr.some(d, (t) => outside.has(t)))",
+			replacement: "scope.derived",
+			why: "Every item a plan derives whole is read as one its joins hash from outside it: doc and node, derived in one item and joined by a hash inside it, a probe's binding lost to a set join, pass Law 2."
 		},
 		{
 			file: "test/support/advice.ts",

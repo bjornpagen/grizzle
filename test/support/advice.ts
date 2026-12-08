@@ -17,10 +17,12 @@
  * - **Law 2, binding.** Every column a read binds that its index stores (IndexRef `stores`) is in the index condition
  *   of its occurrence's scan, never in that scan's filter, and no column it binds is in a condition a join pairs its
  *   sides by: advice pins an index and a join, never which clauses become index conditions, so the statement's shape (a
- *   probe) must carry the binding. A bound column the index does not store is a residual filter on what the stored ones
- *   reach, a key bound in full leaving one row, the rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN
- *   search beside its scalar prefix, advised BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan,
- *   whose index condition holds every column it binds and its matched one.
+ *   probe) must carry the binding; an item the plan derives whole and hashes, an attachment's child no declared-key
+ *   prefix binds, is paired with its parents by a hash by design, O(N + P) (LawScope `derived`). A bound column the
+ *   index does not store is a residual filter on what the stored ones reach, a key bound in full leaving one row, the
+ *   rows it reads the budget's to hold (INDEXES' rule). A bitmap read (a GIN search beside its scalar prefix, advised
+ *   BITMAP_HEAP_SCAN) is a Bitmap Heap Scan over exactly one Bitmap Index Scan, whose index condition holds every
+ *   column it binds and its matched one.
  * - **Law 3, scope.** Every target of a scope is one item's (an alias, `@` the level it stands in: a role's whole view
  *   stands under its body's one alias at every level that reads it), every level it names is named once, and every
  *   atom of the scope's advice is matched in exactly one of its statements: PostgreSQL applies one advice string to
@@ -91,7 +93,10 @@ import { type EmittedSql, nameKey, type ObjectName, transitionTables } from "#co
 import { type BoundReads, type PlannedStatement, plannedOf } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import {
+	type JoinMember,
 	joinPlans,
+	memberItems,
+	type PlanItem,
 	type PlanLevel,
 	type ReadPlan,
 	resolvePlan,
@@ -1046,9 +1051,10 @@ export type ScopeSends = (typeof scopeSends)[number]
  * the view body's, stands at each level that reads it, its targets apart by their levels) and each level it named once
  * for each level; its reads, each by its target with the columns its index condition binds, a TID scan's its ctid; the
  * aliases of its reads of PostgreSQL's system catalogs (PlanScan `catalog`), which Law 1 and the budget leave to
- * PostgreSQL's costs; how its statements' reads were bound (`reading`, sql/bind.ts BoundReads): `keyed`, a flight's
- * and a keyed routine's, each read of a second relation a probe by the row that binds it, or `whole`, a migration's
- * data steps' and a data step's re-check routine's, every read whole or at the values it fixes and joined by a hash,
+ * PostgreSQL's costs; each item its plan derives whole and joins by a hash, by the targets read inside it (`derived`,
+ * derivedWhole); how its statements' reads were bound (`reading`, sql/bind.ts BoundReads): `keyed`, a flight's and a
+ * keyed routine's, each read of a second relation a probe by the row that binds it, or `whole`, a migration's data
+ * steps' and a data step's re-check routine's, every read whole or at the values it fixes and joined by a hash,
  * O(n + m) where n probes cost n descents; its statements; and its vehicle.
  */
 export interface LawScope {
@@ -1061,6 +1067,7 @@ export interface LawScope {
 	readonly levels: ReadonlyArray<string>
 	readonly reads: ReadonlyArray<BoundRead>
 	readonly catalog: ReadonlyArray<string>
+	readonly derived: ReadonlyArray<ReadonlyArray<string>>
 	readonly statements: Arr.NonEmptyReadonlyArray<ScopeStatement>
 	readonly vehicle: Vehicle
 }
@@ -1069,14 +1076,57 @@ export interface LawScope {
 const targetAt = (level: PlanLevel<IndexRef>, alias: string): string =>
 	level.name.kind === "named" ? `${alias}@${level.name.name}` : alias
 
+/** The items of a join member that a join of it hashes whole: each of every member it joins by a hash, at any depth. */
+const hashedItems = (member: JoinMember<IndexRef>): ReadonlyArray<PlanItem<IndexRef>> =>
+	member.kind === "item"
+		? []
+		: [
+				...hashedItems(member.tree.first),
+				...Arr.flatMap(member.tree.joined, (j) => [
+					...hashedItems(j.member),
+					...(j.join === "hash" ? memberItems(j.member) : [])
+				])
+			]
+
+/**
+ * Each item a plan derives whole and joins by a hash (LawScope `derived`), a derived table planned apart under its
+ * alias, which names its level (PlanScan `rows`, joined by `hash`): an attachment's child no declared-key prefix binds,
+ * derived once for every parent and joined to them by a hash, O(N + P) (lower/optimize/cte-policy attachmentRead
+ * `whole`). Each by the targets read inside it: every item of its level, and of each level an item of it names in turn.
+ */
+const derivedWhole = (plan: ReadPlan<IndexRef>): ReadonlyArray<ReadonlyArray<string>> => {
+	const named = new Map<string, PlanLevel<IndexRef>>(
+		Arr.flatMap(plan.levels, (level) =>
+			level.name.kind === "named" ? [[level.name.name, level] as const] : []
+		)
+	)
+	const within = (name: string): ReadonlyArray<string> =>
+		Option.match(Option.fromNullishOr(named.get(name)), {
+			onNone: () => [],
+			onSome: (level) =>
+				Arr.flatMap(scannedItems(level), (item) => [
+					targetAt(level, item.alias),
+					...within(item.alias)
+				])
+		})
+	return Arr.flatMap(plan.levels, (level) =>
+		level.kind === "joins"
+			? Arr.flatMap(hashedItems(level.problem), (item) =>
+					item.scan.kind === "rows" ? [within(item.alias)] : []
+				)
+			: []
+	)
+}
+
 /**
  * The names and reads of a plan of one scope (sql/plan.ts ReadPlan), as a LawScope holds them: each scanned item's
  * alias and target (its join problem's and its append relations' members, sql/plan.ts scannedItems), each named level's
- * name, and each read's binding, an index or bitmap read's bound columns and a TID read's ctid.
+ * name, each read's binding, an index or bitmap read's bound columns and a TID read's ctid, and each item it derives
+ * whole and hashes, by the targets read inside it (derivedWhole).
  */
 const planFacts = (
 	plan: ReadPlan<IndexRef>
-): Pick<LawScope, "aliases" | "targets" | "levels" | "reads" | "catalog"> => ({
+): Pick<LawScope, "aliases" | "targets" | "levels" | "reads" | "catalog" | "derived"> => ({
 	aliases: Arr.flatMap(plan.levels, (level) => Arr.map(scannedItems(level), (item) => item.alias)),
 	targets: Arr.flatMap(plan.levels, (level) =>
 		Arr.map(scannedItems(level), (item) => targetAt(level, item.alias))
@@ -1104,7 +1154,8 @@ const planFacts = (
 	),
 	catalog: Arr.flatMap(plan.levels, (level) =>
 		Arr.flatMap(scannedItems(level), (item) => (item.scan.kind === "catalog" ? [item.alias] : []))
-	)
+	),
+	derived: derivedWhole(plan)
 })
 
 /**
@@ -1624,9 +1675,13 @@ const planIdentity = (scope: LawScope, planned: PlannedScope): ReadonlyArray<str
  * binding the statement's shape lost to a plain join, which the binder makes a probe, nor, in a keyed scope (LawScope
  * `reading`), does a hash or merge join pair a column of a stored read on its inner side with a column of its outer
  * side, a binding lost to a set join (sql/bind.ts: a stored table an earlier item binds is never a keyed binding's set
- * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond). A whole scope's set joins are its
- * binding's by design: it reads each table whole, once, and joins by a hash, O(n + m), where a probe of each row costs
- * n descents (sql/bind.ts BoundReads `whole`).
+ * join's inner, whether the equality is a Join Filter, a Hash Cond or a Merge Cond), unless the join is one the plan
+ * states as a hash of an item it derives whole (LawScope `derived`), the read inside that item and the outer side
+ * reading nothing of it: an attachment's child no declared-key prefix binds (cte-policy attachmentRead `whole`),
+ * derived once and hashed, O(N + P), where a probe at its correlation reads other keys' rows for each parent. A pairing
+ * the plan states as a probe, between an item and its parent or two items inside a derived one, stays lost where
+ * PostgreSQL hashes it. A whole scope's set joins are its binding's by design: it reads each table whole, once, and
+ * joins by a hash, O(n + m), where a probe of each row costs n descents (sql/bind.ts BoundReads `whole`).
  */
 const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> => {
 	const statements = Arr.map(planned.plans, (p) => [...lawNodes(p.root)])
@@ -1639,11 +1694,16 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			Arr.filter(refs, (r) => r.alias === alias && r.column === column).length
 		return at(n.filter) > at(n.unindexed)
 	}
-	/** The aliases of the scans under `n`, of the stored ones alone where `stored`. */
-	const scannedUnder = (n: LawNode, stored: boolean): ReadonlySet<string> =>
-		new Set(
-			Arr.flatMap([...lawNodes(n)], (m) => (!stored || m.stored ? Option.toArray(m.alias) : []))
+	/** The aliases of the scans under `n` of which `keep` holds. */
+	const scannedUnder = (n: LawNode, keep: (m: LawNode) => boolean): ReadonlySet<string> =>
+		new Set(Arr.flatMap([...lawNodes(n)], (m) => (keep(m) ? Option.toArray(m.alias) : [])))
+	/** The targets of each item derived whole that `outer` reads nothing of: those a join over `outer` hashes whole. */
+	const hashedWhole = (outer: LawNode): ReadonlySet<string> => {
+		const outside = new Set(Arr.flatMap([...lawNodes(outer)], (m) => Option.toArray(m.target)))
+		return new Set(
+			Arr.flatten(Arr.filter(scope.derived, (d) => !Arr.some(d, (t) => outside.has(t))))
 		)
+	}
 	const lost = Arr.flatMap(statements, (nodes) => {
 		const storedAliases = new Set(
 			Arr.flatMap(nodes, (n) => (n.stored ? Option.toArray(n.alias) : []))
@@ -1667,8 +1727,12 @@ const binding = (scope: LawScope, planned: PlannedScope): ReadonlyArray<string> 
 			) {
 				return []
 			}
-			const before = scannedUnder(outer, false)
-			const bound = scannedUnder(inner, true)
+			const before = scannedUnder(outer, () => true)
+			const whole = hashedWhole(outer)
+			const bound = scannedUnder(
+				inner,
+				(m) => m.stored && !Option.exists(m.target, (t) => whole.has(t))
+			)
 			return Arr.flatMap(n.paired, ([a, b]) =>
 				(bound.has(a.alias) && before.has(b.alias)) || (bound.has(b.alias) && before.has(a.alias))
 					? [

@@ -109,6 +109,7 @@ export const statementScope = (label: string, sql: string, set: string): LawScop
 	levels: [],
 	reads: [],
 	catalog: [],
+	derived: [],
 	statements: [{ label, sql, params: 0 }],
 	vehicle: { kind: "flight", advice: set }
 })
@@ -151,6 +152,7 @@ export const rowsScope = (
 	levels: [],
 	reads: [],
 	catalog: [],
+	derived: [],
 	statements: Arr.map(
 		[ledger.recordFolder, ledger.recordFile, ledger.recordHead, ledger.redraftFolder] as const,
 		(e, at): ScopeStatement => ({

@@ -743,7 +743,12 @@ const catalogPlan: unknown = [
  * - `hashed`: doc and node joined by doc as a set join, node hashed whole on its inner side, in a keyed scope: a binding
  *   lost to a set join, which the binder makes a probe (Law 2);
  * - `filled`: the same plan in a whole scope, a data step's, whose reads are whole by design and joined by a hash:
- *   Law 2 admits it.
+ *   Law 2 admits it;
+ * - `derived`: the same plan in a keyed scope whose plan derives node whole in an item of its own and hashes it
+ *   (LawScope `derived`), as an attachment's child no declared-key prefix binds is derived once for every parent
+ *   (cte-policy attachmentRead `whole`): Law 2 admits it;
+ * - `within`: the same plan in a keyed scope whose plan derives doc and node whole in one item, their join inside it: a
+ *   binding lost to a set join, as `hashed` (Law 2).
  */
 export const adviceCases = [
 	"probe",
@@ -764,7 +769,9 @@ export const adviceCases = [
 	"related",
 	"rechecked",
 	"hashed",
-	"filled"
+	"filled",
+	"derived",
+	"within"
 ] as const
 
 export type AdviceCase = (typeof adviceCases)[number]
@@ -808,6 +815,7 @@ const flight = (
 	levels,
 	reads,
 	catalog: [],
+	derived: [],
 	statements: [statement],
 	vehicle: { kind: "flight", advice }
 })
@@ -946,6 +954,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 			levels: [],
 			reads: [{ alias: "r1", target: "r1", bound: ["doc"], stores: ["doc"] }],
 			catalog: [],
+			derived: [],
 			statements: [
 				{
 					label: "the doc read",
@@ -985,6 +994,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 				{ alias: "r3", target: "r3@r4", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
 			],
 			catalog: [],
+			derived: [],
 			statements: [
 				{
 					label: "the doc read",
@@ -1069,6 +1079,7 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 				{ alias: "v1", target: "v1@r6", bound: ["doc", "f1", "f2"], stores: ["doc", "f1", "f2"] }
 			],
 			catalog: [],
+			derived: [],
 			statements: [
 				{
 					label: "the owner's docs",
@@ -1102,6 +1113,14 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 	hashed: [hashedFlight, { inForce: hashedAdvice, plans: [read(hashedPlan)] }],
 	filled: [
 		{ ...hashedFlight, reading: "whole" },
+		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
+	],
+	derived: [
+		{ ...hashedFlight, derived: [["n"]] },
+		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
+	],
+	within: [
+		{ ...hashedFlight, derived: [["d", "n"]] },
 		{ inForce: hashedAdvice, plans: [read(hashedPlan)] }
 	],
 	unadvised: [
