@@ -259,16 +259,15 @@ const factsOf = (plan: DedupPlan, ctx: PassContext, options: OptimizedOptions): 
 	})
 
 /**
- * What the CTE policy reads a subject as (cte-policy CteSubject): a query's read, as rows or by pages, a workload's; a
- * write filter's membership, a statement asked of one row its caller names; every other subject as one of its own.
+ * What the CTE policy reads a subject as (cte-policy CteSubject): a write filter's membership, a statement asked of one
+ * row its caller names; every other subject, a query's read as rows or by pages among them, as one of its own.
  */
 const cteSubject = (subject: OptimizedSubject): CteSubject => {
 	switch (subject.kind) {
-		case "query":
-		case "page":
-			return "query"
 		case "membership":
 			return "atRow"
+		case "query":
+		case "page":
 		case "ruleRegion":
 		case "derivedDefinition":
 		case "readBack":

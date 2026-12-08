@@ -113,7 +113,7 @@ export const aNodeEveryReadComputesWholeIsPrintedOnceForEveryCopyAndAnEmptyRowsA
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\t} else if (references > 1 && readWhole(node, realization)) {\n",
+				original: "\t\t} else if (readWhole(node, realization)) {\n",
 				replacement: "\t\t} else if (false) {\n",
 				why: "A closed derivation read at several sites inlined at each, as before: its VALUES list printed, parsed and planned once per read."
 			},

@@ -11,10 +11,12 @@
  * fold at the document of the owner its parameter keys (byOwner), one at the documents of an item's pins, twelve
  * places over three documents (byPins), and the notes no flag holds, a live derivation of two sources, at the documents
  * of an item's three pins, each its own (unflaggedByPins), which the binding reads at each pin's document (sql/bind.ts
- * derivedEntry) where rule 5b derived it whole as the statement's CTE. Oracle: specification, counted off the reads'
- * executed plans (EXPLAIN ANALYZE, each scan's loops and rows): byOwner scans Owner once and runs Note's scans once;
- * byPins runs Note's scans at most once per distinct document its pins name; unflaggedByPins' scans of Note return the
- * pins' documents' notes alone; each read's rows are the derivation's at its documents.
+ * derivedEntry) where rule 5b held it the statement's CTE: derived whole, and once the statement's key set kept it, at
+ * the key set of the pins' documents, Pin scanned for the key set and again for the read. Oracle: specification,
+ * counted off the reads' executed plans (EXPLAIN ANALYZE, each scan's loops and rows): byOwner scans Owner once and
+ * runs Note's scans once; byPins runs Note's scans at most once per distinct document its pins name; unflaggedByPins
+ * scans Pin once and its scans of Note return the pins' documents' notes alone; each read's rows are the derivation's
+ * at its documents.
  *
  * Features: a row in hand; rows that repeat a document; rows of distinct documents.
  */
@@ -95,6 +97,11 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 											c.pins * notesPerDoc,
 											`${at}: each pin's document's notes`
 										)
+										assert.deepEqual(
+											relationWork(executed, "Pin").scans,
+											1,
+											`${at}: Pin scanned once, where the read reads it once`
+										)
 										const read = relationWork(executed, "Note").rows
 										assert.ok(
 											read <= c.pins * notesPerDoc,
@@ -112,17 +119,18 @@ export const aRegionReadsAFoldOncePerRowOnlyWhereOneRowComesBeforeItElseOncePerD
 				),
 		oracle: {
 			kind: "specification",
-			name: "the reads' executed plans counted: Owner's scans, Note's scans' runs against the distinct documents read"
+			name: "the reads' executed plans counted: Owner's and Pin's scans, Note's scans' runs against the distinct documents read"
 		},
 		box: "a read of a fold by document at a row in hand (an owner by its id) and at the documents of an item's twelve pins over three documents",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: '\t\tif (node.kind === "SemiJoin" || node.kind === "AntiJoin") {\n',
+				original:
+					"\t\tif (references < 2) {\n\t\t\tcontinue\n\t\t}\n\t\tconst cost = costClass(node)\n",
 				replacement:
-					'\t\tif (node.kind === "MatchRegion") {\n\t\t\tfor (const o of node.occurrences) {\n\t\t\t\tif (o.constants.length === 0) {\n\t\t\t\t\tout.add(o.source)\n\t\t\t\t}\n\t\t\t}\n\t\t} else if (node.kind === "SemiJoin" || node.kind === "AntiJoin") {\n',
-				why: "A region's occurrence no value restricts is read once per row of the region's others again, rule 5b's MATERIALIZED CTE: unflaggedByPins derives the unflagged notes of every document, which no lookup reads at the pins' documents, where the binding reads them at each."
+					'\t\tconst perRow = d.order.some(\n\t\t\t(n) => n.kind === "MatchRegion" && n.occurrences.some((o) => o.source === node && o.constants.length === 0)\n\t\t)\n\t\tif (references < 2 && !(perRow && node.kind !== "Recursive")) {\n\t\t\tcontinue\n\t\t}\n\t\tconst cost = perRow && costClass(node) !== "scan" ? "expensive" : costClass(node)\n',
+				why: "A region's occurrence no value restricts, read once, is the statement's MATERIALIZED CTE, as rule 5b made it before the binding: unflaggedByPins derives the unflagged notes at the key set of the pins' documents, Pin scanned for the key set and again for the read, where the binding reads them at each pin's document, Pin once."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",

@@ -158,11 +158,12 @@ const selfSemiJoinCase = (): QueryCase => {
  * A region whose occurrence's source another occurrence's region reads laterally, under a semi-join: R0's one region
  * matching R0 and, at its a, a region over R0 correlated to the first R0's a; read by a region beside a third region
  * correlated to the first's a, which the semi-join's root tests each R0 row against. The first region, read once per
- * row of the region that reads it and so held as a CTE (cte-policy rules 3b and 5b), reads no outer value: its holder
- * is its reader's own region, where the outermost region on its chain of dominators that sees every value it reads,
- * vacuously the root's, held its CTE in the root semi-join's SELECT, a WITH its reader's statement read out of scope
- * ("r9 is not a CTE in scope", the per-evaluation population's rotating stream at seed 0x6e1e5955, case 469). R0 holds
- * a = 1 and a = 2.
+ * row of the region that reads it, was held as a CTE when this case was found (cte-policy rules 3b and 5b), where read
+ * once it is now inlined before any holder is sought (sharedLateralReaderCase reads it twice). It reads no outer value:
+ * its holder is its reader's own region, where the outermost region on its chain of dominators that sees every value
+ * it reads, vacuously the root's, held its CTE in the root semi-join's SELECT, a WITH its reader's statement read out
+ * of scope ("r9 is not a CTE in scope", the per-evaluation population's rotating stream at seed 0x6e1e5955, case 469).
+ * R0 holds a = 1 and a = 2.
  */
 const lateralReaderCase = (): QueryCase => {
 	const r0 = integers("R0", ["k", "a"], ["k"])

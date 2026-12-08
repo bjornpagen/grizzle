@@ -66,7 +66,6 @@ type CteReason =
 	| "sharedExpensive"
 	| "sharedRestricted"
 	| "sharedJoin"
-	| "readPerRow"
 	| "atRow"
 
 export interface CteDecision {
@@ -106,11 +105,11 @@ export interface CtePlan {
 export const emptyCtePlan: CtePlan = { decisions: {}, evaluations: {} }
 
 /**
- * What a compilation is, as the policy reads it: a workload's read (`query`); a write filter's membership (`atRow`),
- * asked of one row its caller names, which rule 2b reads; or another subject (a rule's probe over its region, a derived
- * relation's definition, a read-back), which rule 5b leaves as rule 1 has it.
+ * What a compilation is, as the policy reads it: a write filter's membership (`atRow`), asked of one row its caller
+ * names, which rule 2b reads; or any other subject (a workload's read, a rule's probe over its region, a derived
+ * relation's definition, a read-back).
  */
-export type CteSubject = "query" | "atRow" | "other"
+export type CteSubject = "atRow" | "other"
 
 interface CtePlannedQuery extends LogicalQuery {
 	readonly cte: CtePlan
@@ -1995,23 +1994,6 @@ export const loosestRank = (ranks: ReadonlyArray<Rank | undefined>): Rank | unde
 	)
 
 /**
- * The nodes a reader reads once per row of its other input, as PostgreSQL evaluates them where they stand: the right
- * side of a semi- or anti-join, which it tests for each row of its left. A region's occurrence is none: the binding
- * decides how a region reads each derived table it joins (sql/bind.ts Binder derivedEntry), LATERAL per row only where
- * the join binds a key of a stored read of the table's own level, each row's read a seek at that key, and otherwise as
- * a set derived once and joined, so the region's per-row reads are its decision alone.
- */
-const readPerRow = (order: ReadonlyArray<RelNode>): ReadonlySet<RelNode> => {
-	const out = new Set<RelNode>()
-	for (const node of order) {
-		if (node.kind === "SemiJoin" || node.kind === "AntiJoin") {
-			out.add(node.right)
-		}
-	}
-	return out
-}
-
-/**
  * The columns of a filter's input a conjunct of it equates to a value that reads no relation, a parameter or a literal,
  * each with that value: the filter keeps only the rows at those values.
  */
@@ -2040,9 +2022,9 @@ const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<string> =>
 
 /**
  * The policy's decision for every node of a DAG it computes as a CTE, in topological order: a node read more than
- * once, and, in a workload's read (`reads`), a node read once per row of another (readPerRow); and the evaluation of
- * each call whose evaluation's query holds one of them (CtePlan `evaluations`). Its sources are read through
- * `narrowing` (ir/narrowing.ts Narrowing), so two copies are one where their statements print them alike.
+ * once; and the evaluation of each call whose evaluation's query holds one of them (CtePlan `evaluations`). Its sources
+ * are read through `narrowing` (ir/narrowing.ts Narrowing), so two copies are one where their statements print them
+ * alike.
  */
 const ctePlan = (
 	dag: ValidDag,
@@ -2058,14 +2040,13 @@ const ctePlan = (
 	const scopes = nodeScopes()
 	const labels = nodesByLabel(dag)
 	const feedback = feedbackReadsOf(nodeGraph, d.order)
-	const perRow = reads === "query" ? readPerRow(d.order) : new Set<RelNode>()
 	const evaluations = evaluationsOf(d.order)
 	const holder = holderOf(d.order, evaluations, new Set(dag.roots), (node) => scopes.of(node).outer)
 	const classes = copyClasses(d, labels, narrowing, scopes, feedback, realization, rows)
 	const decided: Array<Decided> = []
 	for (const node of d.order) {
 		const references = classes.references(node)
-		if (references < 2 && !(perRow.has(node) && node.kind !== "Recursive")) {
+		if (references < 2) {
 			continue
 		}
 		const cost = costClass(node)
@@ -2101,12 +2082,10 @@ const ctePlan = (
 				held === undefined
 					? decide("inline", "correlated", statementScope)
 					: decide("materialized", "sharedCorrelated", { kind: "held", holder: held.id })
-		} else if (references > 1 && readWhole(node, realization)) {
+		} else if (readWhole(node, realization)) {
 			decision = decide("materialized", "sharedWhole", statementScope)
 		} else if (cost === "scan") {
 			decision = decide("inline", "cheapScan", statementScope)
-		} else if (perRow.has(node)) {
-			decision = decide("materialized", "readPerRow", statementScope)
 		} else if (cost === "expensive") {
 			decision = decide("materialized", "sharedExpensive", statementScope)
 		} else if (restrictedByValues(node)) {
@@ -2489,8 +2468,7 @@ const holderOf = (
  *
  * The rules, in order:
  *
- * 1. A node read once, or never shared, is inlined: an eligible single-use stage folds, but for a node a workload's
- *    read tests once per row of another (readPerRow), which rule 5b decides.
+ * 1. A node read once, or never shared, is inlined: an eligible single-use stage folds.
  * 2. A recursive relation is a WITH RECURSIVE: always a CTE, computed once per statement.
  * 2b. A write filter's membership (`atRow`) holds no other CTE: each shared node is inlined at each read, read there at
  *    the values of the row the membership is asked at, the flat probe of one row an existence test whose right side
@@ -2523,17 +2501,22 @@ const holderOf = (
  * 4. A node whose stages are all scans, filters and projections of one source is inlined at each use: each use can then
  *    probe the source's indexes with its own restrictions, which a shared result would hide ("sharing an unfiltered
  *    computation is not automatically preferable to two selective indexed probes").
- * 5b. In a workload's read, a node of several sources, or one that folds, sorts, bounds, deduplicates a set operation
- *    or recurses, that a semi- or anti-join tests for each row of its left (readPerRow) is MATERIALIZED, read once or
- *    shared: the statement derives it once, whatever PostgreSQL estimates, its readers testing each row against rows the
- *    statement holds. A region's occurrence is no such read: the binding decides how a region reads each derived table
- *    it joins (sql/bind.ts Binder derivedEntry), LATERAL per row only at a key of a stored read of the table's own
- *    level, each row's read a seek, else a set derived once and joined, so no plan re-derives it for each row by an
- *    estimate (2026-11-18, edullm's `sets`: Current derived once per classification term row, 579 times, before the
- *    binding fixed every plan), and a derived table a region reads once is no CTE of the statement, which would derive
- *    it whole where the region reads it at a key (test/pg/plan-bounds key-reach and where-reach: a live derivation read
- *    at the document a row of Owner names, derived for every document). A rule's probe and every other compilation keep
- *    rule 1: they read a unit's rows, which a once-derived relation would read all of.
+ * 5b. No node is MATERIALIZED for being read once per row of another: a node a semi- or anti-join tests for each row of
+ *    its left keeps rule 1. The binding fences every EXISTS (sql/bind.ts walkedEqualities, Binder `#renamerUnder`), so
+ *    PostgreSQL makes a correlated one a subplan it runs again for each left row, its stored reads bound at that row's
+ *    values where its conditions bind them, and an uncorrelated one an InitPlan it runs once (subselect.c); a NOT
+ *    EXISTS is such a subplan or an anti join (Binder `#anti`), a join of its two sides as any other. A CTE in a
+ *    subplan's place is scanned from its first row at each run, no index reaching its rows. A semi-join over the
+ *    product of two boxes, a box's key between the other's and the outer box's, held that product MATERIALIZED and
+ *    scanned it for each outer box: under boxes stored in descending key order the rows touched grew with the cube of
+ *    the boxes, 25.5 s and 1.58M temp blocks read at 1,000, where the test read at each outer box touches the square
+ *    (test/pg/lower-shapes/per-row-exists). A region's occurrence is no such read either: the binding decides how a
+ *    region reads each derived table it joins (sql/bind.ts Binder derivedEntry), LATERAL per row only at a key of a
+ *    stored read of the table's own level, each row's read a seek, else a set derived once and joined, so no plan
+ *    re-derives it for each row by an estimate (2026-11-18, edullm's `sets`: Current derived once per classification
+ *    term row, 579 times, before the binding fixed every plan), and a derived table a region reads once is no CTE of
+ *    the statement, which would derive it whole where the region reads it at a key (test/pg/plan-bounds key-reach and
+ *    where-reach: a live derivation read at the document a row of Owner names, derived for every document).
  * 5c. Magic sets: a union, a fold or a join a statement reads is computed at its reads' keys alone
  *    (lower/shapes/share/keys.ts KeyAnalysis), each read a site of one of two kinds. A site read once per row of a
  *    driver, an attachment's child per parent key (attachmentRead `perKey`), is lowered there at that row's values,

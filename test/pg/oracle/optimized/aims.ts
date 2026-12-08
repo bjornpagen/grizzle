@@ -338,20 +338,25 @@ const prunedRight = shaped({
 })
 
 /**
- * Each row of R0 where some row of R0 × R0 whose first k equals its own a holds its a as the second b: a right side
- * read per left row, materialized (cte.materialized).
+ * R0's rows counted by a, read by two filters, the groups of two rows or more and those of fewer, the union of the two
+ * the query: a fold read twice, which the CTE policy derives once, MATERIALIZED (cte-policy rule 5, cte.materialized).
  */
-const semiJoined = shaped({
+const foldedTwice = shaped({
 	relations: [R0],
 	build: (q, base) => {
-		const right = q.regionWith(
-			[
-				{ source: base("R0"), bind: { k: "k", a: "a", b: "b" }, constants: {} },
-				{ source: base("R0"), bind: { k: "k2", a: "a2", b: "b2" }, constants: {} }
-			],
-			{ ...plainRegion, equalities: [["k", "a"]] }
+		const group = q.group(
+			q.region([{ source: base("R0"), bind: { k: "k", a: "a" }, constants: {} }]),
+			["k", "a"],
+			["a"],
+			[counted],
+			conservativeMeta
 		)
-		return { root: q.semi(everyColumn(q, base), right, [["a", "b2"]]) }
+		const counts = (op: "ge" | "lt") =>
+			q.filter(
+				group,
+				q.op(compareOpId(counted.type, op), [q.col(group, "n"), q.int(2, counted.type)], boolType)
+			)
+		return { root: q.union([counts("ge"), counts("lt")], []) }
 	}
 })
 
@@ -727,7 +732,7 @@ const situationAims: { readonly [S in AimedSituation]: Gen<QueryCase> } = {
 	"R02.antiJoin": difference,
 	"prune.heading": prunedRight,
 	"cte.notMaterialized": sharedJoinGen,
-	"cte.materialized": semiJoined,
+	"cte.materialized": foldedTwice,
 	"R03.elimination": containedJoin,
 	"R06.lateFetch": wideTake,
 	"simplify.empty": emptyArm,

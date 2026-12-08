@@ -422,11 +422,9 @@ export const foldKeyTwiceGen: Gen<QueryCase> = (source) => {
 /**
  * The case cte.notMaterialized names: one relation R0(k integer, a integer, b integer) keyed by k, holding `facts`,
  * each an (a, b) pair stored at k its position, and its join with itself where one row's a is another's b, read by
- * two filters, the pairs of one row with itself and those of two rows, the union of the two the query. The join of two sources is read twice and
- * by no reader per row of another, neither a region's occurrence nor a semi- or anti-join's right side, so the CTE
- * policy shares it NOT MATERIALIZED (rule 6): PostgreSQL may fold it into each filter. Since a workload's read reads
- * every shared join a region or a semi- or anti-join reads per row, materialized (rule 5b), the population's reads
- * seldom share one otherwise.
+ * two filters, the pairs of one row with itself and those of two rows, the union of the two the query. The join of two
+ * sources is read twice, so the CTE policy shares it NOT MATERIALIZED (rule 6): PostgreSQL may fold it into each
+ * filter.
  */
 const sharedJoinCase = (facts: ReadonlyArray<readonly [SpelledValue, SpelledValue]>): QueryCase => {
 	const r0 = integers("R0", ["k", "a", "b"], ["k"])

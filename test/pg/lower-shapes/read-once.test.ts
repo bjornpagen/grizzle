@@ -1,10 +1,10 @@
 /**
- * A workload's read derives each derived relation once per statement (lower/optimize/cte-policy rule 5b, lower/shapes
- * attach and region), whatever PostgreSQL estimates. On PostgreSQL 19, over a ledger shaped as edullm's QTI ledger
- * (read-once.fixtures.ts): every XML element of every package one row of one table, the typed LOM views over the
- * manifests (a package's head, its status, its classification terms, each term a join of eight elements), the current
- * packages and every item of each under each term, and edullm's `sets`, each term a current package states with how
- * many current packages state it and how many items its item set holds.
+ * A workload's read derives each derived relation it joins once per statement (sql/bind.ts Binder derivedEntry,
+ * lower/shapes attach and region), whatever PostgreSQL estimates. On PostgreSQL 19, over a ledger shaped as edullm's
+ * QTI ledger (read-once.fixtures.ts): every XML element of every package one row of one table, the typed LOM views over
+ * the manifests (a package's head, its status, its classification terms, each term a join of eight elements), the
+ * current packages and every item of each under each term, and edullm's `sets`, each term a current package states with
+ * how many current packages state it and how many items its item set holds.
  *
  * - **once**: packages stored, then as many again and more, the idea terms growing with them, each load standing the
  *   tables in a drawn pg_class state (test/support/advice.ts PgClassState: never vacuumed, counted empty, analyzed,
@@ -16,19 +16,22 @@
  *   square, and the heads read reads each stored row at most twice. A parallel scan's leader and workers are one run of
  *   it. Before the plan was carried as advice, an installation whose sizes counted no row was outside the envelope
  *   (R1): there every estimate was one row and PostgreSQL read the classifications' eight elements by unparameterized
- *   inner scans, 2.5 s at 150 packages, 12.7 s at 450, where any counted state read them in 37 ms. Before rule 5b a derived relation joined to another stood
- *   as the inner side of a nested loop PostgreSQL re-derived for each outer row, and the attachment's fold restricted
- *   ItemSet to each term inside its grouping, deriving it once per term: edullm's `sets` took six minutes at 206
- *   packages. A derived set joined as a set would be scanned whole for each row of the region's other occurrences, or
- *   their join derived again for each of its rows, so the region reads the rest of itself once per row of the set,
- *   LATERAL by its values (lower/shapes/region keyedByOnce). An attachment's child no fold is read for each parent key
- *   inside, never joined beside its parents' keys, where PostgreSQL derived `versions`'s classifications of every
- *   package once per head (40 s at 183 heads); under declared statistics joined beside them they read 4.61 to 7.15 times
- *   the rows stored in every counted state, where read inside each head at most 1.79 times, and plan 4.7 times as long. The one rescan left is the items attachment's, the terms' folds scanned
- *   for each term, which grows with the square of the terms, in memory, never of a stored row. This property kills
- *   neither rule 5b's per-row reads nor the region's chain from a set derived once: without the first these reads'
- *   SQL changes but PostgreSQL plans it within the bound under every counted state, and without the second it does not
- *   change, no region of theirs being past the collapse limit (each state's plans measured on a cluster of our own).
+ *   inner scans, 2.5 s at 150 packages, 12.7 s at 450, where any counted state read them in 37 ms. Before a derived
+ *   relation a region joins was derived once (rule 5b then, sql/bind.ts Binder derivedEntry now) it stood as the inner
+ *   side of a nested loop PostgreSQL re-derived for each outer row, and the attachment's fold restricted ItemSet to
+ *   each term inside its grouping, deriving it once per term: edullm's `sets` took six minutes at 206 packages. A
+ *   derived set joined as a set would be scanned whole for each row of the region's other occurrences, or their join
+ *   derived again for each of its rows, so the region reads the rest of itself once per row of the set, LATERAL by its
+ *   values (lower/shapes/region keyedByOnce). An attachment's child no fold is read for each parent key inside, never
+ *   joined beside its parents' keys, where PostgreSQL derived `versions`'s classifications of every package once per
+ *   head (40 s at 183 heads); under declared statistics joined beside them they read 4.61 to 7.15 times the rows stored
+ *   in every counted state, where read inside each head at most 1.79 times, and plan 4.7 times as long. The one rescan
+ *   left is the items attachment's, the terms' folds scanned for each term, which grows with the square of the terms,
+ *   in memory, never of a stored row. An existence test is read at each row that tests it, no CTE of the statement
+ *   (cte-policy rule 5b): without the MATERIALIZED CTE rule 5b made of one, since deleted, PostgreSQL plans these reads
+ *   within the bound under every counted state (lane S-PUSH's run at its deletion: 361 cases, every situation). Nor
+ *   does this property kill the region's chain from a set derived once: without it these reads' SQL does not change, no
+ *   region of theirs being past the collapse limit (each state's plans measured on a cluster of our own).
  */
 import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"

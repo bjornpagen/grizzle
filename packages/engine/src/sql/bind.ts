@@ -5922,14 +5922,7 @@ class Binder {
 		}
 		const rename = this.renamer(here)
 		const antis: Array<AntiJoin> = []
-		const conjuncts = where.map((w) => {
-			const anti = this.#anti(w, here)
-			if (anti === undefined) {
-				return rename.expr(w)
-			}
-			antis.push(anti.anti)
-			return anti.conjunct
-		})
+		const conjuncts = where.map((w) => this.#anti(w, here, antis) ?? rename.expr(w))
 		const frame = {
 			kind: "core",
 			from: fromOf(bound),
@@ -5998,9 +5991,10 @@ class Binder {
 	 * The one entry the EXISTS of `q`, a conjunct of the level `here`, reads where PostgreSQL makes the EXISTS a join of
 	 * that level (subselect.c convert_EXISTS_sublink_to_join, simplify_EXISTS_query): a core of no WITH, grouping,
 	 * aggregate, window, set-returning target or OFFSET, its LIMIT none or a literal, of one entry no stored table or
-	 * view (a stored read's sublink reads it through one item of the scope's, `wrapped`), whose FROM reads no relation
-	 * of an enclosing level, and whose WHERE reads one of this level's and calls nothing VOLATILE; none for any other,
-	 * which PostgreSQL plans as a subplan.
+	 * view (a stored read's sublink reads it through one item of the scope's, `wrapped`), whose FROM as written reads no
+	 * relation of an enclosing level, and whose WHERE reads one of this level's and calls nothing VOLATILE; none for any
+	 * other, which PostgreSQL plans as a subplan. A conjunct its binding pushes into the entry's derived table can make
+	 * the FROM read one, a subplan too (`#anti`).
 	 */
 	#joinedBy(q: OperandSelect, here: Env): Entry | undefined {
 		const body = q.body
@@ -6033,11 +6027,17 @@ class Binder {
 	}
 
 	/**
-	 * A NOT EXISTS conjunct of the level `here` PostgreSQL makes an anti join of the level (`#joinedBy`), bound, with the
-	 * item it joins: its one entry's, read after every item of the level, with its WHERE's conjuncts, its join's clauses,
-	 * from which the level decides its method (`levelJoins`); none for any other conjunct.
+	 * A NOT EXISTS conjunct of the level `here` of the form PostgreSQL makes an anti join of the level (`#joinedBy`),
+	 * bound, and the anti join of the item it joins pushed onto `antis` where its FROM as bound reads no relation `here`
+	 * sees: its one entry's, read after every item of the level, with its WHERE's conjuncts, its join's clauses, from
+	 * which the level decides its method (`levelJoins`). A conjunct the entry's derived table takes that reads one
+	 * (Binder `derivedEntry`) makes its FROM read it, and PostgreSQL keeps the NOT EXISTS a subplan it runs again for each
+	 * row (subselect.c convert_EXISTS_sublink_to_join), the table's reads bound at that row's values, its plan
+	 * PostgreSQL's at a level it names as any sublink's (test/pg/lower-shapes/existence-witness, the fold by its count:
+	 * its key pushed into the fold, which the level's advice joined by a hash that matched nothing). None for any other
+	 * conjunct.
 	 */
-	#anti(c: Expr, here: Env): { readonly conjunct: Expr; readonly anti: AntiJoin } | undefined {
+	#anti(c: Expr, here: Env, antis: Array<AntiJoin>): Expr | undefined {
 		if (c.kind !== "exists" || !c.not) {
 			return undefined
 		}
@@ -6052,10 +6052,14 @@ class Binder {
 			return defect("an anti join's sublink reading one item")
 		}
 		const body = bound.query.body
-		return {
-			conjunct: { ...c, query: bound.query },
-			anti: { item, on: body.kind === "core" ? conjunctsOf(body.where) : [] }
+		const seen = new Set<string>(Array.from(here.relations.values(), (d) => d.alias))
+		if (
+			body.kind === "core" &&
+			![...namedBy((t) => t.fromItems(body.from)).keys()].some((a) => seen.has(a))
+		) {
+			antis.push({ item, on: conjunctsOf(body.where) })
 		}
+		return { ...c, query: bound.query }
 	}
 
 	/**
