@@ -266,6 +266,40 @@ From the survey of pantry's test suites (~/.cache/gr8des/qti-sweep/pantry-test.m
   settled-or-unknown outcome the caller can read beside the interruption.
 
 ### Next
+- **Served artifacts: codegen (JS/TS + SQL) and lazy splitting over the custom `~` JSON format (SERVED-CODEGEN,
+  2026-12-07; investigation only, parked):** `served/<login>.json` already pre-emits concrete SQL strings
+  (`Prepared<EmittedText>`, `CutText` fragments, `prologue`, `session`, `live`, `pg_plan_advice`), not SQL ASTs, but
+  packs every role's runtime IRs (`DecoderForm`, `HostFill`, `ExprTable`, `WitnessData`, `ServedRefusals`,
+  `ServedMatchers`, `RoleWire`/`ServedWire`) into one monolithic file encoded in a custom `~`-revived DAG JSON format
+  (`served/json.ts`, `core/share.ts`, `served/difference.ts`, `core/format.ts`). Measured on README schemas, the `~` /
+  `~a` wrapper syntax alone is 10–18% of raw bytes, SQL is ~27–31%, write binding/meta is ~34–37%, and refusals are
+  ~9–20%; at app scale, `qti-pie` pantry's `author_app.json` (14.9 MB) pays ~294–350 ms CPU and ~81 MB heap to
+  `JSON.parse`, revive `~` paths, and eagerly build all closures in `loadServed`, and `metis`'s 24–28 logins total
+  67–69 MB (largest 83 MB). Three independent axes to weigh before implementing:
+  - **Lazy splitting (highest cold-start ROI, lowest risk):** split error-only `refusals`/`WitnessData` (loaded only on
+    a PostgreSQL refusal) and HTTP-only `wire` (loaded only by `httpHandler`, never `Db.open`) out of the hot boot path,
+    and build member closures lazily on first call.
+  - **Targeted JS + SQL codegen (middle ground):** emit readable SQL constants, `CutText` parted-write builders,
+    monomorphic row decoders (replacing `DecoderForm` / `runtime/read/record.ts`), param/wire codecs, and `ExprTable`
+    expressions calling thin `@bjornpagen/grizzle/runtime` primitives (deleting `compiledExpr`'s AST walk and
+    `served/json.ts`'s `~` codec), while keeping `ServedMatchers` (linear-time XSD/PG NFA integer tables — never JS
+    `RegExp`) and error-path `WitnessData` / `ServedKeyLaws` as compact data instead of rewriting ~4,400 LOC of
+    mutation-tested write orchestration (`bind.ts`, `fill.ts`, `witness.ts`).
+  - **Constraints to settle first:**
+    1. **`tsgo` vs. no-`.js`-in-git gate (`d5b986329`, `5421d2439`, `test/unit/cli/served-types.test.ts`):** statically
+       importing multi-MB generated `.ts` into a consumer's TS program re-triggers the `tsgo` blowup (metis's 69 MB cost
+       4.5M types, 3.4 GB, 18.2 s). Either consumers allow generated `.js` + `.d.ts` under `migrations/*/served/` (clean
+       for both `tsgo` and static bundlers), or `served/<login>.ts` stays a thin typed facade over a computed import.
+    2. **V8 parse cost of large static data:** V8's `JSON.parse` beats parsing equivalent JS object literals for large
+       static tables; benchmark JS literals + `NODE_COMPILE_CACHE` vs. JSON on `qti-pie` `author_app` / `metis` before
+       moving static tables (`refusals`, `closed`, `matchers`) out of JSON.
+    3. **Single backend for in-process `compileServed` (`adapter/public/compile.ts`):** avoid maintaining both runtime
+       interpreters and a separate codegen backend (divergence risk on Kleene 3VL, exact `Numeric`/`Money`, `-0`,
+       `HostFill`); if interpreters are dropped, test-only `compileServed` needs an in-process evaluator (e.g.
+       `new Function`, which GCs cleanly across property-test cases unlike `import("data:...")`, while production stays
+       static generated modules with no `eval`).
+    4. **Runtime `rolePrefix` (`4d4896d59`):** generated role/slot names (`SlotCommand`, `roleNameOf`) must stay
+       parameterized by `rolePrefix`.
 - **A flight stages every staged slot, empty ones included (BULKLOAD, 2026-11-15; main: not now):** since fdd184b2
   (write/program/slot-carriers.ts withStagedSlots) every member slot two statements read is staged into a carrier of
   its own, so pantry's publish creates and fills 241 carriers in every flight, 900 statements in place of 418, whether
