@@ -5,7 +5,7 @@ import { element, type Gen, int } from "@bjornpagen/testing/gen"
 import type { Case } from "@bjornpagen/testing/property"
 import { regex } from "arkregex"
 import { Array as Arr, Effect, Formatter, Option } from "effect"
-import { type PlanNode, planNodes } from "#bench/harness/explain.ts"
+import { ownPages, planNodes } from "#bench/harness/explain.ts"
 import { outline } from "#bench/query/support/plans.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -183,12 +183,6 @@ const stored = (connection: PgConnection, installed: Installed, c: ProbeCase): S
 	}
 }
 
-/** What a scan read itself, beyond its children: its shared buffers, hit or read. */
-const ownPages = (n: PlanNode): number =>
-	n.buffers.sharedHit +
-	n.buffers.sharedRead -
-	Arr.reduce(n.children, 0, (sum, c) => sum + c.buffers.sharedHit + c.buffers.sharedRead)
-
 /**
  * One case in its one transaction, which the case's end rolls back: the parents and their children stored, both tables
  * stood in the case's pg_class state (test/support/advice.ts standIn), the read
@@ -244,7 +238,7 @@ export const runTakeProbe = (
 			)
 		)
 		const height = Arr.reduce([...heights.values()], 0, (most, h) => Math.max(most, h))
-		const pages = Arr.reduce(scans, 0, (sum, n) => sum + ownPages(n))
+		const pages = Arr.reduce(scans, 0, (sum, n) => sum + ownPages(n, plan))
 		const bound = c.parents * (height + c.k + 1)
 		assert.ok(
 			scans.length > 0 && indexes.length > 0 && pages <= bound,

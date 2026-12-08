@@ -1,8 +1,10 @@
+import { regex } from "arkregex"
 import { Array as Arr, Data, Effect, Option, Record as Rec, Result, String as Str } from "effect"
 import { type Summary, summarize } from "#bench/cold/stats.ts"
 import type { BenchSession } from "#bench/harness/session.ts"
+import type { Json as JsonValue } from "#compiler/core/canonical.ts"
 import { quoteString } from "#compiler/core/text.ts"
-import { trustedJson } from "#compiler/core/trusted.ts"
+import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { genericPlans } from "#compiler/physical/ddl/startup.ts"
 import type { SqlError } from "#test/support/pg.ts"
 
@@ -195,6 +197,12 @@ export interface PlanNode extends NodeKeys {
 	readonly cache: Option.Option<CacheStats>
 	readonly workersLaunched: Option.Option<number>
 	readonly buffers: Buffers
+	/**
+	 * The InitPlans the node's own expressions read, as VERBOSE prints them (`(InitPlan exists_1).col1`), each by its name
+	 * (`subplanName`): an InitPlan hangs on the top node of its query level and runs where an expression first reads its
+	 * output, its pages that node's (`ownPages`).
+	 */
+	readonly evaluates: ReadonlyArray<string>
 	readonly wal: WalCounters
 	readonly children: ReadonlyArray<PlanNode>
 }
@@ -469,6 +477,26 @@ const cacheLookups = (o: Json): CacheStats["lookups"] =>
 				peakMemoryKb: num(o, "Peak Memory Usage")
 			}
 
+/**
+ * An InitPlan's output as an expression reads it (PostgreSQL 19.0 ruleutils.c get_parameter of a PARAM_EXEC an InitPlan
+ * sets, `(InitPlan exists_1).col1`), the InitPlan's name (1) as it prints its own (`Subplan Name`).
+ */
+const initPlanOutput = regex("\\((InitPlan [^()]+)\\)\\.col[0-9]+", "g")
+
+/**
+ * The InitPlans a node's own printed expressions read (`evaluates`), its children's apart, each once: the matches of
+ * `initPlanOutput` over its keys as PostgreSQL printed them, a text PostgreSQL wrote and so trusted.
+ */
+const evaluatedOf = (o: Json): ReadonlyArray<string> =>
+	Arr.dedupe(
+		Arr.flatMap(
+			Arr.fromIterable(
+				Str.matchAll(initPlanOutput)(jsonText(trusted<JsonValue>(Rec.remove(o, "Plans"))))
+			),
+			(m) => Option.toArray(Option.fromNullishOr(m[1]))
+		)
+	)
+
 const parseNode = (o: Json, walCapture: boolean): PlanNode => {
 	const sortMethod = optStr(o, "Sort Method")
 	const hashBuckets = optNum(o, "Hash Buckets")
@@ -510,6 +538,7 @@ const parseNode = (o: Json, walCapture: boolean): PlanNode => {
 		cache: Option.map(cacheKey, (key) => ({ key, lookups: cacheLookups(o) })),
 		workersLaunched: optNum(o, "Workers Launched"),
 		buffers: buffers(o),
+		evaluates: evaluatedOf(o),
 		wal: wal(o, walCapture),
 		children: Arr.map(children(o), (c) => parseNode(c, walCapture))
 	}
@@ -745,6 +774,33 @@ export function* planNodes<N extends { readonly children: ReadonlyArray<N> }>(
 		yield* planNodes(child)
 	}
 }
+
+/** The shared buffers a node's loops hit or read, every node run within it among them. */
+export const pagesOf = (n: PlanNode): number => n.buffers.sharedHit + n.buffers.sharedRead
+
+/**
+ * The pages `n`, a node of `plan`, read itself: its shared buffers, less those of each node run within it, each input
+ * it reads rows of (every child but an InitPlan hung on it) and each InitPlan its own expressions read, wherever it
+ * hangs (`evaluates`). An InitPlan runs once, where an expression first reads it (execExprInterp.c ExecEvalParamExec
+ * calling nodeSubplan.c ExecSetParamPlan), not on the node it hangs on: a Seq Scan whose filter reads an EXISTS's
+ * InitPlan hung on the Sort above it counts the InitPlan's pages among its own. Two nodes reading one InitPlan, an
+ * equality a class derives at each side of a join, count it out of both, one of them never having read it: what this
+ * gives is the least `n` read.
+ */
+export const ownPages = (n: PlanNode, plan: PlanNode): number =>
+	pagesOf(n) -
+	Arr.reduce(
+		[
+			...Arr.filter(n.children, (c) => !Option.contains(c.parentRelationship, "InitPlan")),
+			...Iterator.from(planNodes(plan)).filter(
+				(c) =>
+					Option.contains(c.parentRelationship, "InitPlan") &&
+					Option.exists(c.subplanName, (name) => n.evaluates.includes(name))
+			)
+		],
+		0,
+		(sum, c) => sum + pagesOf(c)
+	)
 
 /**
  * What a scan node read over all of its loops: what it returned and what its filter and its index recheck removed.

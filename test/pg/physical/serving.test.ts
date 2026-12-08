@@ -368,6 +368,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Rel0x0 read by a union of two rules, `r.gt(v4, 0), r.lt(v6, 0)` and `r.gt(v4, 1), r.lt(v6, 1)`, each arm an Index Scan of a partial B-tree of bool at its tick0 bound: the first's, at `tick_0 < 0`, holds no entry over the filled rows, its metapage naming no root, so its one descent reads that metapage twice, 2 pages where its root level read 1 (test/support/advice.ts heightReaders).",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.2.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.2.1.2.1.0.1.2.1.0.0.1.2.0.1.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.1.2.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.1.0.0.0.0.0.0.1.0.0.0.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.pa8.0.2.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0"
+				),
+				reason:
+					"read 0 matches Rel0x0 twice under `r.or([r.eq(v0, 0), r.eq(v5, 0)])`, ordered by Bool: its statement 1 reads Rel0x0 whole, its Seq Scan's filter `(InitPlan exists_1).col1 OR (bool = 0 AND (InitPlan exists_2).col1)` running the first EXISTS's InitPlan, an Index Only Scan of 3 pages that PostgreSQL hangs on the Sort above it. The budget took the InitPlan's pages out of the Sort's and left them in the Seq Scan's, refusing it as reading 170 pages past its table's 167. An InitPlan runs where an expression first reads it, so a node's own pages are its buffers less those of each InitPlan its own expressions read, wherever it hangs (bench/harness/explain.ts ownPages, `evaluates`): the Seq Scan's are its 167 (lane S-ATTACH's case)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [

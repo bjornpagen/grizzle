@@ -63,6 +63,7 @@ import {
 	explain,
 	explainServerStatement,
 	type MalformedPlan,
+	ownPages,
 	type PlanNode,
 	planNodes,
 	selectedRows
@@ -2570,22 +2571,17 @@ const heightReaders: Readonly<
 	}
 }
 
-/** What a node read beyond its children: its own shared buffers. */
-const ownPages = (n: PlanNode): number =>
-	n.buffers.sharedHit +
-	n.buffers.sharedRead -
-	Arr.reduce(n.children, 0, (sum, c) => sum + c.buffers.sharedHit + c.buffers.sharedRead)
-
-/** What a scan's budget reads: the node, each index's height and each table's current pages. */
+/** What a scan's budget reads: the node, the plan it is a node of, each index's height and each table's current pages. */
 interface BudgetFacts {
 	readonly node: PlanNode
+	readonly plan: PlanNode
 	readonly heights: ReadonlyMap<string, number>
 	readonly pages: ReadonlyMap<string, number>
 }
 
-/** A scan past `bound` pages, the problem it is, after the node's name; none within it. */
-const pastBound = (n: PlanNode, bound: number, what: string): ReadonlyArray<string> => {
-	const read = ownPages(n)
+/** A scan that read past `bound` pages itself (ownPages), the problem it is, after the node's name; none within it. */
+const pastBound = (facts: BudgetFacts, bound: number, what: string): ReadonlyArray<string> => {
+	const read = ownPages(facts.node, facts.plan)
 	return read <= bound ? [] : [` read ${read} pages, past ${bound} (${what})`]
 }
 
@@ -2638,7 +2634,7 @@ const indexBudget =
 								? []
 								: [` descended ${searches} times over ${n.actualLoops} evaluations`]),
 							...pastBound(
-								n,
+								facts,
 								searches * height + unpaidLeftSiblings(n, searches, rows.least) + pages,
 								`${searches} descents of ${height} pages, ${unpaidLeftSiblings(n, searches, rows.least)} left siblings and ${admittedText(rows, "rows")}`
 							)
@@ -2679,7 +2675,7 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 				onNone: () => [" scans a relation of no known pages"],
 				onSome: (pages) =>
 					pastBound(
-						facts.node,
+						facts,
 						facts.node.actualLoops * pages,
 						`${facts.node.actualLoops} reads of its ${pages} pages`
 					)
@@ -2687,7 +2683,7 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 		),
 	"Tid Scan": (facts) =>
 		pastBound(
-			facts.node,
+			facts,
 			selectedRows(facts.node).most + facts.node.actualLoops,
 			`${admittedText(selectedRows(facts.node), "rows")} by their ids`
 		),
@@ -2698,7 +2694,7 @@ const scanBudgets: Readonly<Record<string, (facts: BudgetFacts) => ReadonlyArray
 			onSome: ({ exact, lossy }) => [
 				...(lossy === 0 ? [] : [` held ${lossy} heap blocks lossily, its bitmap past work_mem`]),
 				...pastBound(
-					facts.node,
+					facts,
 					exact + lossy + readAhead(facts.node),
 					`${exact + lossy} heap blocks and ${readAhead(facts.node)} read ahead`
 				)
@@ -2727,7 +2723,7 @@ export const budgetOver = (
 					onNone: () => [],
 					onSome: (bound) =>
 						Arr.map(
-							bound({ node: n, heights, pages }),
+							bound({ node: n, plan, heights, pages }),
 							(problem) => `${label}: its ${scanText(n)}${problem}`
 						)
 				})

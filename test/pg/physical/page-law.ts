@@ -48,7 +48,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Effect, Option, Order, Record as Rec, String as Str } from "effect"
 import type { MalformedPlan, PlanNode, Totals } from "#bench/harness/explain.ts"
-import { admittedText, planNodes, selectedRows } from "#bench/harness/explain.ts"
+import { admittedText, ownPages, pagesOf, planNodes, selectedRows } from "#bench/harness/explain.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
 import { floatLiteral, VectorText } from "#compiler/ir/carriers.ts"
 import { codeOf } from "#compiler/ir/codes.ts"
@@ -398,9 +398,6 @@ const relationPages = (
 		}
 	})
 
-/** A node's shared buffers, its children's among them. */
-const totalPages = (n: PlanNode): number => n.buffers.sharedHit + n.buffers.sharedRead
-
 /** The node types of a bitmap a Bitmap Heap Scan reads, each counted in its scan. */
 const bitmapTypes: ReadonlySet<string> = new Set(["Bitmap Index Scan", "BitmapAnd", "BitmapOr"])
 
@@ -414,10 +411,13 @@ const scanTypes: ReadonlySet<string> = new Set([
 	"Tid Range Scan"
 ])
 
-/** The pages a scan read: its own buffers, and for a bitmap heap scan its bitmap's too, never a subplan's. */
-const scanPages = (n: PlanNode): number =>
-	totalPages(n) -
-	Arr.reduce(n.children, 0, (sum, c) => (bitmapTypes.has(c.nodeType) ? sum : sum + totalPages(c)))
+/**
+ * The pages a scan of `plan` read: its own (ownPages), never a subplan's or an InitPlan's, and for a bitmap heap scan
+ * its bitmap's too.
+ */
+const scanPages = (n: PlanNode, plan: PlanNode): number =>
+	ownPages(n, plan) +
+	Arr.reduce(n.children, 0, (sum, c) => (bitmapTypes.has(c.nodeType) ? sum + pagesOf(c) : sum))
 
 /** The index scans that searched for a scan: itself, or a bitmap heap scan's Bitmap Index Scans. */
 const searchers = (n: PlanNode): ReadonlyArray<PlanNode> =>
@@ -827,9 +827,9 @@ export const scanProblems = (
 			asked,
 			defined(pages.get(relation), `the pages of ${relation}`)
 		)
-		return scanPages(n) > bound.pages
+		return scanPages(n, plan) > bound.pages
 			? [
-					`${label}: its ${scanText(n)} read ${scanPages(n)} pages, past ${bound.pages} (${bound.what})`
+					`${label}: its ${scanText(n)} read ${scanPages(n, plan)} pages, past ${bound.pages} (${bound.what})`
 				]
 			: []
 	})

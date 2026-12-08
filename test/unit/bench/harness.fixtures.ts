@@ -14,7 +14,13 @@ import {
 import { type Need, NeedFailed } from "@bjornpagen/testing/property"
 import { Array as Arr, Cause, Effect, Option, Path, Result, String as Str } from "effect"
 import { repoRoot } from "#bench/cold/identity.ts"
-import { type PlanNode, parsePlan, type Totals } from "#bench/harness/explain.ts"
+import {
+	ownPages,
+	type PlanNode,
+	parsePlan,
+	planNodes,
+	type Totals
+} from "#bench/harness/explain.ts"
 import {
 	type DiscardedAttempt,
 	type OperationResult,
@@ -471,3 +477,301 @@ export const countedCases = aimed(countedGen, {
 		return { total: source.draw(int(loops, 3 * loops)), loops, of: source.draw(element(averaged)) }
 	}
 } satisfies { readonly [S in CountedFeature]: Space<Counted> })
+
+/**
+ * A case of the box of runs PostgreSQL 19.0 measured of InitPlans: EXPLAIN (ANALYZE, BUFFERS, VERBOSE, TIMING OFF,
+ * SETTINGS, FORMAT JSON) EXECUTE of a PREPAREd read, its plan generic, no worker, over app.g (a, its int4 primary key,
+ * g_pkey of height 2; 20000 rows in 128 heap pages) on a scratch cluster, its pages in shared buffers:
+ * - `sorted`: `SELECT g1.a FROM app.g AS g1 WHERE EXISTS (SELECT 1 FROM app.g AS g2 WHERE g2.a = 3) OR g1.a % 1000 = 5
+ *   ORDER BY g1.a % 7`, the EXISTS an InitPlan hung on the Sort, an Index Only Scan of g_pkey reading 3 pages, which
+ *   the Seq Scan's filter runs: the Seq Scan's 131 pages are its heap's 128 and the InitPlan's 3;
+ * - `joined`: `SELECT g1.a, g2.a FROM app.g AS g1 JOIN app.g AS g2 ON g2.a = g1.a WHERE g1.a = (SELECT max(g3.a) FROM
+ *   app.g AS g3 WHERE g3.a < 100)`, the max an InitPlan hung on the Nested Loop, a Result reading an InitPlan of its own
+ *   (a MinMaxAggregate's Limit over an Index Only Scan of g_pkey, 3 pages), which the index conditions of both Index
+ *   Only Scans of g_pkey read, the class of g1.a, g2.a and the max deriving one at each side: the outer, run first,
+ *   ran it, its 6 pages its own 3 and the InitPlan's, and the inner read 3 of its own.
+ */
+export const initPlanCases = ["sorted", "joined"] as const
+
+export type InitPlanCase = (typeof initPlanCases)[number]
+
+export const initPlanBox: Gen<InitPlanCase> = (source) => source.draw(element(initPlanCases))
+
+/** The counters each measured node and each run's planning printed 0 of: every one but its shared hits and reads. */
+const untouched: { readonly [counter: string]: number } = {
+	"Shared Dirtied Blocks": 0,
+	"Shared Written Blocks": 0,
+	"Local Hit Blocks": 0,
+	"Local Read Blocks": 0,
+	"Local Dirtied Blocks": 0,
+	"Local Written Blocks": 0,
+	"Temp Read Blocks": 0,
+	"Temp Written Blocks": 0
+}
+
+/** The run of `initPlanCases` `sorted`. */
+const sortedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Sort",
+			"Parallel Aware": false,
+			"Async Capable": false,
+			"Startup Cost": 1125.5,
+			"Total Cost": 1150.62,
+			"Plan Rows": 10050,
+			"Plan Width": 8,
+			"Actual Rows": 20000,
+			"Actual Loops": 1,
+			Disabled: false,
+			Output: ["g1.a", "((g1.a % 7))"],
+			"Sort Key": ["((g1.a % 7))"],
+			"Sort Method": "quicksort",
+			"Sort Space Used": 1237,
+			"Sort Space Type": "Memory",
+			"Shared Hit Blocks": 131,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Index Only Scan",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "InitPlan exists_1",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Scan Direction": "Forward",
+					"Index Name": "g_pkey",
+					"Relation Name": "g",
+					Schema: "app",
+					Alias: "g2",
+					"Startup Cost": 0.29,
+					"Total Cost": 4.3,
+					"Plan Rows": 1,
+					"Plan Width": 0,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					Disabled: false,
+					"Index Cond": "(g2.a = 3)",
+					"Rows Removed by Index Recheck": 0,
+					"Heap Fetches": 0,
+					"Index Searches": 1,
+					"Shared Hit Blocks": 3,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "Seq Scan",
+					"Parent Relationship": "Outer",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Relation Name": "g",
+					Schema: "app",
+					Alias: "g1",
+					"Startup Cost": 0,
+					"Total Cost": 453.12,
+					"Plan Rows": 10050,
+					"Plan Width": 8,
+					"Actual Rows": 20000,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["g1.a", "(g1.a % 7)"],
+					Filter: "((InitPlan exists_1).col1 OR ((g1.a % 1000) = 5))",
+					"Rows Removed by Filter": 0,
+					"Shared Hit Blocks": 131,
+					"Shared Read Blocks": 0,
+					...untouched
+				}
+			]
+		},
+		Settings: {
+			plan_cache_mode: "force_generic_plan",
+			max_parallel_workers_per_gather: "0"
+		},
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.002,
+		Triggers: [],
+		"Execution Time": 2.215
+	}
+]
+
+/** The run of `initPlanCases` `joined`. */
+const joinedRun: unknown = [
+	{
+		Plan: {
+			"Node Type": "Nested Loop",
+			"Parallel Aware": false,
+			"Async Capable": false,
+			"Join Type": "Inner",
+			"Startup Cost": 0.93,
+			"Total Cost": 8.98,
+			"Plan Rows": 1,
+			"Plan Width": 8,
+			"Actual Rows": 1,
+			"Actual Loops": 1,
+			Disabled: false,
+			Output: ["g1.a", "g2.a"],
+			"Inner Unique": false,
+			"Shared Hit Blocks": 9,
+			"Shared Read Blocks": 0,
+			...untouched,
+			Plans: [
+				{
+					"Node Type": "Result",
+					"Parent Relationship": "InitPlan",
+					"Subplan Name": "InitPlan expr_1",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Startup Cost": 0.35,
+					"Total Cost": 0.36,
+					"Plan Rows": 1,
+					"Plan Width": 4,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["(InitPlan minmax_1).col1"],
+					Replaces: "MinMaxAggregate",
+					"Shared Hit Blocks": 3,
+					"Shared Read Blocks": 0,
+					...untouched,
+					Plans: [
+						{
+							"Node Type": "Limit",
+							"Parent Relationship": "InitPlan",
+							"Subplan Name": "InitPlan minmax_1",
+							"Parallel Aware": false,
+							"Async Capable": false,
+							"Startup Cost": 0.29,
+							"Total Cost": 0.35,
+							"Plan Rows": 1,
+							"Plan Width": 4,
+							"Actual Rows": 1,
+							"Actual Loops": 1,
+							Disabled: false,
+							Output: ["g3.a"],
+							"Shared Hit Blocks": 3,
+							"Shared Read Blocks": 0,
+							...untouched,
+							Plans: [
+								{
+									"Node Type": "Index Only Scan",
+									"Parent Relationship": "Outer",
+									"Parallel Aware": false,
+									"Async Capable": false,
+									"Scan Direction": "Backward",
+									"Index Name": "g_pkey",
+									"Relation Name": "g",
+									Schema: "app",
+									Alias: "g3",
+									"Startup Cost": 0.29,
+									"Total Cost": 6.02,
+									"Plan Rows": 99,
+									"Plan Width": 4,
+									"Actual Rows": 1,
+									"Actual Loops": 1,
+									Disabled: false,
+									Output: ["g3.a"],
+									"Index Cond": "(g3.a < 100)",
+									"Rows Removed by Index Recheck": 0,
+									"Heap Fetches": 0,
+									"Index Searches": 1,
+									"Shared Hit Blocks": 3,
+									"Shared Read Blocks": 0,
+									...untouched
+								}
+							]
+						}
+					]
+				},
+				{
+					"Node Type": "Index Only Scan",
+					"Parent Relationship": "Outer",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Scan Direction": "Forward",
+					"Index Name": "g_pkey",
+					"Relation Name": "g",
+					Schema: "app",
+					Alias: "g1",
+					"Startup Cost": 0.29,
+					"Total Cost": 4.3,
+					"Plan Rows": 1,
+					"Plan Width": 4,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["g1.a"],
+					"Index Cond": "(g1.a = (InitPlan expr_1).col1)",
+					"Rows Removed by Index Recheck": 0,
+					"Heap Fetches": 0,
+					"Index Searches": 1,
+					"Shared Hit Blocks": 6,
+					"Shared Read Blocks": 0,
+					...untouched
+				},
+				{
+					"Node Type": "Index Only Scan",
+					"Parent Relationship": "Inner",
+					"Parallel Aware": false,
+					"Async Capable": false,
+					"Scan Direction": "Forward",
+					"Index Name": "g_pkey",
+					"Relation Name": "g",
+					Schema: "app",
+					Alias: "g2",
+					"Startup Cost": 0.29,
+					"Total Cost": 4.3,
+					"Plan Rows": 1,
+					"Plan Width": 4,
+					"Actual Rows": 1,
+					"Actual Loops": 1,
+					Disabled: false,
+					Output: ["g2.a"],
+					"Index Cond": "(g2.a = (InitPlan expr_1).col1)",
+					"Rows Removed by Index Recheck": 0,
+					"Heap Fetches": 0,
+					"Index Searches": 1,
+					"Shared Hit Blocks": 3,
+					"Shared Read Blocks": 0,
+					...untouched
+				}
+			]
+		},
+		Settings: {
+			plan_cache_mode: "force_generic_plan",
+			max_parallel_workers_per_gather: "0"
+		},
+		Planning: {
+			"Shared Hit Blocks": 0,
+			"Shared Read Blocks": 0,
+			...untouched
+		},
+		"Planning Time": 0.002,
+		Triggers: [],
+		"Execution Time": 0.027
+	}
+]
+
+/** Each case's run. */
+const initPlanRuns: { readonly [C in InitPlanCase]: unknown } = {
+	sorted: sortedRun,
+	joined: joinedRun
+}
+
+/**
+ * Each node of a case's run, depth first, the root first: its type and its occurrence's alias, and the pages it read
+ * itself (bench/harness/explain.ts ownPages).
+ */
+export const ownPagesOf = (c: InitPlanCase): ReadonlyArray<readonly [string, number]> => {
+	const plan = Result.getOrThrow(parsePlan(initPlanRuns[c])).plan
+	return Arr.map(
+		[...planNodes(plan)],
+		(n) =>
+			[
+				`${n.nodeType}${Option.match(n.alias, { onNone: () => "", onSome: (a) => ` of ${a}` })}`,
+				ownPages(n, plan)
+			] as const
+	)
+}

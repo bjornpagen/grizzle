@@ -6,6 +6,8 @@
  * - Every gate of the catalog has exactly one bench file, in its owner's directory: an audit of the real tree.
  * - A node's figure, printed as its average over its loops, is read as the totals that print it: a model of C's printf
  *   rounding judges generated counts.
+ * - A node's own pages are its buffers less those of each node run within it, its inputs and each InitPlan its own
+ *   expressions read wherever it hangs: the specification, stated of each node of runs PostgreSQL 19.0 measured.
  *
  * Each property states its oracle and requires the situations its oracle tells apart.
  */
@@ -25,7 +27,11 @@ import {
 	countedCases,
 	type CountedFeature,
 	gatesNeed,
+	initPlanBox,
+	type InitPlanCase,
+	initPlanCases,
 	modelOf,
+	ownPagesOf,
 	printsAlike,
 	ranOf,
 	reasonOf,
@@ -216,6 +222,65 @@ export const aNodesFigurePrintedAsItsAverageOverItsLoopsIsReadAsTheTotalsWhoseAv
 				original: '\t\t\t0,\n\t\t\tnum(o, "Actual Loops")\n',
 				replacement: '\t\t\t2,\n\t\t\tnum(o, "Actual Loops")\n',
 				why: "The rows a filter removed read as printed to two decimals: 5 rows over 3 loops, printed 2, are read as 6 alone."
+			}
+		]
+	})
+
+/** The pages each node of each run read itself, by the specification: its buffers less those run within it. */
+const ownPagesStated: { readonly [C in InitPlanCase]: ReadonlyArray<readonly [string, number]> } = {
+	sorted: [
+		["Sort", 0],
+		["Index Only Scan of g2", 3],
+		["Seq Scan of g1", 128]
+	],
+	joined: [
+		["Nested Loop", 0],
+		["Result", 0],
+		["Limit", 0],
+		["Index Only Scan of g3", 3],
+		["Index Only Scan of g1", 3],
+		["Index Only Scan of g2", 0]
+	]
+}
+
+/**
+ * A node's own pages are its shared buffers less those of each node run within it: each input it reads rows of, and
+ * each InitPlan its own expressions read, wherever the InitPlan hangs, never one hung on it that a node below it runs.
+ * One InitPlan two nodes read is counted out of both, the least either read (the inner Index Only Scan of `joined`).
+ */
+export const aNodesOwnPagesAreItsBuffersLessThoseOfItsInputsAndOfEachInitPlanItsExpressionsReadWhereverItHangs =
+	property.exhaust(finite(initPlanBox), {
+		needs: {},
+		situations: initPlanCases satisfies ReadonlyArray<Reached<InitPlanCase>>,
+		check: (_, k: Case<InitPlanCase>) => (c) =>
+			Effect.sync(() => {
+				assert.deepEqual(ownPagesOf(c), ownPagesStated[c], `the own pages of ${c}`)
+				k.note(c)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each measured node's own pages, stated from its buffers and those of the nodes PostgreSQL 19.0 ran within it"
+		},
+		box: "the runs PostgreSQL 19.0 measured of InitPlans: an EXISTS hung on a Sort that a Seq Scan's filter runs, and a max hung on a Nested Loop that both of its Index Only Scans' conditions read",
+		kept: [],
+		kills: [
+			{
+				file: "bench/harness/explain.ts",
+				original: "Option.exists(c.subplanName, (name) => n.evaluates.includes(name))",
+				replacement: "false",
+				why: "An InitPlan's pages counted as the scan's that runs it: `sorted`'s Seq Scan reads 131 pages, its heap's 128 and the EXISTS's 3."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: '!Option.contains(c.parentRelationship, "InitPlan")',
+				replacement: "true",
+				why: "An InitPlan counted out of the node it hangs on, whoever runs it: `sorted`'s Sort, whose Seq Scan ran the EXISTS, reads -3 pages, the InitPlan's counted out of it twice."
+			},
+			{
+				file: "bench/harness/explain.ts",
+				original: 'Rec.remove(o, "Plans")',
+				replacement: "o",
+				why: "A node read as running every InitPlan its children's expressions read: `sorted`'s Sort, the EXISTS its Seq Scan's filter reads counted out of it as well, reads -3 pages."
 			}
 		]
 	})
