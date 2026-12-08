@@ -871,11 +871,6 @@ class Differ {
 	readonly attached = new Set<KeyAfter>()
 	/** Every index this migration builds under a temporary name, as swapName mints it. */
 	readonly swaps: Array<Swap> = []
-	/** The keys of the previous installation the target defines alike but for their names, on tables that may hold
-	 * rows, by identity: each renamed in Structure (ownConstraint), which renames its index with it and leaves every
-	 * foreign key over it standing, since PostgreSQL's references name a key's index by its oid
-	 * (tablecmds.c rename_constraint_internal, RenameRelationInternal of conindid). */
-	readonly renamedKeys: ReadonlySet<string>
 	/** The keys of tables both snapshots install whose index this migration drops in Publish beside a key the target
 	 * declares over the same columns, by identity (replacedKeysOf): each goes before the foreign keys over those columns
 	 * are added (replacedKey, unbind). */
@@ -1024,43 +1019,33 @@ class Differ {
 		this.arrivals = arrivals
 		/** Whether a previous object is removed by the target and taken away by no step of Structure. */
 		const removed = (o: RecordedObject): boolean => !this.next.has(o.ident) && !taken.has(o.ident)
-		/** The removed key of each table both install that a key the target names anew follows (an aliased relation
-		 * keeps its table and names its keys anew): the previous primary key, which the target's swaps in for, or renames
-		 * where it differs from it only by its name; and a candidate key the target's defines alike but for its name,
-		 * which it renames (`renamed`). */
+		/** The removed primary key of each table both install that a primary key the target defines anew follows, which
+		 * the target's swaps in for. A key the target defines alike but for its name was renamed to the target's before
+		 * the diff (declared.ts pairedParts), so it stands kept. */
 		const swapped = new Set<string>()
-		const renamed = new Set<string>()
 		for (const o of targetObjects) {
 			const v = installed(o)
-			if ((v.kind !== "primaryKey" && v.kind !== "unique") || !this.mayHoldRows(v.table)) {
+			if (v.kind !== "primaryKey" || !this.mayHoldRows(v.table)) {
 				continue
 			}
 			const arrival = this.arrivalOf(o)
 			if (arrival.kind !== "new" && !(arrival.kind === "replaced" && arrival.how === "redefined")) {
 				continue
 			}
-			const now = keyOrCheckDefinition(v, this.next)
-			const onlyRenamed = (p: RecordedObject): boolean =>
-				canonicalEquals({ ...this.constraintOf(p, this.prev), name: now.name }, now)
 			const prior = previousObjects.find((p) => {
 				const w = installed(p)
 				return (
-					w.kind === v.kind &&
+					w.kind === "primaryKey" &&
 					nameKey(w.table) === nameKey(v.table) &&
 					removed(p) &&
-					!swapped.has(p.ident) &&
-					(v.kind === "primaryKey" || onlyRenamed(p))
+					!swapped.has(p.ident)
 				)
 			})
 			if (prior !== undefined) {
 				swapped.add(prior.ident)
-				if (onlyRenamed(prior)) {
-					renamed.add(prior.ident)
-				}
 				arrivals.set(o.ident, { kind: "follows", before: prior })
 			}
 		}
-		this.renamedKeys = renamed
 		/** The removed foreign keys that reference a key the target swaps on a table that may hold rows, each with the
 		 * target's key, the first in its install order: PostgreSQL refuses to drop a key a foreign key depends on
 		 * (2BP01). */
@@ -1076,7 +1061,7 @@ class Differ {
 				continue
 			}
 			const old = this.redefinedConstraint(arrival.before, keyOrCheckDefinition(v, this.next))
-			if (old === undefined || renamed.has(arrival.before.ident)) {
+			if (old === undefined) {
 				continue
 			}
 			const key = keyBefore(v.table, constraintColumns(old))
@@ -3271,8 +3256,9 @@ class Differ {
 	 * broken in between. A CHECK added NOT VALID holds every new row already. Both go in structure.constraints, after
 	 * the backfill has drawn every value they read (backfill.ts).
 	 *
-	 * A table holds one primary key: one the target names anew on a table it keeps (an aliased relation's) follows the
-	 * removed one (Fate swapped), which it replaces in the same ALTER TABLE, the old dropped before the new is added.
+	 * A table holds one primary key: one the target names and defines anew on a table it keeps (an aliased relation's
+	 * moved key) follows the removed one (Fate swapped), which it replaces in the same ALTER TABLE, the old dropped before
+	 * the new is added.
 	 *
 	 * A key's index is built under the key's own name wherever no index of the previous installation holds that name,
 	 * a new key's and a renamed key's alike, and under a temporary (swapName) only where the key it replaces holds it:
@@ -3301,10 +3287,6 @@ class Differ {
 		const was = arrival.kind === "follows" ? arrival.before : undefined
 		const old = was === undefined ? undefined : this.redefinedConstraint(was, c)
 		if (was !== undefined && old === undefined) {
-			return
-		}
-		if (was !== undefined && old !== undefined && this.renamedKeys.has(was.ident)) {
-			this.sql("structure", [{ kind: "renameConstraint", table: t, from: old.name, to: c.name }])
 			return
 		}
 		const replace = old !== undefined
@@ -3398,7 +3380,7 @@ class Differ {
 	replacedKeysOf(): ReadonlyMap<string, ReplacedKey> {
 		const out = new Map<string, ReplacedKey>()
 		for (const { object: o, fate } of this.previous) {
-			if (fate.kind === "replaced" || this.renamedKeys.has(o.ident)) {
+			if (fate.kind === "replaced") {
 				continue
 			}
 			const v = installed(o)

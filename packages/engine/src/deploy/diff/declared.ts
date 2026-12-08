@@ -44,6 +44,7 @@ import { drawnWriting, fieldWriting } from "#compiler/deploy/snapshot/build.ts"
 import {
 	type AnyObject,
 	installed,
+	objectTable,
 	type PartOf,
 	partsAt,
 	partsByTable
@@ -248,14 +249,15 @@ const loginIn = (
  * place, through its own aside name, on its relation under the target's name, and PostgreSQL carries the rename into
  * everything built over the column, so the previous snapshot names it under its new name there too (withColumns). A
  * law column, named by what it holds, its relations, fields, handles and laws among them, is renamed in place the same
- * way when a declaration only renames what it holds (lawColumnRenames). Then each key and index of a
- * table a declaration touched is paired by definition with the target's, its columns read under
- * their new names, and renamed to the target's name for it (pairedParts); the diff builds again only what the target
- * declares otherwise. A drawn or accumulated field's record of what fills it reads as the target's when a declaration
- * only renames its filler (restatedWritings). Law columns and fillers are restated under the previous snapshot's names
- * (previousNames), so the migration keeps their values and draws nothing again. A renamed handle keeps its code: the
- * codes were drafted under the rename (ir/codes.ts draftCodebook), so nothing more is drafted for it. A renamed login's
- * role is renamed in place the same way, through its aside name (loginRenamed).
+ * way when a declaration only renames what it holds (lawColumnRenames). Then each key, check and index of every table
+ * both installations hold is paired by definition with the target's, its columns read under their new names, and
+ * renamed to the target's name for it (pairedParts), whatever moved its name: a declaration, a handle a declaration
+ * renames that its law's identity spells, or an alias that names its relation's keys anew; the diff builds again only
+ * what the target defines otherwise. A drawn or accumulated field's record of what fills it reads as the target's when
+ * a declaration only renames its filler (restatedWritings). Law columns and fillers are restated under the previous
+ * snapshot's names (previousNames), so the migration keeps their values and draws nothing again. A renamed handle keeps
+ * its code: the codes were drafted under the rename (ir/codes.ts draftCodebook), so nothing more is drafted for it. A
+ * renamed login's role is renamed in place the same way, through its aside name (loginRenamed).
  */
 export const applyDeclarations = (
 	previous: DeploySnapshot,
@@ -566,42 +568,7 @@ export const applyDeclarations = (
 		})
 	)
 	const columns = { ...law, previous: constants.previous }
-	/** The tables a declaration touched: each renamed relation's, each one whose fields are renamed, and each whose law
-	 * columns move. */
-	const touched = new Map(
-		[
-			...[...renamed].flatMap(([from, to]): ReadonlyArray<ObjectName> => {
-				const was = heldIn(before, from)
-				const now = heldIn(after, to)
-				return was?.kind === "relation" && now?.kind === "relation"
-					? [{ schema: levelSchemaOf(previous, was), name: now.ident }]
-					: []
-			}),
-			...[...fields.keys()].flatMap((r): ReadonlyArray<ObjectName> => {
-				const was = heldIn(before, r)
-				const now = heldAlike(after, targetName(r))
-				return was?.kind === "relation" && now?.kind === "relation"
-					? [{ schema: levelSchemaOf(previous, was), name: now.ident }]
-					: []
-			})
-		]
-			.concat(columns.tables)
-			.map((table) => [nameKey(table), table] as const)
-	)
-	/** And each table holding a foreign key into one of those, whose definition reads its relation's new name. */
-	const referring = columns.previous.manifest.objects.flatMap((o) => {
-		const v = installed(o)
-		return v.kind === "foreignKey" && touched.has(nameKey(v.constraint.references))
-			? [[nameKey(v.table), v.table] as const]
-			: []
-	})
-	const parts = pairedParts(
-		columns.previous,
-		target,
-		[...new Map([...touched, ...referring]).values()],
-		new Set(relations.asides),
-		temporaries
-	)
+	const parts = pairedParts(columns.previous, target, temporaries)
 	const writings = restatedWritings(parts.previous, target, installation, names)
 	const roles = loginRenamed(
 		restatedLaws(writings, installation, names),
@@ -1197,11 +1164,7 @@ const lawColumnRenames = (
 	installation: Installation,
 	names: PreviousNames,
 	temporaries: TemporaryCensus
-): {
-	readonly statements: ReadonlyArray<SqlStatement>
-	readonly previous: DeploySnapshot
-	readonly tables: ReadonlyArray<ObjectName>
-} => {
+): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
 	const laws = new Map(installation.laws.theory.laws.map((l) => [l.id, l] as const))
 	const held = lawColumnDefinitions(previous.manifest.objects)
 	const targetDefinitions = lawColumnDefinitions(installation.manifest.objects)
@@ -1314,12 +1277,8 @@ const lawColumnRenames = (
 			])
 		)
 	}
-	const tables = [...tableColumns.keys()].flatMap((key) => {
-		const table = columnsOf.get(key)?.table
-		return table === undefined ? [] : [table]
-	})
 	if (tableColumns.size === 0) {
-		return { statements, previous, tables }
+		return { statements, previous }
 	}
 	const renamedOn = (table: ObjectName): ReadonlyMap<string, string> | undefined =>
 		tableColumns.get(nameKey(table))
@@ -1335,7 +1294,6 @@ const lawColumnRenames = (
 	}
 	return {
 		statements,
-		tables,
 		previous: {
 			...previous,
 			manifest: {
@@ -1389,7 +1347,7 @@ const renamedSnapshot = (
 	fields: ReadonlyMap<string, ReadonlyMap<string, string>>,
 	anew: ReadonlyMap<string, ReadonlySet<string>>,
 	temporaries: TemporaryCensus
-): Applied & { readonly asides: ReadonlyArray<string> } => {
+): Applied => {
 	const before = previous.theory.relations
 	const after = target.theory.relations
 	/** Each renamed relation, and each dropped one whose name a rename takes, renamed aside whole. */
@@ -1508,8 +1466,7 @@ const renamedSnapshot = (
 			...bitsSecond.flatMap((a) => asideStatements(a)),
 			...columns.statements
 		],
-		previous: { ...columns.previous, theory },
-		asides: firstAsides.flatMap((a) => (a.kind === "domain" ? [] : a.owned.map((o) => o.to)))
+		previous: { ...columns.previous, theory }
 	}
 }
 
@@ -1565,22 +1522,20 @@ const heldNames = (kind: AsidePart["kind"], name: string): ReadonlyArray<string>
 }
 
 /**
- * The parts of each table `tables` carried to the names the target gives them, and the previous snapshot as it stands
- * after: each constraint, a key's renaming its index, and each other index, paired
- * with the target's part of the same definition once every declared rename of the relations,
- * the fields and the law columns has run, so each definition reads its columns and the relations it references under
- * their new names (pairBy). A paired part the target names otherwise is renamed, so the migration neither builds nor
- * validates it again. A previous part holding a name a paired part takes, itself paired with none, is renamed aside
- * first, and the diff drops it there; every renamed part goes through its aside name, so a swap or a chain of names
- * meets none another holds, but one a relation's rename already set aside (`aside`), which goes straight to its name. A
- * part paired with none is the diff's to drop and build. The previous snapshot then names each part as the database
- * holds it (aside.ts withNames).
+ * The parts of every table the previous installation holds carried to the names the target gives them, and the previous
+ * snapshot as it stands after: each constraint, a key's renaming its index, and each other index, paired with the
+ * target's part of the same definition on the same table once every declared rename of the relations, the fields and
+ * the law columns has run, so each definition reads its columns and the relations it references under their new names
+ * (pairBy). A paired part the target names otherwise is renamed, whatever moved its name, so the migration neither
+ * builds nor validates again a part whose definition it leaves. A previous part holding a name a paired part takes,
+ * itself paired with none, is renamed aside first, and the diff drops it there; a renamed part whose name another
+ * renamed part takes, a swap or a chain of names, goes through its aside name, so none meets a name another holds, and
+ * every other goes straight to its name, one RENAME a part. A part paired with none is the diff's to drop and build.
+ * The previous snapshot then names each part as the database holds it (aside.ts withNames).
  */
 const pairedParts = (
 	previous: DeploySnapshot,
 	target: SnapshotContent,
-	tables: ReadonlyArray<ObjectName>,
-	aside: ReadonlySet<string>,
 	temporaries: TemporaryCensus
 ): { readonly statements: ReadonlyArray<SqlStatement>; readonly previous: DeploySnapshot } => {
 	const wasIdent = new Map(previous.manifest.objects.map((o) => [o.ident, o]))
@@ -1594,7 +1549,14 @@ const pairedParts = (
 	const keys = new Map<NameKey, ReadonlyMap<string, string>>()
 	const wasParts = partsByTable(previous.manifest.objects, wasIdent)
 	const nowParts = partsByTable(target.manifest.objects, nowIdent)
-	for (const table of tables) {
+	/** Every table the previous installation holds, by its name key. */
+	const tables = new Map(
+		previous.manifest.objects.flatMap((o): ReadonlyArray<readonly [NameKey, ObjectName]> => {
+			const table = objectTable(o)
+			return table === undefined ? [] : [[nameKey(table), table]]
+		})
+	)
+	for (const table of tables.values()) {
 		const was = partsAt(wasParts, table)
 		const now = partsAt(nowParts, table)
 		const pairs = [
@@ -1631,10 +1593,10 @@ const pairedParts = (
 			name: p.name,
 			to: asideName(temporaries, p.name)
 		})
-		const direct = moves.filter((m) => aside.has(m.name))
-		const through = moves
-			.filter((m) => !aside.has(m.name))
-			.map((m) => ({ first: vacate(m), to: m.to }))
+		/** Whether another renamed part takes a name `m` holds, so `m` leaves it first. */
+		const vacates = (m: Paired): boolean => heldNames(m.kind, m.name).some((n) => taken.has(n))
+		const direct = moves.filter((m) => !vacates(m))
+		const through = moves.filter(vacates).map((m) => ({ first: vacate(m), to: m.to }))
 		const vacated = holders.map(vacate)
 		outward.push({ table, owned: [...vacated, ...through.map((m) => m.first)] })
 		back.push({

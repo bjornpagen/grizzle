@@ -75,18 +75,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   generated window read as it stands bounds its leading order field on its seek's side. Fix: draw such a window, and
   read the bounds per conjunct of every filter on the path from D's root to each order column's occurrence, so one
   decider answers for every D.
-- **FAMILY-RENAMES.** A declared rename of a roster's handles adds again, and validates, a fold's CHECK whose body it
-  leaves as it was. `test/pg/migrate/family-renames.test.ts#declaredRenames` is red at main (seed 0x257817e0, case
-  249, `test/pg/migrate/family-renames.test.ts#declaredRenames:-:2.2.1.0.1.4.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0`):
-  a tree family whose named fold selects `kind = b`, and a migration declaring Kind's handles b and c swapped. The
-  fold's CHECK `__node_check_node_n_sum_fold_sfsxpkts34` is dropped and added as
-  `__node_check_node_n_sum_fold_lsgee5mweo`, a new OID and a scan of its table, though both hold
-  `kind::smallint = 1`. A CHECK's name digests its law's statement (`analysis/theory/theory.ts` `lawStatement`), whose
-  fold parts spell a selection's handles as their literal strings (`analysis/theory/spelling.ts` `sidePart`), where
-  its body spells the roster's codes; `laws/model/restate.ts` restates a statement under `PreviousNames`, the handles'
-  among them, and `deploy/diff/diff.ts` renames a constraint in place only where `renamedKeys` holds its identifier.
-  Fix: a CHECK's name digests its law by meaning, the roster's codes and the fields' identities, never a handle's
-  name, so a handle rename leaves every constraint's name as it was and the handle restating in `restate.ts` goes.
 
 ### Coarser locks
 

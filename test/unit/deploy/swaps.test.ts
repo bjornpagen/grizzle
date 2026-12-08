@@ -56,12 +56,17 @@ export const keysOverARetypedFieldAndKeySwapsAddARetypedKeyAgainInTheConversions
 				why: "A key the target names and defines anew on a table it keeps is built under a temporary and attached under its name only in Publish, so a Structure step reading through it finds no build of its name to move before it (TC18's rotating case 171 of lock-demand, seed 0xe4c6cd46, an internal compiler error of the draft): the aliased relation's moved key is built under its swap name."
 			},
 			{
-				file: "packages/engine/src/deploy/diff/diff.ts",
-				original:
-					"\t\tif (was !== undefined && old !== undefined && this.renamedKeys.has(was.ident)) {\n",
-				replacement:
-					"\t\tif (was !== undefined && old !== undefined && this.renamedKeys.size < 0) {\n",
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original: "\t\t\treturn table === undefined ? [] : [[nameKey(table), table]]",
+				replacement: "\t\t\treturn []",
 				why: "A key the target defines alike but for its name is built anew and attached, its old one dropped, where one RENAME CONSTRAINT renames it with its index: the aliased relation's draft builds an index for each of its keys, reading every page of the table."
+			},
+			{
+				file: "packages/engine/src/deploy/diff/declared.ts",
+				original:
+					"\t\tconst direct = moves.filter((m) => !vacates(m))\n\t\tconst through = moves.filter(vacates).map(",
+				replacement: "\t\tconst direct = moves.filter(() => false)\n\t\tconst through = moves.map(",
+				why: "Every renamed key goes through an aside name, though no other renamed part takes its name: the aliased relation's keys are each renamed twice, where one RENAME CONSTRAINT renames each."
 			},
 			{
 				file: "packages/engine/src/core/identity.ts",

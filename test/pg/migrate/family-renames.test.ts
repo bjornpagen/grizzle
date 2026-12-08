@@ -109,6 +109,22 @@ export const declaredRenames = property.explore(renameSpace, {
 			reason:
 				"A counted family whose hidden fold selects by weight, its roster renamed Kind to Sort, its handles kept, three owners and no member: the fold's CHECK calls Weight's row function, whose name digests the roster domain's name its text casts to, so the rename named it anew, and the CHECK was added again NOT VALID and validated (CLOSEDBITS's steered case 27 at seed 0x84b9c97d); a function whose definition the rename leaves is renamed in place",
 			since: "2026-11-21"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/family-renames.test.ts#declaredRenames:-:2.2.1.0.1.4.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0"
+			),
+			reason:
+				"A tree whose named fold selects kind = b, Kind's handles b and c swapped and nothing else renamed: the fold's CHECK, whose name digests its law's statement with the selection's handles spelt as their literal strings while its body spells the roster's codes, was dropped and added again NOT VALID and validated on a table no declaration renames (FAMILY-RENAMES, case 249 at seed 0x257817e0); each part of every table both installations hold is paired by definition, so it is renamed in place",
+			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/family-renames.test.ts#declaredRenames:-:2.2.1.0.1.4.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0"
+			),
+			reason:
+				"The same tree with its fields tag and tag2 swapped and its handles kept: the fold reads tag, so its CHECK's name moves while its body stays, and the one pairing that renames the handle swap's CHECK renames it in place (with the tables whose fields a declaration renames left unpaired it was added again NOT VALID and validated)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -139,6 +155,12 @@ export const declaredRenames = property.explore(renameSpace, {
 			replacement:
 				"\t\t\t\t...natives.filter(generates),\n\t\t\t\t...natives.filter((n) => !generates(n))\n",
 			why: "Generated law columns found before the columns they read: a predecessor is compared before its index is found, reads it by its held name, and is added again STORED; the kept swap's relfilenode moves."
+		},
+		{
+			file: "packages/engine/src/deploy/diff/declared.ts",
+			original: "\t\t\treturn table === undefined ? [] : [[nameKey(table), table]]",
+			replacement: "\t\t\treturn []",
+			why: "No table's parts are paired by definition: a CHECK whose name a rename moves and whose body it leaves, the fold's whose name digests the handles it selects or the fields it reads, is dropped and added again NOT VALID and validated, a scan of its table; the kept handle and field swaps' constraint OIDs move."
 		}
 	]
 })
