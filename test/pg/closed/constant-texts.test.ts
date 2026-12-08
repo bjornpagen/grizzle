@@ -100,9 +100,9 @@ export const aComparisonOfTextsThatReadNoRowInstallsAndJudgesEachRowByItsValueIn
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\t\tnames.fieldOf(rel, b.column) ?? (arbiter && b.column !== rowIdentity ? b.column : undefined)\n",
+					"\t\t\t\tnames.fieldOf(rel, b.column) ?? (b.column === rowIdentity ? undefined : b.column)\n",
 				replacement: "\t\t\t\tnames.fieldOf(rel, b.column)\n",
-				why: "An arbitration's law columns bind nothing: the insert of Keyed, whose selected key is a UNIQUE over the law column the selection fills, arbitrates no whole declared key, so generate refuses the role (BorrowRefused) and nothing installs."
+				why: "A read's law columns bind nothing: the insert of Keyed, whose selected key is a UNIQUE over the law column the selection fills, arbitrates no whole declared key, so generate refuses the role (BorrowRefused) and nothing installs."
 			}
 		]
 	})

@@ -4852,27 +4852,27 @@ const statementFacts = (
 	}
 	/**
 	 * The fields of `rel` a read's bound columns are, each with what it is bound to, in `body` (resolved); none for a
-	 * binding its body cannot state. A column of no field is none, but where the read is an arbitration (`arbiter`): there
-	 * a law column, which a native key over law columns names by its installed identifier (program/isolation/input.ts
-	 * nativeKeys, ir/law.ts columnKey), binds under that identifier, so an arbitration of a selected side's key, a UNIQUE
-	 * over the law column the selection fills, binds that key whole. A read at `ctid = <another read's ctid>` binds the
-	 * fields of the row it names too (identifiedFields), the row each member of a class names alike: a field is bound to
-	 * the least (leastBinding) of its own column's binding, where one binds it, and each named row's, which it equals
-	 * all, so a field of a row a query CTE's own rows reach again stands at what the call holds of the row that started
-	 * them.
+	 * binding its body cannot state. A law column, a column of no field, binds under its installed identifier, as a
+	 * native key over law columns names it (program/isolation/input.ts nativeKeys, ir/law.ts columnKey): an arbitration
+	 * of a selected side's key, a UNIQUE over the law column the selection fills, binds that key whole, and a read at a
+	 * law column generated from a field reads its rows at that field (analysis/isolation/borrows.ts fieldBinding), as a
+	 * selected key's check reads its rows at `CASE WHEN φ THEN f END = :v`. A read at `ctid = <another read's ctid>`
+	 * binds the fields of the row it names too (identifiedFields), the row each member of a class names alike: a field
+	 * is bound to the least (leastBinding) of its own column's binding, where one binds it, and each named row's, which
+	 * it equals all, so a field of a row a query CTE's own rows reach again stands at what the call holds of the row that
+	 * started them.
 	 */
 	const fields = (
 		body: Body,
 		rel: string,
-		bound: ReadonlyArray<Bound>,
-		arbiter: boolean
+		bound: ReadonlyArray<Bound>
 	): ReadonlyArray<FieldBinding> => {
 		const identified = bound.flatMap((b) => identifiedBy(body, rel, b).flatMap(identifiedFields))
 		const namedAt = (field: string): ReadonlyArray<ReadBinding> =>
 			identified.filter((i) => i.field === field).map((i) => i.by)
 		const own = bound.flatMap((b): ReadonlyArray<FieldBinding> => {
 			const field =
-				names.fieldOf(rel, b.column) ?? (arbiter && b.column !== rowIdentity ? b.column : undefined)
+				names.fieldOf(rel, b.column) ?? (b.column === rowIdentity ? undefined : b.column)
 			const by = resolved(body, b.by)
 			return field === undefined || by === undefined
 				? []
@@ -4951,9 +4951,7 @@ const statementFacts = (
 	const proposals = (rel: string): ReadonlyArray<ReadonlyArray<FieldBinding>> =>
 		statement.arbitrations
 			.filter((a) => relation(a.table) === rel)
-			.map((a) =>
-				[...a.values].flatMap(([column, by]) => fields(walk, rel, [{ column, by }], true))
-			)
+			.map((a) => [...a.values].flatMap(([column, by]) => fields(walk, rel, [{ column, by }])))
 	/**
 	 * Whether a probe of `rel` binding `bound` probes only rows the statement's own INSERTs of `rel` propose, at no
 	 * field binding a value other than the one an INSERT proposes there: then the unique check that decides each
@@ -5024,14 +5022,14 @@ const statementFacts = (
 			}
 		}
 		const rel = relation(f.table)
-		const arbitrated = fields(body, rel, boundAt(f), true)
-		const law = lawColumnsBound(rel, arbitrated)
+		const bound = fields(body, rel, boundAt(f))
+		const law = lawColumnsBound(rel, bound)
 		const arbitration =
 			f.context.probe?.reader === "role" &&
 			written.has(rel) &&
 			agreesWithProposals(
 				rel,
-				arbitrated.filter((b) => !law.guards.has(b.field))
+				bound.filter((b) => !law.guards.has(b.field))
 			)
 				? f.context.probe.mode
 				: undefined
@@ -5041,11 +5039,7 @@ const statementFacts = (
 				mode: modeOf(f.context, arbitration),
 				base: baseOf(arbitration),
 				probes: f.context.probes,
-				group: boundGroup(
-					arbitration === undefined
-						? fields(body, rel, boundAt(f), false)
-						: [...arbitrated, ...law.columns]
-				),
+				group: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),
 				columns: readColumns(rel, f)
 			},
 			feeds: f.feeds
@@ -5080,10 +5074,9 @@ const statementFacts = (
 			columns: [],
 			group: boundGroup(
 				(a.columns ?? []).flatMap((column) => {
-					const proposed = fields(walk, rel, [{ column, by: { kind: "proposed", column } }], true)
+					const proposed = fields(walk, rel, [{ column, by: { kind: "proposed", column } }])
 					const value = a.values.get(column)
-					const carried =
-						value === undefined ? [] : fields(walk, rel, [{ column, by: value }], true)
+					const carried = value === undefined ? [] : fields(walk, rel, [{ column, by: value }])
 					return carried.length > 0 ? carried : proposed
 				})
 			)
@@ -5091,7 +5084,7 @@ const statementFacts = (
 	})
 	/**
 	 * The fields an update assigns (WriteFact `sets`), each column a field of `rel` or a law column by its identifier,
-	 * as an arbitration's (`fields`), with its value's binding resolved in the statement's body, none where the value
+	 * as a read binds it (`fields`), with its value's binding resolved in the statement's body, none where the value
 	 * binds nothing the body states; a change keyed at the target's columns (KeyedSet) at those columns' fields, as the
 	 * body states them, none where it states none.
 	 */
@@ -5102,7 +5095,7 @@ const statementFacts = (
 		[...sets].map(([column, by]): FieldAssigned => {
 			const field = names.fieldOf(rel, column) ?? column
 			if (by?.kind === "keyed") {
-				const at = fields(walk, rel, by.at, false)
+				const at = fields(walk, rel, by.at)
 				return { field, by: isNonEmpty(at) ? { kind: "keyed", at } : { kind: "unbound" } }
 			}
 			const binding = by === undefined ? undefined : resolved(walk, by)

@@ -33,8 +33,8 @@
  *   table and a CTE see none of their reader's), a value the call holds once before one per row, else with another
  *   table's column of its core, the field of the row that table's read finds (none where that column is no field), or
  *   the value that read's own conditions bind the field to where the call holds it by itself; each class anchored at
- *   its first such value in the conditions' order, before its first such column; the field-less column dropped but
- *   by an arbitration, which binds a law column and every column of a table no relation names by its identifier;
+ *   its first such value in the conditions' order, before its first such column; a column no field is, a law column
+ *   and every column of a table no relation names, bound by its identifier, by every read, an arbitration or not;
  *   sorted; its binding is what binds each (facts.ts bindingText; a stored row's field by the relation of the read that
  *   finds it, a UNION's arms' values the call holds by itself each once, an EXCEPT's its first arm's, an INTERSECT's
  *   any arm's, a value the call holds before a stored row's field), one group for the
@@ -136,7 +136,7 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 				"a group bound by a placeholder",
 				"a group bound by an own column",
 				"a group bound by an enclosing core's column",
-				"a law column dropped from a group",
+				"a law column bound by a read that arbitrates nothing",
 				"a write's positive reads",
 				"a clause of a UNION's arms",
 				"a universal's read joined",
@@ -451,6 +451,14 @@ export const aChangeMembersFactsNameEveryReadByItsModeItsOwnItsGroupAndItsBindin
 					replacement:
 						"\t\t\t? { ...c, closure: undefined }\n\t\t\t: { ...c, closure: undefined }\n",
 					why: "A filter of a negated core's rows stands where the core stands, no arm of their closure: a read under a NOT EXISTS beneath a NOT EXISTS that also equates a column with a placeholder joins the write as a clause of its own, though a row is made wherever the equality fails for every row; a statement's writes fail."
+				},
+				{
+					file: "packages/engine/src/program/isolation/extract.ts",
+					original:
+						"group: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),",
+					replacement:
+						"group: boundGroup(arbitration === undefined ? fields(body, rel, boundAt(f).filter((b) => b.column === rowIdentity || names.fieldOf(rel, b.column) !== undefined)) : [...bound, ...law.columns]),",
+					why: "A read that arbitrates nothing drops a column no field is from its group, as an arbitration does not: a read of W at `c_hidden = $1`, a law column, is of no one group, where the specification binds it at c_hidden; a selected key's immediate check, which reads its relation at `CASE WHEN φ THEN f END = :v`, so binds the key's other fields alone, and the borrow rules refuse its change at install (test/pg/write/oracle/oracle.test.ts's two kept projected-key cases)."
 				}
 			]
 		}

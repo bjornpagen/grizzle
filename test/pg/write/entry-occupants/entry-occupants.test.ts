@@ -209,14 +209,15 @@ export const aQueryEntrysWriteMeetsEveryUniqueObjectOfItsTargetAStoredFactAtAnyU
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
 				original:
-					"\t\t\tagreesWithProposals(\n\t\t\t\trel,\n\t\t\t\tarbitrated.filter((b) => !law.guards.has(b.field))\n\t\t\t)\n",
-				replacement: "\t\t\tagreesWithProposals(rel, arbitrated)\n",
+					"\t\t\tagreesWithProposals(\n\t\t\t\trel,\n\t\t\t\tbound.filter((b) => !law.guards.has(b.field))\n\t\t\t)\n",
+				replacement: "\t\t\tagreesWithProposals(rel, bound)\n",
 				why: "The at most one lead's arbitration probe, spelled over grp and lead as ann's role reads Seat, compared at its guard's pin, lead = true against the lead the INSERT proposes: no arbitration, so desk's insertSeat reads Seat negated outside every unit, BorrowRefused at compile."
 			},
 			{
 				file: "packages/engine/src/program/isolation/extract.ts",
-				original: "\t\t\t\t\t\t: [...arbitrated, ...law.columns]\n",
-				replacement: "\t\t\t\t\t\t: arbitrated\n",
+				original:
+					"\t\t\t\tgroup: boundGroup(arbitration === undefined ? bound : [...bound, ...law.columns]),\n",
+				replacement: "\t\t\t\tgroup: boundGroup(bound),\n",
 				why: "The arbitration binds grp and lead, no declared key of Seat, never the law column the UNIQUE is over, so no unique check decides it: BorrowRefused at compile."
 			}
 		]

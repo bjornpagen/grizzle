@@ -111,6 +111,22 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			reason:
 				"a field-equality deletion `delete G0R2 where { a: $p0, b: $p1 }` over G0R2 {0, 0}, b float8, p0 0 and p1 -0: deleteWhere is `=`, under which -0 equals 0, so both realizations delete {0, 0}, as PostgreSQL does; the expectation matched each field by a fact's identity, -0 apart from 0, and answered no-change (lane G-WRITE)",
 			since: "2026-12-04"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.2.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.l2j.0.0.0.0.0.0.0.0.0.0.5.0.3.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.pa8.5.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"an insert of G0R1 (a, b, c int4, d bool, key [a, b, c, d]) projected from G0R1 at `a = $p0`, under the selected key key(on(select(G0R1, d), a, b)): the key's immediate check reads G0R1 at `__a_<h> = $1 AND b = $2`, the law column `CASE WHEN d THEN a END`, which extract bound only where the read arbitrates, so the check bound b alone and the borrow rules refused the change at install, unit a_integer's a unbound where it binds b; every read now binds a law column under its identifier, which the borrow rules read at a, the unit at p0 (program/isolation/extract.ts fields, analysis/isolation/borrows.ts fieldBinding; lane S-ISO)",
+			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/write/oracle/oracle.test.ts#writeOracle:-:1.3.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.l2j.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.3.0.2.0.1.1.0.0.0.0.0.0.0.0.1.0.0.0.0.1.2.1.0.guu.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1"
+			),
+			reason:
+				"mutable G0R1 (a, b, c int4, d bool, key [a, b, c, d]) under the selected key key(on(select(G0R1, d), a, b)), beside G0R0 (a, b) and G0R2 (a): its writer's statement 1 met the same refusal at install, the key's check at the law column bound at b alone, unit a_integer's a unbound where it binds b (lane S-WRITE's find, lane S-ISO)",
+			since: "2026-12-07"
 		}
 	],
 	kills: [

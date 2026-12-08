@@ -2079,7 +2079,7 @@ export type Shape =
 	| "a group bound by a placeholder"
 	| "a group bound by an own column"
 	| "a group bound by an enclosing core's column"
-	| "a law column dropped from a group"
+	| "a law column bound by a read that arbitrates nothing"
 	| "a write's positive reads"
 	| "a clause of a UNION's arms"
 	| "a universal's read joined"
@@ -2600,46 +2600,42 @@ class Expect {
 			),
 			(x: { readonly column: Column }, y: { readonly column: Column }) => x.column === y.column
 		)
-		/** An arbitration binds a law column, and every column of a table no relation names, by its identifier, as a
-		 * native key over it names it. */
-		const fieldsAs = (arbiter: boolean) =>
-			Arr.flatMap(bound, (b) => {
-				const at = b.at
-				const field = arbiter
-					? rel === "X"
-						? b.column
-						: (FIELDS.get(b.column) ?? b.column)
-					: FIELDS.get(b.column)
-				if (FIELDS.get(b.column) === undefined) {
-					this.shapes.add("a law column dropped from a group")
+		/** A read binds a law column, and every column of a table no relation names, by its identifier, as a native key
+		 * over it names it. */
+		const fields = Arr.flatMap(bound, (b) => {
+			const at = b.at
+			const field = rel === "X" ? b.column : (FIELDS.get(b.column) ?? b.column)
+			if (at.kind === "stored" && at.text !== undefined && rel !== "X") {
+				this.shapes.add(
+					b.other?.kind === "own" && this.cteSources.has(b.other.alias)
+						? "a group bound by the row a query CTE's read finds"
+						: "a group bound by the row another table's read finds"
+				)
+			}
+			if (at.kind === "call" && rel !== "X" && at.rows === "one") {
+				if (
+					(b.other?.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
+					(b.other?.kind === "limited" && this.fixedStacked.has(b.other.alias))
+				) {
+					this.shapes.add("a group bound by a column its own source's query fixes")
 				}
-				if (at.kind === "stored" && at.text !== undefined && field !== undefined && rel !== "X") {
-					this.shapes.add(
-						b.other?.kind === "own" && this.cteSources.has(b.other.alias)
-							? "a group bound by the row a query CTE's read finds"
-							: "a group bound by the row another table's read finds"
-					)
-				}
-				if (at.kind === "call" && field !== undefined && rel !== "X" && at.rows === "one") {
-					if (
-						(b.other?.kind === "own" && this.fixedOwn.get(b.other.alias)?.kind === "call") ||
-						(b.other?.kind === "limited" && this.fixedStacked.has(b.other.alias))
-					) {
-						this.shapes.add("a group bound by a column its own source's query fixes")
-					}
-				}
-				const text = at.text
-				return text === undefined || field === undefined || (rel === "X" && !arbiter)
-					? []
-					: [{ field, text, rows: at.rows }]
-			})
+			}
+			const text = at.text
+			return text === undefined ? [] : [{ field, text, rows: at.rows }]
+		})
 		const probed = this.mode(place, relation, true)
 		const mode =
-			(probed === "probe" || probed === "arbiter") &&
-			!this.agreesWithProposals(relation, fieldsAs(true))
+			(probed === "probe" || probed === "arbiter") && !this.agreesWithProposals(relation, fields)
 				? this.mode(place, relation, false)
 				: probed
-		const fields = fieldsAs(mode === "probe" || mode === "arbiter")
+		if (
+			mode !== "probe" &&
+			mode !== "arbiter" &&
+			rel !== "X" &&
+			Arr.some(fields, (f) => f.field === "c_hidden")
+		) {
+			this.shapes.add("a law column bound by a read that arbitrates nothing")
+		}
 		const sorted = Arr.sort(
 			fields,
 			Order.mapInput(Order.String, (b: { readonly field: string }) => b.field)
