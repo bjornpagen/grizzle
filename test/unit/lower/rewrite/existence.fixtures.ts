@@ -804,6 +804,71 @@ export const ownConditioned = (own: OwnRead, source: PostingSource, ahead: Ahead
 }
 
 /**
+ * How two postings matched beside a first one are related: by a condition over the amounts they alone bind, `m > n`;
+ * by that condition beside one relating the third's amount to the first posting's, `amount > n`; or by a variable only
+ * they bind, the second's account the third's id. Each is an existence-only occurrence alone, and the test one makes on
+ * leaving the region alone reads a variable that, once it has left, only the other binds (existence/index.ts pinsOf).
+ */
+export type Pinning =
+	| "a condition over both"
+	| "a condition over both beside one over the rest"
+	| "a variable they alone bind"
+
+/**
+ * A posting p (its id and amount) matched beside two postings `pinning` relates, under a projection onto p's id: the
+ * third read as stored or through a rule of its own. This is the shape of a hang token of serving's generated workload
+ * (test/pg/physical/serving.test.ts, lane S-PUSH's token 3): `box r2 CROSS JOIN box r3 WHERE EXISTS (SELECT 1 FROM box
+ * r5 WHERE r3.k BETWEEN r5.k AND r2.k)` under LIMIT 1, where R02 took the two tests out one at a time and the second
+ * stayed a join operand, its variable read by the first's semi-join, so p's rows were multiplied by it under the
+ * region's DISTINCT. The region's node, and the two postings', `second` and `third`.
+ */
+export const pinned = (pinning: Pinning, source: PostingSource) => {
+	const q = new Q()
+	const second = q.base(Posting, conservativeMeta)
+	const shared = pinning === "a variable they alone bind"
+	const third =
+		source === "a scan"
+			? q.base(Posting, conservativeMeta)
+			: q.project(
+					q.region([
+						{
+							source: q.base(Posting, conservativeMeta),
+							bind: { id: "id", account: "acct", amount: "amount" },
+							constants: {}
+						}
+					]),
+					[
+						["id", "id"],
+						["account", "acct"],
+						["amount", "amount"]
+					],
+					conservativeMeta
+				)
+	const region = q.region([
+		{
+			source: q.base(Posting, conservativeMeta),
+			bind: { id: "id", amount: "amount" },
+			constants: {}
+		},
+		{ source: second, bind: shared ? { account: "w" } : { amount: "m" }, constants: {} },
+		{ source: third, bind: shared ? { id: "w" } : { amount: "n" }, constants: {} }
+	])
+	const gt = (a: string, b: string) => q.op("int8gt", [q.col(region, a), q.col(region, b)], T.bool)
+	const tests: Readonly<Record<Pinning, () => RelNode>> = {
+		"a condition over both": () => q.filter(region, gt("m", "n")),
+		"a condition over both beside one over the rest": () =>
+			q.filter(region, q.op("and", [gt("m", "n"), gt("amount", "n")], T.bool)),
+		"a variable they alone bind": () => region
+	}
+	return {
+		dag: q.build(q.project(tests[pinning](), [["id", "id"]], conservativeMeta)).dag,
+		region,
+		second,
+		third
+	}
+}
+
+/**
  * A booking matched beside a booking whose range only its own overlap with a window parameter reads,
  * `find({ room: a.room })` (X37, serving's GiST kept case at main 3f4b1d38 in small, whose overlap of the range with
  * itself is refused since main's ruling of 2026-12-02, query/build/self-comparison.ts selfComparison): the overlap

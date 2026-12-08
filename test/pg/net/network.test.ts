@@ -529,16 +529,14 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
 				original:
-					"\theldOutside(region, leaving.existential.occurrence) ||\n\tleaving.filters.some((f) => f.joining.length > 0)\n",
-				replacement: "\theldOutside(region, leaving.existential.occurrence)\n",
+					"\tleaving.existential.occurrences.some((o) => heldOutside(region, o)) ||\n\tleaving.filters.some((f) => f.joining.length > 0)\n",
+				replacement: "\tleaving.existential.occurrences.some((o) => heldOutside(region, o))\n",
 				why: "An occurrence of one row a conjunct joins to the rest, the context's claims and the address within each network, is moved into an existence test: each read reads every network and tests the address against it, no containment probe requests the network column's GiST index, and the installation holds none."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original:
-					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {\n",
-				replacement:
-					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOutside(node, only)) {\n",
+				original: "\t\t\t!heldOrJoined(node, only) &&\n",
+				replacement: "\t\t\t!only.existential.occurrences.some((o) => heldOutside(node, o)) &&\n",
 				why: "A region's one candidate held from nowhere is moved into an existence test before its rows are weighed, the context's claims a conjunct joins to the networks among them: each read reads every network, and the installation holds no GiST index on the network column."
 			}
 		]

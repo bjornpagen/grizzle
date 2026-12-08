@@ -211,15 +211,14 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\t\t\t\t!keyedOutside(physical, node, leave(o)) &&\n",
+				original: "\t!keyedOutside(physical, region, leaving) &&\n",
 				replacement: "",
 				why: "A match the read's parameter binds at its key is an existence test again: S at s = $1 leaves the region for a semi-join, so T is read whole and S probed at its key and T's text for each row, the read binds t nowhere, and the installation refuses nothing though T declares no digest (the joined text and the shared variable)."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original:
-					"\t\tif (more.length === 0 && keeping.length === 1 && !heldOrJoined(node, leave(only))) {\n",
-				replacement: "\t\tif (more.length === 0 && keeping.length === 1) {\n",
+				original: "\t\t\t!heldOrJoined(node, only) &&\n",
+				replacement: "",
 				why: "A lone existence-only match is taken before its key is read: S at s = $1 relates T's text to no variable another match binds, so its removal keeps every restriction the region states and it becomes a semi-join, T read whole and refused nothing though T declares no digest."
 			},
 			{
@@ -247,8 +246,8 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 			},
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\t\tif (cx.cells.lateral(o.source) || joinedAbove(cx, cell, node, e)) {\n",
-				replacement: "\t\t\tif (cx.cells.lateral(o.source)) {\n",
+				original: "\t\t\t\t!joinedAbove(cx, cell, region, test.existential) &&\n",
+				replacement: "",
 				why: "A match whose text a digest equality joins to T's is an existence test again: the semi-join takes S out of the region and the equality reads T's own text, h = sha256(t), so T is read whole and S probed at its own text u, of no byte bound and no digest, for each row: refused undigestedText naming u, though T declares h and S read whole first seeks T by it (the joined text of a whole match)."
 			},
 			{

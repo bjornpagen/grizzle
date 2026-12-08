@@ -77,6 +77,8 @@ import {
 	type OwnRead,
 	ownConditioned,
 	ownTests,
+	type Pinning,
+	pinned,
 	type PostingSource,
 	type Reader,
 	rewritten,
@@ -135,8 +137,10 @@ export const anExistenceOnlyMatchBecomesASemiJoinAnOccurrenceBindingNothingOfIts
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\tif (columnReads(o.constants.map((c) => c.expr)).length > 0) {",
-				replacement: "\t\tif (o.constants.length > 0) {",
+				original:
+					"\t\t\tcolumnReads(o.constants.map((c) => c.expr)).length === 0 &&\n\t\t\t!DagEditor.correlated(o.source) &&\n",
+				replacement:
+					"\t\t\to.constants.length === 0 &&\n\t\t\t!DagEditor.correlated(o.source) &&\n",
 				why: "An occurrence with any constant, a literal among them, is left a match; the existence-semi-join search fails."
 			}
 		]
@@ -206,8 +210,8 @@ export const theOnlyOccurrenceRelatingAColumnOfAnotherToTheRestStaysInItsRegion 
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\tconst keeping = connected.filter((o) => keepsRestriction(node, o))\n",
-				replacement: "\t\tconst keeping = connected\n",
+				original: "boolean =>\n\trestrictionKept(\n",
+				replacement: "boolean =>\n\ttrue || restrictionKept(\n",
 				why: "R02 asks only that the region stay connected, as before: the carrier, whose removal leaves the edges joined at s, becomes an EXISTS, and the carried edge is read at every c."
 			}
 		]
@@ -251,8 +255,9 @@ export const aCheckOfARowTheKeysSingleOutStaysAnExistenceTest = property.exhaust
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\t\t\t\t(keeping.includes(o) || onlyFilters(physical, node, o))\n",
-				replacement: "\t\t\t\t\tkeeping.includes(o)\n",
+				original:
+					"\t(keepsRestriction(region, leaving.existential) ||\n\t\tonlyFilters(physical, region, leaving.existential))\n",
+				replacement: "\tkeepsRestriction(region, leaving.existential)\n",
 				why: "R02 refuses any removal that takes a restriction, as xptrsrzy did: the check stays in the join, and a flat fill of pantry's UnknownOperandBase read 174M buffers where the test read 66.5M."
 			}
 		]
@@ -295,7 +300,8 @@ export const aCheckThatBindsItsRootsKeyStaysAJoinOperand = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\tconst checked = new Set(o.bindings.map((b) => classOf(b.var)))\n",
+				original:
+					"\tconst checked = new Set(e.occurrences.flatMap((o) => o.bindings.map((b) => classOf(b.var))))\n",
 				replacement: "\tconst checked = new Set<VarId>()\n",
 				why: "A check whose removal leaves a root is an existence test whether or not it binds the root's key, as R02 v2 had it: pantry's ExpressionOperand fill read every node and probed its expression, 14.62M buffers where 1.73M drove it from the expressions."
 			}
@@ -422,8 +428,8 @@ export const scopeAnOccurrenceOverACorrelatedSourceOrWhoseSourceAnotherOccurrenc
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
 					original:
-						"\t\treturn !DagEditor.correlated(o.source) && !cx.cells.feedback.has(o.source)",
-					replacement: "\t\treturn !cx.cells.feedback.has(o.source)",
+						"\t\t\t!DagEditor.correlated(o.source) &&\n\t\t\t!cx.cells.feedback.has(o.source)\n",
+					replacement: "\t\t\t!cx.cells.feedback.has(o.source)\n",
 					why: "An occurrence over a correlated source is moved into a semi-join; the existence-scope search fails."
 				}
 			]
@@ -736,27 +742,27 @@ export const anOccurrenceWhoseOwnVariableOnlyItsConditionsReadIsAnExistenceTestT
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
-					original:
-						"(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)",
-					replacement: "(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0)",
+					original: "own.has(b.var.id) || (binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
+					replacement: "(binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
 					why: "A variable only its occurrence binds is never existence, as before X37: the posting matched at its amount stays a join operand, a product under the region's DISTINCT."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
-					original: "\treturn readAbove ? undefined : { existential: e, filters }\n",
-					replacement: "\treturn { existential: e, filters }\n",
+					original: "\treturn readAbove ? [] : [{ existential: e, filters }]\n",
+					replacement: "\treturn [{ existential: e, filters }]\n",
 					why: "An own variable the reader delivers is taken for a witness: the semi-join drops the amount the projection reads, and the rewrite fails or delivers another set."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
-					original: ") <= whole\n",
-					replacement: ") === whole - (o.bindings.length === 0 ? 1 : 0)\n",
+					original: ") <= groups(region, region.occurrences)\n",
+					replacement:
+						") === groups(region, region.occurrences) - (e.occurrences.every((o) => o.bindings.length === 0) ? 1 : 0)\n",
 					why: "An occurrence alone in its group that binds variables of its own counts as disconnecting the region, as before X37: the rewrite is refused and the product stays."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
 					original: "\t\t\t} else {\n\t\t\t\tjoining.push(part)\n\t\t\t}\n",
-					replacement: "\t\t\t} else {\n\t\t\t\treturn undefined\n\t\t\t}\n",
+					replacement: "\t\t\t} else {\n\t\t\t\treturn []\n\t\t\t}\n",
 					why: "A condition relating an occurrence's own variable to the rest of its region refuses the rewrite, as before RED-D2: the posting compared with the other's amount stays a join operand, the product under the region's DISTINCT."
 				},
 				{
@@ -911,11 +917,97 @@ export const aBookingBesideABookingWhoseRangeOnlyItsOwnOverlapReadsLowersToAnUnc
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/existence/index.ts",
-					original:
-						"(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)",
-					replacement: "(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0)",
+					original: "own.has(b.var.id) || (binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
+					replacement: "(binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
 					why: "A variable only its occurrence binds is never existence, as at main 3f4b1d38: the second booking stays a join operand, CROSS JOIN under DISTINCT."
 				}
 			]
 		}
 	)
+
+/**
+ * Two postings matched beside a first one and related to each other, by a condition over the amounts they alone bind
+ * (beside one relating the third's to the first posting's amount, or not) or by a variable only they bind, are one
+ * existence test (existence/index.ts closed): each alone is existence-only, but the test either makes on
+ * leaving the region alone reads a variable that, once it has left, only the other binds, so R02 takes them out
+ * together, one semi-join whose right side reads both, and the region is the first posting's alone. R02 took them out
+ * one at a time: the first left, its semi-join reading the other's variable, which kept the other a join operand, the
+ * first posting's rows multiplied by it under the region's DISTINCT (lane S-PUSH's token 3: serving's generated
+ * workload hung on `box r2 CROSS JOIN box r3 WHERE EXISTS (SELECT 1 FROM box r5 WHERE r3.k BETWEEN r5.k AND r2.k)` under
+ * LIMIT 1). Where nothing outside the two reads either's variables, their test is one EXISTS over both, never split
+ * again within it: their region is all the test, and one that left it alone would leave the other behind it. Every
+ * rewritten query delivers what its original does, by the reference evaluator, on every database of the checked facts.
+ */
+export const twoOccurrencesWhoseTestsReadEachOthersVariablesAreOneExistenceTest = property.exhaust(
+	finite((source) => ({
+		pinning: source.draw(
+			element<Pinning>([
+				"a condition over both",
+				"a condition over both beside one over the rest",
+				"a variable they alone bind"
+			])
+		),
+		posting: source.draw(element<PostingSource>(["a scan", "its own rule"]))
+	})),
+	{
+		needs: {},
+		situations: [
+			"pinned by a condition over both",
+			"pinned by a condition over both beside one over the rest",
+			"pinned by a variable they alone bind",
+			"tested from a scan",
+			"tested from its own rule"
+		] satisfies ReadonlyArray<Reached<`pinned by ${Pinning}` | `tested from ${PostingSource}`>>,
+		check:
+			(_, c: Case<`pinned by ${Pinning}` | `tested from ${PostingSource}`>) =>
+			({ pinning, posting }) =>
+				Effect.sync(() => {
+					c.note(`pinned by ${pinning}`)
+					c.note(`tested from ${posting}`)
+					const shape = pinned(pinning, posting)
+					const ran = rewritten(shape.dag, [prunePass, existencePass], checkedFacts)
+					const tests = Arr.filter(ran.certificates, (x) => x.rule === "R02.semiJoin")
+					assert.ok(
+						Arr.some(
+							tests,
+							(x) => x.inputs.includes(shape.second.id) && x.inputs.includes(shape.third.id)
+						),
+						`${pinning}: the two postings leave the region as one existence test`
+					)
+					const region = Arr.findFirst(topoOrder(ran.query.dag), (n) => n.id === shape.region.id)
+					assert.ok(
+						Option.isSome(region) &&
+							region.value.kind === "MatchRegion" &&
+							region.value.occurrences.length === 1,
+						`${pinning}: the region is the first posting's alone, no product of it with either`
+					)
+					if (pinning !== "a condition over both beside one over the rest") {
+						assert.equal(
+							tests.length,
+							1,
+							`${pinning}: nothing outside the two reads their variables, so their test is one EXISTS over both`
+						)
+					}
+				}),
+		oracle: {
+			kind: "specification",
+			name: "two postings each existence-only, the test either makes alone reading the other's variable, leave as one semi-join, the region the first posting's alone, and one EXISTS over both where nothing outside them reads their variables; the reference's delivery on every database"
+		},
+		box: "a posting beside two postings related by a condition over the amounts they alone bind, that condition beside one relating the third's amount to the first posting's, or a variable only they bind; the third scanned or from a rule of its own",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/existence/index.ts",
+				original: "\t\t.map((seed) => closed(at, seed))\n",
+				replacement: "",
+				why: "Each existence-only occurrence leaves alone, as before: the second posting's semi-join reads the third's variable, the third stays a join operand, and the first posting's rows are multiplied by it under the region's DISTINCT (token 3)."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/existence/index.ts",
+				original: "isNonEmpty(rest) && groups(region, rest)",
+				replacement: "groups(region, rest)",
+				why: "A test that pins all the rest of its region leaves it: the two postings' test, the whole of the right side it already is, leaves that side again, a second semi-join where nothing outside them reads their variables."
+			}
+		]
+	}
+)

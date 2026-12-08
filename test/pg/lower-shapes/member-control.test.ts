@@ -81,8 +81,8 @@ export const aRewriteKeepsTheRestrictionReachingEveryOccurrencesReadSoADerivatio
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\tconst keeping = connected.filter((o) => keepsRestriction(node, o))\n",
-				replacement: "\t\tconst keeping = connected\n",
+				original: "boolean =>\n\trestrictionKept(\n",
+				replacement: "boolean =>\n\ttrue || restrictionKept(\n",
 				why: "R02 makes an existence test of the member that refers to the session's item, as before: the attempts in force are read at the session's package alone, every member's derived for each session and the member's test applied to each."
 			},
 			{

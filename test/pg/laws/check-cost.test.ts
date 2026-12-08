@@ -164,8 +164,8 @@ export const aFillOfNamingRecordsShapeReadsEachRecordElementAttributeAndDocument
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original: "\t\tconst keeping = connected.filter((o) => keepsRestriction(node, o))\n",
-				replacement: "\t\tconst keeping = connected\n",
+				original: "boolean =>\n\trestrictionKept(\n",
+				replacement: "boolean =>\n\ttrue || restrictionKept(\n",
 				why: "R02 makes existence tests of the metadata element and the href, as before: the fill joins each record to every typed resource of its document and each to every listed document of its package by the package alone, the two tests applied to the product, as edullm's QTI copy's namingRecords fill read 656,026,169 buffers for its 0 rows."
 			}
 		]

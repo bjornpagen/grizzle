@@ -85,9 +85,8 @@ export const theRoomsWhereABookingsRangeOverlapsTheWindowAreReadInRowsLinearInTh
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
-				original:
-					"(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0) || own.some((v) => v.id === b.var.id)",
-				replacement: "(binders.get(c) ?? 0) > (classes.has(c) ? 1 : 0)",
+				original: "own.has(b.var.id) || (binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
+				replacement: "(binders.get(c) ?? 0) > (theirs.binders.get(c) ?? 0)",
 				why: "A variable only its occurrence binds is never existence, as at main 3f4b1d38: the second booking stays a join operand, a product of the bookings under DISTINCT, and the rows touched grow with their square."
 			}
 		]
@@ -136,7 +135,7 @@ export const theRoomsWhoseBookingsRangeSomeBookingsRangeIntersectsAreReadInRowsL
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
 				original: "\t\t\t} else {\n\t\t\t\tjoining.push(part)\n\t\t\t}\n",
-				replacement: "\t\t\t} else {\n\t\t\t\treturn undefined\n\t\t\t}\n",
+				replacement: "\t\t\t} else {\n\t\t\t\treturn []\n\t\t\t}\n",
 				why: "A condition relating an occurrence's own variable to the rest of its region refuses the rewrite, as before RED-D2: the second booking stays a join operand, a product of the bookings under DISTINCT, and the rows touched grow with their square."
 			}
 		]
@@ -202,7 +201,7 @@ export const theRoomsWhereASecondBookingIntersectsTheWindowOrTheFirstIsInTheChos
 			{
 				file: "packages/engine/src/lower/optimize/existence/index.ts",
 				original: "\t\t\t} else {\n\t\t\t\tjoining.push(part)\n\t\t\t}\n",
-				replacement: "\t\t\t} else {\n\t\t\t\treturn undefined\n\t\t\t}\n",
+				replacement: "\t\t\t} else {\n\t\t\t\treturn []\n\t\t\t}\n",
 				why: "A condition relating an occurrence's own variable to the rest of its region refuses the rewrite, as before RED-D2: the second booking stays a join operand, a product of the bookings under DISTINCT, and the rows touched grow with their square."
 			}
 		]
