@@ -56,12 +56,12 @@ const countProbe = testSql(
 /**
  * Each object the backend holds locked (heldLocks), named as deploy/locks/demand.ts lockTargetText names its targets:
  * a relation by its schema and name, a TOAST relation by its table's, a system catalog's by its own, a type, function,
- * constraint, schema, role or language by its names; anything else by its lock type; and every object the catalog no
- * longer holds, one the transaction dropped (a relation, a type, a function, a role, a schema), as `transient`, which no
- * name is left of: one COALESCE over the whole name, so no branch reads NULL where a dropped object leaves no row. Beside
- * its name, the LOCKTAG's parts that keep two objects of one name apart (two transient ones), each as text, '' where the
- * lock type has none: a session reads no NULL cell and no cell that is not text (adapter/errors/failures.ts
- * UnreadableAnswer).
+ * constraint, schema, role, language or operator by its names; anything else by its lock type; and every object the
+ * catalog no longer holds, one the transaction dropped (a relation, a type, a function, a role, a schema), as
+ * `transient`, which no name is left of: one COALESCE over the whole name, so no branch reads NULL where a dropped
+ * object leaves no row. Beside its name, the LOCKTAG's parts that keep two objects of one name apart (two transient
+ * ones), each as text, '' where the lock type has none: a session reads no NULL cell and no cell that is not text
+ * (adapter/errors/failures.ts UnreadableAnswer).
  */
 const namesProbe = testSql(`SELECT DISTINCT COALESCE(CASE
   WHEN "l"."locktype" = 'relation' THEN CASE
@@ -86,6 +86,7 @@ const namesProbe = testSql(`SELECT DISTINCT COALESCE(CASE
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_policy'::"pg_catalog"."regclass" THEN 'policy ' || ('"' || "pg_catalog"."replace"("pln"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("plc"."relname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("pl"."polname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_statistic_ext'::"pg_catalog"."regclass" THEN 'statistics ' || ('"' || "pg_catalog"."replace"("stn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("st"."stxname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_opclass'::"pg_catalog"."regclass" THEN 'operatorClass ' || ('"' || "pg_catalog"."replace"("ocn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("oc"."opcname", '"', '""') || '"')
+  WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_operator'::"pg_catalog"."regclass" THEN 'operator ' || ('"' || "pg_catalog"."replace"("opn"."nspname", '"', '""') || '"') || '.' || ('"' || "pg_catalog"."replace"("op"."oprname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_publication'::"pg_catalog"."regclass" THEN 'publication ' || ('"' || "pg_catalog"."replace"("pb"."pubname", '"', '""') || '"')
   WHEN "l"."locktype" = 'object' AND "l"."classid" = 'pg_catalog.pg_database'::"pg_catalog"."regclass" THEN 'database '
   WHEN "l"."locktype" = 'object' THEN 'object ' || "l"."classid"::"pg_catalog"."regclass"::"pg_catalog"."text"
@@ -131,6 +132,8 @@ LEFT JOIN "pg_catalog"."pg_statistic_ext" AS "st" ON "l"."classid" = 'pg_catalog
 LEFT JOIN "pg_catalog"."pg_namespace" AS "stn" ON "stn"."oid" = "st"."stxnamespace"
 LEFT JOIN "pg_catalog"."pg_opclass" AS "oc" ON "l"."classid" = 'pg_catalog.pg_opclass'::"pg_catalog"."regclass" AND "oc"."oid" = "l"."objid"
 LEFT JOIN "pg_catalog"."pg_namespace" AS "ocn" ON "ocn"."oid" = "oc"."opcnamespace"
+LEFT JOIN "pg_catalog"."pg_operator" AS "op" ON "l"."classid" = 'pg_catalog.pg_operator'::"pg_catalog"."regclass" AND "op"."oid" = "l"."objid"
+LEFT JOIN "pg_catalog"."pg_namespace" AS "opn" ON "opn"."oid" = "op"."oprnamespace"
 LEFT JOIN "pg_catalog"."pg_publication" AS "pb" ON "l"."classid" = 'pg_catalog.pg_publication'::"pg_catalog"."regclass" AND "pb"."oid" = "l"."objid"
 ${heldLocks}`)
 

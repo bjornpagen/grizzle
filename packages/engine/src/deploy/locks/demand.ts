@@ -67,8 +67,9 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
  * - Every object a catalog row it writes depends on, ACCESS SHARE, held to the end: PostgreSQL 19 locks the object of
  *   each dependency it records that is not pinned (pg_depend.c recordMultipleDependencies, dependencyLockAndCheckObject;
  *   pg_shdepend.c shdepAddDependency for the role that owns it). So a column's domain, a CHECK's function, a trigger's
- *   function, a key's index's constraint, a foreign key's target and its key's index, the schema an object lives in,
- *   the role that owns it: each is locked by the statement that makes the row naming it. Builtins are pinned
+ *   function, a key's index's constraint, a foreign key's target, its key's index and the equality of each of its key's
+ *   columns' types (pg_constraint.c CreateConstraintEntry, conpfeqop, conppeqop and conffeqop), the schema an object
+ *   lives in, the role that owns it: each is locked by the statement that makes the row naming it. Builtins are pinned
  *   (catalog.c IsPinnedObject: every object of an OID below FirstUnpinnedObjectId) and take no lock.
  * - A relation its query reads, or a relation it writes, with every index of it, which the planner opens to choose a
  *   path (plancat.c get_relation_info) and the executor opens to maintain (execIndexing.c ExecOpenIndices); a view it
@@ -169,6 +170,10 @@ const indexOf = (table: ObjectName, index: string): LockTarget =>
 const typeOf = (name: ObjectName): LockTarget => target("type", named(name))
 
 const functionOf = (name: ObjectName): LockTarget => target("function", named(name))
+
+/** An operator, by its schema and its symbol, an extension type's: grizzle compares the values of one extension type,
+ * pgvector's vector (ir/compare.ts operatorSchemaOf), so a symbol of its schema names one operator. */
+const operatorOf = (name: ObjectName): LockTarget => target("operator", named(name))
 
 const namespace = (schema: string): LockTarget => target("namespace", schema)
 
@@ -307,7 +312,8 @@ const transactionLock: LockTarget = target("transaction")
 
 /**
  * What a relation's query, body or expression names: the relations it reads, the relations it writes, the functions it
- * calls, the named types it names, whether array or not, and the schemas of the operators it names.
+ * calls, the named types it names, whether array or not, and the operators it names of an extension's schema, each by
+ * its schema and its symbol.
  */
 interface Names {
 	readonly reads: Array<ObjectName>
@@ -315,7 +321,7 @@ interface Names {
 	readonly functions: Array<ObjectName>
 	readonly types: Array<ObjectName>
 	readonly arrays: Array<ObjectName>
-	readonly operators: Array<string>
+	readonly operators: Array<ObjectName>
 	readonly regclasses: Array<ObjectName>
 }
 
@@ -347,6 +353,10 @@ const cteWrites = (body: CteBody, into: Names): void => {
 	}
 }
 
+/** The operator of `schema` and `symbol` an expression names, none where it names pg_catalog's, which is pinned. */
+const extensionOperator = (schema: string | undefined, symbol: string): ReadonlyArray<ObjectName> =>
+	schema === undefined ? [] : [{ schema, name: symbol }]
+
 /** A walk of what a node names, through the AST's one traversal (sql/transform.ts), each name recorded once met. */
 const collector = (into: Names): Transform =>
 	new Transform({
@@ -374,8 +384,10 @@ const collector = (into: Names): Transform =>
 			return fn
 		},
 		expr: (e) => {
-			if ((e.kind === "binary" || e.kind === "equalsAny") && e.schema !== undefined) {
-				into.operators.push(e.schema)
+			if (e.kind === "binary") {
+				into.operators.push(...extensionOperator(e.schema, e.op))
+			} else if (e.kind === "equalsAny") {
+				into.operators.push(...extensionOperator(e.schema, "="))
 			} else if (e.kind === "regclass") {
 				into.regclasses.push(e.relation)
 			}
@@ -1687,7 +1699,7 @@ class Locks {
 					this.add([target("arrayType", named(t))])
 				}
 				for (const op of n.operators) {
-					this.add([target("operator", op)])
+					this.add([operatorOf(op)])
 				}
 				for (const r of [...n.reads, ...n.writes, ...n.regclasses]) {
 					this.add([relation(r)])
@@ -1815,30 +1827,39 @@ class Locks {
 
 	/**
 	 * The operator classes an index over `columns` of `table` takes by its method's default for each column's type,
-	 * which its index records a dependency on (index.c index_create): a builtin's is pinned, an extension type's is not,
-	 * a domain's its base's.
+	 * which its index records a dependency on (index.c index_create), an extension type's (extensionTypes).
 	 */
 	keyClasses(table: ObjectName, columns: ReadonlyArray<string>, method: string): void {
-		const types = this.#catalog.columnTypes.get(named(table))
-		for (const column of columns) {
-			const base = this.baseType(types?.get(column))
-			if (base !== undefined) {
-				this.add([target("operatorClass", named(base), method)])
-			}
+		for (const base of this.extensionTypes(table, columns)) {
+			this.add([target("operatorClass", named(base), method)])
 		}
 	}
 
-	/** The named type a type is of, through its domains, where it is no builtin: an extension's. */
-	baseType(type: TypeRef | undefined): ObjectName | undefined {
+	/**
+	 * The named type each of `columns` of `table` is of, through its domains, where it is no builtin: an extension's,
+	 * whose operator classes and operators are unpinned as it is, where a builtin's are pinned.
+	 */
+	extensionTypes(table: ObjectName, columns: ReadonlyArray<string>): ReadonlyArray<ObjectName> {
+		const types = this.#catalog.columnTypes.get(named(table))
+		return columns.flatMap((column) => this.baseType(types?.get(column)))
+	}
+
+	/** The named type a type is of, through its domains, where it is no builtin: an extension's; a builtin's none. */
+	baseType(type: TypeRef | undefined): ReadonlyArray<ObjectName> {
 		if (type?.kind !== "named") {
-			return undefined
+			return []
 		}
 		const name = { schema: type.schema, name: type.name }
 		const domain = this.#catalog.domains.get(named(name))
-		return domain === undefined ? name : this.baseType(domain.base)
+		return domain === undefined ? [name] : this.baseType(domain.base)
 	}
 
-	/** A constraint a statement makes or drops on `table`, with what PostgreSQL locks for it. */
+	/**
+	 * A constraint a statement makes or drops on `table`, with what PostgreSQL locks for it: of a foreign key, each
+	 * equality operator its row names, the one of its referenced index's operator class for each key column
+	 * (tablecmds.c ATAddForeignKeyConstraint), its conpfeqop, conppeqop and conffeqop one operator where both sides are
+	 * of one type, an extension type's `=` unpinned (extensionTypes).
+	 */
 	constraint(table: ObjectName, c: TableConstraint, notValid: boolean): void {
 		const key = named(table)
 		switch (c.kind) {
@@ -1855,6 +1876,12 @@ class Locks {
 			case "foreignKey":
 				this.add([target("constraint", key, c.name), relation(c.references)])
 				this.indexes(c.references)
+				for (const base of this.extensionTypes(
+					c.references,
+					c.referencedColumns.map((k) => k.column)
+				)) {
+					this.add([operatorOf({ schema: base.schema, name: "=" })])
+				}
 				if (!notValid) {
 					this.read(table)
 					this.read(c.references)

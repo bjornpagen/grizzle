@@ -296,6 +296,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"a file of one CHECK held 7 locks and stated 15, past twice, once a write counted its table's TOAST relations: the runner's rows of the ledger and of its head, text names of no bound, counted both tables' TOAST relations, which a row of a file's name never reaches, and the CHECK pg_constraint's; the ledger's names typed by a domain of a file name's bytes keep every row of either within TOAST_TUPLE_THRESHOLD, and its write counts none (lane S-PLAN, LOCK-TOAST-WRITES)",
 			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.1.1.1.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.3.1.f.0.2.0.0.1.0.0.2.2.6.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.1.1.6.0.0.0.0.1.0.2.3.0.0.0.0.0.0.5.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.2.0.guu.0.0.0.0.0.0.0.1"
+			),
+			reason:
+				"step 2's publish adds R2's foreign key over a vector column to R1's key: its pg_constraint row names pgvector's `=` as its key's equality, which PostgreSQL 19 locks to the end, an extension's operator unpinned, and the count left out, so the file held 16 locks past the 15 its meta stated (main 21ce89d8 and 626e44e2's parent, lane S-PHYS)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -373,6 +381,12 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 				"\ttype: namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), []),\n",
 			replacement: "\ttype: types.text,\n",
 			why: "The ledger's and its head's names are text of no bound, so a row of either may pass TOAST_TUPLE_THRESHOLD as far as its types say: the kept case's file of one CHECK counts both tables' TOAST relations for the runner's rows and states past twice what it held."
+		},
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: '\t\t\t\t\tthis.add([operatorOf({ schema: base.schema, name: "=" })])\n',
+			replacement: "",
+			why: "A foreign key counts no equality operator of its key, which its pg_constraint row names and PostgreSQL 19 locks where an extension's type makes it unpinned: the kept case's publish, adding R2's foreign key over a vector column, holds pgvector's `=` past its count."
 		}
 	]
 })
