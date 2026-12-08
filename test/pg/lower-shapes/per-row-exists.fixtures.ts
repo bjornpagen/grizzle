@@ -114,9 +114,12 @@ const touched = (plan: PlanNode): number =>
  * One case in its one transaction, which the case's end rolls back: the boxes stored, the table stood in the case's
  * pg_class state, then `below` read as a served Db of the full world runs it, under its carried advice once the plan
  * laws hold over it. It answers every box, the pair of a box with itself lying at it, and its plan touches at most as
- * many rows per node and outer box as the store holds: each outer box's test reads each of the two boxes' relation at
- * most once, the second by its key between the first's and the outer box's, never a set of their pairs derived once
- * and scanned again for each outer box, which touched the square of the boxes for each.
+ * many rows per node as the store holds, one for each outer box: each outer box's test reads the first box's relation
+ * by its key at or below the outer box's, the bound its level's order implies (sql/bind.ts orderingOf), and probes the
+ * second's by its key between the first's and the outer box's, each from its least key, so each stops at its first
+ * row; never a set of their pairs derived once and scanned again for each outer box, which touched the square of the
+ * boxes for each, nor the first box's relation read from its first row until a box at or below the outer box's, which
+ * touched every box stored before it.
  */
 export const runBelow = (clone: RolledBack<Generated>, c: Boxed, k: Case<PerRowExistsFeature>) =>
 	Effect.gen(function* () {
@@ -129,7 +132,7 @@ export const runBelow = (clone: RolledBack<Generated>, c: Boxed, k: Case<PerRowE
 		const plan = yield* servedRun(session, read, {})
 		const rows = yield* connection.queryValues(read.statement.sql, read.params({}))
 		const nodes = Arr.fromIterable(planNodes(plan)).length
-		const bound = nodes * c.boxes * c.boxes
+		const bound = nodes * c.boxes
 		const work = touched(plan)
 		assertThat(
 			Arr.map(rows, ([key]) => String(key)),
@@ -138,7 +141,7 @@ export const runBelow = (clone: RolledBack<Generated>, c: Boxed, k: Case<PerRowE
 		)
 		assert.ok(
 			work <= bound,
-			`${Formatter.format(c)}: the read touched ${work} rows over its ${nodes} plan nodes, at most ${bound}, ${c.boxes} for each node and outer box\n${read.statement.sql}`
+			`${Formatter.format(c)}: the read touched ${work} rows over its ${nodes} plan nodes, at most ${bound}, ${c.boxes} for each node, one for each outer box\n${read.statement.sql}`
 		)
 		k.note(`with every table ${c.state}`)
 		if (c.descending) {

@@ -6,7 +6,10 @@
  * bound: one walk an expression, so a level of n entries and about 3n conjuncts, each asked of every alias the binding
  * weighs, walks O(n) times, where a walk a question walked each conjunct again at every alias, O(n²), through a Transform
  * of its own: the page_keys draft's 88 bound statements made 150,600 Transforms, 1,700 a statement, now 75,000, and its
- * draft spent 11.2 s of user CPU warm, now 8.0 s.
+ * draft spent 11.2 s of user CPU warm, now 8.0 s. A read of a chain is offered none of the comparisons its level's
+ * order implies past the read before it, a term bound before its scan ending each path of the order (sql/bind.ts
+ * orderingOf `implied`); offered one with every earlier read's b, a walk each, the level's walks were 32, 81 and 134 at
+ * 2, 4 and 6 entries, the second increment past the first.
  *
  * Property: over levels of 2, 4 and 6 reads of T, each joined to the one before by an equality and a comparison and each
  * bounded by a parameter (bind-work.fixtures.ts levelOf), the binding's fact walks and its Transforms each grow no faster
@@ -62,6 +65,12 @@ export const theBindingWalksEachConjunctOnceAndItsWorkGrowsLinearly = property.e
 					"const exprFacts = (e: Expr): ExprFacts => factsOf.getOrInsertComputed(e, walkedFacts)\n",
 				replacement: "const exprFacts = (e: Expr): ExprFacts => walkedFacts(e)\n",
 				why: "Each question walks its conjunct again: every conjunct is walked at every alias the binding weighs it at, so a level's walks grow with its entries times its conjuncts, the second increment past the first."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\t\tif (typed(e.to) !== undefined && !ends(e.to)) {\n",
+				replacement: "\t\t\t\t\tif (typed(e.to) !== undefined) {\n",
+				why: "A term bound before a read's scan ends no path of its level's order (sql/bind.ts orderingOf `implied`): each read of the chain is offered a comparison of its b with every earlier read's, each walked as a range of its key, the level's offered comparisons the square of its entries, the second increment past the first."
 			}
 		]
 	}

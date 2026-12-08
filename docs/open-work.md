@@ -111,13 +111,17 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   negated between in test/support/oracle/public/generate.ts.
 - **BOUNDS-PAIRWISE.** `sql/bind.ts` `contradictoryClass` finds a level empty where two bounds of one class meet no
   common value (`meets`). Each bound is a comparison of a member column with a constant the binding folds: a number, a
-  boolean, a text or a UUID (`constantsOrder`, `spelledOrders`). So it misses three kinds of empty level, and binds
+  boolean, a text or a UUID (`constantsOrder`, `spelledOrders`). So it misses four kinds of empty level, and binds
   each as a range that PostgreSQL plans a scan of: a chain through a comparison of two columns
-  (`x < y AND y < 3 AND x > 5`); two bounds at one placeholder (`x >= $1 AND x < $1`); and bounds of any other literal
-  type, such as a date or a timestamp, which `foldedConstant` leaves unfoldable (`d >= '2026-02-01' AND
-  d < '2026-01-01'`). No failing case is known; `test/unit/sql/bounds-meet.test.ts` draws integer, text and UUID
-  pairs. Fix: a per-level transitive model of each class's bounds, closing its order edges through columns and
-  placeholders, and an order for each literal type the binding folds.
+  (`x < y AND y < 3 AND x > 5`); a cycle through a strict comparison (`x < y AND y <= x`); two bounds at one
+  placeholder (`x >= $1 AND x < $1`); and bounds of any other literal type, such as a date or a timestamp, which
+  `foldedConstant` leaves unfoldable (`d >= '2026-02-01' AND d < '2026-01-01'`). No failing case is known;
+  `test/unit/sql/bounds-meet.test.ts` draws integer, text and UUID pairs. The per-level transitive order is built
+  (`orderingOf`): its edges join the level's classes and the values it fixes through comparisons of one declared type,
+  and the comparisons it implies range the level's reads (`Ordering` `implied`, `test/unit/sql/implied-bounds.test.ts`);
+  its `contradictory` is still the pairwise test. Fix: read `contradictory` off that order, a strict edge on a cycle,
+  or a class whose bounds through the order's paths, columns and placeholders, meet no common value; and an order for
+  each literal type the binding folds.
 - **LAW-IDENTIFIER-DIGESTS.** A family's drawn law columns (`next`, `index`, `predecessor`) and a fold's accumulators
   state their family's law by its identifier, the law's spelled hashed name (`core/identity.ts` `identity.lawColumn`,
   whose parts are `[column.kind, column.family]`, `family: Identifier<"law">`), not by what the law is. A change that

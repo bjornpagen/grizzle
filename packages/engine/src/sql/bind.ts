@@ -12,10 +12,11 @@
  *   literal, a PL variable, a column of an enclosing level, an `= ANY` of an array sublink that reads nothing of the
  *   level (an InitPlan, the keys a write holds among them, write/probe.ts amongHeld, but one an equality the read keeps
  *   implies, `impliedBy`), and past them by the one range of the least column it orders against such a value (`<`,
- *   `<=`, `>=`, `>`), its request's key after the fixed ones, a field or a law column alike (BindColumn); each moved out
- *   of the level's WHERE or ON into the read, an inner join's ON conjunct that reads none of its own step a conjunct of
- *   the level (`innerHoisted`), and printed back as one of its level's conjuncts, where PostgreSQL makes it an index
- *   condition of its scan;
+ *   `<=`, `>=`, `>`), its request's key after the fixed ones, a field or a law column alike (BindColumn), and by each
+ *   its level's comparisons imply of that column through other items' columns (`orderingOf`) but one its own state;
+ *   each moved out of the level's WHERE or ON into the read, an inner join's ON conjunct that reads none of its
+ *   own step a conjunct of the level (`innerHoisted`), an implied one stated there alone, and printed back as one of
+ *   its level's conjuncts, where PostgreSQL makes it an index condition of its scan;
  * - a probe (FromSource `probe`): bound by an equality to a column of an earlier item of its level, a keyed read of a
  *   second relation, printed `LATERAL (SELECT … WHERE <bindings> LIMIT 1 | OFFSET 0)`, which PostgreSQL never
  *   flattens, so every bound column is an index condition, never a join filter (CARRY-THE-PLAN finding 5);
@@ -1973,8 +1974,9 @@ type RangeSide = "lower" | "upper"
 const leftSide = (op: string): RangeSide => (op === ">" || op === ">=" ? "lower" : "upper")
 
 /**
- * The side of `alias`'s key a range conjunct bounds (`rangeOf`), with the key and its value: one comparison, a BETWEEN
- * among them read as its two (`decomposed`), so each bound binds where its own value is bound.
+ * The side of `alias`'s key a range conjunct bounds (`rangeOf`), with the key and its value, and whether the bound is
+ * strict (`<` or `>`): one comparison, a BETWEEN among them read as its two (`decomposed`), so each bound binds where
+ * its own value is bound.
  */
 const rangeSideOf = (
 	c: Expr,
@@ -1986,6 +1988,7 @@ const rangeSideOf = (
 			readonly keyed: Expr
 			readonly value: Expr
 			readonly side: RangeSide
+			readonly strict: boolean
 	  }
 	| undefined => {
 	const r = rangeOf(c, alias, table)
@@ -1997,7 +2000,8 @@ const rangeSideOf = (
 		key: r.key,
 		keyed: r.keyed,
 		value: r.value,
-		side: r.keyed === r.conjunct.left ? side : side === "lower" ? "upper" : "lower"
+		side: r.keyed === r.conjunct.left ? side : side === "lower" ? "upper" : "lower",
+		strict: r.conjunct.op === "<" || r.conjunct.op === ">"
 	}
 }
 
@@ -2006,30 +2010,41 @@ const rangeSideOf = (
  * of each conjunct that ranges a key of it (`rangeSideOf`) against a term `bound` holds bound before the read's scan, a
  * B-tree column none of them binds or a text column's suffix key, the key bounded on both sides first, then the least
  * by name, where a column it or they bind holds many values; its conjuncts, those of the key, and its use, a text
- * column bounded on both sides a prefix search. None where no conjunct so ranges a key.
+ * column bounded on both sides a prefix search. Beside `conjuncts`, the read's, each comparison its level implies of it
+ * (`offered`, Ordering `implied`) that so ranges a key, but one a conjunct of it states, which the range states where it
+ * takes it, beside any the read's own conjuncts state of that side: PostgreSQL's B-tree keeps the tightest of a side's
+ * bounds at each scan (nbtree's _bt_preprocess_keys). None where no conjunct so ranges a key.
  */
 const rangedOf = (
 	table: BindTable,
 	alias: string,
 	conjuncts: ReadonlyArray<Expr>,
 	bindings: ReadonlyArray<Binding>,
-	bound: (e: Expr) => boolean
+	bound: (e: Expr) => boolean,
+	offered: ReadonlyArray<Expr>
 ): Omit<Extract<OneAccess, { readonly kind: "range" }>, "kind" | "eq"> | undefined => {
 	const equal = new Set(bindings.map((b) => b.column))
 	const holds = (column: string) => btreeColumn(table, column)?.holds
 	const many = bindings.some((b) => holds(b.column) === "many")
-	const ranges = conjuncts.flatMap((c) => {
-		const r = rangeSideOf(c, alias, table)
-		if (r === undefined || !bound(r.value)) {
-			return []
-		}
-		const column = btreeColumn(table, r.key.column)
-		const ranging =
-			r.key.term === "column"
-				? column !== undefined && !equal.has(r.key.column)
-				: column?.kind === "text"
-		return ranging ? [{ conjunct: c, ...r }] : []
-	})
+	const rangesIn = (cs: ReadonlyArray<Expr>) =>
+		cs.flatMap((c) => {
+			const r = rangeSideOf(c, alias, table)
+			if (r === undefined || !bound(r.value)) {
+				return []
+			}
+			const column = btreeColumn(table, r.key.column)
+			const ranging =
+				r.key.term === "column"
+					? column !== undefined && !equal.has(r.key.column)
+					: column?.kind === "text"
+			return ranging ? [{ conjunct: c, ...r }] : []
+		})
+	const stated = rangesIn(conjuncts)
+	/** A bound of a range, by its key, its side, whether it is strict and its value's text: one a conjunct states once. */
+	const boundText = (r: (typeof stated)[number]): string =>
+		`${r.key.term} ${r.key.column} ${r.side} ${r.strict} ${exprText(r.value)}`
+	const statedBounds = new Set(stated.map(boundText))
+	const ranges = [...stated, ...rangesIn(offered).filter((o) => !statedBounds.has(boundText(o)))]
 	const ranged = ranges
 		.map((r) => r.key)
 		.filter((key, at, keys) => keys.findIndex((k) => sameRanged(k, key)) === at)
@@ -4634,30 +4649,208 @@ const provingComparisons: { readonly [P in Prover]: ReadonlySet<Comparison> } = 
  * as written (Prover `postgres`): the bounds read are the prover's comparisons' (`provingComparisons`).
  */
 const contradictoryClass = (where: Expr | undefined, prover: Prover): boolean => {
-	const compared = conjunctsOf(where).filter(
+	const conjuncts = conjunctsOf(where)
+	return orderingOf(
+		conjuncts,
+		new Set(conjuncts.flatMap((c) => [...qualifiersOf(c)])),
+		() => undefined
+	).contradictory(prover)
+}
+
+/**
+ * A level's order over its terms (`orderingOf`): whether a class of it holds bounds no value meets
+ * (`contradictoryClass`), and the comparisons it implies of a read's columns with terms bound before the read's scan,
+ * which the read's access may take (Binder `tableEntry`).
+ */
+interface Ordering {
+	readonly contradictory: (prover: Prover) => boolean
+	readonly implied: (alias: string, bound: (e: Expr) => boolean) => ReadonlyArray<Expr>
+}
+
+/** The order of a level that states no condition: no contradiction, and no comparison implied. */
+const unordered: Ordering = { contradictory: () => false, implied: () => [] }
+
+/** The edges of a level's order from a term (`orderingOf`): each term it stands below, or above, and whether strictly. */
+type Edges = Map<string, Array<{ readonly to: string; readonly strict: boolean }>>
+
+/**
+ * The order the builtin comparisons of a level's `conjuncts` (Compared) hold over its terms (Ordering), `items` the
+ * level's items, `typeOf` the type an item's column is declared by (ColumnPgTypes `own`), none where the binding knows
+ * none. A term is a class of the level (`levelClasses`), or a value the level fixes that no `=` joins to one, by its
+ * text. A class is typed where every side of a comparison that reads an item and stands in it is a bare column of one
+ * declared type; a value is an endpoint, typed by the comparison that reads it. Each `<`, `<=`, `>`, `>=` of two terms,
+ * typed alike or a typed term and a value, is an edge from its lesser to its greater, strict for `<` and `>`.
+ *
+ * - `contradictory`, to a prover (Prover): each comparison it reads (`provingComparisons`) of a column with a value
+ *   that folds to a constant (`constantOf`) is a bound of the column's class (Bound), read with the column first
+ *   (`converse`); two bounds of one class that no value meets both of (`meets`) contradict.
+ * - `implied`: of each bare column of `alias` a comparison reads, on each side, each term holding a member `bound` holds
+ *   that the edges reach from its class through typed terms, the column compared with that member, strict where an
+ *   edge on the way is: `x <= y AND y < $1` gives `x < $1`, and `x <= y AND y <= $1 AND x <= z AND z <= $2` gives both
+ *   `x <= $1` and `x <= $2`, which the binding cannot rank, and PostgreSQL's B-tree keeps the tighter of at each scan
+ *   (nbtree's _bt_preprocess_keys). A value ends a path, and so does a term holding a bound member: every term past it
+ *   stands past it in each row the level passes, so the comparison with it implies theirs (`x <= y AND y <= $1`, y an
+ *   earlier read's, gives `x <= y` alone), where a chain of n reads, each compared with the one before, offered each
+ *   read a comparison with every read before it, the square of n. A column of an untyped class reaches none, no edge
+ *   touching its class; one its class binds by equality is ranged by none (`rangedOf`).
+ *
+ * An implied comparison is true of every row the level passes, so stating it changes no result: a WHERE, or an inner
+ * join's ON, passes a row only where each of its conjuncts is TRUE, so every operand of a comparison is non-null; and
+ * PostgreSQL's B-tree order of one type is total, a float's NaN above every other value and a text's by its code points
+ * (every column's collation pg_c_utf8), so the order of one type is transitive, `=` its equality. PostgreSQL derives
+ * no inequality by transitivity (equivclass.c derives equalities alone), so a read's index condition holds an implied
+ * comparison only where the binding states it.
+ */
+const orderingOf = (
+	conjuncts: ReadonlyArray<Expr>,
+	items: ReadonlySet<string>,
+	typeOf: (column: { readonly table: string; readonly column: string }) => TypeRef | undefined
+): Ordering => {
+	const compared = conjuncts.filter(
 		(c): c is Compared =>
 			c.kind === "binary" && comparisons[c.op] !== undefined && c.schema === undefined && !opaque(c)
 	)
 	const classes = levelClasses(
 		compared.filter((c) => c.op === "="),
-		new Set(compared.flatMap((c) => [...qualifiersOf(c)]))
+		items
 	)
-	const bounds = new Map<string, Array<Bound>>()
-	for (const c of compared.filter((x) => provingComparisons[prover].has(x.op))) {
-		for (const [side, value, op] of [
-			[c.left, c.right, c.op],
-			[c.right, c.left, converse[c.op]]
-		] as const) {
-			const column = columnOf(side)
-			const constant = constantOf(value)
-			if (column !== undefined && constant !== undefined) {
-				bounds
-					.getOrInsertComputed(classes.root(`${column.table}.${column.column}`), () => [])
-					.push({ op, constant })
+	/** Whether a side reads no item of the level: a value the level fixes. */
+	const fixedSide = (side: Expr): boolean => ![...qualifiersOf(side)].some((a) => items.has(a))
+	/** A side's term, as `levelClasses` keys its members: a value by its text, a column of an item by its alias and name. */
+	const termOf = (side: Expr): string | undefined => {
+		const column = columnOf(side)
+		if (fixedSide(side)) {
+			return classes.root(`= ${exprText(side)}`)
+		}
+		return column === undefined ? undefined : classes.root(`${column.table}.${column.column}`)
+	}
+	/** Each term's members a comparison reads: its values, and its items' bare columns. */
+	const members = new Map<string, Array<Expr>>()
+	/** Each term's sides reading an item, each by its column's type, none for one no bare column of a known type. */
+	const sideTypes = new Map<string, Array<TypeRef | undefined>>()
+	/** Each item's bare columns a comparison reads, by its alias. */
+	const columns = new Map<string, Set<string>>()
+	for (const c of compared.filter((d) => d.op !== "<>")) {
+		for (const side of [c.left, c.right]) {
+			const term = c.op === "=" ? (termOf(c.left) ?? termOf(c.right)) : termOf(side)
+			const bare =
+				side.kind === "column" && side.table !== undefined
+					? { table: side.table, column: side.column }
+					: undefined
+			if (term !== undefined && fixedSide(side)) {
+				members.getOrInsertComputed(term, () => []).push(side)
+			} else if (term !== undefined) {
+				sideTypes
+					.getOrInsertComputed(term, () => [])
+					.push(bare === undefined ? undefined : typeOf(bare))
+				if (bare !== undefined) {
+					members.getOrInsertComputed(term, () => []).push(side)
+					columns.getOrInsertComputed(bare.table, () => new Set()).add(bare.column)
+				}
 			}
 		}
 	}
-	return [...bounds.values()].some((held) => held.some((x) => held.some((y) => !meets(x, y))))
+	/** A term's one type: of every side reading an item in it, each a bare column of a known type. */
+	const typed = (term: string): TypeRef | undefined => {
+		const [t0, ...ts] = sideTypes.get(term) ?? []
+		return t0 !== undefined && ts.every((t) => t !== undefined && sameTypeRef(t, t0))
+			? t0
+			: undefined
+	}
+	/** Whether two terms are ordered alike: both typed by one type, or one typed and the other a value. */
+	const alike = (x: string, y: string): boolean => {
+		const [tx, ty] = [typed(x), typed(y)]
+		return tx !== undefined && ty !== undefined
+			? sameTypeRef(tx, ty)
+			: (tx !== undefined && !sideTypes.has(y)) || (ty !== undefined && !sideTypes.has(x))
+	}
+	const up: Edges = new Map()
+	const down: Edges = new Map()
+	for (const c of compared) {
+		const [l, r] = [termOf(c.left), termOf(c.right)]
+		if (!rangeOperators.has(c.op) || l === undefined || r === undefined || !alike(l, r)) {
+			continue
+		}
+		const strict = c.op === "<" || c.op === ">"
+		const [lesser, greater] = c.op === "<" || c.op === "<=" ? [l, r] : [r, l]
+		up.getOrInsertComputed(lesser, () => []).push({ to: greater, strict })
+		down.getOrInsertComputed(greater, () => []).push({ to: lesser, strict })
+	}
+	/**
+	 * The terms `edges` reach from `start` through typed terms `ends` holds no end, each with whether a strict edge is on
+	 * its way, in the order first reached; a term reached loosely first and strictly after is strict.
+	 */
+	const reached = (
+		edges: Edges,
+		start: string,
+		ends: (term: string) => boolean
+	): ReadonlyMap<string, boolean> => {
+		const strictly = new Map<string, boolean>()
+		const walk = (term: string, strict: boolean): void => {
+			for (const e of edges.get(term) ?? []) {
+				const s = strict || e.strict
+				const was = strictly.get(e.to)
+				if (e.to !== start && (was === undefined || (s && !was))) {
+					strictly.set(e.to, s)
+					if (typed(e.to) !== undefined && !ends(e.to)) {
+						walk(e.to, s)
+					}
+				}
+			}
+		}
+		walk(start, false)
+		return strictly
+	}
+	return {
+		contradictory: (prover) => {
+			const bounds = new Map<string, Array<Bound>>()
+			for (const c of compared.filter((x) => provingComparisons[prover].has(x.op))) {
+				for (const [side, value, op] of [
+					[c.left, c.right, c.op],
+					[c.right, c.left, converse[c.op]]
+				] as const) {
+					const column = columnOf(side)
+					const constant = constantOf(value)
+					if (column !== undefined && constant !== undefined) {
+						bounds
+							.getOrInsertComputed(classes.root(`${column.table}.${column.column}`), () => [])
+							.push({ op, constant })
+					}
+				}
+			}
+			return [...bounds.values()].some((held) => held.some((x) => held.some((y) => !meets(x, y))))
+		},
+		implied: (alias, bound) => {
+			const boundIn = (term: string): Expr | undefined => members.get(term)?.find(bound)
+			/** Whether a term holds a member bound before the scan, which ends each path through it. */
+			const ends = (term: string): boolean => boundIn(term) !== undefined
+			return [...(columns.get(alias) ?? [])].flatMap((column) =>
+				(
+					[
+						[up, "<", "<="],
+						[down, ">", ">="]
+					] as const
+				).flatMap(([edges, strict, loose]) =>
+					[...reached(edges, classes.root(`${alias}.${column}`), ends)].flatMap(
+						([term, s]): ReadonlyArray<Expr> => {
+							const member = boundIn(term)
+							return member === undefined
+								? []
+								: [
+										{
+											kind: "binary",
+											op: s ? strict : loose,
+											left: col(alias, column),
+											right: member,
+											schema: undefined
+										}
+									]
+						}
+					)
+				)
+			)
+		}
+	}
 }
 
 /**
@@ -5715,6 +5908,23 @@ class Binder {
 	}
 
 	/**
+	 * The order a level's `conjuncts` hold over its terms (`orderingOf`), its items `entries`, each column of a stored
+	 * table among them typed by the type its table declares it by (ColumnPgTypes `own`).
+	 */
+	#ordering(conjuncts: ReadonlyArray<Expr>, entries: ReadonlyArray<Entry>): Ordering {
+		const tables = new Map(
+			entries.flatMap((e) => {
+				const stored = e.source.kind === "table" ? this.#stored(e.source.table) : undefined
+				return stored === undefined ? [] : [[e.source.alias, stored.table] as const]
+			})
+		)
+		return orderingOf(conjuncts, writtenAliases(entries), ({ table, column }) => {
+			const stored = tables.get(table)
+			return stored === undefined ? undefined : columnTypes(stored, column)?.own
+		})
+	}
+
+	/**
 	 * A level's entries in the order its reads are bound, so a stored table a cross product keys is driven by what keys
 	 * it wherever the FROM states it: each stored table of an item or a cross join that its level's equalities `where`
 	 * bind at no key of it from the entries before it, a value of an enclosing level `here` or the level's fixed ones
@@ -6267,6 +6477,11 @@ class Binder {
 			() => this.#alias("among")
 		)
 		const entries = innerHoisted(this.#fixedLevel(among.entries, where, []), where)
+		/** The level's order, of its conjuncts read at its fixed values (`#fixedLevel`), before any read takes one. */
+		const ordering = this.#ordering(
+			[...where, ...entries.flatMap((e) => (e.join === "on" ? onConjuncts(e) : []))],
+			entries
+		)
 		const driven = this.#drivenOrder(entries, where, here, order)
 		for (const [place, logical] of driven.entries()) {
 			const entry = this.#apart(empty ? entryBeneathEmpty(logical) : logical, viewed)
@@ -6280,7 +6495,8 @@ class Binder {
 				here,
 				env,
 				alias,
-				place === 0 ? order : undefined
+				place === 0 ? order : undefined,
+				ordering
 			)
 			bound.push(read)
 			if (read.item.alias !== alias) {
@@ -6442,7 +6658,8 @@ class Binder {
 	/**
 	 * One entry of a level at `place`, under `here` (its enclosing levels' relations and its level's entries before it)
 	 * and `outer` (its enclosing levels' alone): its source bound under `alias`, the conjuncts of `where` it binds or
-	 * takes moved out of it.
+	 * takes moved out of it, a stored table's access by its level's order `ordering` too (`tableEntry`), none where its
+	 * level states no condition (`unordered`, a MERGE's source).
 	 */
 	entry(
 		entry: Entry,
@@ -6451,7 +6668,8 @@ class Binder {
 		here: Env,
 		outer: Env,
 		alias: Alias,
-		order: OrderIntent | undefined
+		order: OrderIntent | undefined,
+		ordering: Ordering
 	): BoundEntry {
 		const source = entry.source
 		const writtenAlias = writtenOf(source)
@@ -6487,7 +6705,7 @@ class Binder {
 						return rows({ ...source, alias }, "set")
 					case "whole":
 					case undefined:
-						return this.tableEntry(entry, source, place, where, here, outer, alias, order)
+						return this.tableEntry(entry, source, place, where, ordering, here, outer, alias, order)
 				}
 			}
 			case "derived":
@@ -6675,12 +6893,16 @@ class Binder {
 		}
 	}
 
-	/** A stored table's entry (see the header): a probe where an earlier item binds it, a seek, or a whole read. */
+	/**
+	 * A stored table's entry (see the header): a probe where an earlier item binds it, a seek, or a whole read, its
+	 * level's order `ordering`.
+	 */
 	tableEntry(
 		entry: Entry,
 		source: Extract<FromSource, { readonly kind: "table" }>,
 		place: number,
 		where: Array<Expr>,
+		ordering: Ordering,
 		here: Env,
 		outer: Env,
 		alias: Alias,
@@ -6731,6 +6953,14 @@ class Binder {
 			(!this.#whole && [...freeQualifiersOf(e)].every((a) => earlier(a) || enclosing(a)))
 		/** Whether a conjunct reads an earlier item of the read's level, whose row then drives the read. */
 		const drives = (c: Expr): boolean => [...freeQualifiersOf(c)].some(earlier)
+		/**
+		 * The comparisons the level implies of the read's columns with terms bound before its scan (Ordering `implied`,
+		 * `before`), each a range its access may take beside its own (`rangedOf`), stated only where
+		 * its access takes it. A LEFT JOIN's read is offered them too: each is implied by a comparison of its column in the
+		 * level's WHERE or an inner join's ON, which passes no row the LEFT JOIN extends with nulls, so a row of it the
+		 * implied comparison holds out leaves only such a row, which that comparison rejects.
+		 */
+		const offered = ordering.implied(written, before)
 		/**
 		 * The bindings of the read `pool` states, each of a B-tree's column: an equality at a value bound before its scan,
 		 * a membership at values its level fixes, never an earlier item's, whose elements no probe binds.
@@ -6830,7 +7060,9 @@ class Binder {
 		 * driven equality does, each of its terms then a parameter of the probe's scan.
 		 */
 		const range =
-			table === undefined ? undefined : rangedOf(table, written, pools.flat(), bindings, before)
+			table === undefined
+				? undefined
+				: rangedOf(table, written, pools.flat(), bindings, before, offered)
 		if (
 			stored !== undefined &&
 			table !== undefined &&
@@ -6877,11 +7109,11 @@ class Binder {
 			const access: OneAccess =
 				table === undefined
 					? { kind: "whole" }
-					: this.#classified(table, written, pools, bindings, enclosingIn(here), intent)
+					: this.#classified(table, written, pools, bindings, enclosingIn(here), intent, offered)
 			const shaping: OneAccess =
 				table === undefined || !isNonEmpty(restricted)
 					? access
-					: this.#classified(table, written, stated, owned, enclosingIn(here), intent)
+					: this.#classified(table, written, stated, owned, enclosingIn(here), intent, offered)
 			const pointed =
 				table === undefined ? undefined : pointedOf(table, written, shaping, stated.flat(), fixed)
 			const points =
@@ -7235,7 +7467,8 @@ class Binder {
 
 	/**
 	 * How a stored read reaches its rows (`tableEntry`) as its binding reaches it (`#reached`), its level's enclosing
-	 * levels' relations `enclosing`, whose columns it fixes: through one index (`#oneAccess`), else whole.
+	 * levels' relations `enclosing`, whose columns it fixes, `offered` the comparisons its level implies of it: through one
+	 * index (`#oneAccess`), else whole.
 	 */
 	#classified(
 		table: BindTable,
@@ -7243,11 +7476,12 @@ class Binder {
 		pools: ReadonlyArray<ReadonlyArray<Expr>>,
 		bindings: ReadonlyArray<Binding>,
 		enclosing: (a: string) => boolean,
-		order: OrderIntent | undefined
+		order: OrderIntent | undefined,
+		offered: ReadonlyArray<Expr>
 	): OneAccess {
 		return this.#reached(
 			table,
-			this.#oneAccess(table, written, pools, bindings, fixedBy(enclosing), order)
+			this.#oneAccess(table, written, pools, bindings, fixedBy(enclosing), order, offered)
 		)
 	}
 
@@ -7296,7 +7530,8 @@ class Binder {
 							[conjuncts],
 							btreeBindings(conjuncts, written, table),
 							fixed,
-							undefined
+							undefined,
+							[]
 						)
 					)
 				]
@@ -7355,7 +7590,8 @@ class Binder {
 		pools: ReadonlyArray<ReadonlyArray<Expr>>,
 		bindings: ReadonlyArray<Binding>,
 		fixed: (e: Expr) => boolean,
-		order: OrderIntent | undefined
+		order: OrderIntent | undefined,
+		offered: ReadonlyArray<Expr>
 	): OneAccess {
 		const conjuncts = pools.flat()
 		const equal = new Set(bindings.map((b) => b.column))
@@ -7397,9 +7633,15 @@ class Binder {
 		if (search !== undefined) {
 			return { kind: "search", column: search.column, conjunct: search.conjunct }
 		}
-		const ranged = rangedOf(table, written, conjuncts, bindings, fixed)
 		if (order !== undefined) {
-			const ordered = orderedOf(table, written, order, bindings, fixed, ranged?.key)
+			const ordered = orderedOf(
+				table,
+				written,
+				order,
+				bindings,
+				fixed,
+				rangedOf(table, written, conjuncts, bindings, fixed, [])?.key
+			)
 			if (ordered !== undefined) {
 				return ordered.kind === "ordered" ? { ...ordered, eq: bindings } : ordered
 			}
@@ -7420,6 +7662,7 @@ class Binder {
 				)
 			}
 		}
+		const ranged = rangedOf(table, written, conjuncts, bindings, fixed, offered)
 		if (ranged !== undefined) {
 			return { kind: "range", eq: bindings, ...ranged }
 		}
@@ -7837,10 +8080,12 @@ class Binder {
 		const where: Array<Expr> = [...conjunctsOf(condition)]
 		let here: Env = { ...env, depth }
 		const bound: Array<BoundEntry> = []
-		for (const [place, entry] of this.#fixedLevel(entriesOf(items), where, [written]).entries()) {
+		const entries = this.#fixedLevel(entriesOf(items), where, [written])
+		const ordering = this.#ordering(where, entries)
+		for (const [place, entry] of entries.entries()) {
 			const w = writtenOf(entry.source)
 			const alias = this.#alias(w)
-			bound.push(this.entry(entry, place, where, here, env, alias, undefined))
+			bound.push(this.entry(entry, place, where, here, env, alias, undefined, ordering))
 			if (w !== undefined) {
 				here = withRelation(here, w, alias, depth, place, this.#onceRead(entry.source, here))
 			}
@@ -8062,7 +8307,7 @@ class Binder {
 		}
 		const sourceWritten = writtenOf(entry.source)
 		const sourceAlias = this.#alias(sourceWritten)
-		const source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined)
+		const source = this.entry(entry, 1, [], level, inner, sourceAlias, undefined, unordered)
 		const alias = this.#alias(s.alias)
 		const withTarget = withRelation(level, s.alias, alias, depth, 0, undefined)
 		const here =

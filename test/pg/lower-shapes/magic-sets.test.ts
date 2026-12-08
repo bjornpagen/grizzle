@@ -190,7 +190,9 @@ export const aParameterThatDeterminesNoUnitDrivesNoUnitsRead = stageProperty("gr
  * A child's seats of one grade, at the parameters, whose existence test reads the grade's seats through a union of two
  * rules: the parameters restrict the test's right side, and the child's user binds its left side at a better rank, so
  * the right side is read at the left side's values, each arm at the child's seats (cte-policy rightAtLeft), the child's
- * rows alone however many children's seats the grade holds, never the union derived at the grade and tested as a set.
+ * rows alone however many children's seats the grade holds, never the union derived at the grade and tested as a set,
+ * nor derived at the statement's key set of the user's seats for each seat, its correlation behind the arms' fences,
+ * where no conjunct the binding pushes into a derived table (sql/bind.ts derivedEntry) reaches.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -201,6 +203,12 @@ export const aRightSideItsParametersRestrictIsReadAtTheLeftSidesValuesWhereTheLe
 			original: "\t\t(restrictedWithin(node.right, node) && !leftLeads(node)) ||\n",
 			replacement: "\t\trestrictedWithin(node.right, node) ||\n",
 			why: "A right side its parameters restrict is read as a set whatever its left side's values bind: the union of the grade's seats is derived at the grade for every child's seats of it and the child's seats tested against it, 900 rows of the stage's 8 beside ten children, past three times its rows."
+		},
+		{
+			file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+			original: "\t\t!readsStored(node.right) ||\n",
+			replacement: "\t\ttrue ||\n",
+			why: "No right side is read at its left side's values but one that holds a set and reads a row around the test: the union of the grade's seats is read at the statement's key set (share/keys.ts), the user's seats a MATERIALIZED CTE cross joined LATERAL with the union's fenced arms inside each seat's EXISTS, the seat's equality a filter behind the fences, so the union is derived at every seat of the user for each, which no conjunct sql/bind.ts derivedEntry pushes reaches: 39 rows beside ten children of four stages, past its bound 24, three times the stage's 8."
 		}
 	])
 
