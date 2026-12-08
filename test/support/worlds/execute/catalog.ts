@@ -35,7 +35,7 @@ import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { CreatePolicy, CreateView, ObjectName, RoleSetting } from "#compiler/sql/ast.ts"
 import { and, col, derived, lit, provedSelect, target } from "#compiler/sql/build.ts"
 import { namedQuery } from "#compiler/sql/naming.ts"
-import { storedSettingValue } from "#compiler/sql/print.ts"
+import { printExpr, storedSettingValue } from "#compiler/sql/print.ts"
 import type { AmbientOwner } from "#test/support/ambient.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { chunked, joined } from "#test/support/chunked.ts"
@@ -45,12 +45,14 @@ import { generatedDrafting } from "#test/support/install-migrate.ts"
 import { parsedName, parsedSchemaName } from "#test/support/kernel/naming.ts"
 import { fromSnapshot, noDeclarations } from "#test/support/migrate/kit.ts"
 import { review } from "#test/support/migrate/review.ts"
+import type { OracleTable } from "#test/support/oracle/install/model.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { type PgConnection, runAlone, type SqlError, wireSession } from "#test/support/pg.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import { testSql } from "#test/support/sql.ts"
 import type { SubstrateShape } from "#test/support/substrate/substrate.ts"
 import { buildInstall, domainOf } from "#test/support/worlds/execute/build.ts"
+import { columnLiteral } from "#test/support/worlds/execute/direct.ts"
 import { sqlStateOf } from "#test/support/worlds/execute/observe.ts"
 import { RealizeRefused } from "#test/support/worlds/execute/refused.ts"
 import type { Seen } from "#test/support/worlds/execute/session.ts"
@@ -60,6 +62,7 @@ import type {
 	BaseSpec,
 	CatalogPerturbation,
 	FieldDomain,
+	HostValue,
 	InstalledNames,
 	InstallSpec,
 	MigrationHow,
@@ -347,6 +350,8 @@ export interface Catalog {
 	readonly function: (fn: WorldFunction) => Effect.Effect<string>
 	/** The installation's base: its relations' fields and their domains, its rosters' members. */
 	readonly base: BaseSpec
+	/** A relation's installed table, as the installer's plan has it. */
+	readonly table: (relation: string) => Effect.Effect<OracleTable>
 	/**
 	 * Registers what undoes a database-level change when the realization ends: the database and the owner outlive
 	 * every installation the file makes, and the shared database is released only as the template left it.
@@ -621,22 +626,25 @@ const redefinedView = (view: CreateView, database: string): Effect.Effect<string
 		: Effect.succeed(Str.replace("CREATE VIEW ", "CREATE OR REPLACE VIEW ")(created))
 }
 
-/** A default the column's domain admits, as SQL. */
-const defaultOf = (base: BaseSpec, domain: FieldDomain): Effect.Effect<string> => {
+/**
+ * A value the column's domain admits, a default's: the zero uuid, the empty text, 0, false, the roster's first handle,
+ * the integer range [0,1). It is spelled as SQL by its column (direct.ts columnLiteral), never here.
+ */
+const defaultValue = (base: BaseSpec, domain: FieldDomain): HostValue => {
 	switch (domain.kind) {
 		case "uuid":
-			return Effect.succeed(quoteString("00000000-0000-0000-0000-000000000000"))
+			return "00000000-0000-0000-0000-000000000000"
 		case "text":
-			return Effect.succeed(quoteString(""))
+			return ""
 		case "integer":
 		case "domain":
-			return Effect.succeed("0")
+			return 0
 		case "boolean":
-			return Effect.succeed("false")
+			return false
 		case "handle":
-			return Effect.succeed(quoteString(rosterMembers(base, domain.closed)[0]))
+			return rosterMembers(base, domain.closed)[0]
 		case "range":
-			return Effect.succeed(quoteString("empty"))
+			return { start: 0, end: 1 }
 	}
 }
 
@@ -794,10 +802,19 @@ const perturbationStatements = (
 				return [
 					`ALTER FUNCTION ${yield* catalog.function(p.fn)} SET search_path = public, pg_catalog, pg_temp`
 				]
-			case "column-default":
+			case "column-default": {
+				const domain = yield* domainOf(catalog.base, p.relation, p.field)
+				const table = yield* catalog.table(p.relation)
+				const value = yield* columnLiteral(
+					table,
+					p.field,
+					domain,
+					defaultValue(catalog.base, domain)
+				)
 				return [
-					`ALTER TABLE ${yield* tableOf(names, p.relation)} ALTER COLUMN ${yield* columnOf(names, p.relation, p.field)} SET DEFAULT ${yield* Effect.flatMap(domainOf(catalog.base, p.relation, p.field), (d) => defaultOf(catalog.base, d))}`
+					`ALTER TABLE ${yield* tableOf(names, p.relation)} ALTER COLUMN ${yield* columnOf(names, p.relation, p.field)} SET DEFAULT ${printExpr(value)}`
 				]
+			}
 			case "trigger-disabled":
 				return yield* disabledTriggers(admin, catalog, p.trigger)
 			case "rewrite-rule":

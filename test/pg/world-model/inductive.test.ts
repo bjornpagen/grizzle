@@ -88,6 +88,14 @@ export const inductive = property.explore(
 				reason:
 					"a Db of the documents base's job role, which writes Org, a closed relation, then a completed migration that drops its role, and the box's apply for a session whose role the live installation lacks: a delete of Org, which grizzle refuses when it compiles (a delete of a closed relation), where the model's compile took every op through a relation the role writes and allowed only the dropped login's 42501 (S-MODEL's gate, main 526eb2dd; model/session/writes.ts writtenOps)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/world-model/inductive.test.ts#inductive:-:1.2.0.0.0.0.0.0.0.0.0.1.0.2.1.0.0.0.0.0.1.0.0.0.0.1.0.o4gb36.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2gwmu7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3mw2ex.0.0.0.0.0.0.0.0.0.6lgus5.0.0.0.0.0.0.0.0.0.0.1.bt0yf8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.cktpr1.1.bpt5lt.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"S-MODEL's gatej at main 136f6aa6 (its shrink's smallest failing case at the stop; red on main at every commit back to 5c3bb1b5): a tamper setting the default of visit.tier, a closed id's column, which the executor spelled by hand as its roster's first handle's text, SET DEFAULT 'Free', where the column holds the handle's smallint code, so the server refused it (22P02, invalid input syntax for type smallint) and the case died (execute/catalog.ts defaultOf, now a host value spelled by direct.ts columnLiteral, TAMPER-DEFAULT-LITERAL)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -110,6 +118,12 @@ export const inductive = property.explore(
 					"\t\t\t\t({ op, written }) => written === undefined || !writtenOps(base, written).includes(op.kind)\n",
 				replacement: "\t\t\t\t({ written }) => written === undefined\n",
 				why: "The model's compile takes every op through a relation the role writes, a put or a delete of a closed one among them, and leaves grizzle's refusal of a closed relation's change to the SQL phase: the kept delete of Org through the job role's Db is a ModelMismatch, compile-refused observed where the model allows only 42501."
+			},
+			{
+				file: "test/support/worlds/execute/catalog.ts",
+				original: `SET DEFAULT \${printExpr(value)}`,
+				replacement: `SET DEFAULT \${quoteString(String(defaultValue(catalog.base, domain)))}`,
+				why: "A column default the executor spells as its value's text, not its column's literal, as defaultOf did before TAMPER-DEFAULT-LITERAL: the kept tamper of visit.tier sets the default 'Free' on a smallint code column, the server refuses it (22P02) and the case dies."
 			}
 		],
 		show: Formatter.format,

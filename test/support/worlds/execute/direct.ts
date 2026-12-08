@@ -117,6 +117,25 @@ const columnOf = (t: OracleTable, field: string): Effect.Effect<OracleTable["col
 		}
 	)
 
+/**
+ * A value of a field's domain as a typed literal of its installed column (oracle/install/literal.ts literalFor), the
+ * one way the executor spells a model value as SQL: a handle as its code, an int8's number as a bigint, every value
+ * cast to its column's type. A value no literal of the column holds is a defect of its caller.
+ */
+export const columnLiteral = (
+	t: OracleTable,
+	field: string,
+	domain: FieldDomain,
+	value: HostValue
+): Effect.Effect<Expr> =>
+	Effect.gen(function* () {
+		const c = yield* columnOf(t, field)
+		const expr = literalFor(c.type, carrierOf(domain, value), `${t.relation}.${field}`)
+		return Result.isFailure(expr)
+			? yield* Effect.die(new Error(`no literal of ${valueText(value)} in ${t.relation}.${field}`))
+			: expr.success
+	})
+
 /** A value as a typed literal of its column. */
 const literalOf = (
 	names: DirectNames,
@@ -124,14 +143,9 @@ const literalOf = (
 	field: string,
 	value: HostValue
 ): Effect.Effect<Expr> =>
-	Effect.gen(function* () {
-		const c = yield* columnOf(t, field)
-		const domain = yield* names.domain(t.relation, field)
-		const expr = literalFor(c.type, carrierOf(domain, value), `${t.relation}.${field}`)
-		return Result.isFailure(expr)
-			? yield* Effect.die(new Error(`no literal of ${valueText(value)} in ${t.relation}.${field}`))
-			: expr.success
-	})
+	Effect.flatMap(names.domain(t.relation, field), (domain) =>
+		columnLiteral(t, field, domain, value)
+	)
 
 /** Every field of `fact` equal to its value: the WHERE of a keyed DELETE or UPDATE, true for no field. */
 const matching = (names: DirectNames, t: OracleTable, fact: HostFact): Effect.Effect<Expr> =>

@@ -1221,6 +1221,7 @@ const worldOver = (
 				owned: (role) => ownedOf(v, role),
 				function: (fn) => functionOf(v, fn),
 				base: v.spec.base,
+				table: (relation) => get(v.plan.tables, relation, "installed table"),
 				restoring: (undo) => Scope.addFinalizer(scope, Effect.orDie(undo)),
 				superuser: substrate.superuser
 			}
