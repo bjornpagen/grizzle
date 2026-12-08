@@ -44,6 +44,7 @@ import { AdviceScope } from "#compiler/sql/naming.ts"
 import { levelItems, planRequests, scannedItems } from "#compiler/sql/plan.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
+import { scopeEscapes } from "#compiler/sql/scope.ts"
 import { codebookOfStates } from "#test/support/closed/generate.ts"
 import { owning } from "#test/support/policy.ts"
 import {
@@ -62,7 +63,9 @@ import {
 	castSteps,
 	castWorldRead,
 	catalog,
+	collapsedGuardStatement,
 	contextLevel,
+	coreSorts,
 	evaluated,
 	type ExcludedCase,
 	type FoldedInputCase,
@@ -1616,10 +1619,76 @@ export const aSetOperationEveryArmOfWhichIsEmptyIsAnEmptyRead = property.exhaust
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\treturn this.body(emptied(first), env, name, stated)\n",
+				original: "\t\t\tconst left = kept === noRow ? emptied(first) : kept\n",
 				replacement:
-					'\t\t\treturn defect("a set operation every arm of which its own conditions prove empty")\n',
+					'\t\t\tconst left = kept === noRow ? defect("a set operation every arm of which its own conditions prove empty") : kept\n',
 				why: "A set operation every arm of which is empty is refused, as before: SWEEP-WRITE's program reads and the constant texts' installation die on the refusal."
+			}
+		]
+	}
+)
+
+/**
+ * A set operation its own conditions leave one arm of is that arm, sorted as the operation sorted and its outputs named
+ * as the operation named them, whichever arm is kept (sql/bind.ts keptArms, namedAs, sortOver): a refusal guard's two
+ * arms, one read `WHERE false`, sorted by rank then DETAIL, its first row (write/refusal.ts sourcedRefusalGuard). Its
+ * ORDER BY reads the kept core's targets, as a core's ORDER BY reads its FROM, never the union's output names, which
+ * PostgreSQL refuses there (42703) and the printer never prints (sql/scope.ts); its reader reads detail, which the second
+ * arm names d2. S-ISO's guard of two arms, one folding false, died on the refusal.
+ */
+export const aSetOperationLeftOneArmIsThatArmSortedAndNamedAsTheOperation = property.exhaust(
+	finite(boolean),
+	{
+		needs: {},
+		situations: ["the first arm kept", "the second arm kept"],
+		check: (_, c: Case<"the first arm kept" | "the second arm kept">) => (secondKept) =>
+			Effect.sync(() => {
+				c.note(secondKept ? "the second arm kept" : "the first arm kept")
+				const statement = bindSelect(
+					collapsedGuardStatement(secondKept),
+					new AdviceScope(),
+					catalog
+				).statement
+				assert.deepEqual(
+					scopeEscapes(statement),
+					[],
+					"the guard reads each column where its level binds it"
+				)
+				const [sort, ...others] = nonEmpty(
+					coreSorts(statement),
+					"the guard's sorted read of its kept arm"
+				)
+				assert.deepEqual(
+					[sort.sortedBy, others.length],
+					[sort.targets, 0],
+					`the kept arm sorts by its own targets, rank then the a\n${printStatement(statement)}`
+				)
+			}),
+		oracle: {
+			kind: "postgresql",
+			name: "PostgreSQL 19's ORDER BY of a SELECT, read by its FROM, and of a set operation, by its outputs (parse_clause.c, analyze.c)"
+		},
+		box: "a CTE of a UNION ALL of one row over two reads of T, one read WHERE false, sorted by rank then detail, its first row",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\t\treturn this.body(left, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, left) })\n",
+				replacement: "\t\t\treturn this.body(left, env, name, stated)\n",
+				why: "The kept core keeps the union's ORDER BY over rank and detail, unqualified, which its level does not read: the printer refuses the statement (42703), as S-ISO's guard died."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn kept === noRow ? noRow : namedAs(b, kept)\n",
+				replacement: "\treturn kept\n",
+				why: "The second arm kept names its outputs r2 and d2, so the guard's reader reads a detail the CTE does not hold."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\t\t\treturn to.targets[at]?.expr\n",
+				replacement: "\t\t\t\treturn undefined\n",
+				why: "The kept core's sort reads the union's output names as they stand, which its level does not read."
 			}
 		]
 	}

@@ -3582,7 +3582,9 @@ const pushedThrough = (
 		return undefined
 	}
 	const body = pushedBody(q.body, alias, c, at, past, folds)
-	return body === undefined || body === noRow ? body : { ...q, body }
+	return body === undefined || body === noRow
+		? body
+		: { ...q, body, orderBy: sortOver(q.orderBy, q.body, body) }
 }
 
 /**
@@ -3632,9 +3634,18 @@ const pushedBody = (
  * takes no row, an EXCEPT takes none where its first arm takes none and keeps its other arms; one arm kept is the body,
  * deduplicated where its operator deduplicated it (`distinctOf`), and none kept takes no row. The one judgement of an
  * arm proven empty, whether a reader's conjunct pushed into it leaves it no row (`pushedCore`) or its own conditions
- * do (`emptyArm`).
+ * do (`emptyArm`). What it keeps names its outputs as the set operation did (`namedAs`), whichever arm is kept.
  */
 const keptArms = (
+	b: Extract<OperandBody, { readonly kind: "setOp" }>,
+	arms: ReadonlyArray<SetOperand | typeof noRow>
+): OperandBody | typeof noRow => {
+	const kept = survivingArms(b, arms)
+	return kept === noRow ? noRow : namedAs(b, kept)
+}
+
+/** The arms of a set operation `keptArms` keeps, as they stand. */
+const survivingArms = (
 	b: Extract<OperandBody, { readonly kind: "setOp" }>,
 	arms: ReadonlyArray<SetOperand | typeof noRow>
 ): OperandBody | typeof noRow => {
@@ -3669,6 +3680,54 @@ const keptArms = (
 				: { ...b, arms: [setArm(k0), setArm(k1), ...ks.map(setArm)] }
 		}
 	}
+}
+
+/**
+ * The body `to` that takes the place of the body `from` (`keptArms`), its outputs named as `from` named them, position by
+ * position (bodyPositionNames, the one reading of a level's output names), so a reader of the level, a CTE's or a
+ * derived table's or the statement's heading, reads the columns it read whichever arm is kept: where one differs, by
+ * the one function that names a query's outputs (sql/naming.ts namedQuery), and as it stands where none does, so a
+ * kept first arm prints as it did. An output `from` names by no rule grizzle states keeps the name `to` gives it, which
+ * nothing reads; one neither names stays unnamed.
+ */
+const namedAs = (from: OperandBody, to: OperandBody): OperandBody => {
+	const own = bodyPositionNames(to)
+	const heading = bodyPositionNames(from).map((name, at) => name ?? own[at])
+	return isDefinedEach(heading) && heading.some((name, at) => name !== own[at])
+		? namedQuery(operandSelect(to), heading).body
+		: to
+}
+
+/**
+ * A sort over the outputs of the body `from`, read over the body `to` that takes its place (`keptArms`, an arm read
+ * `WHERE false` for it), each output it names unqualified read at its position in `from` (bodyPositionNames): over a
+ * core, which ORDER BY reads by its FROM (sql/scope.ts), as the core's target there; over a query or a set operation,
+ * which ORDER BY reads by its outputs, as it stands, `to` naming them as `from` did (`namedAs`). So a set operation's
+ * ORDER BY collapsed to its one kept core sorts by what it sorted by, never by an output name the core's level does not
+ * read (42703): a refusal guard of two arms, one folding false, sorted by rank and DETAIL (write/refusal.ts
+ * sourcedRefusalGuard). A sort over a core's FROM names no output and reads as it stands.
+ */
+const sortOver = (
+	orderBy: ReadonlyArray<OrderItem>,
+	from: OperandBody,
+	to: OperandBody
+): ReadonlyArray<OrderItem> => {
+	const names = bodyPositionNames(from)
+	const output = (at: number): Expr | undefined => {
+		switch (to.kind) {
+			case "core":
+				return to.targets[at]?.expr
+			case "select":
+			case "setOp":
+				return undefined
+		}
+	}
+	return orderBy.map((item) => ({
+		...item,
+		expr: columnsRead(item.expr, (x) =>
+			x.table === undefined ? output(names.indexOf(x.column)) : undefined
+		)
+	}))
 }
 
 /**
@@ -5042,11 +5101,9 @@ class Binder {
 				: []
 		if (b.kind === "setOp" && judged.includes(noRow)) {
 			const kept = keptArms(b, judged)
-			if (kept !== noRow) {
-				return this.body(kept, env, name, stated)
-			}
 			const [first] = b.arms
-			return this.body(emptied(first), env, name, stated)
+			const left = kept === noRow ? emptied(first) : kept
+			return this.body(left, env, name, { ...stated, orderBy: sortOver(stated.orderBy, b, left) })
 		}
 		const limit = stated.limit
 		/**

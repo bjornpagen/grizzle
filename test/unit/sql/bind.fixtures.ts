@@ -33,6 +33,7 @@ import {
 	core,
 	continuedAll,
 	countStar,
+	cteRef,
 	cteRefAs,
 	derived,
 	eq,
@@ -55,6 +56,7 @@ import {
 	select,
 	setOperation,
 	table,
+	tableCol,
 	target,
 	targetAs,
 	types,
@@ -1698,6 +1700,70 @@ export const emptyUnionStatement = (): Select => {
 			"a reader of a union every arm of which is empty"
 		)
 	)
+}
+
+/**
+ * A refusal guard's query (write/refusal.ts sourcedRefusalGuard): a CTE w of a UNION ALL of one row over two reads of T,
+ * each its rank and its a, sorted by rank then the a, its first row, read by the a. One arm is read `WHERE false`,
+ * which its own conditions prove empty, the second where `secondKept` and the first where not, the other at `b = 1`.
+ * The first arm names its outputs rank and detail, the union's names, and the second r2 and d2.
+ */
+export const collapsedGuardStatement = (secondKept: boolean): Select => {
+	const arm = (names: readonly [string, string], rank: number, alias: string, empty: boolean) =>
+		core(
+			[targetAs(lit.int(rank, types.integer), names[0]), targetAs(col(alias, "a"), names[1])],
+			[table("app", "t", alias)],
+			empty ? lit.bool(false) : eq(col(alias, "b"), lit.int(1, types.integer))
+		)
+	return {
+		...select(provedCore("oneRow", [target(col("w", "detail"))], [cteRef("w")], undefined)),
+		with: {
+			recursive: false,
+			ctes: [
+				{
+					name: "w",
+					materialized: undefined,
+					query: {
+						...select({
+							kind: "setOp",
+							op: "UNION ALL",
+							rows: "oneRow",
+							arms: [
+								arm(["rank", "detail"], 1, "t0", secondKept),
+								arm(["r2", "d2"], 2, "t1", !secondKept)
+							]
+						}),
+						orderBy: [asc(tableCol("rank")), asc(tableCol("detail"))],
+						limit: lit.int(1, types.integer)
+					}
+				}
+			]
+		}
+	}
+}
+
+/** A sorted query over a core (`coreSorts`): what its ORDER BY sorts by, beside the core's targets. */
+export interface CoreSort {
+	readonly sortedBy: ReadonlyArray<Expr>
+	readonly targets: ReadonlyArray<Expr>
+}
+
+/** Each sorted query of the bound statement over a core, at any depth of it (CoreSort). */
+export const coreSorts = (bound: Select): ReadonlyArray<CoreSort> => {
+	const found: Array<CoreSort> = []
+	new Transform({
+		...identityHooks,
+		select: (q) => {
+			if (q.body.kind === "core" && q.orderBy.length > 0) {
+				found.push({
+					sortedBy: Arr.map(q.orderBy, (item) => item.expr),
+					targets: Arr.map(q.body.targets, (t) => t.expr)
+				})
+			}
+			return q
+		}
+	}).statement(bound)
+	return found
 }
 
 /**
