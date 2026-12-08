@@ -47,7 +47,12 @@ import { trusted } from "#compiler/core/trusted.ts"
 import { type LawField } from "#compiler/ir/law.ts"
 import { type IndexRequest } from "#compiler/ir/products.ts"
 import { noLive } from "#compiler/live/notify.ts"
-import { type IndexSet, indexHosts, servingOf } from "#compiler/physical/indexes/coverage.ts"
+import {
+	type IndexSet,
+	indexHosts,
+	servingOf,
+	statedKeys
+} from "#compiler/physical/indexes/coverage.ts"
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import {
@@ -67,6 +72,7 @@ import { printExpr, printObjectName } from "#compiler/sql/print.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
+	type IndexColumn,
 	type IndexKey,
 	keyTermText
 } from "#compiler/sql/requests.ts"
@@ -432,80 +438,60 @@ const tableOf = (session: BenchSession, installed: Judged, relation: string) =>
 	})
 
 /**
- * A request's key: its text as a report names it (a field's name, a law column's identifier, a suffix key's
- * `suffix(<field>)`), the installed column it holds, its direction and its operator class.
+ * A key of a request or an index as a probe states it: its text as a report names it (requests.ts keyTermText); the name
+ * a plan's scan binds it by (sql/plan.ts PlanScan `bound`), an installed column's own, a suffix key's column's, which a
+ * binding ranges it by (sql/bind.ts rangedKeyOf), or a computed key's expression as printed, parenthesized (sql/bind.ts
+ * computedName); its operand in the probe's statement, the column quoted or that expression, which reads the table's
+ * columns unqualified (requests.ts RowExpression `expr`); the installed columns it reads; its direction and its operator
+ * class.
  */
 interface RequestedKey {
 	readonly text: string
-	readonly column: string
+	readonly name: string
+	readonly sql: string
+	readonly reads: ReadonlyArray<string>
 	readonly dir: Direction
-	readonly opclass: LawKey["opclass"]
+	readonly opclass: IndexKey["opclass"]
 }
 
-/** The installed column an index key of `relation` holds, or holds the suffix key of. */
-const keyColumn = (installation: Installation, relation: string, key: IndexKey): string => {
-	const column =
-		key.column.kind === "suffix"
-			? key.column.of
-			: key.column.kind === "computed"
-				? assert.fail(
-						`a probe of the computed key ${keyTermText(key.column)} of ${relation}, which no population asks`
-					)
-				: key.column
-	return column.kind === "field" ? installation.names.column(relation, column.field) : column.column
+/** `key`, of a request or an index on `relation`, as a probe states it (RequestedKey). */
+const keyOf = (installation: Installation, relation: string, key: IndexKey): RequestedKey => {
+	const installed = (c: IndexColumn): string =>
+		c.kind === "field" ? installation.names.column(relation, c.field) : c.column
+	const ofColumn = (column: string) => ({ name: column, sql: quoteIdent(column), reads: [column] })
+	const term = key.column
+	const operand =
+		term.kind === "computed"
+			? {
+					name: `(${printExpr(term.expr)})`,
+					sql: `(${printExpr(term.expr)})`,
+					reads: Arr.map(term.reads, installed)
+				}
+			: ofColumn(installed(term.kind === "suffix" ? term.of : term))
+	return { text: keyTermText(term), ...operand, dir: key.dir, opclass: key.opclass }
 }
 
-/** A request's keys, in index order (RequestedKey). */
+/** A request's keys, in index order (coverage.ts statedKeys), each as its probe states it (`keyOf`). */
 const requestKeys = (
 	installation: Installation,
 	request: IndexRequest
 ): ReadonlyArray<RequestedKey> =>
-	request.role === "lawMaintenance"
-		? Arr.map(request.blocks.flat(), (k) => {
-				const column =
-					k.column.kind === "suffix"
-						? k.column.of
-						: k.column.kind === "computed"
-							? assert.fail(
-									`a probe of the computed key ${k.column.text} of ${request.relation}, which no population asks`
-								)
-							: k.column
-				const field = column.kind === "field" ? column.field.name : column.column
-				return {
-					text: k.column.kind === "suffix" ? `suffix(${field})` : field,
-					column:
-						column.kind === "field" ? installation.names.column(request.relation, field) : field,
-					dir: k.dir,
-					opclass: k.opclass
-				}
-			})
-		: Arr.map(request.keys, (k) => ({
-				text: keyTermText(k.column),
-				column:
-					k.column.kind === "field"
-						? installation.names.column(request.relation, k.column.field)
-						: k.column.kind === "law"
-							? k.column.column
-							: assert.fail(
-									`a probe of the key ${request.relation}.${keyTermText(k.column)}, which no population asks`
-								),
-				dir: k.dir,
-				opclass: k.opclass
-			}))
+	Arr.map(statedKeys(request), (k) => keyOf(installation, request.relation, k))
 
 /** An operator a probe's condition on a key applies: equality, a range's bounds, or a range's overlap. */
 type KeyOperator = "=" | ">=" | "<=" | "&&"
 
-/** A condition a probe states on a key: the installed column, the operator it applies, and its value's text. */
+/** A condition a probe states on a key: the key, the operator it applies, and its value's text. */
 interface KeyCondition {
-	readonly column: string
+	readonly key: RequestedKey
 	readonly operator: KeyOperator
 	readonly value: string
 }
 
 /**
  * One request's probe: what a report calls it, its shape, its statement, each value a parameter, `$1` the first,
- * each parameter's text in order, the columns it conditions, and those it reads (its conditions' and its order's).
+ * each parameter's text in order, the names it binds its conditions' keys by (RequestedKey `name`), and the installed
+ * columns it reads (its conditions' keys' and its order's).
  */
 interface Probe {
 	readonly label: string
@@ -550,7 +536,6 @@ const probeOf = (
 			", "
 		)}) by ${request.method}`
 		const shape = shapeOf(request)
-		const at = (column: string): string => `${quoteIdent(alias)}.${quoteIdent(column)}`
 		const admitted =
 			request.role === "access" && request.predicate !== undefined
 				? [`(${printExpr(request.predicate.expr)})`]
@@ -561,7 +546,7 @@ const probeOf = (
 			return Effect.map(
 				session.values(
 					`SELECT ${Arr.join(
-						Arr.map(keys, (k) => `${quoteIdent(k.column)}::text`),
+						Arr.map(keys, (k) => `${k.sql}::text`),
 						", "
 					)} FROM ${rows} ORDER BY ctid OFFSET (SELECT count(*) / 2 FROM ${rows}) LIMIT 1`,
 					[]
@@ -576,40 +561,40 @@ const probeOf = (
 		}
 		const value = (index: number): string =>
 			defined(sample[index], `${label}: the sampled value of key ${index}`)
-		/** `op` between two values of a column: the extension's qualified operator over a vector. */
-		const operator = (column: string, op: string): string =>
-			table.vectors.has(column)
+		/** `op` between two values of a key: the extension's qualified operator over a vector. */
+		const operator = (key: RequestedKey, op: string): string =>
+			table.vectors.has(key.name)
 				? `OPERATOR(${quoteIdent(installed.installation.names.vectorSchema)}.${op})`
 				: op
 		/** Each of the first `count` keys equal to its sampled value. */
 		const equal = (count: number): ReadonlyArray<KeyCondition> =>
 			Arr.map(keys.slice(0, count), (k, index): KeyCondition => ({
-				column: k.column,
+				key: k,
 				operator: "=",
 				value: value(index)
 			}))
 		/**
-		 * A range probe's bounds on its last key: after an equality prefix, the half of the column's extent that holds
-		 * the sampled value, from its least value to its median or from its median to its greatest, so the prefix's rows
-		 * are what an index taking the column right after the prefix reads, and the sampled row is among the probe's;
-		 * alone, the sampled value, so the probe reads a point of the column, not half of it.
+		 * A range probe's bounds on its last key: after an equality prefix, the half of the key's extent that holds the
+		 * sampled value, from its least value to its median or from its median to its greatest, so the prefix's rows are
+		 * what an index taking the key right after the prefix reads, and the sampled row is among the probe's; alone, the
+		 * sampled value, so the probe reads a point of the key, not half of it.
 		 */
-		const rangeBounds = (index: number, column: string) =>
+		const rangeBounds = (index: number, key: RequestedKey) =>
 			index === 0
 				? Effect.succeed({ lo: value(index), hi: value(index) })
 				: Effect.map(
 						session.values(
-							`WITH m AS (SELECT (SELECT ${quoteIdent(column)} FROM ${table.quoted} ORDER BY 1 LIMIT 1) AS lo, ` +
-								`(SELECT ${quoteIdent(column)} FROM ${table.quoted} ORDER BY 1 OFFSET (SELECT count(*) / 2 FROM ${table.quoted}) LIMIT 1) AS mid, ` +
-								`(SELECT ${quoteIdent(column)} FROM ${table.quoted} ORDER BY 1 DESC LIMIT 1) AS hi) ` +
-								`SELECT (CASE WHEN $1 ${operator(column, "<=")} mid THEN lo ELSE mid END)::text, ` +
-								`(CASE WHEN $1 ${operator(column, "<=")} mid THEN mid ELSE hi END)::text FROM m`,
+							`WITH m AS (SELECT (SELECT ${key.sql} FROM ${table.quoted} ORDER BY 1 LIMIT 1) AS lo, ` +
+								`(SELECT ${key.sql} FROM ${table.quoted} ORDER BY 1 OFFSET (SELECT count(*) / 2 FROM ${table.quoted}) LIMIT 1) AS mid, ` +
+								`(SELECT ${key.sql} FROM ${table.quoted} ORDER BY 1 DESC LIMIT 1) AS hi) ` +
+								`SELECT (CASE WHEN $1 ${operator(key, "<=")} mid THEN lo ELSE mid END)::text, ` +
+								`(CASE WHEN $1 ${operator(key, "<=")} mid THEN mid ELSE hi END)::text FROM m`,
 							[value(index)]
 						),
 						(rows) => {
 							const [lo, hi] = textsOf(rows)[0] ?? []
 							return lo === undefined || hi === undefined
-								? assert.fail(`${label}: no extent of ${column}`)
+								? assert.fail(`${label}: no extent of ${key.text}`)
 								: { lo, hi }
 						}
 					)
@@ -625,11 +610,11 @@ const probeOf = (
 					case "range": {
 						const last = keys.length - 1
 						const bounded = defined(keys[last], `${label}: a range request's last key`)
-						return Effect.map(rangeBounds(last, bounded.column), ({ lo, hi }) => ({
+						return Effect.map(rangeBounds(last, bounded), ({ lo, hi }) => ({
 							conditions: [
 								...equal(last),
-								{ column: bounded.column, operator: ">=", value: lo },
-								{ column: bounded.column, operator: "<=", value: hi }
+								{ key: bounded, operator: ">=", value: lo },
+								{ key: bounded, operator: "<=", value: hi }
 							],
 							tail: plainTail
 						}))
@@ -637,8 +622,8 @@ const probeOf = (
 					case "overlap":
 						return Effect.succeed({
 							conditions: Arr.map(keys, (k, index): KeyCondition => ({
-								column: k.column,
-								operator: table.ranges.has(k.column) ? "&&" : "=",
+								key: k,
+								operator: table.ranges.has(k.name) ? "&&" : "=",
 								value: value(index)
 							})),
 							tail: plainTail
@@ -653,14 +638,11 @@ const probeOf = (
 									ordered.length === 0
 										? " LIMIT 10"
 										: ` ORDER BY ${Arr.join(
-												Arr.map(
-													ordered,
-													(k) => `${at(k.column)} ${k.dir === "desc" ? "DESC" : "ASC"}`
-												),
+												Arr.map(ordered, (k) => `${k.sql} ${k.dir === "desc" ? "DESC" : "ASC"}`),
 												", "
 											)} LIMIT 10`,
 								values: [],
-								ordered: Arr.map(ordered, (k) => k.column)
+								ordered: Arr.flatMap(ordered, (k) => k.reads)
 							}
 						})
 					}
@@ -671,9 +653,9 @@ const probeOf = (
 							conditions: [],
 							tail: {
 								text: (n) =>
-									` ORDER BY ${at(first.column)} OPERATOR(${quoteIdent(installed.installation.names.vectorSchema)}.${distance}) $${n} LIMIT 10`,
+									` ORDER BY ${first.sql} OPERATOR(${quoteIdent(installed.installation.names.vectorSchema)}.${distance}) $${n} LIMIT 10`,
 								values: [value(0)],
-								ordered: [first.column]
+								ordered: first.reads
 							}
 						})
 					}
@@ -693,11 +675,11 @@ const probeOf = (
 		const stated = [
 			...Arr.map(
 				conditions,
-				(c, index) => `${at(c.column)} ${operator(c.column, c.operator)} $${index + 1}`
+				(c, index) => `${c.key.sql} ${operator(c.key, c.operator)} $${index + 1}`
 			),
 			...admitted
 		]
-		const conditioned = Arr.dedupe(Arr.map(conditions, (c) => c.column))
+		const conditioned = Arr.dedupe(Arr.map(conditions, (c) => c.key.name))
 		return {
 			label,
 			shape,
@@ -706,7 +688,7 @@ const probeOf = (
 			}${tail.text(conditions.length + 1)}`,
 			values: [...Arr.map(conditions, (c) => c.value), ...tail.values],
 			conditioned,
-			reads: Arr.dedupe([...conditioned, ...tail.ordered])
+			reads: Arr.dedupe([...Arr.flatMap(conditions, (c) => c.key.reads), ...tail.ordered])
 		} satisfies Probe
 	})
 
@@ -750,7 +732,7 @@ const plannedOf = (installation: Installation, host: IndexRef): PlannedIndex =>
 const keyedBy = (installation: Installation, index: PlannedIndex, probe: Probe): boolean =>
 	index.unique &&
 	Arr.every(index.keys, (k) =>
-		probe.conditioned.includes(keyColumn(installation, index.relation, k))
+		probe.conditioned.includes(keyOf(installation, index.relation, k).name)
 	)
 
 /**

@@ -253,7 +253,7 @@ export const requestLabel = (r: IndexRequest): string => {
 
 /** The keys a request states, in key order, each column by its arm: a law's blocks, flattened, or an access request's
  * own. */
-const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
+export const statedKeys = (r: IndexRequest): ReadonlyArray<IndexKey> =>
 	r.role === "lawMaintenance" ? lawBlocks(r).flat() : r.keys
 
 /** The columns a request's keys name, in key order (statedKeys). */
