@@ -74,8 +74,8 @@ export const aStoredRelationOverAClosedRelationOfNoRowInstallsNoUpkeep = propert
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					"\t\t\t\t\tstatements: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n",
-				replacement: "\t\t\t\t\tstatements: [inserting(gained.statement, headingOf(gained))]\n",
+					"\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n",
+				replacement: "\t\t\t\t\tadditions: [inserting(gained.statement, headingOf(gained))]\n",
 				why: "A delta form's gain of rows provably none emitted: it reads no delta, and its part's call is an internal invariant."
 			},
 			{

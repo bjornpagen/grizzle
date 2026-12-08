@@ -178,9 +178,25 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				reason:
 					"a count grouped by (child, item) over Attempt joined to Topic at the item, matched under Cap at the child, closed, in no declared unit, under a containment of its groups in Allowed, an insert of Attempt (rotating stream 0x716bef57, case 1144, red in every full suite): refused BorrowRefused naming Cap at the child and Topic at the item but no other attempt of the written attempt's group, which the witness held only as the group's present and absent readings beside Cap's row; it names Attempt joined at (child, item) as a direct read of the aggregate does",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:5"
+				),
+				reason:
+					"a count grouped by (child, item, n) over Attempt, read directly, mutable, each relation in the unit its key leads with, under a key at the item alone (a fuzz find, its case shrunk): a write that moves item 2's one attempt from child 2 to child 1 leaves a state that keeps the key, but the upkeep inserted child 1's group before it deleted child 2's, left at zero, and the INSERT met the emptied group at item 2, refused 23505 under the key's law",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original:
+					"\t\t\tconst body = [...statements.moves, ...statements.removals, ...statements.additions]\n",
+				replacement:
+					"\t\t\tconst body = [...statements.moves, ...statements.additions, ...statements.removals]\n",
+				why: "A part's additions run before its removals: a count's upkeep under a key at the item inserts the group a write moves an attempt to while the group it left at zero still stands at the item, and the write, whose state keeps the key, is refused 23505 under the key's law."
+			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
 				original: "\tconst [one, ...more] = [...stored, ...groupedOccurrences(b, matches)]\n",

@@ -118,7 +118,7 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\t\t...(zeros === undefined ? [] : insertingRows(zeros)),\n",
+				original: "\t\t\t\t\t...(zeros === undefined ? [] : insertingRows(zeros))\n",
 				replacement: "",
 				why: "No group the zero arm gains inserted: a pull put with no test holds no count where its definition gives 0."
 			},

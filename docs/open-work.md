@@ -1,9 +1,9 @@
 # Open work
 
 The known open items at main, each with its symptom, where it lives, what was measured and the planned fix. Every
-item here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, locks, SQL size or a
-refusal's clarity, never a wrong result. Paths are relative to the repository root; engine paths are under
-`packages/engine/src/`.
+item here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, locks, SQL size, a
+refusal's clarity or a lawful write's refusal, never a wrong result. Paths are relative to the repository root; engine
+paths are under `packages/engine/src/`.
 
 ## 1. Engine limitations a consumer could notice
 
@@ -136,6 +136,21 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   Adjoins-first read out (`test/unit/world-model/step.fixtures.ts` `sealReads`), so no test is red. Found by lane
   S-MODEL (F2) and handed to S-ISO. Fix: `containedSeal` takes its other read wherever it stands among the rule's
   reads; then add the Adjoins-first read to `sealReads`.
+
+### Lawful writes refused
+
+- **FOLD-KEY-MOVES.** A key over a counted stored relation's folded count refuses a lawful write that swaps two
+  groups' counts. The counted upkeep's part (`physical/ddl/rules.ts` countedCalls, its `moves`) writes each group's
+  new count by one UPDATE in place, and the key's UNIQUE (`laws/model/plan.ts` storedKey) is checked at each row the
+  UPDATE writes, so a group whose count rises to another's meets that group's row before the UPDATE moves it: 23505
+  under the key's law, though the state the write leaves keeps the key. A refusal, never a wrong state. Witness: a
+  count of Attempt grouped by child under a key at the count, attempts (child 1, n 1), (2, 1) and (2, 2), then one
+  write inserting (1, 2) and deleting (2, 2), each child's count the other's (test/pg/laws/rule-aggregate.fixtures.ts's
+  AggregateCase, `groups: ["child"]`, `laws: [{ kind: "key", terms: ["folded"] }]`). Fix idea: the part deletes the
+  groups the write moves and reinserts them in one statement (`WITH gone AS (DELETE ... RETURNING ...) INSERT ...`),
+  the emptied groups dropped. A DEFERRABLE INITIALLY IMMEDIATE UNIQUE, checked at the statement's end, would cover a
+  swap within the UPDATE but not one across the part's statements, and is no ON CONFLICT arbiter, which the change's
+  INSERT names.
 
 ### Consumer asks
 

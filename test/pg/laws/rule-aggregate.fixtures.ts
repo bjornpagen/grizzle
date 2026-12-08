@@ -1304,14 +1304,50 @@ const cappedSkew: AggregateCase = {
 }
 
 /**
+ * A count of Attempt's rows grouped by (child, item, n), read directly, mutable, each relation in the unit its key
+ * leads with, under a key at the item alone, a UNIQUE of Read's table (laws/model/plan.ts storedKey): an attempt of
+ * item 2 moved in one write from child 2 to child 1 leaves child 2's group at zero and child 1's at one, item 2's one
+ * group as before, so the write is accepted. The upkeep deletes the group it leaves at zero before it inserts the
+ * group it gains (physical/ddl/rules.ts PartStatements); inserted first, the new group met the emptied one still
+ * standing at the item, and the write was refused 23505 under the key's law.
+ */
+const movedItem: AggregateCase = {
+	shape: {
+		groups: ["child", "item", "n"],
+		fold: "count",
+		join: false,
+		negation: "none",
+		reading: "direct",
+		aggregate: "query",
+		keepsFold: true,
+		union: "none",
+		mutable: true,
+		units: true,
+		laws: [{ kind: "key", terms: ["item"] }]
+	},
+	writes: [
+		[
+			{ kind: "insert", relation: "Attempt", row: [2, 2, 1, 1, 0] },
+			{ kind: "insert", relation: "Attempt", row: [1, 1, 1, 1, 0] }
+		],
+		[
+			{ kind: "delete", relation: "Attempt", row: [2, 2, 1, 1, 0] },
+			{ kind: "insert", relation: "Attempt", row: [1, 2, 1, 1, 0] }
+		]
+	]
+}
+
+/**
  * The kept cases, replayed by value (gen.ts recorded): the trigger, its cross-arm variant, a shape its probes judge,
- * whose writes withdraw a group's fact, and a capped count whose two attempts of one group break its check together.
+ * whose writes withdraw a group's fact, a capped count whose two attempts of one group break its check together, and
+ * a count under a key at the item whose write moves an item's attempt from one child to another.
  */
 export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [
 	trigger,
 	crossArm,
 	probed,
-	cappedSkew
+	cappedSkew,
+	movedItem
 ]
 
 export type Feature =

@@ -601,12 +601,20 @@ interface Asked {
 	readonly body: PlBlock
 }
 
-/** An upkeep part's statements (`upkeepBlock`), their requester and declarations: none where each of them is over rows
- * provably none, which makes the part no call (`partCall`). */
+/**
+ * An upkeep part's statements (`upkeepBlock`), their requester and declarations, by what each does to S's rows, which
+ * `partCall` runs in one order: its moves, UPDATEs of rows in place, then its removals, DELETEs, then its additions,
+ * INSERTs. So every row a part removes is gone before any it adds is inserted: a UNIQUE of S, a key's law over it
+ * (laws/model/plan.ts storedKey), is checked at each row an INSERT adds, and a row removed after it would stand there
+ * still, the insert refused 23505 under the key's law where the part leaves S keeping it. A part none of whose
+ * statements is over rows that are not provably none is no call (`partCall`).
+ */
 interface PartStatements {
 	readonly by: Requester
 	readonly declare: ReadonlyArray<PlDeclaration>
-	readonly statements: ReadonlyArray<PlStatement>
+	readonly moves: ReadonlyArray<PlStatement>
+	readonly removals: ReadonlyArray<PlStatement>
+	readonly additions: ReadonlyArray<PlStatement>
 }
 
 /** The deltas a block's calls read (`Judged`), each once, in their order (deltas.ts Delta `order`). */
@@ -1465,7 +1473,9 @@ export const addRules = (
 		const foundedBody = (form: FoundedForm): PartStatements => ({
 			by: unitRequester,
 			declare: [],
-			statements: insertingRows(unitRows(form))
+			moves: [],
+			removals: [],
+			additions: insertingRows(unitRows(form))
 		})
 		const unitBody = (form: UnitForm): PartStatements => {
 			const units = loweredJudged(b, catalog, form.region, b.columns, label, u.loc, deltas, "units")
@@ -1524,7 +1534,9 @@ export const addRules = (
 			return {
 				by: unitRequester,
 				declare: removed.declare,
-				statements: [...removed.body, ...insertingRows(rows)]
+				moves: [],
+				removals: removed.body,
+				additions: insertingRows(rows)
 			}
 		}
 		/** A delta form's requester: its reads are a probe's, led by no unit, each a lookup by the columns bound before it. */
@@ -1578,22 +1590,26 @@ export const addRules = (
 			return {
 				by: deltaRequester,
 				declare: removed.declare,
-				statements: lost.empty ? [] : removed.body
+				moves: [],
+				removals: lost.empty ? [] : removed.body,
+				additions: []
 			}
 		}
 		/**
-		 * The call of the upkeep's `part` (identity.storedUpkeep) over `asked`'s statements, in their order, its reads the
-		 * deltas of the selections they read (`callOf`): run where one of those holds a row, so a write that touches none
-		 * of them runs, compiles and plans none of the part. A part of no statement, each of its statements over rows
-		 * provably none (Compiled `empty`), does nothing at every write: it is no call.
+		 * The call of the upkeep's `part` (identity.storedUpkeep) over `statements`, its moves, then its removals, then its
+		 * additions (PartStatements), each in its order, its reads the deltas of the selections they read (`callOf`): run
+		 * where one of those holds a row, so a write that touches none of them runs, compiles and plans none of the part. A
+		 * part of no statement, each of its statements over rows provably none (Compiled `empty`), does nothing at every
+		 * write: it is no call.
 		 */
 		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> => {
-			if (!isNonEmpty(statements.statements)) {
+			const body = [...statements.moves, ...statements.removals, ...statements.additions]
+			if (!isNonEmpty(body)) {
 				return []
 			}
 			const asked: Asked = {
 				by: statements.by,
-				body: { declare: statements.declare, body: statements.statements }
+				body: { declare: statements.declare, body }
 			}
 			const what = `the ${part} part of the upkeep of stored relation ${u.relation}`
 			const [first, ...rest] = [
@@ -1645,31 +1661,36 @@ export const addRules = (
 				...partCall("gained", {
 					by: deltaRequester,
 					declare: [],
-					statements: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]
+					moves: [],
+					removals: [],
+					additions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]
 				})
 			]
 		}
 		/**
 		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
 		 * there less those it removed, every group whose change is none dropped (`change`), applied to S at each group by
-		 * one probe of S's key: a group S holds moved by its change; each group S does not hold inserted at its change, a
-		 * conflict on S's key where S holds it; each group the zero arm gains inserted at zero, a conflict where S holds
-		 * it; and each group a removal may have left at zero that the zero arm's relation holds no row at deleted where
-		 * its count is zero. A group S does not hold holds no row of the counted relation, so no removal stands there and
-		 * its change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows'
-		 * past them, their union's and the change's past those:
+		 * one probe of S's key: a group S holds moved by its change; each group a removal may have left at zero that the
+		 * zero arm's relation holds no row at deleted where its count is zero; each group S does not hold inserted at its
+		 * change, a conflict on S's key where S holds it; and each group the zero arm gains inserted at zero, a conflict
+		 * where S holds it or the change's insert took it. The deletes run before the inserts (PartStatements), so a group
+		 * a write leaves at zero is gone where another group's insert takes a key of a law over S it held: an attempt of
+		 * an item moved from one child to another, under a key at the item alone, leaves the first child's group at zero
+		 * and inserts the second's. A group S does not hold holds no row of the counted relation, so no removal stands
+		 * there and its change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the
+		 * removed rows' past them, their union's and the change's past those:
 		 *
 		 *   <change> := SELECT r<x>.c1, …, sum(r<x>.c<k>)::bigint FROM (SELECT r<a+2>.c<j1>, …, r<a+2>.c<n> FROM (<each
 		 *     group's added rows counted>) AS r<a+2> (c1, …) UNION ALL SELECT r<r>.c<j1>, …, -r<r>.c<n> FROM (<each group's
 		 *     removed rows counted>) AS r<r> (c1, …)) AS r<x> (c1, …) GROUP BY r<x>.c1, … HAVING sum(r<x>.c<k>) <> 0
 		 *   UPDATE <S> AS r1 SET <n> = r1.<n> + r<d>.c<k> FROM (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
+		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups left>) AS r<l> (c1, …), <S> AS r<s>
+		 *       WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
+		 *     WHERE r1.ctid = r<i>.c1
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
 		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT r.* FROM (<the groups the zero arm gains, at zero>) AS r
 		 *     ON CONFLICT (<S's key>) DO NOTHING
-		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups left>) AS r<l> (c1, …), <S> AS r<s>
-		 *       WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
-		 *     WHERE r1.ctid = r<i>.c1
 		 *
 		 * So S's count at each group is its rows' as the transaction leaves them, the stored count its rows' before it and
 		 * the change the difference, S holds each group the zero arm derives at zero, and a group whose rows a write left
@@ -1828,15 +1849,18 @@ export const addRules = (
 				heading
 			)
 			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
-			/** The change is provably none where the rows added are and the rows removed are, or none are read. */
-			const unchanged = added.empty && (removed === undefined || removed.empty)
+			/** The change's move and its insert, none where the change is provably none: the rows added are and the rows
+			 * removed are, or none are read. */
+			const applied =
+				added.empty && (removed === undefined || removed.empty) ? [] : [{ moved, inserted }]
 			return partCall("units", {
 				by: deltaRequester,
 				declare: [],
-				statements: [
-					...(unchanged ? [] : [moved, inserted]),
-					...(zeros === undefined ? [] : insertingRows(zeros)),
-					...(form.emptied === undefined ? [] : emptied(form.emptied))
+				moves: applied.map((a) => a.moved),
+				removals: form.emptied === undefined ? [] : emptied(form.emptied),
+				additions: [
+					...applied.map((a) => a.inserted),
+					...(zeros === undefined ? [] : insertingRows(zeros))
 				]
 			})
 		}
