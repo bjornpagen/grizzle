@@ -4,6 +4,7 @@ import { classifyEntry, writableSupplier } from "#test/support/worlds/model/host
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
 import type {
 	BaseSpec,
+	EntryOp,
 	FieldDomain,
 	Fill,
 	HeadField,
@@ -998,6 +999,25 @@ export const claimFixedFields = (w: Written): ReadonlyArray<string> =>
  */
 export const deletable = (base: BaseSpec, w: Written): boolean =>
 	relationSpecOf(base, w.target)?.mutability === "mutable"
+
+/**
+ * The ops a role states through an entry, by the relation it writes there (writtenNamed) and whether that relation is
+ * open, the schema's own fact (RelationSpec `mutability`, which the build declares by grizzle's `mutable`,
+ * execute/build.ts buildBase, and grizzle's write front end reads, write/frontend/compile.ts refuseClosedChange): every
+ * op through an open relation, mutable inside its unit; through a closed one its insertion alone, its facts inserted,
+ * never changed or deleted, a put or a delete of which grizzle refuses when it compiles (core/refusals.ts
+ * closedChangeRefusals); and through an entry it writes no relation through an insertion alone, which grizzle refuses
+ * there as it refuses every op. The one decider of them: the model's compile refuses every other op (apply.ts
+ * compileRefused), a live op draws among them in this order (invalid/facts.ts entryKinds) and the executor serves each
+ * (execute/session.ts servedWrites).
+ */
+export const writtenOps = (
+	base: BaseSpec,
+	w: Written | undefined
+): Arr.NonEmptyReadonlyArray<EntryOp["kind"]> =>
+	w !== undefined && relationSpecOf(base, w.target)?.mutability === "mutable"
+		? ["insert", "delete", "put"]
+		: ["insert"]
 
 /**
  * The target fields a writer may UPDATE in place: none of an immutable relation; every field through a whole entry of a

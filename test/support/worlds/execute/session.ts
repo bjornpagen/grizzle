@@ -53,7 +53,7 @@ import {
 	readsAsUnion
 } from "#test/support/worlds/model/reads.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
-import { deletable, writtenNamed } from "#test/support/worlds/model/session/writes.ts"
+import { writtenNamed, writtenOps } from "#test/support/worlds/model/session/writes.ts"
 import { textDomain } from "#test/support/worlds/model/text.ts"
 import type {
 	BaseSpec,
@@ -506,22 +506,7 @@ export const servedReads = (
 	})
 
 /**
- * The ops a write action's ChangeSet states through a relation a role writes (EntryOp `kind`), as its live ops offer
- * them (invalid/facts.ts entryKinds): every op through an open relation, mutable inside its unit; through a closed
- * one its insertion alone, whose facts are inserted, never changed or deleted, a put or deletion of which grizzle
- * refuses when it compiles.
- */
-const writeOps = (
-	base: BaseSpec,
-	role: RoleSpec,
-	relation: string
-): ReadonlyArray<EntryOp["kind"]> => {
-	const w = writtenNamed(base, role, relation)
-	return w !== undefined && deletable(base, w) ? ["insert", "put", "delete"] : ["insert"]
-}
-
-/**
- * A ChangeSet of each op through each relation a role writes (RoleSpec `write`, writeOps), as its login's workload
+ * A ChangeSet of each op through each relation a role writes (RoleSpec `write`, writtenOps), as its login's workload
  * declares them (build.ts buildInstall), one array member each, as a write action's stratum states one (stratumOf):
  * so a role that writes is one of an application's that writes through grizzle, whose relations its ChangeSets write,
  * no direct writer's (program/isolation/borrows.ts installationWrites), and the snapshot's borrows, which a write
@@ -536,7 +521,11 @@ export const servedWrites = (
 	attempt(`the writes role ${role.name} serves`, () => {
 		const session: WritingRole = { role, value }
 		const ops = Arr.flatMap(role.write, (relation) =>
-			Arr.map(writeOps(base, role, relation), (kind): EntryOp => ({ relation, kind, facts: [] }))
+			Arr.map(writtenOps(base, writtenNamed(base, role, relation)), (kind): EntryOp => ({
+				relation,
+				kind,
+				facts: []
+			}))
 		)
 		return Rec.fromEntries(
 			Arr.map(

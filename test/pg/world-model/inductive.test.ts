@@ -80,6 +80,14 @@ export const inductive = property.explore(
 				reason:
 					"the case held its worker's owner, its substrate's admin and six sessions of its pools when its world's stored read asked for a ninth connection, past the worker's guessed budget of 8, a pool at its 4-CPU allowance and two sessions widened by its substrate's two, and the case died ConnectionBudgetExhausted (S-HOSTLAW's run, floor seed 0x0d0e1df5, case 3; main 7c0c7d80; test/support/substrate/connections.ts workerConnections)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/world-model/inductive.test.ts#inductive:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.1.1.0.2.0.0.0.0.0.0.dbmv7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.3lpb7z.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4hirl5.0.0.0.0.0.0.0.0.1.abcbje.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.t8rd09.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1vu6jy5.1.14wn2bv.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.7sr5d1.1.5d0vcs.0.19o793x.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"a Db of the documents base's job role, which writes Org, a closed relation, then a completed migration that drops its role, and the box's apply for a session whose role the live installation lacks: a delete of Org, which grizzle refuses when it compiles (a delete of a closed relation), where the model's compile took every op through a relation the role writes and allowed only the dropped login's 42501 (S-MODEL's gate, main 526eb2dd; model/session/writes.ts writtenOps)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -95,6 +103,13 @@ export const inductive = property.explore(
 				replacement:
 					'\t\t\ttargetAs(call("set_config", [lit.text(claimsSettingName, types.text), param(3, types.text), lit.bool(false)]), "c3")',
 				why: "A Db's claims set for the session, not the transaction, so a pooled connection holds them between transactions; the driver's probe fails."
+			},
+			{
+				file: "test/support/worlds/model/session/apply.ts",
+				original:
+					"\t\t\t\t({ op, written }) => written === undefined || !writtenOps(base, written).includes(op.kind)\n",
+				replacement: "\t\t\t\t({ written }) => written === undefined\n",
+				why: "The model's compile takes every op through a relation the role writes, a put or a delete of a closed one among them, and leaves grizzle's refusal of a closed relation's change to the SQL phase: the kept delete of Org through the job role's Db is a ModelMismatch, compile-refused observed where the model allows only 42501."
 			}
 		],
 		show: Formatter.format,

@@ -20,8 +20,12 @@ import {
 	sameFact,
 	selectionOf
 } from "#test/support/worlds/model/host.ts"
-import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
-import { installedRole, keysOf, type Written } from "#test/support/worlds/model/session/writes.ts"
+import {
+	installedRole,
+	keysOf,
+	type Written,
+	writtenOps
+} from "#test/support/worlds/model/session/writes.ts"
 
 import type {
 	BaseSpec,
@@ -434,25 +438,17 @@ const opDrawGen =
 		return { kind, picks: [first, ...rest], met: source.draw(boolean) }
 	}
 
-/**
- * The kinds of op an entry of a writer's role takes: every kind through an entry the role writes onto an open relation,
- * mutable inside its unit, and an insert alone through any other, a closed relation's facts being inserted, never
- * changed or deleted.
- */
+/** The kinds of op an entry of a writer's role takes (writtenOps). */
 export const entryKinds = (
 	state: ModelState,
 	writer: FactWriter,
 	entry: string
 ): Arr.NonEmptyReadonlyArray<EntryOp["kind"]> =>
-	Option.match(
-		Arr.findFirst(installedRole(state, writer.role.name).written, (w) => w.entry === entry),
-		{
-			onNone: () => ["insert"],
-			onSome: (w) =>
-				relationSpecOf(state.install.base, w.target)?.mutability === "mutable"
-					? ["insert", "delete", "put"]
-					: ["insert"]
-		}
+	writtenOps(
+		state.install.base,
+		Arr.findFirst(installedRole(state, writer.role.name).written, (w) => w.entry === entry).pipe(
+			Option.getOrUndefined
+		)
 	)
 
 /** The picks the candidate search draws its pool facts with: fixed, so what a state offers is the state's alone. */

@@ -32,7 +32,12 @@ import {
 	roleOf
 } from "#test/support/worlds/model/session/state.ts"
 
-import { keysOf, type Written, writtenNamed } from "#test/support/worlds/model/session/writes.ts"
+import {
+	keysOf,
+	type Written,
+	writtenNamed,
+	writtenOps
+} from "#test/support/worlds/model/session/writes.ts"
 
 import type {
 	BaseSpec,
@@ -694,14 +699,15 @@ const sideCrosses = (makers: ReadonlyArray<SideMaker>, side: SideMaker["side"]):
 
 /**
  * Whether grizzle refuses a ChangeSet of these strata and read-backs through a role when it compiles into a served
- * member (docs/access.md "Writing through a role", "Writes", "db.workload"): a relation outside the role's write list, a stratum
- * that writes a query entry and also a relation its filter reads, two strata that write one relation by one op, whose
- * array members a call's facts cannot tell apart, a read-back of a relation the role does not hold or whose delta the
- * change does not determine, or one of the added or removed side of a written target's delta that no one statement
- * makes whole (sideCrosses): the executor reads both sides of every read relation's delta, made by the statements the
- * member's plan compiles under every context's claims (sideMakers), so no claim of the caller's is a reason to refuse
- * it or to admit it. A ChangeSet's facts are a call's values outside its Description, so no fact it writes is a reason
- * to refuse it there either.
+ * member (docs/access.md "Writing through a role", "Writes", "db.workload"): an op the role does not write, through a
+ * relation outside its write list or a put or a delete of a closed one (writtenOps), a stratum that writes a query
+ * entry and also a relation its filter reads, two strata that write one relation by one op, whose array members a
+ * call's facts cannot tell apart, a read-back of a relation the role does not hold or whose delta the change does not
+ * determine, or one of the added or removed side of a written target's delta that no one statement makes whole
+ * (sideCrosses): the executor reads both sides of every read relation's delta, made by the statements the member's plan
+ * compiles under every context's claims (sideMakers), so no claim of the caller's is a reason to refuse it or to admit
+ * it. A ChangeSet's facts are a call's values outside its Description, so no fact it writes is a reason to refuse it
+ * there either.
  */
 export const compileRefused = (
 	base: BaseSpec,
@@ -735,7 +741,12 @@ export const compileRefused = (
 		)
 	)
 	return (
-		Arr.some(layers, (ops) => Arr.some(ops, (w) => w.written === undefined)) ||
+		Arr.some(layers, (ops) =>
+			Arr.some(
+				ops,
+				({ op, written }) => written === undefined || !writtenOps(base, written).includes(op.kind)
+			)
+		) ||
 		!disjoint ||
 		!once ||
 		Arr.some(reads, (r) => roleEntryOf(role, r) === undefined) ||
@@ -765,8 +776,9 @@ const onHost = (refusal: ActionOutcome): Called => ({ kind: "host", refusals: [r
  * then the read-backs over the post-change state. The refusals before any SQL are the host's, judged by the Db's
  * snapshot (step.ts dbCall); the rest is the call's SQL phase:
  *
- * - a relation outside the role's write list, a stratum that writes a query entry and also a relation its filter reads,
- *   and a read-back whose delta the change does not determine are refused when they compile;
+ * - a relation outside the role's write list, a put or a delete of a closed relation, a stratum that writes a query
+ *   entry and also a relation its filter reads, and a read-back whose delta the change does not determine are refused
+ *   when they compile;
  * - before any SQL, stratum by stratum, a value its field's encoder refuses (a base type's fault) is refused, and two
  *   facts the stratum's inserts and puts submit to one target that agree on a key and differ elsewhere are
  *   `invariant-rejected` on that key's law (keyConflictOf); an input of any number of facts is admitted;
