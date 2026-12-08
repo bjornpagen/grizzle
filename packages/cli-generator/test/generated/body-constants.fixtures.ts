@@ -28,16 +28,20 @@ import {
 
 /** What the body-constants properties (body-constants.test.ts) draw and their fixture: the runs of the one POST. */
 
-/** The body's members that admit one value, by RFC 6901 pointer, each with that value. */
+/**
+ * The body's members that admit one value, by RFC 6901 pointer, each with that value, in the generator's one order of a
+ * schema's members whatever order the document declares them in: each object's members in key order, depth first, a
+ * constant object's value among them (`pinned`, declared `b` before `a`).
+ */
 const CONSTANTS: ReadonlyArray<readonly [string, Json]> = [
-	["/kind", "widget"],
-	["/version", 2],
+	["/empty", {}],
 	["/flag", true],
+	["/kind", "widget"],
+	["/meta/tag", "t"],
 	["/none", null],
 	["/one", "only"],
-	["/empty", {}],
 	["/pinned", { a: 1, b: "x" }],
-	["/meta/tag", "t"]
+	["/version", 2]
 ]
 
 /** The one POST: a JSON body holding every form a member may take. */
@@ -76,7 +80,7 @@ const spec = jsonText({
 									empty: { type: "object", properties: {}, additionalProperties: false },
 									pinned: {
 										type: "object",
-										properties: { a: { const: 1 }, b: { enum: ["x"] } },
+										properties: { b: { enum: ["x"] }, a: { const: 1 } },
 										required: ["a", "b"],
 										additionalProperties: false
 									},
@@ -331,7 +335,7 @@ export const runs = steeredAt(runOf, {
 	)
 })
 
-/** The CONSTANTS line `--help` prints for the body's constants, in the order the body declares them. */
+/** The CONSTANTS line `--help` prints for the body's constants, in `CONSTANTS`'s order. */
 export const constantsLine = Arr.join(
 	Arr.map(CONSTANTS, ([pointer, value]) => `body ${pointer} = ${jsonText(value)}`),
 	"; "

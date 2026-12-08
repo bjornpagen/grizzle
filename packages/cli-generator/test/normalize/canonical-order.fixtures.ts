@@ -8,8 +8,7 @@ import {
 	oneOf,
 	uniqueArray,
 	uniqueKeys,
-	steeredAt,
-	type Space
+	steeredAtList
 } from "@bjornpagen/testing/gen"
 import type { ScratchDir } from "@bjornpagen/testing/resources"
 import {
@@ -48,6 +47,7 @@ export type CanonicalFeature =
 	| "several components"
 	| "JSON body or response"
 	| "a document generated with no diagnostic"
+	| "a body constant object"
 
 /** A document of any line and an author config drawn for it. */
 const drawnSpace: Gen<CanonicalSketch> = (source) => {
@@ -147,10 +147,80 @@ const plainSpace: Gen<CanonicalSketch> = (source) => {
 	}
 }
 
-/** Generated documents, aimed at a plain one the generator reads with no diagnostic while none has run. */
-export const canonicalSpace = steeredAt(drawnSpace, {
-	"a document generated with no diagnostic": plainSpace
-} satisfies { readonly [S in CanonicalFeature]?: Space<CanonicalSketch> })
+/** A required member whose one value is `value`: a string of one enum member. */
+const constantMember = (name: string): PropertySketch => ({
+	name,
+	schema: { kind: "string", format: Option.none(), values: ["a"] },
+	required: true,
+	readOnly: false,
+	deprecated: false,
+	description: Option.none(),
+	defaultValue: Option.none()
+})
+
+/**
+ * A plain document whose one operation sends a JSON body with a required closed object of required one-value members,
+ * which admits one value, an object of several members: a body constant whose value is an object.
+ */
+const constantObjectSpace: Gen<CanonicalSketch> = (source) => {
+	const plain = source.draw(plainSpace)
+	const members = source.draw(
+		uniqueArray(
+			oneOf([constant("name"), constant("id"), constant("status"), constant("count")]),
+			(name) => constant(constantMember(name)),
+			{ min: 2, max: 4 }
+		)
+	)
+	const body: OperationSketch["body"] = Option.some({
+		required: true,
+		description: Option.none(),
+		alternatives: [
+			{
+				kind: "json",
+				mediaType: "application/json",
+				schema: {
+					kind: "object",
+					properties: [
+						{
+							...constantMember("spec"),
+							schema: { kind: "object", properties: members, closed: true }
+						}
+					],
+					closed: false
+				}
+			}
+		]
+	})
+	return {
+		...plain,
+		document: {
+			...plain.document,
+			operations: Arr.map(plain.document.operations, (operation) => ({
+				...operation,
+				method: "post",
+				body
+			}))
+		}
+	}
+}
+
+/** Whether a property is required and admits one value that is an object of several members. */
+const isConstantObject = (property: PropertySketch): boolean =>
+	property.required &&
+	property.schema.kind === "object" &&
+	property.schema.closed &&
+	property.schema.properties.length > 1 &&
+	Arr.every(
+		property.schema.properties,
+		(member) =>
+			member.required && member.schema.kind === "string" && member.schema.values.length === 1
+	)
+
+/** Generated documents, aimed at a plain one the generator reads with no diagnostic, and at a body constant object, while each is unreached. */
+export const canonicalSpace = steeredAtList<CanonicalSketch, CanonicalFeature>(drawnSpace, [
+	["a document generated with no diagnostic", plainSpace],
+	["a body constant object", constantObjectSpace]
+])
 
 /** An object's members reversed, or the value itself when it is no object. */
 const reversed = (value: Json): Json =>
@@ -262,6 +332,20 @@ export const canonicalFeatures = (sketch: CanonicalSketch): ReadonlyArray<Canoni
 				)
 			),
 			"JSON body or response"
+		],
+		[
+			Arr.some(sketch.document.operations, (operation) =>
+				Option.exists(operation.body, (body) =>
+					Arr.some(
+						body.alternatives,
+						(alternative) =>
+							alternative.kind === "json" &&
+							alternative.schema.kind === "object" &&
+							Arr.some(alternative.schema.properties, isConstantObject)
+					)
+				)
+			),
+			"a body constant object"
 		]
 	]
 	return Arr.map(

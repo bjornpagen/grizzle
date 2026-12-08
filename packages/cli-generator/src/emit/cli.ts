@@ -1780,7 +1780,7 @@ interface ConstantSite {
 
 /**
  * Every value the command sends with no flag: each constant parameter, in parameter order, then each body member that
- * admits one value, in media then member order, a member two alternatives share once. Each is where it goes, its use
+ * admits one value, in media order then `flattenBody`'s (its members in key order), a member two alternatives share once. Each is where it goes, its use
  * site, its name on the wire (a body member's RFC 6901 pointer) and its value as JSON text.
  */
 const constantsOf = (command: PlannedCommand, store: FieldStore): ReadonlyArray<ConstantSite> => {

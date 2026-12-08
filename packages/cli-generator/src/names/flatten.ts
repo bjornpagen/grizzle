@@ -1,6 +1,7 @@
 import type { Json } from "@bjornpagen/grizzle-text/utf8"
 import {
 	Array as Arr,
+	Brand,
 	Data,
 	Equal,
 	Option,
@@ -159,10 +160,33 @@ interface Property {
 	readonly site: Site
 }
 
+/**
+ * A schema's properties in key order (UTF-16 code units), the one order every walk of `flattenBody` reads, so what it
+ * gives (its constants and a constant object's value among them) is a function of the schema's members, never of the
+ * order the document lists them in (design 3.7; the request merges a form body's constants by pointer too). Only
+ * `membersOf` makes one.
+ */
+type Members = ReadonlyMap<string, Property> & Brand.Brand<"KeyOrdered">
+
+const keyOrdered: (members: ReadonlyMap<string, Property>) => Members = Brand.nominal<Members>()
+
+/** Entries in key order: the order `Members` holds, and the one a constant object's value is built in. */
+const inKeyOrder = <A>(
+	entries: Iterable<readonly [string, A]>
+): ReadonlyArray<readonly [string, A]> =>
+	Arr.sort(
+		entries,
+		Order.mapInput(Order.String, ([key]: readonly [string, A]) => key)
+	)
+
+/** The `Members` of some entries, each key once. */
+const membersOf = (entries: Iterable<readonly [string, Property]>): Members =>
+	keyOrdered(new Map(inKeyOrder(entries)))
+
 type Classified =
 	| {
 			readonly _tag: "Object"
-			readonly properties: ReadonlyMap<string, Property>
+			readonly properties: Members
 			/**
 			 * The names its `required` arrays list, its own and those of its `allOf` members.
 			 */
@@ -304,8 +328,8 @@ const below = (site: Site, ...tokens: readonly string[]): Site => ({
 const requiredOf = (schema: SchemaNode): ReadonlySet<string> =>
 	new Set(Arr.isArray(schema.required) ? Arr.filter(schema.required, Predicate.isString) : [])
 
-const propertiesAt = (properties: JsonObject, site: Site): ReadonlyMap<string, Property> =>
-	new Map(
+const propertiesAt = (properties: JsonObject, site: Site): Members =>
+	membersOf(
 		Arr.map(Record.toEntries(properties), ([key, schema]) => [
 			key,
 			{ schema, site: below(site, "properties", key) }
@@ -417,7 +441,7 @@ const mergeObjects = (members: readonly Classified[]): Classified => {
 		}
 	}
 
-	return { _tag: "Object", properties: merged, required }
+	return { _tag: "Object", properties: membersOf(merged), required }
 }
 
 /**
@@ -732,7 +756,7 @@ const oneValue = (
 		return Result.succeed(Option.none())
 	}
 
-	const properties = Record.toEntries(node.value.properties ?? {})
+	const properties = inKeyOrder(Record.toEntries(node.value.properties ?? {}))
 	const required = requiredOf(node.value)
 	if (!Arr.every(properties, ([key]) => required.has(key))) {
 		return Result.succeed(Option.none())
@@ -764,7 +788,7 @@ interface Walk {
 const walkProperties = (
 	ctx: Ctx,
 	object: {
-		readonly properties: ReadonlyMap<string, Property>
+		readonly properties: Members
 		readonly required: ReadonlySet<string>
 	},
 	at: {
@@ -896,7 +920,7 @@ const nestedKind = (part: Classified): BodyFlagKind | undefined => {
 const nestedFlags = (
 	ctx: Ctx,
 	part: {
-		readonly properties: ReadonlyMap<string, Property>
+		readonly properties: Members
 		readonly required: ReadonlySet<string>
 	},
 	key: string,
@@ -958,10 +982,7 @@ const nestedFlags = (
  * required nested property has none; a part whose rule nests by position gets one repeated file
  * flag.
  */
-const walkParts = (
-	ctx: Ctx,
-	properties: ReadonlyMap<string, Property>
-): Result.Result<Walk, UnresolvedBodyRef> => {
+const walkParts = (ctx: Ctx, properties: Members): Result.Result<Walk, UnresolvedBodyRef> => {
 	const flags: BodyFlag[] = []
 	const skipped: SkippedProperty[] = []
 	for (const [key, { schema: child, site }] of properties) {

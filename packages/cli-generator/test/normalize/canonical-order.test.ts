@@ -7,7 +7,7 @@
  */
 import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Scratch } from "@bjornpagen/testing/resources"
 import { Effect } from "effect"
 import {
@@ -26,9 +26,10 @@ import { digestService } from "#test/support/digest.ts"
  */
 export const canonicalOrder = property.explore(canonicalSpace, {
 	needs: { scratch: Scratch.dir, digest: digestService },
-	situations: ["a document generated with no diagnostic"] satisfies ReadonlyArray<
-		Reached<CanonicalFeature>
-	>,
+	situations: [
+		"a document generated with no diagnostic",
+		"a body constant object"
+	] satisfies ReadonlyArray<Reached<CanonicalFeature>>,
 	check: (resources, c: Case<CanonicalFeature>) => (sketch) =>
 		Effect.gen(function* () {
 			c.noteAll(canonicalFeatures(sketch))
@@ -44,9 +45,30 @@ export const canonicalOrder = property.explore(canonicalSpace, {
 		kind: "universal",
 		name: "a document and its member-reversed twin generate the same package"
 	},
-	kept: [],
+	kept: [
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/canonical-order.test.ts#canonicalOrder:-:1.0.0.1.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.1.0.2.2.0.0.1.0.1.1.0.1.0.0.0.0.0.1.0.1.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a JSON body whose required nested object's members each admit one value, /name/name declared before /name/id: its constants (the describe list and the CONSTANTS help line) followed the declared order, so the twin listed them reversed (names/flatten.ts walked a schema's properties as declared; found by the rotating stream at seed 0x3ddc2fdb, case 177)",
+			since: "2026-12-07"
+		}
+	],
 	budget: { floor: 1, steered: 8 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/names/flatten.ts",
+			original: "\tconst properties = inKeyOrder(Record.toEntries(node.value.properties ?? {}))",
+			replacement: "\tconst properties = Record.toEntries(node.value.properties ?? {})",
+			why: "A constant object's value is built in the order the document declares its members, so the twin prints the value with its members reversed; the steered constant object fails."
+		},
+		{
+			file: "packages/cli-generator/src/names/flatten.ts",
+			original: "\tkeyOrdered(new Map(inKeyOrder(entries)))",
+			replacement: "\tkeyOrdered(new Map(entries))",
+			why: "A schema's members keep the order the document declares them in, so a body's constants follow it and the member-reversed twin lists them reversed; the kept case fails."
+		},
 		{
 			file: "packages/cli-generator/src/generate.ts",
 			original: "\t\tif (Arr.some(diagnostics, isDocumentRefusal)) {",
