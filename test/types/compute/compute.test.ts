@@ -145,6 +145,14 @@ export const compute = agreement(
 			},
 			{
 				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:19.0.0.0.0.0.0.0.0.1.1.0.0.1.0.1.1.0.1.0.1.1.1.1.1.1.0.1.0.1.0.1.0.0.1.0.0.1.1.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.1.0.0.0.0.0.k.0.0.0.1.0.3.2.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"S-TYPECLI's fuzz at main 1ded65a0 (rotating seed 0xddc5a2d1, case 2875), shrunk: Logic.cond(Logic.eq(cell.small, 0), cell.cents, toCents(0n)) in a find, a domain's literal as the otherwise beside a term of its domain, where the types read the cond's values as cell.cents's and the literal's own, Marked<bigint, S> | (0n & HostMark<S>), which Equals tells from the engine's head, cell.cents's Infer: a value opposite a term delivers the term's column's values (ValuesOf)",
+				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
 					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.1.0.0.0.4.0.1.0.0.h.2.0.0"
 				),
 				reason:
@@ -239,6 +247,13 @@ export const compute = agreement(
 					"\t\t\t\treturn [...over(call, t.args, false), ...Arr.flatMap(t.args, ofOperand)]\n",
 				replacement: "\t\t\t\treturn Arr.flatMap(t.args, ofOperand)\n",
 				why: "An operation over a JavaScript value is no call judged as a case of its own, only a range guard over its bounds is: the kept Num.floor(Num.add(cell.cents, -1n)) is expected the engine's refusal of floor over an exact integer, which it names first, where the types refuse -1n at Num.add for cell.cents's domain and Num.floor states no refusal over a refused call's result, and the property fails."
+			},
+			{
+				file: "packages/engine/src/types/compute/compute.ts",
+				original: "type ValuesOf<A, V> = A extends TermBase ? ValueOfTerm<A> : V\n",
+				replacement:
+					"type ValuesOf<A, V> = A extends TermBase ? ValueOfTerm<A> : A extends V ? A : V\n",
+				why: "A cond's or a when's JavaScript otherwise delivers its own narrow type beside the branch's values where it is one of them, so a domain's literal opposite a term of its domain heads the find with a union of the marked bigint and the marked 0n, which Equals tells from the engine's head: the kept Logic.cond(Logic.eq(cell.small, 0), cell.cents, toCents(0n)) fails."
 			},
 			{
 				file: "test/support/agreement/compute.ts",

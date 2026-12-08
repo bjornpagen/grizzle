@@ -368,10 +368,12 @@ type ValueAt<A, B, X, S extends SqlTag, F extends SqlTag> = DomainAdmits<
 	B
 >
 /**
- * The values an operand delivers opposite a term whose column delivers V: a term's column's; a JavaScript value its own
- * where it is one of V, and otherwise V, into which the column converts it, as a bigint opposite a numeric is a Numeric.
+ * The values an operand delivers opposite a term whose column delivers V: a term's column's; a JavaScript value V, into
+ * which the column converts it, as a bigint opposite a numeric is a Numeric. A value already one of V is V too, not a
+ * member of its own: a domain's literal, toCents(0n), is the Cents cell.cents delivers, where a union beside V keeps
+ * its marked 0n apart from V's marked bigint.
  */
-type ValuesOf<A, V> = A extends TermBase ? ValueOfTerm<A> : A extends V ? A : V
+type ValuesOf<A, V> = A extends TermBase ? ValueOfTerm<A> : V
 /** The SQL types of the exact families: the integers with the exact integer, money with exact money. */
 type IntegerFamily = "int2" | "int4" | "int8" | "exact integer"
 /**
