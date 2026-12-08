@@ -1,12 +1,13 @@
 /**
- * What between-bounds.test.ts reads: R(id, k, x) keyed by id and S(id, y, z) keyed by id, and a read of R then S whose
- * BETWEEN ranges R's x by bounds each a parameter or a column of S, the relation the read joins after R.
+ * What between-bounds.test.ts reads: R(id, k, x, v) keyed by id and S(id, y, z) keyed by id, and a read of R then S
+ * whose BETWEEN ranges R's x by bounds each a parameter or a column of S, the relation the read joins after R, and a read
+ * of R whose BETWEEN of its vector v, pgvector's two comparisons, ranges v, or whose one comparison of it does.
  */
 
 import { Array as Arr, Order } from "effect"
 import type { Expr, Select } from "#compiler/sql/ast.ts"
 import { nameKey } from "#compiler/sql/ast.ts"
-import type { BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
+import type { BindColumn, BindTable, ReadCatalog } from "#compiler/sql/bind.ts"
 import { and, col, eq, keyedSet, param, select, table, target, types } from "#compiler/sql/build.ts"
 import { planRequests } from "#compiler/sql/plan.ts"
 import type { ReadPlan } from "#compiler/sql/plan.ts"
@@ -30,7 +31,21 @@ const integerTable = (relation: string, columns: ReadonlyArray<string>): BindTab
 	namedFamilies: new Map()
 })
 
-const rTable = integerTable("R", ["id", "k", "x"])
+const rIntegers = integerTable("R", ["id", "k", "x"])
+
+/** R's v: a vector of many values, which pgvector's B-tree class orders by its own comparisons. */
+const rVector: BindColumn = {
+	kind: "vector",
+	column: { kind: "field", field: "v" },
+	holds: "many",
+	fixesOrder: false,
+	cosine: { kind: "vectorCosine", schema: "vector_ext" }
+}
+
+const rTable: BindTable = {
+	...rIntegers,
+	columns: new Map([...rIntegers.columns, ["v", rVector]])
+}
 
 const sTable = integerTable("S", ["id", "y", "z"])
 
@@ -129,3 +144,48 @@ export const specified = (placing: Placing): Array<Asked> => {
 			]
 	}
 }
+
+/**
+ * The ranges of R's v a read states, each a situation: a BETWEEN of two parameters, pgvector's `>=` and `<=` (a
+ * vector's BETWEEN as the vector plug-in lowers it, lower/conservative/vector/index.ts), and its strict `>` and `<`
+ * alone.
+ */
+export const vectorRanges = [
+	"v between two parameters, pgvector's `>=` and `<=`",
+	"v above a parameter, pgvector's `>`",
+	"v below a parameter, pgvector's `<`"
+] as const
+
+export type VectorRange = (typeof vectorRanges)[number]
+
+/** pgvector's `op` of R's v and the parameter `n`, qualified by its schema, as the lowering prints it. */
+const vectorComparison = (op: "<" | "<=" | ">" | ">=", n: number): Expr => ({
+	kind: "binary",
+	op,
+	left: col("r", "v"),
+	right: param(n, types.integer),
+	schema: "vector_ext"
+})
+
+/** `SELECT r.id FROM r WHERE r.k = $1 AND` the range's comparisons of v. */
+export const vectorStatementOf = (range: VectorRange): Select => {
+	const comparisons: Arr.NonEmptyReadonlyArray<Expr> =
+		range === "v between two parameters, pgvector's `>=` and `<=`"
+			? [vectorComparison(">=", 2), vectorComparison("<=", 3)]
+			: range === "v above a parameter, pgvector's `>`"
+				? [vectorComparison(">", 2)]
+				: [vectorComparison("<", 2)]
+	return select(
+		keyedSet(
+			[target(col("r", "id"))],
+			[table("app", "r", "r")],
+			and([eq(col("r", "k"), param(1, types.integer)), ...comparisons]),
+			"a read of R"
+		)
+	)
+}
+
+/** The request the specification states of every range of v: a B-tree of (k, v), k fixed and v ranged, as of x's. */
+export const vectorSpecified = (): Array<Asked> => [
+	{ relation: "R", method: "btree", keys: ["k", "v"], fixed: 1, use: "range" }
+]

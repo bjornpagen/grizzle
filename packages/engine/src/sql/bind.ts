@@ -1910,7 +1910,10 @@ const sameRanged = (a: RangedKey, b: RangedKey): boolean =>
 
 /**
  * A range of a key of `alias`, read in `table`, a conjunct states (`rangedKeyOf`): an ordering comparison of it with a
- * value reading no column of it, the key's side (`keyed`) and the value's.
+ * value reading no column of it, the key's side (`keyed`) and the value's. Its operator is the one its type resolves,
+ * pg_catalog's or the extension's that defines the type (ir/compare.ts operatorSchemaOf), as an equality's is: a
+ * vector's `<`, `<=`, `>=` and `>` are pgvector's, which its B-tree class orders by, so they range it as a builtin
+ * type's do.
  */
 const rangeOf = (
 	c: Expr,
@@ -1924,7 +1927,7 @@ const rangeOf = (
 			readonly value: Expr
 	  }
 	| undefined => {
-	if (c.kind !== "binary" || !rangeOperators.has(c.op) || c.schema !== undefined || opaque(c)) {
+	if (c.kind !== "binary" || !rangeOperators.has(c.op) || opaque(c)) {
 		return undefined
 	}
 	const left = rangedKeyOf(c.left, alias, table)
