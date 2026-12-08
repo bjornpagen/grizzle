@@ -32,6 +32,7 @@ import {
 	type SqlStatement,
 	type TableConstraint,
 	type Target,
+	targetColumnName,
 	type Update,
 	type WindowSpec
 } from "#compiler/sql/ast.ts"
@@ -643,6 +644,24 @@ const wholeViewAliasNearMisses = ["t", "Tt", "T-1"] as const
 
 const refusedIdentifiers = [Str.repeat(64)("t"), "", "a\u0000b", "\ud800"] as const
 
+/**
+ * `core` with each target named as `original`, the core it was rewritten from, names it (targetColumnName): a bare read
+ * of a column a rewrite renames names its output by the column, so the rename would rename the output too, and break
+ * every reader of it beyond the one site the rewrite breaks; named by the alias it delivered under, it is read as before.
+ */
+const namesKept = (core: SelectCore, original: SelectCore): SelectCore => {
+	const named = (t: Target, at: number): Target => {
+		const was = original.targets[at]
+		return was === undefined || targetColumnName(t) === targetColumnName(was)
+			? t
+			: { ...t, alias: targetColumnName(was) }
+	}
+	return Arr.isReadonlyArrayNonEmpty(core.targets) &&
+		Arr.some(core.targets, (t, at) => named(t, at) !== t)
+		? { ...core, targets: mapNonEmpty(core.targets, named) }
+		: core
+}
+
 /** A table of statement breaks as written, each name the literal its entry spells: what StatementBreakName unions. */
 const breakTable = <const N extends string>(
 	table: Arr.NonEmptyReadonlyArray<WildOperator & { readonly name: N; readonly rule: BreakRule }>
@@ -765,7 +784,8 @@ const requiredBreakTable = breakTable([
 									expr: (e) =>
 										e.kind === "column" && e.table === item.alias && e.column === old
 											? { ...e, column: alias }
-											: e
+											: e,
+									core: namesKept
 								}
 							)
 						}
