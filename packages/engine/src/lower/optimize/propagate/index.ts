@@ -211,18 +211,6 @@ const fixings = (
 	})
 }
 
-/** The values both `a` and `b` hold a column at: the columns they agree on. */
-const meet = (a: Values, b: Values): Values => {
-	const out = new Map<string, ScalarExpr>()
-	for (const [column, value] of a) {
-		const other = b.get(column)
-		if (other !== undefined && sameValue(value, other)) {
-			out.set(column, value)
-		}
-	}
-	return out
-}
-
 /**
  * A statement value's canonical text, its labels left out: the parameter it reads, by its id, role and type, through
  * each cast, by its operator, to the cast's type, a parameter or a cast of one being every value a node holds (closes,
@@ -264,6 +252,18 @@ const heldValues = <K>(
 				? [[key, value] as const]
 				: []
 		})
+	)
+
+/**
+ * The values both `a` and `b` hold a column at: the columns they agree on. Their rows are two rows apart, two arms of a
+ * union, two reads of a node, two producers of a leaf, so a column holds a value only where both hold it at one value,
+ * which it holds as a reference to it reads it (heldValues, `stated`): at its least spelling, whichever of them gives it
+ * first.
+ */
+const meet = (a: Values, b: Values): Values =>
+	heldValues(
+		[...a, ...b].filter(([column]) => a.has(column) && b.has(column)),
+		"stated"
 	)
 
 /**
@@ -798,7 +798,11 @@ const keptBy = (
 	}
 }
 
-/** What a region keeps each occurrence's source at (keptBy), by occurrence. */
+/**
+ * What a region keeps each occurrence's source at (keptBy), by occurrence: each column a constant of it fixes at a
+ * statement value and each it binds to a variable whose class holds one (classValues), a column given two values held
+ * at the least of them (heldValues, `joined`), never the one given last.
+ */
 const regionKept = (
 	ed: DagEditor,
 	region: Region,
@@ -808,21 +812,26 @@ const regionKept = (
 ): ReadonlyMap<OccurrenceId, Values> => {
 	const { classOf, values } = classValues(ed, region, of, valueOf, kept, "joined")
 	return new Map(
-		region.occurrences.map((o) => {
-			const out = new Map<string, ScalarExpr>()
-			for (const k of o.constants) {
-				if (closes(k.expr, valueOf)) {
-					out.set(k.column, readThrough(ed, k.expr, valueOf))
-				}
-			}
-			for (const b of o.bindings) {
-				const value = values.get(classOf(b.var))
-				if (value !== undefined && !out.has(b.column)) {
-					out.set(b.column, value)
-				}
-			}
-			return [o.id, out] as const
-		})
+		region.occurrences.map(
+			(o) =>
+				[
+					o.id,
+					heldValues(
+						[
+							...o.constants.flatMap((k) =>
+								closes(k.expr, valueOf)
+									? [[k.column, readThrough(ed, k.expr, valueOf)] as const]
+									: []
+							),
+							...o.bindings.flatMap((b) => {
+								const value = values.get(classOf(b.var))
+								return value === undefined ? [] : [[b.column, value] as const]
+							})
+						],
+						"joined"
+					)
+				] as const
+		)
 	)
 }
 
