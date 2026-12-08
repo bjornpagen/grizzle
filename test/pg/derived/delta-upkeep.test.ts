@@ -95,6 +95,14 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 				reason:
 					"a delta's row type of a hashed name of 63 bytes, whose array type PostgreSQL names `_` and the name clipped to 63 bytes, the digest's last character dropped (pg_type.c makeArrayTypeName): the installation's abstraction mapped the row type's name, not its array type's, so the migrated catalog and the fresh install's differed in that spelling alone (lane GEN-VACUOUS' case 624, DEPLOY-DRAFT2)",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/derived/delta-upkeep.test.ts#aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCommit:-:1.0.0.0.0.1.0.0.0.1.0.2.0.1.0.0.0.0.0.0.1.3.0.1"
+				),
+				reason:
+					"an open visit's instant moved by a data step, Standing's fact of it withdrawn and given again at one key of Standing, the visit's own: the order of the delta form's two calls decides it, the gain's insert a conflict on that key while the removal has not run. The first kept case's end is closed, and a data step of closed holders ends in the installation's re-check, which makes each stored relation over them its definition's rows again, so it passes whichever call runs first (lane S-ISO, the gain-before-removal kill's witness)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -135,7 +143,7 @@ export const aStoredRelationKeptByItsDeltaProgramEqualsItsDefinitionAfterEveryCo
 					'\t\t\treturn [\n\t\t\t\t...lost,\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tmoves: [],\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t})\n\t\t\t]\n',
 				replacement:
 					'\t\t\treturn [\n\t\t\t\t...partCall("gained", {\n\t\t\t\t\tby: deltaRequester,\n\t\t\t\t\tdeclare: [],\n\t\t\t\t\tmoves: [],\n\t\t\t\t\tremovals: [],\n\t\t\t\t\tadditions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]\n\t\t\t\t}),\n\t\t\t\t...lost\n\t\t\t]\n',
-				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the kept case)."
+				why: "A delta form's gain runs before its removal: a fact the write changed at one key of the stored relation meets the withdrawn fact still standing there, its insert a conflict on the key that inserts nothing, and the removal then deletes the withdrawn fact, the relation left without the fact its definition gives (the third kept case)."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
