@@ -102,6 +102,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"S-WRITE's fuzz red at grizzle 54f225d3: R2, the members of R1's counted family, copy R1's g, the greater of its v and that family's count, into c0, a settled copy a sum folds, and R1's v into c1; a put of R1's v from 2 to 3 refills R2's groups from slot 0, drawing c0 over the put's v, where the redraw read the stored v and the fold law refused statement 3",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:0.0.0.1.1.1.1.0.1.1.1.0.3.1.1.0.0.0.0.0.0.4.0.0.2.2.1.0.3.0.1.0.0.0.1.0.1.0.2.2.1.1.0.1.0.1.2.0.1.0.0.1.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"S-WRITE's fuzz red at grizzle 572fa732: R1, the members of R0's ordered family with a count fold, own R2's counted family, whose members copy R1's index; a follow-up moves R1#4 from R0#3 into R0#1's group, whose scan draws R1's groups whole, and R2's refill joins the scan's rows at R1's world, which the scan's arm of stored members stated as the stored row's: a UNION column no binding the call holds carries, so the borrow rules refused statement 3 on R2's unit",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -150,6 +158,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				original: "\t\tif (facts === undefined) {\n",
 				replacement: '\t\tif (facts === undefined || start.kind === "whole") {\n',
 				why: "A redraw of a family with a settled copy reads its owner's fields as stored, as its settled copies once did: the follow-up of the kept `:-:0.0.0.1.1.3…`, a put of R1's v from 2 to 3 that refills R2's groups from slot 0, draws R2's copy c0 of R1's g over the stored v, and the fold law of the sum over c0 refuses statement 3."
+			},
+			{
+				file: "packages/engine/src/write/family/additions.ts",
+				original:
+					'\t\t\t\t[columnKeyOf(g.member.name), col(g1, defined(whole.group[i], "a group column"))] as const\n',
+				replacement:
+					"\t\t\t\t[columnKeyOf(g.member.name), stored.at(installed(w, name, columnOf(columnKeyOf(g.member.name))))] as const\n",
+				why: "A whole scan's stored members state their group's fields as the stored row's, which a UNION with the appended rows' carries no binding of: the follow-up of the kept `:-:0.0.0.1.1.1.1…`, a move of R1#4 into R0#1's group, refills R2 at the scan's world, and the borrow rules refuse statement 3 on R2's unit, its world unbound."
 			}
 		]
 	})

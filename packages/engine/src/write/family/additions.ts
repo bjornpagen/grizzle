@@ -2157,7 +2157,6 @@ const wholeRows = (
 	const keys = [...appended.columns.keys()]
 	const u = {
 		alias: supply.relation(internal("whole member")),
-		group: mapNonEmpty(family.group, () => supply.column(internal("whole member group key"))),
 		slot: supply.column(internal("whole member slot")),
 		columns: new Map(keys.map((k) => [k, supply.column(internal("whole member column"))] as const)),
 		owner: new Map(
@@ -2195,11 +2194,20 @@ const wholeRows = (
 			filter: () => []
 		}
 	)
+	/** Each column of a stored member the stored arm states, by key: the stored row's, but each field of the family's group,
+	 * the group's key itself, which the probe holds the stored row's equal to, so a read at it binds what the group binds
+	 * and the union's rows hold their group in their group fields alone, as an appended row does. */
+	const storedAt = new Map([
+		...keys.map((k) => [k, stored.at(installed(w, name, columnOf(k)))] as const),
+		...family.group.map(
+			(g, i) =>
+				[columnKeyOf(g.member.name), col(g1, defined(whole.group[i], "a group column"))] as const
+		)
+	])
 	const storedArm = core(
 		[
-			...mapNonEmpty(whole.group, (c) => target(col(g1, c))),
 			target(cast(stored.at(index), bigint)),
-			...keys.map((k) => target(stored.at(installed(w, name, columnOf(k))))),
+			...keys.map((k) => target(defined(storedAt.get(k), "a stored member column"))),
 			...groupTargets(g1)
 		],
 		[cteRefAs(whole.name, g1), stored.source],
@@ -2213,7 +2221,6 @@ const wholeRows = (
 	)
 	const appendedArm = core(
 		[
-			...aGroup.map((x) => target(x)),
 			target(
 				cast(
 					binary(
@@ -2236,7 +2243,9 @@ const wholeRows = (
 		],
 		undefined
 	)
-	const uGroup = mapNonEmpty(u.group, (c) => col(u.alias, c))
+	const uGroup = mapNonEmpty(family.group, (g) =>
+		col(u.alias, defined(u.columns.get(columnKeyOf(g.member.name)), "a group field column"))
+	)
 	/** The group's new count: its stored members and its appended rows, within its count's carrier (drawnCount). */
 	const count = (): Expr => drawnCount(w, family, uGroup, cast(countOver(uGroup), bigint))
 	const atRow: Read = (key) => {
@@ -2273,7 +2282,6 @@ const wholeRows = (
 			[
 				derived(
 					namedQuery(operandSelect(operandUnionAll([storedArm, appendedArm])), [
-						...u.group,
 						u.slot,
 						...u.columns.values(),
 						...u.owner.values(),
