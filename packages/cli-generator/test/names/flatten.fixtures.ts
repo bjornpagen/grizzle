@@ -255,6 +255,16 @@ const scalarOf = (ctx: Context, node: Extract<Node, { tag: "scalar" }>): Classif
 const placed = (members: ReadonlyArray<Member>, at: string): ReadonlyArray<Placed> =>
 	Arr.map(members, (member) => ({ member, at: `${at}/properties/${escaped(member.name)}` }))
 
+/**
+ * Members in key order (UTF-16 code units), the one order design 3.7 walks a schema's members in, whatever order the
+ * document declares them in: what a walk gives, its constants among them, is a function of the members alone.
+ */
+const inKeyOrder = (members: ReadonlyArray<Placed>): ReadonlyArray<Placed> =>
+	Arr.sort(
+		members,
+		Order.mapInput(Order.String, (p: Placed) => p.member.name)
+	)
+
 const defPointer = (key: string): string => `/components/schemas/${escaped(key)}`
 
 /** Design 4.5's reading of a node declared at `at`. */
@@ -368,7 +378,7 @@ const walkFields = (
 	tokens: ReadonlyArray<string>
 ): Walked =>
 	joinWalks(
-		Arr.map(members, ({ member, at }): Walked => {
+		Arr.map(inKeyOrder(members), ({ member, at }): Walked => {
 			if (
 				(depth === 1 && Arr.contains(c.refused, member.name)) ||
 				(ctx.line === "3.0" && readOnlyOf(ctx, member.node))
@@ -427,7 +437,7 @@ const walkFields = (
 /** Design 6.3's multipart parts: one flag a top-level part, a part of no flag's shape skipped. */
 const walkParts = (ctx: Context, c: BodyCase, members: ReadonlyArray<Placed>): Walked =>
 	joinWalks(
-		Arr.map(members, ({ member, at }): Walked => {
+		Arr.map(inKeyOrder(members), ({ member, at }): Walked => {
 			if (
 				Arr.contains(c.refused, member.name) ||
 				(ctx.line === "3.0" && readOnlyOf(ctx, member.node))

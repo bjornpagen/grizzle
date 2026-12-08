@@ -73,10 +73,24 @@ export const bodyFlags = property.explore(bodySpace, {
 			reason:
 				"a 3.1 multipart body whose required member is `{ readOnly: true }`, a schema of an annotation alone: a file part, as a schema with no keyword is, where the generator read the annotation as a keyword and skipped the part as unsupported (census 5, the rotating stream at seed 0x66d82c69, case 15)",
 			since: "2026-11-30"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/names/flatten.test.ts#bodyFlags:-:1.1.0.0.1.0.0.0.0.1.0.1.9.0.2.1.2.0.9.0.2.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.3.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1"
+			),
+			reason:
+				"a JSON body whose root declares name (an allOf of objects holding a constant name) before a constant city: the generator walks members in key order since 5c3bb1b5, its constants /city then /name/name, where the model still walked declared order (the full suite at ba3abb8b, seed 0xc4824907, case 6)",
+			since: "2026-12-08"
 		}
 	],
 	budget: { floor: 11, steered: 52 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/names/flatten.ts",
+			original: "\tkeyOrdered(new Map(inKeyOrder(entries)))",
+			replacement: "\tkeyOrdered(new Map(entries))",
+			why: "A schema's members keep the order the document declares them in, so a body's constants follow it: the kept body whose root declares name before city lists /name/name first, and the property fails."
+		},
 		{
 			file: "packages/cli-generator/src/names/flatten.ts",
 			original: "[...whole, ...flags]",
