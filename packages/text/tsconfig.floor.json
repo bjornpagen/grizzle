@@ -1,0 +1,11 @@
+{
+	"extends": "../../tsconfig.base.json",
+	"compilerOptions": {
+		"strict": false,
+		"exactOptionalPropertyTypes": false,
+		"noUncheckedIndexedAccess": false,
+		"noImplicitReturns": false,
+		"noPropertyAccessFromIndexSignature": false
+	},
+	"include": ["src"]
+}

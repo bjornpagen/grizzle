@@ -94,7 +94,7 @@ export class DefectLog {
 	 */
 	kept<A>(at: string, run: () => A): Result.Result<A, Defect> {
 		const ran = Result.catchSignal(Defect, run)
-		if (!ran.ok) {
+		if (ran.ok === false) {
 			for (const m of ran.error.met) {
 				const placed = { at: [at, ...m.at], what: m.what }
 				if (this.#first(`${defectPrefix}${metText(placed)}`)) {

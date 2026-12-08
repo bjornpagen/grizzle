@@ -175,12 +175,13 @@ paths are under `packages/engine/src/`.
   numeric term type generic over its origin.
 
 - **grizzle-text under a looser consumer TypeScript config.** qti-pie's consumer-floor tests compile
-  `packages/text` under TypeScript 5.9 with ES2023 libraries, and with `strict` off. `src/utf8.ts` calls
-  `String.prototype.isWellFormed` (ES2024 lib, TS2550 under ES2023). With `strict` off (no `strictNullChecks`), narrowing
-  `Result` on `ok` does not work, so `base/result.ts` (TS2322 at its `map`, `flatMap`, `all` and `allNonEmpty`
-  returns, TS2339 `error`) and `base/invariant.ts` (TS2339 `error`) fail. Decide the supported floor (state the lib and
-  strictness grizzle requires in README "Requirements"), or write these without ES2024 APIs and with narrowing that
-  holds without `strictNullChecks`.
+  `packages/text` under TypeScript 5.9 with ES2023 libraries, and with `strict` off. Strictness holds: every `Result`
+  read in `base/result.ts` and `base/invariant.ts` compares its tag (`ok === true`/`false`), which narrows without
+  `strictNullChecks`, and `packages/text/tsconfig.floor.json` (strict off) runs in its typecheck. Libraries still need
+  a decision. Under ES2023, `src/utf8.ts` calls `String.prototype.isWellFormed` (ES2024), `src/base/equality.ts`
+  `Map.prototype.getOrInsertComputed` and `src/base64.ts` `Uint8Array.fromBase64` (ES2026, neither in TypeScript 5.9's
+  libraries), and `src/utf8.ts` names `TextEncoder`/`TextDecoder` (DOM or Node types). Either state the libraries
+  grizzle requires in README "Requirements", or write these without them and set the floor config's `lib` to ES2023.
 
 ### Open soundness questions (no failing case)
 
