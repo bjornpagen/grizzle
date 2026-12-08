@@ -6,14 +6,18 @@
  * over one fold of every pair of supports, folded all 28,271 pairs for each call (7,986 and 9,235 ms, where inline each
  * read 545 to 632 and 5.8 ms; D11's reader median 66 ms against 13,092). Their values, at columns no key set over one
  * set of columns holds, are arms the CTE would compute each apart, as each read inline does, and materialize besides.
+ * And a fold read at its aggregate's value, which another relation's column binds, is computed whole, keyed on its
+ * grouping columns alone (share/keys.ts computedAt), where keys at its count were keys keyedGroup refuses, an internal
+ * compiler error.
  *
  * The box, exhausted: a read of the pairs of ends with their counts of supporting components, by one rule at the asked
- * state, or by two, one at the asked state and one at the asked hub.
+ * state, or by two, one at the asked state and one at the asked hub; and a read of the pairs whose count is an ask's,
+ * by one rule at the ask a parameter names, or by two, each at its own.
  *
  * Oracle: specification, Supports read once per rule, at the asked end itself: no CTE of the fold, whole or at its
- * keys.
+ * keys; and the read at an ask's count lowered, the fold grouping Supports whole wherever it reads it.
  *
- * Features: two rules, a state's and a hub's; one rule, a state's.
+ * Features: two rules, a state's and a hub's; one rule, a state's; one ask's count; two asks' counts.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -21,11 +25,15 @@ import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
+	type Asked,
+	askedGen,
+	askedSqlOf,
 	boxGen,
 	optimizedOf,
 	type Rules,
 	scansAtTheEnd,
-	supportScans
+	supportScans,
+	wholeGroupings
 } from "#test/unit/lower/shapes/fold-at-values.fixtures.ts"
 
 /** A fold every reader reads at a value of a grouping column is read inline at each, never in a CTE. */
@@ -78,3 +86,40 @@ export const aFoldEveryReaderReadsAtAValueOfAGroupingColumnIsReadInlineAtEachNev
 			}
 		]
 	})
+
+/**
+ * A fold read at its aggregate's value, which another relation's column binds, is computed whole: a group's aggregate
+ * is known only once the group is whole, and its reads restrict no column it groups by, so its key set is on its
+ * grouping columns alone, none (share/keys.ts computedAt), where keys at its count restricted no group and keyedGroup
+ * refused them, an internal compiler error of the lowering.
+ */
+export const aFoldReadAtItsAggregatesValueAnotherRelationBindsIsComputedWhole = property.exhaust(
+	finite(askedGen),
+	{
+		needs: {},
+		situations: ["one ask's count", "two asks' counts"],
+		check: (_, k: Case<Asked>) => (asked) =>
+			Effect.sync(() => {
+				k.note(asked)
+				const sql = askedSqlOf(asked)
+				assert.ok(
+					supportScans(sql) > 0 && wholeGroupings(sql) === supportScans(sql),
+					`${asked}: the fold groups Supports whole wherever it reads it\n${sql}`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the read lowers, and the fold groups Supports whole wherever it reads it"
+		},
+		box: "a read of the pairs of ends whose count of supports is an ask's, by one rule at the ask a parameter names or by two, each at its own",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/shapes/share/keys.ts",
+				original: '\t\t: node.kind === "Group"\n',
+				replacement: "\t\t: false\n",
+				why: "A fold is computed at keys on its aggregate (share/keys.ts computedAt): the fold read at an ask's count is lowered at keys of its count, which keyedGroup refuses, an internal compiler error."
+			}
+		]
+	}
+)

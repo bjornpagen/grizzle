@@ -125,7 +125,7 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 						"test/unit/lower/registry-types.test.ts#theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcardTextResultColumnOfBothArtifactsIsItsCarriersOneType@small-stack:-:1.0.0.1.3.0.0.0.0.0.0.1.0.0.0.0.0.0.1.8.2.9.1.0.0.0.0.0.0.0.0.0.0.9.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.1.5.2.8.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.3.0.1.0.0.0.0.0.0.1.3.0.0.3.0.0.0.0.0.0.0.0.0.1.1"
 					),
 					reason:
-						"a fold read at its aggregate's values: share/keys.ts computedAt computes no fold at keys on its aggregate, which keyedGroup refuses, and reads it whole (the fold-at-keys kill's witness, REDS10's attribution of key-sets' surviving kills)",
+						"a fold of no grouping column read at its aggregate's value, which the statement's values bind, so its key set is whole (share/keys.ts beyondValues); the read of a fold at a value another relation binds, keys computedAt keeps of its grouping columns alone, is test/unit/lower/shapes/fold-at-values.test.ts's",
 					since: "2026-11-29"
 				}
 			],
@@ -136,12 +136,6 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 					replacement:
 						"\theading.length === 0\n\t\t? unitHeading\n\t\t: heading.map((c) => ({ ...c, type: { ...c.type, caps: c.type.caps.toReversed() } }))",
 					why: "A delivered heading (runtime/lower/tree.ts deliveredHeading) rebuilds each column's type with its capabilities reordered; the search fails."
-				},
-				{
-					file: "packages/engine/src/lower/shapes/share/keys.ts",
-					original: '\t\t: node.kind === "Group"\n',
-					replacement: "\t\t: false\n",
-					why: "A fold is computed at keys on its aggregate (share/keys.ts computedAt): a fold read at its aggregate's values is lowered at keys keyedGroup refuses, an internal compiler error of the lowering the search runs; the search fails. Moved from test/pg/write/key-sets, whose readers read no fold at its aggregate."
 				}
 			]
 		}

@@ -2,7 +2,7 @@
 
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
-import { int4 } from "#compiler/public/fields.ts"
+import { int4, natural } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -14,7 +14,9 @@ const Supports = relation("Supports", { state: int4, hub: int4, component: int4 
 	"hub",
 	"component"
 ])
-const Crosswalks = schema("FoldAtValues", [Supports], [])
+/** An ask of a count of supports: the count asked, and a label the read returns beside each pair of it. */
+const Asks = relation("Asks", { id: int4, n: natural, label: int4 }, ["id"])
+const Crosswalks = schema("FoldAtValues", [Supports, Asks], [])
 
 /** Every pair of ends with how many components support it: one fold of Supports by its two ends. */
 const crosswalk = query(Crosswalks).rule((r) => {
@@ -71,6 +73,54 @@ export const optimizedOf = (box: Box): string =>
 		"\n"
 	)
 
+/**
+ * How a read reads the fold at its count: one rule, the pairs whose count is the count of the ask a parameter names,
+ * each with the ask's label; or two, each at the count of the ask of a parameter of its own.
+ */
+export type Asked = "one ask's count" | "two asks' counts"
+
+export const askedGen: Gen<Asked> = element<Asked>(["one ask's count", "two asks' counts"])
+
+/** The pairs whose count of supports is an asked count, each with its ask's label. */
+const askedOf = (asked: Asked) => {
+	const one = query(Crosswalks).rule((r) => {
+		const { state, hub, n } = v(crosswalk, "pair")
+		const { id, label } = v(Asks, "ask")
+		return r
+			.match(Asks, { id, n, label })
+			.where(r.eq(id, r.param("ask", int4)))
+			.match(crosswalk, { state, hub, n })
+			.find({ state, hub, n, label })
+	})
+	switch (asked) {
+		case "one ask's count":
+			return one
+		case "two asks' counts":
+			return one.rule((r) => {
+				const { state, hub, n } = v(crosswalk, "pair")
+				const { id, label } = v(Asks, "ask")
+				return r
+					.match(Asks, { id, n, label })
+					.where(r.eq(id, r.param("other", int4)))
+					.match(crosswalk, { state, hub, n })
+					.find({ state, hub, n, label })
+			})
+	}
+}
+
+/** The optimized statements of a read of the fold at asked counts, their texts joined. */
+export const askedSqlOf = (asked: Asked): string =>
+	Arr.join(
+		Arr.map(
+			succeeded(
+				compileTemplate(askedOf(asked), undefined, testCompile),
+				"the read at asked counts compiles"
+			).optimized,
+			(s) => s.sql
+		),
+		"\n"
+	)
+
 /** How many times `sql` scans Supports, the fold's input. */
 export const supportScans = (sql: string): number =>
 	Str.split('"fold_at_values"."supports" AS')(sql).length - 1
@@ -104,4 +154,14 @@ export const scansAtTheEnd = (sql: string): number =>
 	Arr.filter(Arr.dropRight(Str.split('" = $1::integer GROUP BY')(sql), 1), (before) => {
 		const scans = Str.split('"fold_at_values"."supports" AS "r')(before)
 		return scans.length > 1 && atAnEnd(Arr.lastNonEmpty(scans))
+	}).length
+
+/**
+ * How many times `sql` groups Supports whole: its scan, `"fold_at_values"."supports" AS "rN"`, followed by its GROUP BY
+ * with no condition between.
+ */
+export const wholeGroupings = (sql: string): number =>
+	Arr.filter(Arr.drop(Str.split('"fold_at_values"."supports" AS "r')(sql), 1), (scan) => {
+		const [alias, ...rest] = Str.split('" GROUP BY')(scan)
+		return rest.length > 0 && isDigits(alias)
 	}).length
