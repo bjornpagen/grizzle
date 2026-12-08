@@ -1862,8 +1862,9 @@ const placeholderHooks = (note: (p: PlaceholderReading) => void): AstHooks => ({
 
 /**
  * Each placeholder a query reads, at any depth, a relation input's arrays among them, once, at its first reading in the
- * walk's order (placeholderHooks): what a level its conditions prove empty reads beside its `false`, so each stays a
- * slot the text uses (sql/bind.ts emptyWhere), and whether an arm proven empty may leave the text (sql/bind.ts pruned).
+ * walk's order (placeholderHooks): what a condition the binding reads as a constant reads beside it, `true` or `false`,
+ * so each stays a slot the text uses (sql/bind.ts foldedText), and whether an arm proven empty may leave the text
+ * (sql/bind.ts unplanned).
  */
 export const placeholderReadings = (q: OperandSelect): ReadonlyArray<PlaceholderReading> => {
 	const out: Array<PlaceholderReading> = []

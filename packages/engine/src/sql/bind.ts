@@ -38,9 +38,11 @@
  * joins its reads by hash, each read whole or at the values it fixes, never by a probe per row.
  *
  * The pass is total and exact: it changes no result, and every binding it moves into a read node is an equality that
- * was in a WHERE or an ON. The one conjunct it states nowhere is a membership of a held CTE's keys that an equality the
- * read keeps to a row of the same CTE implies (`impliedMembership`), a probe's, a seek's or a driven write target's
- * (`impliedBy`), which excludes no row the equality admits. A read it cannot classify is an internal compiler error.
+ * was in a WHERE or an ON. A conjunct it states nowhere it reads as true, stated beside its placeholders alone
+ * (`foldedText`): a membership of a held CTE's keys that an equality the read keeps to a row of the same CTE implies
+ * (`impliedMembership`), a probe's, a seek's or a driven write target's (`impliedBy`), which excludes no row the
+ * equality admits; a `<>` its range excludes (`outsideRange`); a condition its bindings fold true (`asCondition`). A
+ * read it cannot classify is an internal compiler error.
  */
 import { appendAll } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
@@ -144,6 +146,7 @@ import {
 	not,
 	operandSelect,
 	operandUnionAll,
+	or,
 	qualifiedCall,
 	sameTypeRef,
 	select,
@@ -2149,10 +2152,10 @@ const readAs = (e: Expr, alias: string, column: string, as: Expr): Expr =>
  * Whether the range `bounds`, conjuncts over `alias`'s column `column`, holds the point `point` out: a bound of the
  * range that, the column read as the point (`readAs`), folds to false (`foldedConstant`), as a literal the range already
  * excludes does. Such a point is no point of the range, its `<>` implied by the range, so the read is the range alone,
- * one seek, its `<>` stated nowhere, as a check the schema already proves emits nothing; split around it, the read was a
- * seek of the range's values below the point beside one above it, the first holding no value the range reaches
- * (judge-size's chain of unions: `kind > 100 AND kind < 0` read beside `kind > 100 AND kind > 0`, Node read five times
- * where four).
+ * one seek, its `<>` stated as true (`foldedText`), as a check the schema already proves emits nothing; split around
+ * it, the read was a seek of the range's values below the point beside one above it, the first holding no value the
+ * range reaches (judge-size's chain of unions: `kind > 100 AND kind < 0` read beside `kind > 100 AND kind > 0`, Node
+ * read five times where four).
  */
 const outsideRange = (
 	point: Expr,
@@ -2181,8 +2184,12 @@ const admits = (e: Expr): boolean => {
 	return f === true || f === open
 }
 
-/** A condition as its read states it: none where it folds true (`foldedConstant`), a fact of every row; else itself. */
-const asCondition = (e: Expr): ReadonlyArray<Expr> => (foldedConstant(e) === true ? [] : [e])
+/**
+ * A condition as its read states it: where it folds true (`foldedConstant`), a fact of every row, its text as true
+ * (`foldedText`); else itself.
+ */
+const asCondition = (e: Expr): ReadonlyArray<Expr> =>
+	foldedConstant(e) === true ? foldedText(true, e) : [e]
 
 /**
  * Whether a binding of `alias`'s column gates a point a `<>` of the column excludes (`excludedPoints`), its array's
@@ -2200,11 +2207,13 @@ const gates = (b: Binding, p: Point, alias: string, elements: string): boolean =
  * (`gates`), its array's elements read under `elements`: each item it reads the column at (`itemsOf`) read
  * where the `<>` of each point holds of it, the column read as the item (`readAs`), and a NULL of its type where one
  * does not, which no row's column equals, `CASE WHEN <item> <> <point> THEN <item> ELSE NULLIF(<item>, <item>) END`, an
- * item whose every `<>` folds true (`asCondition`) as it stands; an array's elements those its unnest delivers where
- * each `<>` holds of them, `= ANY (ARRAY(SELECT DISTINCT e FROM unnest(<array>) AS <elements>(e) WHERE e <> <point>))`,
- * an InitPlan PostgreSQL runs once, the array's NULL elements and a NULL point excluded as the `<>` excludes them. So
- * the read's access path reaches only rows its `<>`s admit, the column read once, by its index condition, never again in
- * a filter beside it at each row the index finds (Law 2), where the read at a point read and discarded each.
+ * item whose every `<>` folds true and reads no placeholder (`asCondition`) as it stands; an array's elements those its
+ * unnest delivers where each `<>` holds of them,
+ * `= ANY (ARRAY(SELECT DISTINCT e FROM unnest(<array>) AS <elements>(e) WHERE e <> <point>))`, an InitPlan PostgreSQL
+ * runs once, the array's NULL elements and a NULL point excluded as the `<>` excludes them. So the read's access path
+ * reaches only rows its `<>`s admit, the column read once, by its index condition, never again in a filter beside it at
+ * each row the index finds (Law 2), where the read at a point read and discarded each; and the binding restated reads
+ * every placeholder of each `<>`, which its level then states nowhere (`excluding`).
  */
 const gatedBinding = (
 	b: Binding,
@@ -2271,7 +2280,8 @@ const gatedBinding = (
 /**
  * A binding of the read `alias` beside the points `points` its level excludes its column at (`excludedPoints`): the
  * binding restated to reach no row at each point it gates (`gates`, `gatedBinding`), itself where it gates none; and
- * the `<>`s it gates, each a fact of every row it reaches, which the read states nowhere.
+ * the `<>`s it gates, each a fact of every row it reaches, which the read states nowhere but in the restated binding,
+ * which reads each of their placeholders.
  */
 const excluding = (
 	b: Binding,
@@ -4279,21 +4289,36 @@ const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>
 	readsPlaceholder(b) ? beneathEmpty(b) : noRow
 
 /**
- * The WHERE of a level its own conditions prove empty: `false`, and beside it, where its conditions read placeholders,
- * `num_nonnulls(<each of them>) >= 0`, each read at the type its text casts it to, a relation input's arrays a sub-query
- * of them reads among them (sql/transform.ts placeholderReadings), which reads no relation, so every placeholder stays
- * a slot the text uses and typed, while PostgreSQL folds the conjunction to false and plans a Result of a false
- * one-time filter, reading nothing the conditions read (no relation, no sublink).
+ * The text of a condition the binding reads as the constant `value`, the one way a condition leaves a level's text: one
+ * it folds (`foldedConstant`), one its access holds of every row it reaches (an implied membership, a `<>` its range
+ * excludes), a level's conditions it proves empty (`emptyWhere`). True states nothing, false `false`; and beside the
+ * constant, where the condition reads placeholders, `num_nonnulls(<each of them>) >= 0`, `true OR ..` and `false AND ..`,
+ * each read at the type its text casts it to, a relation input's arrays a sub-query of them reads among them
+ * (sql/transform.ts placeholderReadings), which reads no relation. So every placeholder stays a slot the text uses and
+ * typed, while PostgreSQL folds the connective to its constant (clauses.c simplify_or_arguments, simplify_and_arguments)
+ * and plans the level as it plans the constant: no qual for true, a Result of a false one-time filter for false, reading
+ * nothing the condition reads (no relation, no sublink). A condition dropped by any other way took its placeholders
+ * with it, a slot the statement declares and its text never uses: `x = 0 AND (x = 0 OR y = $5)` read at its binding's
+ * `x = 0` folds true, and was stated nowhere.
  */
-const emptyWhere = (where: Expr | undefined): Expr => {
-	const placeholders = placeholderReadings(operandSelect(core([], [], where))).map((p) => p.read)
-	return isNonEmpty(placeholders)
-		? and([
-				lit.bool(false),
-				binary(">=", call("num_nonnulls", placeholders), lit.int(0, types.integer))
-			])
-		: lit.bool(false)
+const foldedText = (value: boolean, condition: Expr | undefined): ReadonlyArray<Expr> => {
+	const placeholders = placeholderReadings(operandSelect(core([], [], condition))).map(
+		(p) => p.read
+	)
+	const constant = lit.bool(value)
+	if (!isNonEmpty(placeholders)) {
+		return value ? [] : [constant]
+	}
+	const read = binary(">=", call("num_nonnulls", placeholders), lit.int(0, types.integer))
+	return [(value ? or : and)([constant, read])]
 }
+
+/**
+ * The WHERE of a level its own conditions prove empty: its conditions read as false (`foldedText`), so PostgreSQL plans
+ * a Result of a false one-time filter.
+ */
+const emptyWhere = (where: Expr | undefined): Expr | undefined =>
+	conjunction(foldedText(false, where))
 
 /**
  * A body read beneath a level its conditions prove empty: every core of it, each arm of a set operation's among them,
@@ -4496,18 +4521,19 @@ const isDefinedEach = <A>(xs: ReadonlyArray<A | undefined>): xs is ReadonlyArray
 
 /**
  * A core with a conjunct of its reader pushed into its WHERE, each column of `alias` it reads the core's target at the
- * place `at` gives: each such target reading no aggregate, window, set-returning or VOLATILE call, in a grouped core one
- * it groups by, under DISTINCT ON one it distinguishes, and in a core that calls a window function one every window
+ * place `at` gives: each such target reading no aggregate, window, set-returning or VOLATILE call, in a grouped core
+ * one it groups by, under DISTINCT ON one it distinguishes, and in a core that calls a window function one every window
  * partitions by, a conjunct of which keeps each partition whole (check_output_expressions,
  * targetIsInAllPartitionLists): an attachment's take ranked per partition of its input, read at the partition its
  * parent row binds, reads that partition's rows alone. The pushed conjunct reads each column's target in its place, a
  * WHERE conjunct of the core. In a query the binding prints (`folds`), one that reads only constants there is folded
- * (`foldedConstant`), as PostgreSQL folds it: true, it holds of every row and stands nowhere; false or NULL, it holds of
- * none and the core is `noRow`, an arm PostgreSQL plans no read of, which the printed query drops; a constant the binding
+ * (`foldedConstant`), as PostgreSQL folds it: true, it holds of every row and stands as true (`foldedText`), nothing
+ * but beside its placeholders; false or NULL, it holds of none and the core is `noRow`, an arm PostgreSQL plans no read
+ * of, which the printed query drops, or read empty where it reads a placeholder (`unplanned`); a constant the binding
  * does not fold (`unfoldable`) is pushed into no arm, the conjunct standing above the fence PostgreSQL pushes no qual
- * past, so no arm's fate turns on a value the binding does not hold. A world view's
- * body, which the binding binds under the view's own names, its installation's and a reader's (sql/naming.ts
- * ViewScope), keeps every arm and the conjunct as it stands, each arm minting the names the installed body's did.
+ * past, so no arm's fate turns on a value the binding does not hold. A world view's body, which the binding binds under
+ * the view's own names, its installation's and a reader's (sql/naming.ts ViewScope), keeps every arm and the conjunct
+ * as it stands, each arm minting the names the installed body's did.
  */
 const pushedCore = (
 	body: SelectCore,
@@ -4561,7 +4587,10 @@ const pushedCore = (
 		return undefined
 	}
 	if (value === true) {
-		return body
+		return {
+			...body,
+			where: conjunction([...conjunctsOf(body.where), ...foldedText(true, substituted)])
+		}
 	}
 	const pushed: SelectCore = {
 		...body,
@@ -6214,15 +6243,15 @@ class Binder {
 			}
 		}
 		/**
-		 * The read's bindings but each membership one of them implies (`impliedBy`), whose conjunct the read states
-		 * nowhere, neither its access nor a filter: an equality the read keeps drives or fixes it, so it reaches its rows at
-		 * the equality's value, and the membership would be read again at each of them, its array's every element, for no
-		 * row it excludes. A membership whose equality the read does not keep (a whole read's, joined by hash) is the read's
-		 * access path still, the stored rows reached by its index.
+		 * The read's bindings but each membership one of them implies (`impliedBy`), whose conjunct the read states as
+		 * true (`foldedText`), neither its access nor a filter: an equality the read keeps drives or fixes it, so it
+		 * reaches its rows at the equality's value, and the membership would be read again at each of them, its array's
+		 * every element, for no row it excludes. A membership whose equality the read does not keep (a whole read's,
+		 * joined by hash) is the read's access path still, the stored rows reached by its index.
 		 */
 		const implied = impliedBy(stating, stating, written, here)
 		for (const b of implied) {
-			take(b.conjunct)
+			take(b.conjunct, ...foldedText(true, b.conjunct))
 		}
 		/**
 		 * The read's conditions read at the values its own bindings its level fixes bind their columns at (`fixedReads`),
@@ -6347,7 +6376,7 @@ class Binder {
 					}))
 				: []
 		for (const p of points.filter((q) => q.outside)) {
-			take(p.conjunct)
+			take(p.conjunct, ...foldedText(true, p.conjunct))
 		}
 		const excluded = points.filter((p) => !p.outside)
 		/**
@@ -7268,16 +7297,16 @@ class Binder {
 		if (catalogTable !== undefined && driven.length > 0) {
 			/**
 			 * The target's bindings but each membership a driven equality implies (`impliedBy`), whose conjunct the write
-			 * states nowhere: the target is the inner of the nested loop over the items, read at the equality's value once
-			 * an item's row, where the membership beside it in its index condition would read the array's every element
-			 * again at each, its work the product of the items' rows and the held CTE's (a set join's DELETE .. USING and
-			 * UPDATE .. FROM, write/probe.ts joinedAtKey).
+			 * states as true (`foldedText`): the target is the inner of the nested loop over the items, read at the
+			 * equality's value once an item's row, where the membership beside it in its index condition would read the
+			 * array's every element again at each, its work the product of the items' rows and the held CTE's (a set join's
+			 * DELETE .. USING and UPDATE .. FROM, write/probe.ts joinedAtKey).
 			 */
 			const implied = impliedBy(bindings, driven, written, here)
 			for (const b of implied) {
 				const at = where.indexOf(b.conjunct)
 				if (at >= 0) {
-					where.splice(at, 1)
+					where.splice(at, 1, ...foldedText(true, b.conjunct))
 				}
 			}
 			const kept = bindings.filter((b) => !implied.includes(b))

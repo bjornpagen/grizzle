@@ -76,6 +76,7 @@ import {
 	type FoldedInputCase,
 	type FoldedInputFeature,
 	foldedInputStatement,
+	foldedTrueStatement,
 	literalPointStatement,
 	orArmSearch,
 	orArms,
@@ -124,6 +125,7 @@ import {
 	statementOf,
 	topJoins,
 	tReadsOf,
+	trueOrReading,
 	type TwicePlace,
 	tViewAlias,
 	twiceCaseGen,
@@ -1551,7 +1553,7 @@ export const aPointTheRangesLiteralBoundHoldsOutSplitsNothing = property.exhaust
 			{
 				file: "packages/engine/src/sql/bind.ts",
 				original:
-					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct)\n\t\t}\n",
+					"\t\tfor (const p of points.filter((q) => q.outside)) {\n\t\t\ttake(p.conjunct, ...foldedText(true, p.conjunct))\n\t\t}\n",
 				replacement: "",
 				why: "A point the range holds out stays the read's filter: `b > 100 AND b <> 0` reads b in its index condition and again in its filter at each row the index finds (Law 2), a check the range already proves."
 			}
@@ -1928,6 +1930,103 @@ export const anArmProvenEmptyIsPrunedOnlyWhereItReadsNoPlaceholder = property.ex
 				replacement:
 					"const unplanned = <B extends OperandBody>(b: B): B | typeof noRow =>\n\treadsPlaceholder(b) ? noRow : noRow\n",
 				why: "An arm proven empty is pruned though it reads a placeholder: the tag-1 arm's $1, which nothing else reads, leaves the text, a parameter slot it no longer uses, which PostgreSQL cannot type."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn [(value ? or : and)([constant, read])]\n",
+				replacement: "\treturn [or([constant, read])]\n",
+				why: "The tag-1 arm proven empty is read `false OR num_nonnulls($1) >= 0`, which PostgreSQL folds to true: the arm reads every row of T, a wrong answer, where its WHERE false read none."
+			}
+		]
+	}
+)
+
+/** Where a condition the binding reads as true stands, and whether it reads $1 (foldedTrueStatement). */
+type FoldedTrueSituation =
+	| "folded by its binding, reading $1"
+	| "folded by its binding, reading no placeholder"
+	| "pushed into every arm, reading $1"
+	| "pushed into every arm, reading no placeholder"
+
+/**
+ * A condition the binding reads as true keeps every placeholder it reads, stated as true beside them (sql/bind.ts
+ * foldedText): T's `e = 1 OR a = $1` read at its binding's `e = 1`, `1 = 1 OR a = $1`, and a reader's
+ * `tag IN (0, 1) OR a = $1` pushed into each arm of a tagged union, each folding true, stand as
+ * `true OR num_nonnulls($1) >= 0`, once in each level that read it, so $1, which nothing else in the statement reads, is
+ * a slot the text uses, as every placeholder of a statement is, while PostgreSQL folds the disjunction to true and reads
+ * no row by it; one that reads no placeholder is stated nowhere. The public programs' reds of S-LOWER and S-ATTACH: a
+ * slot the statement declared and its text no longer used, which PostgreSQL cannot type.
+ */
+export const aConditionTheBindingReadsAsTrueKeepsEveryPlaceholderItReads = property.exhaust(
+	finite((source) => ({
+		at: source.draw(element(["binding", "pushed"] as const)),
+		reads: source.draw(boolean)
+	})),
+	{
+		needs: {},
+		situations: [
+			"folded by its binding, reading $1",
+			"folded by its binding, reading no placeholder",
+			"pushed into every arm, reading $1",
+			"pushed into every arm, reading no placeholder"
+		],
+		check:
+			(_, c: Case<FoldedTrueSituation>) =>
+			({ at, reads }) =>
+				Effect.sync(() => {
+					const where = at === "binding" ? "folded by its binding" : "pushed into every arm"
+					c.note(`${where}, ${reads ? "reading $1" : "reading no placeholder"}`)
+					const statement = bindSelect(
+						foldedTrueStatement(at, reads),
+						new AdviceScope(),
+						catalog
+					).statement
+					const printed = printStatement(statement)
+					assert.deepEqual(
+						[placeholdersRead(statement), trueOrReading(statement)],
+						reads
+							? [[1], at === "binding" ? ["true OR .."] : ["true OR ..", "true OR .."]]
+							: [[], []],
+						`each level that read the condition states it as true beside $1, and none where it reads no placeholder\n${printed}`
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "every placeholder of a statement is a slot its text uses"
+		},
+		box: "T read at e = 1 beside e = 1 OR a = <$1 or 2>, and a reader of a two-armed tagged union at tag IN (0, 1) OR a = <$1 or 2>",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tfoldedConstant(e) === true ? foldedText(true, e) : [e]\n",
+				replacement: "\tfoldedConstant(e) === true ? [] : [e]\n",
+				why: "The condition its binding folds true leaves the text with $1, which nothing else reads: a parameter slot the text no longer uses, which PostgreSQL cannot type."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tfoldedConstant(e) === true ? foldedText(true, e) : [e]\n",
+				replacement: "\tfoldedConstant(e) === true ? [e] : [e]\n",
+				why: "The condition its binding folds true stays a filter, `1 = 1 OR a = $1` read again at each row the seek at e = 1 reaches."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original:
+					"\t\treturn {\n\t\t\t...body,\n\t\t\twhere: conjunction([...conjunctsOf(body.where), ...foldedText(true, substituted)])\n\t\t}\n",
+				replacement: "\t\treturn body\n",
+				why: "The reader's conjunct every arm folds true leaves the text with $1, which nothing else reads: a parameter slot the text no longer uses, which PostgreSQL cannot type."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\treturn [(value ? or : and)([constant, read])]\n",
+				replacement: "\treturn [and([constant, read])]\n",
+				why: "The condition folded true is stated `true AND num_nonnulls($1) >= 0`, which PostgreSQL reads as the call's comparison, a qual it evaluates, where `true OR ..` it folds to true."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\treturn value ? [] : [constant]\n",
+				replacement: "\t\treturn [constant]\n",
+				why: "A condition folded true that reads no placeholder is stated `true`, a conjunct that says nothing, where it is stated nowhere."
 			}
 		]
 	}

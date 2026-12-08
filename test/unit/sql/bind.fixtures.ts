@@ -69,7 +69,7 @@ import type { JoinedMember, JoinMember, PlanItem, ReadPlan } from "#compiler/sql
 import { levelItems, scannedItems } from "#compiler/sql/plan.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
-import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { holdsPlaceholder, identityHooks, Transform } from "#compiler/sql/transform.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { has, shapeOf } from "#test/support/kernel/shape.ts"
 
@@ -1401,6 +1401,44 @@ export const placeholdersRead = (bound: Select): ReadonlyArray<number> => {
 	return Arr.sort([...found], Order.Number)
 }
 
+/** Whether `e` is the literal `true`, a condition every row meets. */
+const statesTrue = (e: Expr): boolean =>
+	e.kind === "literal" && e.value.kind === "bool" && e.value.value
+
+/**
+ * How a condition the bound statement states, true or reading a placeholder, stands: `true`, the literal; `true OR ..`,
+ * a disjunction whose first arm it is, which PostgreSQL folds to true whatever its other arms read (clauses.c
+ * simplify_or_arguments); `reads a placeholder`, a condition PostgreSQL evaluates.
+ */
+export type StatedCondition = "true" | "true OR .." | "reads a placeholder"
+
+/**
+ * Each condition of the bound statement's levels, their WHERE's and their reads' (sql/ast.ts levelConditions), that it
+ * states as true or that reads a placeholder (sql/transform.ts holdsPlaceholder), by how it stands (StatedCondition).
+ */
+export const trueOrReading = (bound: Select): ReadonlyArray<StatedCondition> => {
+	let found: ReadonlyArray<StatedCondition> = []
+	const standing = (e: Expr): ReadonlyArray<StatedCondition> =>
+		statesTrue(e)
+			? ["true"]
+			: e.kind === "or" && statesTrue(e.args[0])
+				? ["true OR .."]
+				: holdsPlaceholder(e)
+					? ["reads a placeholder"]
+					: []
+	new Transform({
+		...identityHooks,
+		core: (c) => {
+			found = Arr.appendAll(
+				found,
+				Arr.flatMap([...conjunctsIn(c.where), ...levelConditions(c.from)], standing)
+			)
+			return c
+		}
+	}).statement(bound)
+	return found
+}
+
 /**
  * Where the bound statement states a bound `x < 10`: how many of its top level's conditions are one, its WHERE's and its
  * reads', and how many of the conditions of the derived tables it reads.
@@ -2045,6 +2083,47 @@ export const taggedUnionStatement = (tag: 0 | 1): Select => {
 			"a reader of a tagged union"
 		)
 	)
+}
+
+/** Where a condition the binding reads as true stands: beside a binding that folds it, or pushed into every arm. */
+export type FoldedTrueAt = "binding" | "pushed"
+
+/**
+ * A condition the binding reads as true, beside `a = <read>`, `<read>` $1 where `reads` and the literal 2 where not:
+ * T read at `e = 1` beside `e = 1 OR a = <read>`, which the binding's `e = 1` folds true (`binding`); or a reader of a
+ * derived UNION of two tagged arms, tag 0 and tag 1, every row of T each, at `tag IN (0, 1) OR a = <read>`, which
+ * every arm it is pushed into folds true (`pushed`). No other part of the statement reads a placeholder.
+ */
+export const foldedTrueStatement = (at: FoldedTrueAt, reads: boolean): Select => {
+	const [zero, one] = [lit.int(0, types.integer), lit.int(1, types.integer)]
+	const read = reads ? param(1, types.integer) : lit.int(2, types.integer)
+	switch (at) {
+		case "binding":
+			return select(
+				keyedSet(
+					[target(col("t", "a"))],
+					[table("app", "t", "t")],
+					and([eq(col("t", "e"), one), or([eq(col("t", "e"), one), eq(col("t", "a"), read)])]),
+					"a level of T at e = 1 beside a condition e = 1 folds true"
+				)
+			)
+		case "pushed": {
+			const arm = (t: 0 | 1, alias: string) =>
+				core(
+					[targetAs(lit.int(t, types.integer), "tag"), targetAs(col(alias, "a"), "a")],
+					[table("app", "t", alias)],
+					undefined
+				)
+			return select(
+				keyedSet(
+					[target(col("d", "a"))],
+					[derived(select(setOperation("UNION", [arm(0, "t0"), arm(1, "t1")])), "d", false)],
+					or([isIn(col("d", "tag"), [zero, one]), eq(col("d", "a"), read)]),
+					"a reader of a tagged union at a conjunct every arm folds true"
+				)
+			)
+		}
+	}
 }
 
 /** A UNION of two reads of T, each at `b = 1 AND b = 2`, which its own conditions prove empty. */
