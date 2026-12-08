@@ -3,8 +3,8 @@
  * row of them, every variable-length value moved out of line, takes more. The oracle is PostgreSQL's layout turned
  * into a checker, written from heaptuple.c and pg_type's catalog alone, never from the engine's datum bounds: a row is
  * its header, SizeofHeapTupleHeader (23) and a null bitmap of a bit per column when one may be NULL, MAXALIGNed (8);
- * then each fixed-width column at its pg_type typlen and typalign, widest alignment first, and each unbounded text at
- * its TOAST pointer's 18 bytes, unaligned.
+ * then each column in the order the row stores it, its attribute number's (heaptuple.c heap_fill_tuple), each
+ * fixed-width one at its pg_type typlen and typalign and each unbounded text at its TOAST pointer's 18 bytes, unaligned.
  *
  * The limit is drawn small (rule 10): each case's limit is its own row's size, so the refusal is judged at the exact
  * boundary, accepted at it and refused one byte under it. Bound: rows of 0 to 12 columns drawn from int2, int4, int8,
@@ -17,7 +17,7 @@
  */
 
 import { assert } from "@bjornpagen/testing/assert"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Record as Rec } from "effect"
 import { heapTupleMaxBytes } from "#compiler/laws/model/model.ts"
 import { rowBytes, rowColumn, wideRow } from "#compiler/laws/model/rows.ts"
@@ -71,13 +71,30 @@ export const aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreTha
 				)
 			}),
 		oracle: { kind: "specification", name: "heaptuple.c's row layout by pg_type's catalog" },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/rows.test.ts#aRelationsRowsFitOneHeapTupleARowIsRefusedExactlyWhenItTakesMoreThanTheLimitAtTheBoundary:f.0:2.0.0.1.0"
+				),
+				reason:
+					"A NULL-able bigint, a smallint, then an integer: heap_fill_tuple pads the smallint to the integer's alignment, 40 bytes. rowBytes laid the columns out widest alignment first, as no table stores them, and counted 38",
+				since: "2026-12-07"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/rows.ts",
 				original: "\tconst header = alignUp(heapTupleHeaderBytes + bitmap, maxAlign)",
 				replacement: "\tconst header = alignUp(heapTupleHeaderBytes, maxAlign)",
 				why: "A row's null bitmap uncounted (laws/model/rows.ts rowBytes); the layout fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/rows.ts",
+				original:
+					"\treturn columns.reduce((offset, c) => alignUp(offset, c.align) + c.bytes, header)",
+				replacement:
+					"\treturn columns\n\t\t.toSorted((a, b) => b.align - a.align)\n\t\t.reduce((offset, c) => alignUp(offset, c.align) + c.bytes, header)",
+				why: "A row's columns laid out widest alignment first, as no table stores them (laws/model/rows.ts rowBytes); the layout fails."
 			}
 		]
 	})
@@ -142,7 +159,16 @@ export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReac
 			kind: "specification",
 			name: "heaptuple.c's row layout by pg_type's catalog, against MaxHeapTupleSize"
 		},
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/unit/laws/model/rows.test.ts#aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReachesMaxHeapTupleSizeAndRefusesOneABigintPastIt:-:3.0.1.0.1"
+				),
+				reason:
+					"A uuid key, a smallint, an integer, a smallint and 1,014 bigints: PostgreSQL stores the row in attnum order at 8,168 bytes and refuses its insert (row is too big: size 8168, maximum size 8160). The law model sorted its columns widest alignment first to 8,160 and admitted the relation",
+				since: "2026-12-07"
+			}
+		],
 		kills: [
 			{
 				file: "packages/engine/src/laws/model/rows.ts",

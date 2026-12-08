@@ -74,7 +74,7 @@ export {
 	timestampParts,
 	timestampText
 } from "#compiler/deploy/render/folder.ts"
-export { timestampLength, type TimestampParts } from "#compiler/deploy/render/layout.ts"
+export { timestampLength, type TimestampParts } from "#compiler/deploy/ledger/layout.ts"
 export {
 	generatedFileMaxBytes,
 	isEntryOf,

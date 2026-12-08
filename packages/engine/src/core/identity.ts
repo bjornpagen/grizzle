@@ -1892,8 +1892,8 @@ export const identity = Object.freeze({
 			hashed
 		),
 	/**
-	 * A domain's, text domain's, roster's, set's or digest domain's CHECK, `check` in its domain's constraint
-	 * namespace.
+	 * A domain's, text domain's, roster's, set's, digest domain's or the ledger's file name domain's CHECK, `check` in its
+	 * domain's constraint namespace.
 	 */
 	domainCheck: (
 		domain: Identity<
@@ -1903,6 +1903,7 @@ export const identity = Object.freeze({
 			| "rosterDomain"
 			| "bitsDomain"
 			| "digestDomain"
+			| "ledgerFileName"
 			| "variantDomain"
 		>
 	): Identity<"domainCheck"> =>
@@ -2190,6 +2191,18 @@ export const identity = Object.freeze({
 			["ledger", "head", "row", "check"],
 			"the migrations ledger's head's check of its one row",
 			readable("__ledger_head_row_check")
+		),
+	/**
+	 * The migrations ledger's file name domain, text of at most a file name's bytes, which every folder's and file's
+	 * name the ledger and its head record is typed by (deploy/ledger/ledger.ts fileNameDomainDdl).
+	 */
+	ledgerFileName: (): Identity<"ledgerFileName"> =>
+		mint(
+			"ledgerFileName",
+			[],
+			["ledger", "file", "name"],
+			"the migrations ledger's file name domain",
+			readable("__ledger_file_name")
 		),
 	/** The drift check's proofs, beside the migrations ledger (deploy/ledger/ledger.ts proofsTable). */
 	proofs: (): Identity<"proofs"> =>

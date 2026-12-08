@@ -89,7 +89,7 @@ export {
 	timestampParts,
 	timestampText
 } from "#compiler/deploy/render/folder.ts"
-export { maxMigrationNameLength } from "#compiler/deploy/render/layout.ts"
+export { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 export {
 	findMarkers,
 	isNoTransaction,

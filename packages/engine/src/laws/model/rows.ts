@@ -68,10 +68,11 @@ export const toastTupleThresholdBytes =
  * must fit one heap tuple, MaxHeapTupleSize, and a fixed-width column is never moved out of line, so a relation whose
  * fields and law columns together can exceed it holds rows PostgreSQL cannot store.
  *
- * One column of a row as its storage costs it at most once every variable-length value that can be is moved out of
- * line: a fixed-width type at its typlen and alignment; a variable-length one at its least in-line size, the smaller of
- * its longest datum and a TOAST pointer, unaligned, since both are held under a one-byte header. `nullable` marks a
- * column that may hold NULL, a generated law column outside its guard, which gives the row a null bitmap.
+ * One column of a row at the most bytes its caller's question costs it, at its alignment: the law model's, once every
+ * variable-length value that can be is moved out of line (rowColumn), a fixed-width type at its typlen and alignment
+ * and a variable-length one at its least in-line size, the smaller of its longest datum and a TOAST pointer, unaligned,
+ * since both are held under a one-byte header; the lock count's, before any is (deploy/locks/demand.ts), each at its
+ * longest datum in line. `nullable` marks a column that may hold NULL, which gives the row a null bitmap.
  */
 export interface RowColumn {
 	readonly bytes: number
@@ -91,17 +92,16 @@ export const rowColumn = (desc: FieldDesc, nullable: boolean): RowColumn => {
 }
 
 /**
- * The most bytes a row of these columns takes once every variable-length value that can be is moved out of line: its
- * header, SizeofHeapTupleHeader and a null bitmap of one bit per column when any column may be NULL, rounded up to the
- * greatest alignment (t_hoff); then each column at its alignment, widest alignment first, as the installation orders a
- * table's columns, so no narrower column pads a wider one.
+ * The most bytes a row of these columns takes, each at the bytes `columns` gives it: its header, SizeofHeapTupleHeader
+ * and a null bitmap of one bit per column when any column may be NULL, rounded up to the greatest alignment (t_hoff);
+ * then each column at its alignment, in the order `columns` gives them, the order the row stores them, its attribute
+ * numbers' (heaptuple.c heap_fill_tuple): a table's columns as its CREATE TABLE declares them, then each an ALTER adds,
+ * so a narrower column before a wider one pads it.
  */
 export const rowBytes = (columns: ReadonlyArray<RowColumn>): number => {
 	const bitmap = columns.some((c) => c.nullable) ? Math.ceil(columns.length / bitsPerByte) : 0
 	const header = alignUp(heapTupleHeaderBytes + bitmap, maxAlign)
-	return columns
-		.toSorted((a, b) => b.align - a.align)
-		.reduce((offset, c) => alignUp(offset, c.align) + c.bytes, header)
+	return columns.reduce((offset, c) => alignUp(offset, c.align) + c.bytes, header)
 }
 
 /**

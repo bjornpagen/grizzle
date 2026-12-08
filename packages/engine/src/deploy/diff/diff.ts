@@ -173,6 +173,7 @@ import { dropLiveSlot } from "#compiler/physical/ddl/live.ts"
 import {
 	cast,
 	columnKey,
+	domainPredicate,
 	functionNameOf,
 	objectName,
 	tableCol,
@@ -2614,9 +2615,9 @@ class Differ {
 			a !== undefined &&
 			b !== undefined &&
 			canonicalEquals(a, b) &&
-			![...qualifiedNames((hooks) => transformExpr(b.predicate, hooks), this.levelSchemas)].some(
-				(k) => this.rejudged.has(k)
-			)
+			![
+				...qualifiedNames((hooks) => transformExpr(domainPredicate(b), hooks), this.levelSchemas)
+			].some((k) => this.rejudged.has(k))
 		) {
 			if (create.base.kind === "named" && this.rejudged.has(nameKey(create.base))) {
 				this.rejudged.add(nameKey(create.name))

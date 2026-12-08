@@ -369,7 +369,9 @@ export const createDomain = (
 	base: definition.base,
 	collation: definition.collation,
 	constraints:
-		definition.check === undefined ? [] : [{ name: constraint(), predicate: definition.check }]
+		definition.check === undefined
+			? []
+			: [{ kind: "check", name: constraint(), predicate: definition.check }]
 })
 
 /** The identity of the structural text domain of `regex`: the digest of its definition, text in pg_c_utf8 under the

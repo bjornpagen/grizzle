@@ -22,7 +22,7 @@ import {
 	type TimestampParts,
 	timestampLength,
 	timestampWidths
-} from "#compiler/deploy/render/layout.ts"
+} from "#compiler/deploy/ledger/layout.ts"
 import {
 	holdsPlaceholder,
 	isWords,

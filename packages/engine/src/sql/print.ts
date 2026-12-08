@@ -109,6 +109,7 @@ import {
 	amongCondition,
 	conjunction,
 	cUtf8Collation,
+	domainPredicate,
 	mapTargets,
 	noNegativeZeroOver,
 	types,
@@ -990,7 +991,7 @@ const printCheck = (predicate: Expr): string => `CHECK ((${printExpr(predicate)}
  * where the predicate is true.
  */
 const printDomainCheck = (constraint: DomainConstraint): string =>
-	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (${printExpr(constraint.predicate)}) IS TRUE)`
+	`CONSTRAINT ${quoteIdent(constraint.name)} CHECK (VALUE IS NULL OR (${printExpr(domainPredicate(constraint))}) IS TRUE)`
 
 const printTarget = (target: Target): string =>
 	target.alias === undefined

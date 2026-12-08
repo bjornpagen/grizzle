@@ -502,11 +502,11 @@ const ordered = <A>(
 	Arr.sort(items, Order.combineAll(Arr.map(keys, (key) => Order.mapInput(Order.String, key))))
 
 /** A catalog with its installation abstracted (installationAbstraction), so two installations under different names
- * compare, without the migrations ledger and its guard trigger, which only a migrated installation holds, with each
- * table's columns by name: a column a migration adds comes after the others, where a fresh install declares it in its
- * place, and grizzle states no column order (`keys` columns by name too), and with every list readCatalog orders by
- * name ordered by the abstracted names (`ordered`). Every other name is compared as it is, since no name has a
- * history. */
+ * compare, without the migrations ledger, its file name domain and its guard trigger, which only a migrated
+ * installation holds (kernel/naming.ts isBookkeepingObject), with each table's columns by name: a column a migration
+ * adds comes after the others, where a fresh install declares it in its place, and grizzle states no column order
+ * (`keys` columns by name too), and with every list readCatalog orders by name ordered by the abstracted names
+ * (`ordered`). Every other name is compared as it is, since no name has a history. */
 const comparable = (
 	catalog: Catalog,
 	schema: string,
@@ -565,7 +565,10 @@ const comparable = (
 			[(x) => x.name]
 		),
 		enumLabels: c["enumLabels"],
-		domains: ordered(c.domains, [(x) => x.name]),
+		domains: ordered(
+			Arr.filter(c.domains, (d) => !isBookkeepingObject(schema, d.name)),
+			[(x) => x.name]
+		),
 		sequences: ordered(c.sequences, [(x) => x.name]),
 		/** By name, then by arguments, which tell overloads of one name apart. */
 		functions: ordered(c.functions, [(f) => f.name, (f) => f.args]),

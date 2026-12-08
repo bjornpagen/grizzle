@@ -57,11 +57,10 @@ export const digestDomainDdl = (schema: string): CreateDomain => {
 		collation: undefined,
 		constraints: [
 			{
+				kind: "octets",
 				name: identifierOf(identity.domainCheck(named)),
-				predicate: eq(
-					call("octet_length", [{ kind: "domainValue" }]),
-					lit.int(sha256Octets, types.integer)
-				)
+				extent: "exactly",
+				bytes: sha256Octets
 			}
 		]
 	}

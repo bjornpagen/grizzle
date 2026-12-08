@@ -29,6 +29,7 @@ import { admittedIdentifier } from "#compiler/core/identity.ts"
 import { type LawId, SchemaFingerprint } from "#compiler/core/ids.ts"
 import { jsonText, trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, Rename } from "#compiler/deploy/diff/plan.ts"
+import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type DraftedFile,
 	type DraftedStep,
@@ -39,7 +40,6 @@ import {
 	type MigrationMeta,
 	provedRecord
 } from "#compiler/deploy/render/folder.ts"
-import { maxMigrationNameLength } from "#compiler/deploy/render/layout.ts"
 import { closedId } from "#compiler/public/fields.ts"
 import { closed, schema } from "#compiler/public/schema.ts"
 import { str } from "#compiler/public/text.ts"

@@ -54,16 +54,13 @@ const columnGen = (source: Parameters<typeof boolean>[0]): Column => ({
 	nullable: boolean(source)
 })
 
-/** The checker's size of a row: heaptuple.c's header and data area, by pg_type's catalog. */
+/** The checker's size of a row: heaptuple.c's header and data area, by pg_type's catalog, each column in the order the
+ * row stores it, its attribute number's (heap_fill_tuple). */
 export const specified = (columns: ReadonlyArray<Column>): number => {
 	const align = (n: number, a: number): number => Math.ceil(n / a) * a
 	const hasNull = Arr.some(columns, (c) => c.nullable)
 	const hoff = align(23 + (hasNull ? Math.ceil(columns.length / 8) : 0), 8)
-	const ordered = Arr.sort(columns, (a: Column, b: Column) => {
-		const alignOf = (c: Column) => (c.kind.storage === "varlena" ? 1 : c.kind.storage.typalign)
-		return alignOf(b) - alignOf(a) > 0 ? 1 : alignOf(b) - alignOf(a) < 0 ? -1 : 0
-	})
-	return Arr.reduce(ordered, hoff, (offset, c) =>
+	return Arr.reduce(columns, hoff, (offset, c) =>
 		c.kind.storage === "varlena"
 			? offset + 18
 			: align(offset, c.kind.storage.typalign) + c.kind.storage.typlen

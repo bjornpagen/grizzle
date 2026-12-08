@@ -1858,11 +1858,23 @@ export interface RenameConstraint {
 	readonly to: string
 }
 
-export interface DomainConstraint {
-	readonly name: string
-	/** Over a present VALUE; prints as CHECK (VALUE IS NULL OR (<predicate>) IS TRUE), so the domain admits NULL. */
-	readonly predicate: Expr
-}
+/**
+ * A CHECK of a domain, by what it holds of a present VALUE: a predicate over it (`check`); or its octet_length, exactly
+ * or at most `bytes` (`octets`), a bound stated as data, which the lock count reads as the most bytes a value of the
+ * domain stores (deploy/locks/demand.ts) and whose predicate sql/build.ts domainPredicate derives. Each prints as
+ * CHECK (VALUE IS NULL OR (<predicate>) IS TRUE), so the domain admits NULL.
+ */
+export type DomainConstraint =
+	| { readonly kind: "check"; readonly name: string; readonly predicate: Expr }
+	| {
+			readonly kind: "octets"
+			readonly name: string
+			readonly extent: OctetExtent
+			readonly bytes: number
+	  }
+
+/** How an `octets` CHECK holds a value's octet_length to its bytes (DomainConstraint): equal to them, or within them. */
+export type OctetExtent = "exactly" | "atMost"
 
 /** A domain carries no NOT NULL and admits NULL; the column refuses it. */
 export interface CreateDomain {

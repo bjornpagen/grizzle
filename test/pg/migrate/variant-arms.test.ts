@@ -69,7 +69,7 @@ export const aVariantsArmsGrowByMigrationKeepingEveryStoredValue = property.expl
 		{
 			file: "packages/engine/src/deploy/diff/diff.ts",
 			original:
-				"\t\t\t![...qualifiedNames((hooks) => transformExpr(b.predicate, hooks), this.levelSchemas)].some(\n\t\t\t\t(k) => this.rejudged.has(k)\n\t\t\t)\n",
+				"\t\t\t![\n\t\t\t\t...qualifiedNames((hooks) => transformExpr(domainPredicate(b), hooks), this.levelSchemas)\n\t\t\t].some((k) => this.rejudged.has(k))\n",
 			replacement: "\t\t\ttrue\n",
 			why: "A variant's domain is not judged again when a roster its CHECK casts a field to loses a handle: a stored pick of green survives the migration that removes green."
 		}

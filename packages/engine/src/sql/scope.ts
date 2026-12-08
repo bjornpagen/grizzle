@@ -29,7 +29,7 @@ import {
 	type Update,
 	type With
 } from "#compiler/sql/ast.ts"
-import { amongCondition } from "#compiler/sql/build.ts"
+import { amongCondition, domainPredicate } from "#compiler/sql/build.ts"
 
 /**
  * Print scope: every name a statement the printer prints reads is bound where it reads it.
@@ -1453,7 +1453,7 @@ class ScopeWalk {
 					for (const [i, c] of statement.constraints.entries()) {
 						this.#at(i, () => {
 							this.#at("predicate", () => {
-								this.#expr(c.predicate, domain)
+								this.#expr(domainPredicate(c), domain)
 							})
 						})
 					}
@@ -1461,7 +1461,7 @@ class ScopeWalk {
 				return
 			case "alterDomain":
 				if (statement.action.kind === "addConstraint") {
-					const predicate = statement.action.constraint.predicate
+					const predicate = domainPredicate(statement.action.constraint)
 					this.#at("predicate", () => {
 						this.#expr(predicate, domain)
 					})

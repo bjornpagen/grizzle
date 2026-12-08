@@ -239,6 +239,7 @@ export const addVariants = (b: InstallBuilder): ReadonlyArray<ObjectName> =>
 							collation: undefined,
 							constraints: [
 								{
+									kind: "check",
 									name: b.name(identity.domainCheck(domainNamed)),
 									predicate: armCheck(b.names, variant)
 								}

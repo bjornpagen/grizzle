@@ -1,8 +1,8 @@
 /**
  * The layout of a migration folder's name, `<timestamp>_<name>`: the widths of its timestamp's fields, the separator
  * after it, and so the longest name a folder carries after them within one file name. A module of constants alone, so
- * what states a name's bound (the command line's usage, its refusal of a `--name`) reads it without loading the drafting
- * folder.ts holds.
+ * what states a name's bound (the command line's usage, its refusal of a `--name`, and the migrations ledger's file name
+ * domain, deploy/ledger/ledger.ts fileNameDomainDdl) reads it without loading the drafting deploy/render/folder.ts holds.
  */
 
 /**
@@ -54,7 +54,7 @@ export const folderSeparator = "_"
 /**
  * The longest name a migration folder carries after its timestamp, in UTF-8 bytes: given by `--name` or derived from
  * the change, it ends the folder's one file name. No limit of its own: the file system's NAME_MAX (fileNameMaxBytes)
- * less the prefix every folder's name starts with (folder.ts folderPrefix), a timestamp's timestampLength ASCII digits and the
+ * less the prefix every folder's name starts with (deploy/render/folder.ts folderPrefix), a timestamp's timestampLength ASCII digits and the
  * separator, each one byte.
  */
 export const maxMigrationNameLength: number =

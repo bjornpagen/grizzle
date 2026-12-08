@@ -158,8 +158,8 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
 				original:
-					'\t\tif (base !== undefined) {\n\t\t\tif (base.kind === "named") {\n\t\t\t\tthis.composites({ schema: base.schema, name: base.name }, seen)\n\t\t\t}\n\t\t\treturn\n\t\t}\n',
-				replacement: "\t\tif (base !== undefined) {\n\t\t\treturn\n\t\t}\n",
+					'\t\tif (domain !== undefined) {\n\t\t\tif (domain.base.kind === "named") {\n\t\t\t\tthis.composites({ schema: domain.base.schema, name: domain.base.name }, seen)\n\t\t\t}\n\t\t\treturn\n\t\t}\n',
+				replacement: "\t\tif (domain !== undefined) {\n\t\t\treturn\n\t\t}\n",
 				why: "A domain reaches nothing of its base: H's column of D[] and R2's grown attribute of D open R1, D's base, which the model counts nowhere."
 			},
 			{
@@ -233,8 +233,8 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: '\treturn was === "held" || now === "none" ? [] : [key]\n',
-				replacement: '\treturn now === "none" ? [] : [key]\n',
+				original: '\treturn was.held === "held" || held === "none" ? [] : [key]\n',
+				replacement: '\treturn held === "none" ? [] : [key]\n',
 				why: "A column added to a table with TOAST relations makes them again: T's added column holds neither of T's, two fewer objects than the model counts."
 			},
 			{
@@ -267,8 +267,10 @@ export const aCompositeColumnsStatementHoldsWhatTheLockModelCountsOfItAndNoMore 
 			},
 			{
 				file: "packages/engine/src/deploy/locks/demand.ts",
-				original: "\t\tthis.add(this.#toastHeld(key))\n",
-				replacement: "",
+				original:
+					"\t\tthis.#catalog.toast.set(key, { ...toast, held: rewrittenToast[toast.held] })\n\t\tthis.add(this.#toastHeld(key))\n",
+				replacement:
+					"\t\tthis.#catalog.toast.set(key, { ...toast, held: rewrittenToast[toast.held] })\n",
 				why: "A rewritten table keeps its own TOAST relations: T's rewrite holds the transient's, which T takes as its own, and the model counts them nowhere."
 			},
 			{

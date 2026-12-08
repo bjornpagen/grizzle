@@ -234,9 +234,10 @@ export const aValueOfAnotherLengthIsRefusedByTheDigestDomain = property.exhaust(
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/ledger.ts",
-				original: "lit.int(sha256Octets, types.integer)",
-				replacement: 'call("octet_length", [{ kind: "domainValue" }])',
-				why: "The digest domain's CHECK dropped, `octet_length(VALUE) = octet_length(VALUE)`, which holds of every bytea: a direct writer's value of another length is stored."
+				original:
+					'\t\tconstraints: [\n\t\t\t{\n\t\t\t\tkind: "octets",\n\t\t\t\tname: identifierOf(identity.domainCheck(named)),\n\t\t\t\textent: "exactly",\n\t\t\t\tbytes: sha256Octets\n\t\t\t}\n\t\t]\n',
+				replacement: "\t\tconstraints: []\n",
+				why: "The digest domain's CHECK dropped, so the domain holds of every bytea: a direct writer's value of another length is stored."
 			}
 		]
 	}

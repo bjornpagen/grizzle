@@ -57,6 +57,7 @@ import {
 	tableConstraints,
 	type Update
 } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { printedFunction } from "#compiler/sql/print-once.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { type Reach, ReachOf, type WriteEvent } from "#compiler/sql/reach.ts"
@@ -979,7 +980,7 @@ export const plannedGraph = (statements: ReadonlyArray<SqlStatement>): PlannedGr
 	for (const [name, domain] of indexed.domains) {
 		const r = new ReachOf().type(domain.base)
 		for (const c of domain.constraints) {
-			r.expr(c.predicate)
+			r.expr(domainPredicate(c))
 		}
 		domainReach.set(name, r.reach())
 	}

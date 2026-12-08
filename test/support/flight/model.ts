@@ -39,6 +39,7 @@ import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import { sha256Hex } from "#compiler/core/sha256.ts"
 import {
+	fileNameDomainDdl,
 	headTable,
 	type LedgerStatements,
 	ledgerStatements,
@@ -115,8 +116,9 @@ const frameOf = (name: FrameName, prologue: Prologue): Frame => {
 
 /**
  * The statements that install a framed call's fence in `schema`, run by the server check's administrator: the digest
- * domain the ledger's digest columns are typed by, the ledger, its head and the snapshot guard, as an installation's
- * Setup creates them (physical/ddl/ledger.ts digestDomainDdl, deploy/ledger/ledger.ts); one complete folder of no file
+ * domain the ledger's digest columns are typed by, the file name domain its names are, the ledger, its head and the
+ * snapshot guard, as an installation's Setup creates them (physical/ddl/ledger.ts digestDomainDdl,
+ * deploy/ledger/ledger.ts fileNameDomainDdl); one complete folder of no file
  * whose target is `flightSnapshot`, recorded by the apply runner's own statements (ledgerStatements recordFolder,
  * recordHead); and what `grantee`,
  * the role the checked sessions log in as, needs to take the fence: USAGE on the schema, SELECT on the ledger and
@@ -140,6 +142,7 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 	const alone = (sql: string): PgStatement => ({ sql, params: [] })
 	return [
 		alone(text(digestDomainDdl(schema))),
+		alone(text(fileNameDomainDdl(schema))),
 		alone(text(ledgerTable(schema))),
 		alone(text(headTable(schema))),
 		alone(text(guard)),

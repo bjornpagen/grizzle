@@ -41,8 +41,8 @@ import {
 	maxIdentifierBytes,
 	maxRolePrefixBytes
 } from "#compiler/core/identity.ts"
+import { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import { type FolderNaming, type MigrationName } from "#compiler/deploy/render/folder.ts"
-import { maxMigrationNameLength } from "#compiler/deploy/render/layout.ts"
 import { login, role } from "#compiler/public/schema.ts"
 import { defineConfig } from "#index.ts"
 import {

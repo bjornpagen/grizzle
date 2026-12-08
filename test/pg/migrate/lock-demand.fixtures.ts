@@ -1,7 +1,7 @@
 /** What the properties of lock-demand.test.ts read: the probing session, the lock names and the drafted paths. */
 
 import { type Gen, type Space, aimed, followed, map } from "@bjornpagen/testing/gen"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
+import { Array as Arr, Effect, Option, Record, String as Str } from "effect"
 import {
 	migrationSession,
 	type MigrationSession,
@@ -9,12 +9,16 @@ import {
 } from "#adapter/migrate/session.ts"
 import { oneShotStatement, runTransaction, type Transaction } from "#adapter/wire/batch.ts"
 import type { Session } from "#adapter/wire/session.ts"
+import { toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import type { InstallationNames } from "#compiler/plan/migration.ts"
-import { rowSketchGen } from "#test/support/oracle/gen/facts.ts"
+import { allTypeSpecs } from "#test/support/oracle/gen/domain.ts"
+import { type LiteralRow, rowSketchGen, type ValueFacts } from "#test/support/oracle/gen/facts.ts"
 import {
+	type PathSketch,
 	type RenamedDraw,
 	type RenamedPath,
 	renamedDrawGen,
+	renamedSketchGen,
 	resolveRenamedDraw
 } from "#test/support/pg/migrate-gen/support.ts"
 import { testSql } from "#test/support/sql.ts"
@@ -247,28 +251,68 @@ export const lockDifference = (
 	return { missed, spare }
 }
 
-/** What a path's run reaches: its first folder installs A fresh, and each later one migrates it, over rows or none. */
-export type Feature = "a fresh install" | "a migration" | "a migration over rows"
+/**
+ * What a path's run reaches: its first folder installs A fresh, and each later one migrates it over rows, a value among
+ * them stored out of line or none, or over none.
+ */
+export type Feature =
+	| "a fresh install"
+	| "a migration"
+	| "a migration over rows"
+	| "a migration over values stored out of line"
 
 /**
- * A renamed path whose A loads a row: its facts' first slot, A's first relation's, which no containment holds to
- * another (a relation's containments name relations before it), a drawn row more ahead of its own.
+ * Whether a row holds a value PostgreSQL stores out of line: a text whose bytes alone pass TOAST_TUPLE_THRESHOLD
+ * (laws/model/rows.ts toastTupleThresholdBytes), which no compression shortens, as none the generators draw past it does
+ * (oracle/gen/toast.ts). A write of the row keeps its table's TOAST table and index locked (toast_internals.c
+ * toast_save_datum, toast_delete_datum).
  */
-const overRows: Gen<RenamedDraw> = (source) => {
-	const draw = source.draw(renamedDrawGen)
-	if (draw.kind !== "drawn") {
-		return draw
-	}
-	const [first = [], ...rest] = draw.sketch.path.facts
-	const row = source.draw(rowSketchGen)
-	return {
-		kind: "drawn",
-		sketch: {
-			...draw.sketch,
-			path: { ...draw.sketch.path, facts: [[row, ...first], ...rest] }
-		}
-	}
+const holdsOutOfLine = (row: LiteralRow): boolean =>
+	Arr.some(row, (v) => v.kind === "text" && Buffer.byteLength(v.value) > toastTupleThresholdBytes)
+
+/** What a later folder of a path migrates over (Feature): the rows A loaded (Carry loaded), or none. */
+export const migrationOver = (loaded: ValueFacts): Feature => {
+	const rows = Arr.flatten(Record.values(loaded))
+	return Arr.some(rows, holdsOutOfLine)
+		? "a migration over values stored out of line"
+		: Arr.isReadonlyArrayNonEmpty(rows)
+			? "a migration over rows"
+			: "a migration"
 }
+
+/** A renamed path whose path sketch `aim` draws from the one drawn, on the case's tape after it. */
+const aimedAt =
+	(aim: (path: PathSketch) => Gen<PathSketch>): Gen<RenamedDraw> =>
+	(source) => {
+		const sketch = source.draw(renamedSketchGen)
+		return { kind: "drawn", sketch: { ...sketch, path: source.draw(aim(sketch.path)) } }
+	}
+
+/**
+ * A path whose A loads a row: its facts' first slot, A's first relation's, which no containment holds to another (a
+ * relation's containments name relations before it), a drawn row more ahead of its own.
+ */
+const rowAhead =
+	(path: PathSketch): Gen<PathSketch> =>
+	(source) => {
+		const [first = [], ...rest] = path.facts
+		return { ...path, facts: [[source.draw(rowSketchGen), ...first], ...rest] }
+	}
+
+/** The palette pick of unbounded text (oracle/gen/domain.ts allTypeSpecs), its values TOAST-sized but for three. */
+const longTextPick = Option.getOrThrow(
+	Arr.findFirstIndex(allTypeSpecs, (t) => t.carrier === "longText")
+)
+
+/**
+ * A path whose A loads a row (rowAhead) and draws unbounded text first in its palette: each column of the palette's
+ * first type but a key's (domain.ts keyFieldType) holds its values, TOAST-sized ones stored out of line among them.
+ */
+const longTextAhead = (path: PathSketch): Gen<PathSketch> =>
+	map(rowAhead(path), (ahead) => ({
+		...ahead,
+		a: { ...ahead.a, palette: [longTextPick, ...ahead.a.palette] }
+	}))
 
 /** A drawn path resolved on the case's tape after it (resolveRenamedDraw): the path a case runs. */
 const resolvedOf = (draws: Gen<RenamedDraw>): Space<RenamedPath> =>
@@ -276,9 +320,11 @@ const resolvedOf = (draws: Gen<RenamedDraw>): Space<RenamedPath> =>
 
 /**
  * The paths: drawn, and while a situation is pending one that reaches it, each resolved (resolvedOf): every path's
- * first folder installs A fresh, and a path whose A loads a row (overRows) migrates over it.
+ * first folder installs A fresh, a path whose A loads a row (rowAhead) migrates over it, and one whose A loads a row of
+ * unbounded text (longTextAhead) migrates over a value stored out of line.
  */
 export const pathSpace = aimed(resolvedOf(renamedDrawGen), {
 	"a fresh install": resolvedOf(renamedDrawGen),
-	"a migration over rows": resolvedOf(overRows)
+	"a migration over rows": resolvedOf(aimedAt(rowAhead)),
+	"a migration over values stored out of line": resolvedOf(aimedAt(longTextAhead))
 } satisfies { readonly [S in Feature]?: Space<RenamedPath> })

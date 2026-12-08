@@ -4,7 +4,7 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { nominal } from "#compiler/core/brand.ts"
 import type { KeyFault } from "#compiler/core/causes.ts"
 import { sha256Octets } from "#compiler/core/digest.ts"
-import type { EntryRole } from "#compiler/core/identity.ts"
+import { type EntryRole, namedatalen } from "#compiler/core/identity.ts"
 import {
 	blockSize,
 	heapTupleHeaderBytes,
@@ -59,7 +59,8 @@ export const rosterMaxCodes = int2Max + 1
 
 /**
  * The typlen of each fixed-size type a field, a range's endpoint or a varlena's part is: a smallint's is the bytes one
- * code takes in its closed-id column.
+ * code takes in its closed-id column. And of each other fixed-size type a column of a migration's tables may be, which
+ * the lock count lays out in a row (deploy/locks/demand.ts builtinStorage).
  */
 export const typlens = {
 	/**
@@ -171,7 +172,75 @@ export const typlens = {
 	 * @quote typname => 'date', typlen => '4', typbyval => 't'
 	 * @verified 2026-11-20
 	 */
-	date: 4
+	date: 4,
+	/**
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one "char" datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L45
+	 * @quote typname => 'char', typlen => '1', typbyval => 't'
+	 * @verified 2026-12-07
+	 */
+	char: 1,
+	/**
+	 * A name's typlen, NAMEDATALEN (core/identity.ts namedatalen).
+	 *
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one name datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L50
+	 * @quote typname => 'name', typlen => 'NAMEDATALEN', typbyval => 'f'
+	 * @verified 2026-12-07
+	 */
+	name: namedatalen,
+	/**
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one tid datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L94
+	 * @quote typname => 'tid', typlen => '6', typbyval => 'f'
+	 * @verified 2026-12-07
+	 */
+	tid: 6,
+	/**
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one xid8 datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L175
+	 * @quote typname => 'xid8', typlen => '8', typbyval => 't'
+	 * @verified 2026-12-07
+	 */
+	xid8: 8,
+	/**
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one interval datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L314
+	 * @quote typname => 'interval', typlen => '16', typbyval => 'f'
+	 * @verified 2026-12-07
+	 */
+	interval: 16,
+	/**
+	 * @limitKind published
+	 * @owner PostgreSQL 19.0
+	 * @unit bytes
+	 * @scope one regconfig datum, in a heap tuple
+	 * @constraint compile-time constant
+	 * @source https://github.com/postgres/postgres/blob/REL_19_0/src/include/catalog/pg_type.dat#L438
+	 * @quote typname => 'regconfig', typlen => '4', typbyval => 't'
+	 * @verified 2026-12-07
+	 */
+	regconfig: 4
 } as const
 
 /**
@@ -734,7 +803,7 @@ export const pgDatumBound = (
  * computed numeric of `digits` integer and `scale` fraction digits is one of digits + scale, since its two parts'
  * groups, ceil(digits / DEC_DIGITS) + ceil(scale / DEC_DIGITS), are never more.
  */
-const numericMaximumSize = (precision: number): number =>
+export const numericMaximumSize = (precision: number): number =>
 	numericHeaderBytes + numericDigitBytes * Math.floor((precision + 2 * (decDigits - 1)) / decDigits)
 
 /**

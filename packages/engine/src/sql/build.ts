@@ -27,6 +27,7 @@ import type {
 	CreateFunction,
 	Cte,
 	CteBody,
+	DomainConstraint,
 	Expr,
 	FromItem,
 	FromSource,
@@ -34,6 +35,7 @@ import type {
 	FunctionRef,
 	IndexKey,
 	ObjectName,
+	OctetExtent,
 	OperandBody,
 	OperandCore,
 	OperandSelect,
@@ -409,6 +411,28 @@ const plainCall = (fn: FunctionRef, args: ReadonlyArray<Expr>): Call => ({
 
 export const call = (name: BuiltinFunctionName, args: ReadonlyArray<Expr>): Call =>
 	plainCall({ kind: "builtin", name }, args)
+
+/** The comparison each octet extent holds a value's octet_length to its bytes by (sql/ast.ts OctetExtent). */
+const octetComparison: {
+	readonly [E in OctetExtent]: (length: Expr, bytes: Expr) => Expr
+} = { exactly: eq, atMost: le }
+
+/**
+ * The predicate a domain's CHECK holds of a present VALUE (sql/ast.ts DomainConstraint): a `check`'s own; an `octets`
+ * one's, `octet_length(VALUE) = <bytes>` or `<= <bytes>`. The one derivation of a CHECK's text, its names and its
+ * scope, from the constraint as stated.
+ */
+export const domainPredicate = (c: DomainConstraint): Expr => {
+	switch (c.kind) {
+		case "check":
+			return c.predicate
+		case "octets":
+			return octetComparison[c.extent](
+				call("octet_length", [{ kind: "domainValue" }]),
+				lit.int(c.bytes, types.integer)
+			)
+	}
+}
 
 /** A call of a function of a named schema, its reference stating the volatility its declaration gives it. */
 export const qualifiedCall = (fn: QualifiedFunctionRef, args: ReadonlyArray<Expr>): Call =>

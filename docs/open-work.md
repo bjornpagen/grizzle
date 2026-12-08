@@ -104,18 +104,12 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   `none`, `maybe`, `held`). Two places count `maybe` where PostgreSQL's answer is exact. A table of the previous
   installation that dropped a column gets `maybe` for each attribute number past its live columns (`droppedToast`,
   SnapshotHeading `attnums`), since no snapshot record keeps a dropped column's type. A numeric of no precision is
-  `maybe` (`builtinToast` is keyed by the type's name), though PostgreSQL always gives a table of such a column a
-  TOAST table. Both over-count, never under-count: a drop or rewrite of such a table counts two TOAST relations it may
-  not hold, and an ALTER giving it a text column counts two it may not make. Fix: record in SnapshotHeading what each
-  table holds of TOAST as the draft leaves it, the asks of the columns it drops folded in (the draft knows their
-  types), and seed `droppedToast` from that record; classify numeric by its precision in `typeToast`.
-- **LOCK-TOAST-WRITES.** A write that stores a value out of line, or deletes or replaces one stored so, keeps its
-  table's TOAST table and index locked RowExclusive to the transaction's end (toast_internals.c `toast_save_datum` and
-  `toast_delete_datum` close both NoLock), which `deploy/locks/demand.ts` `Locks.write` counts nowhere: a data step or
-  a fill over rows whose values pass TOAST_TUPLE_THRESHOLD holds two locks per such table past its file's count. No
-  witness yet: the lock-demand paths draw short values. A draft cannot know the rows' widths, so the fix is `write`
-  taking `#toastHeld`, an upper bound over every path; `test/pg/migrate/stored-locks.test.ts` counts a fill exactly
-  over short values, so that property's bound is decided with it.
+  `maybe` (`builtinStorage` holds every numeric as `modified`, which `storageToast` counts `maybe`), though PostgreSQL
+  always gives a table of such a column a TOAST table. Both over-count, never under-count: a drop or rewrite of such a
+  table counts two TOAST relations it may not hold, and an ALTER giving it a text column counts two it may not make.
+  Fix: record in SnapshotHeading what each table holds of TOAST as the draft leaves it, the asks of the columns it
+  drops folded in (the draft knows their types), and seed `droppedToast` from that record; read a numeric of no
+  precision as a `varlena` in `builtinColumn`.
 
 ### Consumer asks
 

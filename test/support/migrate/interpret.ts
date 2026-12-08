@@ -26,7 +26,7 @@ import {
 	tableConstraints,
 	type Update
 } from "#compiler/sql/ast.ts"
-import { conjunction, namedType, types } from "#compiler/sql/build.ts"
+import { conjunction, domainPredicate, namedType, types } from "#compiler/sql/build.ts"
 import { printObjectName, printType } from "#compiler/sql/print.ts"
 import {
 	identityHooks,
@@ -3913,9 +3913,10 @@ class Model {
 					base: s.base,
 					constraints: new Map(
 						Arr.map(s.constraints, (c) => {
-							const calls = callsOf([c.predicate], this.#schema)
+							const predicate = domainPredicate(c)
+							const calls = callsOf([predicate], this.#schema)
 							this.#callable(calls, `the constraint ${c.name} of the domain ${s.name.name}`)
-							return [c.name, { predicate: c.predicate, calls, valid: true }] as const
+							return [c.name, { predicate, calls, valid: true }] as const
 						})
 					)
 				})
@@ -3938,12 +3939,13 @@ class Model {
 								`the constraint ${a.constraint.name} of the domain ${s.name.name} already exists`
 							)
 						}
-						const calls = callsOf([a.constraint.predicate], this.#schema)
+						const predicate = domainPredicate(a.constraint)
+						const calls = callsOf([predicate], this.#schema)
 						this.#callable(
 							calls,
 							`the constraint ${a.constraint.name} of the domain ${s.name.name}`
 						)
-						const check = { predicate: a.constraint.predicate, calls, valid: !a.notValid }
+						const check = { predicate, calls, valid: !a.notValid }
 						if (check.valid) {
 							this.#validateDomain(s.name.name, a.constraint.name, check)
 						}

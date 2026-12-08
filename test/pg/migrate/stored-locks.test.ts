@@ -14,12 +14,18 @@
  * pantry's 02-structure.sql (hub f320b0a0) stated 3,380 locks where PostgreSQL 19 held 3,356, the 16 stated past what it
  * held each a function a stored table's definition calls, 15 of them the setup file's constants.
  *
- * Each case installs D, T, F and the stored tables its statement runs over in one transaction and commits, then runs its
- * statement in a transaction of its own, reading pg_locks of its backend after it (lock-demand.fixtures.ts
- * probingSession): every object it holds locked is one the model counts for its file, but a system catalog's own
- * relation or index, which the probe of the held names reads itself (lock-demand.fixtures.ts lockDifference), and an
- * object the statement dropped, which no catalog row names after its drop; and the statement holds as many objects as
- * the model counts for it alone, the runner's own aside (stored-locks.fixtures.ts statementTargets).
+ * The lock model counted no TOAST relation of a table a statement writes (deploy/locks/demand.ts Locks write): a fill
+ * of a stored table over a row whose value it stores out of line keeps the table's TOAST table and index locked
+ * RowExclusive to the transaction's end (toast_internals.c toast_save_datum closes both NoLock), two objects past the
+ * count of its file; the fill was counted exactly only over a stored table of no row.
+ *
+ * Each case installs D, T, F and the stored tables its statement runs over in one transaction, T's row stored out of
+ * line and S filled from T where it is installed, and commits, then runs its statement in a transaction of its own,
+ * reading pg_locks of its backend after it (lock-demand.fixtures.ts probingSession): every object it holds locked is
+ * one the model counts for its file, but a system catalog's own relation or index, which the probe of the held names
+ * reads itself (lock-demand.fixtures.ts lockDifference), and an object the statement dropped, which no catalog row
+ * names after its drop; and the statement holds as many objects as the model counts for it alone, the runner's own
+ * aside (stored-locks.fixtures.ts statementTargets).
  *
  * Oracle: PostgreSQL's pg_locks of the backend that runs the statement.
  */
@@ -39,6 +45,7 @@ import {
 	fileTargets,
 	installedOf,
 	printed,
+	rowsOf,
 	statementOf,
 	statementTargets,
 	type StoredSituation,
@@ -104,7 +111,12 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 								{ database: sub.database, roles: { kind: "stems" } },
 								ran
 							)
-							yield* m.transaction(Arr.map(printed(installedOf(situation, schema)), fileStatement))
+							yield* m.transaction(
+								Arr.map(
+									printed([...installedOf(situation, schema), ...rowsOf(situation, schema)]),
+									fileStatement
+								)
+							)
 							yield* m.transaction(
 								Arr.map(printed([statementOf(situation, schema)]), fileStatement)
 							)
@@ -136,7 +148,7 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 			kind: "specification",
 			name: "PostgreSQL's pg_locks of the backend that runs the statement"
 		},
-		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill and its drop",
+		box: "each statement a migration runs over a stored table: its create over a table and over a stored table, its fill over a row stored out of line and its drop",
 		kept: [],
 		kills: [
 			{
@@ -164,6 +176,12 @@ export const aStoredTablesStatementHoldsWhatTheLockModelCountsOfItAndNoMore = pr
 					"\t\t\tconst definition = this.#catalog.views.get(key) ?? this.#catalog.stored.get(key)\n",
 				replacement: "\t\t\tconst definition = this.#catalog.views.get(key)\n",
 				why: "A stored table's column types are not followed through its definition: S2's create over S records its column's dependency on D, which it holds, and the model counts it nowhere."
+			},
+			{
+				file: "packages/engine/src/deploy/locks/demand.ts",
+				original: "\t\tconst key = named(name)\n\t\tthis.add(this.#toastWritten(key))\n",
+				replacement: "\t\tconst key = named(name)\n",
+				why: "A write counts no TOAST relation of its table: the fill of S2 stores T's row out of line, which keeps S2's TOAST table and index locked to the transaction's end, and the model counts neither."
 			}
 		]
 	}

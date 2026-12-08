@@ -179,7 +179,8 @@
 				// resolves to (physical/indexes/ref.ts), and an exact numeric's storage, which a variant's arm reads
 				// (physical/numeric/storage.ts); the engine that plans and creates the indexes by coverage, and the chains its
 				// indexes share, are the installer's. plan/usage.ts is the command line's usage's facade over one module of
-				// constants of it (deploy/render/layout.ts), which `grizzle --help` loads alone. plan/migrate.ts is the facade of
+				// constants (deploy/ledger/layout.ts, of the deploy zone, which the ledger's names are bounded by too), which
+				// `grizzle --help` loads alone. plan/migrate.ts is the facade of
 				// the commands over the committed files alone (migrate, drift, roles, uninstall, names), over the readers they
 				// need and none of the compiler.
 				"name": "install",

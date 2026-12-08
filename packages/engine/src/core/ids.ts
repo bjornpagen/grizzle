@@ -105,6 +105,7 @@ export type IdentityKind =
 	| "ledgerHead"
 	| "ledgerHeadKey"
 	| "ledgerHeadCheck"
+	| "ledgerFileName"
 	| "proofs"
 	| "proofsKey"
 	| "immutableGuard"

@@ -15,13 +15,20 @@ import { runnerStatements } from "#compiler/deploy/ledger/ledger.ts"
 import type { DraftFile } from "#compiler/deploy/phases/files.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
-import { rowBytes, toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
+import { type RowColumn, rowBytes, toastTupleThresholdBytes } from "#compiler/laws/model/rows.ts"
 import { varlenaHeaderBytes } from "#compiler/scalar/values/fault.ts"
-import { typlens } from "#compiler/schema/representability.ts"
 import {
+	maxAlign,
+	numericMaximumSize,
+	setDatumBound,
+	typlens
+} from "#compiler/schema/representability.ts"
+import {
+	type AlterDomainAction,
 	type AlterTableAction,
 	type ColumnDef,
 	type CteBody,
+	type DomainConstraint,
 	type DropIndex,
 	type Expr,
 	type GuardBracket,
@@ -36,6 +43,7 @@ import {
 	type TableConstraint,
 	tableConstraints
 } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
 
 /**
@@ -86,15 +94,20 @@ import { identityHooks, Transform } from "#compiler/sql/transform.ts"
  *   its TOAST table locked RowExclusive and closed NoLock, its index too (toast_internals.c toast_delete_datum, called
  *   through heaptoast.c heap_toast_delete from heapam.c heap_delete), so the drop keeps both, as the create that stored
  *   the datum did (deletedDatum).
+ * - A table's TOAST table and its index where it writes the table and a row of it may pass TOAST_TUPLE_THRESHOLD: a
+ *   row it stores with a value out of line, or a row it deletes or replaces that held one, keeps both as a catalog's
+ *   datum does (toast_internals.c toast_save_datum, toast_delete_datum); a row of its columns at their widest in line
+ *   within the threshold is stored whole, and holds no value out of line to delete (Locks write).
  *
  * The count is an upper bound of what a statement's every path locks: a CREATE OR REPLACE counts its function whether
  * it replaces one or creates it, a table counts its TOAST relations where a column, live or dropped, may be stored out
- * of line whatever its width (Toast), a query counts every index of every table it names. A lock a statement takes and
- * releases within itself, a catalog's, is no part of it: a backend holds a few at once, which the fast-path entries a
- * transaction's weak relation locks occupy instead of the shared table outnumber (lock.c FastPathLockGroupsPerBackend,
- * one group of 16 per 16 of max_locks_per_transaction). Not counted, since grizzle reads no name of them: a declared
- * function's body, which PostgreSQL's SQL validator parses (pg_proc.c fmgr_sql_validator), and the objects CREATE
- * EXTENSION creates.
+ * of line whatever its width (Toast), and where a statement writes it whatever rows it writes of those that may pass
+ * the threshold, a query counts every
+ * index of every table it names. A lock a statement takes and releases within itself, a catalog's, is no part of it: a
+ * backend holds a few at once, which the fast-path entries a transaction's weak relation locks occupy instead of the
+ * shared table outnumber (lock.c FastPathLockGroupsPerBackend, one group of 16 per 16 of max_locks_per_transaction).
+ * Not counted, since grizzle reads no name of them: a declared function's body, which PostgreSQL's SQL validator
+ * parses (pg_proc.c fmgr_sql_validator), and the objects CREATE EXTENSION creates.
  */
 
 declare const lockTargetBrand: unique symbol
@@ -258,12 +271,18 @@ const bracketReads: { readonly [S in GuardBracket["side"]]: ReadonlyArray<LockTa
 	reguard: [...catalogRead("pg_class"), ...catalogRead("pg_namespace"), ...catalogRead("pg_proc")]
 }
 
+/** A relation's TOAST table and its index. */
+const toastRelations = (key: string): ReadonlyArray<LockTarget> => [
+	target("toast", key),
+	target("toastIndex", key)
+]
+
 /**
- * A system catalog whose datum a statement may store out of line: the catalog's TOAST table and its index, which the
- * insert keeps locked (heaptoast.c heap_toast_insert_or_update): pg_proc's for a function's body, pg_rewrite's for a
- * view's rule, pg_constraint's for a CHECK, pg_attrdef's for a default or a generation, pg_policy's for a policy's
- * expression, pg_index's for an index's expressions and predicate, pg_statistic_ext's, pg_trigger's, and a comment's
- * pg_description's or pg_shdescription's (commentCatalog).
+ * A system catalog whose datum a statement may store out of line: the catalog's TOAST relations (toastRelations), which
+ * the insert keeps locked as a table's write does (heaptoast.c heap_toast_insert_or_update): pg_proc's for a function's
+ * body, pg_rewrite's for a view's rule, pg_constraint's for a CHECK, pg_attrdef's for a default or a generation,
+ * pg_policy's for a policy's expression, pg_index's for an index's expressions and predicate, pg_statistic_ext's,
+ * pg_trigger's, and a comment's pg_description's or pg_shdescription's (commentCatalog).
  */
 const toastedCatalog = (
 	catalogName:
@@ -275,10 +294,7 @@ const toastedCatalog = (
 		| "pg_index"
 		| "pg_description"
 		| "pg_shdescription"
-): ReadonlyArray<LockTarget> => [
-	target("toast", named({ schema: "pg_catalog", name: catalogName })),
-	target("toastIndex", named({ schema: "pg_catalog", name: catalogName }))
-]
+): ReadonlyArray<LockTarget> => toastRelations(named({ schema: "pg_catalog", name: catalogName }))
 
 /**
  * A catalog row a drop deletes whose datum its create may have stored out of line (toastedCatalog): the drop keeps the
@@ -445,49 +461,196 @@ type Toast = "none" | "maybe" | "held"
 /** How much of TOAST each state holds, by which a table's is the most any of its columns asks. */
 const toastRank: { readonly [S in Toast]: number } = { none: 0, maybe: 1, held: 2 }
 
+/** A builtin type, as a column's TypeRef names it. */
+type BuiltinRef = Extract<TypeRef, { readonly kind: "builtin" }>
+
 /**
- * What a column of each builtin type asks of its table's TOAST (Toast): none of a type of one width (pg_type typlen
- * above 0), stored in the row whatever it holds; maybe of a varlena its type modifier may bound (format_type.c
- * type_maximum_size: numeric(p, s) and bit(n)), which asks only where its table's widest row passes the threshold; held
- * of every other varlena, of no bound. A numeric of no precision is of no bound, counted maybe all the same, which bounds
- * what a drop holds from above and what a table held before an ALTER from below.
+ * How a column of each builtin type lies in its row (pg_type typlen, typalign): `fixed`, a type of one width (typlen
+ * above 0) at its alignment, stored in the row whatever it holds and never out of line; `modified`, a varlena its type
+ * modifier may bound (format_type.c type_maximum_size: numeric(p, s) and bit(n)), at its longest datum by it
+ * (modifiedBytes); `varlena`, every other varlena, of no bound.
  */
-const builtinToast: {
-	readonly [T in Extract<TypeRef, { readonly kind: "builtin" }>["name"]]: Toast
-} = {
-	smallint: "none",
-	integer: "none",
-	bigint: "none",
-	real: "none",
-	"double precision": "none",
-	boolean: "none",
-	uuid: "none",
-	date: "none",
-	money: "none",
-	name: "none",
-	regconfig: "none",
-	char: "none",
-	interval: "none",
-	xid8: "none",
-	tid: "none",
-	numeric: "maybe",
-	bit: "maybe",
-	text: "held",
-	inet: "held",
-	cidr: "held",
-	bytea: "held",
-	jsonb: "held",
-	int4range: "held",
-	int8range: "held",
-	daterange: "held",
-	int4multirange: "held",
-	int8multirange: "held",
-	datemultirange: "held",
-	record: "held",
-	"bit varying": "held",
-	tsvector: "held",
-	pg_dependencies: "held"
+type Storage =
+	| { readonly kind: "fixed"; readonly bytes: number; readonly align: number }
+	| { readonly kind: "modified" }
+	| { readonly kind: "varlena" }
+
+/** A type of one width, `bytes` at alignment `align` (Storage `fixed`). */
+const fixedWidth = (bytes: number, align: number): Storage => ({ kind: "fixed", bytes, align })
+
+const modified: Storage = { kind: "modified" }
+
+const varlena: Storage = { kind: "varlena" }
+
+/** How a column of each builtin type lies in its row (Storage), by pg_type's typlen and typalign of each. */
+const builtinStorage: { readonly [T in BuiltinRef["name"]]: Storage } = {
+	smallint: fixedWidth(typlens.int2, 2),
+	integer: fixedWidth(typlens.int4, 4),
+	bigint: fixedWidth(typlens.int8, 8),
+	real: fixedWidth(typlens.float4, 4),
+	"double precision": fixedWidth(typlens.float8, 8),
+	boolean: fixedWidth(typlens.bool, 1),
+	uuid: fixedWidth(typlens.uuid, 1),
+	date: fixedWidth(typlens.date, 4),
+	money: fixedWidth(typlens.money, 8),
+	name: fixedWidth(typlens.name, 1),
+	regconfig: fixedWidth(typlens.regconfig, 4),
+	char: fixedWidth(typlens.char, 1),
+	interval: fixedWidth(typlens.interval, 8),
+	xid8: fixedWidth(typlens.xid8, 8),
+	tid: fixedWidth(typlens.tid, 2),
+	numeric: modified,
+	bit: modified,
+	text: varlena,
+	inet: varlena,
+	cidr: varlena,
+	bytea: varlena,
+	jsonb: varlena,
+	int4range: varlena,
+	int8range: varlena,
+	daterange: varlena,
+	int4multirange: varlena,
+	int8multirange: varlena,
+	datemultirange: varlena,
+	record: varlena,
+	"bit varying": varlena,
+	tsvector: varlena,
+	pg_dependencies: varlena
 }
+
+/**
+ * What a column of each storage asks of its table's TOAST (Toast): none of a type of one width; maybe of a varlena its
+ * type modifier may bound, which asks only where its table's widest row passes the threshold; held of every other
+ * varlena, of no bound. A numeric of no precision is of no bound, counted maybe all the same, which bounds what a drop
+ * holds from above and what a table held before an ALTER from below.
+ */
+const storageToast: { readonly [S in Storage["kind"]]: Toast } = {
+	fixed: "none",
+	modified: "maybe",
+	varlena: "held"
+}
+
+/**
+ * The longest datum of a builtin its type modifier may bound (Storage `modified`), as format_type.c type_maximum_size
+ * reads the typmod: bit(n)'s, VARBITTOTALLEN(n) (schema/representability.ts setDatumBound); numeric(p, s)'s,
+ * numeric_maximum_size of p (numericMaximumSize); and a numeric's of no precision, none.
+ */
+const modifiedBytes = (type: BuiltinRef): number => {
+	if (type.name === "bit") {
+		return setDatumBound(type.length).bytes
+	}
+	return type.precision === undefined
+		? Number.POSITIVE_INFINITY
+		: numericMaximumSize(type.precision)
+}
+
+/**
+ * A column as the lock count reads its type: what it asks of its table's TOAST (Toast), and the most bytes it takes in
+ * a row before TOAST moves any value out (laws/model/rows.ts RowColumn), at its longest datum in line under a 4-byte
+ * header, NULL-able. A varlena lies at the greatest alignment, at least the padding its own (typalign i or d) takes, and
+ * a short one's 1-byte header takes none; a varlena of no bound takes Infinity bytes, as a text of no bound has
+ * (schema/representability.ts textByteBound).
+ */
+interface ColumnStorage {
+	readonly toast: Toast
+	readonly column: RowColumn
+}
+
+/** A varlena of at most `bytes` bytes in line, asking `toast` (ColumnStorage). */
+const varlenaColumn = (toast: Toast, bytes: number): ColumnStorage => ({
+	toast,
+	column: { bytes, align: maxAlign, nullable: true }
+})
+
+/** A column of a builtin type (ColumnStorage), as its storage lies in its row (builtinStorage). */
+const builtinColumn = (type: BuiltinRef): ColumnStorage => {
+	const storage = builtinStorage[type.name]
+	switch (storage.kind) {
+		case "fixed":
+			return {
+				toast: storageToast.fixed,
+				column: { bytes: storage.bytes, align: storage.align, nullable: true }
+			}
+		case "modified":
+			return varlenaColumn(storageToast.modified, modifiedBytes(type))
+		case "varlena":
+			return varlenaColumn(storageToast.varlena, Number.POSITIVE_INFINITY)
+	}
+}
+
+/**
+ * A column of `type` (ColumnStorage), by the domains the catalog holds now: an array's, a varlena of no bound; a
+ * builtin's, its storage's (builtinColumn); a domain's, its base's, its longest datum within the most octets a value of
+ * it holds (LockCatalog domains); another named type's, the vector extension's or a composite type's, a varlena of no
+ * bound.
+ */
+const typeStorage = (catalogOf: LockCatalog, type: TypeRef): ColumnStorage => {
+	if (type.array) {
+		return varlenaColumn("held", Number.POSITIVE_INFINITY)
+	}
+	switch (type.kind) {
+		case "builtin":
+			return builtinColumn(type)
+		case "named": {
+			const domain = catalogOf.domains.get(named({ schema: type.schema, name: type.name }))
+			if (domain === undefined) {
+				return varlenaColumn("held", Number.POSITIVE_INFINITY)
+			}
+			const base = typeStorage(catalogOf, domain.base)
+			return {
+				toast: base.toast,
+				column: {
+					...base.column,
+					bytes: Math.min(base.column.bytes, varlenaHeaderBytes + domain.octets)
+				}
+			}
+		}
+	}
+}
+
+/**
+ * A column a relation was made with or given, as its rows may hold it: of a type a statement names (`typed`), read
+ * where it is asked (typeStorage), by the domains as they stand then; or of no type the catalog reads (`opaque`), asking
+ * `toast`, of no bound: a stored table's, of what its query delivers, a live secret's, a judge log's, and a column the
+ * previous installation dropped (droppedToast).
+ */
+type ColumnMade =
+	| { readonly kind: "typed"; readonly type: TypeRef }
+	| { readonly kind: "opaque"; readonly toast: Toast }
+
+/** A column made (ColumnMade) as the lock count reads it (ColumnStorage). */
+const madeStorage = (catalogOf: LockCatalog, c: ColumnMade): ColumnStorage => {
+	switch (c.kind) {
+		case "typed":
+			return typeStorage(catalogOf, c.type)
+		case "opaque":
+			return varlenaColumn(c.toast, Number.POSITIVE_INFINITY)
+	}
+}
+
+/**
+ * What a relation holds of TOAST (LockCatalog toast): `held`, the most every column it was made with or given since
+ * asks, a dropped one's too, which PostgreSQL's TOAST outlives, until a rewrite makes it again of the live ones alone
+ * (rewrittenToast); and `made`, each of those columns in the order its attribute was numbered, a row's widest of which
+ * tells whether a row may pass TOAST_TUPLE_THRESHOLD (rowsMayPass), a row stored before a drop holding the dropped
+ * column's value.
+ */
+interface RelationToast {
+	readonly held: Toast
+	readonly made: ReadonlyArray<ColumnMade>
+}
+
+/** A relation of no column the catalog knows of, which holds no TOAST. */
+const noToast: RelationToast = { held: "none", made: [] }
+
+/**
+ * Whether a row of these columns, each at the most bytes it takes in line, may pass TOAST_TUPLE_THRESHOLD
+ * (laws/model/rows.ts toastTupleThresholdBytes): an insert or an update of one has its values moved out of line, which
+ * locks its table's TOAST relations to the transaction's end, and a row within it never touches them. The one reading of
+ * whether a row's write touches TOAST, a table's (Locks write) and a comment's catalog's (commentCatalog).
+ */
+const rowsMayPass = (columns: ReadonlyArray<RowColumn>): boolean =>
+	rowBytes(columns) > toastTupleThresholdBytes
 
 /**
  * What a table holds of TOAST after its rewrite, by what it held before (Toast): the transient table its rows are copied
@@ -503,8 +666,68 @@ const rewrittenToast: { readonly [S in Toast]: Toast } = {
 }
 
 /** What relation `key` holds of TOAST (LockCatalog toast): none, of a relation the catalog holds no entry of. */
-const toastState = (catalogOf: LockCatalog, key: string): Toast =>
-	catalogOf.toast.get(key) ?? "none"
+const relationToast = (catalogOf: LockCatalog, key: string): RelationToast =>
+	catalogOf.toast.get(key) ?? noToast
+
+/**
+ * A domain as a column of it lies in its row (typeStorage): its base, and the most octets a present value of it holds,
+ * the least its CHECKs bound it to as data (sql/ast.ts DomainConstraint `octets`, octetsBound), Infinity where none
+ * does. Widened where a statement drops a CHECK of it or makes it again of a wider one, never narrowed: a row stored
+ * before a CHECK holds what it held.
+ */
+interface LockDomain {
+	readonly base: TypeRef
+	readonly octets: number
+}
+
+/** The most octets a present value of a domain's CHECK `c` holds: an `octets` CHECK's bytes; any other's, Infinity. */
+const octetsBound = (c: DomainConstraint): number => {
+	switch (c.kind) {
+		case "check":
+			return Number.POSITIVE_INFINITY
+		case "octets":
+			return c.bytes
+	}
+}
+
+/** Domain `key` over `base`, learned: at the most octets it held or `octets`, whichever is more (LockDomain). */
+const widenedDomain = (
+	catalogOf: LockCatalog,
+	key: string,
+	base: TypeRef,
+	octets: number
+): void => {
+	catalogOf.domains.set(key, {
+		base,
+		octets: Math.max(catalogOf.domains.get(key)?.octets ?? octets, octets)
+	})
+}
+
+/**
+ * An ALTER DOMAIN's facts, learned: a CHECK it adds, among its domain's, narrowing none of the octets the domain held,
+ * since a row stored before it holds what it held and NOT VALID checks none; a CHECK it drops, whichever it was, widens
+ * the domain to no octets bound (LockDomain).
+ */
+const learnDomainAction = (
+	catalogOf: LockCatalog,
+	key: string,
+	action: AlterDomainAction
+): void => {
+	switch (action.kind) {
+		case "addConstraint":
+			member(catalogOf.domainConstraints, key).add(action.constraint.name)
+			return
+		case "validateConstraint":
+			return
+		case "dropConstraint": {
+			const domain = catalogOf.domains.get(key)
+			if (domain !== undefined) {
+				widenedDomain(catalogOf, key, domain.base, Number.POSITIVE_INFINITY)
+			}
+			return
+		}
+	}
+}
 
 /** What a migration's statements know of the installation, before and after: each table's indexes, what each relation
  * holds of TOAST, each view's, stored table's and function's names, each table's triggers' functions and the
@@ -521,11 +744,11 @@ export interface LockCatalog {
 	 */
 	readonly indexes: Map<string, Map<string, ReadonlySet<string>>>
 	/**
-	 * What each relation holds of TOAST (Toast), by every column it was made with or given since, a dropped one's too,
-	 * which PostgreSQL's TOAST outlives, until a rewrite makes it again of the live ones alone (rewrittenToast); and of a
-	 * table of the previous installation, a column it dropped before (droppedToast). A relation of no entry holds none.
+	 * What each relation holds of TOAST and what its rows may hold (RelationToast), by every column it was made with or
+	 * given since, a dropped one's too; and of a table of the previous installation, a column it dropped before
+	 * (droppedToast). A relation of no entry holds none.
 	 */
-	readonly toast: Map<string, Toast>
+	readonly toast: Map<string, RelationToast>
 	/** Each view's query: what a query that reads the view runs, the rewriter putting it in the view's place
 	 * (rewriteHandler.c ApplyRetrieveRule), and the rule its drop deletes. */
 	readonly views: Map<string, Names>
@@ -547,7 +770,8 @@ export interface LockCatalog {
 	/** Each table's immutability guards, each trigger's name and its function's. */
 	readonly guards: Map<string, Map<string, string>>
 	readonly references: Map<string, Set<string>>
-	readonly domains: Map<string, TypeRef>
+	/** Each domain's base and the most octets a value of it holds (LockDomain). */
+	readonly domains: Map<string, LockDomain>
 	readonly domainColumns: Map<string, Set<string>>
 	readonly columnTypes: Map<string, Map<string, TypeRef>>
 	/**
@@ -641,38 +865,23 @@ const relationKey = (catalogOf: LockCatalog, name: ObjectName): string => {
 	return key
 }
 
-/** What a column of `type` asks of its table's TOAST (Toast): an array's, a varlena of no bound; a builtin's, its own
- * (builtinToast); a domain's, its base's; another named type's, the vector extension's or a composite type's, a
- * varlena of no bound. */
-const typeToast = (catalogOf: LockCatalog, type: TypeRef): Toast => {
-	if (type.array) {
-		return "held"
-	}
-	switch (type.kind) {
-		case "builtin":
-			return builtinToast[type.name]
-		case "named": {
-			const base = catalogOf.domains.get(named({ schema: type.schema, name: type.name }))
-			return base === undefined ? "held" : typeToast(catalogOf, base)
-		}
-	}
-}
-
 /**
- * What relation `key` holds of TOAST once a statement makes columns of it asking `asks` (typeToast), learned: the most
- * of what it held and what each asks. Returns the relation where the statement may make its TOAST relations, which it
- * locks: where the relation surely held none and may need them now (toasting.c create_toast_table; tablecmds.c
- * AlterTableCreateToastTable leaves a table's own alone).
+ * What relation `key` holds of TOAST once a statement makes `columns` of it (ColumnMade), learned: the most of what it
+ * held and what each asks (madeStorage), and each column after the ones it was made with. Returns the relation where
+ * the statement may make its TOAST relations, which it locks: where the relation surely held none and may need them now
+ * (toasting.c create_toast_table; tablecmds.c AlterTableCreateToastTable leaves a table's own alone).
  */
 const toasting = (
 	catalogOf: LockCatalog,
 	key: string,
-	asks: ReadonlyArray<Toast>
+	columns: ReadonlyArray<ColumnMade>
 ): ReadonlyArray<string> => {
-	const was = toastState(catalogOf, key)
-	const now = asks.reduce((most, ask) => (toastRank[ask] > toastRank[most] ? ask : most), was)
-	catalogOf.toast.set(key, now)
-	return was === "held" || now === "none" ? [] : [key]
+	const was = relationToast(catalogOf, key)
+	const held = columns
+		.map((c) => madeStorage(catalogOf, c).toast)
+		.reduce((most, ask) => (toastRank[ask] > toastRank[most] ? ask : most), was.held)
+	catalogOf.toast.set(key, { held, made: [...was.made, ...columns] })
+	return was.held === "held" || held === "none" ? [] : [key]
 }
 
 /** The key of a relation a statement makes, its name remembered, which holds none of the TOAST an older relation of
@@ -682,12 +891,6 @@ const madeAnew = (catalogOf: LockCatalog, name: ObjectName): string => {
 	catalogOf.toast.delete(key)
 	return key
 }
-
-/** A relation's TOAST table and its index. */
-const toastRelations = (key: string): ReadonlyArray<LockTarget> => [
-	target("toast", key),
-	target("toastIndex", key)
-]
 
 /** Columns made in `table`, learned: each one's type, and the domain it is of. Returns the relation where they may make
  * its TOAST relations (toasting). */
@@ -711,7 +914,7 @@ const addColumns = (
 	return toasting(
 		catalogOf,
 		key,
-		columns.map((c) => typeToast(catalogOf, c.type))
+		columns.map((c): ColumnMade => ({ kind: "typed", type: c.type }))
 	)
 }
 
@@ -853,25 +1056,23 @@ const learn = (
 		case "createStoredTable": {
 			const key = madeAnew(catalogOf, s.name)
 			catalogOf.stored.set(key, queryNames(s.query))
-			return toasting(catalogOf, key, ["maybe"])
+			return toasting(catalogOf, key, [{ kind: "opaque", toast: "maybe" }])
 		}
 		case "createView":
 			catalogOf.views.set(madeAnew(catalogOf, s.name), queryNames(s.query))
 			return []
 		case "createLiveSecret":
-			return toasting(catalogOf, madeAnew(catalogOf, s.table), ["held"])
+			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createJudgeLog":
-			return toasting(catalogOf, madeAnew(catalogOf, s.table), ["held"])
+			return toasting(catalogOf, madeAnew(catalogOf, s.table), [{ kind: "opaque", toast: "held" }])
 		case "createDomain":
-			catalogOf.domains.set(named(s.name), s.base)
+			widenedDomain(catalogOf, named(s.name), s.base, Math.min(...s.constraints.map(octetsBound)))
 			for (const c of s.constraints) {
 				member(catalogOf.domainConstraints, named(s.name)).add(c.name)
 			}
 			return []
 		case "alterDomain":
-			if (s.action.kind === "addConstraint") {
-				member(catalogOf.domainConstraints, named(s.name)).add(s.action.constraint.name)
-			}
+			learnDomainAction(catalogOf, named(s.name), s.action)
 			return []
 		case "createRowType":
 			catalogOf.rowTypes.set(named(s.name), new Map(s.attributes.map((a) => [a.name, a.type])))
@@ -1112,9 +1313,9 @@ const renamedRelation = (catalogOf: LockCatalog, from: ObjectName, to: ObjectNam
 const renamedDomain = (catalogOf: LockCatalog, from: ObjectName, to: ObjectName): void => {
 	const was = named(from)
 	const now = named(to)
-	const base = catalogOf.domains.get(was)
-	if (base !== undefined) {
-		catalogOf.domains.set(now, base)
+	const domain = catalogOf.domains.get(was)
+	if (domain !== undefined) {
+		catalogOf.domains.set(now, domain)
 	}
 	for (const map of [catalogOf.domainConstraints, catalogOf.domainColumns]) {
 		const known = map.get(was)
@@ -1322,10 +1523,10 @@ class Locks {
 			return
 		}
 		seen.add(key)
-		const base = this.#catalog.domains.get(key)
-		if (base !== undefined) {
-			if (base.kind === "named") {
-				this.composites({ schema: base.schema, name: base.name }, seen)
+		const domain = this.#catalog.domains.get(key)
+		if (domain !== undefined) {
+			if (domain.base.kind === "named") {
+				this.composites({ schema: domain.base.schema, name: domain.base.name }, seen)
 			}
 			return
 		}
@@ -1436,10 +1637,16 @@ class Locks {
 		}
 	}
 
-	/** A table a statement writes: it read, every trigger on it run, and every table a foreign key joins it to read. */
+	/**
+	 * A table a statement writes: it read; its TOAST relations where it may hold them (#toastHeld) and a row of it may
+	 * pass TOAST_TUPLE_THRESHOLD (#toastWritten), which a row stored with a value out of line, or a row deleted or
+	 * replaced that held one, keeps locked RowExclusive to the transaction's end (toast_internals.c toast_save_datum and
+	 * toast_delete_datum close both NoLock); every trigger on it run; and every table a foreign key joins it to read.
+	 */
 	write(name: ObjectName): void {
 		this.read(name)
 		const key = named(name)
+		this.add(this.#toastWritten(key))
 		for (const fn of this.#catalog.triggers.get(key) ?? []) {
 			this.run(fn)
 		}
@@ -1525,9 +1732,25 @@ class Locks {
 		])
 	}
 
-	/** The TOAST relations relation `key` may hold (LockCatalog toast), which its drop or its rewrite takes. */
+	/**
+	 * The TOAST relations relation `key` may hold (LockCatalog toast), which its drop, its rewrite and a write of it
+	 * take.
+	 */
 	#toastHeld(key: string): ReadonlyArray<LockTarget> {
-		return toastState(this.#catalog, key) === "none" ? [] : toastRelations(key)
+		return relationToast(this.#catalog, key).held === "none" ? [] : toastRelations(key)
+	}
+
+	/**
+	 * The TOAST relations a write of relation `key` may store a value in or delete one from: the ones it may hold
+	 * (#toastHeld), where a row of every column it was made with, each at its widest in line (madeStorage), may pass
+	 * TOAST_TUPLE_THRESHOLD (rowsMayPass); a row within it is stored whole, and none it holds was moved out of line.
+	 * Whatever rows the write writes, which no draft knows.
+	 */
+	#toastWritten(key: string): ReadonlyArray<LockTarget> {
+		const columns = relationToast(this.#catalog, key).made.map(
+			(c) => madeStorage(this.#catalog, c).column
+		)
+		return rowsMayPass(columns) ? this.#toastHeld(key) : []
 	}
 
 	/**
@@ -1542,7 +1765,8 @@ class Locks {
 		this.transient(`rewrite of ${key}`)
 		this.add([typeOf(table), target("arrayType", key), namespace(table.schema)])
 		this.dropped(this.#toastHeld(key))
-		this.#catalog.toast.set(key, rewrittenToast[toastState(this.#catalog, key)])
+		const toast = relationToast(this.#catalog, key)
+		this.#catalog.toast.set(key, { ...toast, held: rewrittenToast[toast.held] })
 		this.add(this.#toastHeld(key))
 		for (const t of this.#catalog.columnTypes.get(key)?.values() ?? []) {
 			this.column(t)
@@ -1611,8 +1835,8 @@ class Locks {
 			return undefined
 		}
 		const name = { schema: type.schema, name: type.name }
-		const base = this.#catalog.domains.get(named(name))
-		return base === undefined ? name : this.baseType(base)
+		const domain = this.#catalog.domains.get(named(name))
+		return domain === undefined ? name : this.baseType(domain.base)
 	}
 
 	/** A constraint a statement makes or drops on `table`, with what PostgreSQL locks for it. */
@@ -1638,7 +1862,7 @@ class Locks {
 				}
 				return
 			case "check":
-				this.names(exprNames([c.predicate]), "stored")
+				this.names(exprNames([domainPredicate(c)]), "stored")
 				this.add([...toastedCatalog("pg_constraint")])
 				return
 		}
@@ -1839,10 +2063,11 @@ class Locks {
 			return false
 		}
 		const name = named({ schema: type.schema, name: type.name })
-		const base = this.#catalog.domains.get(name)
+		const domain = this.#catalog.domains.get(name)
 		return (
-			base !== undefined &&
-			((this.#catalog.domainConstraints.get(name)?.size ?? 0) > 0 || this.domainChecked(base))
+			domain !== undefined &&
+			((this.#catalog.domainConstraints.get(name)?.size ?? 0) > 0 ||
+				this.domainChecked(domain.base))
 		)
 	}
 
@@ -2074,7 +2299,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 		case "createDomain":
 			locks.add([typeOf(s.name), namespace(s.name.schema), owner])
 			locks.type(s.base)
-			locks.names(exprNames(s.constraints.map((c) => c.predicate)), "stored")
+			locks.names(exprNames(s.constraints.map(domainPredicate)), "stored")
 			if (s.constraints.length > 0) {
 				locks.add(toastedCatalog("pg_constraint"))
 			}
@@ -2083,7 +2308,7 @@ const lockStatement = (locks: Locks, s: SqlStatement | RecordedStatement): void 
 			locks.add([typeOf(s.name)])
 			switch (s.action.kind) {
 				case "addConstraint":
-					locks.names(exprNames([s.action.constraint.predicate]), "stored")
+					locks.names(exprNames([domainPredicate(s.action.constraint)]), "stored")
 					locks.add(toastedCatalog("pg_constraint"))
 					if (!s.action.notValid) {
 						locks.domainTables(s.name)
@@ -2423,13 +2648,13 @@ const commentCatalog = (
 	const shared = comment.on.kind === "ROLE"
 	const name = shared ? "pg_shdescription" : "pg_description"
 	/** The comment's row: its object's OID, its catalog's OID, a column's number but a role's, and the text whole. */
-	const row = rowBytes([
+	const row = [
 		{ bytes: typlens.oid, align: typlens.oid, nullable: false },
 		{ bytes: typlens.oid, align: typlens.oid, nullable: false },
 		...(shared ? [] : [{ bytes: typlens.int4, align: typlens.int4, nullable: false }]),
 		{ bytes: varlenaHeaderBytes + utf8Length(comment.text), align: typlens.int4, nullable: false }
-	])
-	return [catalog(name), ...(row > toastTupleThresholdBytes ? toastedCatalog(name) : [])]
+	]
+	return [catalog(name), ...(rowsMayPass(row) ? toastedCatalog(name) : [])]
 }
 
 /** The object a COMMENT locks, and the relation it lives on (objectaddress.c get_object_address, which locks the
@@ -2623,7 +2848,10 @@ const droppedToast = (catalogOf: LockCatalog, previous: DeploySnapshot): LockCat
 		toasting(
 			catalogOf,
 			key,
-			Array.from({ length: r.attnums - live.size }, (): Toast => "maybe")
+			Array.from({ length: r.attnums - live.size }, (): ColumnMade => ({
+				kind: "opaque",
+				toast: "maybe"
+			}))
 		)
 	}
 	return catalogOf

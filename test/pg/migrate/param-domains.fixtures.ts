@@ -9,6 +9,7 @@ import type { AnyObject } from "#compiler/deploy/snapshot/objects.ts"
 import type { RecordedStatement } from "#compiler/deploy/snapshot/recorded.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import type { CreateDomain, SqlStatement } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import { parsedName } from "#test/support/kernel/naming.ts"
 import { firstStored, type Stored } from "#test/support/migrate/param-domains.ts"
@@ -95,7 +96,7 @@ export const paramOf = (d: CreateDomain, codeDomain: string): Param =>
 export const bodyOf = (d: CreateDomain) => ({
 	base: d.base,
 	collation: d.collation,
-	checks: Arr.map(d.constraints, (c) => c.predicate)
+	checks: Arr.map(d.constraints, domainPredicate)
 })
 
 export const required: Arr.NonEmptyReadonlyArray<Reached<Feature>> = [

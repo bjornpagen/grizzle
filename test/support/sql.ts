@@ -517,6 +517,7 @@ export const rosterDomainSql = (
 		collation: undefined,
 		constraints: [
 			{
+				kind: "check",
 				name: "live",
 				predicate:
 					check.kind === "names"

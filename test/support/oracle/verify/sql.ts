@@ -55,7 +55,7 @@ import {
 	type Update,
 	functionColumnNames
 } from "#compiler/sql/ast.ts"
-import { types } from "#compiler/sql/build.ts"
+import { domainPredicate, types } from "#compiler/sql/build.ts"
 import { type Lexed, lex, type Token } from "#compiler/sql/lexer.ts"
 import { placeholderToken, printType, storedSettingValue } from "#compiler/sql/print.ts"
 
@@ -2367,7 +2367,7 @@ class StatementAuditor {
 					this.at("constraints", () => {
 						this.at(i, () => {
 							this.ident(c.name, "constraint", "name")
-							this.domainPredicate(c.predicate)
+							this.domainPredicate(domainPredicate(c))
 						})
 					})
 				}
@@ -2377,7 +2377,7 @@ class StatementAuditor {
 				const action = statement.action
 				if (action.kind === "addConstraint") {
 					this.ident(action.constraint.name, "constraint", "name")
-					this.domainPredicate(action.constraint.predicate)
+					this.domainPredicate(domainPredicate(action.constraint))
 				} else {
 					this.ident(action.name, "constraint", "name")
 				}

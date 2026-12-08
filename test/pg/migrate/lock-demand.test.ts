@@ -15,9 +15,9 @@
  *
  * Oracle: PostgreSQL's pg_locks of the backend that runs each file's transaction.
  *
- * Features: a fresh install and a migration over stored rows, each required and each aimed at by a path that reaches it
- * (lock-demand.fixtures.ts pathSpace); a migration of an installed schema that holds no row is noted where a path draws
- * no facts.
+ * Features: a fresh install, a migration over stored rows, and one over a value stored out of line, whose write keeps
+ * its table's TOAST relations locked, each required and each aimed at by a path that reaches it (lock-demand.fixtures.ts
+ * pathSpace); a migration of an installed schema that holds no row is noted where a path draws no facts.
  *
  * Budget: a COMMENT of an object a migration creates or renames locks nothing past its catalog and, for a part of a
  * relation or a domain (a constraint, a trigger, a policy), the part itself, which get_object_address locks where a
@@ -32,7 +32,7 @@ import { assert } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { followed } from "@bjornpagen/testing/gen"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Record, String as Str } from "effect"
+import { Array as Arr, Effect, String as Str } from "effect"
 import { draftedStatements } from "#compiler/deploy/diff/plan.ts"
 import { fileLockSets, lockTargetText, migrationCatalog } from "#compiler/deploy/locks/demand.ts"
 import { type DraftFile, planFiles } from "#compiler/deploy/phases/files.ts"
@@ -42,6 +42,7 @@ import { targetKey, touchedTargets } from "#compiler/physical/install/comments.t
 import {
 	type Feature,
 	lockDifference,
+	migrationOver,
 	pathSpace,
 	type ProbedTransaction,
 	probingSession
@@ -121,13 +122,7 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 								)
 								yield* transaction(sub.admin, succeeded(loaded, "A's facts"))
 							}
-							notes.note(
-								i === 0
-									? "a fresh install"
-									: Arr.some(Record.values(model.loaded), (rows) => rows.length > 0)
-										? "a migration over rows"
-										: "a migration"
-							)
+							notes.note(i === 0 ? "a fresh install" : migrationOver(model.loaded))
 							const meta = succeeded(
 								readDecodedMeta(step.generated.folder.meta),
 								"the folder's meta"
@@ -293,6 +288,14 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			reason:
 				"step 2 retypes R0's a from text to integer by an aside column, and PostgreSQL keeps R0's TOAST table past the drop of the text column it was made for; step 3's publish drops R0 with that TOAST table and its index, which the count left out, its catalog learning R0 fresh from the snapshot's DDL of integer columns alone, so the file held 13 locks past the 11 its meta stated (lane S-PLAN, fuzz at main edf5944c)",
 			since: "2026-12-07"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/migrate/lock-demand.test.ts#statedLocksBoundTheHeld:-:0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"a file of one CHECK held 7 locks and stated 15, past twice, once a write counted its table's TOAST relations: the runner's rows of the ledger and of its head, text names of no bound, counted both tables' TOAST relations, which a row of a file's name never reaches, and the CHECK pg_constraint's; the ledger's names typed by a domain of a file name's bytes keep every row of either within TOAST_TUPLE_THRESHOLD, and its write counts none (lane S-PLAN, LOCK-TOAST-WRITES)",
+			since: "2026-12-07"
 		}
 	],
 	kills: [
@@ -336,9 +339,8 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 		},
 		{
 			file: "packages/engine/src/deploy/locks/demand.ts",
-			original:
-				"\treturn [catalog(name), ...(row > toastTupleThresholdBytes ? toastedCatalog(name) : [])]\n",
-			replacement: "\treturn [...(row > toastTupleThresholdBytes ? toastedCatalog(name) : [])]\n",
+			original: "\treturn [catalog(name), ...(rowsMayPass(row) ? toastedCatalog(name) : [])]\n",
+			replacement: "\treturn [...(rowsMayPass(row) ? toastedCatalog(name) : [])]\n",
 			why: "A COMMENT counts no pg_description, which CreateComments keeps locked RowExclusive to the transaction's end: a file of comments holds one lock past its count."
 		},
 		{
@@ -358,6 +360,19 @@ export const statedLocksBoundTheHeld = property.explore(pathSpace, {
 			original: "r.attnums - live.size",
 			replacement: "0",
 			why: "A table of the previous installation is learned as made fresh of its live columns, none of the columns it dropped asking TOAST: the kept case's publish, dropping R0 whose text column a retype dropped, holds R0's TOAST table and its index past its count."
+		},
+		{
+			file: "packages/engine/src/deploy/locks/demand.ts",
+			original: "\t\treturn rowsMayPass(columns) ? this.#toastHeld(key) : []\n",
+			replacement: "\t\treturn this.#toastHeld(key)\n",
+			why: "A write counts its table's TOAST relations whatever the widths of its rows: the kept case's file of one CHECK, its runner's rows of the ledger and its head never passing TOAST_TUPLE_THRESHOLD, states 15 locks past twice the 7 it held."
+		},
+		{
+			file: "packages/engine/src/deploy/ledger/ledger.ts",
+			original:
+				"\ttype: namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), []),\n",
+			replacement: "\ttype: types.text,\n",
+			why: "The ledger's and its head's names are text of no bound, so a row of either may pass TOAST_TUPLE_THRESHOLD as far as its types say: the kept case's file of one CHECK counts both tables' TOAST relations for the runner's rows and states past twice what it held."
 		}
 	]
 })

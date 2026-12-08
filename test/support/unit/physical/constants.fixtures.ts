@@ -21,6 +21,7 @@ import { compileInstallation } from "#compiler/program/install.ts"
 import { installationsOf } from "#compiler/schema/own.ts"
 import { fullRoleDesc, type Owned, ownLogin } from "#compiler/schema/own.ts"
 import type { Expr, SqlStatement } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { textOfHex } from "#test/support/closed/bit-text.ts"
 import {
@@ -498,7 +499,7 @@ export const admits = (
 	schema: string
 ): boolean =>
 	Arr.every(d.constraints, (c) => {
-		const judged = evaluate(c.predicate, value, constants, schema)
+		const judged = evaluate(domainPredicate(c), value, constants, schema)
 		return judged.kind === "bool" && judged.value
 	})
 

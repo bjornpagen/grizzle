@@ -23,10 +23,12 @@ import {
 } from "#compiler/sql/build.ts"
 import { printStatement } from "#compiler/sql/print.ts"
 import { installedTypes } from "#compiler/sql/type-schemas.ts"
+import { toastText } from "#test/support/oracle/gen/toast.ts"
 
 /**
  * Each statement a migration runs over a stored table (sql/ast.ts CreateStoredTable): its create over a table, its
- * create over another stored table, its fill from another stored table (FillStored), and its drop.
+ * create over another stored table, its fill from another stored table (FillStored) over a row stored out of line, and
+ * its drop.
  */
 export const storedSituations = ["create", "stack", "fill", "drop"] as const
 export type StoredSituation = (typeof storedSituations)[number]
@@ -76,64 +78,109 @@ const createStacked = (schema: string): WholeStatement => ({
 })
 
 /**
- * The installation the case's statement runs over, in its order: D, T, F, and S where the statement reads or drops it,
- * S2 where it fills it. What the case installs and commits before its statement, and what the lock model's catalog
- * learns of it.
+ * T's one row: a text of 2,100 code points, 2,555 bytes, which no compression shortens (oracle/gen/toast.ts), past
+ * TOAST_TUPLE_THRESHOLD, so each relation that holds it stores it out of line (heaptoast.c heap_toast_insert_or_update)
+ * and a fill of one keeps the relation's TOAST table and index locked (toast_internals.c toast_save_datum); and short
+ * of the 2,704 bytes a btree entry holds (nbtree.h BTMaxItemSize), so T's key admits it.
  */
-export const installedOf = (
-	situation: StoredSituation,
-	schema: string
-): ReadonlyArray<WholeStatement> => {
+const storedOutOfLine = (schema: string): WholeStatement => ({
+	kind: "insert",
+	with: undefined,
+	table: namesIn(schema).table,
+	alias: undefined,
+	onConflict: undefined,
+	returning: [],
+	columns: ["c"],
+	source: { kind: "values", rows: [[lit.text(toastText(0x71, 2_100), types.text)]] }
+})
+
+/** An object the case installs: the statement that makes it, and the statements that write the rows it holds. */
+interface Installed {
+	readonly made: WholeStatement
+	readonly rows: ReadonlyArray<WholeStatement>
+}
+
+/**
+ * The installation the case's statement runs over, in its order: D, T and its row (storedOutOfLine), F, and S filled
+ * from T where the statement reads or drops it, S2 unfilled where it fills it.
+ */
+const installationOf = (situation: StoredSituation, schema: string): ReadonlyArray<Installed> => {
 	const n = namesIn(schema)
-	const base: ReadonlyArray<WholeStatement> = [
+	const base: ReadonlyArray<Installed> = [
 		{
-			kind: "createDomain",
-			name: n.domain,
-			base: types.text,
-			collation: undefined,
-			constraints: []
-		},
-		{
-			kind: "createTable",
-			table: n.table,
-			columns: [
-				{
-					name: "c",
-					type: namedType(installedTypes(schema), "d", []),
-					collation: undefined,
-					generated: undefined
-				}
-			],
-			primaryKey: {
-				kind: "primaryKey",
-				name: "t_pk",
-				columns: [{ column: "c", withoutOverlaps: false }]
+			made: {
+				kind: "createDomain",
+				name: n.domain,
+				base: types.text,
+				collation: undefined,
+				constraints: []
 			},
-			secondary: []
+			rows: []
 		},
 		{
-			kind: "createFunction",
-			language: "sql",
-			name: n.fn,
-			volatility: "STABLE",
-			parallel: "SAFE",
-			security: "DEFINER",
-			returns: "boolean",
-			params: [{ name: "x", type: types.text }],
-			body: binary("<>", param(1, types.text), lit.text("", types.text)),
-			advice: noAdvice
+			made: {
+				kind: "createTable",
+				table: n.table,
+				columns: [
+					{
+						name: "c",
+						type: namedType(installedTypes(schema), "d", []),
+						collation: undefined,
+						generated: undefined
+					}
+				],
+				primaryKey: {
+					kind: "primaryKey",
+					name: "t_pk",
+					columns: [{ column: "c", withoutOverlaps: false }]
+				},
+				secondary: []
+			},
+			rows: [storedOutOfLine(schema)]
+		},
+		{
+			made: {
+				kind: "createFunction",
+				language: "sql",
+				name: n.fn,
+				volatility: "STABLE",
+				parallel: "SAFE",
+				security: "DEFINER",
+				returns: "boolean",
+				params: [{ name: "x", type: types.text }],
+				body: binary("<>", param(1, types.text), lit.text("", types.text)),
+				advice: noAdvice
+			},
+			rows: []
 		}
 	]
+	const stored: Installed = {
+		made: createStored(schema),
+		rows: [{ kind: "fillStored", table: n.stored, columns: ["c"], query: storedQuery(schema) }]
+	}
 	switch (situation) {
 		case "create":
 			return base
 		case "stack":
 		case "drop":
-			return [...base, createStored(schema)]
+			return [...base, stored]
 		case "fill":
-			return [...base, createStored(schema), createStacked(schema)]
+			return [...base, stored, { made: createStacked(schema), rows: [] }]
 	}
 }
+
+/**
+ * What the case installs before its statement, each object's statement in the installation's order: what the lock
+ * model's catalog learns of it.
+ */
+export const installedOf = (
+	situation: StoredSituation,
+	schema: string
+): ReadonlyArray<WholeStatement> => Arr.map(installationOf(situation, schema), (o) => o.made)
+
+/** The rows the installation holds, each object's written after every object is made. */
+export const rowsOf = (situation: StoredSituation, schema: string): ReadonlyArray<WholeStatement> =>
+	Arr.flatMap(installationOf(situation, schema), (o) => o.rows)
 
 /** The statement the case probes the transaction of. */
 export const statementOf = (situation: StoredSituation, schema: string): WholeStatement => {

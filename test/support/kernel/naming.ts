@@ -36,7 +36,7 @@ import type {
 	LawId,
 	RelationIdent
 } from "#compiler/core/ids.ts"
-import { bookkeepingTables } from "#compiler/deploy/ledger/ledger.ts"
+import { bookkeepingTables, fileNameDomainDdl } from "#compiler/deploy/ledger/ledger.ts"
 import {
 	descText,
 	type FieldDesc,
@@ -1222,12 +1222,14 @@ export const soleWorldOf = (
 }
 
 /**
- * Whether a catalog object of a schema is one of grizzle's bookkeeping tables beside its relations, which no schema
- * declares and only a migration makes (deploy/ledger/ledger.ts bookkeepingTables): the table itself or a constraint its
- * DDL declares, a key's index sharing the key's name. The tables are src's, so one whose DDL changes is still
+ * Whether a catalog object of a schema is one of grizzle's bookkeeping objects beside its relations, which no schema
+ * declares and only a migration makes: one of its bookkeeping tables (deploy/ledger/ledger.ts bookkeepingTables), the
+ * table itself or a constraint its DDL declares, a key's index sharing the key's name; or the ledger's file name domain,
+ * which types the tables' names (fileNameDomainDdl). The objects are src's, so one whose DDL changes is still
  * recognized, and one the roster gains is recognized with it.
  */
 export const isBookkeepingObject = (schema: string, name: string): boolean =>
+	name === fileNameDomainDdl(schema).name.name ||
 	Arr.some(bookkeepingTables, (b) => {
 		const ddl = b.table(schema)
 		return (

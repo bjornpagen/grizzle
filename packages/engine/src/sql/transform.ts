@@ -1128,9 +1128,16 @@ export class Transform {
 		return table === s.table && actions === s.actions ? s : { ...s, table, actions }
 	}
 
+	/** A domain's CHECK, its predicate's names mapped: a `check`'s, since an `octets` one names nothing but VALUE. */
 	domainConstraint(c: DomainConstraint): DomainConstraint {
-		const predicate = this.expr(c.predicate)
-		return predicate === c.predicate ? c : { ...c, predicate }
+		switch (c.kind) {
+			case "check": {
+				const predicate = this.expr(c.predicate)
+				return predicate === c.predicate ? c : { ...c, predicate }
+			}
+			case "octets":
+				return c
+		}
 	}
 
 	createDomain(s: CreateDomain): CreateDomain {

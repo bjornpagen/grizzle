@@ -1413,7 +1413,7 @@ export interface RenamedSketch {
 }
 
 /** A renamed path's sketch: the path's, then renames whose kinds its swarm chooses. */
-const renamedSketchGen: Gen<RenamedSketch> = (source) => {
+export const renamedSketchGen: Gen<RenamedSketch> = (source) => {
 	const path = source.draw(pathSketchGen)
 	return {
 		path,

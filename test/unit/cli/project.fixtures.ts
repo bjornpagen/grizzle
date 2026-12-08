@@ -49,6 +49,7 @@ import { formatTimestamp } from "#cli/timestamp.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { silentPhases } from "#compiler/core/phase.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
+import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type FolderNaming,
 	isFolderName,
@@ -56,7 +57,6 @@ import {
 	type MigrationName
 } from "#compiler/deploy/render/folder.ts"
 import { customMigration, generateMigration } from "#compiler/deploy/render/generate.ts"
-import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/render/layout.ts"
 import { findMarkers, placeholderMarker } from "#compiler/deploy/render/markers.ts"
 import { writeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"

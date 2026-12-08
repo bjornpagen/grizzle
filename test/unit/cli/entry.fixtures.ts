@@ -70,7 +70,7 @@ export const helpLineGen: Gen<ReadonlyArray<string>> = (source) =>
  */
 export const usageModules: ReadonlyArray<string> = Arr.sort(
 	[
-		"packages/engine/src/deploy/render/layout.ts",
+		"packages/engine/src/deploy/ledger/layout.ts",
 		"packages/engine/src/plan/usage.ts",
 		"packages/grizzle/src/cli/bin.ts",
 		"packages/grizzle/src/cli/usage.ts"

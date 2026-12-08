@@ -10,6 +10,7 @@ import { type CompileError, malformedArtifact } from "#compiler/core/errors.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import type { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { compareNumbers, mapInput } from "#compiler/core/order.ts"
+import { fileNameMaxBytes } from "#compiler/deploy/ledger/layout.ts"
 import type { PhysicalObject } from "#compiler/ir/products.ts"
 import { revokedFromPublic } from "#compiler/physical/ddl/definer.ts"
 import {
@@ -23,6 +24,7 @@ import {
 import { namedIdent, qualifiedIdent } from "#compiler/physical/obligations/graph.ts"
 import type {
 	ColumnDef,
+	CreateDomain,
 	CreateTable,
 	Delete,
 	EmittedSql,
@@ -112,6 +114,44 @@ const digestColumn = (schema: string, name: string): ColumnDef => ({
 	generated: undefined
 })
 
+/** The ledger's file name domain of `schema` (fileNameDomainDdl), in the schema of the installation's types. */
+const fileNameDomainName = (schema: string): ObjectName =>
+	objectName(installedTypes(schema), identifierOf(identity.ledgerFileName()))
+
+/**
+ * The migrations ledger's file name domain in `schema` (core/identity.ts ledgerFileName): text of at most a file name's
+ * bytes (deploy/ledger/layout.ts fileNameMaxBytes), compared in the ledger's collation, which every folder's and file's
+ * name the ledger and its head record is typed by (nameColumn): each is one entry of a migration folder's directory,
+ * which no file system grizzle writes to holds longer. Its CHECK states the bound as data (sql/ast.ts DomainConstraint
+ * `octets`), so a row of the ledger or of its head is of a known width, within TOAST_TUPLE_THRESHOLD, and the lock count
+ * of a migration reads off the tables' own types that the runner's rows store no value out of line (deploy/locks/demand.ts
+ * Locks write). Created in Setup before the tables it types (fileNameDomainObject), PUBLIC holding nothing on it
+ * (fileNameDomainRevoke).
+ */
+export const fileNameDomainDdl = (schema: string): CreateDomain => ({
+	kind: "createDomain",
+	name: fileNameDomainName(schema),
+	base: types.text,
+	collation: cUtf8Collation,
+	constraints: [
+		{
+			kind: "octets",
+			name: identifierOf(identity.domainCheck(identity.ledgerFileName())),
+			extent: "atMost",
+			bytes: fileNameMaxBytes
+		}
+	]
+})
+
+/** A folder's or a file's name's column of `schema`'s ledger or its head, typed by the ledger's file name domain
+ * (fileNameDomainDdl), whose collation it compares by. */
+const nameColumn = (schema: string, name: string): ColumnDef => ({
+	name,
+	type: namedType(installedTypes(schema), identifierOf(identity.ledgerFileName()), []),
+	collation: undefined,
+	generated: undefined
+})
+
 /** The bytes a digest's text parameter $n spells (sql/build.ts digestOfHex). */
 const digestParam = (n: number): Expr => digestOfHex(param(n, types.text))
 
@@ -128,13 +168,14 @@ export const ledgerColumns = [
 export type LedgerColumn = (typeof ledgerColumns)[number]
 
 /**
- * Each ledger column's type: a text, an integer, which the rows statement reads as its text, or a SHA-256 digest, a
- * snapshot's fingerprint or a text's digest, stored as its 32 bytes and read as its hex.
+ * Each ledger column's type: a folder's or a file's name, of the ledger's file name domain (nameColumn), which the rows
+ * statement reads as its text; an integer, read as its text; or a SHA-256 digest, a snapshot's fingerprint or a text's
+ * digest, stored as its 32 bytes and read as its hex.
  */
-const ledgerColumnTypes: { readonly [C in LedgerColumn]: "text" | "integer" | "digest" } = {
-	folder: "text",
+const ledgerColumnTypes: { readonly [C in LedgerColumn]: "name" | "integer" | "digest" } = {
+	folder: "name",
 	ordinal: "integer",
-	file: "text",
+	file: "name",
 	source: "digest",
 	target: "digest",
 	files: "integer",
@@ -144,8 +185,8 @@ const ledgerColumnTypes: { readonly [C in LedgerColumn]: "text" | "integer" | "d
 /** A ledger column of `schema` as its type (ledgerColumnTypes) makes it. */
 const ledgerColumn = (schema: string, c: LedgerColumn): ColumnDef => {
 	switch (ledgerColumnTypes[c]) {
-		case "text":
-			return text(c)
+		case "name":
+			return nameColumn(schema, c)
 		case "integer":
 			return integer(c)
 		case "digest":
@@ -153,10 +194,11 @@ const ledgerColumn = (schema: string, c: LedgerColumn): ColumnDef => {
 	}
 }
 
-/** A ledger column's value as the rows statement reads it: a text as itself, an integer as its text, a digest as its hex. */
+/** A ledger column's value as the rows statement reads it: a name as itself, a text of a domain over text, an integer as
+ * its text, a digest as its hex. */
 const ledgerText = (c: LedgerColumn, value: Expr): Expr => {
 	switch (ledgerColumnTypes[c]) {
-		case "text":
+		case "name":
 			return value
 		case "integer":
 			return cast(value, types.text)
@@ -174,10 +216,12 @@ export const ledgerDigests = ledgerColumns.filter((c) => ledgerColumnTypes[c] ==
  * keep their own snapshot and ledger. The ledger is one grizzle-owned table, every column NOT NULL with a
  * primary key, like every table:
  *
+ *   CREATE DOMAIN "<schema>"."__ledger_file_name" AS text COLLATE pg_catalog.pg_c_utf8
+ *     CONSTRAINT "check" CHECK (VALUE IS NULL OR (octet_length(VALUE) <= 255) IS TRUE)
  *   CREATE TABLE "<schema>"."<ledger>" (
- *     "folder" text COLLATE pg_catalog.pg_c_utf8 NOT NULL,   -- <timestamp>_<name>
+ *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- <timestamp>_<name>
  *     "ordinal" integer NOT NULL,                             -- 0 for the folder, NN for the file NN-<phase>.sql
- *     "file" text COLLATE pg_catalog.pg_c_utf8 NOT NULL,     -- meta.json for the folder, else the file's name
+ *     "file" "<schema>"."__ledger_file_name" NOT NULL,       -- meta.json for the folder, else the file's name
  *     "source" "<schema>"."__sha256" NOT NULL,               -- the folder's source snapshot fingerprint
  *     "target" "<schema>"."__sha256" NOT NULL,               -- the folder's target snapshot fingerprint
  *     "files" integer NOT NULL,                               -- how many SQL files the folder holds
@@ -187,9 +231,10 @@ export const ledgerDigests = ledgerColumns.filter((c) => ledgerColumnTypes[c] ==
  *     CONSTRAINT "<ledger check of files>" CHECK (("files" >= 0) IS TRUE)
  *   )
  *
- * Each digest, a snapshot's fingerprint or a text's, is its 32 bytes under the installation's digest domain
- * (`digestColumn`), written from the hex the shell holds it in and read back as that hex (sql/build.ts
- * digestOfHex, hexOfDigest).
+ * Each name, a folder's or a file's, is of the ledger's file name domain (fileNameDomainDdl), at most a file name's
+ * bytes, so no row of the ledger passes TOAST_TUPLE_THRESHOLD. Each digest, a snapshot's fingerprint or a text's, is its
+ * 32 bytes under the installation's digest domain (`digestColumn`), written from the hex the shell holds it in and read
+ * back as that hex (sql/build.ts digestOfHex, hexOfDigest).
  *
  * The ledger holds a folder row (ordinal 0) plus one row per file, and a file's row is inserted inside that file's own
  * transaction, after its statements, so a file is recorded exactly when its effects committed. The folder row is
@@ -250,6 +295,31 @@ const bookkeepingObject = (
 	state: "needed",
 	phase: "setup"
 })
+
+/**
+ * The ledger's file name domain as an object of a snapshot manifest (fileNameDomainDdl): a domain like every domain of
+ * the installation, its one CREATE DOMAIN in Setup, among the bookkeeping objects right after the digest domain and
+ * before the tables whose names it types (deploy/snapshot/build.ts targetState), and PUBLIC's privileges on it revoked
+ * with the installation's (fileNameDomainRevoke).
+ */
+export const fileNameDomainObject = (schema: string): PhysicalObject<SqlStatement> => ({
+	kind: "domain",
+	ident: qualifiedIdent("domain", schema, identifierOf(identity.ledgerFileName())),
+	ddl: [fileNameDomainDdl(schema)],
+	reasons: [
+		{
+			kind: "enforcement",
+			of: "the bound of every name the migrations ledger records, a file name's"
+		}
+	],
+	state: "needed",
+	phase: "setup"
+})
+
+/** PUBLIC holds nothing on the ledger's file name domain of `schema`: one of the manifest's PUBLIC revokes, which
+ * revoke PUBLIC's privileges on every domain of the installation (physical/ddl/roles.ts publicRevokes). */
+export const fileNameDomainRevoke = (schema: string): SqlStatement =>
+	revokedFromPublic(["ALL"], { kind: "DOMAIN", names: [fileNameDomainName(schema)] })
 
 /** The ledger as an object of a snapshot manifest, created in Setup right after the digest domain. */
 const ledgerObject = (schema: string): PhysicalObject<SqlStatement> =>
@@ -318,7 +388,7 @@ const headColumn = (schema: string, c: (typeof ledgerHeadColumns)[number]): Colu
 		case "complete":
 			return boolean(c)
 		case "folder":
-			return text(c)
+			return nameColumn(schema, c)
 		case "target":
 			return digestColumn(schema, c)
 	}
@@ -331,7 +401,7 @@ const headColumn = (schema: string, c: (typeof ledgerHeadColumns)[number]): Colu
  *
  *   CREATE TABLE "<schema>"."<ledger head>" (
  *     "head" boolean NOT NULL,                               -- true, the one row
- *     "folder" text COLLATE pg_catalog.pg_c_utf8 NOT NULL,   -- the latest folder the ledger records
+ *     "folder" "<schema>"."__ledger_file_name" NOT NULL,     -- the latest folder the ledger records
  *     "target" "<schema>"."__sha256" NOT NULL,               -- its target snapshot fingerprint
  *     "complete" boolean NOT NULL,                           -- whether every file of it is recorded
  *     CONSTRAINT "<head key>" PRIMARY KEY ("head"),

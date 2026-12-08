@@ -36,6 +36,8 @@ import { trusted } from "#compiler/core/trusted.ts"
 import type { Declarations, MigrationPlan } from "#compiler/deploy/diff/plan.ts"
 import {
 	bookkeepingTables,
+	fileNameDomainObject,
+	fileNameDomainRevoke,
 	ledgerPrivilegesObject,
 	ledgerPublished
 } from "#compiler/deploy/ledger/ledger.ts"
@@ -1066,20 +1068,24 @@ export const derivedFacts = (
 })
 
 /** The target snapshot's content, built from the compiled installation of the current schema and workload, with the
- * bookkeeping tables' objects added to its manifest (deploy/ledger/ledger.ts bookkeepingTables): each table in Setup,
- * after the digest domain its digest columns name, the migrations ledger first, then the drift check's
- * proofs; every login's SELECT on the ledger in Publish, and the ledger among the tables of the live source's
- * publication (ledgerPublished), where the installation holds one. */
+ * bookkeeping objects added to its manifest (deploy/ledger/ledger.ts fileNameDomainObject, bookkeepingTables): each in
+ * Setup, after the digest domain the tables' digest columns name, the ledger's file name domain first, which their
+ * names are typed by, then the tables, the migrations ledger first, then the drift check's proofs; PUBLIC's privileges
+ * on the file name domain revoked among the installation's PUBLIC revokes (fileNameDomainRevoke); every login's SELECT
+ * on the ledger in Publish, and the ledger among the tables of the live source's publication (ledgerPublished), where
+ * the installation holds one. */
 export const targetState = (input: TargetInput): Result.Result<SnapshotContent, CompileError> =>
 	catchRefusal(() => {
 		const { installation } = input
 		const schema = installation.names.schema
 		const objects: Array<ManifestObject> = []
 		/** Each bookkeeping table follows the installation's digest domain, which its digest columns name, so the first
-		 * Setup file creates it after the domain (deploy/ledger/ledger.ts digestColumn). */
-		const bookkeeping = mapNonEmpty(bookkeepingTables, (b) => b.object(schema))
+		 * Setup file creates it after the domain (deploy/ledger/ledger.ts digestColumn), and the ledger's file name domain,
+		 * which its names' columns name (nameColumn), leads them. */
+		const tables = mapNonEmpty(bookkeepingTables, (b) => b.object(schema))
+		const bookkeeping = [fileNameDomainObject(schema), ...tables]
 		const digestDomain = qualifiedIdent("domain", schema, identifierOf(identity.digestDomain()))
-		const [ledger] = bookkeeping
+		const [ledger] = tables
 		/** The objects this adds to the installation's or rewrites, whose named edges it adds (`edges`). */
 		const added: Array<ManifestObject> = []
 		for (const o of installation.manifest.objects) {
@@ -1108,12 +1114,13 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			added.push(privileges)
 		}
 		/** The installation's edges, in its order (by the identities its objects' names were minted from), with every
-		 * object its statements name (physical/obligations/graph.ts namedEdges); then the bookkeeping tables'; then each
-		 * object this adds or rewrites (the bookkeeping tables, the ledger's privileges, the publication) names, each edge
-		 * once: the ledger's privileges after the ledger. */
+		 * object its statements name (physical/obligations/graph.ts namedEdges); then each bookkeeping table's after the
+		 * digest domain; then each object this adds or rewrites (the bookkeeping objects, the ledger's privileges, the
+		 * publication) names, each edge once: the file name domain before the tables whose names it types, the ledger's
+		 * privileges after the ledger. */
 		const stated = [
 			...installation.manifest.edges,
-			...bookkeeping.map((b) => ({ from: digestDomain, to: b.ident })),
+			...tables.map((b) => ({ from: digestDomain, to: b.ident })),
 			...installation.manifest.objects.flatMap((o) =>
 				o.kind === "publication" ? [{ from: ledger.ident, to: o.ident }] : []
 			)
@@ -1133,7 +1140,12 @@ export const targetState = (input: TargetInput): Result.Result<SnapshotContent, 
 			schema,
 			levels: levelsOf(installation),
 			theory: theoryOf(installation, input.checks),
-			manifest: { ...installation.manifest, objects, edges },
+			manifest: {
+				...installation.manifest,
+				objects,
+				edges,
+				publicRevokes: [...installation.manifest.publicRevokes, fileNameDomainRevoke(schema)]
+			},
 			constraintToLaw: {
 				tables: sortedOwners(installation.constraintToLaw.tables),
 				domains: sortedOwners(installation.constraintToLaw.domains)

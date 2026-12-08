@@ -16,6 +16,7 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { paramDomainIdentity, paramDomainUses } from "#compiler/physical/ddl/domains.ts"
 import { levelChain } from "#compiler/plan/common.ts"
 import type { CreateDomain } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { compiledInstallation, compiledSnapshot } from "#test/support/compiled-served.ts"
 import {
@@ -290,7 +291,7 @@ const neededBy = (params: ReadonlyArray<ParamDecl>, declared: ReadonlySet<string
 const bodyOf = (d: CreateDomain) => ({
 	base: d.base,
 	collation: d.collation,
-	checks: Arr.map(d.constraints, (c) => c.predicate)
+	checks: Arr.map(d.constraints, domainPredicate)
 })
 
 /** Whether a compile's refusal is UninstalledDomain. */

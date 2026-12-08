@@ -1272,6 +1272,7 @@ export const addRosters = (b: InstallBuilder): ReadonlyArray<ObjectName> => {
 				collation: undefined,
 				constraints: [
 					{
+						kind: "check",
 						name: b.name(identity.domainCheck(domainNamed)),
 						predicate: {
 							kind: "case",
@@ -1356,6 +1357,7 @@ const addBits = (
 					collation: undefined,
 					constraints: [
 						{
+							kind: "check",
 							name: b.name(identity.domainCheck(domainNamed)),
 							predicate: eq(binary("&", value, constantValue(live.name)), value)
 						}

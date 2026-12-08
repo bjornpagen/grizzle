@@ -14,6 +14,7 @@ import { searchPolicySettings } from "#compiler/physical/ddl/roles.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { roleSeesWhole } from "#compiler/schema/own.ts"
 import type { CreateDomain, Expr, GuardFiring, SqlStatement } from "#compiler/sql/ast.ts"
+import { domainPredicate } from "#compiler/sql/build.ts"
 import { declaredSearchPath } from "#compiler/sql/print.ts"
 import { identityHooks, transformExpr, transformStatement } from "#compiler/sql/transform.ts"
 import { type Catalog, type CatalogColumn, readCatalog } from "#test/support/catalog/read.ts"
@@ -272,7 +273,9 @@ const constantsOf = (
 	)
 	const checking = (fn: string): ReadonlyArray<string> =>
 		Arr.flatMap(domains, (d) =>
-			Arr.some(d.constraints, (c) => Arr.contains(callsOf(c.predicate), fn)) ? [d.name.name] : []
+			Arr.some(d.constraints, (c) => Arr.contains(callsOf(domainPredicate(c)), fn))
+				? [d.name.name]
+				: []
 		)
 	const kindOf = (name: string): ConstantKind =>
 		Option.getOrThrowWith(
