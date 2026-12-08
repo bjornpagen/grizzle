@@ -132,22 +132,20 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 
 ## 2. Test-suite cost with known causes
 
-- **MIGRATE-DRAFT-PER-SEAT.** A seat (`test/support/worlds/execute/index.ts` `seatOf`) keeps one install's name, draft
-  and plan across a worker's cases, but the real migrate (`execute/index.ts` `migrate`) still builds (`buildInstall`)
-  and drafts (`draftNext`) each migration afresh under that name, and plans each landed version again
-  (`versionPlanOf`): about 3.3 s per migrate. The name now recurs per seat and none of these reads a database, so a
-  draft keyed by (seat, snapshot, installation, step) can be reused the way the seat's own draft is.
-- **PRIVILEGES-CASE-COST.** `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated` takes 3.5 s per case
-  (1,881 cases, 6,745 s wall on one worker), where a small world's migrate and a few statements should take tens to
-  hundreds of milliseconds. Profiled: 17.5 s of a 33 s worker profile is the aimed tamper lead's look-ahead
-  (`test/support/worlds/drive/suite.ts` `afterTampering` steps every complete migrate from each candidate tamper's state;
-  `test/support/worlds/model/session/migrate.ts` `departedOnto` drafts each folder): 18 distinct full compiles per case,
-  9.2 s, nothing compiled twice. Every cache there is a WeakMap keyed by install-spec identity, which a generated
-  install misses. Plan: (1) count compile misses per worker over about 30 cases; if installations recur as fresh
-  objects, key the caches by the spec's canonical structure; (2) step only the migrates that can still reach a pending
-  feature, keeping the lead's choices (the kept tokens must replay alike); (3) a cheaper compile for the model, since
-  the served workload is 10.8 s of 16.7 s and the rows steps read only the folder's drafts. The same property overruns
-  its 60 s CPU guard under load: `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:1da6916.11:~rtxvgf6.0`.
+- **PRIVILEGES-CASE-COST.** `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated` takes about 0.83 s of
+  CPU per case with seats (1,547 cases, 1,287 s, measured by phase over a fuzz run; 2.05 s before them), where a small
+  world's migrate and a few statements should take tens to hundreds of milliseconds. By phase: the drive 718 s, of it
+  the real migrate's draft (`test/support/worlds/execute/index.ts` `migrate`, `draftNext`) 270 s over 985 migrates,
+  its run 124 s and each landed version's plan (`versionPlanOf`) 94 s; the install's apply 303 s; taking or making a
+  seat 196 s; staging 9 s. Keyed by identity (seat, snapshot object, target spec, step), the migrate's drafts recur
+  in under 3% of a worker's migrates (59 drafts, 58 distinct), since the drawn target specs and the snapshots reached
+  are fresh objects; keyed by structure (canonical JSON of target and snapshot), 70 drafts are 42 distinct, so a
+  structural key would save about 40% of the draft, some 8% of a case. The rest needs a cheaper draft: `draftNext`
+  runs a whole configured compile and generate (install-migrate.ts `generatedDrafting`) for each migrate, the served
+  workload included. Plan: (1) a canonical structural key for InstallSpec and DeploySnapshot (RegExp matchers and
+  bigints spelled), checked equal to identity where both hold; (2) the draft and versionPlanOf cached by it per seat;
+  (3) the remaining compile cost per migrate profiled against its bound. The property overruns its 60 s CPU guard
+  under load: `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:1da6916.11:~rtxvgf6.0`.
 - **DRAFT-KEY-CASE-COST.** `test/unit/cli/draft-key.test.ts`'s twins property runs about 280 cases (its own stopping
   rule's), each three bin runs in processes of their own: 3.7 s of CPU a case, 1,047 s in all. A `grizzle draft-key`
   run is 0.75 s of CPU, 0.5 s of it Node's ESM loader resolving (0.3 s: package.json scope lookups and stats) and
