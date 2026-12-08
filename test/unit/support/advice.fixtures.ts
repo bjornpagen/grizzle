@@ -715,6 +715,84 @@ const catalogPlan: unknown = [
 ]
 
 /**
+ * A reader's read by id of a world view whose body is a UNION of Item's kind 1 and of an arm its own conditions prove
+ * empty (kind 2 and kind 3), which PostgreSQL plans as a dummy subplan, flattening its relation alone: pg_overexplain
+ * prints each entry after it a subplan behind pg_plan_advice's naming, v1n2 at v1n4 and v1n3 at setop_1 (PostgreSQL
+ * 19.0, EXPLAIN (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, RANGE_TABLE, FORMAT JSON), lane S-ATTACH's probe at main
+ * 21ce89d8, empty-arm.fixtures.ts's Emptied; Item's schema and its key's index named here public and item_pkey).
+ */
+const emptiedPlan: unknown = [
+	{
+		Plan: {
+			"Node Type": "Sort",
+			Disabled: false,
+			Plans: [
+				{
+					"Node Type": "Subquery Scan",
+					Alias: "r1",
+					"Scan RTI": 1,
+					Disabled: false,
+					Plans: [
+						{
+							"Node Type": "Subquery Scan",
+							Alias: "v1n1",
+							"Scan RTI": 2,
+							Disabled: false,
+							Plans: [
+								{
+									"Node Type": "Unique",
+									Disabled: false,
+									Plans: [
+										{
+											"Node Type": "Sort",
+											Disabled: false,
+											Plans: [
+												{
+													"Node Type": "Subquery Scan",
+													Alias: "v1n2",
+													"Scan RTI": 6,
+													Disabled: false,
+													Filter: "(v1n2.c1 = $1)",
+													Plans: [
+														{
+															"Node Type": "Index Scan",
+															"Index Name": "item_pkey",
+															"Relation Name": "item",
+															Schema: "public",
+															Alias: "v1n3",
+															"Scan RTI": 7,
+															Disabled: false,
+															"Index Cond": "(v1n3.kind = 1)"
+														}
+													]
+												}
+											]
+										}
+									]
+								}
+							]
+						}
+					]
+				}
+			]
+		},
+		"Supplied Plan Advice":
+			"INDEX_SCAN(v1n3@v1n2 public.item_pkey) /* matched */\nNO_GATHER(v1n3@v1n2) /* matched */\nNO_GATHER(v1n1@r1) /* matched */\nNO_GATHER(r1) /* matched */\n",
+		"Generated Plan Advice":
+			"INDEX_SCAN(v1n3@v1n2 public.item_pkey)\nNO_GATHER(r1 v1n1@r1 v1n2@setop_1 v1n3@v1n2)",
+		"Range Table": [
+			{ RTI: 1, Alias: "r1 ()" },
+			{ RTI: 2, Subplan: "r1", Alias: "v1n1 (c25, c26, c27)" },
+			{ RTI: 3, Subplan: "v1n1", Eref: "unnamed_subquery (c25, c26, c27)" },
+			{ RTI: 4, Subplan: "v1n1", Eref: "unnamed_subquery (c25, c26, c27)" },
+			{ RTI: 5, Subplan: "setop_2", Alias: "v1n5 ()" },
+			{ RTI: 6, Subplan: "v1n4", Alias: "v1n2 (c1, c2, c3)" },
+			{ RTI: 7, Subplan: "setop_1", Alias: "v1n3 ()" }
+		]
+	}
+]
+
+/**
  * A case of the box: a plan, or the plans of a scope, of a shape grizzle prints or a mutant of it:
  * - `probe`: a key read of node per doc row, printed as grizzle's probe (`CROSS JOIN LATERAL (... LIMIT 1) s`), under
  *   its whole advice: every bound column an index condition;
@@ -734,6 +812,9 @@ const catalogPlan: unknown = [
  * - `tid`: a DELETE whose target a probe found, read by its tuple id;
  * - `disabled`: an index advised for a read by a column no index holds: PostgreSQL disables the one path left;
  * - `views`: a whole view read at two levels, its body's one alias at each, apart by their levels alone;
+ * - `emptied`: a world view's UNION read by id, its arm its own conditions prove empty a dummy subplan, pg_overexplain's
+ *   range table a subplan behind pg_plan_advice's naming past it: each scan judged by the target the generated advice
+ *   names it by;
  * - `catalog`: a read of a system catalog, its plan item `catalog` (the scope's `catalog`), which PostgreSQL plans by its own
  *   costs, grizzle carrying nothing for it;
  * - `unadvised`: a flight that carried its advice to no transaction;
@@ -764,6 +845,7 @@ export const adviceCases = [
 	"tid",
 	"disabled",
 	"views",
+	"emptied",
 	"catalog",
 	"unadvised",
 	"related",
@@ -824,6 +906,10 @@ const probeAdvice =
 	"JOIN_ORDER(d s) NESTED_LOOP_PLAIN(s) SEQ_SCAN(d) INDEX_SCAN(n@s public.node_pkey) NO_GATHER(d s n@s)"
 
 const hashedAdvice = "JOIN_ORDER(d n) HASH_JOIN(n) SEQ_SCAN(d n) NO_GATHER(d n)"
+
+/** What the reader of Emptied carries: its first arm's read alone. */
+const emptiedAdvice =
+	"INDEX_SCAN(v1n3@v1n2 public.item_pkey) NO_GATHER(v1n3@v1n2) NO_GATHER(v1n1@r1) NO_GATHER(r1)"
 
 /** The set join's flight: doc and node joined by doc, neither read through an index. */
 const hashedFlight = flight(hashedAdvice, ["d", "n"], ["d", "n"], [], [], {
@@ -1098,6 +1184,21 @@ const cases: { readonly [C in AdviceCase]: readonly [LawScope, PlannedScope] } =
 				"SEQ_SCAN(r1) INDEX_SCAN(v1@r4 public.node_doc_f1) INDEX_SCAN(v1@r6 public.node_pkey) NO_GATHER(r1 v1@r4 v1@r6)",
 			plans: [read(viewsPlan)]
 		}
+	],
+	emptied: [
+		flight(
+			emptiedAdvice,
+			["v1n3", "v1n1", "r1"],
+			["v1n3@v1n2", "v1n1@r1", "r1"],
+			["v1n2", "r1"],
+			[{ alias: "v1n3", target: "v1n3@v1n2", bound: ["kind"], stores: ["kind", "id"] }],
+			{
+				label: "Emptied at an id",
+				sql: "SELECT r1.kind::text AS kind, r1.w::text AS w FROM reader.emptied AS r1 WHERE r1.id = $1::integer ORDER BY r1.kind, r1.w",
+				params: 1
+			}
+		),
+		{ inForce: emptiedAdvice, plans: [read(emptiedPlan)] }
 	],
 	catalog: [
 		{

@@ -4234,7 +4234,7 @@ const setOver = (
  * (`namedAs`), whichever arm leads.
  */
 const statedSetOp = (b: Extract<OperandBody, { readonly kind: "setOp" }>): OperandBody => {
-	const planned = plannedArms(b, judgedArms(b))
+	const planned = plannedArms(b, judgedArms(b, "binding"))
 	const [s0, ...ss] = b.arms
 		.map((a) => (planned.includes(a) ? a : unplanned(a)))
 		.filter((a): a is SetOperand => a !== noRow)
@@ -4346,6 +4346,24 @@ const meets = (x: Bound, y: Bound): boolean => {
 }
 
 /**
+ * Who proves an arm of a set operation empty (`emptyArm`). The binding (`binding`), which states each arm it proves
+ * empty `WHERE false` (`statedSetOp`, `unplanned`), so PostgreSQL plans no read of it, by every bound of a class it
+ * reads (`contradictoryClass`). PostgreSQL alone (`postgres`), of a world view's body, whose text stands as its
+ * installation states it (Binder `#text`): two unequal constants of one class (equivclass.c
+ * generate_base_implied_equalities_const) and a conjunct folding to false, but no bound of another comparison, which
+ * PostgreSQL refutes by the others only of an append relation's member (plancat.c relation_excluded_by_constraints,
+ * constraint_exclusion `partition`), where no arm's own conditions stand (prepjointree.c is_safe_append_member: a
+ * member pulled up holds no WHERE), so it plans the arm: a world view's seek of `no >= 0 AND no < 0`.
+ */
+type Prover = "binding" | "postgres"
+
+/** The comparisons whose bounds a prover reads (`contradictoryClass`): the binding's every one, PostgreSQL's `=`. */
+const provingComparisons: { readonly [P in Prover]: ReadonlySet<Comparison> } = {
+	binding: new Set(["=", "<>", "<", "<=", ">", ">="]),
+	postgres: new Set(["="])
+}
+
+/**
  * Whether a core's WHERE holds a class whose bounds no value meets: the classes of its builtin `=` conjuncts
  * (`levelClasses`), as PostgreSQL's equivalence classes make them, and each comparison of a member column with a value
  * that folds to a constant (`constantOf`), `=`, `<>`, `<`, `<=`, `>` or `>=` (Compared), a bound of the column's class
@@ -4354,9 +4372,10 @@ const meets = (x: Bound, y: Bound): boolean => {
  * `const = const`), a constant a `<>` excludes (`Bool = 0 AND Bool <> 0`, the class's constant read into the `<>`), a
  * constant outside a bound (`k = 5 AND k < 3`), and a lower bound above an upper one, or equal to it where either is
  * open (`u >= 'ffff…' AND u <= 'a0ee…'`), which PostgreSQL does not prove, so the binding reads its level `WHERE false`
- * (`emptyArm`), and PostgreSQL plans no read of it.
+ * (`emptyArm`), and PostgreSQL plans no read of it. Of these PostgreSQL proves the first alone, where the text stands
+ * as written (Prover `postgres`): the bounds read are the prover's comparisons' (`provingComparisons`).
  */
-const contradictoryClass = (where: Expr | undefined): boolean => {
+const contradictoryClass = (where: Expr | undefined, prover: Prover): boolean => {
 	const compared = conjunctsOf(where).filter(
 		(c): c is Compared =>
 			c.kind === "binary" && comparisons[c.op] !== undefined && c.schema === undefined && !opaque(c)
@@ -4366,7 +4385,7 @@ const contradictoryClass = (where: Expr | undefined): boolean => {
 		new Set(compared.flatMap((c) => [...qualifiersOf(c)]))
 	)
 	const bounds = new Map<string, Array<Bound>>()
-	for (const c of compared) {
+	for (const c of compared.filter((c) => provingComparisons[prover].has(c.op))) {
 		for (const [side, value, op] of [
 			[c.left, c.right, c.op],
 			[c.right, c.left, converse[c.op]]
@@ -4527,18 +4546,18 @@ const statesFalse = (where: Expr | undefined): boolean =>
 	conjunctsOf(where).some((c) => c.kind === "literal" && c.value.kind === "bool" && !c.value.value)
 
 /**
- * Whether an arm of a set operation is proven empty by its own conditions, as PostgreSQL proves it and plans no read of
- * it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`) or a conjunct folding to false
- * (`constantFalse`), or which inner-joins a derived
- * table proven empty, and which aggregates nothing outside a GROUP BY (an aggregate of no rows is one row); a query
- * whose body is; a set operation PostgreSQL plans no arm of (`plannedArms`).
+ * Whether an arm of a set operation is proven empty by its own conditions to `prover` (Prover), so PostgreSQL plans no
+ * read of it: a core whose WHERE holds a class of two unequal constants (`contradictoryClass`) or a conjunct folding to
+ * false (`constantFalse`), or which inner-joins a derived table proven empty, and which aggregates nothing outside a
+ * GROUP BY (an aggregate of no rows is one row); a query whose body is; a set operation PostgreSQL plans no arm of
+ * (`plannedArms`).
  */
-const emptyArm = (b: OperandBody): boolean => {
+const emptyArm = (b: OperandBody, prover: Prover): boolean => {
 	switch (b.kind) {
 		case "select":
-			return emptyArm(b.body)
+			return emptyArm(b.body, prover)
 		case "setOp":
-			return plannedArms(b, judgedArms(b)).length === 0
+			return plannedArms(b, judgedArms(b, prover)).length === 0
 		case "core": {
 			const ungroupedAggregate =
 				b.groupBy.length === 0 &&
@@ -4546,10 +4565,13 @@ const emptyArm = (b: OperandBody): boolean => {
 			const where = throughConstants(b)
 			return (
 				!ungroupedAggregate &&
-				(contradictoryClass(where) ||
+				(contradictoryClass(where, prover) ||
 					constantFalse(where) ||
 					entriesOf(b.from).some(
-						(e) => e.join !== "left" && e.source.kind === "derived" && emptyArm(e.source.query.body)
+						(e) =>
+							e.join !== "left" &&
+							e.source.kind === "derived" &&
+							emptyArm(e.source.query.body, prover)
 					))
 			)
 		}
@@ -4603,10 +4625,11 @@ const throughConstants = (c: SelectCore): Expr | undefined => {
 				}).expr(c.where)
 }
 
-/** The arms of a set operation, each its own conditions prove empty (`emptyArm`) taking no row. */
+/** The arms of a set operation, each its own conditions prove empty to `prover` (`emptyArm`) taking no row. */
 const judgedArms = (
-	b: Extract<OperandBody, { readonly kind: "setOp" }>
-): ReadonlyArray<SetOperand | typeof noRow> => b.arms.map((a) => (emptyArm(a) ? noRow : a))
+	b: Extract<OperandBody, { readonly kind: "setOp" }>,
+	prover: Prover
+): ReadonlyArray<SetOperand | typeof noRow> => b.arms.map((a) => (emptyArm(a, prover) ? noRow : a))
 
 /**
  * The one arm a UNION or an EXCEPT keeps of its arms (`pushedBody`), deduplicated as the operator deduplicated it: an arm
@@ -4721,7 +4744,7 @@ const pushedCore = (
 	 * Whether the pushed conjunct proves the arm empty, which is then read empty here, where the proof is made
 	 * (`unplanned`), so no later binding has to prove it again.
 	 */
-	const proven = value !== open || (folds && emptyArm(pushed))
+	const proven = value !== open || (folds && emptyArm(pushed, "binding"))
 	return proven ? unplanned(pushed) : pushed
 }
 
@@ -5688,7 +5711,8 @@ class Binder {
 		/**
 		 * A set operation as PostgreSQL plans it (`#text`): its text states each arm PostgreSQL plans, each a member of its
 		 * append relation, and an arm its own conditions prove empty only where it reads a placeholder, read `WHERE false`,
-		 * no member (`arm`); the one arm it states is the body, sorted as the operation sorted (`sortOver`).
+		 * no member (`arm`); the one arm it states is the body, sorted as the operation sorted (`sortOver`). A world view's
+		 * body states every arm as its installation does, each judged all the same (`#judges`), an empty one no member.
 		 */
 		const judges = this.#judges(b)
 		const text = this.#text(b)
@@ -5774,20 +5798,22 @@ class Binder {
 	}
 
 	/**
-	 * Whether the binding states the body `b` by the one judgement of its arms (`statedSetOp`), a set operation's: but a
-	 * world view's body (ViewScope) and a recursion, which keep every arm as it stands, each a member, each minting the
-	 * names its installation's did.
+	 * Whether the binding judges the arms of the body `b` as PostgreSQL plans them (`emptyArm`, Binder `arm`), a set
+	 * operation's: every one but a recursion, which PostgreSQL plans as a recursion, each arm planned. A world view's body
+	 * (ViewScope) is judged as PostgreSQL proves its text as it stands (Prover `postgres`), which keeps every arm
+	 * (`#text`).
 	 */
 	#judges(b: OperandBody): b is Extract<OperandBody, { readonly kind: "setOp" }> {
-		return b.kind === "setOp" && !this.#recursions.has(b) && !(this.#scope instanceof ViewScope)
+		return b.kind === "setOp" && !this.#recursions.has(b)
 	}
 
 	/**
 	 * The body `b` as PostgreSQL plans it, the text the binding states: a set operation it judges (`#judges`) as stated
-	 * (`statedSetOp`), any other as it stands.
+	 * (`statedSetOp`), any other as it stands; and a world view's body (ViewScope) as it stands, every arm minting the
+	 * names its installation's did, so its text is its installed view's.
 	 */
 	#text(b: OperandBody): OperandBody {
-		return this.#judges(b) ? statedSetOp(b) : b
+		return this.#judges(b) && !(this.#scope instanceof ViewScope) ? statedSetOp(b) : b
 	}
 
 	/**
@@ -5807,10 +5833,13 @@ class Binder {
 
 	/**
 	 * A set operation's arm, its one item with it (`armed`): a level PostgreSQL names itself, or pulls up into the append
-	 * relation of a UNION ALL, so it reads its relations through that item. Of a set operation PostgreSQL plans as its
-	 * text states it (`judged`, Binder `body`'s `statedSetOp`), the item is a member where PostgreSQL plans the arm and
-	 * none where the arm's own conditions prove it empty (`emptyArm`), a dummy child the set operation skips (prepunion.c,
-	 * allpaths.c set_append_rel_size), which its text states only for its placeholders.
+	 * relation of a UNION ALL, so it reads its relations through that item. Of a set operation whose arms the binding
+	 * judges (`judged`, Binder `#judges`), the item is a member where PostgreSQL plans the arm; where the arm's own
+	 * conditions prove it empty (`emptyArm`), to the binding, or in a world view's body, whose text stands, to PostgreSQL
+	 * alone (Prover), a dummy child the set operation skips (prepunion.c, allpaths.c set_append_rel_size), it is none,
+	 * and no level its binding planned is the plan's: the arm is bound all the same, so it mints the names its text
+	 * reads, which states it only for its placeholders (`statedSetOp`) or, in a world view's body, as its installation
+	 * states it (`#text`), and PostgreSQL plans no read of it.
 	 */
 	arm(
 		arm: SetOperand,
@@ -5818,10 +5847,15 @@ class Binder {
 		judged: boolean
 	): { readonly arm: SetOperand; readonly items: ReadonlyArray<PlanItem<AccessIndexRequest>> } {
 		const query = arm.kind === "core" ? operandSelect(arm) : arm
+		const planned = this.#levels.length
 		const bound = this.#bound(armed(query), env, undefined)
 		const [item, ...others] = bound.items
 		if (item === undefined || others.length > 0) {
 			return defect("a set operation's arm reading one item")
+		}
+		const dummy = judged && emptyArm(arm, this.#scope instanceof ViewScope ? "postgres" : "binding")
+		if (dummy) {
+			this.#levels.splice(planned)
 		}
 		const q = bound.query
 		return {
@@ -5834,7 +5868,7 @@ class Binder {
 				q.body.kind === "core"
 					? q.body
 					: q,
-			items: judged && emptyArm(arm) ? [] : [item]
+			items: dummy ? [] : [item]
 		}
 	}
 
@@ -5871,7 +5905,7 @@ class Binder {
 			marked ||
 			(name?.kind === "top" &&
 				!(this.#scope instanceof ViewScope) &&
-				emptyArm(c) &&
+				emptyArm(c, "binding") &&
 				entriesOf(c.from).every((e) => plannedBeneath(e.source)) &&
 				!c.targets.some((t) => sublinked(t.expr)))
 		const where: Array<Expr> = empty ? [] : [...conjunctsOf(c.where)]

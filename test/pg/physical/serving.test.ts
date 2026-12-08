@@ -421,7 +421,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 		kills: [
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\titems: judged && emptyArm(arm) ? [] : [item]\n",
+				original: "\t\t\titems: dummy ? [] : [item]\n",
 				replacement: "\t\t\titems: [item]\n",
 				why: "An arm its own conditions prove empty is a member of its set operation's append relation again: read 1's union of two arms each at two unequal codes, each read WHERE false beside its placeholders, carries NO_GATHER(r4) and NO_GATHER(r8), which PostgreSQL plans no read of (Law 1, the kept case of a union every arm of which is empty at its parameters)."
 			},
@@ -463,7 +463,7 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
-				original: "\t\t\t\t(contradictoryClass(where) ||\n",
+				original: "\t\t\t\t(contradictoryClass(where, prover) ||\n",
 				replacement: "\t\t\t\t(false ||\n",
 				why: "A contradictory class is kept: Rel0x0's arm of `Bool = 1 AND Bool = 0` stays its UNION's, whose scans PostgreSQL plans none of, the advice naming them failed and each read scanned 0 times (Laws 1 and 3)."
 			},

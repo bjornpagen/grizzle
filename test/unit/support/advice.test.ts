@@ -14,7 +14,9 @@
  *   join grizzle never named (Laws 1 and 2); for an alias two statements share, its items conflicting and matched twice
  *   (Laws 1 and 3); for an index advised for a read no index condition serves, its seq scan disabled (Law 1); none for a
  *   whole view read at two levels, its body's one alias at each, each read judged by its own scan's range table entry
- *   (Laws 2 and 3); none for a read of a system catalog, which grizzle carries nothing for; for a flight whose
+ *   (Laws 2 and 3); none for a world view's UNION read past an arm PostgreSQL proved empty, each scan judged by the
+ *   target PostgreSQL's generated advice names it by, where pg_overexplain prints its entry a subplan behind (Law 2);
+ *   none for a read of a system catalog, which grizzle carries nothing for; for a flight whose
  *   advice reached no transaction, a plan under no advice (Law 1); none for the probe beside an equality of two of its
  *   row's own columns, which no index condition holds, and for it re-checking a binding in its filter, the column in
  *   its filter (Law 2); for doc and node joined as a set join by a hash, node on its inner side, in a keyed scope, the
@@ -27,7 +29,7 @@
  *   over its relation evicted, whose stream reads farther ahead once a read waits, the pages past its bound.
  * - **Oracle:** the specification: each plan's problems, stated, from the measurements of e1 to e3, lanes LAWS and
  *   LAWS2, and lane G-SERVE's of the bitmap read's runs on PostgreSQL 19.
- * - **Box, exhausted:** the twenty-one cases, the plain join's plan under two claims, the set join's under four scopes;
+ * - **Box, exhausted:** the twenty-two cases, the plain join's plan under two claims, the set join's under four scopes;
  *   and the four runs.
  */
 
@@ -100,6 +102,7 @@ const expected: { readonly [C in AdviceCase]: ReadonlyArray<string> } = {
 		"the flight, the read by v: its Seq Scan of n is disabled"
 	],
 	views: [],
+	emptied: [],
 	catalog: [],
 	related: [],
 	rechecked: [
@@ -138,7 +141,7 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 		kind: "specification",
 		name: "each measured plan's problems under Laws 1 to 3, stated"
 	},
-	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item",
+	box: "the plans PostgreSQL 19.0 made for a probe, its mutants, a scope of two statements, a FROM-less EXISTS, a tuple-id target, a disabled scan, a whole view read at two levels, a world view's UNION read past an arm PostgreSQL proved empty, a catalog read, a flight under no advice, the probe beside an equality of its row's own columns, alone and with its binding re-checked, and a set join by a hash in a keyed scope, in a whole one, in a keyed one that derives its inner read whole and in one that derives both its sides in one item",
 	kept: [],
 	kills: [
 		{
@@ -219,6 +222,12 @@ export const theLawsFindExactlyTheFailuresOfEachMeasuredPlan = property.exhaust(
 			original: "Option.contains(n.target, read.target) &&",
 			replacement: "Option.contains(n.alias, read.alias) &&",
 			why: "A read's scan found by the alias EXPLAIN displays, not its range table entry's target: a whole view read at two levels, displayed v1 and v1_1, has its second read judged by its first's scan, f2 outside an index condition that holds it."
+		},
+		{
+			file: "test/support/advice.ts",
+			original: "\t\t\t\tonly !== undefined && others.length === 0\n",
+			replacement: "\t\t\t\tfalse\n",
+			why: "Each scan's target read off pg_overexplain's range table alone: past the arm PostgreSQL proved empty it prints v1n3 at setop_1, a subplan behind pg_plan_advice's v1n3@v1n2, and the reader of Emptied's one read is scanned 0 times (Law 2)."
 		},
 		{
 			file: "test/support/advice.ts",

@@ -930,17 +930,29 @@ const aliasName = (printed: string): string => {
 }
 
 /**
- * Each range table entry's target, by its index, as pg_overexplain's EXPLAIN (RANGE_TABLE) prints the range table
- * (pg_overexplain.c overexplain_range_table): the entry's alias (its reference name, `Eref`, where it was given none),
- * `@` the subplan it was planned in where it was planned in one, the name pg_plan_advice targets the occurrence by
- * (pgpa_identifier.c). A scan node's `Scan RTI` is its entry, so each scan is its target exactly, where EXPLAIN's
- * display names are made unique past it: a role's whole view stands under its body's one alias at every level that
- * reads it, `v1@r4` and `v1@r6`, displayed v1_1 and v1_2.
+ * Each range table entry's target, by its index: the name pg_plan_advice targets the occurrence by (pgpa_identifier.c),
+ * the entry's alias (its reference name, `Eref`, where it was given none), `@` the subplan it was planned in where it was
+ * planned in one. pg_overexplain's EXPLAIN (RANGE_TABLE) prints each entry's alias and its subplan (pg_overexplain.c
+ * overexplain_range_table), but it steps one subplan an entry, where pg_plan_advice steps past every subplan an entry
+ * follows: past a subplan that added no entry, a set operation's arm PostgreSQL proved empty whose one entry is a
+ * subquery's (setrefs.c add_rtes_to_flat_rtable flattens a dummy subplan's relations alone), each entry after it is
+ * printed a subplan behind, until a subplan of more entries than one takes the lag up (lane S-ATTACH's probe at main
+ * 21ce89d8, a world view's UNION of an arm its own conditions prove empty: `v1n3@setop_1` printed for pg_plan_advice's
+ * `v1n3@v1n2`). So an entry whose alias the plan's generated advice names at one subplan alone is that target, which it
+ * names every scan by that no set operation or Gather holds (pgpa_walker.c, NO_GATHER); one whose alias it names at
+ * none or at several is the subplan printed. A scan node's `Scan RTI` is its entry, so each scan is its target exactly,
+ * where EXPLAIN's display names are made unique past it: a role's whole view stands under its body's one alias at every
+ * level that reads it, `v1@r4` and `v1@r6`, displayed v1_1 and v1_2.
  */
-const targetsOf = (top: Json): ReadonlyMap<number, string> => {
+const targetsOf = (top: Json, generated: ReadonlyArray<Atom>): ReadonlyMap<number, string> => {
 	const entries = top["Range Table"]
 	if (!Arr.isArray(entries)) {
 		return malformed("a plan printed with no range table (EXPLAIN (RANGE_TABLE), pg_overexplain)")
+	}
+	/** Each alias the generated advice names, the targets it names by it. */
+	const named = new Map<string, Set<string>>()
+	for (const r of Arr.flatMap(generated, (a) => a.relations)) {
+		named.getOrInsertComputed(r.alias, () => new Set()).add(targetText(r.alias, r.plan))
 	}
 	return new Map(
 		Arr.map(entries, (entry: unknown) => {
@@ -954,16 +966,20 @@ const targetsOf = (top: Json): ReadonlyMap<number, string> => {
 					() => malformed(`entry ${rti} with no alias`)
 				)
 			)
+			const [only, ...others] = named.get(alias) ?? []
 			return [
 				rti,
-				Option.match(textAt(entry, "Subplan"), {
-					onNone: () => alias,
-					onSome: (plan) => `${alias}@${plan}`
-				})
+				only !== undefined && others.length === 0
+					? only
+					: targetText(alias, textAt(entry, "Subplan"))
 			] as const
 		})
 	)
 }
+
+/** A target's text: its alias, `@` the plan it stands in where it stands in one. */
+const targetText = (alias: string, plan: Option.Option<string>): string =>
+	Option.match(plan, { onNone: () => alias, onSome: (p) => `${alias}@${p}` })
 
 /** The one object of an EXPLAIN (FORMAT JSON) cell, the json value as the driver returns it, parsed or as text. */
 const topOf = (cell: unknown): Json => {
@@ -977,14 +993,15 @@ export const advisedPlanOf = (cell: unknown): Result.Result<AdvisedPlan, Malform
 	reading(() => {
 		const top = topOf(cell)
 		const plan = top["Plan"]
+		const generated = Result.getOrElse(
+			atomsOf(Option.getOrElse(textAt(top, "Generated Plan Advice"), () => "")),
+			(e) => malformed(e.message)
+		)
 		return {
 			root: isJson(plan)
-				? lawNodeOf(targetsOf(top), plan)
+				? lawNodeOf(targetsOf(top, generated), plan)
 				: malformed("an EXPLAIN cell with no Plan"),
-			generated: Result.getOrElse(
-				atomsOf(Option.getOrElse(textAt(top, "Generated Plan Advice"), () => "")),
-				(e) => malformed(e.message)
-			),
+			generated,
 			supplied: Option.map(textAt(top, "Supplied Plan Advice"), suppliedOf)
 		}
 	})
