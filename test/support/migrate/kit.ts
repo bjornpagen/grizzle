@@ -239,12 +239,14 @@ export type LoginFilesState = "missing" | "stale"
 
 /**
  * The finding `grizzle check` names a login's file of each kind by, in each LoginFilesState, none for a file the state
- * leaves as it is: a login's served module, whose text is its login's name and its configuration's path alone, is
- * never stale.
+ * leaves as it is: each of the three files of a login's served module, the module, its loader and the loader's
+ * declaration, whose texts are its login's name and its configuration's path alone, is never stale.
  */
 const loginFileFinding = {
 	served: { missing: "servedMissing", stale: "servedStale" },
 	module: { missing: "moduleMissing", stale: undefined },
+	loader: { missing: "moduleMissing", stale: undefined },
+	declaration: { missing: "moduleMissing", stale: undefined },
 	openapi: { missing: "documentMissing", stale: "documentStale" }
 } as const satisfies {
 	readonly [K in LoginFileKind]: {
@@ -260,7 +262,8 @@ export interface LoginFileFinding {
 
 /**
  * What `grizzle check` finds of one login's files in `state` (LoginFilesState): each kind of file generate writes per
- * login found so, in the order check reads them, the served file's finding, then its module's, then its document's.
+ * login found so, in the order check reads them, the served file's finding, then its module's, its loader's and its
+ * declaration's, then its document's.
  */
 export const loginFileFindings = (state: LoginFilesState): ReadonlyArray<LoginFileFinding> =>
 	Arr.flatMap(loginFileKinds, (file) => {

@@ -43,6 +43,17 @@ import {
 import { derivedHolds, recordHolds } from "#compiler/plan/serve.ts"
 
 /**
+ * The findings of a file of a login's served module, each its own file (files.ts loginFiles `module`, `loader`,
+ * `declaration`), each named as the served module's, at its own path.
+ */
+const moduleRules = {
+	missing: "moduleMissing",
+	stale: "moduleStale",
+	extra: "moduleExtra",
+	parting: () => Effect.succeed(Option.none<string>())
+} as const
+
+/**
  * The findings of one kind of login file, each by the refusal it names, and how a stale file's problem is told: a
  * served file by where its values first part from the compile's (served/compile.ts servedDifference), the committed
  * file read for it as its chunks (files.ts readText).
@@ -57,12 +68,9 @@ const loginRules = {
 				Option.some(servedPartingText(servedDifference(expected, committed)))
 			)
 	},
-	module: {
-		missing: "moduleMissing",
-		stale: "moduleStale",
-		extra: "moduleExtra",
-		parting: () => Effect.succeed(Option.none<string>())
-	},
+	module: moduleRules,
+	loader: moduleRules,
+	declaration: moduleRules,
 	openapi: {
 		missing: "documentMissing",
 		stale: "documentStale",
@@ -243,21 +251,19 @@ const checkSchema = Effect.fn("checkSchema")(function* (
 			const where = (kind: LoginFileKind) => (login: string) =>
 				paths.relative(cwd, Arr.join([schema.directory, loginFiles[kind].path(login)], "/"))
 			const served = yield* Effect.result(
-				eachServedFile(compiled, draft.success, draft.success.served, phases, (entry) => {
-					const of = (kind: LoginFileKind) =>
-						loginFinding(schema, kind, entry, committed.logins[kind], where(kind))
-					return Effect.map(
-						Effect.all({
-							served: of("served"),
-							module: of("module"),
-							openapi: of("openapi")
-						}),
+				eachServedFile(compiled, draft.success, draft.success.served, phases, (entry) =>
+					Effect.map(
+						Effect.all(
+							Rec.map(loginFiles, (_, kind) =>
+								loginFinding(schema, kind, entry, committed.logins[kind], where(kind))
+							)
+						),
 						(found) => ({
 							login: entry.login,
 							found
 						})
 					)
-				})
+				)
 			)
 			if (Result.isFailure(served)) {
 				at(

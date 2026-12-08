@@ -771,6 +771,15 @@ const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string
  * none the writer writes is refused as MalformedArtifact, never read in part: one that is no record, records another
  * format than this grizzle's or none (core/format.ts formatOf), holds no table (`shared`, a list) or no rosters'
  * codes, or a form on a path to a revived value that ServedReader refuses. The members' forms beside them are the file's own, trusted.
+ *
+ * The trust is sound because a served file is grizzle's own artifact: `grizzle generate` writes it from the compile,
+ * and `grizzle check` holds it byte for byte equal to the compile of the committed snapshot, under the format key this
+ * grizzle writes and reads (core/format.ts formatOf), so a file of this grizzle's format holds the members its writer
+ * wrote, of the forms ServedFile states. Outside input enters at the frame this decodes, never past it: the record, its
+ * format, its table of shared shapes, its rosters' codes and the reviver's tags on every path to a revived value, each
+ * refused here where an edited, truncated or foreign file breaks it. The format key is the proof the rest needs: a file
+ * of another format, or of none, is refused before any member is read, and the module that loads the file types it
+ * `unknown` (the served module's loader declaration), so no program takes a member's type from the file.
  */
 export const servedFile = (json: unknown): Result.Result<ServedFile, CompileError> => {
 	if (!isPlainRecord(json)) {

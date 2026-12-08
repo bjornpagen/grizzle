@@ -6,6 +6,7 @@ import {
 	Option,
 	Path,
 	type PlatformError,
+	Record as Rec,
 	Result,
 	type Scope
 } from "effect"
@@ -272,11 +273,7 @@ interface LoginWrites {
 type ServedWrites = { readonly [K in LoginFileKind]: LoginWrites }
 
 /** A custom folder leaves the login files as they are. */
-const noServedWrites: ServedWrites = {
-	served: { write: [], remove: [] },
-	module: { write: [], remove: [] },
-	openapi: { write: [], remove: [] }
-}
+const noServedWrites: ServedWrites = Rec.map(loginFiles, () => ({ write: [], remove: [] }))
 
 /**
  * A folder a draft staged (files.ts stageFolder): its name, its SQL files' names, each marker its files hold, and each
@@ -1115,15 +1112,21 @@ const servedEntries = Effect.fn("eachServedFile")(function* <A, E, R>(
 	})
 })
 
+/** The name of the login `login`'s file of `kind` in its served directory, `<login><extension>` (files.ts loginFiles). */
+const besideName = (kind: "served" | "loader" | "declaration", login: string): string =>
+	`${login}${loginFiles[kind].extension}`
+
 /**
  * The served module of the login `login`, `served/<login>.ts` beside its served file, of a schema whose configuration's
  * file it imports as `configModule` (installations.ts ConfiguredSchema): the module an application imports for the
  * login, `import Web from "./migrations/blog/served/web.ts"`, its default export the served login (servedLogin) typed as
  * the configuration's login of its name (LoginNamed), the configuration's type imported alone (`import type`), so no
- * schema module is evaluated. It is TypeScript a program checks and Node runs by type stripping, erasable syntax alone.
- * It imports its served file by a specifier its login's name computes, which TypeScript resolves no module for, so a
- * program that holds the module neither parses the file's JSON nor makes its type: a served file is megabytes of JSON,
- * and a JSON module that enters a program costs it the file's whole literal type.
+ * schema module is evaluated. It is TypeScript a program checks and Node runs by type stripping, erasable syntax alone,
+ * every import of it static by a written specifier, as a consumer's lint holds every module to. It imports its served
+ * file through the file's loader (servedLoaderText), whose declaration (servedDeclarationText) TypeScript reads in the
+ * loader's place, so a program that holds the module holds the declaration's `unknown` and neither parses the file's
+ * JSON nor makes its type: a served file is megabytes of JSON, and a JSON module that enters a program costs it the
+ * file's whole literal type.
  */
 export const servedModuleText = (login: string, configModule: string): TextChunks =>
 	chunksOf(
@@ -1131,17 +1134,18 @@ export const servedModuleText = (login: string, configModule: string): TextChunk
 			Arr.join(
 				[
 					"/**",
-					` * The served workload of login ${login}, its served file ${login}.json, typed as the configuration's login of its`,
-					" * name: an application imports it whole. The served file's specifier is computed, so no TypeScript program parses",
-					" * its JSON. Written by grizzle generate; grizzle check holds it to the compile.",
+					` * The served workload of login ${login}, its served file ${besideName("served", login)}, typed as the configuration's login of its`,
+					" * name: an application imports it whole. It imports the file through its loader, which TypeScript reads as its",
+					` * declaration ${besideName("declaration", login)}, so no TypeScript program parses its JSON. Written by grizzle generate;`,
+					" * grizzle check holds it to the compile.",
 					" */",
 					'import * as gRuntime from "@bjornpagen/grizzle/runtime"',
 					`import type config from ${jsonText(configModule)}`,
+					`import file from ${jsonText(`./${besideName("loader", login)}`)}`,
 					"",
 					`const login = ${jsonText(login)}`,
-					`const file = await import(\`./\${login}.json\`, { with: { type: "json" } })`,
 					"",
-					"export default gRuntime.servedLogin<typeof config, typeof login>(file.default, login)",
+					"export default gRuntime.servedLogin<typeof config, typeof login>(file, login)",
 					""
 				],
 				"\n"
@@ -1150,23 +1154,77 @@ export const servedModuleText = (login: string, configModule: string): TextChunk
 	)
 
 /**
- * The text of a login's file of `kind` its compile gives, of the schema `schema`: its served file's, its served
- * module's (servedModuleText), or its OpenAPI document's.
+ * The loader of the login `login`'s served file, `served/<login>.json.mjs` beside it: the one module that imports the
+ * file's JSON, by the import attribute Node reads, its default export the file's value, which the served module
+ * (servedModuleText) imports. It is JavaScript, and TypeScript resolves its declaration (servedDeclarationText) before
+ * it under every module resolution, whether or not a program admits JavaScript, so no program reads it.
  */
+export const servedLoaderText = (login: string): TextChunks =>
+	chunksOf(
+		wellFormed(
+			Arr.join(
+				[
+					"/**",
+					` * The loader of login ${login}'s served file ${besideName("served", login)}, the one module that imports its JSON, which TypeScript`,
+					` * reads as its declaration ${besideName("declaration", login)}, so no TypeScript program parses it. Written by grizzle generate;`,
+					" * grizzle check holds it to the compile.",
+					" */",
+					`import file from ${jsonText(`./${besideName("served", login)}`)} with { type: "json" }`,
+					"",
+					"export default file",
+					""
+				],
+				"\n"
+			)
+		)
+	)
+
+/**
+ * The declaration of the login `login`'s loader (servedLoaderText), `served/<login>.json.d.mts` beside it, which
+ * TypeScript reads in the loader's place: its default export `unknown`, so a program that holds the served module types
+ * the served file without parsing it, and servedLogin reads the value at run time (served/json.ts servedFile).
+ */
+export const servedDeclarationText = (login: string): TextChunks =>
+	chunksOf(
+		wellFormed(
+			Arr.join(
+				[
+					"/**",
+					` * The declaration TypeScript reads for login ${login}'s loader ${besideName("loader", login)}: its served file ${besideName("served", login)} as unknown,`,
+					" * which grizzle's runtime reads, so no TypeScript program parses its JSON. Written by grizzle generate; grizzle",
+					" * check holds it to the compile.",
+					" */",
+					"declare const file: unknown",
+					"",
+					"export default file",
+					""
+				],
+				"\n"
+			)
+		)
+	)
+
+/**
+ * The text of a login's file of each kind its compile gives, of the schema `schema`: its served file's; the three files
+ * of its served module, the module's (servedModuleText), its loader's (servedLoaderText) and its loader's declaration's
+ * (servedDeclarationText); or its OpenAPI document's.
+ */
+const loginTexts: {
+	readonly [K in LoginFileKind]: (schema: ConfiguredSchema, entry: ServedEntry) => TextChunks
+} = {
+	served: (_, entry) => entry.text,
+	module: (schema, entry) => servedModuleText(entry.login, schema.configModule),
+	loader: (_, entry) => servedLoaderText(entry.login),
+	declaration: (_, entry) => servedDeclarationText(entry.login),
+	openapi: (_, entry) => entry.openapi
+}
+
+/** The text of a login's file of `kind` its compile gives, of the schema `schema` (loginTexts). */
 export const loginText = (
 	schema: ConfiguredSchema,
 	entry: ServedEntry,
 	kind: LoginFileKind
-): TextChunks => {
-	switch (kind) {
-		case "served":
-			return entry.text
-		case "module":
-			return servedModuleText(entry.login, schema.configModule)
-		case "openapi":
-			return entry.openapi
-	}
-}
+): TextChunks => loginTexts[kind](schema, entry)
 
 /** What staging one login's files did (stageServed): the login, and whether its file of each kind was staged. */
 interface LoginStaged {
@@ -1212,11 +1270,7 @@ const stageServed =
 			})
 			return {
 				login: entry.login,
-				staged: {
-					served: yield* staged("served"),
-					module: yield* staged("module"),
-					openapi: yield* staged("openapi")
-				}
+				staged: yield* Effect.all(Rec.map(loginFiles, (_, kind) => staged(kind)))
 			}
 		})
 
@@ -1247,11 +1301,7 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 		write: Arr.flatMap(staged, (s) => (s.staged[kind] ? [s.login] : [])),
 		remove: Arr.filter(Arr.fromIterable(committed[kind].keys()), (login) => !listed.has(login))
 	})
-	return {
-		served: writes("served"),
-		module: writes("module"),
-		openapi: writes("openapi")
-	}
+	return Rec.map(loginFiles, (_, kind) => writes(kind))
 })
 
 /**

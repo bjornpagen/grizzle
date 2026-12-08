@@ -131,8 +131,9 @@ deploy.
   and `manifest.json`, the rest. Beside them, `served/<login>.json` holds each login's workloads compiled under the
   snapshot, and `served/<login>.ts` is the login's served module, the one file an app imports for `DbLayer.make`
   (`import Web from "./migrations/blog/served/web.ts"`): TypeScript Node runs by type stripping, typed as the
-  configuration's login of its name, which imports the served file by a computed specifier, so no TypeScript program
-  that holds it parses the file's JSON. Commit all of them.
+  configuration's login of its name, which imports the served file through its loader `served/<login>.json.mjs`,
+  whose declaration `served/<login>.json.d.mts` TypeScript reads in its place, so no TypeScript program that holds it
+  parses the file's JSON. Commit all of them.
 - **A draft is a function of its inputs, and `grizzle draft-key` prints their key.** `grizzle generate <config>
   [flags]` leaves the migrations directory byte for byte the same, folder names included, wherever and whenever it
   runs, given the same inputs, which grizzle names in one roster (`packages/grizzle/src/cli/draft-inputs.ts`) and reads

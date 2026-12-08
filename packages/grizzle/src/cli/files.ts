@@ -9,6 +9,7 @@ import {
 	Order,
 	Path,
 	type PlatformError,
+	Record as Rec,
 	type Scope,
 	String as Str
 } from "effect"
@@ -82,19 +83,27 @@ export interface SchemaTree {
 	readonly logins: LoginPaths
 }
 
-/** The extension of a login's served module, after its login's declared name, in its served file's directory. */
-const servedModuleExtension = ".ts"
+/** A login's file `<login><extension>` in its served file's directory, within its schema's migrations directory. */
+const servedBeside =
+	(extension: string) =>
+	(login: string): string =>
+		`${servedDirectory}/${login}${extension}`
 
-/** The served module of a login, `served/<login>.ts`, within its schema's migrations directory. */
-const servedModulePath = (login: string): string =>
-	`${servedDirectory}/${login}${servedModuleExtension}`
+/** The extensions after a login's declared name of the three files of its served module (loginFiles). */
+const servedModuleExtensions = {
+	module: ".ts",
+	loader: ".json.mjs",
+	declaration: ".json.d.mts"
+} as const
 
 /**
  * The files generate writes beside the snapshot, one per login, by kind: a login's served file (served/forms.ts
- * servedPath), its served module beside it (`served/<login>.ts`, which an application imports, typed as the
- * configuration's login of its name), and its OpenAPI document (packages/openapi/src/openapi.ts openApiPath), each a
- * file `<login><extension>` in its kind's directory, each refused there as the fault its kind names when that directory
- * holds anything no kind of it names.
+ * servedPath); its served module, three files beside it: `served/<login>.ts`, which an application imports, typed as
+ * the configuration's login of its name, the served file's loader `served/<login>.json.mjs`, the one module that
+ * imports the file's JSON, and that loader's declaration `served/<login>.json.d.mts`, which TypeScript reads in its
+ * place, so no program parses the JSON (cli/generate.ts servedModuleText); and its OpenAPI document
+ * (packages/openapi/src/openapi.ts openApiPath). Each is a file `<login><extension>` in its kind's directory, each
+ * refused there as the fault its kind names when that directory holds anything no kind of it names.
  */
 export const loginFiles = {
 	served: {
@@ -105,8 +114,20 @@ export const loginFiles = {
 	},
 	module: {
 		directory: servedDirectory,
-		extension: servedModuleExtension,
-		path: servedModulePath,
+		extension: servedModuleExtensions.module,
+		path: servedBeside(servedModuleExtensions.module),
+		stray: "strayServed"
+	},
+	loader: {
+		directory: servedDirectory,
+		extension: servedModuleExtensions.loader,
+		path: servedBeside(servedModuleExtensions.loader),
+		stray: "strayServed"
+	},
+	declaration: {
+		directory: servedDirectory,
+		extension: servedModuleExtensions.declaration,
+		path: servedBeside(servedModuleExtensions.declaration),
 		stray: "strayServed"
 	},
 	openapi: {
@@ -120,18 +141,14 @@ export const loginFiles = {
 /** A kind of file generate writes per login (loginFiles). */
 export type LoginFileKind = keyof typeof loginFiles
 
-/** The kinds of file generate writes per login, in the order it writes them. */
-export const loginFileKinds: ReadonlyArray<LoginFileKind> = ["served", "module", "openapi"]
+/** The kinds of file generate writes per login, in loginFiles' order, the order it writes them. */
+export const loginFileKinds: ReadonlyArray<LoginFileKind> = Rec.keys(loginFiles)
 
 /** Each kind's files' paths, by login (SchemaTree logins). */
 export type LoginPaths = { readonly [K in LoginFileKind]: ReadonlyMap<string, string> }
 
 /** A schema directory's per-login files before generate wrote any. */
-export const noLoginPaths: LoginPaths = {
-	served: new Map(),
-	module: new Map(),
-	openapi: new Map()
-}
+export const noLoginPaths: LoginPaths = Rec.map(loginFiles, () => new Map<string, string>())
 
 /** The refusal of a schema's migrations directory that holds what no generator writes. */
 const strayIn = (schema: string, fault: TreeRefused["fault"]): CliError =>
@@ -222,7 +239,12 @@ const readLoginFiles = Effect.fnUntraced(function* (
 			return Str.endsWith(extension)(entry) && entry.length > extension.length
 		})
 		if (Option.isNone(kind) || (yield* entryType(fs, file)) !== "File") {
-			return yield* strayIn(schema, { kind: loginFiles[kinds[0]].stray, directory, entry })
+			return yield* strayIn(schema, {
+				kind: loginFiles[kinds[0]].stray,
+				directory,
+				entry,
+				named: Arr.map(kinds, (k) => `<login>${loginFiles[k].extension}`)
+			})
 		}
 		files.get(kind.value)?.set(Str.slice(0, -loginFiles[kind.value].extension.length)(entry), file)
 	}

@@ -192,7 +192,7 @@ pnpm exec grizzle migrate grizzle.config.ts
 
 - `migrations/blog/19700101000000_init/` — numbered, reviewable SQL files and `meta.json`
 - `migrations/blog/snapshot.json` and `manifest.json` — the committed, sealed snapshot
-- `migrations/blog/served/web.json` and `served/web.ts` — compiled statements, plan advice, codecs, and the typed runtime module
+- `migrations/blog/served/web.json` and `served/web.ts` — compiled statements, plan advice, codecs, and the typed runtime module, with `served/web.json.mjs` and `served/web.json.d.mts`, the module's loader of the JSON and the declaration TypeScript reads in its place
 - `migrations/blog/openapi/web.json` — the login's OpenAPI 3.2 document (including wire metadata for clients and CLI generation)
 
 Here is the start of `02-structure.sql`:

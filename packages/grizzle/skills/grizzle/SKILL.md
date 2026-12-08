@@ -247,7 +247,7 @@ export default g.defineConfig({
    `next: commit snapshot.json and manifest.json, then run grizzle check`. Beside the
    snapshot it writes `served/<login>.json` for every login of the configuration over the schema: the login's
    workload compiled under that snapshot, every program for every role it runs on, which is what the application
-   serves, its served module `served/<login>.ts`, and `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file. It writes a served
+   serves, its served module `served/<login>.ts` with its loader and declaration, and `openapi/<login>.json`, the login's OpenAPI 3.2 document read off that served file. It writes a served
    file or document whose text changed, removes the ones of a login the configuration no longer lists, prints each,
    and prints `next: commit the served files, then run grizzle check` when nothing else changed. A login
    whose workload does not compile refuses generate, naming the login, the role and the program. A name the previous snapshot
@@ -560,14 +560,16 @@ back as PostgreSQL's scanner reads it: whitespace, comments and the case of unqu
   "./migrations/blog/served/web.ts"`, its default export the served login DbLayer.make takes. It is TypeScript of
   erasable syntax alone, which Node runs by type stripping, and it states its own type, the configuration's login of
   its name, the configuration's type imported alone (`import type`), so no schema module is evaluated and no
-  hand-written call can type a file as another login. It imports the served file beside it by a specifier its
-  login's name computes (`` await import(`./${login}.json`, { with: { type: "json" } }) ``), which TypeScript resolves
-  no module for, so no program that holds the module parses the served file's JSON or makes its type, and serves it
-  under the login's name. The application's tsconfig resolves `.ts` specifiers (`allowImportingTsExtensions`), for
-  the module and its import of the configuration, and states a `module` that admits top-level await (`nodenext`,
-  `preserve` or `esnext`). `check` holds it to the one generate writes, byte for byte: the login's served module
-  differs from the one generate writes beside its served file (an edited or ungenerated module); run grizzle
-  generate, which writes the served module again; never edit it by hand.
+  hand-written call can type a file as another login. Every import of it is static, by a written specifier: it
+  imports the served file through the file's loader beside it, `served/<login>.json.mjs`, the one module that imports
+  the JSON (`import file from "./web.json" with { type: "json" }`), whose declaration `served/<login>.json.d.mts`
+  (`declare const file: unknown`) TypeScript reads in the loader's place, so no program that holds the module parses
+  the served file's JSON or makes its type, and serves it under the login's name. The application's tsconfig resolves
+  `.ts` specifiers (`allowImportingTsExtensions`), for the module and its import of the configuration, and resolves
+  ES modules as Node or a bundler does (`nodenext`, `preserve` or `esnext`). `check` holds the module, its loader and
+  its declaration to the ones generate writes, byte for byte: the login's served module differs from the one generate
+  writes beside its served file (an edited or ungenerated module); run grizzle generate, which writes the served
+  module again; never edit it by hand.
 - `openapi/<login>.json`: a login's OpenAPI 3.2 document, read off its served file alone: one
   `POST /<login>/<role>/<program>` per program of each role, its request body the program's `{ params, facts }`
   (a paged program's `{ params, facts, window }`), its answer a `text/event-stream` of the program's events, and the

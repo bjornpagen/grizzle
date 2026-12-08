@@ -32,7 +32,8 @@ import type { ServedLive } from "#compiler/plan/serve.ts"
  *
  * `grizzle generate` writes each login's workload as `migrations/<schema>/served/<login>.json`, and beside it the
  * login's served module, `served/<login>.ts`, which imports the configuration's type (`import type`, so no schema module
- * is evaluated) and the file, by a specifier TypeScript resolves no module for, so no program parses the file's JSON,
+ * is evaluated) and the file through its loader, `served/<login>.json.mjs`, whose declaration `served/<login>.json.d.mts`
+ * TypeScript reads in its place (cli/generate.ts servedModuleText), so no program parses the file's JSON,
  * and builds the login from it (servedLogin): the application imports the module, `import Web from
  * "./migrations/blog/served/web.ts"`, never the file. The login's type is the configuration's login of the module's
  * name, looked up, never asserted; the name is the one the layer checks the file against when it is built

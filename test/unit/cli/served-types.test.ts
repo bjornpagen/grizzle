@@ -1,16 +1,18 @@
 /**
  * A login's served module costs an application's typecheck the module and nothing of its served file. `grizzle
- * generate` writes the module, `served/<login>.ts`, which states its type and imports the served file's JSON by a
- * specifier its login's name computes, which TypeScript resolves no module for. A served file is megabytes of JSON
- * (metis's 24 come to 67 MB), and a JSON module that enters a program is parsed and its whole literal type made: an 8
- * MB served file alone costs a program 143,055 types, 243 MB and 1.7 s (tsgo 7.1, --extendedDiagnostics), so a module
- * that imported it by a written specifier would cost every program that holds it that much again. The bound is zero:
- * the served file is no file of the program.
+ * generate` writes the module, `served/<login>.ts`, which states its type and imports the served file through the
+ * file's loader, `served/<login>.json.mjs`, the one module that imports the JSON, whose declaration
+ * `served/<login>.json.d.mts` (`declare const file: unknown`) TypeScript resolves in the loader's place. A served file
+ * is megabytes of JSON (metis's 24 come to 67 MB), and a JSON module that enters a program is parsed and its whole
+ * literal type made: an 8 MB served file alone costs a program 143,055 types, 243 MB and 1.7 s (tsgo 7.1,
+ * --extendedDiagnostics), so a module that imported it as JSON would cost every program that holds it that much again.
+ * The bound is zero: the served file is no file of the program, nor is its loader.
  *
  * A case takes the first draft of the served shop (served.fixtures.ts baseNeed) and one way a program's compiler
  * options resolve modules, and lists the files of an application of one module, `app.ts`, importing the login's
  * served module under the repository's compiler options (tsgo --listFilesOnly). The oracle is TypeScript's resolution
- * of a written specifier alone: the program holds the module, and not its served file.
+ * of a written specifier alone: the program holds the module and the loader's declaration, and neither the loader nor
+ * the served file.
  */
 import { assert } from "@bjornpagen/testing/assert"
 import { Checkout } from "@bjornpagen/testing/checkout"
@@ -40,9 +42,15 @@ export const anApplicationImportingALoginsServedModuleReadsTheModuleAndNeverItsS
 						`the program holds the served module: ${Arr.join(files, ", ")}`
 					)
 					assert.ok(
-						!files.includes(servedEntry(".json")),
-						`the program holds ${servedEntry(".json")}: ${Arr.join(files, ", ")}`
+						files.includes(servedEntry(".json.d.mts")),
+						`the program holds the loader's declaration: ${Arr.join(files, ", ")}`
 					)
+					for (const extension of [".json", ".json.mjs"]) {
+						assert.ok(
+							!files.includes(servedEntry(extension)),
+							`the program holds ${servedEntry(extension)}: ${Arr.join(files, ", ")}`
+						)
+					}
 				}),
 		oracle: {
 			kind: "specification",
@@ -53,9 +61,9 @@ export const anApplicationImportingALoginsServedModuleReadsTheModuleAndNeverItsS
 		kills: [
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
-				original: `\t\t\t\t\t\`const file = await import(\\\`./\\\${login}.json\\\`, { with: { type: "json" } })\`,`,
-				replacement: `\t\t\t\t\t\`const file = await import(\${jsonText(\`./\${login}.json\`)}, { with: { type: "json" } })\`,`,
-				why: "The served module imports its served file by a written specifier, which TypeScript resolves, so every program that holds the module parses the file's JSON and makes its whole type."
+				original: `\t\t\t\t\t\`import file from \${jsonText(\`./\${besideName("loader", login)}\`)}\`,`,
+				replacement: `\t\t\t\t\t\`import file from \${jsonText(\`./\${besideName("served", login)}\`)} with { type: "json" }\`,`,
+				why: "The served module imports its served file as JSON itself, past its loader's declaration, so every program that holds the module parses the file's JSON and makes its whole type."
 			}
 		]
 	})

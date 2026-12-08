@@ -75,8 +75,8 @@ function, so take it from there and never spell one. Each throws `CompileError` 
 name the installation refuses, as `grizzle generate` does.
 
 `import WebServed from "./migrations/<root>/served/web.ts"` is a login's committed workload, the served module
-`served/<login>.ts` `grizzle generate` writes beside its served file `served/<login>.json`, TypeScript Node runs by
-type stripping, typed as the configuration's login of its name and served as it; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
+`served/<login>.ts` `grizzle generate` writes beside its served file `served/<login>.json` (with the file's loader
+`served/<login>.json.mjs` and its declaration `served/<login>.json.d.mts`), TypeScript Node runs by type stripping, typed as the configuration's login of its name and served as it; `roleNameOf(WebServed, connection)` is its PostgreSQL role, its file's stem under the connection's
 prefix. `WebServed.decoder` is the installation's decoder login as the file names it, typed by the login: a
 `DecoderLogin` where its type proves it serves a read, `{ kind: "none" }` where it proves it serves none, either where it
 cannot tell; `roleNameOf(WebServed.decoder, connection)` is the role `LiveSource.layer` logs in as. Read the file
