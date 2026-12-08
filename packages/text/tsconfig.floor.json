@@ -1,6 +1,8 @@
 {
 	"extends": "../../tsconfig.base.json",
 	"compilerOptions": {
+		"lib": ["es2026"],
+		"types": ["node"],
 		"strict": false,
 		"exactOptionalPropertyTypes": false,
 		"noUncheckedIndexedAccess": false,

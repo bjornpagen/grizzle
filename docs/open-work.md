@@ -174,15 +174,6 @@ paths are under `packages/engine/src/`.
   stored and upkept, a cast to a natural number grizzle proves (the floor of a never-negative sum), and a public
   numeric term type generic over its origin.
 
-- **grizzle-text under a looser consumer TypeScript config.** qti-pie's consumer-floor tests compile
-  `packages/text` under TypeScript 5.9 with ES2023 libraries, and with `strict` off. Strictness holds: every `Result`
-  read in `base/result.ts` and `base/invariant.ts` compares its tag (`ok === true`/`false`), which narrows without
-  `strictNullChecks`, and `packages/text/tsconfig.floor.json` (strict off) runs in its typecheck. Libraries still need
-  a decision. Under ES2023, `src/utf8.ts` calls `String.prototype.isWellFormed` (ES2024), `src/base/equality.ts`
-  `Map.prototype.getOrInsertComputed` and `src/base64.ts` `Uint8Array.fromBase64` (ES2026, neither in TypeScript 5.9's
-  libraries), and `src/utf8.ts` names `TextEncoder`/`TextDecoder` (DOM or Node types). Either state the libraries
-  grizzle requires in README "Requirements", or write these without them and set the floor config's `lib` to ES2023.
-
 ### Open soundness questions (no failing case)
 
 - **GATE-SOME.** `analysis/isolation/borrows.ts` `gateOf` passes a write after an unowned fact where it reads any one

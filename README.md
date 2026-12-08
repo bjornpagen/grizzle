@@ -969,6 +969,9 @@ assert.deepEqual(stored.Entry, [{ id: "JE-1", memo: "Rent", postings: 2n, total:
   `TLS_AES_256_GCM_SHA384` / `TLS_CHACHA20_POLY1305_SHA256`, ALPN `postgresql`, and verify-full (server built against
   OpenSSL 3.5+); local processes may use `unixSocket`, and edge runtimes `webSocket` (`wss:`).
 - **Node 26+**, with `effect` 4.1.2+ (4.x) and `pg` 8.23.1+ (8.x), one copy of each beside grizzle.
+- **TypeScript 7.1+ for grizzle-text.** `packages/text` needs `lib` `es2026` or later (first in TypeScript 7.1, for
+  `Map.prototype.getOrInsertComputed` and `Uint8Array.fromBase64`) and `types: ["node"]` (for `TextEncoder` and
+  `TextDecoder`), and holds with `strict` off: `packages/text/tsconfig.floor.json` is that floor, run by its typecheck.
 
 See [docs/operations.md "Requirements in full"](docs/operations.md#requirements-in-full) for the full checklist.
 
