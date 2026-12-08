@@ -605,13 +605,13 @@ type OwnFeature =
 
 /**
  * A put of Note's pair through an entry whose filter reads the visit at a field of the note's own key, a membership of
- * the row (write/entry/precheck.ts Membership `reads`, render.ts filterFields), is admitted with a universal over its own input
- * beside its membership (buildEntryAdmission): its carrier is filled where every fact of the put is inside, so a fact
- * whose visit the fill finds absent leaves it empty, where the membership alone, each fact's visit joined with that
- * fact's row only, would fill the rest. Its fill is joined with the visit twice, its own membership's read beneath no
- * probe and the universal's beneath its flips, positive (program/isolation/extract.ts joinedOf), and the put is served,
- * each of its writes reading the admitted carrier. A membership that reads no field of the row is one value at every
- * row, so it implies its own universal and admits as before (the properties above).
+ * the row (write/entry/precheck.ts Condition `fields`, schema/entry.ts EntryFilter `fields`), is admitted with a
+ * universal over its own input beside its membership (buildEntryAdmission): its carrier is filled where every fact of
+ * the put is inside, so a fact whose visit the fill finds absent leaves it empty, where the membership alone, each
+ * fact's visit joined with that fact's row only, would fill the rest. Its fill is joined with the visit twice, its own
+ * membership's read beneath no probe and the universal's beneath its flips, positive (program/isolation/extract.ts
+ * joinedOf), and the put is served, each of its writes reading the admitted carrier. A membership that reads no field
+ * of the row is one value at every row, so it implies its own universal and admits as before (the properties above).
  *
  * The box: put-admission.fixtures.ts's, Note's put from an array through an entry over its facts whose visit at their
  * own no, or at their own doc, is recorded (ownFieldGen): 2 cases, one for each field of the note's key.

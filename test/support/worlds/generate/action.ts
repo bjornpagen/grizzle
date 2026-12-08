@@ -74,7 +74,6 @@ import { migrationStrata } from "#test/support/worlds/invalid/migrations.ts"
 import { roleArms } from "#test/support/worlds/invalid/roles.ts"
 import { tokenArms } from "#test/support/worlds/invalid/tokens.ts"
 import { classifyEntry, isMember } from "#test/support/worlds/model/host.ts"
-import { membershipOf } from "#test/support/worlds/model/session/catalog.ts"
 import { parametersOf } from "#test/support/worlds/model/session/direct.ts"
 import {
 	factsIn,
@@ -88,6 +87,7 @@ import {
 import {
 	claimFixedFields,
 	keysOf,
+	membershipOf,
 	updatableFields,
 	writtenOf
 } from "#test/support/worlds/model/session/writes.ts"

@@ -245,6 +245,48 @@ export type RoleWrite =
 			readonly loc: SourceLoc
 	  }
 
+/**
+ * A writable entry whose filter is a query (schema/entry.ts EntryFilter): the rows of T it holds are the query's, which
+ * the role's row policy on T, its filter function where the query reads another relation, a write's membership check
+ * and each probe of a fact of T outside the entry judge.
+ */
+export type FilteredEntry = CheckedEntry & {
+	readonly filter: Extract<CheckedEntry["filter"], { readonly kind: "query" }>
+}
+
+/**
+ * The rows of its target T a role's write holds: `every` row, through a whole entry or through a query entry whose
+ * filter is none (schema/entry.ts EntryFilter), so no fact of T lies outside the write, none its precheck could refuse
+ * and none a probe could find; or a `filtered` entry's.
+ */
+export type HeldRows =
+	| { readonly kind: "every" }
+	| { readonly kind: "filtered"; readonly entry: FilteredEntry }
+
+/** Every row of a write's target (HeldRows). */
+export const everyRowHeld: HeldRows = Object.freeze({ kind: "every" })
+
+/** The rows of T a writable entry holds (HeldRows): every row where its filter is none, else its filter's. */
+export const entryRows = (entry: CheckedEntry): HeldRows => {
+	const { filter } = entry
+	switch (filter.kind) {
+		case "none":
+			return everyRowHeld
+		case "query":
+			return { kind: "filtered", entry: { ...entry, filter } }
+	}
+}
+
+/** The rows of its target a role's write holds (HeldRows): a whole entry's every row, a query entry's by its filter. */
+export const roleWriteRows = (write: RoleWrite): HeldRows => {
+	switch (write.kind) {
+		case "whole":
+			return everyRowHeld
+		case "rows":
+			return entryRows(write.writable)
+	}
+}
+
 /** A role's world: the owned role, its base's checked schema and its write list over the base's handles, by name. */
 export interface RoleWorld {
 	readonly kind: "role"

@@ -5,7 +5,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { CheckedEntry } from "#compiler/analysis/schema.ts"
+import type { FilteredEntry } from "#compiler/analysis/schema.ts"
 import { Refusal } from "#compiler/core/canonical.ts"
 import { CompileError, type NamedSide } from "#compiler/core/errors.ts"
 import type { EntryName, ParamId, StoredRelationName } from "#compiler/core/ids.ts"
@@ -29,11 +29,12 @@ import {
 } from "#compiler/write/carriers/carriers.ts"
 import { type DeleteAnchor, deleteAnchor } from "#compiler/write/delete/anchor.ts"
 import { type FamilySource, familyInput } from "#compiler/write/delete/unit.ts"
-import type {
-	ClaimsCheck,
-	MemberCheck,
-	WriteFrontend,
-	WrittenRelation
+import {
+	type ClaimsCheck,
+	type MemberCheck,
+	viaRows,
+	type WriteFrontend,
+	type WrittenRelation
 } from "#compiler/write/frontend/compile.ts"
 import { refuseStampedStatements } from "#compiler/write/frontend/instants.ts"
 import {
@@ -86,13 +87,14 @@ export type CheckedAddition =
 	| { readonly kind: "action"; readonly action: PlanAction }
 	| { readonly kind: "family" }
 
-/** What a check refuses: an addition's facts outside a query entry or at a key a fact outside it holds; a write's facts
- * outside the units the role's claims bind, by the relation's claims membership (write/frontend/compile.ts ClaimsCheck
- * `claimed`); or any fact of an addition the Db's claims leave outside the world. */
+/** What a check refuses: an addition's facts outside a filtered query entry or at a key a fact outside it holds; a
+ * write's facts outside the units the role's claims bind, by the relation's claims membership
+ * (write/frontend/compile.ts ClaimsCheck `claimed`); or any fact of an addition the Db's claims leave outside the
+ * world. */
 export type PlannedCheck =
 	| {
 			readonly kind: "membership"
-			readonly entry: CheckedEntry
+			readonly entry: FilteredEntry
 			readonly addition: CheckedAddition
 			readonly relation: WrittenRelation
 			/** The unique objects it probes for a fact outside the entry: every probe of its relation. */
@@ -266,12 +268,12 @@ export interface WritePlan {
 /** A family statement's source as a carrier holds it (write/delete/unit.ts FamilySource). */
 type CarriedSource = Extract<FamilySource, { readonly kind: "carrier" }>
 
-/** What a precheck of an action checks before its stratum's inputs are placed: its facts' membership in a query entry,
- * probing `probes`, or its claims. */
+/** What a precheck of an action checks before its stratum's inputs are placed: its facts' membership in a filtered
+ * query entry, probing `probes`, or its claims. */
 type DraftCheck =
 	| {
 			readonly kind: "membership"
-			readonly entry: CheckedEntry
+			readonly entry: FilteredEntry
 			readonly probes: ReadonlyArray<OutsideProbe>
 	  }
 	| Claimed
@@ -468,20 +470,21 @@ const precheckOf = (action: ChosenAction): ReadonlyArray<DraftStep> =>
 	checksOf(action).map((check) => ({ op: "precheck", check }))
 
 /**
- * The checks of an addition's facts: its claims (`claimedPrecheckOf`), then, into a query entry, its membership,
- * probing every unique object of its relation as the entry reaches it.
+ * The checks of an addition's facts: its claims (`claimedPrecheckOf`), then, into a filtered query entry, its
+ * membership, probing every unique object of its relation as the entry reaches it. A write that holds every row of its
+ * relation, whole or through an entry whose filter is none, meets no fact outside it (analysis/schema.ts HeldRows).
  */
 const checksOf = (action: ChosenAction): ReadonlyArray<DraftCheck> => {
-	const entry = action.info.entry
+	const rows = viaRows(action.info.entry)
 	const claims = action.info.claims
 	const claimed = claims.kind === "claimed" ? [claims] : []
-	switch (entry.kind) {
-		case "whole":
+	switch (rows.kind) {
+		case "every":
 			return claimed
-		case "entry":
+		case "filtered":
 			return [
 				...claimed,
-				{ kind: "membership", entry: entry.entry, probes: action.info.relation.uniques.probes }
+				{ kind: "membership", entry: rows.entry, probes: action.info.relation.uniques.probes }
 			]
 	}
 }
@@ -617,13 +620,8 @@ const checkedReads = (check: DraftCheck): ReadonlyArray<string> => {
 	switch (check.kind) {
 		case "claimed":
 			return [check.membership.target.name, ...queryUses(check.membership.filter).relations]
-		case "membership": {
-			const { entry } = check
-			return [
-				entry.target.name,
-				...(entry.filter.kind === "none" ? [] : queryUses(entry.filter.query).relations)
-			]
-		}
+		case "membership":
+			return [check.entry.target.name, ...queryUses(check.entry.filter.query).relations]
 	}
 }
 

@@ -1910,9 +1910,9 @@ const functionOf = (v: Version, fn: WorldFunction): Effect.Effect<string> =>
 					v.installation.names
 				)
 				/**
-				 * A probe the installation defines, by its key (the model's notion, writes.ts probeOf); one it defines none
-				 * of (an entry it writes through no query entry, a key its target lacks) as a probe over no key, which no
-				 * installation defines, so no call finds it.
+				 * A probe the installation defines, by its key (the model's notion, writes.ts probeOf); one it defines
+				 * none of (an entry it writes through no query entry or through one holding every row of its target, a
+				 * key its target lacks) as a probe over no key, which no installation defines, so no call finds it.
 				 */
 				const name =
 					probe === undefined

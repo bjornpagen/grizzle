@@ -14,9 +14,11 @@ import {
 	checkedRoleOver,
 	type CheckedSchema,
 	type CheckedEntry,
+	type FilteredEntry,
 	type RoleEntry,
 	type RoleWorld,
-	type RoleWrite
+	type RoleWrite,
+	roleWriteRows
 } from "#compiler/analysis/schema.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
 import { hnswPolicy } from "#compiler/check/approximate/policy.ts"
@@ -123,12 +125,7 @@ import { wholeViewAlias } from "#compiler/sql/naming.ts"
 import { printExpr } from "#compiler/sql/print.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
 import { fieldColumns } from "#compiler/write/defined.ts"
-import {
-	filterFields,
-	filterReadsOther,
-	renderMembership,
-	renderProbes
-} from "#compiler/write/entry/render.ts"
+import { renderMembership, renderProbes } from "#compiler/write/entry/render.ts"
 import { endColumns } from "#compiler/write/family/statements.ts"
 import {
 	type OutsideProbe,
@@ -646,11 +643,11 @@ export interface MembershipContext {
 
 /**
  * The rows of T a role's writable entry `w` holds (Membership): every row for a whole entry and for a query entry whose
- * filter is none; else the narrowed set, whose predicate over a row of T is the entry's membership there
- * (write/entry/render.ts renderMembership) where its filter reads T's row alone, and the role's filter function's call at
- * the fields of T it reads where it reads another relation, which runs as the owner. One construction serves the
- * installation, whose policy on T holds the role to it (`writePlan`, `addPolicy`), and certification, which reads every
- * read of T the role makes under it (program/isolation/member-facts.ts extractNames).
+ * filter is none (analysis/schema.ts HeldRows); else the narrowed set, whose predicate over a row of T is the entry's
+ * membership there (write/entry/render.ts renderMembership) where its filter reads T's row alone, and the role's filter
+ * function's call at the fields of T it reads where it reads another relation, which runs as the owner. One
+ * construction serves the installation, whose policy on T holds the role to it (`writePlan`, `addPolicy`), and
+ * certification, which reads every read of T the role makes under it (program/isolation/member-facts.ts extractNames).
  */
 export const entryMembership = (
 	names: InstallNames,
@@ -658,18 +655,18 @@ export const entryMembership = (
 	theory: Identity<"role">,
 	w: WrittenEntry
 ): Membership => {
-	const e = w.write
-	if (e.kind === "whole" || e.writable.filter.kind === "none") {
+	const rows = roleWriteRows(w.write)
+	if (rows.kind === "every") {
 		return everyRow
 	}
-	const writable = e.writable
+	const writable = rows.entry
 	const relation = w.relation.name
 	const tableName = names.relation(relation)
 	const column = (field: LawField): string => names.column(relation, field.name)
-	const reads = filterFields(writable)
-	const fn = identity.filter(theory, e.name).identifier
+	const reads = writable.filter.fields
+	const fn = identity.filter(theory, w.write.name).identifier
 	const over = (row: (field: LawField) => Expr): Expr =>
-		filterReadsOther(writable)
+		writable.filter.readsOther
 			? qualifiedCall(
 					{ kind: "qualified", schema: names.schema, name: fn, volatility: "STABLE" },
 					reads.map((f) => row(f))
@@ -692,23 +689,19 @@ export const entryMembership = (
 }
 
 /**
- * The key and unique probes a role's query entry `w` installs over T (see `addWorlds`), exactly those of T's unique
- * objects (write/insert/unique.ts RelationUniques.probes) its precheck calls (write/entry/precheck.ts). The
+ * The key and unique probes a role's filtered entry installs over its target T (see `addWorlds`), exactly those of T's
+ * unique objects (write/insert/unique.ts RelationUniques.probes) its precheck calls (write/entry/precheck.ts). An entry
+ * that holds every row of T has none: no fact of T is outside it for one to find (analysis/schema.ts HeldRows). The
  * installation creates each (`writePlan`); certification reads a call of each as reading nothing, the arbitration its
  * addition's insert makes (program/isolation/extract.ts CallReads `nothing`).
  */
-export const entryProbes = (
-	model: LawModel,
-	w: WrittenEntry & { readonly write: Exclude<RoleWrite, { readonly kind: "whole" }> }
-): ReadonlyArray<OutsideProbe> => {
-	const uniques = relationUniques(
+export const entryProbes = (model: LawModel, entry: FilteredEntry): ReadonlyArray<OutsideProbe> =>
+	relationUniques(
 		defined(
-			model.relations.get(w.relation.name),
+			model.relations.get(entry.target.name),
 			"a law model holds the laws of every ordinary relation, a writable entry's among them"
 		)
-	)
-	return uniques.probes
-}
+	).probes
 
 /** What one role's writable entry installs on its table: its membership, its filter function when its membership
  * reads another relation, its key and unique probes, and its privileges on the table. */
@@ -870,10 +863,11 @@ const writePlan = (
 		to: grantee
 	})
 	const grants = entryGrants(b.natives, w).map(grantStatement(b, identifierOf(theory)))
-	if (e.kind === "whole") {
+	const rows = roleWriteRows(e)
+	if (rows.kind === "every") {
 		return { membership: everyRow, functions: [], grants }
 	}
-	const writable = e.writable
+	const writable = rows.entry
 	const relation = written.name
 	const tableName = b.names.relation(relation)
 	const column = (field: LawField): string => b.names.column(relation, field.name)
@@ -916,17 +910,17 @@ const writePlan = (
 			`${what} of the writable entry ${role.name}.${e.name}`
 		)
 	}
-	const probes = entryProbes(b.model, { write: e, relation: written }).map(probe)
+	const probes = entryProbes(b.model, writable).map(probe)
 	const probeGrants: ReadonlyArray<SqlStatement> = isNonEmpty(probes)
 		? [grant(["EXECUTE"], { kind: "FUNCTION", names: mapNonEmpty(probes, (p) => p.name) })]
 		: []
 	const membership = entryMembership(b.names, cx, theory, w)
-	if (!filterReadsOther(writable)) {
+	if (!writable.filter.readsOther) {
 		return { membership, functions: probes, grants: [...grants, ...probeGrants] }
 	}
 	/** The fields of T the membership reads, each with its column and its base type, the type the membership reads it
 	 * at and the filter function's parameter's. */
-	const fields = filterFields(writable).map((field) => ({
+	const fields = writable.filter.fields.map((field) => ({
 		column: column(field),
 		type: baseTypeRef(b.names, field.type)
 	}))
@@ -2094,14 +2088,14 @@ const addRowSecurity = (b: InstallBuilder, writers: ReadonlyArray<Writer>): void
  *   that reads none is the policy's own predicate. Either reads T's row by T's table name, `"<table>"."<column>"`,
  *   which no item inside the membership takes (a lowering aliases each of its own r<n>), so no column of
  *   T is read as another relation's column of that name;
- * - per writable query entry, one key probe per key of T, primary and candidate, `<schema>.<key probe>(<the key's fields
- *   at their base types>) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER`, owned by the
+ * - per writable query entry whose filter is a query, one key probe per key of T, primary and candidate, `<schema>.<key
+ *   probe>(<the key's fields at their base types>) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER`, owned by the
  *   owner: whether T holds a fact at the submitted key values (overlapping at a range field) that lies outside the
- *   entry's membership, which the policy's own predicate decides over that row; and one unique probe, alike, per
- *   unique object of T no key subsumes (write/insert/unique.ts OutsideProbe), such as a key over a selected side, over
- *   the fields the object reads: whether such a fact conflicts with the submitted values there, within
- *   the object's predicate. A write's precheck calls each for the facts it submits and refuses a collision with a
- *   hidden fact under the object's law, in the same statement;
+ *   entry's membership, which the policy's own predicate decides over that row; and one unique probe, alike, per unique
+ *   object of T no key subsumes (write/insert/unique.ts OutsideProbe), such as a key over a selected side, over the
+ *   fields the object reads: whether such a fact conflicts with the submitted values there, within the object's
+ *   predicate. A write's precheck calls each for the facts it submits and refuses a collision with a hidden fact under
+ *   the object's law, in the same statement;
  * - its privileges: USAGE on its base's levels' schemas, on the schema of whole views of each relation it holds whole,
  *   on its own schema where it holds one, and on the vector extension's schema when a relation it reads or writes holds
  *   a vector column; on no domain; SELECT on the whole view of each relation it

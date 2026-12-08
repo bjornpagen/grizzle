@@ -1,5 +1,4 @@
 import { Array as Arr, Option, Order, Record as Rec, String as Str } from "effect"
-import { writableSupplier } from "#test/support/worlds/model/host.ts"
 import {
 	heldStatement,
 	rowSteps,
@@ -20,7 +19,9 @@ import {
 import {
 	deletable,
 	filterReadsStored,
-	keysOf,
+	membershipOf,
+	narrows,
+	probedKeys,
 	probeOf,
 	updatableFields,
 	type Written,
@@ -36,11 +37,8 @@ import type {
 	EntrySpec,
 	FieldDomain,
 	InstallSpec,
-	RelationSpec,
 	RoleSpec,
-	Rule,
 	TablePrivilege,
-	Term,
 	WorldFunction
 } from "#test/support/worlds/model/types.ts"
 
@@ -57,30 +55,6 @@ type PerturbationEffect = "no-change" | "changed"
 
 const noChange: PerturbationEffect = "no-change"
 const changed: PerturbationEffect = "changed"
-
-/**
- * Whether a written entry narrows its target (packages/engine/src/schema/entry.ts EntryFilter): a query entry whose rule
- * reads a field of its target (membershipOf), or holds a match, a negation or a comparison beside its target's
- * occurrence. A whole entry, and a query entry that filters nothing, holds every row of its target, which its grants
- * alone decide.
- */
-const narrows = (base: BaseSpec, w: Written): boolean => {
-	if (w.kind === "whole") {
-		return false
-	}
-	const target = relationSpecOf(base, w.target)
-	const supplied = writableSupplier(base, w.rules)
-	if (target === undefined || supplied === undefined) {
-		return false
-	}
-	const { rule } = supplied
-	return (
-		(membershipOf(base, w.rules, target) ?? []).length > 0 ||
-		rule.matches.length > 1 ||
-		rule.negations.length > 0 ||
-		rule.comparisons.length > 0
-	)
-}
 
 /** Whether a role's entry narrows a relation, the tables whose row security the drift check requires for the role. */
 const narrowsAt = (install: InstallSpec, role: RoleSpec, relation: string): boolean => {
@@ -169,44 +143,6 @@ const baseTypeOf = (domain: FieldDomain): string => {
 	}
 }
 
-/** The variables a term names. */
-const varsOf = (t: Term): ReadonlyArray<string> => (t.kind === "var" ? [t.name] : [])
-
-/**
- * The fields of a written query entry's target its membership reads, in the target's canonical order: a filter
- * function's parameters (writes.ts filterReadsStored says when there is one).
- */
-export const membershipOf = (
-	base: BaseSpec,
-	rules: Arr.NonEmptyReadonlyArray<Rule>,
-	target: RelationSpec
-): ReadonlyArray<string> | undefined => {
-	const supplied = writableSupplier(base, rules)
-	if (supplied === undefined) {
-		return undefined
-	}
-	const { rule, supplier } = supplied
-	const occurrence = rule.matches[supplier]
-	if (occurrence === undefined) {
-		return undefined
-	}
-	const others = [...Arr.remove(rule.matches, supplier), ...rule.negations.flat()]
-	const read = new Set([
-		...Arr.flatMap(others, (o) => Arr.flatMap(Rec.values(o.fields), varsOf)),
-		...Arr.flatMap(rule.comparisons, (c) => [...varsOf(c.left), ...varsOf(c.right)])
-	])
-	return Arr.filter(
-		Arr.sort(
-			Arr.map(target.fields, (f) => f.name),
-			Order.String
-		),
-		(f) => {
-			const t = occurrence.fields[f]
-			return t !== undefined && (t.kind !== "var" || read.has(t.name))
-		}
-	)
-}
-
 /**
  * A world object: what kind it is (a query entry's view, a relation's whole view, a policy or a world function), the role
  * whose names name it (its own, or, for a whole view, the first role holding its relation whole, whose names name the one
@@ -284,27 +220,29 @@ const holdsQuery = (install: InstallSpec, role: string): boolean =>
 
 /**
  * The world objects of an installation (packages/engine/src/physical/ddl/roles.ts, names.ts), each by an identity that
- * differs exactly when the object or its grant does, what it is, where it stands and what it reads (WorldObject):
- * the whole view of each relation some role holds whole (a closed roster held whole has none), once, `whole <relation>`,
+ * differs exactly when the object or its grant does, what it is, where it stands and what it reads (WorldObject): the
+ * whole view of each relation some role holds whole (a closed roster held whole has none), once, `whole <relation>`,
  * reading the relation; and for each role, under its name: its view of each query entry, named by the entry, reading
  * what the entry reads, and each instance of that view past the first its workload reads (compiled.ts viewInstances),
  * named by the entry and its place, reading what the entry reads, a view of its own in the role's schema; its policy on
  * each table it writes that has row security (rowSecured), named by the table, reading what the entry it writes through
  * reads and the table, and waiting for that entry's filter function where it has one; the key probe of a written query
- * entry for each key of its target, named by the entry and the key's fields and typed by their base types; and the
- * filter function of a written query entry whose membership reads a stored relation besides its target's row, typed by
- * the target fields the membership reads; each function reading what its entry reads and its target. A migration's
- * Structure file drops the ones it changes or removes and creates the changed ones again with their grants, each where
- * its schema or role stood before (standsWithin), and creates every new world function (the others wait for their
- * schema or role, in Publish). The installation alone decides them, and a state's migrations read them again for every
- * target on every branch and every candidate an aim reads (healedBy, departedAt), so each installation's are read once
- * (objectsRead).
+ * entry that narrows its target for each key of the target (writes.ts probedKeys), named by the entry and the key's
+ * fields and typed by their base types; and the filter function of a written query entry whose membership reads a
+ * stored relation besides its target's row, typed by the target fields the membership reads; each function reading what
+ * its entry reads and its target. A migration's Structure file drops the ones it changes or removes and creates the
+ * changed ones again with their grants, each where its schema or role stood before (standsWithin), and creates every
+ * new world function (the others wait for their schema or role, in Publish). The installation alone decides them, and a
+ * state's migrations read them again for every target on every branch and every candidate an aim reads (healedBy,
+ * departedAt), so each installation's are read once (objectsRead).
  */
 const worldObjects = (install: InstallSpec): ReadonlyMap<string, WorldObject> =>
 	objectsRead.getOrInsertComputed(install, objectsAnew)
 
-/** A written entry's world functions (worldObjects), each with its identity: the key probe of each key of its target,
- * and its filter function where it has one. */
+/**
+ * A written entry's world functions (worldObjects), each with its identity: the key probe of each key it probes
+ * (writes.ts probedKeys), and its filter function where it has one.
+ */
 interface EntryFunctions {
 	readonly probes: ReadonlyArray<readonly [string, WorldObject]>
 	readonly filter: readonly [string, WorldObject] | undefined
@@ -384,7 +322,7 @@ const objectsAnew = (install: InstallSpec): ReadonlyMap<string, WorldObject> => 
 						","
 					)
 				const reads = readsOf(spec.entries[w.entry], [w.target])
-				const probes = Arr.map(keysOf(base, w.target), (key): readonly [string, WorldObject] => [
+				const probes = Arr.map(probedKeys(base, w), (key): readonly [string, WorldObject] => [
 					`${role} probe ${w.entry} ${Arr.join(key, ",")} (${typed(key)})`,
 					{
 						kind: "function",

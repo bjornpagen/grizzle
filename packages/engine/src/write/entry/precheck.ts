@@ -4,7 +4,7 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import type { CheckedEntry, CheckedSchema, ClaimsMembership } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, ClaimsMembership, FilteredEntry } from "#compiler/analysis/schema.ts"
 import { unwrap } from "#compiler/core/canonical.ts"
 import type { EntryName, LawId } from "#compiler/core/ids.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
@@ -109,14 +109,15 @@ const generatedFrom = (relation: RelationInfo, expr: ScalarExpr): ReadonlyArray<
 	return relation.fields.filter((f) => reads.has(f.name))
 }
 
-/** What a check refuses: an addition's facts outside the entry's membership, or conflicting at a unique object with a
- * fact outside the entry; a write's facts outside the units the role's claims bind, whole or through a query entry, by
- * the relation's claims membership (`claimed`, analysis/schema.ts CheckedSchema claimsMembership); or any fact of an
- * addition the Db's claims leave outside the world. */
+/** What a check refuses: an addition's facts outside a filtered entry's membership, or conflicting at a unique object
+ * with a fact outside the entry; a write's facts outside the units the role's claims bind, whole or through a query
+ * entry, by the relation's claims membership (`claimed`, analysis/schema.ts CheckedSchema claimsMembership); or any
+ * fact of an addition the Db's claims leave outside the world. An entry whose filter is none holds every row of its
+ * relation, so no fact is outside it and it has no membership check (analysis/schema.ts HeldRows). */
 export type EntryCheck =
 	| {
 			readonly kind: "membership"
-			readonly entry: CheckedEntry
+			readonly entry: FilteredEntry
 			readonly relation: WrittenRelation
 			/** The unique objects of the relation the check probes: every probe the role installs (insert/unique.ts
 			 * RelationUniques.probes), at every declared key and every object no declared key subsumes. */
@@ -151,80 +152,64 @@ const entryOf = (check: EntryCheck): EntryName => {
 	}
 }
 
-/** A condition of a check's membership (membershipOf): true exactly where the row whose fields `holds` is given meets
- * it, reading the row's `fields`, each once; none where it reads none of them, as a filter of the row's context alone
- * reads none: such a condition is one value at every row of an input, so every row of the input meets it wherever one
- * does (buildEntryAdmission). */
+/** A check's membership as a condition of the row (membershipOf): true exactly where the row whose fields `holds` is
+ * given meets it, reading the row's `fields`, each once; none where it reads none of them, as a filter of the row's
+ * context alone reads none: such a membership is one value at every row of an input, so every row of the input meets
+ * it wherever one does (buildEntryAdmission). */
 interface Condition {
 	readonly fields: ReadonlyArray<LawField>
 	readonly holds: (value: (field: LawField) => Expr) => Expr
 }
 
-/** The conditions a check's membership is the conjunction of, a row inside the check exactly where it meets each (see
- * `buildEntryCheck`): a claims membership's filter inline, over the relations the role reads (its lowering's names),
- * the owner's among them, which the role holds whole (schema/own.ts ownRole), over the fields its claims filter reads
- * (analysis/schema.ts ClaimsMembership `fields`); an entry's filter, the row policy's own predicate, or the role's filter
- * function where the filter reads another relation, over the fields it reads; none for an entry whose filter is none,
- * every row of its relation inside it (schema/entry.ts EntryFilter). */
-const membershipOf = (w: WriteContext, check: ActionEntryCheck): ReadonlyArray<Condition> => {
+/** The membership a check judges each row by, a row inside the check exactly where it meets it (see `buildEntryCheck`):
+ * a claims membership's filter inline, over the relations the role reads (its lowering's names), the owner's among
+ * them, which the role holds whole (schema/own.ts ownRole), over the fields its claims filter reads (analysis/schema.ts
+ * ClaimsMembership `fields`); a filtered entry's filter, the row policy's own predicate, or the role's filter function
+ * where the filter reads another relation, over the fields it reads. */
+const membershipOf = (w: WriteContext, check: ActionEntryCheck): Condition => {
 	switch (check.kind) {
 		case "claimed": {
 			const { membership } = check
-			return [
-				{
-					fields: membership.fields,
-					holds: (value) =>
-						unwrap(
-							renderFilter(
-								membership.filter,
-								membership.fields,
-								`claims ${membership.target.name}`,
-								{
-									schema: check.base,
-									names: w.cx.options.names,
-									catalog: check.catalog,
-									row: value,
-									composing: w.cx.supply
-								}
-							)
-						)
-				}
-			]
+			return {
+				fields: membership.fields,
+				holds: (value) =>
+					unwrap(
+						renderFilter(membership.filter, membership.fields, `claims ${membership.target.name}`, {
+							schema: check.base,
+							names: w.cx.options.names,
+							catalog: check.catalog,
+							row: value,
+							composing: w.cx.supply
+						})
+					)
+			}
 		}
 		case "membership": {
 			const { entry } = check
-			const filter = entry.filter
-			switch (filter.kind) {
-				case "none":
-					return []
-				case "query": {
-					const { fields } = filter
-					const fn = check.world.filterFunction(
-						entry.entry,
-						fields.map((f) => w.cx.baseTypeRef(f.type))
-					)
-					return [
-						{
-							fields,
-							holds: filter.readsOther
-								? (value) =>
-										qualifiedCall(
-											{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
-											fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
-										)
-								: (value) =>
-										unwrap(
-											renderFilter(filter.query, fields, `write ${entry.entry}`, {
-												schema: check.base,
-												names: w.names,
-												catalog: check.catalog,
-												row: value,
-												composing: w.cx.supply
-											})
-										)
-						}
-					]
-				}
+			const { filter } = entry
+			const { fields } = filter
+			const fn = check.world.filterFunction(
+				entry.entry,
+				fields.map((f) => w.cx.baseTypeRef(f.type))
+			)
+			return {
+				fields,
+				holds: filter.readsOther
+					? (value) =>
+							qualifiedCall(
+								{ kind: "qualified", schema: fn.schema, name: fn.name, volatility: "STABLE" },
+								fields.map((f) => cast(value(f), w.cx.baseTypeRef(f.type)))
+							)
+					: (value) =>
+							unwrap(
+								renderFilter(filter.query, fields, `write ${entry.entry}`, {
+									schema: check.base,
+									names: w.names,
+									catalog: check.catalog,
+									row: value,
+									composing: w.cx.supply
+								})
+							)
 			}
 		}
 	}
@@ -257,13 +242,14 @@ const checkedValue =
  * A query entry's checks of the facts its additions write, each raised inside one statement of the write's flight.
  *
  * A write into a role's query entry is DML on its target T under row security, whose policy holds exactly the entry's
- * rows. grizzle's own path never trips that policy, nor meets a fact the role cannot see:
- * before an addition writes, one statement reads the facts it is about to write, its fill's rows,
- * and judges each twice:
+ * rows. grizzle's own path never trips that policy, nor meets a fact the role cannot see: an entry whose filter is none
+ * holds every row of T, so its role sees every fact of T and its write is checked as a whole relation's is, by its
+ * claims alone (analysis/schema.ts HeldRows); before an addition into a filtered entry writes, one statement reads the
+ * facts it is about to write, its fill's rows, and judges each twice:
  *
  * - its membership in the entry: the policy's own predicate (render.ts `renderMembership`), or, when that reads another
  *   relation, the role's filter function over the row's filter fields, which runs as the owner, since the role reads
- *   no base relation but T; nothing for an entry whose filter is none, every row of T inside it;
+ *   no base relation but T;
  * - for every unique object of T the row's statement meets (insert/unique.ts RelationUniques.probes), whether a fact
  *   of T outside the entry conflicts with the row there: for each key, the primary key and each candidate key, whether such a fact holds the
  *   row's key, through the role's key probe of that key; for each object no key subsumes, such as a key over a
@@ -287,11 +273,10 @@ const checkedValue =
  *                      ORDER BY 1, 4 LIMIT 1)
  *   SELECT 'true' FROM "rv" WHERE NOT EXISTS (SELECT 1 FROM "rw" WHERE "s"."__refuse"(...)) LIMIT 1
  *
- * Each condition of the membership (`membershipOf`) is an outside arm's condition, never a value of the verdicts: a read
- * under a value reaches its statement either way (program/isolation/extract.ts), while under the arm's NOT and the
- * guard's NOT EXISTS each read the membership finds reaches it positive, as the writes that run where the check refuses
- * nothing read it, which the borrow rules judge (analysis/isolation/borrows.ts lastDecision). A membership of no
- * condition has no outside arm: its check refuses only at its probes.
+ * The membership (`membershipOf`) is the outside arm's condition, never a value of the verdicts: a read under a value
+ * reaches its statement either way (program/isolation/extract.ts), while under the arm's NOT and the guard's NOT EXISTS
+ * each read the membership finds reaches it positive, as the writes that run where the check refuses nothing read it,
+ * which the borrow rules judge (analysis/isolation/borrows.ts lastDecision). So every check has its outside arm.
  *
  * The check runs right before the addition's statement or, in a stratum that admits, right before its admission, which
  * is hoisted to an earlier addition's turn only where no other statement of the stratum changes a relation the check
@@ -349,11 +334,9 @@ export const buildEntryCheck = (
 		check.kind === "membership"
 			? check.probes.map((probe) => probeCall(check.world, check.entry.entry, probe))
 			: []
-	const conditions = membershipOf(w, check)
-	/** The fields a refusal's witness names and the membership's conditions read, each a column of the verdicts. */
-	const fields = [
-		...new Set([...calls.flatMap((c) => c.witness), ...conditions.flatMap((c) => c.fields)])
-	]
+	const membership = membershipOf(w, check)
+	/** The fields a refusal's witness names and the membership reads, each a column of the verdicts. */
+	const fields = [...new Set([...calls.flatMap((c) => c.witness), ...membership.fields])]
 	return buildStatement(w, ownBuild, (supply) => {
 		const { from, read } = readInputFields(w, input, at)
 		const baseType = (f: LawField): TypeRef => w.cx.baseTypeRef(f.type)
@@ -385,12 +368,12 @@ export const buildEntryCheck = (
 				undefined
 			)
 		}
-		const arms = [
-			...conditions.map((c): RefusalArm => ({
+		const arms: NonEmptyReadonlyArray<RefusalArm> = [
+			{
 				rank: refusalRank.outside,
-				when: not(c.holds((f) => col(rv, columns.of(f)))),
+				when: not(membership.holds((f) => col(rv, columns.of(f)))),
 				refusal: { kind: "outside", entry }
-			})),
+			},
 			...held.map(({ call, column }): RefusalArm => ({
 				rank: refusalRank.heldOutside,
 				when: col(rv, column),
@@ -410,11 +393,7 @@ export const buildEntryCheck = (
 			supply,
 			schema: w.names.schema,
 			verdicts: rv,
-			arms: isNonEmpty(arms)
-				? arms
-				: defect(
-						`a precheck of ${entry} that refuses nothing: a claims check refuses outside its filter, and a membership check probes its primary key`
-					)
+			arms
 		})
 		const output = supply.column(internal("checked"))
 		return {
@@ -464,20 +443,19 @@ export interface AdmittedFacts {
  *
  * one action's fill alone, or each action's crossed (carriers.ts stashesOf). Each check's membership is its precheck's
  * (`membershipOf`), over the same values, and stands in the fill's WHERE, so the fill is joined with every row it reads
- * to judge one, the entry's filter's and the claims owner's alike (analysis/isolation/facts.ts Joined). Beside them, for
- * each admitted action with a check, the universal over its input, `NOT EXISTS (SELECT FROM <input> y WHERE NOT
+ * to judge one, the entry's filter's and the claims owner's alike (analysis/isolation/facts.ts Joined). Beside them,
+ * for each admitted action with a check, the universal over its input, `NOT EXISTS (SELECT FROM <input> y WHERE NOT
  * member(y))`: its read of each membership is under two negations, so positive and joined with the fill
  * (program/isolation/extract.ts joinedOf), and where it finds a fact of that input outside, the universal is false and
  * the fill makes nothing. So every carrier the admission fills is joined with every membership it reads, its own and
- * every other action's, and every write after it reads its facts through one of them, as the gate asks of a write
- * after a statement that first reads a fact (analysis/isolation/borrows.ts gateFaults): an action of no check of its
- * own, or whose single write was prechecked alone, written after a put's admission read a fact, is admitted with it
- * rather than read from a carrier filled before any fact was read (`early`). An action whose checks have no condition
- * (`membershipOf`), every check of it an entry whose filter is none, has no universal; and the universal over an
- * action's own input in its own fill is left out where no condition of its own reads a field of the row: such a
- * condition is one value at every row, so where the fill's WHERE holds of one row it holds of every row, and the
- * universal holds. A stratum of one admitted action of such checks fills exactly what it filled before; one of a
- * membership of the row gains its own universal.
+ * every other action's, and every write after it reads its facts through one of them, as the gate asks of a write after
+ * a statement that first reads a fact (analysis/isolation/borrows.ts gateFaults): an action of no check of its own, or
+ * whose single write was prechecked alone, written after a put's admission read a fact, is admitted with it rather than
+ * read from a carrier filled before any fact was read (`early`). An action of no check has no universal; and the
+ * universal over an action's own input in its own fill is left out where no membership of its own reads a field of the
+ * row: such a membership is one value at every row, so where the fill's WHERE holds of one row it holds of every row,
+ * and the universal holds. A stratum of one admitted action of such checks fills exactly what it filled before; one of
+ * a membership of the row gains its own universal.
  *
  * It refuses nothing, and drops no fact: the prechecks refused every fact outside a check, and a fact they found inside
  * the fill finds inside again, which the borrow rules prove of every flight generate accepts, this builder assuming
@@ -515,7 +493,7 @@ export const buildEntryAdmission = (
 	}
 	return buildStatement(w, ownBuild, (supply) => {
 		const origin = internal("admission fill")
-		/** Whether no fact of the input of `a` fails one of `conditions`, the conditions of its checks. */
+		/** Whether no fact of the input of `a` fails one of `conditions`, the memberships of its checks. */
 		const universal = (a: AdmittedFacts, conditions: NonEmptyReadonlyArray<Condition>): Expr => {
 			const { from, read } = readInputFields(w, a.input, `admission of every ${labelOf(a)}`)
 			const typed = checkedValue(w, a.relation, read)
@@ -531,9 +509,9 @@ export const buildEntryAdmission = (
 			const { from, read } = readInputFields(w, a.input, `admission ${labelOf(a)}`)
 			const targets = a.carrier.heading.map((c) => target(read(c.name).value))
 			const typed = checkedValue(w, a.relation, read)
-			const own = a.checks.flatMap((check) => membershipOf(w, check).map((c) => c.holds(typed)))
+			const own = a.checks.map((check) => membershipOf(w, check).holds(typed))
 			const universals = admitted.flatMap((b) => {
-				const conditions = b.checks.flatMap((check) => membershipOf(w, check))
+				const conditions = b.checks.map((check) => membershipOf(w, check))
 				return !isNonEmpty(conditions) ||
 					(b === a && conditions.every((c) => !isNonEmpty(c.fields)))
 					? []

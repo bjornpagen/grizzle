@@ -144,9 +144,9 @@ export const theWorldsModelsCompileRulesCompileAWriteExactlyWhereTheModelAdmitsI
 			{
 				file: "packages/engine/src/write/entry/precheck.ts",
 				original:
-					"\t\t\t\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
+					"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: w.cx.supply\n",
 				replacement:
-					"\t\t\t\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\t\t\t\tcomposing: undefined\n",
+					"\t\t\t\t\t\t\t\t\tnames: w.names,\n\t\t\t\t\t\t\t\t\tcatalog: check.catalog,\n\t\t\t\t\t\t\t\t\trow: value,\n\t\t\t\t\t\t\t\t\tcomposing: undefined\n",
 				why: "An entry's membership inlined into its admission's statement composes none of its names with the statement's: it names its FROM items from r1 again, where its row reads the statement's aliases, so one of them takes the alias of the input whose row it reads, and View2's admitted put is an ICE at the printer's scope check (sql/scope.ts)."
 			},
 			{

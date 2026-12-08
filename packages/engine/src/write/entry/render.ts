@@ -1,6 +1,6 @@
 import { appendNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import type { CheckedEntry, CheckedSchema } from "#compiler/analysis/schema.ts"
+import type { CheckedSchema, FilteredEntry } from "#compiler/analysis/schema.ts"
 import { checkQuery } from "#compiler/check/index.ts"
 import { CheckSession } from "#compiler/check/session.ts"
 import { CompileError, prose } from "#compiler/core/errors.ts"
@@ -52,7 +52,7 @@ export interface MembershipOptions {
 	 * at every statement. */
 	readonly catalog: EvidenceCatalog
 	/** The value of each field of T the filter reads, at the row whose membership is asked: the field, and its position
-	 * among the fields the filter reads (filterFields). */
+	 * among the fields the filter reads (schema/entry.ts EntryFilter `fields`). */
 	readonly row: (field: LawField, position: number) => Expr
 	/**
 	 * The names of the statement that composes the membership, where its row reads that statement's aliases: the
@@ -62,15 +62,6 @@ export interface MembershipOptions {
 	 */
 	readonly composing: NameSupply | undefined
 }
-
-/** The fields of T an entry's membership reads, in T's canonical field order: a filter function's parameters. */
-export const filterFields = (entry: CheckedEntry): ReadonlyArray<LawField> =>
-	entry.filter.kind === "none" ? [] : entry.filter.fields
-
-/** Whether an entry's membership reads a stored relation besides T's row, so it runs as the owner, in the role's filter
- * function. */
-export const filterReadsOther = (entry: CheckedEntry): boolean =>
-	entry.filter.kind === "query" && entry.filter.readsOther
 
 /** `body` with no output column named: an EXISTS answers no column, so the names of the query it wraps are unobservable. */
 const unaliasedBody = (body: OperandBody): OperandBody => {
@@ -117,21 +108,17 @@ const unaliased = (query: OperandSelect): OperandSelect => ({
  * the same rows, and the filter is asked of one row. It is lowered composed (lower/optimize/pipeline.ts lowerComposed),
  * never printed apart: its row is the caller's, named by the statement that asks the membership, which alone binds it.
  * The membership is EXISTS over it: true or false, never NULL, so
- * `NOT membership` refuses exactly the rows outside the entry. An entry whose filter is none holds every row: its
- * membership is TRUE.
+ * `NOT membership` refuses exactly the rows outside the entry. An entry whose filter is none holds every row of T and
+ * has no membership to render (analysis/schema.ts HeldRows).
  *
  * One rendering serves every reader: the role's policy on T over T's own columns, the role's filter function over its
  * arguments (when the filter reads another relation), and each write statement's precheck over the rows
  * it is about to write (frontend). */
 export const renderMembership = (
-	entry: CheckedEntry,
+	entry: FilteredEntry,
 	options: MembershipOptions
-): Result.Result<Expr, CompileError> => {
-	const filter = entry.filter
-	return filter.kind === "none"
-		? Result.ok(lit.bool(true))
-		: renderFilter(filter.query, filter.fields, `write ${entry.entry}`, options)
-}
+): Result.Result<Expr, CompileError> =>
+	renderFilter(entry.filter.query, entry.filter.fields, `write ${entry.entry}`, options)
 
 /**
  * A membership query over the row the caller names, `query`, reading the row's `fields`, as SQL at that row: EXISTS over
@@ -231,7 +218,7 @@ const probeRow = "r0"
  * (program/isolation/certification.ts).
  */
 export const renderProbes = (
-	entry: CheckedEntry,
+	entry: FilteredEntry,
 	options: ProbeOptions
 ): Result.Result<
 	(probed: OutsideProbe, given: (field: LawField) => Expr) => Expr,

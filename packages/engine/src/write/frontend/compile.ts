@@ -11,7 +11,10 @@ import {
 	type CheckedEntry,
 	type CheckedSchema,
 	type ClaimsMembership,
-	closedTableOf
+	closedTableOf,
+	entryRows,
+	everyRowHeld,
+	type HeldRows
 } from "#compiler/analysis/schema.ts"
 import { queryColumns } from "#compiler/analysis/theory/columns.ts"
 import { withGenerationInputs } from "#compiler/analysis/theory/fill.ts"
@@ -494,6 +497,17 @@ const noCheck: ClaimsCheck = Object.freeze({ kind: "none" })
 
 /** A relation read or written whole. */
 const wholeVia: Via = Object.freeze({ kind: "whole" })
+
+/** The rows of its relation a write through `via` holds (analysis/schema.ts HeldRows): every row of a whole write, a
+ * query entry's by its filter. */
+export const viaRows = (via: Via): HeldRows => {
+	switch (via.kind) {
+		case "whole":
+			return everyRowHeld
+		case "entry":
+			return entryRows(via.entry)
+	}
+}
 
 const describedIn = (
 	node: RelNode,
@@ -2068,15 +2082,12 @@ const compile = (
 	)
 	/** A write into an entry refuses a stratum that also writes a relation its filter reads. */
 	const refuseMovedFilter = (m: CheckedMember, writtenNames: ReadonlySet<string>): void => {
-		if (m.target.entry.kind !== "entry") {
+		const rows = viaRows(m.target.entry)
+		if (rows.kind === "every") {
 			return
 		}
-		const entry = m.target.entry.entry
-		const filter = entry.filter
-		if (filter.kind === "none") {
-			return
-		}
-		const moved = [...queryUses(filter.query).relations]
+		const { entry } = rows
+		const moved = [...queryUses(entry.filter.query).relations]
 			.toSorted(Order.compareStrings)
 			.find((r) => r !== entry.target.name && writtenNames.has(r))
 		if (moved !== undefined) {

@@ -1,4 +1,4 @@
-import { Array as Arr, Option, Record as Rec } from "effect"
+import { Array as Arr, Option, Order, Record as Rec } from "effect"
 import { sameDomain } from "#test/support/worlds/generate/domain.ts"
 import { classifyEntry, writableSupplier } from "#test/support/worlds/model/host.ts"
 import { relationSpecOf } from "#test/support/worlds/model/session/state.ts"
@@ -45,6 +45,68 @@ export const filterReadsStored = (rules: Arr.NonEmptyReadonlyArray<Rule>): boole
 	return (
 		Arr.filter([...rule.matches, ...rule.negations.flat()], (o) => o.source.kind === "ordinary")
 			.length > 1
+	)
+}
+
+/** The variables a term names. */
+const varsOf = (t: Term): ReadonlyArray<string> => (t.kind === "var" ? [t.name] : [])
+
+/**
+ * The fields of a written query entry's target its membership reads, in the target's canonical order: a filter
+ * function's parameters (writes.ts filterReadsStored says when there is one).
+ */
+export const membershipOf = (
+	base: BaseSpec,
+	rules: Arr.NonEmptyReadonlyArray<Rule>,
+	target: RelationSpec
+): ReadonlyArray<string> | undefined => {
+	const supplied = writableSupplier(base, rules)
+	if (supplied === undefined) {
+		return undefined
+	}
+	const { rule, supplier } = supplied
+	const occurrence = rule.matches[supplier]
+	if (occurrence === undefined) {
+		return undefined
+	}
+	const others = [...Arr.remove(rule.matches, supplier), ...rule.negations.flat()]
+	const read = new Set([
+		...Arr.flatMap(others, (o) => Arr.flatMap(Rec.values(o.fields), varsOf)),
+		...Arr.flatMap(rule.comparisons, (c) => [...varsOf(c.left), ...varsOf(c.right)])
+	])
+	return Arr.filter(
+		Arr.sort(
+			Arr.map(target.fields, (f) => f.name),
+			Order.String
+		),
+		(f) => {
+			const t = occurrence.fields[f]
+			return t !== undefined && (t.kind !== "var" || read.has(t.name))
+		}
+	)
+}
+
+/**
+ * Whether a written entry narrows its target (packages/engine/src/schema/entry.ts EntryFilter): a query entry whose
+ * rule reads a field of its target (membershipOf), or holds a match, a negation or a comparison beside its target's
+ * occurrence. A whole entry, and a query entry that filters nothing, holds every row of its target, which its grants
+ * alone decide.
+ */
+export const narrows = (base: BaseSpec, w: Written): boolean => {
+	if (w.kind === "whole") {
+		return false
+	}
+	const target = relationSpecOf(base, w.target)
+	const supplied = writableSupplier(base, w.rules)
+	if (target === undefined || supplied === undefined) {
+		return false
+	}
+	const { rule } = supplied
+	return (
+		(membershipOf(base, w.rules, target) ?? []).length > 0 ||
+		rule.matches.length > 1 ||
+		rule.negations.length > 0 ||
+		rule.comparisons.length > 0
 	)
 }
 
@@ -976,13 +1038,25 @@ interface Probe {
 type KeyProbe = Extract<WorldFunction, { readonly kind: "key-probe" }>
 
 /**
+ * The keys a written relation's key probes test, in keysOf order (packages/engine/src/physical/ddl/roles.ts writePlan):
+ * every key of its target through a query entry that narrows it (narrows), whose precheck finds a row outside the entry
+ * at a key; none through an entry holding every row of its target, outside which no row stands.
+ */
+export const probedKeys = (
+	base: BaseSpec,
+	w: Written
+): ReadonlyArray<Arr.NonEmptyReadonlyArray<string>> =>
+	narrows(base, w) ? keysOf(base, w.target) : []
+
+/**
  * A role's key probe as the installation defines it (invalid/catalog.ts installedFunctionsOf): over the target of the role's
- * written query entry, testing the target's key at the probe's index in keysOf order. Undefined where the installation
- * defines no such probe: the entry is no written query entry, or its target has no key at that index.
+ * written relation, testing the key at the probe's index among its probed keys (probedKeys). Undefined where the
+ * installation defines no such probe: the role writes no relation through that entry, or the entry probes no key at
+ * that index.
  */
 export const probeOf = (base: BaseSpec, role: RoleSpec, fn: KeyProbe): Probe | undefined => {
 	const w = writtenNamed(base, role, fn.entry)
-	const key = w?.kind === "query" ? keysOf(base, w.target)[fn.key] : undefined
+	const key = w === undefined ? undefined : probedKeys(base, w)[fn.key]
 	return w === undefined || key === undefined ? undefined : { target: w.target, key }
 }
 

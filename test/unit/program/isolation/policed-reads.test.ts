@@ -207,8 +207,8 @@ export const aWriteThroughAPolicedEntryIsReadOverItsRowSecurity = property.exhau
 			},
 			{
 				file: "packages/engine/src/program/isolation/member-facts.ts",
-				original: "\t\tif (filterReadsOther(writable)) {",
-				replacement: '\t\tif (filterReadsOther(writable) && writable.filter.kind === "none") {',
+				original: "\t\tif (writable.filter.readsOther) {",
+				replacement: "\t\tif (!writable.filter.readsOther) {",
 				why: "The entry's filter function left opaque, as at 1d105e86c: its call reads as `?function:...`, an object the installation states no fact of; the property fails."
 			},
 			{

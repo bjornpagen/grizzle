@@ -7,7 +7,7 @@ import type { Variant } from "#test/support/worlds/invalid/kinds.ts"
 import { rowSecured } from "#test/support/worlds/model/session/catalog.ts"
 import {
 	filterReadsStored,
-	keysOf,
+	probedKeys,
 	writtenNamed,
 	writtenOf
 } from "#test/support/worlds/model/session/writes.ts"
@@ -80,10 +80,11 @@ export const worldFunctionsOf = (state: ModelState): ReadonlyArray<WorldFunction
 }
 
 /**
- * Every function the installation defines, which a perturbation may redefine: its world functions alone, since every law
- * is a native constraint with no function to perturb (fin.md §7). For each query entry a role writes, a key probe of
- * each key of its target (the model's keysOf order, the index a WorldFunction names), and its filter function when its
- * membership reads a stored relation besides its target's row (filterReadsStored).
+ * Every function the installation defines, which a perturbation may redefine: its world functions alone, since every
+ * law is a native constraint with no function to perturb (fin.md §7). For each query entry a role writes, a key probe
+ * of each key it probes (session/writes.ts probedKeys, every key of its target in the model's keysOf order where it
+ * narrows the target, the index a WorldFunction names), and its filter function when its membership reads a stored
+ * relation besides its target's row (filterReadsStored).
  */
 const installedFunctionsOf = (state: ModelState): ReadonlyArray<WorldFunction> => {
 	const base = state.install.base
@@ -92,7 +93,7 @@ const installedFunctionsOf = (state: ModelState): ReadonlyArray<WorldFunction> =
 			w.kind === "whole"
 				? []
 				: [
-						...Arr.map(indices(keysOf(base, w.target).length), (key): WorldFunction => ({
+						...Arr.map(indices(probedKeys(base, w).length), (key): WorldFunction => ({
 							kind: "key-probe",
 							role: role.name,
 							entry: w.entry,

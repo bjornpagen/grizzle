@@ -14,6 +14,7 @@ import {
 	TupleSet
 } from "@bjornpagen/grizzle-text/base/tuple-map"
 import type { GeneratedLawColumn, MemberFacts } from "#compiler/analysis/isolation/facts.ts"
+import { roleWriteRows } from "#compiler/analysis/schema.ts"
 import { catchRefusal, unwrap } from "#compiler/core/canonical.ts"
 import { inputField, type InputRows } from "#compiler/core/certificate.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -57,7 +58,7 @@ import type { ArtifactsWorld, SchemaArtifacts } from "#compiler/program/schema.t
 import type { Expr, Dml } from "#compiler/sql/ast.ts"
 import { col } from "#compiler/sql/build.ts"
 import { borrowFunction } from "#compiler/write/borrow/function.ts"
-import { filterReadsOther, renderMembership } from "#compiler/write/entry/render.ts"
+import { renderMembership } from "#compiler/write/entry/render.ts"
 import type { SentFlight } from "#compiler/write/program/artifact.ts"
 import { refusalFunction } from "#compiler/write/refusal.ts"
 
@@ -391,10 +392,10 @@ const noWorld: RoleWorldReads = {
  * (physical/ddl/roles.ts addRole), over its base checked, its installed names and its catalog (laws/model/catalog.ts
  * evidenceCatalog), the installation's own:
  *
- * - each writable entry's world functions: its filter function where its filter reads another relation, read as its
- *   body, the entry's membership (write/entry/render.ts renderMembership), over its arguments (extract.ts
- *   argumentsRow) in its parameters' order; and each key and unique probe (physical/ddl/roles.ts entryProbes), read as
- *   nothing, the arbitration its addition's insert makes (extract.ts CallReads `nothing`);
+ * - each filtered entry's world functions (analysis/schema.ts HeldRows): its filter function where its filter reads
+ *   another relation, read as its body, the entry's membership (write/entry/render.ts renderMembership), over its
+ *   arguments (extract.ts argumentsRow) in its parameters' order; and each key and unique probe (physical/ddl/roles.ts
+ *   entryProbes), read as nothing, the arbitration its addition's insert makes (extract.ts CallReads `nothing`);
  * - each table the role's row policy narrows, its own writable entry's target (physical/ddl/roles.ts entryMembership)
  *   and the owner of each family whose member it writes through no entry of the owner (holdMembership), with the
  *   policy's predicate over its row (extract.ts policyRow);
@@ -433,13 +434,13 @@ const roleWorld = (
 		const membership = entryMembership(names, cx, world.named.theory, w)
 		writers.set(relation, { entry: `${role.name}.${w.write.name}`, membership })
 		policed(relation, membership)
-		const e = w.write
-		if (e.kind === "whole") {
+		const rows = roleWriteRows(w.write)
+		if (rows.kind === "every") {
 			continue
 		}
-		const writable = e.writable
-		if (filterReadsOther(writable)) {
-			const fn = world.names.filterFunction(e.name, [])
+		const writable = rows.entry
+		if (writable.filter.readsOther) {
+			const fn = world.names.filterFunction(w.write.name, [])
 			calls.set([fn.schema, fn.name], {
 				kind: "inlined",
 				body: unwrap(
@@ -453,8 +454,8 @@ const roleWorld = (
 				)
 			})
 		}
-		for (const probe of entryProbes(model, { write: e, relation: w.relation })) {
-			const fn = world.names.probe(e.name, probe, [])
+		for (const probe of entryProbes(model, writable)) {
+			const fn = world.names.probe(w.write.name, probe, [])
 			calls.set([fn.schema, fn.name], readsNothing)
 		}
 	}

@@ -9,7 +9,7 @@ import {
 	writableSupplier
 } from "#test/support/worlds/model/host.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
-import { keyShown, membershipOf } from "#test/support/worlds/model/session/catalog.ts"
+import { keyShown } from "#test/support/worlds/model/session/catalog.ts"
 
 import {
 	type CheckedField,
@@ -52,6 +52,7 @@ import {
 	filterReadsStored,
 	installedWrite,
 	keysOf,
+	membershipOf,
 	probeOf,
 	deletable,
 	updatableFields,
@@ -1609,7 +1610,8 @@ const callAnswer = (
 /**
  * The parameters of a function the installation defines, by their domains: a filter function's, its entry's membership
  * fields (defined only where the entry's rule reads a stored relation besides its target's row); a key probe's, its
- * key's fields. Undefined for one the installation does not define.
+ * key's fields (defined only where the entry narrows its target, writes.ts probedKeys). Undefined for one the
+ * installation does not define.
  */
 export const parametersOf = (
 	install: InstallSpec,

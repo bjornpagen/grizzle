@@ -47,7 +47,11 @@ import {
 	type EntryCheck,
 	type WriteWorld
 } from "#compiler/write/entry/precheck.ts"
-import type { WriteFrontend, WrittenRelation } from "#compiler/write/frontend/compile.ts"
+import {
+	viaRows,
+	type WriteFrontend,
+	type WrittenRelation
+} from "#compiler/write/frontend/compile.ts"
 import { type FamilyNode, foldedPut } from "#compiler/write/frontend/schedule.ts"
 import { inPlaceOf, payloadOf } from "#compiler/write/frontend/targets.ts"
 import {
@@ -283,19 +287,20 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				steps.push(
 					Object.freeze({ kind: "action", statement: built, relation, stratum: s, action: i })
 				)
-			/** An addition's precheck through a query entry: its facts inside the entry, and none at a unique object of a
-			 * fact outside it (entry/precheck.ts). */
+			/** An addition's precheck through a filtered query entry: its facts inside the entry, and none at a unique
+			 * object of a fact outside it (entry/precheck.ts); none for a write that holds every row of its relation,
+			 * outside which no fact stands (analysis/schema.ts HeldRows). */
 			const precheck = () => {
-				const entry = action.info.entry
-				if (entry.kind === "entry") {
+				const rows = viaRows(action.info.entry)
+				if (rows.kind === "filtered") {
 					if (options.world.kind !== "role") {
 						throw new Error(
-							`the check of the query entry ${entry.entry.entry} in a write realized as reality's`
+							`the check of the query entry ${rows.entry.entry} in a write realized as reality's`
 						)
 					}
 					check(input, {
 						kind: "membership",
-						entry: entry.entry,
+						entry: rows.entry,
 						relation,
 						probes: relation.uniques.probes,
 						base: frontend.schema.definitions(),
