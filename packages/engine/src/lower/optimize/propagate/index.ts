@@ -1,4 +1,10 @@
-import { isNonEmpty, lastNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import {
+	headNonEmpty,
+	isNonEmpty,
+	lastNonEmpty,
+	mapNonEmpty,
+	type NonEmptyReadonlyArray
+} from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
 import { groupedSets, membersOf } from "#compiler/core/set.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
@@ -217,17 +223,22 @@ const meet = (a: Values, b: Values): Values => {
 }
 
 /**
- * The values `pairs` give their columns, each column every value of which is one value (sameValue), at the one given
- * last, a reader's own beside the values its readers keep. A column given two values holds both in every row read, so
- * either could stand for it, and only the order of the pairs would pick one: it is held at none, a restriction then
- * keeping no row out by it, never one a root reads.
+ * The values `pairs` give their keys, each key every value of which is one value (sameValue), at the one `stands` picks
+ * of them in the order given: the last for what a reader keeps its input at (keptBy), its own beside the values its
+ * readers keep, and the first for what a node holds (valuesOf). One value spelled two ways is one value, and which
+ * spelling stands only names how its placeholder is cast where it is read. A key given two values holds both in every
+ * row read, so either could stand for it, and only the order of the pairs would pick one: it is held at none, a
+ * restriction then keeping no row out by it and a substitution reading no reference as either, never one a root reads.
  */
-const heldValues = (pairs: Iterable<readonly [string, ScalarExpr]>): Values =>
+const heldValues = <K>(
+	pairs: Iterable<readonly [K, ScalarExpr]>,
+	stands: (values: NonEmptyReadonlyArray<ScalarExpr>) => ScalarExpr
+): ReadonlyMap<K, ScalarExpr> =>
 	new Map(
-		[...groupedSets(pairs)].flatMap(([column, values]) => {
+		[...groupedSets(pairs)].flatMap(([key, values]) => {
 			const members = membersOf(values)
-			const value = lastNonEmpty(members)
-			return members.every((other) => sameValue(other, value)) ? [[column, value] as const] : []
+			const value = stands(members)
+			return members.every((other) => sameValue(other, value)) ? [[key, value] as const] : []
 		})
 	)
 
@@ -335,7 +346,9 @@ const leavesOf =
  *   its column, which on a numeric's scale or a float's zero may be another value.
  *
  * A column an equality holds at a value holds it only where the equality names one value (ir/scalar.ts equalityIsIdentity): a region's
- * variable, a filter's, a semi-join's or a take's column on a float carrier holds none.
+ * variable, a filter's, a semi-join's or a take's column on a float carrier holds none. A column given two values, a
+ * filter's input holding it at one and a conjunct equating it with another, or two conjuncts each with its own, holds
+ * none (heldValues), never the one given first; where they are one value the first given stands.
  */
 const valuesOf = (
 	ed: DagEditor,
@@ -346,10 +359,10 @@ const valuesOf = (
 	holds: Holds
 ): Values => {
 	const node = cell.current
-	const out = new Map<string, ScalarExpr>()
+	const given: Array<readonly [string, ScalarExpr]> = []
 	const put = (column: string, value: ScalarExpr, byEquality: boolean): void => {
 		const h = node.heading.find((c) => c.name === column)
-		if (h === undefined || out.has(column) || (byEquality && !equalityIsIdentity(h.type))) {
+		if (h === undefined || (byEquality && !equalityIsIdentity(h.type))) {
 			return
 		}
 		const held = byEquality
@@ -358,7 +371,7 @@ const valuesOf = (
 				? value
 				: undefined
 		if (held !== undefined) {
-			out.set(column, held)
+			given.push([column, held])
 		}
 	}
 	const carry = (input: Cell, columns: ReadonlyArray<string> | undefined): void => {
@@ -467,7 +480,7 @@ const valuesOf = (
 		case "Call":
 			break
 	}
-	return out
+	return heldValues(given, headNonEmpty)
 }
 
 /**
@@ -651,10 +664,13 @@ const keptBy = (
 		case "Filter": {
 			const literal = literalFixed(node.pred, node.input)
 			return [
-				heldValues([
-					...[...kept].filter(([c]) => !literal.has(c)),
-					...fixings(ed, node.pred, node.input, valueOf).map((f) => [f.column, f.value] as const)
-				])
+				heldValues(
+					[
+						...[...kept].filter(([c]) => !literal.has(c)),
+						...fixings(ed, node.pred, node.input, valueOf).map((f) => [f.column, f.value] as const)
+					],
+					lastNonEmpty
+				)
 			]
 		}
 		case "ProjectSet":
@@ -667,7 +683,8 @@ const keptBy = (
 							o.expr.column.node === input.id
 							? [[o.expr.column.name, value] as const]
 							: []
-					})
+					}),
+					lastNonEmpty
 				)
 			]
 		case "Group":
@@ -694,13 +711,16 @@ const keptBy = (
 			if (node.left === input) {
 				const right = node.kind === "SemiJoin" ? of(node.right) : none
 				out.push(
-					heldValues([
-						...kept,
-						...pairs.flatMap((p) => {
-							const value = right.get(p.right)
-							return value === undefined ? [] : [[p.left, value] as const]
-						})
-					])
+					heldValues(
+						[
+							...kept,
+							...pairs.flatMap((p) => {
+								const value = right.get(p.right)
+								return value === undefined ? [] : [[p.left, value] as const]
+							})
+						],
+						lastNonEmpty
+					)
 				)
 			}
 			if (node.right === input) {
@@ -710,7 +730,8 @@ const keptBy = (
 						pairs.flatMap((p) => {
 							const value = kept.get(p.left) ?? left.get(p.left)
 							return value === undefined ? [] : [[p.right, value] as const]
-						})
+						}),
+						lastNonEmpty
 					)
 				)
 			}
@@ -728,7 +749,8 @@ const keptBy = (
 						node.correlation.flatMap((c) => {
 							const value = kept.get(c.parent) ?? parent.get(c.parent)
 							return value === undefined ? [] : [[c.child, value] as const]
-						})
+						}),
+						lastNonEmpty
 					)
 				)
 			}
@@ -739,7 +761,8 @@ const keptBy = (
 				heldValues(
 					node.correlation.flatMap((c) =>
 						closes(c.expr, valueOf) ? [[c.column, readThrough(ed, c.expr, valueOf)] as const] : []
-					)
+					),
+					lastNonEmpty
 				)
 			]
 		case "Forbid":
@@ -834,7 +857,8 @@ const fixedAbove = (
 	const [first, ...rest] = mapNonEmpty(readers, (r) =>
 		r.current.kind === "Filter" && r.current.input === cell
 			? heldValues(
-					fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const)
+					fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const),
+					lastNonEmpty
 				)
 			: none
 	)

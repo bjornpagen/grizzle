@@ -22,6 +22,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import {
 	childReadsOf,
+	deliveredParamsOf,
 	type Program,
 	programGen,
 	sentOf,
@@ -125,9 +126,45 @@ export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEithe
 			{
 				file: "packages/engine/src/lower/optimize/propagate/index.ts",
 				original:
-					"\t\t\treturn members.every((other) => sameValue(other, value)) ? [[column, value] as const] : []\n",
-				replacement: "\t\t\treturn [[column, value] as const]\n",
+					"\t\t\treturn members.every((other) => sameValue(other, value)) ? [[key, value] as const] : []\n",
+				replacement: "\t\t\treturn [[key, value] as const]\n",
 				why: "A column a filter fixes at two parameters is kept at the one its conjuncts state last: the shared query's Visit is read at `child = $other` where the filter states child first, and at `child = $child` where it states other first."
+			}
+		]
+	})
+
+/**
+ * A key a filter fixes at two parameters is delivered alike in either order of its conjuncts: the filter holds its
+ * child at a value only where its input and its conjuncts give it one (propagate valuesOf, heldValues), and `child =
+ * $child AND child = $other` gives it two, which only the order of the conjuncts would pick one of. So no column the
+ * read-back delivers reads either parameter in the child's place.
+ */
+export const aKeyAFilterFixesAtTwoParametersIsDeliveredAlikeInEitherOrderOfItsConjuncts =
+	property.exhaust(finite(twiceGen), {
+		box: "the shared query of every visit read at the rows a filter fixes the child of at the parameters child and other, its two conjuncts in either order",
+		needs: {},
+		situations: [],
+		check: (_, k: Case<Twice>) => (order) =>
+			Effect.sync(() => {
+				k.note(order)
+				const delivered = (o: Twice) => Arr.map(twiceSent(o), deliveredParamsOf)
+				assert.deepEqual(
+					delivered(order),
+					delivered(order === "child first" ? "other first" : "child first"),
+					`${order}: each statement's columns deliver the parameters the other order's deliver`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each statement's columns, each delivering the same parameter in either order of the filter's conjuncts"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original: "\treturn heldValues(given, headNonEmpty)\n",
+				replacement: "\treturn new Map(given.toReversed())\n",
+				why: "A column a filter's conjuncts fix at two parameters is held at the one stated first: the read-back delivers its child as `$child` where the filter states child first, and as `$other` where it states other first."
 			}
 		]
 	})

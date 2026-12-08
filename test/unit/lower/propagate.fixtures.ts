@@ -869,3 +869,25 @@ export const childReadsOf = (sent: Sent): ReadonlyArray<string> => {
 	})
 	return Arr.sort(Arr.flatten(found), Order.String)
 }
+
+/**
+ * The parameters the columns of a statement's cores deliver in their place, in order: each target a placeholder is,
+ * through casts, with the parameter that fills it, `child as other`. The substitution the constant-column pass makes
+ * stands so where a reference read a column its node holds at a parameter (propagate.substitute).
+ */
+export const deliveredParamsOf = (sent: Sent): ReadonlyArray<string> => {
+	const found: Array<ReadonlyArray<string>> = []
+	transformStatement(sent.ast, {
+		...identityHooks,
+		core: (core, original) => {
+			found.push(
+				Arr.flatMap(original.targets, (t) => {
+					const param = paramOf(t.expr, sent.slots)
+					return param === undefined ? [] : [`${t.alias ?? "a column"} as ${param}`]
+				})
+			)
+			return core
+		}
+	})
+	return Arr.sort(Arr.flatten(found), Order.String)
+}
