@@ -1,7 +1,6 @@
 import { registerHooks, syncBuiltinESMExports } from "node:module"
 import { fileURLToPath } from "node:url"
 import { type Json, jsonText, utf8Text } from "@bjornpagen/grizzle-text/utf8"
-import { regex } from "arkregex"
 import { Array as Arr, Option, String as Str } from "effect"
 import { type Read, type Reading, type ReadTrace, traceVariable } from "#test/support/read-trace.ts"
 
@@ -55,34 +54,41 @@ const promiseReads = [
 
 const here = import.meta.url
 
-/** The stack frames of a call, past this module's own: each frame's line. */
+/**
+ * The scripts of a call's frames, past this module's own, as V8 names each: a module's URL, `node:` and its module for
+ * Node's own code, nothing for native code. V8 hands the call sites over unformatted to the capture's own
+ * Error.prepareStackTrace, Node's put back after it, and computes no frame's line or column, which nothing here reads.
+ */
 const frames = (): ReadonlyArray<string> => {
 	const limit = Error.stackTraceLimit
+	const formatting: unknown = Reflect.get(Error, "prepareStackTrace")
+	const held: { sites: ReadonlyArray<NodeJS.CallSite>; stack?: string } = { sites: [] }
 	Error.stackTraceLimit = 64
-	const stack = new Error().stack ?? ""
+	Error.prepareStackTrace = (_error, sites) => {
+		held.sites = sites
+		return ""
+	}
+	Error.captureStackTrace(held, frames)
+	void held.stack
+	Reflect.set(Error, "prepareStackTrace", formatting)
 	Error.stackTraceLimit = limit
-	return Arr.filter(Arr.drop(Str.split(stack, "\n"), 1), (line) => !Str.includes(here)(line))
+	return Arr.filter(
+		Arr.map(held.sites, (site) => site.getFileName() ?? ""),
+		(script) => script !== here
+	)
 }
 
-/** The file of the first frame in a file: the module that made the call, or `node` for Node's own alone. */
-const fileOf = (lines: ReadonlyArray<string>): string => {
-	for (const line of lines) {
-		const at = Str.indexOf("file://")(line)
-		if (Option.isSome(at)) {
-			return Str.replace(regex(":\\d+:\\d+\\)?$"), "")(Str.slice(at.value)(line))
-		}
-	}
-	return "node"
-}
+/** The first of a call's scripts that is a file: the module that made the call, or `node` for Node's own alone. */
+const fileOf = (scripts: ReadonlyArray<string>): string =>
+	Option.getOrElse(Arr.findFirst(scripts, Str.startsWith("file://")), () => "node")
 
 /** The module that made a call: the first frame's file past Node's own and this module's. */
 const caller = (): string => fileOf(frames())
 
 /** A reading as this module records it: by its module, and whether its first frame is Node's own code. */
 const readingOf = (name: string): Reading => {
-	const lines = frames()
-	const first = lines[0] ?? ""
-	return { name, by: fileOf(lines), node: Str.includes("node:")(first) }
+	const scripts = frames()
+	return { name, by: fileOf(scripts), node: Str.startsWith("node:")(scripts[0] ?? "") }
 }
 
 /** A path as node:fs takes one, made absolute; none for a file descriptor. */

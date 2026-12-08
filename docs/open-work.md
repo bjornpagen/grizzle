@@ -148,8 +148,15 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   feature, keeping the lead's choices (the kept tokens must replay alike); (3) a cheaper compile for the model, since
   the served workload is 10.8 s of 16.7 s and the rows steps read only the folder's drafts. The same property overruns
   its 60 s CPU guard under load: `test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:1da6916.11:~rtxvgf6.0`.
-- **DRAFT-KEY-SLOW.** One property of `test/unit/cli/draft-key.test.ts` runs over 11 minutes and 26 CPU-minutes, heavy
-  for a unit file. Not profiled.
+- **DRAFT-KEY-CASE-COST.** `test/unit/cli/draft-key.test.ts`'s twins property runs about 280 cases (its own stopping
+  rule's), each three bin runs in processes of their own: 3.7 s of CPU a case, 1,047 s in all. A `grizzle draft-key`
+  run is 0.75 s of CPU, 0.5 s of it Node's ESM loader resolving (0.3 s: package.json scope lookups and stats) and
+  compiling the roughly 107 modules the configuration's import loads (`cli/main.ts` `configAt`), where hashing the
+  roster's inputs should take tens of milliseconds. The traced `grizzle generate` is 1.36 s and loads about 1,000
+  modules. 0.3 s of that is the read trace's probe, one call-site capture for each of the roughly 6,900 times Node's
+  loader reads WATCH_REPORT_DEPENDENCIES (twice per module job, 20 to 60 frames deep). Options: a configuration
+  import that loads fewer modules, and a probe that records a reading whose first frame is Node's own by its variable
+  alone with one shallow capture, since the twins check reads such a reading's module only to word a refusal.
 - **Laws situation vocabulary.** The education suites note every role's situations; a vocabulary of the suite's own
   focus roles, with roleless actions (migrate, tamper, drift, direct SQL) noted as `<kind> <outcome>`, measured at
   school-admin 767 cases / 346 CPU-s (from 7,299 / 1,959), importer 919 / 539 (from 6,957 / 3,512) and analyst
