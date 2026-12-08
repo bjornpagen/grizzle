@@ -1661,7 +1661,7 @@ type EditsTwice<St, Seen extends boolean = false> = St extends readonly [
 /**
  * A family's members are written in one stratum, as write/frontend/compile.ts refuses (`editingStrata`): each stratum's
  * family statements are drawn from the state the strata before it leave, which no property of grizzle's holds beside
- * another stratum's edits of a family's members yet (TODO.md, "One stratum per family's members").
+ * another stratum's edits of a family's members yet (docs/open-work.md ONE-STRATUM-FAMILY-EDITS).
  */
 type EditsRefusal<Twice> = Twice extends true
 	? Refusal<"a ChangeSet writes a family's members in one stratum: each stratum's family statements are proved against one stratum's edits alone">

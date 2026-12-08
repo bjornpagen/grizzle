@@ -5,7 +5,7 @@
  * a package's source no old word in a text it shows its user, and nowhere, a path, an identifier, a key, a literal, a
  * comment or a word, a range's or a domain's retired name, the engine's internals included, but where another owner
  * spells it (PostgreSQL's, Effect's tracer's, the testing library's, the command-line generator's OpenAPI contract).
- * The documents (README, CONTRIBUTING, TODO, SKILL and docs/), the root's configurations, the tests, the benchmarks,
+ * The documents (README, CONTRIBUTING, SKILL and docs/), the root's configurations, the tests, the benchmarks,
  * the scripts and the packages' sources are read whole, so a program a test builds as a string is held as a module
  * is; the codemod that rewrites a consumer's old spellings (scripts/dev/star-imports.sh and its plugin) is no file of
  * the scan, since spelling them is its job.

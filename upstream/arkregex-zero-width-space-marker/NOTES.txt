@@ -37,7 +37,7 @@ Status: ready to file, NOT filed. Nothing has been sent anywhere. The owner file
      packages/engine/src/types/fields/source.ts, where Outside and InClass then write the literal as is, and Restored
      in packages/engine/src/types/fields/regex.ts, where Rebuilt then appends a member's text whole and ReadToken a
      code unit as is. Keep the cases in contained.ts: they then guard ArkRegex's fix. Delete this folder and its
-     TODO.md line.
+     docs/open-work.md entry, ARKREGEX-ZWSP.
 
 4. Where it goes.
    - github.com/arktypeio/arktype, using its Bug issue template (.github/ISSUE_TEMPLATE/bug_report.md): search terms,

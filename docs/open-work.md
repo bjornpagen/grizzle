@@ -1,9 +1,9 @@
 # Open work
 
-The known open items at main, each with its symptom, where it lives, what was measured and the planned fix. Every
-item here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, locks, SQL size, a
-refusal's clarity or a lawful write's refusal, never a wrong result. Paths are relative to the repository root; engine
-paths are under `packages/engine/src/`.
+The known open items at main, each with its symptom, where it lives, what was measured and the planned fix. Every item
+here is correct as grizzle stands unless it says otherwise: the engine items cost plan work, write or compile time,
+locks, SQL or served file size, a refusal's clarity or a lawful write's refusal, never a wrong result. Paths are
+relative to the repository root; engine paths are under `packages/engine/src/`.
 
 ## 1. Engine limitations a consumer could notice
 
@@ -125,6 +125,152 @@ paths are under `packages/engine/src/`.
   column's identity states its family's law by the law's identity parts, so only the law's own objects follow its
   spelling.
 
+### Slower writes and migrations
+
+- **EMPTY-STAGED-SLOTS.** A flight stages every member slot two statements read into a session carrier of its own,
+  empty or not (`write/program/slot-carriers.ts` `withStagedSlots`). pantry's publish creates and fills 241 carriers
+  in every flight, 900 statements where 418 would do, and their creation costs 0.72 to 0.77 s of server CPU per
+  publish, though many of a package's 244 member slots are empty (one package's flight executed 316 of its program's
+  417 statements, the rest skipped for empty members). A slot's emptiness is known when the flight is bound. Fix: a
+  flight stages only its non-empty slots, and a reader of an empty slot reads the empty set with no carrier, decided
+  per flight from the bound facts. It needs the write oracle's staged features beside an empty staged slot, and a
+  publish's carriers measured before and after.
+- **CONTENT-ADDRESS-REPLACE.** A replace of a content-addressed relation reads every content it compares: pantry's
+  replace of Entry reads every stored entry's content of the package (detoasted) for its D EXCEPT A, and every met
+  row's content for its exact-repeat probe. Comparing a digest in place of its content treats sha256 as injective, so
+  the schema states it first, as a law that the address field determines the content field, and the compiler compares
+  by the address only where the schema says so, never because it recognises `Crypto.sha256` in a generated field
+  (today the digest is only a generated field). Then three compile-only steps: (a) an anchored deletion beside its
+  stratum's additions, a delete member whose head is the written fields anchoring on its occurrence, which
+  `write/delete/anchor.ts` refuses today (its head must be the whole heading) and `write/schedule/plan.ts` allows only
+  with no addition to except: `DELETE FROM entry r3 WHERE <the member's conditions on r3> AND NOT EXISTS (SELECT 1
+  FROM <A's slot carrier> a WHERE a.key = r3.key AND a.address = r3.address)`, A's address computed once at its
+  carrier's fill (`write/program/slot-carriers.ts`) by the generated column's own expression, so no stored content is
+  read; (b) the insert's exact-repeat probe compares the address, not the content (`write/insert/protocol.ts`, the met
+  rows `occupantVerdict` judges); (c) a deletion returns the stored address for its outcome (`write/delete/exact.ts`
+  `returnedColumn`), not `encode(sha256(r3.content))`. A fresh publish gains nothing: its D is empty and nothing is
+  met.
+- **GUARDED-LANDINGS.** A whole-package delete's COMMIT runs PostgreSQL's deferred NO ACTION checks, one per deleted
+  row and per foreign key into its table whose referenced columns all hold a value there (ri_triggers.c
+  RI_FKey_pk_upd_check_required), two SPI queries each (ri_Check_Pk_Match, then ri_restrict). RESTRICT is never
+  deferrable and refuses a replace in place, a partial UNIQUE is no foreign key's target, and statement order changes
+  nothing, every check firing at COMMIT. Measured deleting one package of edullm's QTI install on a production-shaped
+  cluster: the checks took 45.2 s of backend CPU against 5.2 s for the deletes, 2,452,343 checks of which 4.8% found a
+  referencing row, 2,307,514 of them on qti.node (22,622 rows; 95 of its 129 foreign keys reference plain NOT NULL
+  columns and fire for every row). Every probe is an index probe, about 18.6 µs a check. Design: each landing UNIQUE
+  replaces the column `start` by a law column `CASE WHEN kind IN (S) THEN start END`, S the union, over the
+  containments landing there, of the values each source's paired column can hold, so a row no source can meet is null
+  there and PostgreSQL queues no check for it; no foreign key is dropped, and an S derived too narrow refuses a write,
+  never weakens one. Emulated (79 foreign keys re-pointed at 10 guarded landings, S read from the stored rows), the
+  checks fell to 19.6 s (-57%) and 998,994 (-59%). S has three static sources: a tag constant, a declared row check
+  fixing the paired field, and a containment of the source's key into a selected side of the target at a key. From the
+  catalog alone S is derivable for 16 of the 51 overlay sources into node and 11 of the 17 into (package, path, start,
+  kind); a landing with one source underivable stays unguarded or splits off one UNIQUE more, and the 16 node foreign
+  keys that pair no kind need the third source. edullm's DDL for it is unpriced: about 10 stored columns on qti.node
+  (a rewrite under ACCESS EXCLUSIVE), about 10 UNIQUEs replaced, and 79 foreign keys dropped and added again.
+- **ONE-STATEMENT-PER-STRATUM.** The write executor keeps member and shared sub-query carriers (a temporary table per
+  write) and the sequential realization, with UnorderableStratum refusing what it cannot order. Making every stratum
+  one statement (sibling data-modifying CTEs reading the stratum's state) deletes both, but rewrites the insert, put,
+  delete and entry protocols, about 4,000 to 5,000 lines.
+- **UNIQUE-PROBE-SUCCESS-COST.** Each insert probes every unique object besides its arbiter for every row, beside
+  PostgreSQL's own check, about doubling unique-index work on success. `ON CONFLICT DO NOTHING` with no target
+  arbitrates every unique and exclusion object at PostgreSQL's one check, and only the rows it skipped, the met rows,
+  need classifying: a stored occupant at each object in law order, else a row the same INSERT returned, else an
+  occupant the snapshot cannot see. Soundness to settle first: the arbitration skips a row committed past the
+  snapshot, which no read of the statement can name, so a met row unclassified there is an unseen occupant whose
+  constraint is unknown; and the borrow rules read a targetless arbitration and its met read as opaque
+  (`program/isolation/extract.ts`), so they must learn both before any member uses it.
+- **DOOMED-LAWS-AT-DATA-STEPS.** A migration drops the old laws it replaces only in its removal files, after the
+  reviewer's data steps. edullm's identity migration retracts about half its imports in a data step while 224 old
+  foreign keys and 41 rule triggers still stand, so every deleted row queues an after-trigger event per key in memory;
+  edullm drops them in its own data step and makes the drafted drops `IF EXISTS`. Fix: draft the drops of every
+  foreign key and rule trigger that nothing after the data-step slot reads before that slot (never a primary key or
+  UNIQUE: the fills join through the old keys' indexes), with a property that no doomed RI or rule trigger stands at a
+  data step; then edullm deletes its workaround at its next migration.
+- **MIGRATION-COST-GUIDANCE.** docs/operations.md does not say what a migration costs a small instance: its
+  transaction's WAL and the pages it reads, not the database's size. edullm's identity migration ran 5 h in one
+  transaction on a db.t4g.medium (4 GB, 3,000 IOPS gp3): every set-based backfill over node was disk-bound (83%
+  DataFileRead), the WAL nearly filled the 200 GiB volume, the instance crash-looped, and the migration rolled back
+  whole, where a rehearsal on a full-memory local copy ran the slowest step in 265 s against 1 h 50 min live. Fix: the
+  guidance prices a folder by the rows its transaction rewrites and the pages it reads.
+
+### Served files and the live wire
+
+- **SERVED-CODEGEN.** A login's served file (`served/<login>.json`) holds concrete SQL text (`Prepared<EmittedText>`,
+  `CutText` fragments, the prologue, session and live statements, the plan advice) beside every role's runtime IRs
+  (`DecoderForm`, `HostFill`, `ExprTable`, `WitnessData`, `ServedRefusals`, `ServedMatchers`, `RoleWire`,
+  `ServedWire`) in one file, in the `~`-revived shared JSON format (`served/json.ts`, `core/share.ts`,
+  `served/difference.ts`, `core/format.ts`). On the README's schemas the `~` and `~a` wrappers alone are 10 to 18% of
+  the bytes, SQL 27 to 31%, write binding and meta 34 to 37%, and refusals 9 to 20%. pantry's author_app file (14.9
+  MB) costs 294 to 350 ms of CPU and about 81 MB of heap to parse, revive and build every closure at load
+  (`packages/grizzle/src/adapter/served/load.ts` `loadServed`), and metis's 24 to 28 logins total 67 to 69 MB. Three
+  axes to weigh: (1) lazy splitting, the error-only refusals and witness data (read only at a refusal) and the
+  HTTP-only wire (read only by `httpHandler`) out of the boot path, and each member's closures built at its first
+  call; (2) targeted JS and SQL codegen: SQL constants, `CutText` builders, monomorphic row decoders in place of
+  `DecoderForm` and `runtime/read/record.ts`, parameter and wire codecs, and `ExprTable` expressions over thin runtime
+  primitives, deleting `compiledExpr`'s walk and the `~` codec; (3) `ServedMatchers` (linear-time NFA tables, never a
+  JS RegExp) and the error-path witness data and key laws kept as compact data. Four constraints to settle first: a
+  statically imported multi-MB generated `.ts` brings back tsgo's blowup in a consumer's program (metis's 69 MB cost
+  4.5M types, 3.4 GB and 18.2 s; `test/unit/cli/served-types.test.ts`), so either consumers accept generated `.js` and
+  `.d.ts` under `migrations/*/served/` or `served/<login>.ts` stays a thin typed facade over a computed import; V8's
+  JSON.parse beats parsing equal object literals for large static tables, so JS literals under NODE_COMPILE_CACHE are
+  measured against JSON on author_app and metis first; in-process `compileServed`
+  (`packages/grizzle/src/adapter/public/compile.ts`) keeps one backend, never both the runtime interpreters and a
+  codegen backend (Kleene logic, exact numeric and money, -0, `HostFill`), tests taking an in-process evaluator such
+  as `new Function` where production loads static modules with no eval; and generated role and slot names
+  (`SlotCommand`, `roleNameOf`) stay parameterized by `rolePrefix`.
+- **SERVED-REPEATS.** Every repeated shape of a login's served file and OpenAPI document is written once wherever a
+  reference can stand, but some are written again where none can. Measured on pantry's author_app as the bytes a
+  reference would save over every repeat longer than it: about 397 KB of the served file's 14,908,504 bytes (2.7%),
+  and about 166 KB of the OpenAPI document's 819,464 (20%). In the served file, the revive marker lists (`~`), 88,011
+  lists of 509 distinct, 334,095 bytes, need the format to read a marker as part of the record or array it marks, so
+  one reference stands for both (a record's keys and marker one frame the table holds); the roster handles spelled in
+  `rosters` and again in a WireScalar's `handles`, 62,785 bytes, need a WireScalar that names its roster and reads the
+  handles from the file's rosters. In the OpenAPI document, the `properties` maps a fact's closed object and the role
+  witness's key object share, 144 maps each written twice, 98,871 bytes, need an allOf core for closed objects
+  (`allOf` over a shared core, with `unevaluatedProperties: false`); the roster handles spelled in a schema's `enum`
+  and again in the wire's `handles`, 14 lists and 63,099 bytes, need the same WireScalar, each roster's handles
+  written once in the document. Once these land, the "each shape once" properties (`test/unit/served/file.test.ts`,
+  `test/unit/live/openapi.test.ts`) extend to these positions.
+- **WIREPASS.** The live wire decodes PostgreSQL's JSON (a served statement aggregates attachments as JSON,
+  `lower/shapes/attach`) into host values and encodes them again in `carrierWire`'s spellings (`live/wire.ts`: int8,
+  numeric and money as strings, bytes as base64), a decode and an encode per row on every read. Fix: the served
+  statement builds the wire's spellings itself (int8 cast to text inside the JSON build, and so on per carrier), so
+  the server forwards PostgreSQL's bytes into the SSE data line untouched. The live diff compares rows, which works on
+  bytes only where spelling is canonical both ways: `carrierWire` already reads one value per spelling, and must also
+  write one spelling per value (float specials, -0, numeric trailing zeros, date and range forms). Oracle: byte
+  equality with today's encoding over every carrier.
+
+### Compile cost
+
+- **CHECK-TRIAL-LOWERING.** `laws/model/model.ts` `#lowerCheck` lowers each family and fold CHECK predicate into a
+  throwaway DAG, then lowers it again for real: over its domain-typed leaves as they are where that typing admits it,
+  else over their bases (`baseLeaves`), which changes the installed CHECK's text. On pantry's author_app layer it runs
+  123 times and the trial refuses 8, all `C(natural) = add(C(natural), 1)` from count and sum fold steps and a tree's
+  start and end; `#lowerCheck` is 29 to 46 profile-ms there, the trial about half. Fix: a pure function in
+  `scalar/compute`, beside the Lowering, giving the domain an operation's result carries over its operands' domains
+  (arithmetic none, greatest and least the common one, the set operations the first operand's, concat what `concat()`
+  gives); the four Lowering sites (arithmetic, greatest and least, union, intersection and difference, concat) derive
+  their nominal's domain from it, and `laws/model/plan.ts` RowConditions states plain or base as a typed fact on
+  GeneratedCheck from it and the rule that a domain and its bare base never meet, so `#lowerCheck` lowers once with no
+  trial. A unit search over add, union, greatest and concat with domain or base operands asserts the fact matches the
+  Lowering's verdict, with a kill flipping the function's result for one operation; the proof is the whole suite plus
+  both pantry layer dumps byte-identical, since the four sites serve every compile mode. Gain: 10 to 20 ms of CPU on
+  author_app's layer. Ruled out: a second copy of the rule in plan.ts; skipping the lowering, since the host judges a
+  CHECK by its lowered predicate and the law patterns read its lowered matches; and lowering plain, then base on
+  refusal, which leaves unreachable nodes and moves DAG labels.
+- **SCHEDULE-PAIRWISE.** `write/frontend/schedule.ts` `scheduleStratum` tests every ordered pair of plain actions on
+  different relations with a `references.some`, and scans every reference for each action and family statement pair,
+  though an edge exists only between two relations a reference joins: pantry's import stratum (157 actions, 241 family
+  statements, 80 immediate references) makes about 2.0M and 3.0M such calls, almost all false. Fix: group the actions
+  by relation and the references by (from, to) once, walk the references joining their relation groups, and look an
+  action and statement pair's references up by its two relations; in the same cut, statements keyed by (relation,
+  step) in place of a `statements.find` per lookup, and a ready count per vertex in place of `remaining.find` with
+  `every` per placement. The schedule stays byte-identical: `follows` is a Set no reader takes the order of, so equal
+  edge sets give the same schedule and the same refusal text.
+- **LAW-MODEL-COMPILE-COST.** qti-pie asks that compiling the law model and building its Qti schema value cost less.
+  No profile at main names where the time goes yet.
+
 ### Coarser locks
 
 - **KEYED-SET-PRECISION.** A put moving a member of two counted families of one owner borrows the owner's unit
@@ -159,6 +305,99 @@ paths are under `packages/engine/src/`.
   Fix: record in SnapshotHeading what each table holds of TOAST as the draft leaves it, the asks of the columns it
   drops folded in (the draft knows their types), and seed `droppedToast` from that record; read a numeric of no
   precision as a `varlena` in `builtinColumn`.
+- **MIGRATION-ATOMIC-GROUPS.** A migration file is one transaction, so its lock demand is every statement's at once.
+  Fix: a migration file is a sequence of atomic groups committed under the fence, so lock demand is bounded by the
+  largest group, and generate states each served member's largest admissible input and its lock demand.
+
+### Lawful writes refused
+
+- **READBACK-CROSSING.** A read-back rides the one statement that makes every side it reads whole where the state it
+  reads is settled there, and otherwise runs after the last stratum over each side carried there in a session carrier
+  the statement making it fills from its RETURNING (`write/schedule/plan.ts` `placeReadBacks`). A side two statements
+  make, or one a statement of another stratum nets (one relation in two strata, an owner put's UPDATE and insert
+  half), is refused as ReadBackCrossesStatements. Three follow-ups, each on a consumer's ask: a side two statements
+  make, carried out of both and netted in the read-back's statement as `runtime/write/net.ts` nets it; a mutable put
+  read back on both sides as one `ON CONFLICT DO UPDATE` with `RETURNING old`; and an owner put's added side in one
+  statement, its UPDATE and insert half touching disjoint keys. A read-back keyed by its delta's columns certifies
+  only once the borrow rules bind a read through a RETURNING column, a carrier's column and a semi-join to its own
+  rows; until then such a member's reads at a unit's rows fault for want of the unit's key.
+- **ONE-STRATUM-FAMILY-EDITS.** A ChangeSet writes a family's members in one stratum, refused by its type
+  (`types/changeset/changeset.ts`, its vocabulary `core/refusals.ts`) and when it compiles
+  (`write/frontend/compile.ts` `editingStrata`), and refills only in the first stratum beside every edit
+  (`refilledAt`). Every family write is per-stratum SQL (`write/program/compile.ts` `familyProgram`), each planned
+  from its own stratum's edits and refills and reading the state its statement finds, and a write no statement draws
+  is refused when it compiles (StaleDerivedRead `passed`, `rewritten`, `edits`), so two editing strata and a refill
+  after an earlier stratum are believed lawful, unverified. Fix: lift both refusals, the type's and its vocabulary
+  entry together, with a property on PostgreSQL drawing two strata that edit one family's members and a refill in a
+  later stratum against its model; the refusals' advice (`a ChangeSet of its own`) then becomes ChangeSet.sequence.
+- **REFILL-TREE.** A change that reaches a stored tree's values (a node's copy of its parent's, a sibling's
+  predecessor copy or fold, a parent's ends or last copy) is refused when it compiles (StaleDerivedRead, cause `tree`;
+  `write/frontend/refill.ts` `stratumRefill`). The designed form, in the stratum's removals statement
+  (`write/family/removals.ts`): a WITH RECURSIVE walk from each changed tree's root down, one tree level per
+  iteration, each iteration redrawing the children of the previous level's nodes as one group with the redraw scans
+  the removals statement already builds for an ordered or counted group (`write/family/scan.ts`), the parent's copies
+  read from the previous level's rows and the siblings' predecessor copies and folds stepped within the level; then
+  one pass grouping the walk's rows by parent for each parent's ends and last copies; then one UPDATE of every node
+  whose values change. No node moves, so slots, counts and intervals stay. About 500 to 900 lines with a tree variant
+  of the scan; the families swarm's tree kept case and `test/support/families/fill.ts` `writesVerdict`'s `tree` arm
+  turn back into refills when it lands.
+- **REFILL-CHAINED.** A value that reads what a refill itself changes (an owner's end or last copy, a member's
+  predecessor copy or fold plane) is refused when it compiles (StaleDerivedRead, cause `chained`; `stratumRefill`).
+  The design, in `write/family/removals.ts` and `write/frontend/refill.ts`, has three parts: (1) riders of riders, the
+  removals statement's two rider levels (the edited members, then those riding their redraws) generalized to the
+  refill closure's order, each redrawn family's scan the next level's root rows, about 150 lines; (2) a redraw order
+  within one relation, so a family whose fold steps a plane another family of the same relation redraws scans that
+  redraw's output, not the stored rows, about 150 lines; (3) riders rooted at the removals statement's own recount, an
+  owner's ends and last copies as it writes them, read by the owner's own families or carried into another family's
+  members, like the additions statement's recount roots, about 200 lines. No recursion: the closure holds no cycle.
+  `writesVerdict`'s `chained` arm turns back into refills when it lands.
+- **REFILL-EDIT.** A value a member relation's put, delete or append reaches beyond the two the flight refills (a
+  re-placed owner's members' copies, and its own family's members' copy of an append's recount) is refused when it
+  compiles (StaleDerivedRead, cause `edit`; `write/frontend/refill.ts` `memberWay`). The design: (1) generalized edit
+  riders, an edit's root rows its own put-updated rows for a change of its caller fields and its redraw scan for a
+  redrawn index or copy, carried along a chain of owner axes to a fold, predecessor or last copy, about 150 to 250
+  lines; (2) recount-rooted riders, the additions and removals statements' recounts feeding rider members updated in
+  the same statement, about 200 to 300 lines. They are REFILL-CHAINED's parts (1) and (3), so whoever builds one
+  builds both, leaving its part (2) apart. Its riders also serve the three ways no statement draws today, each refused
+  when it compiles (`stratumRefill`): a plain put whose cascade passes a member its stratum puts or deletes
+  (StaleDerivedRead `passed`), a member's write whose refilled member its stratum puts or deletes (`rewritten`), and a
+  member two edited relations reach (`edits`). `writesVerdict`'s `edit` arm turns back into refills when they land.
+- **WHOLEDEL.** A delete of a relation that owns a family and is no family's member is refused when it compiles where
+  a relation nested under it is a member of a family whose owner no delete of the stratum removes
+  (`write/frontend/compile.ts` `unitBelow`). That rule does not stop partial groups; the family's owner, predecessor
+  and last axes do, at commit, and a stratum that adds a delete naming zero rows of the other owner passes the rule
+  today. Under it no program of the platform fixture can delete a WorkspaceLimit: its charges nest CreditDebit, a
+  member of CreditGrant.debits too, so setCaps cannot remove the months not given and
+  `test/schedules/platform/cap.test.ts` has no arm that removes a month. With the rule at commit, setCaps would
+  compile, removing a month without debits whole with its charges, and refusing one with debits at commit on
+  grantDebits. It is a specification change (docs/schema.md "Families", and `test/pg/write/whole`'s required feature
+  "the delete without the other relation's refused"), and no consumer needs it.
+
+### Refusals that say less than they could
+
+- **FAMILY-REMOVALS-UNIQUE-WITNESS.** Every insert probes each unique object it does not arbitrate in its own
+  statement, a family's additions and a planner's row insert included (`write/family/statements.ts` `candidateGate`),
+  so a stated row meeting one is refused with its key. A family's removals statement does not
+  (`write/family/removals.ts`): its re-placing INSERT and its UPDATEs in place of a put's caller fields still raise
+  PostgreSQL's 23505, whose witness the host names only where every row holds one value (`runtime/write/witness.ts`
+  `uniqueJudgement`), so a put of a member moving a secondary key onto a stored one is refused with an `unreported`
+  witness, against docs/errors-and-concurrency.md's witness specification. Fix as `candidateGate` does, with two
+  catches: the statement deletes first, so a snapshot probe sees its own deleted rows and must pass over the keys it
+  deletes; and an UPDATE's uniqueness is checked row by row, so a swap of two members' values is refused where the
+  final state is lawful, as a plain relation's put avoids. No consumer puts a member.
+- **ARBITER.** A request that conflicts at two keys beside its arbiter, which a renaming of their fields swaps, is
+  refused by one law, chosen in law order, which for keys of one shape is their fields' names: no rule naming one law
+  is free of names there. Five places choose so: `write/insert/unique.ts` `probeOrder` (keys of one width and
+  predicate keep law order); `runtime/write/normalize.ts` `keyConflictIn` (the host's same-key check tries the keys in
+  law order); `write/insert/protocol.ts`'s `every` arbitration (a met row is classed at the first object in law order
+  that met it); `write/refusal.ts`'s guard (several arms raise the first by rank, then by DETAIL, whose text holds the
+  field names); and `runtime/write/witness.ts` `statedKey` (the first declared key a fact carries whole). Fix: a
+  probe's refusal names every object the refused fact conflicts at, a DETAIL of several laws decoded at runtime into
+  Refused's laws, and the oracle (`test/support/oracle`) states that set. It changes the SQL every consumer is served.
+- **FAMILY-MEMBER-EMPTY-SELECTION.** `select(R, w => w.and([]))` as a family member is refused by the types and
+  admitted by the engine, which reads the empty conjunction as the relation; and a tree over a selection may print the
+  tree's refusal beside the member refusal, since `types/schema/statements.ts` `SideShowsKeyed` reads no selection.
+  Apart from both, a primary key over a set is refused as UnrepresentableKey.
 
 ### Consumer asks
 
@@ -166,6 +405,80 @@ paths are under `packages/engine/src/`.
   (`UnsupportedLawFamily`: a series is read only by a unit-local rule). metis asks for a delta form so such a sum is
   stored and upkept, a cast to a natural number grizzle proves (the floor of a never-negative sum), and a public
   numeric term type generic over its origin.
+- **LAW-NAME-TYPED (qti-pie Q3).** A law's entry name is a string, so a refusal compared with a name its schema does
+  not declare compiles. Fix: type it by the names the schema declares (`law<const N>`, `LawNameOf<S>`), so such a
+  comparison fails to compile and qti-pie's `LedgerLawName` goes.
+- **PATTERNS-AS-DATA (qti-pie Q8).** A conjunction of patterns held as a closed row's value (`str.patterns`), matched
+  as every member's `~` and compiled into the CHECK as each key's patterns ANDed, so pantry's DFA product over XSD
+  patterns (about 690 lines, and about 1.2 MB of install SQL for NCName) goes.
+- **INSTALLATION-MAP (qti-pie Q10).** `installationMapOf`, a hard cutover of `plannedQueriesOf`, giving an
+  installation's tables, keys, functions and laws, and which constraint holds which laws, as data, with served
+  explains that plan judge blocks in their own frame; pantry's census, key-copy and merged-axes tests read them from
+  the migration's SQL and the statements' predicates today.
+- **REFUSAL-PREVIEW (qti-pie Q10).** `refusalPreview(S)`, a ChangeSet's refusals on the host, agreeing with the
+  database's.
+- **NESTED-RULE-READ.** A derived relation a rule's side reads, whose definition matches or negates a query or derived
+  relation that aggregates, orders and takes, attaches, approximates or recurses, or negates one that negates in turn,
+  type-checks and is refused only at runtime, UnsupportedLawFamily from `analysis/theory/query.ts`'s Flattener,
+  because RuleRead (`types/derived/derived.ts` `RuleReadOf`) reads the definition's own arms and never what they match
+  or negate. Fix: `r.match` and `r.not` record in the rule's facts the refusals of the source they read (a derived
+  relation's own RuleRead, a query value's arms' refusals, and for `r.not` whether those arms negate, which UnionArm
+  would then carry), `find` carries their union into the arm it makes, and ArmRefusal adds them in the engine's words,
+  linear in the matches and filters; then the schema agreement's `derivedProbe` (`test/support/agreement/schemas.ts`)
+  draws a matched and a negated query that aggregates, and one that negates in turn, as faults.
+- **TREE-ROOT-COPY-SOURCE.** A tree root's copy along its owner axis starting from a field of another relation its
+  root keys (an included fragment's root reading its Document's context), so pantry derives every fact in the database
+  and its host fold goes; wanted only if pantry's schema cutover needs it.
+- **PER-PROGRAM-STALE.** Per-program fingerprints in the ledger guard, read by one probe, and overlay logins compiled
+  over the committed layout, so a migration stales only the programs whose inputs changed.
+- **COPY-UNIT.** `copyUnit`, a unit's copy under a new key, lawful wherever its source is.
+- **RULE-ORDINAL.** `r.ordinal(order…)`, a row's 1-based place in its group, lowered to one WindowAgg.
+- **DRAWN-RANDOM.** `drawn.random`, a random value the database draws at the write, beside the other `drawn` mints.
+- **GENERATE-FILL.** `grizzle generate --fill 'R(field)=<value>'`, recorded in meta.json, so a redraft keeps a fill.
+- **COUNT-OF-MATCH.** `r.countOf(R, binding)`, the count of a correlated match, 0 where it matches nothing, stored
+  with O(1) upkeep per parent, so a zero-including tally is one rule.
+- **COMPILE-SNAPSHOT.** A public `compileSnapshot(login)` on `@bjornpagen/grizzle/compile`, the snapshot.json value
+  generate would write for the login's base serving the login, so `compileServed` can compile a level's login offline
+  under its own installation. It must be the one composition generate's draft runs
+  (`packages/grizzle/src/cli/generate.ts` `plannedLogins`), never a second copy beside
+  `test/support/compiled-served.ts` `compiledSnapshot`. Asked by pantry's scan test, which compiles a probe under
+  Qti's snapshot and is rightly refused UncoveredRead.
+- **INTERRUPT-OUTCOME.** An interrupted call ends only once the server has ended its flight
+  (`packages/grizzle/src/adapter/wire/batch.ts` `abandon`), so a read-back after it sees the outcome, unless the
+  connection stayed silent through two rounds in a row: then `abandon` destroys it, and a COMMIT the server already
+  read can still land after the read-back. The caller cannot tell the two apart, since both exits are the interruption
+  alone: Effect's runtime replaces whatever an interrupted fiber's uninterruptible region ends with by its
+  interruption. Ask: a settled-or-unknown outcome the caller can read beside the interruption.
+- **ORDERED-BIND.** `Query.bind` exists only on a plain query, so an Ordered with attachments cannot be a bound
+  import; edullm ports pantry's document scan as a child under its own parent instead.
+- **DERIVEDWRITE.** A ChangeSet insert's source is given rows (`r.relation` inputs) or a rule over stored relations
+  with no aggregate, arithmetic or ranking term, so a write that computes its rows from state reads them first.
+  edullm's Start reads a child's greatest attempt at the test and the test's pools in start order with their variants,
+  computes attempt = greatest + 1 (0 with none) and each pool's variant at `attempt mod count(variants)` on the host,
+  then inserts Sitting and Served: three round trips, about 120 ms server-side, where one statement is estimated at 40
+  to 50 ms. The design: source terms, an aggregate over a correlated match with an empty-match default
+  (`coalesce(max(attempt) + 1, 0)`), integer `+` and `mod`, and an ordinal within a group under an order
+  (`row_number() OVER (PARTITION BY pool ORDER BY start)`), compiled into one `INSERT … SELECT` per stratum; a
+  certificate stating the derived key's read of the relation the write inserts into as an aggregated read of the
+  written relation, which either proves it safe through the key arbiter (two concurrent calls derive one key, and the
+  arbiter absorbs the second as an exact repeat) or refuses the member; and a read-back of the row the write met
+  (`delta.met`), so a double Start's loser lands on the winner's sitting with no read member. With it edullm's Start
+  is one apply, its two reads and host rotation gone. Without it, edullm can cache a published test's pools per
+  instance (published content is write-once until a wipe, which mints new ids), removing one of the three round trips.
+- **GENERIC-RULE-HEADINGS.** A query rule generic over relations of different headings, `<R extends typeof A | typeof
+  B>(r: R) => query(S).rule((q) => { const x = v(r, "x"); return q.match(r, x)…find(x) })`, is refused where A and B
+  share no heading: `v` infers its heading from R's constraint (`types/query/query.ts` VConstructor, `R &
+  HeadedBy<F>`), and `match` its kind, name, heading and key (`types/query/rule.ts` RuleMatch, `types/query/terms.ts`
+  SourceShows), so the first relation's heading wins and the rest are refused. It fails closed. Typing the variables
+  from R itself does not flow through TypeScript: keyed by `Minted<R["heading"], …>`, `x.f` stays a deferred
+  conditional and `eq` refuses a parameter; distributed over R, every reader that walks a head's keys reads `keyof` of
+  the conditional as string, so the rule comes back `Query<S, unknown, …>`; a record keyed by `keyof R["heading"]`,
+  each field distributed over R, defers field access again. A fix restates every head reader generic-safe (HeadTerms,
+  the Carriers constraint on Hc in Query, Ordered, Finished, ArmOf and UnionHeading, attach's parent variables,
+  FinishedHead's evidence readers, and match's NoExcess, DeadConstants and Bindings checks), then re-measures every
+  type-cost law. It waits for a caller that needs a generic helper `ChangeSet.deleteWhere` cannot express.
+- **COMPUTED-NUMERIC-TYPE.** A computed numeric written into a plain numeric field is refused when it compiles but
+  admitted by the TypeScript types; a computed-numeric SQL tag in the types would refuse it there too.
 
 ### Open soundness questions (no failing case)
 
@@ -199,6 +512,36 @@ paths are under `packages/engine/src/`.
   witness yet: a role's query entry over a target whose head field is a narrow text, and a deletion through it whose
   query reads that field from a wider one. Fix: `fillQuery` takes the action's operation and declares the parameter at
   `readHeading(op, …)`'s types, so a deletion's fill reads its facts as it compares them.
+- **REDRAFT-NO-TRANSACTION.** `deploy/ledger/decide.ts` `decideFolder` refuses a redraft whose next file runs outside
+  a transaction (`redraftUnverifiable`), but it reads the redraft's file at that ordinal. If the started draft's file
+  there ran outside a transaction and the redraft's runs inside one, the ledger cannot tell whether the old one partly
+  ran: no row records what the started draft's files were. Fix: the ledger records a begun row before a no-transaction
+  file's first statement (or the folder row records which ordinals the started draft ran outside a transaction), and
+  `decideFolder` refuses a redraft over any begun but unfinished file. No consumer is exposed: QTI's install resumes
+  at a transactional file.
+- **KEY-SET-COMPARISONS.** A key stated over a view whose fields map onto exactly a declared key's set merges into
+  that key (`laws/model/model.ts` `nativeIdentity`), but ownership (`schema/own.ts` `distinctKeys`) does not refuse it
+  as it refuses two declared keys over one set; and `analysis/theory/laws.ts` `keyedWithin` keeps a field-set
+  comparison of its own instead of KeyColumnSet. Cleanup, with no failing case.
+- **CLOSED-FACT-CARDINALITY.** The engine proves a key from a closed relation's contents, any column whose values are
+  distinct across its facts (`logical/props.ts`, `ir/keys.ts` `distinctColumn`), and an attachment's cardinality
+  follows from it; the types key a closed relation by its declared key alone and carry none of its facts (a domain
+  value like `Cents(1n)` is not in its type), so the attachment agreement lets the types be stricter than the engine
+  exactly where a proof reads closed facts. Two ways to make them equal: cardinality proofs use declared keys only
+  (the engine admits less, and the types match exactly), or closed relations carry their rows' literal types (the
+  types prove more, but domain-typed columns stay out). No consumer needs either; the owner's call.
+- **QSET.** A query's IR keeps its sets in the order they were written, so two queries equal but for that order are
+  two queries: there is no `Canonical<QueryDesc>`. The decoder door cannot canonicalize at `ir/desc.ts`
+  `exprDescShape`, since neither door reorders domain or generated expressions, so imports need bottom-up
+  `Canonical<QueryDesc>` admission with a second expression family for non-query positions. The builder, the checker
+  over Named and the attach-stage consumers are unwritten.
+- **SETFP.** A schema's fingerprint still depends on the written order of three sets: `str.and`'s arguments
+  (`text/field.ts` keeps them in order into FieldDesc.patterns), a contained statement's term pairs (the canonicalizer
+  in `schema/own.ts` orders a side's selection, never its terms), and and, or and IN nested under cond, when, cast or
+  compute, which the canonicalizer leaves as they are. Beside them, hardening only: SchemaDesc relations and
+  statements, domain facts, closed slots, login roles, field records (a built description creates columns in declared
+  order, a decoded one in name order, under one fingerprint) and role entry lists (nothing digests RoleDesc list
+  order).
 
 ## 2. Test-suite cost with known causes
 
@@ -232,6 +575,16 @@ paths are under `packages/engine/src/`.
   write accepted" (about 1% of the teacher's applies are accepted, and the steered phase keeps seeds only on new notes).
   Options: block-coverage guidance (the testing library's `guide: { blocks }`), a larger teacher budget, or a lead aimed
   at one valid teacher write.
+- **ORACLE-RUN-ROUND-TRIPS.** `test/support/oracle/runner.ts` keeps RunOptions' `fresh` schema kind and
+  `defaultRunOptions`, which a primitive running several judged sides over one install (none exists yet) would delete
+  with its callers' spreads; and the query oracle pipelines neither `captureRows`' describe and capture pair
+  (`test/support/oracle/install/capture.ts`) nor `explainStatements`' round trip per statement
+  (`test/pg/oracle/optimized/support.ts`).
+- **PAGE-COMPILE-FOLD.** `test/unit/page/compile.test.ts` holds the page compiler's refusal of a bounded heterogeneous
+  union, which folds into `test/unit/page/total.test.ts`, and the file goes.
+- **WORLD-STATE-READ-CONNECTION.** The world-model suites' state check opens a superuser connection per step
+  (`test/support/substrate/substrate.ts` `asSuperuserRead`), where one read connection per realization, its reads
+  pipelined, would do.
 
 ## 3. Test gaps
 
@@ -313,11 +666,55 @@ paths are under `packages/engine/src/`.
   hunt logs at 50% width; no verdict changed with it, and the run's exit is its verdicts'. Its stale clones and
   templates stay until a later collection. Not traced: whether the member stopped under the collection or never
   started. Fix: the collection waits for the member it reads, or reads none the run did not start.
-
 - **COMPUTE-IN-REFUSED-FIRST.** `Logic.in(<a structurally refused term>, [true])`: the `in` signature skips its
   values' check where its first operand is refused (`AnyRefused<[A]>`), but the agreement's `argumentVerdicts` still
   states the boolean's Refusal. No case has been drawn yet. Fix: state a call's later arguments' Refusals only where
   its first operand is admitted.
+- **SERVING-NEEDED-BOOLEAN.** `test/pg/physical/serving`'s needed check can call a needed B-tree unneeded: a generated
+  range predicate binding a boolean whose name sorts first, with a range after it planned beside the GiST index it
+  creates and nothing reordering that index, under a boolean loaded half and half, since btree_gist splits the boolean
+  cleanly. A false red of the suite, never a false claim of the engine. The Shift and Rota kept cases pin the
+  mechanism with a skewed boolean.
+- **TEST-ONLY-EXPORTS.** Exports only tests read (CompileReasonTag, TransientTag, queryValueDesc, continued), code in
+  production that only tests run, fallow's duplicates in test/, @internal tags in tests, and
+  `test/unit/physical/domain-dedup.test.ts`'s property named by a plan label (W6.Q10) rather than by what it holds.
+- **TEST-LAYOUT.** The tests live in the root's test/; they move into packages/*/test, with their mutate and fallow
+  paths and the docs.
+- **MUTATE-BASE.** `pnpm mutate`, the toolchain's `toolchain-test mutate`, judges every mutant of the files it names.
+  A `--base <ref>` judging only the mutants on lines changed since `<ref>` would make checking a change mutate what it
+  changed; it is the toolchain's to add.
+- **FILL-ROW-HANDLE.** `test/support/families/fill.ts` follows a row across a stored instance and its restatement by
+  its `id` field (`writtenRows`' byId map, every memberOf owner, `instanceFacts`), and names a tree's root fields by
+  its root's id (`rootValuesOf`), so the reinsert suite (`test/pg/write/reinsert`, `test/support/families/again.ts`
+  `renamedInPlace`) never renames a tree's root: that states its whole tree again under another root, its nodes' ids
+  kept, a second tree PostgreSQL holds beside the stored one, which the model merges into one. A tree's primary key
+  holds its drawn start, which shifts with every node added before it, so the key cannot be the handle either. Fix:
+  split a model handle from the `id` field through fill.ts and the swarm suites, and draw a root's rename again.
+- **ENTRY-42Z01-ORACLE.** The positive path of `packages/grizzle/src/adapter/witness/classify.ts` `ReportedNames`, a
+  42Z01 classified as outside-world for an entry the role writes through, has no unit-level oracle, since no test
+  installation writes through a query entry.
+- **LIMITS-VM-RECORDS.** Two test-oracle limits were measured on another machine and have no record:
+  `test/support/power-pairs.ts` `powerWorkLimit` (a count, so the machine moves only its time) and
+  `test/support/oracle/evaluate/power.ts` `bigintTriangleDigits` (a crossover of two exact ways). The test tiers' hang
+  limit (`test/support/limits.ts` `hangLimit`) is provisional. `flightMaxBytes`' derivation (`core/wire.ts`) cites
+  macOS refusing a write past INT_MAX with EINVAL, where Linux caps one write at 0x7ffff000 bytes and writes part of
+  it.
+- **PG-BUILD-FEATURES.** `scripts/pg/source.sh` names only the features it needs, so meson's auto-detection decides
+  the rest per host (here it turns plpython, selinux, systemd and nls on and leaves libxml and uuid off). No test
+  reads them (`test/support/kernel/catalog-alphabet.ts` reads only share/postgres.bki); pinning them would make the
+  build the same on every host.
+- **AIMING-READ-DATA.** The worlds generator's `Aiming.read` (`test/support/worlds/generate/weights.ts`) is a function
+  each aim writes. As data, a Reading that is an action's own reads or the calls it reaches, read by one interpreter,
+  every suite would share it: the suite's blocks, the education support and its compile test.
+- **SHRINK-ITEMS.** The testing library's draw source marks structure for the shrinker by `open` and `close` (an
+  array, its elements, a weighted choice). An items primitive takes their place, and both go.
+- **AGREEMENT-BY-ROSTER.** The compute, changeset and query agreements pair the engine's refusal prose with the types'
+  by prefix, and the checker's binding sites state prose ("a column the selected arms lack", "constants no arm
+  delivers"); the agreements should pair refusals by roster.
+- **ACTOR-RECORDING-DRIVER.** The schedules' `grizzleActor` (`test/support/schedules/actors.ts`) should learn a Db
+  session's backend from a recording driver (BackendKeyData), per layer build. The change owes the lint gate, the
+  payroll, queue, derived refreshers and races-tagged-arms suites, and its kill: a recorder recording the first
+  session twice fails payroll at its actor.
 
 ## 4. Consumers at v1
 
@@ -358,3 +755,68 @@ that grizzle v1 and qti-pie have since removed. The redo, in order:
    Empty each, run `grizzle generate` for one fresh init, and for each deployed installation (staging, then production)
    run `grizzle uninstall` and `grizzle migrate`. edullm `main` is production and moves only by `pnpm release ship`.
 
+## 5. Upstream patches
+
+Each folder under upstream/ holds a patch or a report for another project, with its evidence and notes. The owner
+files each by hand; nothing in a folder has been sent.
+
+- **UPSTREAM-AUDIT.** Every folder's patch is to be brought to maintainer quality before it is filed. Six folders have
+  no CHECKLIST.txt: btree-gist-multibyte-penalty, disabled-trigger-hint-flags, generated-update-rebuild, node,
+  pg_plan_advice and update-lock-mode-key-columns.
+- **V8-END-ANCHOR-ASTRAL.** `upstream/v8-unicode-end-anchor-astral-class`: V8 14.6 (Node 26.13) answers a unicode-mode
+  pattern ending in `$` over an astral class wrongly from an unanchored start; V8 fixed it on main (7d259d7c2090,
+  issue 571871980). The folder holds a Node backport patch and issue.txt asking nodejs/node to backport it to v26.x.
+  Once a Node release carries it (`node repro.js` exits 0), `packages/text/src/regex/print.ts` `toEcma` prints a
+  pattern's body as it is, `startsAtStart` is deleted, and the folder goes.
+- **SSI-SUMMARIZED-CONFLICT-OUT.** `upstream/ssi-summarized-conflict-out`: PostgreSQL's
+  CheckForSerializableConflictOut tests no concurrency before pg_serial, so under a cluster-wide pinned xmin and a
+  full SSI pool a SERIALIZABLE transaction that scans dead versions can fail with 40001 with no writer beside it. The
+  patch is proven (its isolation spec fails unpatched and passes patched). No grizzle write runs SERIALIZABLE, so
+  grizzle no longer meets the path: the owner files it with pgsql-hackers, after the archive and commitfest searches
+  its CHECKLIST.txt leaves open, or deletes the folder.
+- **NODE-ENCODEINTO.** `upstream/node`: TextEncoder.encodeInto underfills an exactly sized destination for text
+  holding U+0400 to U+07FF (nodejs/node#65994, fixed by #65997, unreleased). grizzle no longer calls it:
+  `codec/bytea.ts` `textArray` writes each element by grizzle-text's `writeUtf8`. The owner files the report or
+  deletes the folder.
+- **GENERATED-COLLATION-PLANNING.** `upstream/generated-column-collation-before-planning`: PostgreSQL 19 cannot choose
+  a collation for a collatable function its planner folds in a generated column (42P22), a comparison of two texts
+  that read no row, or a CASE's arm its folded condition selects; grizzle folds on the host every subterm the planner
+  folds (`physical/ddl/expr.ts` `plannedConstants`).
+- **GENERATED-DOMAIN-PARTITION.** `upstream/generated-domain-check-partition-routing`: since 7c87284940 (in 18.0,
+  17.5, 16.9, 15.13 and 14.18) an INSERT routed through a partitioned table fails with 42804 where a CHECK, an index
+  expression or predicate, or a row security WITH CHECK reads a domain-typed stored generated column. A pgsql-bugs
+  report with an unbuilt diff. It blocks partitioning edullm's 9 tables whose laws read such columns; once a release
+  grizzle pins carries a fix, they can be partitioned.
+- **PLPGSQL-LINENO.** `upstream/plpgsql-lineno-rescan`: PL/pgSQL rescans the source on every location-to-line lookup
+  that goes back a line. No release carries the fix; grizzle prints each statement of a block on one line, so no
+  lookup of its own goes back but the block's BEGIN (docs/operations.md "PostgreSQL known issues").
+- **BTREE-GIST-MULTIBYTE.** `upstream/btree-gist-multibyte-penalty`: btree_gist's fix for multibyte text keys
+  (b82d69abf6) is on master only. The folder holds the owner's unfiled text_utf8 placement test for master, and
+  b82d69abf6 back-patched with that test for REL_19_STABLE. 19.0 shipped without it, and grizzle's pin, the unpatched
+  release, pays it (docs/operations.md "PostgreSQL known issues").
+- **GIST-COSTESTIMATE-COLUMN.** `upstream/gist-costestimate-column-position`: a pgsql-hackers reply to BUG #15408, for
+  PostgreSQL 20.
+- **RELCACHE-PLANNED-CHECK.** `upstream/relcache-planned-check-and-generation`: CHECK and generation expressions
+  planned once per relcache entry. No release carries it: grizzle's pin, the unpatched release, pays it for every
+  expression left inline, and a row function's call a row for every one installed as a row function
+  (docs/operations.md "PostgreSQL known issues").
+- **FALLOW-UNION-PROPERTY.** `upstream/fallow-unused-class-member-union-property`: fallow credits no class member
+  called through a property of a union-typed value, so .fallowrc.json keeps `use` and `relationUse` among its
+  usedClassMembers. File at fallow-rs/fallow, then drop the entries once repro.sh reports Cell.never alone.
+- **ARKREGEX-ZWSP.** `upstream/arkregex-zero-width-space-marker`: ArkRegex reads a literal U+200B in a pattern as its
+  own error or anchor marker, so grizzle's scan writes it as NUL and the host type writes it back
+  (`types/fields/source.ts`, `types/fields/regex.ts`). File at arktypeio/arktype, then delete the stand-in once
+  repro.sh reports the control alone.
+- **FALLOW-MAP-IMPLEMENTS.** No folder yet: fallow reports class members read through a Map of the class as unused
+  once the class implements an interface, FamilyEntry's `folds`, `fold` and `axes` (`analysis/theory/families.ts`),
+  which the Normalizer reads through its Map of FamilyEntry (`analysis/theory/laws.ts`); dropping the implements
+  clause alone does not clear it. A patch to fallow, then .fallowrc.json's usedClassMembers entry scoped to the class
+  that implements RiddenFamily goes.
+- **EFFECT-FILESYSTEM-RMDIR.** `upstream/effect-filesystem-remove-empty-directory`: Effect's FileSystem.remove refuses
+  every directory unless `recursive` is set, so nothing removes a directory only while it is empty, and the CLI
+  generator's writer (packages/cli-generator) leaves the empty directories a failed run created. Once FileSystem can,
+  the writer removes exactly the directories it created, and only while they are empty.
+- **TO-FILE.** The other folders each hold a patch or a report for the owner to file: choose-plan-name,
+  disabled-trigger-hint-flags, effect-platform-node-undici-headers-timeout, generated-update-rebuild,
+  pg19-overexplain-subplan-lag, pg_plan_advice, tsrs-nonblocking-stdout-drop and update-lock-mode-key-columns. Each
+  folder's NOTES.txt says where grizzle meets it.

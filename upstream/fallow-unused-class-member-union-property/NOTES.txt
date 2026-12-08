@@ -35,7 +35,8 @@ Status: ready to file, NOT filed. Nothing has been sent anywhere. The owner file
    - Run `sh repro.sh <path to the new fallow binary>`. The fix is in when the report lists Cell.never alone.
      Cell.never is the control: a run that reports nothing found no unused member at all, and it proves nothing.
    - Then delete "use" and "relationUse" from usedClassMembers, along with their sentence in the comment above it.
-     Also delete "member" if `pnpm -s dead-code` stays clean without it. Delete this folder and its TODO.md line.
+     Also delete "member" if `pnpm -s dead-code` stays clean without it. Delete this folder and its
+     docs/open-work.md entry, FALLOW-UNION-PROPERTY.
 
 4. Where it goes.
    - github.com/fallow-rs/fallow, using its Bug Report issue template (.github/ISSUE_TEMPLATE/bug_report.yml).

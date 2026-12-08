@@ -21,7 +21,8 @@ v25.4.0, so a scalar of U+0400 to U+07FF is counted as three bytes and encodeInt
      column travels so; edullm's saveSelection and recordAnswer write a child's anyText answers from relation
      parameters, so a long Cyrillic, Hebrew or Arabic answer failed its write.
    - Interim: textArray copies TextEncoder.encode()'s bytes into place, one allocation per element, which per-row code
-     should not make; the representation is encodeInto again once a Node release carries #65997 (TODO.md).
+     should not make; the representation is encodeInto again once a Node release carries #65997
+     (docs/open-work.md NODE-ENCODEINTO).
    - Guards for the switch back: test/unit/codec/text-array.test.ts (it fails on the encodeInto writer) and
      test/pg/write/text-arrays, whose kept cases are a 281-unit Cyrillic answer ending in U+0400 and a 271-unit Hebrew one
      ending in a Hebrew letter.

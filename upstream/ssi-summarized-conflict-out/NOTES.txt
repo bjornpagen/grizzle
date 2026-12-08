@@ -34,14 +34,15 @@ How grizzle met it
 
 What grizzle does
   The pin does not carry the fix: scripts/pg/pin.env at the RC2 repin (ffc83f27) carries only the relcache patch, since
-  local behaviour must match stock PostgreSQL on RDS (the owner, 2026-11-11; TODO.md). No grizzle representation keeps
-  a SERIALIZABLE role that updates or deletes from scanning dead versions, and READ COMMITTED certification, where SSI
-  takes no part, covers insert-only roles alone, so the fix is PostgreSQL's to make. Until a release grizzle pins
-  carries it, a SERIALIZABLE transaction alone in its database can meet this 40001 under the cluster's load, and the
-  worlds model admits a lone session's 40001 (test/support/schedules/worlds.ts). With the fix, such a transaction meets
-  no SSI 40001, whatever runs in the other databases: every reason code (predicate.c 3931-4691) then needs a concurrent
-  transaction in its database, the lone-writer judges (test/support/oracle/write/run.ts, pg/fin/fold-ends) are exact,
-  and the worlds model's admitted lone-session 40001 can be cut (TODO.md, FOLDENDS-02).
+  local behaviour must match stock PostgreSQL on RDS (the owner, 2026-11-11; docs/open-work.md
+  SSI-SUMMARIZED-CONFLICT-OUT). No grizzle representation keeps a SERIALIZABLE role that updates or deletes from
+  scanning dead versions, and READ COMMITTED certification, where SSI takes no part, covers insert-only roles alone, so
+  the fix is PostgreSQL's to make. Until a release grizzle pins carries it, a SERIALIZABLE transaction alone in its
+  database can meet this 40001 under the cluster's load, and the worlds model admits a lone session's 40001
+  (test/support/schedules/worlds.ts). With the fix, such a transaction meets no SSI 40001, whatever runs in the other
+  databases: every reason code (predicate.c 3931-4691) then needs a concurrent transaction in its database, the
+  lone-writer judges (test/support/oracle/write/run.ts, pg/fin/fold-ends) are exact, and the worlds model's admitted
+  lone-session 40001 can be cut (docs/open-work.md SSI-SUMMARIZED-CONFLICT-OUT).
 
 The fix proposed
   v1-0001-Decide-a-serializable-conflict-out-by-the-snapshot-first.patch: in CheckForSerializableConflictOut, return

@@ -329,7 +329,6 @@ const oldWordsOf = (file: string, text: string): ReadonlyArray<string> => {
 const rootFiles = [
 	"README.md",
 	"CONTRIBUTING.md",
-	"TODO.md",
 	"package.json",
 	".fallowrc.json",
 	"oxlint.config.ts",
