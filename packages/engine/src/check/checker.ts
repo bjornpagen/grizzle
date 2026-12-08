@@ -3859,8 +3859,8 @@ export class Checker {
 	}
 
 	/**
-	 * r.allen and r.pointIn, lowered to the range operators of the shipped Allen table (check/allen.ts allenExpr, the
-	 * one IR spelling of a mask); r.not and an existence are rule-level filters, never scalar operands.
+	 * r.allen and r.pointIn, lowered to the shipped Allen table's entry, key literals or range operators (check/allen.ts
+	 * allenExpr, the one IR spelling of a mask); r.not and an existence are rule-level filters, never scalar operands.
 	 *
 	 * A window literal takes its type from the point: a range over the point's type, as r.pointIn(t, window) writes a
 	 * time window. A parameter is a term of its declared type.

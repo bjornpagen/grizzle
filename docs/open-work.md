@@ -92,6 +92,13 @@ paths are under `packages/engine/src/`.
   membership a skip scan's condition, h + k pages where it is wide but up to the whole index where it is selective.
   A nearest search (`nearest`) is offered whatever the read ranges. No failing case is known. Fix: one decider of
   where a walk starts over every condition the read's accesses take, so a walk none of them bounds is refused alike.
+- **ALLEN-2D-CELLS.** The Allen table spells 868 masks by key arms, each arm one B-tree's seek from either range, and
+  the other 7,324 by a range formula (`allen/table.generated.ts`, `scripts/gen/allen/generate.ts`): each of those holds
+  `overlaps`, `during`, `contains` or `overlappedBy` where no arm inside it does, a cell that ranges both endpoints of
+  the probed range strictly, a box over (lower, upper) that no one B-tree seeks. GiST range_ops serves those masks,
+  each disjunct a descent whose candidates its other atoms recheck, and the page law gives such a read 2×(S×h+R); but
+  a GiST descent over a box has no index-backed worst-case bound on PostgreSQL 19, its pages bounded by no count of
+  the rows the box holds. A range tree over (lower, upper) would read O(log² n + k).
 
 ### Coarser locks
 

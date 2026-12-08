@@ -29,6 +29,7 @@ import { builtSides, conservativeMeta, headingOrder, semiJoinRight } from "#comp
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { Uuid } from "#compiler/public/fields.ts"
+import { definedRangeOp } from "#compiler/scalar/compute/registry.ts"
 import { statedKey } from "#test/support/fixtures/ir/build.ts"
 import { closed, f, relation, type SchemaDesc } from "#test/support/fixtures/ir/desc.ts"
 import { foldInputOf } from "#test/support/fixtures/ir/fold.ts"
@@ -294,11 +295,14 @@ export class Q {
 		})
 	}
 
-	/** An operator defined on every value, by its catalog identity's spelling, or a range operator. */
+	/**
+	 * An operator defined on every value, by its catalog identity's spelling, or a range operator, every one of which the
+	 * IR holds is defined on every range (registry.ts definedRangeOp).
+	 */
 	op(op: string | RangeOpId, args: ReadonlyArray<ScalarExpr>, type: ScalarType): ScalarExpr {
 		return this.b.expr({
 			kind: "op",
-			op: definedOf(typeof op === "string" ? OpId(op) : op),
+			op: typeof op === "string" ? definedOf(OpId(op)) : definedRangeOp(op.code, op.carrier),
 			args,
 			type,
 			nonNull: "strict",

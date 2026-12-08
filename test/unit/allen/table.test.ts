@@ -1,18 +1,22 @@
 /**
- * The Allen table: every mask's formula over the eleven range-operator atoms (allen/table.generated.ts), and the
- * verification universes it is checked against (test/support/oracle/allen.ts):
+ * The Allen table: every mask's entry, its cover by key arms or its formula over the eleven range-operator atoms
+ * (allen/table.generated.ts), and the verification universes it is checked against (test/support/oracle/allen.ts):
  *
  * - Committed: the committed table is the offline minimization's (scripts/gen/allen/generate.ts), regenerated, entry
  *   for entry. Oracle: the specification, the generator.
- * - Entries: every mask's formula denotes it exactly, in canonical form (each disjunct's literals ascending and naming
- *   each atom once, the disjuncts ascending and distinct), no disjunct droppable, each with an unnegated indexable
- *   atom. Oracle: the specification, the formula's meaning over the atoms' relation sets.
- * - Exact cost: every nonempty mask's formula has the minimal atom count, against an exhaustive search over every
- *   assignment of the atoms to a disjunct. Oracle: a second implementation.
+ * - Entries: every mask's entry denotes it exactly, in canonical form (each disjunct's codes ascending, the disjuncts
+ *   ascending and distinct), no disjunct droppable; each key arm one B-tree of either range's keys seeks, each range
+ *   disjunct naming each atom once with an unnegated indexable atom. Oracle: the specification, the entry's meaning over
+ *   the literals' relation sets.
+ * - Exact cost: every nonempty mask's entry is a key cover exactly where one exists, of the fewest arms and then
+ *   literals, and else a range formula of the minimal atom count, against an exhaustive search over every arm's shape
+ *   and every assignment of the atoms to a disjunct. Oracle: a second implementation.
  * - Converse: the swapped pair is the converse relation. Oracle: the specification.
  * - Atom sets: each atom's relation set is PostgreSQL's operator, its truth on every pair evaluated by the operators
  *   transcribed from rangetypes.c. Oracle: a second implementation.
- * - Formulas over the universe: every mask's formula holds of exactly the pairs whose relation it holds. Oracle: the
+ * - Key literal sets: each key literal's relation set is PostgreSQL's comparison, its truth on every pair evaluated by
+ *   lower(), upper() and range_cmp transcribed from rangetypes.c. Oracle: a second implementation.
+ * - Entries over the universe: every mask's entry holds of exactly the pairs whose relation it holds. Oracle: the
  *   specification, the pair's relation.
  *
  * Every box is exhausted: every mask, every ordered pair. Features, required in each space, name the
@@ -24,30 +28,39 @@ import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
-import { allenAtoms, conjunctionHolds, literalNegated } from "#compiler/allen/atoms.ts"
-import { allenFormula } from "#compiler/allen/lower.ts"
+import { allenAtoms, literalNegated } from "#compiler/allen/atoms.ts"
+import { keyCodes, keyLiteral, keyLiteralMask } from "#compiler/allen/endpoints.ts"
+import { allenEntry } from "#compiler/allen/lower.ts"
 import { AllenMask, allenMaskOf, converseMask, fullAllenMask } from "#compiler/allen/mask.ts"
 import { allenTable } from "#compiler/allen/table.generated.ts"
 import { type AllenRelation, allenRelations } from "#compiler/core/allen.ts"
 import {
+	disjunctHolds,
+	entryHolds,
 	everyDisjunctIndexable,
 	formulaAtomCount,
-	formulaHolds,
+	keyLiteralText,
 	type RangeType,
 	rangeTypes,
 	relationsHolding,
 	rangeText,
-	verifyFormulas
+	verifyEntries
 } from "#test/support/oracle/allen.ts"
 import {
+	armCost,
 	at,
 	type AtomFeature,
 	codeOrder,
+	comparesRanges,
 	type CostFeature,
+	covered,
 	type EntryFeature,
-	exact,
+	exactCover,
+	exactFormula,
 	generated,
+	type KeyFeature,
 	pairs,
+	seekable,
 	typedPairs
 } from "#test/unit/allen/table.fixtures.ts"
 
@@ -80,102 +93,149 @@ export const theCommittedAllenTableIsTheOfflineMinimizationsTableEntryForEntryWh
 		]
 	})
 
-/** The generated Allen table gives every mask a formula that denotes it exactly, in canonical form, each disjunct with an indexable atom. */
-export const theGeneratedAllenTableGivesEveryMaskAFormulaThatDenotesItExactlyInCanonicalFormEachDisjunctWithAnIndexableAtom =
+/** The generated Allen table gives every mask an entry that denotes it exactly, in canonical form, each key arm seekable from either range and each range disjunct with an indexable atom. */
+export const theGeneratedAllenTableGivesEveryMaskAnEntryThatDenotesItExactlyInCanonicalFormEachKeyArmSeekableFromEitherRangeAndEachRangeDisjunctWithAnIndexableAtom =
 	property.exhaust(finite(int(0, fullAllenMask)), {
 		needs: {},
 		situations: [
 			"the empty mask",
-			"one disjunct",
-			"several disjuncts",
+			"a key cover of one arm",
+			"a key cover of several arms",
+			"a comparison of the ranges",
+			"a range formula of one disjunct",
+			"a range formula of several disjuncts",
 			"a negated literal",
 			"the full mask"
 		] satisfies ReadonlyArray<Reached<EntryFeature>>,
 		check: (_, c: Case<EntryFeature>) => (mask) =>
 			Effect.sync(() => {
-				const formula = allenFormula(AllenMask(mask))
-				assert.equal(formulaHolds(formula), AllenMask(mask), "the formula denotes its mask")
+				const entry = allenEntry(AllenMask(mask))
+				assert.equal(entryHolds(entry), AllenMask(mask), "the entry denotes its mask")
 				if (mask === 0) {
 					c.note("the empty mask")
 				}
 				if (mask === fullAllenMask) {
 					c.note("the full mask")
 				}
-				if (formula.length === 1) {
-					c.note("one disjunct")
+				const disjuncts: ReadonlyArray<ReadonlyArray<number>> =
+					"seeks" in entry ? entry.seeks : entry
+				if ("seeks" in entry) {
+					if (entry.seeks.length === 1) {
+						c.note("a key cover of one arm")
+					}
+					if (entry.seeks.length > 1) {
+						c.note("a key cover of several arms")
+					}
+					if (Arr.some(entry.seeks, comparesRanges)) {
+						c.note("a comparison of the ranges")
+					}
+					for (const arm of entry.seeks) {
+						assert.ok(seekable(arm, "x"), "a B-tree of A's keys seeks every arm")
+						assert.ok(seekable(arm, "y"), "a B-tree of B's keys seeks every arm")
+					}
+				} else {
+					if (entry.length === 1) {
+						c.note("a range formula of one disjunct")
+					}
+					if (entry.length > 1) {
+						c.note("a range formula of several disjuncts")
+					}
+					if (Arr.some(entry, (conjunction) => Arr.some(conjunction, literalNegated))) {
+						c.note("a negated literal")
+					}
+					assert.ok(everyDisjunctIndexable(entry), "every disjunct has an unnegated indexable atom")
+					for (const conjunction of entry) {
+						const atoms = Arr.map(conjunction, (literal) => literal >> 1)
+						assert.equal(new Set(atoms).size, atoms.length, "a disjunct names each atom once")
+					}
 				}
-				if (formula.length > 1) {
-					c.note("several disjuncts")
-				}
-				if (Arr.some(formula, (conjunction) => Arr.some(conjunction, literalNegated))) {
-					c.note("a negated literal")
-				}
-				assert.ok(everyDisjunctIndexable(formula), "every disjunct has an unnegated indexable atom")
-				for (const conjunction of formula) {
-					const atoms = Arr.map(conjunction, (literal) => literal >> 1)
-					assert.equal(new Set(atoms).size, atoms.length, "a disjunct names each atom once")
+				for (const disjunct of disjuncts) {
 					assert.ok(
-						Arr.every(conjunction, (literal, i) => i === 0 || at(conjunction, i - 1) < literal),
-						"a disjunct's literals ascend"
+						Arr.every(disjunct, (code, i) => i === 0 || at(disjunct, i - 1) < code),
+						"a disjunct's codes ascend"
 					)
 				}
 				assert.ok(
 					Arr.every(
-						formula,
-						(conjunction, i) => i === 0 || codeOrder(at(formula, i - 1), conjunction) < 0
+						disjuncts,
+						(disjunct, i) => i === 0 || codeOrder(at(disjuncts, i - 1), disjunct) < 0
 					),
 					"the disjuncts ascend, each distinct"
 				)
-				for (const [i, conjunction] of formula.entries()) {
-					const others = Arr.remove(formula, i)
-					assert.notEqual(
-						conjunctionHolds(conjunction) & ~formulaHolds(others),
-						0,
-						"no disjunct can be dropped"
-					)
+				const parts = disjunctHolds(entry)
+				for (const [i, part] of parts.entries()) {
+					const others = Arr.reduce(Arr.remove(parts, i), 0, (union, other) => union | other)
+					assert.notEqual(part & ~others, 0, "no disjunct can be dropped")
 				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the formula's meaning over the atoms' relation sets, and the table's canonical form"
+			name: "the entry's meaning over the literals' relation sets, and the table's canonical form"
 		},
 		box: "every mask over the thirteen basic relations",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/allen/table.generated.ts",
-				original: "\t[[6, 15]],",
-				replacement: "\t[[6, 15, 1]],",
-				why: "Mask 1's formula carries a redundant literal after its others: not canonical, one atom more; the entries and the exact cost properties fail."
+				original: "\t{ seeks: [[10]] },",
+				replacement: "\t{ seeks: [[10, 11]] },",
+				why: "Mask 1's arm ranges both of B's endpoints, which no one B-tree of B's keys seeks; the entries and the exact cost properties fail."
 			}
 		]
 	})
 
-/** The generated Allen table has the exact minimal atom count for every nonempty mask. */
-export const theGeneratedAllenTableHasTheExactMinimalAtomCountForEveryNonemptyMask =
+/** The generated Allen table gives every nonempty mask a key cover exactly where one exists, of the exact minimal cost, and else a range formula of the exact minimal atom count. */
+export const theGeneratedAllenTableGivesEveryNonemptyMaskAKeyCoverExactlyWhereOneExistsOfTheExactMinimalCostAndElseARangeFormulaOfTheExactMinimalAtomCount =
 	property.exhaust(finite(int(1, fullAllenMask)), {
 		needs: {},
-		situations: ["cost at most three", "cost four", "cost above four"] satisfies ReadonlyArray<
-			Reached<CostFeature>
-		>,
+		situations: [
+			"a cover of one arm",
+			"a cover of several arms",
+			"a formula of at most three atoms",
+			"a formula of four atoms",
+			"a formula of more than four atoms"
+		] satisfies ReadonlyArray<Reached<CostFeature>>,
 		check: (_, c: Case<CostFeature>) => (mask) =>
 			Effect.sync(() => {
-				const cost = at(exact, mask)
-				c.note(cost <= 3 ? "cost at most three" : cost === 4 ? "cost four" : "cost above four")
-				assert.equal(formulaAtomCount(allenFormula(AllenMask(mask))), cost)
+				const entry = allenEntry(AllenMask(mask))
+				assert.equal("seeks" in entry, covered(mask), "a key cover exactly where one exists")
+				if ("seeks" in entry) {
+					c.note(entry.seeks.length === 1 ? "a cover of one arm" : "a cover of several arms")
+					assert.equal(
+						Arr.reduce(entry.seeks, 0, (cost, arm) => cost + armCost(arm)),
+						at(exactCover, mask),
+						"the fewest arms, then literals"
+					)
+				} else {
+					const cost = at(exactFormula, mask)
+					c.note(
+						cost <= 3
+							? "a formula of at most three atoms"
+							: cost === 4
+								? "a formula of four atoms"
+								: "a formula of more than four atoms"
+					)
+					assert.equal(formulaAtomCount(entry), cost, "the fewest atoms")
+				}
 			}),
 		oracle: {
 			kind: "second-implementation",
-			name: "an exhaustive search over every assignment of the eleven atoms to a disjunct"
+			name: "an exhaustive search over every key arm's shape and every assignment of the eleven atoms to a disjunct"
 		},
 		box: "every nonempty mask over the thirteen basic relations",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/allen/table.generated.ts",
-				original: "\t[[6, 15]],",
-				replacement: "\t[[6, 15, 1]],",
-				why: "Mask 1's formula carries a redundant literal after its others: not canonical, one atom more; the entries and the exact cost properties fail."
+				original: "\t{ seeks: [[10]] },",
+				replacement: "\t{ seeks: [[10, 11]] },",
+				why: "Mask 1's arm carries a literal more than its cover needs; the entries and the exact cost properties fail."
+			},
+			{
+				file: "packages/engine/src/allen/table.generated.ts",
+				original: "\t{ seeks: [[10]] },",
+				replacement: "\t[[6, 15]],",
+				why: "Mask 1 spelled by its range formula though an arm covers it; the exact cost property fails."
 			}
 		]
 	})
@@ -250,8 +310,47 @@ export const theExhaustiveCheckAgainstTheBruteForceClassifierTranscribesEachAtom
 		]
 	})
 
-/** The exhaustive check against the brute-force classifier gives every mask's formula the pairs whose relation it holds, over every ordered pair of both universes. */
-export const theExhaustiveCheckAgainstTheBruteForceClassifierGivesEveryMasksFormulaThePairsWhoseRelationItHoldsOverEveryOrderedPairOfBothUniverses =
+/** The exhaustive check against the brute-force classifier transcribes each key literal's relation set as PostgreSQL's comparison evaluates it. */
+export const theExhaustiveCheckAgainstTheBruteForceClassifierTranscribesEachKeyLiteralsRelationSetAsPostgreSQLsComparisonEvaluatesIt =
+	property.exhaust(finite(typedPairs), {
+		needs: {},
+		situations: Arr.flatMap(keyCodes, (code): Arr.NonEmptyReadonlyArray<KeyFeature> => [
+			`${keyLiteralText(keyLiteral(code))} held`,
+			`${keyLiteralText(keyLiteral(code))} failed`
+		]) satisfies ReadonlyArray<Reached<KeyFeature>>,
+		check:
+			(_, c: Case<KeyFeature>) =>
+			({ pair }) =>
+				Effect.sync(() => {
+					for (const code of keyCodes) {
+						const text = keyLiteralText(keyLiteral(code))
+						const truth = (pair.keys & (1 << code)) !== 0
+						c.note(truth ? `${text} held` : `${text} failed`)
+						assert.equal(
+							(keyLiteralMask(keyLiteral(code)) & allenMaskOf([pair.relation])) !== 0,
+							truth,
+							`${text} on ${rangeText(pair.a)} and ${rangeText(pair.b)}: PostgreSQL says ${truth}`
+						)
+					}
+				}),
+		oracle: {
+			kind: "second-implementation",
+			name: "lower(), upper() and range_cmp transcribed from rangetypes.c, evaluated on every pair"
+		},
+		box: "every ordered pair of both verification universes",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/allen/endpoints.ts",
+				original: "\t\treturn comparisons[cmp](2 * lower + upper)",
+				replacement: "\t\treturn comparisons[cmp](lower + 2 * upper)",
+				why: "range_ops' B-tree order read by the upper endpoints first (allen/endpoints.ts rangeOrderMask); the key literal sets property fails."
+			}
+		]
+	})
+
+/** The exhaustive check against the brute-force classifier gives every mask's entry the pairs whose relation it holds, over every ordered pair of both universes. */
+export const theExhaustiveCheckAgainstTheBruteForceClassifierGivesEveryMasksEntryThePairsWhoseRelationItHoldsOverEveryOrderedPairOfBothUniverses =
 	property.exhaust(
 		finite(
 			(source) => [source.draw(element(rangeTypes)), source.draw(int(0, fullAllenMask))] as const
@@ -272,7 +371,7 @@ export const theExhaustiveCheckAgainstTheBruteForceClassifierGivesEveryMasksForm
 						c.note(
 							`${type} ${mask === 0 ? "the empty mask" : mask === fullAllenMask ? "the full mask" : "a mask"}`
 						)
-						const result = verifyFormulas((m) => allenFormula(AllenMask(m)), [mask], pairs(type))
+						const result = verifyEntries((m) => allenEntry(AllenMask(m)), [mask], pairs(type))
 						assert.deepEqual(result.mismatches, [])
 					}),
 			oracle: { kind: "specification", name: "the relation of each pair of the universe" },
@@ -281,9 +380,9 @@ export const theExhaustiveCheckAgainstTheBruteForceClassifierGivesEveryMasksForm
 			kills: [
 				{
 					file: "packages/engine/src/allen/table.generated.ts",
-					original: "\t[[6]],",
-					replacement: "\t[[6, 15]],",
-					why: "Mask 3 read as mask 1 in the table; the formulas over the universe property fails."
+					original: "\t{ seeks: [[10]] },",
+					replacement: "\t{ seeks: [[12]] },",
+					why: "Mask 1 read as mask 3 in the table; the entries over the universe property fails."
 				}
 			]
 		}

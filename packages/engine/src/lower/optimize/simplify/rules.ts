@@ -149,8 +149,8 @@ const foldFilter: Rule = {
 
 /**
  * simplify.allen, once over every filter: a filter's predicate in Allen normal form (allen.ts), which no other
- * simplification takes out of normal form, since none writes an endpoint comparison, and folding, merging and
- * equality propagation only drop parts of a predicate or conjoin normal ones. So the normal form is one traversal, run
+ * simplification takes out of normal form, since none writes a predicate between two ranges (check/allen.ts
+ * AllenReading), and folding, merging and equality propagation only drop parts of a predicate or conjoin normal ones. So the normal form is one traversal, run
  * before the rewrite pass (index.ts), and no rule of that pass need lower an endpoint count.
  */
 export const allenNormalForm = (cx: RewriteCx): void => {
@@ -528,8 +528,8 @@ const equality: Rule = {
 
 /**
  * Semantic simplification: literal and finite folding, equality propagation, branch
- * removal, and the normalizations that let fusion see one stage where the builder wrote several and one
- * range relation where it wrote endpoint comparisons.
+ * removal, and the normalizations that let fusion see one stage where the builder wrote several and one Allen
+ * mask's spelling where it wrote another predicate between the same two ranges.
  *
  * Each rule replaces a node by an equivalent one and records a certificate whose rule id names it:
  *

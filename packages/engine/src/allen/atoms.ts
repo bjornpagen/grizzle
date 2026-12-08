@@ -1,5 +1,5 @@
 import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
-import { endpointMask } from "#compiler/allen/endpoints.ts"
+import { endpointMask, type KeyCover } from "#compiler/allen/endpoints.ts"
 import {
 	type AllenMask,
 	complementMask,
@@ -90,7 +90,8 @@ const operatorHolds: { readonly [O in RangeOperator]: AllenMask } = {
  * The range-operator atoms an Allen mask compiles to, in the fixed atom order.
  *
  * Every mask compiles to a Boolean formula over PostgreSQL's range operators alone, each of which the GiST range_ops
- * operator class serves; lower() and upper() are never needed. The nine operators are `&&`, `@>`, `<@`, `<<`, `>>`,
+ * operator class serves: the range formula, which the table spells a mask by where no cover by key arms spells it
+ * (allen/endpoints.ts KeyCover, scripts/gen/allen/generate.ts). The nine operators are `&&`, `@>`, `<@`, `<<`, `>>`,
  * `&<`, `&>`, `-|-` and `=`, and the search runs over them in both operand orders. Swapping the operands of an atom maps
  * each relation in its set to its converse, so the eighteen spellings denote eleven distinct sets:
  *
@@ -107,7 +108,7 @@ const operatorHolds: { readonly [O in RangeOperator]: AllenMask } = {
  * scan. Every A-first atom is a range_ops strategy with A as its indexed operand, so an index on A can serve it. B &< A
  * and B &> A have the index column on the right and no commutator to turn them around, so no index on A can serve
  * them: they appear in formulas as rechecked conditions but never count as a disjunct's indexable atom. Every disjunct
- * of the table carries an unnegated indexable atom.
+ * of the table's range formulas carries an unnegated indexable atom.
  */
 const atomOrder = [
 	aFirst("&&", operatorHolds["&&"]),
@@ -139,7 +140,7 @@ export const rangeOperatorMasks: ReadonlyMap<string, AllenMask> = new Map(
 export const allenAtomCount = atomOrder.length
 
 /** A literal: the code `atom * 2 + negated` of an atom in the fixed atom order, or of its negation. */
-export type AllenLiteral =
+export type RangeLiteral =
 	| 0
 	| 1
 	| 2
@@ -164,7 +165,7 @@ export type AllenLiteral =
 	| 21
 
 /** Each atom's literals in the fixed atom order: the atom, then its negation. */
-export const atomLiterals: ReadonlyArray<readonly [AllenLiteral, AllenLiteral]> = [
+export const atomLiterals: ReadonlyArray<readonly [RangeLiteral, RangeLiteral]> = [
 	[0, 1],
 	[2, 3],
 	[4, 5],
@@ -179,7 +180,7 @@ export const atomLiterals: ReadonlyArray<readonly [AllenLiteral, AllenLiteral]> 
 ]
 
 /** The atom of each literal (atomLiterals). */
-const literalAtoms: { readonly [L in AllenLiteral]: AllenAtom } = {
+const literalAtoms: { readonly [L in RangeLiteral]: AllenAtom } = {
 	0: atomOrder[0],
 	1: atomOrder[0],
 	2: atomOrder[1],
@@ -205,24 +206,31 @@ const literalAtoms: { readonly [L in AllenLiteral]: AllenAtom } = {
 }
 
 /** A conjunction of literals, in ascending code order. Each atom appears at most once. */
-export type AllenConjunction = ReadonlyArray<AllenLiteral>
+export type RangeConjunction = ReadonlyArray<RangeLiteral>
 /**
  * A disjunction of conjunctions (disjunctive normal form). The table's formulas list their disjuncts in ascending
  * lexicographic order of their codes.
  */
-export type AllenFormula = ReadonlyArray<AllenConjunction>
+export type RangeFormula = ReadonlyArray<RangeConjunction>
 
-export const literalAtom = (literal: AllenLiteral): AllenAtom => literalAtoms[literal]
-export const literalNegated = (literal: AllenLiteral): boolean => (literal & 1) === 1
+/**
+ * A mask's entry in the Allen table: its cover by key arms where the key arms inside the mask unite to it, which
+ * B-trees of either range's endpoints serve arm by arm; else its range formula, which a GiST index of the left range
+ * serves disjunct by disjunct (scripts/gen/allen/generate.ts).
+ */
+export type AllenEntry = RangeFormula | { readonly seeks: KeyCover }
+
+export const literalAtom = (literal: RangeLiteral): AllenAtom => literalAtoms[literal]
+export const literalNegated = (literal: RangeLiteral): boolean => (literal & 1) === 1
 
 /** The relations a literal holds for. */
-const literalHolds = (literal: AllenLiteral): AllenMask => {
+const literalHolds = (literal: RangeLiteral): AllenMask => {
 	const holds = literalAtom(literal).holds
 	return literalNegated(literal) ? complementMask(holds) : holds
 }
 
 /** The relations a conjunction holds for. The empty conjunction is true. */
-export const conjunctionHolds = (conjunction: AllenConjunction): AllenMask => {
+export const conjunctionHolds = (conjunction: RangeConjunction): AllenMask => {
 	let mask = fullAllenMask
 	for (const literal of conjunction) {
 		mask = intersectMasks(mask, literalHolds(literal))

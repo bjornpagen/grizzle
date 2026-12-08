@@ -1,21 +1,22 @@
 /**
  * The Allen normal form of a query's checked DAG (lower/optimize/simplify/allen.ts allenNormalDag), which the workload
  * compiler reads every query's access extraction through (program/workload/compile.ts), builds an editor only over a
- * DAG one of whose filters states an endpoint comparison or membership between two ranges (statesEndpoint), the one
- * predicate a normalization rewrites, so a DAG that states none is delivered as it stands, however many filters it
- * holds, where its normal form built an editor over every query's DAG. The work is counted, never timed
- * (test/support/kernel/calls.ts): the calls of the DagEditor constructor.
+ * DAG one of whose filters states a pair predicate's leaf between two ranges (statesPair): an endpoint comparison or
+ * membership, or a range operator or comparison, each a predicate a normalization rewrites, so a DAG that states none is
+ * delivered as it stands, however many filters it holds, where its normal form built an editor over every query's DAG.
+ * The work is counted, never timed (test/support/kernel/calls.ts): the calls of the DagEditor constructor.
  *
- * Oracle: the specification, no editor where no filter states an endpoint predicate and one where one does, at every
- * number of filters, and the DAG delivered as it stands where none does.
+ * Oracle: the specification, no editor where no filter states a pair predicate and one where one does, at every number
+ * of filters, and the DAG delivered as it stands where none does.
  *
- * Features: filters that state no endpoint predicate and filters that do; one filter and four.
+ * Features: filters that state no pair predicate, filters that state an endpoint comparison and filters that state a
+ * range operator; one filter and four.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { callCounting } from "@bjornpagen/testing/calls"
 import { type Reached } from "@bjornpagen/testing/features"
-import { boolean, element, finite } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { rangeOp } from "#compiler/ir/expr.ts"
@@ -28,24 +29,28 @@ import { Q, T } from "#test/support/unit/lower/conservative/fixtures.ts"
 import { queryOf } from "#test/support/unit/lower/rewrite/support.ts"
 
 type Situation =
-	| "no filter states an endpoint predicate"
-	| "a filter states an endpoint predicate"
+	| "no filter states a pair predicate"
+	| "a filter states an endpoint comparison"
+	| "a filter states a range operator"
 	| "one filter"
 	| "four filters"
 
 /** The numbers of filters of the box. */
 const sizes = [1, 2, 3, 4] as const
 
+/** What each filter of a chain compares: the ranges' lower endpoints, the ranges by `<<`, or the two integers. */
+const statements = ["an endpoint comparison", "a range operator", "no pair predicate"] as const
+
 interface Shape {
 	readonly filters: (typeof sizes)[number]
-	readonly endpoint: boolean
+	readonly states: (typeof statements)[number]
 }
 
 /**
- * A chain of `filters` filters over a closed relation of two ranges and two integers, each comparing the ranges' lower
- * endpoints where `endpoint` holds and the two integers where it does not, the rest of its shape alike.
+ * A chain of `filters` filters over a closed relation of two ranges and two integers, each stating what `states` names,
+ * the rest of its shape alike.
  */
-const chainOf = ({ filters, endpoint }: Shape) => {
+const chainOf = ({ filters, states }: Shape) => {
 	const q = new Q()
 	let node: RelNode = q.closed(
 		"Ranges",
@@ -55,8 +60,13 @@ const chainOf = ({ filters, endpoint }: Shape) => {
 	for (let at = 0; at < filters; at++) {
 		const lower = (column: string) =>
 			q.op(rangeOp("lower(anyrange)", "range8"), [q.col(node, column)], T.int8)
-		const [l, r] = endpoint ? [lower("a"), lower("b")] : [q.col(node, "x"), q.col(node, "y")]
-		node = q.filter(node, q.op("int8lt", [l, r], T.bool))
+		const pred = {
+			"an endpoint comparison": () => q.op("int8lt", [lower("a"), lower("b")], T.bool),
+			"a range operator": () =>
+				q.op(rangeOp("range_before", "range8"), [q.col(node, "a"), q.col(node, "b")], T.bool),
+			"no pair predicate": () => q.op("int8lt", [q.col(node, "x"), q.col(node, "y")], T.bool)
+		}[states]()
+		node = q.filter(node, pred)
 	}
 	return queryOf(q.build(node).dag, [])
 }
@@ -81,34 +91,36 @@ const editors = (shape: Shape) => {
 	)
 }
 
-/** The Allen normal form of a query's DAG builds no editor over a DAG none of whose filters states an endpoint
- * predicate, delivering it as it stands, and one over a DAG one of whose filters does. */
-export const theAllenNormalFormBuildsAnEditorOnlyOverADagWhoseFiltersStateAnEndpointPredicate =
+/** The Allen normal form of a query's DAG builds no editor over a DAG none of whose filters states a pair predicate,
+ * delivering it as it stands, and one over a DAG one of whose filters does. */
+export const theAllenNormalFormBuildsAnEditorOnlyOverADagWhoseFiltersStateAPairPredicate =
 	property.exhaust(
-		finite((s) => ({ filters: s.draw(element(sizes)), endpoint: s.draw(boolean) })),
+		finite((s) => ({ filters: s.draw(element(sizes)), states: s.draw(element(statements)) })),
 		{
 			needs: { calls: callCounting },
 			situations: [
-				"no filter states an endpoint predicate",
-				"a filter states an endpoint predicate",
+				"no filter states a pair predicate",
+				"a filter states an endpoint comparison",
+				"a filter states a range operator",
 				"one filter",
 				"four filters"
 			] satisfies ReadonlyArray<Reached<Situation>>,
 			check: (_, c: Case<Situation>) => (shape) =>
 				Effect.gen(function* () {
 					const { made, asItStands } = yield* editors(shape)
+					const states = shape.states !== "no pair predicate"
 					assert.equal(
 						made,
-						shape.endpoint ? 1 : 0,
-						`the normal form of ${shape.filters} filters ${shape.endpoint ? "stating" : "stating no"} endpoint predicate builds ${shape.endpoint ? "one editor" : "none"}`
+						states ? 1 : 0,
+						`the normal form of ${shape.filters} filters stating ${shape.states} builds ${states ? "one editor" : "none"}`
 					)
-					if (!shape.endpoint) {
-						assert.ok(asItStands, "a DAG stating no endpoint predicate is delivered as it stands")
+					if (!states) {
+						assert.ok(asItStands, "a DAG stating no pair predicate is delivered as it stands")
 					}
 					c.note(
-						shape.endpoint
-							? "a filter states an endpoint predicate"
-							: "no filter states an endpoint predicate"
+						shape.states === "no pair predicate"
+							? "no filter states a pair predicate"
+							: `a filter states ${shape.states}`
 					)
 					if (shape.filters === 1) {
 						c.note("one filter")
@@ -119,22 +131,22 @@ export const theAllenNormalFormBuildsAnEditorOnlyOverADagWhoseFiltersStateAnEndp
 				}),
 			oracle: {
 				kind: "specification",
-				name: "no DagEditor where no filter states an endpoint predicate, the DAG delivered as it stands, and one where one does, at every number of filters"
+				name: "no DagEditor where no filter states a pair predicate, the DAG delivered as it stands, and one where one does, at every number of filters"
 			},
-			box: "every chain of one to four filters over a closed relation of two ranges and two integers, each comparing the ranges' lower endpoints or the integers",
+			box: "every chain of one to four filters over a closed relation of two ranges and two integers, each comparing the ranges' lower endpoints, the ranges by <<, or the integers",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/lower/optimize/simplify/allen.ts",
-					original: "statesEndpoint(dag) ? normalizedDag(dag) : Result.ok(dag)",
+					original: "statesPair(dag) ? normalizedDag(dag) : Result.ok(dag)",
 					replacement: "normalizedDag(dag)",
-					why: "The normal form builds its editor over every DAG, as before statesEndpoint: a DAG of filters stating no endpoint predicate builds one, and the property fails."
+					why: "The normal form builds its editor over every DAG, as before statesPair: a DAG of filters stating no pair predicate builds one, and the property fails."
 				},
 				{
 					file: "packages/engine/src/lower/optimize/simplify/allen.ts",
-					original: "exprClosure([node.pred]).some((e) => reading.leaf(e)?.endpoint === true)",
+					original: "exprClosure([node.pred]).some((e) => reading.leaf(e) !== undefined)",
 					replacement: "false",
-					why: "No DAG states an endpoint predicate: the normal form never runs, a DAG of filters that state one builds no editor, and the property fails."
+					why: "No DAG states a pair predicate: the normal form never runs, a DAG of filters that state one builds no editor, and the property fails."
 				}
 			]
 		}

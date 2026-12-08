@@ -2134,6 +2134,10 @@ const listedRangeCarriers = [
 	"rangeDate"
 ] as const satisfies ReadonlyArray<RangeCarrier>
 
+/** The carrier of a range's endpoints at each range carrier: what lower() and upper() return (rangeOverloads). */
+export const rangeEndpointCarrier: { readonly [C in RangeCarrier]: "int4" | "int8" | "date" } =
+	Object.freeze({ range4: "int4", range8: "int8", rangeDate: "date" })
+
 /** A range comparison at each range carrier. */
 const rangeComparison = (
 	op: "eq" | "ne" | "lt" | "le" | "gt" | "ge"
@@ -2143,20 +2147,19 @@ const rangeComparison = (
 	rangeDate: comparison(op, "rangeDate")
 })
 
+/** A range's lower or upper endpoint at each range carrier, of its endpoint carrier. */
+const endpoints = (fn: "lower" | "upper"): { readonly [C in RangeCarrier]: Overload } => ({
+	range4: endpoint(fn, "range4", rangeEndpointCarrier.range4),
+	range8: endpoint(fn, "range8", rangeEndpointCarrier.range8),
+	rangeDate: endpoint(fn, "rangeDate", rangeEndpointCarrier.rangeDate)
+})
+
 /** Each range-polymorphic overload by its code and the range carrier it is instantiated at (ir/expr.ts rangeOp). */
 const rangeOverloads: {
 	readonly [K in (typeof listedRangeCodes)[number]]: { readonly [C in RangeCarrier]: Overload }
 } = {
-	"lower(anyrange)": {
-		range4: endpoint("lower", "range4", "int4"),
-		range8: endpoint("lower", "range8", "int8"),
-		rangeDate: endpoint("lower", "rangeDate", "date")
-	},
-	"upper(anyrange)": {
-		range4: endpoint("upper", "range4", "int4"),
-		range8: endpoint("upper", "range8", "int8"),
-		rangeDate: endpoint("upper", "rangeDate", "date")
-	},
+	"lower(anyrange)": endpoints("lower"),
+	"upper(anyrange)": endpoints("upper"),
 	range_eq: rangeComparison("eq"),
 	range_ne: rangeComparison("ne"),
 	range_lt: rangeComparison("lt"),
@@ -2420,6 +2423,43 @@ export const definedRangeOp = (code: RangeOpCode, carrier: RangeCarrier): Define
 
 /** A listed comparison's identity: every comparison is total (comparison), so it is defined on every value. */
 const comparisonId = (id: keyof typeof catalogOverloads): DefinedOp => definedOp(opId(id))
+
+/** The comparisons a B-tree orders its keys by: lt, le, eq, ge and gt. */
+type KeyOrder = "lt" | "le" | "eq" | "ge" | "gt"
+
+/**
+ * The native comparisons of two endpoints of ranges of each range carrier, by their endpoint carrier's comparison:
+ * what an Allen mask's key literal compares two endpoints by (check/allen.ts allenExpr).
+ */
+const endpointComparisons: {
+	readonly [C in RangeCarrier]: { readonly [K in KeyOrder]: DefinedOp }
+} = Object.freeze({
+	range4: {
+		lt: comparisonId("int4lt"),
+		le: comparisonId("int4le"),
+		eq: comparisonId("int4eq"),
+		ge: comparisonId("int4ge"),
+		gt: comparisonId("int4gt")
+	},
+	range8: {
+		lt: comparisonId("int8lt"),
+		le: comparisonId("int8le"),
+		eq: comparisonId("int8eq"),
+		ge: comparisonId("int8ge"),
+		gt: comparisonId("int8gt")
+	},
+	rangeDate: {
+		lt: comparisonId("date_lt"),
+		le: comparisonId("date_le"),
+		eq: comparisonId("date_eq"),
+		ge: comparisonId("date_ge"),
+		gt: comparisonId("date_gt")
+	}
+})
+
+/** The comparison `cmp` of two endpoints of ranges of `carrier` (endpointComparisons). */
+export const endpointComparison = (carrier: RangeCarrier, cmp: KeyOrder): DefinedOp =>
+	endpointComparisons[carrier][cmp]
 
 /**
  * Each carrier's native equality, its `eq` comparison: what a rewrite's proof compares two of its values under. Every

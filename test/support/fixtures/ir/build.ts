@@ -13,14 +13,6 @@
 import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
-import {
-	atomOperands,
-	literalAtom,
-	literalNegated,
-	rangeOperatorCodes
-} from "#compiler/allen/atoms.ts"
-import { allenFormula } from "#compiler/allen/lower.ts"
-import { AllenMask } from "#compiler/allen/mask.ts"
 import { makeIdSupply, type NodeId, ParamId } from "#compiler/core/ids.ts"
 import { SourceLoc } from "#compiler/core/loc.ts"
 import { DagBuilder, type ReservedNode } from "#compiler/ir/builder.ts"
@@ -55,21 +47,10 @@ import {
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
-import {
-	baseOf,
-	type Roster,
-	type ScalarType,
-	rangeCarrierOf,
-	subsumes
-} from "#compiler/ir/scalar.ts"
+import { baseOf, type Roster, type ScalarType, subsumes } from "#compiler/ir/scalar.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import { type AggregateName, countOverload, unaryOverload } from "#compiler/scalar/aggregate.ts"
-import {
-	definedIdOf,
-	definedRangeOp,
-	type FixedFn,
-	overloadOf
-} from "#compiler/scalar/compute/registry.ts"
+import { definedIdOf, type FixedFn, overloadOf } from "#compiler/scalar/compute/registry.ts"
 import { exactType, familyDigits, wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import { numericOwnLimits, scalarTypeOf } from "#compiler/scalar/registry.ts"
@@ -562,38 +543,6 @@ export class Ir {
 
 	eq(a: ScalarExpr, b: ScalarExpr): ScalarExpr {
 		return this.op("eq", [a, b])
-	}
-
-	/**
-	 * r.allen(left, mask, right): the shipped table's minimal formula for the mask, each literal one range operator
-	 * between the two ranges, so no lower() or upper() appears. A range operator's identity
-	 * is its pg_operator.oprcode with the range carrier, as the registry names the polymorphic range comparisons; the
-	 * range plug-ins own its lowering.
-	 */
-	allen(left: ScalarExpr, mask: number, right: ScalarExpr): ScalarExpr {
-		const carrier = defined(rangeCarrierOf(left.type), "an Allen operand's range carrier")
-		const disjuncts = Arr.map(allenFormula(AllenMask(mask)), (conjunction) => {
-			const literals = Arr.map(conjunction, (literal) => {
-				const atom = literalAtom(literal)
-				const [l, r] = atomOperands(atom, left, right)
-				const positive = this.#record({
-					kind: "op",
-					op: definedRangeOp(rangeOperatorCodes[atom.op], carrier),
-					args: [l, r],
-					type: plainType("bool"),
-					nonNull: "strict",
-					volatility: "immutable"
-				})
-				return literalNegated(literal) ? this.op("not", [positive]) : positive
-			})
-			const [only, ...others] = literals
-			return only !== undefined && others.length === 0 ? only : this.op("and", literals)
-		})
-		if (disjuncts.length === 0) {
-			throw new Error("fixture IR: the empty Allen mask holds for no pair")
-		}
-		const [only, ...others] = disjuncts
-		return only !== undefined && others.length === 0 ? only : this.op("or", disjuncts)
 	}
 
 	/**

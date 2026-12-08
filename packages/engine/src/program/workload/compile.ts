@@ -707,8 +707,8 @@ const baseName = (schema: SchemaInput): string =>
  * of its workload's by content, whatever name places either (workload() checks it, schema/levels.ts isLevelOf). Its
  * checked IR goes to the access-path extraction (physical/access/extract.ts), which applies the fixed form policy, a
  * query's with its filters in the Allen normal form its optimized lowering states them in
- * (lower/optimize/simplify/allen.ts), so an endpoint comparison between two ranges is read as the range relation a GiST
- * index serves; a ChangeSet adds the primary key each written relation's statements match facts on, which its key
+ * (lower/optimize/simplify/allen.ts), so a predicate between two ranges is read as its Allen mask's spelling, the key
+ * arms a B-tree of either range's keys serves or the range formula a GiST index serves; a ChangeSet adds the primary key each written relation's statements match facts on, which its key
  * index serves. A query's footprint is read from the same IR (logical/routes.ts footprintOf): a program over a role
  * reads that role's world relations' definitions, and one over a level runs on full roles alone (roles.ts programsOn),
  * whose relations are the base's, whole, so it reads the base's relations on every role it runs on. A query that reads

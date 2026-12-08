@@ -1,14 +1,7 @@
 import { indices } from "@bjornpagen/grizzle-text/base/array"
 import * as Engine from "@bjornpagen/grizzle-text/base/result"
 import { Array as Arr, Option, Record as Rec, Result } from "effect"
-import {
-	atomOperands,
-	literalAtom,
-	literalNegated,
-	rangeOperatorCodes
-} from "#compiler/allen/atoms.ts"
-import { allenFormula } from "#compiler/allen/lower.ts"
-import { fullAllenMask } from "#compiler/allen/mask.ts"
+import { allenExpr } from "#compiler/check/allen.ts"
 import { completeStated } from "#compiler/check/complete.ts"
 import {
 	declaredKeys,
@@ -67,7 +60,6 @@ import {
 	andOp,
 	type CompareOp,
 	compareOpId,
-	notOp,
 	orOp
 } from "#test/support/oracle/gen/ops.ts"
 import type { GenParam } from "#test/support/oracle/gen/query.ts"
@@ -337,32 +329,13 @@ class Translation {
 		return only !== undefined && more.length === 0 ? only : this.predicate(op, args)
 	}
 
-	/**
-	 * r.allen(left, mask, right): the mask's formula, each literal its atom's range operator over [left, right] (swapped
-	 * when the atom reads B first), negated by not, each conjunction an and and the formula an or; the full mask true.
-	 */
+	/** r.allen(left, mask, right): the mask's IR spelling (check/allen.ts allenExpr), as the checker writes it. */
 	allen(atom: AllenAtom, left: ScalarExpr, right: ScalarExpr): ScalarExpr {
-		if (atom.mask === fullAllenMask) {
-			return this.literal({ kind: "bool", value: true }, boolType)
-		}
 		const carrier = defined(
 			rangeCarrierOf(atom.left.field.type),
 			"an Allen operand's range carrier"
 		)
-		const disjuncts = Arr.map(allenFormula(atom.mask), (conjunction) =>
-			this.connective(
-				andOp,
-				Arr.map(conjunction, (literal) => {
-					const a = literalAtom(literal)
-					const positive = this.predicate(
-						definedRangeOp(rangeOperatorCodes[a.op], carrier),
-						atomOperands(a, left, right)
-					)
-					return literalNegated(literal) ? this.predicate(notOp, [positive]) : positive
-				})
-			)
-		)
-		return this.connective(orOp, disjuncts)
+		return allenExpr(atom.mask, left, right, carrier, boolType, (spec) => this.b.expr(spec))
 	}
 
 	/**

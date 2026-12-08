@@ -2,10 +2,12 @@ import * as Result from "@bjornpagen/grizzle-text/base/result"
 import {
 	AllenReading,
 	allenExpr,
-	joinedPairs,
+	joinedPair,
 	type PairJoin,
 	type PairPredicate,
-	samePair
+	samePair,
+	spelledBy,
+	spellingOf
 } from "#compiler/check/allen.ts"
 import { catchRefusal } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
@@ -16,10 +18,10 @@ import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { DagEditor } from "#compiler/lower/optimize/demand/editor.ts"
 import { nativeOp } from "#compiler/scalar/compute/registry.ts"
 
-/** The operands of one connective over one pair, in their order, beside the first one's predicate. */
+/** The operands of one connective over one pair, in their order, beside the predicate they join to so far. */
 interface PairSlot {
 	readonly kind: "pair"
-	readonly first: PairPredicate
+	joined: PairPredicate
 	readonly members: Array<ScalarExpr>
 }
 
@@ -44,7 +46,7 @@ class Normalizer {
 	normal(e: ScalarExpr): ScalarExpr {
 		const whole = this.#reading.pair(e)
 		if (whole !== undefined) {
-			return whole.endpoint ? this.#emit(whole, e.type) : e
+			return spellingOf(whole).is(e) ? e : this.#emit(whole, e.type)
 		}
 		if (e.kind !== "op") {
 			return e
@@ -62,8 +64,8 @@ class Normalizer {
 	}
 
 	/**
-	 * A connective's operands: those over one pair, with an endpoint among them, as one mask at the first
-	 * one's place; every other operand normalized inside.
+	 * A connective's operands: those over one pair as their mask's spelling at the first one's place, where they are not
+	 * it already; every other operand normalized inside.
 	 */
 	#connective(
 		args: ReadonlyArray<ScalarExpr>,
@@ -78,12 +80,13 @@ class Normalizer {
 				slots.push({ kind: "other", expr: arg })
 				continue
 			}
-			const slot = pairs.find((s) => samePair(s.first, p))
+			const slot = pairs.find((s) => samePair(s.joined, p))
 			if (slot !== undefined) {
+				slot.joined = joinedPair(slot.joined, p, join)
 				slot.members.push(arg)
 				continue
 			}
-			const made: PairSlot = { kind: "pair", first: p, members: [arg] }
+			const made: PairSlot = { kind: "pair", joined: p, members: [arg] }
 			pairs.push(made)
 			slots.push(made)
 		}
@@ -91,78 +94,58 @@ class Normalizer {
 			if (slot.kind === "other") {
 				return [this.normal(slot.expr)]
 			}
-			const group = joinedPairs(
-				slot.members.map((m) => this.#reading.pair(m)),
-				join
-			)
-			return group?.endpoint === true ? [this.#emit(group, bool)] : slot.members
+			return spelledBy(spellingOf(slot.joined), slot.members, join)
+				? slot.members
+				: [this.#emit(slot.joined, bool)]
 		})
 	}
 }
 
 /**
- * The endpoint comparisons and memberships between two ranges among `roots`' expressions: what a normalization leaves
- * none of in the combinations it rewrites, so a normal form that leaves as many as it found rewrote nothing
- * (allenNormal).
+ * Whether a filter of `dag` states a pair predicate's leaf (check/allen.ts AllenReading): a comparison or membership of
+ * range endpoints, or a range operator or comparison, between two ranges, what every normalization reads, so a DAG whose
+ * filters state none is in Allen normal form as it stands, and its normal form builds no editor.
  */
-const endpointPredicates = (roots: ReadonlyArray<ScalarExpr>): number => {
-	const reading = new AllenReading()
-	let count = 0
-	for (const e of exprClosure(roots)) {
-		if (reading.leaf(e)?.endpoint === true) {
-			count++
-		}
-	}
-	return count
-}
-
-/**
- * Whether a filter of `dag` states an endpoint comparison or membership between two ranges: what every normalization
- * rewrites (allenNormal), so a DAG whose filters state none is in Allen normal form as it stands, and its normal form
- * builds no editor.
- */
-const statesEndpoint = (dag: RelDag): boolean => {
+const statesPair = (dag: RelDag): boolean => {
 	const reading = new AllenReading()
 	return topoOrder(dag).some(
 		(node) =>
-			node.kind === "Filter" &&
-			exprClosure([node.pred]).some((e) => reading.leaf(e)?.endpoint === true)
+			node.kind === "Filter" && exprClosure([node.pred]).some((e) => reading.leaf(e) !== undefined)
 	)
 }
 
 /**
- * `pred` in Allen normal form over the editor's DAG, or undefined where it is in normal form already: a rewrite that
- * leaves as many endpoint predicates as it found changes nothing a reader of the filter sees.
+ * `pred` in Allen normal form over the editor's DAG, or undefined where it is in normal form already.
  *
- * The Allen normal form of a filter's predicate: every boolean combination of predicates over one pair of ranges that
- * states an endpoint comparison or membership, written as the table formula of its Allen mask.
+ * The Allen normal form of a filter's predicate: every boolean combination of predicates over one pair of ranges written
+ * as its Allen mask's spelling (check/allen.ts allenExpr), the one the checker writes of r.allen.
  *
- * A predicate over one pair of ranges is its mask (check/allen.ts), so an endpoint spelling of a relation between two
- * ranges is no special case: written as the mask's table formula, its range operators are what the access extraction
- * reads as a range atom and a GiST index drives, where `lower(card) > lower(month)` was an operand computed from a local
- * column, which no index serves.
+ * A predicate over one pair of ranges is its mask (check/allen.ts), so no spelling of a relation between two ranges is
+ * a special case: written as the mask's spelling, its key literals are what a B-tree of either range's keys seeks and
+ * its range operators what the access extraction reads as a range atom and a GiST index drives, where
+ * `lower(card) > lower(month) AND upper(card) <= upper(month)` was two operands no one index condition states.
  *
- * - Within each conjunction and disjunction, the operands that are predicates over one unordered pair, at least one of
- *   them stating an endpoint, become one mask, oriented as the first of them states its pair: A is the range whose
- *   endpoint it compares first or tests as the point, or an Allen formula's left range, the side a GiST index drives.
- *   A combination over one pair that states no endpoint is an Allen formula the checker wrote and stays as it is.
- *   Every other operand is normalized inside, and every other predicate is untouched.
+ * - Within each conjunction and disjunction, the operands that are predicates over one unordered pair become one mask,
+ *   oriented as the first of them states its pair: A is the range whose endpoint it compares first or tests as the
+ *   point, or a range operator's or comparison's left range. Where they are its spelling already, one operand that is it
+ *   or the operands of the spelling's connective in its order, they stay as they are, so r.allen as the checker wrote
+ *   it is normal; else they become it, at the first one's place. Every other operand is normalized inside, and every
+ *   other predicate is untouched.
  * - The empty mask is the false literal and the full mask the true literal, which folding (rules.ts simplify.fold)
- *   decides in its connective; every other mask is its table formula (check/allen.ts allenExpr).
+ *   decides in its connective; every other mask is its table entry (allen/lower.ts buildAllen).
  * - An empty or full mask drops the evaluation of its operands, none of which raises.
  *
- * It runs in the optimized lowering only, as simplify.allen, one traversal over every filter at the start of each
- * simplification pass (rules.ts allenNormalForm), before every other rewrite reads the filter.
- * The conservative lowering, the differential's comparator, keeps the endpoint form as written, so the
- * optimized-vs-conservative differential judges the rewrite on every generated query that states one. The workload
- * compiler reads each query's checked IR in this normal form (allenNormalDag), so the access extraction plans the range
- * index the optimized artifact's formula is read through.
+ * The spelling of a mask is a fixed point: its operands read back as the mask they spell, so a normal form's normal
+ * form is itself. It runs in the optimized lowering only, as simplify.allen, one traversal over every filter at the
+ * start of each simplification pass (rules.ts allenNormalForm), before every other rewrite reads the filter. The
+ * conservative lowering, the differential's comparator, keeps every spelling as written, so the optimized-vs-conservative
+ * differential judges the rewrite on every generated query that states one another way. The workload compiler reads
+ * each query's checked IR in this normal form (allenNormalDag), so the access extraction plans the index the optimized
+ * artifact's spelling is read through.
  */
 export const allenNormal = (editor: DagEditor, pred: ScalarExpr): ScalarExpr | undefined => {
 	const normal = new Normalizer(editor).normal(pred)
-	return normal !== pred && endpointPredicates([normal]) < endpointPredicates([pred])
-		? normal
-		: undefined
+	return normal === pred ? undefined : normal
 }
 
 /**
@@ -170,9 +153,9 @@ export const allenNormal = (editor: DagEditor, pred: ScalarExpr): ScalarExpr | u
  * query, whose optimized lowering puts every filter in this form first.
  */
 export const allenNormalDag = (dag: RootedDag): Result.Result<RootedDag, CompileError> =>
-	statesEndpoint(dag) ? normalizedDag(dag) : Result.ok(dag)
+	statesPair(dag) ? normalizedDag(dag) : Result.ok(dag)
 
-/** allenNormalDag over a DAG one of whose filters states an endpoint predicate (statesEndpoint). */
+/** allenNormalDag over a DAG one of whose filters states a pair predicate (statesPair). */
 const normalizedDag = (dag: RootedDag): Result.Result<RootedDag, CompileError> =>
 	catchRefusal(() => {
 		const editor = new DagEditor(dag)

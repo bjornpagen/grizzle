@@ -1,15 +1,30 @@
 import { Array as Arr, String as Str } from "effect"
 import {
-	type AllenFormula,
+	type AllenEntry,
 	allenAtomCount,
 	allenAtoms,
 	atomIndexable,
 	atomOperands,
 	conjunctionHolds,
 	literalAtom,
-	literalNegated
+	literalNegated,
+	type RangeFormula
 } from "#compiler/allen/atoms.ts"
-import { AllenMask } from "#compiler/allen/mask.ts"
+import {
+	type KeyArm,
+	type KeyComparison,
+	type KeyLiteral,
+	keyCodes,
+	keyLiteral,
+	keyLiteralMask
+} from "#compiler/allen/endpoints.ts"
+import {
+	AllenMask,
+	emptyAllenMask,
+	fullAllenMask,
+	intersectMasks,
+	uniteMasks
+} from "#compiler/allen/mask.ts"
 import { type AllenRelation, allenRelations } from "#compiler/core/allen.ts"
 import { integerRangeCarriers } from "#compiler/ir/scalar.ts"
 import { elementAt } from "#test/support/oracle/pick.ts"
@@ -97,7 +112,7 @@ export const relationsHolding = (a: HalfOpen, b: HalfOpen): ReadonlyArray<AllenR
  * The Allen oracle: a brute-force classifier, PostgreSQL's range operators evaluated from bounds, and the
  * verification universe that test/unit/allen checks over.
  *
- * Three independent pieces, none of which reads the compiler's atom sets:
+ * Four independent pieces, none of which reads the compiler's atom or key literal sets:
  *
  * - `classify` computes the basic relation of a pair from its endpoints, by the endpoint conditions that define them,
  *   and refuses a pair that satisfies no condition or more than one, so the thirteen relations are checked to be
@@ -105,6 +120,9 @@ export const relationsHolding = (a: HalfOpen, b: HalfOpen): ReadonlyArray<AllenR
  * - `atomTruth` evaluates the eleven atoms as PostgreSQL does: each operator is transcribed from rangetypes.c
  *   (range_eq, range_contains, range_before, range_overleft, range_overlaps, range_adjacent, ...) over range bounds
  *   compared with range_cmp_bounds, so the result follows PostgreSQL's definitions rather than an atom table.
+ * - `keyTruth` evaluates the twenty-five key literals as PostgreSQL does: lower() and upper() compared as the bounds'
+ *   values, and two ranges compared by range_cmp, transcribed from rangetypes.c, so the result follows PostgreSQL's
+ *   B-tree order rather than the literals' sets.
  * - `canonicalize` reads a range literal the way range_in, range_serialize and int4range_canonical /
  *   int8range_canonical do, so a spelling such as '(a, b]' enters the universe as the value PostgreSQL stores.
  *
@@ -228,6 +246,42 @@ const atomTruth = (a: HalfOpen, b: HalfOpen): number => {
 		}
 	}
 	return bits
+}
+
+/** range_cmp for two nonempty ranges, range_ops' B-tree order: their lower bounds' order, then their upper bounds'. */
+const rangeCmp = (r1: Range, r2: Range): number => {
+	const lower = cmpBounds(r1.lower, r2.lower)
+	return lower !== 0 ? lower : cmpBounds(r1.upper, r2.upper)
+}
+
+/** The order of two values of lower() or upper(), the bounds' values whatever their inclusivity. */
+const valueOrder = (x: bigint, y: bigint): number => (x === y ? 0 : x < y ? -1 : 1)
+
+/** Each key comparison over an order's sign, as PostgreSQL's B-tree operators answer it. */
+const keyComparisonHolds: { readonly [C in KeyComparison]: (order: number) => boolean } = {
+	lt: (order) => order < 0,
+	le: (order) => order <= 0,
+	eq: (order) => order === 0,
+	ge: (order) => order >= 0,
+	gt: (order) => order > 0
+}
+
+/**
+ * The truth of a key literal for (A, B), evaluated as PostgreSQL evaluates it: lower() and upper() compared as values,
+ * or the ranges compared by range_cmp. The literal gives only which keys and which comparison.
+ */
+const keyLiteralTruth = (literal: KeyLiteral, ra: Range, rb: Range): boolean =>
+	keyComparisonHolds[literal.cmp](
+		literal.x === "range" ? rangeCmp(ra, rb) : valueOrder(ra[literal.x].val, rb[literal.y].val)
+	)
+
+/** The truth of each of the twenty-five key literals for (A, B), as bit `code` (allen/endpoints.ts KeyCode). */
+const keyTruth = (a: HalfOpen, b: HalfOpen): number => {
+	const ra = toRange(a)
+	const rb = toRange(b)
+	return Arr.reduce(keyCodes, 0, (bits, code) =>
+		keyLiteralTruth(keyLiteral(code), ra, rb) ? bits | (1 << code) : bits
+	)
 }
 
 /** A range literal with explicit bound forms, '[' or '(' then lower, upper, then ']' or ')'. */
@@ -375,40 +429,65 @@ export interface PairFacts {
 	readonly relation: AllenRelation
 	/** Bit `relation` of the thirteen-bit relation order. */
 	readonly relationBit: number
+	/** Bit `atom` holds where the atom holds for the pair. */
 	readonly atoms: number
+	/** Bit `code` holds where the key literal of that code holds for the pair. */
+	readonly keys: number
 }
 
-/** Every ordered pair of the universe, classified and with its atom truths. */
+/** Every ordered pair of the universe, classified and with its atom and key literal truths. */
 export const universePairs = (ranges: ReadonlyArray<HalfOpen>): ReadonlyArray<PairFacts> => {
 	const out: Array<PairFacts> = []
 	for (const a of ranges) {
 		for (const b of ranges) {
 			const relation = classify(a, b)
-			out.push({ a, b, relation, relationBit: relationBit(relation), atoms: atomTruth(a, b) })
+			out.push({
+				a,
+				b,
+				relation,
+				relationBit: relationBit(relation),
+				atoms: atomTruth(a, b),
+				keys: keyTruth(a, b)
+			})
 		}
 	}
 	return out
 }
 
-/** The relations a formula holds for, computed from the atoms' sets. The empty formula is false. */
-export const formulaHolds = (formula: AllenFormula): AllenMask =>
-	AllenMask(Arr.reduce(formula, 0, (mask, conjunction) => mask | conjunctionHolds(conjunction)))
-
-/** A formula's truth for one pair, given the truth of each atom for that pair as bit `atom` of `atoms`. */
-const evaluateFormula = (formula: AllenFormula, atoms: number): boolean =>
-	Arr.some(formula, (conjunction) =>
-		Arr.every(
-			conjunction,
-			(literal) => ((atoms & (1 << (literal >> 1))) !== 0) !== literalNegated(literal)
-		)
+/** The relations an arm of key literals holds for, computed from the literals' sets. The empty arm is true. */
+const armHolds = (arm: KeyArm): AllenMask =>
+	Arr.reduce(arm, fullAllenMask, (mask, code) =>
+		intersectMasks(mask, keyLiteralMask(keyLiteral(code)))
 	)
 
+/**
+ * The relations each disjunct of an entry holds for, in its order: each key arm's, from the key literals' sets, or each
+ * range conjunction's, from the atoms' sets.
+ */
+export const disjunctHolds = (entry: AllenEntry): ReadonlyArray<AllenMask> =>
+	"seeks" in entry ? Arr.map(entry.seeks, armHolds) : Arr.map(entry, conjunctionHolds)
+
+/** The relations an entry holds for: its disjuncts' union. The empty entry is false. */
+export const entryHolds = (entry: AllenEntry): AllenMask =>
+	Arr.reduce(disjunctHolds(entry), emptyAllenMask, uniteMasks)
+
+/** An entry's truth for one pair, given the truth of each atom and of each key literal for that pair. */
+const evaluateEntry = (entry: AllenEntry, pair: PairFacts): boolean =>
+	"seeks" in entry
+		? Arr.some(entry.seeks, (arm) => Arr.every(arm, (code) => (pair.keys & (1 << code)) !== 0))
+		: Arr.some(entry, (conjunction) =>
+				Arr.every(
+					conjunction,
+					(literal) => ((pair.atoms & (1 << (literal >> 1))) !== 0) !== literalNegated(literal)
+				)
+			)
+
 /** The number of atom occurrences in a formula: the generator's primary cost. */
-export const formulaAtomCount = (formula: AllenFormula): number =>
+export const formulaAtomCount = (formula: RangeFormula): number =>
 	Arr.reduce(formula, 0, (count, conjunction) => count + conjunction.length)
 
 /** Whether every disjunct carries an unnegated indexable atom. */
-export const everyDisjunctIndexable = (formula: AllenFormula): boolean =>
+export const everyDisjunctIndexable = (formula: RangeFormula): boolean =>
 	Arr.every(formula, (conjunction) =>
 		Arr.some(
 			conjunction,
@@ -416,42 +495,66 @@ export const everyDisjunctIndexable = (formula: AllenFormula): boolean =>
 		)
 	)
 
-/** The formula as text: `A && B AND NOT A @> B OR ...`. A negated equality is written `A <> B`. */
-const formulaText = (formula: AllenFormula): string =>
+const keyComparisonText: { readonly [C in KeyComparison]: string } = {
+	lt: "<",
+	le: "<=",
+	eq: "=",
+	ge: ">=",
+	gt: ">"
+}
+
+/** A key literal as text: `upper(A) < lower(B)`, or `A < B` for the ranges themselves. */
+export const keyLiteralText = (literal: KeyLiteral): string =>
+	literal.x === "range"
+		? `A ${keyComparisonText[literal.cmp]} B`
+		: `${literal.x}(A) ${keyComparisonText[literal.cmp]} ${literal.y}(B)`
+
+/**
+ * The entry as text: `upper(A) < lower(B) OR ...` for a key cover, `A && B AND NOT A @> B OR ...` for a range formula.
+ * A negated equality is written `A <> B`.
+ */
+const entryText = (entry: AllenEntry): string =>
 	Arr.join(
-		Arr.map(formula, (conjunction) =>
-			Arr.join(
-				Arr.map(conjunction, (literal) => {
-					const atom = literalAtom(literal)
-					if (!literalNegated(literal)) {
-						return atom.text
-					}
-					return atom.op === "=" ? Str.replace("=", "<>")(atom.text) : `NOT ${atom.text}`
-				}),
-				" AND "
-			)
-		),
+		"seeks" in entry
+			? Arr.map(entry.seeks, (arm) =>
+					Arr.join(
+						Arr.map(arm, (code) => keyLiteralText(keyLiteral(code))),
+						" AND "
+					)
+				)
+			: Arr.map(entry, (conjunction) =>
+					Arr.join(
+						Arr.map(conjunction, (literal) => {
+							const atom = literalAtom(literal)
+							if (!literalNegated(literal)) {
+								return atom.text
+							}
+							return atom.op === "=" ? Str.replace("=", "<>")(atom.text) : `NOT ${atom.text}`
+						}),
+						" AND "
+					)
+				),
 		" OR "
 	)
 
 interface Mismatch {
 	readonly mask: number
-	readonly formula: string
+	readonly entry: string
 	readonly a: string
 	readonly b: string
 	readonly relation: AllenRelation
-	readonly formulaHolds: boolean
+	readonly entryHolds: boolean
 }
 
 /** The most mismatches a verification returns beside their count. */
 const mismatchLimit = 20
 
 /**
- * For each mask in `masks` and each pair, whether the formula holds exactly when the pair's relation is in the mask.
+ * For each mask in `masks` and each pair, whether the entry holds exactly when the pair's relation is in the mask.
  * Returns the number of checks and of mismatches, and the first mismatchLimit mismatches.
  */
-export const verifyFormulas = (
-	formulaOf: (mask: number) => AllenFormula,
+export const verifyEntries = (
+	entryOf: (mask: number) => AllenEntry,
 	masks: Iterable<number>,
 	pairs: ReadonlyArray<PairFacts>
 ): {
@@ -463,10 +566,10 @@ export const verifyFormulas = (
 	let checks = 0
 	let mismatchCount = 0
 	for (const mask of masks) {
-		const formula = formulaOf(mask)
+		const entry = entryOf(mask)
 		for (const pair of pairs) {
 			checks += 1
-			const holds = evaluateFormula(formula, pair.atoms)
+			const holds = evaluateEntry(entry, pair)
 			const expected = (mask & (1 << pair.relationBit)) !== 0
 			if (holds === expected) {
 				continue
@@ -475,11 +578,11 @@ export const verifyFormulas = (
 			if (mismatches.length < mismatchLimit) {
 				mismatches.push({
 					mask,
-					formula: formulaText(formula),
+					entry: entryText(entry),
 					a: rangeText(pair.a),
 					b: rangeText(pair.b),
 					relation: pair.relation,
-					formulaHolds: holds
+					entryHolds: holds
 				})
 			}
 		}

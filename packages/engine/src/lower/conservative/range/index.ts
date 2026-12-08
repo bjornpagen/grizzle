@@ -9,7 +9,8 @@ import {
 	admits,
 	type NativeOp,
 	nativeOp,
-	operandCarriers
+	operandCarriers,
+	rangeEndpointCarrier
 } from "#compiler/scalar/compute/registry.ts"
 import type { BinaryOperator, Expr } from "#compiler/sql/ast.ts"
 import { binary, cast, types } from "#compiler/sql/build.ts"
@@ -42,12 +43,6 @@ const rangeForms: { readonly [K in RangeOpCode]: RangeForm } = {
 	range_ge: registry,
 	"lower(anyrange)": registry,
 	"upper(anyrange)": registry
-}
-
-const rangeEndpointCarrier: Readonly<Record<RangeCarrier, "int4" | "int8" | "date">> = {
-	range4: "int4",
-	range8: "int8",
-	rangeDate: "date"
 }
 
 const endpointType: Readonly<Record<"int4" | "int8" | "date", TypeRef>> = {
@@ -125,13 +120,14 @@ const registryCarriersAgree = (
  * Range operations in the conservative lowering.
  *
  * Every scalar operator, function or comparison whose operands or result are ranges lowers here, one IR node to one SQL
- * node. The checker has already expanded each `r.allen` mask into the shipped table's formula (check/checker.ts), so
- * what arrives is one node per range operator; nothing here derives or widens a formula:
+ * node. The checker has already expanded each `r.allen` mask into the shipped table's entry (check/checker.ts), so
+ * what arrives is one node per range operator, range comparison or endpoint; nothing here derives or widens an entry:
  *
  * - an Allen atom, `range_overlaps` at range8 and the like, is the range operator of its pg_operator.oprcode: `&&`, `@>`,
- *   `<@`, `<<`, `>>`, `&<`, `&>`, `-|-`, and `=` through the registry's range comparison. No mask
- *   ever reads lower() or upper(), so the GiST range_ops index on the left range drives every
- *   disjunct and the negated atoms are rechecked on its candidate rows;
+ *   `<@`, `<<`, `>>`, `&<`, `&>`, `-|-`, and `=` through the registry's range comparison. A mask spelled by its range
+ *   formula reads no lower() or upper(), so the GiST range_ops index on the left range drives every disjunct and the
+ *   negated atoms are rechecked on its candidate rows; a mask spelled by key arms compares `lower(s)`, `upper(s)` and
+ *   the ranges themselves (below), each arm one B-tree's index condition;
  * - `r.pointIn(t, s)`, `range_contains_elem`, is `s @> t`, the range-contains-element operator the same GiST index
  *   serves. PostgreSQL resolves `anyrange @> anyelement` only for the range's own subtype, never through
  *   a domain, so a point PostgreSQL types by a domain over the endpoint is cast to its base, `s @> t::int8`: the cast

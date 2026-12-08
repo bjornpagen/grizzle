@@ -4,7 +4,7 @@
  */
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option } from "effect"
-import { AllenMask } from "#compiler/allen/mask.ts"
+import { ALLEN } from "#compiler/allen/mask.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import {
 	type Attachment,
@@ -27,8 +27,12 @@ interface AllenMembership {
 	readonly value: TypedLiteral
 }
 
-/** Allen's `before`, the relation the read states between its two ranges. */
-const before = AllenMask(2)
+/**
+ * The relation the read states between its two ranges: Allen's `intersects`, whose table entry is the one range operator
+ * `&&` (allen/table.generated.ts), which a GiST index of the range drives (sql/bind.ts classified `allen`). A mask its
+ * key arms unite to is a B-tree's seek of an endpoint, never an Allen access, `meets` among them.
+ */
+const intersects = ALLEN.intersects
 
 /** The kinds a range field holds. */
 const rangeKinds: ReadonlySet<string> = new Set(["range4", "range8"])
@@ -72,7 +76,7 @@ const plainRule = <P>(matches: Rule<P>["matches"], head: ReadonlyArray<Var>): Ru
 
 /**
  * The read of a membership beside an Allen read over `m`: a root of the relation's every fact, its primary key's fields
- * and its range field in its heading, and an attachment of the relation's facts whose range is `before` the parent
+ * and its range field in its heading, and an attachment of the relation's facts whose range intersects the parent
  * row's range and whose member field is in a set of the drawn value (twice, as r.in states a set of repeats): the
  * child's first match reads the parent's own row at its primary key, so its range is the one the level fixes, and its
  * second reads the relation through the Allen relation to it beside the membership, which a GiST index of the range
@@ -111,7 +115,7 @@ const allenMembershipRead = (m: AllenMembership): ProgramRead => {
 					[held]
 				),
 				inSets: [{ left: held, values: [value, value] }],
-				allens: [{ left: ranged, mask: before, right: fixed }]
+				allens: [{ left: ranged, mask: intersects, right: fixed }]
 			}
 		],
 		bound: { kind: "set" },

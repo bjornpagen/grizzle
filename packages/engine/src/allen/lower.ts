@@ -1,46 +1,36 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
 import {
-	type AllenFormula,
+	type AllenEntry,
 	atomOperands,
 	literalAtom,
 	literalNegated,
 	type RangeOperator
 } from "#compiler/allen/atoms.ts"
+import { type KeyLiteral, keyLiteral } from "#compiler/allen/endpoints.ts"
 import { type AllenMask, emptyAllenMask, fullAllenMask } from "#compiler/allen/mask.ts"
 import { allenTable } from "#compiler/allen/table.generated.ts"
 
 /**
- * The table's formula for a mask. The empty mask's entry is empty. The table has an entry for every parsed mask, so a
- * miss is a defect. The check stays: the 8192 entries are a generated file's, whose length no type spells and
- * table.test.ts checks.
+ * The table's entry for a mask (AllenEntry). The table has an entry for every mask, so a miss is a defect. The check
+ * stays: the 8192 entries are a generated file's, whose length no type spells and table.test.ts checks.
  */
-export const allenFormula = (mask: AllenMask): AllenFormula => {
-	const formula = allenTable[mask]
-	if (formula === undefined) {
+export const allenEntry = (mask: AllenMask): AllenEntry => {
+	const entry = allenTable[mask]
+	if (entry === undefined) {
 		defect(`an Allen table entry for mask ${mask}`)
 	}
-	return formula
+	return entry
 }
 
-/** What a mask is as a predicate: never true, always true, or its table formula. */
-export type AllenForm =
-	| { readonly kind: "never" }
-	| { readonly kind: "always" }
-	| { readonly kind: "formula"; readonly formula: AllenFormula }
-
-export const allenForm = (mask: AllenMask): AllenForm =>
-	mask === emptyAllenMask
-		? { kind: "never" }
-		: mask === fullAllenMask
-			? { kind: "always" }
-			: { kind: "formula", formula: allenFormula(mask) }
-
 /**
- * How one lowering spells a formula over range operands of type T: a literal, the range operator `op` over its two
- * operands in the operator's order, negated or not; and the conjunction and disjunction of two or more parts.
+ * How one lowering spells a mask's predicate over range operands of type T: a truth value; a range literal, the range
+ * operator `op` over its two operands in the operator's order, negated or not; a key literal `x(A) cmp y(B)` over the
+ * ranges A and B; and the conjunction and disjunction of two or more parts.
  */
-export interface FormulaBuilder<T> {
-	readonly literal: (op: RangeOperator, negated: boolean, first: T, second: T) => T
+export interface AllenBuilder<T> {
+	readonly constant: (value: boolean) => T
+	readonly range: (op: RangeOperator, negated: boolean, first: T, second: T) => T
+	readonly key: (literal: KeyLiteral, a: T, b: T) => T
 	readonly and: (parts: ReadonlyArray<T>) => T
 	readonly or: (parts: ReadonlyArray<T>) => T
 }
@@ -51,42 +41,59 @@ const joined = <T>(parts: ReadonlyArray<T>, join: (parts: ReadonlyArray<T>) => T
 	return first !== undefined && rest.length === 0 ? first : join(parts)
 }
 
+/** A disjunction of conjunctions of literals L, each literal spelled by `spell`, in their order. */
+const disjunction = <L, T>(
+	cover: ReadonlyArray<ReadonlyArray<L>>,
+	spell: (literal: L) => T,
+	build: AllenBuilder<T>
+): T =>
+	joined(
+		cover.map((conjunction) => joined(conjunction.map(spell), build.and)),
+		build.or
+	)
+
+/** The masks whose predicate is a truth value: the empty one holds for no pair, the full one for every pair. */
+const constants: ReadonlyMap<AllenMask, boolean> = new Map([
+	[emptyAllenMask, false],
+	[fullAllenMask, true]
+])
+
 /**
- * An Allen mask between two range expressions as a predicate, in every lowering that writes one: a table formula over
- * the ranges `left` (A) and `right` (B), through one lowering's builder.
+ * An Allen mask between two range expressions as a predicate, in every lowering that writes one: the mask's table entry
+ * over the ranges `left` (A) and `right` (B), through one lowering's builder, which decides only how a truth value, a
+ * literal, a conjunction and a disjunction are spelled. The IR's builder is allenExpr's (check/allen.ts), which the
+ * checker's r.allen and the optimizer's Allen normal form both write and every lowering prints; the Allen reading's
+ * recognizer is another (check/allen.ts spellingOf), so a predicate is its mask's spelling exactly where the one
+ * spelling decided here builds it.
  *
- * The formula comes from the shipped table; no formula is derived at compile time. Each literal is one range operator
- * between the two ranges, so the predicate uses no lower() or upper() and every disjunct carries an unnegated operator a
- * GiST index on the left range can drive, the negated ones being rechecked on the candidate rows. The mask is never
- * widened to a broader operator and filtered by endpoints.
- *
- * A mask is one of three forms (allenForm): the empty mask holds for no pair, the full mask for every pair, and every
- * other mask is its table formula, folded through a builder deciding only how a literal, a conjunction and a
- * disjunction are spelled: the IR's (allenExpr, which the checker's r.allen and the optimizer's Allen normal form both
- * write), from which every lowering prints the predicate.
+ * The spelling comes from the shipped table; none is derived at compile time, and a mask is never widened to a broader
+ * predicate and filtered. The empty and the full mask are truth values. Every other mask is its entry: a cover by key
+ * arms, each arm a conjunction of key literals one B-tree of either range's keys seeks as one index condition, so a read
+ * seeks each arm's rows from whichever range it drives; else its range formula, each disjunct carrying an unnegated
+ * range operator a GiST index on the left range drives, the others rechecked on its candidate rows
+ * (scripts/gen/allen/generate.ts).
  *
  * The two operands are any range-valued expressions: columns, a range parameter bound as the base range type, or a range
  * literal. The caller orders them as `r.allen(left, mask, right)` does.
  *
- * Each literal's operands are in its atom's order, a conjunction of one literal is that literal, a formula of one
- * disjunct is that disjunct. The parts are built in the formula's order, literal by literal.
+ * A range literal's operands are in its atom's order; a key literal's are A and B. A conjunction of one literal is that
+ * literal, a disjunction of one conjunction is that conjunction, and the parts are built in the entry's order.
  */
-export const buildFormula = <T>(
-	formula: AllenFormula,
-	left: T,
-	right: T,
-	build: FormulaBuilder<T>
-): T =>
-	joined(
-		formula.map((conjunction) =>
-			joined(
-				conjunction.map((literal) => {
+export const buildAllen = <T>(mask: AllenMask, left: T, right: T, build: AllenBuilder<T>): T => {
+	const constant = constants.get(mask)
+	if (constant !== undefined) {
+		return build.constant(constant)
+	}
+	const entry = allenEntry(mask)
+	return "seeks" in entry
+		? disjunction(entry.seeks, (code) => build.key(keyLiteral(code), left, right), build)
+		: disjunction(
+				entry,
+				(literal) => {
 					const atom = literalAtom(literal)
 					const [first, second] = atomOperands(atom, left, right)
-					return build.literal(atom.op, literalNegated(literal), first, second)
-				}),
-				build.and
+					return build.range(atom.op, literalNegated(literal), first, second)
+				},
+				build
 			)
-		),
-		build.or
-	)
+}
