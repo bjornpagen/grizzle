@@ -39,6 +39,7 @@ import { type ContainmentFact, delivery } from "#compiler/logical/attach.ts"
 import { declaredKeyOrder } from "#compiler/logical/key-order.ts"
 import type { GroupedSubject, OrderSubject } from "#compiler/logical/order.ts"
 import {
+	chosenTelling,
 	fixedColumns,
 	logicalPropsOf,
 	type Props,
@@ -78,16 +79,17 @@ export const checkerEvidence: LogicalEnv = Object.freeze({
 export const queryEvidence: LogicalEnv = Object.freeze({ ...checkerEvidence, keyedViews: true })
 
 /**
- * A node annotated with the metadata its logical properties summarize, and the node itself with its attachments judged
- * and nothing else restated (LogicalAnalysis judged).
+ * A node annotated with the metadata its logical properties summarize, and the node itself with its attachments judged,
+ * a union with its telling columns chosen, and nothing else restated (LogicalAnalysis judged).
  */
 export interface AnnotatedNode {
 	readonly node: RelNode
 	readonly judged: RelNode
 	/**
 	 * Whether `node` restates a field of the analyzed node's own besides its metadata and its inputs: an attachment's
-	 * judged delivered type, a view's keys under keyed views. Where it restates none, it is the analyzed node with its
-	 * inputs annotated and its metadata the analysis's (withLogicalMeta).
+	 * judged delivered type, a view's keys under keyed views, a union's telling columns as its analysis chose them
+	 * (ir/rel.ts Telling). Where it restates none, it is the analyzed node with its inputs annotated and its metadata the
+	 * analysis's (withLogicalMeta).
 	 */
 	readonly restated: boolean
 }
@@ -122,8 +124,9 @@ export interface LogicalAnalysis<R extends Roots = Roots> {
 	/** The DAG annotated: every node's logical metadata computed, every attachment's delivered type judged. */
 	readonly dag: ValidDag<R>
 	/**
-	 * The DAG analyzed, nothing restated but each attachment's judged delivered type (rel.ts Attach judged): the
-	 * analysis's judgment beside the claims the DAG states, which a lowering of it keeps.
+	 * The DAG analyzed, nothing restated but each attachment's judged delivered type (rel.ts Attach judged) and each
+	 * union's telling columns as the analysis chose them (rel.ts Telling): the analysis's judgment beside the claims the
+	 * DAG states, which a lowering of it keeps, so every analysis of the lowering reads the one choice.
 	 */
 	readonly judged: ValidDag<R>
 	/**
@@ -736,6 +739,19 @@ class Annotator<R extends Roots> {
 					props,
 					node: rebuilt(node, body, restated, claimsOf(props)),
 					judged: unjudged,
+					restated
+				}
+			}
+			if (inputs.kind === "Union" && reading.kind === "Union" && twins.kind === "Union") {
+				/** The telling columns the union's properties read, which it holds where an analysis chose them. */
+				const telling = chosenTelling(reading)
+				const restated = telling !== inputs.telling
+				return {
+					props,
+					node: rebuilt(node, { ...inputs, telling }, restated, claimsOf(props)),
+					judged: restated
+						? relNode(node.id, { ...twins, telling, meta: metaSpecOf(node.meta) })
+						: unjudged,
 					restated
 				}
 			}

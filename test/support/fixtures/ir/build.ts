@@ -44,6 +44,7 @@ import {
 	type RelNode,
 	semiJoinRight,
 	type TakeBound,
+	unchosen,
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -830,6 +831,7 @@ export class Ir {
 			kind: "Union",
 			groups,
 			discriminant,
+			telling: unchosen,
 			heading: groups.length === 1 ? first : common,
 			loc: undefined,
 			meta

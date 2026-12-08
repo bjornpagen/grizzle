@@ -3,11 +3,12 @@ import { canonicalMerges, mergeReads, type StatedMerge } from "#compiler/check/m
 import { completedOrders, orderReads, type StatedOrder } from "#compiler/check/order.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { DagBuilder } from "#compiler/ir/builder.ts"
-import { topoOrder } from "#compiler/ir/dag.ts"
-import type { RelNode, Roots, ValidDag } from "#compiler/ir/rel.ts"
+import { relNode, topoOrder } from "#compiler/ir/dag.ts"
+import { metaSpecOf, type RelNode, type Roots, type ValidDag } from "#compiler/ir/rel.ts"
 import {
 	analyzeLogical,
 	keptNodes,
+	type LogicalAnalysis,
 	type LogicalEnv,
 	type SharedAnalyses,
 	withLogicalMeta
@@ -20,12 +21,14 @@ import {
  * either runs.
  *
  * Every node but those it keeps (`kept`, the closed imports a check shares, which their own completions settled) then
- * carries the analysis's logical metadata (logical/annotate.ts), so the relation an order rests on
- * records the key that makes it total, with its proof, here and after every rewrite that keeps a node's metadata. Only
- * the metadata is taken: node bodies, such as an attachment's delivered type, stay the checker's. The claims are the
- * analysis's own and are checked again wherever they are read; the conservative lowering reads no metadata. A float's
- * canonical zero changes no key: it delivers its column's value under PostgreSQL's equality (ir/injective.ts
- * comparedValue), so the analysis of the DAG as stated holds of the DAG as completed.
+ * carries the analysis's logical metadata (logical/annotate.ts), so the relation an order rests on records the key that
+ * makes it total, with its proof, here and after every rewrite that keeps a node's metadata. Only the metadata is
+ * taken, and each union's telling columns as the analysis chose them (ir/rel.ts Telling), which the keys an order is
+ * completed over rest on, so every later analysis reads that choice: other node bodies, such as an attachment's
+ * delivered type, stay the checker's. The claims are the analysis's own and are checked again wherever they are read;
+ * the conservative lowering reads no metadata. A float's canonical zero changes no key: it delivers its column's value
+ * under PostgreSQL's equality (ir/injective.ts comparedValue), so the analysis of the DAG as stated holds of the DAG as
+ * completed.
  *
  * `dag`, built by `b`, completed under `evidence` (the checker's, logical/annotate.ts checkerEvidence, or a compile's
  * analyses under it, which a completion reads the shared closed imports' annotations from), or the first stated order
@@ -63,8 +66,16 @@ export const completeStated = <R extends Roots>(
 		withLogicalMeta(
 			dag,
 			analysis.value,
-			(node) => completed.value.get(node) ?? merged.get(node) ?? node,
+			(node) => completed.value.get(node) ?? merged.get(node) ?? chosenIn(analysis.value, node),
 			kept
 		)
 	)
+}
+
+/** `node`, a union with the telling columns `analysis` chose for it where it held none; else `node` itself. */
+const chosenIn = (analysis: LogicalAnalysis, node: RelNode): RelNode => {
+	const annotated = analysis.of(node).node
+	return node.kind === "Union" && annotated.kind === "Union" && annotated.telling !== node.telling
+		? relNode(node.id, { ...node, telling: annotated.telling, meta: metaSpecOf(node.meta) })
+		: node
 }

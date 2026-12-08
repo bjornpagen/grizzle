@@ -147,6 +147,7 @@ import {
 	type TakeBound,
 	type TextSplit,
 	tokensHeading,
+	unchosen,
 	unionArms,
 	type VarDecl,
 	viewBase
@@ -1928,7 +1929,10 @@ export class Checker {
 			widenedGroups.length === 1
 				? firstGroup.heading
 				: firstGroup.heading.filter((c) => common.includes(c.name))
-		const node = this.node({ kind: "Union", groups: headedGroups, discriminant, heading }, loc)
+		const node = this.node(
+			{ kind: "Union", groups: headedGroups, discriminant, telling: unchosen, heading },
+			loc
+		)
 		const [firstWidened, ...moreWidened] = mergedGroups
 		const flat: NonEmptyReadonlyArray<RelNode> = [
 			...firstWidened.arms,

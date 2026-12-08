@@ -37,6 +37,7 @@ import {
 	type RelNode,
 	type Roots,
 	type SpecRefs,
+	unchosen,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
 import { isRefined, sameScalarType, subsumes } from "#compiler/ir/scalar.ts"
@@ -213,6 +214,7 @@ export class GlueBuilder {
 			kind: "Union",
 			groups: [{ heading: h, arms: conformed }],
 			discriminant: [],
+			telling: unchosen,
 			heading: h,
 			meta: conservativeMeta,
 			loc: undefined

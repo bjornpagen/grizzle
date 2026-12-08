@@ -79,6 +79,7 @@ import {
 	closedColumn,
 	edgesOf,
 	type Heading,
+	type ChosenTelling,
 	type HeadingGroupOver,
 	type KeySet,
 	type KindOver,
@@ -87,6 +88,7 @@ import {
 	piecesPerBinding,
 	type RelNode,
 	replacedEdges,
+	unchosen,
 	unionArms,
 	type ValueRefs
 } from "#compiler/ir/rel.ts"
@@ -3683,7 +3685,8 @@ const everyArm = <A, B>(
 /**
  * The properties of heading group `group` of the union `node`, of several, its rows as one relation: its arm's, where
  * it has one; else those of the union of its arms alone, of one heading group, which no node of the DAG is, read under
- * the union's own label and scope.
+ * the union's own label and scope. No node holds that union's telling columns (ir/rel.ts Telling), so each analysis
+ * chooses them again, among its own arms.
  */
 const groupProps = (
 	subject: Subject,
@@ -3702,12 +3705,14 @@ const groupProps = (
 		...at,
 		groups: [{ heading: group.heading, arms: mapNonEmpty(group.arms, (a) => a.node) }],
 		discriminant: [],
+		telling: unchosen,
 		heading: group.heading
 	})
 	const reading: ReadingOf<"Union"> = {
 		...node,
 		groups: [group],
 		discriminant: [],
+		telling: unchosen,
 		heading: group.heading
 	}
 	return unionProps(
@@ -3726,6 +3731,104 @@ const groupProps = (
 }
 
 /**
+ * The literal an arm fixes a column to, with its derivation: the one literal among the column's names; none where they
+ * hold no literal, or two, which no row of the arm holds at once.
+ */
+const literalAt = (
+	a: Props,
+	c: string
+): { readonly key: EqualityKey; readonly derivation: Implication } | undefined => {
+	const [only, ...more] = fixedNames(a, c).flatMap((v) =>
+		v.name.kind === "literal" ? [{ key: v.name.key, derivation: v.derivation }] : []
+	)
+	return more.length === 0 ? only : undefined
+}
+
+/** Two arms of a union, the earlier first, each with its place among the union's arms. */
+type ArmPair = readonly [number, number, Props, Props]
+
+/** Every two arms of `arms`, the earlier first, in order. */
+const armPairs = (arms: ReadonlyArray<Props>): ReadonlyArray<ArmPair> =>
+	arms.flatMap((a, i) => arms.slice(i + 1).map((b, j) => [i, i + 1 + j, a, b] as const))
+
+/** The separation of two arms on `cs`: a column each fixes to one literal, the two different. */
+const literalSeparation = (
+	cs: ReadonlyArray<string>,
+	i: number,
+	j: number,
+	a: Props,
+	b: Props
+): LiteralSeparation | undefined => {
+	for (const c of cs) {
+		const x = literalAt(a, c)
+		const y = literalAt(b, c)
+		if (x !== undefined && y !== undefined && x.key !== y.key) {
+			return { kind: "literal", arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
+		}
+	}
+	return undefined
+}
+
+/** The separations of every two arms of `pairs` on `cs` by `separate`, undefined when some two are not told apart. */
+const separationsBy = <S>(
+	pairs: ReadonlyArray<ArmPair>,
+	cs: ReadonlyArray<string>,
+	separate: (cs: ReadonlyArray<string>, i: number, j: number, a: Props, b: Props) => S | undefined
+): ReadonlyArray<S> | undefined => {
+	const out: Array<S> = []
+	for (const [i, j, a, b] of pairs) {
+		const s = separate(cs, i, j, a, b)
+		if (s === undefined) {
+			return undefined
+		}
+		out.push(s)
+	}
+	return out
+}
+
+/** Columns that tell every two arms of `pairs` apart by literals, with the separations on them; undefined otherwise. */
+const toldApartBy = (
+	pairs: ReadonlyArray<ArmPair>,
+	cs: ReadonlyArray<string>
+):
+	| {
+			readonly columns: ReadonlyArray<string>
+			readonly separations: ReadonlyArray<LiteralSeparation>
+	  }
+	| undefined => {
+	const separations = separationsBy(pairs, cs, literalSeparation)
+	return separations === undefined ? undefined : { columns: cs, separations }
+}
+
+/**
+ * The columns a union's keys tell its arms apart by (ir/rel.ts Telling): those it holds where its analysis chose them;
+ * else the fewest columns every arm fixes to one literal, the first in heading order, that tell every two arms apart,
+ * those columns each dropped from the end while the rest still do, or none where they do not. Its first analysis
+ * restates the union with them (logical/annotate.ts), so every later one reads that choice.
+ */
+export const chosenTelling = (node: ReadingOf<"Union">): ChosenTelling => {
+	if (node.telling.kind === "chosen") {
+		return node.telling
+	}
+	const arms = unionArms(node.groups)
+	const pairs = armPairs(arms)
+	const separators = node.heading
+		.map((c) => c.name)
+		.filter((c) => arms.every((a) => literalAt(a, c) !== undefined))
+	const fewest = separators.reduceRight(
+		(kept, c) =>
+			kept === undefined
+				? undefined
+				: (toldApartBy(
+						pairs,
+						kept.columns.filter((k) => k !== c)
+					) ?? kept),
+		toldApartBy(pairs, separators)
+	)
+	return { kind: "chosen", columns: fewest?.columns ?? [] }
+}
+
+/**
  * A union's properties. Columns equal in every row of every arm are equal in every row of the union: its classes are the
  * meet of its arms' classes by equalities alone, each column of one with the class's first column in heading order, both
  * ways, by every arm's path between them.
@@ -3741,19 +3844,6 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 	const discriminant =
 		node.groups.length > 1 ? node.discriminant : [...new Set(arms.flatMap((a) => a.discriminant))]
 	const single = node.groups.length === 1 && discriminant.length === 0
-	/**
-	 * The literal an arm fixes a column to, with its derivation: the one literal among the column's names; none where they
-	 * hold no literal, or two, which no row of the arm holds at once.
-	 */
-	const literalAt = (
-		a: Props,
-		c: string
-	): { readonly key: EqualityKey; readonly derivation: Implication } | undefined => {
-		const [only, ...more] = fixedNames(a, c).flatMap((v) =>
-			v.name.kind === "literal" ? [{ key: v.name.key, derivation: v.derivation }] : []
-		)
-		return more.length === 0 ? only : undefined
-	}
 	/** Columns every arm fixes to one value, a name they share, and columns every arm makes equal. */
 	const deps: Array<Dependency> = []
 	const equal: Array<Equality> = []
@@ -3784,26 +3874,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 			equal.push(e)
 		}
 	}
-	const pairs = arms.flatMap((a, i) =>
-		arms.slice(i + 1).map((b, j) => [i, i + 1 + j, a, b] as const)
-	)
-	/** The separation of two arms on `cs`: a column each fixes to one literal, the two different. */
-	const separation = (
-		cs: ReadonlyArray<string>,
-		i: number,
-		j: number,
-		a: Props,
-		b: Props
-	): LiteralSeparation | undefined => {
-		for (const c of cs) {
-			const x = literalAt(a, c)
-			const y = literalAt(b, c)
-			if (x !== undefined && y !== undefined && x.key !== y.key) {
-				return { kind: "literal", arms: [i, j], column: c, fixed: [x.derivation, y.derivation] }
-			}
-		}
-		return undefined
-	}
+	const pairs = armPairs(arms)
 	/**
 	 * The separation of two arms on `cs` by an absence (ir/keys.ts AbsentSeparation): one arm's rows hold an Absence of a
 	 * relation at columns among `cs` (logical/absence.ts absencesOf), and the other reads each of those columns, at each
@@ -3852,47 +3923,12 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		}
 		return undefined
 	}
-	const separators = all.filter((c) => arms.every((a) => literalAt(a, c) !== undefined))
-	/** The separations of every two arms on `cs` by `separate`, undefined when some two are not told apart on them. */
-	const separationsBy = <S>(
-		cs: ReadonlyArray<string>,
-		separate: (cs: ReadonlyArray<string>, i: number, j: number, a: Props, b: Props) => S | undefined
-	): ReadonlyArray<S> | undefined => {
-		const out: Array<S> = []
-		for (const [i, j, a, b] of pairs) {
-			const s = separate(cs, i, j, a, b)
-			if (s === undefined) {
-				return undefined
-			}
-			out.push(s)
-		}
-		return out
-	}
-	/** Columns that tell every two arms apart by literals, with the separations on them; undefined when they do not. */
-	const toldApartBy = (
-		cs: ReadonlyArray<string>
-	):
-		| {
-				readonly columns: ReadonlyArray<string>
-				readonly separations: ReadonlyArray<LiteralSeparation>
-		  }
-		| undefined => {
-		const separations = separationsBy(cs, separation)
-		return separations === undefined ? undefined : { columns: cs, separations }
-	}
+	/** The union's telling columns within its heading, with the separations on them, where they tell its arms apart. */
+	const telling = toldApartBy(pairs, inHeading(chosenTelling(node).columns))
 	/**
-	 * The fewest separators, the first in heading order, that tell every two arms apart: the separators, each dropped
-	 * from the end while the rest still do; undefined when the separators do not.
-	 */
-	const telling = separators.reduceRight(
-		(kept, c) =>
-			kept === undefined ? undefined : (toldApartBy(kept.columns.filter((k) => k !== c)) ?? kept),
-		toldApartBy(separators)
-	)
-	/**
-	 * What every arm derives from each determinant of an arm within the heading, with the separators that tell every two
-	 * arms apart: two rows of one arm agree on it as the arm's rows do, and rows of two arms never agree on it. So the
-	 * union keeps its arms' factors, each separator a factor of its own before them.
+	 * What every arm derives from each determinant of an arm within the heading, with the telling columns: two rows of
+	 * one arm agree on it as the arm's rows do, and rows of two arms never agree on it. So the union keeps its arms'
+	 * factors, each telling column a factor of its own before them.
 	 */
 	const everyArmDerives: ReadonlyArray<Dependency> =
 		telling === undefined
@@ -3918,10 +3954,10 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 				})
 	/**
 	 * The least unions of one key each arm lists (listedKeys) within the heading, each key by any columns of its classes,
-	 * with the separators: a union key holds a key of every arm, and the least sets holding one listed key of each are
-	 * where the minimization starts, keeping the columns of its classes every arm proves; the dependencies every arm
+	 * with the telling columns: a union key holds a key of every arm, and the least sets holding one listed key of each
+	 * are where the minimization starts, keeping the columns of its classes every arm proves; the dependencies every arm
 	 * derives (above) give the rest of the keys their factors choose among. Arms keyed alike give each listed key once.
-	 * Then the whole heading: minimizing it from the end finds a key holding a key of each arm beside the separators.
+	 * Then the whole heading: minimizing it from the end finds a key holding a key of each arm beside other separations.
 	 */
 	const candidates: ReadonlyArray<ReadonlyArray<string>> = [
 		...arms
@@ -3939,7 +3975,7 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 					leastSets(sofar.flatMap((s) => listed.map((l) => inHeading([...s, ...l])))),
 				[[]]
 			)
-			.map((cs) => [...cs, ...separators]),
+			.map((cs) => [...cs, ...(telling?.columns ?? [])]),
 		all
 	]
 	/** The union proof of `cs`: every arm proves it, and every two arms are told apart on it. */
@@ -3947,15 +3983,16 @@ const unionProps = (subject: Subject, node: ReadingOf<"Union">): Props => {
 		const cs = inHeading(given)
 		const proofs = everyArm(arms, (a) => a.prove(cs))
 		const separations = separationsBy(
+			pairs,
 			cs,
 			(at, i, j, a, b): Separation | undefined =>
-				separation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)
+				literalSeparation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)
 		)
 		return proofs === undefined || separations === undefined
 			? undefined
 			: unionKey(cs, proofs, separations)
 	}
-	/** A union's keys rest on its arms' keys and its separators. */
+	/** A union's keys rest on its arms' keys and its telling columns. */
 	const unionKeys = minimalKeys(
 		attributes.heading,
 		candidates.map((cs) => bitsOf(attributes, cs)),

@@ -25,7 +25,13 @@ import type {
 	TakeBound,
 	VarDecl
 } from "#compiler/ir/rel.ts"
-import { builtSides, conservativeMeta, headingOrder, semiJoinRight } from "#compiler/ir/rel.ts"
+import {
+	builtSides,
+	conservativeMeta,
+	headingOrder,
+	semiJoinRight,
+	unchosen
+} from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 import { pairConjuncts } from "#compiler/logical/join-condition.ts"
 import type { Uuid } from "#compiler/public/fields.ts"
@@ -517,6 +523,7 @@ export class Q {
 			kind: "Union",
 			groups,
 			discriminant,
+			telling: unchosen,
 			heading: groups.length === 1 ? first : common,
 			loc: undefined,
 			meta: conservativeMeta

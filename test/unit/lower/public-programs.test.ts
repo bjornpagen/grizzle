@@ -15,11 +15,13 @@
  * identityProjection). The readers that check that evidence are an option or bare attachment's child, by its card, and
  * a take, by the keys that make its order total. And a take whose wide payload is fetched late through a key of its
  * relation binds the rescan at every column of it the narrow stage carries, under every constant its occurrence states,
- * or the fetched rows prove no key its outer order covers (lower/optimize/late-fetch). The reads are generated public
- * programs (oracle/public/generate.ts), and planted ones beside them for the take over an identity and the late fetch,
- * which the generator's orders over every column rarely bring about. A third search holds R07 (lower/optimize/closed)
- * to its statement: a roster match a plain match also binds is dropped, and one an import bound to its variable alone
- * reads is lowered.
+ * or the fetched rows prove no key its outer order covers (lower/optimize/late-fetch). And a rewrite that fixes a
+ * further column of every arm of a union to a literal, a self-join removal, leaves the union keyed by the telling
+ * columns its first analysis chose, which an order the checker completed over its key covers (ir/rel.ts Telling). The
+ * reads are generated public programs (oracle/public/generate.ts), and planted ones beside them for the take over an
+ * identity and the late fetch, which the generator's orders over every column rarely bring about. A third search holds
+ * R07 (lower/optimize/closed) to its statement: a roster match a plain match also binds is dropped, and one an import
+ * bound to its variable alone reads is lowered.
  *
  * Oracle: the strict DAG re-reader and the lowering's own audit (checkedLowering), a specification of a valid DAG; and
  * R07's statement, which no Closed occurrence may outlive.
@@ -154,9 +156,23 @@ export const theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARu
 				reason:
 					"a match of Rel1x0, keyed by (Bool, field0) and by its handle field1, at Bool = $p0_0, finding its vector field0 as Bool, taken first by (column0, column1, Bool) and ordered again by (Bool, column0, column1): the checker completed the outer order to Bool, a key once the constant fixes the stored Bool, and the late fetch read the vector again through field1 with none of the occurrence's constants, so the fetched rows proved no key but column0 and the outer order was no total order of what the DAG proves (rotating 0xd2e56e51, case 344). A late fetch reads its relation again under the constants its occurrence states (lower/optimize/late-fetch Plan occurrence)",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/public-programs.test.ts#theOptimizedLoweringOfCheckedPublicProgramsBuildsNoDAGThatBreaksARuleForAGeneratedRead@small-stack:-:0.0.0.0.1.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.3.0.0.0.3.0.0.0.0.0.0.0.1.0.3.1.1.0.1.0.1.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.35s.0.0.0.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.3.0.0.0.1.1.0.0"
+				),
+				reason:
+					"a union of two arms, each Rel0x0, keyed by Bool and by field0, matched again at its key field0 with range40 at [0,1) ([1,3)), side0 the literal 0 (1), its result ordered as the checker completed it over (Bool, side0), Bool a key of each arm and side0 the literal telling the arms apart: the self-join removal reads the second match as the first's row, so each arm fixes column2 to its range too, and the union's analysis chose its telling columns again, column2 now first in heading order, so the union proved (Bool, column2) and (column0, column2) alone and the completed order was no total order of what the DAG proves (rotating 0x4fe8e3ce, case 229). A union keeps the telling columns its first analysis chose (ir/rel.ts Telling)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: '\tif (node.telling.kind === "chosen") {\n\t\treturn node.telling\n\t}\n',
+				replacement: "",
+				why: "A union's analysis chooses its telling columns again each time: once the self-join removal fixes column2 in each arm of the kept union, column2 is chosen over side0, the union is keyed by (Bool, column2) and (column0, column2), and the order the checker completed on (Bool, side0) is no total order of what the DAG proves."
+			},
 			{
 				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
 				original: "\t\tconstants: plan.occurrence.constants\n",

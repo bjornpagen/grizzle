@@ -858,11 +858,36 @@ export interface AntiJoin<R extends RefKinds> extends NodeCommon<R> {
 	readonly on: ReadonlyArray<R["expr"]>
 }
 
+/**
+ * The columns a union's keys tell its arms apart by (logical/props.ts chosenTelling). Every builder leaves them
+ * unchosen, and the union's first logical analysis chooses them: the fewest columns every arm fixes to one literal, the
+ * first in heading order, that tell every two arms apart. It restates the union with them (logical/annotate.ts), so the
+ * checker's completion of an order over a key of the union (check/complete.ts) and every later analysis read one
+ * choice. Every rewrite keeps them. One that makes a telling column constant leaves them valid, a constant still
+ * telling the arms apart; one that makes a further column a literal in every arm (a self-join removal fixing column2)
+ * leaves them as chosen, where choosing again would take that column and drop the key an order was completed on. A
+ * choice is no fact of the rows, so a digest reads a union without it (ir/dag-digest.ts digestedFields). A
+ * heterogeneous union's heading groups hold none of their own, so each analysis chooses a group's again
+ * (logical/props.ts groupProps).
+ */
+export type Telling = { readonly kind: "unchosen" } | ChosenTelling
+
+/** A union's telling columns as its analysis chose them (Telling): none where no columns tell its arms apart. */
+export interface ChosenTelling {
+	readonly kind: "chosen"
+	readonly columns: ReadonlyArray<string>
+}
+
+/** A union's telling columns as every builder states them (Telling), for its first analysis to choose. */
+export const unchosen: Telling = Object.freeze({ kind: "unchosen" })
+
 export interface Union<R extends RefKinds> extends NodeCommon<R> {
 	readonly kind: "Union"
 	readonly groups: NonEmptyReadonlyArray<HeadingGroupOver<R["node"]>>
 	/** Columns present in every arm and bound to a literal there; required when there are several groups. */
 	readonly discriminant: ReadonlyArray<string>
+	/** The columns its keys tell its arms apart by (Telling). */
+	readonly telling: Telling
 }
 
 /** Every arm of every group of a union, in order: a union has a group and a group an arm. */

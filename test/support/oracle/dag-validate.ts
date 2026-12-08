@@ -87,6 +87,7 @@ import {
 	type TableNode,
 	type TableRefs,
 	type TakeBound,
+	type Telling,
 	type TerminationCert,
 	type TextSplit,
 	type ValidDag,
@@ -2305,6 +2306,12 @@ const literalSeparationBody: S.Shape<LiteralSeparation> = S.struct({
 	fixed: S.pairShape(implicationShape)
 })
 
+/** The shape of a union's telling columns (ir/rel.ts Telling): none chosen, or those its analysis chose. */
+const tellingShape: S.Shape<Telling> = S.tagged<Telling>()("kind", {
+	unchosen: S.struct({}),
+	chosen: S.struct({ columns: S.uniqueStrings("telling columns", S.nonEmptyString) })
+})
+
 /** The shape of two union arms told apart (ir/keys.ts Separation): by a literal, or by an absence. */
 const separationShape: S.Shape<Separation> = S.tagged<Separation>()("kind", {
 	literal: S.struct({
@@ -2669,7 +2676,8 @@ const tableNodeShape: S.Shape<TableNode> = S.tagged<TableNode>()("kind", {
 			groups: S.nonEmptyArray(
 				S.struct({ heading: headingShape, arms: S.nonEmptyArray(nodeIdShape) })
 			),
-			discriminant: S.uniqueStrings("discriminant columns", S.nonEmptyString)
+			discriminant: S.uniqueStrings("discriminant columns", S.nonEmptyString),
+			telling: tellingShape
 		},
 		commonStated,
 		{}

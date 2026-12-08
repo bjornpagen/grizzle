@@ -21,6 +21,7 @@ import {
 	type Occurrence,
 	type RelNode,
 	type Rooted,
+	unchosen,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
@@ -1086,6 +1087,7 @@ class GraphQueryBuilder {
 			kind: "Union",
 			groups: [{ heading: first.heading, arms: [first.node, ...Arr.map(rest, (a) => a.node)] }],
 			discriminant: [],
+			telling: unchosen,
 			heading: first.heading
 		})
 		return { node: id, heading: first.heading }

@@ -122,8 +122,8 @@ export const aUnionWhoseArmsAnAbsenceTellsApartIsKeyedByTheColumnsItTellsThemApa
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\t\t\tseparation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)\n",
-				replacement: "\t\t\t\tseparation(at, i, j, a, b)\n",
+				original: "\t\t\t\tliteralSeparation(at, i, j, a, b) ?? absentSeparation(at, i, j, a, b)\n",
+				replacement: "\t\t\t\tliteralSeparation(at, i, j, a, b)\n",
 				why: "A union told apart by literals alone: qti-pie's TestTally, each pull's count of its tests beside 0 at each pull with none, keyed by its whole heading, so its count is no key of its rows and it stays live, recounted at every close."
 			},
 			{

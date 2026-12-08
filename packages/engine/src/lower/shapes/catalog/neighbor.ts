@@ -13,6 +13,7 @@ import {
 	type KindOver,
 	keptRowsOf,
 	type OccurrenceOver,
+	unchosen,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType, sameScalarType } from "#compiler/ir/scalar.ts"
@@ -986,6 +987,7 @@ const asOfPass = (
 		kind: "Union",
 		groups: [{ heading, arms: [qArm, pArm] }],
 		discriminant: [],
+		telling: unchosen,
 		heading,
 		meta: conservativeMeta,
 		loc: undefined

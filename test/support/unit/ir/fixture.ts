@@ -20,6 +20,7 @@ import {
 	type HeadingColumn,
 	type RelNode,
 	semiJoinRight,
+	unchosen,
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -354,6 +355,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 		kind: "Union",
 		groups: [{ heading: accountAmount, arms: [semi, anti] }],
 		discriminant: [],
+		telling: unchosen,
 		heading: accountAmount,
 		loc: undefined,
 		meta: conservativeMeta
@@ -720,6 +722,7 @@ export const everyKind = (supply: IdSupply): EveryKind => {
 			{ heading: heading(["kind", scalarTypes.kind], ["account", scalarTypes.uuid]), arms: [armM] }
 		],
 		discriminant: ["kind"],
+		telling: unchosen,
 		heading: heading(["kind", scalarTypes.kind], ["account", scalarTypes.uuid]),
 		loc: undefined,
 		meta: conservativeMeta

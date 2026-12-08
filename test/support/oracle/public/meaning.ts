@@ -36,6 +36,7 @@ import {
 	headingOrder,
 	type Occurrence,
 	type RelNode,
+	unchosen,
 	type ValidDag,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
@@ -1106,6 +1107,7 @@ class Translation {
 								{ heading: first.heading, arms: [first.node, ...Arr.map(rest, (a) => a.node)] }
 							],
 							discriminant: [],
+							telling: unchosen,
 							heading: first.heading
 						}),
 						heading: first.heading
@@ -1201,6 +1203,7 @@ class Translation {
 			kind: "Union",
 			groups: [firstGroup, ...moreGroups],
 			discriminant: root.discriminant,
+			telling: unchosen,
 			heading
 		})
 	}

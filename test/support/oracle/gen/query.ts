@@ -57,6 +57,7 @@ import {
 	semiJoinRight,
 	type SpecRefs,
 	type TakeBound,
+	unchosen,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { checkerEvidence } from "#compiler/logical/annotate.ts"
@@ -2267,6 +2268,7 @@ class QueryResolver {
 				kind: "Union",
 				groups: [{ heading, arms: nonEmptyList(ids, "a union's projected arms") }],
 				discriminant: [],
+				telling: unchosen,
 				heading
 			}),
 			heading
@@ -3162,6 +3164,7 @@ class QueryResolver {
 			kind: "Union",
 			groups: nonEmptyList(resolved, "the heading groups"),
 			discriminant: ["tag"],
+			telling: unchosen,
 			heading
 		})
 	}

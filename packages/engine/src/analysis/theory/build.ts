@@ -24,6 +24,7 @@ import {
 	type Occurrence,
 	relationBase,
 	type RelNode,
+	unchosen,
 	type VarDecl,
 	viewBase
 } from "#compiler/ir/rel.ts"
@@ -634,6 +635,7 @@ export class ViolationBuilder {
 			kind: "Union",
 			groups: [{ heading, arms }],
 			discriminant: [],
+			telling: unchosen,
 			heading,
 			loc: undefined,
 			meta: conservativeMeta

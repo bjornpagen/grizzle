@@ -25,6 +25,7 @@ import {
 	keptRowsOf,
 	type NodeMeta,
 	type TableNode,
+	unchosen,
 	type ValidDag
 } from "#compiler/ir/rel.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -604,7 +605,8 @@ const sketchedNode = (
 				...common,
 				kind: "Union",
 				groups: [{ heading: sketchedHeading, arms: [first, ...inputs.slice(1)] }],
-				discriminant: []
+				discriminant: [],
+				telling: unchosen
 			}
 		case "Take":
 			return {
