@@ -23,7 +23,7 @@ import { wordsOf } from "@bjornpagen/testing/random"
 import { type Chooser, randomChooser, recording } from "@bjornpagen/testing/source"
 import { Array as Arr, Effect, Option, Predicate, Record, type Scope, String as Str } from "effect"
 import { type AmbientSession, ambientFeatures, ambientSessionGen } from "#test/support/ambient.ts"
-import { isImmediate, relationOf, sameValue, valueText } from "#test/support/laws/model.ts"
+import { holdOf, relationOf, sameValue, valueText } from "#test/support/laws/model.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { type SubstrateShape, Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import {
@@ -1126,7 +1126,7 @@ const deferredRelations = (host: HostSchema): ReadonlySet<string> =>
 					return []
 				case "contained":
 				case "covered":
-					return isImmediate(host, law) ? [] : [law.source.relation, law.target.relation]
+					return holdOf(host, law) === "immediate" ? [] : [law.source.relation, law.target.relation]
 			}
 		})
 	)

@@ -40,6 +40,7 @@ import {
 } from "#test/support/families/fill.ts"
 import {
 	everyFact,
+	openedUnits,
 	type HostFact,
 	type HostLaw,
 	type HostSchema,
@@ -208,9 +209,10 @@ export const storedRows = (
 	return out
 }
 
-/** The host schema of a spec (model.ts): its relations by their primary keys, and its laws by their law ids. */
+/** The host schema of a spec (model.ts): its relations by their primary keys, each in the unit its spec opens it in
+ * (spec.ts opened, model.ts openedUnits), and its laws by their law ids. */
 export const hostSchema = (spec: SwarmSpec, built: BuiltSwarm, laws: Laws): HostSchema => {
-	const relations = [
+	const relations = openedUnits([
 		...Arr.map(spec.fill.relations, (r, i) => ({
 			name: relationName(i),
 			table: relationName(i),
@@ -227,18 +229,18 @@ export const hostSchema = (spec: SwarmSpec, built: BuiltSwarm, laws: Laws): Host
 			serial: [],
 			mutable: p.mutable
 		}))
-	]
+	])
 	const selectionOf = (selection: SideSelection): HostSelection => {
 		switch (selection.kind) {
 			case "every":
 				return everyFact
 			case "one member": {
 				const count = countName(selection.family)
-				return { kind: "where", holds: (f) => f[count] === 1, pinned: {} }
+				return { kind: "compares", holds: (f) => f[count] === 1, pinned: {} }
 			}
 			case "copy above zero": {
 				const name = copyName(selection.copy)
-				return { kind: "where", holds: (f) => numberAt(f, name) > 0, pinned: {} }
+				return { kind: "compares", holds: (f) => numberAt(f, name) > 0, pinned: {} }
 			}
 		}
 	}

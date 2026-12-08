@@ -33,6 +33,7 @@ import type { ObjectName } from "#compiler/sql/ast.ts"
 import type { Predicate } from "#compiler/types/core/phantom.ts"
 import type { FieldBase } from "#compiler/types/fields/field.ts"
 import { foreignKeyColumns, installationNamesOf } from "#test/support/kernel/naming.ts"
+import { containmentHold, type DischargeRelation, type Hold } from "#test/support/laws/model.ts"
 import { nonEmptyArgumentsOf } from "#test/support/list.ts"
 import { leadingHeadings } from "#test/support/open.ts"
 import type { OracleRelation, OracleSchema } from "#test/support/oracle/addwins.ts"
@@ -75,8 +76,8 @@ export interface WContainment {
 	 * Whether its source is selected by a computed condition every row meets (`computedOf`), `a <= a + 0` over its key
 	 * field: the same law as the plain containment, which grizzle holds by its foreign key over the selection's guarded
 	 * column even into a mutable target (laws/model/plan.ts containmentDischarge: a selection that computes is native),
-	 * so a stratum's writes still order by it; a plain containment into a mutable target is the rule judge's
-	 * (`judgedContainment`).
+	 * so a stratum's writes still order by it; a plain containment into a mutable target is judged at COMMIT
+	 * (`holdIn`).
 	 */
 	readonly computed: boolean
 }
@@ -161,20 +162,38 @@ export const relationIn = (group: WGroup, name: string): WRelation => {
 	return r.value
 }
 
-/** Whether the rule judge holds a containment at COMMIT, never a foreign key: its target is mutable, which a write
- * deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges), and its source unselected;
- * a computed selection keeps its foreign key (`WContainment` `computed`). */
-export const judgedContainment = (group: WGroup, c: WContainment): boolean =>
-	relationIn(group, c.to.relation).mutable && !c.computed
+/**
+ * A relation of a group as a containment's discharge reads it (model.ts DischargeRelation): in the unit over its a, of
+ * a's type (WSchema), its primary key and candidate keys its declared keys.
+ */
+const dischargeRelation = (group: WGroup, name: string): DischargeRelation => {
+	const r = relationIn(group, name)
+	return {
+		mutable: r.mutable,
+		unit: { kind: "declared", name: `a_${columnOf(r, "a").kind}`, width: 1 },
+		key: r.primaryKey,
+		keys: [r.primaryKey, ...r.keys],
+		heading: Arr.map(r.columns, (c) => c.name)
+	}
+}
 
 /**
- * Whether a containment is checked at every statement: its foreign key's, its target closed (`judgedContainment`) and with no
- * field outside the referenced key, a pure set referenced by its primary key, so the deferral rule keeps the foreign
- * key immediate.
+ * When a containment is checked (model.ts containmentHold, the host's one discharge evaluator): its source selected by
+ * a computed condition where it is `computed`, its target unselected, and on no cycle, since its target is an earlier
+ * relation of its group. Into a mutable target a plain containment is judged at COMMIT by its row triggers, a computed
+ * one keeps its foreign key; into a closed one its foreign key, immediate into a pure set it references whole, deferred
+ * into a target with a field outside the referenced key.
  */
-export const isImmediate = (group: WGroup, c: WContainment): boolean =>
-	!judgedContainment(group, c) &&
-	Arr.every(relationIn(group, c.to.relation).columns, (col) => c.to.fields.includes(col.name))
+export const holdIn = (group: WGroup, c: WContainment): Hold =>
+	containmentHold(
+		{
+			relation: dischargeRelation(group, c.from.relation),
+			fields: c.from.fields,
+			selection: c.computed ? "computes" : "every"
+		},
+		{ relation: dischargeRelation(group, c.to.relation), fields: c.to.fields, selection: "every" },
+		false
+	)
 
 /** Two column lists name one key when they hold the same columns, in any order. */
 const sameColumns = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): boolean =>
@@ -977,7 +996,7 @@ export const printGroup = (group: WGroup): string =>
 			...Arr.map(
 				group.containments,
 				(c) =>
-					`  contained(${c.from.relation}(${Arr.join(c.from.fields, ", ")})${c.computed ? " computed" : ""}, ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${isImmediate(group, c) ? " immediate" : ""}`
+					`  contained(${c.from.relation}(${Arr.join(c.from.fields, ", ")})${c.computed ? " computed" : ""}, ${c.to.relation}(${Arr.join(c.to.fields, ", ")}))${holdIn(group, c) === "immediate" ? " immediate" : ""}`
 			),
 			...Arr.map(
 				group.projectedKeys,

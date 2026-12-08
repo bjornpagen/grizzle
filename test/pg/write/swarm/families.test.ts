@@ -505,6 +505,14 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				reason:
 					"SWARM-UNDRAWN-WAY's case, drawn by lane S-WRITE's search at grizzle ad0c93ab: R6 owns the ordered family 0 of R8, and R8 the counted family 1 of R2, whose members copy R8's index in family 0 along their owner axis (c1), every relation mutable; after a first insert, a delete of everything by its rows deletes R8's and R2's rows in one stratum. R8's delete re-places its family 0 rows and redraws their index, which R2's copy reads, a way its removals statement refills on R2's rows, which the stratum deletes too, so the compile refuses the step as StaleDerivedRead, cause rewritten naming R2 (write/frontend/refill.ts), where the reference found the edit's copy refilled and expected the delete written",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRowsEveryUnlawfulOneIsRefusedByALawItBreaksAndEveryRefusalWhenItCompilesIsOneTheOracleStates:-:0.0.0.0.0.1.1.1.1.0.0.1.1.1.0.0.0.1.0.1.0.0.1.0.1.0.1.0.0.3.0.0.1.0.0.0.0.0.1.e.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.1.1.f.0.1.1.0.0.1.1.1.0.0.0.1.0.0.0.0.1.1.1.0.0.0.1.0.9.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.6.3.2.4.0.2.5.1.0.1.1.0.2.0.0.9.0.0.0.0.0.0.0.0.0.3.0.0.0.b.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.2.0.0.6.0.0.0.0.0.0.3.0.0.0.3.0.0.0.4.0.2.0.1.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.2.0.0.0.0.0.0.0.0.2.0.2.0.0.0.1.0.1.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.1.0.0.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.0.0.1.0.1.0.0.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.1"
+				),
+				reason:
+					"SWARM-SELECTED-CONTAINMENT's rotating-stream case at grizzle 572fa732 (seed 0x10635e0b, case 83): every relation immutable, the law contained(on(select(R15, c5 > 0), world, \"v\"), on(P1, world, \"x\")), a selected side that compares, joined within the unit over the world, which grizzle's rule judge holds at COMMIT (laws/model/plan.ts containmentDischarge); the insert's later stratum adds P1's row at x 0 the first stratum's R15 rows name, so the write commits, where the host model, reading no source selection, expected the containment's immediate foreign key to refuse the first statement",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -553,6 +561,12 @@ export const theFamilyWriterUnderASwarmEveryLawfulChangeSetStoresTheReferencesRo
 				original: '\t\tif (way.root.kind !== "put" && removed.has(member)) {\n',
 				replacement: "\t\tif (false) {\n",
 				why: "Grizzle refills a member's rows only where its stratum neither puts nor deletes them: the kept SWARM-UNDRAWN-WAY delete of everything, whose delete of R8 redraws the index R2's members copy in rows the same stratum deletes, compiles, where the reference refuses it as a way no statement of its stratum draws (fill.ts ReferenceCause, rewritten)."
+			},
+			{
+				file: "test/support/laws/model.ts",
+				original: '\treturn judgeHolds(source, target) ? "judge" : "native"\n',
+				replacement: '\treturn "native"\n',
+				why: "The host model holds a containment with a selected side that compares, local at a unit over immutable relations, by its foreign key, where grizzle's rule judge holds it at COMMIT (containmentDischarge's last rung): the kept SWARM-SELECTED-CONTAINMENT insert, whose later stratum adds the P1 row its first stratum's selected R15 rows name, is expected refused at its first statement and commits."
 			}
 		]
 	})

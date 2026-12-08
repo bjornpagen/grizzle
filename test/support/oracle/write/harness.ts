@@ -105,8 +105,7 @@ import {
 
 import {
 	intoCandidateKey,
-	isImmediate,
-	judgedContainment,
+	holdIn,
 	printGroup,
 	relationIn,
 	type WBuiltSchema,
@@ -220,6 +219,13 @@ type RefusalFeature =
 	| "refused at COMMIT by a containment the rule judge holds"
 	| "refused at COMMIT by a deferred foreign key"
 	| "refused by a projected key"
+
+/** The refusal feature of a containment's refusal, by when it is checked (schema.ts holdIn). */
+const holdFeature: Readonly<Record<ReturnType<typeof holdIn>, RefusalFeature>> = {
+	immediate: "refused by an immediate foreign key",
+	judged: "refused at COMMIT by a containment the rule judge holds",
+	deferred: "refused at COMMIT by a deferred foreign key"
+}
 
 /** How many strata a drawn ChangeSet holds: one to three (changeset.ts strataGen). */
 const strataCounts = [1, 2, 3] as const
@@ -812,13 +818,7 @@ const refusalKind = (t: WriteTarget, group: WGroup, law: LawId): Option.Option<R
 			Option.orElse(
 				Arr.findFirst(group.containments, (c): Option.Option<RefusalFeature> =>
 					t.laws.containment(c.from.relation, c.from.fields) === law
-						? Option.some(
-								isImmediate(group, c)
-									? "refused by an immediate foreign key"
-									: judgedContainment(group, c)
-										? "refused at COMMIT by a containment the rule judge holds"
-										: "refused at COMMIT by a deferred foreign key"
-							)
+						? Option.some(holdFeature[holdIn(group, c)])
 						: Option.none()
 				),
 				() =>
@@ -905,7 +905,7 @@ const noteShapes = (group: WGroup, c: WChangeSet, note: Case<WriteOracleFeature>
 		}
 	}
 	for (const x of group.containments) {
-		note(isImmediate(group, x) ? "immediate containment" : "deferred containment")
+		note(holdIn(group, x) === "immediate" ? "immediate containment" : "deferred containment")
 		if (intoCandidateKey(group, x)) {
 			note("reference into a candidate key")
 		}

@@ -49,7 +49,7 @@ import {
 
 import {
 	columnOf,
-	isImmediate,
+	holdIn,
 	type Planted,
 	plantedOf,
 	relationIn,
@@ -1295,7 +1295,7 @@ export const resolveChangeSet =
 		 * The deferred containments, whose target a read of their source may attach: an immediate one targets a pure set,
 		 * whose attached child would find no field.
 		 */
-		const deferred = Arr.filter(group.containments, (x) => !isImmediate(group, x))
+		const deferred = Arr.filter(group.containments, (x) => holdIn(group, x) !== "immediate")
 		const addRead = (r: ReadSketch): void => {
 			/**
 			 * A read attaching a parent reads the source of a deferred containment, the facts it removed where it clears.

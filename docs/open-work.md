@@ -211,22 +211,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   put in place probing no unique besides the arbiter) in `test/pg/write/oracle/oracle.test.ts` survived its last
   judgment. Witness: a lone put of a new key at a stored candidate key.
 
-### Fixture reds
-
-- **SWARM-SELECTED-CONTAINMENT.** `test/pg/write/swarm/families.test.ts#theFamilyWriterUnderASwarm…` is red at main
-  (rotating seed 0x10635e0b, case 83): the law `contained(on(select(R15, c5 > 0), world, "v"), on(P1, world, "x"))`
-  over immutable relations, the target row P1 at x 0 inserted by a later stratum of the change set. The engine judges
-  the law at commit, as docs/schema.md's "A unit-local containment with a selected side is the judge's" states and
-  `laws/model/plan.ts` `containmentDischarge` decides. The host model (`test/support/laws/model.ts`) reads no source
-  selection in `isImmediate` and only a mutable target in `isJudged`, so the swarm's oracle
-  (`test/pg/write/swarm/oracle.ts` `expectStep`) expects the first statement refused. Fix: one discharge evaluator in
-  the host model of `containmentDischarge`'s rungs, over a `HostSelection` whose `where` says whether it compares or
-  computes and a `HostRelation` that states its declared unit (`schema/own.ts` `ownUnits`), each producer
-  (`test/pg/write/swarm/oracle.ts` `selectionOf`, `test/support/laws/generated.ts`, `test/support/laws/boxes.ts`,
-  `test/support/native/schemas.ts`, `test/support/worlds/model/host.ts`) stating which.
-  `test/support/oracle/write/schema.ts` `judgedContainment` and `isImmediate` decide the same law a second time over
-  `WContainment.computed`, and derive from that evaluator.
-
 ### Unclassified reds
 
 - **SERVING-RANGE-JOIN-FILTER.** `test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded`

@@ -345,17 +345,20 @@ interface KeysLaws {
 	readonly entryKey: LawId
 }
 
+/** A relation of Keys, in the declared unit its key leads with: Map over its mapping, Row over its id. */
 const relationOf = (
 	name: string,
 	fields: ReadonlyArray<string>,
 	keyFields: ReadonlyArray<string>,
-	isMutable: boolean
+	isMutable: boolean,
+	unit: "Map" | "Row"
 ): HostRelation => ({
 	name,
 	table: name,
 	fields: Arr.map(fields, (f) => ({ name: f, column: f })),
 	key: keyFields,
-	mutable: isMutable
+	mutable: isMutable,
+	unit: { kind: "declared", name: unit, width: 1 }
 })
 
 const keyLaw = (law: LawId, relationName: string, fields: ReadonlyArray<string>): HostLaw => ({
@@ -369,11 +372,23 @@ const keyLaw = (law: LawId, relationName: string, fields: ReadonlyArray<string>)
 /** Keys as the law model states it. */
 const hostOf = (laws: KeysLaws): HostSchema => ({
 	relations: [
-		relationOf("MapKey", ["mapping", "text", "value", "negative"], ["mapping", "text"], true),
-		relationOf("Use", ["id", "mapping", "value", "negative"], ["id"], false),
-		relationOf("Tag", ["id", "text", "value"], ["id"], true),
-		relationOf("Mapping", ["mapping", "n"], ["mapping"], true),
-		relationOf("Entry", ["mapping", "at", "text", "value", "negative"], ["mapping", "text"], true)
+		relationOf(
+			"MapKey",
+			["mapping", "text", "value", "negative"],
+			["mapping", "text"],
+			true,
+			"Map"
+		),
+		relationOf("Use", ["id", "mapping", "value", "negative"], ["id"], false, "Row"),
+		relationOf("Tag", ["id", "text", "value"], ["id"], true, "Row"),
+		relationOf("Mapping", ["mapping", "n"], ["mapping"], true, "Map"),
+		relationOf(
+			"Entry",
+			["mapping", "at", "text", "value", "negative"],
+			["mapping", "text"],
+			true,
+			"Map"
+		)
 	],
 	laws: [
 		keyLaw(laws.mapKeyPrimary, "MapKey", ["mapping", "text"]),
@@ -400,7 +415,7 @@ const hostOf = (laws: KeysLaws): HostSchema => ({
 			relation: "Tag",
 			fields: ["value"],
 			selection: {
-				kind: "where",
+				kind: "compares",
 				holds: (fact) => typeof fact["value"] === "number" && fact["value"] > 0,
 				pinned: { value: 1 }
 			}

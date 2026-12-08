@@ -73,17 +73,59 @@ export interface HostRelation {
 	 * place; an immutable relation's UPDATE is refused by privilege, and a put is its DELETE-then-insert pair.
 	 */
 	readonly mutable: boolean
+	/** The declared unit its rows sit in (schema/own.ts ownUnits), or none. */
+	readonly unit: HostUnit
+}
+
+/**
+ * The declared unit a relation's rows sit in (packages/engine/src/schema/own.ts ownUnits): `declared`, the unit `name`
+ * whose heading its primary key's first `width` fields hold; `none`, where no unit's heading leads its key.
+ */
+export type HostUnit =
+	| { readonly kind: "none" }
+	| { readonly kind: "declared"; readonly name: string; readonly width: number }
+
+/** A relation in no declared unit. */
+export const noUnit: HostUnit = { kind: "none" }
+
+/**
+ * `relations` placed in the units test/support/open.ts `opened` declares over those of them that are mutable: each in
+ * the unit over its primary key's first field where a mutable relation's key leads with that field, else in none. A unit
+ * is named here by its field alone, where `opened` names it by its field and type: two relations whose keys lead with
+ * one name at two types sit in two units there and may sit in one here, which no discharge reads apart, since a
+ * containment pairs fields of one type (containmentHold reads a unit only of two relations paired at their keys' first
+ * fields).
+ */
+export const openedUnits = (
+	relations: ReadonlyArray<Omit<HostRelation, "unit">>
+): ReadonlyArray<HostRelation> => {
+	const open = new Set(
+		Arr.flatMap(relations, (r) => (r.mutable && r.key[0] !== undefined ? [r.key[0]] : []))
+	)
+	return Arr.map(relations, (r) => {
+		const lead = r.key[0]
+		return {
+			...r,
+			unit:
+				lead !== undefined && open.has(lead)
+					? { kind: "declared", name: `${lead}_unit`, width: 1 }
+					: noUnit
+		}
+	})
 }
 
 /**
  * Which facts of its relation a law side reads: every one, or those its row predicate holds of, the predicate the
  * grizzle side's select states over a fact's own fields. `pinned` is a fact's values at the fields the predicate reads
- * that it holds of, which a fact drawn for the side takes there.
+ * that it holds of, which a fact drawn for the side takes there. A predicate `compares`, reading alike in a query and in
+ * a generated column (packages/engine/src/laws/model/plan.ts readsAlike: fields and literals under comparisons, ranges,
+ * literal lists, and, or and not), or `computes` (a computation, a cast, a branch, or a pred term folded into it), which
+ * keeps its containment's foreign key (containmentHold).
  */
 export type HostSelection =
 	| { readonly kind: "every" }
 	| {
-			readonly kind: "where"
+			readonly kind: "compares" | "computes"
 			readonly holds: (fact: HostFact) => boolean
 			readonly pinned: HostFact
 	  }
@@ -98,7 +140,7 @@ export const everyFact: HostSelection = { kind: "every" }
 export const fieldsIn = (
 	values: Readonly<Record<string, Arr.NonEmptyReadonlyArray<HostValue>>>
 ): HostSelection => ({
-	kind: "where",
+	kind: "compares",
 	holds: (fact) =>
 		Arr.every(Rec.toEntries(values), ([field, admitted]) =>
 			Arr.some(admitted, (x) => sameValue(fact[field], x))
@@ -210,7 +252,12 @@ export interface HostSchema {
 	readonly laws: ReadonlyArray<HostLaw>
 }
 
-/** Whether `to` reaches `from` along the relations the schema's containments and coverages point at. */
+/**
+ * Whether `to` reaches `from` along the foreign keys that order a write's statements
+ * (packages/engine/src/laws/model/model.ts fkEdges): each containment grizzle discharges by its foreign key
+ * (`containmentDischarge`) and each coverage's PERIOD foreign key, from its source to its target. A containment the
+ * judge or its row triggers hold installs no foreign key, so it orders nothing.
+ */
 const reaches = (schema: HostSchema, to: string, from: string): boolean => {
 	const seen = new Set<string>()
 	const walk = (at: string): boolean => {
@@ -221,53 +268,202 @@ const reaches = (schema: HostSchema, to: string, from: string): boolean => {
 			return false
 		}
 		seen.add(at)
-		return Arr.some(schema.laws, (l) =>
-			l.kind === "contained" || l.kind === "covered"
-				? l.source.relation === at && walk(l.target.relation)
-				: false
-		)
+		return Arr.some(schema.laws, (l) => {
+			switch (l.kind) {
+				case "key":
+				case "rangeKey":
+				case "check":
+					return false
+				case "contained":
+					return (
+						l.source.relation === at &&
+						containmentDischarge(
+							dischargeSide(schema, l.source),
+							dischargeSide(schema, l.target)
+						) === "native" &&
+						walk(l.target.relation)
+					)
+				case "covered":
+					return l.source.relation === at && walk(l.target.relation)
+			}
+		})
 	}
 	return walk(to)
 }
 
 /**
  * Whether a containment into `target` is judged at COMMIT by its rule's probes, never a native object: its target is
- * mutable, a relation a write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges),
- * whose foreign key PostgreSQL would check by its planned RI query, so it installs no foreign key and no UNIQUE or
- * generated column the key would reference; a family's owner axis into its owner among them (#holdingAxis).
+ * mutable, a relation a write deletes from and changes in place (packages/engine/src/laws/model/plan.ts targetChanges;
+ * an immutable relation's rows change in place at no field, analysis/schema.ts `#inPlace`), whose foreign key
+ * PostgreSQL would check by its planned RI query, so it installs no foreign key and no UNIQUE or generated column the
+ * key would reference; a family's owner axis into its owner among them (#holdingAxis). The first rung of
+ * `containmentDischarge`.
  */
 export const judgedInto = (target: { readonly mutable: boolean }): boolean => target.mutable
 
-/**
- * Whether the rule judge holds a law at COMMIT, never a native object: a containment into a mutable relation
- * (`judgedInto`), refused naming the containment with its witness unreported.
- */
-const isJudged = (schema: HostSchema, law: HostLaw): boolean =>
-	law.kind === "contained" && judgedInto(relationOf(schema, law.target.relation))
+/** A relation as a containment's discharge reads it: its declared keys, its primary key's first, and its heading. */
+export interface DischargeRelation {
+	readonly mutable: boolean
+	readonly unit: HostUnit
+	/** Its primary key's fields, in key order. */
+	readonly key: ReadonlyArray<string>
+	/** Its declared scalar keys over every fact, its primary key's first, each a key a target's fields may hold. */
+	readonly keys: ReadonlyArray<ReadonlyArray<string>>
+	readonly heading: ReadonlyArray<string>
+}
+
+/** A side of a containment as its discharge reads it: its relation, its paired fields in pair order, its selection. */
+export interface DischargeSide {
+	readonly relation: DischargeRelation
+	readonly fields: ReadonlyArray<string>
+	readonly selection: HostSelection["kind"]
+}
+
+/** How grizzle discharges a containment (packages/engine/src/laws/model/plan.ts ContainmentDischarge): its foreign key
+ * (`native`), its own row triggers' probes at COMMIT (`rows`), or the rule judge at COMMIT (`judge`). */
+type Discharge = "native" | "rows" | "judge"
+
+/** Whether a side's selection reads alike in a query and in a generated column (plan.ts sideReadsAlike): every host
+ * side's terms are fields, a pred term folded into a selection that computes. */
+const readsAlike = (side: DischargeSide): boolean => side.selection !== "computes"
 
 /**
- * Whether a law is checked at the statement that breaks it: a key, a range key, a row check, and a containment whose
- * foreign key is immediate, one into a closed (`isJudged`), unselected target it references whole, every field of the
- * target among the fields it pairs, and on no cycle of containments, so no lawful ChangeSet replaces the referenced row
- * in passing. A coverage's PERIOD foreign key references its target's range as a period, never as a plain column, and is
- * deferred.
+ * The widest unit a containment's violation is local at (packages/engine/src/analysis/theory/unit.ts unitAt, from
+ * widestOf down): the most leading fields of both primary keys the containment pairs place by place, the source's i-th
+ * key field with the target's i-th, so both sides join within one unit at that key; 0 where it pairs none.
  */
-export const isImmediate = (schema: HostSchema, law: HostLaw): boolean => {
+const localWidth = (source: DischargeSide, target: DischargeSide): number => {
+	const paired = (at: number): boolean => {
+		const s = source.relation.key[at]
+		const t = target.relation.key[at]
+		return Arr.some(Arr.zip(source.fields, target.fields), ([a, b]) => a === s && b === t)
+	}
+	let k = 0
+	while (k < Math.min(source.relation.key.length, target.relation.key.length) && paired(k)) {
+		k++
+	}
+	return k
+}
+
+/**
+ * Whether the rule judge may read a containment's violation whole at its unit (unit.ts wholeRule): it is local at some
+ * width, and every relation it reads is immutable, or all of them sit in one declared unit whose key is no wider than
+ * that width (unit.ts declaredOf).
+ */
+const judgeHolds = (source: DischargeSide, target: DischargeSide): boolean => {
+	const width = localWidth(source, target)
+	if (width === 0) {
+		return false
+	}
+	const s = source.relation.unit
+	const t = target.relation.unit
+	return (
+		(!source.relation.mutable && !target.relation.mutable) ||
+		(s.kind === "declared" && t.kind === "declared" && s.name === t.name && s.width <= width)
+	)
+}
+
+/**
+ * How grizzle discharges the containment of `source` into `target`, the rungs of
+ * packages/engine/src/laws/model/plan.ts containmentDischarge in its order, as docs/schema.md states them ("A
+ * unit-local containment with a selected side is the judge's"), a second implementation of that spec:
+ *
+ * 1. sides that read alike into a target a write changes (`judgedInto`) are its row triggers' (`rows`);
+ * 2. neither side selected, into a target a declared key holds apart at its fields or a superkey's: its foreign key;
+ * 3. a side whose selection computes: its foreign key;
+ * 4. any other, local at a unit over immutable relations or relations of one declared unit (`judgeHolds`): the rule
+ *    judge's; else its foreign key.
+ */
+const containmentDischarge = (source: DischargeSide, target: DischargeSide): Discharge => {
+	const alike = readsAlike(source) && readsAlike(target)
+	if (alike && judgedInto(target.relation)) {
+		return "rows"
+	}
+	const plain = source.selection === "every" && target.selection === "every"
+	if (
+		(plain &&
+			Arr.some(target.relation.keys, (k) => Arr.every(k, (f) => target.fields.includes(f)))) ||
+		!alike
+	) {
+		return "native"
+	}
+	return judgeHolds(source, target) ? "judge" : "native"
+}
+
+/**
+ * When a law is checked: at the statement that breaks it (`immediate`); at COMMIT by its foreign key DEFERRABLE
+ * INITIALLY DEFERRED (`deferred`), whose refusal may name a source row it leaves unmatched; or at COMMIT by the rule
+ * judge or its row triggers (`judged`), its witness unreported.
+ */
+export type Hold = "immediate" | "deferred" | "judged"
+
+/**
+ * When the containment of `source` into `target` is checked: judged where grizzle's discharge judges it
+ * (`containmentDischarge`); else its foreign key, immediate by the deferral rule where its target is unselected and
+ * referenced whole, every field of the target among the fields it pairs, and on no cycle of containments (`cycle`), so
+ * no lawful ChangeSet replaces the referenced row in passing; deferred otherwise.
+ */
+export const containmentHold = (
+	source: DischargeSide,
+	target: DischargeSide,
+	cycle: boolean
+): Hold => {
+	switch (containmentDischarge(source, target)) {
+		case "rows":
+		case "judge":
+			return "judged"
+		case "native":
+			return target.selection === "every" &&
+				Arr.every(target.relation.heading, (f) => target.fields.includes(f)) &&
+				!cycle
+				? "immediate"
+				: "deferred"
+	}
+}
+
+/** A relation of `schema` as a containment's discharge reads it: its keys, the primary and every key law over all of
+ * its facts with no range. */
+const dischargeRelation = (schema: HostSchema, name: string): DischargeRelation => {
+	const r = relationOf(schema, name)
+	return {
+		mutable: r.mutable,
+		unit: r.unit,
+		key: r.key,
+		keys: [
+			r.key,
+			...Arr.flatMap(schema.laws, (l) =>
+				l.kind === "key" && l.relation === name && l.selection.kind === "every" ? [l.fields] : []
+			)
+		],
+		heading: Arr.map(r.fields, (f) => f.name)
+	}
+}
+
+/** A host side of `schema` as a containment's discharge reads it. */
+const dischargeSide = (schema: HostSchema, side: HostSide): DischargeSide => ({
+	relation: dischargeRelation(schema, side.relation),
+	fields: side.fields,
+	selection: side.selection.kind
+})
+
+/**
+ * When a law of `schema` is checked (`Hold`): a key, a range key and a row check at the statement that breaks it; a
+ * containment as its discharge decides (`containmentHold`), on a cycle where its target reaches its source; a
+ * coverage's PERIOD foreign key, which references its target's range as a period, never as a plain column, deferred.
+ */
+export const holdOf = (schema: HostSchema, law: HostLaw): Hold => {
 	switch (law.kind) {
 		case "key":
 		case "rangeKey":
 		case "check":
-			return true
+			return "immediate"
 		case "covered":
-			return false
+			return "deferred"
 		case "contained":
-			return (
-				!isJudged(schema, law) &&
-				law.target.selection.kind === "every" &&
-				Arr.every(relationOf(schema, law.target.relation).fields, (f) =>
-					law.target.fields.includes(f.name)
-				) &&
-				!reaches(schema, law.target.relation, law.source.relation)
+			return containmentHold(
+				dischargeSide(schema, law.source),
+				dischargeSide(schema, law.target),
+				reaches(schema, law.target.relation, law.source.relation)
 			)
 	}
 }
@@ -568,11 +764,7 @@ const unmatchedOf = (
 	bad: ReadonlyArray<HostFact>,
 	schema: HostSchema
 ): ReadonlyArray<Violator> => {
-	if (
-		(law.kind !== "contained" && law.kind !== "covered") ||
-		isImmediate(schema, law) ||
-		isJudged(schema, law)
-	) {
+	if ((law.kind !== "contained" && law.kind !== "covered") || holdOf(schema, law) !== "deferred") {
 		return []
 	}
 	const source = law.source.relation
@@ -608,7 +800,7 @@ const violationOf = (
 			? Option.none()
 			: Option.some({
 					law: law.law,
-					immediate: isImmediate(schema, law),
+					immediate: holdOf(schema, law) === "immediate",
 					violators: violatorsOf(law, bad, schema),
 					unmatched: unmatchedOf(law, bad, schema)
 				})
@@ -756,7 +948,7 @@ const byLaw = (found: ReadonlyArray<Violation>): ReadonlyArray<Violation> => {
  *
  * A ChangeSet of enumerated members is one add-wins transition S' = (S \ D) ∪ A, with put the deletion of the current
  * occupants at its facts' keys plus their insertion. Its outcome follows from S': a violation of an immediate law (a
- * key, a range key, a row check, a containment into a target it references whole, isImmediate) is refused with one of
+ * key, a range key, a row check, a containment into a target it references whole, holdOf) is refused with one of
  * the immediate laws violated, raised at its statement before any deferred law; otherwise a
  * violation of any other law is refused with one of the violated laws; otherwise it is accepted, or no-change when S'
  * is S. A key's or a range key's refusal names the violating facts by the law's own fields (witnessOf); a deferred
@@ -804,7 +996,7 @@ export const sameState = (schema: HostSchema, a: HostState, b: HostState): boole
 /**
  * A schema as a stratum's order reads it (stratum-order.ts): where each relation's facts meet, at its key where a field
  * lies outside it, else, a pure set's, at another key or a range key of it, else nowhere; and the containments whose
- * foreign key is immediate (isImmediate).
+ * foreign key is immediate (holdOf).
  */
 const orderSchemaOf = (schema: HostSchema): OrderSchema => ({
 	relations: Arr.map(schema.relations, (r) => {
@@ -827,7 +1019,9 @@ const orderSchemaOf = (schema: HostSchema): OrderSchema => ({
 		}
 	}),
 	references: Arr.flatMap(schema.laws, (l) =>
-		l.kind === "contained" && l.source.relation !== l.target.relation && isImmediate(schema, l)
+		l.kind === "contained" &&
+		l.source.relation !== l.target.relation &&
+		holdOf(schema, l) === "immediate"
 			? [{ from: l.source.relation, to: l.target.relation }]
 			: []
 	)

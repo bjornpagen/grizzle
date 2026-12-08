@@ -209,6 +209,24 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			original: "(atCommit || sendsImmediate(pipeline[index], immediate))",
 			replacement: "atCommit",
 			why: "The single-flight property counts only a refusal of COMMIT itself as one at COMMIT, not one of the write's SET CONSTRAINTS ... IMMEDIATE before it (run.ts sendsImmediate): a deferred containment that statement refuses is diagnosed in a second flight ending ROLLBACK, which the property reads as the attempt's second flight, failing the kept insert of G0R1 {0} over no fact of G0R0."
+		},
+		{
+			file: "test/support/laws/model.ts",
+			original: "\tif (alike && judgedInto(target.relation)) {\n",
+			replacement: "\tif (false) {\n",
+			why: "The host discharge drops its first rung: a plain containment into a mutable target, which grizzle's own row triggers judge at COMMIT, is held by the oracle as its foreign key, so the planted child's containment into its mutable parent is expected refused by a foreign key where grizzle refuses it at COMMIT naming no witness, and no case is refused by a containment the rule judge holds."
+		},
+		{
+			file: "test/support/laws/model.ts",
+			original: "\t\t!alike\n\t) {\n",
+			replacement: "\t\tfalse\n\t) {\n",
+			why: "The host discharge drops its computes rung: a containment whose source selection computes, which grizzle holds by its foreign key over the selection's generated column, is expected judged at COMMIT where it is unit-local, so the planted member's computed containment into the mutable pure set, which grizzle refuses at the statement that breaks it, is expected to wait for COMMIT."
+		},
+		{
+			file: "test/support/laws/model.ts",
+			original: "\t\t(plain &&\n",
+			replacement: "\t\t(false &&\n",
+			why: "The host discharge drops its keyed rung: a plain containment into a closed target a key holds apart, which grizzle holds by its foreign key, immediate into a pure set it references whole, is expected judged at COMMIT where it is unit-local, so a stratum that breaks it, which PostgreSQL refuses at that stratum's end, is expected to run on to a later stratum that repairs it."
 		}
 	]
 })

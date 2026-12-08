@@ -26,7 +26,8 @@ import {
 	type HostRelation,
 	type HostSchema,
 	type HostSelection,
-	hostRange
+	hostRange,
+	openedUnits
 } from "#test/support/laws/model.ts"
 
 import { relationBuilder } from "#compiler/schema/relation.ts"
@@ -176,7 +177,7 @@ const hostRelation = (
 	fields: ReadonlyArray<string>,
 	keyFields: ReadonlyArray<string>,
 	mutable: boolean
-): HostRelation => ({
+): Omit<HostRelation, "unit"> => ({
 	name,
 	table: identity.table(parsedName(name)).identifier,
 	fields: Arr.map(fields, (field) => ({
@@ -404,12 +405,12 @@ export const taggedArmsBox: Family<RunsParams> = {
 		const d = drawnRuns(p)
 		const laws = lawNamesOf(runs(p)("families"))
 		return {
-			relations: [
+			relations: openedUnits([
 				hostRelation("Run", ["id", "stage", "note"], ["id"], p.runMutable),
 				...Arr.map(d.pays, (pay) =>
 					hostRelation(pay.value.name, ["id", "run", "amount"], ["id"], pay.mutable)
 				)
-			],
+			]),
 			laws: [
 				{
 					kind: "key",
@@ -572,7 +573,7 @@ export const rosterVisits = (p: VisitsParams) => (name: string) =>
 		]
 	)
 
-const visitRelation = (p: VisitsParams): HostRelation =>
+const visitRelation = (p: VisitsParams): Omit<HostRelation, "unit"> =>
 	hostRelation("Visit", ["id", "site", "during", "billable"], ["id"], p.mutable.source)
 const visitKey = (laws: LawNames): HostLaw => ({
 	kind: "key",
@@ -619,7 +620,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 		case "rota": {
 			const laws = lawNamesOf(visits(p)("families"))
 			return {
-				relations: [
+				relations: openedUnits([
 					hostRelation(
 						"Rota",
 						["site", "during", "crew", "open"],
@@ -627,7 +628,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 						p.mutable.target
 					),
 					visitRelation(p)
-				],
+				]),
 				laws: [
 					{
 						kind: "rangeKey",
@@ -660,7 +661,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 		case "roster": {
 			const laws = lawNamesOf(rosterVisits(p)("families"))
 			return {
-				relations: [
+				relations: openedUnits([
 					hostRelation(
 						"Roster",
 						["shift", "crew", "place", "open"],
@@ -668,7 +669,7 @@ const coverageHost = (p: VisitsParams): HostSchema => {
 						p.mutable.target
 					),
 					visitRelation(p)
-				],
+				]),
 				laws: [
 					{
 						kind: "rangeKey",
@@ -865,13 +866,13 @@ export const queueFamily: Family<QueueParams> = {
 	host: (p) => {
 		const laws = lawNamesOf(queue(p)("families"))
 		return {
-			relations: [
+			relations: openedUnits([
 				hostRelation("Work", ["item", "standing", "epoch"], ["item"], p.mutable.Work),
 				hostRelation("Wanted", ["item", "attempts"], ["item"], p.mutable.Wanted),
 				hostRelation("Leased", ["item", "resource", "seat"], ["item"], p.mutable.Leased),
 				hostRelation("Done", ["item", "outcome"], ["item"], p.mutable.Done),
 				hostRelation("Seat", ["resource", "seat", "label"], ["resource", "seat"], p.mutable.Seat)
-			],
+			]),
 			laws: [
 				...Arr.map([Work, Wanted, Leased, Done, Seat], (r): HostLaw => ({
 					kind: "key",
@@ -981,7 +982,7 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 		const laws = lawNamesOf(timekeeping(p)("families"))
 		const approved = fieldsEqual({ approved: p.selector })
 		return {
-			relations: [
+			relations: openedUnits([
 				hostRelation(
 					"Employment",
 					["employee", "during", "basis"],
@@ -1000,7 +1001,7 @@ export const timekeepingFamily: Family<TimekeepingParams> = {
 					["employee", "during"],
 					p.mutable.Shift
 				)
-			],
+			]),
 			laws: [
 				{
 					kind: "rangeKey",
@@ -1142,7 +1143,7 @@ export const compositeTaggedArms: Family<TenantRunsParams> = {
 	host: (p) => {
 		const laws = lawNamesOf(tenantRuns(p)("families"))
 		return {
-			relations: [
+			relations: openedUnits([
 				hostRelation(
 					"TenantRun",
 					["tenant", "id", "stage", "note"],
@@ -1161,7 +1162,7 @@ export const compositeTaggedArms: Family<TenantRunsParams> = {
 					["tenant", "run"],
 					p.mutable.TenantVoiding
 				)
-			],
+			]),
 			laws: [
 				{
 					kind: "key",

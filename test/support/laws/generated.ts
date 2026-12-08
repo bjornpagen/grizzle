@@ -45,7 +45,8 @@ import {
 	type HostSelection,
 	hostRange,
 	type HostOp,
-	type HostValue
+	type HostValue,
+	openedUnits
 } from "#test/support/laws/model.ts"
 import { openWriter, servedApply, type LawSession } from "#test/support/laws/support.ts"
 import type { Openable } from "#test/support/open.ts"
@@ -60,7 +61,7 @@ type Encoding = "plain" | "bigint" | "decimal" | "money"
 
 /** A relation as the host sees it, with each field's encoding; its mutability is its schema's (BoxParams). */
 interface Rel {
-	readonly host: Omit<HostRelation, "mutable">
+	readonly host: Omit<HostRelation, "mutable" | "unit">
 	readonly encodings: Readonly<Record<string, Encoding>>
 }
 
@@ -569,10 +570,12 @@ const boxSchema = (p: BoxParams, name: string): AnySchema =>
 	)
 
 const hostOf = (p: BoxParams): HostSchema => ({
-	relations: Arr.map(p.point.relations, (r): HostRelation => ({
-		...r.host,
-		mutable: defined(p.mutable[r.host.name], `the mutability of ${r.host.name}`)
-	})),
+	relations: openedUnits(
+		Arr.map(p.point.relations, (r): Omit<HostRelation, "unit"> => ({
+			...r.host,
+			mutable: defined(p.mutable[r.host.name], `the mutability of ${r.host.name}`)
+		}))
+	),
 	laws: p.point.laws(lawNamesOf(boxSchema(p, "families")))
 })
 

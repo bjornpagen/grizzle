@@ -12,6 +12,7 @@ import {
 	type HostSelection,
 	isRange,
 	type HostSide,
+	openedUnits,
 	selected
 } from "#test/support/laws/model.ts"
 import { rosterMembers } from "#test/support/worlds/model/rosters.ts"
@@ -1197,7 +1198,10 @@ const isSelected = (side: SideSpec): boolean => Rec.keys(side.where).length > 0
 export const selectionOf = (side: SideSpec): HostSelection =>
 	isSelected(side) ? fieldsEqual(side.where) : everyFact
 
-const hostRelation = (names: InstalledNames, relation: RelationSpec): HostRelation => {
+const hostRelation = (
+	names: InstalledNames,
+	relation: RelationSpec
+): Omit<HostRelation, "unit"> => {
 	const columns = required(own(names.columns, relation.name), `the columns of ${relation.name}`)
 	return {
 		name: relation.name,
@@ -1369,13 +1373,13 @@ const hostLaw = (base: BaseSpec, law: LawSpec, ids: LawIds): HostLaw => {
 
 /**
  * A base as the host law model reads it, under an installation's names: its ordinary relations with their tables,
- * columns and primary keys; each primary key's law; and each declared law as the law model lowers it, under the law
+ * columns and primary keys, each in the unit its base opens it in (execute/build.ts opened, model.ts openedUnits); each primary key's law; and each declared law as the law model lowers it, under the law
  * identities of InstalledNames.laws, each of its law's kind. A containment is a foreign key, a selected source's over
  * its law columns, and one into a closed roster a row check (containedLaws); a coverage is a PERIOD foreign key, a
  * selected source's over its range law column.
  */
 export const hostSchemaOf = (base: BaseSpec, names: InstalledNames): HostSchema => ({
-	relations: Arr.map(base.relations, (r) => hostRelation(names, r)),
+	relations: openedUnits(Arr.map(base.relations, (r) => hostRelation(names, r))),
 	laws: [
 		...Arr.map(base.relations, (r) => primaryKeyLaw(names, r)),
 		...Arr.map(base.laws, (law, i) =>
@@ -1410,13 +1414,15 @@ const judgedIds = (law: LawSpec, i: number): LawIds => ({
  * installation it is about to land, over the data it would carry (session/migrate.ts brokenOnto).
  */
 export const judgedSchemaOf = (base: BaseSpec): HostSchema => ({
-	relations: Arr.map(base.relations, (r) => ({
-		name: r.name,
-		table: r.name,
-		fields: Arr.map(r.fields, (f) => ({ name: f.name, column: f.name })),
-		key: r.key,
-		mutable: r.mutability === "mutable"
-	})),
+	relations: openedUnits(
+		Arr.map(base.relations, (r) => ({
+			name: r.name,
+			table: r.name,
+			fields: Arr.map(r.fields, (f) => ({ name: f.name, column: f.name })),
+			key: r.key,
+			mutable: r.mutability === "mutable"
+		}))
+	),
 	laws: [
 		...Arr.map(base.relations, (r) => primaryKeyLawAs(judgedLabel(`primary ${r.name}`), r)),
 		...Arr.map(base.laws, (law, i) => hostLaw(base, law, judgedIds(law, i)))

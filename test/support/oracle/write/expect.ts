@@ -20,8 +20,7 @@ import { fitsField, narrowText, typeInfo } from "#test/support/oracle/write/doma
 import { keyOf, type WFacts } from "#test/support/oracle/write/facts.ts"
 import {
 	columnOf,
-	isImmediate,
-	judgedContainment,
+	holdIn,
 	oracleSchemaOf,
 	relationIn,
 	type WContainment,
@@ -403,7 +402,7 @@ export interface CyclicStratum {
  * A group as a stratum's order reads it (stratum-order.ts): where each relation's facts meet, at the primary key where
  * a field lies outside it, else, a pure set's, at a candidate or projected key of it, else nowhere, no key the oracle
  * draws being implied by the primary key (schema.ts resolveRelation, resolveGroup); and the immediate containments
- * (schema.ts isImmediate).
+ * (schema.ts holdIn).
  */
 const orderSchemaOf = (group: WGroup): OrderSchema => ({
 	relations: Arr.map(group.relations, (r) => ({
@@ -415,7 +414,7 @@ const orderSchemaOf = (group: WGroup): OrderSchema => ({
 				: "nowhere"
 	})),
 	references: Arr.flatMap(group.containments, (c) =>
-		isImmediate(group, c) ? [{ from: c.from.relation, to: c.to.relation }] : []
+		holdIn(group, c) === "immediate" ? [{ from: c.from.relation, to: c.to.relation }] : []
 	)
 })
 
@@ -496,7 +495,7 @@ export const undigestedReads = (group: WGroup, c: WChangeSet): ReadonlyArray<Und
  *    S' = (S \ D) ∪ A with put as the described deletion of its keys' occupants plus an insertion, and checks every
  *    declared key after each stratum, a projected key among them: keys are immediate, so a stratum whose
  *    transition breaks one is refused there, before any later stratum and before COMMIT.
- * 2. An immediate foreign key (a containment into a pure set, schema.ts isImmediate) is checked at every statement, and
+ * 2. An immediate foreign key (a containment into a pure set, schema.ts holdIn) is checked at every statement, and
  *    a stratum orders its statements so that a lawful transition never breaks one between them (write/frontend
  *    schedule.ts): it is judged at the end of each stratum, like a key.
  * 3. When every stratum keeps those, the group's deferred foreign keys are judged against the final state: a contained
@@ -547,7 +546,7 @@ const expectUnder = (ctx: ExpectContext, facts: WFacts, c: WChangeSet): Expected
 	if (unbound.size > 0) {
 		return { kind: "unbound", params: unbound, initial }
 	}
-	const immediate = Arr.filter(ctx.group.containments, (x) => isImmediate(ctx.group, x))
+	const immediate = Arr.filter(ctx.group.containments, (x) => holdIn(ctx.group, x) === "immediate")
 	const rejected = (refusals: ReadonlyArray<readonly [LawId, AcceptableRefusal]>): Expected => ({
 		kind: "rejected",
 		refusals: new Map(refusals),
@@ -648,7 +647,7 @@ const expectUnder = (ctx: ExpectContext, facts: WFacts, c: WChangeSet): Expected
 	if (deferred.length > 0) {
 		const judged = new Set(
 			Arr.flatMap(ctx.group.containments, (x) =>
-				judgedContainment(ctx.group, x)
+				holdIn(ctx.group, x) === "judged"
 					? [ctx.laws.containment(x.from.relation, x.from.fields)]
 					: []
 			)

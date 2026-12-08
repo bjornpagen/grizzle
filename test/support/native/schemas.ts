@@ -35,7 +35,8 @@ import {
 	type HostSide,
 	type HostState,
 	type HostValue,
-	type HostRange
+	type HostRange,
+	noUnit
 } from "#test/support/laws/model.ts"
 import type { NativeRow, NativeState } from "#test/support/native/model.ts"
 import type { ModelValue } from "#test/support/oracle/evaluate/catalog.ts"
@@ -542,7 +543,8 @@ class Reading {
 
 /**
  * A host side: its fields, a pred term as its host field, and its selection conjoined with x > 0 for each pred(x),
- * where pred(x) is defined.
+ * where pred(x) is defined: a selection that compares, or computes where it folds in a pred term, which no generated
+ * column and query read alike (packages/engine/src/laws/model/plan.ts sideReadsAlike).
  */
 const hostSide = (s: Side): HostSide => {
 	const preds = Arr.flatMap(s.terms, (t) => (t.kind === "pred" ? [t.field] : []))
@@ -551,7 +553,7 @@ const hostSide = (s: Side): HostSide => {
 		phi === undefined && preds.length === 0
 			? everyFact
 			: {
-					kind: "where",
+					kind: preds.length === 0 ? "compares" : "computes",
 					holds: (fact) =>
 						(phi === undefined || phiHolds(phi, fact)) &&
 						Arr.every(preds, (x) => numberAt(fact, x) > 0),
@@ -742,7 +744,8 @@ export const compiled = (relations: Relations, laws: ReadonlyArray<Law>): Compil
 			column: fieldName
 		})),
 		key,
-		mutable: false
+		mutable: false,
+		unit: noUnit
 	})
 	return {
 		relations,

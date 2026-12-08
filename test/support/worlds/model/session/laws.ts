@@ -1,9 +1,9 @@
 import { Array as Arr, Option, Record as Rec } from "effect"
 import {
+	holdOf,
 	type HostLaw,
 	type HostSchema,
 	type HostState,
-	relationOf,
 	type Violation,
 	violations,
 	witnessOf
@@ -20,39 +20,14 @@ import type {
 /**
  * How PostgreSQL meets a broken law, for every writer: at the statement that breaks it or at COMMIT, and with which
  * SQLSTATE. A key is a PRIMARY KEY or UNIQUE constraint (23505), a range key one WITHOUT OVERLAPS (23P01), a row check a
- * CHECK (23514), all at the statement. A containment is a foreign key (23503), a selected source's over its law
- * columns, deferred exactly when a lawful ChangeSet could break it in passing: its target has a field outside the
- * referenced ones, or it lies on a cycle of foreign keys; a containment into a selected target is deferred too, and one
- * into a closed roster is a row CHECK. A coverage is a PERIOD foreign key, from a selected source's range law column
+ * CHECK (23514), all at the statement. A containment is refused with 23503, at the statement where its foreign key is
+ * immediate and at COMMIT where it is deferred or grizzle judges it (model.ts holdOf); one into a closed roster is a row
+ * CHECK. A coverage is a PERIOD foreign key, from a selected source's range law column
  * where it has one, always deferred. Every law is native (fin.md §7): nothing raises 23000.
  */
 export interface LawMeeting {
 	readonly sqlstate: SqlState
 	readonly at: "statement" | "commit"
-}
-
-/** Whether a containment's foreign key lies on a cycle of plain foreign keys: its target reaches its source. */
-const onCycle = (
-	host: HostSchema,
-	law: Extract<HostLaw, { readonly kind: "contained" }>
-): boolean => {
-	const edges = Arr.flatMap(host.laws, (l) =>
-		l.kind === "contained" ? [{ from: l.source.relation, to: l.target.relation }] : []
-	)
-	const seen = new Set<string>([law.target.relation])
-	const frontier = [law.target.relation]
-	for (let at = frontier.pop(); at !== undefined; at = frontier.pop()) {
-		if (at === law.source.relation) {
-			return true
-		}
-		for (const e of edges) {
-			if (e.from === at && !seen.has(e.to)) {
-				seen.add(e.to)
-				frontier.push(e.to)
-			}
-		}
-	}
-	return false
 }
 
 const meetingOf = (host: HostSchema, law: HostLaw): LawMeeting => {
@@ -63,14 +38,8 @@ const meetingOf = (host: HostSchema, law: HostLaw): LawMeeting => {
 			return { sqlstate: "23P01", at: "statement" }
 		case "check":
 			return { sqlstate: "23514", at: "statement" }
-		case "contained": {
-			const target = relationOf(host, law.target.relation)
-			const deferred =
-				law.target.selection.kind === "where" ||
-				Arr.some(target.fields, (f) => !law.target.fields.includes(f.name)) ||
-				onCycle(host, law)
-			return { sqlstate: "23503", at: deferred ? "commit" : "statement" }
-		}
+		case "contained":
+			return { sqlstate: "23503", at: holdOf(host, law) === "immediate" ? "statement" : "commit" }
 		case "covered":
 			return { sqlstate: "23503", at: "commit" }
 	}
