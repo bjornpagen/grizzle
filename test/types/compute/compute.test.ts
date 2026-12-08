@@ -102,9 +102,23 @@ export const compute = agreement(
 				reason:
 					"rotating seed 0x20fb927a, case 2161, shrunk: Num.floor(Num.add(cell.cents, -1n)), a value its domain refuses opposite cell.cents inside a call the engine refuses for its operand's type, an exact integer where floor takes a numeric, which the engine builds before it judges any value, where the types refuse the value at the call that reads it and Num.floor states no refusal over a refused call's result: the value's refusal is the case's whatever the engine names first (refutesValue), as a range guard's bound's was",
 				since: "2026-12-03"
+			},
+			{
+				token: ReplayToken(
+					"test/types/compute/compute.test.ts#compute:-:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.1.3.0.4.0.0.5.g.0.1.0.0.1.1.0.0.0.1.e"
+				),
+				reason:
+					"the full suite at ba3abb8b (seed 0xf577f057, case 316), shrunk: Logic.eq(Num.add(cell.small, cell.id), true), two faults in one case, operands of two types inside the first operand and a boolean compared opposite it, where the engine stops at the addition it builds first and the types refuse the boolean at its own position, whatever the first operand is: a position's Refusal is the case's (positionalVerdicts)",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
+			{
+				file: "test/support/agreement/compute.ts",
+				original: "\t...(comparesBoolean(spec)\n",
+				replacement: "\t...(false\n",
+				why: "A boolean compared opposite a term is no position's Refusal of its own, so a case that also faults inside the first operand is expected the engine's first reason, structural, where the types name the boolean by its Refusal: the kept Logic.eq(Num.add(cell.small, cell.id), true) fails."
+			},
 			{
 				file: "test/support/agreement/compute.ts",
 				original:

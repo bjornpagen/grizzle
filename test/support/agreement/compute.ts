@@ -3345,9 +3345,10 @@ const engineVerdict = (
 
 /**
  * The verdict the types are held to. The engine builds a whole case before it judges any value or precondition, so it
- * names a case's first refusal; the types judge each call, a when's branch (branchedVerdict), a constant
- * (refutesConstant) and a call over a JavaScript value (refutesValue) among them, whose refusals are the case's where
- * the engine names another first.
+ * names a case's first refusal; the types judge each argument at its own position, a when's branch (branchedVerdict)
+ * among them, so every Refusal an argument's position states (positionalVerdicts) is printed whatever the case's other
+ * arguments hold. The engine's verdict stands where it names one of those, or where no position states one; else the
+ * case is judged by the first position's, as the types judge it.
  */
 const verdictOf = (
 	spec: CaseSpec,
@@ -3355,17 +3356,67 @@ const verdictOf = (
 	uses: Set<Imported>
 ): Verdict => {
 	const judged = branchedVerdict(spec, fields, uses)
-	return (refutesConstant(spec) || refutesValue(spec, fields)) &&
-		!(
-			judged.kind === "refused" &&
-			judged.claim.kind === "refusal" &&
-			judged.claim.refusal === domainRefusal
-		)
-		? {
-				kind: "contested",
-				claim: { kind: "refusal", refusal: domainRefusal }
-			}
-		: judged
+	const stated = positionalVerdicts(spec, fields)
+	return Arr.some(stated, (v) => namedBy(v) === namedBy(judged))
+		? judged
+		: Option.getOrElse(Arr.head(stated), () => judged)
+}
+
+/** The Refusal a verdict's directive names, if it names one. */
+const namedBy = (v: Verdict): ComputeRefusal | undefined =>
+	(v.kind === "refused" || v.kind === "contested") && v.claim.kind === "refusal"
+		? v.claim.refusal
+		: undefined
+
+/**
+ * The verdicts the positions of a case's arguments state, each of its own, whatever the case's other arguments hold: a
+ * constant its domain refuses (refutesConstant) or a call over a JavaScript value its domain refuses (refutesValue),
+ * which the engine reaches only once it has built every call (contested); and a JavaScript boolean opposite a
+ * comparison's first operand (comparesBoolean), refused by both sides for one reason, which the engine reaches only once
+ * it has built the comparison's first operand.
+ */
+const positionalVerdicts = (
+	spec: CaseSpec,
+	fields: ReadonlySet<FieldName>
+): ReadonlyArray<Verdict> => [
+	...(refutesConstant(spec) || refutesValue(spec, fields)
+		? [{ kind: "contested", claim: { kind: "refusal", refusal: domainRefusal } } satisfies Verdict]
+		: []),
+	...(comparesBoolean(spec)
+		? [{ kind: "refused", claim: { kind: "refusal", refusal: booleanRefusal } } satisfies Verdict]
+		: [])
+]
+
+/** The Refusal of a comparison of a term with a JavaScript boolean (types/compute/scalar.ts NoBooleanLiteral). */
+const booleanRefusal: ComputeRefusal =
+	"a boolean term is a predicate itself: write the term where it holds and Logic.not of it where it fails, never its comparison with a literal"
+
+/**
+ * Whether a case compares a term with a JavaScript boolean at any depth: a comparison's other operand, a range's bound
+ * or a list's member, the positions the types refuse a boolean at by that position alone (NoBooleanLiteral).
+ */
+const comparesBoolean = (spec: CaseSpec): boolean =>
+	Arr.some(valueCallsOf(spec), (call) =>
+		Arr.some(comparedValuesOf(call), (lit) => typeof lit.value === "boolean")
+	)
+
+/** The JavaScript values a call compares opposite its first operand: none but a comparison's, a range's and a list's. */
+const comparedValuesOf = (call: CaseSpec): ReadonlyArray<Lit> => {
+	if (call.kind !== "predicate") {
+		return []
+	}
+	const p = call.pred
+	const lit = (o: Operand): ReadonlyArray<Lit> => (o.kind === "literal" ? [o.lit] : [])
+	switch (p.kind) {
+		case "compare":
+			return lit(p.b)
+		case "between":
+			return [...lit(p.low), ...lit(p.high)]
+		case "in":
+			return p.values
+		case "guard":
+			return []
+	}
 }
 
 /**
