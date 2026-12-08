@@ -907,7 +907,8 @@ export const departedAt = (
 
 /**
  * The stop of a migration from one installation to another at the first statement of its folder that reads a table
- * whose row security is on and was forced by hand (`FORCE ROW LEVEL SECURITY`), refused 42501: the migration identity
+ * whose row security is on and was forced by hand (`FORCE ROW LEVEL SECURITY`), refused 42501, a query or an SQL
+ * function's body, which PostgreSQL rewrites as it creates the function (compiled.ts rowSteps): the migration identity
  * owns every table, and a forced table's policies apply to its owner too, so under row security off, which every
  * owner's session starts under (physical/ddl/startup.ts rowSecurityOff), PostgreSQL refuses a query they would narrow
  * ("query would be affected by row-level security policy for table") where it would read only the rows they leave it.

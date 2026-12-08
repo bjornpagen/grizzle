@@ -46,9 +46,24 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				'education installed, a catalog tamper, then a migration whose roster AttendanceStatus leaves out "Present": the next installation\'s declared reads of the student\'s Attendance were drawn at "Present", which its own field still listed, and grizzle refused the read as MalformedDescription (STRANGER\'s red on 2978c439; invalid/migrations.ts withMembers)',
 			since: "2026-11-30"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.2.0.0.0.0.0.0.7.2.0.2.2.0.0.1.2.2.1.3.3.3.6.0.0.3.2.1.t7sgm8.0.0.0.0.0.0.0.0.1.e68s75.0.0.0.0.0.0.0.0.1.13vy7p4.0.0.0.0.0.0.1.14mtpli.0.0.0.0.0.0.0.0.0.0.0.0.1.1ad4id1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1d612tq.0.0.0.0.0.0.0.0.0.0.1.1pwnx91.0.0.0.0.1.1nmlntd.0.0.0.0.1.1kmod39.1.qi8o7g.1.u9k4uk.1.kw6ktq.1.1yw6jsr.1.1uaucht.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"row security forced by hand on Doc, which the old installation narrows, then a migration whose Structure creates alpha's key probe of viewClaimed again, its SQL body reading Doc: PostgreSQL's SQL validator rewrites the body as the function is created and refuses it under row security off (42501), where the model read no SQL function's body and wanted the drift refused (S-MODEL's red on 5c3bb1b5; compiled.ts statementRowSteps)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
+		{
+			file: "test/support/worlds/model/session/compiled.ts",
+			original:
+				'\t\t\treturn s.language === "sql" ? readsOf((t) => t.expr(s.body), relationOf) : []\n',
+			replacement: "\t\t\treturn []\n",
+			why: "The model reads no SQL function's body as the function is created (model/session/compiled.ts statementRowSteps), so a migration that creates a key probe over a table whose row security was forced by hand is wanted to end refusing the drift, where PostgreSQL's SQL validator refuses the probe's CREATE (42501) in Structure; the property fails."
+		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original:

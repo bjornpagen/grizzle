@@ -355,14 +355,20 @@ const rowStepsDrafted = new WeakMap<
 /**
  * The row steps of each file of the folder `grizzle generate` drafts from one installation to another, in the files'
  * order, each file's in its own, read off the files as generate writes them (deploy/render/advise.ts AdvisedFile), the
- * folder drafted over the first installation's snapshot (execute/catalog.ts nextVersion):
- * - a data step, a query (`step`) or a law's violation check, reads each table it reads FROM, at any depth: PostgreSQL
- *   applies row security to each table a query reads (rewriteHandler.c fireRIRrules);
+ * folder drafted over the first installation's snapshot (execute/catalog.ts nextVersion), each statement's as its kind
+ * states them (statementRowSteps):
+ * - a query, a data step's (`step`) or a law's violation check, reads each table it reads FROM, at any depth:
+ *   PostgreSQL applies row security to each table a query reads (rewriteHandler.c fireRIRrules);
+ * - a CREATE FUNCTION of an SQL body reads each table its body reads FROM: PostgreSQL's SQL validator rewrites the body
+ *   as the function is created (pg_proc.c fmgr_sql_validator, under check_function_bodies), as a query's run does;
  * - an ALTER TABLE that enables or disables a table's row security turns it on or off.
- * Every other statement runs no query over a table's rows that row security judges: DDL, a CREATE INDEX's or a
- * VALIDATE's scan of a table, a foreign key's validation (ri_triggers.c, run as the table's owner under
- * SECURITY_NOFORCE_RLS), a grant. A data step that writes rows, which would run the table's triggers, or reads a table
- * no relation of either installation is, a view's among them, is one no world drafts, and a defect of the model here.
+ * Every other statement runs no query over a table's rows that row security judges: DDL, a PL/pgSQL body, which the
+ * validator only parses, a view's query and a policy's expression, which PostgreSQL stores unrewritten, a constant,
+ * whose body reads no table, a CREATE INDEX's or a VALIDATE's scan of a table, a foreign key's validation
+ * (ri_triggers.c, run as the table's owner under SECURITY_NOFORCE_RLS), a grant. A statement that writes rows, which
+ * would run the table's triggers, a declared function, whose body is the application's text and none of grizzle's, or
+ * a read of a table no relation of either installation is, a view's among them, is one no world drafts, and a defect
+ * of the model here.
  */
 export const rowSteps = (
 	from: InstallSpec,
@@ -421,12 +427,7 @@ const draftRowSteps = (
 ): ReadonlyArray<RowStep> => {
 	switch (draft.kind) {
 		case "step":
-			if (draft.statement.kind !== "select") {
-				throw new Error(
-					`the worlds model: ${file} drafts a ${draft.statement.kind}, which writes rows and runs their triggers`
-				)
-			}
-			return readsOf((t) => t.statement(draft.statement), relationOf)
+			return statementRowSteps(draft.statement, file, relationOf)
 		case "violation":
 			return readsOf((t) => t.plBlock(draft.block), relationOf)
 		case "fill":
@@ -437,22 +438,94 @@ const draftRowSteps = (
 		case "alteration":
 		case "loss":
 		case "confirm":
-			return Arr.flatMap(draftedStatements(draft), (s) =>
-				s.kind === "alterTable"
-					? Arr.flatMap(s.actions, (a): ReadonlyArray<RowStep> =>
-							a.kind === "enableRowSecurity" || a.kind === "disableRowSecurity"
-								? [
-										{
-											kind: "row-security",
-											relation: relationOf(s.table),
-											enabled: a.kind === "enableRowSecurity"
-										}
-									]
-								: []
-						)
+		case "zones":
+			return Arr.flatMap(draftedStatements(draft), (s) => statementRowSteps(s, file, relationOf))
+	}
+}
+
+/** The row steps of a statement its file `file` writes (rowSteps), by its kind, each kind stating its own. */
+const statementRowSteps = (
+	s: SqlStatement,
+	file: string,
+	relationOf: (table: ObjectName) => string
+): ReadonlyArray<RowStep> => {
+	switch (s.kind) {
+		case "select":
+			return readsOf((t) => t.statement(s), relationOf)
+		case "createFunction":
+			return s.language === "sql" ? readsOf((t) => t.expr(s.body), relationOf) : []
+		case "alterTable":
+			return Arr.flatMap(s.actions, (a): ReadonlyArray<RowStep> =>
+				a.kind === "enableRowSecurity" || a.kind === "disableRowSecurity"
+					? [
+							{
+								kind: "row-security",
+								relation: relationOf(s.table),
+								enabled: a.kind === "enableRowSecurity"
+							}
+						]
 					: []
 			)
-		case "zones":
+		case "insert":
+		case "update":
+		case "delete":
+		case "merge":
+		case "fillStored":
+			throw new Error(
+				`the worlds model: ${file} drafts a ${s.kind}, which writes rows and runs their triggers`
+			)
+		case "createDeclaredFunction":
+			throw new Error(
+				`the worlds model: ${file} declares a function, whose body is the application's text, none of grizzle's`
+			)
+		case "adoptRole":
+		case "alterDefaultPrivileges":
+		case "alterDomain":
+		case "alterRole":
+		case "alterRowType":
+		case "begin":
+		case "comment":
+		case "commit":
+		case "createConstant":
+		case "createConstraintTrigger":
+		case "createDomain":
+		case "createExtension":
+		case "createImmutableGuardTrigger":
+		case "createIndex":
+		case "createJudgeLog":
+		case "createLiveSecret":
+		case "createPolicy":
+		case "createPublication":
+		case "createRole":
+		case "createRowType":
+		case "createSchema":
+		case "createStoredTable":
+		case "createTable":
+		case "createTransitionTrigger":
+		case "createView":
+		case "drop":
+		case "dropFunction":
+		case "dropIndex":
+		case "dropPolicy":
+		case "dropPublication":
+		case "dropTrigger":
+		case "endHolders":
+		case "grant":
+		case "grantColumns":
+		case "grantRole":
+		case "guardBracket":
+		case "handOverFunction":
+		case "lockTable":
+		case "packConstant":
+		case "rename":
+		case "renameColumn":
+		case "renameConstraint":
+		case "replaceConstant":
+		case "revoke":
+		case "revokeRole":
+		case "rollback":
+		case "setConstraintsImmediate":
+		case "stubConstant":
 			return []
 	}
 }
