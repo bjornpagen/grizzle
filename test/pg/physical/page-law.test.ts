@@ -1,18 +1,20 @@
 /**
  * The page law keys an arm of an OR read by its arms past its first by the rows its index condition matched
  * (test/pg/physical/page-law.ts `excludesEarlierArms`): those it returns and those its exclusion of the arms before it
- * removed, each a row an earlier arm returned, so the read is held to the sum of each arm's own searches and matches;
- * a GiST search by its candidates (`paidOf`), the rows it returns and those its filter removed, each a leaf entry its
- * descent returned; and no other scan is keyed past the rows it returns.
+ * removed, each a row an earlier arm returned, so the read is held to the sum of each arm's own searches and matches; a
+ * GiST search by its candidates (`paidOf`), the rows it returns and those its filter removed, each a leaf entry its
+ * descent returned; a scan through a partial index by its own conditions, its index's predicate, which the plan prints
+ * none of (`conditioned`); and no other scan is keyed past the rows it returns.
  *
  * - **Property:** over a box of runs PostgreSQL 19.0 measured (page-law.fixtures.ts), the law finds none for an OR's
- *   later arm whose index matches nearly every row the first returned, its exclusion discarding them, and none for a
- *   GiST search whose filter, its range's other atom, removes nearly every entry its descent returned; and for a
- *   B-tree's scan whose filter removes the rows its index matched by a condition of its own beside an exclusion, and
- *   for a Seq Scan whose filter is an exclusion alone, each the pages past the rows it returns.
+ *   later arm whose index matches nearly every row the first returned, its exclusion discarding them, none for a GiST
+ *   search whose filter, its range's other atom, removes nearly every entry its descent returned, and none for a scan
+ *   through a partial index of no condition the plan prints, the outer input of a Hash Join that returns two of its
+ *   rows; and for a B-tree's scan whose filter removes the rows its index matched by a condition of its own beside an
+ *   exclusion, and for a Seq Scan whose filter is an exclusion alone, each the pages past the rows it returns.
  * - **Oracle:** the specification: each run's problems, stated, from lane G-SERVE's measurements on PostgreSQL 19.0
- *   and lane S-LOWER's of the GiST search.
- * - **Box, exhausted:** the four runs.
+ *   and lane S-LOWER's of the GiST search and the partial index.
+ * - **Box, exhausted:** the five runs.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -36,12 +38,14 @@ const expected: { readonly [C in ArmCase]: ReadonlyArray<string> } = {
 	sweep: [
 		"the sweep: its Seq Scan of r5 read 109 pages, past 44 (a keyed read by its own conditions, 2 × (1 searches of 2 levels + 20 rows))"
 	],
-	descent: []
+	descent: [],
+	predicate: []
 }
 
 /**
  * Each run's problems under the page law are the ones the specification states: an OR's later arm within the rows its
- * index matched, a GiST search within its candidates, and every other scan within the rows it returns.
+ * index matched, a GiST search within its candidates, a scan through a partial index keyed by its own conditions, and
+ * every other scan within the rows it returns.
  */
 export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandidatesAndNoOtherScanIs =
 	property.exhaust(finite(armBox), {
@@ -54,9 +58,9 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 			}),
 		oracle: {
 			kind: "specification",
-			name: "each measured run's pages within its own rows, an OR's later arm's within its matches, a GiST search's within its candidates, stated"
+			name: "each measured run's pages within its own rows, a partial index's scan keyed by its predicate, an OR's later arm's within its matches, a GiST search's within its candidates, stated"
 		},
-		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, and a GiST search its filter rechecks",
+		box: "the runs PostgreSQL 19.0 measured of an OR's later arm, a scan of an exclusion beside a condition of its own, a sweep of an exclusion alone, a GiST search its filter rechecks, and a scan through a partial index the plan prints no condition of",
 		kept: [],
 		kills: [
 			{
@@ -98,6 +102,14 @@ export const aLaterArmOfAnOrIsKeyedByTheRowsItsIndexMatchedAGistSearchByItsCandi
 				original: "(s) => Option.exists(s.index, (i) => gist.has(i)))\n",
 				replacement: "(s) => Option.isSome(s.index))\n",
 				why: "The candidates term applied to a B-tree's search, every index's search paying for its matches: the partial read, an Index Scan of t_e's B-tree whose own condition `a % 1000 = 5` removes 1980 of the rows its index matched, passes, where a B-tree's search pays for the rows it returns alone."
+			},
+			{
+				file: "test/pg/physical/page-law.ts",
+				original:
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i)))\n",
+				replacement:
+					"\tArr.some(searchers(n), (s) => Option.exists(s.index, (i) => partial.has(i.toUpperCase())))\n",
+				why: "A scan through a partial index conditions nothing the plan prints: the predicate read, an Index Scan of g_p that prints no condition and returns its predicate's 2000 rows, keyed by its Hash Join alone, is refused as reading 135 pages past 12, 2 × (2 searches of 2 levels + 2 rows)."
 			}
 		]
 	})
