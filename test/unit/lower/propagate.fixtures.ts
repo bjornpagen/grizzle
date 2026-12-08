@@ -6,7 +6,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option } from "effect"
+import { Array as Arr, Option, Order } from "effect"
 import type { WriteParamSlot } from "#compiler/lower/conservative/types.ts"
 import { ChangeSet } from "#compiler/public/changeset.ts"
 import { int4 } from "#compiler/public/fields.ts"
@@ -316,6 +316,48 @@ const changeOf = (program: Program) => {
 	}
 }
 
+/**
+ * The order a filter states its two conjuncts in, each fixing the child of the shared query of every visit at a
+ * parameter of its own: `child` then `other`, or `other` then `child`.
+ */
+export type Twice = "child first" | "other first"
+
+export const twiceGen: Gen<Twice> = element<Twice>(["child first", "other first"])
+
+/**
+ * A read-back of the shared query of every visit, Visit joined to its plan, at the rows a filter fixes the child of at
+ * two parameters, `child` and `other`, in the order `order` states them: one conjunct `child = $child`, the other
+ * `child = $other`, which hold together only where the two parameters are one value.
+ */
+const twiceOf = (order: Twice) => {
+	const visits = query(Ledger).rule((r) => {
+		const { child, stage, path } = v(l.Visit, "x")
+		return r
+			.match(l.Visit, { child, stage, path })
+			.match(l.Plan, { stage, path })
+			.find({ child, stage, path })
+	})
+	return ChangeSet.empty(Ledger)
+		.insert(l.Visit, due)
+		.read("again", () =>
+			query(Ledger).rule((r) => {
+				const { child, stage, path } = v(visits, "w")
+				const [first, second] = [
+					r.eq(child, r.param("child", Child)),
+					r.eq(child, r.param("other", Child))
+				]
+				return r
+					.match(visits, { child, stage, path })
+					.where(r.and(order === "child first" ? [first, second] : [second, first]))
+					.find({ child, stage, path })
+			})
+		)
+}
+
+/** Every statement the twice program's flight may send, its filter's conjuncts in the order `order` states (twiceOf). */
+export const twiceSent = (order: Twice): ReadonlyArray<Sent> =>
+	sentOfChange(`twice, ${order}`, twiceOf(order))
+
 /** One statement a program's flight may send, in one form, and what fills each of its placeholders. */
 interface Sent {
 	readonly ast: SqlStatement
@@ -326,14 +368,21 @@ interface Sent {
  * Every statement a program's flight may send, in every form, as the borrow checker reads them
  * (program/isolation/member-facts.ts flightStatements): its write statements and its sent read-backs.
  */
-export const sentOf = (program: Program): ReadonlyArray<Sent> => {
+export const sentOf = (program: Program): ReadonlyArray<Sent> =>
+	sentOfChange(program, changeOf(program))
+
+/** Every statement the flight of the change `change`, the program `name`, may send (sentOf). */
+const sentOfChange = (
+	name: string,
+	change: Parameters<typeof changeSetDesc>[0]
+): ReadonlyArray<Sent> => {
 	const artifact = succeeded(
 		compileWrite(
 			checking(Ledger),
-			defined(changeSetDesc(changeOf(program)), `the ${program} program's Description`),
+			defined(changeSetDesc(change), `the ${name} program's Description`),
 			writeOver(succeeded(testArtifacts(Ledger, testCompile)))
 		),
-		`the ${program} program compiles`
+		`the ${name} program compiles`
 	).artifact
 	return [
 		...Arr.map(artifact.statements, (s): Sent => ({ ast: s.ast, slots: s.spec.paramSlots })),
@@ -352,15 +401,19 @@ const uncast = (e: Expr): Expr => (e.kind === "cast" || e.kind === "collate" ? u
 const conjunctsOf = (e: Expr | undefined): ReadonlyArray<Expr> =>
 	e === undefined ? [] : e.kind === "and" ? Arr.flatMap(e.args, (a) => conjunctsOf(a)) : [e]
 
-/** Whether `e` is the placeholder of the parameter `child`, through casts. */
-const childParam = (e: Expr, slots: ReadonlyArray<WriteParamSlot>): boolean => {
+/** The scalar parameter whose placeholder `e` is, through casts: none for any other expression. */
+const paramOf = (e: Expr, slots: ReadonlyArray<WriteParamSlot>): string | undefined => {
 	const u = uncast(e)
 	if (u.kind !== "param") {
-		return false
+		return undefined
 	}
 	const slot = slots[u.slot.number - 1]
-	return slot?.kind === "scalar" && slot.param === "child"
+	return slot?.kind === "scalar" ? slot.param : undefined
 }
+
+/** Whether `e` is the placeholder of the parameter `child`, through casts. */
+const childParam = (e: Expr, slots: ReadonlyArray<WriteParamSlot>): boolean =>
+	paramOf(e, slots) === "child"
 
 /**
  * A stored read of a unit relation a FROM source is, with the name its key column `child` has where the source stands:
@@ -766,4 +819,53 @@ export const unboundOf = (sent: Sent): ReadonlyArray<string> => {
 	}
 	inserts(sent.ast, new Map())
 	return found
+}
+
+/**
+ * The parameters each stored read of a unit relation in `core` is read at its child by, but where the core is a
+ * lowering's scan or its renaming (scanOf, renames): each stored read with each parameter a condition of the core's own
+ * equates its child with, `visit at other`. The restriction the constant-column pass adds stands so in the core reading
+ * the relation (propagate.restrict).
+ */
+const childReadsIn = (
+	core: SelectCore,
+	slots: ReadonlyArray<WriteParamSlot>
+): ReadonlyArray<string> => {
+	if (scanOf(core) !== undefined || renames(core)) {
+		return []
+	}
+	const { sources, on } = sourcesOf(core.from)
+	const conditions = [...conjunctsOf(core.where), ...Arr.flatMap(on, (c) => conjunctsOf(c))]
+	return Arr.flatMap(sources, (source) => {
+		const read = storedRead(source)
+		if (read === undefined) {
+			return []
+		}
+		const at = (x: Expr, y: Expr): ReadonlyArray<string> => {
+			const u = uncast(x)
+			const param = paramOf(y, slots)
+			return u.kind === "column" &&
+				u.table === read.alias &&
+				u.column === read.child &&
+				param !== undefined
+				? [`${read.table} at ${param}`]
+				: []
+		}
+		return Arr.flatMap(conditions, (c) =>
+			c.kind === "binary" && c.op === "=" ? [...at(c.left, c.right), ...at(c.right, c.left)] : []
+		)
+	})
+}
+
+/** The parameters every stored read of a unit relation in a statement is read at its child by (childReadsIn), in order. */
+export const childReadsOf = (sent: Sent): ReadonlyArray<string> => {
+	const found: Array<ReadonlyArray<string>> = []
+	transformStatement(sent.ast, {
+		...identityHooks,
+		core: (core, original) => {
+			found.push(childReadsIn(original, sent.slots))
+			return core
+		}
+	})
+	return Arr.sort(Arr.flatten(found), Order.String)
 }

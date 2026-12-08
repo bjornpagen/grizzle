@@ -19,8 +19,17 @@
 import { assert } from "@bjornpagen/testing/assert"
 import { finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Effect } from "effect"
-import { type Program, programGen, sentOf, unboundOf } from "#test/unit/lower/propagate.fixtures.ts"
+import { Array as Arr, Effect } from "effect"
+import {
+	childReadsOf,
+	type Program,
+	programGen,
+	sentOf,
+	type Twice,
+	twiceGen,
+	twiceSent,
+	unboundOf
+} from "#test/unit/lower/propagate.fixtures.ts"
 
 /** Every key a program fixes at its parameter is bound to it where its stored relation is read. */
 export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelationIsRead =
@@ -83,6 +92,42 @@ export const everyKeyAProgramFixesAtItsParameterIsBoundToItWhereItsStoredRelatio
 					"\treturn { added: new Map([...sources].filter(([relation]) => !opaque.has(relation))) }\n",
 				replacement: "\treturn { added: new Map() }\n",
 				why: "A delta holds nothing its relation's inserts hold: the read-back reads Mark at the added visits' columns."
+			}
+		]
+	})
+
+/**
+ * A key a filter fixes at two parameters restricts every stored read below it alike in either order of its conjuncts:
+ * the filter keeps its input at the child only where its conjuncts hold it at one value (propagate heldValues), and
+ * `child = $child AND child = $other` holds it at two, which only the order of the conjuncts would pick one of.
+ */
+export const aKeyAFilterFixesAtTwoParametersRestrictsTheReadsBelowItAlikeInEitherOrderOfItsConjuncts =
+	property.exhaust(finite(twiceGen), {
+		box: "the shared query of every visit read at the rows a filter fixes the child of at the parameters child and other, its two conjuncts in either order",
+		needs: {},
+		situations: [],
+		check: (_, k: Case<Twice>) => (order) =>
+			Effect.sync(() => {
+				k.note(order)
+				const reads = (o: Twice) => Arr.map(twiceSent(o), childReadsOf)
+				assert.deepEqual(
+					reads(order),
+					reads(order === "child first" ? "other first" : "child first"),
+					`${order}: each statement's stored reads read at their child by the parameters the other order reads them by`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "each statement's stored reads of a unit relation, read at their child by the same parameters in either order of the filter's conjuncts"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/propagate/index.ts",
+				original:
+					"\t\t\treturn members.every((other) => sameValue(other, value)) ? [[column, value] as const] : []\n",
+				replacement: "\t\t\treturn [[column, value] as const]\n",
+				why: "A column a filter fixes at two parameters is kept at the one its conjuncts state last: the shared query's Visit is read at `child = $other` where the filter states child first, and at `child = $child` where it states other first."
 			}
 		]
 	})

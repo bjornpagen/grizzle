@@ -1,5 +1,6 @@
-import { isNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import { isNonEmpty, lastNonEmpty, mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { NodeId, OccurrenceId, VarId } from "#compiler/core/ids.ts"
+import { groupedSets, membersOf } from "#compiler/core/set.ts"
 import type { ColumnRef, ScalarExpr } from "#compiler/ir/expr.ts"
 import { drive } from "#compiler/ir/fold.ts"
 import {
@@ -214,6 +215,21 @@ const meet = (a: Values, b: Values): Values => {
 	}
 	return out
 }
+
+/**
+ * The values `pairs` give their columns, each column every value of which is one value (sameValue), at the one given
+ * last, a reader's own beside the values its readers keep. A column given two values holds both in every row read, so
+ * either could stand for it, and only the order of the pairs would pick one: it is held at none, a restriction then
+ * keeping no row out by it, never one a root reads.
+ */
+const heldValues = (pairs: Iterable<readonly [string, ScalarExpr]>): Values =>
+	new Map(
+		[...groupedSets(pairs)].flatMap(([column, values]) => {
+			const members = membersOf(values)
+			const value = lastNonEmpty(members)
+			return members.every((other) => sameValue(other, value)) ? [[column, value] as const] : []
+		})
+	)
 
 /**
  * What a region holds each class of its variables at (regionVarClasses), as an equality holds it: a column its
@@ -616,6 +632,9 @@ const statedValues = (ed: DagEditor, order: ReadonlyArray<Cell>, producers: Prod
  *   row's attachment reading the child at it.
  * - A take keeps its input at the columns its correlation fixes at a value, a take's rank reading every row else; a law's
  *   check, which refuses where its violation holds any row, keeps nothing, and no other kind keeps anything.
+ *
+ * Each read's values are held from the pairs that give them (heldValues): a column a filter's two conjuncts equate with
+ * two values, or its readers keep at one and a conjunct equates with another, is kept at neither.
  */
 const keptBy = (
 	ed: DagEditor,
@@ -632,7 +651,7 @@ const keptBy = (
 		case "Filter": {
 			const literal = literalFixed(node.pred, node.input)
 			return [
-				new Map([
+				heldValues([
 					...[...kept].filter(([c]) => !literal.has(c)),
 					...fixings(ed, node.pred, node.input, valueOf).map((f) => [f.column, f.value] as const)
 				])
@@ -640,7 +659,7 @@ const keptBy = (
 		}
 		case "ProjectSet":
 			return [
-				new Map(
+				heldValues(
 					node.out.flatMap((o) => {
 						const value = kept.get(o.name)
 						return value !== undefined &&
@@ -675,7 +694,7 @@ const keptBy = (
 			if (node.left === input) {
 				const right = node.kind === "SemiJoin" ? of(node.right) : none
 				out.push(
-					new Map([
+					heldValues([
 						...kept,
 						...pairs.flatMap((p) => {
 							const value = right.get(p.right)
@@ -687,7 +706,7 @@ const keptBy = (
 			if (node.right === input) {
 				const left = of(node.left)
 				out.push(
-					new Map(
+					heldValues(
 						pairs.flatMap((p) => {
 							const value = kept.get(p.left) ?? left.get(p.left)
 							return value === undefined ? [] : [[p.right, value] as const]
@@ -705,7 +724,7 @@ const keptBy = (
 			if (node.child === input) {
 				const parent = of(node.parent)
 				out.push(
-					new Map(
+					heldValues(
 						node.correlation.flatMap((c) => {
 							const value = kept.get(c.parent) ?? parent.get(c.parent)
 							return value === undefined ? [] : [[c.child, value] as const]
@@ -717,7 +736,7 @@ const keptBy = (
 		}
 		case "Take":
 			return [
-				new Map(
+				heldValues(
 					node.correlation.flatMap((c) =>
 						closes(c.expr, valueOf) ? [[c.column, readThrough(ed, c.expr, valueOf)] as const] : []
 					)
@@ -789,7 +808,7 @@ const statable = (
  * The source columns of a region's one occurrence its readers fix already where its stored relation is read: where the
  * region is that relation renamed, its one occurrence of a stored relation binding every column to a variable of its
  * own with nothing fixed, equated or correlated, which every lowering prints as the relation's own scan, and every reader
- * is a filter, whose fixings then stand on that scan; none otherwise.
+ * is a filter, whose fixings then stand on that scan, each held as its filter keeps them (heldValues); none otherwise.
  */
 const fixedAbove = (
 	ed: DagEditor,
@@ -814,7 +833,9 @@ const fixedAbove = (
 	}
 	const [first, ...rest] = mapNonEmpty(readers, (r) =>
 		r.current.kind === "Filter" && r.current.input === cell
-			? new Map(fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const))
+			? heldValues(
+					fixings(ed, r.current.pred, cell, valueOf).map((f) => [f.column, f.value] as const)
+				)
 			: none
 	)
 	const common = rest.reduce(meet, first)
