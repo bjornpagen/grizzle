@@ -152,6 +152,23 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   claimsWithin, heldKey); no failing case is left. Fix: a completed order carries its cover (the heading, a declared
   key, or the KeyClaim it completes over), so a narrowing that drops the cover cannot build the take and the validator
   reads the cover instead of searching for one.
+- **COPY-BACK-INTO-ROOT.** An owner write whose copy flow reaches a relation that copies back into the owner's own
+  relation is an internal compiler error, "copy writes of R whose relations copy back into it"
+  (`write/family/copies.ts` `copyWrites`), for every producer of an owner write but the removals: the removals
+  statement merges each relation's updates into one write (`write/family/removals.ts` `mergingOf`, `mergedWrite`), the
+  copies into the root's own relation among them, while the additions' recount and a put's update write the root and
+  only then its copies. No witness yet: two families whose copies carry an owner's field into a member and that
+  member's into the owner, written by an insert or a put of the owner. Fix: every producer merges its relation's update
+  with the copies into it, as the removals do, so no copy write follows the write of the relation it copies into.
+- **DELETE-ENTRY-DOMAIN.** A deletion through a query entry conforms its described sources to the entry fill's
+  relation parameter (`write/frontend/compile.ts`, `substitute(entry.fill, entryRowsParam, …)`), which
+  `write/frontend/entry.ts` `fillQuery` declares at each head field's own desc, refined. So a value outside a head
+  field's domain, read from a wider column, is cast into the domain at the fill and raises its check (23514), where a
+  deletion compares its member and such a value matches no fact. The whole and unit paths read a deletion's sources at
+  `write/insert/statement.ts` `readHeading` (lane S-WRITE's DELETE-COMPARE-HEADING); this door is the class's last. No
+  witness yet: a role's query entry over a target whose head field is a narrow text, and a deletion through it whose
+  query reads that field from a wider one. Fix: `fillQuery` takes the action's operation and declares the parameter at
+  `readHeading(op, …)`'s types, so a deletion's fill reads its facts as it compares them.
 
 ## 2. Test-suite cost with known causes
 
@@ -233,6 +250,14 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   Either the advice omits an index over the range column for an equality join (ENGINE) or the oracle demands an index
   condition for a join with an empty closed relation (FIXTURE). Recheck at main first: the serving population has since
   been sized per read.
+- **PUT-SPLIT-WITNESS.** `test/pg/write/oracle/oracle.test.ts#writeOracle` is red at main 766b33b4, found by lane
+  S-WRITE's fuzz and shrunk: `mutable G1R1(a: int4, b: bool, c: int4) key [a, c] key(a, b)` with the partial
+  key `key(on(select(G1R1, b), a))`, the stored fact `{ a: 3, b: true, c: 3 }`, one stratum of `put G1R1 param $rp0`
+  and `delete G1R1 scoped where a = $p1 and key not in $rp0`, `rp0` `[{ a: 3, b: true, c: 1 }, { a: 3, b: true, c: 0 }]`
+  and `p1` 3; the put targets `uniqueSplit` (its candidate key). Both realizations refuse it naming
+  `__g_1_r_1_key_a_b…`, key(a, b), with the witness `G1R1 { a: 3 }`, which is the partial key's, and the oracle, which
+  expects either key's refusal, finds "the witness key G1R1 { a: 3 } is not G1R1(a, b)". The refusal pairs one key's
+  constraint with another key's witness, which reads as the engine's (ENGINE); not traced.
 
 ### Harness
 
