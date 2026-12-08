@@ -1465,7 +1465,8 @@ that relation bound at a key of it, beside a count whose match binds each field 
 condition), so each row a write adds or removes moves one group's count by one, and its upkeep
 adds a group's added rows to its count, inserting the group where it held none, takes its removed rows from it, holds
 at zero a group the other relation still holds, and deletes a group left at zero that it does not, one probe of the
-table's key and one write of it for each group a write touched, never a count of the group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit
+table's key for each group a write touched, its row taken out and put back at its new count where the write changed it,
+never a count of the group again; or its unit is wider than the declared unit and one read of it roots the others by their keys, or its unit
 binds a key of every relation it reads; or else its upkeep is a delta form whatever the width of its unit:
 checked, every rule a join of relations reached from its head by keys, or by seeks, an existence test of one relation at
 the fields the head binds, one descent of an index and at most one range of one more column, each changed row of it

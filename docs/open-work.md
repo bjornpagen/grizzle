@@ -152,21 +152,6 @@ paths are under `packages/engine/src/`.
   drops folded in (the draft knows their types), and seed `droppedToast` from that record; read a numeric of no
   precision as a `varlena` in `builtinColumn`.
 
-### Lawful writes refused
-
-- **FOLD-KEY-MOVES.** A key over a counted stored relation's folded count refuses a lawful write that swaps two
-  groups' counts. The counted upkeep's part (`physical/ddl/rules.ts` countedCalls, its `moves`) writes each group's
-  new count by one UPDATE in place, and the key's UNIQUE (`laws/model/plan.ts` storedKey) is checked at each row the
-  UPDATE writes, so a group whose count rises to another's meets that group's row before the UPDATE moves it: 23505
-  under the key's law, though the state the write leaves keeps the key. A refusal, never a wrong state. Witness: a
-  count of Attempt grouped by child under a key at the count, attempts (child 1, n 1), (2, 1) and (2, 2), then one
-  write inserting (1, 2) and deleting (2, 2), each child's count the other's (test/pg/laws/rule-aggregate.fixtures.ts's
-  AggregateCase, `groups: ["child"]`, `laws: [{ kind: "key", terms: ["folded"] }]`). Fix idea: the part deletes the
-  groups the write moves and reinserts them in one statement (`WITH gone AS (DELETE ... RETURNING ...) INSERT ...`),
-  the emptied groups dropped. A DEFERRABLE INITIALLY IMMEDIATE UNIQUE, checked at the statement's end, would cover a
-  swap within the UPDATE but not one across the part's statements, and is no ON CONFLICT arbiter, which the change's
-  INSERT names.
-
 ### Consumer asks
 
 - **Series sums (metis G-10).** A sum over a derived relation that matches a series is refused as an upkeep

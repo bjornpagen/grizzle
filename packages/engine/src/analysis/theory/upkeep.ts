@@ -28,10 +28,11 @@
  * - `counted`: a count per group of one relation's rows, grouped at its unit, beside, where the definition states one,
  *   the arm of zero at each group of another relation that the counted relation holds no row at (`countedOf`): each row
  *   a write adds or removes moves one group's count by one, so its upkeep moves each group's stored count by the rows
- *   the write added and removed there, inserting the group where it held none, inserts each group the zero arm gains at
- *   zero, and deletes each group left at zero that the zero arm does not hold (CountedForm): one probe of the stored
- *   relation's key and one write of it for each group a write's net change touched, and one probe of the zero arm's
- *   relation's key for each group a removal touched, never a recount of a group, the optimum a write's delta bounds;
+ *   the write added and removed there, inserting the group where it held none and dropping it where its count falls to
+ *   zero, inserts each group the zero arm gains at zero, a group a removal left at zero among them, and deletes each
+ *   group at zero the zero arm loses (CountedForm): one probe of the stored relation's key and one write of it for each
+ *   group a write's net change touched, and one probe of the zero arm's relation's key for each group a removal
+ *   touched, never a recount of a group, the optimum a write's delta bounds;
  * - `other`: any other definition, the units a transaction wrote and the definition read at them, which replaces the
  *   stored rows there (analysis/theory/unit.ts restrictToUnits): a sealed unit's founding write, whose delta is the whole
  *   unit, and every definition no delta form keeps yet, an aggregate's, a negation's not reached from its head, a
@@ -685,11 +686,12 @@ export interface CountedShape {
  * `relation` binding each group's variable once, at fields that hold a key of it, so a group holds at most one of its
  * rows, and each other field it binds to a variable no other binds; one condition, that the count's holder holds no row
  * at the group, at exactly the fields the count's rule groups by, which negates the count's body there; and its head
- * its groups' variables and the count's literal zero. So it derives the groups the count derives none of.
+ * its groups' variables and the count's literal zero, `count`. So it derives the groups the count derives none of.
  */
 export interface ZeroArm {
 	readonly rule: InferredRule
 	readonly relation: string
+	readonly count: Extract<InferredHead, { readonly kind: "literal" }>
 }
 
 /** The variable `e` is, none where it is any other term. */
@@ -839,7 +841,7 @@ const zeroOf = (
 		negated.length !== countingAt.size ||
 		!negated.every(([f, x]) => x !== undefined && countingAt.get(f) === x)
 		? undefined
-		: { rule, relation: match.source.name }
+		: { rule, relation: match.source.name, count: zero }
 }
 
 /**
@@ -849,12 +851,15 @@ const zeroOf = (
  * - `added`, each group's count of the counted relation's rows a write added there, by the count's own rule over the
  *   added rows; `removed`, each group's count of the rows it removed, the same rule over the removed rows, none where
  *   the relation is closed, whose rows no served write removes. The upkeep moves each group's stored count by the
- *   difference and inserts each group it held none of at it;
- * - `zeros`, each group the zero arm gains from a row its relation's write added, at zero, which the upkeep inserts
- *   where no group stands, one that stands there holding the counted relation's rows already: none without a zero arm;
- * - `emptied`, each group a write's removal may leave at zero, a removed row of the counted relation's or of the zero
- *   arm's, where the zero arm's relation holds no row at it as the transaction leaves it, whose stored row the upkeep
- *   deletes where its count is zero: none where no write removes a row of either.
+ *   difference, drops each group the difference leaves at zero, and inserts each group it held none of at it;
+ * - `zeros`, each group the zero arm gains, at zero: a group of a row its relation's write added, or of a row the
+ *   counted relation's write removed where the zero arm's relation holds a row at it, which the removal may have left
+ *   at zero; which the upkeep inserts where no group stands, one that stands there holding the counted relation's rows
+ *   still: none without a zero arm;
+ * - `emptied`, each group the zero arm loses, a group of a row its relation's write removed where that relation holds
+ *   no row at it as the transaction leaves it, whose stored row the upkeep deletes where its count is zero: none without
+ *   a zero arm or where no write removes a row of its relation. A group the count's removal leaves at zero is never one
+ *   the upkeep finds here: its count moved, it is dropped, and put back at zero by `zeros` alone.
  *
  * The counts are its fields `count` and `groups`, which hold a key of its rows.
  */
@@ -934,13 +939,13 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 	const removes = (relation: string): boolean => !closedIn(u, relation)
 	const over = (rule: InferredRule, relation: string, side: ProbeSide): InferredRule =>
 		overSide(rule, relation, fieldsOf(relation), side)
-	/** The zero arm's relation absent at the group the count's rule's head names, in that rule's variables. */
-	const zeroAbsent = (z: ZeroArm): InferredExpr => {
+	/** The zero arm's relation holding a row at the group the count's rule's head names, in that rule's variables. */
+	const zeroHeld = (z: ZeroArm): InferredExpr => {
 		const groupOf = new Map(
 			groups.map((g) => [varOf(z.rule.head[g]), varOf(counting.head[g])] as const)
 		)
 		return {
-			kind: "absent",
+			kind: "exists",
 			source: { kind: "relation", name: z.relation },
 			bindings: Object.fromEntries(
 				Object.entries(z.rule.matches[0]?.bindings ?? {}).flatMap(([f, e]) => {
@@ -950,28 +955,30 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 			)
 		}
 	}
-	const emptied: ReadonlyArray<InferredRule> = [
+	/** The zero arm's gains: each group of a row its relation's write added, and, where the counted relation is open,
+	 * each group of a row its write removed where the zero arm's relation holds a row, at zero. */
+	const gained = (z: ZeroArm): NonEmptyReadonlyArray<InferredRule> => [
+		{ ...over(z.rule, z.relation, "added"), where: [] },
 		...(removes(holder)
 			? [
-					atGroupsOf(
-						over(counting, holder, "removed"),
-						groups,
-						zero === undefined ? counting.where : [...counting.where, zeroAbsent(zero)]
-					)
-				]
-			: []),
-		...(zero !== undefined && removes(zero.relation)
-			? [
-					atGroupsOf(over(zero.rule, zero.relation, "removed"), groups, [
-						{
-							kind: "absent",
-							source: { kind: "relation", name: zero.relation },
-							bindings: zero.rule.matches[0]?.bindings ?? {}
-						}
-					])
+					{
+						...over(counting, holder, "removed"),
+						head: { ...counting.head, [shape.count]: z.count },
+						where: [zeroHeld(z)]
+					}
 				]
 			: [])
 	]
+	/** The zero arm's losses: each group of a row its relation's write removed where it holds no row as the transaction
+	 * leaves it. */
+	const lost = (z: ZeroArm): InferredRule =>
+		atGroupsOf(over(z.rule, z.relation, "removed"), groups, [
+			{
+				kind: "absent",
+				source: { kind: "relation", name: z.relation },
+				bindings: z.rule.matches[0]?.bindings ?? {}
+			}
+		])
 	const writtenSides = (relation: string): ReadonlyArray<RegionSide> => [
 		{ relation, side: "added", columns: fieldsOf(relation) },
 		...(removes(relation)
@@ -982,18 +989,15 @@ const countedUpkeep = (u: UpkeepInput, shape: CountedShape): StoredUpkeep => {
 		...writtenSides(holder),
 		...(zero === undefined ? [] : writtenSides(zero.relation))
 	])
-	const [e0, ...es] = emptied
 	const form: CountedForm = Object.freeze({
 		kind: "counted",
 		count: shape.count,
 		groups,
 		added: queryOf([over(counting, holder, "added")], u.loc),
 		removed: removes(holder) ? queryOf([over(counting, holder, "removed")], u.loc) : undefined,
-		zeros:
-			zero === undefined
-				? undefined
-				: queryOf([{ ...over(zero.rule, zero.relation, "added"), where: [] }], u.loc),
-		emptied: e0 === undefined ? undefined : queryOf([e0, ...es], u.loc)
+		zeros: zero === undefined ? undefined : queryOf(gained(zero), u.loc),
+		emptied:
+			zero === undefined || !removes(zero.relation) ? undefined : queryOf([lost(zero)], u.loc)
 	})
 	return Object.freeze({
 		relation: u.name,

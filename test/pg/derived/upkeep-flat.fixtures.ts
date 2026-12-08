@@ -21,7 +21,8 @@ import {
 	judgeStatementName,
 	judgeStatementsOf,
 	judgeWorkOf,
-	measuredWork
+	measuredWork,
+	upkeepWriteOf
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -572,7 +573,7 @@ const checkedWork = (
 /** Each removal of a checked upkeep in `plans` that reads a table by more than a probe of one row (`overProbes`). */
 const removalsOverProbes = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
 	Arr.flatMap(plans, (p) =>
-		p.statement.kind === "upkeep" && p.statement.statement.kind === "delete"
+		p.statement.kind === "upkeep" && upkeepWriteOf(p.statement.run).kind === "delete"
 			? Arr.map(
 					overProbes(p.plan),
 					(over) => `${judgeStatementName(p.statement, "by its rule")}: ${over}`
@@ -746,7 +747,7 @@ export const runEnd = (
 				(p) =>
 					p.statement.kind === "upkeep" &&
 					p.statement.relation === "Unended" &&
-					p.statement.statement.kind === "delete"
+					upkeepWriteOf(p.statement.run).kind === "delete"
 			),
 			"Unended's removal among the statements the end's COMMIT runs"
 		)

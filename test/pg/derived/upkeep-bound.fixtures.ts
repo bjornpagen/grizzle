@@ -16,8 +16,7 @@ import {
 	judgeRun,
 	type JudgeStatement,
 	judgeStatementsOf,
-	raisedRule,
-	scannedWork
+	measuredWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -165,9 +164,9 @@ const sessionsSql = (installed: Installed, from: number, to: number, answers: nu
 /**
  * The judge's work at COMMIT of a write of one answer, a fresh one of session 1, measured on `session` in a transaction
  * rolled back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement the judge runs over
- * them, SessionLast's upkeep's DELETE and INSERT and Tally's move of its learner's count, run as phase A runs them,
+ * them, SessionLast's upkeep's DELETE and INSERT and Tally's learner's count taken out and put back, run as phase A runs them,
  * and each rule's probe over a delta holding a row, Answer's side of news or SessionLast's, which the upkeep's INSERT
- * filled, with its work (`scannedWork`).
+ * filled, with its work (test/support/judge.ts scannedWork).
  */
 const answerWork = (installed: Installed, session: RawSession, answers: number) =>
 	Effect.gen(function* () {
@@ -189,23 +188,6 @@ const answerWork = (installed: Installed, session: RawSession, answers: number) 
 		yield* session.rollback
 		return work
 	})
-
-/** A statement of the judge, named for a report: an upkeep's write by its relation, a rule's test by its rule. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return `a test of rule ${Formatter.format(raisedRule(statement.statement))}`
-	}
-}
-
-/** Each statement measured, named (`named`), with its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({
-		statement: named(p.statement),
-		rows: scannedWork(p.plan)
-	}))
 
 /**
  * The other learners every case holds beside learner 1, each with one row of each relation, so a read of a table whole,
@@ -231,8 +213,8 @@ const heldToTheBound = (
 	many: ReadonlyArray<JudgePlan<JudgeStatement>>,
 	what: string
 ) => {
-	const before = measured(few)
-	const after = measured(many)
+	const before = measuredWork(few, "by its rule")
+	const after = measuredWork(many, "by its rule")
 	assert.deepEqual(after, before, what)
 }
 

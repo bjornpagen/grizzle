@@ -12,11 +12,10 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
 	committedJudged,
-	type JudgePlan,
 	judgeRun,
-	type JudgeStatement,
+	judgeStatementName,
 	judgeStatementsOf,
-	raisedRule,
+	measuredWork,
 	scannedWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
@@ -123,20 +122,6 @@ const packagesSql = (installed: Installed, d: FoundingCase, from: number, to: nu
 	return `INSERT INTO ${names.table(Node)} (package, path, start, kind, parent) SELECT p, 1, k, CASE WHEN k = 0 THEN ${paragraph} WHEN k <= ${d.declarations} THEN ${declaration} WHEN k % 2 = 0 THEN ${paragraph} ELSE ${text} END, CASE WHEN k = 0 THEN -1 ELSE 0 END FROM generate_series(${from}, ${to}) AS g(p), generate_series(0, ${nodes}) AS h(k)`
 }
 
-/** A statement of the judge, named for a report: an upkeep's write by its relation, a rule's test by its rule. */
-const named = (statement: JudgeStatement): string => {
-	switch (statement.kind) {
-		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
-		case "rule":
-			return `a test of rule ${Formatter.format(raisedRule(statement.statement))}`
-	}
-}
-
-/** Each statement measured, named (`named`), with its work (test/support/judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({ statement: named(p.statement), rows: scannedWork(p.plan) }))
-
 /**
  * The judge's work at the COMMIT of the founding of package `founded`, measured on `session` in a transaction rolled
  * back, before the judge reads its deltas (test/support/judge.ts judgeRun): each statement it runs over them, each with
@@ -184,7 +169,7 @@ export const runFounding = (
 		const [first, ...rest] = d.bases
 		yield* committedJudged(session, [packagesSql(installed, d, 1, first)])
 		const atFirst = yield* foundingWork(installed, session, d, founded)
-		const work = measured(atFirst)
+		const work = measuredWork(atFirst, "by its rule")
 		const bound = 4 * d.declarations
 		const upkeep = Arr.filter(
 			atFirst,
@@ -198,7 +183,7 @@ export const runFounding = (
 			const rows = scannedWork(p.plan)
 			assert.ok(
 				rows <= bound,
-				`${Formatter.format(d)}: ${named(p.statement)} reads ${String(rows)} rows founding a package of ${String(d.declarations)} declarations beside ${String(d.others)} other nodes, past its bound ${String(bound)}, four for each declaration`
+				`${Formatter.format(d)}: ${judgeStatementName(p.statement, "by its rule")} reads ${String(rows)} rows founding a package of ${String(d.declarations)} declarations beside ${String(d.others)} other nodes, past its bound ${String(bound)}, four for each declaration`
 			)
 		}
 		let stored: number = first
@@ -207,7 +192,7 @@ export const runFounding = (
 			stored = base
 			const atBase = yield* foundingWork(installed, session, d, founded)
 			assert.deepEqual(
-				measured(atBase),
+				measuredWork(atBase, "by its rule"),
 				work,
 				`${Formatter.format(d)}: each statement the judge runs at a package's founding does the same work beside ${String(base)} packages as beside ${String(first)}`
 			)

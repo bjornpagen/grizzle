@@ -85,6 +85,7 @@ import { noAdvice } from "#compiler/sql/advice.ts"
 import type {
 	ConflictAction,
 	CreateTransitionTrigger,
+	Delete,
 	Expr,
 	FromSource,
 	Insert,
@@ -118,7 +119,9 @@ import {
 	cast,
 	col,
 	compareRows,
+	composite,
 	core,
+	cteRefAs,
 	derived,
 	distinctCore,
 	eq,
@@ -148,6 +151,7 @@ import { assignments, ungenerated } from "#compiler/sql/generation.ts"
 import { freshNames, NameSupply, namedQuery } from "#compiler/sql/naming.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
 import { identityHooks, Transform } from "#compiler/sql/transform.ts"
+import { installedTypes } from "#compiler/sql/type-schemas.ts"
 import { lockId } from "#compiler/write/borrow/lock.ts"
 import { borrowQuery } from "#compiler/write/borrow/statement.ts"
 import { groupBy } from "#compiler/write/defined.ts"
@@ -604,18 +608,78 @@ interface Asked {
 
 /**
  * An upkeep part's statements (`upkeepBlock`), their requester and declarations, by what each does to S's rows, which
- * `partCall` runs in one order: its moves, UPDATEs of rows in place, then its removals, DELETEs, then its additions,
- * INSERTs. So every row a part removes is gone before any it adds is inserted: a UNIQUE of S, a key's law over it
- * (laws/model/plan.ts storedKey), is checked at each row an INSERT adds, and a row removed after it would stand there
- * still, the insert refused 23505 under the key's law where the part leaves S keeping it. A part none of whose
- * statements is over rows that are not provably none is no call (`partCall`).
+ * `partCall` runs in one order: its removals, DELETEs, then its additions, INSERTs. No statement writes a row of S in
+ * place: a row whose value a write changes is one removed and another inserted (`countedCalls`). So every row a part
+ * removes is gone before any it adds is inserted, and at each INSERT S holds only rows the part leaves it. A UNIQUE of
+ * S, a key's law over it (laws/model/plan.ts storedKey), is checked at each row a statement writes, never at the
+ * statement's end: a row inserted where a later DELETE removes the row it meets, or a row an UPDATE moves to the value
+ * another holds until the same UPDATE moves that one too, is refused 23505 under the key's law where the part leaves S
+ * keeping it. A part none of whose statements is over rows that are not provably none is no call (`partCall`).
  */
 interface PartStatements {
 	readonly by: Requester
-	readonly declare: ReadonlyArray<PlDeclaration>
-	readonly moves: ReadonlyArray<PlStatement>
-	readonly removals: ReadonlyArray<PlStatement>
-	readonly additions: ReadonlyArray<PlStatement>
+	readonly removals: ReadonlyArray<Removal>
+	readonly additions: ReadonlyArray<Insert>
+}
+
+/**
+ * A part's removal of S's rows by one DELETE: its rows dropped, or kept, each the one value c1 its RETURNING states, in
+ * the array `into`, which an addition reads back (`countedCalls`). A part's variables are its kept removals' arrays
+ * alone (`removing`).
+ */
+type Removal =
+	| { readonly kind: "dropped"; readonly statement: Delete }
+	| {
+			readonly kind: "kept"
+			readonly statement: Delete
+			readonly into: PlDeclaration
+			/** The CTE the DELETE is, and its read, by the statement that aggregates its rows: names past the DELETE's. */
+			readonly cte: string
+			readonly alias: string
+	  }
+
+/**
+ * A removal's statement and the variable it fills: a dropped one's DELETE alone, and a kept one's rows aggregated into
+ * its array, the empty array where it deletes none, `WITH <cte> AS (<delete>) SELECT coalesce(array_agg(<alias>.c1),
+ * '{}') FROM <cte> AS <alias> INTO <into>`, so no array of the judge is NULL.
+ */
+const removing = (
+	r: Removal
+): { readonly declare: ReadonlyArray<PlDeclaration>; readonly statement: PlStatement } => {
+	switch (r.kind) {
+		case "dropped":
+			return { declare: [], statement: { kind: "modify", statement: r.statement } }
+		case "kept":
+			return {
+				declare: [r.into],
+				statement: {
+					kind: "into",
+					statement: {
+						...select(
+							provedCore(
+								"oneRow",
+								[
+									targetAs(
+										firstNonNull([
+											call("array_agg", [col(r.alias, "c1")]),
+											lit.text("{}", r.into.type)
+										]),
+										"c1"
+									)
+								],
+								[cteRefAs(r.cte, r.alias)],
+								undefined
+							)
+						),
+						with: {
+							recursive: false,
+							ctes: [{ name: r.cte, materialized: undefined, query: r.statement }]
+						}
+					},
+					into: [r.into.name]
+				}
+			}
+	}
 }
 
 /** The deltas a block's calls read (`Judged`), each once, in their order (deltas.ts Delta `order`). */
@@ -1373,34 +1437,28 @@ export const addRules = (
 		 * The INSERT of `rows`, a query delivering S's fields `heading` in order, each row S's key does not already hold:
 		 * every name `rows` defines its own, its rows r<n+1>.
 		 */
-		const inserting = (
-			rows: OperandSelect,
-			heading: NonEmptyReadonlyArray<string>
-		): PlStatement => {
+		const inserting = (rows: OperandSelect, heading: NonEmptyReadonlyArray<string>): Insert => {
 			const rowsAlias = `r${lastNumbered(rows) + 1}`
 			return {
-				kind: "modify",
-				statement: {
-					kind: "insert",
-					with: undefined,
-					table,
-					alias: undefined,
-					onConflict: {
-						kind: "columns",
-						columns: mapNonEmpty(kept.primaryKey, columnOf),
-						action: { kind: "doNothing" }
-					},
-					returning: [],
-					columns: heading.map(columnOf),
-					source: {
-						kind: "query",
-						query: provedSelect(
-							"keyed",
-							heading.map((_, i) => ({ expr: col(rowsAlias, `c${i + 1}`), alias: undefined })),
-							[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
-							undefined
-						)
-					}
+				kind: "insert",
+				with: undefined,
+				table,
+				alias: undefined,
+				onConflict: {
+					kind: "columns",
+					columns: mapNonEmpty(kept.primaryKey, columnOf),
+					action: { kind: "doNothing" }
+				},
+				returning: [],
+				columns: heading.map(columnOf),
+				source: {
+					kind: "query",
+					query: provedSelect(
+						"keyed",
+						heading.map((_, i) => ({ expr: col(rowsAlias, `c${i + 1}`), alias: undefined })),
+						[derived(namedQuery(rows, columnsAt(heading.length)), rowsAlias, false)],
+						undefined
+					)
 				}
 			}
 		}
@@ -1414,7 +1472,7 @@ export const addRules = (
 		}
 		/** The INSERT of `rows`, read from the arrays of the selections of the deltas it reads (deltas.ts headed), none
 		 * where its rows are provably none (Compiled `empty`). */
-		const insertingRows = (rows: Compiled): ReadonlyArray<PlStatement> =>
+		const insertingRows = (rows: Compiled): ReadonlyArray<Insert> =>
 			rows.empty ? [] : [inserting(headed(rows.statement, selections), headingOf(rows))]
 		/**
 		 * The removal of S's rows at the tuple ids `tids` selects, its query read as every judged statement reads a delta
@@ -1433,22 +1491,17 @@ export const addRules = (
 		 * a probe of S's key at a row of the delta (the binding's), so the DELETE fetches each such row and no other,
 		 * however many S holds.
 		 */
-		const removal = (tids: Select, ids: string): PlBlock => ({
-			declare: [],
-			body: [
-				{
-					kind: "modify",
-					statement: {
-						kind: "delete",
-						with: undefined,
-						table,
-						alias: "r1",
-						using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
-						where: eq(col("r1", "ctid"), col(ids, "c1")),
-						returning: []
-					}
-				}
-			]
+		const removal = (tids: Select, ids: string): Removal => ({
+			kind: "dropped",
+			statement: {
+				kind: "delete",
+				with: undefined,
+				table,
+				alias: "r1",
+				using: [derived(namedQuery(headed(tids, selections), columnsAt(1)), ids, false)],
+				where: eq(col("r1", "ctid"), col(ids, "c1")),
+				returning: []
+			}
 		})
 		/** A unit form's and a founded form's requester: their reads stand in the stored relation's unit, each request
 		 * led by its unit's key (`unitLead`). */
@@ -1478,8 +1531,6 @@ export const addRules = (
 		 */
 		const foundedBody = (form: FoundedForm): PartStatements => ({
 			by: unitRequester,
-			declare: [],
-			moves: [],
 			removals: [],
 			additions: insertingRows(unitRows(form))
 		})
@@ -1536,12 +1587,9 @@ export const addRules = (
 					])
 				)
 			)
-			const removed = removal(stale, idsAlias)
 			return {
 				by: unitRequester,
-				declare: removed.declare,
-				moves: [],
-				removals: removed.body,
+				removals: [removal(stale, idsAlias)],
 				additions: insertingRows(rows)
 			}
 		}
@@ -1592,30 +1640,31 @@ export const addRules = (
 					)
 				)
 			)
-			const removed = removal(rows, idsAlias)
 			return {
 				by: deltaRequester,
-				declare: removed.declare,
-				moves: [],
-				removals: lost.empty ? [] : removed.body,
+				removals: lost.empty ? [] : [removal(rows, idsAlias)],
 				additions: []
 			}
 		}
 		/**
-		 * The call of the upkeep's `part` (identity.storedUpkeep) over `statements`, its moves, then its removals, then its
-		 * additions (PartStatements), each in its order, its reads the deltas of the selections they read (`callOf`): run
-		 * where one of those holds a row, so a write that touches none of them runs, compiles and plans none of the part. A
-		 * part of no statement, each of its statements over rows provably none (Compiled `empty`), does nothing at every
-		 * write: it is no call.
+		 * The call of the upkeep's `part` (identity.storedUpkeep) over `statements`, its removals, then its additions
+		 * (PartStatements), each in its order, its reads the deltas of the selections they read (`callOf`): run where one
+		 * of those holds a row, so a write that touches none of them runs, compiles and plans none of the part. A part of
+		 * no statement, each of its statements over rows provably none (Compiled `empty`), does nothing at every write: it
+		 * is no call.
 		 */
 		const partCall = (part: UpkeepPart, statements: PartStatements): ReadonlyArray<JudgedCall> => {
-			const body = [...statements.moves, ...statements.removals, ...statements.additions]
+			const removed = statements.removals.map(removing)
+			const body = [
+				...removed.map((r) => r.statement),
+				...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement }))
+			]
 			if (!isNonEmpty(body)) {
 				return []
 			}
 			const asked: Asked = {
 				by: statements.by,
-				body: { declare: statements.declare, body }
+				body: { declare: removed.flatMap((r) => r.declare), body }
 			}
 			const what = `the ${part} part of the upkeep of stored relation ${u.relation}`
 			const [first, ...rest] = [
@@ -1666,8 +1715,6 @@ export const addRules = (
 				...lost,
 				...partCall("gained", {
 					by: deltaRequester,
-					declare: [],
-					moves: [],
 					removals: [],
 					additions: gained.empty ? [] : [inserting(gained.statement, headingOf(gained))]
 				})
@@ -1676,33 +1723,45 @@ export const addRules = (
 		/**
 		 * A counted form's call (analysis/theory/upkeep.ts CountedForm): each group's net change, its rows a write added
 		 * there less those it removed, every group whose change is none dropped (`change`), applied to S at each group by
-		 * one probe of S's key: a group S holds moved by its change; each group a removal may have left at zero that the
-		 * zero arm's relation holds no row at deleted where its count is zero; each group S does not hold inserted at its
-		 * change, a conflict on S's key where S holds it; and each group the zero arm gains inserted at zero, a conflict
-		 * where S holds it or the change's insert took it. The deletes run before the inserts (PartStatements), so a group
-		 * a write leaves at zero is gone where another group's insert takes a key of a law over S it held: an attempt of
-		 * an item moved from one child to another, under a key at the item alone, leaves the first child's group at zero
-		 * and inserts the second's. A group S does not hold holds no row of the counted relation, so no removal stands
-		 * there and its change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the
-		 * removed rows' past them, their union's and the change's past those:
+		 * one probe of S's key. Each group S holds is taken out, its row deleted and kept in `__taken` at its count moved
+		 * by its change; each group the zero arm loses is deleted where its count is zero; each group taken is put back
+		 * at its new count where that is above zero; each group S does not hold is inserted at its change, a conflict on
+		 * S's key where S held it and it was put back; and each group the zero arm gains is inserted at zero, one the
+		 * change left at zero among them, a conflict where S holds it or the change's insert took it. Each statement reads
+		 * the written rows once and probes a key at each, never the written rows again at each row it reads: a put back
+		 * that read the groups a removal left at each row taken, to keep the zero arm's, read k² rows at a write of k
+		 * rows. No row is moved in place (PartStatements): every delete runs before every insert, so each row an
+		 * insert meets is one the part leaves S, and a key of a law over S is checked against the state the part leaves.
+		 * An attempt of an item moved from one child to another, under a key at the item alone, leaves the first child's
+		 * group at zero and inserts the second's; a write that swaps two children's counts, under a key at the count,
+		 * takes both out before it puts either back, where an UPDATE of both moved the first to the count the second
+		 * still held. A group S does not hold holds no row of the counted relation, so no removal stands there and its
+		 * change is a count of rows added, above zero. The change's names, the added rows' r<a+2>, the removed rows' past
+		 * them, their union's and the change's past those, the rows taken past the change's:
 		 *
 		 *   <change> := SELECT r<x>.c1, …, sum(r<x>.c<k>)::bigint FROM (SELECT r<a+2>.c<j1>, …, r<a+2>.c<n> FROM (<each
 		 *     group's added rows counted>) AS r<a+2> (c1, …) UNION ALL SELECT r<r>.c<j1>, …, -r<r>.c<n> FROM (<each group's
 		 *     removed rows counted>) AS r<r> (c1, …)) AS r<x> (c1, …) GROUP BY r<x>.c1, … HAVING sum(r<x>.c<k>) <> 0
-		 *   UPDATE <S> AS r1 SET <n> = r1.<n> + r<d>.c<k> FROM (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
-		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups left>) AS r<l> (c1, …), <S> AS r<s>
-		 *       WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
+		 *   WITH r<d+1> AS (DELETE FROM <S> AS r1 USING (<change>) AS r<d> (c1, …) WHERE r1.<g1> = r<d>.c1 AND …
+		 *       RETURNING (r1.<f1>, …, r1.<n> + r<d>.c<k>, …)::<S> AS c1)
+		 *     SELECT coalesce(array_agg(r<d+2>.c1), '{}'::<S>[]) FROM r<d+1> AS r<d+2> INTO __taken
+		 *   DELETE FROM <S> AS r1 USING (SELECT DISTINCT r<s>.ctid FROM (<the groups the zero arm lost>) AS r<l> (c1, …),
+		 *       <S> AS r<s> WHERE r<s>.<g1> = r<l>.c<j1> AND … AND r<s>.<n> = 0) AS r<i> (c1)
 		 *     WHERE r1.ctid = r<i>.c1
+		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r1.<g1>, …, r1.<n> FROM unnest(__taken) AS r1
+		 *       WHERE r1.<n> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT … FROM (SELECT r<d>.c1, …, r<d>.c<k> FROM (<change>) AS r<d> (c1, …)
 		 *     WHERE r<d>.c<k> > 0) AS … ON CONFLICT (<S's key>) DO NOTHING
 		 *   INSERT INTO <S> (<g1>, …, <n>) SELECT r.* FROM (<the groups the zero arm gains, at zero>) AS r
 		 *     ON CONFLICT (<S's key>) DO NOTHING
 		 *
-		 * So S's count at each group is its rows' as the transaction leaves them, the stored count its rows' before it and
-		 * the change the difference, S holds each group the zero arm derives at zero, and a group whose rows a write left
-		 * as many as they were is never written: its stored row stays, and no watch of it hears a change. Over a closed
-		 * relation, which no served write removes a row of, the change is the added rows' alone, above zero, and no group
-		 * is deleted.
+		 * The rows taken are a statement's of their own, its INSERT a later one: the sub-statements of one statement run
+		 * together, an INSERT reading a DELETE's RETURNING through its CTE as the DELETE runs, so it could put a row back
+		 * before the DELETE took the row of the count it takes. So S's count at each group is its rows' as the transaction
+		 * leaves them, the stored count its rows' before it and the change the difference, S holds each group the zero arm
+		 * derives at zero, and a group whose rows a write left as many as they were is never written: its stored row
+		 * stays, and no watch of it hears a change. Over a closed relation, which no served write removes a row of, the
+		 * change is the added rows' alone, above zero, and no group is deleted.
 		 */
 		const countedCalls = (form: CountedForm): ReadonlyArray<JudgedCall> => {
 			const count = columnOf(form.count)
@@ -1787,31 +1846,53 @@ export const addRules = (
 				mapNonEmpty(form.groups, (g, i) =>
 					eq(col(alias, columnOf(g)), col(changeAlias, `c${i + 1}`))
 				)
-			const moved: PlStatement = {
-				kind: "modify",
+			/** S's row type, its table's, whose fields are S's heading's in its order (physical/derived/objects.ts
+			 * viewObjects): the type of each row the change takes out of S, `__taken` an array of them. */
+			const row = {
+				kind: "named",
+				schema: installedTypes(table.schema),
+				name: table.name,
+				typmod: []
+			} as const
+			const takenVariable: PlDeclaration = { name: "__taken", type: { ...row, array: true } }
+			/** Each group of the change S holds, its row deleted and kept in `__taken` at its count moved by its change,
+			 * every field of S's in its order. */
+			const taken: Removal = {
+				kind: "kept",
 				statement: {
-					kind: "update",
+					kind: "delete",
 					with: undefined,
 					table,
 					alias: "r1",
-					set: assignments(ungenerated, "r1", [
-						{ column: count, value: binary("+", col("r1", count), changed) }
-					]),
-					from: [
+					using: [
 						derived(namedQuery(headed(change, selections), columnsAt(width)), changeAlias, false)
 					],
 					where: and(atGroups("r1")),
-					returning: [],
-					region: { kind: "rows", of: "the counted relation's rows at the change's groups" }
-				}
+					returning: [
+						targetAs(
+							composite(
+								mapNonEmpty(kept.heading, (f) =>
+									f.name === form.count
+										? binary("+", col("r1", count), changed)
+										: col("r1", columnOf(f.name))
+								),
+								{ ...row, array: false }
+							),
+							"c1"
+						)
+					]
+				},
+				into: takenVariable,
+				cte: `r${addedNames + removedNames + 6}`,
+				alias: `r${addedNames + removedNames + 7}`
 			}
-			/** The groups the write may have left at zero that the zero arm does not hold, each S's row there deleted
-			 * where its count is zero: S read at each by its key. */
-			const emptied = (query: InferredQuery): ReadonlyArray<PlStatement> => {
-				const groupsLeft = lowered(query)
-				if (groupsLeft.empty) {
-					return []
-				}
+			/** The groups the zero arm loses (CountedForm `emptied`), lowered once, none without a zero arm, where no write
+			 * removes a row of its relation, or where they are provably none. */
+			const left = (form.emptied === undefined ? [] : [lowered(form.emptied)]).filter(
+				(l) => !l.empty
+			)
+			/** Each S row at a group the zero arm lost whose count is zero deleted: S read at each by its key. */
+			const emptied = (groupsLeft: Compiled): Removal => {
 				const heading = headingOf(groupsLeft)
 				const names = lastNumbered(groupsLeft.statement)
 				const leftAlias = `r${names + 2}`
@@ -1837,9 +1918,30 @@ export const addRules = (
 						)
 					),
 					`r${names + 4}`
-				).body
+				)
 			}
 			const heading = appendNonEmpty(form.groups, form.count)
+			/** Each row taken put back, read under r1, where its count is above zero: one the change left at zero stays
+			 * dropped, put back at zero by the zero arm's insert alone, where the zero arm's relation holds a row of it
+			 * (CountedForm `zeros`). */
+			const restored = inserting(
+				operandSelect(
+					core(
+						heading.map((f, i) => targetAs(col("r1", columnOf(f)), `c${i + 1}`)),
+						[
+							{
+								kind: "function",
+								call: call("unnest", [{ kind: "plVar", name: takenVariable.name }]),
+								alias: "r1",
+								columns: { kind: "named", names: [], ordinality: false },
+								lateral: false
+							}
+						],
+						gt(col("r1", count), lit.int(0, types.bigint))
+					)
+				),
+				heading
+			)
 			const inserted = inserting(
 				headed(
 					select(
@@ -1855,17 +1957,17 @@ export const addRules = (
 				heading
 			)
 			const zeros = form.zeros === undefined ? undefined : lowered(form.zeros)
-			/** The change's move and its insert, none where the change is provably none: the rows added are and the rows
-			 * removed are, or none are read. */
+			/** The change's rows taken, put back and inserted, none where the change is provably none: the rows added are
+			 * and the rows removed are, or none are read. */
 			const applied =
-				added.empty && (removed === undefined || removed.empty) ? [] : [{ moved, inserted }]
+				added.empty && (removed === undefined || removed.empty)
+					? []
+					: [{ taken, restored, inserted }]
 			return partCall("units", {
 				by: deltaRequester,
-				declare: [],
-				moves: applied.map((a) => a.moved),
-				removals: form.emptied === undefined ? [] : emptied(form.emptied),
+				removals: [...applied.map((a) => a.taken), ...left.map(emptied)],
 				additions: [
-					...applied.map((a) => a.inserted),
+					...applied.flatMap((a) => [a.restored, a.inserted]),
 					...(zeros === undefined ? [] : insertingRows(zeros))
 				]
 			})

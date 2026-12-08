@@ -1338,16 +1338,55 @@ const movedItem: AggregateCase = {
 }
 
 /**
+ * A count of Attempt's rows grouped by the child, read directly, mutable, each relation in the unit its key leads with,
+ * under a key at the count alone, a UNIQUE of Read's table over its folded column (laws/model/plan.ts storedKey), which
+ * no probe folds again, so it installs though its terms leave the child free (`installedWithinUnits`): child 1 holds
+ * one attempt and child 2 two, then one write gives child 1 a second and takes child 2's second, each child's count
+ * the other's, so the write is accepted. The upkeep removes each group whose count a write changes and inserts it at
+ * its new count, its rows the part's removals took (physical/ddl/rules.ts PartStatements); moved in place by one
+ * UPDATE, child 1's count rose to 2 while child 2's row still stood at 2, and the write was refused 23505 under the
+ * key's law.
+ */
+const swappedCounts: AggregateCase = {
+	shape: {
+		groups: ["child"],
+		fold: "count",
+		join: false,
+		negation: "none",
+		reading: "direct",
+		aggregate: "query",
+		keepsFold: true,
+		union: "none",
+		mutable: true,
+		units: true,
+		laws: [{ kind: "key", terms: ["folded"] }]
+	},
+	writes: [
+		[
+			{ kind: "insert", relation: "Attempt", row: [1, 1, 1, 1, 0] },
+			{ kind: "insert", relation: "Attempt", row: [2, 1, 1, 1, 0] },
+			{ kind: "insert", relation: "Attempt", row: [2, 1, 2, 1, 0] }
+		],
+		[
+			{ kind: "insert", relation: "Attempt", row: [1, 1, 2, 1, 0] },
+			{ kind: "delete", relation: "Attempt", row: [2, 1, 2, 1, 0] }
+		]
+	]
+}
+
+/**
  * The kept cases, replayed by value (gen.ts recorded): the trigger, its cross-arm variant, a shape its probes judge,
- * whose writes withdraw a group's fact, a capped count whose two attempts of one group break its check together, and
- * a count under a key at the item whose write moves an item's attempt from one child to another.
+ * whose writes withdraw a group's fact, a capped count whose two attempts of one group break its check together, a
+ * count under a key at the item whose write moves an item's attempt from one child to another, and a count under a key
+ * at the count whose write swaps two children's counts.
  */
 export const keptCases: Arr.NonEmptyReadonlyArray<AggregateCase> = [
 	trigger,
 	crossArm,
 	probed,
 	cappedSkew,
-	movedItem
+	movedItem,
+	swappedCounts
 ]
 
 export type Feature =

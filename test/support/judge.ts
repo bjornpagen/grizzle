@@ -240,10 +240,18 @@ export const rowProbeStatementsOf = (installation: Installation): ReadonlyArray<
 	)
 
 /**
- * A statement a PL/pgSQL body runs for its effect: an upkeep's (physical/ddl/rules.ts upkeepBlock), a write it runs
- * once, the DELETE of its removal, its target read at the tuple ids its USING's query returns, or its INSERT.
+ * A write a PL/pgSQL body runs: an upkeep's (physical/ddl/rules.ts partCall, `upkeepWriteOf`), the DELETE of a removal,
+ * its target read at the tuple ids its USING's query returns, or an INSERT.
  */
 type Modified = Extract<PlStatement, { readonly kind: "modify" }>["statement"]
+
+/**
+ * A statement of an upkeep's body as the body holds it (physical/ddl/rules.ts partCall), which the judge runs as it is
+ * (`judgeRun`): a write run for its effect alone (`modify`), or a removal whose rows it keeps (`into`), a SELECT that
+ * aggregates the rows the DELETE of its WITH returns into the array it sets, which an INSERT after it reads (rules.ts
+ * removing).
+ */
+export type UpkeepRun = Extract<PlStatement, { readonly kind: "modify" | "into" }>
 
 /** Whether `named`, an identity the installation minted, is part `part` of stored relation `relation`'s upkeep. */
 const isUpkeepPart = (
@@ -275,29 +283,69 @@ export const upkeepFunctionsOf = (
 		return Arr.flatMap([...named], (name) => Option.toArray(functionNamed(installation, name)))
 	})
 
+/**
+ * `s`, a statement of the upkeep function `routine`'s body, as the run it is (`UpkeepRun`): an upkeep's body holds its
+ * writes alone, so a statement of any other kind is one no measurement of the upkeep would run.
+ */
+const upkeepRunOf = (routine: JudgeFunction, s: PlStatement): UpkeepRun => {
+	switch (s.kind) {
+		case "modify":
+		case "into":
+			return s
+		case "if":
+		case "assign":
+		case "forQuery":
+		case "perform":
+		case "whenFound":
+		case "wholeReads":
+		case "case":
+		case "raise":
+		case "return":
+		case "returnQuery":
+			return assert.fail(
+				`${routine.fn.name}, an upkeep's function, runs writes alone, not a ${s.kind}`
+			)
+	}
+}
+
 /** The statements of the upkeep of stored relation `relation` (`upkeepFunctionsOf`), each with its block's function. */
 const upkeepRunsOf = (
 	installation: Installation,
 	relation: string
-): ReadonlyArray<{ readonly routine: JudgeFunction; readonly run: Modified }> =>
+): ReadonlyArray<{ readonly routine: JudgeFunction; readonly run: UpkeepRun }> =>
 	Arr.flatMap(upkeepFunctionsOf(installation, relation), (routine) =>
-		Arr.flatMap(
-			routine.body,
-			(s): ReadonlyArray<{ readonly routine: JudgeFunction; readonly run: Modified }> =>
-				s.kind === "modify" ? [{ routine, run: s.statement }] : []
-		)
+		Arr.map(routine.body, (s) => ({ routine, run: upkeepRunOf(routine, s) }))
 	)
 
 /**
+ * The write `run` makes (`UpkeepRun`): a modify's statement, or the DELETE an INTO's WITH runs, the one CTE of it, whose
+ * rows the INTO keeps (physical/ddl/rules.ts removing).
+ */
+export const upkeepWriteOf = (run: UpkeepRun): Modified => {
+	switch (run.kind) {
+		case "modify":
+			return run.statement
+		case "into": {
+			const [taken] = run.statement.with?.ctes ?? []
+			return defined(
+				taken?.query.kind === "delete" ? taken.query : undefined,
+				`the DELETE whose rows ${run.into[0]} keeps, its INTO's one CTE`
+			)
+		}
+	}
+}
+
+/**
  * The reads of each statement of the upkeep of stored relation `relation` (`upkeepRunsOf`), each as the query of the
- * rows it reads: a DELETE's, the query of its USING, whose rows it reads the table at by their ids alone; an INSERT's,
- * the query its rows come from.
+ * rows its write reads (`upkeepWriteOf`): a DELETE's, the query of its USING, whose rows it reads the table at by their
+ * ids alone; an INSERT's, the query its rows come from.
  */
 export const upkeepReadsOf = (
 	installation: Installation,
 	relation: string
 ): ReadonlyArray<OperandSelect> =>
-	Arr.flatMap(upkeepRunsOf(installation, relation), ({ run: m }): ReadonlyArray<OperandSelect> => {
+	Arr.flatMap(upkeepRunsOf(installation, relation), ({ run }): ReadonlyArray<OperandSelect> => {
+		const m = upkeepWriteOf(run)
 		if (m.kind === "delete") {
 			return Arr.flatMap(m.using, (u) => (u.kind === "derived" ? [u.query] : []))
 		}
@@ -425,8 +473,8 @@ export interface RuleStatement {
 }
 
 /**
- * A statement of a stored relation's upkeep (physical/ddl/rules.ts upkeepBlock, `Modified`), `relation` the stored
- * relation whose table it writes: its DELETE of the rows the relation's definition no longer derives at the units
+ * A statement of a stored relation's upkeep (physical/ddl/rules.ts partCall, `UpkeepRun`), `relation` the stored
+ * relation whose table it writes: its removal of the rows the relation's definition no longer derives at the units
  * the transaction wrote, or its INSERT of those it newly derives there, with the tables it reads, and `writes`, the
  * deltas its stored table's capture logs where a rule or an upkeep reads the relation (`capturedDeltasOf`), which the
  * upkeep's writes fill inside the judge, before every statement over them runs.
@@ -435,7 +483,7 @@ export interface UpkeepStatement {
 	readonly kind: "upkeep"
 	readonly routine: JudgeFunction
 	readonly relation: string
-	readonly statement: Modified
+	readonly run: UpkeepRun
 	readonly deltas: ReadonlySet<string>
 	readonly stored: ReadonlySet<string>
 	readonly writes: ReadonlySet<string>
@@ -448,17 +496,49 @@ export interface UpkeepStatement {
  */
 export type JudgeStatement = RuleStatement | UpkeepStatement
 
-/** `statement` walked by `transform`, by its kind. */
-const modified = (transform: Transform, statement: Modified): Modified => {
+/**
+ * `statement` as the judge hands it the planner, each name it reads walked by `transform` (sql/bind.ts plannedOf), and
+ * each variable it sets, which a statement after it in its block reads, by the PL/pgSQL statement that sets it: a rule's
+ * test, the SELECT its probe plans (`plannedQueryOf`); an upkeep's write; or an upkeep's INTO, its statement without
+ * the INTO, which sets its variables.
+ */
+interface Planned {
+	readonly sql: (transform: Transform) => string
+	readonly sets: ReadonlyArray<{ readonly variable: string; readonly by: PlStatement }>
+}
+
+/** `statement` as the judge plans and runs it (`Planned`). */
+const plannedOf = (statement: JudgeStatement): Planned => {
 	switch (statement.kind) {
-		case "insert":
-			return transform.insert(statement)
-		case "update":
-			return transform.update(statement)
-		case "delete":
-			return transform.delete(statement)
-		case "merge":
-			return transform.merge(statement)
+		case "rule": {
+			const query = statement.statement.query
+			return {
+				sql: (t) => printPlannedQuery({ kind: "found", query: t.select(query) }),
+				sets: []
+			}
+		}
+		case "upkeep":
+			return plannedRunOf(statement.run)
+	}
+}
+
+/** An upkeep's statement as the judge plans and runs it (`Planned`). */
+const plannedRunOf = (run: UpkeepRun): Planned => {
+	switch (run.kind) {
+		case "modify": {
+			const m = run.statement
+			return { sql: (t) => printStatement(t.statement(m)), sets: [] }
+		}
+		case "into": {
+			const kept = run.statement
+			return {
+				sql: (t) =>
+					kept.kind === "select"
+						? printPlannedQuery({ kind: "query", query: t.select(kept) })
+						: printStatement(t.statement(kept)),
+				sets: Arr.map(run.into, (variable) => ({ variable, by: run }))
+			}
+		}
 	}
 }
 
@@ -495,13 +575,13 @@ const upkeepJudgeStatementsOf = (installation: Installation): ReadonlyArray<Upke
 			`the upkeep of stored relation ${upkeep.relation}, its DELETE and its INSERT`
 		)
 		const writes = new Set(Arr.map(capturedDeltasOf(installation, upkeep.relation), (d) => d.name))
-		return Arr.map(statements, ({ routine, run: statement }): UpkeepStatement => {
-			const read = tablesReadBy((t) => modified(t, statement), routine)
+		return Arr.map(statements, ({ routine, run }): UpkeepStatement => {
+			const read = tablesReadBy((t) => t.plStatement(run), routine)
 			return {
 				kind: "upkeep",
 				routine,
 				relation: upkeep.relation,
-				statement,
+				run,
 				deltas: new Set(read.deltas),
 				stored: new Set(read.stored),
 				writes
@@ -713,6 +793,45 @@ const undoneValues = <E>(values: Values<E>) =>
 		(rows) => ({ detail: rows[0]?.[0] ?? null, hint: rows[0]?.[1] ?? null })
 	)
 
+/** `name`, a variable of a block of the judge's of type `type`, set to `text`, its value as text, read as its type. */
+const givenIn = (name: string, type: TypeRef, text: unknown): PlStatement => ({
+	kind: "assign",
+	target: name,
+	value: cast(lit.text(typeof text === "string" ? text : "{}", types.text), type)
+})
+
+/**
+ * The value `by`, a statement of the judge's block `routine`, sets its variable `variable` to where the transaction's
+ * log and its tables hold what they hold now, as text, each variable it reads given its value (`given`): the statement
+ * run in one block, under the routine's advice, and undone (`undoneRead`), so the judge's run of it after reads the
+ * rows this read did and sets the value it read.
+ */
+const setValue = <E>(
+	values: Values<E>,
+	installation: Installation,
+	routine: JudgeFunction,
+	given: ReadonlyArray<{ readonly name: string; readonly type: TypeRef; readonly text: unknown }>,
+	by: PlStatement,
+	variable: string
+) =>
+	Effect.gen(function* () {
+		const created = createdOf(installation, routine)
+		yield* values(
+			undoneRead(
+				created,
+				[
+					...Arr.map(created.params, (p) => ({ name: p.name, type: p.type })),
+					...created.body.declare
+				],
+				[...Arr.map(given, (g) => givenIn(g.name, g.type, g.text)), by],
+				{ kind: "plVar", name: variable },
+				lit.text("", types.text)
+			),
+			[]
+		)
+		return (yield* undoneValues(values)).detail
+	})
+
 /**
  * The judge's variables that hold the walked rows' tuple ids and their tags, which every netting takes, and the netted
  * rows' tuple ids and their tags, which every part takes (rules.ts judgeNames).
@@ -831,34 +950,32 @@ const partValue = <E>(values: Values<E>, installation: Installation, variable: s
 			onNone: () => [],
 			onSome: (n) => Arr.filter(n.declare, (d) => !Arr.some(declared, (o) => o.name === d.name))
 		})
-		/** `name`, a variable of the block, set to `text` read as its type. */
-		const givenIn = (name: string, text: unknown): PlStatement => ({
-			kind: "assign",
-			target: name,
-			value: cast(
-				lit.text(typeof text === "string" ? text : "{}", types.text),
+		/** `name`, a variable of the block, set to `text` (`givenIn`). */
+		const given = (name: string, text: unknown): PlStatement =>
+			givenIn(
+				name,
 				defined(
 					Arr.findFirst([...declared, ...judgeDeclared], (d) =>
 						d.name === name ? Option.some(d.type) : Option.none()
 					).pipe(Option.getOrUndefined),
 					`the type of ${name}`
-				)
+				),
+				text
 			)
-		})
 		yield* values(routineAdviceHeld(part.fn), [])
 		yield* values(
 			undoneRead(
 				created,
 				[...declared, ...judgeDeclared],
 				[
-					givenIn(walkedNames.tids, walked.tids),
-					givenIn(walkedNames.tags, walked.tags),
+					given(walkedNames.tids, walked.tids),
+					given(walkedNames.tags, walked.tags),
 					...Option.match(netting, {
 						onNone: () => [],
 						onSome: (n) => [
-							givenIn(nettedNames.tids, "{}"),
-							givenIn(nettedNames.tags, "{}"),
-							givenIn("__due", "{}"),
+							given(nettedNames.tids, "{}"),
+							given(nettedNames.tags, "{}"),
+							given("__due", "{}"),
 							n.dispatch
 						]
 					}),
@@ -935,16 +1052,17 @@ export const runsNow = <E>(
 /**
  * Each of `statements` the judge runs over the transaction's deltas, in their order, explained (EXPLAIN ANALYZE) as it
  * runs it: each statement whose block's arguments hold a row at its turn (physical/ddl/rules.ts partBody), each argument
- * its value as the judge would pass it over the log as it stands then (`argumentValue`), under its block's advice
- * (test/support/advice-held.ts routineAdviceHeld). An upkeep's write runs, as EXPLAIN ANALYZE runs a write, so its stored
- * table's captures log the rows it writes into the deltas it `writes`, which the statements after it read, as phase A's
- * writes do for phase B (rules.ts addRules); its writes stand after the measurement, as the judge's would, so a case that
- * measures again first ends the transaction or runs the judge, and measures over a write of its own. Explained before
- * anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim deletes the log's rows, so a statement
- * explained after it reads no row. A case writes through the captures of `installation`, explains, and only then runs
- * the judge, or defers it to a COMMIT it never reaches. The one measurement of the judge's statements every property
- * makes: one where no explained statement's arguments hold a row is refused, so no bound over the judge's work holds
- * over a log the judge claimed.
+ * its value as the judge would pass it over the log as it stands then (`argumentValue`), and each variable of its block
+ * it reads the value a statement of the block before it set it to (`setValue`), read before that statement ran, under
+ * its block's advice (test/support/advice-held.ts routineAdviceHeld). An upkeep's write runs, as EXPLAIN ANALYZE runs a
+ * write, an INTO's WITH's among them, so its stored table's captures log the rows it writes into the deltas it `writes`,
+ * which the statements after it read, as phase A's writes do for phase B (rules.ts addRules); its writes stand after
+ * the measurement, as the judge's would, so a case that measures again first ends the transaction or runs the judge,
+ * and measures over a write of its own. Explained before anything runs the judge, SET CONSTRAINTS ALL IMMEDIATE or
+ * COMMIT, whose claim deletes the log's rows, so a statement explained after it reads no row. A case writes through the
+ * captures of `installation`, explains, and only then runs the judge, or defers it to a COMMIT it never reaches. The one
+ * measurement of the judge's statements every property makes: one where no explained statement's arguments hold a row
+ * is refused, so no bound over the judge's work holds over a log the judge claimed.
  */
 export const judgeRun = <S extends JudgeStatement, E>(
 	values: Values<E>,
@@ -953,32 +1071,45 @@ export const judgeRun = <S extends JudgeStatement, E>(
 ): Effect.Effect<ReadonlyArray<JudgePlan<S>>, E> =>
 	Effect.gen(function* () {
 		const plans: Array<JudgePlan<S>> = []
+		/** The values the statements measured so far set their blocks' variables to, by block and variable. */
+		const set = new Map<string, Map<string, unknown>>()
 		for (const statement of statements) {
 			const routine = statement.routine
-			const held = yield* Effect.forEach([...routine.params.keys()], (name) =>
-				argumentValue(values, installation, name)
-			)
+			const block = printObjectName(routine.fn)
+			const names = [...routine.params.keys()]
+			const held = yield* Effect.forEach(names, (name) => argumentValue(values, installation, name))
 			if (!Arr.some(held, (a) => a !== "{}")) {
 				continue
 			}
-			const bound = readVariables(
-				(t) =>
-					statement.kind === "rule"
-						? t.select(statement.statement.query)
-						: modified(t, statement.statement),
-				routine
-			)
-			const args = Arr.map(bound, (b) => held[[...routine.params.keys()].indexOf(b.name)] ?? null)
+			const known = new Map([...Arr.zip(names, held), ...(set.get(block) ?? [])])
+			const planned = plannedOf(statement)
+			const given = Arr.map(readVariables(planned.sql, routine), (b) => {
+				assert.ok(
+					known.has(b.name),
+					`${b.name}, which a statement of ${routine.fn.name} reads, an argument of it or a variable a statement before it sets`
+				)
+				return { ...b, text: known.get(b.name) }
+			})
 			const transform = new Transform({
 				...identityHooks,
-				expr: (x) => (x.kind === "plVar" ? boundOver(x, bound) : x)
+				expr: (x) => (x.kind === "plVar" ? boundOver(x, given) : x)
 			})
-			const sql =
-				statement.kind === "rule"
-					? printPlannedQuery({ kind: "found", query: transform.select(statement.statement.query) })
-					: printStatement(modified(transform, statement.statement))
 			yield* values(routineAdviceHeld(routine.fn), [])
-			plans.push({ statement, plan: yield* explained(values, sql, args) })
+			const sets = yield* Effect.forEach(planned.sets, ({ variable, by }) =>
+				Effect.map(
+					setValue(values, installation, routine, given, by, variable),
+					(text) => [variable, text] as const
+				)
+			)
+			plans.push({
+				statement,
+				plan: yield* explained(
+					values,
+					planned.sql(transform),
+					Arr.map(given, (g) => g.text)
+				)
+			})
+			set.set(block, new Map([...(set.get(block) ?? []), ...sets]))
 		}
 		assert.ok(
 			Arr.isReadonlyArrayNonEmpty(plans),
@@ -1109,7 +1240,7 @@ export type RuleTestNaming = "by its rule" | "alike"
 export const judgeStatementName = (statement: JudgeStatement, rules: RuleTestNaming): string => {
 	switch (statement.kind) {
 		case "upkeep":
-			return `the ${statement.statement.kind} of ${statement.relation}'s upkeep`
+			return `the ${upkeepWriteOf(statement.run).kind} of ${statement.relation}'s upkeep`
 		case "rule":
 			switch (rules) {
 				case "by its rule":

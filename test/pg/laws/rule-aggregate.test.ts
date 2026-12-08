@@ -186,16 +186,24 @@ export const aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseSt
 				reason:
 					"a count grouped by (child, item, n) over Attempt, read directly, mutable, each relation in the unit its key leads with, under a key at the item alone (a fuzz find, its case shrunk): a write that moves item 2's one attempt from child 2 to child 1 leaves a state that keeps the key, but the upkeep inserted child 1's group before it deleted child 2's, left at zero, and the INSERT met the emptied group at item 2, refused 23505 under the key's law",
 				since: "2026-12-08"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/laws/rule-aggregate.test.ts#aRuleOverAnAggregatingDerivedRelationCommitsExactlyTheWritesWhoseStateKeepsEveryLawRecomputedOverTheWholeState:-:6"
+				),
+				reason:
+					"a count grouped by the child over Attempt, read directly, mutable, each relation in the unit its key leads with, under a key at the count alone: child 1 holds one attempt and child 2 two, then one write gives child 1 a second and takes child 2's second, a state that keeps the key, but the upkeep moved each group's count in place by one UPDATE, child 1's raised to 2 while child 2's row still stood at 2, refused 23505 under the key's law",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original:
-					"\t\t\tconst body = [...statements.moves, ...statements.removals, ...statements.additions]\n",
+					'\t\t\t\t...removed.map((r) => r.statement),\n\t\t\t\t...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement }))\n',
 				replacement:
-					"\t\t\tconst body = [...statements.moves, ...statements.additions, ...statements.removals]\n",
-				why: "A part's additions run before its removals: a count's upkeep under a key at the item inserts the group a write moves an attempt to while the group it left at zero still stands at the item, and the write, whose state keeps the key, is refused 23505 under the key's law."
+					'\t\t\t\t...statements.additions.map((statement): PlStatement => ({ kind: "modify", statement })),\n\t\t\t\t...removed.map((r) => r.statement)\n',
+				why: "A part's additions run before its removals: a count's upkeep under a key at the item inserts the group a write moves an attempt to while the group it left at zero still stands at the item, and the write, whose state keeps the key, is refused 23505 under the key's law; one that swaps two children's counts puts back no row before it takes both, and both groups' counts are lost."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",

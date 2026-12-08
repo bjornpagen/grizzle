@@ -22,11 +22,10 @@ import { ordinarySession } from "#test/support/ambient.ts"
 import { type Installed, migratedTemplate, noPlaceholders } from "#test/support/install-migrate.ts"
 import {
 	committedJudged,
-	type JudgePlan,
 	judgeRun,
 	type JudgeStatement,
 	judgeStatementsOf,
-	scannedWork
+	measuredWork
 } from "#test/support/judge.ts"
 import { namesOf } from "#test/support/kernel/naming.ts"
 import { noDeclarations } from "#test/support/migrate/kit.ts"
@@ -477,16 +476,6 @@ const writeWork = (installed: Installed, session: RawSession, d: BudgetCase) =>
 		return work
 	})
 
-/** Each statement measured, by its relation and its kind, with its work (judge.ts scannedWork). */
-const measured = (plans: ReadonlyArray<JudgePlan<JudgeStatement>>) =>
-	Arr.map(plans, (p) => ({
-		statement:
-			p.statement.kind === "upkeep"
-				? `the ${p.statement.statement.kind} of ${p.statement.relation}'s upkeep`
-				: "a rule's test",
-		rows: scannedWork(p.plan)
-	}))
-
 /**
  * One case on a fresh clone, in one session: pull (1, 1) with `few` tests of kind 0 beside 2,048 other pulls of one test
  * each and 2,048 of none, committed, and the counts' upkeeps' work at the write's COMMIT measured; then `more` tests added to pull (1, 1),
@@ -513,10 +502,10 @@ export const budgetRun = (
 			tests(1, d.few)
 		])
 		const fewPlans = yield* writeWork(installed, session, d)
-		const few = measured(fewPlans)
+		const few = measuredWork(fewPlans, "alike")
 		yield* committedJudged(session, [tests(d.few + 1, d.few + d.more)])
 		const manyPlans = yield* writeWork(installed, session, d)
-		const many = measured(manyPlans)
+		const many = measuredWork(manyPlans, "alike")
 		const what = `${Formatter.format(d)}: each statement of a count's upkeep at the write's COMMIT`
 		assert.deepEqual(
 			many,

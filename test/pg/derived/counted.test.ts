@@ -80,15 +80,21 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: '\t\t\t\t\t\t{ column: count, value: binary("+", col("r1", count), changed) }\n',
-				replacement: "\t\t\t\t\t\t{ column: count, value: changed }\n",
+				original: '\t\t\t\t\t\t\t\t\t\t? binary("+", col("r1", count), changed)\n',
+				replacement: "\t\t\t\t\t\t\t\t\t\t? changed\n",
 				why: "A group's count overwritten by its change: a pull of two tests given a third counts one."
+			},
+			{
+				file: "packages/engine/src/physical/ddl/rules.ts",
+				original: '\t\t\t\t\t\tgt(col("r1", count), lit.int(0, types.bigint))\n',
+				replacement: "\t\t\t\t\t\tundefined\n",
+				why: "Every group the change took put back, those it left at zero too: a pull whose last test of a kind was taken still counts zero at the kind, where KindTally's definition holds no row."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: "\t\t\t\t\t\t\t\teq(col(heldAlias, count), lit.int(0, types.bigint))\n",
 				replacement: "\t\t\t\t\t\t\t\teq(col(heldAlias, count), lit.int(1, types.bigint))\n",
-				why: "The groups a removal left at one deleted, those it left at zero kept: a pull whose last test was taken still counts zero, one of two left none."
+				why: "The groups the zero arm lost deleted at one, those at zero kept: a pull of no test taken still counts zero, and a pull of one test taken loses the count its test still gives."
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
@@ -124,15 +130,21 @@ export const aStoredCountEqualsItsLiveCountAfterEveryCommitOfEveryWriteOfItsGrou
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original:
-					"\t\t\t\t\t\tzero === undefined ? counting.where : [...counting.where, zeroAbsent(zero)]\n",
-				replacement: "\t\t\t\t\t\tcounting.where\n",
-				why: "A group a removal left at zero deleted though its zero arm's relation holds it: a pull whose last test was taken holds no count where its definition gives 0."
+				original: "\t\t...(removes(holder)\n",
+				replacement: "\t\t...(false\n",
+				why: "No group the zero arm gains by a test's removal inserted at zero: a pull whose last test was taken holds no count where its definition gives 0."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/upkeep.ts",
-				original: "\t\t...(zero !== undefined && removes(zero.relation)\n",
-				replacement: "\t\t...(false\n",
+				original: "\t\t\t\t\t\twhere: [zeroHeld(z)]\n",
+				replacement: "\t\t\t\t\t\twhere: []\n",
+				why: "Each group of a test taken inserted at zero though no pull stands there: a test put with no pull and taken again leaves a count of 0 its definition never derives."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/upkeep.ts",
+				original:
+					"\t\t\tzero === undefined || !removes(zero.relation) ? undefined : queryOf([lost(zero)], u.loc)\n",
+				replacement: "\t\t\tundefined\n",
 				why: "No group a removal of the zero arm's row left empty deleted: a pull of no test taken still holds a count of 0 its definition no longer derives."
 			},
 			{
@@ -186,7 +198,7 @@ export const aCountsUpkeepReadsEachWrittenRowOnceAndOneStoredRowPerGroupHoweverM
 				file: "packages/engine/src/physical/ddl/rules.ts",
 				original: '\t\t\t\t\twhere: and(atGroups("r1")),\n',
 				replacement: '\t\t\t\t\twhere: and([headNonEmpty(atGroups("r1"))]),\n',
-				why: "A group's stored row read at its first field alone: the change of a pull's count reads, and moves, every pull of the store, 2,049 rows a write where one bounds it."
+				why: "A group's stored row read at its first field alone: the change of a pull's count reads, and takes out, every pull of the store, 2,049 rows a write where one bounds it."
 			}
 		]
 	})

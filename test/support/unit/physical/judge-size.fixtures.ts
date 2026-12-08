@@ -26,7 +26,8 @@ import {
 	type JudgeStatement,
 	judgedDeltaReadsOf,
 	judgedStatementsOf,
-	judgeStatementsOf
+	judgeStatementsOf,
+	upkeepWriteOf
 } from "#test/support/judge.ts"
 import { owning } from "#test/support/policy.ts"
 import { tableOfSource } from "#test/support/sql.ts"
@@ -305,15 +306,15 @@ const nodeReadsOf = (statement: OperandSelect): number => tableReadsOf(statement
 
 /**
  * The reads of Node's table in a statement the judge runs (`tableReadsIn`): a rule's query, or an upkeep's write, its
- * removal's DELETE among them (support/judge.ts UpkeepStatement).
+ * removal's DELETE among them (support/judge.ts upkeepWriteOf).
  */
 const judgeNodeReads = (statement: JudgeStatement): number => {
 	switch (statement.kind) {
 		case "rule":
 			return nodeReadsOf(statement.statement.query)
 		case "upkeep": {
-			const run = statement.statement
-			return tableReadsIn((visitor) => visitDml(run, visitor), "node")
+			const write = upkeepWriteOf(statement.run)
+			return tableReadsIn((visitor) => visitDml(write, visitor), "node")
 		}
 	}
 }

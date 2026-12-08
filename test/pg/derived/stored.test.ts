@@ -125,7 +125,7 @@ export const aStoredRelationEqualsItsDefinitionAfterEveryCommitOfEveryWriteOfIts
 			},
 			{
 				file: "packages/engine/src/physical/ddl/rules.ts",
-				original: "\t\t\t\tremovals: removed.body,\n",
+				original: "\t\t\t\tremovals: [removal(stale, idsAlias)],\n",
 				replacement: "\t\t\t\tremovals: [],\n",
 				why: "The upkeep inserts and never deletes: a place taken, or a link put over a place, leaves stored rows its definition no longer delivers."
 			},
