@@ -5,8 +5,8 @@
  * snapshots, candidate sessions, suspensions, ends, attempts, processings, assertions and enrolment in the learner's unit,
  * keyed by the learner and then apart; ledger's TestSnapshot, SessionSnapshot over its query imported, read by
  * TestSnapshot's name, ItemSessionControl over the package's controls read by reference, and SettledSitting over its two
- * negated imports, each stored by its checked delta form; and each enrolled learner's snapshots, the enrolment matched
- * first, stored as monotone over closed relations.
+ * negated imports with its learner's number, a field its head computes, each stored by its checked delta form; and each
+ * enrolled learner's snapshots, the enrolment matched first, stored as monotone over closed relations.
  *
  * Exactness: a drawn sequence of transactions as the owner's direct SQL, each an insert of one row of a learner, every
  * relation closed, or a migration's data step removing a snapshot, a suspension, an enrolment or a processing; after

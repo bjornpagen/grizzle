@@ -15,14 +15,15 @@
  * The box is every definition of delta-bound.fixtures.ts, each ledger's own in the box's terms, its imports read by name
  * where their canonical relations are stored: TestSnapshot; SessionSnapshot over the stored TestSnapshot and over its
  * query imported; ItemSessionControl over a sealed package's controls read by reference; ItemSessionOpen, SettledSitting,
- * UnsettledSitting and UnsettledFinal; each sitting with a suspended candidate session, a join of an open visit and the
- * suspension; each candidate session of a sitting with an item session, over the closed visits and over the open ones;
- * each sitting with a late open visit, a range of two columns; each snapshot of an enrolled learner, of a member, and of
- * no member snapshot.
+ * SettledSitting with each learner's number its head computes, UnsettledSitting and UnsettledFinal; each sitting with a
+ * suspended candidate session, a join of an open visit and the suspension; each candidate session of a sitting with an
+ * item session, over the closed visits and over the open ones; each sitting with a late open visit, a range of two
+ * columns; each snapshot of an enrolled learner, of a member, and of no member snapshot.
  *
  * The oracle is the rule restated as a model (delta-bound.fixtures.ts holdingOf): TestSnapshot, SessionSnapshot in both
- * forms, ItemSessionControl, ItemSessionOpen, SettledSitting, UnsettledSitting and the enrolled snapshots stored by
- * their checked delta forms, ItemSessionOpen's tried sessions and UnsettledSitting's attempts read by seeks, and
+ * forms, ItemSessionControl, ItemSessionOpen, SettledSitting, with its learners' numbers or not, UnsettledSitting and
+ * the enrolled snapshots stored by their checked delta forms, a computed field of a lost fact bound by its check
+ * (check/checker.ts #negatedTerm), ItemSessionOpen's tried sessions and UnsettledSitting's attempts read by seeks, and
  * UnsettledFinal at the sitting by its stored import's key; the visited item sessions, by a seek whose rows name their
  * facts by no key, monotone over closed relations; TestSnapshot's, ItemSessionControl's, the enrolled snapshots' and the
  * visited item sessions' loss closed, the others' checked; the suspended sittings and the late visits, reached by
@@ -60,6 +61,7 @@ export const aRelationWhoseUnitBoundsNoUpkeepIsStoredExactlyWhereItsDeltaFormIsC
 			"controls",
 			"open sessions",
 			"settled sittings",
+			"settled learners",
 			"unsettled sittings",
 			"unsettled finals",
 			"suspended sittings",
@@ -84,7 +86,7 @@ export const aRelationWhoseUnitBoundsNoUpkeepIsStoredExactlyWhereItsDeltaFormIsC
 			kind: "specification",
 			name: "the rule restated (delta-bound.fixtures.ts holdingOf): stored by its checked delta form where its arms join and negate relations alone, every rule is reached from its head by keys or by seeks whose rows name their facts by keys and every lost fact is read at the fact or at more than the unit; stored as monotone where its arms negate nothing and hold closed relations alone; live for its upkeep otherwise with the first condition its delta form lacks"
 		},
-		box: "ledger's TestSnapshot, SessionSnapshot in both forms, ItemSessionControl, ItemSessionOpen, SettledSitting, UnsettledSitting and UnsettledFinal in the box's terms, three existence tests that read rows or name their facts by no key, and a learner's snapshots under a closed enrolment, an open membership and no member snapshot, each at the learner's unit",
+		box: "ledger's TestSnapshot, SessionSnapshot in both forms, ItemSessionControl, ItemSessionOpen, SettledSitting, SettledSitting with each learner's number computed, UnsettledSitting and UnsettledFinal in the box's terms, three existence tests that read rows or name their facts by no key, and a learner's snapshots under a closed enrolment, an open membership and no member snapshot, each at the learner's unit",
 		kept: [],
 		kills: [
 			{
@@ -127,6 +129,13 @@ export const aRelationWhoseUnitBoundsNoUpkeepIsStoredExactlyWhereItsDeltaFormIsC
 				replacement:
 					'\tif (stored.kind === "none" || stored.kind === "table") {\n\t\treturn undefined\n\t}\n',
 				why: "No lost candidate read from the stored table: ledger's SessionSnapshot live, a removed snapshot withdrawing its facts in sessions it binds no field of, its readers re-deriving the learner's snapshots."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/query.ts",
+				original: "\tconst bound = heading.filter((f) => !free.includes(f))\n",
+				replacement:
+					'\tconst bound = heading.filter((f) => !free.includes(f))\n\tif (bound.some((f) => derived[f]?.kind !== "var" && varsOf(defined(derived[f], f), new Set()).size > 0)) {\n\t\treturn undefined\n\t}\n',
+				why: "A lost fact that computes a field from a variable read as no check, as before a negation bound a computed term (check/checker.ts #negatedTerm, 7b2df05cb): the settled learners live for their loss, every reader re-deriving the learner's ended sittings, and every unit-bound definition computing such a field kept by a unit form, each removal re-deriving its whole unit."
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",

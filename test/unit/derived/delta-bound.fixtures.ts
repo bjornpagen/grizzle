@@ -411,6 +411,9 @@ const unsettledOf = () => {
  *   `seek`);
  * - `settled sittings`: SettledSitting, each ended sitting none of whose attempts is unprocessed or unscored, two stored
  *   imports negated at the sitting: stored by its checked delta form;
+ * - `settled learners`: the same with each learner's number, `Type.base(child)`, a field its head computes from a
+ *   variable: stored by its checked delta form, each fact a negated row's insert withdraws checked at the fact, the
+ *   number bound there to the term computed from the region (check/checker.ts #negatedTerm);
  * - `unsettled sittings`: UnsettledSitting, each sitting holding an unprocessed or an unscored attempt, its two rules
  *   each matching a stored import at the sitting, a seek of each, every changed row of either naming its one sitting:
  *   stored by its checked delta form;
@@ -438,6 +441,7 @@ export type Shape =
 	| "controls"
 	| "open sessions"
 	| "settled sittings"
+	| "settled learners"
 	| "unsettled sittings"
 	| "unsettled finals"
 	| "suspended sittings"
@@ -455,6 +459,7 @@ const shapes = [
 	"controls",
 	"open sessions",
 	"settled sittings",
+	"settled learners",
 	"unsettled sittings",
 	"unsettled finals",
 	"suspended sittings",
@@ -558,6 +563,20 @@ const derivedOf = (shape: Shape) => {
 						.match(TestEnd, { child, stage })
 						.where(r.not(unprocessed, { child, stage }), r.not(unscored, { child, stage }))
 						.find({ child, stage })
+				})
+			)
+		}
+		case "settled learners": {
+			const unprocessed = unprocessedOf()
+			const unscored = unscoredOf()
+			return derived(
+				derivedName,
+				query(DeltaSnapshots).rule((r) => {
+					const { child, stage } = v(TestEnd, "settledEnd")
+					return r
+						.match(TestEnd, { child, stage })
+						.where(r.not(unprocessed, { child, stage }), r.not(unscored, { child, stage }))
+						.find({ child, learner: Type.base(child), stage })
 				})
 			)
 		}
@@ -680,8 +699,9 @@ export type Holding =
  * The holding the rule restated gives each shape (analysis/derived/storage.ts boundOf): every shape's unit is the
  * learner, its sittings, item sessions and snapshots keyed apart past it, so no unit bounds its upkeep but those
  * stored at the sitting, the unsettled finals', the suspended sittings' and the late visits', rooted there. The
- * snapshots, the session snapshots in both forms, the controls, the open sessions, the settled sittings, the unsettled
- * sittings and the enrolled snapshots join relations reached from their heads by keys or by seeks whose changed rows
+ * snapshots, the session snapshots in both forms, the controls, the open sessions, the settled sittings, with their
+ * learners' numbers or not, the unsettled sittings and the enrolled snapshots join relations reached from their heads by
+ * keys or by seeks whose changed rows
  * name their facts by keys, and negate relations alone, a stored import among them by its name, each fact a write
  * withdraws read at the fact or from the stored table at more than the learner: checked; a removed enrolment, whose
  * candidate is the learner alone, is no write's but a data step's, a closed relation's removed rows read by none
@@ -709,6 +729,7 @@ export const holdingOf = (shape: Shape): Holding => {
 		case "imported session snapshots":
 		case "open sessions":
 		case "settled sittings":
+		case "settled learners":
 		case "unsettled sittings":
 			return { kind: "stored", bound: "delta", loss: "checked" }
 		case "unsettled finals":

@@ -278,8 +278,10 @@ const unscored = (() => {
 	})
 })()
 
-/** Each ended sitting none of whose attempts is unprocessed or unscored: ledger's SettledSitting, both queries
- * stored and negated by their names at the sitting. */
+/** Each ended sitting none of whose attempts is unprocessed or unscored, with its learner's number, a field its head
+ * computes from a variable: ledger's SettledSitting, both queries stored and negated by their names at the sitting, each
+ * fact a negated row's insert withdraws checked at the fact, the number bound there to the term the head computes
+ * (check/checker.ts #negatedTerm). */
 const SettledSitting = derived(
 	"SettledSitting",
 	query(Base).rule((r) => {
@@ -287,7 +289,7 @@ const SettledSitting = derived(
 		return r
 			.match(TestEnd, { child, stage })
 			.where(r.not(unprocessed, { child, stage }), r.not(unscored, { child, stage }))
-			.find({ child, stage })
+			.find({ child, learner: Type.base(child), stage })
 	})
 )
 
@@ -773,7 +775,9 @@ const modelRows = (m: Model) => {
 		SessionSnapshot: sorted(sessionSnapshots),
 		ItemSessionControl: sorted(controls),
 		SettledSitting: sorted(
-			Arr.flatMap(m.ends, (e) => (pendingAt(e.child, e.stage) ? [] : [`(${e.child},${e.stage})`]))
+			Arr.flatMap(m.ends, (e) =>
+				pendingAt(e.child, e.stage) ? [] : [`(${e.child},${e.child},${e.stage})`]
+			)
 		),
 		EnrolledSnapshot: sorted(
 			Arr.flatMap(m.snapshots, (s) =>
@@ -800,7 +804,7 @@ const storedRows = (installed: Installed, session: RawSession) =>
 				`SELECT ROW(child, package, item, n, tries)::text FROM ${names.table(ItemSessionControl)}`
 			),
 			SettledSitting: yield* read(
-				`SELECT ROW(child, stage)::text FROM ${names.table(SettledSitting)}`
+				`SELECT ROW(child, learner, stage)::text FROM ${names.table(SettledSitting)}`
 			),
 			EnrolledSnapshot: yield* read(
 				`SELECT ROW(child, package, item, n, at)::text FROM ${names.table(EnrolledSnapshot)}`

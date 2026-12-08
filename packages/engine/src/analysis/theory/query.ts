@@ -4070,11 +4070,12 @@ export const sharedCalls = (
  * the fields it binds from the stored table itself, `stored` (StoredAt): its rows there hold every fact the definition
  * derived before the write that agrees with the candidate, the facts it lost among them, and each is checked at the fact
  * as any candidate is. That costs the stored rows at those fields, one range of an index the read requests, so it is
- * read only where the fields it binds hold the stored relation's unit and more, no term computed from a variable: a
- * removed snapshot's facts in each candidate session of its sitting (ledger's SessionSnapshot, its candidate the
- * snapshot, the visit it read dropped), never the learner's whole history. Undefined where a candidate computes a field of the fact from a
- * variable (`computedOfVars`) or leaves a field free that no such read delivers (`readAtStored`): no lost rule keeps such
- * a definition (upkeep.ts deltaClassOf).
+ * read only where the fields it binds hold the stored relation's unit and more: a removed snapshot's facts in each
+ * candidate session of its sitting (ledger's SessionSnapshot, its candidate the snapshot, the visit it read dropped),
+ * never the learner's whole history. A field the candidate computes from its variables is bound and checked as it
+ * stands, a negation binding a column to a term computed from its region (check/checker.ts #negatedTerm): each settled
+ * sitting with its learner's number, `Type.base(child)`, is checked at the fact. Undefined where a candidate leaves a
+ * field free that no such read delivers (`readAtStored`): no lost rule keeps such a definition (upkeep.ts deltaClassOf).
  */
 export const lostFacts = (
 	arms: NonEmptyReadonlyArray<LiveArm>,
@@ -4160,8 +4161,8 @@ export type StoredAt =
  * The fact a candidate stands for, `derived` its heading's terms through it, where it binds each field (`unbound` none
  * of them), as it is; where it leaves some free, the stored relation `stored`'s rows at the fields it binds, each a
  * fact, read by a match of the table binding those fields to the candidate's terms and each free one to a variable of its
- * own, with those variables; none where a bound term is computed from the candidate's variables (`computedOfVars`),
- * which no check binds, or a free field's read would bind no more than the unit's fields (`lostFacts`).
+ * own, with those variables; none where the relation has no table or a free field's read would bind no more than the
+ * unit's fields (`lostFacts`).
  */
 const readAtStored = (
 	derived: Readonly<Record<string, InferredExpr>>,
@@ -4181,9 +4182,6 @@ const readAtStored = (
 		return term === undefined || unbound(term)
 	})
 	const bound = heading.filter((f) => !free.includes(f))
-	if (bound.some((f) => computedOfVars(defined(derived[f], f)))) {
-		return undefined
-	}
 	if (free.length === 0) {
 		return { fact: derived, vars: [], matches: [] }
 	}
@@ -4203,15 +4201,6 @@ const readAtStored = (
 		matches: [{ source: { kind: "relation", name: stored.relation }, bindings: fact, loc }]
 	}
 }
-
-/**
- * Whether `term`, a field of a fact a lost rule checks, is computed from the rule's variables: a negation binds a column
- * to a variable, a literal or a value of no variable (check/checker.ts negatedTerm), so a fact computing a field from a
- * variable, a function of a stored relation's column below the definition's head, states no check a negation holds, and
- * its definition keeps no checked form (analysis/theory/upkeep.ts lostRules).
- */
-const computedOfVars = (term: InferredExpr): boolean =>
-	term.kind !== "var" && varsOf(term, new Set()).size > 0
 
 /** The fields of each stored relation's primary key, in key order, by its name; none for a closed relation. */
 export type KeysOf = (relation: string) => ReadonlyArray<string> | undefined

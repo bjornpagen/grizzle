@@ -156,13 +156,6 @@ export const aStoredRelationsUpkeepAndALawsJudgeAreAsLargeAsTheirOwnDefinitionsW
 			},
 			{
 				file: "packages/engine/src/analysis/theory/query.ts",
-				original:
-					"\tif (bound.some((f) => computedOfVars(defined(derived[f], f)))) {\n\t\treturn undefined\n\t}\n",
-				replacement: "",
-				why: "A lost rule whose fact computes a field from a variable keeps its definition checked: a top computing its program reads the level below it by the key its head binds, so it takes the checked form, whose lost check negates the definition at a program computed from the region's value, which no negation binds, and no stack whose top computes a call compiles (test/unit/derived/storage's kept case, NamedDeclaration's cast value, refused alike)."
-			},
-			{
-				file: "packages/engine/src/analysis/theory/query.ts",
 				original: "\t\tconst stored = storedSource(source, this.env.live.stored)",
 				replacement: "\t\tconst stored = undefined",
 				why: "A law's arms read a stored import's definition in place (Flattener), which inPlace refuses, an internal compiler error, so Small fails to compile over every imported stack."
