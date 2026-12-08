@@ -132,6 +132,14 @@ export const perEvaluation = differentialProperty(
 				reason:
 					"seed 0x61837f8b, case 457, built by hand: a closure whose base, read at each row of its working table, is an existence test whose right side holds a set, read as a set where the test stands",
 				since: "2026-12-05"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/oracle/optimized/per-evaluation.test.ts#perEvaluation:-:0.0.1.0.0.0.1.1.0.0.0.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.4.c.b.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.1.4.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.3.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0"
+				),
+				reason:
+					"lane S-LOWER's fuzz: a closure whose base region equates a column of R0 to a correlated region's output that a correlation alone values, R0's column of the occurrence it is correlated with; the step reads the base at the row it joins, so the correlated region is restricted at that output too",
+				since: "2026-12-08"
 			}
 		],
 		kills: [
@@ -159,6 +167,12 @@ export const perEvaluation = differentialProperty(
 					'\t(node.kind === "SemiJoin" && semiJoinDriven(node) !== undefined) ||\n\trightAtLeft(node) !== undefined ||\n\t!holdsAtRow(node.right)',
 				replacement: "\tnode.kind === node.kind",
 				why: "A row's values reach every existence test's right side: the tenth kept case's step reads its base's right side, a region holding two CTEs, at the working table's row inside the EXISTS, and the plan check refuses the correlated sub-link that holds them."
+			},
+			{
+				file: "packages/engine/src/lower/shapes/region/index.ts",
+				original: "classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at: e.value }] : []",
+				replacement: "[]",
+				why: "A restricted class's variable its correlation alone values held at no value: the kept closure's step reads its base region at the row it joins, the correlated region inside it restricted at its output a_2, which no occurrence binds, so a_2 stands at no value and the base's equality of it to R0's column is lost, and the optimized step returns (0, 1) and (1, 0), which the conservative lowering does not."
 			}
 		]
 	}

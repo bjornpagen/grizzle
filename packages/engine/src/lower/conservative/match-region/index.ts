@@ -410,6 +410,12 @@ interface RegionParts {
 		aliases: ReadonlyArray<string>,
 		fixed: ReadonlySet<VarDecl>
 	) => ReadonlyArray<Expr>
+	/**
+	 * Each variable no binding and no equality gives a value, at the value of its correlation, an expression of what
+	 * encloses the region: with the bindings, the values a variable's class takes, which a restriction of the class
+	 * holds at each of (shapes/region restrictedParts).
+	 */
+	readonly correlationValued: ReadonlyArray<{ readonly v: VarDecl; readonly e: Expr }>
 }
 
 /** No variable fixed (RegionParts conditionsIn): every binding equated with its variable's first. */
@@ -550,6 +556,7 @@ export const regionParts = (
 	/** Each variable no occurrence binds that an equality gave its partner's value: its value is its partner's. */
 	const partner = new Map<VarDecl, VarDecl>()
 	const correlatedBound: Array<{ readonly v: VarDecl; readonly e: Expr }> = []
+	const correlationValued: Array<{ readonly v: VarDecl; readonly e: Expr }> = []
 	const from: Array<PlacedOccurrence> = []
 	const items: Array<FromSource> = []
 	const shared = sharedSources(node)
@@ -581,7 +588,9 @@ export const regionParts = (
 	for (const c of node.correlated) {
 		const readsRegion = readsLocal(node, c.expr, local, shared)
 		if (!bound.has(c.var) && !value.has(c.var) && !readsRegion) {
-			value.set(c.var, lowerExpr(cx, c.expr, env))
+			const e = lowerExpr(cx, c.expr, env)
+			value.set(c.var, e)
+			correlationValued.push({ v: c.var, e })
 		} else {
 			deferred.push(c)
 		}
@@ -728,6 +737,7 @@ export const regionParts = (
 			correlatedBound.push({ v: c.var, e })
 		} else {
 			value.set(c.var, e)
+			correlationValued.push({ v: c.var, e })
 		}
 	}
 
@@ -800,7 +810,8 @@ export const regionParts = (
 			placedBindings.map((p) => p.alias),
 			noneFixed
 		),
-		conditionsIn
+		conditionsIn,
+		correlationValued
 	}
 }
 

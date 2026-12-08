@@ -796,9 +796,8 @@ export const noLevelStatesAMembershipOrAnEqualityTwiceNorOneALevelUnderItInItsFr
 				},
 				{
 					file: "packages/engine/src/lower/shapes/region/index.ts",
-					original:
-						'\t\t\treturn v === undefined || e.value.kind !== "equal" ? [] : [classOf(v)]\n',
-					replacement: "\t\t\treturn []\n",
+					original: '(e.value.kind !== "equal" ? [] : [classOf(v)])',
+					replacement: "[]",
 					why: "No class counts as held at one value: the join of two unions, each arm read at the parent's k1, equates the one union's k1 to the other's though every arm of both holds it at the parent's, and the property fails."
 				},
 				{

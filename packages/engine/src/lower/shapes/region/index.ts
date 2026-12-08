@@ -1529,8 +1529,12 @@ type RestrictedParts = Omit<ReturnType<typeof regionParts>, "conditionsIn"> & {
  * holds the value itself (context.ts heldUnder), a union or a region the walk restricted there, or whose row site's
  * read states it (match-region RowSite `held`, `siteEqualities`), is read at it already, so the region states none of
  * it there. A class of variables the restriction holds
- * at one value (ColumnValue `equal`) has each of its bindings at it, stated or held, so the region equates no two of
- * them (RegionParts conditionsIn `fixed`), as PostgreSQL states a class holding a constant as each member's equality
+ * at one value (ColumnValue `equal`) has each of its bindings at it, stated or held, and each variable its correlation
+ * gives its value (RegionParts `correlationValued`), stated, so every value the class takes is at it and the region
+ * equates no two of them (RegionParts conditionsIn `fixed`): a correlated region whose output a correlation alone
+ * values, read at a parent's value, held that column at none, and its reader, which reads the region as holding it,
+ * kept every row of it (a closure's step read its base region at the row it joins, the base's equality of the
+ * correlated column to the joined one lost). PostgreSQL states a class holding a constant as each member's equality
  * with it, never one of two members (equivclass.c generate_base_implied_equalities_const): member-control's region
  * of a member's places and the attempts in force at their key set, each held at the package beneath it, joined the
  * two at the package again, a hash join's condition reading the stated scope's bound package (Law 2). A class among
@@ -1545,11 +1549,13 @@ const restrictedParts = (
 ): RestrictedParts => {
 	const restriction = env.restricted.get(node) ?? noRestriction
 	const classOf = regionVarClasses(node)
+	/** Each entry of the restriction beside the variable its column names, the region's heading's. */
+	const entries = restriction.flatMap((e) => {
+		const v = node.vars.find((x) => x.name === e.column)
+		return v === undefined ? [] : [{ e, v }]
+	})
 	const fixedClasses = new Set(
-		restriction.flatMap((e) => {
-			const v = node.vars.find((x) => x.name === e.column)
-			return v === undefined || e.value.kind !== "equal" ? [] : [classOf(v)]
-		})
+		entries.flatMap(({ e, v }) => (e.value.kind !== "equal" ? [] : [classOf(v)]))
 	)
 	const fixed = new Set(node.vars.filter((v) => fixedClasses.has(classOf(v))))
 	/**
@@ -1561,28 +1567,29 @@ const restrictedParts = (
 		(lowered.sites.get(p.occurrence)?.held ?? noRestriction).some(
 			(h) => h.column === entry.column && h.value === entry.value
 		)
-	const held = restrictedBy(
-		cx,
-		amongOnce(
-			restriction.flatMap((e) => {
-				const v = node.vars.find((x) => x.name === e.column)
-				return v === undefined
-					? []
-					: lowered.occurrences.flatMap((p) =>
-							p.occurrence.bindings.flatMap((b) => {
-								const x =
-									classOf(b.var) === classOf(v) && !holds(p, { column: b.column, value: e.value })
-										? p.map.get(b.column)
-										: undefined
-								return x === undefined
-									? []
-									: [{ type: v.type, column: x, at: e.value, entry: e, part: p }]
-							})
-						)
-			}),
+	const held = restrictedBy(cx, [
+		...amongOnce(
+			entries.flatMap(({ e, v }) =>
+				lowered.occurrences.flatMap((p) =>
+					p.occurrence.bindings.flatMap((b) => {
+						const x =
+							classOf(b.var) === classOf(v) && !holds(p, { column: b.column, value: e.value })
+								? p.map.get(b.column)
+								: undefined
+						return x === undefined
+							? []
+							: [{ type: v.type, column: x, at: e.value, entry: e, part: p }]
+					})
+				)
+			),
 			order
+		),
+		...entries.flatMap(({ e, v }) =>
+			lowered.correlationValued.flatMap((c) =>
+				classOf(c.v) === classOf(v) ? [{ type: v.type, column: c.e, at: e.value }] : []
+			)
 		)
-	)
+	])
 	const extra = [...held.conditions, ...impliedBounds(node, cx, env, lowered)]
 	const conditionsIn = (aliases: ReadonlyArray<string>): ReadonlyArray<Expr> => [
 		...lowered.conditionsIn(aliases, fixed),
