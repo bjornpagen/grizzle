@@ -601,65 +601,100 @@ export const sameNames = (a: ReadonlyArray<string>, b: ReadonlyArray<string>): b
 	a.length === b.length && Arr.every(a, (x) => b.includes(x))
 
 /**
- * Whether a migration's grants and revokes take a grant made by hand from a role (packages/engine/src/deploy/diff/
- * privileges.ts: one privilege of one grantee on one object at a time): a REVOKE of the table's privilege, which runs
- * where the previous installation holds it and the new one does not and takes each column grant of it as well, or, for a
- * column grant, a REVOKE of that column's grant, which runs where the previous installation holds it and the new one does
- * not; or the table dropped, which takes its privileges with it. A privilege both installations hold is neither revoked
- * nor granted, so a grant made by hand beside one outlives the migration.
+ * The fields of a relation a role holds a privilege on by column grants (holdsColumn), in the relation's order, which
+ * one column grant of the role's on the relation's table names, stated where they are any (physical/ddl/roles.ts
+ * columnsGrant). None for DELETE and TRUNCATE, which no column grant holds.
+ */
+const heldColumns = (
+	install: InstallSpec,
+	role: string,
+	relation: string,
+	privilege: TablePrivilege
+): ReadonlyArray<string> =>
+	Arr.map(
+		Arr.filter(
+			relationSpecOf(install.base, relation)?.fields ?? [],
+			(f) =>
+				(privilege === "SELECT" || privilege === "INSERT" || privilege === "UPDATE") &&
+				holdsColumn(install, role, relation, f.name, privilege)
+		),
+		(f) => f.name
+	)
+
+/**
+ * Whether a role's column grant of a privilege on a relation's table changes from one installation to another
+ * (packages/engine/src/deploy/diff/diff.ts grants): a unit of its grantee, privilege and table, its columns its value
+ * (sql/ast.ts GrantColumns), so one the new installation states over other fields than the previous one, or states
+ * where the previous one does not, or the other way round.
+ */
+const columnGrantChanged = (
+	from: InstallSpec,
+	to: InstallSpec,
+	role: string,
+	relation: string,
+	privilege: TablePrivilege
+): boolean =>
+	!sameNames(
+		heldColumns(from, role, relation, privilege),
+		heldColumns(to, role, relation, privilege)
+	)
+
+/**
+ * Whether a migration runs a REVOKE of a privilege on a relation's table from a role (diff.ts grants): where the
+ * previous installation holds the table's privilege and the new one does not, or where a column grant of it the
+ * previous installation states changes (columnGrantChanged), which the table's revoke of its privilege revokes.
+ * PostgreSQL's REVOKE on a table revokes the privilege on each of its columns as well, so the revoke takes every grant
+ * of the privilege the role holds on the table, by hand or not, and the migration grants again only what the new
+ * installation holds. A table the migration drops beside a role it keeps it revokes nothing on, its DROP taking its
+ * grants (handGrantTaken); from a role it drops it revokes before the role's DROP, which comes before every table's
+ * (publish.removed).
+ */
+const tableRevoked = (
+	from: InstallSpec,
+	to: InstallSpec,
+	role: string,
+	relation: string,
+	privilege: TablePrivilege
+): boolean =>
+	(holdsTable(from, role, relation, privilege) && !holdsTable(to, role, relation, privilege)) ||
+	(heldColumns(from, role, relation, privilege).length > 0 &&
+		columnGrantChanged(from, to, role, relation, privilege))
+
+/**
+ * Whether a migration takes a grant made by hand from a role: the table's REVOKE of its privilege (tableRevoked), which
+ * takes a table grant and a column grant alike, or the table dropped, which takes its privileges with it. A privilege
+ * whose grants both installations state alike is neither revoked nor granted, so a grant made by hand beside it
+ * outlives the migration.
  */
 const handGrantTaken = (
 	from: InstallSpec,
 	to: InstallSpec,
 	p: Extract<CatalogPerturbation, { readonly kind: "extra-grant" | "extra-column-grant" }>
 ): boolean =>
-	(holdsTable(from, p.role, p.relation, p.privilege) &&
-		!holdsTable(to, p.role, p.relation, p.privilege)) ||
-	(p.kind === "extra-column-grant" &&
-		holdsColumn(from, p.role, p.relation, p.field, p.privilege) &&
-		!holdsColumn(to, p.role, p.relation, p.field, p.privilege)) ||
+	tableRevoked(from, to, p.role, p.relation, p.privilege) ||
 	relationSpecOf(to.base, p.relation) === undefined
 
 /**
- * Whether a role's DROP ROLE finds no grant made by hand left: the migration revokes each privilege the role held in the
- * previous installation first (privileges.ts), so a table grant made beside the table's privilege, or a column grant
- * beside the table's privilege or that column's, goes with it, and any other outlives the revokes.
- */
-const handGrantRevokedForDrop = (
-	from: InstallSpec,
-	p: Extract<CatalogPerturbation, { readonly kind: "extra-grant" | "extra-column-grant" }>
-): boolean =>
-	holdsTable(from, p.role, p.relation, p.privilege) ||
-	(p.kind === "extra-column-grant" && holdsColumn(from, p.role, p.relation, p.field, p.privilege))
-
-/**
- * Whether a migration grants back every privilege a REVOKE made by hand took that the new installation holds: it grants
- * only what the previous installation did not hold (privileges.ts), so a privilege the revoke took from the previous
- * installation's grants stays revoked, and only one the new installation holds anew is granted after it.
+ * Whether a migration grants back every grant of a privilege a REVOKE made by hand took that the new installation
+ * holds (diff.ts grants): the table's privilege where the previous installation did not hold it or the table's REVOKE
+ * of it ran (tableRevoked), and the column grant where it changed (columnGrantChanged). A grant both installations
+ * state alike is not granted again, so the revoke's taking of it outlives the migration.
  */
 const handRevokeGrantedBack = (
 	from: InstallSpec,
 	to: InstallSpec,
 	p: Extract<CatalogPerturbation, { readonly kind: "grant-revoked" }>
-): boolean => {
-	const privilege = p.privilege
-	const tableKept =
-		holdsTable(from, p.role, p.relation, privilege) && holdsTable(to, p.role, p.relation, privilege)
-	const columnKept =
-		(privilege === "SELECT" || privilege === "INSERT" || privilege === "UPDATE") &&
-		Arr.some(
-			relationSpecOf(to.base, p.relation)?.fields ?? [],
-			(f) =>
-				holdsColumn(from, p.role, p.relation, f.name, privilege) &&
-				holdsColumn(to, p.role, p.relation, f.name, privilege)
-		)
-	return !tableKept && !columnKept
-}
+): boolean =>
+	(!holdsTable(to, p.role, p.relation, p.privilege) ||
+		!holdsTable(from, p.role, p.relation, p.privilege) ||
+		tableRevoked(from, to, p.role, p.relation, p.privilege)) &&
+	(heldColumns(to, p.role, p.relation, p.privilege).length === 0 ||
+		columnGrantChanged(from, to, p.role, p.relation, p.privilege))
 
 /**
- * Whether a REVOKE of a privilege on a relation's table takes a grant from a role: a table grant of it, or a column grant
- * of it on a field of the relation, since PostgreSQL's REVOKE on a table revokes the privilege on each of its columns as
- * well. A tamper's revoke of one privilege takes exactly these.
+ * Whether a REVOKE of a privilege on a relation's table takes a grant from a role: a table grant of it, or a column
+ * grant of it on a field of the relation (heldColumns), since PostgreSQL's REVOKE on a table revokes the privilege on
+ * each of its columns as well. A tamper's revoke of one privilege takes exactly these.
  */
 const revokedWith = (
 	install: InstallSpec,
@@ -668,10 +703,7 @@ const revokedWith = (
 	privilege: TablePrivilege
 ): boolean =>
 	holdsTable(install, role, relation, privilege) ||
-	((privilege === "SELECT" || privilege === "INSERT" || privilege === "UPDATE") &&
-		Arr.some(relationSpecOf(install.base, relation)?.fields ?? [], (f) =>
-			holdsColumn(install, role, relation, f.name, privilege)
-		))
+	heldColumns(install, role, relation, privilege).length > 0
 
 /**
  * What an installation revokes from PUBLIC (packages/engine/src/physical/ddl/roles.ts publicRevokes), as far as it
@@ -749,9 +781,10 @@ const droppedRole = (from: InstallSpec, to: InstallSpec, name: string): boolean 
  * policy), never one the perturbation removed, a dropped policy, whose DROP stops the run (departedAt); enables row
  * security on a table the new installation is the first to narrow, or disables it on a table the old installation
  * narrowed and the new one does not, so the table's row security is the new installation's again where FORCE was not
- * set by hand (rowSecurityHealed: ENABLE and DISABLE leave FORCE as it was); revokes a privilege a grant made by hand
- * stands beside, or drops its table (handGrantTaken), or grants anew every privilege a revoke made by hand took that
- * the new installation holds (handRevokeGrantedBack), one privilege at a time (deploy/diff/privileges.ts); moves a role
+ * set by hand (rowSecurityHealed: ENABLE and DISABLE leave FORCE as it was); revokes a privilege on a table a grant
+ * made by hand stands beside, a table grant or a column grant alike, or drops its table (handGrantTaken), or grants
+ * anew every grant a revoke made by hand took that the new installation holds (handRevokeGrantedBack), one privilege
+ * of one table at a time (deploy/diff/diff.ts grants); moves a role
  * to another login, which revokes it from its old login, options and all; or drops the role or login whose membership,
  * member, attribute or setting a perturbation changed, which takes it along, so an installation that creates it again
  * finds it as grizzle creates it (droppedRole). Every other perturbation outlives the migration, a PUBLIC grant on a
@@ -850,13 +883,13 @@ const roleStatementOver = (from: InstallSpec, to: InstallSpec, name: string): bo
  * which PostgreSQL refuses, so the run stops there, its file rolled back: Structure, where its folder drops a world
  * object a dropped policy was or creates it again under a new definition, each by its DROP (42704, the object gone),
  * reported drifted (adapter/migrate/errors.ts StatementFailed); Publish, where it drops a role a privilege was granted
- * to by hand that no revoke of the role's previous grants takes (handGrantRevokedForDrop), by its DROP ROLE (2BP01, the
- * privilege depending on the role), reported drifted; and Publish, where it grants, revokes or drops a role or login
- * given SUPERUSER by hand (roleStatementOver), refused 42501, since PostgreSQL lets only a superuser grant, revoke,
- * alter or drop a role that holds SUPERUSER and the migrator is none. None for every other perturbation, which leaves
- * what a folder names in place or changes what no statement of a folder refuses: a membership goes with its role. A
- * table's row security forced by hand stops the folder where it reads the table (forcedRead), which reads every change
- * to the table's row security in turn.
+ * to by hand that no REVOKE of the role's grants of the privilege on the table takes (tableRevoked), by its DROP ROLE
+ * (2BP01, the privilege depending on the role), reported drifted; and Publish, where it grants, revokes or drops a role
+ * or login given SUPERUSER by hand (roleStatementOver), refused 42501, since PostgreSQL lets only a superuser grant,
+ * revoke, alter or drop a role that holds SUPERUSER and the migrator is none. None for every other perturbation, which
+ * leaves what a folder names in place or changes what no statement of a folder refuses: a membership goes with its
+ * role. A table's row security forced by hand stops the folder where it reads the table (forcedRead), which reads every
+ * change to the table's row security in turn.
  */
 export const departedAt = (
 	from: InstallSpec,
@@ -872,7 +905,7 @@ export const departedAt = (
 		case "extra-column-grant":
 			return roleOf(from, p.role) !== undefined &&
 				roleOf(to, p.role) === undefined &&
-				!handGrantRevokedForDrop(from, p)
+				!tableRevoked(from, to, p.role, p.relation, p.privilege)
 				? drifted("publish")
 				: undefined
 		case "role-attribute":

@@ -54,6 +54,14 @@ export const privilegesTamperMigrated = programProperty({
 			reason:
 				"row security forced by hand on Doc, which the old installation narrows, then a migration whose Structure creates alpha's key probe of viewClaimed again, its SQL body reading Doc: PostgreSQL's SQL validator rewrites the body as the function is created and refuses it under row security off (42501), where the model read no SQL function's body and wanted the drift refused (S-MODEL's red on 5c3bb1b5; compiled.ts statementRowSteps)",
 			since: "2026-12-08"
+		},
+		{
+			token: ReplayToken(
+				"test/pg/world-model/privileges.test.ts#privilegesTamperMigrated:-:1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1.0.0.0.1.6.3.0.0.0.0.9p7tr7.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8ldpx.0.0.0.0.0.0.0.7lrq2i.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.njnv5a.1.a0enl3.1.0.0.5ux6b.0.0.0.0.0.0.0.0.0.1fedfd3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
+			),
+			reason:
+				"UPDATE granted by hand on Doc's words to member, whose query entry holds UPDATE on Doc's owner alone, then a migration to an installation without member: member's column grant of UPDATE goes, so the migration's REVOKE UPDATE ON TABLE Doc takes every column's grant of it, the hand grant among them, and DROP ROLE member succeeds, so the run ends ok, where the model judged each column's grant apart and wanted the DROP ROLE refused, the migration drifted (S-ISO's red on 7bfb8630; the model's tableRevoked)",
+			since: "2026-12-08"
 		}
 	],
 	kills: [
@@ -83,6 +91,14 @@ export const privilegesTamperMigrated = programProperty({
 			replacement:
 				"\tstaleCopies.getOrInsertComputed(closed, () => rosterIn(base, closed).members)\nconst staleCopies = new Map<string, Arr.NonEmptyReadonlyArray<string>>()\n",
 			why: "A roster's members are read from a copy kept by the roster's name, the first version's, as each field of its handles carried one (model/rosters.ts rosterMembers): after a migration whose AttendanceStatus leaves out \"Present\", the next installation's declared get read of the student's Attendance is drawn at \"Present\", which grizzle refuses as MalformedDescription, and the migration dies realizing the student's reads."
+		},
+		{
+			file: "test/support/worlds/model/session/catalog.ts",
+			original:
+				"\t(holdsTable(from, role, relation, privilege) && !holdsTable(to, role, relation, privilege)) ||\n\t(heldColumns(from, role, relation, privilege).length > 0 &&\n\t\tcolumnGrantChanged(from, to, role, relation, privilege))\n",
+			replacement:
+				"\tholdsTable(from, role, relation, privilege) && !holdsTable(to, role, relation, privilege)\n",
+			why: "The model's REVOKE of a privilege on a table runs only where the table's privilege goes (model/session/catalog.ts tableRevoked), never where a column grant of it changes, so a column grant made by hand beside a role's column grant of the privilege on other columns is wanted to stop the DROP ROLE of a migration that drops the role, where the migration's REVOKE ON TABLE of the role's column grant takes it and the run ends ok; the property fails."
 		}
 	]
 })
