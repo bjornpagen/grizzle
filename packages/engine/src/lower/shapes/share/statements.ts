@@ -41,6 +41,8 @@ import {
 	KeyAnalysis,
 	keyedOrder,
 	keyPlan,
+	keySetColumns,
+	type Keyed,
 	type Keys,
 	type KeyRestriction,
 	keySetReads,
@@ -667,8 +669,8 @@ const sequentialShares = (
 			nodes.some((node) => index.inputs(node).some((input) => copies.has(input))) ? [root] : []
 		)
 	}
-	/** The stored relations the key set `keys` reads where it stands, through no carrier. */
-	const relationsOf = (keys: Keys): ReadonlyArray<string> => {
+	/** The stored relations the key set `keys` reads where it stands, through no carrier: none where it is whole. */
+	const relationsOf = (keys: KeyRestriction): ReadonlyArray<string> => {
 		const relations = new Set<string>()
 		for (const from of keySetReads(keys)) {
 			for (const node of carried.has(from) ? [] : reach(index, from, stop, noneOpaque)) {
@@ -683,11 +685,7 @@ const sequentialShares = (
 	for (;;) {
 		const shares = keyedShares(index, whole, [], fixed, [...computedWhole])
 		const changing = shares.filter((share) => {
-			const { restriction } = share
-			if (restriction.kind !== "keys") {
-				return false
-			}
-			const relations = relationsOf(restriction)
+			const relations = relationsOf(share.restriction)
 			return readers(share).some((root) => relations.some((relation) => changedAt(root, relation)))
 		})
 		if (!isNonEmpty(changing)) {
@@ -879,12 +877,12 @@ interface StatementScope extends CteTable<string>, KeyScope {
 	/** The copies of each share key the statement computes once as a MATERIALIZED CTE (statementCtes), by label. */
 	readonly materialize: ReadonlyMap<NodeId, string>
 	/** The key set each share key of `materialize` is computed at, where it is one (statementKeys). */
-	readonly keyed: ReadonlyMap<string, Keys>
+	readonly keyed: ReadonlyMap<string, Keyed>
 	/**
 	 * The key set each union or fold the statement lowers in place is computed at, where it is one (statementKeys): the
 	 * keys every read of it reaches it at through the nodes above it.
 	 */
-	readonly inline: ReadonlyMap<RelNode, Keys>
+	readonly inline: ReadonlyMap<RelNode, Keyed>
 	/** Each key set's MATERIALIZED CTE, defined at its first use (StatementSharing #keyRows). */
 	readonly keySets: Map<Keys, DefinedCte>
 }
@@ -902,7 +900,7 @@ const statementKeys = (
 	nodes: ReadonlyArray<RelNode>,
 	materialize: ReadonlyMap<NodeId, string>,
 	fixed: FixedOf
-): { readonly keyed: ReadonlyMap<string, Keys>; readonly inline: ReadonlyMap<RelNode, Keys> } => {
+): { readonly keyed: ReadonlyMap<string, Keyed>; readonly inline: ReadonlyMap<RelNode, Keyed> } => {
 	const copiesOf = new Map<string, Array<RelNode>>()
 	for (const node of nodes) {
 		const key = materialize.get(node.id)
@@ -976,7 +974,7 @@ export class StatementSharing {
 			this.#carried.set(copy.id, {
 				key: share.key,
 				source,
-				at: share.restriction.kind === "keys" ? share.restriction.columns : []
+				at: keySetColumns(share.restriction)
 			})
 		}
 	}
@@ -1050,7 +1048,7 @@ export class StatementSharing {
 	filling(share: CarriedShare): NodeDispatch {
 		return (node, cx, env) => {
 			const restriction = share.restriction
-			return node === share.node && restriction.kind === "keys"
+			return node === share.node && restriction.kind !== "whole"
 				? this.#statement(node, cx, share.key, restriction, (_, scope) =>
 						this.#keyed.body(node, restriction, scope, (within) =>
 							this.#inner(node, within, emptyEnv)
@@ -1143,9 +1141,10 @@ export class StatementSharing {
 			}
 			const key = materialize.get(n.id)
 			if (key !== undefined) {
-				return scope.keyed.get(key)?.columns ?? []
+				return keySetColumns(scope.keyed.get(key) ?? wholeKeys)
 			}
-			return scope.inline.get(n)?.columns
+			const inline = scope.inline.get(n)
+			return inline === undefined ? undefined : keySetColumns(inline)
 		}
 		const root = cx.withDispatch(inScope).withComputedAt(computedOnce)
 		const ctes = new Set<Cte>()

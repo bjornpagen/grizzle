@@ -139,8 +139,8 @@ export const theScalarTypesOfLoweredStatementsAreTheRegistrysEveryPlainOrWildcar
 				},
 				{
 					file: "packages/engine/src/lower/shapes/share/keys.ts",
-					original: '\t\t: node.kind !== "Group" || keys.kind === "whole"\n',
-					replacement: '\t\t: keys.kind === "whole" || keys.kind === "keys"\n',
+					original: '\t\t: node.kind === "Group"\n',
+					replacement: "\t\t: false\n",
 					why: "A fold is computed at keys on its aggregate (share/keys.ts computedAt): a fold read at its aggregate's values is lowered at keys keyedGroup refuses, an internal compiler error of the lowering the search runs; the search fails. Moved from test/pg/write/key-sets, whose readers read no fold at its aggregate."
 				}
 			]

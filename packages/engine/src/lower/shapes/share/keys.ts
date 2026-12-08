@@ -1,14 +1,14 @@
 import { postorder } from "@bjornpagen/grizzle-text/base/graph"
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import { outerOf } from "#compiler/analysis/physical/rules.ts"
-import type { NodeId } from "#compiler/core/ids.ts"
-import { exprClosure, readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
+import { readsNoRelation, type ScalarExpr } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import {
 	edgesOf,
@@ -21,7 +21,7 @@ import {
 	type VarDecl
 } from "#compiler/ir/rel.ts"
 import { pairsOf } from "#compiler/logical/join-condition.ts"
-import { conjuncts } from "#compiler/logical/props.ts"
+import { conjuncts, disjuncts } from "#compiler/logical/props.ts"
 import { queryInputs, restrictsInside } from "#compiler/lower/conservative/context.ts"
 import {
 	attachmentRead,
@@ -46,8 +46,10 @@ import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 /**
  * The keys a shared node is read at, by every one of its reads (magic sets): the rows a statement needs of the node are
  * the node's rows whose `columns` equal a row of one of its `sources`, each the bindings one read's region holds of
- * them, so the node computed at those keys alone delivers every row any read of it meets; or `whole`, where some read
- * binds none of its columns from what the statement fixes, and the node is computed whole.
+ * them, so the node computed at those keys alone delivers every row any read of it meets; the rows of one of its
+ * `arms`, each such a key set over columns of its own, where its reads restrict no column in common (unionOf), so the
+ * node computed at each arm and united delivers every row; or `whole`, where some read binds none of its columns from
+ * what the statement fixes, and the node is computed whole.
  */
 export type KeyRestriction =
 	| { readonly kind: "whole" }
@@ -56,6 +58,19 @@ export type KeyRestriction =
 			readonly columns: NonEmptyReadonlyArray<string>
 			readonly sources: NonEmptyReadonlyArray<ShareKeySource>
 	  }
+	| { readonly kind: "arms"; readonly arms: KeyArms }
+
+/**
+ * The arms of a key set (KeyRestriction `arms`): two at least, no two over one set of columns, which one key set over
+ * them holds as one (armsOf).
+ */
+export type KeyArms = readonly [Keys, Keys, ...ReadonlyArray<Keys>]
+
+/** A key set that restricts its node: one over shared columns, or one of arms. */
+export type Keyed = Exclude<KeyRestriction, { readonly kind: "whole" }>
+
+/** What one arm of a key set reads its node at (perArm): a key set over one set of columns, or whole. */
+type ArmRestriction = Exclude<KeyRestriction, { readonly kind: "arms" }>
 
 /**
  * One read's keys: a conjunctive query over slots, its atoms each a relation the statement reads where the key source
@@ -79,9 +94,8 @@ export interface ShareKeySource {
 /**
  * An atom of a key source: a node read where it stands, at its constants, each of `bindings`' columns at its slot; the
  * source of the outer row the reading region is evaluated for, read where it stands (`outer`), each column of that row
- * the read is fixed to at its slot, every outer row's values at once; a stored relation read where it stands at a condition of the statement's values over its columns (`filtered`), the
- * condition stated over the columns of node `at` and each read as the column of the relation `columns` names; or the
- * keys of a node, the key set of the region the source crosses, read where the source stands.
+ * the read is fixed to at its slot, every outer row's values at once; or the keys of a node, one arm of the key set of
+ * the region the source crosses, read where the source stands.
  */
 export type KeyAtom =
 	| {
@@ -94,14 +108,6 @@ export type KeyAtom =
 			readonly kind: "outer"
 			readonly node: RelNode
 			readonly bindings: ReadonlyArray<{ readonly column: string; readonly slot: string }>
-	  }
-	| {
-			readonly kind: "filtered"
-			readonly node: RelNode
-			readonly bindings: ReadonlyArray<{ readonly column: string; readonly slot: string }>
-			readonly condition: ScalarExpr
-			readonly at: NodeId
-			readonly columns: ReadonlyMap<string, string>
 	  }
 	| {
 			readonly kind: "keys"
@@ -125,13 +131,51 @@ export const atomsOf = (source: ShareKeySource): ReadonlyArray<KeyAtom> => [
 	...source.steps
 ]
 
-/** The nodes a key set's sources read where they stand, through the key sets they read in turn. */
-export const keySetReads = (keys: Keys): ReadonlyArray<RelNode> =>
-	keys.sources.flatMap((s) =>
-		atomsOf(s).flatMap((a): ReadonlyArray<RelNode> =>
-			a.kind === "keys" ? keySetReads(a.keys) : [a.node]
+/**
+ * The nodes a key set's sources read where they stand, through the key sets they read in turn, each arm's: none for a
+ * node computed whole.
+ */
+export const keySetReads = (keys: KeyRestriction): ReadonlyArray<RelNode> =>
+	armsIn(keys).flatMap((arm) =>
+		arm.sources.flatMap((s) =>
+			atomsOf(s).flatMap((a): ReadonlyArray<RelNode> =>
+				a.kind === "keys" ? keySetReads(a.keys) : [a.node]
+			)
 		)
 	)
+
+/** The key sets over one set of columns each a restriction is: its arms, itself, or none where it is whole. */
+export const armsIn = (keys: KeyRestriction): ReadonlyArray<Keys> => {
+	switch (keys.kind) {
+		case "whole":
+			return []
+		case "keys":
+			return [keys]
+		case "arms":
+			return keys.arms
+	}
+}
+
+/**
+ * The columns a node computed at `keys` is computed at (lower/conservative/context.ts ComputedAt): every arm's, as the
+ * rows of each arm are every row at its columns' values, so of every arm's at theirs; none where it is whole.
+ */
+export const keySetColumns = (keys: KeyRestriction): ReadonlyArray<string> => [
+	...new Set(armsIn(keys).flatMap((arm) => arm.columns))
+]
+
+/**
+ * A restriction read arm by arm: `read` of each arm, united (unionOf), or of the restriction itself where it is whole or
+ * one key set.
+ */
+const perArm = (
+	keys: KeyRestriction,
+	read: (arm: ArmRestriction) => KeyRestriction
+): KeyRestriction => (keys.kind === "arms" ? unionOf(keys.arms.map(read)) : read(keys))
+
+/** A restriction's key sets (armsIn) each read by `read`, united (unionOf): whole where it is whole. */
+const eachArm = (keys: KeyRestriction, read: (arm: Keys) => KeyRestriction): KeyRestriction =>
+	unionOf(armsIn(keys).map(read))
 
 /**
  * What a region's crossing may read for one of its occurrences (KeyAnalysis #crossing): the slots it binds, and the
@@ -145,7 +189,7 @@ interface Candidate {
 }
 
 /** The key set of a node every row of which a statement reads. */
-export const whole: KeyRestriction = { kind: "whole" }
+export const whole: { readonly kind: "whole" } = { kind: "whole" }
 
 /**
  * A page's rows read once per window row, at the key of the window's driver (lower/shapes/page/driver.ts): `reader`, the
@@ -291,12 +335,15 @@ export class KeyAnalysis {
 		if (isNonEmpty(readers)) {
 			const reached = unionOf(readers.map((reader) => this.#readAt(reader, node, undefined)))
 			found =
-				reached.kind === "whole"
-					? whole
-					: unionOf(readers.map((reader) => this.#readAt(reader, node, new Set(reached.columns))))
+				reached.kind === "keys"
+					? unionOf(readers.map((reader) => this.#readAt(reader, node, new Set(reached.columns))))
+					: reached
 		}
 		/** A key set one of whose sources restricts nothing holds every key: the node is computed whole. */
-		const keyed = found.kind === "keys" && found.sources.every(restricting) ? found : whole
+		const keyed =
+			found.kind !== "whole" && armsIn(found).every((arm) => arm.sources.every(restricting))
+				? found
+				: whole
 		this.#known.set(node, keyed)
 		return keyed
 	}
@@ -352,11 +399,12 @@ export class KeyAnalysis {
 	 * a key the node is computed at by itself (computedAt) fixed by a parameter, or by the outer row the reading region is
 	 * evaluated for, with no relation read beside: some read so per outer row (`rows`), or none (`values`). PostgreSQL
 	 * moves such a value below a fold's grouping and into a union's arms where the node stands inline at each read, each
-	 * at its own value, where reads restricting different columns share no key set and computed once the node would be
-	 * derived whole; and a read evaluated per outer row reads it at that row's values, an index lookup, where computed once
-	 * at every row's keys, a CTE no index reads, each evaluation would scan the computed rows whole: a whole rule's judge
-	 * read the seeds of its walk, a union of each written document's root rows, once per document written, 31 documents
-	 * scanning 31 rows each.
+	 * at its own value, where reads restricting different columns share no key set over one set of columns, and computed
+	 * once the node would be computed at each read's arm apart all the same, MATERIALIZED besides (keyPlan `atValues`);
+	 * and a read evaluated per outer row reads it at that row's values, an index lookup, where computed once at every
+	 * row's keys, a CTE no index reads, each evaluation would scan the computed rows whole: a whole rule's judge read the
+	 * seeds of its walk, a union of each written document's root rows, once per document written, 31 documents scanning
+	 * 31 rows each.
 	 */
 	readsAtValues(copies: ReadonlyArray<RelNode>): "values" | "rows" | undefined {
 		const reads = copies.flatMap((c) =>
@@ -386,41 +434,48 @@ export class KeyAnalysis {
 	 * so no key set reads a node computed over the node it keys.
 	 */
 	#readAt(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
-		const keys = this.#readBy(reader, node, wanted)
-		if (keys.kind !== "keys") {
-			return keys
-		}
 		const over = this.#over(node)
-		return keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
+		return eachArm(this.#readBy(reader, node, wanted), (keys) =>
+			keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys
+		)
 	}
 
 	/**
-	 * The keys `reader` reads `node` at (KeyAnalysis), whole where it keeps none; a region's crossing to the `wanted`
-	 * columns alone where given, the columns every read restricts, so no occurrence joins in for a column the union drops.
+	 * The keys `reader` reads `node` at (KeyAnalysis), whole where it keeps none, read at each arm of the reader's own
+	 * (#readUnder) and united.
 	 */
 	#readBy(reader: RelNode, node: RelNode, wanted: ReadonlySet<string> | undefined): KeyRestriction {
+		return perArm(this.keysOf(reader), (above) => this.#readUnder(reader, node, wanted, above))
+	}
+
+	/**
+	 * The keys `reader` reads `node` at where its own readers read it at `above`, one arm of its key set (#readBy); a
+	 * region's crossing to the `wanted` columns alone where given, the columns every read restricts, so no occurrence
+	 * joins in for a column the union drops.
+	 */
+	#readUnder(
+		reader: RelNode,
+		node: RelNode,
+		wanted: ReadonlySet<string> | undefined,
+		above: ArmRestriction
+	): KeyRestriction {
 		switch (reader.kind) {
 			case "MatchRegion": {
 				const reads = reader.occurrences.flatMap((o) =>
-					o.source === node ? [this.#crossing(reader, o, wanted)] : []
+					o.source === node ? [this.#crossing(reader, o, wanted, above)] : []
 				)
 				return unionOf(reads)
 			}
 			case "Filter": {
-				const fixed = fixedAt(
-					this.keysOf(reader),
-					valueFixings(reader).flatMap((f) =>
-						statementValue(f.value) ? [{ column: f.column, expr: f.value }] : []
-					)
-				)
-				return fixed.kind === "keys" ? fixed : conditionAt(reader)
+				const fixed = fixedAt(above, fixingsIn(reader, reader.pred))
+				return fixed.kind === "keys" ? fixed : disjunctionAt(reader)
 			}
 			case "Step":
 			case "Union":
-				return this.keysOf(reader)
+				return above
 			case "Intersect":
 			case "Difference":
-				return reader.left === node ? this.keysOf(reader) : whole
+				return reader.left === node ? above : whole
 			case "SemiJoin":
 			case "AntiJoin": {
 				if (reader.left !== node) {
@@ -429,11 +484,12 @@ export class KeyAnalysis {
 								reader,
 								reader.left,
 								pairsOf(reader.on, reader.left.id, reader.right.id),
-								wanted
+								wanted,
+								above
 							)
 						: whole
 				}
-				return this.keysOf(reader)
+				return above
 			}
 			case "Attach":
 				return reader.child === node && attachmentRead(reader).kind === "whole"
@@ -443,28 +499,19 @@ export class KeyAnalysis {
 								reader,
 								reader.parent,
 								reader.correlation.map((c) => ({ left: c.parent, right: c.child })),
-								wanted
+								wanted,
+								above
 							)
-						: this.keysOf(reader)
-			case "ProjectSet": {
-				const above = this.keysOf(reader)
-				return above.kind === "whole"
-					? whole
-					: renamed(above, (column) => {
-							const e = reader.out.find((o) => o.name === column)?.expr
-							return e?.kind === "column" && e.column.node === node.id ? e.column.name : undefined
-						})
-			}
-			case "Group": {
-				const above = this.keysOf(reader)
-				return above.kind === "whole"
-					? whole
-					: renamed(above, (column) => (reader.keys.includes(column) ? column : undefined))
-			}
-			case "Take": {
-				const above = this.keysOf(reader)
-				return above.kind === "whole" ? whole : partitionKeys(reader, above)
-			}
+						: above
+			case "ProjectSet":
+				return renamed(above, (column) => {
+					const e = reader.out.find((o) => o.name === column)?.expr
+					return e?.kind === "column" && e.column.node === node.id ? e.column.name : undefined
+				})
+			case "Group":
+				return renamed(above, (column) => (reader.keys.includes(column) ? column : undefined))
+			case "Take":
+				return partitionKeys(reader, above)
 			case "ApproximateNearest":
 			case "Base":
 			case "Call":
@@ -502,7 +549,8 @@ export class KeyAnalysis {
 		reader: RelNode,
 		left: RelNode,
 		on: ReadonlyArray<Pair>,
-		wanted: ReadonlySet<string> | undefined
+		wanted: ReadonlySet<string> | undefined,
+		above: ArmRestriction
 	): KeyRestriction {
 		const pairs = on.filter((p) => wanted === undefined || wanted.has(p.right))
 		if (!isNonEmpty(pairs)) {
@@ -511,7 +559,6 @@ export class KeyAnalysis {
 		if (outerOf(left).length > 0) {
 			return this.#atFixedLeft(left, pairs)
 		}
-		const above = this.keysOf(reader)
 		const restricted: ReadonlyArray<string> = above.kind === "keys" ? above.columns : []
 		const leftRead: ReadAtom = {
 			kind: "read",
@@ -604,12 +651,15 @@ export class KeyAnalysis {
 	 * reads a node computed over the read's source (#over), a seed or a step: metis's liftProctored read a share in two
 	 * regions, one at the keys of the other, which joins the share to a fold over it, the share's own rows, and computed
 	 * the share and the sitting's every visit, presence and suspension whole, where the region's own claims-bound
-	 * sittings reach its keys.
+	 * sittings reach its keys. The region is read at `given`, one arm of its key set (#readBy): learning-commons' crosswalk
+	 * of one standard reads the pairs whose state or hub it is, an arm each, so the pairs held at a state read each count
+	 * of a hub at the hubs they pair it with, the pairs a derived relation the statement computes once, held at its state.
 	 */
 	#crossing(
 		region: NodeOf<"MatchRegion">,
 		o: Occurrence,
-		wanted: ReadonlySet<string> | undefined
+		wanted: ReadonlySet<string> | undefined,
+		given: ArmRestriction
 	): KeyRestriction {
 		const classOf = regionVarClasses(region)
 		/**
@@ -693,21 +743,27 @@ export class KeyAnalysis {
 		 */
 		let tighterOver = false
 		/**
-		 * The key set of the region above, read past the nodes computed over the read's source where it reads one
-		 * (keysPast), through the inputs below them holding their rows; left out where none holds them.
+		 * The arm of the region's key set the read is at (`given`, KeyAnalysis #readBy), read past the nodes computed over
+		 * the read's source where it reads one (keysPast), through the inputs below them holding their rows; left out where
+		 * none holds them.
 		 */
-		const above = ((): KeyRestriction => {
-			const keys = this.keysOf(region)
-			if (keys.kind !== "keys" || !keys.sources.some((s) => readsOver(atomsOf(s)))) {
-				return keys
+		const above = ((): ArmRestriction => {
+			if (given.kind !== "keys" || !given.sources.some((s) => readsOver(atomsOf(s)))) {
+				return given
 			}
-			const past = keysPast(keys, (n) => over.has(n))
+			const past = keysPast(given, (n) => over.has(n))
 			if (past.kind !== "keys") {
 				tighterOver = true
 			}
 			return past
 		})()
-		if (above.kind === "keys") {
+		/**
+		 * The values `above` holds the region's variables at where it is one row of the statement's values alone
+		 * (valuesAlone, a filter's fixings): the region read at them as at its correlations to them, each variable's slot
+		 * fixed; else its keys, an atom read where the source stands.
+		 */
+		const valued = valuesAlone(above)
+		if (valued === undefined && above.kind === "keys") {
 			reach({
 				seed: true,
 				atom: {
@@ -744,7 +800,13 @@ export class KeyAnalysis {
 				.bindings.push({ column: source.column, slot: at })
 			return true
 		}
-		for (const c of region.correlated) {
+		for (const c of [
+			...region.correlated,
+			...(valued ?? []).flatMap((f) => {
+				const v = region.vars.find((x) => x.name === f.column)
+				return v === undefined ? [] : [{ var: v, expr: f.expr }]
+			})
+		]) {
 			if (statementValue(c.expr)) {
 				fixed.push({ slot: slot(c.var), expr: c.expr })
 				reached.set(slot(c.var), -1)
@@ -772,11 +834,12 @@ export class KeyAnalysis {
 			reach({ seed: true, atom: { kind: "outer", node: row.node, bindings: row.bindings } })
 		}
 		/**
-		 * The occurrences a constant of the statement's holds at no key and no unit (share/sites.ts unitAtValues), or whose
-		 * source the statement's values restrict (cte-policy restrictedByValues) at some column the region reads it at but
-		 * not at every one (valuesBind), each its seed and its step where an index reads it at keys: a seed only where
-		 * nothing the statement fixes tighter reaches the read's variables and the statement's values hold the read's own
-		 * source at no key and no unit, else a step read at the slots an atom before it binds, its constants beside them.
+		 * The occurrences a value of the statement's holds at no key and no unit (share/sites.ts unitAtValues), a constant
+		 * of its or a binding at a slot it fixes, or whose source the statement's values restrict (cte-policy
+		 * restrictedByValues) at some column the region reads it at but not at every one (valuesBind), each its seed and its
+		 * step where an index reads it at keys: a seed only where nothing the statement fixes tighter reaches the read's
+		 * variables and the statement's values hold the read's own source at no key and no unit, else a step read at the
+		 * slots an atom before it binds, its constants beside them.
 		 */
 		const loose: Array<{ readonly seed: Candidate; readonly step: Candidate | undefined }> = []
 		/**
@@ -794,7 +857,10 @@ export class KeyAnalysis {
 					const atom = readOf(q)
 					const slots = atom.bindings.map((b) => b.slot)
 					const columns = atom.bindings.map((b) => b.column)
-					const held = q.constants.some((c) => statementValue(c.expr))
+					/** Held at a value of the statement's: a constant of its, or a binding at a slot one fixes. */
+					const held =
+						q.constants.some((c) => statementValue(c.expr)) ||
+						atom.bindings.some((b) => fixed.some((f) => f.slot === b.slot))
 					/** A source no index reads at keys (#lookup), a fold, a union or a computed node among them, is no step. */
 					const step = this.#lookups.readByLookup(q.source)
 						? { slots, seeds: [], steps: [atom] }
@@ -1101,71 +1167,30 @@ export class KeyAnalysis {
 }
 
 /**
- * The keys a filter reads its input region at by a conjunct that fixes no column to a value: a condition of the
- * statement's values over columns one stored relation of the region binds, `state = $1 OR hub = $1`, that relation's
- * rows at the condition, each column at a slot of its own; whole where no conjunct is one. learning-commons' crosswalk
- * of one standard reads the pairs whose state or hub it is, beside how many components support each end, a fold of
- * every standard's supports, which no value fixed: its key set reads those pairs' ends alone.
+ * The columns of a filter's input a conjunct of `e`, its condition or a disjunct of it, fixes to a value of the
+ * statement's own (cte-policy valueFixings), each with that value.
  */
-const conditionAt = (filter: NodeOf<"Filter">): KeyRestriction => {
-	const region = filter.input
-	if (region.kind !== "MatchRegion") {
-		return whole
-	}
-	for (const e of conjuncts(filter.pred)) {
-		if (e.deps.params.length === 0 || !e.deps.nodes.every((n) => n === region.id)) {
-			continue
-		}
-		const read = [
-			...new Set(
-				exprClosure([e]).flatMap((x) =>
-					x.kind === "column" && x.column.node === region.id ? [x.column.name] : []
-				)
-			)
-		]
-		const bound = (
-			q: Occurrence
-		): ReadonlyArray<{ readonly name: string; readonly column: string }> =>
-			read.flatMap((name) => {
-				const b = q.bindings.find((x) => x.var.name === name)
-				return b === undefined ? [] : [{ name, column: b.column }]
-			})
-		const o = region.occurrences.find(
-			(q) => q.source.kind === "Base" && bound(q).length === read.length
-		)
-		const [first, ...rest] = o === undefined ? [] : bound(o)
-		if (o === undefined || first === undefined) {
-			continue
-		}
-		const columns: NonEmptyReadonlyArray<{ readonly name: string; readonly column: string }> = [
-			first,
-			...rest
-		]
-		const slotOf = (name: string): string => `filter:${name}`
-		return {
-			kind: "keys",
-			columns: mapNonEmpty(columns, (c) => c.name),
-			sources: [
-				{
-					seeds: [
-						{
-							kind: "filtered",
-							node: o.source,
-							bindings: columns.map((c) => ({ column: c.column, slot: slotOf(c.name) })),
-							condition: e,
-							at: region.id,
-							columns: new Map(columns.map((c) => [c.name, c.column] as const))
-						}
-					],
-					steps: [],
-					fixed: [],
-					keys: mapNonEmpty(columns, (c) => ({ column: c.name, slot: slotOf(c.name) }))
-				}
-			]
-		}
-	}
-	return whole
-}
+const fixingsIn = (
+	filter: NodeOf<"Filter">,
+	e: ScalarExpr
+): ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }> =>
+	valueFixings(filter.input, e).flatMap((f) =>
+		statementValue(f.value) ? [{ column: f.column, expr: f.value }] : []
+	)
+
+/**
+ * The keys a filter reads its input at by a disjunction of the statement's values: the first conjunct each of whose
+ * disjuncts fixes columns of the input to values of the statement's (fixingsIn), each disjunct's columns at its values,
+ * united (unionOf), one key set where the disjuncts fix one column (`standard = $1 OR standard = $2`), an arm of each
+ * set of columns where they fix none in common (`state = $1 OR hub = $1`); whole where no conjunct is one.
+ * learning-commons' crosswalk of one standard reads the pairs whose state or hub it is, beside how many components
+ * support each end, a fold of every standard's supports, which no value fixes: each arm reads the pairs at its end,
+ * stored or a derived relation computed at that end, and the fold at the other end of each.
+ */
+const disjunctionAt = (filter: NodeOf<"Filter">): KeyRestriction =>
+	conjuncts(filter.pred)
+		.map((e) => unionOf(disjuncts(e).map((d) => fixedAt(whole, fixingsIn(filter, d)))))
+		.find((keys) => keys.kind !== "whole") ?? whole
 
 /**
  * Which nodes are read at keys by an index lookup, as a key source's step reads a node at the values the atoms before
@@ -1397,15 +1422,15 @@ const valuesBind = (node: RelNode, columns: ReadonlyArray<string>, fixed: FixedO
 }
 
 /**
- * The key set `copies` are computed at, whole where the statement's values bind every column of it in their restriction
- * already (valuesBind), its reads keyed nowhere finer than that restriction.
+ * The key set `copies` are computed at, each arm whole where the statement's values bind every column of it in their
+ * restriction already (valuesBind), its reads keyed nowhere finer than that restriction.
  */
 export const beyondValues = (
 	copies: ReadonlyArray<RelNode>,
 	keys: KeyRestriction,
 	fixed: FixedOf
 ): KeyRestriction =>
-	keys.kind === "keys" && copies.some((c) => valuesBind(c, keys.columns, fixed)) ? whole : keys
+	eachArm(keys, (arm) => (copies.some((c) => valuesBind(c, arm.columns, fixed)) ? whole : arm))
 
 /**
  * Whether a key source restricts the node it keys: a slot a value of the statement's fixes, or a seed that reads one (a
@@ -1575,7 +1600,7 @@ const joinedSlots = (source: ShareKeySource): ReadonlySet<string> => {
  * one read of them its anti-join of the sessions not yet ended, which itself reads the parts' ends, at the read's copy
  * or at another.
  */
-export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRestriction => {
+export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): ArmRestriction => {
 	const met = new Map<RelNode, Map<string, Stops>>()
 	const stops = (at: ColumnsAt): Stops => {
 		const seen = met.getOrInsertComputed(at.node, () => new Map<string, Stops>())
@@ -1631,12 +1656,11 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 				}
 			}
 			case "outer":
-			case "filtered":
 				return blocked(a.node) ? undefined : a
 		}
 	}
-	const pastOf = new Map<Keys, KeyRestriction>()
-	const past = (of: Keys): KeyRestriction => {
+	const pastOf = new Map<Keys, ArmRestriction>()
+	const past = (of: Keys): ArmRestriction => {
 		const known = pastOf.get(of)
 		if (known !== undefined) {
 			return known
@@ -1656,7 +1680,7 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 				? [kept]
 				: []
 		})
-		const found: KeyRestriction =
+		const found: ArmRestriction =
 			isNonEmpty(sources) && sources.length === of.sources.length
 				? { kind: "keys", columns: of.columns, sources }
 				: whole
@@ -1667,10 +1691,16 @@ export const keysPast = (keys: Keys, blocked: (node: RelNode) => boolean): KeyRe
 }
 
 /**
- * A key set over the columns `rename` maps to, each kept column renamed: the columns a reader keeps of its input under
- * its own names; whole where it keeps none.
+ * A key set over the columns `rename` maps to, each arm's (renamedArm): the columns a reader keeps of its input under
+ * its own names.
  */
-const renamed = (keys: Keys, rename: (column: string) => string | undefined): KeyRestriction => {
+const renamed = (
+	keys: KeyRestriction,
+	rename: (column: string) => string | undefined
+): KeyRestriction => eachArm(keys, (arm) => renamedArm(arm, rename))
+
+/** One key set over the columns `rename` maps to, each kept column renamed; whole where it keeps none. */
+const renamedArm = (keys: Keys, rename: (column: string) => string | undefined): KeyRestriction => {
 	const columns = keys.columns.flatMap((c) => {
 		const to = rename(c)
 		return to === undefined ? [] : [{ from: c, to }]
@@ -1702,7 +1732,7 @@ const renamed = (keys: Keys, rename: (column: string) => string | undefined): Ke
  * The keys a take's readers read it at, on its partition's columns alone (take/partition.ts): a group's rank reads only
  * its group's rows, so its input at those keys ranks as the whole input does; whole where they restrict none of them.
  */
-const partitionKeys = (take: NodeOf<"Take">, keys: Keys): KeyRestriction =>
+const partitionKeys = (take: NodeOf<"Take">, keys: KeyRestriction): KeyRestriction =>
 	renamed(keys, (column) => (inPartition(take, column) ? column : undefined))
 
 /**
@@ -1717,9 +1747,9 @@ const partitionKeys = (take: NodeOf<"Take">, keys: Keys): KeyRestriction =>
 export const computedAt = (node: RelNode, keys: KeyRestriction): KeyRestriction =>
 	node.kind === "Call"
 		? whole
-		: node.kind !== "Group" || keys.kind === "whole"
-			? keys
-			: renamed(keys, (column) => (node.keys.includes(column) ? column : undefined))
+		: node.kind === "Group"
+			? renamed(keys, (column) => (node.keys.includes(column) ? column : undefined))
+			: keys
 
 /**
  * A key set narrowed by `fixings`, columns a filter keeps at values of the statement's: each fixed column a key at its
@@ -1727,9 +1757,9 @@ export const computedAt = (node: RelNode, keys: KeyRestriction): KeyRestriction 
  * whole.
  */
 const fixedAt = (
-	above: KeyRestriction,
+	above: ArmRestriction,
 	fixings: ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }>
-): KeyRestriction => {
+): ArmRestriction => {
 	const [first, ...rest] = fixings
 	if (first === undefined) {
 		return above
@@ -1762,23 +1792,50 @@ const fixedAt = (
 }
 
 /**
- * The union of reads' key sets, over the columns every read restricts, each source's keys narrowed to them; whole where
- * any read is, or no column is common.
+ * The values an arm of a key set holds its node's columns at where it is one row of the statement's values alone: one
+ * source that reads no relation, a filter's fixings (fixedAt) or a correlation's to parameters, each key at the value
+ * that fixes its slot; none for any other, whose rows its atoms read.
+ */
+const valuesAlone = (
+	keys: ArmRestriction
+): ReadonlyArray<{ readonly column: string; readonly expr: ScalarExpr }> | undefined => {
+	const [source, ...more] = keys.kind === "keys" ? keys.sources : []
+	return source === undefined || more.length > 0 || atomsOf(source).length > 0
+		? undefined
+		: source.keys.map((k) => ({
+				column: k.column,
+				expr: defined(
+					source.fixed.find((f) => f.slot === k.slot),
+					"a key of a source that reads no relation, at a value that fixes it"
+				).expr
+			}))
+}
+
+/**
+ * The union of reads' key sets, each read's arms (armsIn): one key set over the columns every arm restricts
+ * (narrowedTo); else an arm of each set of columns (armsOf); whole where any read is, or none is given.
  */
 const unionOf = (reads: ReadonlyArray<KeyRestriction>): KeyRestriction => {
-	const keyed = reads.flatMap((r) => (r.kind === "keys" ? [r] : []))
+	const keyed = reads.flatMap(armsIn)
+	if (!isNonEmpty(keyed) || reads.some((r) => r.kind === "whole")) {
+		return whole
+	}
 	const [first, ...rest] = keyed
-	if (first === undefined || keyed.length !== reads.length) {
-		return whole
-	}
 	const common = first.columns.filter((c) => rest.every((r) => r.columns.includes(c)))
-	if (!isNonEmpty(common)) {
-		return whole
-	}
-	const sources = keyed.flatMap((r) =>
-		r.sources.map((s): ShareKeySource => ({
+	return isNonEmpty(common) ? narrowedTo(common, keyed) : armsOf(keyed)
+}
+
+/** Key sets held as one over `columns`, which each restricts: their every source, its keys narrowed to them. */
+const narrowedTo = (
+	columns: NonEmptyReadonlyArray<string>,
+	keyed: NonEmptyReadonlyArray<Keys>
+): Keys => ({
+	kind: "keys",
+	columns,
+	sources: flatMapNonEmpty(keyed, (r) =>
+		mapNonEmpty(r.sources, (s): ShareKeySource => ({
 			...s,
-			keys: mapNonEmpty(common, (c) =>
+			keys: mapNonEmpty(columns, (c) =>
 				defined(
 					s.keys.find((k) => k.column === c),
 					"a key every read restricts, in each source of its"
@@ -1786,8 +1843,26 @@ const unionOf = (reads: ReadonlyArray<KeyRestriction>): KeyRestriction => {
 			)
 		}))
 	)
-	const [head, ...tail] = sources
-	return head === undefined ? whole : { kind: "keys", columns: common, sources: [head, ...tail] }
+})
+
+/**
+ * Key sets no column of which each restricts, as arms: those over one set of columns held as one (narrowedTo), an arm
+ * of each set, two at least, as one set would be a column every one restricts.
+ */
+const armsOf = (keyed: NonEmptyReadonlyArray<Keys>): KeyRestriction => {
+	const groups = Map.groupBy(keyed, (k) => k.columns.toSorted().join("\u0000")).values()
+	const [a, b, ...more] = [...groups].map(([head, ...tail]) => {
+		const first = defined(head, "a key set over its group's columns")
+		return narrowedTo(first.columns, [first, ...tail])
+	})
+	return {
+		kind: "arms",
+		arms: [
+			defined(a, "an arm of key sets"),
+			defined(b, "two sets of columns, as no column is common"),
+			...more
+		]
+	}
 }
 
 /**
@@ -2264,7 +2339,7 @@ export const keyedOrder = (
 		readonly keys: KeyRestriction
 		readonly height: number
 	}>
-): ReadonlyArray<{ readonly keys: Keys | undefined; readonly height: number }> => {
+): ReadonlyArray<{ readonly keys: Keyed | undefined; readonly height: number }> => {
 	const owner = new Map<RelNode, number>()
 	for (const [i, c] of candidates.entries()) {
 		for (const copy of c.copies) {
@@ -2290,10 +2365,8 @@ export const keyedOrder = (
 		met.delete(i)
 		return met
 	})
-	const throughKeys = candidates.map((c) =>
-		c.keys.kind === "keys" ? held(keySetReads(c.keys)) : new Set<number>()
-	)
-	const keyed = new Set<number>()
+	const throughKeys = candidates.map((c) => held(keySetReads(c.keys)))
+	const keyed = new Map<number, Keyed>()
 	const edges = (i: number): ReadonlyArray<number> => [
 		...defined(below[i], "a candidate's reads"),
 		...(keyed.has(i) ? defined(throughKeys[i], "a candidate's key set's reads") : [])
@@ -2323,10 +2396,10 @@ export const keyedOrder = (
 	for (const i of lowestFirst) {
 		const c = defined(candidates[i], "a candidate")
 		if (
-			c.keys.kind === "keys" &&
+			c.keys.kind !== "whole" &&
 			!reaches(defined(throughKeys[i], "a candidate's key set's reads"), i)
 		) {
-			keyed.add(i)
+			keyed.set(i, c.keys)
 		}
 	}
 	const heights = new Map<number, number>()
@@ -2342,10 +2415,7 @@ export const keyedOrder = (
 		heights.set(i, h)
 		return h
 	}
-	return candidates.map((c, i) => ({
-		keys: keyed.has(i) && c.keys.kind === "keys" ? c.keys : undefined,
-		height: heightOf(i)
-	}))
+	return candidates.map((_, i) => ({ keys: keyed.get(i), height: heightOf(i) }))
 }
 
 /**
@@ -2353,7 +2423,10 @@ export const keyedOrder = (
  * key set it is given): each sub-query it computes once (`once`, its copies, a CTE or a part) at its copies' key set,
  * and each union or fold it lowers in place, uncorrelated, at its own, where its reads key it at a column the
  * statement's values leave free (beyondValues) and no cycle closes (keyedOrder); every other node whole. A fold is
- * computed at its grouping keys alone (computedAt).
+ * computed at its grouping keys alone (computedAt). A sub-query every read of which reads it at values of the
+ * statement's alone (readsAtValues) is read inline at each (`atValues`), where some read is per outer row, or no key
+ * set over one set of columns holds its reads: their arms, reads at different columns, would each be computed apart
+ * in the CTE as inline each read computes its own.
  */
 export const keyPlan = (statement: {
 	readonly nodes: ReadonlyArray<RelNode>
@@ -2365,9 +2438,9 @@ export const keyPlan = (statement: {
 	readonly inputs: (node: RelNode) => ReadonlyArray<RelNode>
 	readonly height: (node: RelNode) => number
 }): {
-	readonly once: ReadonlyArray<Keys | undefined>
+	readonly once: ReadonlyArray<Keyed | undefined>
 	readonly atValues: ReadonlyArray<boolean>
-	readonly inPlace: ReadonlyMap<RelNode, Keys>
+	readonly inPlace: ReadonlyMap<RelNode, Keyed>
 } => {
 	const computedOnce = new Set(statement.once.flat())
 	const analysis = new KeyAnalysis(
@@ -2460,7 +2533,7 @@ export const keyPlan = (statement: {
 		once: statement.once.map((_, i) => order[i]?.keys),
 		atValues: statement.once.map((copies, i) => {
 			const at = copies.length > 0 ? analysis.readsAtValues(copies) : undefined
-			return at === "rows" || (at === "values" && order[i]?.keys === undefined)
+			return at === "rows" || (at === "values" && order[i]?.keys?.kind !== "keys")
 		}),
 		inPlace: new Map(
 			inPlace.flatMap((node, i) => {

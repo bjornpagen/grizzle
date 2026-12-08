@@ -4,7 +4,13 @@ import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
-import { keyPlan, keySetReads, noPagedReads, whole } from "#compiler/lower/shapes/share/keys.ts"
+import {
+	keySetColumns,
+	keyPlan,
+	keySetReads,
+	noPagedReads,
+	whole
+} from "#compiler/lower/shapes/share/keys.ts"
 import {
 	type OccurrenceSpec,
 	Posting,
@@ -162,7 +168,7 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 	return keys === undefined
 		? undefined
 		: {
-				columns: keys.columns,
+				columns: keySetColumns(keys),
 				reads: Arr.map(keySetReads(keys), (n) => (n === tasks ? "the tasks" : n.kind))
 			}
 }

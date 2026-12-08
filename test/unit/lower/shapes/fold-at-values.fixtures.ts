@@ -75,12 +75,33 @@ export const optimizedOf = (box: Box): string =>
 export const supportScans = (sql: string): number =>
 	Str.split('"fold_at_values"."supports" AS')(sql).length - 1
 
+/** Whether `text` is a numeral, the digits of an alias. */
+const isDigits = (text: string): boolean =>
+	text !== "" && Arr.every(Str.split("")(text), (c) => c >= "0" && c <= "9")
+
+/** Whether `scan`, the text after a `"fold_at_values"."supports" AS "r`, is `N" WHERE "rM"."state` or `."hub`. */
+const atAnEnd = (scan: string): boolean => {
+	const sides = Str.split('" WHERE "r')(scan)
+	const [alias, read] = sides
+	const columns = Str.split('"."')(read ?? "")
+	const [at, column] = columns
+	return (
+		sides.length === 2 &&
+		columns.length === 2 &&
+		isDigits(alias) &&
+		isDigits(at) &&
+		(column === "state" || column === "hub")
+	)
+}
+
 /**
- * How many MATERIALIZED CTEs of `sql` hold the whole fold: a body that groups and keeps every row, no WHERE in it, each
- * body the text from its `AS MATERIALIZED (` to the line that closes it.
+ * How many times `sql` scans Supports at the asked end itself, a grouping column equal to the parameter where the scan
+ * stands, `"fold_at_values"."supports" AS "rN" WHERE "rM"."state" = $1::integer GROUP BY` or `."hub"`: a scan of the
+ * fold inline at a rule's value, where a CTE of the whole fold scans it at none, and a CTE of the fold at each rule's
+ * value at its key set's rows.
  */
-export const wholeFoldCtes = (sql: string): number =>
-	Arr.filter(Arr.drop(Str.split("AS MATERIALIZED (")(sql), 1), (rest) => {
-		const [body] = Str.split("\n)")(rest)
-		return Str.includes("GROUP BY")(body) && !Str.includes("WHERE")(body)
+export const scansAtTheEnd = (sql: string): number =>
+	Arr.filter(Arr.dropRight(Str.split('" = $1::integer GROUP BY')(sql), 1), (before) => {
+		const scans = Str.split('"fold_at_values"."supports" AS "r')(before)
+		return scans.length > 1 && atAnEnd(Arr.lastNonEmpty(scans))
 	}).length

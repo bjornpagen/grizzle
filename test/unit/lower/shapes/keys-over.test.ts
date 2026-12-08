@@ -86,8 +86,8 @@ export const aShareReadAtAKeySetReadingANodeOverAnyOfItsCopiesIsComputedAtTheRow
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
-					"\t\treturn keySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys\n",
-				replacement: "\t\treturn keys\n",
+					"\t\t\tkeySetReads(keys).some((n) => over.has(n)) ? keysPast(keys, (n) => over.has(n)) : keys\n",
+				replacement: "\t\t\tkeys\n",
 				why: "Only a region's crossing reads past the nodes over its source, as before: an anti-join's left rows and a filter's key set read the node over the share where they stand, a cycle keyedOrder refuses, and the share is computed whole, even where the anti-join is against the copy read."
 			},
 			{

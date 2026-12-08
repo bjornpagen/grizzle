@@ -2046,13 +2046,14 @@ export const loosestRank = (ranks: ReadonlyArray<Rank | undefined>): Rank | unde
 	)
 
 /**
- * The columns of a filter's input a conjunct of it equates to a value that reads no relation, a parameter or a literal,
- * each with that value: the filter keeps only the rows at those values.
+ * The columns of `input` a conjunct of `condition`, a filter's over it or a disjunct of one, equates to a value that
+ * reads no relation, a parameter or a literal, each with that value: the condition keeps only the rows at those values.
  */
 export const valueFixings = (
-	filter: NodeOf<"Filter">
+	input: RelNode,
+	condition: ScalarExpr
 ): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
-	conjuncts(filter.pred).flatMap((e) => {
+	conjuncts(condition).flatMap((e) => {
 		const operands = equalityOperands(e)
 		if (operands === undefined) {
 			return []
@@ -2062,7 +2063,7 @@ export const valueFixings = (
 			column: ScalarExpr,
 			value: ScalarExpr
 		): ReadonlyArray<{ readonly column: string; readonly value: ScalarExpr }> =>
-			column.kind === "column" && column.column.node === filter.input.id && readsNoRelation(value)
+			column.kind === "column" && column.column.node === input.id && readsNoRelation(value)
 				? [{ column: column.column.name, value }]
 				: []
 		return [...columnAtValue(x, y), ...columnAtValue(y, x)]
@@ -2070,7 +2071,7 @@ export const valueFixings = (
 
 /** The columns of a filter's input it keeps at values (valueFixings). */
 const valueEqualities = (filter: NodeOf<"Filter">): ReadonlyArray<string> =>
-	valueFixings(filter).map((f) => f.column)
+	valueFixings(filter.input, filter.pred).map((f) => f.column)
 
 /**
  * The policy's decision for every node of a DAG it computes as a CTE, in topological order: a node read more than

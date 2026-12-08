@@ -5,8 +5,10 @@ import { Array as Arr } from "effect"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { conservativeMeta, type RelNode } from "#compiler/ir/rel.ts"
 import {
+	armsIn,
 	atomsOf,
 	KeyAnalysis,
+	keySetColumns,
 	type Keys,
 	Lookups,
 	noPagedReads,
@@ -159,5 +161,5 @@ export const shareKeysOf = (box: Box): ShareKeys => {
 		)
 	return keys.kind === "whole"
 		? { columns: "whole", reads: [] }
-		: { columns: keys.columns, reads: readsOf(keys) }
+		: { columns: keySetColumns(keys), reads: Arr.flatMap(armsIn(keys), readsOf) }
 }

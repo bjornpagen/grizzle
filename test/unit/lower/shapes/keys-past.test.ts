@@ -78,8 +78,8 @@ export const aShareReadInARegionWhoseKeySetReadsANodeOverItIsKeyedAtTheRowsBelow
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\t\t\tconst past = keysPast(keys, (n) => over.has(n))\n",
-				replacement: "\t\t\tconst past: KeyRestriction = whole\n",
+				original: "\t\t\tconst past = keysPast(given, (n) => over.has(n))\n",
+				replacement: "\t\t\tconst past: ArmRestriction = whole\n",
 				why: "The region's key set, which reads the node over the share, is left out, as before: nothing else the region reads restricts the share, so its read there is whole and the share is computed whole at one account's tasks, every posting."
 			},
 			{

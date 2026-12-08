@@ -838,7 +838,7 @@ const readsCarried = (root: RelNode, carried: ReadonlySet<RelNode>): boolean => 
  * key set reads (keys.ts keySetReads). */
 const shareReads = (share: CarriedShare): ReadonlyArray<RelNode> => [
 	share.node,
-	...(share.restriction.kind === "keys" ? keySetReads(share.restriction) : [])
+	...keySetReads(share.restriction)
 ]
 
 /** The nodes a fill evaluates: a member's; or a share's (`shareReads`), which the fill's statement computes its key set

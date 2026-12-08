@@ -57,6 +57,7 @@ import {
 	windowDriver
 } from "#compiler/lower/shapes/page/driver.ts"
 import { noKeys, queryKeys, type StatementKeys } from "#compiler/lower/shapes/share/keyed.ts"
+import { keySetColumns } from "#compiler/lower/shapes/share/keys.ts"
 import { type ShapeFacts, shapeFactsFromPlan } from "#compiler/lower/shapes/share/physical.ts"
 import { everyParentTakes } from "#compiler/lower/shapes/take/decorrelate.ts"
 import type { EmittedSql, StatementText, UnprintedSql } from "#compiler/sql/ast.ts"
@@ -393,12 +394,14 @@ const delivery = <T extends StatementText>(
 		dispatching.dispatch,
 		state.evaluationHolding,
 		dispatching.carrying
-	).withComputedAt(
-		(node) =>
-			p.keys.once.get(node.id)?.columns ??
-			p.keys.inPlace.get(node)?.columns ??
-			(state.strategy(node) === "materialized" ? [] : undefined)
-	)
+	).withComputedAt((node) => {
+		const keys = p.keys.once.get(node.id) ?? p.keys.inPlace.get(node)
+		return keys !== undefined
+			? keySetColumns(keys)
+			: state.strategy(node) === "materialized"
+				? []
+				: undefined
+	})
 	return new OptimizedDelivery<never, T>(cx, p.facts, state, text)
 }
 

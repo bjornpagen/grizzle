@@ -220,21 +220,21 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\tconst sources = keyed.flatMap((r) =>\n",
-				replacement: "\tconst sources = keyed.slice(0, 1).flatMap((r) =>\n",
+				original: "\tsources: flatMapNonEmpty(keyed, (r) =>\n",
+				replacement: "\tsources: flatMapNonEmpty([keyed[0]], (r) =>\n",
 				why: "A key set keeps its first read's sources alone: the labels the done items read are computed at the open items' keys, and Out1 misses the done item's labels."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
-				original: "\tif (first === undefined || keyed.length !== reads.length) {\n",
-				replacement: "\tif (first === undefined) {\n",
+				original: '\tif (!isNonEmpty(keyed) || reads.some((r) => r.kind === "whole")) {\n',
+				replacement: "\tif (!isNonEmpty(keyed)) {\n",
 				why: "A read that keeps every row no longer makes the node whole: the labels are held at the open items' keys, and the member reading every label writes theirs alone."
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keys.ts",
 				original:
-					"\t\t\t\t\t\t? this.#atLeftRows(\n\t\t\t\t\t\t\t\treader,\n\t\t\t\t\t\t\t\treader.left,\n\t\t\t\t\t\t\t\tpairsOf(reader.on, reader.left.id, reader.right.id),\n\t\t\t\t\t\t\t\twanted\n\t\t\t\t\t\t\t)\n",
-				replacement: "\t\t\t\t\t\t? this.keysOf(reader)\n",
+					"\t\t\t\t\t\t? this.#atLeftRows(\n\t\t\t\t\t\t\t\treader,\n\t\t\t\t\t\t\t\treader.left,\n\t\t\t\t\t\t\t\tpairsOf(reader.on, reader.left.id, reader.right.id),\n\t\t\t\t\t\t\t\twanted,\n\t\t\t\t\t\t\t\tabove\n\t\t\t\t\t\t\t)\n",
+				replacement: "\t\t\t\t\t\t? above\n",
 				why: "An existence test's right side is keyed as its left, by the test's own readers, not by its left rows through its pairs: the labels on the anti-join's right are whole, and the content rows read grow with the content."
 			},
 			{
@@ -255,8 +255,8 @@ export const contentEveryReadRestrictsIsComputedAtItsReadsKeysAtEveryDepthItsRow
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/statements.ts",
-				original: '\t\t\treturn node === share.node && restriction.kind === "keys"\n',
-				replacement: '\t\t\treturn false && node === share.node && restriction.kind === "keys"\n',
+				original: '\t\t\treturn node === share.node && restriction.kind !== "whole"\n',
+				replacement: '\t\t\treturn false && node === share.node && restriction.kind !== "whole"\n',
 				why: "A share carried at its keys is filled whole: the labels' part reads every item's tags, and the content rows read grow with the content."
 			}
 		]

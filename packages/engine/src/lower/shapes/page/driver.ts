@@ -324,7 +324,7 @@ const spineOf = (node: RelNode): Spine | undefined => {
 		}
 		case "Filter": {
 			const below = spineOf(node.input)
-			const fixings = valueFixings(node)
+			const fixings = valueFixings(node.input, node.pred)
 			const ranges = valueRanges(node)
 			/**
 			 * Each conjunct fixes one column, compares one to a statement value, or reads statement values alone

@@ -380,7 +380,8 @@ const certifyRestriction = (facts: ShapeFacts, share: CarriedShare): void => {
 	switch (restriction.kind) {
 		case "whole":
 			return
-		case "keys": {
+		case "keys":
+		case "arms": {
 			const reads = [...new Set(keySetReads(restriction).map((n) => n.id))]
 			const copies = share.copies.map((c) => c.id)
 			facts.certify(
@@ -469,7 +470,7 @@ const heldParts = (
 					kind: "share",
 					share,
 					height: share.height,
-					first: share.restriction.kind === "keys"
+					first: share.restriction.kind !== "whole"
 				}) as const
 		)
 	].toSorted((a, b) => a.height - b.height || Number(b.first) - Number(a.first))

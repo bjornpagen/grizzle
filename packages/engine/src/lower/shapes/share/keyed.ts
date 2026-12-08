@@ -66,6 +66,7 @@ import {
 	atomsOf,
 	heldOnce,
 	type KeyAtom,
+	type Keyed,
 	keyPlan,
 	type Keys,
 	type ShareKeySource,
@@ -109,6 +110,7 @@ import {
 	provedCore,
 	operandUnionAll,
 	select,
+	setOperation,
 	target
 } from "#compiler/sql/build.ts"
 import { type NameOrigin, namedQuery } from "#compiler/sql/naming.ts"
@@ -128,9 +130,9 @@ import { type NameOrigin, namedQuery } from "#compiler/sql/naming.ts"
  * (copies.ts CopyPlan).
  */
 export interface StatementKeys {
-	readonly once: ReadonlyMap<NodeId, Keys>
+	readonly once: ReadonlyMap<NodeId, Keyed>
 	readonly atValues: ReadonlySet<NodeId>
-	readonly inPlace: ReadonlyMap<RelNode, Keys>
+	readonly inPlace: ReadonlyMap<RelNode, Keyed>
 	readonly copies: CopyPlan
 }
 
@@ -282,9 +284,7 @@ const distinctSources = (
 	const textOf = (source: ShareKeySource): string | undefined => {
 		if (
 			source.fixed.length > 0 ||
-			atomsOf(source).some(
-				(a) => a.kind === "filtered" || (a.kind === "read" && a.constants.length > 0)
-			)
+			atomsOf(source).some((a) => a.kind === "read" && a.constants.length > 0)
 		) {
 			return undefined
 		}
@@ -312,6 +312,17 @@ const distinctSources = (
 	})
 	return [first, ...kept]
 }
+
+/**
+ * A node's rows at a key set that restricts it (keys.ts Keyed): `at` its one key set, or at each of its arms, united,
+ * `<at arm 1> UNION <at arm 2> ...`, the node's rows at any arm's keys the rows its reads need.
+ */
+const unitedArms = (keys: Keyed, at: (arm: Keys) => OperandSelect): OperandSelect =>
+	keys.kind === "keys"
+		? at(keys)
+		: select(
+				setOperation("UNION", [at(keys.arms[0]), at(keys.arms[1]), ...keys.arms.slice(2).map(at)])
+			)
 
 /** One key source's rows (KeyedLowering #sourceRows): its keys' targets, in order, over its atoms where its WHERE holds. */
 interface SourceRows {
@@ -358,7 +369,7 @@ export class KeyedLowering {
 	 */
 	body(
 		node: RelNode,
-		keys: Keys,
+		keys: Keyed,
 		scope: KeyScope,
 		inner: (cx: LowerContext) => OperandSelect
 	): OperandSelect {
@@ -370,30 +381,32 @@ export class KeyedLowering {
 			return inner(cx)
 		}
 		const origin = { kind: "node", node: node.id } as const
-		const keyRows = this.#keyRows(node, keys, scope)
 		const heading = cx.narrowing.heading(node)
-		const rows = cx.wrap(inner(cx), heading, origin)
-		const atKey = cx.wrapAs(
-			fencedRead(
-				headingTargetsOf(heading, rows.map),
-				rows.item,
-				conjunction(
-					equalitiesTo(
-						cx,
-						heading,
-						rows.map,
-						keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
-					)
+		return unitedArms(keys, (arm) => {
+			const keyRows = this.#keyRows(node, arm, scope)
+			const rows = cx.wrap(inner(cx), heading, origin)
+			const atKey = cx.wrapAs(
+				fencedRead(
+					headingTargetsOf(heading, rows.map),
+					rows.item,
+					conjunction(
+						equalitiesTo(
+							cx,
+							heading,
+							rows.map,
+							keyRows.named.map((n) => ({ column: n.name, value: col(keyRows.alias, n.column) }))
+						)
+					),
+					[]
 				),
-				[]
-			),
-			heading,
-			origin,
-			true
-		)
-		return select(
-			factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], undefined)
-		)
+				heading,
+				origin,
+				true
+			)
+			return select(
+				factSetCore(headingFacts(heading, atKey.map), [keyRows.item, atKey.item], undefined)
+			)
+		})
 	}
 
 	/**
@@ -405,24 +418,26 @@ export class KeyedLowering {
 	 */
 	atKeys(
 		node: NodeOf<"Union"> | NodeOf<"Group">,
-		keys: Keys,
+		keys: Keyed,
 		cx: LowerContext,
 		env: Env,
 		scope: KeyScope
 	): OperandSelect {
 		const origin = { kind: "node", node: node.id } as const
-		const keyRows = this.#keyRows(node, keys, scope)
-		const equalities: ColumnEqualities = keyRows.named.map((n) => ({
-			column: n.name,
-			value: equalTo(col(keyRows.alias, n.column))
-		}))
-		const placed = pushedInto(node, equalities, "once", freshCtes())
-		const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
 		const heading = cx.narrowing.heading(node)
-		const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
-		return select(
-			factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], undefined)
-		)
+		return unitedArms(keys, (arm) => {
+			const keyRows = this.#keyRows(node, arm, scope)
+			const equalities: ColumnEqualities = keyRows.named.map((n) => ({
+				column: n.name,
+				value: equalTo(col(keyRows.alias, n.column))
+			}))
+			const placed = pushedInto(node, equalities, "once", freshCtes())
+			const within = heldEnv(restrictedEnv(env, placed.restricted), placed.held)
+			const rows = cx.wrapAs(this.#keyed(node, cx, within, equalities), heading, origin, true)
+			return select(
+				factSetCore(headingFacts(heading, rows.map), [keyRows.item, rows.item], undefined)
+			)
+		})
 	}
 
 	/**
@@ -748,8 +763,8 @@ export class KeyedLowering {
 
 	/**
 	 * On what the `known` slots identify a row of `atom`, where they do: a read's columns at them and at its constants, or
-	 * an outer row's or a filtered relation's columns at them, a key of its node's rows (ShapeFacts keyedBy), a filter's
-	 * rows some of them; a key set's every column at them, a key set holding each key once.
+	 * an outer row's columns at them, a key of its node's rows (ShapeFacts keyedBy); a key set's every column at them, a
+	 * key set holding each key once.
 	 */
 	#identifies(atom: KeyAtom, known: ReadonlySet<string>): Justification | undefined {
 		const at = atom.bindings.flatMap((b) => (known.has(b.slot) ? [b.column] : []))
@@ -757,7 +772,6 @@ export class KeyedLowering {
 			case "read":
 				return this.#keyedBy(atom.node, [...at, ...atom.constants.map((c) => c.column)])?.just
 			case "outer":
-			case "filtered":
 				return this.#keyedBy(atom.node, at)?.just
 			case "keys":
 				return atom.keys.columns.every((c) => at.includes(c)) ? structural : undefined
@@ -816,8 +830,7 @@ export class KeyedLowering {
 		const joined = (atom: KeyAtom): void => {
 			switch (atom.kind) {
 				case "read":
-				case "outer":
-				case "filtered": {
+				case "outer": {
 					const r = cx.source(atom.node, emptyEnv)
 					const type = (name: string): ScalarType => columnType(atom.node.heading, name)
 					from.push(r.item)
@@ -827,11 +840,6 @@ export class KeyedLowering {
 								cx.equal(type(c.column), columnIn(r.map, c.column), lowerExpr(cx, c.expr, emptyEnv))
 							)
 						}
-					} else if (atom.kind === "filtered") {
-						const at = new Map(
-							[...atom.columns].map(([name, column]) => [name, columnIn(r.map, column)] as const)
-						)
-						where.push(lowerExpr(cx, atom.condition, envOf([[atom.at, at]])))
 					}
 					bindAll(atom, (name) => columnIn(r.map, name), type, noSlots)
 					return
