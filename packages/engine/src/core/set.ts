@@ -97,3 +97,23 @@ export const tupleKeyedSet = <A>(
 	members: ReadonlyArray<A>,
 	key: (member: A) => ReadonlyArray<string>
 ): CanonicalSet<A> => setOf(members, key, byQuotedTuple)
+
+declare const nonEmptySetBrand: unique symbol
+
+/** A Set of at least one member: only groupedSets makes one, from the pairs that gave each of its members. */
+export type NonEmptyReadonlySet<A> = ReadonlySet<A> & { readonly [nonEmptySetBrand]: true }
+
+/**
+ * The members of `pairs` by their keys, compared as a Map compares its keys: each key given, to the set of every member
+ * given with it, so at least one, the keys in the order their first pairs come. A key given twice holds both members,
+ * where a Map built from the pairs would hold only the last.
+ */
+export const groupedSets = <K, V>(
+	pairs: Iterable<readonly [K, V]>
+): ReadonlyMap<K, NonEmptyReadonlySet<V>> => {
+	const groups = new Map<K, Set<V>>()
+	for (const [key, member] of pairs) {
+		groups.getOrInsertComputed(key, () => new Set()).add(member)
+	}
+	return nominal<ReadonlyMap<K, ReadonlySet<V>>, ReadonlyMap<K, NonEmptyReadonlySet<V>>>()(groups)
+}

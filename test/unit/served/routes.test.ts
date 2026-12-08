@@ -20,7 +20,7 @@
  */
 
 import { type Reached } from "@bjornpagen/testing/features"
-import { type Case, property } from "@bjornpagen/testing/property"
+import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import { caseSketchGen, resolveCase } from "#test/support/oracle/public/generate.ts"
 import { lawLevelGen } from "#test/support/oracle/public/laws.ts"
@@ -60,7 +60,16 @@ export const aLoginsServedReadsCarryTheFootprintTheirProgramReadsRoutedByTheFiel
 				name: "the footprint climbed from each Base up the program's fixed facts (test/support/served-routes.ts), and the completed orders of the optimized root"
 			},
 			budget: { floor: 15, steered: 0 },
-			kept: [],
+			kept: [
+				{
+					token: ReplayToken(
+						"test/unit/served/routes.test.ts#aLoginsServedReadsCarryTheFootprintTheirProgramReadsRoutedByTheFieldsItsParametersFixAndTheKeyTheirRowsProve:-:4.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.2.1.0.0.1.2.1.0.1.0.1.0.1.0.1.2.0.1.0.1.2.0.1.0.0.1.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.4.0.0.0.0.0.pa8.0.0.pa8.0.0.pa8.0.0.0.4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.2.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.xpn.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.11xc.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.2.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.cn4.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.guu.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.1.1.0.0.0.3.0.0.0.1.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.1.0.0.1.0.0.0"
+					),
+					reason:
+						"a read matching Rel1x0 twice at one key, each match fixing range40 to a parameter of its own, whose region's occurrence holds both constants: range40 routes by the least name, p0_2, as the oracle climbs it (logical/routes.ts built the occurrence's constants into a Map, which kept the last, p0_3, red at main 5be7fcab)",
+					since: "2026-12-08"
+				}
+			],
 			kills: [
 				{
 					file: "packages/engine/src/logical/routes.ts",
@@ -77,6 +86,20 @@ export const aLoginsServedReadsCarryTheFootprintTheirProgramReadsRoutedByTheFiel
 					replacement:
 						"\t\tconst [firstColumn] = (occurrences[0]?.heading ?? []).filter((c) => routable[c.type.carrier])\n\t\tconst [firstParam] = named.values()\n\t\tif (routes.length === 0 && firstColumn !== undefined && firstParam !== undefined) {\n\t\t\troutes.push([firstColumn.name, firstParam])\n\t\t}\n\t\ttables.set(relation, new Map(routes.toSorted(([a], [b]) => compareStrings(a, b))))",
 					why: "footprintOf routes a table its program reads table-wide by its first column, under the program's first parameter; the footprint property fails (and routes-sound.test.ts's)."
+				},
+				{
+					file: "packages/engine/src/logical/routes.ts",
+					original:
+						'\t\tgroupedSets(\n\t\t\toccurrence.constants.flatMap((c) =>\n\t\t\t\tc.expr.kind === "param" ? [[c.column, c.expr.param] as const] : []',
+					replacement:
+						'\t\tnew Map(\n\t\t\toccurrence.constants.flatMap((c) =>\n\t\t\t\tc.expr.kind === "param" ? [[c.column, new Set([c.expr.param]) as NonEmptyReadonlySet<ParamId>] as const] : []',
+					why: "occurrenceReads builds an occurrence's constants into a Map again, which keeps a field's last parameter: the kept case's range40 routes by p0_3; the footprint property fails."
+				},
+				{
+					file: "packages/engine/src/core/set.ts",
+					original: "\t\tgroups.getOrInsertComputed(key, () => new Set()).add(member)",
+					replacement: "\t\tgroups.set(key, new Set([member]))",
+					why: "groupedSets keeps each key's last member alone, so every restriction logical/routes.ts builds keeps a column's last parameter: the kept case's range40 routes by p0_3; the footprint property fails."
 				}
 			]
 		}

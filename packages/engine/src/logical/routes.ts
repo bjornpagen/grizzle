@@ -1,6 +1,7 @@
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import type { NodeId, ParamId } from "#compiler/core/ids.ts"
 import { compareStrings } from "#compiler/core/order.ts"
+import { groupedSets, type NonEmptyReadonlySet } from "#compiler/core/set.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import type { ParamDecl } from "#compiler/ir/products.ts"
 import {
@@ -25,19 +26,27 @@ export interface Footprint {
 }
 
 /**
- * The routes of a table a read program reads: each field every read of its relation fixes to one declared scalar
- * parameter of a routable carrier (ir/scalar.ts routable), to that parameter's declared name, in code point order of the
- * fields. None routes every change of the table to every binding.
+ * The routes of a table a read program reads: each field every read of its relation fixes to a declared scalar parameter
+ * of a routable carrier (ir/scalar.ts routable), to that parameter's declared name, in code point order of the fields. A
+ * field every read fixes to two parameters routes by the one whose name is least in code point order, as a row the
+ * answer depends on equals both. None routes every change of the table to every binding.
  */
 export type Routes = ReadonlyMap<string, string>
 
 /**
  * What a consumer reads of a node's rows: each column, to the parameters it is fixed to in every row the consumer's
- * answer depends on. A row whose column differs from them is one the answer does not depend on.
+ * answer depends on, at least one. A column fixed to two parameters holds both, as a row the answer depends on equals
+ * each, so a row whose column differs from any one of them is one the answer does not depend on. Every restriction is
+ * built from its pairs of a column and a parameter (groupedSets), so no column's second parameter stands in for its
+ * first, and no column is held to no parameter.
  */
-type Restriction = ReadonlyMap<string, ReadonlySet<ParamId>>
+type Restriction = ReadonlyMap<string, NonEmptyReadonlySet<ParamId>>
 
 const unrestricted: Restriction = new Map()
+
+/** The pairs a restriction is built from: each column with each parameter it is fixed to. */
+const fixings = (r: Restriction): ReadonlyArray<readonly [string, ParamId]> =>
+	[...r].flatMap(([column, params]) => [...params].map((p) => [column, p] as const))
 
 /**
  * What a footprint reads of a node's logical properties (footprintOf): the parameters each of its columns is fixed to
@@ -56,30 +65,16 @@ export const routeFacts = (props: Props): RouteFacts => ({
 })
 
 /** The parameters each column of a node is fixed to per evaluation (logical/props.ts Props fixed). */
-const paramFixed = (props: Props): Restriction => {
-	const out = new Map<string, ReadonlySet<ParamId>>()
-	for (const [column, names] of props.fixed) {
-		const params = names.flatMap((n) => (n.name.kind === "param" ? [n.name.param] : []))
-		if (params.length > 0) {
-			out.set(column, new Set(params))
-		}
-	}
-	return out
-}
+const paramFixed = (props: Props): Restriction =>
+	groupedSets(
+		[...props.fixed].flatMap(([column, names]) =>
+			names.flatMap((n) => (n.name.kind === "param" ? [[column, n.name.param] as const] : []))
+		)
+	)
 
 /** Both restrictions at once: each column to every parameter either fixes it to. */
-const joined = (a: Restriction, b: Restriction): Restriction => {
-	const out = new Map<string, Set<ParamId>>()
-	for (const r of [a, b]) {
-		for (const [column, params] of r) {
-			const held = out.getOrInsertComputed(column, () => new Set<ParamId>())
-			for (const p of params) {
-				held.add(p)
-			}
-		}
-	}
-	return out
-}
+const joined = (a: Restriction, b: Restriction): Restriction =>
+	groupedSets([...fixings(a), ...fixings(b)])
 
 /**
  * What every consumer's restriction holds: each column all of them fix, to the parameters all of them fix it to. A row
@@ -90,33 +85,22 @@ const common = (received: ReadonlyArray<Restriction>): Restriction => {
 	if (first === undefined) {
 		return unrestricted
 	}
-	const out = new Map<string, ReadonlySet<ParamId>>()
-	for (const [column, params] of first) {
-		const kept = [...params].filter((p) => rest.every((r) => r.get(column)?.has(p) === true))
-		if (kept.length > 0) {
-			out.set(column, new Set(kept))
-		}
-	}
-	return out
+	return groupedSets(
+		fixings(first).filter(([column, p]) => rest.every((r) => r.get(column)?.has(p) === true))
+	)
 }
 
 /** A restriction closed under a node's classes of equal columns: a column equal to a fixed one is fixed alike. */
-const closedUnder = (props: Pick<RouteFacts, "classes">, r: Restriction): Restriction => {
-	const out = new Map<string, Set<ParamId>>()
-	for (const [column, params] of r) {
-		for (const member of props.classes.get(column) ?? [column]) {
-			const held = out.getOrInsertComputed(member, () => new Set<ParamId>())
-			for (const p of params) {
-				held.add(p)
-			}
-		}
-	}
-	return out
-}
+const closedUnder = (props: Pick<RouteFacts, "classes">, r: Restriction): Restriction =>
+	groupedSets(
+		fixings(r).flatMap(([column, p]) =>
+			(props.classes.get(column) ?? [column]).map((member) => [member, p] as const)
+		)
+	)
 
 /** The restriction on the columns `columns` names, each kept under its own name. */
 const within = (r: Restriction, columns: Iterable<string>): Restriction => {
-	const out = new Map<string, ReadonlySet<ParamId>>()
+	const out = new Map<string, NonEmptyReadonlySet<ParamId>>()
 	for (const column of columns) {
 		const params = r.get(column)
 		if (params !== undefined) {
@@ -137,20 +121,10 @@ const onHeading = (r: Restriction, heading: Heading): Restriction =>
 const carried = (
 	r: Restriction,
 	pairs: ReadonlyArray<{ readonly from: string; readonly to: string }>
-): Restriction => {
-	const out = new Map<string, Set<ParamId>>()
-	for (const { from, to } of pairs) {
-		const params = r.get(from)
-		if (params === undefined) {
-			continue
-		}
-		const held = out.getOrInsertComputed(to, () => new Set<ParamId>())
-		for (const p of params) {
-			held.add(p)
-		}
-	}
-	return out
-}
+): Restriction =>
+	groupedSets(
+		pairs.flatMap(({ from, to }) => [...(r.get(from) ?? [])].map((p) => [to, p] as const))
+	)
 
 /**
  * What a match region's occurrence reads of its source's rows: each source column bound to a variable the region's
@@ -167,9 +141,9 @@ const occurrenceReads = (
 			r,
 			occurrence.bindings.map((b) => ({ from: b.var.name, to: b.column }))
 		),
-		new Map(
+		groupedSets(
 			occurrence.constants.flatMap((c) =>
-				c.expr.kind === "param" ? [[c.column, new Set([c.expr.param])] as const] : []
+				c.expr.kind === "param" ? [[c.column, c.expr.param] as const] : []
 			)
 		)
 	)
