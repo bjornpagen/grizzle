@@ -294,6 +294,9 @@ interface ReadSketch {
  *   COMMIT, and reads the added child facts at its owner attaching their parents;
  * - "projected key taken": the stored facts hold a flagged fact selected at b, and the change adds a second, of another
  *   owner, selected at the same b, refused by the projected key;
+ * - "projected put": the stored facts hold a selected fact selected at its owner, and the change puts a second, of
+ *   another b, selected at the same owner, an ON CONFLICT DO UPDATE whose arbiter, the primary key, never meets the
+ *   stored fact, so only its probe of the relation's other unique objects finds it, refused by the projected key;
  * - "scoped merge": a put of a relation parameter beside the deletion of every fact of the mutable relation at one
  *   owner whose key is not in that parameter, a scoped replace, which the compiler realizes as the scope's deletion and
  *   the put's pair; the stored facts hold a fact the put changes and one the deletion removes, and the put adds a fact
@@ -355,6 +358,7 @@ export const plantedArms = [
 	"parent absent",
 	"parent violated",
 	"projected key taken",
+	"projected put",
 	"scoped merge",
 	"toast repeat",
 	"toast change",
@@ -552,6 +556,8 @@ const plantedFactsOf = (
 			]
 		case "projected key taken":
 			return [[p.flagged, [{ a: armKey, b: armKey, c: true }]]]
+		case "projected put":
+			return [[p.selected, [{ a: armKey, b: armKey, c: true, d: armKey }]]]
 		case "scoped merge":
 			return [
 				[
@@ -809,6 +815,12 @@ export const plantedChangeSet = (group: WGroup, arm: PlantedArm): WChangeSet => 
 		case "projected key taken":
 			return changeSet(
 				[enumerated("insert", p.flagged, [{ a: otherKey, b: armKey, c: true }])],
+				[],
+				{}
+			)
+		case "projected put":
+			return changeSet(
+				[enumerated("put", p.selected, [{ a: armKey, b: otherKey, c: true, d: armKey }])],
 				[],
 				{}
 			)

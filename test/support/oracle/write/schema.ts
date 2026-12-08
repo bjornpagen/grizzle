@@ -469,11 +469,14 @@ const resolveGroup =
  *   into the other;
  * - the pure set `marked(a int4, c bool)`, of which at most one fact whose c is true per value of a, a projected key, so
  *   its facts meet at a unique object besides its key, which `marker(a int4, b int4, c bool)` keyed by a and b
- *   references by its a and c, an immediate containment.
+ *   references by its a and c, an immediate containment;
+ * - `selected(a int4, b int4, c bool, d int4)` keyed by a, b and c, of which at most one fact whose c is true per value
+ *   of a, a projected key reading key fields alone, so no put's payload moves its value (write/put/choose.ts
+ *   movingFields) and an enumerated put is an ON CONFLICT DO UPDATE, while two facts of one a and two b's meet there.
  *
  * Every relation sits in the unit over its a, the drawn int4 ones' unit; those a planted arm puts or deletes are open
- * there (parent, child, merged, narrow, keyed, pure, member, marked, marker), the rest, which the arms only insert
- * into, closed.
+ * there (parent, child, merged, narrow, keyed, pure, member, marked, marker, selected), the rest, which the arms only
+ * insert into, closed.
  */
 export interface Planted {
 	readonly parent: WRelation
@@ -492,6 +495,7 @@ export interface Planted {
 	readonly rounded: WRelation
 	readonly marked: WRelation
 	readonly marker: WRelation
+	readonly selected: WRelation
 }
 
 const plantedNames = [
@@ -508,7 +512,8 @@ const plantedNames = [
 	"precise",
 	"rounded",
 	"marked",
-	"marker"
+	"marker",
+	"selected"
 ] as const
 type PlantedName = (typeof plantedNames)[number]
 
@@ -560,6 +565,13 @@ const plantedGroup = (index: number): WGroup => {
 		[],
 		true
 	)
+	const selected = relationOf(
+		"selected",
+		[b("int4"), { name: "c", kind: "bool" }, { name: "d", kind: "int4" }],
+		["a", "b", "c"],
+		[],
+		true
+	)
 	return {
 		index,
 		role: "planted",
@@ -577,7 +589,8 @@ const plantedGroup = (index: number): WGroup => {
 			relationOf("precise", [b("numeric(12, 4)")], ["a"], [], false),
 			relationOf("rounded", [b("numeric(5, 2)")], ["a"], [], false),
 			marked,
-			marker
+			marker,
+			selected
 		],
 		containments: [
 			contained(child, ["a"], parent, ["a"], false),
@@ -587,7 +600,8 @@ const plantedGroup = (index: number): WGroup => {
 		],
 		projectedKeys: [
 			{ relation: flagged.name, fields: ["b"], selector: "c" },
-			{ relation: marked.name, fields: ["a"], selector: "c" }
+			{ relation: marked.name, fields: ["a"], selector: "c" },
+			{ relation: selected.name, fields: ["a"], selector: "c" }
 		]
 	}
 }
@@ -615,7 +629,8 @@ export const plantedOf = (group: WGroup): Planted => {
 		precise: relationAt("precise"),
 		rounded: relationAt("rounded"),
 		marked: relationAt("marked"),
-		marker: relationAt("marker")
+		marker: relationAt("marker"),
+		selected: relationAt("selected")
 	}
 }
 

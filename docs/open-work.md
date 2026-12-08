@@ -223,9 +223,6 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
 - **HELDBY-KILL.** `write/frontend/compile.ts`'s owner-copy need (`heldBy(f.owner, to)`) has no witness: a fill-order
   case whose members copy an owner's generated column in the stratum that inserts the owner, orderable only by reading
   the generation's inputs from the owner's input rows.
-- **writeOracle unique probe.** The kill on `write/put/statement.ts` (`checks: spec.relation.uniques.checks` to `[]`, a
-  put in place probing no unique besides the arbiter) in `test/pg/write/oracle/oracle.test.ts` survived its last
-  judgment. Witness: a lone put of a new key at a stored candidate key.
 - **ARMS-OPAQUE.** `sql/bind.ts` `armsOf` reads no OR that holds a sublink or a VOLATILE call by its arms
   (`!opaque(c)`, Binder `#armed`'s test before ALLEN-2D-CELLS step 2), and nothing witnesses it: no read the binder's
   tests draw has such an OR (`test/unit/sql/bind.fixtures.ts` `orArms`, `test/unit/sql/computed-ranges.fixtures.ts`'s

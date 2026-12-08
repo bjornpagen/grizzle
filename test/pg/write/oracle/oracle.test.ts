@@ -164,7 +164,7 @@ export const writeOracle = property.explore(perturbedRunGen, {
 			file: "packages/engine/src/write/put/statement.ts",
 			original: "\t\t\tchecks: spec.relation.uniques.checks,\n",
 			replacement: "\t\t\tchecks: [],\n",
-			why: "A put in place, ON CONFLICT DO UPDATE, probes none of its relation's unique objects besides the arbiter while its result still names them unseen (PutResult `unseen`): a lone put of a new key at a candidate key a stored fact occupies meets PostgreSQL's 23505 there, an UnseenOccupant with no concurrent transaction, where the add-wins transition refuses it by that key's law."
+			why: "A put in place, ON CONFLICT DO UPDATE, probes none of its relation's unique objects besides the arbiter while its result still names them unseen (PutResult `unseen`): the planted arm \"projected put\", a lone put of a new key at a projected key over key fields alone that a stored fact occupies, meets PostgreSQL's 23505 there, an UnseenOccupant with no concurrent transaction, where the add-wins transition refuses it by that key's law."
 		},
 		{
 			file: "packages/engine/src/physical/ddl/roles.ts",
