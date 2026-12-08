@@ -1777,7 +1777,9 @@ const ownEqualitySituation = {
 	chained: "after an equality of one with a third column",
 	listed: "after an IN list of one repeating a third column",
 	probed: "a probe's equality of two columns",
-	bound: "a probe's equality of its bound column"
+	bound: "a probe's equality of its bound column",
+	existing: "beside an EXISTS of S at one",
+	excluded: "beside a NOT EXISTS of S at one"
 } as const
 
 /**
@@ -1788,8 +1790,10 @@ const ownEqualitySituation = {
  * the order it meets them, which proves no predicate of the two where that order parts them. Over a whole read of T at
  * a = b alone, beside b's equality with $1, stated or held by every arm of an OR as `NOT (b <> $1)` or as an item of
  * `ROW(b, f) = ROW($1, $n)`, which PostgreSQL lifts to the top (prepqual.c find_duplicate_ors), and after b = f, stated
- * or as `b IN (f, f)`, and over a probe of T at b by S's key at a = f or at a = b: T's request's predicate is a = b,
- * a = f, or none.
+ * or as `b IN (f, f)`, over a probe of T at b by S's key at a = f or at a = b, and beside an EXISTS or a NOT EXISTS of
+ * S at b, whose correlation is its sub-select's, a level of its own, which PostgreSQL holds in no class of T's (a
+ * subplan's, or an anti join's clause, an outer join's: initsplan.c distribute_qual_to_rels): T's request's predicate
+ * is a = b, a = f, or none.
  *
  * Its budget is the runner's: a new property, with no suite before it to carry a count from.
  */
@@ -1806,7 +1810,9 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				"after an equality of one with a third column",
 				"after an IN list of one repeating a third column",
 				"a probe's equality of two columns",
-				"a probe's equality of its bound column"
+				"a probe's equality of its bound column",
+				"beside an EXISTS of S at one",
+				"beside a NOT EXISTS of S at one"
 			],
 			check:
 				(_, c: Case<(typeof ownEqualitySituation)[keyof typeof ownEqualitySituation]>) => (place) =>
@@ -1828,7 +1834,7 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				kind: "postgresql",
 				name: "PostgreSQL 19's equivalence classes (equivclass.c generate_base_implied_equalities_no_const) and predicate proof (predtest.c)"
 			},
-			box: "T read whole at a = b beside each of nothing, b = $1, (NOT (b <> $1) AND f = $2) OR (NOT (b <> $1) AND f = $3), ROW(b, f) = ROW($1, $2) OR ROW(b, f) = ROW($1, $3), and after each of b = f and b IN (f, f), and probed at b by S's key at a = f or a = b",
+			box: "T read whole at a = b beside each of nothing, b = $1, (NOT (b <> $1) AND f = $2) OR (NOT (b <> $1) AND f = $3), ROW(b, f) = ROW($1, $2) OR ROW(b, f) = ROW($1, $3), EXISTS (SELECT 1 FROM S WHERE s.k = t.b) and its NOT EXISTS, and after each of b = f and b IN (f, f), and probed at b by S's key at a = f or a = b",
 			kept: [],
 			kills: [
 				{
@@ -1846,20 +1852,20 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: '\t\t\t\t\t: x.kind === "binary" && (x.op === "=" || x.op === "<>")\n',
-					replacement: '\t\t\t\t\t: x.kind === "binary" && x.op === "="\n',
+					original: '\t\t\t\t: x.kind === "binary" && (x.op === "=" || x.op === "<>")\n',
+					replacement: '\t\t\t\t: x.kind === "binary" && x.op === "="\n',
 					why: "A NOT of an inequality joins no class: T read at a = b beside (NOT (b <> $1) AND f = $2) OR (NOT (b <> $1) AND f = $3), whose common arm PostgreSQL holds at its top as b = $1 (clauses.c negate_clause, prepqual.c find_duplicate_ors), asks the partial index at a = b, which it never proves."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\tfor (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {\n",
-					replacement: "\t\t\tfor (const c of stated) {\n",
+					original: "\t\tfor (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {\n",
+					replacement: "\t\tfor (const c of stated) {\n",
 					why: "A row equality joins its rows' class alone: T read at a = b beside ROW(b, f) = ROW($1, $2) OR ROW(b, f) = ROW($1, $3), whose arms PostgreSQL holds as b = $1 AND f = $2 and b = $1 AND f = $3, their common b = $1 at its top, asks the partial index at a = b, which it never proves."
 				},
 				{
 					file: "packages/engine/src/sql/bind.ts",
-					original: "\t\t\t\t\t? x.list.map((item) => ({\n",
-					replacement: "\t\t\t\t\t? x.list.slice(0, 0).map((item) => ({\n",
+					original: "\t\t\t\t? x.list.map((item) => ({\n",
+					replacement: "\t\t\t\t? x.list.slice(0, 0).map((item) => ({\n",
 					why: "An IN list's items join no class: T read at b IN (f, f) AND a = b, which PostgreSQL holds as b = f AND f = a, its IN list's two equalities one, asks the partial index at a = b, which it never proves."
 				},
 				{
@@ -1874,6 +1880,13 @@ export const anEqualityOfAReadsOwnColumnsIsItsPredicateExactlyWhereItsClassHolds
 					original: "\t\t\t(rowCondition(c, alias) || derivedEquality(c, alias, classes)) &&\n",
 					replacement: "\t\t\trowCondition(c, alias) &&\n",
 					why: "An equality of a read's own columns is no predicate: T read whole at a = b alone reads every row by a Seq Scan, where the partial index at a = b, which PostgreSQL proves by the equality it derives again, holds the rows it admits alone."
+				},
+				{
+					file: "packages/engine/src/sql/bind.ts",
+					original: "\tvisitLevelExpr(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
+					replacement:
+						"\t;((at: Expr, f: (x: Expr) => void) => visitExpr(at, { ...inertVisitor, expr: f }))(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
+					why: "A sub-link's correlation joins its reader's classes: T read at a = b beside an EXISTS or a NOT EXISTS of S at b holds s.k in b's class, a value, and asks no partial index, reading every row by a Seq Scan, though PostgreSQL plans the EXISTS as a subplan and the NOT EXISTS as an anti join, neither of whose clauses joins a class of T's, and proves a = b by the equality as stated."
 				}
 			]
 		}

@@ -1852,8 +1852,9 @@ export const fencedTagsStatement = (): Select => {
  * (clauses.c negate_clause, parse_expr.c make_row_comparison_op, prepqual.c find_duplicate_ors), where the binding
  * reads a NOT or a row stated at the top as its equalities already (sql/bind.ts conjunctsOf); after b's equality with
  * f, a third column of the row, stated (`chained`) or as `b IN (f, f)`, whose two equalities PostgreSQL makes one
- * (parse_expr.c transformAExprIn, prepqual.c find_duplicate_ors) (`listed`); and in a probe of T at b by S's key, a = f
- * (`probed`), or a = b, b the binding's (`bound`).
+ * (parse_expr.c transformAExprIn, prepqual.c find_duplicate_ors) (`listed`); in a probe of T at b by S's key, a = f
+ * (`probed`), or a = b, b the binding's (`bound`); and beside an EXISTS of S at b (`existing`) or a NOT EXISTS of it
+ * (`excluded`), whose correlation s.k = b is its sub-select's, a level of its own, which joins no class of T's.
  */
 export type OwnEquality =
 	| "alone"
@@ -1864,6 +1865,8 @@ export type OwnEquality =
 	| "listed"
 	| "probed"
 	| "bound"
+	| "existing"
+	| "excluded"
 
 export const ownEqualities: Arr.NonEmptyReadonlyArray<OwnEquality> = [
 	"alone",
@@ -1873,22 +1876,48 @@ export const ownEqualities: Arr.NonEmptyReadonlyArray<OwnEquality> = [
 	"chained",
 	"listed",
 	"probed",
-	"bound"
+	"bound",
+	"existing",
+	"excluded"
 ]
 
 /**
- * The predicate T's read asks where `place` states its equality (`OwnEquality`), as printed: the equality, where its
- * class holds its two columns alone, which PostgreSQL derives again as stated (the read's a = b, the probe's a = f);
- * none where a value or a third column joins the class: PostgreSQL holds the first as each member's equality with the
- * value, the second as a chain of the members in the order it meets them, here b = f then f = a, neither a = b.
+ * The predicate T's read asks where each place states its equality (`OwnEquality`), as printed: the equality, where its
+ * class holds its two columns alone, which PostgreSQL derives again as stated (the read's a = b, the probe's a = f),
+ * a sub-link's correlation joining none (the binding writes an EXISTS as a subplan, and a NOT EXISTS as one or as an
+ * anti join, whose clause reading T is an outer join's, no equivalence); none where a value or a third column joins the
+ * class: PostgreSQL holds the first as each member's equality with the value, the second as a chain of the members in
+ * the order it meets them, here b = f then f = a, neither a = b.
  */
+const ownEqualityPredicates: Readonly<Record<OwnEquality, string | undefined>> = {
+	alone: '"a" = "b"',
+	valued: undefined,
+	negated: undefined,
+	rowed: undefined,
+	chained: undefined,
+	listed: undefined,
+	probed: '"a" = "f"',
+	bound: undefined,
+	existing: '"a" = "b"',
+	excluded: '"a" = "b"'
+}
+
+/** The predicate T's read asks where `place` states its equality (`ownEqualityPredicates`). */
 export const ownEqualityPredicate = (place: OwnEquality): string | undefined =>
-	place === "alone" ? '"a" = "b"' : place === "probed" ? '"a" = "f"' : undefined
+	ownEqualityPredicates[place]
 
 /** T read where `place` states an equality of its own columns (`OwnEquality`), S before it where it probes T. */
 export const ownEqualityStatement = (place: OwnEquality): Select => {
 	const ab = eq(col("t", "a"), col("t", "b"))
 	const atS = eq(col("t", "b"), col("s", "k"))
+	/** S's rows at T's b, the sub-select of `existing`'s EXISTS and `excluded`'s NOT EXISTS. */
+	const sAtB: OperandSelect = operandSelect(
+		keyedRead(
+			[target(lit.int(1, types.integer))],
+			[table("app", "s", "s")],
+			eq(col("s", "k"), col("t", "b"))
+		)
+	)
 	const where: Readonly<Record<OwnEquality, Arr.NonEmptyReadonlyArray<Expr>>> = {
 		alone: [ab],
 		valued: [ab, eq(col("t", "b"), param(1, types.integer))],
@@ -1921,7 +1950,9 @@ export const ownEqualityStatement = (place: OwnEquality): Select => {
 		chained: [eq(col("t", "b"), col("t", "f")), ab],
 		listed: [isIn(col("t", "b"), [col("t", "f"), col("t", "f")]), ab],
 		probed: [atS, eq(col("t", "a"), col("t", "f"))],
-		bound: [atS, ab]
+		bound: [atS, ab],
+		existing: [ab, exists(sAtB)],
+		excluded: [ab, notExists(sAtB)]
 	}
 	return select(
 		keyedSet(

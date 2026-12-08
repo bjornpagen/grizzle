@@ -868,31 +868,34 @@ const predicateColumn = (table: BindTable, name: string): IndexColumn | undefine
 
 /**
  * Every equality `e` may hold at its top once PostgreSQL has normalized it, each an `=`: each `=` and `<>` it holds
- * anywhere and each item of an IN list, its probe's comparison with the item (parse_expr.c transformAExprIn), as the
- * `=` a NOT of a `<>` and an OR's common arm reach the top as (clauses.c negate_clause, prepqual.c find_duplicate_ors),
- * a comparison of two rows as its items' (`decomposed`). The classes made of a read's conditions' (`levelClasses`) so
- * hold every member and value PostgreSQL's may (`derivedEquality`).
+ * anywhere at its own query level and each item of an IN list, its probe's comparison with the item (parse_expr.c
+ * transformAExprIn), as the `=` a NOT of a `<>` and an OR's common arm reach the top as (clauses.c negate_clause,
+ * prepqual.c find_duplicate_ors), a comparison of two rows as its items' (`decomposed`). The classes made of a read's
+ * conditions' (`levelClasses`) so hold every member and value PostgreSQL's may (`derivedEquality`). A sub-link's query
+ * is a level of its own, whose equalities no class of this level's holds as the binding writes it: an EXISTS a subplan,
+ * one PostgreSQL would make a semi join, whose WHERE's equalities would join the level's classes (initsplan.c
+ * deconstruct_recurse, a semi join's quals in its parent's join domain), read through one item of the scope's
+ * (Binder `#renamerUnder`), its correlation then beneath a fence, which subselect.c convert_EXISTS_sublink_to_join
+ * refuses; a NOT EXISTS a subplan or an anti join (Binder `#anti`), whose clauses reading the level's items are an
+ * outer join's, never an equivalence (initsplan.c distribute_qual_to_rels, a clause of the join's nonnullable side).
  */
 const walkedEqualities = (e: Expr): ReadonlyArray<Expr> => {
 	const found: Array<Expr> = []
-	visitExpr(e, {
-		...inertVisitor,
-		expr: (x) => {
-			const stated: ReadonlyArray<Expr> =
-				x.kind === "inList"
-					? x.list.map((item) => ({
-							kind: "binary",
-							op: "=",
-							left: x.expr,
-							right: item,
-							schema: undefined
-						}))
-					: x.kind === "binary" && (x.op === "=" || x.op === "<>")
-						? [{ ...x, op: "=" }]
-						: []
-			for (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {
-				found.push(c)
-			}
+	visitLevelExpr(e, (x) => {
+		const stated: ReadonlyArray<Expr> =
+			x.kind === "inList"
+				? x.list.map((item) => ({
+						kind: "binary",
+						op: "=",
+						left: x.expr,
+						right: item,
+						schema: undefined
+					}))
+				: x.kind === "binary" && (x.op === "=" || x.op === "<>")
+					? [{ ...x, op: "=" }]
+					: []
+		for (const c of stated.flatMap((s) => decomposed(s) ?? [s])) {
+			found.push(c)
 		}
 	})
 	return found

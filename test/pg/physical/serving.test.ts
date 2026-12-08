@@ -264,6 +264,14 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				reason:
 					"Task_2_Note read at `halfvec_negative_inner_product IN (0, 0)` beside `halfvec_negative_inner_product <> $8` and a NOT EXISTS of OrderedSetTransitionMulti, its tick0 and fixed0 fixed and its RecordImageLt between two parameters, through its B-tree of (halfvec_negative_inner_product, tick_0, …): PostgreSQL bound the membership as the Index Scan's condition `= ANY ('{0,0}')` and read the `<>` in its filter, the bound column read again at each entry the index found, each at $8 read and discarded (Law 2, the served read read1, with every table skewed, never vacuumed, counted empty, analyzed and large; drawn on the property's rotating stream, red at edf5944c). A `<>` of a bound column at a value its level fixes is a point the binding gates: each item it reads the column at is restated `CASE WHEN <item> <> <point> THEN <item> ELSE NULLIF(<item>, <item>) END`, an array's elements those its unnest delivers where the `<>` holds, so the index condition reaches no row at the point and the `<>`, a fact of every row it reaches, is stated nowhere (sql/bind.ts gates, gatedBinding, excluding)",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/physical/serving.test.ts#everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIsNeeded:-:0.4.1.0.1.0.1.0.1.0.1.0.0.0.1.0.1.0.1.0.0.1.0.1.0.1.0.1.0.1.0.1.0.0.1.2.1.0.1.0.1.0.1.0.1.0.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.b8k.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.pa8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.0.0.0"
+				),
+				reason:
+					"Rel0x0 read at its own `Bool = fixed0`, `r.match(Rel0x0, { Bool: v6, …, fixed0: v6 })`, beside a match of q0 bound at v6 and a NOT EXISTS of it, `r.not(q0.bind({ p0_0: v6, p0_1: v6 }), { Bool: v7 })`, q0 reading Rel0x0 at its Bool, the parameter: the engine created no index for the equality and advised SEQ_SCAN, and the Seq Scan of rel_0_x_0 read its 187 pages, past the 4 of a keyed read by its own conditions, with every table skewed, never vacuumed, counted empty, analyzed and large (a shrink of the kept case of Task_2_Note's gated membership, red at edf5944c, which left that case for this one; RangeRecv's `DsimpleInit = fixed0` beside a NOT EXISTS of MultirangeIntersect at its fixed0 read alike). The classes of a level's equalities read every depth of its conditions (sql/bind.ts walkedEqualities), its sub-links' too: the NOT EXISTS's correlation at v6 held the Bool of q0's Rel0x0, a column of the sub-link's level, in Bool's class, a value, so derivedEquality refused `bool = fixed_0` as the read's predicate. PostgreSQL plans a NOT EXISTS as an anti join, whose clauses reading its left side are an outer join's and join none of its classes (initsplan.c), or as a SubPlan, and an EXISTS the binder writes behind a fence subselect.c convert_EXISTS_sublink_to_join refuses, a SubPlan too, so it proves the partial index by the equality as stated: a level's equalities are its own level's (visitLevelExpr)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [
@@ -348,6 +356,13 @@ export const everyRequestAGeneratedWorkloadPlansIsServedAndEveryIndexItCreatesIs
 				original: "\tconst gated = points.filter((p) => gates(b, p, alias, elements))\n",
 				replacement: "\tconst gated = points.filter(() => false)\n",
 				why: "No binding gates a point: Task_2_Note's read at `halfvec_negative_inner_product IN (0, 0)` beside `halfvec_negative_inner_product <> $8` binds the membership in its Index Scan's condition and reads the `<>` in its filter, the bound column read again at each entry the index finds (Law 2, the kept case of its gated membership, every table skewed, never vacuumed, counted empty, analyzed and large)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tvisitLevelExpr(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
+				replacement:
+					"\t;((at: Expr, f: (x: Expr) => void) => visitExpr(at, { ...inertVisitor, expr: f }))(e, (x) => {\n\t\tconst stated: ReadonlyArray<Expr> =\n",
+				why: "A sub-link's correlation joins its reader's classes: Rel0x0 read at `Bool = fixed0` beside a NOT EXISTS correlated at its Bool asks no partial index at `bool = fixed_0` and reads its 187 pages by a Seq Scan, past the 4 of a keyed read by its own conditions (the kept case of its NOT EXISTS, every table skewed, never vacuumed, counted empty, analyzed and large)."
 			}
 		]
 	})
