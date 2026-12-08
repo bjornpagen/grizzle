@@ -9,7 +9,7 @@ import {
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factNe, typedEq } from "#compiler/ir/compare.ts"
 import { changesThrough } from "#compiler/ir/copies.ts"
-import { fieldNames, type LawField } from "#compiler/ir/law.ts"
+import { columnKeyOf, fieldNames, type LawField } from "#compiler/ir/law.ts"
 import type { Needs } from "#compiler/ir/needs.ts"
 import type { StatementRole } from "#compiler/ir/products.ts"
 import type { KeySet, Heading } from "#compiler/ir/rel.ts"
@@ -24,8 +24,7 @@ import type {
 	Insert,
 	Select,
 	SetCore,
-	StatementText,
-	Update
+	StatementText
 } from "#compiler/sql/ast.ts"
 
 import {
@@ -47,7 +46,7 @@ import {
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, NameSupply } from "#compiler/sql/naming.ts"
 import { type FieldColumns, fieldColumns } from "#compiler/write/defined.ts"
-import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
+import { ownerCopies, type UpdateBody, updateWithCopies } from "#compiler/write/family/copies.ts"
 import { arbiterLaw, type WrittenRelation } from "#compiler/write/frontend/compile.ts"
 import {
 	inputGuarantees,
@@ -265,11 +264,11 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 	if (r4 !== undefined) {
 		ctes.push(sameKeyCte(r4, r1, pk, keys, inCol))
 	}
-	const gate = r4 === undefined ? undefined : noSharedKey(r4)
 	const column = (f: LawField) => w.names.column(relation.name, f.name)
 	/** A requested fact's value at any field (insert/statement.ts requestedValue). */
 	const requested = requestedValue(w, relation, written, inCol)
 	return {
+		relation,
 		all,
 		written,
 		pk,
@@ -283,7 +282,6 @@ const putHead = (w: WriteContext, spec: PutSpec, supply: NameSupply, at: string)
 		inCol,
 		requested,
 		ctes,
-		gate,
 		column
 	}
 }
@@ -359,22 +357,38 @@ const sameKeyRefusal = (
 })
 
 /**
- * The copies a put of an owner carries into its families' stored members (write/family/copies.ts): the RETURNING its
- * data-modifying CTE adds for them, over the columns its payload may change, and the copy writes that read it; none
- * where no owner axis carries a column the put may change.
+ * Where a put's rows meet its input (`putHead`) over the stored row's alias `t`: at the input's key, with a payload that
+ * differs from the input's, and under `gates`, each stated afresh by its caller.
  */
-const putCopies = (
+const putReach = (
 	w: WriteContext,
 	supply: NameSupply,
-	spec: PutSpec
-): ReturnType<typeof copyReturning> =>
-	copyReturning(
-		w,
-		supply,
-		spec.relation,
-		changesThrough(
-			spec.relation,
-			(c) => c.kind === "field" && spec.inPlace.payload.some((f) => f.name === c.field.name)
+	head: ReturnType<typeof putHead>,
+	t: string,
+	gates: ReadonlyArray<Expr>
+): Expr =>
+	and(
+		concatNonEmpty(
+			joinedAtKey(
+				w,
+				supply,
+				head.relation.name,
+				t,
+				{ name: head.r1, at: head.r1 },
+				mapNonEmpty(head.pk, (field) => ({ field, column: head.inputs.of(field) }))
+			),
+			[
+				factNe(
+					{
+						fields: head.payload,
+						typeOf: (f) => f.type,
+						left: (f) => col(t, head.column(f)),
+						right: head.inCol
+					},
+					w.names
+				),
+				...gates
+			]
 		)
 	)
 
@@ -403,7 +417,6 @@ export const buildUpsert = <T extends StatementText>(
 			appendAll(ctes, probe.ctes)
 		}
 		const cU = probe === undefined ? undefined : supply.column(internal("unique marker"))
-		const copied = putCopies(w, supply, spec)
 		const insert: Insert = {
 			kind: "insert",
 			with: undefined,
@@ -416,7 +429,7 @@ export const buildUpsert = <T extends StatementText>(
 					"keyed",
 					written.map((f) => target(inCol(f))),
 					[cteRef(r1)],
-					probe?.gate
+					probe?.gate()
 				),
 				mapNonEmpty(pk, (f) => asc(inCol(f)))
 			),
@@ -445,15 +458,33 @@ export const buildUpsert = <T extends StatementText>(
 					region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
 				}
 			},
-			returning: [
-				...returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column)),
-				...(copied?.returning ?? [])
-			]
+			returning: returned.pairs.map((p) => targetAs(col(r3, column(p.field)), p.column))
 		}
 		ctes.push(cte(r2, insert))
-		if (copied !== undefined) {
-			copyWrites(w, supply, ctes, copied.write(r2), [])
-		}
+		/** The stored rows its DO UPDATE changes, as it leaves them, whose copies its stored members hold: each payload
+		 * field at the input's value (write/family/copies.ts). The rows it inserts have no members yet. */
+		const payloadAt = new Map(payload.map((f) => [columnKeyOf(f.name), f] as const))
+		ownerCopies(
+			w,
+			supply,
+			ctes,
+			relation,
+			changesThrough(
+				relation,
+				(c) => c.kind === "field" && payloadAt.has(columnKeyOf(c.field.name))
+			),
+			[],
+			(t) => ({
+				at: (key) => {
+					const f = payloadAt.get(key)
+					return f === undefined ? undefined : inCol(f)
+				},
+				reach: () => ({
+					from: [cteRef(r1)],
+					where: putReach(w, supply, head, t, probe === undefined ? [] : [probe.gate()])
+				})
+			})
+		)
 		const columns = factHeading(all)
 		const result: PutResult = {
 			kind: "upsert",
@@ -524,61 +555,35 @@ export const buildUpdateFrom = <T extends StatementText>(
 	const at = `put update ${relation.name}`
 	return buildPut(w, (supply) => {
 		const head = putHead(w, spec, supply, at)
-		const { all, pk, payload, r1, r2, r3, r4, inputs, inCol, ctes, gate, column } = head
+		const { all, pk, payload, r1, r2, r3, r4, inCol, ctes, column } = head
 		const fresh = fieldColumns(all, () => supply.column(internal("new column")))
 		const old = fieldColumns(all, () => supply.column(internal("old column")))
 		const c9 = r4 === undefined ? undefined : supply.column(internal("same-key marker"))
-		const copied = putCopies(w, supply, spec)
-		const update: Update = {
-			kind: "update",
-			table: w.names.relation(relation.name),
-			alias: r3,
-			set: assignments(
-				w.generation(relation.name),
-				r3,
-				mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: inCol(f) }))
-			),
-			from: [cteRef(r1)],
-			where: and(
-				concatNonEmpty(
-					joinedAtKey(
-						w,
-						supply,
-						relation.name,
-						r3,
-						{ name: r1, at: r1 },
-						mapNonEmpty(pk, (field) => ({ field, column: inputs.of(field) }))
+		updateWithCopies(
+			w,
+			supply,
+			ctes,
+			relation,
+			{
+				update: r2,
+				alias: r3,
+				returning: [
+					...fresh.pairs.map((p) =>
+						targetAs({ kind: "returning", side: "new", column: column(p.field) }, p.column)
 					),
-					[
-						factNe(
-							{
-								fields: payload,
-								typeOf: (f) => f.type,
-								left: (f) => col(r3, column(f)),
-								right: inCol
-							},
-							w.names
-						),
-						...(gate === undefined ? [] : [gate])
-					]
-				)
-			),
-			returning: [
-				...fresh.pairs.map((p) =>
-					targetAs({ kind: "returning", side: "new", column: column(p.field) }, p.column)
-				),
-				...old.pairs.map((p) =>
-					targetAs({ kind: "returning", side: "old", column: column(p.field) }, p.column)
-				),
-				...(copied?.returning ?? [])
-			],
-			with: undefined,
-			region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
-		}
-		ctes.push(cte(r2, update))
-		if (copied !== undefined) {
-			copyWrites(w, supply, ctes, copied.write(r2), [])
-		}
+					...old.pairs.map((p) =>
+						targetAs({ kind: "returning", side: "old", column: column(p.field) }, p.column)
+					)
+				],
+				region: { kind: "rows", of: `the put's rows of ${relation.name} at its input's keys` }
+			},
+			(t): UpdateBody => ({
+				from: [cteRef(r1)],
+				where: putReach(w, supply, head, t, r4 === undefined ? [] : [noSharedKey(r4)]),
+				set: mapNonEmpty(payload, (f): Assignment => ({ column: column(f), value: inCol(f) }))
+			}),
+			[]
+		)
 		const text = (alias: string) =>
 			[...fresh.pairs, ...old.pairs].map((p) =>
 				returnedColumn(col(alias, p.column), p.field.type, p.column)

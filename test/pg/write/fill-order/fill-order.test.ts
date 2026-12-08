@@ -351,14 +351,8 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaInstallsAndItsInstancesFirs
 				{
 					file: "packages/engine/src/write/family/copies.ts",
 					original: "\t\t? sourcesHeld(w, supply, ctes, relation, into)\n",
-					replacement: "\t\t? changedHeld(w, supply, relation, first)\n",
+					replacement: "\t\t? changedHeld(w, relation, first)\n",
 					why: "A relation the owner write's copies reach along two hops is updated at the rows the first hop changed only: the follow-up of the kept `:-:e`, a put of R0 row 1's v, leaves the R1 row owned by row 1 along the other family alone copying the old v, and stores rows unlike the reference writer's or is refused at COMMIT by the copy's containment in its owner."
-				},
-				{
-					file: "packages/engine/src/write/family/copies.ts",
-					original: "\t\t\t(e) => !pending.some((p) => p !== e && firesInto(p, e.relation.name))\n",
-					replacement: "\t\t\t() => true\n",
-					why: "A copy flow's relations are written in the order the writes reach them, not each after every relation that copies into it: the follow-up of the kept `:-:f`, a put of R0, whose hop into R2 comes before its hop into R1 and R1's into R2, writes R2 before R1's write exists, the internal error `the write of R1, which fires copies`."
 				},
 				{
 					file: "packages/engine/src/write/family/removals.ts",

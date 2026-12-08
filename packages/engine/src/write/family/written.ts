@@ -7,13 +7,13 @@ import { maxOf } from "@bjornpagen/grizzle-text/base/array"
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	appendNonEmpty,
+	flatMapNonEmpty,
 	isNonEmpty,
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { ConstraintName, StoredRelationName } from "#compiler/core/ids.ts"
 import { factFieldEq, typedEq } from "#compiler/ir/compare.ts"
-import { changesThrough } from "#compiler/ir/copies.ts"
 import type { Family } from "#compiler/ir/family.ts"
 import type { FillColumn } from "#compiler/ir/fill.ts"
 import {
@@ -70,7 +70,7 @@ import {
 import { emitText, type Emitting } from "#compiler/sql/emit.ts"
 import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, type NameSupply } from "#compiler/sql/naming.ts"
-import { copyReturning, copyWrites } from "#compiler/write/family/copies.ts"
+import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import {
 	type MergedCell,
 	type MergedSource,
@@ -735,76 +735,64 @@ export const recountedColumns = (
  * The UPDATE of a mutable owner relation's rows a recount changes, as both recounts write it (write/family/additions.ts
  * and removals.ts recountOf): for each recounted family, its count and each end its last member carries set to `value`
  * of the last member's column over the owner's stored one, written at its field's type, on the owner rows `reach`
- * joins under the alias `o` where any of them changes; returning the owner's key, counts and ends (recountFields), a part
- * of the family write's rows of `counts`, and the copies its other families' owner axes carry of a column it changes,
- * which it writes into their members (write/family/copies.ts); a recounted family's own members' copies of it are its
- * statement's, which draws such a family's groups whole. `reach` names its sources after the UPDATE and its RETURNING
- * are named.
+ * joins under the target's alias where any of them changes; returning the owner's key, counts and ends
+ * (recountFields), a part of the family write's rows of `counts`; and the copies its other families' owner axes carry
+ * of a column it changes, which it writes into their members (write/family/copies.ts updateWithCopies), each read of
+ * the rows it reaches `reach` names afresh. A recounted family's own members' copies of it are its statement's, which
+ * draws such a family's groups whole.
  */
 export const recountUpdate = <L extends RecountedLast>(
 	w: WriteContext,
 	supply: NameSupply,
 	ctes: Array<Cte>,
 	owner: RelationInfo,
-	o: string,
 	lasts: NonEmptyReadonlyArray<L>,
-	value: (last: L, column: string, stored: Expr) => Expr,
-	reach: () => { readonly from: ReadonlyArray<FromItem>; readonly at: Expr }
+	reach: (o: string) => {
+		readonly from: ReadonlyArray<FromItem>
+		readonly at: Expr
+		readonly value: (last: L, column: string, stored: Expr) => Expr
+	}
 ): FamilyReturning => {
 	const name = owner.name
-	const sets: Array<Assignment> = []
-	const changed: Array<Expr> = []
-	for (const x of lasts) {
-		for (const { field, column } of recountedColumns(name, x)) {
-			const installedColumn = w.names.column(name, field.name)
-			/** The column's recounted value, built apart for the SET and for the WHERE that tests it changed. */
-			const recounted = (): Expr =>
-				written(w, value(x, column, col(o, installedColumn)), field.type)
-			sets.push({ column: installedColumn, value: recounted() })
-			changed.push(not(factFieldEq(field.type, col(o, installedColumn), recounted(), w.names)))
-		}
-	}
-	const [firstSet, ...restSets] = sets
-	const [firstChange, ...restChanges] = changed
-	if (firstSet === undefined || firstChange === undefined) {
-		defect(`a recount of ${name} sets its counts`)
-	}
 	const fields = recountFields(
 		owner,
 		lasts.map((x) => x.family)
 	)
 	const update = supply.relation(internal("family recount"))
 	const returning = updateReturning(w, supply, owner, fields, update)
-	const recounted = new Set(sets.map((a) => a.column))
-	const copied = copyReturning(
+	updateWithCopies(
 		w,
 		supply,
+		ctes,
 		owner,
-		changesThrough(owner, (c) => recounted.has(installed(w, name, c)))
-	)
-	const reached = reach()
-	ctes.push(
-		cte(update, {
-			kind: "update",
-			with: undefined,
-			table: w.names.relation(name),
-			alias: o,
-			set: assignments(w.generation(name), o, [firstSet, ...restSets]),
-			from: reached.from,
-			where: and([reached.at, or([firstChange, ...restChanges])]),
-			returning: [...returning.returning, ...(copied?.returning ?? [])],
+		{
+			update,
+			alias: supply.relation(internal("recounted owner")),
+			returning: returning.returning,
 			region: { kind: "rows", of: `the recounted rows of ${name}` }
-		})
+		},
+		(o) => {
+			const reached = reach(o)
+			const recounted = flatMapNonEmpty(lasts, (x) =>
+				mapNonEmpty(recountedColumns(name, x), ({ field, column }) => {
+					const installedColumn = w.names.column(name, field.name)
+					/** The column's recounted value, built apart for the SET and for the WHERE that tests it changed. */
+					const value = (): Expr =>
+						written(w, reached.value(x, column, col(o, installedColumn)), field.type)
+					return {
+						set: { column: installedColumn, value: value() } satisfies Assignment,
+						changed: not(factFieldEq(field.type, col(o, installedColumn), value(), w.names))
+					}
+				})
+			)
+			return {
+				from: reached.from,
+				where: and([reached.at, or(mapNonEmpty(recounted, (r) => r.changed))]),
+				set: mapNonEmpty(recounted, (r) => r.set)
+			}
+		},
+		lasts.map((x) => x.family)
 	)
-	if (copied !== undefined) {
-		copyWrites(
-			w,
-			supply,
-			ctes,
-			copied.write(update),
-			lasts.map((x) => x.family)
-		)
-	}
 	return {
 		cte: update,
 		columns: returning.columns,

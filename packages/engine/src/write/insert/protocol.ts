@@ -550,7 +550,7 @@ export const buildInsert = <T extends StatementText>(
 		const unstored = withholds ? [storedAbsent(w, supply, relation, inCol)] : []
 		const gates = [
 			...(r4 === undefined ? [] : [noSharedKey(r4)]),
-			...(unique.kind === "none" ? [] : [unique.probe.gate]),
+			...(unique.kind === "none" ? [] : [unique.probe.gate()]),
 			...unstored
 		]
 		/** r1 already holds each value cast into its column's type (`into`), so the INSERT selects it as is. */

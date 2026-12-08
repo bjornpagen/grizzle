@@ -217,6 +217,13 @@ refusal's clarity, never a wrong result. Paths are relative to the repository ro
   sublink a filter of the rows it rechecks. Fix: draw an OR whose arm holds a sub-select and one whose arm holds a
   volatile call beside an indexable clause, judge each against PostgreSQL's plan (`test/pg/physical/serving.ts`), and
   keep the check where PostgreSQL reads the OR whole, else delete it.
+- **COPY-ORDER-KILL.** `write/family/copies.ts` `copyOrder`'s order has no witness: reading a copy flow's relations
+  in the flow's order, not each after every relation whose copies into it feed a column its own hops carry (`feeds`),
+  passes every kept case, `test/pg/write/fill-order/fill-order.test.ts`'s `:-:f` (a put of R0 whose hop into R2 comes
+  before its hop into R1 and R1's into R2) among them, where the flow's order already reads each relation after the
+  copies that feed its own hops. Witness: a flow that reaches a relation before another relation whose copy into it
+  feeds a copy it carries on, R0 copying into R2 before R1 and R1 into R2 a column R2 copies into R3. Plan: apply the
+  mutation, fuzz the fill-order properties for a failing case, keep its token.
 
 ### Unclassified reds
 

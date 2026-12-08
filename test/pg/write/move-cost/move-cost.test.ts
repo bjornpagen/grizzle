@@ -194,9 +194,9 @@ export const theRowsMovingAFamilysMembersReadsGrowNoFasterThanLinearlyWithTheMem
 			{
 				file: "packages/engine/src/write/family/removals.ts",
 				original:
-					'\t\t(_, column) => col(k, defined(cells.get(column), "a recounted column\'s cell").column),\n',
+					'\t\t\tvalue: (_, column) => col(k, defined(cells.get(column), "a recounted column\'s cell").column)\n',
 				replacement:
-					'\t\t(_, column) =>\n\t\t\t((k2: string): Expr => ({\n\t\t\t\tkind: "subquery",\n\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t[target(col(k2, defined(cells.get(column), "a recounted column\'s cell").column))],\n\t\t\t\t\t[cteRefAs(keyset.name, k2)],\n\t\t\t\t\tkeyedAt(w, k2, keyset, o)\n\t\t\t\t)\n\t\t\t}))(supply.relation(internal("recounted at owner"))),\n',
+					'\t\t\tvalue: (_, column) =>\n\t\t\t\t((k2: string): Expr => ({\n\t\t\t\t\tkind: "subquery",\n\t\t\t\t\tquery: simpleSelect(\n\t\t\t\t\t\t[target(col(k2, defined(cells.get(column), "a recounted column\'s cell").column))],\n\t\t\t\t\t\t[cteRefAs(keyset.name, k2)],\n\t\t\t\t\t\tkeyedAt(w, k2, keyset, o)\n\t\t\t\t\t)\n\t\t\t\t}))(supply.relation(internal("recounted at owner")))\n',
 				why: "Each recounted owner reads each recounted column by a scalar subquery of its families' last members at its key, as it once read COALESCE of such a subquery and the stored column: PostgreSQL scans every last member again for each owner it recounts, the square of the groups recounted (items deleted)."
 			},
 			{

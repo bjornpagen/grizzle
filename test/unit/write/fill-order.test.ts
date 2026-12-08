@@ -110,6 +110,14 @@ export const theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchema
 				reason:
 					"two counted families of one mutable owner R0 over one member R1, each at its own group, beside R1's tree: a lookup of R1 held under R0's unit at one family's group borrows R0's unit at the place of the first, whose key it does not bind, and the compile died on the internal error that a held site's lookup binds its unit's whole key",
 				since: "2026-12-02"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/write/fill-order.test.ts#theFillOrderASchemaGenerateAcceptsIsOneEveryWriteOfFillsDrawnSchemasCompileExactlyWhereTheReferenceModelAdmitsThemAndThenWrite:-:0.0.0.0.1.1.1.1.1.0.0.1.1.0.2.0.1.0.4.1.0.1.0.0.1.1.0.1.0.0.0.2.0.1.2.2.1.1.0.2.0.0.0"
+				),
+				reason:
+					"two copies that cross: R0, a member of R1's ordered family F1, copies R1's tree count n3 along F1's owner axis, and R1, a member of R0's counted family F2, copies R0's index in F1 along F2's owner axis; a removals statement that updates R0's rows at F1's seams and changes n3 on R1's rows died on the internal error that two of its updates of R0 may change one row (sql/regions.ts disjointUpdates), the seams' and the copy's, where R0's merged write now writes each of its rows once, the copy among its parts (write/family/removals.ts mergedWrite)",
+				since: "2026-12-07"
 			}
 		],
 		kills: [

@@ -369,8 +369,8 @@ export interface ProbeSql {
 	 */
 	readonly refusalValue: (f: LawField) => Expr
 	readonly ordinal: Expr
-	/** The INSERT's gate: no refusal. */
-	readonly gate: Expr
+	/** The INSERT's gate, no refusal, a NOT EXISTS stated afresh at each place that reads it. */
+	readonly gate: () => Expr
 	/** The checks probed, the i-th of ordinal i + 1. */
 	readonly checks: NonEmptyReadonlyArray<UniqueObject>
 }
@@ -837,7 +837,7 @@ export const buildProbe = (
 		refusal,
 		refusalValue: requestedValue(w, relation, fields, refusalCol),
 		ordinal: col(refusal, ordinalCol),
-		gate: notExists(simpleSelect(one, [cteRef(refusal)], undefined)),
+		gate: () => notExists(simpleSelect(one, [cteRef(refusal)], undefined)),
 		checks: mapNonEmpty(checks, (p) => p.object)
 	}
 }

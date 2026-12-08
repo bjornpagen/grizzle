@@ -155,9 +155,8 @@ import {
 	unionAll,
 	windowOf
 } from "#compiler/sql/build.ts"
-import { assignments } from "#compiler/sql/generation.ts"
 import { internal, namedBody, namedQuery, NameSupply } from "#compiler/sql/naming.ts"
-import { copyWrites, memberCopies } from "#compiler/write/family/copies.ts"
+import { updateWithCopies } from "#compiler/write/family/copies.ts"
 import { one, written } from "#compiler/write/family/keyset.ts"
 import {
 	type Deferring,
@@ -2328,57 +2327,59 @@ const redrawnUpdate = (
 ): FamilyReturning => {
 	const relation = member.relation
 	const name = relation.name
-	const t = supply.relation(internal("redrawn table"))
-	const s = supply.relation(internal("redrawn member"))
-	const value = (c: RowColumn): Expr => written(w, col(s, columnAt(scan, c.key)), c.type)
-	const set = mapNonEmpty(columns, (c): Assignment => ({
-		column: installed(w, name, c.column),
-		value: value(c)
-	}))
-	const changed = mapNonEmpty(columns, (c) =>
-		not(typedEq(c.type, col(t, installed(w, name, c.column)), value(c), w.names))
-	)
 	const fields = keyFirst(relation)
 	const update = supply.relation(internal("family redraw"))
 	const returning = updateReturning(w, supply, relation, fields, update)
-	const copied = memberCopies(w, supply, relation, set)
-	ctes.push(
-		cte(update, {
-			kind: "update",
-			with: undefined,
-			table: w.names.relation(name),
-			alias: t,
-			set: assignments(w.generation(name), t, set),
-			from: [cteRefAs(scan.name, s)],
-			where: and([
-				...mapNonEmpty(relation.primaryFields, (f) =>
-					typedEq(
-						f.type,
-						col(t, w.names.column(name, f.name)),
-						col(s, columnAt(scan, columnKeyOf(f.name))),
-						w.names
-					)
-				),
-				...keyedAmong(
-					w,
-					supply,
-					name,
-					t,
-					scan.name,
-					mapNonEmpty(relation.primaryFields, (field) => ({
-						field,
-						column: columnAt(scan, columnKeyOf(field.name))
-					}))
-				),
-				or(changed)
-			]),
-			returning: [...returning.returning, ...(copied?.returning ?? [])],
+	updateWithCopies(
+		w,
+		supply,
+		ctes,
+		relation,
+		{
+			update,
+			alias: supply.relation(internal("redrawn table")),
+			returning: returning.returning,
 			region: { kind: "rows", of: `the stored members of ${name} its appends draw whole` }
-		})
+		},
+		(t) => {
+			const s = supply.relation(internal("redrawn member"))
+			const value = (c: RowColumn): Expr => written(w, col(s, columnAt(scan, c.key)), c.type)
+			return {
+				from: [cteRefAs(scan.name, s)],
+				where: and([
+					...mapNonEmpty(relation.primaryFields, (f) =>
+						typedEq(
+							f.type,
+							col(t, w.names.column(name, f.name)),
+							col(s, columnAt(scan, columnKeyOf(f.name))),
+							w.names
+						)
+					),
+					...keyedAmong(
+						w,
+						supply,
+						name,
+						t,
+						scan.name,
+						mapNonEmpty(relation.primaryFields, (field) => ({
+							field,
+							column: columnAt(scan, columnKeyOf(field.name))
+						}))
+					),
+					or(
+						mapNonEmpty(columns, (c) =>
+							not(typedEq(c.type, col(t, installed(w, name, c.column)), value(c), w.names))
+						)
+					)
+				]),
+				set: mapNonEmpty(columns, (c): Assignment => ({
+					column: installed(w, name, c.column),
+					value: value(c)
+				}))
+			}
+		},
+		[]
 	)
-	if (copied !== undefined) {
-		copyWrites(w, supply, ctes, copied.write(update), [])
-	}
 	return {
 		cte: update,
 		columns: returning.columns,
@@ -3052,8 +3053,8 @@ const recountOf = (
 	const name = owner.name
 	const bigint = types.bigint
 	const lasts = appendLasts(w, supply, ctes, owner, recounted)
-	const o = supply.relation(internal("recounted owner"))
-	const ownerKey = (family: Family): ReadonlyArray<Expr> =>
+	/** The owner row `o`'s key of a family's groups. */
+	const ownerKey = (family: Family, o: string): ReadonlyArray<Expr> =>
 		family.group.map((g) => col(o, w.names.column(name, g.owner.name)))
 	/**
 	 * Every recounted owner key with each family's recounted columns beside it, one row per key, which the UPDATE joins
@@ -3062,15 +3063,17 @@ const recountOf = (
 	 * own family's columns and the others' bases, and over each key's partition, for each family, whether a row of it
 	 * stands there (bool_or) and its columns (first_value with its own family's rows first). Each source is read once,
 	 * never once per owner row and recounted column, no join pairs two sources, and no NULL stands for a family that
-	 * recounts no group of the key: its flag is false, and the owner keeps its stored column.
+	 * recounts no group of the key: its flag is false, and the owner keeps its stored column. Its row is read as `row`, at
+	 * the owner row read as `o`, under the aliases each read of it names.
 	 */
-	const row = supply.relation(internal("recount row"))
 	const recount = ((): {
 		readonly source: string
 		/** The owner's key fields `source` holds, each with its column there. */
 		readonly keys: NonEmptyReadonlyArray<HeldKey>
-		readonly at: Expr
+		readonly at: (o: string, row: string) => Expr
 		readonly value: (
+			row: string
+		) => (
 			x: { readonly family: Family; readonly last: PerGroup },
 			column: string,
 			stored: Expr
@@ -3084,8 +3087,9 @@ const recountOf = (
 					field: defined(only.family.group[i], "a group field").owner,
 					column
 				})),
-				at: sameGroupExprs(w.names, only.family, ownerKey(only.family), row, only.last.group),
-				value: (_, column, stored) => firstNonNull([col(row, column), stored])
+				at: (o, row) =>
+					sameGroupExprs(w.names, only.family, ownerKey(only.family, o), row, only.last.group),
+				value: (row) => (_, column, stored) => firstNonNull([col(row, column), stored])
 			}
 		}
 		/** Each family's source columns, its count and its ends, each with the base its family starts it at. */
@@ -3181,17 +3185,18 @@ const recountOf = (
 				field,
 				column: defined(keys[i], "a recounted key")
 			})),
-			at: and(
-				mapNonEmpty(owner.primaryFields, (f, i) =>
-					typedEq(
-						f.type,
-						col(o, w.names.column(name, f.name)),
-						col(row, defined(keys[i], "a recounted key")),
-						w.names
+			at: (o, row) =>
+				and(
+					mapNonEmpty(owner.primaryFields, (f, i) =>
+						typedEq(
+							f.type,
+							col(o, w.names.column(name, f.name)),
+							col(row, defined(keys[i], "a recounted key")),
+							w.names
+						)
 					)
-				)
-			),
-			value: (x, column, stored) => {
+				),
+			value: (row) => (x, column, stored) => {
 				const j = defined(
 					joined.find((y) => y.family === x.family),
 					"a recounted family"
@@ -3210,8 +3215,15 @@ const recountOf = (
 			}
 		}
 	})()
-	return recountUpdate(w, supply, ctes, owner, o, lasts, recount.value, () => ({
-		from: [cteRefAs(recount.source, row)],
-		at: and([recount.at, ...keyedAmong(w, supply, name, o, recount.source, recount.keys)])
-	}))
+	return recountUpdate(w, supply, ctes, owner, lasts, (o) => {
+		const row = supply.relation(internal("recount row"))
+		return {
+			from: [cteRefAs(recount.source, row)],
+			at: and([
+				recount.at(o, row),
+				...keyedAmong(w, supply, name, o, recount.source, recount.keys)
+			]),
+			value: recount.value(row)
+		}
+	})
 }
