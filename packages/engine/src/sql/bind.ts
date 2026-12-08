@@ -2985,8 +2985,12 @@ const fixedRead = (c: Expr, fixes: Fixes, by: Expr): Expr =>
  * value with itself (`exprText`), each side the value or a column fixed at it. The `=` that fixed the column held it
  * equal to the value at every row the level reaches, so the value is no NULL there, and the column's equality is
  * identity (`bindsAtValue`): the read is true of every such row, a fact the fix states already, so it is stated
- * nowhere, as `b = $1` beside `b = $1` is stated once. The README's topModels read `r9.c30 = r8.c11`, r9's c30 its
- * LATERAL query fixes at r8.c11, as `r8.c11 = r8.c11`, true of every row of r8 that r9 joins, r9 joining none at NULL.
+ * nowhere, as `b = $1` beside `b = $1` is stated once. Every column so fixed is an inner entry's, or a derived table's
+ * output its own inner entries fix (`outputFixes`), never a LEFT JOIN's entry's, NULL at a row it matches none of: a
+ * LEFT JOIN's ON fixes its entry within that ON alone (Binder `#fixedLevel`), so beside `t.e = $1` and S LEFT JOINed
+ * on `s.w = $1`, `s.w = t.e` reads `s.w = $1`, false where S matches no row. The README's topModels read
+ * `r9.c30 = r8.c11`, r9's c30 its LATERAL query fixes at r8.c11, as `r8.c11 = r8.c11`, true of every row of r8 that
+ * r9 joins, r9 joining none at NULL.
  */
 const restatesFix = (read: Expr): boolean =>
 	read.kind === "binary" &&
@@ -3126,12 +3130,13 @@ const equalityFixes = (
 }
 
 /**
- * The outputs of a derived table its own query fixes, by their names: each a column of its core's FROM it delivers as
- * itself, which its core's conjuncts, its WHERE's and its inner joins' ONs, fix (`levelFixes`) at a value reading none
- * of that FROM's relations, an earlier entry's column, an enclosing level's, a parameter or a literal. Within every row
- * its reader joins it at, the output is that value, whichever of its rows its LIMIT, ORDER BY, OFFSET, DISTINCT or
- * GROUP BY keep. None of a set operation's, nor one its core holds at two values (`equalityFixes`), `t.a = s.k AND
- * t.a = 7`, whose reader's conditions of it stand as written.
+ * The outputs of a derived table its own query fixes, by their names: each a column of an inner entry of its core's
+ * FROM, never a LEFT JOIN's, NULL where it matches no row, it delivers as itself, which its core's conjuncts, its
+ * WHERE's and its inner joins' ONs, fix (`levelFixes`) at a value reading none of that FROM's relations, an earlier
+ * entry's column, an enclosing level's, a parameter or a literal. Within every row its reader joins it at, the output
+ * is that value, whichever of its rows its LIMIT, ORDER BY, OFFSET, DISTINCT or GROUP BY keep. None of a set
+ * operation's, nor one its core holds at two values (`equalityFixes`), `t.a = s.k AND t.a = 7`, whose reader's
+ * conditions of it stand as written.
  */
 const outputFixes = (q: OperandSelect, typing: ColumnTyping): ReadonlyMap<string, Fix> => {
 	const body = q.body

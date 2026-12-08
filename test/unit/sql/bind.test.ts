@@ -97,9 +97,11 @@ import {
 	conditionsReading,
 	type FixedCase,
 	type FixedFeature,
+	fixedJoinedRows,
 	fixedParams,
 	fixedRows,
 	fixedStatement,
+	fixedTables,
 	type GatedCase,
 	type GatedFeature,
 	gatedItems,
@@ -1277,16 +1279,31 @@ export const aBindingItsLevelExcludesAtPointsReachesNoRowAtThemItsExclusionsStat
  * at `e = 1` beside `b > 0 OR e = 1`, which the value folds true, reads its binding alone; at `e = $1` beside `b > e`
  * and `b > $1`, the first read `b > $1`, which the second states, reads `b > $1` once; at `e = $1` beside `b = e`
  * and `b = $2`, b held at $1 through e and at $2, reads each as written; at `e = $1` and `b = $1` beside `b = e`, read
- * `$1 = $1`, a fix restated (restatesFix), reads its two bindings alone. A condition stands as written where the value
- * is of another type, an int8; where it reads e alone, `e > $2`; where its read at the value folds false; where the
- * column is a float's, whose -0 = 0; where an earlier item drives the binding; where it holds a sublink; and where the
- * column is bound at two values, `e = $2` beside `e = $1`. For every b, e and g over 0, 1, 2 and NULL and each
- * placeholder over 0, 1, 2 and NULL, a row of T is read exactly where the level as written holds of it.
+ * `$1 = $1`, a fix restated (restatesFix), reads its two bindings alone; at `e = $1` beside S joined on `b > e AND
+ * b > e`, the ON's condition stated twice (conjunctsOf), reads `b > $1` once; at `e = $1` beside S's rows at
+ * `s.w = $1` LEFT JOINed and `s.w = e`, reads `s.w = $1`, false where S matches no row, a LEFT JOIN's ON fixing its
+ * entry within that ON alone; and beside a derived table fenced by OFFSET 0 delivering as w the s.w of T's rows so
+ * joined, and `d.w = e`, reads `d.w = $1`, its query fixing w nowhere (outputFixes). A condition stands as written
+ * where the value is of another type, an int8; where it reads e alone, `e > $2`; where its read at the value folds
+ * false; where the column is a float's, whose -0 = 0; where an earlier item drives the binding; where it holds a
+ * sublink; and where the column is bound at two values, `e = $2` beside `e = $1`. For every b, e and g over 0, 1, 2
+ * and NULL, S of no row or of one whose w is 0, 1, 2 or NULL, and each placeholder over 0, 1, 2 and NULL, a row of T
+ * is read exactly where the level as written holds of it, and a joined level delivers the rows it delivers as written.
  */
 export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue = property.exhaust(
 	finite((source): FixedCase => {
 		const kind = source.draw(
-			element(["read", "pointed", "folded", "restated", "chained", "equated", "kept"] as const)
+			element([
+				"read",
+				"pointed",
+				"folded",
+				"restated",
+				"chained",
+				"equated",
+				"twice",
+				"outer",
+				"kept"
+			] as const)
 		)
 		switch (kind) {
 			case "read":
@@ -1300,7 +1317,10 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			case "restated":
 			case "chained":
 			case "equated":
+			case "twice":
 				return { kind }
+			case "outer":
+				return { kind, through: source.draw(element(["entry", "derived"] as const)) }
 			case "kept":
 				return { kind, why: source.draw(element(keptFixed)) }
 		}
@@ -1316,6 +1336,9 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			"a condition its read at the value states again, stated once",
 			"an equality with a column bound at two values, stated as written",
 			"an equality of two columns each fixed at one value, a fix restated, stated nowhere",
+			"a condition an ON states twice, read at the value once",
+			"a LEFT JOIN's column equated with a fixed column, read at the value, NULL where it matches no row",
+			"a fenced derived table's output of its LEFT JOIN's column equated with a fixed column, read at the value",
 			...keptFixed
 		],
 		check: (_, c: Case<FixedFeature>) => (drawn) =>
@@ -1335,6 +1358,28 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 					(drawn.why === "a binding an earlier item drives" ||
 						drawn.why === "a sublinked condition")
 				) {
+					return
+				}
+				if (drawn.kind === "outer") {
+					c.note(
+						drawn.through === "entry"
+							? "a LEFT JOIN's column equated with a fixed column, read at the value, NULL where it matches no row"
+							: "a fenced derived table's output of its LEFT JOIN's column equated with a fixed column, read at the value"
+					)
+					assert.equal(
+						conditionsReading(bound.statement, "w"),
+						1,
+						`w = e read w = $1 at its level, a condition of w where S matches no row\n${shown}`
+					)
+					for (const params of fixedParams) {
+						for (const tables of fixedTables) {
+							assert.deepEqual(
+								fixedJoinedRows(bound.statement, tables, params),
+								fixedJoinedRows(level.statement, tables, params),
+								`${Formatter.format(tables)} under ${Arr.join(Arr.map(params, shownValue), ", ")}\n${shown}`
+							)
+						}
+					}
 					return
 				}
 				const [seek, ...others] = seeksOf(bound.statement)
@@ -1392,6 +1437,13 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 							`b = e read $1 = $1 at the value each binding fixes, a fix restated, stated nowhere\n${shown}`
 						)
 						break
+					case "twice":
+						c.note("a condition an ON states twice, read at the value once")
+						assert.ok(
+							seek.length === 2 && reading("b") === 1 && reading("e") === 1,
+							`b > e, stated twice in S's ON, read b > $1 once\n${shown}`
+						)
+						break
 					case "kept":
 						break
 				}
@@ -1411,7 +1463,7 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 			kind: "specification",
 			name: "the rows the level as written holds of, in SQL's three values"
 		},
-		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding g's point at the value, g a float's; a condition folding true at it; a bound of b by e beside b's by the value, which its read states again; an equality of b and e beside e's at the value and b's at another, both stated as written; an equality of b and e beside each one's binding at the value, stated nowhere; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL and every placeholder over 0, 1, 2 and NULL",
+		box: "a binding of e at a value of its base or its domain beside one condition of e and b, each stated either way; a second binding g's point at the value, g a float's; a condition folding true at it; a bound of b by e beside b's by the value, which its read states again; an equality of b and e beside e's at the value and b's at another, both stated as written; an equality of b and e beside each one's binding at the value, stated nowhere; a bound of b by e an ON states twice; a LEFT JOIN's column, and a fenced derived table's output of one, equated with e at the value; and seven conditions kept as written, every row over b, e and g of 0, 1, 2 and NULL, S of no row or of one whose w is 0, 1, 2 or NULL, and every placeholder over 0, 1, 2 and NULL",
 		kept: [],
 		kills: [
 			{
@@ -1500,6 +1552,24 @@ export const aReadBoundAtAValueItsLevelFixesReadsItsOtherConditionsAtThatValue =
 				original: "\texprText(read.left) === exprText(read.right)\n",
 				replacement: "\tfalse\n",
 				why: "A fix restated stays a condition: `e = $1 AND b = $1 AND b = e` reads `b = e` as `$1 = $1`, a filter beside both bindings, e and b each read twice where one binds each (Law 2)."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\t\tconst inner = taken.filter((t) => t.entry.join !== "left")\n',
+				replacement: "\t\tconst inner = taken\n",
+				why: "A LEFT JOIN's ON fixes its entry's columns for its whole level: `s.w = t.e` beside `t.e = $1`, S LEFT JOINed on `s.w = $1`, read `$1 = $1`, a fix restated and stated nowhere (restatesFix), so a row of T that matches no row of S, its s.w NULL, is read, which `s.w = t.e` excludes."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: '\tconst inner = entries.filter((e) => e.join !== "left")\n',
+				replacement: "\tconst inner = entries\n",
+				why: "A derived table's LEFT JOIN's ON fixes the output it delivers: `d.w = t.e` beside `t.e = $1`, d fenced by OFFSET 0 delivering as w the s.w of S LEFT JOINed on `s.w = $1`, read `$1 = $1`, stated nowhere, so a row of d whose w is NULL, S matching no row, is read beside T's, which `d.w = t.e` excludes."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
+				original: "\tdistinctConjuncts(conjunctsIn(e), opaque)\n",
+				replacement: "\tconjunctsIn(e)\n",
+				why: "An ON's conjunct stated twice is read twice: S joined on `b > e AND b > e` beside `e = $1` reads `b > $1` twice, b read by two conditions where one bounds it, an index condition and a filter of one column (Law 2)."
 			}
 		]
 	}

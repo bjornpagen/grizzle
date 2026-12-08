@@ -5,7 +5,7 @@
 
 import { defined } from "@bjornpagen/testing/assert"
 import { type Gen, boolean, element } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, Order } from "effect"
+import { Array as Arr, Formatter, Option, Order, Record as Rec } from "effect"
 import { exactParts } from "#compiler/core/decimal.ts"
 import type { TypeRef } from "#compiler/core/literal.ts"
 import { defaultOpclass } from "#compiler/core/opclass.ts"
@@ -13,6 +13,7 @@ import type {
 	Expr,
 	FromItem,
 	FromSource,
+	JoinStep,
 	LevelAccess,
 	OperandBody,
 	OperandSelect,
@@ -20,7 +21,7 @@ import type {
 	Select,
 	SelectCore
 } from "#compiler/sql/ast.ts"
-import { levelConditions, nameKey } from "#compiler/sql/ast.ts"
+import { levelConditions, nameKey, readConditions, selectColumns } from "#compiler/sql/ast.ts"
 import {
 	type BindTable,
 	type BindView,
@@ -1960,6 +1961,9 @@ export type FixedFeature =
 	| "a condition its read at the value states again, stated once"
 	| "an equality with a column bound at two values, stated as written"
 	| "an equality of two columns each fixed at one value, a fix restated, stated nowhere"
+	| "a condition an ON states twice, read at the value once"
+	| "a LEFT JOIN's column equated with a fixed column, read at the value, NULL where it matches no row"
+	| "a fenced derived table's output of its LEFT JOIN's column equated with a fixed column, read at the value"
 	| KeptFixed
 
 /** Every case of the fixed reads' property whose condition stands as written (KeptFixed). */
@@ -1982,6 +1986,12 @@ export const keptFixed: Arr.NonEmptyReadonlyArray<KeptFixed> = [
  * - `restated`: `e = $1`, `b > e` and `b > $1`, the second read `b > $1` at e's value, which the third states;
  * - `chained`: `e = $1`, `b = e` and `b = $2`, b held at $1 through e and at $2, so neither is read at a value;
  * - `equated`: `e = $1`, `b = $1` and `b = e`, the third read `$1 = $1`, a fix restated (sql/bind.ts restatesFix);
+ * - `twice`: `e = $1` beside S joined to T on `b > e AND b > e`, the ON's one condition stated twice, each copy read
+ *   `b > $1` (sql/bind.ts conjunctsOf);
+ * - `outer`: `e = $1` beside S's rows at `s.w = $1` LEFT JOINed to T and `s.w = e`, read `s.w = $1`, which the ON's
+ *   `s.w = $1` fixes where S matches alone, s.w NULL where it matches no row (`entry`); or beside a derived table
+ *   fenced by OFFSET 0 delivering as w the s.w of T's rows so joined, and `d.w = e`, read `d.w = $1`, which its query
+ *   fixes nowhere, d.w NULL where S matches no row (`derived`);
  * - `kept`, a condition no value is read in (KeptFixed): `e = $1::bigint` and `b > e`; `e = $1` and `e > $2`; `e = 1`
  *   and `(e > 1 AND b > 0) OR (e > 2 AND b > 1)`; `g = $1::double precision` and `b > g`; T read beside S at
  *   `e = s.k::integer` and `b > e`; `e = $1` and `EXISTS (SELECT 1 FROM S WHERE s.k = t.e AND s.w = t.b)`; and
@@ -1994,11 +2004,13 @@ export type FixedCase =
 	| { readonly kind: "restated" }
 	| { readonly kind: "chained" }
 	| { readonly kind: "equated" }
+	| { readonly kind: "twice" }
+	| { readonly kind: "outer"; readonly through: "entry" | "derived" }
 	| { readonly kind: "kept"; readonly why: KeptFixed }
 
 /**
- * A fixed reads' case's level (FixedCase): its statement, the conjuncts its WHERE states, and the column its binding
- * binds at a value, which a kept case's condition beside it reads still.
+ * A fixed reads' case's level (FixedCase): its statement, the conjuncts its WHERE and its inner join's ON state, and
+ * the column its binding binds at a value, which a kept case's condition beside it reads still.
  */
 export interface FixedLevel {
 	readonly statement: Select
@@ -2035,6 +2047,12 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 		}
 	}
 	const ofT: ReadonlyArray<FromItem> = [table("app", "t", "t")]
+	/** T joined by `step`, the join chain T's level reads where the case states an ON. */
+	const afterT = (step: JoinStep): FromItem => ({
+		kind: "joins",
+		first: table("app", "t", "t"),
+		steps: [step]
+	})
 	const at = (type: TypeRef): Expr => eq(e, param(1, type))
 	switch (c.kind) {
 		case "read": {
@@ -2058,6 +2076,66 @@ export const fixedStatement = (c: FixedCase): FixedLevel => {
 			return level([at(types.integer), eq(b, e)], eq(b, param(2, types.integer)), ofT, "e")
 		case "equated":
 			return level([at(types.integer), eq(b, param(1, types.integer))], eq(b, e), ofT, "e")
+		case "twice": {
+			const on = [binary(">", b, e), binary(">", b, e)] as const
+			return {
+				statement: select(
+					keyedSet(
+						[target(col("t", "a")), target(b)],
+						[afterT({ kind: "on", source: table("app", "s", "s"), on: and(on) })],
+						at(types.integer),
+						"a level of T joined to S on a condition of T stated twice"
+					)
+				),
+				conjuncts: [at(types.integer), ...on],
+				column: "e"
+			}
+		}
+		case "outer": {
+			const matched: JoinStep = {
+				kind: "left",
+				source: table("app", "s", "s"),
+				on: eq(col("s", "w"), param(1, types.integer))
+			}
+			if (c.through === "entry") {
+				const conjuncts = [eq(col("s", "w"), e), at(types.integer)] as const
+				return {
+					statement: select(
+						keyedSet(
+							[target(b), target(col("s", "w"))],
+							[afterT(matched)],
+							and(conjuncts),
+							"a level of T beside S's rows at $1, S's w equal to T's e"
+						)
+					),
+					conjuncts,
+					column: "e"
+				}
+			}
+			const fenced: OperandSelect = {
+				...operandSelect(
+					keyedRead(
+						[targetAs(col("s", "w"), "w")],
+						[{ kind: "joins", first: table("app", "t", "u"), steps: [matched] }],
+						undefined
+					)
+				),
+				offset: lit.int(0, types.bigint)
+			}
+			const conjuncts = [eq(col("d", "w"), e), at(types.integer)] as const
+			return {
+				statement: select(
+					keyedSet(
+						[target(b), target(col("d", "w"))],
+						[table("app", "t", "t"), derived(fenced, "d", false)],
+						and(conjuncts),
+						"a level of T beside the w of S's rows at $1 beside T's, d's w equal to T's e"
+					)
+				),
+				conjuncts,
+				column: "e"
+			}
+		}
 		case "kept":
 			switch (c.why) {
 				case "a value of another type":
@@ -2168,6 +2246,178 @@ export const fixedParams: ReadonlyArray<ReadonlyArray<number | undefined>> = Arr
 	[0, 1, 2, undefined],
 	(p1) => Arr.map([0, 1, 2, undefined], (p2) => [p1, p2])
 )
+
+/** The tables a joined level of the fixed reads' property reads (FixedCase `outer`): T's rows, and S's. */
+export interface FixedTables {
+	readonly t: ReadonlyArray<ArmRow>
+	readonly s: ReadonlyArray<ArmRow>
+}
+
+/** Every pair of tables a joined level reads: T of one row of `fixedRows`, S of none or of one, its w 0, 1, 2 or NULL. */
+export const fixedTables: ReadonlyArray<FixedTables> = Arr.flatMap(fixedRows, (t) =>
+	Arr.map([[], ...Arr.map([0, 1, 2, undefined], (w) => [{ k: 0, w }])], (s): FixedTables => ({
+		t: [t],
+		s
+	}))
+)
+
+/** A row of a joined level: each entry's row by its alias, none for an entry a LEFT JOIN reads beside NULLs. */
+type JoinedRow = ReadonlyMap<string, ArmRow>
+
+/** `e` with each column named by its alias and its name, `"t.b"`, as `joinedHeld` holds a joined row's values. */
+const qualifiedColumns = (e: Expr): Expr =>
+	new Transform({
+		...identityHooks,
+		expr: (x) => {
+			if (x.kind !== "column") {
+				return x
+			}
+			if (x.table === undefined) {
+				throw new Error(`a column of no alias, ${x.column}, in a joined level`)
+			}
+			return { kind: "column", table: undefined, column: `${x.table}.${x.column}` }
+		}
+	}).expr(e)
+
+/** What `e` states of a joined row under `params`, each entry's column read by its alias (armHeld). */
+const joinedHeld = (
+	e: Expr,
+	row: JoinedRow,
+	params: ReadonlyArray<number | undefined>
+): boolean | number | undefined =>
+	armHeld(
+		qualifiedColumns(e),
+		Rec.fromEntries(
+			Arr.flatMap([...row], ([alias, values]) =>
+				Arr.map(Rec.toEntries(values), ([column, v]) => [`${alias}.${column}`, v] as const)
+			)
+		),
+		params
+	)
+
+/** The rows of `source` a joined level reads beside `outer`, the row a LATERAL derived table reads. */
+const sourceRows = (
+	source: FromSource,
+	tables: FixedTables,
+	params: ReadonlyArray<number | undefined>,
+	outer: JoinedRow
+): { readonly alias: string; readonly rows: ReadonlyArray<ArmRow> } => {
+	if (source.kind === "derived") {
+		const names = selectColumns(source.query)
+		return {
+			alias: source.alias,
+			rows: Arr.map(
+				delivered(source.query, tables, params, source.lateral ? outer : new Map()),
+				(values) =>
+					Rec.fromEntries(
+						Arr.map(values, (v, at) => {
+							if (typeof v === "boolean") {
+								throw new Error("a derived table's Boolean output in a joined level")
+							}
+							return [defined(names[at], "an output name per target"), v] as const
+						})
+					)
+			)
+		}
+	}
+	if ((source.kind === "table" || source.kind === "read") && source.table.schema === "app") {
+		const rows =
+			source.table.name === "t" ? tables.t : source.table.name === "s" ? tables.s : undefined
+		if (rows !== undefined) {
+			return { alias: source.alias, rows }
+		}
+	}
+	throw new Error(`no ${source.kind} but T's, S's and a derived table's rows in a joined level`)
+}
+
+/**
+ * The rows a core of a joined level holds over `tables` under `params`, each beside `outer`'s: its FROM's items
+ * crosswise, each join chain's steps as each joins, an inner join's rows those its ON holds of, a LEFT JOIN's each row
+ * before it beside every row of its entry its ON holds of, or beside none, its entry's columns NULL; a stored read's
+ * conditions where they print, its step's ON or its level's WHERE (sql/ast.ts readConditions, levelConditions); then
+ * its WHERE.
+ */
+const coreRows = (
+	c: SelectCore,
+	tables: FixedTables,
+	params: ReadonlyArray<number | undefined>,
+	outer: JoinedRow
+): ReadonlyArray<JoinedRow> => {
+	const holds =
+		(conditions: ReadonlyArray<Expr>) =>
+		(row: JoinedRow): boolean =>
+			Arr.every(conditions, (x) => joinedHeld(x, row, params) === true)
+	const joined = (rows: ReadonlyArray<JoinedRow>, source: FromSource): ReadonlyArray<JoinedRow> =>
+		Arr.flatMap(rows, (row) => {
+			const read = sourceRows(source, tables, params, row)
+			return Arr.map(read.rows, (r): JoinedRow => new Map([...row, [read.alias, r]]))
+		})
+	const stepped = (rows: ReadonlyArray<JoinedRow>, step: JoinStep): ReadonlyArray<JoinedRow> => {
+		switch (step.kind) {
+			case "cross":
+				return joined(rows, step.source)
+			case "on":
+				return Arr.filter(
+					joined(rows, step.source),
+					holds([...conjunctsIn(step.on), ...readConditions(step.source)])
+				)
+			case "left":
+				return Arr.flatMap(rows, (row) => {
+					const matched = Arr.filter(
+						joined([row], step.source),
+						holds([...conjunctsIn(step.on), ...readConditions(step.source)])
+					)
+					return Arr.isReadonlyArrayNonEmpty(matched) ? matched : [row]
+				})
+		}
+	}
+	const rows = Arr.reduce(c.from, [outer], (before: ReadonlyArray<JoinedRow>, item) =>
+		item.kind === "joins"
+			? Arr.reduce(item.steps, joined(before, item.first), stepped)
+			: joined(before, item)
+	)
+	return Arr.filter(rows, holds([...conjunctsIn(c.where), ...levelConditions(c.from)]))
+}
+
+/**
+ * The values each row of `q`, a query of one core of no grouping, DISTINCT, order or limit, its offset none or 0,
+ * delivers over `tables` under `params`, beside `outer`'s row: its targets, read at each row its core holds.
+ */
+const delivered = (
+	q: OperandSelect,
+	tables: FixedTables,
+	params: ReadonlyArray<number | undefined>,
+	outer: JoinedRow
+): ReadonlyArray<ReadonlyArray<boolean | number | undefined>> => {
+	const body = q.body
+	if (
+		body.kind !== "core" ||
+		body.distinct !== false ||
+		body.groupBy.length > 0 ||
+		body.having !== undefined ||
+		body.among.length > 0 ||
+		q.with !== undefined ||
+		q.orderBy.length > 0 ||
+		q.limit !== undefined ||
+		(q.offset !== undefined && armHeld(q.offset, {}, params) !== 0)
+	) {
+		throw new Error("a joined level's query is one core of no grouping, DISTINCT, order or limit")
+	}
+	return Arr.map(coreRows(body, tables, params, outer), (row) =>
+		Arr.map(body.targets, (t) => joinedHeld(t.expr, row, params))
+	)
+}
+
+/** The rows a joined level's statement delivers over `tables` under `params`, each its values shown, in order. */
+export const fixedJoinedRows = (
+	statement: Select,
+	tables: FixedTables,
+	params: ReadonlyArray<number | undefined>
+): ReadonlyArray<string> =>
+	Arr.sort(
+		Arr.map(delivered(statement, tables, params, new Map()), (values) => Formatter.format(values)),
+		Order.String
+	)
 
 /**
  * A reader of a derived UNION ALL of two tagged arms, tag 0 every row of T and tag 1 T's rows at `b = $1`, at
