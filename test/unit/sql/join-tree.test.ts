@@ -266,6 +266,12 @@ export const aLevelsJoinTreeIsOnePostgreSqlsJoinSearchBuildsAndEachMethodOneItCa
 			},
 			{
 				file: "packages/engine/src/sql/bind.ts",
+				original: "\t\tif (classes.fixed.has(r)) {\n\t\t\tcontinue\n\t\t}\n",
+				replacement: "",
+				why: "A class holding a value the level fixes keys a hash: a set join whose classes each hold a fixed value is carried HASH_JOIN, where PostgreSQL draws no join clause from such a class, stating each member's equality with the value instead (equivclass.c generate_base_implied_equalities_const), and has no clause to hash on."
+			},
+			{
+				file: "packages/engine/src/sql/bind.ts",
 				original: "\t\t\tif (fixed !== c && restatesFix(r)) {\n",
 				replacement: "\t\t\tif (false) {\n",
 				why: "A fix restated stays a condition: beside `e7.y = $1 AND e8.y = $1`, `e0.y = e7.y` reads `e0.y = $1`, pushed into the LATERAL derived table e0, and `e0.y = e8.y` reads `$1 = $1` and stands as written, a filter true of every row the level reads that links e0 to e8, where nothing else links e0 at the level (the kept case of e0 equal at y to e7's and e8's)."
