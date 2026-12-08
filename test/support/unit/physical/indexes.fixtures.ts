@@ -100,6 +100,15 @@ const accessUses = [
 	"page seek"
 ] as const satisfies ReadonlyArray<AccessUse>
 
+/** The uses that look every key of a request up by equality, which a unique index of either method all of whose keys
+ * they bind serves (physical/indexes/coverage.ts equalityPlacements): a key's B-tree, or a range key's GiST index. */
+export const lookupUses: Arr.NonEmptyReadonlyArray<AccessUse> = [
+	"key lookup",
+	"equality lookup",
+	"join key",
+	"write target"
+]
+
 interface RequestSketch {
 	readonly relation: (typeof relations)[number]
 	readonly keys: ReadonlyArray<{ readonly column: string; readonly desc: boolean }>
@@ -428,6 +437,7 @@ export type IndexFeature =
 	| "served by a created index"
 	| "a created index serving several requests"
 	| "a GiST key serving a B-tree probe"
+	| "a range key's GiST index serving a lookup of its every key"
 	| "a membership lookup, served by a B-tree alone"
 	| "an ordered request"
 	| "a range request"
@@ -527,10 +537,42 @@ const membershipGen: Gen<EngineSketch> = (source) => {
 	}
 }
 
+/**
+ * A lookup of Booking's range key, its room and its range during in a drawn order and its id or not, by a drawn use that
+ * looks them up by equality, among up to four drawn requests: the key's GiST index, during WITHOUT OVERLAPS, finds at
+ * most one row at them and serves the lookup, where no GiST index led by a range column places a B-tree request
+ * (physical/indexes/coverage.ts gistLed), so the lookup is an insert's probe of its fact at its key.
+ */
+const rangeKeyLookupGen: Gen<EngineSketch> = (source) => {
+	const drawn = source.draw(engineGen)
+	const kept = Arr.take(drawn.requests, 4)
+	const key = source.draw(shuffled(["room", "during"], { min: 2, max: 2 }))
+	return {
+		...drawn,
+		requests: [
+			...kept,
+			{
+				relation: "Booking",
+				keys: Arr.map([...key, ...(source.draw(boolean) ? ["id"] : [])], (column) => ({
+					column,
+					desc: false
+				})),
+				law: false,
+				use: source.draw(element(lookupUses)),
+				vector: 1,
+				cosine: false
+			}
+		],
+		planted: { kind: "none" },
+		splits: [...Arr.take(drawn.splits, kept.length), 0]
+	}
+}
+
 export const engineSpace: Steered<EngineSketch, IndexFeature> = steeredAt(engineGen, {
 	"two indexes on one column list": twoClassesGen,
 	"a law request's blocks in another order than an index of its columns": reversedBlocksGen,
-	"a membership lookup, served by a B-tree alone": membershipGen
+	"a membership lookup, served by a B-tree alone": membershipGen,
+	"a range key's GiST index serving a lookup of its every key": rangeKeyLookupGen
 })
 
 /**

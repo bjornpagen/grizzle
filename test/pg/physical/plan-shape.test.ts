@@ -26,11 +26,12 @@
  * - **Oracle:** PostgreSQL 19's own plans: its generated advice and its feedback on the supplied (EXPLAIN
  *   (GENERIC_PLAN, COSTS OFF, PLAN_ADVICE, VERBOSE, FORMAT JSON)), each scan's conditions, and EXPLAIN ANALYZE's buffers.
  * - **Kills:** a level's first scan atom dropped from the advice, so PostgreSQL's own choice reads it; every request of a
- *   relation resolved to the relation's last index, a sibling, which leaves a bound column in a filter; a keyed read of
- *   a second relation printed as a plain join instead of a probe; the judge's delta log read at the tuple id its walk
- *   follows hashed whole as a set join's inner instead; a sublink's query read at a level PostgreSQL names,
- *   which it flattens into a join; the advice scope minting one alias over and over, so two relations of a routine
- *   share it; and the judge of an installation that judges no table reading the sentinel no stand-up makes.
+ *   relation landed on the first of the relation's indexes that does not serve it, a sibling, whose advised scan
+ *   PostgreSQL disables; a keyed read of a second relation printed as a plain join instead of a probe; the judge's
+ *   delta log read at the tuple id its walk follows hashed whole as a set join's inner instead; a sublink's query read
+ *   at a level PostgreSQL names, which it flattens into a join; the advice scope minting one alias over and over, so
+ *   two relations of a routine share it; and the judge of an installation that judges no table reading the sentinel no
+ *   stand-up makes.
  */
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
@@ -88,7 +89,7 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 				"test/pg/physical/plan-shape.test.ts#everyRoutinePlansAsItsAdviceCarriesInEveryState:-:0.0.0.0.0.0.0.1.1.0.0.0.0.0.0.0.1.0.0.1.0.1.0.0.0"
 			),
 			reason:
-				"R1's rows contained in R0's f0 within the unit, a containment the rule judge reads through its law's index on R0 (doc, f0), beside a workload lookup on R0's f1 alone, whose index the set holds after the law's: the judge's read of R0 lands on the law's index, not R0's last (physical/indexes/coverage.ts landingIn), and its walk reads each delta log row at the tuple id the row before it links, a TID scan, never the whole log hashed on ctid (sql/bind.ts tableEntry atTid). Re-derived from both kills (TC21, 2026-12-01), which no witness reached once the shapes moved: no case drew a law's index beside a later sibling, and Law 2 read only a Join Filter, never a Hash Cond",
+				"R1's rows contained in R0's f0 within the unit, a containment the rule judge reads through its law's index on R0 (doc, f0), beside a workload lookup on R0's f1 alone, whose index holds none of the columns the judge's read binds and stands before the law's in the set, the fewest keys first (physical/indexes/coverage.ts indexOrder): the judge's read of R0 lands on the law's index, the one of R0's that serves it, never that sibling (landingIn), and its walk reads each delta log row at the tuple id the row before it links, a TID scan, never the whole log hashed on ctid (sql/bind.ts tableEntry atTid). Re-derived from both kills (TC21, 2026-12-01), which no witness reached once the shapes moved: no case drew a law's index beside a later sibling, and Law 2 read only a Join Filter, never a Hash Cond",
 			since: "2026-12-01"
 		},
 		{
@@ -111,8 +112,8 @@ export const everyRoutinePlansAsItsAdviceCarriesInEveryState = property.explore(
 			file: "packages/engine/src/physical/indexes/coverage.ts",
 			original: "\tconst host = hostIn(hosts, covered.value, needs)\n",
 			replacement:
-				"\tconst host = hosts.byRelation.get(relation)?.at(-1) ?? hostIn(hosts, covered.value, needs)\n",
-			why: "Every request of a relation resolved to its last index, a sibling of the one that serves it: the judge's read of R0 at (doc, f0) is advised the workload lookup's index on f1, which holds none of the columns it binds, so PostgreSQL disables the advised scan and plans the law's index, an atom grizzle does not carry (Law 1)."
+				"\tconst host = hosts.byRelation.get(relation)?.find((c) => !serves(c.index, covered.value)) ?? hostIn(hosts, covered.value, needs)\n",
+			why: "Every request of a relation lands on the first of its relation's indexes that does not serve it, a sibling of the one that does: the judge's read of R0 at (doc, f0) is advised the workload lookup's index on f1, which holds none of the columns it binds, so PostgreSQL disables the advised scan and plans the law's index, an atom grizzle does not carry (Law 1)."
 		},
 		{
 			file: "packages/engine/src/sql/bind.ts",

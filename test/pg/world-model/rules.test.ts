@@ -63,18 +63,11 @@ export const rules = programProperty({
 				"test/pg/world-model/rules.test.ts#rules:fd80.d:0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0"
 			),
 			reason:
-				"the hunt for normalize.ts's kill (RULES-KILLS-SURVIVE: TEST_SEED=101 with conflictOf naming the stated relation, at d339dead5 with RUN-DECISIONS; the floor stream seed 0x2e96c4dd, case 21, shrunk in 2926 candidates): one step, an apply through the query entry MyBooking over Booking, two of whose facts meet at a key of Booking, which grizzle's host normalization refuses as a key conflict on Booking's table before any SQL is sent (write/normalize.ts conflictOf); through an entry the facts are stated in MyBooking and keyed in Booking, which a whole entry's write never tells apart",
+				"the hunt for normalize.ts's kill (TEST_SEED=101 with conflictOf naming the stated relation, at d339dead5 with RUN-DECISIONS; the floor stream seed 0x2e96c4dd, case 21, shrunk in 2926 candidates): one step, an apply through the query entry MyBooking over Booking, two of whose facts meet at a key of Booking, which grizzle's host normalization refuses as a key conflict on Booking's table before any SQL is sent (write/normalize.ts conflictOf); through an entry the facts are stated in MyBooking and keyed in Booking, which a whole entry's write never tells apart",
 			since: "2026-12-08"
 		}
 	],
 	kills: [
-		{
-			file: "packages/engine/src/physical/indexes/coverage.ts",
-			original:
-				'\t\t{ kind: "keyed", method: "btree", within: keys },\n\t\t{ kind: "keyed", method: "gist", within: keys },\n',
-			replacement: '\t\t{ kind: "keyed", method: "btree", within: keys },\n',
-			why: "An insert through MyBooking asks whether its fact is stored at its key, a key lookup on Booking(room, during), whose key is a range key, its index GiST with during WITHOUT OVERLAPS: no B-tree of the installation serves it, and with no workload of a login reading so, the served compile of the write is refused as UninstalledIndex where the model allows only the containment's refusal (census 9, floor stream seed 0x2e96c4dd, case 2)."
-		},
 		{
 			file: "packages/engine/src/runtime/write/normalize.ts",
 			original: "\trelation: facts.relation,\n",

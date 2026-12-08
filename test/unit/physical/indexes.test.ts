@@ -6,9 +6,10 @@
  * - a membership lookup (AccessUse `membership lookup`, a key bound by `IN` or `= ANY`) lands on a B-tree, the one
  *   access method that searches an array, never on the range key's GiST index led by its keys;
  * - every request lands on exactly one planned index, of its relation, an installed one where its equalities bind every
- *   key of an installed unique B-tree, that leads with the columns it binds by equality, a law's request of two blocks
- *   (a unit-local law's, its unit's key first, physical/ddl/rules.ts requestsOf) with each block's in turn, never an
- *   index that holds them in another block order;
+ *   key of an installed unique B-tree, or a lookup's every key of a range key's GiST index (an insert's probe of its
+ *   fact at its key), that leads with the columns it binds by equality, a law's request of two blocks (a unit-local
+ *   law's, its unit's key first, physical/ddl/rules.ts requestsOf) with each block's in turn, never an index that holds
+ *   them in another block order;
  * - a created index is never unique, in the plan or in its CREATE INDEX;
  * - the plan is the same whatever order the requests arrive in, and whatever order each states the columns it binds by
  *   equality in, so every index that holds one block of columns holds it in one order, the relation's heading's
@@ -31,9 +32,10 @@
  * the refusal each planted request names, and the bitmap paths of a read PostgreSQL builds (indxpath.c).
  *
  * Features: served by an installed or a created index, several requests on one created index, a GiST key serving a
- * B-tree probe, a membership lookup of the columns a GiST index leads served by a B-tree alone, an ordered and a range request, each planted refusal, two methods on one column list, two indexes on
- * one column list, a law request of two blocks, one beside an index of its columns in another block order, and a bitmap
- * read in each place that decides its pin.
+ * B-tree probe, a range key's GiST index serving a lookup of its every key, a membership lookup of the columns a GiST
+ * index leads served by a B-tree alone, an ordered and a range request, each planted refusal, two methods on one column
+ * list, two indexes on one column list, a law request of two blocks, one beside an index of its columns in another
+ * block order, and a bitmap read in each place that decides its pin.
  */
 
 import { assert, defined, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -64,6 +66,7 @@ import {
 	installShelf,
 	keyField,
 	leadsWithBlocks,
+	lookupUses,
 	type Pin,
 	type PinFeature,
 	pinGen,
@@ -98,6 +101,7 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 			"served by a created index",
 			"a created index serving several requests",
 			"a GiST key serving a B-tree probe",
+			"a range key's GiST index serving a lookup of its every key",
 			"a membership lookup, served by a B-tree alone",
 			"an ordered request",
 			"a range request",
@@ -225,18 +229,17 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 							c.note("a law request's blocks in another order than an index of its columns")
 						}
 					}
+					const looksUp = r.role === "access" && lookupUses.includes(r.use)
+					const keyedBy = (x: PlannedIndex) =>
+						x.relation === r.relation &&
+						x.index.kind === "installed" &&
+						x.unique &&
+						(x.method === "btree" || looksUp) &&
+						Arr.every(x.keys, (k) => bound.includes(keyField(k)))
 					assert.ok(
 						r.method === "gist" ||
 							index.index.kind === "installed" ||
-							!Arr.some(
-								installation.indexes,
-								(x) =>
-									x.relation === r.relation &&
-									x.index.kind === "installed" &&
-									x.unique &&
-									x.method === "btree" &&
-									Arr.every(x.keys, (k) => bound.includes(keyField(k)))
-							),
+							!Arr.some(installation.indexes, keyedBy),
 						`${r.relation}(${Arr.join(bound, ", ")}) binds a key and lands on an installed index, not on ${index.index.name}`
 					)
 					c.note(
@@ -246,6 +249,9 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 					)
 					if (index.method === "gist" && r.method === "btree") {
 						c.note("a GiST key serving a B-tree probe")
+						if (keyedBy(index)) {
+							c.note("a range key's GiST index serving a lookup of its every key")
+						}
 					}
 					assert.ok(
 						r.role !== "access" || r.use !== "membership lookup" || index.method === "btree",
@@ -356,6 +362,13 @@ export const theIndexRequestEngineLandsEveryRequestOnExactlyOneIndexPlansAlikeIn
 				original: '\t\tcase "membership":\n\t\t\treturn membershipPlacements(keys)\n',
 				replacement: '\t\tcase "membership":\n\t\t\treturn equalityPlacements(keys, columns)\n',
 				why: "A lookup binding a key by membership lands on a GiST index led by its keys, whose scan reads `= ANY` as a filter (amsearcharray false): serving's probe of DatetimePl bound bool IN (0, 1, 0) beside a range's equality, read through the GiST index of (pg_create_physical_replication_slot, range_40, tick_0, fixed_0, bool), bool outside its index condition (Law 2)."
+			},
+			{
+				file: "packages/engine/src/physical/indexes/coverage.ts",
+				original:
+					'\t\t{ kind: "keyed", method: "btree", within: keys },\n\t\t{ kind: "keyed", method: "gist", within: keys },\n',
+				replacement: '\t\t{ kind: "keyed", method: "btree", within: keys },\n',
+				why: "A lookup binding every key of a range key is served by no unique GiST index, a key's B-tree alone: Booking's lookup of (room, during), an insert's probe of its fact at its key, creates a B-tree of its own beside the key's GiST index, which finds at most one row there, and an installation whose served workload never read so refuses the write's served compile as UninstalledIndex (test/pg/world-model/rules.test.ts's witness at 09fc4a2b, which its floor stream no longer draws)."
 			},
 			{
 				file: "packages/engine/src/physical/indexes/coverage.ts",
