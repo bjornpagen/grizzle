@@ -19,7 +19,8 @@
  *
  * Oracle: specification: the statement scans Attempt once inside the evaluation, whatever the reads of the fold there,
  * and once more for the read beside the call, which finds no table of the evaluation open and reads the fold where it
- * stands.
+ * stands; and the evaluation's query opens a WITH of the fold only where two reads or more lie inside it, a fold read
+ * once there inlined at its read (rule 1 at the holder), with a read beside the call or without.
  *
  * Features: a read; several reads; one object; a factory per read; every read inside the call; a read beside it.
  */
@@ -30,6 +31,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
 import {
 	boxGen,
+	heldTables,
 	optimizedOf,
 	readsOf,
 	scans
@@ -68,10 +70,15 @@ export const aFoldACallsArgumentsReadAtItsParentRowIsComputedOncePerParentRow = 
 					box.beside ? 2 : 1,
 					`${box.reading} arguments reading the latest attempts, ${box.rules} rules each, ${reads} reads of ${box.copies === "one object" ? "one fold" : "a factory's folds"}${box.beside ? " and one beside the call" : ""}: Attempt's scans\n${sql}`
 				)
+				assert.equal(
+					heldTables(sql),
+					reads > 1 ? 1 : 0,
+					`${reads} reads of the fold inside the call's evaluation${box.beside ? " and one beside it" : ""}: the WITHs the evaluation's query opens\n${sql}`
+				)
 			}),
 		oracle: {
 			kind: "specification",
-			name: "Attempt scanned once inside the call's evaluation, the fold computed once per parent row whatever its reads there, and once more for a read beside the call"
+			name: "Attempt scanned once inside the call's evaluation, the fold computed once per parent row whatever its reads there, and once more for a read beside the call; the evaluation holds the fold only where two reads lie inside it"
 		},
 		box: "one to three of machine's arguments reading the sittings' latest attempts, one or two rules each",
 		kept: [],
@@ -79,15 +86,22 @@ export const aFoldACallsArgumentsReadAtItsParentRowIsComputedOncePerParentRow = 
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
 				original:
-					"\t\treturn innermost !== undefined && evaluationSees(innermost, read) ? innermost : undefined\n",
+					"\t\treturn innermost !== undefined && readsInside(innermost) > 1 && evaluationSees(innermost, read)\n\t\t\t? innermost\n\t\t\t: undefined\n",
 				replacement: "\t\treturn undefined\n",
 				why: "No call's evaluation holds a CTE, as before: the fold its arguments share is correlated and no region inside the evaluation dominates its reads, so it is inlined at each, and Attempt is scanned once per read."
 			},
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: "\t\tif (lies.size > 0) {\n\t\t\treturn evaluationOf(lies, read)\n\t\t}\n",
+				original:
+					"\t\tif (lies.size > 0) {\n\t\t\treturn evaluationOf(lies, readsInside, read)\n\t\t}\n",
 				replacement: "",
 				why: "An evaluation is no boundary: the fold is held by the parent's attachment's region, outside the evaluation, whose host places it in the parent's rows' CTE, so the arguments read a CTE out of scope and the read does not compile."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "readsInside(innermost) > 1 && ",
+				replacement: "",
+				why: "The evaluation holds the fold for its one read inside it, as before (neon-r2 lower-optimize#5): a MATERIALIZED CTE in the evaluation's query read once, where rule 1 inlines it, the read beside the call reading it where it stands."
 			},
 			{
 				file: "packages/engine/src/check/session.ts",

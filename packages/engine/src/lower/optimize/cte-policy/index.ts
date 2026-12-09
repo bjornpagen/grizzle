@@ -2499,37 +2499,49 @@ const holderOf = (
 	}
 	/**
 	 * The evaluation that holds a node some of whose reads lie inside a call's evaluation (`lies`, each evaluation a read
-	 * lies in): the innermost of them, which every other encloses, its query holding the node's CTE where it sees every
-	 * value the node reads, each read inside it one join of that CTE's rows; a read outside it finds no table of it open
-	 * and reads the node where it stands (lower/shapes ShapeState withHeldCtes). An evaluation is a boundary, its query
-	 * placed wherever its host stands, so a node read inside it is held by it or by none, never by a holder outside it.
-	 * None where the reads lie in evaluations no one of which the others enclose, or the innermost's query sees not every
-	 * value the node reads. edullm's decideStage read-back reads the latest attempt of each session of the sitting's
-	 * stage in each of attempt_marks_of's rows arguments, 160 reads inside the call's one evaluation, and in each mark
-	 * read's own rule beside the call, 5 reads outside it, where no holder dominates every read.
+	 * lies in): the innermost of them, which every other encloses, its query holding the node's CTE where two reads or
+	 * more lie inside it (`readsInside`, rule 1 at the holder: a node read once there is inlined at its read) and it sees
+	 * every value the node reads, each read inside it one join of that CTE's rows; a read outside it finds no table of it
+	 * open and reads the node where it stands (lower/shapes ShapeState withHeldCtes). An evaluation is a boundary, its
+	 * query placed wherever its host stands, so a node read inside it is held by it or by none, never by a holder outside
+	 * it. None where the reads lie in evaluations no one of which the others enclose, one read lies inside the innermost,
+	 * or its query sees not every value the node reads. edullm's decideStage read-back reads the latest attempt of each
+	 * session of the sitting's stage in each of attempt_marks_of's rows arguments, 160 reads inside the call's one
+	 * evaluation, and in each mark read's own rule beside the call, 5 reads outside it, where no holder dominates every
+	 * read.
 	 */
-	const evaluationOf = (lies: ReadonlySet<Evaluation>, read: OuterRefs): Evaluation | undefined => {
+	const evaluationOf = (
+		lies: ReadonlySet<Evaluation>,
+		readsInside: (e: Evaluation) => number,
+		read: OuterRefs
+	): Evaluation | undefined => {
 		const innermost = [...lies].find((e) => {
 			const around = defined(enclosing.get(e), "an evaluation's evaluations, worked out")
 			return [...lies].every((other) => other === e || around.has(other))
 		})
-		return innermost !== undefined && evaluationSees(innermost, read) ? innermost : undefined
+		return innermost !== undefined && readsInside(innermost) > 1 && evaluationSees(innermost, read)
+			? innermost
+			: undefined
 	}
 	return (node, references) => {
-		let occurrences = 0
+		const regions: Array<NodeOf<"MatchRegion">> = []
 		for (const r of readers.get(node) ?? []) {
 			if (r.kind !== "MatchRegion") {
 				return undefined
 			}
-			occurrences += r.occurrences.filter((o) => o.source === node).length
+			regions.push(r)
 		}
-		if (occurrences !== references) {
+		const readsIn = (r: NodeOf<"MatchRegion">): number =>
+			r.occurrences.filter((o) => o.source === node).length
+		if (regions.reduce((n, r) => n + readsIn(r), 0) !== references) {
 			return undefined
 		}
 		const read = outer(node)
 		const lies = defined(enclosing.get(node), "the node's evaluations, worked out")
+		const readsInside = (e: Evaluation): number =>
+			regions.reduce((n, r) => n + (within(r).has(e) ? readsIn(r) : 0), 0)
 		if (lies.size > 0) {
-			return evaluationOf(lies, read)
+			return evaluationOf(lies, readsInside, read)
 		}
 		let held: NodeOf<"MatchRegion"> | undefined
 		for (let at = dominator(node); at !== undefined; at = dominator(at)) {

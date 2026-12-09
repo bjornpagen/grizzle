@@ -178,3 +178,44 @@ export const optimizedOf = (box: Box): string =>
 /** How many times `sql` scans `table`. */
 export const scans = (sql: string, table: "attempt" | "session"): number =>
 	Str.split(`"evaluation_holds"."${table}" AS`)(sql).length - 1
+
+/** What a MATERIALIZED CTE of the fold spells: the fold's latest attempt, a max over Attempt. */
+const foldHeld = [
+	" AS MATERIALIZED (",
+	`"evaluation_holds"."attempt" AS`,
+	`"pg_catalog"."max"(`
+] as const
+
+/** The call whose evaluation's query the case reads, as the statement spells it. */
+const machineCall = `"evaluation_holds"."machine"(`
+
+/**
+ * How many WITHs of the fold the call's evaluation's query opens: `(WITH ... AS MATERIALIZED (<the fold>) SELECT ...
+ * FROM machine(...))`, a parenthesized query that opens a WITH, calls machine at its own level and holds before it a
+ * MATERIALIZED CTE of the fold (`foldHeld`). A WITH any other query opens, such as one a region beside the call holds for
+ * the call's rows it reads twice, is no WITH of the evaluation.
+ */
+export const heldTables = (sql: string): number => {
+	const opening = "(WITH "
+	const openings: Array<number> = []
+	let start = 0
+	for (const before of Arr.dropRight(Str.split(opening)(sql), 1)) {
+		start += before.length
+		openings.push(start)
+		start += opening.length
+	}
+	return Arr.filter(openings, (index) => {
+		let depth = 0
+		for (let at = index; at < sql.length; at++) {
+			if (depth === 1 && Str.startsWith(machineCall, at)(sql)) {
+				const held = Str.slice(index, at)(sql)
+				return Arr.every(foldHeld, (part) => Str.includes(part)(held))
+			}
+			depth += sql[at] === "(" ? 1 : sql[at] === ")" ? -1 : 0
+			if (depth === 0) {
+				return false
+			}
+		}
+		return false
+	}).length
+}
