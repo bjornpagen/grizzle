@@ -6,8 +6,6 @@ import { ALLEN } from "#compiler/allen/mask.ts"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { exprClosure, type ScalarExpr, type TypedLiteral } from "#compiler/ir/expr.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import {
 	conservativeMeta,
 	exprsOf,
@@ -15,6 +13,7 @@ import {
 	type RelDag,
 	type RelNode
 } from "#compiler/ir/rel.ts"
+import type { FramePass } from "#compiler/lower/optimize/demand/frame.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { Agree, Item, Owned, Slot } from "#test/support/agreement/schema.ts"
 import { succeeded } from "#test/support/assert.ts"
@@ -176,11 +175,7 @@ export const ledgerFacts: Facts = { databases, relations: [Posting, AccountRelat
  * Runs `passes` over the DAG in a snapshot, holding the result to every database of `facts`' delivery and to the
  * conservative lowering.
  */
-export const rewritten = (
-	dag: RelDag,
-	passes: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>,
-	facts: Facts
-): Ran => {
+export const rewritten = (dag: RelDag, passes: ReadonlyArray<FramePass>, facts: Facts): Ran => {
 	const query = queryOf(dag, [])
 	const ran = succeeded(
 		runPasses(query, passes, passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))

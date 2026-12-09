@@ -130,6 +130,24 @@ const carriersOver = (
 }
 
 /**
+ * The variables of a take's region that the region relates to another column: one an equality states, or one more than
+ * one binding binds. A plan fetches none of them (lateFetchPlans): the fetch binds a fetched variable to its column of
+ * B alone, so a key of the take's rows that such a relation gave, one an order over the take may be completed over,
+ * would be no key of the fetch; the narrow take carries each, and the relation with it.
+ */
+const relatedVars = (region: KindOver<"MatchRegion", EditRefs>): ReadonlySet<VarId> => {
+	const related = new Set(region.equalities.flatMap((e) => [e.a.id, e.b.id]))
+	const bound = new Set<VarId>()
+	for (const b of region.occurrences.flatMap((x) => x.bindings)) {
+		if (bound.has(b.var.id)) {
+			related.add(b.var.id)
+		}
+		bound.add(b.var.id)
+	}
+	return related
+}
+
+/**
  * Every way to fetch payload late from one scanned relation of a take's chain (lateFetchChain), one plan per stored
  * occurrence with a key the stage carries and constants whose reads the narrow take carries (carriersOver), under
  * `physical`.
@@ -148,6 +166,7 @@ const lateFetchPlans = (
 	for (const [col, v] of chain.columns) {
 		columnsOf.getOrInsertComputed(v.id, () => []).push(col)
 	}
+	const related = relatedVars(region)
 	/** For each stored occurrence, the plan of the one key the stage carries, when its payload is wide. */
 	const plans: Array<Plan> = []
 	for (const o of region.occurrences) {
@@ -193,7 +212,10 @@ const lateFetchPlans = (
 				continue
 			}
 			const v = chain.columns.get(col.name)
-			const source = v === undefined ? undefined : o.bindings.find((b) => b.var.id === v.id)?.column
+			const source =
+				v === undefined || related.has(v.id)
+					? undefined
+					: o.bindings.find((b) => b.var.id === v.id)?.column
 			if (source === undefined || used.has(source)) {
 				continue
 			}
@@ -387,8 +409,9 @@ const lateFetchPotential: Potential = (cx) => {
  *   take_k(P)  =  take_k(pi_N(P))  join  B  on B's key
  *
  * where the fetched payload W is every column of P's heading that the order does not read and that is a stored field
- * of B in the occurrence binding its key, the wide ones and the narrow ones beside them alike, and N is the rest of
- * P's heading: B's key, the order tuple, and the columns B does not store. The proof:
+ * of B in the occurrence binding its key, its variable related to no other column (relatedVars), the wide ones and the
+ * narrow ones beside them alike, and N is the rest of P's heading: B's key, the order tuple, the related columns and
+ * the columns B does not store. The proof:
  *
  * - the selected key determines the entire result: every column of W is a stored field of B in the occurrence that
  *   binds B's key K, and K is a physical key of B, proved from admissible evidence in the artifact's context,
@@ -401,6 +424,8 @@ const lateFetchPotential: Potential = (cx) => {
  *   again, so every key of P's that a constant gave, which an order over the take may cover, is a key of the fetch: a
  *   constant reading another occurrence's row reads the narrow take's column that carries the same value, and an
  *   occurrence with a constant reading a column the narrow take leaves out is fetched from by no plan;
+ * - the fetch keeps every key of P's that an equality or a variable bound twice gave: a payload column's variable is
+ *   bound once in P's region and equated to none (relatedVars), so each such relation is between columns N carries;
  * - nothing moves across the limit but plain stored columns: the payload is fetched, not computed.
  *
  * "Wide" is structural, fixed by the policy, never measured per query: a vector, or text with no proved byte bound

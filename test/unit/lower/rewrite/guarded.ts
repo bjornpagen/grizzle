@@ -15,9 +15,9 @@ import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
 import type { TemplateContext } from "#compiler/ir/evidence.ts"
 import { exprClosure } from "#compiler/ir/expr.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { exprsOf, type NodeOf, type RelDag, type RelNode } from "#compiler/ir/rel.ts"
+import type { FramePass } from "#compiler/lower/optimize/demand/frame.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { genCatalog } from "#test/support/evidence.ts"
 import {
@@ -194,7 +194,7 @@ const guardShapesOf = (dag: RelDag): ReadonlyArray<GuardShape> =>
 type GuardFeature = GuardShape | CertificateRule | `reference ${RewriteAgreement}`
 
 /** A sequence of rewrite passes. */
-type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>
+type Passes = ReadonlyArray<FramePass>
 
 /** A case of a guard search: its sketch, which a failure prints and a kept case states, and the case it resolves to. */
 type GuardCase = readonly [QueryCaseSketch, QueryCase]

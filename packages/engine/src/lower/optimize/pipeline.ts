@@ -218,9 +218,10 @@ export const rewritePasses = (analyses: SharedAnalyses): ReadonlyArray<FramePass
 /**
  * `pass`, the DAG it delivers annotated through the compile's analyses (`analyses`), which read every node an earlier
  * analysis of the compile annotated as it stands, so the work is the nodes the pass built: a pass that delivers the DAG
- * it was given delivers its claims as they were.
+ * it was given delivers its claims as they were. A test that runs passes runs each so (test/support/unit/lower/rewrite
+ * support.ts runPasses), the claims a reader checks those the compile's analysis states.
  */
-const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
+export const claimed = (pass: FramePass, analyses: SharedAnalyses): FramePass =>
 	framePass(pass.name, (input, ctx) =>
 		Result.flatMap(pass.framed(input, ctx), (out) =>
 			out.query.dag === input.query.dag

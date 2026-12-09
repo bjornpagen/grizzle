@@ -44,6 +44,7 @@ import {
 import {
 	exploreCases,
 	exploreSteered,
+	bare,
 	fullPipeline,
 	passNames,
 	pipelineRules,
@@ -80,7 +81,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesEveryPass
 				({ pass, q }) =>
 					Effect.sync(() => {
 						c.note(`pass ${pass}`)
-						preserves(q, singlePasses[pass], "snapshot", c)
+						preserves(q, bare(singlePasses[pass]), "snapshot", c)
 					}),
 			oracle: {
 				kind: "second-implementation",
@@ -152,7 +153,7 @@ export const eachRewritePassPreservesTheDeliveredResultOnGeneratedCasesLateFetch
 	exploreCases({
 		budget: { floor: 50, steered: 200 },
 		cases: wideCaseGen,
-		passes: [lateFetchPass],
+		passes: bare([lateFetchPass]),
 		evidence: "snapshot",
 		situations: ["R06.lateFetch"],
 		kept: [],
@@ -213,6 +214,22 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:1.1.0.1.2.0.0.0.0.0.0.0.0.0.0.0.0.0.3.5.b.2.3.1.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.5.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.1.3.0.0.1.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.1.0.0.0.0.0.0.0.0.1.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.1"
+				),
+				reason:
+					"an ordered root over a projection of a semi-join of a group of a take, the order completed over (b): the identity projection collapsed into its input (lower/optimize/simplify/rules.ts collapseInto, which copies no metadata since 080526048) handed its readers an input whose keys only the pass's analysis states, and the passes ran one after another unannotated, as no compile runs them, so the order's input claimed no key it covers (N-ORACLE-REF, seed 0x8db7a451, case 1829; red from 080526048 on). Each pass's DAG is annotated as the compile annotates it (lower/optimize/pipeline.ts claimed, test/support/unit/lower/rewrite/support.ts runCompiled)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:3.1.0.2.0.4.0.3.4.7.5.3.7.e.0.2.p.e.0.0.0.4.4.3.2.4.d.1.0.1.1.2.2.3.5.4.0.2.e.8.1.0.3.1.5.3.5.2.b.3.6.2.2.2.d.1.7.0.7.3.4.5.8.3.b.0.e.2.e.3.5.3.0.2.0.0.f.2.5.b.0.f.0.2.2.f.3.f.0.f.3.9.1.4.2.0.4.2.2.1.2.1.7.0.7.1.4.1.8.2.1.2.4.d.0.0.2.a.3.0.2.8.2.0.1.8.1.9.2.1.1.1.9.2.1.0.b.0.c.1.5.1.9.3.2.3.3.6.3.3.8.1.0.1.d.0.9.3.9.1.d.2.0.0.6.9.1.4.0.0.3.1.1.5.0.a.3.2.1.a.0.4.e.2.a.0.8.3.4.1.f.0.a.0.0.2.1.2.2.d.0.e.3.5.1.5.1.7.1.3.1.e.1.1.0.4.0.2.c.3.7.3.c.2.b.3.4.3.a.3.0.3.2.9.1.f.2.f.3.d.1.1.0.8.3.5.1.b.2.4.1.d.1.e.2.c.3.b.3.e.2.a.1.e.3.3.1.7.0.1.b.1.1.0.3.6.3.9.3.0.0.c.1.6.4.9.0.2.7.f.2.9.7.d.0.5.3.a.2.1.0.5.1.4.3.6.3.1.4.2.0.0.1.0.6.2.2.0.6.0.1.0.d.1.7.0.0.0.6.3.1.2.0.1.2.1.0.1.3.0.3.0.1.0.9.0.3.l.0.1.1.1.1.2.1.0.3.1.1.1.2.17pd.1e9m.ymh.5j.1ek0.z8w.5jy.bl9.5.2.1.2.2.3.2.2.2.3.1.1.1.2.2.3.3.0.2.1.1.3.3.4.0.0.0.0.0.0.0.0.4.2.2.2.3.3.1.2.0.0.1.0.1.1"
+				),
+				reason:
+					"an ordered root completed over (a), a key of a take over a match only through its equality a = b, b the stored key: the late fetch fetched a by b and left the equality behind, so once the compile's analysis annotated the DAG the fetch's rows had the key (b) alone and the order covered none (lower/optimize/late-fetch/index.ts relatedVars)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily:-:1.0.0.1.1.2.0.1.1.1.0.0.0.0.1.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.1.0.0.0.0.2.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.2.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.3.0.0.2.3.3.3.3.3.3.0.0.2.3.3.3.3.3"
 				),
 				reason: "a roster occurrence joined to a relation on its handle",
@@ -251,6 +268,25 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kills: [
 			{
 				file: "test/support/unit/lower/rewrite/support.ts",
+				original: "Arr.map(passes, (pass) => claimed(pass, analyses))",
+				replacement: "passes",
+				why: "The passes run one after another unannotated, as no compile runs them: the kept case's identity projection collapsed into its input hands the order an input that claims no key, and the DAG the pass rewrites hands on breaks the order's rule."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/late-fetch/index.ts",
+				original: "v === undefined || related.has(v.id)",
+				replacement: "v === undefined",
+				why: "The late fetch fetches a column an equality relates to the stored key: the kept case's order is completed over a key only that equality gives, which the fetch's rows no longer have."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/pipeline.ts",
+				original:
+					"\t\t\tout.query.dag === input.query.dag\n\t\t\t\t? Result.ok(out)\n\t\t\t\t: Result.map(annotateQuery(out.query, analyses), (query) => ({ query, held: undefined }))\n",
+				replacement: "\t\t\tResult.ok(out)\n",
+				why: "A pass's DAG handed on unannotated where the pass built a node: the kept case's collapsed identity projection's input claims no key, and the order over it breaks its rule; the compile's lowering reads the same claims."
+			},
+			{
+				file: "test/support/unit/lower/rewrite/support.ts",
 				original: "(key ? equal(a, b, type) : sameMember(a, b, type))",
 				replacement: "equal(a, b, type)",
 				why: "Every delivered cell compared by native equality, a float's -0 and 0 one: the kept case's two facts of a relation parameter, delivered as two rows, read as one row held twice (lane VALUE-ID)."
@@ -275,6 +311,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds@small-stack:-:1.0.0.0.1.2.0.0.0.0.0.1.0.0.0.0.0.0.0.3.0.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.1.3.0.0.0.0.0.0.0.0.1.0.3.0.0.0.0.0.0.1.1.1"
+				),
+				reason:
+					"the same, in a transaction: an order completed over a key its input proves only once the pass's analysis states it (N-ORACLE-REF, seed 0x738b6c5f, case 303). Each pass's DAG is annotated as the compile annotates it (lower/optimize/pipeline.ts claimed)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransactionWhereOnlyImmediateEvidenceHolds@small-stack:-:1.1.0.1.4.0.0.0.0.0.0.1.8.0.0.0.0.0.0.0.0.7.2.2.3.b.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.7.0.0.0.0.0.0.0.0.0.0.0.0.1.0.2.0.0.b.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1.1.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.f.0.0.0.0.1.1.0.0.0.1.0.0.0.0.0.0.2.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.1"
 				),
 				reason:
@@ -283,20 +327,6 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultTheSameInATransac
 			}
 		],
 		kills: [
-			{
-				file: "packages/engine/src/ir/keys.ts",
-				original:
-					"\t\tconst choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>\n\t\t\talternatives.flatMap(",
-				replacement:
-					"\t\tconst choices = claim.choices.map((alternatives): ReadonlyArray<KeyClasses> =>\n\t\t\talternatives.slice(0, 1).flatMap(",
-				why: "A narrowing judges each choice by the minimal key it is stated by: the late fetch drops the stage's key held through another of its minimal keys, and the validator refuses the take above it as not totally ordered."
-			},
-			{
-				file: "packages/engine/src/ir/keys.ts",
-				original: "\t\t\t\t\tmembers.filter(holds)\n",
-				replacement: "\t\t\t\t\t(holds(members[0]) ? members : [])\n",
-				why: "A narrowing judges each class by the column it is stated by, as the late fetch did by its proof's key: the fetch drops the stage's key, and the validator refuses the take above it as not totally ordered."
-			},
 			{
 				file: "packages/engine/src/schema/own.ts",
 				original: 'r.kind === "derived" && level === 0',
@@ -317,6 +347,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 		{
 			projectionsThatDropKeys: {
 				root: projectRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/text/src/base/nonempty.ts",
@@ -328,6 +359,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			keyedJoins: {
 				root: keyedJoinRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/text/src/regex/partition.ts",
@@ -339,6 +371,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			fanoutJoins: {
 				root: fanoutJoinRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/text/src/regex/ir.ts",
@@ -350,6 +383,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			existentialWitnesses: {
 				root: witnessRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/engine/src/sql/naming.ts",
@@ -363,6 +397,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			groups: {
 				root: groupRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/engine/src/ir/shape.ts",
@@ -374,6 +409,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			projectionsBeforeAFold: {
 				root: projectGroupRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/engine/src/schema/representability.ts",
@@ -387,6 +423,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			taggedUnions: {
 				root: taggedUnionRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/engine/src/sql/transform.ts",
@@ -398,6 +435,7 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			untaggedUnions: {
 				root: untaggedUnionRoot,
+				kept: [],
 				kills: [
 					{
 						file: "packages/pg/src/pin.ts",
@@ -409,7 +447,23 @@ export const theMutantSuitesCounterexampleShapes = family(
 			},
 			boundsUnderEXISTS: {
 				root: existsOverTakeRoot,
+				kept: [
+					{
+						token: ReplayToken(
+							"test/unit/lower/rewrite/generated.test.ts#theMutantSuitesCounterexampleShapes/boundsUnderEXISTS@small-stack:-:1.d.0.1.5.0.0.0.0.0.h.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.3.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.5.0.0.0.5.0.0.0.0.0.0.0.1.0.2.1.9.0.1.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.0.0.0.0.0"
+						),
+						reason:
+							"an EXISTS over a take whose join pairs two of its right columns with one left column: the pair's dependency stated that left column twice, a key proof stating a column twice, which the DAG description refuses (distinct key columns) once the compile's analysis annotates the DAG (logical/props.ts pairedDependencies)",
+						since: "2026-12-09"
+					}
+				] as const,
 				kills: [
+					{
+						file: "packages/engine/src/logical/props.ts",
+						original: "\t\tconst from = [...new Set(paired)]\n",
+						replacement: "\t\tconst from = paired\n",
+						why: "A left column two right columns pair with stated twice in the pair's dependency: the kept case's key proof states it twice, and the DAG description refuses it."
+					},
 					{
 						file: "packages/engine/src/ir/fold.ts",
 						original: "\t\t\tif (next.done === true) {",
@@ -419,14 +473,14 @@ export const theMutantSuitesCounterexampleShapes = family(
 				]
 			}
 		},
-		({ root, kills }) =>
+		({ root, kept, kills }) =>
 			exploreCases({
 				budget: { floor: 30, steered: 0 },
 				cases: rootedCaseGen(root, defaultGenConfig),
 				passes: fullPipeline,
 				evidence: "snapshot",
 				situations: [],
-				kept: [],
+				kept,
 				kills
 			})
 	)

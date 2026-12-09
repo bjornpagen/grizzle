@@ -1683,10 +1683,12 @@ const pairedDependencies = (
 	const leftOf = (column: string): ReadonlyArray<string> =>
 		on.flatMap((p) => (p.right === column ? [p.left] : []))
 	return determinantsOf(right).flatMap((d) => {
-		const from = d.columns.flatMap((c) => leftOf(c).slice(0, 1))
-		if (from.length < d.columns.length) {
+		const paired = d.columns.flatMap((c) => leftOf(c).slice(0, 1))
+		if (paired.length < d.columns.length) {
 			return []
 		}
+		/** Two right columns paired with one left column are that one column at the left: each once. */
+		const from = [...new Set(paired)]
 		const reached = reachedFrom(right, d.at)
 		const to = stepsOf(reached).filter((p) => leftOf(attributeAt(attributes, p)).length > 0)
 		const toLeft = [...new Set(to.flatMap((p) => leftOf(attributeAt(attributes, p))))].filter(

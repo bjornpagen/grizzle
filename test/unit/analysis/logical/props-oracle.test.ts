@@ -52,9 +52,9 @@ export const aNodesLogicalPropertiesDecideAsTheReferencesDoOverGeneratedQueries 
 			},
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: "\t\tif (from.length < d.columns.length) {\n\t\t\treturn []\n\t\t}\n",
+				original: "\t\tif (paired.length < d.columns.length) {\n\t\t\treturn []\n\t\t}\n",
 				replacement:
-					"\t\tif (from.length === 0 || from.length < d.columns.length) {\n\t\t\treturn []\n\t\t}\n",
+					"\t\tif (paired.length === 0 || paired.length < d.columns.length) {\n\t\t\treturn []\n\t\t}\n",
 				why: "A semi-join keeps its right side's dependencies but its fixings: a left column paired with a column its right side fixes is fixed no more, where the reference fixes it."
 			}
 		]

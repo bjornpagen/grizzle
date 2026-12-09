@@ -16,13 +16,12 @@ import { Array as Arr, Effect } from "effect"
 import type { NodeId } from "#compiler/core/ids.ts"
 import type { CertificateRule } from "#compiler/ir/certificate.ts"
 import { nodesByLabel, topoOrder } from "#compiler/ir/dag.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { RelDag, RelKind } from "#compiler/ir/rel.ts"
 import { closedPass } from "#compiler/lower/optimize/closed/index.ts"
+import type { FramePass } from "#compiler/lower/optimize/demand/frame.ts"
 import {
-	relationalRewrites,
-	semanticSimplification
+	relationalRewritePasses,
+	semanticSimplificationPasses
 } from "#compiler/lower/optimize/demand/phases.ts"
 import { eliminatePass } from "#compiler/lower/optimize/eliminate/index.ts"
 import { existencePass } from "#compiler/lower/optimize/existence/index.ts"
@@ -49,6 +48,7 @@ import {
 	passContext,
 	type QueryForm,
 	type RewriteAgreement,
+	runCompiled,
 	runPasses
 } from "#test/support/unit/lower/rewrite/support.ts"
 
@@ -58,11 +58,27 @@ import {
  */
 const population: GenConfig = rewriteGenConfig
 
-/** A sequence of rewrite passes. */
-type Passes = ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>
+/**
+ * A sequence of rewrite passes and how a case runs them: `bare`, each as it stands, the mechanics of the passes held to
+ * what they build (runPasses); `compiled`, as the compile's pipeline runs them, each pass's DAG annotated by the
+ * compile's analysis (runCompiled).
+ */
+export interface Passes {
+	readonly run: "bare" | "compiled"
+	readonly passes: ReadonlyArray<FramePass>
+}
 
-/** The composed rewrite phases: semantic simplification, then the relational rewrites. */
-export const fullPipeline: Passes = [semanticSimplification, relationalRewrites]
+/** Passes run bare (Passes). */
+export const bare = (passes: ReadonlyArray<FramePass>): Passes => ({ run: "bare", passes })
+
+/**
+ * The composed rewrite phases: semantic simplification, then the relational rewrites, their passes in order run as the
+ * compile's pipeline runs them (lower/optimize/pipeline.ts rewritePasses, runCompiled).
+ */
+export const fullPipeline: Passes = {
+	run: "compiled",
+	passes: [...semanticSimplificationPasses, ...relationalRewritePasses]
+}
 
 /**
  * The rule families the composed pipeline must keep firing on the population, every one but late fetch, which the
@@ -118,8 +134,11 @@ export const preserves = (
 	for (const node of topoOrder(query.dag)) {
 		c.note(`node ${node.kind}`)
 	}
+	const ctx = passContext({ catalog: genCatalog(q.schema), evidence })
 	const ran = succeeded(
-		runPasses(query, passes, passContext({ catalog: genCatalog(q.schema), evidence }))
+		passes.run === "bare"
+			? runPasses(query, passes.passes, ctx)
+			: runCompiled(query, passes.passes, ctx)
 	)
 	for (const certificate of ran.certificates) {
 		c.note(certificate.rule)
@@ -220,7 +239,7 @@ export const singlePasses = {
 	existence: [prunePass, existencePass],
 	closed: [closedPass],
 	lateFetch: [lateFetchPass]
-} as const satisfies Readonly<Record<string, Passes>>
+} as const satisfies Readonly<Record<string, ReadonlyArray<FramePass>>>
 
 /** A pass judged alone, by name. */
 type PassName = keyof typeof singlePasses

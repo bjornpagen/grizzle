@@ -3,9 +3,8 @@
 import { element } from "@bjornpagen/testing/gen"
 import { emptyCodebook } from "#compiler/ir/codes.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
-import type { Pass } from "#compiler/ir/pass.ts"
-import type { LogicalQuery } from "#compiler/ir/products.ts"
 import { conservativeMeta, type RelDag } from "#compiler/ir/rel.ts"
+import type { FramePass } from "#compiler/lower/optimize/demand/frame.ts"
 import {
 	relationalRewrites,
 	semanticSimplification
@@ -57,7 +56,7 @@ const databases = factSubsets({
  */
 export const fused = (dag: RelDag): Ran => {
 	const query = queryOf(dag, [])
-	const run = (passes: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>): Ran => {
+	const run = (passes: ReadonlyArray<FramePass>): Ran => {
 		const ran = succeeded(
 			runPasses(query, passes, passContext({ catalog: ledgerCatalog, evidence: "snapshot" }))
 		)

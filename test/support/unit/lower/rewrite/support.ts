@@ -8,13 +8,15 @@ import type { Codebook } from "#compiler/ir/codes.ts"
 import { rooted, topoOrder } from "#compiler/ir/dag.ts"
 import type { EvidenceCatalog, TemplateContext } from "#compiler/ir/evidence.ts"
 import { type ScalarExpr, type TypedLiteral, storedColumn } from "#compiler/ir/expr.ts"
-import { makePassContext, type Pass, type PassContext } from "#compiler/ir/pass.ts"
+import { makePassContext, type PassContext } from "#compiler/ir/pass.ts"
 import type { LogicalQuery } from "#compiler/ir/products.ts"
 import type { Heading, RelDag, RelNode } from "#compiler/ir/rel.ts"
 import type { ScalarType } from "#compiler/ir/scalar.ts"
+import { annotateQuery, queryEvidence, SharedAnalyses } from "#compiler/logical/annotate.ts"
 import { lowerConservative } from "#compiler/lower/conservative/index.ts"
 import { conservativeInput, type ConservativeProgram } from "#compiler/lower/conservative/types.ts"
 import type { Framed, FramePass } from "#compiler/lower/optimize/demand/frame.ts"
+import { claimed } from "#compiler/lower/optimize/pipeline.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { ownedFixture } from "#test/support/evidence.ts"
 import { sameIdentity, type ValueIdentity } from "#test/support/kernel/identity.ts"
@@ -104,13 +106,23 @@ export interface Ran {
 	readonly certificates: ReadonlyArray<Certificate>
 }
 
-/** Runs passes in order over one context, the DAG each hands on validated (validatedAfter). */
+/**
+ * Runs passes in order over one context, bare, as no compile runs them: the DAG each hands on validated
+ * (validatedAfter) as it left it, its claims those its rewrites kept, the mechanics of a pass held to what it builds.
+ */
 export const runPasses = (
 	query: LogicalQuery,
-	passes: ReadonlyArray<Pass<LogicalQuery, LogicalQuery>>,
+	passes: ReadonlyArray<FramePass>,
+	ctx: PassContext
+): Engine.Result<Ran, CompileError> => runFrom(Engine.ok(query), passes, ctx)
+
+/** Runs passes in order from `start` over one context, the DAG each hands on validated (validatedAfter). */
+const runFrom = (
+	start: Engine.Result<LogicalQuery, CompileError>,
+	passes: ReadonlyArray<FramePass>,
 	ctx: PassContext
 ): Engine.Result<Ran, CompileError> => {
-	let current: Engine.Result<LogicalQuery, CompileError> = Engine.ok(query)
+	let current = start
 	for (const pass of passes) {
 		current = Engine.flatMap(current, (q) =>
 			Engine.map(pass.run(q, ctx), (out) => {
@@ -120,6 +132,29 @@ export const runPasses = (
 		)
 	}
 	return Engine.map(current, (q) => ({ query: q, certificates: ctx.certificates.all() }))
+}
+
+/**
+ * Runs passes in order over one context as the compile runs its pipeline (lower/optimize/pipeline.ts rewritePasses):
+ * the query annotated first (annotateQuery), and each pass through pipeline.ts claimed under one analysis of the run
+ * (SharedAnalyses at the context's evidence), the DAG it hands on annotated where it built a node, then validated
+ * (validatedAfter), so a reader's checked claim, an order's keys or a child's card, is the one the compile's analysis
+ * states of what the pass built.
+ */
+export const runCompiled = (
+	query: LogicalQuery,
+	passes: ReadonlyArray<FramePass>,
+	ctx: PassContext
+): Engine.Result<Ran, CompileError> => {
+	const analyses = new SharedAnalyses(
+		{ ...queryEvidence, context: ctx.evidenceContext },
+		() => true
+	)
+	return runFrom(
+		annotateQuery(query, analyses),
+		Arr.map(passes, (pass) => claimed(pass, analyses)),
+		ctx
+	)
 }
 
 /**
