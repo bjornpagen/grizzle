@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main bd98a815: 300 fixed, 39 wrong, 47 open.
+the tables below read the last such line of each finding at main c3b60c87: 319 fixed, 40 wrong, 27 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -156,15 +156,15 @@ the tables below read the last such line of each finding at main bd98a815: 300 f
 | [cli.2](cli.2.md) | N-CLI-GENERATE | 2 | 2 | 0 | 0 | 2 | 0 | 0 |
 | [cli.4](cli.4.md) | N-MIGRATE | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [cli.5](cli.5.md) | N-MIGRATE | 1 | 0 | 1 | 0 | 1 | 0 | 0 |
-| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 1 | 0 | 7 |
-| [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 1 | 0 | 7 |
+| [cligen.1](cligen.1.md) | N-CLIGEN-EMIT | 8 | 4 | 4 | 0 | 4 | 0 | 4 |
+| [cligen.2](cligen.2.md) | N-CLIGEN-EMIT | 8 | 4 | 3 | 1 | 3 | 0 | 5 |
 | [cligen.3](cligen.3.md) | N-CLIGEN-NORM | 6 | 4 | 2 | 0 | 6 | 0 | 0 |
 | [cligen.4](cligen.4.md) | N-CLIGEN-NORM | 6 | 2 | 4 | 0 | 6 | 0 | 0 |
-| [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 0 | 0 | 7 |
+| [deploy-diff.1](deploy-diff.1.md) | N-DIFF | 7 | 2 | 5 | 0 | 7 | 0 | 0 |
 | [deploy-rest.1](deploy-rest.1.md) | N-SNAPSHOT | 2 | 0 | 1 | 1 | 1 | 1 | 0 |
 | [deploy-rest.2-r2](deploy-rest.2-r2.md) | N-SNAPSHOT | 8 | 3 | 3 | 2 | 8 | 0 | 0 |
 | [deploy-rest.2-r3](deploy-rest.2-r3.md) | N-SNAPSHOT | 9 | 1 | 5 | 3 | 9 | 0 | 0 |
-| [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 4 | 2 | 2 |
+| [deploy-rest.2](deploy-rest.2.md) | N-DIFF | 8 | 2 | 4 | 2 | 6 | 2 | 0 |
 | [deploy-rest.3](deploy-rest.3.md) | N-LEDGER | 8 | 3 | 3 | 2 | 0 | 0 | 8 |
 | [deploy-rest.4](deploy-rest.4.md) | N-LEDGER | 6 | 2 | 4 | 0 | 2 | 0 | 4 |
 | [fields.1](fields.1.md) | N-FIELDS | 5 | 1 | 1 | 3 | 4 | 1 | 0 |
@@ -190,8 +190,8 @@ the tables below read the last such line of each finding at main bd98a815: 300 f
 | [tc-gate2.4](tc-gate2.4.md) | N-TC-WORKSPACE | 7 | 1 | 5 | 1 | 7 | 0 | 0 |
 | [tc-mut.1](tc-mut.1.md) | N-TC-TESTING | 5 | 5 | 0 | 0 | 5 | 0 | 0 |
 | [tc-prop.1](tc-prop.1.md) | N-TC-TESTING | 3 | 0 | 1 | 2 | 1 | 2 | 0 |
-| [tc-runner1.1](tc-runner1.1.md) | N-TC-TESTING | 1 | 1 | 0 | 0 | 0 | 0 | 1 |
-| [tc-runner1.2](tc-runner1.2.md) | N-TC-TESTING | 5 | 4 | 0 | 1 | 0 | 0 | 5 |
+| [tc-runner1.1](tc-runner1.1.md) | N-TC-TESTING | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
+| [tc-runner1.2](tc-runner1.2.md) | N-TC-TESTING | 5 | 4 | 0 | 1 | 4 | 1 | 0 |
 | [tc-runner2.1](tc-runner2.1.md) | N-TC-RUNNER | 3 | 3 | 0 | 0 | 3 | 0 | 0 |
 | [tc-runner2.2-r3](tc-runner2.2-r3.md) | N-TC-RUNNER | 9 | 5 | 4 | 0 | 9 | 0 | 0 |
 | [tc-runner2.2](tc-runner2.2.md) | N-TC-RUNNER | 10 | 7 | 1 | 2 | 8 | 2 | 0 |
@@ -223,9 +223,9 @@ the tables below read the last such line of each finding at main bd98a815: 300 f
 | N-CHECKED-SCHEMA | theory-rest.4, theory-rest.5, theory-rest.6 | 20 | 13 | 1 | 6 |
 | N-CHECKER | checker.1 | 8 | 7 | 1 | 0 |
 | N-CLI-GENERATE | cli.2 | 2 | 2 | 0 | 0 |
-| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 2 | 0 | 14 |
+| N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 7 | 0 | 9 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 12 | 0 | 0 |
-| N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 4 | 2 | 9 |
+| N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 13 | 2 | 0 |
 | N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 4 | 1 | 0 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 9 | 2 | 0 |
@@ -240,7 +240,7 @@ the tables below read the last such line of each finding at main bd98a815: 300 f
 | N-SQL | sql.1, sql.2 | 12 | 12 | 0 | 0 |
 | N-TC-OXLINT | tc-gate2.2, tc-gate2.3 | 21 | 21 | 0 | 0 |
 | N-TC-RUNNER | tc-runner2.1, tc-runner2.2-r3, tc-runner2.2, tc-runner2.3 | 25 | 23 | 2 | 0 |
-| N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 6 | 2 | 6 |
+| N-TC-TESTING | tc-mut.1, tc-prop.1, tc-runner1.1, tc-runner1.2 | 14 | 11 | 3 | 0 |
 | N-TC-WORKSPACE | tc-gate1-r3, tc-gate1.2, tc-gate1.3, tc-gate2.4 | 18 | 18 | 0 | 0 |
 | N-TEST-SUPPORT | tests-support.1-r2, tests-support.1-r3, tests-support.1, tests-support.4 | 34 | 34 | 0 | 0 |
 | N-THEORY | theory-rest.1 | 8 | 7 | 1 | 0 |
@@ -273,7 +273,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-gate2.3#6](tc-gate2.3.md) | TS-wrapped member writes, for-await and using bypass prove | ACCEPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
 | [tc-gate2.3#7](tc-gate2.3.md) | isProvenInitializer accepts getters inside frozen object literals | ADAPTED | TOOLCHAIN | N-TC-OXLINT | small | 2 | fixed 73bb6a2 |
 | [tc-mut.1#2](tc-mut.1.md) | Mutant holders miss curried Effect.fn(name)(body, ...pipeables), methods, property assignments | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | fixed 09aea971 |
-| [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | open |
+| [tc-runner1.2#1](tc-runner1.2.md) | Tree-summed runqueue wait lets a loaded deadlocked tree escape stall detection | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 2 | fixed f7f2a021 |
 | [tc-runner2.1#1](tc-runner2.1.md) | Need-cache release leaks the scope of an open still in flight | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 12585023 |
 | [tc-runner2.1#2](tc-runner2.1.md) | runsOf closes the batch scope under a still-running guarded fiber | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 2 | fixed 41791b35 |
 | [tests-oracle.4#1](tests-oracle.4.md) | Evaluator and DAG structural defects are reported as reference declines | ACCEPTED | S-TEST | N-ORACLE-REF | small | 2 | fixed 278f88e9 |
@@ -289,12 +289,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tests-support.1-r3#1](tests-support.1-r3.md) | Probe-guard queries discarded and unmeasured; guarded probes measured unconditionally | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 2 | fixed 1ae9e2d0 |
 | [checker.1#3](checker.1.md) | importedKey delimiter joins can collide two different bind maps | ACCEPTED | S-LOWER | N-CHECKER | small | 3 | fixed 8a611af3 |
 | [cli.4#1](cli.4.md) | checkDriftOf connects before checking it has targets | ACCEPTED | S-PLAN | N-MIGRATE | small | 3 | fixed e3c995eb |
-| [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
-| [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
-| [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | open |
+| [cligen.1#2](cligen.1.md) | foreignFlags emits Option.isSome on an array part-header flag | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | fixed 47ac1683 |
+| [cligen.2#6](cligen.2.md) | matchesSuccess treats default as 2xx beside a 2XX range | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | fixed 42ce73d7 |
+| [cligen.2#8](cligen.2.md) | Config keys can collide: follow missing from fixed roster | ADAPTED | S-MODEL | N-CLIGEN-EMIT | small | 3 | fixed 0f1f28bf |
 | [cligen.3#4](cligen.3.md) | Empty encoding object disables default nested rules | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | fixed a37d2e6b |
 | [cligen.4#4](cligen.4.md) | Discriminator mapping URIs resolved against entry document only | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 3 | fixed 7be785c3 |
-| [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | N-DIFF | small | 3 | open |
+| [deploy-diff.1#1](deploy-diff.1.md) | asideSubcommand non-exhaustive filter and fillSteps optional structure fallback | ADAPTED | S-PLAN | N-DIFF | small | 3 | fixed 6d962b4e |
 | [deploy-rest.2#3](deploy-rest.2.md) | draftedStatements omits the placeholder columns' DROP DEFAULT | ADAPTED | S-PLAN | N-DIFF | small | 3 | fixed 823e7e2d |
 | [laws.1#2](laws.1.md) | undischargedLaws counts LawColumn and ReverseIndex natives as discharging | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | fixed 5dde96d2 |
 | [laws.2-r2#3](laws.2-r2.md) | projected downgrades an unguarded law-column UNIQUE to a plain key | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | fixed 6fffa117 |
@@ -328,8 +328,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-mut.1#1](tc-mut.1.md) | Oracle set hash and formatter decoupled from the equality they key | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 6650d787 |
 | [tc-mut.1#3](tc-mut.1.md) | agree accepts a single side, a check that cannot fail | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 6650d787 |
 | [tc-mut.1#5](tc-mut.1.md) | Mutant dedup keys on operator, emitting identical mutants twice | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed 09aea971 |
-| [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
-| [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | open |
+| [tc-runner1.2#2](tc-runner1.2.md) | Stall window replaced only when whole, discarding mid-window progress | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed f7f2a021 |
+| [tc-runner1.2#3](tc-runner1.2.md) | Stall budget subtracts runtime threads' user+kernel time from user-only CPU | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 3 | fixed f7f2a021 |
 | [tc-runner2.1#3](tc-runner2.1.md) | once() takes its resource in the first caller's ambient scope | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | fixed 6b04c8d1 |
 | [tc-runner2.3#1](tc-runner2.3.md) | Lost batch isolates only its first case, leaving the crash unnamed | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 3 | fixed 92775a21 |
 | [tests-oracle.2#2](tests-oracle.2.md) | Effect.scoped releases the oracle schema name before the case uses it | ACCEPTED | S-TEST | N-ORACLE-RUNNER | small | 3 | fixed 19d4970e |
@@ -353,7 +353,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.3#1](cligen.3.md) | Finding bag; buildRule keeps going after headersOf refuses | ACCEPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a37d2e6b |
 | [cligen.3#2](cligen.3.md) | $ref siblings ignored by flatten and requirementOf | ADAPTED | S-MODEL | N-CLIGEN-NORM | large | 3 | fixed a2301e34 |
 | [deploy-rest.1#2](deploy-rest.1.md) | operations.md contradicts itself on GRANT TEMPORARY ON DATABASE and DBNAME | ADAPTED | S-PLAN | N-SNAPSHOT | large | 3 | fixed 6c55b766 |
-| [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | open |
+| [tc-runner1.1#1](tc-runner1.1.md) | Proc stat parsed repeatedly; startedMillis 0 sentinel keeps raced helpers live | ACCEPTED | TOOLCHAIN | N-TC-TESTING | large | 3 | fixed f7f2a021 |
 | [tc-runner2.2-r3#2](tc-runner2.2-r3.md) | One weigher computes every kill edit on run and verified, rehashing per runner | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | large | 3 | fixed 765df733 |
 | [tests-oracle.1#5](tests-oracle.1.md) | LoweringInput hands facts and parameter values to lowerings under test | ADAPTED | S-TEST | N-ORACLE-RUNNER | large | 3 | fixed be6dfb85 |
 | [tests-support.1-r2#4](tests-support.1-r2.md) | judgeRun re-walks log per parameter per statement; advice leak; if-filter | ADAPTED | S-TEST | N-TEST-SUPPORT | large | 3 | fixed 1ae9e2d0 |
@@ -382,14 +382,14 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [cligen.4#3](cligen.4.md) | normalizeAlternative runs partsOf before the dynamic-keyword stop | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 951de0bc |
 | [cligen.4#5](cligen.4.md) | Finding flat optional bag instead of discriminated union | ADAPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed a37d2e6b |
 | [cligen.4#6](cligen.4.md) | isObjectBody flattens twice; multipartParts reparses base with booleans | ACCEPTED | S-MODEL | N-CLIGEN-NORM | small | 4 | fixed 7fdb52a3 |
-| [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
-| [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
-| [deploy-diff.1#5](deploy-diff.1.md) | Fate unbound.by is an unbranded string back-reference | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
-| [deploy-diff.1#7](deploy-diff.1.md) | readsAdded re-walks generation ASTs for every pair in dependencyOrder | ACCEPTED | S-PLAN | N-DIFF | small | 4 | open |
-| [deploy-rest.2#2](deploy-rest.2.md) | Duplicated slot-to-file mapping leaves contiguity and comment invariants unchecked | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-diff.1#3](deploy-diff.1.md) | ColumnFate boilerplate wrappers and reexpressed side set beside the fates | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed 38c149ee |
+| [deploy-diff.1#4](deploy-diff.1.md) | constant and functionOwner tie in dropOrder; Dropped doc contradicts ranks | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed fc908f51 |
+| [deploy-diff.1#5](deploy-diff.1.md) | Fate unbound.by is an unbranded string back-reference | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed 4ace8594 |
+| [deploy-diff.1#7](deploy-diff.1.md) | readsAdded re-walks generation ASTs for every pair in dependencyOrder | ACCEPTED | S-PLAN | N-DIFF | small | 4 | fixed 882b99b3 |
+| [deploy-rest.2#2](deploy-rest.2.md) | Duplicated slot-to-file mapping leaves contiguity and comment invariants unchecked | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed d8d04e46 |
 | [deploy-rest.2#4](deploy-rest.2.md) | Rename type permits cross-kind renames | ACCEPTED | S-PLAN | N-DIFF | small | 4 | fixed 2edfd306 |
 | [deploy-rest.2#5](deploy-rest.2.md) | alterationPass non-exhaustive fallback; four unreachable alter-table passes | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed 823e7e2d |
-| [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | N-DIFF | small | 4 | open |
+| [deploy-rest.2#7](deploy-rest.2.md) | Swap decomposes ObjectName into bare strings | ADAPTED | S-PLAN | N-DIFF | small | 4 | fixed 45030692 |
 | [deploy-rest.2#8](deploy-rest.2.md) | Loss is a vestigial single-variant union inside LossDecision | ACCEPTED | S-PLAN | N-DIFF | small | 4 | fixed 823e7e2d |
 | [deploy-rest.2-r2#2](deploy-rest.2-r2.md) | Reviewer-only derived reports ship in snapshot.json and ServedSnapshot | ADAPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed f7467cd2 |
 | [deploy-rest.2-r2#3](deploy-rest.2-r2.md) | ServedSnapshot splits the level stack into three parallel arrays | ACCEPTED | S-PLAN | N-SNAPSHOT | small | 4 | fixed 58ca3a77 |
@@ -459,7 +459,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [tc-gate2.4#6](tc-gate2.4.md) | Forwarded --concurrency and TURBO_CONCURRENCY give run width two channels | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 4 | fixed efabb68 |
 | [tc-mut.1#4](tc-mut.1.md) | FuzzTime validated then re-parsed by budgetOf with a catch-all fallback | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 2e1ab0ec |
 | [tc-prop.1#2](tc-prop.1.md) | Exhaustion specs admit sampled-only budget and window fields | ADAPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed 24c8dc0a |
-| [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | open |
+| [tc-runner1.2#5](tc-runner1.2.md) | overrunText 'waited' claims every wait answered while one is still open | ACCEPTED | TOOLCHAIN | N-TC-TESTING | small | 4 | fixed f7f2a021 |
 | [tc-runner2.2#2](tc-runner2.2.md) | collectorOf catchCause, and collectedBy's template list used only as non-empty | ADAPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed f0727fdd |
 | [tc-runner2.2#3](tc-runner2.2.md) | tokenPropertyOf forks a worker pool before checking the property exists | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed 2fd0f639 |
 | [tc-runner2.2#4](tc-runner2.2.md) | SeedText accepts seeds beyond 32 bits | ACCEPTED | TOOLCHAIN | N-TC-RUNNER | small | 4 | fixed 59042a9c |
@@ -565,12 +565,12 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [write-runtime.4#3](write-runtime.4.md) | Single step parts may be empty and repeat the stratum | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
 | [write-runtime.4#6](write-runtime.4.md) | removedTag uses a ternary over the delete mode | ACCEPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed ce4a2f5c |
 | [write-runtime.4#7](write-runtime.4.md) | Action index, carrier names and read-back name left unbranded | ADAPTED | S-WRITE | N-WRITE-RUNTIME | small | 4 | fixed 7f068bce |
-| [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
-| [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
+| [cligen.1#3](cligen.1.md) | Parameter classifiers recomputed in emit instead of on plan | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 47ac1683 |
+| [cligen.1#4](cligen.1.md) | PlannedFlag.source stringly; parameterOf rescans instead of references | ADAPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | fixed 47ac1683 |
 | [cligen.2#3](cligen.2.md) | emitCli re-derives emitApi's binding contract | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
 | [cligen.2#5](cligen.2.md) | Constants re-derived twice with O(P^2) parameter joins | ACCEPTED | S-MODEL | N-CLIGEN-EMIT | large | 4 | open |
-| [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | N-DIFF | large | 4 | open |
-| [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | open |
+| [deploy-diff.1#2](deploy-diff.1.md) | roleSettings drops trailing statements and duplicates preludes from a flat list | ADAPTED | S-PLAN | N-DIFF | large | 4 | fixed 77c06ba3 |
+| [deploy-diff.1#6](deploy-diff.1.md) | Two parallel representations of ALTER TABLE on Action | ACCEPTED | S-PLAN | N-DIFF | large | 4 | fixed e370b3b9 |
 | [deploy-rest.2-r2#1](deploy-rest.2-r2.md) | Pre-init empty snapshot conflated with installed ones; root identity duplicated | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
 | [deploy-rest.2-r3#2](deploy-rest.2-r3.md) | Empty pre-init snapshot and installed snapshots share one flat shape | ADAPTED | S-PLAN | N-SNAPSHOT | large | 4 | fixed cfc3a119 |
 | [deploy-rest.3#3](deploy-rest.3.md) | Split the sentinel-overloaded ledger into folders and files tables | ACCEPTED | S-PLAN | N-LEDGER | large | 4 | open |
@@ -623,7 +623,7 @@ The lanes judge these too; status as above.
 | [tc-gate2.4#7](tc-gate2.4.md) | toolchain-oxlint silently falls back from tsrs-lint to tsgolint | N-TC-WORKSPACE | fixed efabb68 |
 | [tc-prop.1#1](tc-prop.1.md) | Worker coverage split across guide, call-counting need and Property.coverage | N-TC-TESTING | wrong |
 | [tc-prop.1#3](tc-prop.1.md) | Truncated finding with no content | N-TC-TESTING | wrong |
-| [tc-runner1.2#4](tc-runner1.2.md) | Split members/moving collections and the ?? 0 fallback in movedOf | N-TC-TESTING | open |
+| [tc-runner1.2#4](tc-runner1.2.md) | Split members/moving collections and the ?? 0 fallback in movedOf | N-TC-TESTING | wrong |
 | [tc-runner2.2#5](tc-runner2.2.md) | reaches matches a raw path prefix instead of segment boundaries | N-TC-RUNNER | wrong |
 | [tc-runner2.2#8](tc-runner2.2.md) | process.cpuUsage() missing its baseline in runPackage | N-TC-RUNNER | wrong |
 | [tests-oracle.1#1](tests-oracle.1.md) | DDL failure in installations poisons a shared lasting connection | N-ORACLE-RUNNER | wrong |
