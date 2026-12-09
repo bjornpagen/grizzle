@@ -48,6 +48,13 @@ import type {
 	Statement,
 	TypeExpr
 } from "#emit/printer.ts"
+import {
+	ReservedSegment,
+	UnknownScheme,
+	UnprintableName,
+	UnresolvedSchema,
+	UnsupportedParameter
+} from "#emit/reasons.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
 import { oauthFlowKinds, responseKeyText } from "#model/entities.ts"
 import type {
@@ -101,15 +108,15 @@ interface ApiEmitInput {
 /**
  * The plan or model holds something the `api/` layer cannot express. Earlier stages refuse every
  * input that reaches this. A group whose file segment is a fixed module is refused by the names
- * plan first (`TAG-02/reserved-segment`); `reserved-segment` here is a defense-in-depth check.
+ * plan first (`TAG-02/reserved-segment`); ReservedSegment here is a defense-in-depth check.
  */
 export class ApiEmitError extends Data.TaggedError("ApiEmitError")<{
 	readonly reason:
-		| "reserved-segment"
-		| "unknown-scheme"
-		| "unprintable-name"
-		| "unresolved-schema"
-		| "unsupported-parameter"
+		| ReservedSegment
+		| UnknownScheme
+		| UnprintableName
+		| UnresolvedSchema
+		| UnsupportedParameter
 	readonly subject: string
 }> {}
 
@@ -244,10 +251,10 @@ const refuse = (reason: ApiEmitError["reason"], subject: string) =>
 	new ApiEmitError({ reason, subject })
 
 const memberName = (name: string): Effect.Effect<MemberName, ApiEmitError> =>
-	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse("unprintable-name", name))
+	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
 
 const docText = (text: string): Effect.Effect<JsDocText, ApiEmitError> =>
-	isJsDocText(text) ? Effect.succeed(text) : Effect.fail(refuse("unprintable-name", text))
+	isJsDocText(text) ? Effect.succeed(text) : Effect.fail(refuse(new UnprintableName(), text))
 
 const serialize = ident(fixedIdentifier("Serialize"))
 
@@ -375,7 +382,7 @@ const eventDataExpr = (
 	const name = domain.get(data.json)
 
 	return name === undefined
-		? Effect.fail(refuse("unresolved-schema", data.json))
+		? Effect.fail(refuse(new UnresolvedSchema(), data.json))
 		: Effect.succeed(obj([["json", member(ident(domainNamespace), fixedMemberName(name))]]))
 }
 
@@ -678,7 +685,7 @@ const querystringParts = (
 		const { key, parameter } = entry
 		const { serialization } = parameter
 		if (serialization.kind !== "content") {
-			return yield* refuse("unsupported-parameter", `querystring:${parameter.wireName}`)
+			return yield* refuse(new UnsupportedParameter(), `querystring:${parameter.wireName}`)
 		}
 
 		const { mediaType } = serialization
@@ -707,7 +714,7 @@ const contentParts = (entry: InputKey): Effect.Effect<ParameterParts, ApiEmitErr
 		const { location, serialization } = parameter
 		const constructor = contentConstructors[location]
 		if (serialization.kind !== "content" || constructor === undefined) {
-			return yield* refuse("unsupported-parameter", `${location}:${parameter.wireName}`)
+			return yield* refuse(new UnsupportedParameter(), `${location}:${parameter.wireName}`)
 		}
 
 		const value = yield* inputMember(key)
@@ -748,7 +755,7 @@ const parameterParts = (
 		const { serialization } = parameter
 		const subject = `${parameter.location}:${parameter.wireName}`
 		if (!buildsParameter(parameter)) {
-			return yield* refuse("unsupported-parameter", subject)
+			return yield* refuse(new UnsupportedParameter(), subject)
 		}
 
 		if (parameter.location === "querystring") {
@@ -763,7 +770,7 @@ const parameterParts = (
 
 		const array = isScalarArraySchema(defs, parameter.schema.key)
 		if (Result.isFailure(array)) {
-			return yield* refuse("unresolved-schema", array.failure)
+			return yield* refuse(new UnresolvedSchema(), array.failure)
 		}
 
 		const scalarType = array.success
@@ -1945,7 +1952,7 @@ const requirementOf = (operation: Operation, schemes: ReadonlySet<string>) =>
 		)
 		const unknown = Arr.findFirst(Arr.flatten(alternatives), (scheme) => !schemes.has(scheme))
 		if (Option.isSome(unknown)) {
-			return yield* refuse("unknown-scheme", unknown.value)
+			return yield* refuse(new UnknownScheme(), unknown.value)
 		}
 
 		return arr(Arr.map(alternatives, strings))
@@ -2292,7 +2299,7 @@ const securityFile = (api: Api, plan: NamePlan) =>
 			Option.match(
 				Arr.findFirst(api.securitySchemes, (candidate) => candidate.name === entry.scheme),
 				{
-					onNone: () => Effect.fail(refuse("unknown-scheme", entry.scheme)),
+					onNone: () => Effect.fail(refuse(new UnknownScheme(), entry.scheme)),
 					onSome: (scheme) =>
 						Effect.map(entry.describe(scheme), (value) => [entry.scheme, value] as const)
 				}
@@ -2359,7 +2366,7 @@ export const emitApi = (
 		const { api, plan } = input
 		const reserved = Arr.findFirst(plan.groups, (group) => reservedSegments.has(group.segment))
 		if (Option.isSome(reserved)) {
-			return yield* refuse("reserved-segment", reserved.value.segment)
+			return yield* refuse(new ReservedSegment(), reserved.value.segment)
 		}
 
 		const context: CommandContext = {

@@ -57,6 +57,21 @@ import type {
 	PrinterError,
 	Statement
 } from "#emit/printer.ts"
+import {
+	NameClash,
+	type OperationReason,
+	operationRules,
+	ReservedSegment,
+	UnknownParent,
+	UnknownPrimary,
+	UnplannedParameter,
+	UnprintableName,
+	UnresolvedSchema,
+	UnsafeCommandsModule,
+	UnsupportedBody,
+	UnsupportedFlag,
+	UnsupportedParameter
+} from "#emit/reasons.ts"
 import type { AuthorConfig } from "#model/author-config.ts"
 import { stripUnsafeText } from "#model/brands.ts"
 import { defsKeyOf } from "#model/defs-ref.ts"
@@ -103,34 +118,26 @@ interface CliEmitInput {
 	readonly validationEdits: readonly SchemaEdit[]
 }
 
-/**
- * The reasons that refuse one operation (`CliRefusal`): its command is not emitted, the rest of
- * the package is.
- */
-const operationReasons = ["unsupported-body", "unsupported-flag", "unsupported-parameter"] as const
-
-type OperationReason = (typeof operationReasons)[number]
-
 /** The reasons that fail `emitCli` whole. */
 type PackageReason =
-	| "name-clash"
-	| "reserved-segment"
-	| "unknown-parent"
-	| "unknown-primary"
-	| "unplanned-parameter"
-	| "unprintable-name"
-	| "unresolved-schema"
-	| "unsafe-commands-module"
+	| NameClash
+	| ReservedSegment
+	| UnknownParent
+	| UnknownPrimary
+	| UnplannedParameter
+	| UnprintableName
+	| UnresolvedSchema
+	| UnsafeCommandsModule
 
 /**
  * The plan, model or author config holds something the `cli/` layer cannot express. An SSE body is
- * `unsupported-body`, and so is a multipart body the runtime writer cannot send exactly
+ * UnsupportedBody, and so is a multipart body the runtime writer cannot send exactly
  * (`formParts` names why), alone or beside other media; an XML body is opaque `--body-file` bytes,
  * like a binary one, and a text or sequential body is the operator's `--body` text or
  * `--body-file` stream (design 6.3).
- * `unsupported-flag` is a flag with no call-expression form today: an integer field whose width the
+ * UnsupportedFlag is a flag with no call-expression form today: an integer field whose width the
  * walk cannot settle, and a required boolean parameter (absent would send `false`).
- * `unsupported-parameter` is a parameter the `api/` layer does not build (`buildsParameter`), a
+ * UnsupportedParameter is a parameter the `api/` layer does not build (`buildsParameter`), a
  * boolean path parameter, or a path array before another positional (a repeated argument would take
  * the later ones). Those three refuse one operation (`CliRefusal`); every other reason fails
  * `emitCli`.
@@ -140,16 +147,19 @@ export class CliEmitError extends Data.TaggedError("CliEmitError")<{
 	readonly subject: string
 }> {}
 
+/** Whether a reason refuses its operation alone. */
 const isOperationReason = (reason: CliEmitError["reason"]): reason is OperationReason =>
-	Arr.some(operationReasons, (candidate) => candidate === reason)
+	reason._tag === "UnsupportedBody" ||
+	reason._tag === "UnsupportedFlag" ||
+	reason._tag === "UnsupportedParameter"
 
 /**
  * An operation-scope refusal: the operation's command is not emitted, the rest of the package
- * is. `reason` is the `CliEmitError` code and `subject` names the parameter, flag or media type.
+ * is. `reason` is its reason's EMT-1 rule and `subject` names the parameter, flag or media type.
  */
 export interface CliRefusal {
 	readonly operation: Operation["key"]
-	readonly reason: OperationReason
+	readonly reason: (typeof operationRules)[OperationReason["_tag"]]
 	readonly scope: "operation"
 	readonly subject: string
 }
@@ -168,10 +178,10 @@ const refuse = (reason: CliEmitError["reason"], subject: string) =>
 	new CliEmitError({ reason, subject })
 
 const identifier = (name: string): Effect.Effect<Identifier, CliEmitError> =>
-	isIdentifier(name) ? Effect.succeed(name) : Effect.fail(refuse("unprintable-name", name))
+	isIdentifier(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
 
 const memberName = (name: string): Effect.Effect<MemberName, CliEmitError> =>
-	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse("unprintable-name", name))
+	isMemberName(name) ? Effect.succeed(name) : Effect.fail(refuse(new UnprintableName(), name))
 
 const specifier = (
 	value: string,
@@ -562,7 +572,7 @@ const isArrayParameter = (
 
 		const array = isScalarArraySchema(context.defs, parameter.schema.key)
 		if (Result.isFailure(array)) {
-			return yield* refuse("unresolved-schema", array.failure)
+			return yield* refuse(new UnresolvedSchema(), array.failure)
 		}
 
 		return array.success
@@ -597,7 +607,7 @@ const numericKindOf = (parameter: Typed, context: CommandContext) =>
 		if (parameter.serialization.kind === "style") {
 			const type = scalarTypeOf(context.defs, parameter.schema.key)
 			if (Result.isFailure(type)) {
-				return yield* refuse("unresolved-schema", type.failure)
+				return yield* refuse(new UnresolvedSchema(), type.failure)
 			}
 
 			if (type.success === "integer" || type.success === "number") {
@@ -624,17 +634,17 @@ const positionalEntry = (
 	Effect.gen(function* entry() {
 		const planned = parameterOf(operation, "path", positional.wireName)
 		if (Option.isNone(planned)) {
-			return yield* refuse("unplanned-parameter", `path:${positional.wireName}`)
+			return yield* refuse(new UnplannedParameter(), `path:${positional.wireName}`)
 		}
 
 		const parameter = planned.value
 		if (isBooleanSchema(context.defs, context.line, parameter.schema.key)) {
-			return yield* refuse("unsupported-parameter", `path:${positional.wireName}`)
+			return yield* refuse(new UnsupportedParameter(), `path:${positional.wireName}`)
 		}
 
 		const array = yield* isArrayParameter(parameter, context)
 		if (array && !last) {
-			return yield* refuse("unsupported-parameter", `path:${positional.wireName}`)
+			return yield* refuse(new UnsupportedParameter(), `path:${positional.wireName}`)
 		}
 
 		const object = isObjectParameter(parameter)
@@ -771,7 +781,7 @@ const fieldDescription = (
 		}
 
 		if (schema.encoding === undefined) {
-			return yield* refuse("unsupported-flag", flag.name)
+			return yield* refuse(new UnsupportedFlag(), flag.name)
 		}
 
 		return fileDescription(schema)
@@ -859,7 +869,7 @@ const partOptionEntry = (
 
 		const found = partHeaderOf(operation, source)
 		if (Option.isNone(found)) {
-			return yield* refuse("unsupported-flag", flag.name)
+			return yield* refuse(new UnsupportedFlag(), flag.name)
 		}
 
 		const header = found.value
@@ -953,14 +963,14 @@ const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandCont
 		if (source._tag === "Parameter") {
 			const planned = parameterOf(operation, source.location, source.wireName)
 			if (Option.isNone(planned)) {
-				return yield* refuse("unplanned-parameter", `${source.location}:${source.wireName}`)
+				return yield* refuse(new UnplannedParameter(), `${source.location}:${source.wireName}`)
 			}
 
 			const parameter = planned.value
 			/** A `content` parameter is one value, whatever its schema: never negatable, never repeated. */
 			const styled = parameter.serialization.kind === "style"
 			if (styled && parameter.required && flag.boolean) {
-				return yield* refuse("unsupported-flag", flag.name)
+				return yield* refuse(new UnsupportedFlag(), flag.name)
 			}
 
 			const array = yield* isArrayParameter(parameter, context)
@@ -1000,7 +1010,7 @@ const flagEntry = (flag: PlannedFlag, operation: Operation, context: CommandCont
 		}
 
 		if (source.kind === "integer" && schema.integer === "unsettled") {
-			return yield* refuse("unsupported-flag", flag.name)
+			return yield* refuse(new UnsupportedFlag(), flag.name)
 		}
 
 		const description = yield* fieldDescription(flag, alternative, schema)
@@ -1112,7 +1122,7 @@ const bodySchemaOf = (
 	const name = context.domain.get(schema.key)
 
 	return name === undefined
-		? Effect.fail(refuse("unresolved-schema", alternative.mediaType))
+		? Effect.fail(refuse(new UnresolvedSchema(), alternative.mediaType))
 		: Effect.map(domainReader(name), (reader): BodySchema => ({
 				_tag: "Declared",
 				key: schema.key,
@@ -1189,7 +1199,7 @@ const mergedBody = (
 
 			const encoding = fieldEncoding(schema, source.wireName, context)
 			if (encoding === undefined) {
-				return yield* refuse("unsupported-flag", flag.name)
+				return yield* refuse(new UnsupportedFlag(), flag.name)
 			}
 
 			fields.push([
@@ -1337,7 +1347,7 @@ const formAssertion = (
 
 		const schemaName = context.domain.get(key)
 		if (schemaName === undefined) {
-			return yield* refuse("unresolved-schema", "multipart/form-data")
+			return yield* refuse(new UnresolvedSchema(), "multipart/form-data")
 		}
 
 		/**
@@ -1475,7 +1485,7 @@ const formBody = (
 	Effect.gen(function* form() {
 		const parts = formParts(command, alternative, context.defs)
 		if (Result.isFailure(parts)) {
-			return yield* refuse("unsupported-body", parts.failure)
+			return yield* refuse(new UnsupportedBody(), parts.failure)
 		}
 
 		const entries: Entry[] = []
@@ -1522,7 +1532,7 @@ const positionalBody = (
 	Effect.gen(function* positional() {
 		const mixed = mixedParts(alternative, context.defs)
 		if (Result.isFailure(mixed)) {
-			return yield* refuse("unsupported-body", mixed.failure)
+			return yield* refuse(new UnsupportedBody(), mixed.failure)
 		}
 
 		const flag = Arr.findFirst(
@@ -1530,7 +1540,7 @@ const positionalBody = (
 			(candidate) => isPartFlag(candidate) && sourceMedia(candidate).includes(alternative.mediaType)
 		)
 		if (Option.isNone(flag)) {
-			return yield* refuse("unsupported-body", `a --part flag for ${alternative.mediaType}`)
+			return yield* refuse(new UnsupportedBody(), `a --part flag for ${alternative.mediaType}`)
 		}
 
 		const source = path("source")
@@ -1622,7 +1632,7 @@ const alternativePlan = (
 		}
 		case "sse": {
 			return Effect.fail(
-				refuse("unsupported-body", `${alternative.codec}:${alternative.mediaType}`)
+				refuse(new UnsupportedBody(), `${alternative.codec}:${alternative.mediaType}`)
 			)
 		}
 	}
@@ -2055,7 +2065,10 @@ const parameterInputs = (command: PlannedCommand, context: CommandContext) =>
 							(flag) => flag.identifier
 						)
 			if (Option.isNone(owner)) {
-				return yield* refuse("unplanned-parameter", `${parameter.location}:${parameter.wireName}`)
+				return yield* refuse(
+					new UnplannedParameter(),
+					`${parameter.location}:${parameter.wireName}`
+				)
 			}
 
 			const value = yield* flagValue(owner.value)
@@ -2122,7 +2135,7 @@ const commandStatement = (
 		)
 		if (Option.isSome(unbuilt)) {
 			return yield* refuse(
-				"unsupported-parameter",
+				new UnsupportedParameter(),
 				`${unbuilt.value.location}:${unbuilt.value.wireName}`
 			)
 		}
@@ -2133,7 +2146,7 @@ const commandStatement = (
 		 */
 		const target = context.targets.get(command.operation)
 		if (target === undefined) {
-			return yield* refuse("unknown-primary", command.name)
+			return yield* refuse(new UnknownPrimary(), command.name)
 		}
 
 		const namespace = ident(target.api.name)
@@ -2324,11 +2337,11 @@ const moduleImports = (
 		)) {
 			const known = chosen.get(binding.name)
 			if (known !== undefined && (known.from !== binding.from || known.kind !== binding.kind)) {
-				return yield* refuse("name-clash", binding.name)
+				return yield* refuse(new NameClash(), binding.name)
 			}
 
 			if (declared.has(binding.name)) {
-				return yield* refuse("name-clash", binding.name)
+				return yield* refuse(new NameClash(), binding.name)
 			}
 
 			chosen.set(binding.name, binding)
@@ -2347,7 +2360,7 @@ const checkDistinct = (names: readonly string[]) => {
 	const seen = new Set<string>()
 	for (const name of names) {
 		if (seen.has(name)) {
-			return Effect.fail(refuse("name-clash", name))
+			return Effect.fail(refuse(new NameClash(), name))
 		}
 
 		seen.add(name)
@@ -2386,7 +2399,12 @@ const commandsOf = (
 				return yield* built.failure
 			}
 
-			refusals.push({ operation: command.operation.key, reason, scope: "operation", subject })
+			refusals.push({
+				operation: command.operation.key,
+				reason: operationRules[reason._tag],
+				scope: "operation",
+				subject
+			})
 		}
 
 		return {
@@ -2408,7 +2426,7 @@ const targetsOf = (plan: NamePlan): Effect.Effect<ReadonlyMap<Operation, Target>
 	Effect.gen(function* targets() {
 		const groups = yield* Effect.forEach(plan.groups, (group) =>
 			Effect.map(
-				specifier(`../api/${group.segment}.ts`, "unprintable-name"),
+				specifier(`../api/${group.segment}.ts`, new UnprintableName()),
 				(from) => [group.commands, { from, kind: "Namespace", name: group.namespace }] as const
 			)
 		)
@@ -2447,7 +2465,7 @@ const headerOf = (group: PlannedGroup): GroupHeader => ({ name: group.name })
 const childBinding = (child: PlannedGroup): Effect.Effect<Binding, CliEmitError> =>
 	Effect.gen(function* binding() {
 		const name = yield* identifier(cliAlias(child))
-		const from = yield* specifier(`./${child.segment}.ts`, "unprintable-name")
+		const from = yield* specifier(`./${child.segment}.ts`, new UnprintableName())
 
 		return { from, kind: "Namespace", name }
 	})
@@ -2492,10 +2510,10 @@ const commandsModule = (module: string) =>
 			rest.length === 0 ||
 			Arr.some(rest, (part) => part === "" || part === "." || part === "..")
 		) {
-			return yield* refuse("unsafe-commands-module", module)
+			return yield* refuse(new UnsafeCommandsModule(), module)
 		}
 
-		return yield* specifier(`../../${Arr.join(rest, "/")}`, "unsafe-commands-module")
+		return yield* specifier(`../../${Arr.join(rest, "/")}`, new UnsafeCommandsModule())
 	})
 
 const authorCommands = (config: AuthorConfig) =>
@@ -2510,7 +2528,7 @@ const authorCommands = (config: AuthorConfig) =>
 		for (const name of declared.names) {
 			const folded = foldIdentifier(name, "camel")
 			if (Result.isFailure(folded)) {
-				return yield* refuse("unprintable-name", name)
+				return yield* refuse(new UnprintableName(), name)
 			}
 
 			names.push(folded.success.name)
@@ -2546,7 +2564,7 @@ const globalSettings: readonly string[] = [
  * specifier, so the module loads only when `Groups.root` selects it (design 4.1 Lazy root).
  */
 const tableEntry = (group: PlannedGroup) =>
-	specifier(`./${group.segment}.ts`, "unprintable-name").pipe(
+	specifier(`./${group.segment}.ts`, new UnprintableName()).pipe(
 		Effect.map((from) =>
 			obj([
 				["load", arrow([], dynamicImport(from))],
@@ -2711,7 +2729,7 @@ export const emitCli = (
 		const { api, config, plan } = input
 		const reserved = Arr.findFirst(plan.groups, (group) => reservedSegments.has(group.segment))
 		if (Option.isSome(reserved)) {
-			return yield* refuse("reserved-segment", reserved.value.segment)
+			return yield* refuse(new ReservedSegment(), reserved.value.segment)
 		}
 
 		const tags = new Set(Arr.map(plan.groups, (group) => group.tag))
@@ -2720,7 +2738,7 @@ export const emitCli = (
 			(group) => group.parent !== undefined && !tags.has(group.parent)
 		)
 		if (Option.isSome(orphan)) {
-			return yield* refuse("unknown-parent", orphan.value.tag)
+			return yield* refuse(new UnknownParent(), orphan.value.tag)
 		}
 
 		const targets = yield* targetsOf(plan)
