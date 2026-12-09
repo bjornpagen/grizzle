@@ -12,7 +12,7 @@ import {
 	type ServedInput,
 	workloadReach
 } from "#adapter/served/login.ts"
-import { type CompiledServed, type RefusedProgram, servedFileOf } from "#adapter/served/project.ts"
+import { type CompiledServed, servedFileOf } from "#adapter/served/project.ts"
 import { lawsAbove } from "#adapter/witness/keylaw.ts"
 import {
 	type BorrowInstallation,
@@ -58,6 +58,7 @@ import {
 	snapshotResolver,
 	type UncoveredRead,
 	type UninstalledRole
+	type RefusedProgram,
 } from "#compiler/plan/serve.ts"
 
 /**

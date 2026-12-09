@@ -70,7 +70,8 @@ import {
 	type ServedVariants,
 	type SnapshotTables,
 	type LiveGap,
-	type UncoveredRead
+	type RefusedProgram,
+	refusedProgram
 } from "#compiler/plan/serve.ts"
 
 /**
@@ -384,25 +385,21 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
  * One role of the login, served: its name, its PostgreSQL role, its level, its contexts, its classifier, its wire, read
  * off its classifier once (live/member.ts roleWire), and its members, each read with its footprint among the login's,
  * `footprints`, and each with its wire, read off its form once (live/member.ts memberWire), which a member whose shape
- * no wire spells refuses. A member no call can serve (UnservedMember), or whose advice reads through an index the
- * snapshot does not hold (UninstalledIndex), is refused at its program (RefusedProgram).
+ * no wire spells refuses. Every refusal of a member's projection, a member no call can serve (UnservedMember), whose
+ * advice reads through an index the snapshot does not hold (UninstalledIndex) or whose shape no wire spells, is refused
+ * at its program (RefusedProgram).
  */
 const roleOf = (
 	role: LayerRole,
 	footprints: ProgramFootprints
-): Result.Result<ServedRoleForm, CompileError | RefusedProgram> =>
+): Result.Result<ServedRoleForm, RefusedProgram> =>
 	Result.gen(function* () {
 		const name = role.role.name
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
 				Result.mapError(
 					memberOf(member, footprints, role.artifacts.names, role.resolve),
-					(error): RefusedProgram => ({
-						_tag: "RefusedProgram",
-						role: name,
-						program: member.name,
-						error
-					})
+					refusedProgram(name, member.name)
 				)
 			)
 		)
@@ -410,10 +407,13 @@ const roleOf = (
 		const wire = roleWire({ refusals })
 		const members = yield* Result.all(
 			Arr.map(forms, (form) =>
-				Result.map(toResult(memberWire(form, name, wire)), (own): ServedMember => ({
-					...form,
-					wire: own
-				}))
+				Result.mapError(
+					Result.map(toResult(memberWire(form, name, wire)), (own): ServedMember => ({
+						...form,
+						wire: own
+					})),
+					refusedProgram(name, form.name)
+				)
 			)
 		)
 		return {
@@ -456,18 +456,6 @@ const servedAbove = (above: LawsAbove): ServedAbove => ({
 	},
 	laws: above.laws
 })
-
-/**
- * A program the projection refuses, program `program` of role `role`: a watched read whose footprint its source does
- * not decode (UncoveredRead, `uncoveredOf`), a ChangeSet no call can serve (UnservedMember, `roleOf`), or a member
- * whose advice reads through an index the snapshot does not hold (its CompileError, UninstalledIndex, `roleOf`).
- */
-export interface RefusedProgram {
-	readonly _tag: "RefusedProgram"
-	readonly role: string
-	readonly program: string
-	readonly error: UncoveredRead | UnservedMember | CompileError
-}
 
 /** How a member's read is called (served/forms.ts ServedReadLive), where it is a read; none for a write. */
 const readLiveOf = (member: ServedMemberForm): ServedReadLive | undefined => {
@@ -521,12 +509,7 @@ const uncoveredOf = (
 			}
 			const [gap, ...gaps] = gapsOf(live, source)
 			if (gap !== undefined) {
-				return {
-					_tag: "RefusedProgram",
-					role: role.name,
-					program: member.name,
-					error: { _tag: "UncoveredRead", gaps: [gap, ...gaps] }
-				}
+				return refusedProgram(role.name, member.name)({ _tag: "UncoveredRead", gaps: [gap, ...gaps] })
 			}
 		}
 	}
@@ -537,9 +520,10 @@ const uncoveredOf = (
  * The served file of a login's compile (see the header): the login, the snapshot fingerprint it compiled under, its
  * base and that level's index, its PostgreSQL role, its base's schema and the prologue's and session's texts, its live
  * source, the codes of exactly the rosters its roles read, the laws above its base, and its roles. A ledger or login
- * role the naming door refuses is its CompileError, a workload ChangeSet no call can serve its UnservedMember, and a
- * live read the snapshot's live source does not serve its RefusedProgram, a watching login's over a snapshot with no
- * source among them. A login with no live read, every read of it answered or none at all, holds none and needs none;
+ * role the naming door refuses is its CompileError, at the login; a program whose projection is refused, a workload
+ * ChangeSet no call can serve, a member read through an index the snapshot does not hold, a shape no wire spells, or a
+ * live read the snapshot's live source does not serve, a watching login's over a snapshot with no source among them,
+ * its RefusedProgram, at the program. A login with no live read, every read of it answered or none at all, holds none and needs none;
  * every other holds the installation's source, whose version notice ends each of its watches at a migration, a
  * constant read's too.
  */
