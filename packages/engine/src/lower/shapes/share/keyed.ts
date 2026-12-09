@@ -146,7 +146,7 @@ export const noKeys: StatementKeys = {
 
 /**
  * The key sets of a query's DAG, its sources read through `narrowing` (ir/narrowing.ts Narrowing), keyPlan over its
- * nodes, its roots whole: each node the CTE policy shares in the statement's WITH (cte-policy CteDecision, statement
+ * nodes, its roots whole: each node the CTE policy shares in the statement's WITH (cte-policy SharedCte, statement
  * scope) at its key set, each union or fold the statement lowers in place at its own, and each class of copies it reads
  * at several sites beside the rows that drive it (copies.ts copyPlan), the physical analysis's fixings (`facts` fixed)
  * equating a correlated read's columns, its realizations and delivered rows (`facts` realization and rows) telling
@@ -161,15 +161,12 @@ export const queryKeys = (
 ): StatementKeys => {
 	const order = topoOrder(dag)
 	const place = new Map(order.map((node, i) => [node, i] as const))
-	/** Each statement CTE's copies (cte-policy CteDecision `copies`), one key set for all of them, which they share. */
+	/** Each statement CTE's copies (cte-policy SharedCte `copies`), one key set for all of them, which they share. */
 	const classes = new Map<NodeId, Array<RelNode>>()
 	for (const node of order) {
-		const decision = cte.decisions[node.id]
-		if (
-			decision?.scope.kind === "statement" &&
-			(decision.strategy === "materialized" || decision.strategy === "notMaterialized")
-		) {
-			classes.getOrInsertComputed(decision.copies, () => []).push(node)
+		const shared = cte.ctes[node.id]
+		if (shared?.scope.kind === "statement") {
+			classes.getOrInsertComputed(shared.copies, () => []).push(node)
 		}
 	}
 	const once = [...classes.values()]

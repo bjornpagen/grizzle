@@ -227,7 +227,7 @@ export const copyPlan = (
 		const under = postorder([node], inputsOf)
 		const inside = new Set(under.map((n) => n.id))
 		return under.some((n) => {
-			const scope = cte.decisions[n.id]?.scope
+			const scope = cte.ctes[n.id]?.scope
 			return scope?.kind === "held" && !inside.has(scope.holder)
 		})
 	}
@@ -252,7 +252,7 @@ export const copyPlan = (
 		(node) =>
 			outerOf(node).length > 0 &&
 			node.heading.length > 0 &&
-			cte.decisions[node.id] === undefined &&
+			!cte.shared.has(node.id) &&
 			costClass(node) !== "scan" &&
 			node.kind !== "Recursive" &&
 			node.kind !== "SelfRef" &&

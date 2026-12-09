@@ -263,12 +263,6 @@ export const agreesWithTheReferenceOnGeneratedProgramsReadThroughEveryPublicForm
 					"\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? { ...p, lead, bound } : undefined\n",
 				replacement: "\t\t\treturn isNonEmpty(lead) && isNonEmpty(bound) ? p : undefined\n",
 				why: "A GiST placement read as leaving nothing out again: the GiST index of a read binding a vector beside a range's Allen relation holds the range alone, its entry leaving the vector's equality out, and serves none of the placements its request states, the index engine's internal error."
-			},
-			{
-				file: "packages/engine/src/lower/shapes/index.ts",
-				original: "\tdecision.references === 1 && read.kept?.node === node\n",
-				replacement: "\tread.kept?.node === node\n",
-				why: "A CTE several reads read lowered at the rows its first read keeps again: two rules' regions of one class of copies read one body that states the first rule's filter's bound on the second's match, so the second rule reads none of the rows its own filter keeps and counts none where the reference counts one."
 			}
 		]
 	}

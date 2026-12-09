@@ -72,7 +72,7 @@ export const aFoldEveryReaderReadsAtAValueOfAGroupingColumnIsReadInlineAtEachNev
 			},
 			{
 				file: "packages/engine/src/lower/shapes/share/keyed.ts",
-				original: "\t\t\tclasses.getOrInsertComputed(decision.copies, () => []).push(node)\n",
+				original: "\t\t\tclasses.getOrInsertComputed(shared.copies, () => []).push(node)\n",
 				replacement: "\t\t\tclasses.getOrInsertComputed(node.id, () => []).push(node)\n",
 				why: "Each rule's copy of the fold is keyed apart, though the policy decided one CTE for the two (cte-policy copyClasses): no key set holds both rules' values, so the class's one CTE is the whole fold, every pair of supports."
 			},

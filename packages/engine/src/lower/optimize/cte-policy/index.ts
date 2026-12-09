@@ -57,58 +57,42 @@ import { feedbackReadsOf, nodeGraph } from "#compiler/lower/optimize/demand/edit
 import { roots as regionRoots } from "#compiler/lower/optimize/demand/restriction.ts"
 import { inPartition } from "#compiler/lower/shapes/take/partition.ts"
 
-export type CteStrategy = "inline" | "notMaterialized" | "materialized" | "recursive"
-
 export type CostClass = "scan" | "join" | "expensive"
 
-type CteReason =
-	| "singleUse"
-	| "recursive"
-	| "correlated"
-	| "sharedCorrelated"
-	| "feedback"
-	| "cheapScan"
-	| "sharedWhole"
-	| "sharedExpensive"
-	| "sharedRestricted"
-	| "sharedJoin"
-	| "atRow"
-
-export interface CteDecision {
-	readonly node: NodeId
-	readonly strategy: CteStrategy
-	readonly references: number
-	readonly cost: CostClass
-	readonly reason: CteReason
-	/** The node's demanded columns: what a CTE for it must carry. */
-	readonly columns: ReadonlyArray<FieldName>
-	/**
-	 * The label of the first of the copies the decision is one for (copyClasses), the node's own where it is no copy:
-	 * every copy reads the one CTE defined for this label.
-	 */
+/**
+ * A shared node the statement computes once, a CTE its reads read (rules 3b, 3c, 5, 5d and 6): MATERIALIZED or NOT
+ * MATERIALIZED (`strategy`); `copies`, the label of the first of the copies it is one for (copyClasses), the node's own
+ * where it is no copy, every copy reading the one CTE defined for this label; and where it stands (`scope`): the
+ * statement's own WITH, or, for a shared correlated node (rule 3b), the query of the holder that holds it (holderOf), a
+ * region's SELECT or a call's evaluation's query, named by its label, which encloses every read of it and inside which
+ * every value it reads of an outer row is in scope.
+ */
+export interface SharedCte {
+	readonly strategy: "materialized" | "notMaterialized"
 	readonly copies: NodeId
-	/**
-	 * Where the CTE stands: the statement's own WITH, or, for a shared correlated node (`sharedCorrelated`), the query
-	 * of the holder that holds it (holderOf), a region's SELECT or a call's evaluation's query, named by its label, which
-	 * encloses every read of it and inside which every value it reads of an outer row is in scope.
-	 */
 	readonly scope:
 		| { readonly kind: "statement" }
 		| { readonly kind: "held"; readonly holder: NodeId }
 }
 
 export interface CtePlan {
-	/** One decision per shared node; every other node is inlined. */
-	readonly decisions: Readonly<Record<NodeId, CteDecision>>
+	/** Each node a CTE computes once (SharedCte); every other node is lowered where it stands. */
+	readonly ctes: Readonly<Record<NodeId, SharedCte>>
+	/**
+	 * Every node the policy decided, each read twice or more: those `ctes` holds, a recursion, each its WITH RECURSIVE
+	 * (rule 2), and each inlined at every read (rules 2b, 3, 4 and a recursion's feedback), which no other sharing
+	 * shares again (share/copies.ts).
+	 */
+	readonly shared: ReadonlySet<NodeId>
 	/**
 	 * The evaluation of each call whose evaluation's query holds a CTE (holderOf), by the call's label: the holder a
-	 * decision names, which the lowering opens where it builds that query.
+	 * CTE's scope names, which the lowering opens where it builds that query.
 	 */
 	readonly evaluations: Readonly<Record<NodeId, NodeId>>
 }
 
 /** The plan of a statement whose stages no policy shared: every node is inlined. */
-export const emptyCtePlan: CtePlan = { decisions: {}, evaluations: {} }
+export const emptyCtePlan: CtePlan = { ctes: {}, shared: new Set(), evaluations: {} }
 
 /**
  * What a compilation is, as the policy reads it: a write filter's membership (`atRow`), asked of one row its caller
@@ -292,6 +276,12 @@ export const readWhole = (node: RelNode, realization: (node: RelNode) => Realiza
  */
 const fixedByValues = (node: RelNode): boolean =>
 	node.meta.card !== "many" && outerOf(node).length === 0 && restrictedByValues(node)
+
+/**
+ * The policy's decision for a node read twice or more: a CTE (SharedCte), a recursion's WITH RECURSIVE, or inlined at
+ * each read.
+ */
+type CteDecision = SharedCte | { readonly strategy: "recursive" } | { readonly strategy: "inline" }
 
 /** A shared node and the policy's decision for it. */
 interface Decided {
@@ -2127,28 +2117,19 @@ const ctePlan = (
 			continue
 		}
 		const cost = costClass(node)
-		const demanded = d.demanded(node)
-		const decide = (
-			strategy: CteStrategy,
-			reason: CteReason,
-			scope: CteDecision["scope"]
-		): CteDecision => ({
-			node: node.id,
+		const inline: CteDecision = { strategy: "inline" }
+		const shared = (strategy: SharedCte["strategy"], scope: SharedCte["scope"]): CteDecision => ({
 			strategy,
-			references,
-			cost,
-			reason,
-			columns: node.heading.flatMap((c) => (demanded.has(c.name) ? [c.name] : [])),
 			copies: classes.first(node).id,
 			scope
 		})
 		let decision: CteDecision
 		if (node.kind === "Recursive") {
-			decision = decide("recursive", "recursive", statementScope)
+			decision = { strategy: "recursive" }
 		} else if (feedback.has(node)) {
-			decision = decide("inline", "feedback", statementScope)
+			decision = inline
 		} else if (reads === "atRow") {
-			decision = decide("inline", "atRow", statementScope)
+			decision = inline
 		} else if (
 			outerOf(node).length > 0 ||
 			freeVars(labels, scopes.of(node)).length > 0 ||
@@ -2156,25 +2137,26 @@ const ctePlan = (
 		) {
 			const held = cost === "scan" ? undefined : holder(node, references)
 			decision =
-				held === undefined
-					? decide("inline", "correlated", statementScope)
-					: decide("materialized", "sharedCorrelated", { kind: "held", holder: held.id })
+				held === undefined ? inline : shared("materialized", { kind: "held", holder: held.id })
 		} else if (readWhole(node, realization)) {
-			decision = decide("materialized", "sharedWhole", statementScope)
+			decision = shared("materialized", statementScope)
 		} else if (cost === "scan") {
-			decision = decide("inline", "cheapScan", statementScope)
+			decision = inline
 		} else if (cost === "expensive") {
-			decision = decide("materialized", "sharedExpensive", statementScope)
+			decision = shared("materialized", statementScope)
 		} else if (restrictedByValues(node)) {
-			decision = decide("materialized", "sharedRestricted", statementScope)
+			decision = shared("materialized", statementScope)
 		} else {
-			decision = decide("notMaterialized", "sharedJoin", statementScope)
+			decision = shared("notMaterialized", statementScope)
 		}
 		decided.push({ node, decision })
 	}
 	const holders = new Set(
 		decided.flatMap(({ decision }) =>
-			decision.scope.kind === "held" ? [decision.scope.holder] : []
+			(decision.strategy === "materialized" || decision.strategy === "notMaterialized") &&
+			decision.scope.kind === "held"
+				? [decision.scope.holder]
+				: []
 		)
 	)
 	const held: Record<NodeId, NodeId> = {}
@@ -2298,10 +2280,11 @@ export const copyClassesOf = (dag: ValidDag, narrowing: Narrowing): ((node: RelN
 			).first
 		})
 
-const cteRule = (strategy: Exclude<CteStrategy, "inline">): CertificateRule => `cte.${strategy}`
+const cteRule = (strategy: Exclude<CteDecision["strategy"], "inline">): CertificateRule =>
+	`cte.${strategy}`
 
 /** A CTE of the statement's own WITH. */
-const statementScope: CteDecision["scope"] = { kind: "statement" }
+const statementScope: SharedCte["scope"] = { kind: "statement" }
 
 /**
  * The region whose CTEs a node's SELECT holds (cte-policy `sharedCorrelated`): a region's own, and a relational filter's
@@ -2638,9 +2621,11 @@ export const ctePolicyPass = (
 	run: (query) =>
 		catchRefusal(() => {
 			const { decided, evaluations } = ctePlan(query.dag, narrowing, reads, realization, rows)
-			const decisions: Record<NodeId, CteDecision> = {}
+			const ctes: Record<NodeId, SharedCte> = {}
 			for (const { node, decision } of decided) {
-				decisions[node.id] = decision
+				if (decision.strategy === "materialized" || decision.strategy === "notMaterialized") {
+					ctes[node.id] = decision
+				}
 			}
 			const certificates = decided.flatMap(({ node, decision }) =>
 				decision.strategy === "inline"
@@ -2648,13 +2633,14 @@ export const ctePolicyPass = (
 					: [
 							localCertificate(
 								cteRule(decision.strategy),
-								[decision.node],
-								[decision.node],
-								[decision.node],
+								[node.id],
+								[node.id],
+								[node.id],
 								narrowing.heading(node).map((c) => c.name)
 							)
 						]
 			)
-			return { value: { ...query, cte: { decisions, evaluations } }, certificates }
+			const shared = new Set(decided.map(({ node }) => node.id))
+			return { value: { ...query, cte: { ctes, shared, evaluations } }, certificates }
 		})
 })

@@ -259,8 +259,9 @@ export const aRulesCheckOverEveryRowReadsEachDefinitionOnceHoweverItsRuleMultipl
 		kills: [
 			{
 				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
-				original: '\t\t\tdecision = decide("materialized", "sharedExpensive", statementScope)',
-				replacement: '\t\t\tdecision = decide("inline", "sharedExpensive", statementScope)',
+				original:
+					'\t\t} else if (cost === "expensive") {\n\t\t\tdecision = shared("materialized", statementScope)\n',
+				replacement: '\t\t} else if (cost === "expensive") {\n\t\t\tdecision = inline\n',
 				why: "A union the check reads more than once, no parameter restricting it, is inlined at each read rather than computed once (rule 5), every level's union again inside the one above, so three reads of a union of three rules read Node 9 times and a chain of unions four deep, each rule reading the level below twice, 256; the property fails."
 			},
 			{

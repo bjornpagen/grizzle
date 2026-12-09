@@ -77,10 +77,9 @@ import {
 	type ProgramDelivery
 } from "#compiler/lower/conservative/types.ts"
 import {
-	type CteDecision,
 	type CtePlan,
-	type CteStrategy,
 	filteredRegion,
+	type SharedCte,
 	semiJoinDriven
 } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { partQuery, shiftedPart, type TaggedPart, taggedParts } from "#compiler/lower/parts.ts"
@@ -352,7 +351,7 @@ export const conservativeStatement = <Slot extends ConservativeParamSlot>(
 
 /**
  * The CTEs one statement defined while it was lowered: its WITH entries, and each shared node's CTE, by the label of its
- * class of copies' first node (cte-policy CteDecision `copies`), so every copy reads one CTE.
+ * class of copies' first node (cte-policy SharedCte `copies`), so every copy reads one CTE.
  */
 type CteLog = CteTable<NodeId>
 
@@ -365,7 +364,7 @@ interface HeldCtes {
 	readonly env: Env
 }
 
-/** How a CTE the statement spells is planned: MATERIALIZED, or NOT MATERIALIZED (cte-policy CteStrategy). */
+/** How a CTE the statement spells is planned: MATERIALIZED, or NOT MATERIALIZED (cte-policy SharedCte `strategy`). */
 type CteMaterialization = Exclude<Cte["materialized"], "planner">
 
 /**
@@ -387,13 +386,13 @@ export type NodePlacement =
 	  }
 	| {
 			readonly kind: "statement"
-			readonly decision: CteDecision
+			readonly decision: SharedCte
 			readonly materialized: CteMaterialization
 			readonly keys: Keyed | undefined
 	  }
 	| {
 			readonly kind: "held"
-			readonly decision: CteDecision
+			readonly decision: SharedCte
 			readonly materialized: CteMaterialization
 			readonly holder: NodeId
 	  }
@@ -502,9 +501,7 @@ export class ShapeState implements ShapeLog {
 		this.cte = plan
 		this.keys = keys
 		this.#holding = new Set(
-			Object.values(plan.decisions).flatMap((d) =>
-				d.scope.kind === "held" ? [d.scope.holder] : []
-			)
+			Object.values(plan.ctes).flatMap((d) => (d.scope.kind === "held" ? [d.scope.holder] : []))
 		)
 	}
 
@@ -548,15 +545,15 @@ export class ShapeState implements ShapeLog {
 	readonly #lookups = new Lookups((node) => this.placement(node).kind === "statement")
 
 	placement(node: RelNode): NodePlacement {
-		const shared = this.cte.decisions[node.id]
+		const shared = this.cte.ctes[node.id]
 		const decision = this.keys.atValues.has(node.id) ? undefined : shared
-		const materialized = decision === undefined ? undefined : cteMaterialization(decision.strategy)
-		if (decision === undefined || materialized === undefined) {
-			const keys = decision === undefined ? this.keys.inPlace.get(node) : undefined
+		if (decision === undefined) {
+			const keys = this.keys.inPlace.get(node)
 			return keys !== undefined && readAtKeys(node)
 				? { kind: "atKeys", node, keys }
 				: { kind: "inline" }
 		}
+		const materialized = cteMaterialization[decision.strategy]
 		const scope = decision.scope
 		switch (scope.kind) {
 			case "statement":
@@ -751,22 +748,11 @@ const optimizedLowerers = (
 	Call: realized(facts, conservativeLowerers.Call)
 })
 
-const cteMaterialization = (strategy: CteStrategy): CteMaterialization | undefined =>
-	strategy === "materialized"
-		? "MATERIALIZED"
-		: strategy === "notMaterialized"
-			? "NOT MATERIALIZED"
-			: undefined
-
-/**
- * `scope`, where the CTE `decision` shares `node` is defined, with what the read that defines it keeps of its rows
- * (context.ts Kept), where that read is its only one (CteDecision `references`, a node read once per row of another);
- * none where several read it, a node read twice or a class of copies, each read reading its one body.
- */
-const bodyEnv = (decision: CteDecision, node: RelNode, scope: Env, read: Env): Env =>
-	decision.references === 1 && read.kept?.node === node
-		? { ...scope, kept: read.kept }
-		: sharedEnv(scope)
+/** How a CTE of `strategy` is printed. */
+const cteMaterialization: Readonly<Record<SharedCte["strategy"], CteMaterialization>> = {
+	materialized: "MATERIALIZED",
+	notMaterialized: "NOT MATERIALIZED"
+}
 
 /**
  * The one dispatch: a node to its kind's plug-in, or, for a node
@@ -857,7 +843,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 				const { decision, keys } = placement
 				const statement = cx.atStatementRoot(dispatch)
 				const region = holdingRegion(node, statement)
-				const within = bodyEnv(decision, node, emptyEnv, env)
+				const within = sharedEnv(emptyEnv)
 				const body = (): OperandSelect =>
 					keys === undefined
 						? plugIn(node, statement, within)
@@ -879,7 +865,7 @@ export const optimizedDispatch = (facts: ShapeFacts, state: ShapeLog): Dispatchi
 				return held === undefined
 					? inQuery(node, cx, env)
 					: cteAtFirstUse(cx, node, held.table, node.id, placement.materialized, () =>
-							inQuery(node, cx, bodyEnv(placement.decision, node, held.env, env))
+							inQuery(node, cx, sharedEnv(held.env))
 						)
 			}
 		}
