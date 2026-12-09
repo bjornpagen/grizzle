@@ -1637,21 +1637,32 @@ export const judgeRun = <S extends JudgeStatement>(
  * Each statement of the upkeep of stored relation `relation` (`upkeepRunsOf`) explained (EXPLAIN ANALYZE) over the
  * transaction's log as the judge would run it (`judgeRun`), in its body's order, the removal's effect before the INSERT,
  * its writes standing after: what a case whose transaction rolls back whole explains itself, before anything runs the
- * judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log.
+ * judge, SET CONSTRAINTS ALL IMMEDIATE or COMMIT, whose claim empties the log. Every upkeep phase A runs before it runs
+ * first, as the judge runs it (`upkeepJudgeStatementsOf`): a stored relation it reads is kept by then, its delta
+ * holding the rows its upkeep wrote, which decide whether a founded upkeep's part calls it (physical/ddl/rules.ts
+ * partBody).
  */
 export const upkeepRuns = (
 	values: Values,
 	installation: Installation,
 	relation: string
-): Effect.Effect<ReadonlyArray<PlanNode>, SqlError> =>
-	Effect.map(
+): Effect.Effect<ReadonlyArray<PlanNode>, SqlError> => {
+	const statements = upkeepJudgeStatementsOf(installation)
+	return Effect.map(
 		judgeRun(
 			values,
 			installation,
-			Arr.filter(upkeepJudgeStatementsOf(installation), (s) => s.relation === relation)
+			Option.match(
+				Arr.findLastIndex(statements, (s) => s.relation === relation),
+				{ onNone: () => [], onSome: (last) => statements.slice(0, last + 1) }
+			)
 		),
-		(plans) => Arr.flatMap(plans, (p) => (p.statement.kind === "upkeep" ? [p.plan] : []))
+		(plans) =>
+			Arr.flatMap(plans, (p) =>
+				p.statement.kind === "upkeep" && p.statement.relation === relation ? [p.plan] : []
+			)
 	)
+}
 
 /**
  * The table a plan node reads rows of, when it scans one (explain.ts storedScan): a sequential, index, index-only,

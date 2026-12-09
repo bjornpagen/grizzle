@@ -536,9 +536,9 @@ export const aWholeRulesRegionMakesEachRuleOnceInWorkLinearInItsOccurrencesHowev
 			kills: [
 				{
 					file: "packages/engine/src/analysis/theory/unit.ts",
-					original: "\t\t\trules.push(rule)\n",
+					original: "\t\t\trules.push(occurrenceRule(key, r, side, loc))\n",
 					replacement:
-						"\t\t\tif (!rules.some((held) => canonicalEquals(held, rule))) {\n\t\t\t\trules.push(rule)\n\t\t\t}\n",
+						"\t\t\tconst rule = occurrenceRule(key, r, side, loc)\n\t\t\tif (!rules.some((held) => canonicalEquals(held, rule))) {\n\t\t\t\trules.push(rule)\n\t\t\t}\n",
 					why: "Each rule made is compared with every rule held, O(o · r): the region's calls grow with the square of its rules, and the growth law fails."
 				},
 				{

@@ -620,17 +620,29 @@ export class DeltaSelections {
 	 * arguments a block takes and the arrays its part makes for it (`selectionsMade`).
 	 */
 	readBy(body: ReadonlyArray<PlStatement>): ReadonlyArray<DeltaSelection> {
+		return this.#readIn((t) => t.plStatements(body))
+	}
+
+	/** The selections `query`, a statement of a block's, reads, each once, in their order (`readBy`). */
+	readIn(query: OperandSelect): ReadonlyArray<DeltaSelection> {
+		return this.#readIn((t) => t.select(query))
+	}
+
+	/** The selections a walk of `walk`'s reads, each once, in their order (`readBy`). */
+	#readIn(walk: (t: Transform) => unknown): ReadonlyArray<DeltaSelection> {
 		const read = new Set<string>()
-		new Transform({
-			...identityHooks,
-			fromSource: (source) => {
-				const [array] = source.kind === "function" ? source.call.args : []
-				if (array?.kind === "plVar") {
-					read.add(array.name)
+		walk(
+			new Transform({
+				...identityHooks,
+				fromSource: (source) => {
+					const [array] = source.kind === "function" ? source.call.args : []
+					if (array?.kind === "plVar") {
+						read.add(array.name)
+					}
+					return source
 				}
-				return source
-			}
-		}).plStatements(body)
+			})
+		)
 		return [...this.#selections.values()]
 			.flatMap((held) => [...held.values()])
 			.filter((s) => read.has(s.variable))

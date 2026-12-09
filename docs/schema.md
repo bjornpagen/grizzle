@@ -1458,7 +1458,9 @@ makes the relation its definition's rows again by one MERGE of its table, so no 
 A read of sealed content at a key no such row reaches is live (`reference`).
 
 Its upkeep costs what a write's delta bounds, never its whole unit: its declared unit is sealed and its one founding
-write the upkeep's; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
+write the upkeep's, which the judge calls only where some rule of the definition meets, of each relation of the unit it
+matches, a row the founding wrote that the rule's conditions on it admit, since the founding wrote every row the unit
+holds; or it counts one relation's rows at its unit, its groups a key it provably has (`r.match(PullTest,
 { store, source, test }).find({ store, source, n: r.count() })`; its match may bind constants and its rule state
 conditions that read no other relation, each read at the rows a write wrote, and its head may fix a group to a
 literal), beside at most a rule of zero at each group another relation holds and the counted one holds no

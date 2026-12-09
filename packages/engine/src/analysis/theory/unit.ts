@@ -1991,6 +1991,58 @@ const withdrawnAlone = (
 type RuleIdentity = ReadonlyArray<string | number>
 
 /**
+ * The fields a region's rule of occurrence `r` of a holder whose unit key is `key` binds (`occurrenceRule`): the key's,
+ * then each field its conditions on its row read, in name order, each once.
+ */
+const occurrenceFields = (
+	key: NonEmptyReadonlyArray<string>,
+	r: RegionRead
+): ReadonlyArray<string> => {
+	const read = new Set<string>()
+	for (const c of r.where) {
+		mapLeaves(c, {
+			var: () => undefined,
+			field: (f) => {
+				read.add(f)
+				return undefined
+			}
+		})
+	}
+	return [...new Set([...key, ...[...read].toSorted(compareStrings)])]
+}
+
+/**
+ * The region's rule of occurrence `r` of a holder whose unit key is `key` over its side `side` (`regionOf`): the unit
+ * keys of the rows the side holds that meet the occurrence's conditions on its row, under `u0`…`u(k-1)`.
+ */
+const occurrenceRule = (
+	key: NonEmptyReadonlyArray<string>,
+	r: RegionRead,
+	side: ProbeSide,
+	loc: SourceLoc
+): InferredRule => {
+	const varOf = (field: string): string => {
+		const j = key.indexOf(field)
+		return j >= 0 ? regionVar(j) : rowVar(field)
+	}
+	const fields = occurrenceFields(key, r)
+	const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(varOf(f)) }
+	return ruleDesc(
+		fields.map((field) => ({ id: varOf(field), origin: { relation: r.relation, field }, loc })),
+		[
+			{
+				source: { kind: "delta", side, relation: r.relation },
+				bindings: Object.fromEntries(fields.map((f) => [f, varRef(varOf(f))] as const)),
+				loc
+			}
+		],
+		r.where.map((c) => mapLeaves(c, leaves)),
+		Object.fromEntries(key.map((_, j) => [unitColumn(j), varRef(regionVar(j))] as const)),
+		loc
+	)
+}
+
+/**
  * The region of a unit's keys: the union, over each occurrence of a holder (`RegionRead`) and each side its polarity
  * reads, delta.added for a side of news and delta.removed for one of olds, of the leading key fields of the rows the
  * side holds that meet the occurrence's conditions on its row, a set of unit keys under `u0`…`u(k-1)`, each rule once.
@@ -2045,22 +2097,7 @@ const regionOf = (
 	const textOf = (c: InferredExpr): string => texts.getOrInsertComputed(c, canonicalTextOf)
 	for (const [place, r] of regions.entries()) {
 		const key = defined(holders.get(r.relation), "a region read's relation, a holder of its unit")
-		const read = new Set<string>()
-		for (const c of r.where) {
-			mapLeaves(c, {
-				var: () => undefined,
-				field: (f) => {
-					read.add(f)
-					return undefined
-				}
-			})
-		}
-		const varOf = (field: string): string => {
-			const j = key.indexOf(field)
-			return j >= 0 ? regionVar(j) : rowVar(field)
-		}
-		const fields = [...new Set([...key, ...[...read].toSorted(compareStrings)])]
-		const leaves: LeafRewrite = { var: () => undefined, field: (f) => varRef(varOf(f)) }
+		const fields = occurrenceFields(key, r)
 		const conditions = r.where.map(textOf)
 		const closed = isClosedRelation(relations.get(r.relation))
 		for (const side of sidesAt(reading.kind === "rule" ? r.polarity : reading.polarity)) {
@@ -2079,20 +2116,7 @@ const regionOf = (
 				continue
 			}
 			made.add(identity)
-			const rule = ruleDesc(
-				fields.map((field) => ({ id: varOf(field), origin: { relation: r.relation, field }, loc })),
-				[
-					{
-						source: { kind: "delta", side, relation: r.relation },
-						bindings: Object.fromEntries(fields.map((f) => [f, varRef(varOf(f))] as const)),
-						loc
-					}
-				],
-				r.where.map((c) => mapLeaves(c, leaves)),
-				Object.fromEntries(key.map((_, j) => [unitColumn(j), varRef(regionVar(j))] as const)),
-				loc
-			)
-			rules.push(rule)
+			rules.push(occurrenceRule(key, r, side, loc))
 		}
 	}
 	const [first, ...more] = rules
@@ -3661,6 +3685,82 @@ export interface FoundedForm {
 	readonly kind: "founded"
 	readonly judged: InferredQuery
 	readonly definitionOf: (query: InferredQuery) => InferredQuery
+	readonly needs: FoundingNeeds
+}
+
+/**
+ * What a founded form's rows at a unit need of the rows the founding write wrote there (`foundingNeeds`): `arms`, for
+ * each rule of its definition's top, the occurrences of holders every derivation of a fact of it holds a row of (each a
+ * match or an existence of the rule or of a query it reads, under no negation and no aggregate: RegionRead `rooted`
+ * `required`), each as the region's rule over the holder's added side that reads it (`regionOf`), its rows those its
+ * occurrence's conditions on its row admit; or `always`, where a rule of its top requires no holder's row, or its top
+ * derives rows outside its rules (a recursion's).
+ *
+ * Why the rows the transaction wrote decide it: a founded unit's holders hold, at a key, only the rows the one
+ * transaction that founds it wrote there (analysis/theory/frozen.ts foundedAt, physical/ddl/seal.ts), and every unit the
+ * form's region reads is one such, so at each of them a holder's rows are the rows its added side holds there. A rule
+ * one of whose required occurrences' region rules finds no row of its holder's added side derives nothing at any of
+ * them; the form derives a row only where, for some rule of its top, each of those finds one.
+ */
+export type FoundingNeeds =
+	| { readonly kind: "always" }
+	| {
+			readonly kind: "arms"
+			readonly arms: NonEmptyReadonlyArray<NonEmptyReadonlyArray<InferredQuery>>
+	  }
+
+/**
+ * The founding needs of a definition its walk found unit-local at `unit` as `found` (FoundingNeeds), over its
+ * definition's top derives its rows as `derives`: one clause for each root, its required positive occurrences' region rules.
+ */
+const foundingNeeds = (found: UnitFound, derives: TopRules, loc: SourceLoc): FoundingNeeds => {
+	if (derives.kind === "unrooted") {
+		return { kind: "always" }
+	}
+	const holders = holdersOf(found.unit)
+	const clauses = found.roots.map((_, root) =>
+		found.regions.flatMap((r): ReadonlyArray<InferredQuery> => {
+			const key = holders.get(r.relation)
+			return key === undefined ||
+				r.polarity !== "positive" ||
+				r.rooted?.root !== root ||
+				!r.rooted.required
+				? []
+				: [queryOf([occurrenceRule(key, r, "added", loc)], loc)]
+		})
+	)
+	const kept = clauses.flatMap((c) => (isNonEmpty(c) ? [c] : []))
+	return isNonEmpty(kept) && kept.length === derives.count && clauses.length === derives.count
+		? { kind: "arms", arms: kept }
+		: { kind: "always" }
+}
+
+/**
+ * How a definition's top derives its rows: by its rules alone, `count` of them, each a root of its walk (Walk `roots`),
+ * or beside a recursion's, whose rules no walk roots (`unitLocalRecursion`), or by a stage no unit-local walk reads.
+ */
+type TopRules = { readonly kind: "rules"; readonly count: number } | { readonly kind: "unrooted" }
+
+/** How `stage`, a definition's top, derives its rows (TopRules). */
+const topRules = (stage: InferredStage): TopRules => {
+	switch (stage.kind) {
+		case "rules":
+			return { kind: "rules", count: stage.arms.length }
+		case "union": {
+			const input = topRules(stage.input)
+			return input.kind === "rules"
+				? { kind: "rules", count: input.count + stage.arms.length }
+				: input
+		}
+		case "named":
+			return topRules(stage.input)
+		case "recursive":
+		case "attach":
+		case "order":
+		case "take":
+		case "approx":
+			return { kind: "unrooted" }
+	}
 }
 
 /** The upkeep of stored relation `relation`, admitted at `stored` over `definition`, read live (`StoredUpkeep`), its
@@ -3674,7 +3774,7 @@ export const storedUpkeep = (
 	loc: SourceLoc,
 	kind: (UnitForm | FoundedForm)["kind"]
 ): StoredUpkeep => {
-	const { reads, form, sides, withdrawing, lineage } = unitForm(
+	const { reads, form, sides, withdrawing, lineage, found } = unitForm(
 		definition,
 		stored,
 		relations,
@@ -3692,7 +3792,12 @@ export const storedUpkeep = (
 		form:
 			kind === "unit"
 				? form
-				: Object.freeze({ kind, judged: form.judged, definitionOf: form.definitionOf }),
+				: Object.freeze({
+						kind,
+						judged: form.judged,
+						definitionOf: form.definitionOf,
+						needs: foundingNeeds(found, topRules(definition.stage), loc)
+					}),
 		loc
 	})
 }
@@ -3713,6 +3818,7 @@ export const unitForm = (
 ): HolderReads & {
 	readonly form: UnitForm
 	readonly sides: ReadonlyArray<RegionSide>
+	readonly found: UnitFound
 } => {
 	const { found, reads, withdrawing, lineage } = upkeepFound(definition, stored, relations)
 	const { judged, definitionOf, region, sides } = restrictToUnits(
@@ -3729,7 +3835,8 @@ export const unitForm = (
 		withdrawing,
 		lineage,
 		sides,
-		form: Object.freeze({ kind: "unit", region, judged, definitionOf })
+		form: Object.freeze({ kind: "unit", region, judged, definitionOf }),
+		found
 	}
 }
 
