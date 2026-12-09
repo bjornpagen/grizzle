@@ -33,7 +33,6 @@ export const refusals = [
 	"a declared name: ASCII letters, digits and underscores, a letter first",
 	"a declared function's closed id is of its whole roster: no function's body is a value of a subset",
 	"a variant arm's field is a value of a type that is no variant, bytea, search document, vector or money",
-	"a variant's digest images booleans, integers, floats, texts, digests and closed ids: an arm whose field is of another type has none",
 	"a variant arm's field is named apart from tag, which names its arm",
 	"a variant holds at least one arm, each named by a handle of its roster",
 	"a variant's value made of its arm's fields, V.make(tag, { …fields }), its one spelling, never a literal",

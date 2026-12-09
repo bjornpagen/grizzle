@@ -10,6 +10,7 @@
  *   fields by its own type as it does every value of the variant (physical/ddl/variants.ts).
  */
 import { defect, defined } from "@bjornpagen/grizzle-text/base/invariant"
+import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
 import { codecOf, codeOf } from "#compiler/ir/codes.ts"
 import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import {
@@ -116,6 +117,7 @@ const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: Physical
 		case "text":
 			return qualifiedCall(names.library("textDigest"), [x])
 		case "integer":
+		case "network":
 			return qualifiedCall(names.library("textDigest"), [cast(x, types.text)])
 		case "sha256":
 			return x
@@ -134,8 +136,62 @@ const fieldImage = (part: DigestPart, x: Expr, type: ScalarType, names: Physical
 			}
 			return { kind: "case", operand: x, whens: [first, ...rest], else: elseBytes(x) }
 		}
+		case "decimal":
+			return qualifiedCall(names.library("textDigest"), [cast(call("trim_scale", [x]), types.text)])
+		case "uuid":
+			return call("uuid_send", [x])
+		case "date":
+			return call("date_send", [x])
+		case "bits":
+			return membersImage(x, type, names)
+		case "range4":
+			return endpointsImage(x, "int4send")
+		case "range8":
+			return endpointsImage(x, "int8send")
+		case "rangeDate":
+			return endpointsImage(x, "date_send")
 	}
 }
+
+/**
+ * A set's image (scalar/variant-digest.ts): `sha256(CASE WHEN get_bit(x, <code>) = 1 THEN <the handle's digest> ELSE
+ * '' END || …)`, its roster's handles in code point order, each read at its code's bit, so the image reads handles
+ * whatever codes an installation gives them.
+ */
+const membersImage = (x: Expr, type: ScalarType, names: PhysicalNames): Expr => {
+	const roster = rosterOf(type)
+	if (roster === undefined) {
+		defect("a set's field holds a roster")
+	}
+	const codec = codecOf(names.codes, roster)
+	return call("sha256", [
+		roster.handles.toSorted(compareCodePoints).reduce<Expr>(
+			(acc, handle) =>
+				binary("||", acc, {
+					kind: "case",
+					operand: undefined,
+					whens: [
+						{
+							when: eq(
+								call("get_bit", [x, lit.int(codeOf(codec, handle), types.integer)]),
+								lit.int(1, types.integer)
+							),
+							result: bytesLiteral(handleDigest(handle))
+						}
+					],
+					else: emptyBytes
+				}),
+			emptyBytes
+		)
+	])
+}
+
+/** The empty bytes, `decode('', 'hex')`, a set's image's start and a member's absence. */
+const emptyBytes: Expr = digestOfHex(lit.text("", types.text))
+
+/** A range's image (scalar/variant-digest.ts): its start's bytes then its end's, by its endpoint's send function. */
+const endpointsImage = (x: Expr, send: "int4send" | "int8send" | "date_send"): Expr =>
+	binary("||", call(send, [call("lower", [x])]), call(send, [call("upper", [x])]))
 
 /**
  * A variant's identity image (scalar/variant-digest.ts): `sha256(CASE (x)."tag" WHEN <code> THEN <the handle's digest>
@@ -146,7 +202,7 @@ const variantDigest = (variant: VariantInfo, x: Expr, names: PhysicalNames): Exp
 	const [first, ...rest] = layout.map((arm) => {
 		const images = arm.fields.map((f) =>
 			fieldImage(
-				defined(digestPartOf(f.field.type), `the image of field ${f.field.name}`),
+				digestPartOf(f.field.type),
 				{ kind: "attribute", record: x, attribute: f.attribute },
 				f.field.type,
 				names

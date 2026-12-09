@@ -6,7 +6,7 @@
  */
 
 export { variantDigestOf } from "#compiler/domain/digest.ts"
-export { fieldParserOf } from "#compiler/domain/parser.ts"
+export { fieldParserOf, type FieldRefused } from "#compiler/domain/parser.ts"
 export type { CodecFault } from "#compiler/core/errors.ts"
 export type { Sha256 } from "#compiler/scalar/values/sha256.ts"
 export type { Unmarked } from "#compiler/types/core/phantom.ts"

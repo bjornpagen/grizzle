@@ -155,8 +155,8 @@ PostgreSQL's `format_type` does, the names in the table's PostgreSQL column.
   `schemaOf(range(Cents), centsKey)`, so only their holder builds the schema, beside the mint, where a boundary decodes
   the domain's values, a request's or a step input's; a closed id, a refined text or a variant of no consumer's domain
   takes none (`schemaOf(Email)`). `digestOf(Value)` beside it is a variant's identity
-  image of a host value, `Value.digest` as PostgreSQL computes it, byte for byte, or the codec's fault for a value no
-  column holds. The entry is apart from `@bjornpagen/grizzle/runtime`, so a process that serves a login and decodes no
+  image of a host value, `Value.digest` as PostgreSQL computes it, byte for byte, or, for a value no column holds, the
+  refusal its schema gives it, by the codec's fault or by its domain; it takes no key. The entry is apart from `@bjornpagen/grizzle/runtime`, so a process that serves a login and decodes no
   stored type's values loads none of the text analysis a checker is derived by. No file holds a checker, so a module
   that builds one, and a configuration whose modules reach that module, read nothing `grizzle generate` writes.
 - **A configuration reads nothing `grizzle generate` writes.** Every command refuses a configuration any module of
@@ -495,7 +495,9 @@ export const Qti = g.schema("Qti", [BaseType, QtiValue, Single, Multiple], [])
   a text by its bytes, a float by its bits, -0 apart from 0, every NaN one. A key, a reference, `=`, DISTINCT, GROUP
   BY and a join all read it. Order is the tag's code, then the arm's fields in declared order.
 - **A digest for a key no B-tree holds.** `V.digest(value)` is a SHA-256 of that identity, the arm's handle's digest
-  then each field's fixed-width image. It is a term like any other: a generated field a key is declared over, as
+  then each field's fixed-width image, which every type an arm holds has: a text's, a decimal's and a network's the
+  SHA-256 of its one text, a uuid's and a date's their send bytes, a set's the SHA-256 of its members' handles,
+  a range's its two endpoints'. It is a term like any other: a generated field a key is declared over, as
   `Multiple` does where an arm holds unbounded text, a query's join or a check.
 - **Case analysis is exhaustive.** `V.cases(value, { boolean: (a) => …, float: (a) => …, … })` takes a handler for
   every arm, each given its arm's fields as terms, and is one term. `V.make("pair", { least, greatest })` is a value of

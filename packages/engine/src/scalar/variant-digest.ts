@@ -9,8 +9,20 @@
  * | real, double precision | its identity image (registry.ts floatBitsOf) as int8send's 8 bytes: -0 and 0 apart, every NaN one |
  * | text | the SHA-256 of its UTF-8, the library's textDigest |
  * | exact integer: numeric(p, 0), its domains, an exact integer | the SHA-256 of its decimal text, its sign and digits |
+ * | any other numeric: numeric(p, s) of a scale above 0, numeric | the SHA-256 of numeric_out of trim_scale(value), NaN's "NaN" |
  * | digest | its 32 bytes |
  * | closed id | the SHA-256 of its handle's UTF-8 |
+ * | uuid | its 16 bytes, uuid_send's |
+ * | date | its 4 bytes, date_send's: its days from 2000-01-01, most significant first |
+ * | inet, cidr | the SHA-256 of its text as network_show writes it, its cast to text, which states every mask |
+ * | set over a roster | the SHA-256 of its members' handles' digests, in code point order of the handles |
+ * | range | its start's image then its end's, each its endpoint's 4 or 8 bytes, or a date's 4 |
+ *
+ * A numeric's text is canonical too: numeric_out of trim_scale(value) writes its one form, no trailing fractional zero,
+ * whatever scale declares it, so numeric(9, 2)'s 1.50 and numeric's 1.5 image alike (scalar/values/decimal.ts Numeric's
+ * text). A set's image reads its members' handles, never their codes, in one order whatever its roster's, and a range
+ * is nonempty, bounded and half-open, so its two endpoints are its value. Every field of an arm has an image: an arm
+ * holds no type this table leaves out (scalar/registry.ts, which no arm's field of another type passes).
  *
  * An exact integer's decimal text is canonical: a minus sign exactly where it is negative, its digits with no leading
  * zero, 0 alone for zero, whatever precision declares it, so two integers are one image exactly where they are equal
@@ -31,12 +43,17 @@
  * caller's digest of a value it holds (domain/digest.ts variantDigestOf, the domain entry's digestOf).
  */
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import { compareCodePoints } from "@bjornpagen/grizzle-text/text"
+import { isRecord } from "#compiler/core/record.ts"
+import { type CalendarDate, dayNumber, toCalendarDate } from "#compiler/ir/date.ts"
 import { baseOf, type ScalarType, type VariantInfo } from "#compiler/ir/scalar.ts"
 import { floatBits } from "#compiler/scalar/compute/float.ts"
+import { Numeric } from "#compiler/scalar/values/decimal.ts"
 import type { VariantValue } from "#compiler/scalar/values/identity.ts"
+import { netShow } from "#compiler/scalar/values/net.ts"
 import { Sha256 } from "#compiler/scalar/values/sha256.ts"
 
-/** How a field of an arm is imaged (the module's table), by its base carrier; none for a carrier the image holds no image of. */
+/** How a field of an arm is imaged (the module's table), by its base carrier. */
 export type DigestPart =
 	| "bool"
 	| "int2"
@@ -44,17 +61,50 @@ export type DigestPart =
 	| "int8"
 	| "float"
 	| "integer"
+	| "decimal"
 	| "text"
 	| "sha256"
 	| "code"
+	| "uuid"
+	| "date"
+	| "network"
+	| "bits"
+	| "range4"
+	| "range8"
+	| "rangeDate"
 
-/** The image of a field of type `t`; none where the image holds no image of its carrier. */
-export const digestPartOf = (t: ScalarType): DigestPart | undefined => {
+/**
+ * Whether a part's image in PostgreSQL calls the library's textDigest (lower/conservative/expr/variant.ts), a text's, an
+ * exact integer's, a numeric's and a network's, so an installation whose digest holds one installs it (physical/ddl/library.ts); every
+ * other part's is a builtin's.
+ */
+export const imageReadsTextDigest: { readonly [P in DigestPart]: boolean } = {
+	bool: false,
+	int2: false,
+	int4: false,
+	int8: false,
+	float: false,
+	integer: true,
+	decimal: true,
+	text: true,
+	sha256: false,
+	code: false,
+	uuid: false,
+	date: false,
+	network: true,
+	bits: false,
+	range4: false,
+	range8: false,
+	rangeDate: false
+}
+
+/** The image of a field of an arm of type `t` (the module's table); a type no arm holds is a defect. */
+export const digestPartOf = (t: ScalarType): DigestPart => {
 	const base = baseOf(t)
 	const carrier = base.carrier
 	switch (carrier) {
 		case "numeric":
-			return base.typmod?.scale === 0 ? "integer" : undefined
+			return base.typmod?.scale === 0 ? "integer" : "decimal"
 		case "exactInteger":
 			return "integer"
 		case "bool":
@@ -64,35 +114,28 @@ export const digestPartOf = (t: ScalarType): DigestPart | undefined => {
 		case "text":
 		case "sha256":
 		case "code":
+		case "uuid":
+		case "date":
+		case "bits":
+		case "range4":
+		case "range8":
+		case "rangeDate":
 			return carrier
 		case "float4":
 		case "float8":
 			return "float"
-		case "bits":
-		case "bytes":
-		case "cidr":
-		case "date":
-		case "exactMoney":
 		case "inet":
+		case "cidr":
+			return "network"
+		case "bytes":
+		case "exactMoney":
 		case "money":
-		case "range4":
-		case "range8":
-		case "rangeDate":
 		case "tsvector":
-		case "uuid":
 		case "variant":
 		case "vector":
-			return undefined
+			return defect(`a variant arm's field of a type an arm holds, not ${carrier}`)
 	}
 }
-
-/** The refusal of a digest of a variant whose arm holds a field of no image, its term's and its host image's. */
-export const undigestible =
-	"a variant's digest images booleans, integers, floats, texts, digests and closed ids: an arm whose field is of another type has none"
-
-/** Whether every field of every arm of `variant` has an image: what a digest of it is typed over. */
-export const digestible = (variant: VariantInfo): boolean =>
-	variant.arms.every((arm) => arm.fields.every((f) => digestPartOf(f.type) !== undefined))
 
 /** The SHA-256 of a handle's UTF-8: an arm's image, and a closed id's. A handle is well formed, as a declared name is. */
 export const handleDigest = (handle: string): Sha256 => {
@@ -142,7 +185,73 @@ const fieldImage = (part: DigestPart, value: unknown): Uint8Array => {
 			return value instanceof Uint8Array ? value : defectOf("a digest's bytes")
 		case "code":
 			return handleDigest(String(value))
+		case "decimal":
+			return textImage(value instanceof Numeric ? value.toString() : defectOf("a Numeric"))
+		case "uuid":
+			return uuidBytes(String(value))
+		case "date":
+			return dateImage(String(value))
+		case "network":
+			return textImage(netShow(String(value)))
+		case "bits":
+			return membersImage(value)
+		case "range4":
+			return rangeImage(value, (x) => bigEndian(BigInt(Number(x)), 4))
+		case "range8":
+			return rangeImage(value, (x) => bigEndian(typeof x === "bigint" ? x : BigInt(Number(x)), 8))
+		case "rangeDate":
+			return rangeImage(value, (x) => dateImage(String(x)))
 	}
+}
+
+/** A uuid's 16 bytes, uuid_send's, from its canonical text: its hex digits two by two. */
+const uuidBytes = (text: string): Uint8Array => {
+	const hex = text.replaceAll("-", "")
+	return Uint8Array.from({ length: hex.length / 2 }, (_, i) =>
+		Number.parseInt(hex.slice(2 * i, 2 * i + 2), 16)
+	)
+}
+
+/** An admitted date's text, a calendar date: its admission read it as one (ir/date.ts toCalendarDate). */
+const calendarDateOf = (text: string): CalendarDate => {
+	const date = toCalendarDate(text)
+	return date.ok ? date.value : defectOf("a calendar date")
+}
+
+/** PostgreSQL's epoch of dates, 2000-01-01, from which date_send counts its days. */
+const dateEpochDay = dayNumber(calendarDateOf("2000-01-01"))
+
+/** A date's 4 bytes, date_send's: its days from 2000-01-01, most significant first. */
+const dateImage = (date: string): Uint8Array =>
+	bigEndian(BigInt(dayNumber(calendarDateOf(date)) - dateEpochDay), 4)
+
+/** A set's image: the SHA-256 of its members' handles' digests, in code point order of the handles. */
+const membersImage = (value: unknown): Uint8Array =>
+	value instanceof Set
+		? Sha256.ofBytes(
+				concatBytes(
+					Array.from(value, String)
+						.toSorted(compareCodePoints)
+						.map((handle) => handleDigest(handle))
+				)
+			)
+		: defectOf("a set of handles")
+
+/** A range's image: its start's then its end's, each by its endpoint's image. */
+const rangeImage = (value: unknown, endpoint: (x: unknown) => Uint8Array): Uint8Array =>
+	isRecord(value)
+		? concatBytes([endpoint(value["start"]), endpoint(value["end"])])
+		: defectOf("a range's endpoints")
+
+/** The bytes of `parts`, one after another. */
+const concatBytes = (parts: ReadonlyArray<Uint8Array>): Uint8Array => {
+	const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
+	let at = 0
+	for (const p of parts) {
+		bytes.set(p, at)
+		at += p.length
+	}
+	return bytes
 }
 
 /** The SHA-256 of a text's UTF-8, a field's image of it. */
@@ -164,19 +273,10 @@ export const hostVariantDigest = (variant: VariantInfo, value: VariantValue): Sh
 	if (arm === undefined) {
 		defect(`an admitted value's arm ${value.tag} is an arm of variant ${variant.name}`)
 	}
-	const parts: Array<Uint8Array> = [handleDigest(arm.handle)]
-	for (const f of arm.fields) {
-		const part = digestPartOf(f.type)
-		if (part === undefined) {
-			defect(`a digested variant's field ${f.name} has an image`)
-		}
-		parts.push(fieldImage(part, value[f.name]))
-	}
-	const bytes = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
-	let at = 0
-	for (const p of parts) {
-		bytes.set(p, at)
-		at += p.length
-	}
-	return Sha256.ofBytes(bytes)
+	return Sha256.ofBytes(
+		concatBytes([
+			handleDigest(arm.handle),
+			...arm.fields.map((f) => fieldImage(digestPartOf(f.type), value[f.name]))
+		])
+	)
 }

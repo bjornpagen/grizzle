@@ -686,6 +686,14 @@ export const netOverlaps = (a: NetValue, b: NetValue): boolean =>
 	a.family === b.family && bitncmp(a.address, b.address, Math.min(a.bits, b.bits)) === 0
 
 /**
+ * A network value's text as PostgreSQL's network_show writes it, the cast of an inet or a cidr to text: its canonical
+ * text (inet_out's or cidr_out's, the host value) where that states its mask, else that text and its whole mask, which
+ * inet_out leaves out, so the text states every mask and is one text per value.
+ */
+export const netShow = (text: string): string =>
+	text.includes("/") ? text : `${text}/${String(netValueOf(text, "inet").bits)}`
+
+/**
  * The value a host value or an output text of `carrier` is, read by a caller that holds one PostgreSQL or the admission
  * made: inet_out's or cidr_out's text, or the `::text` of either (network_show), which states every mask. A text it
  * cannot read is a defect of its caller's.

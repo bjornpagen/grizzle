@@ -1,9 +1,9 @@
 import { Effect, type Result, Schema, SchemaIssue } from "effect"
 import { toResult } from "#adapter/engine.ts"
 import {
-	type CodecFault,
-	fieldParserOf,
 	type FieldBase,
+	fieldParserOf,
+	type FieldRefused,
 	type Infer,
 	type MintKey,
 	type NoWriting,
@@ -70,13 +70,14 @@ export const schemaOf = <F extends FieldBase & NoWriting>(
 /**
  * digestOf(variant): a variant's identity image of a host value, `variant.digest` as PostgreSQL computes it
  * (scalar/variant-digest.ts), byte for byte: the SHA-256 of its arm's handle's digest and each of its fields'
- * fixed-width images, so a host that holds a value names the row a generated `digest` field keys it by. A value its
- * column would refuse, a text holding NUL, an int8 past its range, is refused by the codec's fault, as no row holds
- * it. A variant of an arm whose field has no image is refused, thrown, as its `digest` term is refused.
+ * fixed-width images, so a host that holds a value names the row a generated `digest` field keys it by. Every field an
+ * arm holds has an image. A value its column would refuse is refused as schemaOf refuses it, a text holding NUL or an
+ * int8 past its range by the codec's fault (ValueRefused), one an arm's check or a field's domain refuses by its domain
+ * (DomainRefused), as no row holds it. It mints no value, so it takes no key.
  */
 export const digestOf = <Name extends string, C, Arms>(
 	variant: VariantField<Name, C, Arms>
-): ((value: VariantValueOf<Arms>) => Result.Result<Sha256, CodecFault>) => {
+): ((value: VariantValueOf<Arms>) => Result.Result<Sha256, FieldRefused>) => {
 	const digest = variantDigestOf(variant)
 	return (value) => toResult(digest(value))
 }

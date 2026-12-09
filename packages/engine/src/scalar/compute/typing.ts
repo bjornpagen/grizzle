@@ -215,7 +215,6 @@ import {
 } from "#compiler/scalar/values/fault.ts"
 import { binary32Digits, binary32LeastExponent } from "#compiler/scalar/values/float.ts"
 import { Money } from "#compiler/scalar/values/money.ts"
-import { digestible, undigestible } from "#compiler/scalar/variant-digest.ts"
 
 /**
  * The site-free typing of a scalar description (typeOf): one pass over a description that emits nothing, which a
@@ -4062,10 +4061,7 @@ class Typing<R extends Refs> {
 				)
 			}
 			case "digest": {
-				const { typed, variant } = subjectOf()
-				if (!digestible(variant)) {
-					throw new Refusal(ruleRefused(at, undigestible))
-				}
+				const { typed } = subjectOf()
 				const type = plainType("sha256")
 				return this.emitAt(
 					{

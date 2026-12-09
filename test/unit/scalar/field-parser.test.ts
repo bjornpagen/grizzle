@@ -13,6 +13,10 @@
  * domain over it, held itself, as a range's endpoint, as a variant arm's field or as one beside Cents, each handed none
  * to three keys, the parser is built exactly where it is handed one key per such domain, else refused as malformed.
  * Oracle: the count of the domains each field holds, as its construction states them.
+ *
+ * A variant's identity image (domain/digest.ts variantDigestOf) reads a value by the parse's check: over the variant
+ * whose arm's integer its check holds nonnegative, at integers -4 to 4, the image is the value's where the check holds
+ * it and the value is refused by its domain where it does not, as no row holds it. Oracle: the arm's check.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -20,6 +24,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { boolean, element, finite, int, map, oneOf } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Effect } from "effect"
+import { variantDigestOf } from "#compiler/domain/digest.ts"
 import { fieldParserOf } from "#compiler/domain/parser.ts"
 import { int4, range, variant } from "#compiler/public/fields.ts"
 import { succeeded, throwsRefused } from "#test/support/assert.ts"
@@ -110,8 +115,8 @@ export const aParsedValueIsTheValueItsAdmissionReadNeverTheCallers = property.ex
 		kills: [
 			{
 				file: "packages/engine/src/domain/parser.ts",
-				original: "\t\t\t\t? Result.ok(held(read.value))\n",
-				replacement: "\t\t\t\t? Result.ok(held(value))\n",
+				original: "\t\t\t\t? read\n",
+				replacement: "\t\t\t\t? Result.ok(value)\n",
 				why: "The parse answers the caller's own object: a variant's getter answers a value outside its arm's check after the judgment held another, and a range is what the caller writes into it after the parse."
 			}
 		]
@@ -164,3 +169,40 @@ export const aParseTakesAKeyForEachDomainItsFieldHoldsAtAnyDepth = property.exha
 		]
 	}
 )
+
+/** Where an image's value stands against its arm's check. */
+type ImageFeature = "held by its check" | "outside its check"
+
+/** A variant's image reads a value by the parse's check: one outside an arm's check is refused, as no row holds it. */
+export const aVariantsImageReadsAValueByItsParsesCheck = property.exhaust(finite(int(-4, 4)), {
+	box: "integers -4 to 4, a value of the variant whose arm's check holds its integer nonnegative",
+	needs: {},
+	situations: ["held by its check", "outside its check"] satisfies ReadonlyArray<
+		Reached<ImageFeature>
+	>,
+	check: (_, c: Case<ImageFeature>) => (n: number) =>
+		Effect.sync(() => {
+			const image = variantDigestOf(Counted)({ tag: "p", value: n })
+			if (n >= 0) {
+				c.note("held by its check")
+				succeeded(image, "a value its arm's check holds has an image")
+				return
+			}
+			c.note("outside its check")
+			assert.deepEqual(
+				image.ok ? undefined : image.error,
+				{ _tag: "DomainRefused" },
+				"a value outside its arm's check is refused by its domain, as no row holds it"
+			)
+		}),
+	oracle: { kind: "specification", name: "the arm's check: its integer is nonnegative" },
+	kept: [],
+	kills: [
+		{
+			file: "packages/engine/src/domain/digest.ts",
+			original: "Result.map(check(value),",
+			replacement: "Result.map(Result.ok(value),",
+			why: "A variant's image reads a value by its admission alone, so a value outside its arm's check, which no row holds, is given an image."
+		}
+	]
+})

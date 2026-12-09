@@ -174,7 +174,8 @@ export type RowOperator = "=" | "<>" | "<" | "<=" | ">" | ">="
  * PostgreSQL builtin functions grizzle emits, printed qualified by pg_catalog. the scalar catalogue, the text functions
  * a double's parse reads its text by (lower/conservative/expr/parse-double.ts), the aggregates, window and ordered-set
  * functions of the compile-target catalog, a float's identity image (float8send, ops.ts floatBitsForm), a variant's
- * (boolsend, int2send, int4send, int8send, lower/conservative/expr/variant.ts variantDigest), a lock key's image that
+ * (boolsend, int2send, int4send, int8send, date_send, uuid_send, trim_scale, get_bit, lower and upper,
+ * lower/conservative/expr/variant.ts variantDigest), a lock key's image that
  * reads no session setting (date_send, cash_send, range_send, write/borrow/lock.ts lockKey), the exact value of a
  * double's bits (float8send and get_byte, build.ts exactNumericOfDouble), the range functions, the attachment
  * transport, a bytes value's chunks (lower/delivery.ts), the runtime probes, the libraries a backend loaded
