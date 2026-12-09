@@ -102,10 +102,9 @@ export const bodyAlternatives = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				'flat !== undefined && base === "multipart/form-data" && isArrayBody(flat, members)',
-			replacement: 'flat !== undefined && base === "multipart/form-data"',
-			why: "Every multipart/form-data body with a schema is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
+			original: 'base === "multipart/form-data" && isArrayBody(flat, members)',
+			replacement: 'base === "multipart/form-data"',
+			why: "Every multipart/form-data body is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
 		},
 		{
 			file: "packages/cli-generator/src/resolve/index.ts",

@@ -54,6 +54,7 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		"Content-Type header ignored",
 		"writer-owned header",
 		"header name no token refused",
+		"part header refusal beside an unsupported style",
 		"transfer header admits base64",
 		"transfer header conflict refused",
 		"form pairs style",
@@ -87,15 +88,14 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				'flat !== undefined && base === "multipart/form-data" && isArrayBody(flat, members)',
-			replacement: 'flat !== undefined && base === "multipart/form-data"',
-			why: "Every multipart/form-data body with a schema is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
+			original: 'base === "multipart/form-data" && isArrayBody(flat, members)',
+			replacement: 'base === "multipart/form-data"',
+			why: "Every multipart/form-data body is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t\t...(styled === undefined || pairs ? [] : [unsupportedPartStyle(input)])",
-			replacement: "\t\t...(styled !== undefined || pairs ? [] : [unsupportedPartStyle(input)])",
+			original: "...(sendsFormPairs(serialization)",
+			replacement: "...(!sendsFormPairs(serialization)",
 			why: "The part-style check is inverted, so a form part with explode is refused and an unsupported style is sent; the property fails (CATCH's evidence, mutant d5d54e3ff8)."
 		},
 		{
@@ -106,15 +106,23 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "if (keys.refused) {\n\t\treturn refusedParts([...extra, ...keys.findings])\n\t}",
-			replacement: "{}",
+			original: "const keys = unknownKeys(line, media, members)",
+			replacement: 'const keys = unknownKeys("3.2", media, members)',
 			why: "An encoding key naming no part no longer refuses a multipart body before 3.2; the property fails (CATCH's evidence, mutant 7cc87ed432)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t\treturn { drops: false, findings, refusedFields: [] }",
-			replacement: "\t\treturn { drops: true, findings, refusedFields: [] }",
+			original: "\t\treturn Result.succeed({ findings, refusedFields: [] })",
+			replacement: "\t\treturn Result.fail(findings)",
 			why: "A multipart body whose parts refuse no style drops its alternative all the same; the property fails (CATCH's evidence, mutant a53dfceb8b)."
+		},
+		{
+			file: "packages/cli-generator/src/normalize/bodies.ts",
+			original:
+				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn headers\n\t}',
+			replacement:
+				'after(typing.findings, step))\n\t)\n\tif (Step.$is("Refused")(headers)) {\n\t\treturn Step.Refused({ cause: headers.cause, findings: [...headers.findings, ...ruleTyping(input, typing.value).refusals] })\n\t}',
+			why: "A part refused by its header also reports the refusal of its unsupported style, as buildRule did when it fell through a header refusal; the property fails."
 		}
 	]
 })
@@ -124,7 +132,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
  * gives every prefixItems position a rule (its prefixEncoding entry, else the default table) and items or itemSchema an
  * item rule, closed items none; multipart/related gives only its declared entries; an encoding beside prefixEncoding or
  * itemEncoding refuses the alternative (MED-13). A nesting part's rules follow by name, then by position, then its
- * item rule (ENC-07 to ENC-09); a second level is refused (ENC-16), and so is a nested part declaring base64. Its budget
+ * item rule (ENC-07 to ENC-09), an empty `encoding` nesting by name by default; a second level is refused (ENC-16), an
+ * empty one included, and so is a nested part declaring base64. Its budget
  * replaces the twelve example cases of the suites' positional and nested rules it converts (bodies and
  * multipart-encoding), twice over.
  */
@@ -139,9 +148,11 @@ export const positionalEncoding = property.explore(positionalSpace, {
 		"multipart/related positions only as declared",
 		"encoding beside positional fields refused",
 		"nested by name",
+		"nested by name by default",
 		"nested by position",
 		"nested item rule",
 		"second nested level refused",
+		"an empty nested encoding refused as a second level",
 		"nested base64 part refused",
 		"nesting part sent base64"
 	] satisfies ReadonlyArray<Reached<PositionalFeature>>,
@@ -167,15 +178,28 @@ export const positionalEncoding = property.explore(positionalSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "input.depth === 0 || found.encoding === undefined",
-			replacement: "found.encoding === undefined",
+			original: 'if (Transfer.$is("Base64")(transfer)) {',
+			replacement: "if (false) {",
 			why: "A nested part's base64 transfer encoding is accepted, so the part is sent unencoded where nothing can carry the encoding; the property fails (CATCH's evidence, mutant 47c486a7d2)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "input.depth === 1 && (nests || node.itemEncoding !== undefined)",
-			replacement: "(nests || node.itemEncoding !== undefined)",
-			why: "Nesting is refused at every depth, so a form-data part nesting its first level is refused as too deep; the property fails (CATCH's evidence, mutant 0f8cd859c7)."
+			original: "if (nests(node)) {",
+			replacement: "if (true) {",
+			why: "Every nested part is refused as nesting too deep, so a form-data part nesting its first level is refused; the property fails (CATCH's evidence, mutant 0f8cd859c7)."
+		},
+		{
+			file: "packages/cli-generator/src/normalize/bodies.ts",
+			original: "\tnode.encoding !== undefined ||\n\tnode.prefixEncoding !== undefined ||",
+			replacement:
+				"\tRecord.keys(node.encoding ?? {}).length > 0 ||\n\t(node.prefixEncoding ?? []).length > 0 ||",
+			why: "Nesting is read by key count, as it was, so a nested part's empty `encoding` is kept rather than refused as a second level; the property fails."
+		},
+		{
+			file: "packages/cli-generator/src/normalize/bodies.ts",
+			original: "\t\tbyName === undefined\n\t\t\t? []",
+			replacement: "\t\tbyName === undefined || Record.keys(byName).length === 0\n\t\t\t? []",
+			why: "An empty `encoding` gives a nesting part no default rules by name, as it did, so its property has no nested rule; the property fails."
 		}
 	]
 })

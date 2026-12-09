@@ -103,6 +103,7 @@ export type MultipartFeature =
 	| "Content-Type header ignored"
 	| "writer-owned header"
 	| "header name no token refused"
+	| "part header refusal beside an unsupported style"
 	| "transfer header admits base64"
 	| "transfer header conflict refused"
 	| "form pairs style"
@@ -266,6 +267,19 @@ export const multipartSpace = steeredAt(drawnMultipart, {
 			entry: Option.some({ ...plainEntry, headers: ["bad name"] })
 		},
 		{}
+	),
+	"part header refusal beside an unsupported style": reaching(
+		{
+			name: "note",
+			schema: "string",
+			required: false,
+			entry: Option.some({
+				...plainEntry,
+				headers: ["bad name"],
+				styled: Option.some({ style: Option.some("spaceDelimited"), explode: Option.none() })
+			})
+		},
+		{ line: "3.1" }
 	),
 	"unsupported part style refused at field scope": reaching(
 		{
@@ -700,10 +714,7 @@ const ruleOf = (
 		declares = true
 		if (name === "bad name") {
 			headerFindings.push(raw("ENC-03/invalid-header-name", "refusal", at, true))
-			return {
-				rule: Option.none(),
-				findings: [...typingFindings, ...headerFindings, ...styleFindings]
-			}
+			return { rule: Option.none(), findings: [...typingFindings, ...headerFindings] }
 		}
 		if (name === "Content-Transfer-Encoding" || name === "Content-Disposition") {
 			headerFindings.push(raw("ENC-03/writer-owned-header", "notice", at, false))
@@ -914,6 +925,24 @@ export const multipartFeatures = (
 		[has("ENC-03/writer-owned-header"), "writer-owned header"],
 		[has("ENC-03/invalid-header-name"), "header name no token refused"],
 		[
+			has("ENC-03/invalid-header-name") &&
+				sketch.line !== "3.0" &&
+				Arr.some(sketch.parts, (part) =>
+					Option.exists(
+						part.entry,
+						(value) =>
+							Arr.contains(value.headers, "bad name") &&
+							Option.exists(
+								value.styled,
+								(given) =>
+									Option.getOrElse(given.style, () => "form") !== "form" ||
+									!Option.getOrElse(given.explode, () => true)
+							)
+					)
+				),
+			"part header refusal beside an unsupported style"
+		],
+		[
 			Arr.some(rules, (rule) => Option.isSome(rule.contentEncoding)) &&
 				Arr.some(sketch.parts, (part) =>
 					Option.exists(
@@ -970,8 +999,11 @@ type ItemKind = "string" | "integer" | "binary" | "object"
 /** An explicit contentType of a positional or nested entry, or none (the default table decides). */
 type EntryType = Option.Option<"text/csv" | "image/png">
 
-/** A nested entry: its contentType, or a deeper nesting (refused), and a nested part declaring base64 (refused). */
-type NestedEntry = Readonly<{ contentType: EntryType; deeper: boolean }>
+/**
+ * A nested entry: its contentType, and a deeper nesting by a named entry or by an empty `encoding`, either refused
+ * (ENC-16).
+ */
+type NestedEntry = Readonly<{ contentType: EntryType; deeper: "none" | "empty" | "named" }>
 
 /**
  * A 3.2 body read by position: multipart/mixed (every prefixItems position a rule) or multipart/related (only declared
@@ -997,7 +1029,7 @@ type PositionalSketch =
 			kind: "nested"
 			part: "object" | "array"
 			base64Note: boolean
-			byName: Option.Option<NestedEntry>
+			byName: Option.Option<NestedEntry | "defaults">
 			byPosition: Option.Option<ReadonlyArray<EntryType>>
 			item: Option.Option<NestedEntry>
 	  }>
@@ -1012,9 +1044,11 @@ export type PositionalFeature =
 	| "multipart/related positions only as declared"
 	| "encoding beside positional fields refused"
 	| "nested by name"
+	| "nested by name by default"
 	| "nested by position"
 	| "nested item rule"
 	| "second nested level refused"
+	| "an empty nested encoding refused as a second level"
 	| "nested base64 part refused"
 	| "nesting part sent base64"
 
@@ -1031,7 +1065,10 @@ const entryType: Gen<EntryType> = option(
 
 const nestedEntry: Gen<NestedEntry> = (source) => ({
 	contentType: entryType(source),
-	deeper: rare(source) && boolean(source)
+	deeper:
+		rare(source) && boolean(source)
+			? oneOf([constant<"empty">("empty"), constant<"named">("named")])(source)
+			: "none"
 })
 
 /** 3.2 positional bodies and nesting parts, each field drawn present or absent. */
@@ -1060,7 +1097,12 @@ const drawnPositional: Gen<PositionalSketch> = oneOf([
 		kind: "nested",
 		part: oneOf([constant<"object">("object"), constant<"array">("array")])(source),
 		base64Note: rare(source) && boolean(source),
-		byName: option(nestedEntry)(source),
+		byName: option(
+			weighted<NestedEntry | "defaults">([
+				[3, nestedEntry],
+				[1, constant<"defaults">("defaults")]
+			])
+		)(source),
 		byPosition: option(array(entryType, { min: 1, max: 2 }))(source),
 		item: option(nestedEntry)(source)
 	})
@@ -1073,7 +1115,7 @@ export const positionalSpace = steeredAt(drawnPositional, {
 			kind: "nested",
 			part: "object",
 			base64Note: true,
-			byName: Option.some({ contentType: Option.none(), deeper: false }),
+			byName: Option.some({ contentType: Option.none(), deeper: "none" }),
 			byPosition: Option.none(),
 			item: Option.none()
 		}),
@@ -1083,7 +1125,7 @@ export const positionalSpace = steeredAt(drawnPositional, {
 			base64Note: true,
 			byName: Option.none(),
 			byPosition: Option.none(),
-			item: Option.some({ contentType: Option.none(), deeper: false })
+			item: Option.some({ contentType: Option.none(), deeper: "none" })
 		})
 	]),
 	"nesting part sent base64": constant<PositionalSketch>({
@@ -1098,7 +1140,23 @@ export const positionalSpace = steeredAt(drawnPositional, {
 		kind: "nested",
 		part: "object",
 		base64Note: false,
-		byName: Option.some({ contentType: Option.none(), deeper: true }),
+		byName: Option.some({ contentType: Option.none(), deeper: "named" }),
+		byPosition: Option.none(),
+		item: Option.none()
+	}),
+	"an empty nested encoding refused as a second level": constant<PositionalSketch>({
+		kind: "nested",
+		part: "object",
+		base64Note: false,
+		byName: Option.some({ contentType: Option.none(), deeper: "empty" }),
+		byPosition: Option.none(),
+		item: Option.none()
+	}),
+	"nested by name by default": constant<PositionalSketch>({
+		kind: "nested",
+		part: "object",
+		base64Note: false,
+		byName: Option.some("defaults"),
 		byPosition: Option.none(),
 		item: Option.none()
 	}),
@@ -1155,9 +1213,16 @@ const itemTable = (value: Option.Option<ItemKind>): readonly [string, string] =>
 const entryJsonOf = (value: EntryType): Readonly<Record<string, Json>> =>
 	Option.match(value, { onNone: () => ({}), onSome: (contentType) => ({ contentType }) })
 
+/** A nested entry's deeper level as written: none, an empty `encoding`, or one naming a member. */
+const deeperJson: Readonly<Record<NestedEntry["deeper"], Readonly<Record<string, Json>>>> = {
+	none: {},
+	empty: { encoding: {} },
+	named: { encoding: { deep: {} } }
+}
+
 const nestedJson = (value: NestedEntry): Json => ({
 	...entryJsonOf(value.contentType),
-	...(value.deeper ? { encoding: { deep: {} } } : {})
+	...deeperJson[value.deeper]
 })
 
 /** The 3.2 document holding the sketch's body. */
@@ -1222,7 +1287,9 @@ const positionalDocument = (sketch: PositionalSketch): Json => {
 								contentType: "multipart/mixed",
 								...Option.match(sketch.byName, {
 									onNone: () => ({}),
-									onSome: (entry) => ({ encoding: { note: nestedJson(entry) } })
+									onSome: (entry) => ({
+										encoding: entry === "defaults" ? {} : { note: nestedJson(entry) }
+									})
 								}),
 								...Option.match(sketch.byPosition, {
 									onNone: () => ({}),
@@ -1329,10 +1396,10 @@ export const positionalExpected = (sketch: PositionalSketch): PositionalModel =>
 			nested: Option.none()
 		}
 	}
-	const refusalOf = (entry: NestedEntry, base64: boolean): Option.Option<string> =>
+	const refusalOf = (entry: NestedEntry | "defaults", base64: boolean): Option.Option<string> =>
 		base64
 			? Option.some("ENC-37/nested-transfer-encoding")
-			: entry.deeper
+			: entry !== "defaults" && entry.deeper !== "none"
 				? Option.some("ENC-16/nesting-too-deep")
 				: Option.none()
 	const refused = Option.firstSomeOf([
@@ -1350,15 +1417,22 @@ export const positionalExpected = (sketch: PositionalSketch): PositionalModel =>
 		sketch.byName,
 		{
 			onNone: () => [],
-			onSome: (entry) => [
-				[
-					"note",
-					Option.match(entry.contentType, {
-						onNone: () => [sketch.part === "object" ? "text/plain" : "application/octet-stream"],
-						onSome: (type) => [type]
-					})
-				] as const
-			]
+			onSome: (entry) =>
+				entry === "defaults"
+					? sketch.part === "object"
+						? [["note", ["text/plain"]] as const]
+						: []
+					: [
+							[
+								"note",
+								Option.match(entry.contentType, {
+									onNone: () => [
+										sketch.part === "object" ? "text/plain" : "application/octet-stream"
+									],
+									onSome: (type) => [type]
+								})
+							] as const
+						]
 		}
 	)
 	const positions = Option.getOrElse(sketch.byPosition, () => [])
@@ -1515,6 +1589,15 @@ export const positionalFeatures = (
 						"nested by name"
 					],
 					[
+						Option.exists(sketch.byName, (entry) => entry === "defaults") &&
+							Option.exists(kept, (found) =>
+								Option.exists(found.nested, (nested) =>
+									Arr.some(nested.nested, ([name]) => name === "note")
+								)
+							),
+						"nested by name by default"
+					],
+					[
 						Option.exists(kept, (found) =>
 							Option.exists(found.nested, (nested) =>
 								Arr.some(nested.nested, ([name]) => Str.startsWith("#")(name))
@@ -1529,6 +1612,15 @@ export const positionalFeatures = (
 						"nested item rule"
 					],
 					[Arr.contains(codes, "ENC-16/nesting-too-deep"), "second nested level refused"],
+					[
+						Arr.contains(codes, "ENC-16/nesting-too-deep") &&
+							(Option.exists(
+								sketch.byName,
+								(entry) => entry !== "defaults" && entry.deeper === "empty"
+							) ||
+								Option.exists(sketch.item, (entry) => entry.deeper === "empty")),
+						"an empty nested encoding refused as a second level"
+					],
 					[Arr.contains(codes, "ENC-37/nested-transfer-encoding"), "nested base64 part refused"],
 					[
 						Option.exists(kept, (found) =>

@@ -78,15 +78,14 @@ export const formEncoding = property.explore(formSpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original:
-				"if (\n\t\tfallback !== undefined &&\n\t\t(typing.contentType.length !== 1 ||\n\t\t\tpipe(given, UndefinedOr.map(Str.toLowerCase)) !== fallback.type)\n\t) {\n\t\treturn {\n\t\t\tfindings: [...typing.findings, formContentTypeRefusal(input, fallback.type)],\n\t\t\trule: undefined\n\t\t}\n\t}",
-			replacement: "{}",
+			original: "? Result.fail(formContentTypeRefusal(input, fallback.type))",
+			replacement: "? Result.succeed({ ...typed, rows: [...typed.rows, fallback.row] })",
 			why: "An explicit contentType that differs from the default table's type is kept, so a form value is sent as a type it is not; the property fails (CATCH's evidence, mutant b9f0c78455)."
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "findings.push(contentTypeIgnored(input.actual))",
-			replacement: "{}",
+			original: "node.contentType === undefined ? [] : [contentTypeIgnored(actual)]",
+			replacement: "[]",
 			why: "A contentType beside style fields is ignored without its notice; the property fails (CATCH's evidence, mutant ce61311706)."
 		},
 		{

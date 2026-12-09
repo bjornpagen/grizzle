@@ -164,9 +164,8 @@ export const constructs = property.explore(steeredAt(caseGen, AIMS), {
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original:
-				"\tconst hasStyle = Struct.keys(given).length > 0\n\tconst findings: Finding[] = []",
-			replacement:
-				"\tconst hasStyle = Struct.keys(given).length > (-1)\n\tconst findings: Finding[] = []",
+				"node.allowReserved === undefined && node.explode === undefined && node.style === undefined",
+			replacement: "false",
 			why: "Every multipart part is taken to have an Encoding style, so a part's typing from its content type is lost and a schema-driven XML part is not refused; the property fails (CATCH's evidence, mutant 7c01739c69)."
 		},
 		{
