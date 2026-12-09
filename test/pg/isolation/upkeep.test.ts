@@ -19,9 +19,14 @@
  * wherever their judges ran; every call succeeds, as READ COMMITTED promises; and a call waits only on a call of its own
  * child, since an upkeep borrows the units it rewrites and no other.
  *
+ * A call is a served write, whose statements borrow its child's unit as they run, or a direct transaction of its role,
+ * its one INSERT, which borrows nothing (docs/errors-and-concurrency.md "Direct SQL"): its judge's borrow, taken before
+ * its upkeeps read, alone orders its upkeeps against a served call of its child, which it then waits on.
+ *
  * Features: an answer and its key committed by two calls at once, two answers of one sitting committed by two calls at
  * once, a call judged at its statement, one judged at its COMMIT, served calls of one child ended together, children
- * apart at once, a call rolled back, and a call's judge waiting on another call of its child.
+ * apart at once, a call rolled back, a call's judge waiting on another call of its child, and a direct writer's judge
+ * waiting on a served call of its child.
  *
  * Beside a second writer: the same shape and races, but the learner inserts Answer alone and the role `grader`, which
  * states `write` on Key, open in its unit, inserts Key. Both keep Matched and Unkeyed, each judge's upkeep borrowing the
@@ -57,7 +62,8 @@ export const eachStoredRelationsRowsAreItsDefinitionsOverTheRowsItsReadCommitted
 			"served calls of one child ended together",
 			"children apart at once",
 			"a call rolled back",
-			"a call's judge waited on another call at its child"
+			"a call's judge waited on another call at its child",
+			"a direct writer's judge waited on a served call at its child"
 		] satisfies ReadonlyArray<Reached<UpkeepFeature>>,
 		check:
 			({ fresh }, c: Case<UpkeepFeature>) =>
@@ -122,7 +128,8 @@ export const twoRolesThatKeepOneStoredRelationKeepItsRowsItsDefinitionsOverTheCo
 			"a call judged at its statement",
 			"a call judged at its COMMIT",
 			"children apart at once",
-			"a call rolled back"
+			"a call rolled back",
+			"a direct writer's judge waited on a served call at its child"
 		] satisfies ReadonlyArray<Reached<UpkeepFeature>>,
 		check:
 			({ fresh }, c: Case<UpkeepFeature>) =>

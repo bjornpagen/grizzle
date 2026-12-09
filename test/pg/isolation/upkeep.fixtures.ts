@@ -199,15 +199,20 @@ interface Fact {
 }
 
 /**
- * One call of a race: the member it calls, `answer` or `key`, at its child and item; when its judge runs (`atCommit`,
- * the served write's own, which runs it at COMMIT; or `atStatement`, a direct transaction of the role, admitted on a
- * table every writer of which runs READ COMMITTED, that sends SET CONSTRAINTS ALL IMMEDIATE first, so its judge runs at
- * the end of its statement, inside its transaction); and how its session ends once its statements are through.
+ * One call of a race: the member it calls, `answer` or `key`, at its child and item; who writes it (`served`, the
+ * member's served write, its statements borrowing the child's unit as they run; or `direct`, a direct transaction of
+ * the member's role, its one INSERT of the row, a row the child holds already inserting nothing, as the served write's,
+ * which borrows nothing, so its judge's borrow alone orders its upkeeps
+ * against another writer of the child: docs/errors-and-concurrency.md "Direct SQL"); when its judge runs (`atCommit`,
+ * at COMMIT; or `atStatement`, a transaction of the role, admitted on a table every writer of which runs READ COMMITTED,
+ * that sends SET CONSTRAINTS ALL IMMEDIATE first, so its judge runs at the end of its statement, inside its
+ * transaction); and how its session ends once its statements are through.
  */
 interface UpkeepCall {
 	readonly member: "answer" | "key"
 	readonly child: Child
 	readonly n: Item
+	readonly writer: "served" | "direct"
 	readonly judged: "atCommit" | "atStatement"
 	readonly ends: "commit" | "rollback"
 }
@@ -245,6 +250,12 @@ const callGen: Gen<UpkeepCall> = (s) => ({
 		])
 	),
 	n: s.draw(element([0, 1, 2] as const)),
+	writer: s.draw(
+		weighted([
+			[3, constant<UpkeepCall["writer"]>("served")],
+			[1, constant<UpkeepCall["writer"]>("direct")]
+		])
+	),
 	judged: s.draw(element(["atCommit", "atStatement"] as const)),
 	ends: s.draw(
 		weighted([
@@ -265,8 +276,23 @@ const ordersOf = (n: number): Gen<Pick<UpkeepRace, "starts" | "ends" | "ending">
 	})
 }
 
+/**
+ * The races drawn: two or three calls, each a direct one only where no other call of the race writes its row. A
+ * direct transaction and a served call inserting one row deadlock, and PostgreSQL refuses one of them (40P01): the
+ * served call borrows the child first and then waits on the direct one's row at its key, whose COMMIT's judge borrows
+ * the child after it (docs/errors-and-concurrency.md "Direct SQL": no borrow orders a direct writer), which no race of
+ * this box asserts.
+ */
 const upkeepRaces: Gen<UpkeepRace> = (s) => {
-	const calls = nonEmptyList(s.draw(array(callGen, { min: 2, max: 3 })), "a race's calls")
+	const drawn = nonEmptyList(s.draw(array(callGen, { min: 2, max: 3 })), "a race's calls")
+	const calls = Arr.map(drawn, (c, i) =>
+		Arr.some(
+			drawn,
+			(d, j) => i !== j && d.member === c.member && d.child === c.child && d.n === c.n
+		)
+			? { ...c, writer: "served" as const }
+			: c
+	)
 	return {
 		facts: s.draw(subset(factBox, { min: 0, max: 4 })),
 		calls,
@@ -284,30 +310,49 @@ const aimedRaces: ReadonlyArray<Gen<UpkeepRace>> = [
 	(s) => ({
 		facts: [],
 		calls: [
-			{ member: "answer", child: 0, n: 1, judged: "atStatement", ends: "commit" },
-			{ member: "key", child: 0, n: 1, judged: "atStatement", ends: "commit" },
-			{ member: "answer", child: 1, n: 1, judged: "atCommit", ends: "commit" }
+			{ member: "answer", child: 0, n: 1, writer: "served", judged: "atStatement", ends: "commit" },
+			{ member: "key", child: 0, n: 1, writer: "served", judged: "atStatement", ends: "commit" },
+			{ member: "answer", child: 1, n: 1, writer: "served", judged: "atCommit", ends: "commit" }
 		],
 		...s.draw(ordersOf(3))
 	}),
 	(s) => ({
 		facts: [{ relation: "Answer", child: 0, n: 0 }],
 		calls: [
-			{ member: "answer", child: 0, n: 1, judged: "atStatement", ends: "commit" },
-			{ member: "answer", child: 0, n: 2, judged: "atCommit", ends: "commit" },
-			{ member: "key", child: 0, n: 1, judged: "atStatement", ends: "rollback" }
+			{ member: "answer", child: 0, n: 1, writer: "served", judged: "atStatement", ends: "commit" },
+			{ member: "answer", child: 0, n: 2, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "key", child: 0, n: 1, writer: "served", judged: "atStatement", ends: "rollback" }
 		],
 		...s.draw(ordersOf(3))
 	}),
 	(s) => ({
 		facts: [{ relation: "Answer", child: 0, n: 0 }],
 		calls: [
-			{ member: "answer", child: 0, n: 1, judged: "atCommit", ends: "commit" },
-			{ member: "key", child: 0, n: 1, judged: "atCommit", ends: "commit" },
-			{ member: "answer", child: 0, n: 2, judged: "atCommit", ends: "commit" }
+			{ member: "answer", child: 0, n: 1, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "key", child: 0, n: 1, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "answer", child: 0, n: 2, writer: "served", judged: "atCommit", ends: "commit" }
 		],
 		...s.draw(ordersOf(3)),
 		ending: "together"
+	})
+]
+
+/**
+ * The race a drawn one seldom orders so: a served key at child 0 started first and held open, then a direct answer of
+ * its item judged at its statement, beside a call at child 1. The direct transaction borrows nothing as it writes, so
+ * only its judge's borrow, taken before its upkeeps read, makes it wait for the served key's COMMIT and read the key.
+ */
+const directRaces: ReadonlyArray<Gen<UpkeepRace>> = [
+	(s) => ({
+		facts: [],
+		calls: [
+			{ member: "key", child: 0, n: 1, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "answer", child: 0, n: 1, writer: "direct", judged: "atStatement", ends: "commit" },
+			{ member: "answer", child: 1, n: 1, writer: "served", judged: "atCommit", ends: "commit" }
+		],
+		starts: [0, 1, 2],
+		ends: [0, 1, 2],
+		ending: s.draw(element(["inTurn", "together"] as const))
 	})
 ]
 
@@ -319,9 +364,9 @@ const mixedRaces: ReadonlyArray<Gen<UpkeepRace>> = [
 	(s) => ({
 		facts: [],
 		calls: [
-			{ member: "answer", child: 0, n: 1, judged: "atCommit", ends: "commit" },
-			{ member: "key", child: 0, n: 1, judged: "atCommit", ends: "commit" },
-			{ member: "key", child: 1, n: 0, judged: "atStatement", ends: "commit" }
+			{ member: "answer", child: 0, n: 1, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "key", child: 0, n: 1, writer: "served", judged: "atCommit", ends: "commit" },
+			{ member: "key", child: 1, n: 0, writer: "served", judged: "atStatement", ends: "commit" }
 		],
 		starts: s.draw(shuffled([0, 1, 2], { min: 3, max: 3 })),
 		ends: [0, 1, 2],
@@ -331,14 +376,14 @@ const mixedRaces: ReadonlyArray<Gen<UpkeepRace>> = [
 
 /** The race a mixed case runs, drawn under its steering, as `aimedUpkeepRaces` draws. */
 export const aimedMixedRaces: Steered<UpkeepRace, UpkeepFeature>["under"] = (steering) =>
-	Option.isSome(steering) ? oneOf([upkeepRaces, ...mixedRaces]) : upkeepRaces
+	Option.isSome(steering) ? oneOf([upkeepRaces, ...mixedRaces, ...directRaces]) : upkeepRaces
 
 /**
  * The race a case runs, drawn under its steering: while a situation is pending, an aimed race or a drawn one, each
  * alike; otherwise a drawn one, as a rotating case always is.
  */
 export const aimedUpkeepRaces: Steered<UpkeepRace, UpkeepFeature>["under"] = (steering) =>
-	Option.isSome(steering) ? oneOf([upkeepRaces, ...aimedRaces]) : upkeepRaces
+	Option.isSome(steering) ? oneOf([upkeepRaces, ...aimedRaces, ...directRaces]) : upkeepRaces
 
 export type UpkeepFeature =
 	| "an answer and its key committed by two calls at once"
@@ -350,6 +395,7 @@ export type UpkeepFeature =
 	| "a call rolled back"
 	| "a call's judge waited on another call at its child"
 	| "an answer and its key called at once"
+	| "a direct writer's judge waited on a served call at its child"
 
 /** Call `i` of a race. */
 const callOf = (race: UpkeepRace, i: number): UpkeepCall => defined(race.calls[i], `call ${i}`)
@@ -424,14 +470,24 @@ export const runRace = (s: InstalledShape, cast: Cast, race: UpkeepRace) =>
 			)
 			const actorOf = (i: number): DirectActor => defined(actors[`s${i}`], `session s${i}`)
 			const sessionOf = new Map(Arr.map(sessions, (_, i) => [actorOf(i).pid, i] as const))
-			const sent = yield* Effect.forEach(race.calls, (c, i) =>
-				callStatements(s, {
-					session: `s${i}`,
-					role: roleOf(cast, c.member),
-					member: c.member,
-					input: { kind: "params", params: { child: c.child, s: 0n, n: BigInt(c.n) } }
-				})
-			)
+			const sent = yield* Effect.forEach(race.calls, (c, i) => {
+				switch (c.writer) {
+					case "served":
+						return callStatements(s, {
+							session: `s${i}`,
+							role: roleOf(cast, c.member),
+							member: c.member,
+							input: { kind: "params", params: { child: c.child, s: 0n, n: BigInt(c.n) } }
+						})
+					case "direct": {
+						const of = c.member === "answer" ? Answer : Key
+						const t = s.names
+						return Effect.succeed([
+							`INSERT INTO ${t.table(of)} (${t.column(of, "child")}, ${t.column(of, "s")}, ${t.column(of, "n")}) VALUES (${String(c.child)}, 0, ${String(c.n)}) ON CONFLICT DO NOTHING`
+						] as const)
+					}
+				}
+			})
 			for (const [i, call] of race.calls.entries()) {
 				yield* actorOf(i).perform(writeBegin(s))
 				if (call.judged === "atStatement") {
@@ -695,6 +751,15 @@ export const featuresOf = (race: UpkeepRace, run: RaceRun): ReadonlyArray<Upkeep
 			)
 		)
 			? ["an answer and its key called at once" as const]
+			: []),
+		...(Arr.some(
+			run.waits,
+			(w) =>
+				w.wait.locktype === "advisory" &&
+				callOf(race, w.session).writer === "direct" &&
+				Arr.some(w.on, (j) => j >= 0 && callOf(race, j).writer === "served")
+		)
+			? ["a direct writer's judge waited on a served call at its child" as const]
 			: [])
 	]
 }
