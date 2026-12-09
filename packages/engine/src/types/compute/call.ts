@@ -42,6 +42,18 @@ type CallArgOf<T> =
 export type CallArgs<Args> = { readonly [K in keyof Args]: CallArgOf<Args[K]> }
 
 /**
+ * The arguments of a call of a function's value (Fn.call), each by its declared name, every one of them: a value at
+ * each argument of a field's type, as CallArgs passes it, and none at an argument of rows, refused at its key, as
+ * query/build/call.ts callTerm refuses it: a term is a function of its operands' values, and a function of rows Fn.rows
+ * calls, a source a rule matches.
+ */
+export type ValueCallArgs<Args> = {
+	readonly [K in keyof Args]: Args[K] extends Rows<unknown>
+		? Refusal<"a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows">
+		: CallArgOf<Args[K]>
+}
+
+/**
  * Every argument the function declares and none other, each bound: a stray key is refused at its key, and so is a rows
  * argument that is a query of parameters passed unbound (RequireBound), since the engine binds an imported query's
  * parameters by its bind map alone, never by name from the calling rule's.

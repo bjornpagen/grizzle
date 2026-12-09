@@ -59,6 +59,7 @@ import type {
 	ExactCallArgs,
 	RowFunction,
 	RowsFunction,
+	ValueCallArgs,
 	ValueFunction
 } from "#compiler/types/compute/call.ts"
 import type { BindMapParams, Carriers, Facts, Headed } from "#compiler/types/core/phantom.ts"
@@ -127,7 +128,7 @@ export const callTerm = <
 	S extends SqlTag,
 	D,
 	F extends Facts,
-	const A extends CallArgs<Args>
+	const A extends ValueCallArgs<Args>
 >(
 	f: ValueFunction<Args, H, S, D, F>,
 	args: A & ExactCallArgs<A, Args>

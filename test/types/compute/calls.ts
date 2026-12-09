@@ -6,7 +6,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
 /**
  * The declared-call program: the box of what a call of a declared function passes at an argument of a closed id, a
  * value argument of Kind's ids and a rows argument whose heading holds one, each argument form once, and the functions
- * a query calls none of, one that returns one row, one whose rows hold rows and one that takes one row, and the fields
+ * a query calls none of, one that returns one row, one whose rows hold rows and one that takes one row, the value of a
+ * function taking rows, which Fn.rows calls and Fn.call never, and the fields
  * of a function's one row a query reads, of rows of values alone and of an immutable or stable function, each typed by
  * its heading; and a function's declaration by its null input, strict, called, unstated or of another spelling, read
  * back as the null input its type carries, and a strict function's value as a term; exhausted and printed as one
@@ -16,7 +17,8 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * of its roster's ids or as a name a handle of the roster has, so an argument of Kind's ids takes Kind's and no other
  * roster's, and a rows argument takes a query whose facts hold Kind's ids at the field; and the rule of what a query
  * calls: a function of values and rows of values alone, since a query's sources and terms hold fields and no field
- * holds a composite or an array of them; and the rule of a declaration: it states its null input, `called` or
+ * holds a composite or an array of them, its value by Fn.call of a function of values alone, a term being a function of
+ * its operands' values (query/build/call.ts callTerm); and the rule of a declaration: it states its null input, `called` or
  * `strict`, neither a default (schema/function.ts fn), which its type carries as it states it, and a strict function's
  * value is a term of its result's type as a called one's is.
  */
@@ -35,6 +37,7 @@ const forms = [
 	"rows of a function of one row",
 	"rows of a function whose rows hold rows",
 	"a value of a function taking one row",
+	"a value of a function taking rows",
 	"a field of one row's of its roster's ids",
 	"a field of one row's read where another roster's id is taken",
 	"a field of one row of a value",
@@ -65,6 +68,7 @@ const admitted: { readonly [F in Form]: boolean } = {
 	"rows of a function of one row": false,
 	"rows of a function whose rows hold rows": false,
 	"a value of a function taking one row": false,
+	"a value of a function taking rows": false,
 	"a field of one row's of its roster's ids": true,
 	"a field of one row's read where another roster's id is taken": false,
 	"a field of one row of a value": false,
@@ -133,6 +137,8 @@ const statementOf = (form: Form, index: number): string => {
 			return `export const c${index} = Fn.rows(kindLists, {})`
 		case "a value of a function taking one row":
 			return `export const c${index} = query(Root).rule((r) => r.match(Thing, { kind, other }).find({ called: Fn.call(kindIn, { s: kind }) }))`
+		case "a value of a function taking rows":
+			return `export const c${index} = query(Root).rule((r) => r.match(Thing, { kind, other }).find({ called: Fn.call(firstKind, { ks: kinds }) }))`
 		case "a field of one row's of its roster's ids":
 			return fieldCell("kindOf", index)
 		case "a field of one row's read where another roster's id is taken":
@@ -169,6 +175,8 @@ const refusedBecause = (form: Form): string => {
 		case "rows of a function whose rows hold rows":
 		case "a value of a function taking one row":
 			return "a query calls a function of values and rows of values alone"
+		case "a value of a function taking rows":
+			return "a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows"
 		case "a field of one row of a value":
 		case "a field of one row of one row":
 		case "a field of one row of rows that hold rows":
@@ -199,9 +207,16 @@ const refusedBecause = (form: Form): string => {
 	}
 }
 
+/** The forms whose refusal is a named one (core/refusals.ts), its message the reason refusedBecause gives. */
+const named: ReadonlySet<Form> = new Set<Form>(["a value of a function taking rows"])
+
 const caseBlock = (form: Form, index: number): ReadonlyArray<string> => [
 	`// ${form}`,
-	...(admitted[form] ? [] : [`// @ts-expect-error -- refused: ${refusedBecause(form)}`]),
+	...(admitted[form]
+		? []
+		: [
+				`// @ts-expect-error -- ${named.has(form) ? "refusal" : "refused"}: ${refusedBecause(form)}`
+			]),
 	...Str.split(statementOf(form, index), "\n"),
 	""
 ]
@@ -210,7 +225,8 @@ const caseBlock = (form: Form, index: number): ReadonlyArray<string> => [
 const prelude = await Effect.runPromise(preludeAt("test/support/programs/calls.ts"))
 
 /** Kind and Other, two rosters; Thing, of an id of each; kindOf of a Kind, kindsOf of rows of one; oneKind of one row
- * of one, kindLists of rows that hold rows of one, kindIn taking one row of one; otherOf of an Other; kindRow of one row
+ * of one, kindLists of rows that hold rows of one, kindIn taking one row of one, firstKind of the first of rows of one;
+ * otherOf of an Other; kindRow of one row
  * whose fields hold rows of Kinds, a Kind, one row of Kinds and rows that hold rows, and kindRowVolatile, the same
  * volatile; and their schema. */
 const callsHeader = `export const Kind = closed.ordered("Kind", ["a", "b"])
@@ -223,12 +239,13 @@ export const oneKind = fn("oneKind", { calls: [], args: {}, returns: row(Kinds),
 const KindLists = rows({ ks: Kinds })
 export const kindLists = fn("kindLists", { calls: [], args: {}, returns: KindLists, volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT ARRAY[ROW(1)::\${Kinds}]\` })
 export const kindIn = fn("kindIn", { calls: [], args: { s: row(Kinds) }, returns: closedId(Kind), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT (s).k\` })
+export const firstKind = fn("firstKind", { calls: [], args: { ks: Kinds }, returns: closedId(Kind), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT k FROM unnest(ks) LIMIT 1\` })
 export const strictKindOf = fn("strictKindOf", { calls: [], args: { k: closedId(Kind) }, returns: closedId(Kind), volatility: "immutable", nullInput: "strict", language: "sql", body: fn.body\`SELECT k\` })
 export const otherOf = fn("otherOf", { calls: [], args: { o: closedId(Other) }, returns: closedId(Other), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT o\` })
 const KindOut = rows({ ks: Kinds, k: closedId(Kind), one: row(Kinds), lists: KindLists })
 export const kindRow = fn("kindRow", { calls: [], args: {}, returns: row(KindOut), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT NULL::\${KindOut}\` })
 export const kindRowVolatile = fn("kindRowVolatile", { calls: [], args: {}, returns: row(KindOut), volatility: "volatile", nullInput: "called", language: "sql", body: fn.body\`SELECT NULL::\${KindOut}\` })
-export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, otherOf, kindRow, kindRowVolatile], [])
+export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, firstKind, otherOf, kindRow, kindRowVolatile], [])
 const { kind, other } = v(Thing, "thing")
 export const kinds = query(Root).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
 export const others = query(Root).rule((r) => r.match(Thing, { other }).find({ k: other }))

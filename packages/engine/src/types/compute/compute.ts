@@ -65,6 +65,7 @@ import type {
 	ExactCallArgs,
 	RowFunction,
 	RowsFunction,
+	ValueCallArgs,
 	ValueFunction
 } from "#compiler/types/compute/call.ts"
 import type {
@@ -1854,7 +1855,8 @@ export interface FnApi {
 	/**
 	 * A declared function's value at its arguments (schema/function.ts fn): a function that returns a value of a field,
 	 * immutable or stable, each argument by its declared name, every one and none other, a term meeting its declared
-	 * domain or a JavaScript value of its language. The value is a term of the result field, which PostgreSQL alone
+	 * domain or a JavaScript value of its language; a function taking rows is called by Fn.rows, never here, refused at
+	 * that argument. The value is a term of the result field, which PostgreSQL alone
 	 * computes: of an origin no host evaluates (UnhostedOrigin), so a domain predicate, a row check and a generated
 	 * field refuse it (Hosted), and a NULL result raises where the query reads it (SQLSTATE 22004). A strict
 	 * function's value at a NULL argument (a closed read at an absent key) is NULL, its body never run there, as a
@@ -1866,7 +1868,7 @@ export interface FnApi {
 		S extends SqlTag,
 		D,
 		F extends Facts,
-		const A extends CallArgs<Args>
+		const A extends ValueCallArgs<Args>
 	>(
 		f: ValueFunction<Args, H, S, D, F>,
 		args: A & ExactCallArgs<A, Args>

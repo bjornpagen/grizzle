@@ -15,7 +15,7 @@ import { callsProgram } from "#test/types/compute/calls.ts"
 
 /** Over every form an argument of a closed id is passed by, admits exactly its own roster's values. */
 export const calls = boxAgreement(finite(word(callsBox)), {
-	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; and a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value",
+	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row, and the value of one taking rows; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; and a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value",
 	situations: [],
 	notes: () => [],
 	program: callsProgram,
@@ -25,6 +25,13 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/compute/call.ts",
+			original:
+				'\t\t? Refusal<"a value argument: Fn.call calls a function of values alone, and Fn.rows one of rows">\n',
+			replacement: "\t\t? CallArgOf<Args[K]>\n",
+			why: "Fn.call passes rows at a function's argument of rows, as Fn.rows does, so the value of a function taking rows, which the builder refuses (a function of value arguments), typechecks and its directive is unused; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
 			original: "\t\t\t? Meets<D, S> | LiteralOf<H>",
