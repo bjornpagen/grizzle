@@ -66,6 +66,7 @@ import {
 	nameKey,
 	type NamedFeature,
 	namedSpace,
+	columnOf,
 	pairingSpace,
 	people,
 	rt,
@@ -104,13 +105,13 @@ export const rangeLawsRefusesAContainmentPairingMoreThanOneRangeFieldWhateverEls
 						const fields = [...rangeFields, ...uuidFields]
 						const declared = Rec.fromEntries([
 							...Arr.map(rangeFields, (name) => [name, range] as const),
-							...Arr.map(uuidFields, (name) => [name, f.uuid] as const)
+							...Arr.map(uuidFields, (name) => [name, f.id] as const)
 						])
 						const desc: SchemaDesc = {
 							name: "Ranges",
 							relations: [
-								relation("Two", { id: f.uuid, ...declared }, ["id"]),
-								relation("Other", { id: f.uuid, ...declared }, ["id"])
+								relation("Two", { id: f.id, ...declared }, ["id"]),
+								relation("Other", { id: f.id, ...declared }, ["id"])
 							],
 							statements: [contained(on("Two", fields), on("Other", fields))],
 							bases: []
@@ -165,8 +166,8 @@ export const fieldCompatibilityClassesAdmitAContainmentsPairingOfTwoFieldsExactl
 							...Arr.map(Rec.toEntries(rosters), ([name, handles]) =>
 								closed.ordered(name, handles)
 							),
-							relation("A", { id: f.uuid, x: a.desc }, ["id"]),
-							relation("B", { id: f.uuid, y: b.desc }, ["id"])
+							relation("A", { id: f.id, x: columnOf(a.desc) }, ["id"]),
+							relation("B", { id: f.id, y: columnOf(b.desc) }, ["id"])
 						],
 						statements: [contained(on("A", ["x"]), on("B", ["y"]))],
 						bases: []

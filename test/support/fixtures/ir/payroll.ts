@@ -71,49 +71,44 @@ const LevyRate = closedRelation(
 
 /** The relations. */
 /** An employer: its approvers a counted family, `approvers` their drawn count. */
-const Employer = relation(
-	"Employer",
-	{ id: f.uuid, ein: Ein, name: LegalName, approvers: f.drawn },
-	["id"]
-)
+const Employer = relation("Employer", { id: f.id, ein: Ein, name: LegalName, approvers: f.drawn }, [
+	"id"
+])
 const Employee = relation(
 	"Employee",
-	{ id: f.uuid, employer: f.uuid, code: EmployeeCode, name: LegalName },
+	{ id: f.id, employer: f.id, code: EmployeeCode, name: LegalName },
 	["id"]
 )
-const ReportsTo = relation("ReportsTo", { employee: f.uuid, manager: f.uuid }, ["employee"])
-const Approver = relation("Approver", { employer: f.uuid, approver: f.uuid }, [
-	"employer",
-	"approver"
-])
+const ReportsTo = relation("ReportsTo", { employee: f.id, manager: f.id }, ["employee"])
+const Approver = relation("Approver", { employer: f.id, approver: f.id }, ["employer", "approver"])
 
 const TaxProfile = relation(
 	"TaxProfile",
-	{ employee: f.uuid, filing: f.closedId("Filing"), extra: Cents },
+	{ employee: f.id, filing: f.closedId("Filing"), extra: Cents },
 	["employee"]
 )
 
 const Employment = relation(
 	"Employment",
-	{ employee: f.uuid, during: f.range(Instant, undefined), basis: f.closedId("Basis") },
+	{ employee: f.id, during: f.range(Instant, undefined), basis: f.closedId("Basis") },
 	["employee", "during"]
 )
 
 const Assignment = relation(
 	"Assignment",
-	{ employee: f.uuid, during: f.range(Instant, undefined), costCenter: CostCenter },
+	{ employee: f.id, during: f.range(Instant, undefined), costCenter: CostCenter },
 	["employee", "during"]
 )
 
 const Salary = relation(
 	"Salary",
-	{ employee: f.uuid, during: f.range(Instant, undefined), annual: Cents },
+	{ employee: f.id, during: f.range(Instant, undefined), annual: Cents },
 	["employee", "during"]
 )
 
 const Leave = relation(
 	"Leave",
-	{ employee: f.uuid, during: f.range(Instant, undefined), reason: f.closedId("LeaveReason") },
+	{ employee: f.id, during: f.range(Instant, undefined), reason: f.closedId("LeaveReason") },
 	["employee", "during"]
 )
 
@@ -121,7 +116,7 @@ const Leave = relation(
 const Timesheet = relation(
 	"Timesheet",
 	{
-		employee: f.uuid,
+		employee: f.id,
 		week: Week,
 		ceiling: Micros,
 		shifts: f.drawn,
@@ -137,7 +132,7 @@ const shiftWidthFits: GuardDesc = { kind: "within", low: 0n, high: 9223372036854
 const Shift = relation(
 	"Shift",
 	{
-		employee: f.uuid,
+		employee: f.id,
 		during: f.range(Instant, undefined),
 		week: Week,
 		status: f.closedId("ShiftStatus"),
@@ -162,20 +157,20 @@ const Shift = relation(
 
 const PayRun = relation(
 	"PayRun",
-	{ id: f.uuid, employer: f.uuid, period: f.range(Instant, undefined), stage: f.closedId("Stage") },
+	{ id: f.id, employer: f.id, period: f.range(Instant, undefined), stage: f.closedId("Stage") },
 	["id"]
 )
-const Approval = relation("Approval", { run: f.uuid, approver: f.uuid, at: Instant }, ["run"])
-const Payment = relation("Payment", { run: f.uuid, settled: Instant }, ["run"])
-const Voiding = relation("Voiding", { run: f.uuid, reason: Memo }, ["run"])
-const Reissue = relation("Reissue", { run: f.uuid, replaces: f.uuid }, ["run"])
+const Approval = relation("Approval", { run: f.id, approver: f.id, at: Instant }, ["run"])
+const Payment = relation("Payment", { run: f.id, settled: Instant }, ["run"])
+const Voiding = relation("Voiding", { run: f.id, reason: Memo }, ["run"])
+const Reissue = relation("Reissue", { run: f.id, replaces: f.id }, ["run"])
 /** A pay line: its deposits a counted family, `deposited` the sum fold of their amounts. */
 const PayLine = relation(
 	"PayLine",
 	{
-		id: f.uuid,
-		run: f.uuid,
-		employee: f.uuid,
+		id: f.id,
+		run: f.id,
+		employee: f.id,
 		gross: Cents,
 		net: Cents,
 		offCycle: f.boolean,
@@ -184,30 +179,30 @@ const PayLine = relation(
 	},
 	["id"]
 )
-const OffCycleReason = relation("OffCycleReason", { line: f.uuid, reason: Memo }, ["line"])
+const OffCycleReason = relation("OffCycleReason", { line: f.id, reason: Memo }, ["line"])
 const Deposit = relation(
 	"Deposit",
-	{ line: f.uuid, account: AccountNo, amount: Cents, remainder: f.boolean },
+	{ line: f.id, account: AccountNo, amount: Cents, remainder: f.boolean },
 	["line", "account"]
 )
 
 const LevyLine = relation(
 	"LevyLine",
-	{ line: f.uuid, levy: f.closedId("Levy"), employeeRate: Rate, withheld: Cents },
+	{ line: f.id, levy: f.closedId("Levy"), employeeRate: Rate, withheld: Cents },
 	["line", "levy"]
 )
 
 const Posting = relation(
 	"Posting",
 	{
-		line: f.uuid,
+		line: f.id,
 		account: f.closedId("LedgerAccount"),
 		side: f.closedId("Side"),
 		amount: Cents
 	},
 	["line", "account"]
 )
-const Request = relation("Request", { id: f.uuid, digest: Digest, result: Memo }, ["id"])
+const Request = relation("Request", { id: f.id, digest: Digest, result: Memo }, ["id"])
 
 const payrollRelations = [
 	Basis,
@@ -272,8 +267,8 @@ const payrollStatements: ReadonlyArray<AuthoredStatementDesc> = [
 	key(on("Employer", ["ein"])),
 	key(on("Employee", ["employer", "code"])),
 	key(on("PayLine", ["run", "employee"])),
-	unit("Entity", { id: f.uuid }),
-	unit("Employee", { employee: f.uuid }),
+	unit("Entity", { id: f.id }),
+	unit("Employee", { employee: f.id }),
 	mutable("PayRun"),
 	mutable("Shift"),
 	mutable("Timesheet"),

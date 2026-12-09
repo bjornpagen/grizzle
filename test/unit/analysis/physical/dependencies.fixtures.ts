@@ -272,7 +272,7 @@ export type DependencyFeature =
 /** A relation of two keys, id and email, and a column no key holds. */
 const Person = relation(
 	"Person",
-	{ id: f.uuid, email: f.regex("^[a-z]{1,20}$", "u"), city: f.wildcard },
+	{ id: f.id, email: f.regex("^[a-z]{1,20}$", "u"), city: f.wildcard },
 	["id"]
 )
 

@@ -55,10 +55,10 @@ const Indexed: SchemaDesc = {
 		relation(
 			"Event",
 			{
-				id: f.uuid,
+				id: f.id,
 				live: f.boolean,
-				tenant: f.uuid,
-				account: f.uuid,
+				tenant: f.id,
+				account: f.id,
 				created: f.bigint,
 				unrelated: f.bigint,
 				body: f.wildcard,
@@ -66,13 +66,13 @@ const Indexed: SchemaDesc = {
 			},
 			["id"]
 		),
-		relation("Booking", { room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid }, [
+		relation("Booking", { room: f.id, during: f.range(f.integer, undefined), id: f.id }, [
 			"room",
 			"during"
 		]),
-		relation("Line", { id: f.uuid }, ["id"]),
-		relation("Deposit", { line: f.uuid, account: f.uuid }, ["account", "line"]),
-		relation("Ledger", { account: f.uuid, entry: f.bigint, amount: f.bigint, posted: f.bigint }, [
+		relation("Line", { id: f.id }, ["id"]),
+		relation("Deposit", { line: f.id, account: f.id }, ["account", "line"]),
+		relation("Ledger", { account: f.id, entry: f.bigint, amount: f.bigint, posted: f.bigint }, [
 			"account",
 			"entry"
 		])
@@ -672,16 +672,16 @@ export const installShelf = (shelf: Shelf) => {
 			relation(
 				"Shelf",
 				{
-					id: f.uuid,
-					b: f.uuid,
-					c: f.uuid,
-					d: f.uuid,
-					e: f.uuid,
-					f: f.uuid,
-					g: f.uuid,
-					h: f.uuid,
-					i: f.uuid,
-					j: f.uuid
+					id: f.id,
+					b: f.id,
+					c: f.id,
+					d: f.id,
+					e: f.id,
+					f: f.id,
+					g: f.id,
+					h: f.id,
+					i: f.id,
+					j: f.id
 				},
 				shelf.primary ? ["b", greater] : ["id"]
 			)
@@ -764,11 +764,7 @@ export const installRack = (requests: ReadonlyArray<IndexRequest>) => {
 	const owned = owning({
 		name: "Racked",
 		relations: [
-			relation(
-				"Rack",
-				{ id: f.uuid, c: f.uuid, d: f.uuid, e: f.uuid, f: f.uuid, g: f.uuid, h: f.uuid },
-				["id"]
-			)
+			relation("Rack", { id: f.id, c: f.id, d: f.id, e: f.id, f: f.id, g: f.id, h: f.id }, ["id"])
 		],
 		statements: [],
 		bases: []

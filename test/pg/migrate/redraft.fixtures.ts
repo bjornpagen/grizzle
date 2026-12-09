@@ -131,7 +131,7 @@ const v2BudgetRenamed: SchemaDesc = {
 		r.name === "AutomaticTask"
 			? relation(
 					"AutomaticTask",
-					{ task: f.uuid, budget: f.domain("Money", f.bigint, ge(value, literal(1n))) },
+					{ task: f.id, budget: f.domain("Money", f.bigint, ge(value, literal(1n))) },
 					["task"]
 				)
 			: r
@@ -148,7 +148,7 @@ const v1BudgetRenamed: SchemaDesc = {
 		r.name === "AutomaticTask"
 			? relation(
 					"AutomaticTask",
-					{ task: f.uuid, budget: f.domain("Money", f.bigint, ge(value, literal(0n))) },
+					{ task: f.id, budget: f.domain("Money", f.bigint, ge(value, literal(0n))) },
 					["task"]
 				)
 			: r

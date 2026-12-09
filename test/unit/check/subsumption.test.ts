@@ -168,7 +168,7 @@ export const aForeignKeyLawOverARefinedChildColumnBuildsItsAntiJoinWithNoUpCastT
 								relationDesc(
 									"C",
 									{
-										cid: f.uuid,
+										cid: f.id,
 										p: column === "domain" ? naturalDesc : f.regex("^[a-z]+$", "u")
 									},
 									["cid"]

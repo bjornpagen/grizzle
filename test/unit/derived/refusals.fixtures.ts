@@ -16,6 +16,7 @@ import {
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, Record as Rec } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
+import { sameContent } from "#compiler/core/canonical.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type {
 	ExprDesc,
@@ -46,6 +47,7 @@ import {
 	type AuthoredStatementDesc as StatementDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import { ReportsDesc, WorkDesc } from "#test/support/fixtures/ir/work.ts"
+import { idDesc } from "#test/support/ids.ts"
 import {
 	type CaseSketch,
 	type GenSchema,
@@ -83,7 +85,7 @@ const derivedRelations: Arr.NonEmptyReadonlyArray<{
 	"the derived relations"
 )
 
-/** Every uuid field of an ordinary relation of the base, as a one-field side. */
+/** Every id field of an ordinary relation of the base, the tests' Id, as a one-field side. */
 const baseUuidSides: Arr.NonEmptyReadonlyArray<{
 	readonly relation: string
 	readonly field: string
@@ -91,7 +93,7 @@ const baseUuidSides: Arr.NonEmptyReadonlyArray<{
 	Arr.flatMap(WorkDesc.relations, (r) =>
 		r.kind === "relation"
 			? Arr.flatMap(Rec.toEntries(r.fields), ([name, decl]) =>
-					decl.type.kind === "uuid" ? [{ relation: r.name, field: name }] : []
+					sameContent(decl.type, idDesc) ? [{ relation: r.name, field: name }] : []
 				)
 			: []
 	),
@@ -425,7 +427,7 @@ export const mutated = (
 			}
 		}
 		case "a parameterized definition": {
-			const uuidType: FieldDesc = { kind: "uuid" }
+			const uuidType: FieldDesc = idDesc
 			const conditioned = (operand: ExprDesc) =>
 				chained(
 					replaced(

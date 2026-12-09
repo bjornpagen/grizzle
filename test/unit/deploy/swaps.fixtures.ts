@@ -68,7 +68,7 @@ const desc = (c: SwapCase, version: Successor): SchemaDesc => {
 			relation(
 				task,
 				{
-					id: f.uuid,
+					id: f.id,
 					...Record.fromEntries(
 						Arr.map(c.fields, (w) => [
 							w,

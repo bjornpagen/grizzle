@@ -65,7 +65,7 @@ import { present } from "#test/support/unit/lower/support.ts"
 export const E = { int4: plainType("int4"), int8: plainType("int8") } as const
 
 export const T = {
-	uuid: scalarOf(f.uuid, {}),
+	uuid: scalarOf(f.id, {}),
 	int2: plainType("int2"),
 	int4: plainType("int4"),
 	int8: plainType("int8"),
@@ -135,9 +135,9 @@ export const relations = [Posting, Account, Task, Edge, Reading] as const
 export const ledgerSchema: SchemaDesc = {
 	name: "Ledger",
 	relations: [
-		relation("Posting", { id: f.uuid, account: f.uuid, amount: f.bigint }, ["id"]),
-		relation("Account", { id: f.uuid, name: f.wildcard }, ["id"]),
-		relation("Task", { id: f.uuid, account: f.uuid, kind: f.closedId("Kind"), amount: f.bigint }, [
+		relation("Posting", { id: f.id, account: f.id, amount: f.bigint }, ["id"]),
+		relation("Account", { id: f.id, name: f.wildcard }, ["id"]),
+		relation("Task", { id: f.id, account: f.id, kind: f.closedId("Kind"), amount: f.bigint }, [
 			"id"
 		]),
 		relation("Edge", { src: f.integer, dst: f.integer }, ["src", "dst"]),

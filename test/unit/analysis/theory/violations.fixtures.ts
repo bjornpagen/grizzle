@@ -80,8 +80,8 @@ export const orderedFault = (s: OrderedState): FamilyFault => {
 
 const orderedSchema: SchemaDesc = schemaOf(
 	[
-		relation("O", { id: f.uuid, n: drawnNatural }, ["id"]),
-		relation("F", { fid: f.uuid, o: f.uuid, at: drawnNatural }, ["fid"])
+		relation("O", { id: f.id, n: drawnNatural }, ["id"]),
+		relation("F", { fid: f.id, o: f.id, at: drawnNatural }, ["fid"])
 	],
 	[
 		{
@@ -114,8 +114,8 @@ export const countedFault = (s: CountedState): FamilyFault =>
 
 const countedSchema: SchemaDesc = schemaOf(
 	[
-		relation("O", { id: f.uuid, n: drawnNatural }, ["id"]),
-		relation("F", { fid: f.uuid, o: f.uuid }, ["fid"])
+		relation("O", { id: f.id, n: drawnNatural }, ["id"]),
+		relation("F", { fid: f.id, o: f.id }, ["fid"])
 	],
 	[{ kind: "family", order: "counted", member: on("F", ["o"]), slots: { owner: "O", count: "n" } }]
 )
@@ -133,12 +133,12 @@ export interface Copied {
 export const t = theoryOf(
 	schemaOf(
 		[
-			relation("O", { id: f.uuid, n: drawnNatural }, ["id"]),
+			relation("O", { id: f.id, n: drawnNatural }, ["id"]),
 			relation(
 				"F",
 				{
-					fid: f.uuid,
-					o: f.uuid,
+					fid: f.id,
+					o: f.id,
 					at: drawnNatural,
 					state: naturalDesc,
 					was: accumulatedOf(naturalDesc, 0n)

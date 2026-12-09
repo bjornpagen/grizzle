@@ -59,6 +59,7 @@ import {
 	textDesc,
 	type WorkloadDesc
 } from "#test/support/fixtures/ir/desc.ts"
+import { idDesc } from "#test/support/ids.ts"
 import {
 	defaultSchemaLimits,
 	fullDataSwarm,
@@ -93,8 +94,8 @@ const caller = (type: FieldDesc): FieldDecl<object> => ({ type, writing: { kind:
 
 /** Task's fields: one of each type, and one of each way a field is written. */
 const fields: Readonly<Record<string, FieldDecl<object>>> = {
-	id: caller({ kind: "uuid" }),
-	account: caller({ kind: "uuid" }),
+	id: caller(idDesc),
+	account: caller(idDesc),
 	kind: caller({ kind: "closedId", roster: "Kind", only: undefined }),
 	kinds: caller({ kind: "bit", roster: "Kind" }),
 	budget: caller(budget),
@@ -1000,6 +1001,7 @@ export type DescRule =
 	| "a place is ordered by another field of its relation"
 	| "a level declares only the relations it introduces"
 	| "a field is of a type its writing writes"
+	| "a column says whose id it holds"
 	| "a name is storable text"
 	| "a closed relation's rows are each of every field, one per key"
 	| "a closed relation is keyed by closed ids"
@@ -1228,6 +1230,27 @@ export const descCorruptions: Arr.NonEmptyReadonlyArray<DescCorruption> = [
 			return below === undefined
 				? []
 				: [{ ...part, relations: [...[Reflect.get(part, "relations")].flat(), below] }]
+		}
+	),
+	breaking(
+		"a column says whose id it holds",
+		(part) =>
+			kindIs("relation", "fields", "primaryKey")(part) || kindIs("closedRelation", "rows")(part),
+		(part) => {
+			const fields = Reflect.get(part, "fields")
+			if (!isRecord(fields)) {
+				return []
+			}
+			const bare: FieldDesc = { kind: "uuid" }
+			return [
+				{
+					...part,
+					fields: {
+						...fields,
+						unnamed: Reflect.get(part, "kind") === "relation" ? caller(bare) : bare
+					}
+				}
+			]
 		}
 	),
 	breaking(

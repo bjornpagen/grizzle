@@ -92,12 +92,12 @@ const family = (order: "ordered" | "counted"): Statement => ({
 export const concatSchema = (order: "ordered" | "counted", pair: boolean): SchemaDesc =>
 	schemaOf(
 		[
-			relation("O", { id: f.uuid, n: drawnNatural, total: accumulatedOf(text, "") }, ["id"]),
+			relation("O", { id: f.id, n: drawnNatural, total: accumulatedOf(text, "") }, ["id"]),
 			relation(
 				"F",
 				{
-					fid: f.uuid,
-					o: f.uuid,
+					fid: f.id,
+					o: f.id,
 					...(order === "ordered" ? { at: drawnNatural } : {}),
 					x: text,
 					...(pair ? { before: accumulatedOf(text, ""), after: accumulatedOf(text, "") } : {})

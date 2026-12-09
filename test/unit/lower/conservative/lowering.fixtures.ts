@@ -55,7 +55,7 @@ const centsDomain = installationOf(
 		name: "Ledger",
 		relations: [
 			closed.ordered("Kind", ["Automatic", "Manual"]),
-			relation("Ledger", { id: f.uuid, cents: f.domain("Cents", f.bigint, undefined) }, ["id"])
+			relation("Ledger", { id: f.id, cents: f.domain("Cents", f.bigint, undefined) }, ["id"])
 		],
 		statements: [],
 		bases: []

@@ -97,6 +97,12 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 			replacement:
 				"\treturn [\n\t\t{\n\t\t\tabove,\n\t\t\twrite: (out) => {\n\t\t\t\tlet pending = first\n\t\t\t\tfor (const next of rest) {\n\t\t\t\t\tterminated(out, pending)\n\t\t\t\t\tpending = next\n\t\t\t\t}\n\t\t\t\tpending(out)\n\t\t\t}\n\t\t}\n\t]",
 			why: "A statement of several commands is recorded as one text, as before 3e9bbb2c, so a redraft resumed past Shop v1's Publish, whose GRANTs on the schema each follow the database lock, is refused: the folder does not record 05-publish.sql as it ran."
+		},
+		{
+			file: "packages/engine/src/physical/ddl/roles.ts",
+			original: "\t]\n\t\t.toSorted(([x], [y]) => compareStrings(x, y))\n\t\t.map(([, d]) => d)\n",
+			replacement: "\t].map(([, d]) => d)\n",
+			why: "PUBLIC's domain revoke lists the domains in the order the schema declares and reads them, so v1 budget renamed, which renames a domain its definition names alike, edits 05-publish.sql and its redraft is refused where it resumes."
 		}
 	]
 })

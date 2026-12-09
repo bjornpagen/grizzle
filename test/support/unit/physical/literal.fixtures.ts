@@ -368,7 +368,7 @@ export const schemaOf = (d: Draft): SchemaDesc => {
 	const T = relation(
 		"T",
 		{
-			id: f.uuid,
+			id: f.id,
 			a: sets,
 			b: sets,
 			u: f.generated(sets, computed("union", [field("a"), field("b")])),
@@ -390,10 +390,10 @@ export const schemaOf = (d: Draft): SchemaDesc => {
 				? [
 						relation(
 							"Owner",
-							{ id: f.uuid, n: f.drawn, seen: f.accumulated(folded, { handles: [] }) },
+							{ id: f.id, n: f.drawn, seen: f.accumulated(folded, { handles: [] }) },
 							["id"]
 						),
-						relation("Member", { id: f.uuid, owner: f.uuid, tags: folded }, ["id"])
+						relation("Member", { id: f.id, owner: f.id, tags: folded }, ["id"])
 					]
 				: [])
 		],

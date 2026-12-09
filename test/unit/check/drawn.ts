@@ -80,7 +80,7 @@ export const descriptorOf = (kind: ColumnKind): FieldDesc => {
 		case "int8":
 			return f.bigint
 		case "uuid":
-			return f.uuid
+			return f.id
 		case "num10":
 			return f.numeric(10, 2)
 		case "num12":

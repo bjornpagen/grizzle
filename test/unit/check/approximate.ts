@@ -53,15 +53,15 @@ import { regex } from "arkregex"
 export const searchSchema = (dimensions: number): SchemaDesc => ({
 	name: "Search",
 	relations: [
-		relation("E", { id: f.uuid, owner: f.uuid, value: { kind: "vector", dimensions } }, ["id"]),
-		relation("F", { id: f.uuid, weight: f.pg("float8"), value: { kind: "vector", dimensions } }, [
+		relation("E", { id: f.id, owner: f.id, value: { kind: "vector", dimensions } }, ["id"]),
+		relation("F", { id: f.id, weight: f.pg("float8"), value: { kind: "vector", dimensions } }, [
 			"id"
 		]),
-		relation("G", { owner: f.uuid, id: f.uuid, value: { kind: "vector", dimensions } }, [
+		relation("G", { owner: f.id, id: f.id, value: { kind: "vector", dimensions } }, [
 			"owner",
 			"id"
 		]),
-		relation("P", { id: f.uuid }, ["id"])
+		relation("P", { id: f.id }, ["id"])
 	],
 	statements: [],
 	bases: []
@@ -213,14 +213,14 @@ const queryParams = (c: SearchCase, vector: string): Record<string, AuthoredExpr
 		case "a keyed vector":
 		case "a vector its where keys":
 			return {
-				[`${vector}Owner`]: param(`${vector}Owner`, f.uuid),
-				[`${vector}Id`]: param(`${vector}Id`, f.uuid)
+				[`${vector}Owner`]: param(`${vector}Owner`, f.id),
+				[`${vector}Id`]: param(`${vector}Id`, f.id)
 			}
 		case "a vector half its key fixes":
 		case "a vector its where keys in part":
-			return { [`${vector}Owner`]: param(`${vector}Owner`, f.uuid) }
+			return { [`${vector}Owner`]: param(`${vector}Owner`, f.id) }
 		case "its own keyed vector":
-			return { [`${vector}Id`]: param(`${vector}Id`, f.uuid) }
+			return { [`${vector}Id`]: param(`${vector}Id`, f.id) }
 		case "query distance":
 		case "a stored weight":
 		case "two stored vectors":
@@ -232,7 +232,7 @@ const queryParams = (c: SearchCase, vector: string): Record<string, AuthoredExpr
 /** One arm of the source, scoring by `vector`, the owner filtered or bound as its reading asks. */
 const sourceArm = (c: SearchCase, vector: string): RuleDesc => {
 	const owner: AuthoredExprDesc = readsOwner(c)
-		? param("o", f.uuid)
+		? param("o", f.id)
 		: c.reading === "an attachment binding its parent"
 			? parent("id")
 			: ref("E", "owner")
@@ -258,14 +258,14 @@ const sourceArm = (c: SearchCase, vector: string): RuleDesc => {
 				vars: owner.kind === "var" ? vars("E", "owner", "value") : vars("E", "value"),
 				matches: [
 					match(relationSource("E"), {
-						id: param(`${vector}Id`, f.uuid),
+						id: param(`${vector}Id`, f.id),
 						owner,
 						value: ref("E", "value")
 					})
 				],
 				where: ownedBy,
 				head: {
-					id: param(`${vector}Id`, f.uuid),
+					id: param(`${vector}Id`, f.id),
 					distance: compute("cosineDistance", ref("E", "value"), ref("E", "value"))
 				},
 				interiors: [],
@@ -314,9 +314,9 @@ const sourceArm = (c: SearchCase, vector: string): RuleDesc => {
 				],
 				where: [
 					...ownedBy,
-					eq(ref("G", "owner"), param(`${vector}Owner`, f.uuid)),
+					eq(ref("G", "owner"), param(`${vector}Owner`, f.id)),
 					...(c.score === "a vector its where keys"
-						? [eq(ref("G", "id"), param(`${vector}Id`, f.uuid))]
+						? [eq(ref("G", "id"), param(`${vector}Id`, f.id))]
 						: [])
 				],
 				head: {
@@ -334,8 +334,8 @@ const sourceArm = (c: SearchCase, vector: string): RuleDesc => {
 				matches: [
 					e,
 					match(relationSource("G"), {
-						owner: param(`${vector}Owner`, f.uuid),
-						id: keyed ? param(`${vector}Id`, f.uuid) : ref("G", "id"),
+						owner: param(`${vector}Owner`, f.id),
+						id: keyed ? param(`${vector}Id`, f.id) : ref("G", "id"),
 						value: ref("G", "value")
 					})
 				],
@@ -384,10 +384,7 @@ export const searchCaseDesc = (c: SearchCase): QueryDesc => {
 		case "an import bound to an outer variable":
 		case "an import bound to a parameter": {
 			const bind = {
-				o:
-					c.reading === "an import bound to an outer variable"
-						? ref("P", "id")
-						: param("o", f.uuid),
+				o: c.reading === "an import bound to an outer variable" ? ref("P", "id") : param("o", f.id),
 				...queryParams(c, "q"),
 				...(c.union ? queryParams(c, "other") : {})
 			}

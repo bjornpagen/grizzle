@@ -60,7 +60,7 @@ const rootSchema = (relations: SchemaDesc["relations"]): SchemaDesc => ({
 
 /** R with its key `id`, then `fields` in their order. */
 const relationOf = (fields: ReadonlyArray<readonly [string, FixtureField]>) =>
-	relation(relationName, { id: f.uuid, ...Rec.fromEntries(fields) }, ["id"])
+	relation(relationName, { id: f.id, ...Rec.fromEntries(fields) }, ["id"])
 
 /** A generated field of `type` whose value is `expr`. */
 const generatedField = (type: FieldDesc, expr: AuthoredExprDesc): FixtureField => ({
@@ -516,7 +516,7 @@ export const levelSchema = (c: LevelCase): SchemaDesc => {
 	const reader = relation(
 		relationName,
 		{
-			id: f.uuid,
+			id: f.id,
 			q: f.closedId("Q"),
 			g: generatedField(c.read === "at" ? f.integer : setOfQ, expr)
 		},
@@ -555,7 +555,7 @@ export const positionsSchema = rootSchema([
 	rosterQ,
 	closedK,
 	closedK2,
-	relation(relationName, { id: f.uuid, q: f.closedId("Q"), n: f.integer, s: setOfQ }, ["id"])
+	relation(relationName, { id: f.id, q: f.closedId("Q"), n: f.integer, s: setOfQ }, ["id"])
 ])
 
 /**

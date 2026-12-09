@@ -112,7 +112,7 @@ export const reviewedText = (file: FileText): string => {
  */
 const Booking = relation(
 	"Booking",
-	{ room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid },
+	{ room: f.id, during: f.range(f.integer, undefined), id: f.id },
 	["room", "during"]
 )
 

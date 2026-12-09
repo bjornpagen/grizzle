@@ -27,7 +27,7 @@ const text: Kind = { name: "text", desc: f.wildcard, storage: "varlena" }
 
 export const int8: Kind = { name: "int8", desc: f.bigint, storage: { typlen: 8, typalign: 8 } }
 
-export const uuidKind: Kind = { name: "uuid", desc: f.uuid, storage: { typlen: 16, typalign: 1 } }
+export const uuidKind: Kind = { name: "uuid", desc: f.id, storage: { typlen: 16, typalign: 1 } }
 
 /** The kinds a stored relation's field may have here: every kind but the closed id, whose roster no schema here holds. */
 const storedKinds: Arr.NonEmptyReadonlyArray<Kind> = [

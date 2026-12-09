@@ -56,7 +56,7 @@ export const refusalOf = (failure: ReadFailure): Refusal =>
 		: { kind: "stage", stage: failure.stage }
 
 /** A uuid column's type, as the registry builds it. */
-export const uuidScalar = scalarOf(f.uuid, {})
+export const uuidScalar = scalarOf(f.id, {})
 
 /**
  * A read with a rule the optimizer proves empty: an interior pinned to one roster handle, matched at another. That rule

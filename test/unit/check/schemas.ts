@@ -36,7 +36,7 @@ export const Lab: SchemaDesc = {
 		relation(
 			"Item",
 			{
-				id: f.uuid,
+				id: f.id,
 				label: Lower,
 				qty: Qty,
 				price: f.numeric(10, 2),
@@ -45,9 +45,9 @@ export const Lab: SchemaDesc = {
 			},
 			["id"]
 		),
-		relation("Tag", { item: f.uuid, label: Code, note: f.wildcard }, ["item", "label"]),
-		relation("Entry", { entry: f.bigint, item: f.uuid, amount: f.bigint }, ["entry"]),
-		relation("Wide", { id: f.uuid, price: f.numeric(12, 4) }, ["id"])
+		relation("Tag", { item: f.id, label: Code, note: f.wildcard }, ["item", "label"]),
+		relation("Entry", { entry: f.bigint, item: f.id, amount: f.bigint }, ["entry"]),
+		relation("Wide", { id: f.id, price: f.numeric(12, 4) }, ["id"])
 	],
 	statements: [],
 	bases: []

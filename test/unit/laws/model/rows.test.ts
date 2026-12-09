@@ -139,7 +139,7 @@ export const aRelationsRowsFitOneHeapTupleTheLawModelAdmitsARelationWhoseRowReac
 							relation(
 								"Wide",
 								{
-									id: f.uuid,
+									id: f.id,
 									...Rec.fromEntries(Arr.map(prefix, (kind, i) => [`p${i}`, kind.desc] as const)),
 									...Rec.fromEntries(upTo(k, (i) => [`c${i}`, f.bigint] as const))
 								},

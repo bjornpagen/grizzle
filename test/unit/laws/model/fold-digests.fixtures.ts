@@ -123,11 +123,11 @@ export const schemaOf = (s: Shape): SchemaDesc => {
 		return {
 			name: "Digests",
 			relations: [
-				relation("Doc", { id: f.uuid, n: f.drawn, ...running("text", t) }, ["id"]),
+				relation("Doc", { id: f.id, n: f.drawn, ...running("text", t) }, ["id"]),
 				relation(
 					"Line",
 					{
-						doc: f.uuid,
+						doc: f.id,
 						at: f.drawn,
 						piece: t,
 						...running("before", t),
@@ -152,7 +152,7 @@ export const schemaOf = (s: Shape): SchemaDesc => {
 			relation(
 				"Node",
 				{
-					doc: f.uuid,
+					doc: f.id,
 					parent: f.drawn,
 					at: f.drawn,
 					children: f.drawn,

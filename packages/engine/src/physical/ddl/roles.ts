@@ -2249,8 +2249,10 @@ export const addWorlds = (
 	}
 }
 
-/** What PUBLIC is revoked from beside the base schema: the tables and the domains, each in the order the installation
- * added them. A function's own revoke is in its object's statements. */
+/** What PUBLIC is revoked from beside the base schema: the tables, in the order the installation added them, and the
+ * domains, each once, in their installed names' order (publicRevokes), since a domain is installed under the name its
+ * definition gives it, which no declared name, nor the order a schema declares or reads it in, moves. A function's own
+ * revoke is in its object's statements. */
 export interface Revocable {
 	readonly tables: ReadonlyArray<ObjectName>
 	readonly domains: ReadonlyArray<ObjectName>
@@ -2283,7 +2285,11 @@ const publicRevokes = (
 	if (isNonEmpty(tables)) {
 		out.push({ kind: "revoke", privileges: ["ALL"], on: { kind: "TABLE", names: tables }, from })
 	}
-	const { domains } = objects
+	const domains = [
+		...new Map(objects.domains.map((d) => [`${d.schema}\u0000${d.name}`, d] as const))
+	]
+		.toSorted(([x], [y]) => compareStrings(x, y))
+		.map(([, d]) => d)
 	if (isNonEmpty(domains)) {
 		out.push({
 			kind: "revoke",

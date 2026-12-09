@@ -85,7 +85,7 @@ const descriptorOf = (d: DeclaredDomain): FieldDesc => ({
 /** The schema: R0 of an id and, where it declares Qty, a field of it. */
 export const domainSchema = (c: DomainCase): SchemaDesc => ({
 	name: "Domains",
-	relations: [relation("R0", c.schemaQty ? { id: f.uuid, n: qtyDesc } : { id: f.uuid }, ["id"])],
+	relations: [relation("R0", c.schemaQty ? { id: f.id, n: qtyDesc } : { id: f.id }, ["id"])],
 	statements: [],
 	bases: []
 })

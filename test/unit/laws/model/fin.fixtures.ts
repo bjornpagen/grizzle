@@ -126,14 +126,14 @@ export const schemaOf = (s: Shape): SchemaDesc => {
 	const closing = named("last", s.last)
 	const index = s.order === "ordered" ? ["at"] : []
 	const ownerFields = {
-		...Rec.fromEntries(Arr.map(keys(s), (k) => [k, f.uuid] as const)),
+		...Rec.fromEntries(Arr.map(keys(s), (k) => [k, f.id] as const)),
 		n: f.drawn,
 		...Rec.fromEntries(Arr.map(owner, (c) => [c.to, f.bigint] as const)),
 		...Rec.fromEntries(Arr.map(closing, (c) => [c.from, source(c.copy)] as const))
 	}
 	const memberFields = {
-		id: f.uuid,
-		...Rec.fromEntries(Arr.map(group(s), (g) => [g, f.uuid] as const)),
+		id: f.id,
+		...Rec.fromEntries(Arr.map(group(s), (g) => [g, f.id] as const)),
 		...(s.order === "ordered" ? { at: f.drawn } : {}),
 		...Rec.fromEntries(Arr.map(owner, (c) => [c.from, source(c.copy)] as const)),
 		...Rec.fromEntries(
@@ -531,16 +531,16 @@ const disjointSchema = (d: Disjoint): SchemaDesc => {
 			...Arr.map(owners, (o) =>
 				relation(
 					o.name,
-					{ id: f.uuid, n: f.drawn, ...(o.folded ? { total: f.accumulated(f.bigint, 0n) } : {}) },
+					{ id: f.id, n: f.drawn, ...(o.folded ? { total: f.accumulated(f.bigint, 0n) } : {}) },
 					["id"]
 				)
 			),
 			relation(
 				"M",
 				{
-					id: f.uuid,
+					id: f.id,
 					x: f.bigint,
-					...Rec.fromEntries(Arr.map(owners, (o) => [`g${o.name}`, f.uuid] as const))
+					...Rec.fromEntries(Arr.map(owners, (o) => [`g${o.name}`, f.id] as const))
 				},
 				["id"]
 			)

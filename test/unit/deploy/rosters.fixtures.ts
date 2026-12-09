@@ -261,8 +261,8 @@ const storedT = (set: boolean): SchemaDesc["relations"][number] => {
 	const t = relation(
 		"T",
 		set
-			? { id: f.uuid, k: f.closedId("R"), q: f.closedId("Q"), s: { kind: "bit", roster: "R" } }
-			: { id: f.uuid, k: f.closedId("R"), q: f.closedId("Q") },
+			? { id: f.id, k: f.closedId("R"), q: f.closedId("Q"), s: { kind: "bit", roster: "R" } }
+			: { id: f.id, k: f.closedId("R"), q: f.closedId("Q") },
 		["id"]
 	)
 	return {

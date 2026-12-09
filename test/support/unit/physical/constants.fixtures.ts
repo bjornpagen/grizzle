@@ -77,7 +77,7 @@ export const setField = (i: number): string => `set${i}`
  * payload. */
 export const schemaOf = (w: World): SchemaDesc => {
 	const ss = states(w)
-	const fields: Record<string, FieldDesc> = { id: f.uuid }
+	const fields: Record<string, FieldDesc> = { id: f.id }
 	for (const [i, s] of ss.entries()) {
 		fields[codeField(i)] = f.closedId(s.closed)
 		if (w.sets[i] === true) {
@@ -102,7 +102,7 @@ export const schemaOf = (w: World): SchemaDesc => {
 		relations: [
 			...Arr.map(ss, (s) => closed.ordered(s.closed, liveOf(s))),
 			relation("Item", fields, ["id"]),
-			relation("Tags", { id: f.uuid, set: { kind: "bit", roster: first.closed } }, ["id"]),
+			relation("Tags", { id: f.id, set: { kind: "bit", roster: first.closed } }, ["id"]),
 			grade
 		],
 		statements: [],

@@ -55,7 +55,7 @@ export const fail = <A, E>(result: Result.Result<A, E>): E => {
  * fixture meets is production's.
  */
 export const scalarTypes = {
-	uuid: scalarOf(f.uuid, {}),
+	uuid: scalarOf(f.id, {}),
 	int4: plainType("int4"),
 	int8: plainType("int8"),
 	numeric: numericOwnLimits,

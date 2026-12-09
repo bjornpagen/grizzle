@@ -48,8 +48,8 @@ export const aRoleHoldingUsageOnNoDomainRunsEveryServedStatementOverValuesOfTheI
 		kills: [
 			{
 				file: "packages/engine/src/physical/ddl/roles.ts",
-				original: "\tconst { domains } = objects\n",
-				replacement: "\tconst domains: ReadonlyArray<ObjectName> = []\n",
+				original: "objects.domains.map((d) =>",
+				replacement: "objects.domains.slice(0, 0).map((d) =>",
 				why: "The installation revokes nothing of PUBLIC on its domains (physical/ddl/roles.ts publicRevokes), so PUBLIC's USAGE on every type, which PostgreSQL grants each domain it creates, stands, and the writer holds USAGE on the installation's domains through it."
 			}
 		]

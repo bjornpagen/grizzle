@@ -36,12 +36,12 @@ const schemaOf = (selected: boolean): SchemaDesc => {
 	return {
 		name: "Joins",
 		relations: [
-			relation("Owner", { id: f.uuid, n: f.drawn, joined: f.accumulated(text, "") }, ["id"]),
+			relation("Owner", { id: f.id, n: f.drawn, joined: f.accumulated(text, "") }, ["id"]),
 			relation(
 				"Member",
 				{
-					id: f.uuid,
-					owner: f.uuid,
+					id: f.id,
+					owner: f.id,
 					at: f.drawn,
 					piece: text,
 					flag: f.boolean,

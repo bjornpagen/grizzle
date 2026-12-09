@@ -46,6 +46,7 @@ import {
 import { handlesInOrder } from "#compiler/ir/scalar.ts"
 import { admitSchemaDesc } from "#compiler/schema/admit.ts"
 import { textLookup } from "#compiler/text/refinement.ts"
+import { idDesc } from "#test/support/ids.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
 
 /** The authored form of each Description type with located nodes. */
@@ -175,7 +176,8 @@ export const f = {
 		type,
 		writing: { kind: "generated", expr }
 	}),
-	uuid: fieldDesc({ kind: "uuid" }),
+	/** An id column, the tests' Id (test/support/ids.ts): no column is a bare uuid, so an id names whose it is. */
+	id: idDesc,
 	regex: (source: string, flags: "u" | "su"): FieldDesc => textDesc(source, flags),
 	/** str.regex("^.*$", "su"): the explicit wildcard. */
 	wildcard: fieldDesc(textDesc("^.*$", "su")),

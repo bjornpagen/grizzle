@@ -40,11 +40,10 @@ const Priority = closed.ordered("Priority", ["low", "high"])
 const PriorityV2 = closed.ordered("Priority", ["low", "high", "medium"])
 const AccountName = f.regex("^.{1,200}$", "su")
 
-const Account = relation("Account", { id: f.uuid, name: AccountName }, ["id"])
-const Task = relation("Task", { id: f.uuid, account: f.uuid, kind: f.closedId("Kind") }, ["id"])
-const automatic = (budget: FieldDesc) =>
-	relation("AutomaticTask", { task: f.uuid, budget }, ["task"])
-const ManualTask = relation("ManualTask", { task: f.uuid, operator: f.wildcard }, ["task"])
+const Account = relation("Account", { id: f.id, name: AccountName }, ["id"])
+const Task = relation("Task", { id: f.id, account: f.id, kind: f.closedId("Kind") }, ["id"])
+const automatic = (budget: FieldDesc) => relation("AutomaticTask", { task: f.id, budget }, ["task"])
+const ManualTask = relation("ManualTask", { task: f.id, operator: f.wildcard }, ["task"])
 
 /** A kind's arm mirrored with the tasks of that kind: each such task has exactly its arm's row. */
 const kindArm = (arm: string, kind: string): ReadonlyArray<AuthoredStatementDesc> =>
@@ -67,7 +66,7 @@ export const shopV1: SchemaDesc = {
 /** Task open: mutable inside Entity, the unit of its id, which Account sits in too; a version that changes Task in place
  * states these. */
 export const openTask: ReadonlyArray<AuthoredStatementDesc> = [
-	unit("Entity", { id: f.uuid }),
+	unit("Entity", { id: f.id }),
 	mutable("Task")
 ]
 
@@ -79,7 +78,7 @@ export const shopV2: SchemaDesc = {
 		Kind,
 		Priority,
 		Account,
-		relation("Task", { id: f.uuid, account: f.uuid, kind: f.closedId("Kind"), weight: f.integer }, [
+		relation("Task", { id: f.id, account: f.id, kind: f.closedId("Kind"), weight: f.integer }, [
 			"id"
 		]),
 		automatic(CentsV2),
@@ -140,8 +139,8 @@ export const plainPlans = (pro: bigint): SchemaDesc => plansWith(f.bigint, pro)
 export const books1: SchemaDesc = {
 	name: "Books",
 	relations: [
-		relation("Entry", { id: f.uuid, book: f.uuid, amount: f.integer, memo: f.wildcard }, ["id"]),
-		relation("Note", { id: f.uuid, body: f.wildcard }, ["id"])
+		relation("Entry", { id: f.id, book: f.id, amount: f.integer, memo: f.wildcard }, ["id"]),
+		relation("Note", { id: f.id, body: f.wildcard }, ["id"])
 	],
 	statements: [],
 	bases: []
@@ -150,11 +149,11 @@ export const books1: SchemaDesc = {
 export const books2: SchemaDesc = {
 	name: "Books",
 	relations: [
-		relation("Entry", { id: f.uuid, book: f.uuid, amount: f.bigint, remark: f.wildcard }, [
+		relation("Entry", { id: f.id, book: f.id, amount: f.bigint, remark: f.wildcard }, [
 			"id",
 			"book"
 		]),
-		relation("Remark", { id: f.uuid, body: f.wildcard }, ["id"])
+		relation("Remark", { id: f.id, body: f.wildcard }, ["id"])
 	],
 	statements: [key(on("Entry", ["book"]))],
 	bases: []
@@ -181,7 +180,7 @@ export const books2Declared: Declarations = {
 /** Version 4 of the shop: a third Kind handle, appended, and its arm, which adds that arm's containment in its kind's
  * tasks and theirs in the arm. */
 const Kind3 = closed.ordered("Kind", ["Automatic", "Manual", "Scheduled"])
-const ScheduledTask = relation("ScheduledTask", { task: f.uuid, at: f.bigint }, ["task"])
+const ScheduledTask = relation("ScheduledTask", { task: f.id, at: f.bigint }, ["task"])
 export const shopV4: SchemaDesc = {
 	...shopV3,
 	relations: [Kind3, PriorityV2, Account, Task, automatic(CentsV2), ManualTask, ScheduledTask],

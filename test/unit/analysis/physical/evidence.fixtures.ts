@@ -12,11 +12,11 @@ export const executions: Arr.NonEmptyReadonlyArray<TemplateContext> = ["snapshot
 
 const Person = relation(
 	"Person",
-	{ id: f.uuid, email: f.regex("^[a-z]{1,20}$", "u"), city: f.wildcard },
+	{ id: f.id, email: f.regex("^[a-z]{1,20}$", "u"), city: f.wildcard },
 	["id"]
 )
 
-const Purchase = relation("Purchase", { id: f.uuid, person: f.uuid }, ["id"])
+const Purchase = relation("Purchase", { id: f.id, person: f.id }, ["id"])
 
 const Crm: SchemaDesc = {
 	name: "Crm",

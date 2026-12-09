@@ -419,7 +419,7 @@ export const armOf = (d: Deliverer) =>
 				],
 				where: [],
 				head: {
-					id: typedLit("00000000-0000-4000-8000-000000000001", f.domain("Id", f.uuid, undefined)),
+					id: typedLit("00000000-0000-4000-8000-000000000001", f.id),
 					value: ref(d.relation, d.field)
 				},
 				interiors: [],

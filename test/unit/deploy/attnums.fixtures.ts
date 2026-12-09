@@ -82,7 +82,7 @@ const descOf = (m: Model): SchemaDesc => ({
 	relations: [
 		relation(
 			"T",
-			{ id: f.uuid, ...Rec.fromEntries(Arr.map(m.fields, (x) => [x, f.integer] as const)) },
+			{ id: f.id, ...Rec.fromEntries(Arr.map(m.fields, (x) => [x, f.integer] as const)) },
 			["id"]
 		)
 	],

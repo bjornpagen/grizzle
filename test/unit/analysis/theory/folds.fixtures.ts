@@ -71,12 +71,12 @@ export const visibleFault = (s: VisibleFoldState): FoldFault => {
 
 const visibleFoldSchema: SchemaDesc = schemaOf(
 	[
-		relation("O", { id: f.uuid, n: drawnNatural, total: accumulatedOf(naturalDesc, 0n) }, ["id"]),
+		relation("O", { id: f.id, n: drawnNatural, total: accumulatedOf(naturalDesc, 0n) }, ["id"]),
 		relation(
 			"F",
 			{
-				fid: f.uuid,
-				o: f.uuid,
+				fid: f.id,
+				o: f.id,
 				at: drawnNatural,
 				x: naturalDesc,
 				skip: naturalDesc,
@@ -143,12 +143,10 @@ export const hiddenLawful = (s: HiddenFoldState): boolean => {
 const hiddenSchema = (monoid: Counting): SchemaDesc =>
 	schemaOf(
 		[
-			relation("O", { id: f.uuid, n: drawnNatural, end: accumulatedOf(naturalDesc, 0n) }, ["id"]),
+			relation("O", { id: f.id, n: drawnNatural, end: accumulatedOf(naturalDesc, 0n) }, ["id"]),
 			relation(
 				"F",
-				monoid === "count"
-					? { fid: f.uuid, o: f.uuid }
-					: { fid: f.uuid, o: f.uuid, x: naturalDesc },
+				monoid === "count" ? { fid: f.id, o: f.id } : { fid: f.id, o: f.id, x: naturalDesc },
 				["fid"]
 			)
 		],

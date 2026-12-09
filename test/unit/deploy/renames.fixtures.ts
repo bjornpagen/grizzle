@@ -494,7 +494,7 @@ const aboveOf = (dimension: "relation" | "field", held: ReadonlyArray<Name>): Sc
 				relations: [
 					relation(
 						"P",
-						{ id: f.uuid, ...Rec.fromEntries(Arr.map(held, (n) => [n, f.integer] as const)) },
+						{ id: f.id, ...Rec.fromEntries(Arr.map(held, (n) => [n, f.integer] as const)) },
 						["id"]
 					)
 				],
@@ -510,7 +510,7 @@ const descOf = (dimension: Exclude<Dimension, "login">, held: ReadonlyArray<Name
 		case "relation":
 			return {
 				name: "Renames",
-				relations: Arr.map(held, (n) => relation(upper(n), { id: f.uuid }, ["id"])),
+				relations: Arr.map(held, (n) => relation(upper(n), { id: f.id }, ["id"])),
 				statements: [],
 				bases: []
 			}
@@ -520,7 +520,7 @@ const descOf = (dimension: Exclude<Dimension, "login">, held: ReadonlyArray<Name
 				relations: [
 					relation(
 						"P",
-						{ id: f.uuid, ...Rec.fromEntries(Arr.map(held, (n) => [n, f.integer] as const)) },
+						{ id: f.id, ...Rec.fromEntries(Arr.map(held, (n) => [n, f.integer] as const)) },
 						["id"]
 					)
 				],
@@ -999,18 +999,18 @@ export const respelledDesc = (respelling: Respelling, at: keyof Spelling): Schem
 			closed.ordered(kind, ["Low", "High"]),
 			relation(
 				name,
-				{ id: f.uuid, [fixed]: f.closedId(kind), marks: { kind: "bit", roster: kind } },
+				{ id: f.id, [fixed]: f.closedId(kind), marks: { kind: "bit", roster: kind } },
 				["id"]
 			),
-			relation("Witness", { id: f.uuid, label: f.wildcard }, ["id"]),
-			relation("Mark", { mark: f.uuid }, ["mark"])
+			relation("Witness", { id: f.id, label: f.wildcard }, ["id"]),
+			relation("Mark", { mark: f.id }, ["mark"])
 		],
 		statements: [
 			key(low),
 			contained(onWhere("Witness", ["id"], ge(charLength(field("label")), literal(1))), low),
 			contained(low, on("Witness", ["id"])),
 			contained(onWhere("Witness", ["id"], eq(field("label"), literal("Low"))), on(name, ["id"])),
-			unit("Lot", { mark: f.uuid }),
+			unit("Lot", { mark: f.id }),
 			mutable("Mark"),
 			contained(low, on("Mark", ["mark"]))
 		],
@@ -1038,11 +1038,11 @@ export const goneDesc = (gone: Gone, held: boolean): SchemaDesc => ({
 			"P",
 			held
 				? {
-						id: f.uuid,
+						id: f.id,
 						n: f.integer,
 						x: gone.writing === "caller" ? f.integer : f.generated(f.integer, field("n"))
 					}
-				: { id: f.uuid, n: f.integer },
+				: { id: f.id, n: f.integer },
 			["id"]
 		)
 	],

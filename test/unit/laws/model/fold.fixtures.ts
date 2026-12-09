@@ -236,7 +236,7 @@ const schemaOf = (s: Shape): SchemaDesc => {
 			relation(
 				"Owner",
 				{
-					id: f.uuid,
+					id: f.id,
 					n: f.drawn,
 					...Rec.fromEntries(Arr.map(planeNames, (p) => [`end${p}`, accumulated()] as const))
 				},
@@ -245,8 +245,8 @@ const schemaOf = (s: Shape): SchemaDesc => {
 			relation(
 				"Member",
 				{
-					id: f.uuid,
-					owner: f.uuid,
+					id: f.id,
+					owner: f.id,
 					...(s.order === "ordered" ? { at: f.drawn } : {}),
 					...(s.monoid === "count" ? {} : { x: type }),
 					flag: f.boolean,
@@ -435,7 +435,7 @@ export const hiddenFolds = (folds: ReadonlyArray<Hidden>): SchemaDesc => ({
 		relation(
 			"Owner",
 			{
-				id: f.uuid,
+				id: f.id,
 				n: f.drawn,
 				...Rec.fromEntries(
 					Arr.map(
@@ -446,7 +446,7 @@ export const hiddenFolds = (folds: ReadonlyArray<Hidden>): SchemaDesc => ({
 			},
 			["id"]
 		),
-		relation("Member", { id: f.uuid, owner: f.uuid, x: f.bigint }, ["id"])
+		relation("Member", { id: f.id, owner: f.id, x: f.bigint }, ["id"])
 	],
 	statements: [
 		counted(on("Member", ["owner"]), fin("Owner", "n")),

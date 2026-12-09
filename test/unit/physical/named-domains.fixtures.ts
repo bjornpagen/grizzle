@@ -58,7 +58,7 @@ export const installationOf = (c: NamedCase): Installation => {
 				relation(
 					"Item",
 					{
-						id: f.uuid,
+						id: f.id,
 						c: f.domain("C", baseDesc[c.base], undefined),
 						...(c.bare ? { w: word } : {})
 					},

@@ -124,7 +124,7 @@ const treeSchema: SchemaDesc = schemaOf(
 		relation(
 			"T",
 			{
-				doc: f.uuid,
+				doc: f.id,
 				parent: drawnNatural,
 				at: drawnNatural,
 				children: drawnNatural,

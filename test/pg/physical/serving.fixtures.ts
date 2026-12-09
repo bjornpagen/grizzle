@@ -915,9 +915,9 @@ const Indexed: SchemaDesc = {
 		relation(
 			"Event",
 			{
-				id: f.uuid,
-				tenant: f.uuid,
-				account: f.uuid,
+				id: f.id,
+				tenant: f.id,
+				account: f.id,
 				created: f.bigint,
 				unrelated: f.bigint,
 				live: f.boolean
@@ -926,19 +926,16 @@ const Indexed: SchemaDesc = {
 		),
 		relation(
 			"Booking",
-			{ room: f.uuid, during: f.range(f.integer, undefined), id: f.uuid, held: f.boolean },
+			{ room: f.id, during: f.range(f.integer, undefined), id: f.id, held: f.boolean },
 			["room", "during"]
 		),
-		relation(
-			"Shift",
-			{ standby: f.boolean, worker: f.uuid, during: f.range(f.integer, undefined) },
-			["standby", "worker", "during"]
-		),
-		relation("Line", { id: f.uuid }, ["id"]),
-		relation("Deposit", { line: f.uuid, account: f.uuid, remainder: f.boolean }, [
-			"account",
-			"line"
-		])
+		relation("Shift", { standby: f.boolean, worker: f.id, during: f.range(f.integer, undefined) }, [
+			"standby",
+			"worker",
+			"during"
+		]),
+		relation("Line", { id: f.id }, ["id"]),
+		relation("Deposit", { line: f.id, account: f.id, remainder: f.boolean }, ["account", "line"])
 	],
 	statements: [
 		contained(on("Deposit", ["line"]), on("Line", ["id"])),
@@ -1008,7 +1005,7 @@ const requestSchema = (shades: number): SchemaDesc => ({
 		closed.ordered("Shade", shadesOf(shades)),
 		relation(
 			"Rota",
-			{ shade: f.closedId("Shade"), worker: f.uuid, during: f.range(f.integer, undefined) },
+			{ shade: f.closedId("Shade"), worker: f.id, during: f.range(f.integer, undefined) },
 			["shade", "worker", "during"]
 		)
 	]

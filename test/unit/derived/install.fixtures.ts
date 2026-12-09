@@ -16,13 +16,13 @@ import {
 import { Array as Arr, String as Str } from "effect"
 import { decodedQuery, f, relation, type SchemaDesc, unit } from "#test/support/fixtures/ir/desc.ts"
 
-const Org = relation("Org", { id: f.uuid, n: f.integer }, ["id"])
+const Org = relation("Org", { id: f.id, n: f.integer }, ["id"])
 
 /** Org, in a unit of its id, so a stored relation over it sits in that unit too. */
 const Base: SchemaDesc = {
 	name: "Base",
 	relations: [Org],
-	statements: [unit("Organization", { id: f.uuid })],
+	statements: [unit("Organization", { id: f.id })],
 	bases: []
 }
 

@@ -51,7 +51,7 @@ export const codecTypes = {
 	float8: ofCarrier("float8", plainType("float8")),
 	money: ofCarrier("money", plainType("money")),
 	bool: ofCarrier("bool", plainType("bool")),
-	uuid: ofCarrier("uuid", scalarOf(f.uuid, {})),
+	uuid: ofCarrier("uuid", scalarOf(f.id, {})),
 	text: ofCarrier("text", wildcardText),
 	bytes: ofCarrier("bytes", scalarOf({ kind: "bytea" }, {})),
 	kind: ofCarrier(

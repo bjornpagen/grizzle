@@ -106,7 +106,7 @@ const schemaOf = (s: Shape): SchemaDesc => {
 			relation(
 				"Node",
 				{
-					doc: f.uuid,
+					doc: f.id,
 					parent: f.drawn,
 					at: f.drawn,
 					children: f.drawn,
@@ -125,7 +125,7 @@ const schemaOf = (s: Shape): SchemaDesc => {
 		],
 		statements: [
 			tree,
-			...(s.mutable ? [unit("Document", { doc: f.uuid }), mutable("Node")] : []),
+			...(s.mutable ? [unit("Document", { doc: f.id }), mutable("Node")] : []),
 			...(s.fold
 				? [
 						fold(

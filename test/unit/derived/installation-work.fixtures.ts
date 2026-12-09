@@ -21,12 +21,12 @@ import type { CountedFunction } from "#test/support/kernel/coverage.ts"
 const baseOf = (relations: number): SchemaDesc => ({
 	name: "Base",
 	relations: [
-		relation("Org", { id: f.uuid, n: f.integer }, ["id"]),
+		relation("Org", { id: f.id, n: f.integer }, ["id"]),
 		...Array.from({ length: relations - 1 }, (_, at) =>
-			relation(`Other${String(at)}`, { id: f.uuid, n: f.integer }, ["id"])
+			relation(`Other${String(at)}`, { id: f.id, n: f.integer }, ["id"])
 		)
 	],
-	statements: [unit("Organization", { id: f.uuid })],
+	statements: [unit("Organization", { id: f.id })],
 	bases: []
 })
 

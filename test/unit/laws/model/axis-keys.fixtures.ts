@@ -118,11 +118,11 @@ export const docSchema = (t: TextType): SchemaDesc => {
 	return {
 		name: "Axis",
 		relations: [
-			relation("Doc", { id: f.uuid, n: f.drawn, text: f.accumulated(text, "") }, ["id"]),
+			relation("Doc", { id: f.id, n: f.drawn, text: f.accumulated(text, "") }, ["id"]),
 			relation(
 				"Line",
 				{
-					doc: f.uuid,
+					doc: f.id,
 					at: f.drawn,
 					piece: text,
 					before: f.accumulated(text, ""),
@@ -175,11 +175,11 @@ export const sumSchema = (t: NumericType): SchemaDesc => {
 	return {
 		name: "Ledger",
 		relations: [
-			relation("Account", { id: f.uuid, n: f.drawn, total: f.accumulated(type, zero) }, ["id"]),
+			relation("Account", { id: f.id, n: f.drawn, total: f.accumulated(type, zero) }, ["id"]),
 			relation(
 				"Entry",
 				{
-					account: f.uuid,
+					account: f.id,
 					at: f.drawn,
 					amount: type,
 					before: f.accumulated(type, zero),
@@ -315,13 +315,13 @@ export const twoFoldsSchema = (u: Unbounded): SchemaDesc => {
 		relations: [
 			relation(
 				"Doc",
-				{ id: f.uuid, n: f.drawn, t0: f.accumulated(t0, ""), t1: f.accumulated(t1, "") },
+				{ id: f.id, n: f.drawn, t0: f.accumulated(t0, ""), t1: f.accumulated(t1, "") },
 				["id"]
 			),
 			relation(
 				"Line",
 				{
-					doc: f.uuid,
+					doc: f.id,
 					at: f.drawn,
 					p0: t0,
 					b0: f.accumulated(t0, ""),
@@ -366,7 +366,7 @@ export const sumsSchema = (folds: number): SchemaDesc => {
 			relation(
 				"Account",
 				{
-					id: f.uuid,
+					id: f.id,
 					n: f.drawn,
 					...Rec.fromEntries(
 						Arr.map(ks, (k): readonly [string, FixtureField] => [
@@ -380,7 +380,7 @@ export const sumsSchema = (folds: number): SchemaDesc => {
 			relation(
 				"Entry",
 				{
-					account: f.uuid,
+					account: f.id,
 					at: f.drawn,
 					...Rec.fromEntries(
 						Arr.flatMap(ks, (k): ReadonlyArray<readonly [string, FixtureField]> => [

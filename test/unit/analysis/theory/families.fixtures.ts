@@ -104,12 +104,12 @@ type Rel = "O" | "F"
 export const ridingSchema = (was: boolean, statements: SchemaDesc["statements"]): SchemaDesc =>
 	schemaOf(
 		[
-			relation("O", { id: f.uuid, n: drawnNatural, k: naturalDesc }, ["id"]),
+			relation("O", { id: f.id, n: drawnNatural, k: naturalDesc }, ["id"]),
 			relation(
 				"F",
 				{
-					fid: f.uuid,
-					o: f.uuid,
+					fid: f.id,
+					o: f.id,
 					at: drawnNatural,
 					w: naturalDesc,
 					...(was ? { was: accumulatedOf(naturalDesc, 0n) } : {})
@@ -627,7 +627,7 @@ export const treeDesc = schemaOf(
 		relation(
 			"T",
 			{
-				doc: f.uuid,
+				doc: f.id,
 				parent: drawnNatural,
 				kind: naturalDesc,
 				at: drawnNatural,
@@ -741,7 +741,7 @@ const ownerKeys = ["a", "b", "c"] as const
 const groupFields = ["ga", "gb", "gc"] as const
 
 /** The field descriptor of a key type. */
-const keyField = (t: KeyType): FieldDesc => (t === "uuid" ? f.uuid : f.bigint)
+const keyField = (t: KeyType): FieldDesc => (t === "uuid" ? f.id : f.bigint)
 
 /**
  * The parts of a family case's schema: O keyed by its group's width, F its members, a sum fold of F's x into O's total
@@ -756,7 +756,7 @@ const treeRelation = (fields: Readonly<Record<string, FixtureField>>, key: Reado
 	relation(
 		"T",
 		{
-			doc: f.uuid,
+			doc: f.id,
 			parent: drawnNatural,
 			at: drawnNatural,
 			children: drawnNatural,
@@ -804,7 +804,7 @@ const familyParts = (
 			relation(
 				"F",
 				{
-					fid: f.uuid,
+					fid: f.id,
 					...Rec.fromEntries(Arr.map(group, (g) => [g, keyField(c.keyType)] as const)),
 					...(c.order === "ordered" ? { at: drawnNatural } : {}),
 					...(folds ? { x: step } : {}),
@@ -1016,7 +1016,7 @@ export const refusals: Arr.NonEmptyReadonlyArray<Corruption<FamilyCase, Refused,
 			c.kind === "family" && c.order === "ordered"
 				? plus(
 						partsOf(c),
-						[relation("G", { gid: f.uuid, f: f.uuid }, ["gid"])],
+						[relation("G", { gid: f.id, f: f.id }, ["gid"])],
 						[
 							{
 								kind: "family",
@@ -1035,7 +1035,7 @@ export const refusals: Arr.NonEmptyReadonlyArray<Corruption<FamilyCase, Refused,
 			if (c.kind === "tree") {
 				return plus(
 					partsOf(c),
-					[relation("G", { gid: f.uuid, d: f.uuid, s: naturalDesc }, ["gid"])],
+					[relation("G", { gid: f.id, d: f.id, s: naturalDesc }, ["gid"])],
 					[
 						{
 							kind: "family",
@@ -1053,7 +1053,7 @@ export const refusals: Arr.NonEmptyReadonlyArray<Corruption<FamilyCase, Refused,
 					relation(
 						"G",
 						{
-							gid: f.uuid,
+							gid: f.id,
 							...Rec.fromEntries(Arr.map(group, (g) => [g, keyField(c.keyType)] as const))
 						},
 						["gid"]
@@ -1102,8 +1102,8 @@ export const refusals: Arr.NonEmptyReadonlyArray<Corruption<FamilyCase, Refused,
 			c.kind === "tree"
 				? {
 						relations: [
-							relation("O", { id: f.uuid, n: drawnNatural }, ["id"]),
-							treeRelation({ o: f.uuid, slot: drawnNatural }, treeKey)
+							relation("O", { id: f.id, n: drawnNatural }, ["id"]),
+							treeRelation({ o: f.id, slot: drawnNatural }, treeKey)
 						],
 						statements: [
 							treeStatement,

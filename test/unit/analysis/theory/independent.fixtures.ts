@@ -55,7 +55,7 @@ export const schemaFor = (s: Shape): SchemaDesc => {
 					relation(
 						a,
 						{
-							id: f.uuid,
+							id: f.id,
 							n: drawnNatural,
 							m: drawnNatural,
 							...(s.folds ? { t1: total, t2: total } : {})
@@ -64,19 +64,19 @@ export const schemaFor = (s: Shape): SchemaDesc => {
 					)
 				]
 			: [
-					relation(a, { id: f.uuid, n: drawnNatural, ...(s.folds ? { t1: total } : {}) }, ["id"]),
-					relation(b, { id: f.uuid, m: drawnNatural, ...(s.folds ? { t2: total } : {}) }, ["id"])
+					relation(a, { id: f.id, n: drawnNatural, ...(s.folds ? { t1: total } : {}) }, ["id"]),
+					relation(b, { id: f.id, m: drawnNatural, ...(s.folds ? { t2: total } : {}) }, ["id"])
 				]
 	return schemaOf(
 		[
 			...owners,
 			...(s.sequence
 				? [
-						relation("S", { id: f.uuid, k: drawnNatural }, ["id"]),
-						relation("L", { id: f.uuid, s: f.uuid, at: drawnNatural }, ["id"])
+						relation("S", { id: f.id, k: drawnNatural }, ["id"]),
+						relation("L", { id: f.id, s: f.id, at: drawnNatural }, ["id"])
 					]
 				: []),
-			relation("G", { gid: f.uuid, o1: f.uuid, o2: f.uuid, x: naturalDesc }, ["gid"])
+			relation("G", { gid: f.id, o1: f.id, o2: f.id, x: naturalDesc }, ["gid"])
 		],
 		[
 			{ kind: "family", order: "counted", member: on("G", [g1]), slots: { owner: a, count: "n" } },

@@ -181,8 +181,8 @@ export const theNamingDoorRefusesTwoDeclaredNamesOfOneNamespaceThatConvertAlikeA
 						refused(
 							ownedInput(
 								schemaOf([
-									relation(drawn.p, { id: f.uuid }, ["id"]),
-									relation(drawn.q, { id: f.uuid }, ["id"])
+									relation(drawn.p, { id: f.id }, ["id"]),
+									relation(drawn.q, { id: f.id }, ["id"])
 								])
 							),
 							"IdentifierCollision",
@@ -193,7 +193,7 @@ export const theNamingDoorRefusesTwoDeclaredNamesOfOneNamespaceThatConvertAlikeA
 						refused(
 							ownedInput(
 								schemaOf([
-									relation("Pair", { id: f.uuid, [drawn.p]: f.bigint, [drawn.q]: f.bigint }, ["id"])
+									relation("Pair", { id: f.id, [drawn.p]: f.bigint, [drawn.q]: f.bigint }, ["id"])
 								])
 							),
 							"IdentifierCollision",
@@ -202,14 +202,14 @@ export const theNamingDoorRefusesTwoDeclaredNamesOfOneNamespaceThatConvertAlikeA
 						return
 					case "a refused relation name":
 						refused(
-							ownedInput(schemaOf([relation(drawn.p, { id: f.uuid }, ["id"])])),
+							ownedInput(schemaOf([relation(drawn.p, { id: f.id }, ["id"])])),
 							ruleRefusalOf(drawn.p),
 							drawn.p
 						)
 						return
 					case "a refused field name":
 						refused(
-							ownedInput(schemaOf([relation("Item", { id: f.uuid, [drawn.p]: f.bigint }, ["id"])])),
+							ownedInput(schemaOf([relation("Item", { id: f.id, [drawn.p]: f.bigint }, ["id"])])),
 							ruleRefusalOf(drawn.p),
 							drawn.p
 						)

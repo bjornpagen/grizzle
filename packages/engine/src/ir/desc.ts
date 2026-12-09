@@ -4089,6 +4089,17 @@ const closedKeyHolds = (
 /** A relation description's shape, a closed relation's decoded as written, its rows not admitted. */
 const atLeastOneField = "a relation with at least one field"
 
+/**
+ * Whether a column's type says whose id it holds: a domain over uuid names the system its values are ids of, and a bare
+ * uuid names none, so no relation's or closed relation's column is one (scalar/minted.ts unnamedIdRefusal, the rule the
+ * builders state as the types do).
+ */
+const namedColumnType = (desc: FieldDesc): boolean => desc.kind !== "uuid"
+
+/** What every column of a relation is: of a type that says whose id it holds (namedColumnType). */
+const namedColumns =
+	"a column that says whose id it holds: a domain over uuid, domain(key, name, uuid), never a bare uuid"
+
 const primaryKeyShape = S.nonEmptyUniqueStrings("primary key fields")
 
 /**
@@ -4128,9 +4139,13 @@ const relationDescShape: S.Shape<RelationDesc> = S.tagged<RelationDesc>()("kind"
 					name,
 					naming: relationNamingShape,
 					fields: S.refine(
-						S.recordShape(fieldDeclShape, name),
-						(f) => Object.keys(f).length > 0,
-						atLeastOneField
+						S.refine(
+							S.recordShape(fieldDeclShape, name),
+							(f) => Object.keys(f).length > 0,
+							atLeastOneField
+						),
+						(f) => Object.values(f).every((d) => namedColumnType(d.type)),
+						namedColumns
 					),
 					primaryKey: primaryKeyShape
 				},
@@ -4157,9 +4172,13 @@ const relationDescShape: S.Shape<RelationDesc> = S.tagged<RelationDesc>()("kind"
 				{
 					name,
 					fields: S.refine(
-						fieldMapShape,
-						(f) => Object.keys(f).length > 0 && Object.values(f).every(closedFieldAdmits),
-						closedFieldsCapability
+						S.refine(
+							fieldMapShape,
+							(f) => Object.keys(f).length > 0 && Object.values(f).every(closedFieldAdmits),
+							closedFieldsCapability
+						),
+						(f) => Object.values(f).every(namedColumnType),
+						namedColumns
 					),
 					key: closedKeyShape,
 					slots: keySlotsShape,

@@ -38,11 +38,11 @@ const Name = f.wildcard
 const AccountName = f.regex("^.{1,200}$", "su")
 
 const Kind = closed.ordered("Kind", ["Automatic", "Manual"])
-const Account = relation("Account", { id: f.uuid, name: AccountName }, ["id"])
-const Task = relation("Task", { id: f.uuid, account: f.uuid, kind: f.closedId("Kind") }, ["id"])
-const AutomaticTask = relation("AutomaticTask", { task: f.uuid, budget: CentsDesc }, ["task"])
-const ManualTask = relation("ManualTask", { task: f.uuid, operator: Name }, ["task"])
-const TaskNote = relation("TaskNote", { task: f.uuid, note: Name }, ["task"])
+const Account = relation("Account", { id: f.id, name: AccountName }, ["id"])
+const Task = relation("Task", { id: f.id, account: f.id, kind: f.closedId("Kind") }, ["id"])
+const AutomaticTask = relation("AutomaticTask", { task: f.id, budget: CentsDesc }, ["task"])
+const ManualTask = relation("ManualTask", { task: f.id, operator: Name }, ["task"])
+const TaskNote = relation("TaskNote", { task: f.id, note: Name }, ["task"])
 
 /** A task's kind carries its detail: each kind's arm mirrored with the tasks of that kind. */
 const taskKinds = Object.freeze([
@@ -64,8 +64,8 @@ export const WorkDesc: SchemaDesc = decodedSchema({
 		contained(on("Task", ["account"]), on("Account", ["id"])),
 		contained(on("TaskNote", ["task"]), on("Task", ["id"])),
 		...taskKinds,
-		unit("Entity", { id: f.uuid }),
-		unit("Task", { task: f.uuid }),
+		unit("Entity", { id: f.id }),
+		unit("Task", { task: f.id }),
 		mutable("Task"),
 		mutable("AutomaticTask"),
 		mutable("ManualTask"),
@@ -142,7 +142,7 @@ const TierBudget = closedRelation(
 	]
 )
 
-const Subscription = relation("Subscription", { account: f.uuid, tier: f.closedId("Tier") }, [
+const Subscription = relation("Subscription", { account: f.id, tier: f.closedId("Tier") }, [
 	"account"
 ])
 

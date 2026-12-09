@@ -83,7 +83,9 @@ export const installationOf = (p: Pair): Installation => {
 		decodedSchema({
 			name: "Dedup",
 			relations: [
-				relation("Item", { id: f.uuid, a: domainDesc("A", p.a), b: domainDesc("B", p.b) }, ["id"])
+				relation("Item", { id: f.integer, a: domainDesc("A", p.a), b: domainDesc("B", p.b) }, [
+					"id"
+				])
 			],
 			statements: [],
 			bases: []

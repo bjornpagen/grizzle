@@ -44,6 +44,7 @@ import {
 	type AuthoredStatementDesc as StatementDesc
 } from "#test/support/fixtures/ir/desc.ts"
 import * as W from "#test/support/fixtures/ir/work.ts"
+import { idDesc } from "#test/support/ids.ts"
 import {
 	defaultSchemaLimits,
 	fullDataSwarm,
@@ -498,7 +499,7 @@ export const base = theoryUnder(W.WorkDesc, noImmediate)
 
 export type DeclaredFeature = "one declaration" | "several declarations" | "the reverse undeclared"
 
-const Report = relation("Report", { employee: f.uuid, manager: f.uuid }, ["employee"])
+const Report = relation("Report", { employee: f.id, manager: f.id }, ["employee"])
 
 export const rt = theoryUnder(
 	{
@@ -516,12 +517,12 @@ export const people = [G.a1, G.a2, G.a3] as const
 
 export const manager = element<string>(["none", ...people])
 
-const Label = relation("Label", { account: f.uuid, label: f.regex("^[a-z]{1,9}$", "u") }, [
+const Label = relation("Label", { account: f.id, label: f.regex("^[a-z]{1,9}$", "u") }, [
 	"account",
 	"label"
 ])
 
-const Account = relation("Account", { id: f.uuid, name: f.regex("^[a-z]{1,9}$", "u") }, ["id"])
+const Account = relation("Account", { id: f.id, name: f.regex("^[a-z]{1,9}$", "u") }, ["id"])
 
 export const kt = theoryUnder(
 	{
@@ -604,6 +605,9 @@ const closedIdSide: DeclaredSketch = sided(
 	"a"
 )
 
+/** A declared type as a column holds it: a bare uuid as the tests' Id, since no column is a bare uuid. */
+export const columnOf = (desc: FieldDesc): FieldDesc => (desc.kind === "uuid" ? idDesc : desc)
+
 /**
  * Two sides that reach `feature` on every draw: a numeric side and its twin, which share a carrier; a numeric side and
  * a uuid drawn apart, which do not; a numeric side and another numeric typmod; a closed id and its roster under
@@ -615,11 +619,7 @@ const pairingAim = (feature: ClassFeature): Gen<PairingCase> => {
 		case "a twin":
 			return map(numericSide, (a): PairingCase => [a, "a twin", a])
 		case "another carrier":
-			return map(numericSide, (a): PairingCase => [
-				a,
-				"drawn apart",
-				{ desc: { kind: "uuid" }, rosters: {} }
-			])
+			return map(numericSide, (a): PairingCase => [a, "drawn apart", { desc: idDesc, rosters: {} }])
 		case "another typmod or refinement":
 			return (source) => [
 				source.draw(numericSide),
@@ -788,14 +788,14 @@ const everyEvidence: SchemaDesc = {
 		relation(
 			"Item",
 			{
-				id: f.uuid,
+				id: f.id,
 				name: f.regex("^[a-z]{1,9}$", "u"),
 				kind: { kind: "closedId", roster: "Kind", only: undefined },
-				owner: f.uuid
+				owner: f.id
 			},
 			["id"]
 		),
-		relation("Owner", { id: f.uuid }, ["id"]),
+		relation("Owner", { id: f.id }, ["id"]),
 		closedRelation(
 			"Lookup",
 			{ k: { kind: "closedId", roster: "Kind", only: undefined } },

@@ -483,6 +483,12 @@ export const descriptionsRefusesEverySampleBrokenAtAnySiteOfAnyRuleAndDecodesEve
 					'\t\tcase "place":\n\t\t\treturn decl.type.kind === "domain" && decl.type.name === naturalName\n',
 				replacement: '\t\tcase "place":\n\t\t\treturn true\n',
 				why: 'A decoded place of a type other than natural decodes, and installs a column the insert stamps with a natural; the corruptions property fails at "a field is of a type its writing writes".'
+			},
+			{
+				file: "packages/engine/src/ir/desc.ts",
+				original: 'const namedColumnType = (desc: FieldDesc): boolean => desc.kind !== "uuid"',
+				replacement: "const namedColumnType = (desc: FieldDesc): boolean => true",
+				why: 'A decoded relation or closed relation holding a bare uuid column decodes; the corruptions property fails at "a column says whose id it holds".'
 			}
 		]
 	})
