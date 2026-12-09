@@ -33,6 +33,8 @@ import type {
 	StyleName
 } from "#model/entities.ts"
 import { childPointer, formatPointer, isPointerWithin } from "#model/pointer.ts"
+import { flattenSchema } from "#model/schema-graph.ts"
+import type { FlattenedSchema, Located, SchemaGraph, SchemaKeywords } from "#model/schema-graph.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
 import type { SpecLine } from "#model/spec-section.ts"
 import { docsOf } from "#normalize/docs.ts"
@@ -43,6 +45,7 @@ import {
 	nodeOption,
 	originOf,
 	referenceIn,
+	schemaGraphOf,
 	settle
 } from "#normalize/document-set.ts"
 import { headerMarks } from "#normalize/header-object.ts"
@@ -222,74 +225,6 @@ const mediaTypeObject: Read.Reader<MediaNode> = (value) =>
 		)
 	)
 
-/**
- * Only what the part rules read of a schema; a boolean schema reads as `noSchemaNode`. `required`
- * and the compositions are any value so a malformed one never hides the node's other members.
- */
-interface SchemaNodeValue {
-	readonly additionalProperties: unknown
-	readonly allOf: ReadonlyArray<unknown> | undefined
-	readonly anyOf: unknown
-	readonly contentEncoding: string | undefined
-	readonly dependentRequired: unknown
-	readonly dependentSchemas: unknown
-	readonly format: string | undefined
-	readonly if: unknown
-	readonly items: unknown
-	readonly not: unknown
-	readonly oneOf: unknown
-	readonly prefixItems: ReadonlyArray<unknown> | undefined
-	readonly properties: Read.Members | undefined
-	readonly required: unknown
-	readonly type: string | ReadonlyArray<string> | undefined
-}
-
-const schemaObject: Read.Reader<SchemaNodeValue> = (value) =>
-	Result.flatMap(Read.members(value), (object) =>
-		Read.struct(
-			object,
-			{
-				additionalProperties: optional(object, "additionalProperties", Read.anything),
-				allOf: optional(object, "allOf", Read.array(Read.anything)),
-				anyOf: optional(object, "anyOf", Read.anything),
-				contentEncoding: optional(object, "contentEncoding", Read.string),
-				dependentRequired: optional(object, "dependentRequired", Read.anything),
-				dependentSchemas: optional(object, "dependentSchemas", Read.anything),
-				format: optional(object, "format", Read.string),
-				if: optional(object, "if", Read.anything),
-				items: optional(object, "items", Read.anything),
-				not: optional(object, "not", Read.anything),
-				oneOf: optional(object, "oneOf", Read.anything),
-				prefixItems: optional(object, "prefixItems", Read.array(Read.anything)),
-				properties: optional(object, "properties", Read.members),
-				required: optional(object, "required", Read.anything),
-				type: optional(object, "type", Read.union([Read.string, Read.array(Read.string)]))
-			},
-			Read.anything
-		)
-	)
-
-/**
- * The schema node a node that is no readable schema object reads as: it declares nothing.
- */
-const noSchemaNode: SchemaNodeValue = {
-	additionalProperties: undefined,
-	allOf: undefined,
-	anyOf: undefined,
-	contentEncoding: undefined,
-	dependentRequired: undefined,
-	dependentSchemas: undefined,
-	format: undefined,
-	if: undefined,
-	items: undefined,
-	not: undefined,
-	oneOf: undefined,
-	prefixItems: undefined,
-	properties: undefined,
-	required: undefined,
-	type: undefined
-}
-
 const formUrlencoded = "application/x-www-form-urlencoded"
 
 /**
@@ -442,63 +377,22 @@ const fieldRefusal = (entry: CanonicalKey, finding: Finding, wire: string): Find
 const sorted = (rows: ReadonlyArray<RowId>): ReadonlyArray<RowId> =>
 	Arr.sort(Arr.dedupe(rows), Order.String)
 
-interface Located {
-	readonly at: CanonicalKey
-	readonly node: SchemaNodeValue
-}
-
-const nodeAt = (resolution: Resolution, at: CanonicalKey): Effect.Effect<SchemaNodeValue> =>
-	nodeIn(resolution, at).pipe(
-		Effect.map((json) => Result.getOrElse(schemaObject(json), () => noSchemaNode)),
-		Effect.orElseSucceed(() => noSchemaNode)
-	)
-
 /**
- * One body's schema inspection: the resolution it reads and the body's use site.
+ * The schema objects of the schema at `schema` through `$ref` and `allOf` (design 6.3); no schema is
+ * the `true` schema, which declares nothing.
  */
-interface Walk {
-	readonly resolution: Resolution
-	readonly site: BodySite
-}
-
-/**
- * The schema and its `allOf` members in document order, each distinct schema once, so a graph
- * that reuses members costs its size and a cycle ends at the first repeat.
- */
-const flatten = Effect.fnUntraced(function* flatten(
-	walk: Walk,
-	start: CanonicalKey
-): Effect.fn.Return<readonly Located[]> {
-	const seen = new Set<string>()
-	const found: Located[] = []
-	const pending = [start]
-	let next = pending.pop()
-	while (next !== undefined) {
-		const at = settle(walk.resolution, next)
-		if (!seen.has(keyOf(at))) {
-			seen.add(keyOf(at))
-
-			const node = yield* nodeAt(walk.resolution, at)
-			found.push({ at, node })
-
-			const members = Arr.map(node.allOf ?? [], (_, index) => childKey(at, "allOf", String(index)))
-			for (const member of Arr.reverse(members)) {
-				pending.push(member)
-			}
-		}
-
-		next = pending.pop()
-	}
-
-	return found
-})
+const flatOf = (
+	graph: SchemaGraph<CanonicalKey>,
+	schema: CanonicalKey | undefined
+): FlattenedSchema<CanonicalKey> =>
+	schema === undefined ? { complete: true, nodes: [] } : flattenSchema(graph, schema)
 
 const firstLocated = <T>(
-	nodes: readonly Located[],
-	read: (node: SchemaNodeValue) => T | undefined
+	nodes: ReadonlyArray<Located<CanonicalKey>>,
+	read: (keywords: SchemaKeywords) => T | undefined
 ): { readonly at: CanonicalKey; readonly value: T } | undefined => {
 	for (const located of nodes) {
-		const value = read(located.node)
+		const value = read(located.keywords)
 		if (value !== undefined) {
 			return { at: located.at, value }
 		}
@@ -507,35 +401,30 @@ const firstLocated = <T>(
 	return undefined
 }
 
+/**
+ * The declared properties of a schema, each name once at its first definition, in document order,
+ * and its item schemas.
+ */
 interface Members {
 	readonly items: CanonicalKey | undefined
 	readonly prefixItems: readonly CanonicalKey[]
-	readonly properties: readonly (readonly [string, CanonicalKey])[]
+	readonly properties: ReadonlyMap<string, CanonicalKey>
 }
 
-const noMembers: Members = { items: undefined, prefixItems: [], properties: [] }
+const noMembers: Members = { items: undefined, prefixItems: [], properties: new Map() }
 
-/**
- * The declared properties (document order, first definition wins) and item schemas of a schema.
- */
-const membersOf = Effect.fnUntraced(function* membersOf(
-	walk: Walk,
-	schema: CanonicalKey
-): Effect.fn.Return<Members> {
-	const nodes = yield* flatten(walk, schema)
-	const seen = new Set<string>()
-	const properties: (readonly [string, CanonicalKey])[] = []
-	for (const located of nodes) {
-		for (const name of Record.keys(located.node.properties ?? {})) {
-			if (!seen.has(name)) {
-				seen.add(name)
-				properties.push([name, childKey(located.at, "properties", name)])
+const membersOf = (flat: FlattenedSchema<CanonicalKey>): Members => {
+	const properties = new Map<string, CanonicalKey>()
+	for (const { at, keywords } of flat.nodes) {
+		for (const name of Record.keys(keywords.properties ?? {})) {
+			if (!properties.has(name)) {
+				properties.set(name, childKey(at, "properties", name))
 			}
 		}
 	}
 
-	const prefix = firstLocated(nodes, (node) => node.prefixItems)
-	const items = firstLocated(nodes, (node) => node.items)
+	const prefix = firstLocated(flat.nodes, (keywords) => keywords.prefixItems)
+	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
 
 	return {
 		items: items === undefined || items.value === false ? undefined : childKey(items.at, "items"),
@@ -545,125 +434,69 @@ const membersOf = Effect.fnUntraced(function* membersOf(
 				: Arr.map(prefix.value, (_, index) => childKey(prefix.at, "prefixItems", String(index))),
 		properties
 	}
-})
-
-const memberSchema = (members: Members, target: Target): CanonicalKey | undefined =>
-	target.kind === "property"
-		? Option.getOrUndefined(
-				Option.map(
-					Arr.findFirst(members.properties, ([name]) => name === target.name),
-					([, schema]) => schema
-				)
-			)
-		: members.prefixItems[target.index]
-
-/**
- * Which properties of an alternative schema are required (design 8.5 rule 3): `names` gathers every
- * `required` array on the path `membersOf` walks, the root, `$ref` targets and `allOf` members.
- * `sure` is false when that walk cannot be complete: a cycle, a reference it cannot follow, or a
- * composition it does not resolve; then every property counts as required.
- */
-interface Requirement {
-	readonly names: ReadonlySet<string>
-	readonly sure: boolean
 }
 
 /**
- * Keywords that can make a property required on a path `membersOf` does not follow; `then` and
- * `else` apply only under `if`.
+ * The required properties of an alternative schema (design 8.5 rule 3): every `required` array of
+ * the schema's flattened objects, or none known when the walk cannot be complete (a cycle, a
+ * reference it cannot follow, a node that is no readable schema, the `false` schema) or meets a
+ * composition it does not resolve; then every property counts as required.
+ */
+type Requirement = Option.Option<ReadonlySet<string>>
+
+/**
+ * Keywords that can make a property required on a path the walk does not follow; `then` and `else`
+ * apply only under `if`.
  */
 const unresolved = ["anyOf", "dependentRequired", "dependentSchemas", "if", "not", "oneOf"] as const
 
-/**
- * The property names a schema's `required` lists: none when it is absent or no array of strings.
- */
-const requiredNames = (node: SchemaNodeValue): ReadonlyArray<string> =>
-	Result.getOrElse(Read.array(Read.string)(node.required), (): ReadonlyArray<string> => [])
-
-const requirementOf = Effect.fnUntraced(function* requirementOf(
-	walk: Walk,
-	schema: CanonicalKey
-): Effect.fn.Return<Requirement> {
-	const names = new Set<string>()
-	const done = new Set<string>()
-	const path = new Set<string>()
-	let sure = true
-	/**
-	 * A schema already on the path is a cycle, and a reference `settle` left unfollowed is not
-	 * resolved: either leaves the walk unsure. A schema reached twice otherwise is read once.
-	 */
-	const visit = Effect.fnUntraced(function* member(start: CanonicalKey): Effect.fn.Return<void> {
-		const at = settle(walk.resolution, start)
-		const key = keyOf(at)
-		if (path.has(key) || referenceIn(walk.resolution, at)?.kind === "schema") {
-			sure = false
-		} else if (!done.has(key)) {
-			done.add(key)
-
-			const node = yield* nodeAt(walk.resolution, at)
-			for (const name of requiredNames(node)) {
-				names.add(name)
-			}
-
-			if (Arr.some(unresolved, (keyword) => node[keyword] !== undefined)) {
-				sure = false
-			}
-
-			path.add(key)
-			for (const index of (node.allOf ?? []).keys()) {
-				yield* visit(childKey(at, "allOf", String(index)))
-			}
-
-			path.delete(key)
-		}
-	})
-
-	yield* visit(schema)
-
-	return { names, sure }
-})
+const requirementOf = (flat: FlattenedSchema<CanonicalKey>): Requirement =>
+	!flat.complete ||
+	Arr.some(flat.nodes, ({ keywords }) =>
+		Arr.some(unresolved, (name) => keywords[name] !== undefined)
+	)
+		? Option.none()
+		: Option.some(new Set(Arr.flatMap(flat.nodes, ({ keywords }) => keywords.required ?? [])))
 
 const isRequired = (requirement: Requirement, name: string): boolean =>
-	!requirement.sure || requirement.names.has(name)
+	Option.match(requirement, { onNone: () => true, onSome: (names) => names.has(name) })
 
-interface Facts {
+/**
+ * What the encoding table reads of a value's schema.
+ */
+interface ScalarFacts {
 	readonly contentEncoding: { readonly at: CanonicalKey; readonly value: string } | undefined
 	readonly format: string | undefined
-	readonly items: Facts | undefined
 	readonly type: readonly string[]
 }
 
-const noFacts: Facts = {
-	contentEncoding: undefined,
-	format: undefined,
-	items: undefined,
-	type: []
+/**
+ * A part's facts and, when it declares `items`, its items' facts (one level: an array's default is
+ * typed by its items, ENC-23).
+ */
+interface Facts extends ScalarFacts {
+	readonly items: ScalarFacts | undefined
 }
 
-const factsOf = Effect.fnUntraced(function* facts(
-	walk: Walk,
-	schema: CanonicalKey | undefined,
-	depth: number
-): Effect.fn.Return<Facts> {
-	if (schema === undefined) {
-		return noFacts
-	}
+const noFacts: ScalarFacts = { contentEncoding: undefined, format: undefined, type: [] }
 
-	const nodes = yield* flatten(walk, schema)
-	const items = firstLocated(nodes, (node) => node.items)
-	const itemFacts =
-		items === undefined || depth > 0
-			? undefined
-			: yield* factsOf(walk, childKey(items.at, "items"), depth + 1)
-	const type = firstLocated(nodes, (node) => node.type)?.value
+const scalarFactsOf = (flat: FlattenedSchema<CanonicalKey>): ScalarFacts => ({
+	contentEncoding: firstLocated(flat.nodes, (keywords) => keywords.contentEncoding),
+	format: firstLocated(flat.nodes, (keywords) => keywords.format)?.value,
+	type: typeNames(firstLocated(flat.nodes, (keywords) => keywords.type)?.value)
+})
+
+const factsOf = (graph: SchemaGraph<CanonicalKey>, flat: FlattenedSchema<CanonicalKey>): Facts => {
+	const items = firstLocated(flat.nodes, (keywords) => keywords.items)
 
 	return {
-		contentEncoding: firstLocated(nodes, (node) => node.contentEncoding),
-		format: firstLocated(nodes, (node) => node.format)?.value,
-		items: itemFacts,
-		type: typeNames(type)
+		...scalarFactsOf(flat),
+		items:
+			items === undefined
+				? undefined
+				: scalarFactsOf(flattenSchema(graph, childKey(items.at, "items")))
 	}
-})
+}
 
 interface Default {
 	readonly row: RowId
@@ -675,7 +508,7 @@ const absentDefault = (line: SpecLine): Default => ({
 	type: octetStream
 })
 
-const stringDefault = (line: SpecLine, facts: Facts): Default => {
+const stringDefault = (line: SpecLine, facts: ScalarFacts): Default => {
 	if (line === "3.0" && (facts.format === "binary" || facts.format === "byte")) {
 		return { row: "ENC-18", type: octetStream }
 	}
@@ -687,7 +520,7 @@ const stringDefault = (line: SpecLine, facts: Facts): Default => {
 	return { row: "ENC-20", type: textPlain }
 }
 
-const scalarDefault = (line: SpecLine, name: string, facts: Facts): Default =>
+const scalarDefault = (line: SpecLine, name: string, facts: ScalarFacts): Default =>
 	Match.value(name).pipe(
 		Match.when("string", (): Default => stringDefault(line, facts)),
 		Match.whenOr("number", "integer", "boolean", (): Default => ({
@@ -699,13 +532,17 @@ const scalarDefault = (line: SpecLine, name: string, facts: Facts): Default =>
 		Match.orElse((): Default => absentDefault(line))
 	)
 
-type ArrayDefault = (line: SpecLine, facts: Facts) => Default
+type ArrayDefault<F extends ScalarFacts> = (line: SpecLine, facts: F) => Default
 
 /**
  * A type list ignores `null` unless it is the only member, and a list whose members disagree is
  * treated as untyped.
  */
-const defaultOfTypes = (line: SpecLine, facts: Facts, arrayDefault: ArrayDefault): Default => {
+const defaultOfTypes = <F extends ScalarFacts>(
+	line: SpecLine,
+	facts: F,
+	arrayDefault: ArrayDefault<F>
+): Default => {
 	const named = Arr.filter(facts.type, (name) => name !== "null")
 	const names: readonly string[] = named.length === 0 ? facts.type : named
 	const decided = Arr.dedupeWith(
@@ -719,14 +556,17 @@ const defaultOfTypes = (line: SpecLine, facts: Facts, arrayDefault: ArrayDefault
 	return decided.length === 1 && only !== undefined ? only : absentDefault(line)
 }
 
-const nestedArrayDefault: ArrayDefault = () => ({ row: "ENC-23", type: applicationJson })
+const nestedArrayDefault: ArrayDefault<ScalarFacts> = () => ({
+	row: "ENC-23",
+	type: applicationJson
+})
 
 /**
  * An array is typed by its items (ENC-23), except in 3.2, where an array is `application/json`
  * unless it is a top-level property under encoding by name, which is encoded per item (ENC-24).
  */
 const arrayDefault =
-	(byName: boolean): ArrayDefault =>
+	(byName: boolean): ArrayDefault<Facts> =>
 	(line, facts) => {
 		const items = defaultOfTypes(line, facts.items ?? noFacts, nestedArrayDefault).type
 		if (line !== "3.2") {
@@ -798,11 +638,11 @@ interface RuleInput {
 }
 
 interface Context {
+	readonly graph: SchemaGraph<CanonicalKey>
 	readonly line: SpecLine
 	readonly reference: ResolvedReference | undefined
 	readonly resolution: Resolution
 	readonly site: BodySite
-	readonly walk: Walk
 }
 
 /**
@@ -920,27 +760,9 @@ const isXmlType = (range: string): boolean => codecOf(mediaEssence(range)) === "
  * Whether the part's schema is an object: typed `object`, or untyped with declared properties,
  * found through `$ref` and `allOf`.
  */
-const isObjectPart = Effect.fnUntraced(function* isObjectPart(
-	walk: Walk,
-	schema: CanonicalKey | undefined,
-	facts: Facts
-): Effect.fn.Return<boolean> {
-	if (schema === undefined) {
-		return false
-	}
-
-	if (Arr.contains(facts.type, "object")) {
-		return true
-	}
-
-	if (facts.type.length > 0) {
-		return false
-	}
-
-	const members = yield* membersOf(walk, schema)
-
-	return members.properties.length > 0
-})
+const isObjectPart = (flat: FlattenedSchema<CanonicalKey>, facts: Facts): boolean =>
+	Arr.contains(facts.type, "object") ||
+	(facts.type.length === 0 && membersOf(flat).properties.size > 0)
 
 interface Typing {
 	readonly contentType: ReadonlyArray<MediaRange>
@@ -953,12 +775,7 @@ interface Typing {
 /**
  * ENC-02, ENC-12, ENC-13 and the ENC-17 to ENC-26 table: how the part's type is decided.
  */
-const typingOf = Effect.fnUntraced(function* typingOf(
-	ctx: Context,
-	input: RuleInput,
-	node: EncodingNode,
-	facts: Effect.Effect<Facts>
-): Effect.fn.Return<Typing> {
+const typingOf = (ctx: Context, input: RuleInput, node: EncodingNode, facts: Facts): Typing => {
 	const given = explicitStyle(node)
 	const hasStyle = Struct.keys(given).length > 0
 	const findings: Finding[] = []
@@ -981,8 +798,7 @@ const typingOf = Effect.fnUntraced(function* typingOf(
 	}
 
 	if (node.contentType === undefined) {
-		const known = yield* facts
-		const fallback = defaultFor(ctx.line, known, input)
+		const fallback = defaultFor(ctx.line, facts, input)
 
 		return {
 			contentType: [fallback.type],
@@ -1011,25 +827,25 @@ const typingOf = Effect.fnUntraced(function* typingOf(
 		rows: ["ENC-01", "ENC-02"],
 		serialization: undefined
 	}
-})
+}
 
 /**
  * A multipart part's typing: as `typingOf`, and an object part typed as XML is refused (XML-01).
  */
-const partTypingOf = Effect.fnUntraced(function* partTypingOf(
+const partTypingOf = (
 	ctx: Context,
 	input: RuleInput,
 	node: EncodingNode,
+	flat: FlattenedSchema<CanonicalKey>,
 	facts: Facts
-): Effect.fn.Return<Typing> {
-	const typing = yield* typingOf(ctx, input, node, Effect.succeed(facts))
+): Typing => {
+	const typing = typingOf(ctx, input, node, facts)
 	const xml = Arr.some(typing.contentType, isXmlType)
 	if (typing.refused || !xml) {
 		return typing
 	}
 
-	const objectPart = yield* isObjectPart(ctx.walk, input.schema, facts)
-	if (!objectPart) {
+	if (!isObjectPart(flat, facts)) {
 		return typing
 	}
 
@@ -1040,7 +856,7 @@ const partTypingOf = Effect.fnUntraced(function* partTypingOf(
 		refused: true,
 		rows: []
 	}
-})
+}
 
 interface Headers {
 	readonly findings: readonly Finding[]
@@ -1183,13 +999,19 @@ const namedTarget = (name: string, at: CanonicalKey): Result.Result<Target, Find
 interface NestedEntry {
 	readonly actual: CanonicalKey
 	readonly node: EncodingNode | undefined
+	readonly schema: CanonicalKey | undefined
 	readonly target: Target
 }
 
-const positionalEntries = (node: EncodingNode, actual: CanonicalKey): readonly NestedEntry[] =>
+const positionalEntries = (
+	node: EncodingNode,
+	actual: CanonicalKey,
+	members: Members
+): readonly NestedEntry[] =>
 	Arr.map(node.prefixEncoding ?? [], (child, index): NestedEntry => ({
 		actual: childKey(actual, "prefixEncoding", String(index)),
 		node: child,
+		schema: members.prefixItems[index],
 		target: { index, kind: "position" }
 	}))
 
@@ -1204,28 +1026,29 @@ const nestedEntries = (
 	members: Members
 ): Result.Result<ReadonlyArray<NestedEntry>, Finding> => {
 	const byName = node.encoding
-	const declared = new Set(Arr.map(members.properties, ([name]) => name))
 	const properties =
 		byName === undefined
 			? []
-			: Arr.map(members.properties, ([name, schema]) => {
+			: Arr.map(Arr.fromIterable(members.properties), ([name, schema]) => {
 					const explicit = Option.getOrUndefined(Record.get(byName, name))
 					const at = explicit === undefined ? schema : childKey(actual, "encoding", name)
 
 					return Result.map(namedTarget(name, at), (target): NestedEntry => ({
 						actual: at,
 						node: explicit,
+						schema,
 						target
 					}))
 				})
 	const undeclared = Arr.map(
-		Arr.filter(Record.toEntries(byName ?? {}), ([name]) => !declared.has(name)),
+		Arr.filter(Record.toEntries(byName ?? {}), ([name]) => !members.properties.has(name)),
 		([name, child]) => {
 			const at = childKey(actual, "encoding", name)
 
 			return Result.map(namedTarget(name, at), (target): NestedEntry => ({
 				actual: at,
 				node: child,
+				schema: undefined,
 				target
 			}))
 		}
@@ -1233,7 +1056,7 @@ const nestedEntries = (
 
 	return Result.map(Result.all([...properties, ...undeclared]), (named) => [
 		...named,
-		...positionalEntries(node, actual)
+		...positionalEntries(node, actual, members)
 	])
 }
 
@@ -1299,6 +1122,7 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 	ctx: Context,
 	input: RuleInput,
 	node: EncodingNode,
+	flat: FlattenedSchema<CanonicalKey>,
 	buildAll: BuildAll
 ): Effect.fn.Return<Nesting> {
 	const nests =
@@ -1315,10 +1139,7 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 	}
 
 	const item = node.itemEncoding
-	const children =
-		(!nests && item === undefined) || input.schema === undefined
-			? noMembers
-			: yield* membersOf(ctx.walk, input.schema)
+	const children = !nests && item === undefined ? noMembers : membersOf(flat)
 	const entries = nestedEntries(node, input.actual, children)
 	if (Result.isFailure(entries)) {
 		return refuseNesting(entries.failure)
@@ -1330,7 +1151,7 @@ const nestingOf = Effect.fnUntraced(function* nestingOf(
 		formData: false,
 		honorsStyle: false,
 		node: entry.node,
-		schema: memberSchema(children, entry.target),
+		schema: entry.schema,
 		target: entry.target
 	}))
 	const itemInput: readonly RuleInput[] =
@@ -1398,7 +1219,7 @@ const isIdentity = (value: string): boolean => identityEncodings.has(Str.toLower
 const declaredTransfer = (
 	line: SpecLine,
 	label: string,
-	facts: Facts
+	facts: ScalarFacts
 ): TransferResult | undefined => {
 	if (line === "3.0") {
 		return facts.format === "byte" ? base64Transfer("ENC-38") : undefined
@@ -1568,8 +1389,9 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 	buildAll: BuildAll
 ): Effect.fn.Return<RuleResult> {
 	const node = input.node ?? noEncoding
-	const facts = yield* factsOf(ctx.walk, input.schema, 0)
-	const typing = yield* partTypingOf(ctx, input, node, facts)
+	const flat = flatOf(ctx.graph, input.schema)
+	const facts = factsOf(ctx.graph, flat)
+	const typing = partTypingOf(ctx, input, node, flat, facts)
 	if (typing.refused) {
 		return { findings: typing.findings, rule: undefined }
 	}
@@ -1591,7 +1413,7 @@ const buildRule = Effect.fnUntraced(function* buildRule(
 		return { findings: [...typing.findings, ...kept, conflict], rule: undefined }
 	}
 
-	const nesting = yield* nestingOf(ctx, input, node, buildAll)
+	const nesting = yield* nestingOf(ctx, input, node, flat, buildAll)
 	/**
 	 * ENC-40: a style the writer sends is name and raw value under `text/plain`; any other style
 	 * refuses the part alone, and the rule keeps its style so the names plan gives it no flag.
@@ -1822,18 +1644,13 @@ const refusedParts = (findings: readonly Finding[]): Parts => ({
 /**
  * The schema-valued additionalProperties of a multipart root, found through `$ref` and `allOf`.
  */
-const extraFields = (ctx: Context, schema: CanonicalKey): Effect.Effect<readonly Finding[]> =>
-	flatten(ctx.walk, schema).pipe(
-		Effect.map((nodes) => {
-			const found = firstLocated(nodes, (node) =>
-				Predicate.isObject(node.additionalProperties) ? true : undefined
-			)
-
-			return found === undefined
-				? []
-				: [extraFieldsRefusal(childKey(found.at, "additionalProperties"))]
-		})
+const extraFields = (flat: FlattenedSchema<CanonicalKey>): readonly Finding[] => {
+	const found = firstLocated(flat.nodes, (keywords) =>
+		Predicate.isObject(keywords.additionalProperties) ? true : undefined
 	)
+
+	return found === undefined ? [] : [extraFieldsRefusal(childKey(found.at, "additionalProperties"))]
+}
 
 /**
  * ENC-33 and MED-13: a multipart body this line cannot read at all.
@@ -1871,7 +1688,7 @@ interface Keys {
  * MED-11 refuses an encoding key that names no property; MED-12 (3.2) ignores it with a notice.
  */
 const unknownKeys = (line: SpecLine, media: Media, members: Members): Keys => {
-	const declared = new Set(Arr.map(members.properties, ([name]) => name))
+	const declared = members.properties
 	const findings: Finding[] = []
 	for (const name of Record.keys(media.node.encoding ?? {})) {
 		const actual = childKey(media.home, "encoding", name)
@@ -1920,7 +1737,7 @@ const propertyInputs = (
 	const byName = media.node.encoding ?? {}
 
 	return Result.all(
-		Arr.map(members.properties, ([name, schema]) => {
+		Arr.map(Arr.fromIterable(members.properties), ([name, schema]) => {
 			const explicit = Option.getOrUndefined(Record.get(byName, name))
 			const actual = explicit === undefined ? schema : childKey(media.home, "encoding", name)
 
@@ -2008,55 +1825,23 @@ const partInputs = (
 	}))
 }
 
-/**
- * Multipart part rules: the declared properties by name, then 3.2 positions (design 6.3).
- */
-const typesOf = (nodes: readonly Located[]): readonly string[] => {
-	const type = firstLocated(nodes, (node) => node.type)?.value
-
-	return typeNames(type)
-}
+const typesOf = (flat: FlattenedSchema<CanonicalKey>): readonly string[] =>
+	typeNames(firstLocated(flat.nodes, (keywords) => keywords.type)?.value)
 
 /**
  * An array root: typed array, or item schemas with no declared properties.
  */
-const isArrayBody = Effect.fnUntraced(function* isArrayBody(
-	walk: Walk,
-	schema: CanonicalKey,
-	members: Members
-): Effect.fn.Return<boolean> {
-	if (
-		members.properties.length === 0 &&
-		(members.items !== undefined || members.prefixItems.length > 0)
-	) {
-		return true
-	}
-
-	const nodes = yield* flatten(walk, schema)
-
-	return Arr.contains(typesOf(nodes), "array")
-})
+const isArrayBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
+	(members.properties.size === 0 &&
+		(members.items !== undefined || members.prefixItems.length > 0)) ||
+	Arr.contains(typesOf(flat), "array")
 
 /**
  * An object root: not an array body, and typed object or with declared properties.
  */
-const isObjectBody = Effect.fnUntraced(function* isObjectBody(
-	walk: Walk,
-	schema: CanonicalKey,
-	members: Members
-): Effect.fn.Return<boolean> {
-	if (yield* isArrayBody(walk, schema, members)) {
-		return false
-	}
-
-	if (members.properties.length > 0) {
-		return true
-	}
-
-	const nodes = yield* flatten(walk, schema)
-
-	return Arr.contains(typesOf(nodes), "object")
-})
+const isObjectBody = (flat: FlattenedSchema<CanonicalKey>, members: Members): boolean =>
+	!isArrayBody(flat, members) &&
+	(members.properties.size > 0 || Arr.contains(typesOf(flat), "object"))
 
 interface PartStyles {
 	readonly drops: boolean
@@ -2069,12 +1854,11 @@ interface PartStyles {
  * at `field` scope when every named part it refuses is optional, otherwise every one of them drops
  * the alternative. A 3.2 positional entry has no name, so its refusal keeps `element` scope.
  */
-const partStyles = Effect.fnUntraced(function* partStyles(
-	ctx: Context,
-	schema: CanonicalKey | undefined,
+const partStyles = (
+	flat: FlattenedSchema<CanonicalKey> | undefined,
 	inputs: readonly RuleInput[],
 	findings: readonly Finding[]
-): Effect.fn.Return<PartStyles> {
+): PartStyles => {
 	const named = new Map(
 		Arr.flatMap(inputs, (input): ReadonlyArray<readonly [string, WireName]> =>
 			input.target.kind === "property" ? [[keyOf(input.actual), input.target.name]] : []
@@ -2085,11 +1869,11 @@ const partStyles = Effect.fnUntraced(function* partStyles(
 			? Option.fromUndefinedOr(named.get(keyOf(finding.at)))
 			: Option.none()
 	const refusedFields = Arr.getSomes(Arr.map(findings, nameOf))
-	if (schema === undefined || refusedFields.length === 0) {
+	if (flat === undefined || refusedFields.length === 0) {
 		return { drops: false, findings, refusedFields: [] }
 	}
 
-	const requirement = yield* requirementOf(ctx.walk, schema)
+	const requirement = requirementOf(flat)
 	const drops = Arr.some(refusedFields, (name) => isRequired(requirement, name))
 	const moved = (finding: Finding, name: string): Finding =>
 		drops ? dropping(finding) : fieldRefusal(finding.at, finding, name)
@@ -2104,7 +1888,7 @@ const partStyles = Effect.fnUntraced(function* partStyles(
 		),
 		refusedFields: drops ? [] : refusedFields
 	}
-})
+}
 
 const multipartParts = Effect.fnUntraced(function* multipartParts(
 	ctx: Context,
@@ -2118,25 +1902,23 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 	}
 
 	const schema = media.node.schema === undefined ? undefined : childKey(media.home, "schema")
-	const members = schema === undefined ? noMembers : yield* membersOf(ctx.walk, schema)
-	if (
-		schema !== undefined &&
-		base === "multipart/form-data" &&
-		(yield* isArrayBody(ctx.walk, schema, members))
-	) {
+	const flat = schema === undefined ? undefined : flattenSchema(ctx.graph, schema)
+	const members = flat === undefined ? noMembers : membersOf(flat)
+	if (flat !== undefined && base === "multipart/form-data" && isArrayBody(flat, members)) {
 		return refusedParts([arrayFormData(media.home)])
 	}
 
 	if (
 		schema !== undefined &&
+		flat !== undefined &&
 		base !== "multipart/form-data" &&
 		!Str.endsWith("/*")(base) &&
-		(yield* isObjectBody(ctx.walk, schema, members))
+		isObjectBody(flat, members)
 	) {
 		return refusedParts([dropping(unnamedParts(line, schema))])
 	}
 
-	const extra = schema === undefined ? [] : yield* extraFields(ctx, schema)
+	const extra = flat === undefined ? [] : extraFields(flat)
 	const keys = unknownKeys(line, media, members)
 	if (keys.refused) {
 		return refusedParts([...extra, ...keys.findings])
@@ -2157,13 +1939,13 @@ const multipartParts = Effect.fnUntraced(function* multipartParts(
 		return refusedParts([...extra, ...keys.findings, ...built.findings])
 	}
 
-	const styled = yield* partStyles(ctx, schema, inputs, built.findings)
+	const styled = partStyles(flat, inputs, built.findings)
 	const findings = [...extra, ...keys.findings, ...styled.findings]
 	if (styled.drops) {
 		return refusedParts(findings)
 	}
 
-	const propertyCount = members.properties.length
+	const propertyCount = members.properties.size
 	const positioned = built.rules.slice(propertyCount)
 
 	return {
@@ -2249,32 +2031,19 @@ const formContentTypeRefusal = (input: RuleInput, expected: string): Finding =>
  * property or additionalProperties schema whose type is or includes object or array. An untyped
  * member is not nested.
  */
-const isNested = Effect.fnUntraced(function* isNested(
-	walk: Walk,
-	schema: CanonicalKey | undefined
-): Effect.fn.Return<boolean> {
-	if (schema === undefined) {
-		return false
-	}
-
-	const nodes = yield* flatten(walk, schema)
-	if (typesOf(nodes).includes("array")) {
-		return true
-	}
-
-	const members = Arr.flatMap(nodes, ({ at, node }) => [
-		...Arr.map(Record.keys(node.properties ?? {}), (name) => childKey(at, "properties", name)),
-		...(Predicate.isObject(node.additionalProperties) ? [childKey(at, "additionalProperties")] : [])
-	])
-	for (const member of members) {
-		const reached = yield* flatten(walk, member)
-		if (compound(typesOf(reached))) {
-			return true
-		}
-	}
-
-	return false
-})
+const isNested = (graph: SchemaGraph<CanonicalKey>, flat: FlattenedSchema<CanonicalKey>): boolean =>
+	typesOf(flat).includes("array") ||
+	Arr.some(
+		Arr.flatMap(flat.nodes, ({ at, keywords }) => [
+			...Arr.map(Record.keys(keywords.properties ?? {}), (name) =>
+				childKey(at, "properties", name)
+			),
+			...(Predicate.isObject(keywords.additionalProperties)
+				? [childKey(at, "additionalProperties")]
+				: [])
+		]),
+		(member) => compound(typesOf(flattenSchema(graph, member)))
+	)
 
 const compoundNested = (input: RuleInput): Finding =>
 	dropping(
@@ -2369,17 +2138,17 @@ const deepObjectExplode = (
  */
 type DeepObjectAction = "mark" | "none" | "refuse"
 
-const deepObjectOf = Effect.fnUntraced(function* deepObjectOf(
+const deepObjectOf = (
 	ctx: Context,
-	input: RuleInput,
+	flat: FlattenedSchema<CanonicalKey>,
 	serialization: PlainSerialization | undefined
-): Effect.fn.Return<DeepObjectAction> {
-	if (serialization?.style !== "deepObject" || !(yield* isNested(ctx.walk, input.schema))) {
+): DeepObjectAction => {
+	if (serialization?.style !== "deepObject" || !isNested(ctx.graph, flat)) {
 		return "none"
 	}
 
 	return ctx.site.nonStandard?.deepObjectBrackets === true ? "mark" : "refuse"
-})
+}
 
 /**
  * What PRM-27 does to one form rule once the scalar switch has decided: its covered branches
@@ -2388,22 +2157,22 @@ const deepObjectOf = Effect.fnUntraced(function* deepObjectOf(
  */
 const coveredDeepObject = (
 	ctx: Context,
-	input: RuleInput,
+	flat: FlattenedSchema<CanonicalKey>,
 	serialization: PlainSerialization | undefined,
 	cover: ScalarCover
-): Effect.Effect<DeepObjectAction> => {
+): DeepObjectAction => {
 	switch (cover) {
 		case "scalars": {
-			return Effect.succeed("none")
+			return "none"
 		}
 		case "scalarsAndNested": {
-			return Effect.succeed("mark")
+			return "mark"
 		}
 		case "strict": {
-			return deepObjectOf(ctx, input, serialization)
+			return deepObjectOf(ctx, flat, serialization)
 		}
 		case "uncovered": {
-			return Effect.succeed("refuse")
+			return "refuse"
 		}
 	}
 }
@@ -2420,7 +2189,9 @@ const formRule = Effect.fnUntraced(function* formRule(
 	input: RuleInput
 ): Effect.fn.Return<RuleResult> {
 	const node = input.node ?? noEncoding
-	const typing = yield* typingOf(ctx, input, node, factsOf(ctx.walk, input.schema, 0))
+	const flat = flatOf(ctx.graph, input.schema)
+	const facts = factsOf(ctx.graph, flat)
+	const typing = typingOf(ctx, input, node, facts)
 	if (typing.refused) {
 		return { findings: typing.findings, rule: undefined }
 	}
@@ -2436,13 +2207,12 @@ const formRule = Effect.fnUntraced(function* formRule(
 		return { findings: [...typing.findings, inapplicable.value], rule: undefined }
 	}
 
-	const deepObject = yield* coveredDeepObject(ctx, input, typing.serialization, cover)
+	const deepObject = coveredDeepObject(ctx, flat, typing.serialization, cover)
 	if (deepObject === "refuse") {
 		return { findings: [...typing.findings, compoundNested(input)], rule: undefined }
 	}
 
 	const explicit = typing.serialization === undefined && node.contentType !== undefined
-	const facts = explicit ? yield* factsOf(ctx.walk, input.schema, 0) : noFacts
 	const fallback = explicit ? defaultFor(ctx.line, facts, input) : undefined
 	const [given] = typing.contentType
 	if (
@@ -2540,7 +2310,8 @@ const formParts = Effect.fnUntraced(function* formParts(
 	fields: boolean
 ): Effect.fn.Return<Parts> {
 	const schema = media.node.schema === undefined ? undefined : childKey(media.home, "schema")
-	const members = schema === undefined ? noMembers : yield* membersOf(ctx.walk, schema)
+	const flat = schema === undefined ? undefined : flattenSchema(ctx.graph, schema)
+	const members = flat === undefined ? noMembers : membersOf(flat)
 	const keys = unknownKeys(ctx.line, media, members)
 	if (keys.refused) {
 		return refusedParts(keys.findings)
@@ -2567,11 +2338,11 @@ const formParts = Effect.fnUntraced(function* formParts(
 			continue
 		}
 
-		if (!fields || schema === undefined || input.target.kind !== "property") {
+		if (!fields || flat === undefined || input.target.kind !== "property") {
 			return refusedFormParts(findings)
 		}
 
-		requirement ??= yield* requirementOf(ctx.walk, schema)
+		requirement ??= requirementOf(flat)
 		if (isRequired(requirement, input.target.name)) {
 			return refusedFormParts(findings)
 		}
@@ -2989,8 +2760,13 @@ export const normalizeBody = Effect.fnUntraced(function* normalizeBody(
 			() => new BodyNotReadable({ pointer: site.pointer, reason: "not-a-request-body" })
 		)
 	)
-	const walk: Walk = { resolution, site }
-	const ctx: Context = { line: resolution.line, reference, resolution, site, walk }
+	const ctx: Context = {
+		graph: schemaGraphOf(resolution),
+		line: resolution.line,
+		reference,
+		resolution,
+		site
+	}
 	const required = node.required ?? false
 	const keys = Record.keys(node.content)
 	if (keys.length === 0) {
@@ -3058,8 +2834,13 @@ export const formContentRules = Effect.fnUntraced(function* formContentRules(
 
 	const use = { document: resolution.document, pointer: site.pointer }
 	const reference = referenceIn(resolution, use)
-	const walk: Walk = { resolution, site }
-	const ctx: Context = { line: resolution.line, reference, resolution, site, walk }
+	const ctx: Context = {
+		graph: schemaGraphOf(resolution),
+		line: resolution.line,
+		reference,
+		resolution,
+		site
+	}
 	const mediaSite = childKey(follow(resolution, use), "content", mediaType)
 	const media = yield* readMedia(resolution, mediaSite)
 	const parts = yield* formParts(ctx, media, false)

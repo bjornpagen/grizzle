@@ -88,8 +88,8 @@ export const multipartEncoding = property.explore(multipartSpace, {
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
 			original:
-				'schema !== undefined &&\n\t\tbase === "multipart/form-data" &&\n\t\t(yield* isArrayBody(ctx.walk, schema, members))',
-			replacement: 'schema !== undefined && base === "multipart/form-data"',
+				'flat !== undefined && base === "multipart/form-data" && isArrayBody(flat, members)',
+			replacement: 'flat !== undefined && base === "multipart/form-data"',
 			why: "Every multipart/form-data body with a schema is refused as an array body; the property fails (CATCH's evidence, mutant 965d604df9)."
 		},
 		{

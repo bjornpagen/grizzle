@@ -10,6 +10,7 @@ import {
 	ownPointer
 } from "#model/pointer.ts"
 import type { PointerEvalError, PointerSyntaxError } from "#model/pointer.ts"
+import type { SchemaGraph } from "#model/schema-graph.ts"
 import { keyOf } from "#resolve/canonical.ts"
 import type { CanonicalKey } from "#resolve/canonical.ts"
 import type { Resolution, ResolvedReference } from "#resolve/index.ts"
@@ -124,3 +125,19 @@ export const settle = (resolution: Resolution, start: CanonicalKey): CanonicalKe
 
 	return current
 }
+
+/**
+ * The schema graph of a document set: its nodes by canonical key, each schema `$ref` to the target
+ * the resolution recorded, a `$ref` it recorded none for dangling, and the entry line's sibling rule.
+ */
+export const schemaGraphOf = (resolution: Resolution): SchemaGraph<CanonicalKey> => ({
+	child: childKey,
+	key: keyOf,
+	node: (at) => nodeOption(resolution, at),
+	ref: (at) => {
+		const reference = referenceIn(resolution, at)
+
+		return reference?.kind === "schema" ? Option.some(reference.target) : Option.none()
+	},
+	siblings: resolution.line !== "3.0"
+})
