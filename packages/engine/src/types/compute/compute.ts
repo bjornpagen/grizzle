@@ -221,6 +221,17 @@ type IntoTypmod<Target> = [Target] extends [NumericTypmodField]
 		: false
 
 /**
+ * Whether a cast from SQL type S into F, its Target, hands its operand to the target's domain as it is: S is F, into no
+ * numeric typmod (IntoTypmod), whose coercion moves the value first. So a constant reaches the domain's predicate
+ * unconverted, which compilation judges before any SQL (typing.ts castTo, lower.ts checkedAgainst, DomainLiteral).
+ */
+type KeepsValue<S extends SqlTag, F extends SqlTag, Target> = [S] extends [F]
+	? [F] extends [S]
+		? Not<IntoTypmod<Target>>
+		: false
+	: false
+
+/**
  * The facts a cast from SQL type S into F, its Target, preserves (Carried), as compilation keeps them (typing.ts
  * castTo, typmodCoercion, keptFacts): into a float none, but from that float itself, whose cast moves no value; from
  * the numeric family or money into a numeric typmod (IntoTypmod) all but nonzero, since a rounding at a scale no type
@@ -537,9 +548,11 @@ export interface TypeApi {
 	 * target's domain, and delivers its values H, its language; it has the facts the cast keeps of its operand
 	 * (CastKept) and those the target's domain declares (DeclaredOf), as compilation's domain cast adds them (typing.ts
 	 * domainCast). Whether PostgreSQL has the cast is judged of a term, and the narrowing's finiteness of a cast it
-	 * has. A cast into a consumer's domain makes the domain's values in the database, so it takes the domain's key
-	 * after the target, `Type.cast(x, Graded, gradedKey)`, as mintOf takes it on the host (types/fields MintKey); a
-	 * cast into any other type takes none.
+	 * has. A constant the cast hands its target's domain as it is (KeepsValue) is refused where the types see it lack a
+	 * fact the domain declares (Refutes), as Type.literal refuses one; compilation judges any other. A cast into a
+	 * consumer's domain makes the domain's values in the database, so it takes the domain's key after the target,
+	 * `Type.cast(x, Graded, gradedKey)`, as mintOf takes it on the host (types/fields MintKey); a cast into any other
+	 * type takes none.
 	 */
 	cast<
 		A extends TermBase | FirstValue,
@@ -568,11 +581,12 @@ export interface TypeApi {
 				Casts<A, X, S, D, F>,
 				FiniteCast<S, F, ValueOfTerm<A>, FX, LX>,
 				"a value proved finite: guard it with Logic.when(Num.isFinite(x), (x) => …, otherwise)"
-			>,
+			> &
+			DomainAdmits<Every<[Casts<A, X, S, D, F>, KeepsValue<S, F, T>]>, DeclaredOf<D>, LX>,
 		to: T & Field<H, F, D> & NotInstant<D>,
 		...key: MintKey<T>
 	): Admitted<
-		Casts<A, X, S, D, F>,
+		Every<[Casts<A, X, S, D, F>, Not<Every<[KeepsValue<S, F, T>, Refutes<DeclaredOf<D>, LX>]>>]>,
 		Term<
 			D,
 			PA,
