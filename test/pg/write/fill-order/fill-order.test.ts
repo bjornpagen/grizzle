@@ -110,6 +110,14 @@ export const theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFie
 				reason:
 					"S-WRITE's fuzz red at grizzle 572fa732: R1, the members of R0's ordered family with a count fold, own R2's counted family, whose members copy R1's index; a follow-up moves R1#4 from R0#3 into R0#1's group, whose scan draws R1's groups whole, and R2's refill joins the scan's rows at R1's world, which the scan's arm of stored members stated as the stored row's: a UNION column no binding the call holds carries, so the borrow rules refused statement 3 on R2's unit",
 				since: "2026-12-07"
+			},
+			{
+				token: ReplayToken(
+					"test/pg/write/fill-order/fill-order.test.ts#theFillOrderOnTheClusterAnAdmittedSchemaWhoseGeneratedFieldsReadFieldsGrizzleDrawsOrAccumulatesStoresEachAsTheReferenceWriterRowEvaluatorAndInsertPreviewGiveItThroughEveryWrite:-:0.0.0.1.1.1.0.0.0.0.0.0.3.3.1.0.1.1.0.1.0.1.0.1.1.0.2.2.0.0.0.0.1.0.2.0.2.0.0.0.1.0.0.0.0.0.0.2.0.0.0.0.1.1.0.3"
+				),
+				reason:
+					"N-LAWS-REPR-IDX's run red (seed 0xf54670aa, case 365), the fixture's, replayed red at grizzle 18396020: R2, the members of R1's ordered family, own R3's counted family fin(R2, \"n2\"); a follow-up inserting two R3 rows under R2#2 removed R2#2 from R1#1's group, since followUpGen's removal read only the stored rows' owners, and the counted family's law refused it at COMMIT. The removal passes over a row the follow-up's new rows name, so it removes R2#3",
+				since: "2026-12-09"
 			}
 		],
 		kills: [

@@ -31,8 +31,8 @@
  * base. It never consults the engine.
  *
  * A follow-up (`followUpGen`) is a second ChangeSet over a stored instance: an owner's put, counted members inserted
- * under it, a member deleted from one of its ordered families, and a member appended to one, new or moved there from
- * another owner's. The reference's verdict on a ChangeSet
+ * under it, a member deleted from one of its ordered families, one no row the follow-up keeps or makes names as its
+ * owner, and a member appended to one, new or moved there from another owner's. The reference's verdict on a ChangeSet
  * (`writesVerdict`) finds every value its writes leave stale and every value the refills that draw them again leave
  * stale in turn (`refillsOf`, a second implementation of analysis/theory/refill.ts over the specification's names), and
  * refuses only a refill of an immutable relation's rows; the instance a follow-up leaves (`followUpRows`) is the
@@ -2867,16 +2867,17 @@ export const followUpGen =
 		const candidates = reorders ? holding : rowsOf(owner)
 		const row = defined(candidates[source.draw(int(0, candidates.length - 1))], "an owner's row")
 		/** A new row's memberships of the counted families of `member`, each owner drawn among its rows but `fixed`'s,
-		 * which is the chosen row. */
+		 * which is the chosen row, and never `gone`, the row the follow-up removes. */
 		const countedMemberships = (
 			member: number,
-			fixed: number | undefined
+			fixed: number | undefined,
+			gone: number | undefined
 		): ReadonlyArray<InstanceRow["memberOf"][number]> =>
 			Arr.flatMap(spec.families, (o, n) => {
 				if (o.kind !== "counted" || o.member !== member) {
 					return []
 				}
-				const choices = rowsOf(o.owner)
+				const choices = Arr.filter(rowsOf(o.owner), (r) => r.id !== gone)
 				const named =
 					n === fixed ? row : defined(choices[source.draw(int(0, choices.length - 1))], "an owner")
 				return [{ family: n, owner: named.id, slot: 0 }]
@@ -2895,16 +2896,16 @@ export const followUpGen =
 							relation: member,
 							id: firstId + made.length,
 							v: BigInt(source.draw(int(-2, 3))),
-							memberOf: countedMemberships(member, k)
+							memberOf: countedMemberships(member, k, undefined)
 						})
 					}
 					return made
 				})()
 			: []
 		const reordered = reorderedOf(owner)
-		/** Whether a row of the instance is a member of the row `id` owns. */
+		/** Whether a row of the instance, or one the follow-up inserts, is a member of the row `id` owns. */
 		const ownsRows = (id: number): boolean =>
-			Arr.some(rows, (x) => Arr.some(x.memberOf, (m) => m.owner === id))
+			Arr.some(Arr.appendAll(rows, inserted), (x) => Arr.some(x.memberOf, (m) => m.owner === id))
 		/** A stored member of one of `reordered` drawn among the rows `where` keeps, or none: always where the owner was
 		 * drawn among `reordering`, else half the time. */
 		const storedMember = (
@@ -2923,7 +2924,8 @@ export const followUpGen =
 				? Option.some({ id: pick(candidates, family).id, family })
 				: Option.none()
 		}
-		/** The removed member: the first of the row's members that owns no row, which re-places the most after it. */
+		/** The removed member: the first of the row's members that owns no row, stored or inserted, which re-places the
+		 * most after it. */
 		const removed = storedMember(
 			(x, family) => membershipIn(x, family)?.owner === row.id && !ownsRows(x.id),
 			(candidates, family) =>
@@ -2937,7 +2939,19 @@ export const followUpGen =
 		const end = (family: number): number =>
 			Arr.filter(rows, (r) => membershipIn(r, family)?.owner === row.id).length -
 			(Option.exists(removed, (m) => m.family === family) ? 1 : 0)
-		const ordered = orderedOf(owner)
+		/** The row the follow-up removes, which no row it appends names as its owner. */
+		const gone = Option.getOrUndefined(Option.map(removed, (m) => m.id))
+		/** The ordered families of `owner` a member may be appended to: each counted family its member is a member of
+		 * holds a row the follow-up keeps, which the member names as its owner. */
+		const ordered = Arr.filter(orderedOf(owner), (g) =>
+			Arr.every(
+				spec.families,
+				(o) =>
+					o.kind !== "counted" ||
+					o.member !== familyAt(spec, g).member ||
+					Arr.some(rowsOf(o.owner), (r) => r.id !== gone)
+			)
+		)
 		const appended: Option.Option<InstanceRow> =
 			!reorders && Arr.isReadonlyArrayNonEmpty(ordered) && source.draw(boolean)
 				? (() => {
@@ -2949,7 +2963,7 @@ export const followUpGen =
 							v: BigInt(source.draw(int(-2, 3))),
 							memberOf: [
 								{ family: g, owner: row.id, slot: end(g) },
-								...countedMemberships(member, undefined)
+								...countedMemberships(member, undefined, gone)
 							]
 						})
 					})()
