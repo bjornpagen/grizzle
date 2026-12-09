@@ -1422,8 +1422,8 @@ export class Normalizer {
 
 	/**
 	 * A side of a rule over a query as its statement declares it (analysis/theory/query.ts LawSide): its relation, its
-	 * terms, each a field of a stored relation's or of a derived relation's heading, its selection and its texts, and
-	 * its relation's heading, a derived relation's its definition's.
+	 * terms, each a field of a stored relation's or of a derived relation's heading, its selection, and its relation's
+	 * heading, a derived relation's its definition's.
 	 */
 	#declared(side: SideInput, loc: SourceLoc): WrittenSide {
 		return { input: side, declared: this.#lawSide(side, loc) }
@@ -1433,7 +1433,6 @@ export class Normalizer {
 	#lawSide(side: SideInput, loc: SourceLoc): LawSide {
 		const scope = side.scope
 		const definition = this.env.definition(scope.relation)
-		const texts = scope.selection.conjuncts.map((c) => ownedText(c, withoutSourceLocs))
 		const heading = ((): NonEmptyReadonlyArray<string> => {
 			if (definition !== undefined) {
 				return headingOf(scope.relation, definition, loc)
@@ -1448,7 +1447,6 @@ export class Normalizer {
 			relation: scope.relation,
 			terms: side.terms,
 			selection: scope.selection,
-			texts,
 			heading
 		}
 	}

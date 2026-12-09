@@ -1,8 +1,9 @@
 import type { ResolvedSelection, ResolvedSide } from "#compiler/analysis/theory/laws.ts"
 import type { LawSide } from "#compiler/analysis/theory/query.ts"
+import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
 import type { FamilyName } from "#compiler/core/causes.ts"
 import type { LawStatement, Part } from "#compiler/core/identity.ts"
-import { termText } from "#compiler/ir/desc.ts"
+import { exprFieldReads, type TermDesc, termText } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { MemberShape } from "#compiler/ir/family.ts"
 import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
@@ -10,7 +11,7 @@ import { languagePattern, predicateSource } from "#compiler/scalar/compute/predi
 
 /** A conjunct of a side as a law's statement spells it: its canonical text, which its identity states, its author's
  * predicate (scalar/compute/predicate-source.ts), which its display reads, and the names of the fields of its relation it reads, in
- * the relation's field order. */
+ * the relation's field order, a derived relation's its heading's, which its stem reads. */
 export interface SpelledConjunct {
 	readonly text: string
 	readonly display: string
@@ -32,10 +33,8 @@ export interface Spelling {
 		relation: TheoryRelation,
 		selection: ResolvedSelection
 	) => ReadonlyArray<SpelledConjunct>
-	/** A side of a rule over a query's conjuncts' canonical texts (query.ts LawSide), in canonical order. */
-	readonly texts: (side: LawSide) => ReadonlyArray<string>
-	/** A side of a rule over a query's conjuncts as their author's predicates, in the order of its texts. */
-	readonly displays: (side: LawSide) => ReadonlyArray<string>
+	/** A side of a rule over a query's conjuncts (query.ts LawSide), in canonical order, as a stored relation's are. */
+	readonly ruleConjuncts: (side: LawSide) => ReadonlyArray<SpelledConjunct>
 	readonly literal: (value: TypedLiteral, at: LawField) => TypedLiteral
 }
 
@@ -49,17 +48,23 @@ export const ownSpelling: Spelling = Object.freeze({
 			display: predicateSource(c.predicate, (f) => f, languagePattern),
 			reads: c.reads.map((f) => f.name)
 		})),
-	texts: (side: LawSide) => side.texts,
-	displays: (side: LawSide) =>
-		side.selection.conjuncts.map((c) => predicateSource(c, (f) => f, languagePattern)),
+	ruleConjuncts: (side: LawSide) =>
+		side.selection.conjuncts.map((c) => {
+			const reads = exprFieldReads(c)
+			return {
+				text: ownedText(c, withoutSourceLocs),
+				display: predicateSource(c, (f) => f, languagePattern),
+				reads: side.heading.filter((f) => reads.includes(f))
+			}
+		}),
 	literal: (value: TypedLiteral) => value
 })
 
 /**
- * A side as a law's statement spells it, over a stored relation (`spelledSide`) or a query (`spelledRuleSide`): its
- * relation; its part of the identity, its relation, its terms and its conjuncts by their canonical texts; its stem's
- * lead; its terms as the stem spells them; and its display, its relation and terms, then each conjunct as its author's
- * predicate.
+ * A side as a law's statement spells it, over a stored relation (`spelledSide`) or a query (`spelledRuleSide`), by one
+ * rule (`spelled`): its relation; its part of the identity, its relation, its terms and its conjuncts by their canonical
+ * texts; its stem's lead, its relation, then the fields each conjunct reads; its terms, each a field or pred of one, as
+ * the stem spells them; and its display, its relation and terms, then each conjunct as its author's predicate.
  */
 export interface SpelledSide {
 	readonly relation: string
@@ -69,64 +74,34 @@ export interface SpelledSide {
 	readonly display: string
 }
 
-/** A side's display: its relation, its terms, then each conjunct's display, joined by `and`. */
-const sideDisplay = (
+/** A side of `relation` reading `terms` under `conjuncts`, spelled by `spell` (SpelledSide), whatever it reads. */
+const spelled = (
 	relation: string,
-	terms: ReadonlyArray<string>,
-	conjuncts: ReadonlyArray<string>
-): string =>
-	`${relation}(${terms.join(", ")})${conjuncts.length === 0 ? "" : ` where ${conjuncts.join(" and ")}`}`
-
-/**
- * A side over a stored relation as a law's statement spells it (SpelledSide): its stem's lead its relation, then the
- * fields each conjunct reads; its terms each a field, or pred of one.
- */
-export const spelledSide = (side: ResolvedSide, spell: Spelling): SpelledSide => {
-	const relation = spell.relation(side.relation)
-	const conjuncts = spell.conjuncts(side.rel, side.selection)
-	const terms = side.terms.map((t) =>
-		termText({ ...t, field: spell.field(side.relation, t.field) })
-	)
+	terms: ReadonlyArray<TermDesc>,
+	conjuncts: ReadonlyArray<SpelledConjunct>,
+	spell: Spelling
+): SpelledSide => {
+	const name = spell.relation(relation)
+	const fields = terms.map((t) => ({ ...t, field: spell.field(relation, t.field) }))
+	const texts = fields.map(termText)
 	return {
-		relation,
-		part: [
-			relation,
-			side.terms.map((t) => [t.kind, spell.field(side.relation, t.field)]),
-			conjuncts.map((c) => c.text)
-		],
-		stem: [relation, ...conjuncts.flatMap((c) => c.reads)],
-		terms,
-		display: sideDisplay(
-			relation,
-			terms,
-			conjuncts.map((c) => c.display)
-		)
+		relation: name,
+		part: [name, fields.map((t) => [t.kind, t.field]), conjuncts.map((c) => c.text)],
+		stem: [name, ...conjuncts.flatMap((c) => c.reads)],
+		terms: texts,
+		display: `${name}(${texts.join(", ")})${
+			conjuncts.length === 0 ? "" : ` where ${conjuncts.map((c) => c.display).join(" and ")}`
+		}`
 	}
 }
 
-/**
- * A side of a rule over a query as a law's statement spells it (SpelledSide): its conjuncts' texts and displays the
- * spelling's of the query (Spelling `texts`, `displays`); its stem's lead its relation alone, and its stem's terms its
- * terms' fields.
- */
-export const spelledRuleSide = (side: LawSide, spell: Spelling): SpelledSide => {
-	const relation = spell.relation(side.relation)
-	return {
-		relation,
-		part: [
-			relation,
-			side.terms.map((t) => [t.kind, spell.field(side.relation, t.field)]),
-			spell.texts(side)
-		],
-		stem: [relation],
-		terms: side.terms.map((t) => spell.field(side.relation, t.field)),
-		display: sideDisplay(
-			relation,
-			side.terms.map((t) => termText({ ...t, field: spell.field(side.relation, t.field) })),
-			spell.displays(side)
-		)
-	}
-}
+/** A side over a stored relation as a law's statement spells it (SpelledSide), its conjuncts Spelling `conjuncts`. */
+export const spelledSide = (side: ResolvedSide, spell: Spelling): SpelledSide =>
+	spelled(side.relation, side.terms, spell.conjuncts(side.rel, side.selection), spell)
+
+/** A side of a rule over a query as a law's statement spells it (SpelledSide), its conjuncts Spelling `ruleConjuncts`. */
+export const spelledRuleSide = (side: LawSide, spell: Spelling): SpelledSide =>
+	spelled(side.relation, side.terms, spell.ruleConjuncts(side), spell)
 
 /** fin(O, n), a family's slots as a statement spells them. */
 export const spelledSlots = (id: FamilyName, spell: Spelling): string =>

@@ -1,18 +1,23 @@
 /** What the properties of rule-query.test.ts read: its spaces, models and helpers. */
 
 import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { assert, defined } from "@bjornpagen/testing/assert"
 import { element, type Gen } from "@bjornpagen/testing/gen"
 import { Array as Arr, String as Str } from "effect"
+import { ownSpelling } from "#compiler/analysis/theory/spelling.ts"
+import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
+import type { LawStatement } from "#compiler/core/identity.ts"
 import { firstCodebook } from "#compiler/ir/codes.ts"
 import type { TableConstraintLaw } from "#compiler/laws/model/model.ts"
+import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
 import { theoryViolations } from "#compiler/laws/model/violations.ts"
 import { completeInstallOptions } from "#compiler/physical/complete.ts"
 import { compileInstallation } from "#compiler/program/install.ts"
 import type { SchemaArtifacts } from "#compiler/program/schema.ts"
 import { type Law, sameLaw } from "#compiler/public/changeset.ts"
 import { Text } from "#compiler/public/compute.ts"
-import { Numeric, int4, numeric } from "#compiler/public/fields.ts"
+import { Numeric, int4, natural, numeric } from "#compiler/public/fields.ts"
 import { query, type Rule, v } from "#compiler/public/query.ts"
 import {
 	check,
@@ -28,6 +33,7 @@ import { str } from "#compiler/public/text.ts"
 import { namedLaw } from "#compiler/runtime/law-entry.ts"
 import { numericMaxPrecision, numericMaxScale } from "#compiler/scalar/values/fault.ts"
 import { installationsOf, rostersOf } from "#compiler/schema/own.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { type FixtureSchema, testArtifacts, testCompile } from "#test/support/compile.ts"
 import { ownedInput } from "#test/support/policy.ts"
 
@@ -756,3 +762,177 @@ export const computedSchemaOf = (c: ComputedCase) => {
 	})()
 	return schema.extend([Computed], "RuleQueryComputedTop", [Unmarked], [rule])
 }
+
+/** A law the names box states over Thing and over Seen alike: a key of its side's terms, or a containment of its kind in Kinds'. */
+type NameLaw = "key" | "contained"
+
+/**
+ * A key's terms: one field, or two in either order. pred of a field is no term of a query's side the builders admit
+ * (types/schema/statements.ts TermOf), which a natural field of a stored relation alone is.
+ */
+export const nameTerms = ["kind", "kind, n", "n, kind"] as const
+
+type NameTerms = (typeof nameTerms)[number]
+
+/**
+ * A side's selection: none, an equality, an order over a natural, a conjunction over two fields, or an order of two
+ * fields written in the order opposite their relation's, which its canonical form keeps (schema/own.ts canonicalizer
+ * `orientation`: an lt stays as written) and its stem reads in their relation's.
+ */
+export const nameSelections = [
+	"none",
+	"kind = 1",
+	"n > 0",
+	"kind = 1 and id <> 0",
+	"kind < id"
+] as const
+
+type NameSelection = (typeof nameSelections)[number]
+
+/** One case of the names box: a law, a key's terms, a containment's its kind alone, and its side's selection. */
+interface NameCase {
+	readonly law: NameLaw
+	readonly terms: NameTerms
+	readonly selection: NameSelection
+}
+
+export const nameCase: Gen<NameCase> = (s) => {
+	const law = s.draw(element(["key", "contained"] as const))
+	return {
+		law,
+		terms: law === "key" ? s.draw(element(nameTerms)) : "kind",
+		selection: s.draw(element(nameSelections))
+	}
+}
+
+export type NameReached = `a ${NameLaw}` | `terms ${NameTerms}` | `selection ${NameSelection}`
+
+const Thing = relation("Thing", { id: int4, kind: int4, n: natural }, ["id"])
+
+const Kinds = relation("Kinds", { kind: int4 }, ["kind"])
+
+const Things = schema("RuleQueryNames", [Thing, Kinds], [])
+
+/** Every fact of Thing as a query's: its heading Thing's, in Thing's order. */
+const Seen = derived(
+	"Seen",
+	query(Things).rule((r) => {
+		const { id, kind, n } = v(Thing, "thing")
+		return r.match(Thing, { id, kind, n }).find({ id, kind, n })
+	})
+)
+
+/** Thing under a case's selection (NameSelection). */
+const thingSide = (selection: NameSelection) => {
+	switch (selection) {
+		case "none":
+			return Thing
+		case "kind = 1":
+			return select(Thing, (x) => x.eq(x.kind, 1))
+		case "n > 0":
+			return select(Thing, (x) => x.gt(x.n, 0n))
+		case "kind = 1 and id <> 0":
+			return select(Thing, (x) => x.and([x.eq(x.kind, 1), x.ne(x.id, 0)]))
+		case "kind < id":
+			return select(Thing, (x) => x.lt(x.kind, x.id))
+	}
+}
+
+/** Seen under a case's selection, as Thing is under it (thingSide). */
+const seenSide = (selection: NameSelection) => {
+	switch (selection) {
+		case "none":
+			return Seen
+		case "kind = 1":
+			return select(Seen, (x) => x.eq(x.kind, 1))
+		case "n > 0":
+			return select(Seen, (x) => x.gt(x.n, 0n))
+		case "kind = 1 and id <> 0":
+			return select(Seen, (x) => x.and([x.eq(x.kind, 1), x.ne(x.id, 0)]))
+		case "kind < id":
+			return select(Seen, (x) => x.lt(x.kind, x.id))
+	}
+}
+
+/**
+ * A case's law over Thing under its selection: a key of its terms, or a containment of its kind in Kinds'. Thing's and
+ * Seen's are written apart (seenLawOf), since a side over either one's union with the other's is no side `on` types.
+ */
+const thingLawOf = (c: NameCase) => {
+	const side = thingSide(c.selection)
+	if (c.law === "contained") {
+		return contained(on(side, "kind"), on(Kinds, "kind"))
+	}
+	switch (c.terms) {
+		case "kind":
+			return key(on(side, "kind"))
+		case "kind, n":
+			return key(on(side, "kind", "n"))
+		case "n, kind":
+			return key(on(side, "n", "kind"))
+	}
+}
+
+/** A case's law over Seen under its selection, as Thing's is (thingLawOf). */
+const seenLawOf = (c: NameCase) => {
+	const side = seenSide(c.selection)
+	if (c.law === "contained") {
+		return contained(on(side, "kind"), on(Kinds, "kind"))
+	}
+	switch (c.terms) {
+		case "kind":
+			return key(on(side, "kind"))
+		case "kind, n":
+			return key(on(side, "kind", "n"))
+		case "n, kind":
+			return key(on(side, "n", "kind"))
+	}
+}
+
+/** The case's law over Thing, a stored relation. */
+export const storedNamesOf = (c: NameCase) =>
+	schema("RuleQueryNames", [Thing, Kinds], [thingLawOf(c)])
+
+/** The case's law over Seen, a query of every fact of Thing, on a level of its own. */
+export const seenNamesOf = (c: NameCase) =>
+	schema.extend([Things], "RuleQueryNamesSeen", [Seen], [seenLawOf(c)])
+
+/** Every name as it is: what the previous snapshot names a schema a migration renames nothing of by. */
+const unrenamed: PreviousNames = {
+	relation: (relation) => relation,
+	field: (_, field) => field,
+	handle: (_, handle) => handle
+}
+
+/** A law of a names case as its schema's theory states it (statedNameLaw). */
+interface StatedNameLaw {
+	readonly id: string
+	/** Its detail's kind: a rule over a query's `rule`. */
+	readonly detail: string
+	/** Its statement as the naming door states it (analysis/theory/theory.ts lawStatement), whose stem names its objects. */
+	readonly statement: LawStatement
+	/** Its identifier restated under every name as it is (laws/model/restate.ts restatedLaw), none where it does not restate. */
+	readonly restated: string | undefined
+}
+
+/** The one law a schema's theory states of a statement of `kind`, a key's or a containment's. */
+export const statedNameLaw = (schema: FixtureSchema, kind: NameLaw): StatedNameLaw => {
+	const model = succeeded(testArtifacts(schema, testCompile)).laws
+	const laws = Arr.filter(model.theory.laws, (law) => law.source.kind === kind)
+	assert.deepEqual(laws.length, 1, `the schema states one law of its ${kind}`)
+	const law = defined(laws[0], `the schema states a law of its ${kind}`)
+	return {
+		id: law.id,
+		detail: law.detail.kind,
+		statement: lawStatement(law, ownSpelling),
+		restated: restatedLaw(law, unrenamed, model)?.identifier
+	}
+}
+
+/** A law's stem and display with Seen's name Thing's: the law over Thing's as they are. */
+export const namedAsThing = (
+	law: StatedNameLaw
+): { readonly stem: ReadonlyArray<string>; readonly display: string } => ({
+	stem: Arr.map(law.statement.stem, (s) => (s === "Seen" ? "Thing" : s)),
+	display: Str.replaceAll("Seen(", "Thing(")(law.statement.display)
+})

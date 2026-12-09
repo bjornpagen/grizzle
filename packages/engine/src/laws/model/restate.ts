@@ -636,31 +636,27 @@ const restatedExpr = (
 }
 
 /**
- * A selection over `relation` as the previous snapshot spells it: each conjunct's predicate restated
- * (restatedExpr), the selection put in canonical form again (schema/own.ts canonicalSelection), since a renamed field
- * or handle may reorder it, and each conjunct with its canonical text and the fields it reads under their previous
- * names, in the relation's field order. None where a conjunct does not restate: one that reads a field new to the
+ * A selection's conjuncts over the relation named `relation` as the previous snapshot spells them: each predicate
+ * restated (restatedSelection), its literals and variant operations typed by `handled`, how each of the relation's
+ * fields names handles, and each with its canonical text and the fields of `heading`, the relation's every field in its
+ * order, it reads under their previous names. None where a conjunct does not restate: one that reads a field new to the
  * migration. A field new to the migration that no conjunct reads is no part of the selection, so a field added to the
  * relation leaves every selection over it, and every law and law column it names, as the previous snapshot spelled it.
  */
 const restatedConjuncts = (
-	relation: TheoryRelation,
-	selection: ResolvedSelection,
+	relation: string,
+	handled: (name: string) => Handled | undefined,
+	heading: ReadonlyArray<string>,
+	predicates: ReadonlyArray<ExprDesc>,
 	names: PreviousNames,
 	target: Target
 ): ReadonlyArray<SpelledConjunct> | undefined => {
-	const restated = restatedSelection(
-		relation.name,
-		fieldsHandled(relation.fields),
-		selection.conjuncts.map((c) => c.predicate),
-		names,
-		target
-	)
+	const restated = restatedSelection(relation, handled, predicates, names, target)
 	if (restated === undefined) {
 		return undefined
 	}
-	const previousFields = relation.fields.flatMap((f) => {
-		const was = names.field(relation.name, f.name)
+	const previousFields = heading.flatMap((f) => {
+		const was = names.field(relation, f)
 		return was === undefined ? [] : [was]
 	})
 	return restated.map((p) => ({
@@ -669,25 +665,6 @@ const restatedConjuncts = (
 		reads: previousFields.filter((f) => mentions(p, f))
 	}))
 }
-
-/**
- * A side of a rule over a query's conjuncts (analysis/theory/query.ts LawSide) as the previous snapshot spells them,
- * its selection restated as a stored relation's is (restatedSelection), over the fields of its relation (sideHandled):
- * a live derived relation's head's fields typed by the rosters and variants of their own types, whose handles a
- * declared rename renames as it does a stored field's. None where a conjunct does not restate.
- */
-const restatedSideSelection = (
-	side: LawSide,
-	names: PreviousNames,
-	target: Target
-): ReadonlyArray<ExprDesc> | undefined =>
-	restatedSelection(
-		side.relation,
-		sideHandled(side.relation, target),
-		side.selection.conjuncts,
-		names,
-		target
-	)
 
 /** How each of `fields` names handles, by its name: by its descriptor (descHandled). */
 const fieldsHandled = (
@@ -790,44 +767,41 @@ class PreviousSpelling implements RestatingSpelling {
 	readonly field = (relation: string, field: string): string =>
 		this.#spelled(this.#names.field(relation, field), field)
 
+	/** A stored relation's side's conjuncts, over its fields, each typed by its descriptor. */
 	readonly conjuncts = (
 		relation: TheoryRelation,
 		selection: ResolvedSelection
-	): ReadonlyArray<SpelledConjunct> => {
-		const restated = restatedConjuncts(relation, selection, this.#names, this.#target)
-		if (restated === undefined) {
-			this.#complete = false
-			return []
-		}
-		return restated
-	}
+	): ReadonlyArray<SpelledConjunct> =>
+		this.#spelled(
+			restatedConjuncts(
+				relation.name,
+				fieldsHandled(relation.fields),
+				relation.fields.map((f) => f.name),
+				selection.conjuncts.map((c) => c.predicate),
+				this.#names,
+				this.#target
+			),
+			[]
+		)
 
-	readonly texts = (side: LawSide): ReadonlyArray<string> => {
-		const restated = restatedSideSelection(side, this.#names, this.#target)
-		if (restated === undefined) {
-			this.#complete = false
-			return side.texts
-		}
-		return restated.map((p) => ownedText(p, withoutSourceLocs))
-	}
+	/** A rule's side's conjuncts over its relation's heading, each field typed as its relation types it (sideHandled): a
+	 * stored relation's by its descriptor, a live derived relation's head by its type in its heading, whose handles a
+	 * declared rename renames as it does a stored field's. */
+	readonly ruleConjuncts = (side: LawSide): ReadonlyArray<SpelledConjunct> =>
+		this.#spelled(
+			restatedConjuncts(
+				side.relation,
+				sideHandled(side.relation, this.#target),
+				side.heading,
+				side.selection.conjuncts,
+				this.#names,
+				this.#target
+			),
+			[]
+		)
 
-	readonly displays = (side: LawSide): ReadonlyArray<string> => {
-		const restated = restatedSideSelection(side, this.#names, this.#target)
-		if (restated === undefined) {
-			this.#complete = false
-			return side.selection.conjuncts.map((p) => predicateSource(p, (f) => f, languagePattern))
-		}
-		return restated.map((p) => predicateSource(p, (f) => f, languagePattern))
-	}
-
-	readonly literal = (value: TypedLiteral, at: LawField): TypedLiteral => {
-		const restated = restatedLiteral(value, at, this.#names)
-		if (restated === undefined) {
-			this.#complete = false
-			return value
-		}
-		return restated
-	}
+	readonly literal = (value: TypedLiteral, at: LawField): TypedLiteral =>
+		this.#spelled(restatedLiteral(value, at, this.#names), value)
 }
 
 /**

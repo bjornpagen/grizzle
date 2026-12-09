@@ -42,6 +42,14 @@
  * check and a key. A negation of select-project-join arms is admitted, the conjunction's included, and so is a negation
  * of an aggregate, whose groups a probe reads where a write touches them (analysis/theory/query.ts GroupedMatch).
  *
+ * A fifth box names: a key of Seen's kind, or of its kind and n in either order, or a containment of its kind in
+ * Kinds', under no selection, an equality, an order, a conjunction over two fields, or an order of two fields
+ * written in the order opposite Seen's, where Seen is a query of every fact of Thing, its heading Thing's; beside it, the
+ * same law over Thing. A law's objects are named by what it reads, whatever stores its relation: its stem its relation,
+ * then the fields each conjunct reads in its relation's order, then its terms
+ * (analysis/theory/spelling.ts spelled). So the law over Seen names its objects as the law over Thing does, Seen for
+ * Thing, and a migration that renames nothing restates each as itself (laws/model/restate.ts restatedLaw).
+ *
  * The oracle is the builders' admission: a schema schema.extend builds compiles to its artifacts, and its laws'
  * violation queries are written as generate writes them, each rule's checked there (laws/model/violations.ts
  * theoryViolations). Beside it, each name a
@@ -51,7 +59,7 @@
  *
  * Features: each rule kind and each literal binding site for the first box; each pattern relation and negated note for
  * the second; each literal kind, arm placement and reader for the third; each negated source, placement and reader,
- * admitted and refused, for the fourth.
+ * admitted and refused, for the fourth; each law, key's terms and selection for the fifth.
  */
 
 import { assert, assertVariant } from "@bjornpagen/testing/assert"
@@ -70,6 +78,11 @@ import {
 	type ComputedReached,
 	computedSchemaOf,
 	decimalOf,
+	nameCase,
+	namedAsThing,
+	type NameReached,
+	nameSelections,
+	nameTerms,
 	negatedSources,
 	negationCase,
 	type NegationReached,
@@ -77,6 +90,9 @@ import {
 	type Reached,
 	ruleCase,
 	schemaOf,
+	seenNamesOf,
+	statedNameLaw,
+	storedNamesOf,
 	tagCase,
 	type TagReached,
 	tagSchemaOf,
@@ -426,6 +442,85 @@ export const aRuleOverAQueryCompilesANegationAtATermAnInlinedDefinitionComputes 
 					'\t\tsharing.kind === "perStatement" &&\n\t\t(interned.overSteps(read) || read.where.some(testsGroups) || read.where.some(gatedInside))\n\t\t\t? new Navigator(loc, columns, sharing, interned).filteredOverSteps(read, 0)\n\t\t\t: read\n',
 				replacement: "\t\tread\n",
 				why: "A rule over steps keeps its filters as written, as before: the meeting part over two rows of a region of keys negates the target, whose negation binds the collapsed title, and the checker refuses it; the two-rule containment into Unmarked fails."
+			}
+		]
+	}
+)
+
+/**
+ * A law over a query names its objects as the same law over a stored relation does (the fifth box): a key of Seen or a
+ * containment out of it, Seen every fact of Thing, under each selection, is stated by Seen's name where the law over
+ * Thing is by Thing's, its stem and display otherwise the same, and a migration that renames nothing restates each law
+ * as itself.
+ *
+ * Its budget is the runner's: a new property, with no suite before it to carry a count from.
+ */
+export const aLawOverAQueryNamesItsObjectsAsTheSameLawOverAStoredRelationDoes = property.exhaust(
+	finite(nameCase),
+	{
+		needs: {},
+		situations: [
+			"a key",
+			"a contained",
+			...Arr.map(nameTerms, (t) => `terms ${t}` as const),
+			...Arr.map(nameSelections, (s) => `selection ${s}` as const)
+		] satisfies ReadonlyArray<ReachedOf<NameReached>>,
+		check: (_, k: Case<NameReached>) => (c) =>
+			Effect.sync(() => {
+				k.note(`a ${c.law}`)
+				k.note(`terms ${c.terms}`)
+				k.note(`selection ${c.selection}`)
+				const stored = statedNameLaw(storedNamesOf(c), c.law)
+				const seen = statedNameLaw(seenNamesOf(c), c.law)
+				assert.deepEqual(
+					seen.detail,
+					"rule",
+					`${Formatter.format(c)}: the law over Seen is a rule over a query`
+				)
+				assert.deepEqual(
+					namedAsThing(seen),
+					namedAsThing(stored),
+					`${Formatter.format(c)}: the law over Seen names its objects as the law over Thing, Seen's heading, does`
+				)
+				for (const law of [stored, seen]) {
+					assert.deepEqual(
+						law.restated,
+						law.id,
+						`${Formatter.format(c)}: a migration that renames nothing restates ${law.id} as itself`
+					)
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a law's objects are named by what it reads, whatever stores its relation (analysis/theory/spelling.ts spelled): its relation, the fields each conjunct reads in its relation's order, and its terms, so a query of a stored relation's every fact names a law as the stored relation does"
+		},
+		box: "every key of Seen's kind or of its kind and n in either order, and containment of its kind in Kinds', under no selection, an equality, an order, a conjunction over two fields or an order of two fields written against Seen's order, Seen every fact of Thing, beside the same law over Thing",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/analysis/theory/spelling.ts",
+				original: "\tspelled(side.relation, side.terms, spell.ruleConjuncts(side), spell)",
+				replacement:
+					"\t({\n\t\t...spelled(side.relation, side.terms, spell.ruleConjuncts(side), spell),\n\t\tstem: [spell.relation(side.relation)]\n\t})",
+				why: "A rule's side's stem its relation alone, as before the cutover (spelling.ts spelledRuleSide): a law over Seen under a selection names its objects apart from the law over Thing; the fifth box fails."
+			},
+			{
+				file: "packages/engine/src/analysis/theory/spelling.ts",
+				original: "\t\t\t\treads: side.heading.filter((f) => reads.includes(f))",
+				replacement: "\t\t\t\treads",
+				why: "A rule's conjunct's fields in the order its predicate writes them, not its relation's (spelling.ts ownSpelling ruleConjuncts): kind < id over Seen names kind before id, the law over Thing id before kind; the fifth box fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: "\t\t\t\tside.heading,\n\t\t\t\tside.selection.conjuncts,",
+				replacement: "\t\t\t\t[],\n\t\t\t\tside.selection.conjuncts,",
+				why: "A rule's side restated over no heading (restate.ts PreviousSpelling ruleConjuncts): its conjuncts read no field under the previous names, so a migration renaming nothing restates the law over Seen under a selection as another; the fifth box fails."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: "\t\t\t\trelation.fields.map((f) => f.name),",
+				replacement: "\t\t\t\t[],",
+				why: "A stored relation's side restated over no fields (restate.ts PreviousSpelling conjuncts): its conjuncts read no field under the previous names, so a migration renaming nothing restates the law over Thing under a selection as another; the fifth box fails."
 			}
 		]
 	}

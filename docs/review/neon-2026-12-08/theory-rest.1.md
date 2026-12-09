@@ -244,7 +244,7 @@ Call `theory-rest.1`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a 
 
 > **Verdict: ACCEPTED** (S-ISO, small, P4). ruleStatement (analysis/theory/theory.ts:343-371) re-implements lawStatement's check arm, and rulePart and ruleDisplay (theory.ts:327-341) re-spell sides spelling.ts already spells. One implementation per concept: route rules through lawStatement and the shared side spelling. At `packages/engine/src/analysis/theory/theory.ts:343`.
 
-> **Status:** fixed 2e0a01a4 — rule laws are stated through the shared keyStatement, containedStatement and checkStatement, each side spelled once as a SpelledSide (spelling.ts spelledSide, spelledRuleSide), byte-identical.
+> **Status:** fixed 2e0a01a4 — rule laws are stated through the shared keyStatement, containedStatement and checkStatement, each side spelled once as a SpelledSide (spelling.ts spelledSide, spelledRuleSide), byte-identical. The stems are one rule since lane S-PHYS's query-law naming cutover: both sides are spelled by spelling.ts spelled, a rule's stem its relation and then the fields each conjunct reads in its heading's order, as a stored relation's is, so a law over a query of a stored relation's every fact names its objects as the law over that relation does (test/unit/analysis/theory/rule-query.test.ts, the fifth box).
 
 7. **`Builder.#capabilities` misses `vector`-typed declared domains, returns untyped strings, and dispatches non-exhaustively (`packages/engine/src/analysis/theory/theory.ts`, `Builder.#capabilities`)**
    - **Why it matters:**

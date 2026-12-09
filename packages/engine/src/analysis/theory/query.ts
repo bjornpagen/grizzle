@@ -201,14 +201,13 @@ export interface SideArm extends LiveArm {
 
 /**
  * A side of a rule over a query as its statement declares it: its relation, stored or derived, its terms and selection,
- * the selection's canonical texts, and its relation's heading, every field a fact of it holds, which a key's and a
- * check's violation reads whole.
+ * and its relation's heading, every field a fact of it holds, in its order, which a key's and a check's violation reads
+ * whole and its statement's stem reads its selection's fields in (spelling.ts spelledRuleSide).
  */
 export interface LawSide {
 	readonly relation: string
 	readonly terms: NonEmptyReadonlyArray<TermDesc>
 	readonly selection: SelectionDesc
-	readonly texts: ReadonlyArray<string>
 	readonly heading: NonEmptyReadonlyArray<string>
 }
 

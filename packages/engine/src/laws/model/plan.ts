@@ -993,7 +993,6 @@ const lawSideOf = (side: ResolvedSide): LawSide => ({
 	relation: side.relation,
 	terms: mapNonEmpty(side.terms, (t) => ({ kind: t.kind, field: t.field })),
 	selection: { conjuncts: side.selection.conjuncts.map((c) => c.predicate) },
-	texts: side.selection.conjuncts.map((c) => c.text),
 	heading: mapNonEmpty(side.rel.heading, (f) => f.name)
 })
 

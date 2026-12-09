@@ -111,7 +111,6 @@ const sideOf = (arms: Arr.NonEmptyReadonlyArray<ArmPlan>, prefix: string): RuleS
 	relation: "Live",
 	terms: [{ kind: "field", field: "f" }],
 	selection: everyFact,
-	texts: [],
 	heading: ["f"],
 	arms: Arr.map(arms, (arm, i) => sideArmOf(arm, `${prefix}${i}.`))
 })
