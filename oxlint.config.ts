@@ -681,7 +681,6 @@ export default defineConfig(
 						doors: ["packages/engine/src/runtime/write/normalize.ts"],
 						brands: ["KeyNormalized"]
 					},
-					{ doors: ["packages/engine/src/codec/bits.ts"], brands: ["Accumulator"] },
 					{
 						doors: [
 							"packages/engine/src/codec/scalar.ts",
