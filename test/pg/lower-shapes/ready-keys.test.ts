@@ -108,14 +108,6 @@ const noContainedEquality = {
 	why: "No region states the equality a containment and a key make true: each of a sitting's attempts drives its responses at the attempt alone, and the access asks an index over the responses' attempt, a B-tree insert on every response for a read their key's prefix serves once the attempt's row binds the learner."
 } as const
 
-/** The kill that leaves a containment no dependency, a stored relation's or a view's. */
-const noDependencies = {
-	file: "packages/engine/src/ir/unit-bound.ts",
-	original: "\tconst determined = base.determined\n",
-	replacement: "\tconst determined: typeof base.determined = []\n",
-	why: "No dependency closes a seek's fields: the status read at a sitting's number is on no declared-key prefix, the claims drive nothing, and every learner's sittings are read."
-} as const
-
 /**
  * A signed-in learner's reads, its views stored at the learner's unit as metis's installation holds them, read its own
  * rows alone however many learners the store holds beside it, in every pg_class state.
@@ -231,7 +223,6 @@ export const aSignedInLearnersReadsOverLiveViewsReadItsOwnRowsAlone = property.e
 		}
 	],
 	kills: [
-		noDependencies,
 		{
 			file: "packages/engine/src/lower/shapes/share/sites.ts",
 			original: '\t\t\ti > 0 &&\n\t\t\to.source.kind !== "Base" &&\n',

@@ -183,6 +183,12 @@ export const aParameterThatDeterminesNoUnitDrivesNoUnitsRead = stageProperty("gr
 		original: "\t\t!leftLeads(node)\n",
 		replacement: "\t\ttrue\n",
 		why: "A semi-join's right side drives it whatever its left side's own values bind: the grade's seats drive the child's, every child's seats of the grade read at their keys, past three times the child's rows."
+	},
+	{
+		file: "packages/engine/src/ir/unit-bound.ts",
+		original: "\tconst determined = base.determined\n",
+		replacement: "\tconst determined: typeof base.determined = []\n",
+		why: "No containment determines a field: the child's user determines no child, the seats' unit, so the child's own seats are no unit's rows and rank below the grade's, which drive them, every child's seats of the grade read at their keys, 299 rows of the stage's 8 beside ten children, past three times its rows."
 	}
 ])
 
