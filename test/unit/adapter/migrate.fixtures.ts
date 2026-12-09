@@ -487,10 +487,10 @@ const faultArms = (at: number): { readonly [K in InputFaultKind]: Gen<InputFault
 	),
 	repeatedFolder: constant({ kind: "repeatedFolder", at }),
 	metaFormat: map(
-		element(["{}", "[]", '{"format":"grizzle-0:meta","meta":{},"seal":""}']),
+		element(["{}", "[]", '{"format":null}', '{"format":"grizzle-0:meta","meta":{},"seal":""}']),
 		(text) => ({ kind: "metaFormat", at, text })
 	),
-	unreadableMeta: map(element(["", "{", '{"format":"x"', '{"format":null}']), (text) => ({
+	unreadableMeta: map(element(["", "{", '{"format":"x"']), (text) => ({
 		kind: "unreadableMeta",
 		at,
 		text
