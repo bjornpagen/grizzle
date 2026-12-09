@@ -22,7 +22,7 @@ import { assertThat, multisetOf } from "@bjornpagen/testing/matcher"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import { printExpr } from "#compiler/sql/print.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { landedOn, succeeded } from "#test/support/assert.ts"
 import {
 	type DomainRead,
 	domainLookup,
@@ -57,7 +57,7 @@ export const aReadByAFieldsCastToItsDomainReadsABTreeOfTheCast = property.exhaus
 							)
 						: []
 				)
-				const ref = installation.resolve.index(request, undefined)
+				const ref = landedOn(installation.resolve.index(request, undefined))
 				assert.deepEqual(
 					{
 						indexes: created.length,

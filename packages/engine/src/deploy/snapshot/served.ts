@@ -1,11 +1,10 @@
 import { isNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import * as Result from "@bjornpagen/grizzle-text/base/result"
-import { type Path, Refusal } from "#compiler/core/canonical.ts"
-import { CompileError, malformedArtifact, within } from "#compiler/core/errors.ts"
+import type { Path } from "#compiler/core/canonical.ts"
+import { type CompileError, malformedArtifact, within } from "#compiler/core/errors.ts"
 import { formattedValue } from "#compiler/core/formatted.ts"
 import type { HeldName } from "#compiler/core/identity.ts"
 import type { Identifier, SchemaFingerprint } from "#compiler/core/ids.ts"
-import { SourceLoc } from "#compiler/core/loc.ts"
 import { isList, isRecord } from "#compiler/core/record.ts"
 import { trusted } from "#compiler/core/trusted.ts"
 import type {
@@ -26,12 +25,7 @@ import type { ReferenceChoice } from "#compiler/laws/model/plan.ts"
 import type { LiveSource } from "#compiler/live/notify.ts"
 import type { NamedClosed } from "#compiler/physical/ddl/constants.ts"
 import type { InstalledParams, TextDomainNames } from "#compiler/physical/ddl/domains.ts"
-import {
-	type IndexSet,
-	indexHosts,
-	landingIn,
-	pinnedIn
-} from "#compiler/physical/indexes/coverage.ts"
+import { type IndexSet, indexHosts, resolverOf } from "#compiler/physical/indexes/coverage.ts"
 import type { IndexResolver } from "#compiler/physical/indexes/ref.ts"
 import type { InstalledBorrows } from "#compiler/physical/install/compile.ts"
 import type { RoleOfLogin } from "#compiler/physical/install/extension.ts"
@@ -301,36 +295,16 @@ export const snapshotIndexes = (json: unknown): Result.Result<InstalledIndexes, 
 
 /**
  * The resolver of the installation `snapshot` records (SnapshotDerived `indexSet`, physical/indexes/coverage.ts
- * landingIn, pinnedIn), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts
- * CheckedSchema installedAs), with the columns its read reads: what a served compile from the snapshot resolves
- * every read of its programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A
- * request no index the snapshot records serves is a program read through an index the installation does not hold,
- * refused where it is compiled as UninstalledIndex, thrown for the refusal-catching compile of its program: a snapshot
- * planned for another workload than the one compiled under it, never a missed index of the compile that planned it.
+ * resolverOf), each request's relation read as the schema installs it (`installedAs`, analysis/schema.ts CheckedSchema
+ * installedAs), with the columns its read reads: what a served compile from the snapshot resolves every read of its
+ * programs by, generate's and an application's alike, by the one coverage rule planning resolves by. A request no index
+ * the snapshot records serves lands on none, a program read through an index the installation does not hold, which its
+ * advice refuses as UninstalledIndex (sql/advice.ts transactionAdvice).
  */
 export const snapshotResolver = (
 	snapshot: ServedSnapshot,
 	installedAs: (relation: string) => string
-): IndexResolver => {
-	const hosts = indexHosts(snapshot.derived.indexSet)
-	return {
-		index: (request, needs) => {
-			const landing = landingIn(hosts, installedAs, request, needs)
-			if (landing.kind === "served") {
-				return landing.index
-			}
-			throw new Refusal(
-				CompileError.make({
-					_tag: "UninstalledIndex",
-					at: SourceLoc("served compile", []),
-					request: landing.label,
-					why: landing.why
-				})
-			)
-		},
-		pinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)
-	}
-}
+): IndexResolver => resolverOf(indexHosts(snapshot.derived.indexSet), installedAs)
 
 /**
  * A role of a login that the installation a snapshot records does not install (SnapshotDerived `roles`): a role its

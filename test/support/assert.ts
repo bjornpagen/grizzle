@@ -11,6 +11,7 @@ import {
 	type KeyRefusal
 } from "#compiler/core/errors.ts"
 import type { SourceLoc } from "#compiler/core/loc.ts"
+import type { IndexLanding, IndexRef } from "#compiler/sql/index-ref.ts"
 import { messageOf } from "#test/support/message.ts"
 
 /**
@@ -32,7 +33,8 @@ import { messageOf } from "#test/support/message.ts"
  * - `throwsDefect`: the Defect a thunk raises (@bjornpagen/grizzle-text/base/invariant), a bug in grizzle and never a
  *   refusal, returning every invariant it met broken;
  * - `faulted`: a Result's failure that is one fault of a string-literal fault vocabulary;
- * - `bareRecord`: a record as the row decoders deliver it, with no prototype.
+ * - `bareRecord`: a record as the row decoders deliver it, with no prototype;
+ * - `landedOn`: the index a request's landing lands on, a landing on none failing with its label and why.
  */
 
 /**
@@ -300,3 +302,16 @@ export function faulted<E extends string>(
  */
 export const bareRecord = <T extends object>(fields: T): T =>
 	Object.assign({ __proto__: null }, fields)
+
+/** The index `landing` lands on (sql/index-ref.ts IndexLanding): a landing on none fails, naming its request and why. */
+export function landedOn(landing: IndexLanding, ...why: Why): IndexRef {
+	return landing.kind === "served"
+		? landing.index
+		: assertionFailed(
+				why,
+				landing,
+				"a landing on an index",
+				"landedOn",
+				`Expected a landing on an index, got none: the ${landing.label} is served by no index ${landing.why}.`
+			)
+}

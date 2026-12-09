@@ -16,9 +16,16 @@
  * the only source of the requests an installation plans its indexes from, `planRequests`), and the IndexRef the plan
  * resolved it to after (`ReadPlan<IndexRef>`, `resolvePlan`), which alone prints as advice.
  */
-import { mapNonEmpty, type NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonempty"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { ObjectName } from "#compiler/sql/ast.ts"
-import type { IndexRef, PlanResolver } from "#compiler/sql/index-ref.ts"
+import type {
+	IndexLanding,
+	IndexRef,
+	PlanResolver,
+	UnservedRequest
+} from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
@@ -219,29 +226,28 @@ export const planRequests = (
 /**
  * An item with its index read resolved by `resolve`, read with the columns it reads: a bitmap read's search to its
  * index, the read whole where its bitmap is not pinned to it (PlanResolver `pinned`), its request resolved first, so a
- * missed index is never a read made whole.
+ * missed index is never a read made whole; or the request no index serves.
  */
 const resolvedItem = (
 	item: PlanItem<AccessIndexRequest>,
 	resolve: PlanResolver
-): PlanItem<IndexRef> => {
+): Result.Result<PlanItem<IndexRef>, UnservedRequest> => {
 	const scan = item.scan
 	switch (scan.kind) {
 		case "index":
-			return {
+			return Result.map(landed(resolve.index(scan.index, scan.needs)), (index) => ({
 				alias: item.alias,
 				scan: {
 					kind: "index",
-					index: resolve.index(scan.index, scan.needs),
+					index,
 					bound: scan.bound,
 					loose: scan.loose,
 					keyed: scan.keyed,
 					needs: scan.needs
 				}
-			}
-		case "bitmap": {
-			const index = resolve.index(scan.index, scan.needs)
-			return {
+			}))
+		case "bitmap":
+			return Result.map(landed(resolve.index(scan.index, scan.needs)), (index) => ({
 				alias: item.alias,
 				scan: resolve.pinned(scan.index, scan.needs)
 					? {
@@ -253,61 +259,110 @@ const resolvedItem = (
 							needs: scan.needs
 						}
 					: { kind: "seq" }
-			}
-		}
+			}))
 		case "seq":
 		case "tid":
 		case "rows":
 		case "produced":
 		case "catalog":
-			return { alias: item.alias, scan }
+			return Result.ok({ alias: item.alias, scan })
 	}
 }
+
+/** The index a landing lands on, or the request no index serves. */
+const landed = (landing: IndexLanding): Result.Result<IndexRef, UnservedRequest> =>
+	landing.kind === "served" ? Result.ok(landing.index) : Result.err(landing)
 
 /** A join member with each of its items' index reads resolved by `resolve`. */
 const resolvedMember = (
 	member: JoinMember<AccessIndexRequest>,
 	resolve: PlanResolver
-): JoinMember<IndexRef> =>
-	member.kind === "item"
-		? { kind: "item", item: resolvedItem(member.item, resolve) }
-		: {
+): Result.Result<JoinMember<IndexRef>, UnservedRequest> => {
+	if (member.kind === "item") {
+		return Result.map(resolvedItem(member.item, resolve), (item) => ({ kind: "item", item }))
+	}
+	return Result.flatMap(resolvedMember(member.tree.first, resolve), (first) =>
+		Result.map(
+			Result.eachNonEmpty(
+				member.tree.joined,
+				(j): Result.Result<JoinedMember<IndexRef>, UnservedRequest> =>
+					j.join === "memoize"
+						? Result.map(resolvedItem(j.member.item, resolve), (item) => ({
+								member: { kind: "item", item },
+								join: j.join
+							}))
+						: Result.map(resolvedMember(j.member, resolve), (joined) => ({
+								member: joined,
+								join: j.join
+							}))
+			),
+			(joined): JoinMember<IndexRef> => ({
 				kind: "tree",
-				tree: {
-					first: resolvedMember(member.tree.first, resolve),
-					joined: mapNonEmpty(member.tree.joined, (j): JoinedMember<IndexRef> =>
-						j.join === "memoize"
-							? {
-									member: { kind: "item", item: resolvedItem(j.member.item, resolve) },
-									join: j.join
-								}
-							: { member: resolvedMember(j.member, resolve), join: j.join }
-					)
-				},
+				tree: { first, joined },
 				range: member.range
-			}
+			})
+		)
+	)
+}
 
-/** The plan with each index read's request resolved by `resolve` to the IndexRef the installation planned for it, read
- * with the columns the read reads. */
-export const resolvePlan = (
-	plan: ReadPlan<AccessIndexRequest>,
+/** A level with each of its items' index reads resolved by `resolve`. */
+const resolvedLevel = (
+	level: PlanLevel<AccessIndexRequest>,
 	resolve: PlanResolver
-): ReadPlan<IndexRef> => ({
-	instances: plan.instances,
-	levels: plan.levels.map((level): PlanLevel<IndexRef> =>
-		level.kind === "joins"
-			? {
-					kind: "joins",
-					name: level.name,
-					parallelism: level.parallelism,
-					problem: resolvedMember(level.problem, resolve),
-					appended: level.appended.map((item) => resolvedItem(item, resolve))
-				}
-			: {
+): Result.Result<PlanLevel<IndexRef>, UnservedRequest> => {
+	switch (level.kind) {
+		case "joins":
+			return Result.flatMap(resolvedMember(level.problem, resolve), (problem) =>
+				Result.map(
+					Result.each(level.appended, (item) => resolvedItem(item, resolve)),
+					(appended): PlanLevel<IndexRef> => ({
+						kind: "joins",
+						name: level.name,
+						parallelism: level.parallelism,
+						problem,
+						appended
+					})
+				)
+			)
+		case "append":
+			return Result.map(
+				Result.eachNonEmpty(level.members, (item) => resolvedItem(item, resolve)),
+				(members): PlanLevel<IndexRef> => ({
 					kind: "append",
 					name: level.name,
 					parallelism: level.parallelism,
-					members: mapNonEmpty(level.members, (item) => resolvedItem(item, resolve))
-				}
+					members
+				})
+			)
+	}
+}
+
+/**
+ * The plan with each index read's request resolved by `resolve` to the IndexRef the installation planned for it, read
+ * with the columns the read reads; or the first request, in plan order, no index of the installation serves.
+ */
+export const resolvePlan = (
+	plan: ReadPlan<AccessIndexRequest>,
+	resolve: PlanResolver
+): Result.Result<ReadPlan<IndexRef>, UnservedRequest> =>
+	Result.map(
+		Result.each(plan.levels, (level) => resolvedLevel(level, resolve)),
+		(levels) => ({ instances: plan.instances, levels })
 	)
-})
+
+/**
+ * The plan resolved by `resolve` (resolvePlan), the resolver of an installation planning planned for every read it
+ * resolves: a request no index of it serves is a missed index, the internal compiler error of the compile that planned
+ * it, never an index guessed.
+ */
+export const plannedPlan = (
+	plan: ReadPlan<AccessIndexRequest>,
+	resolve: PlanResolver
+): ReadPlan<IndexRef> => {
+	const resolved = resolvePlan(plan, resolve)
+	return resolved.ok
+		? resolved.value
+		: defect(
+				`a missed index: the ${resolved.error.label} is served by no index ${resolved.error.why}`
+			)
+}

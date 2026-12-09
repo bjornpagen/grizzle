@@ -18,7 +18,6 @@ import {
 import type { Advice } from "#compiler/core/advice.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { PageArtifact } from "#compiler/lower/shapes/page/compile.ts"
-import { pageAdvice } from "#compiler/plan/read.ts"
 import { noAdvice } from "#compiler/sql/advice.ts"
 import type { Select } from "#compiler/sql/ast.ts"
 import { programAsts } from "#test/support/compile.ts"
@@ -60,7 +59,7 @@ export const pageRuntime = (compiled: Compiled): BenchPages => {
 		...built.success.runtime,
 		codes: compiled.artifacts.names.codes,
 		compiled: built.success.template.artifact,
-		advice: pageAdvice(built.success.template, compiled.resolve)
+		advice: built.success.runtime.page.advice
 	}
 }
 

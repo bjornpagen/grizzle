@@ -45,8 +45,11 @@
  * and no advice tag, the parser downcasing a bare one and reading a tag's name as the tag; double-quoted, each quote
  * doubled, otherwise. An index is printed schema-qualified, each part so.
  */
+import * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
 import { nominal } from "#compiler/core/brand.ts"
+import { CompileError } from "#compiler/core/errors.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import type { ObjectName } from "#compiler/sql/ast.ts"
 import { type IndexRef, onlyIndex, type PlanResolver } from "#compiler/sql/index-ref.ts"
 import type { Alias } from "#compiler/sql/naming.ts"
@@ -240,9 +243,22 @@ export const printAdvice = (plan: ReadPlan<IndexRef>): Advice =>
  * AdviceScope), each read resolved to the index the installation planned for it (`resolve`): their plans' atoms, which
  * hold whichever of the statements a call sends, an atom of an unsent one targeting no relation the call's statements
  * read. What a served read, page and write is planned under (served/forms.ts ServedRead, ServedPage;
- * runtime/write/flight.ts ServedWrite).
+ * runtime/write/flight.ts ServedWrite). A read through an index the installation does not hold is refused as
+ * UninstalledIndex: a served compile under a snapshot planned for another workload than the one compiled under it,
+ * never a missed index of the compile that planned it.
  */
 export const transactionAdvice = (
 	plans: ReadonlyArray<ReadPlan<AccessIndexRequest>>,
 	resolve: PlanResolver
-): Advice => printAdvice(resolvePlan(joinPlans(plans), resolve))
+): Result.Result<Advice, CompileError> =>
+	Result.map(
+		Result.mapError(resolvePlan(joinPlans(plans), resolve), (unserved) =>
+			CompileError.make({
+				_tag: "UninstalledIndex",
+				at: SourceLoc("served compile", []),
+				request: unserved.label,
+				why: unserved.why
+			})
+		),
+		printAdvice
+	)

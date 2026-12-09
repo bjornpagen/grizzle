@@ -48,9 +48,9 @@ import { type InstalledIndex, statedKeys } from "#compiler/physical/indexes/cove
 import type { PlannedIndex } from "#compiler/physical/indexes/engine.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
 import { onlyIndex } from "#compiler/sql/index-ref.ts"
-import { levelItems, resolvePlan } from "#compiler/sql/plan.ts"
+import { levelItems, plannedPlan } from "#compiler/sql/plan.ts"
 import { keyTermText } from "#compiler/sql/requests.ts"
-import { refused, succeeded } from "#test/support/assert.ts"
+import { landedOn, refused, succeeded } from "#test/support/assert.ts"
 import {
 	boundBlocks,
 	boundColumns,
@@ -678,7 +678,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 						Arr.findFirst(installation.indexSet.indexes, (x) => keysOf(x) === keys),
 						() => new Error(`Rack's created index of (${keys})`)
 					).ref.name.name
-				const landed = installation.resolve.index(lookup, needs)
+				const landed = landedOn(installation.resolve.index(lookup, needs))
 				assert.equal(
 					landed.name.name,
 					named(`c, ${cover.read}`),
@@ -689,7 +689,7 @@ export const aReadTwoIndexesServeAlikeLandsOnTheOneHoldingEveryColumnItReadsInEv
 					`a read of (${Arr.join(needs, ", ")}) through the index it lands on is index-only`
 				)
 				assert.equal(
-					installation.resolve.index(lookup, undefined).name.name,
+					landedOn(installation.resolve.index(lookup, undefined)).name.name,
 					named("c, d"),
 					"the lookup on c resolved with no columns it reads, as planning lands it, lands on the set's first index, (c, d)"
 				)
@@ -749,7 +749,7 @@ export const aBitmapReadIsReadThroughItsSearchsLandingExactlyWhereNoOtherIndexOf
 				)
 				assert.deepEqual(
 					Arr.map(
-						Arr.flatMap(resolvePlan(pinPlan(pin), installation.resolve).levels, levelItems),
+						Arr.flatMap(plannedPlan(pinPlan(pin), installation.resolve).levels, levelItems),
 						(item) => item.scan.kind
 					),
 					[pin.pinned ? "bitmap" : "seq"],
@@ -921,7 +921,7 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						),
 						`the index ${r.relation}'s request landed on`
 					)
-					const ref = installation.resolve.index({ ...r, keys: { ...r.keys } }, undefined)
+					const ref = landedOn(installation.resolve.index({ ...r, keys: { ...r.keys } }, undefined))
 					assert.deepEqual(
 						{
 							name: ref.name.name,
@@ -954,7 +954,8 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						Arr.findFirst(
 							installation.indexes,
 							(x) =>
-								x.index.name === installation.resolve.index(unplannedKeyRead, undefined).name.name
+								x.index.name ===
+								landedOn(installation.resolve.index(unplannedKeyRead, undefined)).name.name
 						)
 					),
 					"the index Ledger's key read resolves to"
@@ -965,12 +966,14 @@ export const everyAccessRequestResolvesByWhatItAsksToTheIndexItLandedOn = proper
 						sameColumns(Arr.map(key.keys, keyField), ["account", "entry"]),
 					`a read by Ledger's key, which no request asks, resolves to its key's index, not ${key.index.name}`
 				)
-				assert.throwsAny(
-					() => installation.resolve.index(unplannedRequest, undefined),
+				assert.equal(
+					installation.resolve.index(unplannedRequest, undefined).kind,
+					"unserved",
 					"a request by a column its relation does not hold resolves to none"
 				)
-				assert.throwsAny(
-					() => installation.resolve.index(unservedRead, undefined),
+				assert.equal(
+					installation.resolve.index(unservedRead, undefined).kind,
+					"unserved",
 					"a request no index of its relation serves resolves to none"
 				)
 			}),

@@ -40,7 +40,7 @@ import type { IndexRequest } from "#compiler/ir/products.ts"
 import type { KeyIndex, KeyRole } from "#compiler/physical/ddl/tables.ts"
 import type { IndexResolver, IndexServing } from "#compiler/physical/indexes/ref.ts"
 import { type DatumBound, lookupEntry, pgDatumBound } from "#compiler/schema/representability.ts"
-import { type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
+import { type IndexLanding, type IndexRef, onlyIndex } from "#compiler/sql/index-ref.ts"
 import {
 	type AccessIndexRequest,
 	type AccessUse,
@@ -958,17 +958,15 @@ export const installedRequest = (
  * the one derivation of what serves a request (`statedOf`, `coveredOf`) on the table the set records of its relation, as
  * planning lands every request it plans; else why no index serves it: its relation one the set holds no index of, a
  * request its table cannot state, or one no index of the table serves. The one landing `servingOf` and `resolverOf`
- * read, and a served compile under a snapshot (deploy/snapshot/served.ts snapshotResolver), whose miss is a refusal of
- * its program; each builds `hosts` once for its set.
+ * read, the latter planning's and a served compile's under a snapshot (deploy/snapshot/served.ts snapshotResolver)
+ * alike; each builds `hosts` once for its set.
  */
-export const landingIn = (
+const landingIn = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string,
 	request: IndexRequest,
 	needs: ReadonlyArray<string> | undefined
-):
-	| { readonly kind: "served"; readonly index: IndexRef }
-	| { readonly kind: "unserved"; readonly label: string; readonly why: string } => {
+): IndexLanding => {
 	const asked = installedRequest(request, installedAs)
 	const relation = asked.relation
 	const unserved = (why: string) => ({ kind: "unserved", label: requestLabel(asked), why }) as const
@@ -1003,7 +1001,7 @@ export const landingIn = (
  *   (`useful_predicate`), which predtest.c proves and coverage models none of.
  * Else the read is whole (sql/plan.ts resolvePlan).
  */
-export const pinnedIn = (
+const pinnedIn = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string,
 	request: IndexRequest,
@@ -1035,21 +1033,15 @@ export const servingOf =
 	}
 
 /**
- * The resolver of `hosts` (IndexHosts): the index each request lands on (`landingIn`), read with the columns its read reads
- * where they are given, as `servingOf` finds it where none are, every request one an index serves; and whether a bitmap
- * read is pinned to its landing (`pinnedIn`). A request no index `hosts` admits serves is a missed index, the asker's
- * internal compiler error, never an index guessed.
+ * The resolver of `hosts` (IndexHosts): where each request lands (`landingIn`), read with the columns its read reads
+ * where they are given, as `servingOf` finds it where none are, on none where no index `hosts` admits serves it, never an
+ * index guessed; and whether a bitmap read is pinned to its landing (`pinnedIn`).
  */
 export const resolverOf = (
 	hosts: IndexHosts,
 	installedAs: (relation: string) => string
 ): IndexResolver => ({
-	index: (request, needs) => {
-		const landing = landingIn(hosts, installedAs, request, needs)
-		return landing.kind === "served"
-			? landing.index
-			: defect(`a missed index: the ${landing.label} is served by no index ${landing.why}`)
-	},
+	index: (request, needs) => landingIn(hosts, installedAs, request, needs),
 	pinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)
 })
 

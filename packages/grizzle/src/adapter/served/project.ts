@@ -16,7 +16,6 @@ import {
 	writeAdvice
 } from "#compiler/plan/change.ts"
 import {
-	catchRefusal,
 	type CompileError,
 	defect,
 	levelChain,
@@ -151,22 +150,25 @@ const tablesOf = (installed: SnapshotTables, readable: ReadonlySet<string>): Ser
 /**
  * A rows form's read, served: its template, its Description's spine, its decoder's form, the key its rows are delivered
  * under, its template's own (templateKey) unless a page's is given, and how it is called, `live` (served/forms.ts
- * ServedReadLive).
+ * ServedReadLive), refused as UninstalledIndex where its advice reads through an index the installation `resolve`
+ * resolves by does not hold.
  */
 const readOf = (
 	form: RowsForm<unknown>,
 	live: ServedReadLive,
 	key: (template: QueryTemplate) => ServedKey,
 	resolve: IndexResolver
-): ServedRead => {
+): Result.Result<ServedRead, CompileError> => {
 	const { compiled } = form.bound.compiled
-	return servedRead(
-		compiled.template,
-		compiled.desc,
-		form.decoder(),
-		key(compiled.template),
-		live,
-		readAdvice(compiled.template, resolve)
+	return Result.map(toResult(readAdvice(compiled.template, resolve)), (advice) =>
+		servedRead(
+			compiled.template,
+			compiled.desc,
+			form.decoder(),
+			key(compiled.template),
+			live,
+			advice
+		)
 	)
 }
 
@@ -174,12 +176,13 @@ const readOf = (
  * A ChangeSet's variants, served: each compiled change its program, projected at the level it was compiled for, its
  * role's (write/program/served.ts projectWrite), its read-backs, its reads decoder's form, the values its
  * declaration bound and the array members a call supplies (servedMembers), or every reason no call can serve it
- * (UnservedMember: a bound value with no canonical text, two array members of one relation).
+ * (UnservedMember: a bound value with no canonical text, two array members of one relation), or UninstalledIndex where
+ * its advice reads through an index the installation does not hold.
  */
 const variantsOf = (
 	variants: ChangeVariants,
 	resolve: IndexResolver
-): Result.Result<ServedVariants, UnservedMember> => {
+): Result.Result<ServedVariants, UnservedMember | CompileError> => {
 	switch (variants.kind) {
 		case "form": {
 			const { entry, decoder } = variants.form
@@ -188,8 +191,9 @@ const variantsOf = (
 				const members = yield* toResult(
 					servedMembers(compiled.binding.members, entry.change.opaque)
 				)
+				const advice = yield* toResult(writeAdvice(compiled, resolve))
 				const change: ServedChange = {
-					program: projectWrite(compiled, writeAdvice(compiled, resolve)),
+					program: projectWrite(compiled, advice),
 					readBacks: compiled.readBacks,
 					decoder: decoder.form,
 					bound: entry.change.values,
@@ -218,7 +222,7 @@ const memberOf = (
 	footprints: ProgramFootprints,
 	names: SchemaArtifacts["names"],
 	resolve: IndexResolver
-): Result.Result<ServedMemberForm, UnservedMember> => {
+): Result.Result<ServedMemberForm, UnservedMember | CompileError> => {
 	const { name } = member
 	const liveOf = (called: ReadCalled): ServedReadLive => {
 		switch (called) {
@@ -237,26 +241,21 @@ const memberOf = (
 	}
 	switch (member.kind) {
 		case "read":
-			return Result.succeed({
-				name,
-				kind: "read",
-				read: readOf(member.form, liveOf(member.called), templateKey, resolve)
-			})
+			return Result.map(
+				readOf(member.form, liveOf(member.called), templateKey, resolve),
+				(read): ServedMemberForm => ({ name, kind: "read", read })
+			)
 		case "key":
-			return Result.succeed({
-				name,
-				kind: "key",
-				fields: member.fields,
-				read: readOf(member.form, liveOf(member.called), templateKey, resolve)
-			})
+			return Result.map(
+				readOf(member.form, liveOf(member.called), templateKey, resolve),
+				(read): ServedMemberForm => ({ name, kind: "key", fields: member.fields, read })
+			)
 		case "paged": {
 			const page = member.form.page.runtime.page
-			return Result.succeed({
-				name,
-				kind: "paged",
-				read: readOf(member.form, liveOf(member.called), () => pageKey(page), resolve),
-				page
-			})
+			return Result.map(
+				readOf(member.form, liveOf(member.called), () => pageKey(page), resolve),
+				(read): ServedMemberForm => ({ name, kind: "paged", read, page })
+			)
 		}
 		case "change":
 			return Result.map(variantsOf(member.variants, resolve), (variants): ServedMemberForm => ({
@@ -385,28 +384,25 @@ const memberClocked = (member: WorkloadForm): ReadonlyArray<ClockParamDecl> => {
  * One role of the login, served: its name, its PostgreSQL role, its level, its contexts, its classifier, its wire, read
  * off its classifier once (live/member.ts roleWire), and its members, each read with its footprint among the login's,
  * `footprints`, and each with its wire, read off its form once (live/member.ts memberWire), which a member whose shape
- * no wire spells refuses. A member whose advice reads through an index the snapshot does not hold is refused at its
- * program (RefusedProgram), its resolver's UninstalledIndex thrown where the member's advice resolves it (deploy/
- * snapshot/served.ts snapshotResolver).
+ * no wire spells refuses. A member no call can serve (UnservedMember), or whose advice reads through an index the
+ * snapshot does not hold (UninstalledIndex), is refused at its program (RefusedProgram).
  */
 const roleOf = (
 	role: LayerRole,
 	footprints: ProgramFootprints
-): Result.Result<ServedRoleForm, CompileError | UnservedMember | RefusedProgram> =>
+): Result.Result<ServedRoleForm, CompileError | RefusedProgram> =>
 	Result.gen(function* () {
 		const name = role.role.name
 		const forms = yield* Result.all(
 			Arr.map(role.workload, (member) =>
-				toResult(
-					catchRefusal(() => memberOf(member, footprints, role.artifacts.names, role.resolve))
-				).pipe(
-					Result.mapError((error): RefusedProgram => ({
+				Result.mapError(
+					memberOf(member, footprints, role.artifacts.names, role.resolve),
+					(error): RefusedProgram => ({
 						_tag: "RefusedProgram",
 						role: name,
 						program: member.name,
 						error
-					})),
-					Result.flatMap((served) => served)
+					})
 				)
 			)
 		)
@@ -463,14 +459,14 @@ const servedAbove = (above: LawsAbove): ServedAbove => ({
 
 /**
  * A program the projection refuses, program `program` of role `role`: a watched read whose footprint its source does
- * not decode (UncoveredRead, `uncoveredOf`), or a member whose advice reads through an index the snapshot does not hold
- * (its CompileError, UninstalledIndex, `roleOf`).
+ * not decode (UncoveredRead, `uncoveredOf`), a ChangeSet no call can serve (UnservedMember, `roleOf`), or a member
+ * whose advice reads through an index the snapshot does not hold (its CompileError, UninstalledIndex, `roleOf`).
  */
 export interface RefusedProgram {
 	readonly _tag: "RefusedProgram"
 	readonly role: string
 	readonly program: string
-	readonly error: UncoveredRead | CompileError
+	readonly error: UncoveredRead | UnservedMember | CompileError
 }
 
 /** How a member's read is called (served/forms.ts ServedReadLive), where it is a read; none for a write. */
@@ -549,7 +545,7 @@ const uncoveredOf = (
  */
 export const servedFileOf = (
 	compiled: CompiledServed
-): Result.Result<ServedFile, CompileError | UnservedMember | RefusedProgram> =>
+): Result.Result<ServedFile, CompileError | RefusedProgram> =>
 	Result.gen(function* () {
 		const { login, snapshot } = compiled
 		const [first, ...rest] = compiled.roles

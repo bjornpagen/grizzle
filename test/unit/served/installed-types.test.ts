@@ -18,7 +18,7 @@
  *   parameter types the dropped installation's snapshot.json records (derived.params). The compile under that snapshot
  *   is refused as UninstalledDomain exactly when the login casts a parameter to one it lacks, or as UninstalledIndex
  *   where a program it compiles before reads through an index the dropped installation does not hold (deploy/snapshot/
- *   served.ts snapshotResolver: a typed refusal at the program, never a missed index, a situation of its own), and is never refused as
+ *   served.ts snapshotResolver, sql/advice.ts transactionAdvice: a typed refusal at the program, never a missed index, a situation of its own), and is never refused as
  *   UninstalledDomain otherwise.
  * - A login compiles under the snapshot generated with its own workload as far as its parameter types and its indexes
  *   go: no compile of it there is refused as UninstalledDomain or UninstalledIndex, its installation planned for every
@@ -73,9 +73,10 @@ export const aServedCompileUnderASnapshotCastsAParameterOnlyToATypeTheSnapshotsI
 		],
 		kills: [
 			{
-				file: "packages/engine/src/deploy/snapshot/served.ts",
-				original: "\t\tthrow new Refusal(\n",
-				replacement: "\t\tthrow new Error(\n",
+				file: "packages/engine/src/sql/plan.ts",
+				original: '\tlanding.kind === "served" ? Result.ok(landing.index) : Result.err(landing)\n',
+				replacement:
+					'\tResult.ok(landing.kind === "served" ? landing.index : defect("a missed index"))\n',
 				why: "A read through an index the snapshot does not hold is a missed index again, not a refusal of its program: a login compiled under the snapshot of an installation that dropped some of its programs dies inside its compile, though the snapshot was planned for another workload, and the property fails."
 			},
 			{

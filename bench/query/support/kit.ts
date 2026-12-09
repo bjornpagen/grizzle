@@ -686,7 +686,7 @@ export const deliver = Effect.fn("deliver")(
 				readFrame(
 					runtime.prologue,
 					artifact === "optimized"
-						? readAdvice(compiled.compiled.template, compiled.resolve)
+						? unwrap(readAdvice(compiled.compiled.template, compiled.resolve), "the read's advice")
 						: noAdvice
 				),
 				flight.statements

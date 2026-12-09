@@ -108,7 +108,7 @@ import {
 	type PlanItem,
 	type PlanLevel,
 	type ReadPlan,
-	resolvePlan,
+	plannedPlan,
 	scannedItems
 } from "#compiler/sql/plan.ts"
 import { printPlannedQuery, printStatement, textArrayLiteral } from "#compiler/sql/print.ts"
@@ -1362,7 +1362,7 @@ export const flightScope = (
 	resolve: IndexResolver,
 	shipped: string
 ): LawScope => {
-	const plan = resolvePlan(joinPlans(Arr.map(sent, (s) => s.plan)), resolve)
+	const plan = plannedPlan(joinPlans(Arr.map(sent, (s) => s.plan)), resolve)
 	return {
 		label,
 		reading: "keyed",
@@ -1485,6 +1485,7 @@ export const servedRead = (
 		const [statement, ...others] = template.optimized
 		assert.ok(statement !== undefined && others.length === 0, `${label} is one statement`)
 		const declared = { params: template.params, codes: context.artifacts.names.codes }
+		const advice = yield* fromEngine(readAdvice(template, context.resolve))
 		return {
 			template,
 			statement,
@@ -1493,7 +1494,7 @@ export const servedRead = (
 				label,
 				[{ text: statement.sql, plan: statement.plan, params: statement.paramSlots.length }],
 				context.resolve,
-				readAdvice(template, context.resolve)
+				advice
 			)
 		}
 	})
@@ -1558,7 +1559,7 @@ export const servedWrite = (
 		}))
 		return callScope(
 			label,
-			resolvePlan(write.plan, context.resolve),
+			plannedPlan(write.plan, context.resolve),
 			first === undefined ? assert.fail(`${label} sends no statement`) : [first, ...rest],
 			shipped
 		)

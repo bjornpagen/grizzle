@@ -99,7 +99,7 @@ import {
 } from "#compiler/sql/bind.ts"
 import type { IndexRef } from "#compiler/sql/index-ref.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
-import { planRequests, type ReadPlan, resolvePlan } from "#compiler/sql/plan.ts"
+import { planRequests, type ReadPlan, plannedPlan } from "#compiler/sql/plan.ts"
 import type { AccessIndexRequest } from "#compiler/sql/requests.ts"
 
 /** The settings the installation runs under (`InstallSettings`: the PostgreSQL schema; the vector extension's and
@@ -625,7 +625,7 @@ export const installationOfPlan = (
 								const request = askedAs(r)
 								return request !== undefined && serving(request) !== undefined
 							})
-				const resolved = resolvePlan(bound.plan, {
+				const resolved = plannedPlan(bound.plan, {
 					index: (r, needs) => resolve.index(resolvedAs(r), needs),
 					pinned: (r, needs) => resolve.pinned(resolvedAs(r), needs)
 				})

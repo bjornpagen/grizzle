@@ -25,7 +25,7 @@ import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect } from "effect"
 import type { IndexMethod } from "#compiler/core/identity.ts"
 import { printExpr } from "#compiler/sql/print.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { landedOn, succeeded } from "#test/support/assert.ts"
 import {
 	type ComputedRead,
 	computedLookup,
@@ -89,7 +89,7 @@ export const aReadByAComputedKeyReadsAnIndexOfItsExpression = property.exhaust(
 						: []
 				)
 				const host = defined(created[0], `the created index serving the read by ${read}`)
-				const ref = installation.resolve.index(request, undefined)
+				const ref = landedOn(installation.resolve.index(request, undefined))
 				const expected = served(read)
 				assert.deepEqual(
 					{

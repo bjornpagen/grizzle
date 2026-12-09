@@ -70,7 +70,7 @@ const doors: Arr.NonEmptyReadonlyArray<Door> = [
 	{
 		name: "runWrite over runtimeEntry",
 		probe: (source, i) =>
-			`export const run${i} = runWrite(runArgs[0], runArgs[1], runtimeEntry(servableEntry(value(compileParsed(${artifactsOver(source)}, ...parsedRest))), ...entryRest), runArgs[3], runArgs[4])`
+			`export const run${i} = runWrite(runArgs[0], runArgs[1], success(runtimeEntry(servableEntry(value(compileParsed(${artifactsOver(source)}, ...parsedRest))), ...entryRest)), runArgs[3], runArgs[4])`
 	}
 ]
 
@@ -141,6 +141,7 @@ const boundaryHeader: ReadonlyArray<string> = [
 	"export declare const runArgs: Parameters<typeof runWrite<unknown>>",
 	"export declare const parts: WriteEntryParts",
 	"export declare const value: <A>(result: { readonly ok: true; readonly value: A } | { readonly ok: false }) => A",
+	"export declare const success: <A>(result: { readonly _tag: \"Success\"; readonly success: A } | { readonly _tag: \"Failure\" }) => A",
 	""
 ]
 

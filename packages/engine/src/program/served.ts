@@ -1,6 +1,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
 import type { DecoderForm, RowDecoder } from "#compiler/core/decoder.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { isList } from "#compiler/core/record.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import type { QueryDesc } from "#compiler/ir/desc.ts"
@@ -75,17 +77,23 @@ export const pagePlans = (page: PageTemplate): ReadonlyArray<ReadPlan<AccessInde
 
 /**
  * What a read of `template` is planned under (served/forms.ts ServedRead `advice`): its statement's plan (`readPlans`),
- * each read resolved by the installation that serves it (`resolve`).
+ * each read resolved by the installation that serves it (`resolve`), refused as UninstalledIndex where it holds no
+ * index a read reads through (sql/advice.ts transactionAdvice).
  */
-export const readAdvice = (template: QueryTemplate, resolve: PlanResolver): Advice =>
-	transactionAdvice(readPlans(template), resolve)
+export const readAdvice = (
+	template: QueryTemplate,
+	resolve: PlanResolver
+): Result.Result<Advice, CompileError> => transactionAdvice(readPlans(template), resolve)
 
 /**
  * What a page of `page` is planned under (served/forms.ts ServedPage `advice`): every window variant's statement's
- * plan (`pagePlans`), each read resolved by the installation that serves it (`resolve`).
+ * plan (`pagePlans`), each read resolved by the installation that serves it (`resolve`), refused as UninstalledIndex
+ * where it holds no index a read reads through (sql/advice.ts transactionAdvice).
  */
-export const pageAdvice = (page: PageTemplate, resolve: PlanResolver): Advice =>
-	transactionAdvice(pagePlans(page), resolve)
+export const pageAdvice = (
+	page: PageTemplate,
+	resolve: PlanResolver
+): Result.Result<Advice, CompileError> => transactionAdvice(pagePlans(page), resolve)
 
 /**
  * The key a template's rows are delivered under (served/forms.ts ServedKey): the fields of the completed orders of the

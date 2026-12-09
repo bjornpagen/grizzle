@@ -4,7 +4,9 @@
  * process runs it, so every application runs the served form.
  */
 import { mapNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
+import type * as Result from "@bjornpagen/grizzle-text/base/result"
 import type { Advice } from "#compiler/core/advice.ts"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { prepared } from "#compiler/core/prepared.ts"
 import type { Codebook } from "#compiler/ir/codes.ts"
 import { type CallerParamDecl, callerParams, type ClockParamDecl } from "#compiler/ir/products.ts"
@@ -260,10 +262,13 @@ export const projectWrite = (compiled: ServableWrite, advice: Advice): ServedWri
 /**
  * What a write of `compiled` is planned under (runtime/write/flight.ts ServedWrite `advice`): the plan of every
  * statement its flight may send (ServableWrite `plan`), each read resolved by the installation that serves it
- * (`resolve`).
+ * (`resolve`), refused as UninstalledIndex where it holds no index a read reads through (sql/advice.ts
+ * transactionAdvice).
  */
-export const writeAdvice = (compiled: ServableWrite, resolve: PlanResolver): Advice =>
-	transactionAdvice([compiled.plan], resolve)
+export const writeAdvice = (
+	compiled: ServableWrite,
+	resolve: PlanResolver
+): Result.Result<Advice, CompileError> => transactionAdvice([compiled.plan], resolve)
 
 /** A write compiled in process as an application runs it: projected at the level it was compiled for, planned under
  * `advice` (`writeAdvice`), and loaded, as a served one is. */

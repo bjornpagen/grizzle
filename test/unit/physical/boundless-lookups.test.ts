@@ -21,7 +21,7 @@ import type { Reached } from "@bjornpagen/testing/features"
 import { finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { succeeded } from "#test/support/assert.ts"
+import { landedOn, succeeded } from "#test/support/assert.ts"
 import {
 	installNoted,
 	boundlessColumns,
@@ -113,7 +113,7 @@ export const aStoredLookupOfOneColumnOfNoByteBoundReadsAHashIndexOnIt = property
 					},
 					`the lookup by ${Arr.join(columns, ", ")} reads one created hash index`
 				)
-				const ref = installation.resolve.index(request, undefined)
+				const ref = landedOn(installation.resolve.index(request, undefined))
 				const host = defined(created[0], "the created hash index")
 				assert.deepEqual(
 					{

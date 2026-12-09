@@ -1108,6 +1108,33 @@ export const unservedRead: AccessIndexRequest = {
 	use: "equality lookup"
 }
 
+/** A plan whose one read is an index read of `unservedRead`, which no index of the installation serves. */
+export const unservedPlan: ReadPlan<AccessIndexRequest> = {
+	levels: [
+		{
+			kind: "joins",
+			name: { kind: "top" },
+			parallelism: "parallel",
+			problem: {
+				kind: "item",
+				item: {
+					alias: wholeViewAlias({ schema: "app", name: "ledger" }),
+					scan: {
+						kind: "index",
+						index: unservedRead,
+						bound: ["amount"],
+						loose: [],
+						keyed: false,
+						needs: []
+					}
+				}
+			},
+			appended: []
+		}
+	],
+	instances: []
+}
+
 /** A request over Event no drawn request asks: its key no column of Event's. */
 export const unplannedRequest: AccessIndexRequest = {
 	relation: "Event",

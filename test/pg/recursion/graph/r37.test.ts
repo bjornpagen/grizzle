@@ -9,7 +9,7 @@ import { conservativeInput, flight } from "#compiler/lower/conservative/types.ts
 import type { PartedStatement } from "#compiler/lower/shapes/index.ts"
 import { printAdvice } from "#compiler/sql/advice.ts"
 import { AdviceScope } from "#compiler/sql/naming.ts"
-import { resolvePlan } from "#compiler/sql/plan.ts"
+import { plannedPlan } from "#compiler/sql/plan.ts"
 import { printObjectName } from "#compiler/sql/print.ts"
 import {
 	caseOf,
@@ -169,7 +169,7 @@ export const r37ARecursiveAttachmentSeededOnceFromTheParentKeysReadsOnlyTheEdges
 										"the seeded attachment",
 										[emittedSent(statement.sql)],
 										resolve,
-										printAdvice(resolvePlan(statement.sql.plan, resolve))
+										printAdvice(plannedPlan(statement.sql.plan, resolve))
 									)
 									/**
 									 * The seeded statement in `state`, under the advice it carries once the plan laws

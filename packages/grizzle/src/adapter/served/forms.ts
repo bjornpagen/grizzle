@@ -39,7 +39,6 @@ import {
 import {
 	type BindContext,
 	bindGroups,
-	catchRefusal,
 	type CallerParamDecl,
 	type Codebook,
 	type CompileError,
@@ -141,7 +140,8 @@ export const rowsFormOf = <A>(
 
 /**
  * The read form of a paged member's ordered query for `role`, from its read as the workload plan compiled it for the
- * role (`read`): its rows form (rowsFormOf) and its page served beside them (compiledPageOf).
+ * role (`read`): its rows form (rowsFormOf) and its page served beside them (compiledPageOf), refused as
+ * UninstalledIndex where its page's advice reads through an index the role's installation does not hold.
  */
 export const readFormOf = <A>(
 	role: RoleContext,
@@ -149,10 +149,9 @@ export const readFormOf = <A>(
 	read: Extract<CompiledRead, { readonly kind: "paged" }>,
 	decoder: () => RowDecoder<A>
 ): Result.Result<ReadForm<A>, CompileError> =>
-	Result.map(rowsFormOf(role, query, read.rows, decoder), (rows) => ({
-		...rows,
-		page: compiledPageOf(role, read.page)
-	}))
+	Result.flatMap(rowsFormOf(role, query, read.rows, decoder), (rows) =>
+		Result.map(compiledPageOf(role, read.page), (page) => ({ ...rows, page }))
+	)
 
 /**
  * A paged member's page as the workload plan compiled it for `role` (engine program/workload/reads.ts pagedTemplate),
@@ -162,11 +161,15 @@ export const readFormOf = <A>(
 const compiledPageOf = (
 	role: RoleContext,
 	page: ReadTemplate & { readonly page: PageTemplate }
-): CompiledPage => ({
-	compiled: page.compiled,
-	runtime: pageRuntimeOver(page.page, page.compiled, role.artifacts.names.codes, role.resolve),
-	codecs: paramCodecs(page.compiled.template.params, role.artifacts.names.codes)
-})
+): Result.Result<CompiledPage, CompileError> =>
+	Result.map(
+		pageRuntimeOver(page.page, page.compiled, role.artifacts.names.codes, role.resolve),
+		(runtime) => ({
+			compiled: page.compiled,
+			runtime,
+			codecs: paramCodecs(page.compiled.template.params, role.artifacts.names.codes)
+		})
+	)
 
 /** What a page's template compiles from: the query template compiled with read "page", its Description and artifacts. */
 interface PageTemplateInput {
@@ -192,31 +195,34 @@ export const compiledPageTemplateFor = (
 ): Result.Result<CompiledPageTemplate, CompileError> => {
 	const { template, desc, artifacts, resolve } = input
 	const compiled = { template, desc }
-	return Result.map(toResult(pageOf({ compiled, artifacts })), (page) => ({
-		runtime: pageRuntimeOver(page, compiled, artifacts.names.codes, resolve),
-		template: page
-	}))
+	return Result.flatMap(toResult(pageOf({ compiled, artifacts })), (page) =>
+		Result.map(pageRuntimeOver(page, compiled, artifacts.names.codes, resolve), (runtime) => ({
+			runtime,
+			template: page
+		}))
+	)
 }
 
 /**
  * The runtime of `page`, compiled for a query's page read `compiled`: served with its read's parameters and spine under
  * `codes`, its transaction planned under the advice `resolve` gives its plans (engine program/served.ts pageAdvice), a
- * read through an index the installation does not hold thrown as its refusal where the advice resolves it
- * (compiledPageRuntime).
+ * read through an index the installation does not hold refused as UninstalledIndex (compiledPageRuntime).
  */
 const pageRuntimeOver = (
 	page: PageTemplate,
 	compiled: CompiledTemplate,
 	codes: Codebook,
 	resolve: IndexResolver
-): PageRuntime =>
-	compiledPageRuntime({
-		page,
-		params: compiled.template.params,
-		codes,
-		spine: servedSpine(compiled.desc),
-		advice: pageAdvice(page, resolve)
-	})
+): Result.Result<PageRuntime, CompileError> =>
+	Result.map(toResult(pageAdvice(page, resolve)), (advice) =>
+		compiledPageRuntime({
+			page,
+			params: compiled.template.params,
+			codes,
+			spine: servedSpine(compiled.desc),
+			advice
+		})
+	)
 
 /** A compiled page and what its runtime is built from: its read's parameters and spine, and its codes. */
 interface CompiledPageParts {
@@ -254,7 +260,8 @@ export interface CompiledEntry extends CompiledChange {
  * The runtime's entry of a ChangeSet compiled for a role (program/workload/change.ts ChangeEntry), built once over it
  * under the installation's codes `codes`: its program as an application runs it, its read-backs and its parameters'
  * codecs, beside the witness decoding of the artifacts it compiled against, which reads a refusal by its parameters'
- * pattern domains as theirs (InstallationWitness.declaring), and the role's bind context.
+ * pattern domains as theirs (InstallationWitness.declaring), and the role's bind context; refused as UninstalledIndex
+ * where its advice reads through an index the installation `resolve` resolves by does not hold.
  */
 export const runtimeEntry = (
 	entry: ServableEntry<InstalledSource>,
@@ -262,18 +269,20 @@ export const runtimeEntry = (
 	witness: InstallationWitness,
 	bind: BindContext,
 	resolve: IndexResolver
-): CompiledEntry =>
-	installedEntry(entry, ({ compiled, schema, names, change }) => ({
-		program: flightOf(compiled, codes, writeAdvice(compiled, resolve)),
-		compiled,
-		schema,
-		names,
-		witness: witness.declaring(paramDomainsOf(compiled.params)),
-		readBacks: readBacks(compiled.readBacks, codes),
-		codecs: paramCodecs(compiled.params, codes),
-		bind,
-		change
-	}))
+): Result.Result<CompiledEntry, CompileError> =>
+	Result.map(toResult(writeAdvice(entry.compiled, resolve)), (advice) =>
+		installedEntry(entry, ({ compiled, schema, names, change }) => ({
+			program: flightOf(compiled, codes, advice),
+			compiled,
+			schema,
+			names,
+			witness: witness.declaring(paramDomainsOf(compiled.params)),
+			readBacks: readBacks(compiled.readBacks, codes),
+			codecs: paramCodecs(compiled.params, codes),
+			bind,
+			change
+		}))
+	)
 
 /**
  * A ChangeSet compiled now for a role (compiledWrite): its runtime's entry, which holds its write servable
@@ -346,17 +355,15 @@ const writeEntry = (
 			)
 		),
 		(entry) =>
-			toResult(
-				catchRefusal(() => ({
-					entry: runtimeEntry(
-						servableEntry(entry),
-						role.artifacts.names.codes,
-						role.witness,
-						role.bind,
-						role.resolve
-					),
-					program: entry.compiled
-				}))
+			Result.map(
+				runtimeEntry(
+					servableEntry(entry),
+					role.artifacts.names.codes,
+					role.witness,
+					role.bind,
+					role.resolve
+				),
+				(runtime) => ({ entry: runtime, program: entry.compiled })
 			)
 	)
 

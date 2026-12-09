@@ -17,9 +17,9 @@
  * - a read by a key no request asked resolves through the snapshot to that key's index (the kept case: a put compiled
  *   against an installation whose workload never held it, its probe of the facts it displaces by the key, which the
  *   resolution table of the planned requests alone refused as a missed index);
- * - a read no index of the installation serves is refused through the snapshot as UninstalledIndex, a refusal of the
- *   program that reads it, and is a missed index, an internal compiler error, of the installation's own resolver, never
- *   resolved to an index of its relation.
+ * - a read no index of the installation serves lands on none through the snapshot as through the installation's own
+ *   resolver, never on an index of its relation, and a served program's advice that reads it is refused as
+ *   UninstalledIndex (sql/advice.ts transactionAdvice).
  *
  * Oracle: the specification of coverage for lookups, and the installation's own resolver, which the snapshot's equals.
  *
@@ -30,8 +30,7 @@
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, Option, String as Str } from "effect"
-import { catchRefusal } from "#compiler/core/canonical.ts"
+import { Array as Arr, Effect, Option } from "effect"
 import {
 	derivedOf,
 	finishSnapshot,
@@ -40,8 +39,9 @@ import {
 } from "#compiler/deploy/snapshot/build.ts"
 import { servedSnapshot, snapshotResolver } from "#compiler/deploy/snapshot/served.ts"
 import { lawChecks } from "#compiler/deploy/snapshot/violation.ts"
+import { transactionAdvice } from "#compiler/sql/advice.ts"
 import { type AccessIndexRequest, keyTermText } from "#compiler/sql/requests.ts"
-import { succeeded } from "#test/support/assert.ts"
+import { landedOn, refused, succeeded } from "#test/support/assert.ts"
 import { jsonOf } from "#test/support/chunked.ts"
 import {
 	engineGen,
@@ -50,6 +50,7 @@ import {
 	requestsOf,
 	sameColumns,
 	unplannedKeyRead,
+	unservedPlan,
 	unservedRead
 } from "#test/support/unit/physical/indexes.fixtures.ts"
 
@@ -115,8 +116,8 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 						`the installation's index ${name}`
 					)
 				for (const r of access) {
-					const own = installation.resolve.index(r, undefined)
-					const recorded = resolve.index(r, undefined)
+					const own = landedOn(installation.resolve.index(r, undefined))
+					const recorded = landedOn(resolve.index(r, undefined))
 					assert.deepEqual(
 						{
 							name: recorded.name,
@@ -143,7 +144,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					c.note("a lookup resolved to an index the specification admits")
 				}
 				for (const r of access) {
-					const needs = installation.resolve.index(r, undefined).stores
+					const needs = landedOn(installation.resolve.index(r, undefined)).stores
 					assert.equal(
 						resolve.pinned(r, needs),
 						installation.resolve.pinned(r, needs),
@@ -151,7 +152,7 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					)
 					c.note("a bitmap read's pin read through the snapshot")
 				}
-				const key = indexNamed(resolve.index(unplannedKeyRead, undefined).name.name)
+				const key = indexNamed(landedOn(resolve.index(unplannedKeyRead, undefined)).name.name)
 				assert.ok(
 					key.index.kind === "installed" &&
 						key.unique &&
@@ -159,15 +160,20 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 					`a read by Ledger's key, which no request planned, resolves through the snapshot to its key's index, not ${key.index.name}`
 				)
 				c.note("a key read no request planned resolved")
-				const refused = catchRefusal(() => resolve.index(unservedRead, undefined))
-				assert.ok(
-					!refused.ok && refused.error.reason._tag === "UninstalledIndex",
-					"a read no index of the installation serves is refused through the snapshot as UninstalledIndex"
+				assert.equal(
+					resolve.index(unservedRead, undefined).kind,
+					"unserved",
+					"a read no index of the installation serves lands on none through the snapshot"
 				)
-				assert.throws(
-					() => installation.resolve.index(unservedRead, undefined),
-					(e) => Str.includes("a missed index")(String(e)),
-					"a read no index of the installation serves resolves through its own resolver to none"
+				assert.equal(
+					installation.resolve.index(unservedRead, undefined).kind,
+					"unserved",
+					"a read no index of the installation serves lands on none through its own resolver"
+				)
+				refused(
+					transactionAdvice([unservedPlan], resolve),
+					"UninstalledIndex",
+					"a served program's advice reading through no index the installation holds"
 				)
 				c.note("an unserved request refused")
 			}),
@@ -177,6 +183,13 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 		},
 		kept: [],
 		kills: [
+			{
+				file: "packages/engine/src/sql/plan.ts",
+				original: '\tlanding.kind === "served" ? Result.ok(landing.index) : Result.err(landing)\n',
+				replacement:
+					'\tResult.ok(landing.kind === "served" ? landing.index : defect("a missed index"))\n',
+				why: "A read no index serves is an internal compiler error wherever it is resolved, so a served program's advice under a snapshot planned for another workload throws through its Result where it is refused as UninstalledIndex."
+			},
 			{
 				file: "packages/engine/src/deploy/snapshot/build.ts",
 				original: "\t\tindexes: d.indexSet.indexes.map((i) => ({\n",
@@ -195,12 +208,6 @@ export const aSnapshotResolvesEveryReadAsTheInstallationItRecordsDoes = property
 				replacement:
 					"\tconst host = hostIn(hosts, covered.value, needs) ?? hosts.byRelation.get(relation)?.[0]\n",
 				why: "A read no index serves falls back to an index of its relation, one that does not serve it, where it is refused through the snapshot and an internal compiler error of the installation's own resolver."
-			},
-			{
-				file: "packages/engine/src/deploy/snapshot/served.ts",
-				original: "\t\tpinned: (request, needs) => pinnedIn(hosts, installedAs, request, needs)\n",
-				replacement: "\t\tpinned: () => true\n",
-				why: "A served compile from the snapshot holds every bitmap read to its landing: a read of a relation another index of keys its column, or one index stores whole, is a bitmap there where generate's advice reads it whole."
 			}
 		]
 	}

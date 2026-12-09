@@ -309,17 +309,14 @@ const layerVariants = (
 	variants: ServableVariants<InstalledSource>
 ): Result.Result<ChangeVariants, CompileError> => {
 	if (variants.kind === "form") {
-		const entry = runtimeEntry(
-			variants.entry,
-			role.artifacts.names.codes,
-			witness,
-			role.bind,
-			role.resolve
+		return Result.flatMap(
+			runtimeEntry(variants.entry, role.artifacts.names.codes, witness, role.bind, role.resolve),
+			(entry) =>
+				Result.map(boundChangeForm(entry, variants.decoder), (form): ChangeVariants => ({
+					kind: "form",
+					form
+				}))
 		)
-		return Result.map(boundChangeForm(entry, variants.decoder), (form): ChangeVariants => ({
-			kind: "form",
-			form
-		}))
 	}
 	return Result.gen(function* () {
 		const lacking = yield* layerVariants(role, witness, variants.lacking)
@@ -427,9 +424,9 @@ const programForm = (
 /**
  * The workload of a role: every program of the login's workloads that runs on the role (programsOn), projected for the
  * role from its one compile, its reads' `reads`' and its ChangeSets' variants its login's change compile's, `changes`.
- * A program whose form does not project for the role is WorkloadRefused naming it, a read through an index the
- * snapshot does not hold among its refusals (deploy/snapshot/served.ts snapshotResolver, thrown where its advice
- * resolves it), and so is a workload value no workload(...) built, naming none.
+ * A program whose form does not project for the role is WorkloadRefused naming it, a page's or a ChangeSet's read
+ * through an index the snapshot does not hold (UninstalledIndex) among its refusals, and so is a workload value no
+ * workload(...) built, naming none.
  */
 const compileRoleWorkload = (
 	name: string,
@@ -447,13 +444,9 @@ const compileRoleWorkload = (
 		)
 		for (const program of running) {
 			forms.push(
-				yield* toResult(
-					catchRefusal(() => programForm(role, changes, reads, witness, program))
-				).pipe(
-					Result.flatMap((form) => form),
-					Result.mapError(
-						(error) => new WorkloadRefused({ role: name, program: program.name, error })
-					)
+				yield* Result.mapError(
+					programForm(role, changes, reads, witness, program),
+					(error) => new WorkloadRefused({ role: name, program: program.name, error })
 				)
 			)
 		}

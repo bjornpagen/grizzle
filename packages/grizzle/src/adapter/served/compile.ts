@@ -228,9 +228,7 @@ export interface ServedEntry {
 }
 
 /** A refusal of the projection: a refused program's at its program (RefusedProgram), any other at the login. */
-const projectionRefusal = (
-	refused: CompileError | UnservedMember | RefusedProgram
-): ServedRefusal =>
+const projectionRefusal = (refused: CompileError | RefusedProgram): ServedRefusal =>
 	refused._tag === "RefusedProgram"
 		? {
 				place: { kind: "program", role: refused.role, program: refused.program },

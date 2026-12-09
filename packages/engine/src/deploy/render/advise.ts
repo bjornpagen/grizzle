@@ -54,7 +54,7 @@ import { AdviceScope, validationAliases } from "#compiler/sql/naming.ts"
 import {
 	joinPlans,
 	type ReadPlan,
-	resolvePlan,
+	plannedPlan,
 	scanIndexes,
 	scannedItems
 } from "#compiler/sql/plan.ts"
@@ -500,7 +500,7 @@ const boundDraft = (
 				return draft
 			}
 			const bound = bindStatement(draft.statement, scope, landing.catalog, stepReads(landing))
-			const plan = resolvePlan(bound.plan, landing.resolve)
+			const plan = plannedPlan(bound.plan, landing.resolve)
 			planned(plan)
 			return { kind: "step", statement: bound.statement, plan }
 		}
@@ -511,7 +511,7 @@ const boundDraft = (
 				landing.catalog,
 				stepReads(landing)
 			)
-			const plan = resolvePlan(bound.plan, landing.resolve)
+			const plan = plannedPlan(bound.plan, landing.resolve)
 			planned(plan)
 			return { kind: "violation", law: draft.law, block: bound.block, plan }
 		}

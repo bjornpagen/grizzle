@@ -98,6 +98,7 @@ import {
 	type StateLoad,
 	storedOnce
 } from "#test/support/advice.ts"
+import { landedOn } from "#test/support/assert.ts"
 import { parsedName, wild } from "#test/support/kernel/naming.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import { sha256Uuid } from "#test/support/plans.ts"
@@ -887,7 +888,7 @@ export const judgeServing = (
 		const problems: Array<string> = []
 		for (const index of installation.indexes) {
 			for (const request of index.requests) {
-				const host = installation.resolve.index(request, undefined)
+				const host = landedOn(installation.resolve.index(request, undefined))
 				const served = yield* probeProblems(judging, request, host)
 				for (const problem of served.problems) {
 					problems.push(problem)
