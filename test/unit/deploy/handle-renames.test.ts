@@ -7,13 +7,17 @@
  * And a law whose statement a declared handle rename only renames is the law the previous snapshot states: its
  * statement restated under the previous snapshot's names (laws/model/restate.ts restatedLaw), each handle a variant
  * operation of a selection names, its tag's, an arm's field's and a make's, and each literal it meets among them,
- * by its handle's previous name, is the first installation's statement of it, so the draft reads that installation's
- * record of the law.
+ * by its handle's previous name, a selection over a live derived relation's head typed by its heading as one over a
+ * stored relation is by its fields, is the first installation's statement of it, so the draft reads that
+ * installation's record of the law.
  *
  * The oracle is a specification: the draft touches no domain, adds, drops and validates no constraint, and runs no step
  * over stored rows; the renamed schema's laws restated are the first schema's. The space: every injective rename of
  * the three handles onto themselves and a fresh name, over a relation holding a code of the roster, a set of it and a
- * value of a variant over it, and a containment of its rows selected by each variant operation.
+ * value of a variant over it, and a containment of its rows selected by each variant operation; the laws' too over a
+ * live derived relation of its rows, and a containment of those a literal, a tag and cases select, a rule over a
+ * query. The draft's property reads no such rule: a rule's check is identified by its form, which holds a handle as
+ * its own installation names it (ir/meaning-form.ts), so a handle rename it reads runs its check again.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
@@ -105,7 +109,7 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 			kind: "specification",
 			name: "laws/model/restate.ts restatedLaw: a law whose statement a declaration only renames is the law the previous snapshot states"
 		},
-		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation",
+		box: "every injective rename of a roster's three handles onto themselves and a fresh name, over a relation holding a code of it, a set of it and a value of a variant over it, and a containment of its rows selected by each variant operation, and a live derived relation of its rows, a containment of those a literal, a tag and cases select",
 		kept: [
 			{
 				token: ReplayToken(
@@ -137,6 +141,19 @@ export const aLawAHandleRenameOnlyRenamesRestatesToTheFirstInstallationsIdentifi
 					"\t\t\t\t\tarm.check === undefined ? undefined : restatedExpr(arm.check, undefined, value, names)\n",
 				replacement: "\t\t\t\t\tarm.check === undefined ? undefined : arm.check\n",
 				why: "A variant's arm check kept as the target states it: the handle its arm's field op names and the code it holds apart keep the target's names, so the type a make makes restates to another variant."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original:
+					"\tconst handled = new Map(heading.map((c) => [c.name, typeHandled(c.type)] as const))\n",
+				replacement: "\tconst handled = new Map<string, Handled | undefined>()\n",
+				why: "A live derived relation's head typed by nothing, as before Neon laws.4 #1's follow-up: the literals D's selection holds its code and its tag apart from keep the target's handles, and its cases read the arms by them, so a rename of the handles restates D's containment to a law the first installation never stated."
+			},
+			{
+				file: "packages/engine/src/laws/model/restate.ts",
+				original: '\tif (base.carrier !== "variant") {\n',
+				replacement: '\tif (base.carrier !== "variant" || roster === undefined) {\n',
+				why: "A live derived relation's head's variant typed by nothing: the literal D's selection holds its tag apart from keeps the target's handle and its cases read the arms by the target's handles, so a rename of the handles restates D's containment to another law."
 			}
 		]
 	})

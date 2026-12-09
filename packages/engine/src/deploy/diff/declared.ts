@@ -842,7 +842,7 @@ const restatedWritings = (
 					if (into === undefined || field === undefined || !drawnBy(into.writing)) {
 						return f
 					}
-					const restated = restatedBy(names, installation.laws.theory.relations, (spell) => {
+					const restated = restatedBy(names, installation.laws, (spell) => {
 						const fill = new PreviousFill(spell, laws)
 						const writing = fieldWriting(fillers, now.name, field, fill)
 						return fill.complete ? writing : undefined
@@ -879,7 +879,7 @@ const restatedLaws = (
 		[...checks.migrations, ...checks.rules].map((c) => [c.law, c])
 	)
 	const restated = theory.laws.flatMap((law) => {
-		const was = restatedLaw(law, names, theory.relations)
+		const was = restatedLaw(law, names, installation.laws)
 		const record = was === undefined ? undefined : recorded[identifierOf(was)]
 		return was === undefined || record === undefined
 			? []
@@ -1236,7 +1236,7 @@ const lawColumnRenames = (
 					defect(`the installation adds the law column ${column} it plans`)
 				}
 				if (definition.generated === undefined) {
-					return restatedLawColumn(plan, laws, names, installation.laws.theory.relations)
+					return restatedLawColumn(plan, laws, names, installation.laws)
 				}
 				return [...holds].find(
 					([c, d]) =>

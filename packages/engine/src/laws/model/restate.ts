@@ -12,6 +12,7 @@ import { lawStatement } from "#compiler/analysis/theory/theory.ts"
 import { ownedText, withoutSourceLocs } from "#compiler/core/canonical.ts"
 import { identifierOf, identity, type Identity } from "#compiler/core/identity.ts"
 import type { Identifier, LawId } from "#compiler/core/ids.ts"
+import { SourceLoc } from "#compiler/core/loc.ts"
 import type {
 	ComputeFn,
 	ExprDesc,
@@ -22,7 +23,8 @@ import type {
 } from "#compiler/ir/desc.ts"
 import type { TypedLiteral } from "#compiler/ir/expr.ts"
 import type { LawField, TheoryRelation } from "#compiler/ir/law.ts"
-import { lawColumnStatement } from "#compiler/laws/model/model.ts"
+import { armAt, baseOf, rosterOf, type ScalarType } from "#compiler/ir/scalar.ts"
+import { type LawModel, lawColumnStatement } from "#compiler/laws/model/model.ts"
 import type { LawColumnPlan } from "#compiler/laws/model/plan.ts"
 import { languagePattern, predicateSource } from "#compiler/scalar/compute/predicate-source.ts"
 import { canonicalSelection } from "#compiler/schema/own.ts"
@@ -44,8 +46,12 @@ export interface PreviousNames {
 	readonly handle: (roster: string, handle: string) => string | undefined
 }
 
-/** The target theory's relations by name, whose closed relations type the reads a selection makes of them. */
-type Relations = Readonly<Record<string, TheoryRelation>>
+/**
+ * What the target's statements are restated in: its theory, whose relations type the fields of a stored relation and
+ * the reads a selection makes of a closed one, and its checked schema, whose headings type a live derived relation's
+ * head, which the theory holds no fields of.
+ */
+type Target = Pick<LawModel, "theory" | "checked">
 
 /** Each of `xs` mapped by `f`, or none where `f` maps one to none. */
 const each = <A, B>(
@@ -114,12 +120,17 @@ const restatedLiteral = (
 
 /**
  * How a value names handles, in the target's names: as a handle of a roster or a set over it (`roster`: a closed id's,
- * a set's, a variant's tag's), or as a value of a variant (`variant`, its descriptor), whose tag is a handle of the
- * variant's roster and whose arms its handles name, each arm's fields named and typed by the descriptor.
+ * a set's, a variant's tag's), or as a value of a variant (`variant`), whose tag is a handle of the variant's `roster`
+ * and whose arms its handles name, `field` how the field `name` of the arm `handle` names them, none where no arm of
+ * that handle holds such a field.
  */
 type Handled =
 	| { readonly kind: "roster"; readonly roster: string }
-	| { readonly kind: "variant"; readonly variant: VariantFieldDesc }
+	| {
+			readonly kind: "variant"
+			readonly roster: string
+			readonly field: (handle: string, name: string) => Handled | undefined
+	  }
 
 /** What a predicate is restated in: its relation's fields' previous names and how each names handles (Handled), each
  * by its name in the target, how its VALUE names them where it is a domain's predicate or a variant arm's check, and
@@ -161,7 +172,7 @@ const armFields = (
 	variant.arms.find((arm) => arm.handle === handle)?.fields
 
 /** How a field descriptor's values name handles: a closed id's and a set's as their roster's, a domain's as its base's,
- * a variant's as its values; none for any other descriptor. */
+ * a variant's as its values, each arm's field as its descriptor in the variant's; none for any other descriptor. */
 const descHandled = (t: FieldDesc): Handled | undefined => {
 	switch (t.kind) {
 		case "closedId":
@@ -170,7 +181,14 @@ const descHandled = (t: FieldDesc): Handled | undefined => {
 		case "domain":
 			return descHandled(t.base)
 		case "variant":
-			return { kind: "variant", variant: t }
+			return {
+				kind: "variant",
+				roster: t.roster,
+				field: (handle, name) => {
+					const field = armFields(t, handle)?.find((f) => f.name === name)
+					return field === undefined ? undefined : descHandled(field.desc)
+				}
+			}
 		case "pg":
 		case "numeric":
 		case "exact":
@@ -189,6 +207,35 @@ const descHandled = (t: FieldDesc): Handled | undefined => {
 
 /** The roster a field descriptor's values are handles of or sets over (descHandled). */
 const descRoster = (t: FieldDesc): string | undefined => handledRoster(descHandled(t))
+
+/** The variant a field descriptor's values are values of, a domain's its base's; none for any other descriptor. */
+const variantDesc = (t: FieldDesc): VariantFieldDesc | undefined =>
+	t.kind === "variant" ? t : t.kind === "domain" ? variantDesc(t.base) : undefined
+
+/**
+ * How a checked type's values name handles, as descHandled reads a descriptor's: a closed id's and a set's as their
+ * roster's, a domain's as its base's, a variant's as its values, each arm's field as its type in the variant's; none
+ * for any other type. A live derived relation's head is typed so (its analysis's read heading), by no descriptor.
+ */
+const typeHandled = (t: ScalarType): Handled | undefined => {
+	const roster = rosterOf(t)
+	if (roster !== undefined) {
+		return { kind: "roster", roster: roster.closed }
+	}
+	const base = baseOf(t)
+	if (base.carrier !== "variant") {
+		return undefined
+	}
+	const { variant } = base
+	return {
+		kind: "variant",
+		roster: variant.roster.closed,
+		field: (handle, name) => {
+			const field = armAt(variant, handle)?.fields.find((f) => f.name === name)
+			return field === undefined ? undefined : typeHandled(field.type)
+		}
+	}
+}
 
 /** The compute functions whose value is over the roster of their arguments': a set's union, intersection, difference
  * and singleton, and a closed id's least and greatest. */
@@ -261,7 +308,7 @@ const rosterIn = (e: ExprDesc, scope: Scope): string | undefined =>
 	handledRoster(handledIn(e, scope))
 
 /** How a variant operation's value names handles: its tag as a handle of its subject's variant's roster, an arm's
- * field as that field's descriptor in the variant's says, and a make's value as a value of its variant; none for a
+ * field as the variant says that field of that arm does, and a make's value as a value of its variant; none for a
  * digest. */
 const opHandled = (
 	op: VariantOpDesc,
@@ -271,14 +318,8 @@ const opHandled = (
 	switch (op.kind) {
 		case "tag":
 			return ofRoster(subjectVariant(args, scope)?.roster)
-		case "field": {
-			const variant = subjectVariant(args, scope)
-			const field =
-				variant === undefined
-					? undefined
-					: armFields(variant, op.handle)?.find((f) => f.name === op.field)
-			return field === undefined ? undefined : descHandled(field.desc)
-		}
+		case "field":
+			return subjectVariant(args, scope)?.field(op.handle, op.field)
 		case "make":
 			return descHandled(op.variant)
 		case "digest":
@@ -286,15 +327,15 @@ const opHandled = (
 	}
 }
 
-/** The variant a variant operation's subject, its one argument, is a value of; none where the scope types it as no
- * variant's, a derived relation's head's field (restatedSideSelection). */
+/** How the variant a variant operation's subject, its one argument, is a value of names handles; none where the scope
+ * types it as no variant's. */
 const subjectVariant = (
 	args: ReadonlyArray<ExprDesc>,
 	scope: Scope
-): VariantFieldDesc | undefined => {
+): Extract<Handled, { readonly kind: "variant" }> | undefined => {
 	const [subject] = args
 	const handled = subject === undefined ? undefined : handledIn(subject, scope)
-	return handled?.kind === "variant" ? handled.variant : undefined
+	return handled?.kind === "variant" ? handled : undefined
 }
 
 const firstRoster = (es: ReadonlyArray<ExprDesc>, scope: Scope): string | undefined => {
@@ -353,7 +394,7 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 		}
 		case "variant": {
 			const roster = names.relation(t.roster)
-			const value = valueScope({ kind: "variant", variant: t })
+			const value = valueScope(descHandled(t))
 			const arms = each(t.arms, (arm) => {
 				const handle = names.handle(t.roster, arm.handle)
 				const fields = each(arm.fields, (f) => {
@@ -390,15 +431,14 @@ const restatedType = (t: FieldDesc, names: PreviousNames): FieldDesc | undefined
 const madeFields = (
 	op: Extract<VariantOpDesc, { readonly kind: "make" }>
 ): ReadonlyArray<{ readonly name: string; readonly desc: FieldDesc }> | undefined => {
-	const made = descHandled(op.variant)
-	return made?.kind === "variant" ? armFields(made.variant, op.handle) : undefined
+	const made = variantDesc(op.variant)
+	return made === undefined ? undefined : armFields(made, op.handle)
 }
 
 /**
  * A variant operation as the previous snapshot spells it: an arm's field by its arm's previous handle in its subject's
  * variant's roster, and a make by its variant's restated descriptor and its arm's previous handle; a tag and a digest
- * as they are. A field of a subject the scope types as no variant's, a derived relation's head's, whose handles a
- * declaration renames nowhere (restatedSideSelection), keeps its handle, as a literal of no roster does
+ * as they are. A field of a subject the scope types as no variant's keeps its handle, as a literal of no roster does
  * (restatedValue). None where a handle or a roster is new.
  */
 const restatedOp = (
@@ -417,10 +457,9 @@ const restatedOp = (
 			return handle === undefined ? undefined : { ...op, handle }
 		}
 		case "make": {
-			const made = descHandled(op.variant)
+			const made = variantDesc(op.variant)
 			const variant = restatedType(op.variant, names)
-			const handle =
-				made?.kind === "variant" ? names.handle(made.variant.roster, op.handle) : undefined
+			const handle = made === undefined ? undefined : names.handle(made.roster, op.handle)
 			return variant === undefined || handle === undefined ? undefined : { ...op, variant, handle }
 		}
 	}
@@ -608,14 +647,14 @@ const restatedConjuncts = (
 	relation: TheoryRelation,
 	selection: ResolvedSelection,
 	names: PreviousNames,
-	relations: Relations
+	target: Target
 ): ReadonlyArray<SpelledConjunct> | undefined => {
 	const restated = restatedSelection(
 		relation.name,
-		relation.fields,
+		fieldsHandled(relation.fields),
 		selection.conjuncts.map((c) => c.predicate),
 		names,
-		relations
+		target
 	)
 	if (restated === undefined) {
 		return undefined
@@ -633,45 +672,69 @@ const restatedConjuncts = (
 
 /**
  * A side of a rule over a query's conjuncts (analysis/theory/query.ts LawSide) as the previous snapshot spells them,
- * its selection restated as a stored relation's is (restatedSelection): over its relation's fields where it is a
- * stored relation, and over none for a derived relation's head, whose handles a declaration renames nowhere. None
- * where a conjunct does not restate.
+ * its selection restated as a stored relation's is (restatedSelection), over the fields of its relation (sideHandled):
+ * a live derived relation's head's fields typed by the rosters and variants of their own types, whose handles a
+ * declared rename renames as it does a stored field's. None where a conjunct does not restate.
  */
 const restatedSideSelection = (
 	side: LawSide,
 	names: PreviousNames,
-	relations: Relations
+	target: Target
 ): ReadonlyArray<ExprDesc> | undefined =>
 	restatedSelection(
 		side.relation,
-		relations[side.relation]?.fields ?? [],
+		sideHandled(side.relation, target),
 		side.selection.conjuncts,
 		names,
-		relations
+		target
 	)
+
+/** How each of `fields` names handles, by its name: by its descriptor (descHandled). */
+const fieldsHandled = (
+	fields: ReadonlyArray<LawField>
+): ((name: string) => Handled | undefined) => {
+	const handled = new Map(fields.map((f) => [f.name, descHandled(f.desc)] as const))
+	return (name) => handled.get(name)
+}
+
+/**
+ * How each field of the relation named `relation` names handles, by its name: a relation of the target's theory's, an
+ * ordinary, a closed or a stored derived relation, by its descriptor (fieldsHandled), and a live derived relation's,
+ * which the theory holds none of, by its type in its heading, which the checked schema reads off its definition
+ * (typeHandled), as every reader of its head types it (analysis/theory/columns.ts queryColumns).
+ */
+const sideHandled = (relation: string, target: Target): ((name: string) => Handled | undefined) => {
+	const stored = target.theory.relations[relation]
+	if (stored !== undefined) {
+		return fieldsHandled(stored.fields)
+	}
+	const info = target.checked.relation(relation, SourceLoc(`relation ${relation}`, [relation]))
+	const heading =
+		info.kind === "relation" || info.kind === "closed" ? info.heading : info.analysis.read.heading
+	const handled = new Map(heading.map((c) => [c.name, typeHandled(c.type)] as const))
+	return (name) => handled.get(name)
+}
 
 /**
  * A selection's conjuncts over the relation named `relation` as the previous snapshot spells them: each predicate
  * restated under the previous snapshot's names (restatedExpr), its literals and its variant operations typed by
- * `fields`, the relation's, each by its descriptor (descHandled), the selection put in canonical form again
- * (schema/own.ts canonicalSelection), since a renamed field or handle may reorder it: the previous snapshot records
- * every selection in that one canonical form, so the selection it states is this one. None where a conjunct does not
- * restate.
+ * `handled`, how each of the relation's fields names handles, the selection put in canonical form again (schema/own.ts
+ * canonicalSelection), since a renamed field or handle may reorder it: the previous snapshot records every selection in
+ * that one canonical form, so the selection it states is this one. None where a conjunct does not restate.
  */
 const restatedSelection = (
 	relation: string,
-	fields: ReadonlyArray<LawField>,
+	handled: (name: string) => Handled | undefined,
 	predicates: ReadonlyArray<ExprDesc>,
 	names: PreviousNames,
-	relations: Relations
+	target: Target
 ): ReadonlyArray<ExprDesc> | undefined => {
-	const handled = new Map(fields.map((f) => [f.name, descHandled(f.desc)] as const))
 	const scope: Scope = {
 		field: (name) => names.field(relation, name),
-		handled: (name) => handled.get(name),
+		handled,
 		value: undefined,
 		closed: (name) => {
-			const r = relations[name]
+			const r = target.theory.relations[name]
 			return r?.kind === "closed" ? r : undefined
 		}
 	}
@@ -696,12 +759,12 @@ export interface RestatingSpelling extends Spelling {
  */
 class PreviousSpelling implements RestatingSpelling {
 	readonly #names: PreviousNames
-	readonly #relations: Relations
+	readonly #target: Target
 	#complete = true
 
-	constructor(names: PreviousNames, relations: Relations) {
+	constructor(names: PreviousNames, target: Target) {
 		this.#names = names
-		this.#relations = relations
+		this.#target = target
 	}
 
 	/** Whether every name and selection the spelling was asked for has a previous spelling. */
@@ -719,7 +782,7 @@ class PreviousSpelling implements RestatingSpelling {
 
 	/** A law as the previous snapshot would have stated it (restatedLaw). */
 	readonly law = (law: TheoryLaw): Identity<"law"> =>
-		this.#spelled(restatedLaw(law, this.#names, this.#relations), law.named)
+		this.#spelled(restatedLaw(law, this.#names, this.#target), law.named)
 
 	readonly relation = (relation: string): string =>
 		this.#spelled(this.#names.relation(relation), relation)
@@ -731,7 +794,7 @@ class PreviousSpelling implements RestatingSpelling {
 		relation: TheoryRelation,
 		selection: ResolvedSelection
 	): ReadonlyArray<SpelledConjunct> => {
-		const restated = restatedConjuncts(relation, selection, this.#names, this.#relations)
+		const restated = restatedConjuncts(relation, selection, this.#names, this.#target)
 		if (restated === undefined) {
 			this.#complete = false
 			return []
@@ -740,7 +803,7 @@ class PreviousSpelling implements RestatingSpelling {
 	}
 
 	readonly texts = (side: LawSide): ReadonlyArray<string> => {
-		const restated = restatedSideSelection(side, this.#names, this.#relations)
+		const restated = restatedSideSelection(side, this.#names, this.#target)
 		if (restated === undefined) {
 			this.#complete = false
 			return side.texts
@@ -749,7 +812,7 @@ class PreviousSpelling implements RestatingSpelling {
 	}
 
 	readonly displays = (side: LawSide): ReadonlyArray<string> => {
-		const restated = restatedSideSelection(side, this.#names, this.#relations)
+		const restated = restatedSideSelection(side, this.#names, this.#target)
 		if (restated === undefined) {
 			this.#complete = false
 			return side.selection.conjuncts.map((p) => predicateSource(p, (f) => f, languagePattern))
@@ -769,14 +832,15 @@ class PreviousSpelling implements RestatingSpelling {
 
 /**
  * What `restate` makes of the target's statements as the previous snapshot spells them (PreviousSpelling); none where
- * the spelling meets a name new to the migration.
+ * the spelling meets a name new to the migration. `target` is the target's law model, whose theory and checked schema
+ * type what the statements read.
  */
 export const restatedBy = <A>(
 	names: PreviousNames,
-	relations: Relations,
+	target: Target,
 	restate: (spell: RestatingSpelling) => A | undefined
 ): A | undefined => {
-	const spell = new PreviousSpelling(names, relations)
+	const spell = new PreviousSpelling(names, target)
 	const a = restate(spell)
 	return spell.complete ? a : undefined
 }
@@ -789,25 +853,24 @@ export const restatedBy = <A>(
 export const restatedLaw = (
 	law: LawIdentity,
 	names: PreviousNames,
-	relations: Relations
+	target: Target
 ): Identity<"law"> | undefined =>
-	restatedBy(names, relations, (spell) => identity.law(lawStatement(law, spell)))
+	restatedBy(names, target, (spell) => identity.law(lawStatement(law, spell)))
 
 /**
  * A law column's identifier as the previous snapshot would have named it (PreviousNames): its statement with every
  * relation, field, handle and law it names restated (restatedLaw). A column a declaration only renames is then the very
- * column the
- * previous snapshot holds under that identifier, its values unchanged, so the migration renames it; none where its
- * statement names something new to the migration, a column new to it. `laws` holds every law of the target's theory by
- * its identifier, and `relations` its relations by name.
+ * column the previous snapshot holds under that identifier, its values unchanged, so the migration renames it; none
+ * where its statement names something new to the migration, a column new to it. `laws` holds every law of the target's
+ * theory by its identifier, and `target` is the target's law model (restatedBy).
  */
 export const restatedLawColumn = (
 	plan: LawColumnPlan,
 	laws: ReadonlyMap<LawId, TheoryLaw>,
 	names: PreviousNames,
-	relations: Relations
+	target: Target
 ): Identifier<"lawColumn"> | undefined =>
-	restatedBy(names, relations, (spell) => {
+	restatedBy(names, target, (spell) => {
 		const law = (named: Identity<"law">): Identity<"law"> => {
 			const id = identifierOf(named)
 			const stated = laws.get(id)

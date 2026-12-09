@@ -7,7 +7,16 @@ import type { Declarations } from "#compiler/deploy/diff/plan.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { type PreviousNames, restatedLaw } from "#compiler/laws/model/restate.ts"
 import { bit, closedId, int4, variant } from "#compiler/public/fields.ts"
-import { closed, contained, on, relation, schema, select } from "#compiler/public/schema.ts"
+import { query, v } from "#compiler/public/query.ts"
+import {
+	closed,
+	contained,
+	derived,
+	on,
+	relation,
+	schema,
+	select
+} from "#compiler/public/schema.ts"
 import type { SqlStatement } from "#compiler/sql/ast.ts"
 import { succeeded } from "#test/support/assert.ts"
 import { installedCodes } from "#test/support/compile.ts"
@@ -36,11 +45,15 @@ const fresh = "d"
  * The schema over the roster spelled `spelled`, code order kept: T holding one code of it, a set of it and a value of
  * a variant over it, whose arm a holds an integer and a code its check holds apart from c, b nothing and c an integer;
  * and a containment of the rows of T whose variant's tag is not b, whose arm's integer by cases is not negative and
- * whose value is not the one a make of a and b makes, into U, so its selection reads each variant operation.
+ * whose value is not the one a make of a and b makes, into U, so its selection reads each variant operation. Where it
+ * `derives`, over it D, a live derived relation of T's facts, and a containment of the rows of D whose code is not b,
+ * whose variant's tag is not b and whose arm's integer by cases is not negative into U, a rule over a query whose
+ * selection reads a derived relation's head, typed by its heading and by no descriptor, by a literal and the variant
+ * operations over a value.
  * Each handle is typed as the first schema spells it and spelled at run time as `spelled` names it (`at`), so each
  * schema states what the first does, under the renaming's names.
  */
-const schemaOf = (spelled: ReadonlyArray<string>) => {
+const schemaOf = (spelled: ReadonlyArray<string>, derives: boolean) => {
 	const at = <H extends Handle>(h: H): H => trusted<H>(spelled[handles.indexOf(h)])
 	const Kind = closed.ordered("Kind", trusted<typeof handles>(spelled))
 	const V = variant(
@@ -51,7 +64,7 @@ const schemaOf = (spelled: ReadonlyArray<string>) => {
 	)
 	const U = relation("U", { id: int4 }, ["id"])
 	const T = relation("T", { id: int4, k: closedId(Kind), s: bit(Kind), v: V, u: int4 }, ["id"])
-	return schema(
+	const base = schema(
 		"Renamed",
 		[Kind, T, U],
 		[
@@ -69,6 +82,43 @@ const schemaOf = (spelled: ReadonlyArray<string>) => {
 								0
 							),
 							t.ne(t.v, V.make(at("a"), { n: 1, k: at("b") }))
+						])
+					),
+					"u"
+				),
+				on(U, "id")
+			)
+		]
+	)
+	if (!derives) {
+		return base
+	}
+	const D = derived(
+		"D",
+		query(base).rule((r) => {
+			const { id, k, v: value, u } = v(T, "t")
+			return r.match(T, { id, k, v: value, u }).find({ id, k, v: value, u })
+		})
+	)
+	return schema.extend(
+		[base],
+		"Renamed_derived",
+		[D],
+		[
+			contained(
+				on(
+					select(D, (d) =>
+						d.and([
+							d.ne(d.k, at("b")),
+							d.ne(V.tag(d.v), at("b")),
+							d.ge(
+								V.cases(d.v, {
+									[at("a")]: (arm) => arm.n,
+									[at("b")]: () => 0,
+									[at("c")]: (arm) => arm.m
+								}),
+								0
+							)
 						])
 					),
 					"u"
@@ -123,10 +173,11 @@ export const renamingNotes = (r: HandleRenaming): ReadonlyArray<RenamingFeature>
 
 /**
  * The first schema's installation and its snapshot, drafted from nothing, and the schema the renaming names compiled
- * under the codes a draft from that snapshot under its declarations gives it, as `grizzle generate --rename` compiles it.
+ * under the codes a draft from that snapshot under its declarations gives it, as `grizzle generate --rename` compiles
+ * it; each with D where it `derives` (schemaOf).
  */
-const renamedOver = (r: HandleRenaming) => {
-	const installed = compile(schemaOf(handles), asDrafted)
+const renamedOver = (r: HandleRenaming, derives: boolean) => {
+	const installed = compile(schemaOf(handles, derives), asDrafted)
 	const { snapshot } = succeeded(
 		generate({
 			installation: installed,
@@ -137,7 +188,10 @@ const renamedOver = (r: HandleRenaming) => {
 			name: "installed"
 		})
 	)
-	const second = schemaOf(Arr.map(handles, (h, i) => r.to[i] ?? h))
+	const second = schemaOf(
+		Arr.map(handles, (h, i) => r.to[i] ?? h),
+		derives
+	)
 	const declared = declarationsOf(r)
 	const codes = succeeded(draftCodes(second, fromSnapshot(snapshot), declared))
 	return {
@@ -158,7 +212,7 @@ export const renamedDraft = (
 	readonly statements: ReadonlyArray<SqlStatement>
 	readonly rowSteps: ReadonlyArray<string>
 } => {
-	const { snapshot, declared, renamed } = renamedOver(r)
+	const { snapshot, declared, renamed } = renamedOver(r, false)
 	const { plan } = succeeded(
 		generate({
 			installation: renamed,
@@ -185,13 +239,13 @@ const previousNamesOf = (r: HandleRenaming): PreviousNames => ({
 
 /**
  * The identifiers of the first schema's laws, and of the laws of the schema the renaming names each restated under
- * the previous snapshot's names (laws/model/restate.ts restatedLaw), `none` where one does not restate, each sorted.
+ * the previous snapshot's names (laws/model/restate.ts restatedLaw), `none` where one does not restate, each sorted;
+ * each schema with D (schemaOf), whose rule over a query reads a derived relation's head.
  */
 export const restatedLaws = (
 	r: HandleRenaming
 ): { readonly first: ReadonlyArray<string>; readonly restated: ReadonlyArray<string> } => {
-	const { installed, renamed } = renamedOver(r)
-	const theory = renamed.laws.theory
+	const { installed, renamed } = renamedOver(r, true)
 	const names = previousNamesOf(r)
 	return {
 		first: Arr.sort(
@@ -200,8 +254,8 @@ export const restatedLaws = (
 		),
 		restated: Arr.sort(
 			Arr.map(
-				theory.laws,
-				(law) => restatedLaw(law, names, theory.relations)?.identifier ?? "none"
+				renamed.laws.theory.laws,
+				(law) => restatedLaw(law, names, renamed.laws)?.identifier ?? "none"
 			),
 			Str.Order
 		)
