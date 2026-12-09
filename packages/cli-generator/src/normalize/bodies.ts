@@ -2389,12 +2389,15 @@ const formParts = Effect.fnUntraced(function* formParts(
 	})
 })
 
+/**
+ * The Media Type Object fields that hold Encoding Objects (MED-06 to MED-08), the one list a request body's and a
+ * response's media types read them by.
+ */
+export const encodingFields = ["encoding", "itemEncoding", "prefixEncoding"] as const
+
 const ignoredParts = (line: SpecLine, media: Media): Parts => {
 	const { home, node } = media
-	const present = Arr.some(
-		[node.encoding, node.prefixEncoding, node.itemEncoding],
-		(member) => member !== undefined
-	)
+	const present = Arr.some(encodingFields, (field) => node[field] !== undefined)
 
 	return Parts.Kept({
 		encoding: [],

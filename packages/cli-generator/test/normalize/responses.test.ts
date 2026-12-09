@@ -7,7 +7,7 @@
  * notice, a name that is no token refused, a 3.0 schema-serialized header noticed for its percent-encoding) and its
  * media alternatives with the codec their media type selects, a schema keyed by its component name or its canonical
  * pointer (a 3.1 or later `$ref` beside an asserting keyword keyed by its own use site, which keeps both) and a 3.2
- * item schema apart (a key that is no media type refused, encoding and a 3.2 description ignored
+ * item schema apart (a key that is no media type refused, encoding fields on every line and a 3.2 description ignored
  * with a notice). Findings follow member order, a case's alternatives before its headers; cases match explicit codes,
  * then ranges, then default, and media types are looked up exact keys first, then type ranges, then the full range.
  *
@@ -48,6 +48,7 @@ export const responsesRules = property.explore(responsesSpace, {
 		"content-based header",
 		"media key no media type",
 		"encoding ignored",
+		"3.2 response encoding ignored",
 		"media description ignored",
 		"component schema",
 		"component schema with an asserting sibling",
@@ -75,10 +76,25 @@ export const responsesRules = property.explore(responsesSpace, {
 			reason:
 				"a 3.1 200 response whose JSON schema is `{ $ref: User, required: [id] }`: its schema took User's key, so the response was checked without the `required` its use site asserts (responses.ts schemaRefAt keyed every `$ref` by its target; neon-r2 cg-normalize#7)",
 			since: "2026-12-09"
+		},
+		{
+			token: ReplayToken(
+				"packages/cli-generator/test/normalize/responses.test.ts#responsesRules:33008.3:2.1.0.0.0.0.0.1.1.0.1.1.1.0.0"
+			),
+			reason:
+				"a 3.2 response whose media type holds an Encoding field: it was dropped with no notice, since responses noticed `encoding` only off 3.2 and read neither positional field (neon-r2 cg-normalize#10)",
+			since: "2026-12-09"
 		}
 	],
 	budget: { floor: 13, steered: 256 },
 	kills: [
+		{
+			file: "packages/cli-generator/src/normalize/responses.ts",
+			original: "\t\t...(Arr.some(encodingFields, (field) => Record.has(media, field))",
+			replacement:
+				'\t\t...(Arr.some(encodingFields, (field) => Record.has(media, field)) && resolution.line !== "3.2"',
+			why: "A 3.2 response's encoding fields are dropped with no notice; the property fails on its kept case."
+		},
 		{
 			file: "packages/cli-generator/src/normalize/schemas.ts",
 			original: "\treturn asserting ? own : target",

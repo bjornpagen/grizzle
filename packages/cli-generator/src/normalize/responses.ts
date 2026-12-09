@@ -8,6 +8,7 @@ import { isSpecificationExtension } from "#model/extension.ts"
 import { stringMember } from "#model/json-tree.ts"
 import type { JsonObject } from "#model/json-tree.ts"
 import { specSectionUrl } from "#model/spec-section.ts"
+import { encodingFields } from "#normalize/bodies.ts"
 import { docsOf } from "#normalize/docs.ts"
 import {
 	childKey,
@@ -61,7 +62,7 @@ const rules = {
 		anchor: "media-type-encoding",
 		element: "Media type encoding",
 		message:
-			"The encoding field applies to multipart and form-urlencoded request bodies only, so it is ignored here.",
+			"Encoding fields say how a request body is written; a response body is printed as it is received, so they are ignored here.",
 		scope: "element",
 		severity: "notice"
 	},
@@ -269,10 +270,10 @@ const placeOf = (key: ResponseCase["key"]): Place => {
 
 /**
  * One media alternative of a response, under its content key, or none when the key is no media
- * type or range (RSP-05). Encoding applies to request bodies only (MED-10, 3.0 and 3.1), and a 3.2
- * Media Type description is unused (MED-09, D-OC5), so each is ignored with a notice. A
- * `text/event-stream` alternative with an item schema carries the event contract that schema
- * states; a contract that cannot be read is a finding.
+ * type or range (RSP-05). Its encoding fields (bodies.ts encodingFields) say how a body is written, and the CLI prints
+ * a response as received, so on every line they are ignored with a notice (MED-10); a 3.2 Media Type description is
+ * unused (MED-09, D-OC5) and ignored with a notice. A `text/event-stream` alternative with an item schema carries the
+ * event contract that schema states; a contract that cannot be read is a finding.
  */
 const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 	resolution: Resolution,
@@ -287,7 +288,7 @@ const alternativeOf = Effect.fnUntraced(function* alternativeOf(
 	const home = follow(resolution, site)
 	const media = yield* objectIn(resolution, home)
 	const findings: readonly Finding[] = [
-		...(Record.has(media, "encoding") && resolution.line !== "3.2"
+		...(Arr.some(encodingFields, (field) => Record.has(media, field))
 			? [{ at: home, code: "MED-10/encoding-ignored" } as const]
 			: []),
 		...(Record.has(media, "description") && resolution.line === "3.2"

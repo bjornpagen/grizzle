@@ -143,8 +143,8 @@ export const bodyAlternatives = property.explore(bodySpace, {
 		},
 		{
 			file: "packages/cli-generator/src/normalize/bodies.ts",
-			original: "\t\t(member) => member !== undefined",
-			replacement: "\t\t(member) => member === undefined",
+			original: "Arr.some(encodingFields, (field) => node[field] !== undefined)",
+			replacement: "Arr.some(encodingFields, (field) => node[field] === undefined)",
 			why: "A media type that reads no Encoding Object is noticed for encoding fields it does not have; the property fails (CATCH's evidence, mutant 40bc671419)."
 		}
 	]

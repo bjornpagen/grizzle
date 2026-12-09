@@ -83,7 +83,7 @@ type MediaSketch = Readonly<{
 	key: MediaKey
 	schema: "none" | "inline" | "component" | "asserting component"
 	itemSchema: boolean
-	encoding: boolean
+	encoding: "none" | "encoding" | "prefixEncoding" | "itemEncoding"
 	description: boolean
 }>
 
@@ -120,6 +120,7 @@ export type ResponsesFeature =
 	| "content-based header"
 	| "media key no media type"
 	| "encoding ignored"
+	| "3.2 response encoding ignored"
 	| "media description ignored"
 	| "component schema"
 	| "component schema with an asserting sibling"
@@ -219,7 +220,14 @@ const mediaGen =
 						constant<MediaSketch["schema"]>("asserting component")
 					])(source),
 			itemSchema,
-			encoding: boolean(source) && boolean(source),
+			encoding:
+				boolean(source) && boolean(source)
+					? oneOf([
+							constant<MediaSketch["encoding"]>("encoding"),
+							constant<MediaSketch["encoding"]>("prefixEncoding"),
+							constant<MediaSketch["encoding"]>("itemEncoding")
+						])(source)
+					: "none",
 			description: boolean(source) && boolean(source)
 		}
 	}
@@ -299,7 +307,11 @@ const mediaJson = (value: MediaSketch): Json => ({
 		? { schema: { $ref: "#/components/schemas/User", required: ["id"] } }
 		: {}),
 	...(value.itemSchema ? { itemSchema: { type: "string" } } : {}),
-	...(value.encoding ? { encoding: { name: { contentType: "text/plain" } } } : {}),
+	...(value.encoding === "encoding" ? { encoding: { name: { contentType: "text/plain" } } } : {}),
+	...(value.encoding === "prefixEncoding"
+		? { prefixEncoding: [{ contentType: "text/plain" }] }
+		: {}),
+	...(value.encoding === "itemEncoding" ? { itemEncoding: { contentType: "text/plain" } } : {}),
 	...(value.description ? { description: "the payload" } : {})
 })
 
@@ -543,7 +555,7 @@ export const expectedOf = (sketch: ResponsesSketch): ResponsesModel => {
 				return [Option.none(), [refusal("RSP-05/invalid-media-type", site)]] as const
 			}
 			const findings: ReadonlyArray<Located> = [
-				...(one.encoding && sketch.line !== "3.2" ? [notice("MED-10/encoding-ignored", site)] : []),
+				...(one.encoding === "none" ? [] : [notice("MED-10/encoding-ignored", site)]),
 				...(one.description && sketch.line === "3.2"
 					? [notice("MED-09/description-ignored", site)]
 					: [])
@@ -707,6 +719,10 @@ export const responsesFeatures = (
 		],
 		[codes.has("RSP-05/invalid-media-type"), "media key no media type"],
 		[codes.has("MED-10/encoding-ignored"), "encoding ignored"],
+		[
+			sketch.line === "3.2" && codes.has("MED-10/encoding-ignored"),
+			"3.2 response encoding ignored"
+		],
 		[codes.has("MED-09/description-ignored"), "media description ignored"],
 		[Arr.some(media, (one) => one.schema === "component"), "component schema"],
 		[
