@@ -41,8 +41,8 @@ export const literalDescFor = (
  * The value PostgreSQL's assignment of a literal into a column of base type `base` stores: a numeric rounded half away
  * from zero to its typmod's scale and refused past its precision or infinite (decimal.ts normalizeNumeric), or of no
  * typmod refused past its bound (decimal.ts withinBound), as the column CHECK of a computed numeric's refuses it, a real
- * rounded to binary32 and refused where it overflows or underflows (float.ts toReal), a handle refused where the column
- * holds a subset of its roster without it (codeSubset, the column's subset CHECK), every other literal itself.
+ * rounded to binary32 and refused where it overflows or underflows (float.ts toReal), every other literal itself. A
+ * closed id's is storedAdmission's own.
  */
 const assigned = (base: PlainType, literal: LiteralDesc): Result.Result<LiteralDesc, ValueFault> =>
 	base.carrier === "numeric" && literal instanceof Numeric
@@ -51,29 +51,45 @@ const assigned = (base: PlainType, literal: LiteralDesc): Result.Result<LiteralD
 			: normalizeNumeric(literal, base.typmod)
 		: base.carrier === "float4" && typeof literal === "number"
 			? toReal(literal)
-			: base.carrier === "code" &&
-				  typeof literal === "string" &&
-				  base.only !== undefined &&
-				  !base.only.includes(literal)
-				? Result.err("codeSubset")
-				: Result.ok(literal)
+			: Result.ok(literal)
+
+/** A caller's value written into a field as a literal, or why it is none (storedAdmission). */
+export type StoredAdmission = (value: unknown) => Result.Result<LiteralDesc, string>
 
 /**
- * A caller's value written into a field of type `t` as a literal, a closed relation's fact or an accumulated field's
- * start: the literal literalDescFor reads, as PostgreSQL's assignment of it into the column stores it (`assigned`),
- * then held to `t` as every literal of its type is (scalar/compute/literal.ts irLiteral): an integer's range, a range's
- * order and endpoints, a roster's handles and a vector's dimensions. A literal compared with a term is read as written
- * instead (literalDescFor), since PostgreSQL resolves an untyped literal opposite a numeric column as numeric of no
- * typmod, rounded to no scale.
+ * A field's stored admission: a caller's value written into a field of type `t` as a literal, a closed relation's fact
+ * or an accumulated field's start, `t` read once for every value written into the field, a closed relation's every
+ * row. A value is the literal literalDescFor reads, as PostgreSQL's assignment of it into the column stores it
+ * (`assigned`), then held to `t` as every literal of its type is (scalar/compute/literal.ts irLiteral): an integer's
+ * range, a range's order and endpoints and a vector's dimensions. A closed id's is its handle, one of the handles the
+ * column holds: the subset of its roster's its type states (codeSubset, the column's subset CHECK), its roster's
+ * (ir/scalar.ts Roster `has`) where it states none, the judgments irLiteral makes of a handle (ir/expr.ts
+ * literalProblem) made as one, so a closed-id cell the column holds is one lookup, and one it refuses one more, of its
+ * roster's index, which tells a handle off the subset (codeSubset) from no handle of the roster (codeHandle). A literal
+ * compared with a term is read as written instead (literalDescFor), since PostgreSQL resolves an untyped literal
+ * opposite a numeric column as numeric of no typmod, rounded to no scale.
  */
-export const storedLiteral = (t: ScalarType, value: unknown): Result.Result<LiteralDesc, string> =>
-	Result.flatMap(
-		Result.mapError(
-			Result.flatMap(literalDescFor(t, value), (literal) => assigned(baseOf(t), literal)),
-			describeFault
-		),
-		(literal) => Result.map(irLiteral(literal, t), () => literal)
-	)
+export const storedAdmission = (t: ScalarType): StoredAdmission => {
+	const base = baseOf(t)
+	if (base.carrier !== "code") {
+		return (value) =>
+			Result.flatMap(
+				Result.mapError(
+					Result.flatMap(literalDescFor(t, value), (literal) => assigned(base, literal)),
+					describeFault
+				),
+				(literal) => Result.map(irLiteral(literal, t), () => literal)
+			)
+	}
+	const { roster, only } = base
+	/** The handles the column holds: the subset its type states, or its roster's. */
+	const held: { readonly has: (handle: string) => boolean } =
+		only === undefined ? roster : new Set(only)
+	return (value) =>
+		typeof value === "string" && held.has(value)
+			? Result.ok(value)
+			: Result.err(describeFault(roster.has(value) ? "codeSubset" : "codeHandle"))
+}
 
 /**
  * The literal of a base type `base` for the caller's `value`, which literalDescFor reads through hostRead.

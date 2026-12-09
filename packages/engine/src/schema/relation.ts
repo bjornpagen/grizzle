@@ -72,7 +72,7 @@ import {
 } from "#compiler/scalar/compute/closed.ts"
 import { termExpr } from "#compiler/scalar/compute/term.ts"
 import { admitMintKey } from "#compiler/scalar/domain.ts"
-import { storedLiteral } from "#compiler/scalar/literal.ts"
+import { storedAdmission } from "#compiler/scalar/literal.ts"
 import { unnamedIdRefusal } from "#compiler/scalar/minted.ts"
 import { drawnTypes, naturalDescriptor } from "#compiler/scalar/natural.ts"
 import {
@@ -386,7 +386,7 @@ export const accumulatedField = <F extends FieldBase>(
 		"accumulated(type, start): two arguments",
 		"accumulated(C, start, key)"
 	)
-	const stored = storedLiteral(described.scalar, start)
+	const stored = storedAdmission(described.scalar)(start)
 	if (!stored.ok) {
 		throw malformed("accumulated start", stored.error)
 	}
@@ -1085,7 +1085,10 @@ const closedRows = (
 		throw malformed(label, "rows: a list of the relation's facts")
 	}
 	const names = Object.keys(described)
-	const typed = Object.entries(described).map(([field, { scalar }]) => ({ field, scalar }))
+	const typed = Object.entries(described).map(([field, { scalar }]) => ({
+		field,
+		admit: storedAdmission(scalar)
+	}))
 	const facts = new TupleMap<ReadonlyArray<string>, ClosedRow>()
 	const written = new Map<ClosedRow, number>()
 	for (const [i, row] of rows.entries()) {
@@ -1097,8 +1100,8 @@ const closedRows = (
 			throw malformed(label, `row ${i} with exactly the fields ${names.join(", ")}`)
 		}
 		const literals: Record<string, LiteralDesc> = {}
-		for (const { field, scalar } of typed) {
-			const literal = storedLiteral(scalar, row[field])
+		for (const { field, admit } of typed) {
+			const literal = admit(row[field])
 			if (!literal.ok) {
 				throw malformed(`${label} row ${i} field ${field}`, literal.error)
 			}

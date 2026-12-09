@@ -51,7 +51,7 @@ import { place } from "#compiler/public/fields.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { literalDescFor, storedLiteral } from "#compiler/scalar/literal.ts"
+import { literalDescFor, storedAdmission } from "#compiler/scalar/literal.ts"
 import { describeFieldOrThrow } from "#compiler/scalar/registry.ts"
 import { own } from "#compiler/schema/own.ts"
 import {
@@ -541,10 +541,9 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
 							assert.deepEqual(
 								row[f.name],
 								succeeded(
-									storedLiteral(
-										describeFieldOrThrow(payloadDescriptor(f.type), SourceLoc(f.name, [])).scalar,
-										f.values[i]
-									)
+									storedAdmission(
+										describeFieldOrThrow(payloadDescriptor(f.type), SourceLoc(f.name, [])).scalar
+									)(f.values[i])
 								)
 							)
 						}
@@ -570,7 +569,7 @@ export const closedRecordsAClosedRelationsRowsOnePerKeyOfItsRosterAgainstItsFiel
  * A literal written opposite a field records the value PostgreSQL reads at each site: a comparison's, a selection's or a
  * check operand's, the value as written, as the scalar catalogue records it (scalar/literal.ts literalDescFor), since PostgreSQL
  * resolves an untyped literal opposite the column at the literal's own value; a closed relation's fact, the value
- * PostgreSQL's assignment into the column stores (storedLiteral): a real rounded to binary32 and a numeric(p, s) to its
+ * PostgreSQL's assignment into the column stores (storedAdmission): a real rounded to binary32 and a numeric(p, s) to its
  * scale, half away from zero, refusing what the column refuses, NaN at numeric(p, 0) among it. Its budget is its suite's before it was a property
  * (test/unit/schema/constructors.test.ts at 4ca3036a): 600 runs and 600 steered cases.
  */
@@ -623,7 +622,7 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 						} else {
 							agrees(succeeded(read), compared)
 						}
-						const kept = storedLiteral(scalar, host)
+						const kept = storedAdmission(scalar)(host)
 						if (stored.kind === "fault") {
 							assert.equal(kept.ok, false, `a stored ${field.kind} refuses ${String(host)}`)
 						} else {
@@ -704,8 +703,8 @@ export const aLiteralOppositeAFieldRecordsTheValueAsWrittenInAComparisonAndAsThe
 				{
 					file: "packages/engine/src/scalar/literal.ts",
 					original:
-						"\t\t\tResult.flatMap(literalDescFor(t, value), (literal) => assigned(baseOf(t), literal)),",
-					replacement: "\t\t\tliteralDescFor(t, value),",
+						"\t\t\t\t\tResult.flatMap(literalDescFor(t, value), (literal) => assigned(base, literal)),",
+					replacement: "\t\t\t\t\tliteralDescFor(t, value),",
 					why: "A closed relation's fact is recorded as written, not as the column stores it: a real keeps digits binary32 has no room for."
 				},
 				{

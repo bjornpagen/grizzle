@@ -454,7 +454,7 @@ export const integerHostOf = (carrier: Carrier, value: bigint): number | bigint 
  * of a literal to a host value, whose inverse is literalOfHost.
  */
 /** A literal of an integer numeric, numeric(p, 0), as its field holds it, a bigint: its stored literal refused a fraction
- * and NaN (scalar/literal.ts storedLiteral), so any other is a defect. */
+ * and NaN (scalar/literal.ts storedAdmission), so any other is a defect. */
 const integerOfLiteral = (d: Numeric): bigint => {
 	const x = integerOfDecimal(d)
 	if (x === undefined) {

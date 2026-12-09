@@ -42,15 +42,24 @@ const ordered = <A, K>(
 		.map((member): Identified<A, K> => ({ member, identity: identity(member) }))
 		.toSorted((x, y) => order(x.identity, y.identity))
 
-/** The first member of each identity of members ordered by their identities. */
+/**
+ * The first member of each identity of members ordered by their identities: each member kept where the one before it
+ * is of another identity, in one pass that makes no list but the members kept.
+ */
 const firstOfEach = <A, K>(
 	sorted: ReadonlyArray<Identified<A, K>>,
 	order: Comparator<K>
-): ReadonlyArray<A> =>
-	sorted.flatMap((m, i) => {
-		const before = sorted[i - 1]
-		return before !== undefined && order(before.identity, m.identity) === 0 ? [] : [m.member]
-	})
+): ReadonlyArray<A> => {
+	const kept: Array<A> = []
+	let before: Identified<A, K> | undefined = undefined
+	for (const m of sorted) {
+		if (before === undefined || order(before.identity, m.identity) !== 0) {
+			kept.push(m.member)
+		}
+		before = m
+	}
+	return kept
+}
 
 const mintSet = <A>(members: ReadonlyArray<A>): CanonicalSet<A> =>
 	nominal<ReadonlyArray<A>, CanonicalSet<A>>()(Object.freeze(members))

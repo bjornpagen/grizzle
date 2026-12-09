@@ -12,7 +12,7 @@ import type { OpenExpr } from "#compiler/ir/open.ts"
 import { rosterOf } from "#compiler/ir/scalar.ts"
 import { bit } from "#compiler/public/fields.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
-import { storedLiteral } from "#compiler/scalar/literal.ts"
+import { storedAdmission } from "#compiler/scalar/literal.ts"
 import { describeFieldOrThrow } from "#compiler/scalar/registry.ts"
 
 /** The names both rosters draw their handles from. */
@@ -94,7 +94,7 @@ export const doorVerdict = (
 		case "a comparison's operand":
 			return built(() => computeCore.eq(computeCore.literal(field, new Set<string>()), set))
 		case "a closed relation's fact": {
-			const literal = storedLiteral(described.scalar, set)
+			const literal = storedAdmission(described.scalar)(set)
 			return Effect.succeed(
 				literal.ok
 					? { kind: "admitted", handles: literalHandles(literal.value) }

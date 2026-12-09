@@ -7,7 +7,7 @@
  *   (codec/read.ts scalarReader), which the engine's own reads take, each convert numeric_out's text of a value to the
  *   host value its value space gives: numeric(p, 0)'s integer as that bigint, any other value as its Numeric.
  * - NaN at every door: for a drawn numeric(p, 0), NaN is refused by the codec's parse of a caller's value, a stored
- *   literal (scalar/literal.ts storedLiteral), a typed literal (scalar/compute/literal.ts irLiteral), the typmod's one
+ *   literal (scalar/literal.ts storedAdmission), a typed literal (scalar/compute/literal.ts irLiteral), the typmod's one
  *   rule the evaluator's cast coerces by (decimal.ts normalizeNumeric and parseNumeric), the proof a cast into the type
  *   needs (scalar/compute/lower.ts fitsTarget), which an operand of no NaN meets, and the live wire's parse
  *   (live/wire.ts parseScalar); PostgreSQL's own refusal of a direct writer is the column's CHECK
@@ -30,7 +30,7 @@ import { parseScalar } from "#compiler/live/wire.ts"
 import { numeric } from "#compiler/public/fields.ts"
 import { computeCore } from "#compiler/scalar/compute/builders.ts"
 import { irLiteral } from "#compiler/scalar/compute/literal.ts"
-import { storedLiteral } from "#compiler/scalar/literal.ts"
+import { storedAdmission } from "#compiler/scalar/literal.ts"
 import { converterOf } from "#compiler/scalar/values/convert.ts"
 import { Numeric, normalizeNumeric, parseNumeric } from "#compiler/scalar/values/decimal.ts"
 import { faulted } from "#test/support/assert.ts"
@@ -146,7 +146,7 @@ export const numericP0RefusesNaNAtEveryDoor = property.explore(int(1, 1000), {
 			faulted(codecOf(type, firstCodebook([])).encode(Numeric.nan), "integerType", shown)
 			c.note("the codec refuses NaN")
 			for (const nan of [Numeric.nan, "NaN"]) {
-				assert.ok(!storedLiteral(type, nan).ok, `${shown}: a stored literal ${String(nan)}`)
+				assert.ok(!storedAdmission(type)(nan).ok, `${shown}: a stored literal ${String(nan)}`)
 			}
 			c.note("a stored literal refuses NaN")
 			assert.ok(!irLiteral(Numeric.nan, type).ok, `${shown}: a typed literal NaN`)

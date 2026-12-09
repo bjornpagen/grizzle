@@ -1,7 +1,7 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { catchRefusal, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import { type CompileError, malformedDescription } from "#compiler/core/errors.ts"
-import { childLoc, labeledChildLoc, type SourceLoc } from "#compiler/core/loc.ts"
+import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import {
 	type AdmittedClosedRelation,
 	declaredRoster,
@@ -14,13 +14,7 @@ import {
 	schemaLevelDesc,
 	type UnadmittedSchemaDesc
 } from "#compiler/ir/desc.ts"
-import {
-	baseOf,
-	Roster,
-	type RosterHandles,
-	type ScalarType,
-	typeLabel
-} from "#compiler/ir/scalar.ts"
+import { Roster, type RosterHandles, type ScalarType, typeLabel } from "#compiler/ir/scalar.ts"
 import { irLiteral } from "#compiler/scalar/compute/literal.ts"
 import { type ScalarEnv, scalarTypeOf } from "#compiler/scalar/registry.ts"
 
@@ -47,39 +41,19 @@ const refused = (at: SourceLoc, what: string): never => {
 }
 
 /**
- * A closed relation of a decoded schema admitted: each cell a value of its field's base type (scalar/compute/literal.ts
- * irLiteral), a closed id's one of its roster's handles, read from a set of the roster's handles built once for the
- * relation. Its rows are then registered as admitted (ir/desc.ts recordAdmitted), which no reader of the schema proves
- * again.
+ * A closed relation of a decoded schema admitted: each cell a literal of its field's type (scalar/compute/literal.ts
+ * irLiteral), a closed id's a handle of its roster and of the subset of it its type holds (ir/expr.ts literalProblem),
+ * as closed.relation's admission holds a JavaScript caller's (scalar/literal.ts storedAdmission). Its rows are then
+ * registered as admitted (ir/desc.ts recordAdmitted), which no reader of the schema proves again.
  */
 const admitted = (r: ClosedRelationOf, env: ScalarEnv): AdmittedClosedRelation => {
 	const types = new Map<string, ScalarType>()
-	/** Each closed-id field's roster: its name, and a set of its handles each cell is found in. */
-	const rosters = new Map<
-		string,
-		{ readonly name: string; readonly handles: ReadonlySet<string> }
-	>()
 	for (const [field, desc] of Object.entries(r.fields)) {
-		const typed = unwrap(scalarTypeOf(desc, env, childLoc(r.loc, "fields", field)))
-		types.set(field, typed)
-		const base = baseOf(typed)
-		if (base.carrier === "code") {
-			rosters.set(field, { name: base.roster.closed, handles: new Set(base.roster.handles) })
-		}
+		types.set(field, unwrap(scalarTypeOf(desc, env, childLoc(r.loc, "fields", field))))
 	}
 	for (const [i, row] of r.rows.entries()) {
 		for (const [field, type] of types) {
 			const value = row[field]
-			const roster = rosters.get(field)
-			if (roster !== undefined) {
-				if (typeof value !== "string" || !roster.handles.has(value)) {
-					refused(
-						labeledChildLoc(r.loc, field, `row ${i} of ${r.name}, field ${field}`),
-						`a value of closedId(${roster.name}) field ${r.name}.${field} that is a handle of ${roster.name}; ${typeof value === "string" ? JSON.stringify(value) : `a ${typeof value}`} is not one`
-					)
-				}
-				continue
-			}
 			const literal = value === undefined ? undefined : irLiteral(value, type)
 			if (literal === undefined || !literal.ok) {
 				refused(
