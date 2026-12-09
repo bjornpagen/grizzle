@@ -45,6 +45,7 @@ import {
 	unsplitWithin
 } from "#cli/files.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
+import { sha256ChunksHex } from "#compiler/core/sha256.ts"
 import { wellFormed } from "#compiler/core/text.ts"
 import {
 	metaFileName,
@@ -327,7 +328,11 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 					)
 					assert.equal(joined(snapshotFiles.snapshot), x.snapshot, "snapshot.json reads back")
 					const [read] = tree.folders
-					assert.equal(joined(defined(read).metaText), x.meta, "meta.json reads back as written")
+					assert.equal(
+						defined(read).metaDigest,
+						sha256ChunksHex(text(x.meta)),
+						"meta.json reads back as written, its digest the written text's"
+					)
 					assert.deepEqual(
 						Arr.map(defined(read).files, (f) => ({ name: f.name, text: joined(f.text) })),
 						Arr.map(files, (f) => ({ name: f.name, text: joined(f.text) })),

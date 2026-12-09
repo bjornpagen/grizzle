@@ -26,7 +26,6 @@ import type {
 	FolderName,
 	InstallationNames,
 	ReadMeta,
-	RecordedStanding,
 	StatedAdvice,
 	Token
 } from "#compiler/plan/migration.ts"
@@ -74,9 +73,10 @@ export interface SourceFile {
 }
 
 /**
- * A folder as `grizzle check` and migrate read it, parsed once where its texts are read (folderSource): its name, its
- * meta.json as readMeta reads it, or the reason it does not, the SHA-256 of that text, which the ledger records, and
- * each file's statements. The check's findings and the apply read these, and neither reads a text again.
+ * A folder as `grizzle check` and migrate read it, parsed once where its texts are read (folderSource, which the
+ * schema's directory's read runs on each folder: cli/files.ts readSchemaTree): its name, its meta.json as readMeta reads
+ * it, or the reason it does not, the SHA-256 of that text, which the ledger records, and each file's statements. The
+ * check's findings, the chain's walk and the apply read these, and none reads a text again.
  */
 export interface FolderSource {
 	readonly name: string
@@ -85,37 +85,17 @@ export interface FolderSource {
 	readonly files: ReadonlyArray<SourceFile>
 }
 
-/**
- * Each folder's texts as folderSource parsed them, by the texts: `grizzle migrate` checks a tree's folders and then
- * applies them (cli/files-check.ts checkFiles, then targetOf), and a caller that applies a directory again with each
- * folder it adds hands the folders it applied before as the same texts, so a folder's texts are parsed once.
- */
-const sources = new WeakMap<FolderTexts, FolderSource>()
-
-/** A folder's texts, parsed once (FolderSource): the same parse for the same texts. */
-export const folderSource = (folder: FolderTexts): FolderSource =>
-	sources.getOrInsertComputed(folder, () => ({
-		name: folder.name,
-		meta: readMeta(folder.metaText),
-		metaDigest: sha256ChunksHex(folder.metaText),
-		files: Arr.map(folder.files, (f) => ({
-			name: f.name,
-			text: f.text,
-			statements: splitStatements(new ChunkView(f.text))
-		}))
+/** A folder's texts, parsed (FolderSource): the one parse of a folder, where its texts are read. */
+export const folderSource = (folder: FolderTexts): FolderSource => ({
+	name: folder.name,
+	meta: readMeta(folder.metaText),
+	metaDigest: sha256ChunksHex(folder.metaText),
+	files: Arr.map(folder.files, (f) => ({
+		name: f.name,
+		text: f.text,
+		statements: splitStatements(new ChunkView(f.text))
 	}))
-
-/**
- * Each parsed file's standing against its folder's meta (recordedStanding), by the meta, then the file: the walk of its
- * every statement's tokens against the record's, read once for a file however many times its folder is applied.
- */
-const standings = new WeakMap<ReadMeta, WeakMap<SourceFile, RecordedStanding>>()
-
-/** How `file` stands against `meta`, its folder's (recordedStanding), over the statements its parse split. */
-const standingOf = (meta: ReadMeta, file: SourceFile): RecordedStanding =>
-	standings
-		.getOrInsertComputed(meta, () => new WeakMap())
-		.getOrInsertComputed(file, () => recordedStanding(meta, file.name, file.statements))
+})
 
 /** One declared schema to apply: the snapshot the application knows and every folder of its migrations directory. */
 export interface MigrationTarget {
@@ -317,7 +297,7 @@ export const parseTarget = (
 				}
 				statements.push(reviewed(filled.value))
 			}
-			const standing = standingOf(meta.success, file)
+			const standing = recordedStanding(meta.success, file.name, file.statements)
 			files.push({
 				name,
 				ordinal,

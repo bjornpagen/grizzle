@@ -16,7 +16,7 @@ import {
 import type { NotUtf8 } from "#adapter/boundary/files.ts"
 import { isLaidOut, layouts, readLaidOut } from "#adapter/boundary/laid-out.ts"
 import { toResult } from "#adapter/engine.ts"
-import type { FolderTexts } from "#adapter/migrate/input.ts"
+import { type FolderSource, folderSource } from "#adapter/migrate/input.ts"
 import {
 	type CliError,
 	FileTooLarge,
@@ -75,8 +75,8 @@ export interface SchemaTree {
 	 * snapshot is no file.
 	 */
 	readonly snapshotFiles: Option.Option<SnapshotFiles>
-	/** Every migration folder, in name order. */
-	readonly folders: ReadonlyArray<FolderTexts>
+	/** Every migration folder, in name order, parsed as it is read (adapter/migrate/input.ts folderSource). */
+	readonly folders: ReadonlyArray<FolderSource>
 	/**
 	 * The path of each login's file of each kind (loginFiles), by its login's declared name, the stem of its name; none
 	 * before generate wrote one. A file is read only where it is held to a text (adapter/boundary/files.ts matchesFile,
@@ -283,8 +283,7 @@ const readFolder = Effect.fnUntraced(function* (schema: string, directory: strin
 		files.push({ name: file.name, text })
 	}
 	const metaText = yield* readLaidOut(path, meta.value)
-	const folder: FolderTexts = { name, metaText, files }
-	return folder
+	return folderSource({ name, metaText, files })
 })
 
 /**
@@ -361,7 +360,7 @@ const readSchemaDirectory = Effect.fn("readSchemaTree")(
 		const fs = yield* FileSystem.FileSystem
 		const path = yield* Path.Path
 		const snapshotTexts = new Map<string, TextChunks>()
-		const folders: Array<FolderTexts> = []
+		const folders: Array<FolderSource> = []
 		const logins: { -readonly [K in LoginFileKind]: ReadonlyMap<string, string> } = {
 			...noLoginPaths
 		}

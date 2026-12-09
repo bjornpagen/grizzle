@@ -1,6 +1,6 @@
 import { ChunkView } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, Path, Result, String as Str } from "effect"
-import { folderSource, type MigrationTarget, transactionControl } from "#adapter/migrate/input.ts"
+import { type MigrationTarget, transactionControl } from "#adapter/migrate/input.ts"
 import {
 	chainWhole,
 	type Committed,
@@ -235,8 +235,6 @@ const checkTree = Effect.fn("checkTree")(function* (
 	const paths = yield* Path.Path
 	const path = (...parts: ReadonlyArray<string>) =>
 		paths.relative(cwd, Arr.join([schema.directory, ...parts], "/"))
-	/** Every folder parsed once: what the chain and the statement findings read. */
-	const sources = Arr.map(tree.folders, folderSource)
 	if (Result.isFailure(committed)) {
 		const reason = committed.failure.reason
 		if (reason._tag === "SnapshotFormat") {
@@ -256,7 +254,7 @@ const checkTree = Effect.fn("checkTree")(function* (
 	const recorded = Result.getSuccess(committed)
 
 	/** The chain, folder by folder, from the empty snapshot (committed.ts, the walk generate continues). */
-	const chain = committedChain(schema, sources)
+	const chain = committedChain(schema, tree.folders)
 	const packs: Array<PackStatement> = []
 	for (const folder of chain.folders) {
 		const place = folder.place
@@ -482,8 +480,8 @@ export const checkFiles = (
 export const findingsOf = (checks: ReadonlyArray<SchemaCheck>): number =>
 	Arr.reduce(checks, 0, (n, c) => n + c.findings.length)
 
-/** The target a committed installation is migrated to: its snapshot, with every folder as its tree read it. */
+/** The target a committed installation is migrated to: its snapshot, with every folder as its tree's read parsed it. */
 export const targetOf = (read: CommittedInstallation): MigrationTarget => ({
 	snapshot: read.committed.snapshot,
-	folders: Arr.map(read.tree.folders, folderSource)
+	folders: read.tree.folders
 })

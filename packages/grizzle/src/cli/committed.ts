@@ -1,7 +1,6 @@
 import { lastNonEmpty } from "@bjornpagen/grizzle-text/base/nonempty"
 import type { TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { Array as Arr, Effect, type FileSystem, Option, type Path, Result } from "effect"
-import { readMeta } from "#adapter/boundary/meta.ts"
 import { type CommittedSnapshot, readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { MetaFault } from "#adapter/migrate/errors.ts"
 import { ownMeta } from "#adapter/migrate/input.ts"
@@ -313,10 +312,7 @@ const wholeChain = Effect.fn("wholeChain")(function* (
 				fault
 			})
 		)
-	const chain = committedChain(
-		schema,
-		Arr.map(tree.folders, (f) => ({ name: f.name, meta: readMeta(f.metaText), files: f.files }))
-	)
+	const chain = committedChain(schema, tree.folders)
 	const format = Arr.findFirst(chain.folders, (f) =>
 		f.meta.kind === "fault" && f.meta.fault.kind === "metaFormat"
 			? Option.some(
@@ -409,7 +405,7 @@ const abandonedBy = (
 	const abandoned = new Map<string, Installation>()
 	for (const { installation, tree } of read) {
 		for (const folder of tree.folders) {
-			const meta = readMeta(folder.metaText)
+			const meta = folder.meta
 			if (Result.isSuccess(meta) && meta.success.kind === "drafted") {
 				for (const file of meta.success.record.files) {
 					for (const step of file.steps) {
