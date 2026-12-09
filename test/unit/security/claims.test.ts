@@ -24,7 +24,7 @@
 
 import { assert, nonEmpty } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
-import { element } from "@bjornpagen/testing/gen"
+import { element, finite } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Option, Record as Rec, Result } from "effect"
 import {
@@ -128,13 +128,14 @@ export const theHostClaimsDecoderDecodesAVerifysObjectToExactlyTheOwnPropertyFac
  * fact holding null or undefined at every field, is refused at its first field with the null ban's word, nullValue, as
  * the encoder answers it, never a refusal that drops what the encoder said (neon-r2 repr-errors#9).
  */
-export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault = property.explore(
-	(source) => ({
+export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault = property.exhaust(
+	finite((source) => ({
 		context: source.draw(element(nonEmpty(memberContexts, "the member role's contexts"))),
 		absent: source.draw(element([null, undefined] as const))
-	}),
+	})),
 	{
 		needs: {},
+		box: "each of the member role's contexts, read as attested, its fact holding null or undefined at every field",
 		situations: ["null", "undefined"] satisfies ReadonlyArray<Reached<"null" | "undefined">>,
 		check:
 			(_, c: Case<"null" | "undefined">) =>
