@@ -366,6 +366,13 @@ export const computeKeptCases = boxAgreement(computeKept, {
 	kept: [],
 	kills: [
 		{
+			file: "packages/engine/src/scalar/compute/typing.ts",
+			original:
+				"\t\tconst args =\n\t\t\texact === undefined\n\t\t\t\t? operands\n\t\t\t\t: operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))\n",
+			replacement: "\t\tconst args = operands\n",
+			why: "A comparison no longer widens its plain operands into an exact operand's carrier (scalar/compute/typing.ts comparison), so exact money compared with plain money finds no overload and the engine refuses the kept comparisons the types admit; the agreement's program fails."
+		},
+		{
 			file: "test/support/agreement/compute.ts",
 			original: "\t\t\t\t\t\tfieldAt(branchOperand(t.body, t.guard.x), subject),\n",
 			replacement: "\t\t\t\t\t\tundefined,\n",

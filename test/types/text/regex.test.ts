@@ -1,4 +1,4 @@
-import { property } from "@bjornpagen/testing/property"
+import { property, ReplayToken } from "@bjornpagen/testing/property"
 /**
  * str.regex's host types are sound (test/types/text/contained.ts): every value ECMAScript accepts of an admitted
  * pattern, drawn from a family's strings and walks of the pattern's own NFA, inhabits `Infer` of its str.regex, and
@@ -27,8 +27,23 @@ export const contained = agreement(
 		notes: containedNotes,
 		program: containedProgram,
 		oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
-		kept: [],
+		kept: [
+			{
+				token: ReplayToken(
+					"test/types/text/regex.test.ts#contained:-:5.0.0.0.0.1.1.1.0.0.a.1.0.0.0.0"
+				),
+				reason:
+					'str.regex("\\x7D", "u"), an escaped `}`, which the engine admits: the scan wrote the literal it spells, a lone `}`, which ArkRegex 0.0.21 refuses under the u flag, so the types refused it (rotating seed 0xe907b45e, case 171, at c8c04752)',
+				since: "2026-12-09"
+			}
+		],
 		kills: [
+			{
+				file: "packages/engine/src/types/fields/source.ts",
+				original: '| "{" | "}" | "|"',
+				replacement: '| "{" | "|"',
+				why: "A literal `}` an escape spells is written unescaped outside a class (types/fields/source.ts SyntaxChar), a lone `}` ArkRegex refuses under the u flag, so the types refuse \\x7D, which the engine admits: the kept case fails."
+			},
 			{
 				file: "packages/engine/src/text/field.ts",
 				original: "\t? H & JoinedHost<Rest>\n\t: string",
@@ -48,16 +63,7 @@ export const kept = boxAgreement(keptPatterns, {
 	program: keptProgram,
 	oracle: { kind: "second-implementation", name: "ECMAScript's own matcher" },
 	kept: [],
-	kills: [
-		{
-			file: "packages/engine/src/scalar/compute/typing.ts",
-			original:
-				"exact === undefined\n\t\t\t\t? operands\n\t\t\t\t: operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))",
-			replacement:
-				"exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands",
-			why: "Operator mutant 61b29d26cb at packages/engine/src/scalar/compute/typing.ts:3289 in <module>: `exact === undefined     ? operands     : operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at))` becomes `exact === undefined ? operands.map((a) => this.widenTo(a, meetingType(a.nominal, exact.nominal), at)) : operands`; the property fails (the census, lane TESTPOLICY2)."
-		}
-	]
+	kills: []
 })
 
 /**

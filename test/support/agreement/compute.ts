@@ -5613,6 +5613,20 @@ const quotientFirstKept: Arr.NonEmptyReadonlyArray<
 ]
 
 /**
+ * A comparison of exact money beside plain money, each first: Logic.gt(Num.add(cell.money, cell.money), cell.money)
+ * and Logic.lt(cell.money, Num.add(cell.money, cell.money)). Both sides admit it: the engine widens
+ * the plain operands into the exact one's carrier (scalar/compute/typing.ts comparison), so one comparison over exact
+ * money is typed, where PostgreSQL has none over exact money and money apart. Every run holds it.
+ */
+const exactComparedKept: Arr.NonEmptyReadonlyArray<{
+	readonly kind: "predicate"
+	readonly pred: Extract<PredSpec, { readonly kind: "compare" }>
+}> = [
+	{ kind: "predicate", pred: { kind: "compare", op: "gt", a: exactMoneySum, b: plainMoney } },
+	{ kind: "predicate", pred: { kind: "compare", op: "lt", a: plainMoney, b: exactMoneySum } }
+]
+
+/**
  * A literal first and a boolean listed in a branch beside a guard's pattern source of no string, two faults in two
  * calls: Logic.when(Text.matches(cell.text, Text.pattern(0)), (g) => Logic.cond(Logic.in(0, [true]), g, g),
  * cell.text). The engine refuses the pattern as it builds the guard, before the branch, in its own words, which
@@ -5751,6 +5765,10 @@ export const computeKeptItems = Arr.map(
 				reached: new Set<ComputeFeature>(
 					spec.term.kind === "cond" ? ["cond", "add"] : ["least", "greatest", "add"]
 				)
+			})),
+			...Arr.map(exactComparedKept, (spec): Drawn => ({
+				spec,
+				reached: new Set<ComputeFeature>([spec.pred.op, "add"])
 			})),
 			...Arr.map(quotientFirstKept, (spec): Drawn => ({
 				spec,

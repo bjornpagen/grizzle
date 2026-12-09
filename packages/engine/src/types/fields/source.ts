@@ -24,10 +24,11 @@ import { regexMaxRepeat } from "@bjornpagen/grizzle-text/regex/parse"
 export const typeUnionLimit = 100_000
 
 /**
- * The characters a backslash escapes outside a class, and the ones ArkRegex wants escaped inside one. `/` and `}` are
- * not among them: ArkRegex calls their escapes unnecessary, and reads either alone as the literal.
+ * The characters a backslash escapes outside a class, and the ones ArkRegex wants escaped inside one. `}` is among
+ * them: under the u flag ArkRegex refuses a lone `}` as ECMAScript does, so a literal one an escape spells (`\x7D`,
+ * `\u007D`) is written escaped. `/` is not: ArkRegex calls its escape unnecessary and reads it alone as the literal.
  */
-type SyntaxChar = "^" | "$" | "\\" | "." | "*" | "+" | "?" | "(" | ")" | "[" | "]" | "{" | "|"
+type SyntaxChar = "^" | "$" | "\\" | "." | "*" | "+" | "?" | "(" | ")" | "[" | "]" | "{" | "}" | "|"
 type ClassSyntaxChar = "]" | "\\" | "^" | "-"
 
 /** `\t`, `\n`, `\v`, `\f` and `\r`. */
