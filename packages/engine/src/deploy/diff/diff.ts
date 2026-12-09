@@ -543,14 +543,14 @@ type Taken =
  * acts on an object an earlier step already took away: taken away in Structure (Taken); kept, the target holding it,
  * its visit drafting any change; or removed, the target no longer holding it: dropped in place (remove), or, a primary
  * key the target replaces under a new name on the table it keeps (`swapped`), in the ALTER TABLE that adds the target's
- * (ownConstraint), or, a foreign key referencing a key the target swaps (`unbound`), just before that key, `by` the
- * target's (ownConstraint). */
+ * (ownConstraint), or, a foreign key referencing a key the target swaps (`unbound`), just before that key, by the
+ * target key's visit, whose arrival lists it (Arrival `unbinding`). */
 type Fate =
 	| Taken
 	| { readonly kind: "kept" }
 	| { readonly kind: "removed" }
 	| { readonly kind: "swapped" }
-	| { readonly kind: "unbound"; readonly by: string }
+	| { readonly kind: "unbound" }
 
 /** An object of the previous installation with its position in the install order and its fate. */
 interface Previous {
@@ -563,11 +563,20 @@ interface Previous {
  * visit, when the previous installation lacks it or a view's or the roles' drop took it away; following `before`, which
  * stands until its visit drafts the change: the previous object of its identity, or, for a primary key on a table both
  * install, the removed one it swaps in for (Fate `swapped`); or created again by its visit once a replacement took the
- * previous one away (`replaced`). */
+ * previous one away (`replaced`). A key that follows one it redefines on a table that may hold rows lists `unbinding`
+ * the removed foreign keys over the key it swaps, in install order, which its visit drops just before it swaps in
+ * (Differ unbind); every other arrival that follows lists none. */
 type Arrival =
 	| { readonly kind: "new" }
-	| { readonly kind: "follows"; readonly before: RecordedObject }
+	| {
+			readonly kind: "follows"
+			readonly before: RecordedObject
+			readonly unbinding: ReadonlyArray<UnboundKey>
+	  }
 	| { readonly kind: "replaced"; readonly how: Replacement }
+
+/** A removed foreign key over a key the target swaps (Fate `unbound`). */
+type UnboundKey = Installed<RecordedObject> & { readonly kind: "foreignKey" }
 
 const arrivedNew: Arrival = { kind: "new" }
 
@@ -1056,7 +1065,10 @@ class Differ {
 		for (const o of previousObjects) {
 			if (this.next.has(o.ident)) {
 				const t = taken.get(o.ident)
-				arrivals.set(o.ident, t === undefined ? { kind: "follows", before: o } : arrivalAfter(t))
+				arrivals.set(
+					o.ident,
+					t === undefined ? { kind: "follows", before: o, unbinding: [] } : arrivalAfter(t)
+				)
 			}
 		}
 		this.arrivals = arrivals
@@ -1086,13 +1098,13 @@ class Differ {
 			})
 			if (prior !== undefined) {
 				swapped.add(prior.ident)
-				arrivals.set(o.ident, { kind: "follows", before: prior })
+				arrivals.set(o.ident, { kind: "follows", before: prior, unbinding: [] })
 			}
 		}
-		/** The removed foreign keys that reference a key the target swaps on a table that may hold rows, each with the
-		 * target's key, the first in its install order: PostgreSQL refuses to drop a key a foreign key depends on
-		 * (2BP01). */
-		const unbound = new Map<string, string>()
+		/** The removed foreign keys that reference a key the target swaps on a table that may hold rows, each on the
+		 * arrival of the target's key that swaps it, the first in its install order (Arrival `unbinding`): PostgreSQL
+		 * refuses to drop a key a foreign key depends on (2BP01). */
+		const unbound = new Set<string>()
 		for (const o of targetObjects) {
 			const v = installed(o)
 			const arrival = this.arrivalOf(o)
@@ -1108,29 +1120,30 @@ class Differ {
 				continue
 			}
 			const key = keyBefore(v.table, constraintColumns(old))
-			for (const p of previousObjects) {
+			const unbinding = previousObjects.flatMap((p): ReadonlyArray<UnboundKey> => {
 				const w = installed(p)
-				if (
-					w.kind === "foreignKey" &&
+				return w.kind === "foreignKey" &&
 					removed(p) &&
 					!unbound.has(p.ident) &&
 					referencedBefore(w.constraint) === key
-				) {
-					unbound.set(p.ident, o.ident)
-				}
+					? [w]
+					: []
+			})
+			for (const w of unbinding) {
+				unbound.add(w.object.ident)
 			}
+			arrivals.set(o.ident, { ...arrival, unbinding })
 		}
 		this.previous = previousObjects.map((object, order): Previous => {
-			const by = unbound.get(object.ident)
 			const fate: Fate =
 				taken.get(object.ident) ??
 				(this.next.has(object.ident)
 					? { kind: "kept" }
 					: swapped.has(object.ident)
 						? { kind: "swapped" }
-						: by === undefined
-							? { kind: "removed" }
-							: { kind: "unbound", by })
+						: unbound.has(object.ident)
+							? { kind: "unbound" }
+							: { kind: "removed" })
 			return { object, order, fate }
 		})
 		this.targets = targetObjects.map((object) => ({ object, arrival: this.arrivalOf(object) }))
@@ -3320,7 +3333,8 @@ class Differ {
 			])
 			return
 		}
-		const was = arrival.kind === "follows" ? arrival.before : undefined
+		const follows = arrival.kind === "follows" ? arrival : undefined
+		const was = follows?.before
 		const old = was === undefined ? undefined : this.redefinedConstraint(was, c)
 		if (was !== undefined && old === undefined) {
 			return
@@ -3348,8 +3362,8 @@ class Differ {
 		}
 		const key = btreeKeyOf(c)
 		if (key === undefined) {
-			if (was !== undefined) {
-				this.unbind(o.ident, was.ident)
+			if (follows !== undefined) {
+				this.unbind(follows)
 			}
 			this.sql("publish.attach", [
 				alterationStatement(
@@ -3375,8 +3389,8 @@ class Differ {
 			include: [],
 			where: undefined
 		})
-		if (was !== undefined) {
-			this.unbind(o.ident, was.ident)
+		if (follows !== undefined) {
+			this.unbind(follows)
 		}
 		this.sql("publish.attach", [
 			alterationStatement(
@@ -3391,21 +3405,18 @@ class Differ {
 		])
 	}
 
-	/** The foreign keys that reference the key the target's key `key` swaps in for, the previous `was`, dropped just
+	/** The foreign keys that reference the key a target's key swaps in for, the previous one it follows, dropped just
 	 * before the key is swapped in the same Publish file, since PostgreSQL refuses to drop a key a foreign key depends
-	 * on (2BP01): each removed one (Fate unbound), since a removed law cannot be enforced natively once its key is gone,
-	 * so it is dropped here rather than in publish.drop; and each one the target keeps unchanged (rebind). A foreign key
-	 * the target changes is foreignKey()'s. */
-	unbind(key: string, was: string): void {
-		for (const { object: o, fate } of this.previous) {
-			const v = installed(o)
-			if (fate.kind === "unbound" && fate.by === key && v.kind === "foreignKey") {
-				this.sql("publish.attach", [
-					alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }])
-				])
-			}
+	 * on (2BP01): each removed one its arrival lists (`unbinding`, Fate unbound), since a removed law cannot be enforced
+	 * natively once its key is gone, so it is dropped here rather than in publish.drop; and each one the target keeps
+	 * unchanged (rebind). A foreign key the target changes is foreignKey()'s. */
+	unbind(follows: Extract<Arrival, { readonly kind: "follows" }>): void {
+		for (const v of follows.unbinding) {
+			this.sql("publish.attach", [
+				alterationStatement(v.table, [{ kind: "dropConstraint", name: v.name }])
+			])
 		}
-		this.rebind(was)
+		this.rebind(follows.before.ident)
 	}
 
 	/** The keys of tables both snapshots install whose index this migration drops in Publish while the table holds
