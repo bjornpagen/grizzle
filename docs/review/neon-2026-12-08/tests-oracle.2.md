@@ -210,6 +210,8 @@ Call `tests-oracle.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
 
 > **Verdict: ADAPTED** (S-TEST, small, P4). The stage and side union belongs with tests-oracle.1#6. Separately, the fused check (test/support/oracle/runner.ts:823) runs after the program executed, so a fused part fails as an execute failure after spending the run; check every part's fused list when the program is built, before anything runs. At `test/support/oracle/runner.ts:823`.
 
+> **Status:** fixed 20f12a63 — a fused attachment fails its lowering (unfused) in lowerSide and before runProgram sends anything; the stage/side union landed with tests-oracle.1 #6 at 19d4970e.
+
 11. **`slotValue` collapses 6 failure modes into `undefined`, duplicates `array_in` escaping, and `StatementRows` splits `heading` into parallel arrays while recomputing `schemaCodes` and `statementOutput` (`test/support/oracle/runner.ts`: `slotValue`, `paramValues`, `partTexts`, `runProgram`)**
     - **Why it matters:**
       - `slotValue` returns `string | undefined`, collapsing missing parameter name, scalar/relation kind mismatch, out-of-bounds `part.index`, missing column name, and all 5 write/page-only slot kinds (`member`, `nestedRows`, `admission`, `page`, `rank`) into one `undefined`, which `paramValues` turns into an opaque `no value for a ${slot.kind} placeholder` (dropping `slot.param` and `column.name`).
@@ -219,6 +221,8 @@ Call `tests-oracle.2`: Gemini 4 Neon, reasoning effort xhigh, 2026-12-08, over a
     - **What it deletes & makes impossible:** Deletes the `string | undefined` error collapse, the 5 dead write/page slot arms (if narrowed to `QueryParamSlot`), the throwing `elementAt(p.heading, ...)` re-lookup, inline `array_in` escaping, redundant `schemaCodes` / `statementOutput` calls, and parallel `columns`/`types` arrays. Makes `columns.length !== types.length`, per-statement `Codebook` drift, and array-escaping divergence impossible.
 
 > **Verdict: ADAPTED** (S-TEST, small, P4). slotValue (test/support/oracle/runner.ts:710) returns undefined for every reason a slot lacks a value because SentProgram's slots are ConservativeParamSlot. Narrow SentProgram's slots to DeclaredParamSlot (packages/engine/src/lower/conservative/types.ts:421) and return a Result naming the missing parameter; arrays.ts holds only array readers, so there is no duplicated array_in escaping to remove. At `test/support/oracle/runner.ts:710`.
+
+> **Status:** fixed 20f12a63 — slotValue takes a DeclaredParamSlot and answers Result<string, NoParamValue> naming the parameter and what it lacks; the dead write and page arms are deleted; no array_in escaping is duplicated, as the verdict reads.
 
 12. **Two `Result` vocabularies (`Result.Result` vs `{ ok, value, error }`), home-rolled `CaseName`, and `runLabelledOracle`'s example contract (`test/support/oracle/runner.ts`: `lowerSide`, `runOracle`, `runLabelledOracle`, `runNamed`)**
     - **Why it matters:** Violates SKILL.md ("use the representation vocabulary the repository already has — `Option`, `Result` — don't home-roll a second one") and CONTRIBUTING.md Doctrine #2:
