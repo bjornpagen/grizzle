@@ -104,7 +104,7 @@ const assembled = <R>(entries: ReadonlyArray<readonly [string, unknown]>): R =>
 	claimed<R>(frozenRecordOf(entries))
 
 /** A variant's case analysis at the type its handlers' terms state (see the header). */
-export const casesTerm = <R>(term: Readonly<Record<string, unknown>>): R => claimed<R>(term)
+export const casesTerm = <R>(term: Built): R => claimed<R>(term)
 
 /** A variant's arm source at the type its handle and value state (see the header). */
 export const armSource = <R>(source: Built): R => claimed<R>(source)

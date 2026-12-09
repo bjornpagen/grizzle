@@ -3,7 +3,7 @@
  * whose arms read otherwise after their first read.
  */
 
-import { type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
+import { boolean, type Gen, int, map, oneOf, shuffled } from "@bjornpagen/testing/gen"
 import { Array as Arr, Record as Rec } from "effect"
 import { trusted } from "#compiler/core/trusted.ts"
 import { type VariantArms, variant, int4, int8 } from "#compiler/public/fields.ts"
@@ -91,4 +91,19 @@ export const shiftingArms = (
 		})
 	}
 	return { arms: trusted<VariantArms<typeof Mark>>(record), reads: () => reads }
+}
+
+/**
+ * A cases's handlers over a variant of some arms: the arms, in the roster's order, and for each whether its handler
+ * returns its field, a term, or a JavaScript value, which takes the term's type.
+ */
+export interface CasesShape {
+	readonly named: ReadonlyArray<Handle>
+	readonly terms: ReadonlyArray<boolean>
+}
+
+/** The box of cases shapes: every subset of one to four handles, each handler a term or a JavaScript value. */
+export const casesShapes: Gen<CasesShape> = (s) => {
+	const named = namedBy(s.draw(namedListings))
+	return { named, terms: Arr.map(named, () => s.draw(boolean)) }
 }

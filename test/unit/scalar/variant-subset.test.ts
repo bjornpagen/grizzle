@@ -17,6 +17,10 @@
  * every read after, the record's arms are read once each, a check on an arm and a cases over a value are each given
  * the arm's field carried by the int4 its admission read, and `arm` of a handle no arm names, the roster's or one off
  * it, is refused as malformed at the variant's arm, never a defect.
+ *
+ * A cases is typed by a term in some branch, wherever it stands: over each subset of one to four handles, each
+ * handler returning its arm's field or a JavaScript value, the cases is a term of the field's type where some handler
+ * returned a term, and refused as malformed where none did.
  */
 import { assert, defined } from "@bjornpagen/testing/assert"
 import type { Reached } from "@bjornpagen/testing/features"
@@ -31,6 +35,8 @@ import { termCarrier, typedTermOf } from "#compiler/scalar/compute/term.ts"
 import { describeField, scalarTypeOf } from "#compiler/scalar/registry.ts"
 import { placeOf, refusalLoc, refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import {
+	type CasesShape,
+	casesShapes,
 	foreign,
 	type Handle,
 	handles,
@@ -299,6 +305,79 @@ export const aVariantsTermsReadTheArmsItsAdmissionReadAndNoOther = property.exha
 				replacement:
 					"\tconst first = readArms(arms, admitted, loc)\n\tconst checked = armChecks({ name, roster: admitted, arms: readArms(arms, admitted, loc), loc }, checks)\n\tconst parts = { ...checked, arms: first.map((arm, i) => ({ ...arm, check: checked.arms[i]?.check })) }\n",
 				why: "A check reads the caller's arms record again after its admission: its row's fields are carried by descriptors the variant never admitted, its Description by the ones it did."
+			}
+		]
+	}
+)
+
+/** Where a cases's terms stand among its branches. */
+type CasesFeature =
+	| "every branch a term"
+	| "the last two branches values"
+	| "the last branch a value"
+	| "no branch a term refused"
+
+/** A cases is typed by a term in some branch, wherever among the arms it stands, and refused where no branch is one. */
+export const aCasesIsTypedByATermInSomeBranchWhereverItStands = property.exhaust(
+	finite(casesShapes),
+	{
+		box: "every subset of one to four handles, each arm's handler its field or a JavaScript value",
+		needs: {},
+		situations: [
+			"every branch a term",
+			"the last two branches values",
+			"the last branch a value",
+			"no branch a term refused"
+		] satisfies ReadonlyArray<Reached<CasesFeature>>,
+		check: (_, c: Case<CasesFeature>) => (shape: CasesShape) =>
+			Effect.sync(() => {
+				const V = variantOf(shape.named)
+				const first = defined(shape.named[0], "an arm")
+				const value = V.make(first, { value: 1 })
+				const handlers = Rec.fromEntries(
+					Arr.map(
+						shape.named,
+						(handle, i) =>
+							[
+								handle,
+								(fields: { readonly value: unknown }) =>
+									shape.terms[i] === true ? fields.value : 7
+							] as const
+					)
+				)
+				const cases = (): unknown => {
+					const term: unknown = Reflect.apply(V.cases, undefined, [value, handlers])
+					return term
+				}
+				if (!Arr.some(shape.terms, (term) => term)) {
+					c.note("no branch a term refused")
+					throwsRefused(cases, "MalformedDescription", "a cases of no term is malformed")
+					return
+				}
+				if (Arr.every(shape.terms, (term) => term)) {
+					c.note("every branch a term")
+				} else if (shape.terms.length > 1 && Arr.every(shape.terms.slice(-2), (term) => !term)) {
+					c.note("the last two branches values")
+				} else if (shape.terms.at(-1) === false) {
+					c.note("the last branch a value")
+				}
+				assert.equal(
+					sqlOf(cases()),
+					"int4",
+					"a cases with a term in some branch is a term of that term's type, its values taking it"
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "a cases is typed by its branches' terms, a value taking their type; of no term it is malformed"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/schema/variant.ts",
+				original: "\t\tconst elseAt = branches.findLastIndex(([, branch]) => isTerm(branch))\n",
+				replacement: "\t\tconst elseAt = branches.length - 1\n",
+				why: "The last arm is the ELSE whatever its handler returned, so a cases whose last two handlers return values folds a value into a value and is refused, though an earlier arm's is a term."
 			}
 		]
 	}

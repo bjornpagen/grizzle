@@ -25,8 +25,8 @@ import { type CompileError, malformedDescription, ruleRefused } from "#compiler/
 import { hostRead } from "#compiler/core/host.ts"
 import { parseDeclaredName } from "#compiler/core/identity.ts"
 import { captureLoc, childLoc, SourceLoc } from "#compiler/core/loc.ts"
-import { type Built, builtMark } from "#compiler/core/phantom.ts"
-import { deepFreeze, isPlainRecord, isRecord } from "#compiler/core/record.ts"
+import { type Built, builtMark, isBuilt } from "#compiler/core/phantom.ts"
+import { deepFreeze, isPlainRecord } from "#compiler/core/record.ts"
 import {
 	decodeDesc,
 	type ExprDesc,
@@ -304,14 +304,15 @@ const isTerm = (value: unknown): boolean => typedTermOf(value) !== undefined
 /**
  * `cases(x, handlers)` over a variant (variantField): one term per arm, a handler for every arm, each given the arm's
  * fields of `x` as terms, each carried by its field's descriptor as readArms admitted it, its tag read by `tagColumn`,
- * the variant's: `CASE x.tag WHEN … END`, the last arm the ELSE, so the case analysis is exhaustive by construction and
- * an arm's field is read only in its own branch. A branch whose handler returns a JavaScript value takes the other
- * branches' type; some branch is a term, which the result's type and carrier are read from.
+ * the variant's: `CASE x.tag WHEN … END`, the last arm whose branch is a term the ELSE, so the case analysis is
+ * exhaustive by construction and an arm's field is read only in its own branch. A branch whose handler returns a
+ * JavaScript value takes the term's type, whatever arms it stands beside; some branch is a term, which the result's type
+ * and carrier are read from, and a cases of none is refused.
  */
 const variantCases = (
 	parts: VariantParts,
 	tagColumn: Column<string>
-): ((value: unknown, handlers: unknown) => Readonly<Record<string, unknown>>) => {
+): ((value: unknown, handlers: unknown) => Built) => {
 	return (value, handlers) => {
 		const loc = childLoc(parts.loc, "cases")
 		const read = orThrow(
@@ -358,25 +359,16 @@ const variantCases = (
 			return [arm.handle, branch] as const
 		})
 		const tag = variantTag(value, tagColumn)
-		const [last, ...earlier] = branches.toReversed()
-		if (last === undefined) {
-			throw malformed(loc, "a variant of at least one arm")
-		}
-		let folded: unknown = last[1]
-		for (const [handle, branch] of earlier) {
-			if (isTerm(branch)) {
-				folded = computeCore.cond(computeCore.eq(tag, handle), branch, folded)
-			} else if (isTerm(folded)) {
-				folded = computeCore.cond(computeCore.ne(tag, handle), folded, branch)
-			} else {
-				throw malformed(
-					childLoc(loc, handle),
-					"a term in some branch of a cases: two literals alone type no term; state one as Type.literal(type, value)"
-				)
-			}
-		}
-		if (!isTerm(folded) || !isRecord(folded)) {
+		const elseAt = branches.findLastIndex(([, branch]) => isTerm(branch))
+		const elseBranch = branches[elseAt]?.[1]
+		if (!isBuilt(elseBranch)) {
 			throw malformed(loc, "a term in some branch of a cases, which its type is read from")
+		}
+		let folded: Built = elseBranch
+		for (const [handle, branch] of branches.toSpliced(elseAt, 1).toReversed()) {
+			folded = isTerm(branch)
+				? computeCore.cond(computeCore.eq(tag, handle), branch, folded)
+				: computeCore.cond(computeCore.ne(tag, handle), folded, branch)
 		}
 		return folded
 	}
