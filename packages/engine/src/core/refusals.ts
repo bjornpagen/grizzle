@@ -58,6 +58,7 @@ export const refusals = [
 	"a generated field is named apart from the relation's written fields",
 	"a generic source's relations share one heading",
 	"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads",
+	"a host's key is one unique symbol: a union of keys mints under each of them, another module's among them, with one alone held",
 	"a key lists each field once",
 	"a key lists no set: a set's bit string is too wide for an index entry",
 	"a login's roles share its base",

@@ -276,15 +276,40 @@ export const domainValueProgram = (
 	)
 ]
 
+/** The refusal of a key of type `symbol`, which any module holds. */
+const keyRefusal =
+	"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
+
+/** The refusal of a key of a union of unique symbols, whose mint would mint under every member, another module's among them. */
+const unionKeyRefusal =
+	"a host's key is one unique symbol: a union of keys mints under each of them, another module's among them, with one alone held"
+
 /**
- * The keys a domain and a mint are over: a unique symbol, its module's own, and a value of type `symbol`, which any
- * symbol is, a registered one passed through a binding of its type among them. A registered symbol held by a const is
- * a unique symbol to TypeScript, which tells no registry apart; a domain and mintOf refuse it when they run
- * (core/brand.ts admitHostKey).
+ * The keys a domain and a mint are over, each its declaration at a cell and the refusals it meets: a unique symbol, its
+ * module's own; a value of type `symbol`, which any symbol is, a registered one passed through a binding of its type
+ * among them; and a value of a union of two unique symbols, its module's own and another's, a call's result, which no
+ * assignment narrows to one, which would mint the
+ * other's brand with one key held. A registered symbol held by a const is a unique symbol to TypeScript, which tells
+ * no registry apart; a domain and mintOf refuse it when they run (core/brand.ts admitHostKey).
  */
 const keys = {
-	"a unique symbol": ' = Symbol("K")',
-	"a value of type symbol": ': symbol = Symbol.for("K")'
+	"a unique symbol": {
+		declare: (at: number) => [`export const k${at} = Symbol("K")`],
+		refusals: []
+	},
+	"a value of type symbol": {
+		declare: (at: number) => [`export const k${at}: symbol = Symbol.for("K")`],
+		refusals: [keyRefusal]
+	},
+	"a value of a union of unique symbols": {
+		declare: (at: number) => [
+			`const mine${at} = Symbol("Mine")`,
+			`const theirs${at} = Symbol("Theirs")`,
+			`const either${at} = (): typeof mine${at} | typeof theirs${at} => mine${at}`,
+			`export const k${at} = either${at}()`
+		],
+		refusals: [unionKeyRefusal]
+	}
 } as const
 
 type KeyKind = keyof typeof keys
@@ -305,12 +330,15 @@ interface KeyCell {
 export const domainKeyBoxItems: Arr.NonEmptyReadonlyArray<KeyCell> = Arr.flatMap(
 	["a domain", "its type alone at a domain", "mintOf"] as const,
 	(position) =>
-		Arr.map(["a unique symbol", "a value of type symbol"] as const, (key) => ({ key, position }))
+		Arr.map(
+			[
+				"a unique symbol",
+				"a value of type symbol",
+				"a value of a union of unique symbols"
+			] as const,
+			(key) => ({ key, position })
+		)
 )
-
-/** The refusal of a key no module holds alone. */
-const keyRefusal =
-	"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads"
 
 /**
  * A key cell's lines: its key, then its domain or its mint over it, refused where the key is no unique symbol, and a
@@ -322,10 +350,11 @@ const keyLines = (cell: KeyCell, at: number): ReadonlyArray<string> => {
 		case "mintOf":
 			return [
 				`// ${cell.key} at ${cell.position}`,
-				`export const k${at}${keys[cell.key]}`,
-				...(cell.key === "a unique symbol"
-					? []
-					: [`// @ts-expect-error -- refusal: ${keyRefusal}`]),
+				...keys[cell.key].declare(at),
+				...Arr.map(
+					keys[cell.key].refusals,
+					(refusal) => `// @ts-expect-error -- refusal: ${refusal}`
+				),
 				cell.position === "a domain"
 					? `export const C${at} = domain(k${at}, "C${at}", int8)`
 					: `export const to${at} = mintOf(k${at})`,
@@ -334,7 +363,7 @@ const keyLines = (cell: KeyCell, at: number): ReadonlyArray<string> => {
 		case "its type alone at a domain":
 			return [
 				`// ${cell.key} at ${cell.position}`,
-				`export const k${at}${keys[cell.key]}`,
+				...keys[cell.key].declare(at),
 				"// @ts-expect-error -- refused: a domain takes its key's value, never its type alone, which a module holding no key names",
 				`export const C${at} = domain<typeof k${at}>()("C${at}", int8)`,
 				""

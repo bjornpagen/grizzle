@@ -13,7 +13,8 @@ import type {
 	Predicate,
 	PredicateLike,
 	Refusal,
-	Repeats
+	Repeats,
+	UnionToIntersection
 } from "#compiler/types/core/phantom.ts"
 
 import type {
@@ -134,10 +135,16 @@ export type KeyApart<K extends symbol, B> = [K] extends [HostKeysOf<Infer<B>>]
 	? Refusal<"a domain over another is under a key of its own, apart from its base's">
 	: unknown
 
-/** The refusal of a key K that is no unique symbol: `symbol`, which any symbol is, a registered one's among them. */
+/**
+ * The refusal of a key K that is no one unique symbol: `symbol`, which any symbol is, a registered one's among them;
+ * and a union of unique symbols, whose mint's values are marked under every member (HostMark), so a module holding one
+ * member would mint the brand of another's.
+ */
 export type UniqueKey<K extends symbol> = symbol extends K
 	? Refusal<"a host's key is a unique symbol: its module's own Symbol(name), never a registered one, which any module reads">
-	: unknown
+	: [K] extends [UnionToIntersection<K>]
+		? unknown
+		: Refusal<"a host's key is one unique symbol: a union of keys mints under each of them, another module's among them, with one alone held">
 
 /**
  * A domain's base that is no exact value, arithmetic's own type of any size (exactInteger, exactMoney), which no
