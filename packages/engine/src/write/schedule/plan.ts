@@ -15,7 +15,7 @@ import { copiedInto } from "#compiler/ir/copies.ts"
 import { headStamped, type Stamped } from "#compiler/ir/instant.ts"
 import type { LawField, RelationInfo } from "#compiler/ir/law.ts"
 import { boundParamsRead, type DeltaSide, inputsOf, type RelNode } from "#compiler/ir/rel.ts"
-import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
+import { type ActionAt, actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { BoundInput, ReadBack } from "#compiler/ir/write.ts"
 import { type Rank, rowsBound } from "#compiler/lower/optimize/cte-policy/index.ts"
 import { keySetReads } from "#compiler/lower/shapes/share/keys.ts"
@@ -80,7 +80,7 @@ import { deltaTarget } from "#compiler/write/readback/deltas.ts"
  * (ir.strata[stratum].actions). The planner makes one per action, and every statement of the action carries it. */
 export interface PlanAction {
 	readonly stratum: StratumAt
-	readonly index: number
+	readonly index: ActionAt
 }
 
 /** The write a check checks, which follows it: an action's, or facts only a family statement writes
@@ -1741,7 +1741,7 @@ export const planWrite = (
 				check: { kind: "outside", entry: refused.entry }
 			})
 		}
-		const drafted = actions.map((action, index): ActionDraft => ({
+		const drafted = actionsAt(actions).map(([index, action]): ActionDraft => ({
 			at: { stratum: s, index },
 			action,
 			steps: opsOf(action),

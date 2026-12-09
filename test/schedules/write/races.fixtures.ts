@@ -48,6 +48,7 @@ import type { BrokenLaws, Witness } from "#compiler/plan/change.ts"
 import { servedSession } from "#compiler/program/session.ts"
 import { queryOver as query, varsOver as v } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
+import type { WriteStepResult } from "#compiler/runtime/write/steps.ts"
 import { schemaDescOf } from "#compiler/schema/schema.ts"
 import type { IdentifiedLaw } from "#compiler/types/changeset/changeset.ts"
 import { changeSetOver as ChangeSet, type ChangeSetValue } from "#compiler/write/changeset/value.ts"
@@ -893,12 +894,8 @@ const factsOf = (op: GrizzleOp): CallFacts => {
  */
 const putTargetsOf = (change: RoleChange): ReadonlyArray<RaceFeature> =>
 	Arr.flatMap(change.change.entry.program.statements, ({ step }): ReadonlyArray<RaceFeature> => {
-		const writes =
-			step.kind === "write"
-				? [step]
-				: step.kind === "single"
-					? Arr.map(step.parts, (p) => p.step)
-					: []
+		const writes: ReadonlyArray<{ readonly result: WriteStepResult }> =
+			step.kind === "write" ? [step] : step.kind === "single" ? step.parts : []
 		return Arr.flatMap(writes, ({ result }): ReadonlyArray<RaceFeature> => {
 			switch (result.kind) {
 				case "upsert":

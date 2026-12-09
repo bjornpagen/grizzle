@@ -63,7 +63,8 @@ export const noStatementReadsACarrierBeforeItsFillHoweverAShareKeysANodeTheWrite
 						filled.add(name)
 					}
 					const step = statement.step
-					const own = step.kind === "carrier" ? step.stratum : undefined
+					const own =
+						step.kind === "carrier" && step.scope.kind !== "around" ? step.scope.stratum : undefined
 					if (
 						step.kind === "carrier" &&
 						own !== undefined &&

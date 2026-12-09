@@ -62,7 +62,12 @@ import {
 } from "#compiler/sql/build.ts"
 import { sentText, type Emitting, type TextOf } from "#compiler/sql/emit.ts"
 import type { TableGeneration } from "#compiler/sql/generation.ts"
-import { namedQuery, NameSupply, type NameSupplyStart } from "#compiler/sql/naming.ts"
+import {
+	type CarrierName,
+	namedQuery,
+	NameSupply,
+	type NameSupplyStart
+} from "#compiler/sql/naming.ts"
 import type { FieldColumns } from "#compiler/write/defined.ts"
 
 /** The installed names a write statement addresses: the query lowering's names plus the installed schema, whose
@@ -205,7 +210,7 @@ export interface DeleteResult {
 /** A carrier's fill (write/carriers/carriers.ts carrierStash); its one row carries nothing to decode. */
 export interface CarrierResult {
 	readonly kind: "carrier"
-	readonly carriers: NonEmptyReadonlyArray<string>
+	readonly carriers: NonEmptyReadonlyArray<CarrierName>
 }
 
 /** A query entry's check of the facts an addition is about to write: no rows, or the

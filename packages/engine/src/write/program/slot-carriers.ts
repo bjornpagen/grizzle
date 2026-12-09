@@ -68,7 +68,6 @@ import {
 	type WriteCarrier
 } from "#compiler/write/carriers/carriers.ts"
 import {
-	castsNothing,
 	type SettlingStatement,
 	resultHeading,
 	rewritten,
@@ -229,8 +228,7 @@ const fillOf = (staged: StagedSlot): UnboundStatement => {
 		step: Object.freeze({
 			kind: "carrier",
 			carriers: [carrier.name] as const,
-			stratum: undefined,
-			casts: castsNothing
+			scope: Object.freeze({ kind: "around" })
 		}),
 		spec: Object.freeze({
 			paramSlots: Object.freeze(

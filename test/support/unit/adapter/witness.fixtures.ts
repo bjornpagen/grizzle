@@ -26,7 +26,7 @@ import { codeOf } from "#compiler/ir/codes.ts"
 import type { LawField } from "#compiler/ir/law.ts"
 import { always } from "#compiler/ir/needs.ts"
 import { rosterOf } from "#compiler/ir/scalar.ts"
-import { strataAt } from "#compiler/ir/stratum.ts"
+import { actionsAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { ConstraintLaw, ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
 import { parseSchemaInput } from "#compiler/program/input.ts"
 import { type SchemaArtifacts, schemaArtifacts } from "#compiler/program/schema.ts"
@@ -40,6 +40,7 @@ import { succeeded } from "#test/support/assert.ts"
 import { type CaseSketch, caseSketchGen } from "#test/support/oracle/public/generate.ts"
 import { type LawFeature, type LawLevel, lawLevelGen } from "#test/support/oracle/public/laws.ts"
 import { type DrawnSchema } from "#test/support/served-login.ts"
+import { unitCarrierName } from "#test/support/sql.ts"
 
 /**
  * What a server error at a write means (packages/grizzle/src/adapter/outcomes classifyServerError, over the
@@ -456,14 +457,29 @@ const reportGen: Gen<ReportSketch> = weighted<ReportSketch>([
 /** The position of the one stratum the steps below run in. */
 const firstStratum = defined(strataAt(["the one stratum"])[0], "the one stratum's position")[0]
 
+/** The position of the one action each write below realizes in its stratum. */
+const firstAction = defined(actionsAt(["the one action"])[0], "the one action's position")[0]
+
+/** A write action into `relation`, its fields the least a write step holds. */
+const actionOf = (relation: StoredRelationName) => ({
+	action: firstAction,
+	relation,
+	result: {
+		kind: "delete" as const,
+		relation,
+		mode: "exact" as const,
+		columns: [],
+		fields: [],
+		key: []
+	},
+	needs: always
+})
+
 /** A write step into `relation`, its fields the least a write step holds. */
 const writeOf = (relation: StoredRelationName): Extract<WriteStep, { readonly kind: "write" }> => ({
 	kind: "write",
 	stratum: firstStratum,
-	action: 0,
-	relation,
-	result: { kind: "delete", relation, mode: "exact", columns: [], fields: [], key: [] },
-	needs: always
+	...actionOf(relation)
 })
 
 /**
@@ -508,12 +524,12 @@ export const originOf = (
 				[first]
 			)
 		case "a single statement": {
-			const written = Arr.map(o.relations, relationAt)
+			const written = Arr.map(nonEmpty(o.relations, "a drawn origin's relations"), relationAt)
 			return statement(
 				{
 					kind: "single",
 					stratum: firstStratum,
-					parts: Arr.map(written, (r) => ({ step: writeOf(r), width: 1 }))
+					parts: Arr.map(written, (r) => ({ ...actionOf(r), width: 1 }))
 				},
 				written
 			)
@@ -546,9 +562,8 @@ export const originOf = (
 			return statement(
 				{
 					kind: "carrier",
-					carriers: ["Carrier"],
-					stratum: firstStratum,
-					casts: { kind: "member", relations: [first], stratum: firstStratum }
+					carriers: [unitCarrierName(1)],
+					scope: { kind: "member", stratum: firstStratum, relations: [first] }
 				},
 				[first]
 			)

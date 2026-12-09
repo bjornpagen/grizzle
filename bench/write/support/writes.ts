@@ -313,8 +313,8 @@ const statementLabel = (statement: ArtifactStatement): StatementLabel => {
 				parts: Arr.map(step.parts, (p) => ({
 					kind: "write",
 					position,
-					relation: p.step.relation,
-					result: p.step.result
+					relation: p.relation,
+					result: p.result
 				}))
 			}
 		case "familyWrite":

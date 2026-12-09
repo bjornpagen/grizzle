@@ -92,7 +92,7 @@ export {
 export type { WriteNames } from "#compiler/write/insert/statement.ts"
 export { type GroupData, type MemberFacts, memberSlots } from "#compiler/runtime/write/normalize.ts"
 export { valueBytes } from "#compiler/runtime/write/read-call.ts"
-export type { WriteStep } from "#compiler/runtime/write/steps.ts"
+export type { CarrierScope, WriteStep } from "#compiler/runtime/write/steps.ts"
 export type { ArtifactStatement, WriteArtifact } from "#compiler/write/program/artifact.ts"
 export {
 	bindWrite,

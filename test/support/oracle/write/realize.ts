@@ -9,7 +9,7 @@ import { unnarrowed } from "#compiler/ir/narrowing.ts"
 import { always } from "#compiler/ir/needs.ts"
 import type { PhysicalNames } from "#compiler/ir/physical.ts"
 import type { DeltaSide } from "#compiler/ir/rel.ts"
-import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
+import { type ActionAt, actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import type { ReadBack } from "#compiler/ir/write.ts"
 import { evidenceCatalog } from "#compiler/laws/model/catalog.ts"
 import { generations, reality } from "#compiler/laws/model/generation.ts"
@@ -25,7 +25,7 @@ import type {
 } from "#compiler/lower/conservative/types.ts"
 import { roleUpdates } from "#compiler/physical/ddl/roles.ts"
 
-import type { CarrierCasts } from "#compiler/runtime/write/steps.ts"
+import type { CarrierScope } from "#compiler/runtime/write/steps.ts"
 import type { EmittedSql } from "#compiler/sql/ast.ts"
 import { emitText, costChosen } from "#compiler/sql/emit.ts"
 import { emptyNameMap, freshNames } from "#compiler/sql/naming.ts"
@@ -77,10 +77,12 @@ import {
 	type WriteStatement,
 	type StatementWriting
 } from "#compiler/write/insert/statement.ts"
-import { castsNothing } from "#compiler/write/program/artifact.ts"
 import { differingOf } from "#compiler/write/put/choose.ts"
 import { buildUpdateFrom, type PutStatement } from "#compiler/write/put/statement.ts"
 import { breachGuard } from "#compiler/write/refusal.ts"
+
+/** Where a carrier around the strata runs: a snapshot's, a delta's. */
+const around: CarrierScope = Object.freeze({ kind: "around" })
 
 /** One step of the conservative realization:
  * - `carrier`, a carrier's emptying or fill: a member's, at the start of its stratum, or, with no stratum, a snapshot
@@ -95,16 +97,15 @@ type ConservativeStep =
 	| {
 			readonly kind: "carrier"
 			readonly statement: WriteStatement<CarrierResult>
-			readonly stratum: StratumAt | undefined
-			/** What the statement casts into a stored relation's types (CarrierCasts). */
-			readonly casts: CarrierCasts
+			/** Where it runs among the strata, and what it casts into stored relations' types (CarrierScope). */
+			readonly scope: CarrierScope
 	  }
 	| {
 			readonly kind: "action"
 			readonly statement: WriteStatement<InsertResult | DeleteResult> | PutStatement
 			readonly relation: WrittenRelation
 			readonly stratum: StratumAt
-			readonly action: number
+			readonly action: ActionAt
 	  }
 	| {
 			readonly kind: "readBack"
@@ -185,18 +186,12 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	})
 	const supply = new CarrierSupply(options.carriers)
 	const steps: Array<ConservativeStep> = []
-	const carry = (
-		carrier: WriteCarrier,
-		source: CarrierSource,
-		stratum: StratumAt | undefined,
-		casts: CarrierCasts
-	) => {
+	const carry = (carrier: WriteCarrier, source: CarrierSource, scope: CarrierScope) => {
 		steps.push(
 			Object.freeze({
 				kind: "carrier",
 				statement: buildFillCarriers(w, [{ carrier, source }], () => []),
-				stratum,
-				casts
+				scope
 			})
 		)
 	}
@@ -211,7 +206,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 		const { relation, via } = named
 		const snapshot = relationCarrier(supply, relation)
 		const names = via.kind === "entry" ? options.names : options.reads
-		carry(snapshot, { kind: "relation", relation, names }, undefined, castsNothing)
+		carry(snapshot, { kind: "relation", relation, names }, around)
 		return [{ relation, snapshot, names }]
 	})
 
@@ -221,7 +216,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				Arr.map(input.node.heading, (c) => ({ name: c.name, type: c.type })),
 				nodeRows([input.node], `relation parameter ${input.param}`)
 			)
-			carry(carrier, { kind: "node", node: input.node }, s, castsNothing)
+			carry(carrier, { kind: "node", node: input.node }, { kind: "stratum", stratum: s })
 			bound.set(input.param, carrierRows(carrier))
 		}
 		const check = (input: WriteInput, entryCheck: EntryCheck) =>
@@ -260,11 +255,15 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 					readHeading(action.op, factHeading(fields)),
 					nodeRows([reads.node], "a member")
 				)
-				carry(carrier, { kind: "node", node: reads.node }, s, {
-					kind: "member",
-					relations: [info.relation.name],
-					stratum: s
-				})
+				carry(
+					carrier,
+					{ kind: "node", node: reads.node },
+					{
+						kind: "member",
+						relations: [info.relation.name],
+						stratum: s
+					}
+				)
 				const input: RereadInput = { kind: "carrier", carrier, family: [], proof: unproved }
 				return { action, input }
 			}
@@ -280,7 +279,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 				}
 			}
 		}
-		for (const [i, { action, input }] of placed.entries()) {
+		for (const [i, { action, input }] of actionsAt(placed)) {
 			familyBefore(i)
 			const relation = action.info.relation
 			const statement = (built: WriteStatement<InsertResult | DeleteResult> | PutStatement) =>
@@ -368,19 +367,9 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 	const deltas: Record<string, DeltaCarriers> = {}
 	for (const { relation, snapshot, names } of snapshots) {
 		const added = relationCarrier(supply, relation)
-		carry(
-			added,
-			{ kind: "difference", side: "added", relation, names, snapshot },
-			undefined,
-			castsNothing
-		)
+		carry(added, { kind: "difference", side: "added", relation, names, snapshot }, around)
 		const removed = relationCarrier(supply, relation)
-		carry(
-			removed,
-			{ kind: "difference", side: "removed", relation, names, snapshot },
-			undefined,
-			castsNothing
-		)
+		carry(removed, { kind: "difference", side: "removed", relation, names, snapshot }, around)
 		deltas[relation.name] = Object.freeze({ added, removed })
 	}
 	for (const named of frontend.deltas) {
@@ -404,8 +393,7 @@ const realize = (frontend: WriteFrontend, options: ConservativeWriteOptions): Co
 						result: Object.freeze({ kind: "carrier" as const, carriers: [carrier.name] as const }),
 						needs: always
 					}),
-					stratum: undefined,
-					casts: castsNothing
+					scope: around
 				})
 			)
 			return carrier

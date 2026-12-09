@@ -14,7 +14,7 @@ import type { TaggedPart } from "#compiler/lower/parts.ts"
 import type { DeliveredPart, SentStatement, StatementParts } from "#compiler/lower/shapes/index.ts"
 import type { SpecifiedArtifact } from "#compiler/lower/template.ts"
 import type { StatementRoots } from "#compiler/runtime/lower/tree.ts"
-import type { CarrierCasts, OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
+import type { OwnStep, WriteStep } from "#compiler/runtime/write/steps.ts"
 import { wildcardText } from "#compiler/scalar/compute/types.ts"
 import { plainType } from "#compiler/scalar/native.ts"
 import type { Dml, EmittedSql, EmittedText, Select, SqlStatement } from "#compiler/sql/ast.ts"
@@ -26,9 +26,6 @@ import type { WriteCarrier } from "#compiler/write/carriers/carriers.ts"
 import type { WriteStatement } from "#compiler/write/insert/statement.ts"
 import type { SingleStatement, UnitShape } from "#compiler/write/program/single.ts"
 import type { PutStatement } from "#compiler/write/put/statement.ts"
-
-/** The carrier statement that casts nothing a ChangeSet states. */
-export const castsNothing: CarrierCasts = Object.freeze({ kind: "none" })
 
 /** A read-back as each of its placed statements names it: its name, its query as the ChangeSet's Description states
  * it, and how its statements' rows combine into its result, by the program it was lowered as. */

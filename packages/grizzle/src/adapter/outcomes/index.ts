@@ -15,7 +15,13 @@ import {
 	type ViolationClassifier,
 	type WrittenAt
 } from "#adapter/witness/classify.ts"
-import type { BrokenLaws, StatementAt, Witness, WriteStep } from "#compiler/plan/change.ts"
+import type {
+	BrokenLaws,
+	CarrierScope,
+	StatementAt,
+	Witness,
+	WriteStep
+} from "#compiler/plan/change.ts"
 import { outcomeKind, sqlstates } from "#compiler/plan/runtime.ts"
 
 /**
@@ -120,11 +126,23 @@ interface ClassifyContext {
 /** A statement that states no fact the ChangeSet states. */
 const unstated: StatementAt = Object.freeze({ kind: "unstated" })
 
+/** What a carrier's statement states: a member's fill the facts its actions write, into their relations; any other
+ * fill nothing. */
+const carrierAt = (scope: CarrierScope): StatementAt => {
+	switch (scope.kind) {
+		case "member":
+			return { kind: "write", stratum: scope.stratum, relations: scope.relations }
+		case "around":
+		case "stratum":
+			return unstated
+	}
+}
+
 /**
  * What the statement at `origin` states, as the host reads it: a write statement's action, a single statement's parts'
  * actions, at its stratum; a family statement's relations; the fill of an action's member's carrier, which casts the
- * facts the action writes into its relation's types (CarrierCasts); a query entry's precheck, which casts the entry's
- * facts into its target's types; nothing for another carrier's statement, the admission, whose refusal names a
+ * facts the action writes into its relation's types (CarrierScope `member`); a query entry's precheck, which casts the
+ * entry's facts into its target's types; nothing for another carrier's statement, the admission, whose refusal names a
  * parameter's domain, a read-back, or the COMMIT.
  */
 const statementAt = (origin: FailureOrigin): StatementAt => {
@@ -139,7 +157,7 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 			return {
 				kind: "actions",
 				stratum: step.stratum,
-				actions: Arr.map(step.parts, (p) => p.step.action)
+				actions: Arr.map(step.parts, (p) => p.action)
 			}
 		case "familyWrite":
 			return {
@@ -150,9 +168,7 @@ const statementAt = (origin: FailureOrigin): StatementAt => {
 		case "check":
 			return { kind: "precheck", stratum: step.stratum, entry: step.entry }
 		case "carrier":
-			return step.casts.kind === "member"
-				? { kind: "write", stratum: step.casts.stratum, relations: step.casts.relations }
-				: unstated
+			return carrierAt(step.scope)
 		case "readBack":
 		case "borrow":
 			return unstated
@@ -170,7 +186,7 @@ const stepText = (step: WriteStep): string => {
 			return `a write of ${step.relation}`
 		case "single":
 			return `a single statement writing ${Arr.join(
-				Arr.map(step.parts, (p) => p.step.relation),
+				Arr.map(step.parts, (p) => p.relation),
 				", "
 			)}`
 		case "carrier":
@@ -224,7 +240,7 @@ const resultsAt = (origin: FailureOrigin): ReadonlyArray<WrittenResult> => {
 		case "write":
 			return [step.result]
 		case "single":
-			return Arr.map(step.parts, (p) => p.step.result)
+			return Arr.map(step.parts, (p) => p.result)
 		case "familyWrite":
 			return Arr.map(step.parts, (p) => p.result)
 		case "carrier":

@@ -350,15 +350,15 @@ export const aServerErrorAtAWriteMeansWhatTheClassificationRulesSayOfTheFieldsGr
 										? {
 												kind: "actions",
 												stratum: origin.step.stratum,
-												actions: Arr.map(origin.step.parts, (p) => p.step.action)
+												actions: Arr.map(origin.step.parts, (p) => p.action)
 											}
 										: origin.step.kind === "familyWrite"
 											? { kind: "write", stratum: origin.step.stratum, relations: written }
-											: origin.step.kind === "carrier" && origin.step.casts.kind === "member"
+											: origin.step.kind === "carrier" && origin.step.scope.kind === "member"
 												? {
 														kind: "write",
-														stratum: origin.step.casts.stratum,
-														relations: origin.step.casts.relations
+														stratum: origin.step.scope.stratum,
+														relations: origin.step.scope.relations
 													}
 												: origin.step.kind === "check"
 													? {

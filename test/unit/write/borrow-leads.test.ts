@@ -97,7 +97,7 @@ export const aWritesBorrowsLeadEveryStatementOfItsFlightThatReadsAStoredRow = pr
 						ahead,
 						(s) =>
 							s.step.kind === "borrow" ||
-							(s.step.kind === "carrier" && s.step.stratum === undefined)
+							(s.step.kind === "carrier" && s.step.scope.kind === "around")
 					),
 					"ahead of the last borrow stand only borrows and carriers around the strata"
 				)

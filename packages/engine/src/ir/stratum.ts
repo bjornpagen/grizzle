@@ -15,3 +15,18 @@ const at = nominal<number, StratumAt>()
 /** Each of a write's occupied strata, in order, with its position: the one place a StratumAt is made. */
 export const strataAt = <T>(strata: ReadonlyArray<T>): ReadonlyArray<readonly [StratumAt, T]> =>
 	strata.map((stratum, i) => [at(i), stratum] as const)
+
+declare const actionAtBrand: unique symbol
+
+/**
+ * A write action by its position among its stratum's actions (ir.strata[stratum].actions): the action a write
+ * statement or a single statement's part realizes, by which a refused statement's actions are read. A part's tag, its
+ * place among its statement's parts, is no ActionAt.
+ */
+export type ActionAt = number & { readonly [actionAtBrand]: true }
+
+const actionAt = nominal<number, ActionAt>()
+
+/** Each of a stratum's actions, in order, with its position: the one place an ActionAt is made. */
+export const actionsAt = <T>(actions: ReadonlyArray<T>): ReadonlyArray<readonly [ActionAt, T]> =>
+	actions.map((action, i) => [actionAt(i), action] as const)

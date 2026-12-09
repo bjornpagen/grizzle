@@ -181,7 +181,7 @@ export const aRelationParameterBoundToAQueryIsReadOnceBeforeThePartItIsBoundOnBy
 									 * writes. */
 									const carriers = Arr.filter(
 										variant.entry.program.statements,
-										(s) => s.step.kind === "carrier" && s.step.stratum !== undefined
+										(s) => s.step.kind === "carrier" && s.step.scope.kind !== "around"
 									).length
 									assert.equal(
 										carriers,

@@ -217,8 +217,7 @@ const conservativeArtifact = (
 				placeStatement(b, step.statement, {
 					kind: "carrier",
 					carriers: result.carriers,
-					stratum: step.stratum,
-					casts: step.casts
+					scope: step.scope
 				})
 				break
 			}

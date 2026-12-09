@@ -324,7 +324,7 @@ const writtenAt = (
 		"a read-back rides, or a side is carried out of, a statement of tagged parts"
 	)
 	return step.kind === "single"
-		? Arr.map(step.parts, (p) => ({ relation: p.step.relation, maker: makerOf(p.step.result) }))
+		? Arr.map(step.parts, (p) => ({ relation: p.relation, maker: makerOf(p.result) }))
 		: []
 }
 

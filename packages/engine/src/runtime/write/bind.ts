@@ -1180,7 +1180,7 @@ const insertsOnly = (step: OwnStep): boolean => {
 		case "write":
 			return step.result.kind === "insert"
 		case "single":
-			return step.parts.every((part) => part.step.result.kind === "insert")
+			return step.parts.every((part) => part.result.kind === "insert")
 		case "carrier":
 		case "check":
 		case "familyWrite":

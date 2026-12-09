@@ -8,12 +8,13 @@ import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import { sqlstates } from "#compiler/core/sqlstate.ts"
 import { always } from "#compiler/ir/needs.ts"
-import { type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
+import { actionsAt, type StratumAt, strataAt } from "#compiler/ir/stratum.ts"
 import { derivedLaw } from "#compiler/runtime/law-entry.ts"
 import type { WriteStep } from "#compiler/runtime/write/steps.ts"
 import type { OwnLaw, RefusedLaw } from "#compiler/types/changeset/changeset.ts"
 import type { InsertResult, InsertVariant } from "#compiler/write/insert/statement.ts"
 import { nothingReported, serverError } from "#test/support/server-error.ts"
+import { unitCarrierName } from "#test/support/sql.ts"
 
 /** The relations a sketch's statements write, by their place: a key's law names one of them. */
 export const relations = [
@@ -30,6 +31,9 @@ const [ownStratum, otherStratum] = Arr.map(
 	strataAt(["its stratum", "another stratum"]),
 	([at]) => at
 )
+
+/** The position of the one action each write of a sketch realizes in its stratum. */
+const ownAction = defined(actionsAt(["its action"])[0], "the position of its action")[0]
 
 /** Which of the two strata a step runs in. */
 export type StratumSketch = "its stratum" | "another stratum"
@@ -254,16 +258,21 @@ const resultOf = (part: PartSketch) =>
 			}
 		: insertOf(part.relation, part.kind)
 
+/** The action a part writes, at no stratum of its own. */
+const actionOf = (part: PartSketch) => ({
+	action: ownAction,
+	relation: relationAt(part.relation),
+	result: resultOf(part),
+	needs: always
+})
+
 const writeOf = (
 	part: PartSketch,
 	stratum: StratumSketch
 ): Extract<WriteStep, { readonly kind: "write" }> => ({
 	kind: "write",
 	stratum: stratumOf(stratum),
-	action: 0,
-	relation: relationAt(part.relation),
-	result: resultOf(part),
-	needs: always
+	...actionOf(part)
 })
 
 const precheckOf = (stratum: StratumSketch): Extract<WriteStep, { readonly kind: "check" }> => ({
@@ -291,7 +300,7 @@ export const originOf = (s: Sketch): FailureOrigin => {
 			return statementAt(index, {
 				kind: "single",
 				stratum: stratumOf(s.stratum),
-				parts: Arr.map(s.parts, (p) => ({ step: writeOf(p, s.stratum), width: 1 }))
+				parts: Arr.map(s.parts, (p) => ({ ...actionOf(p), width: 1 }))
 			})
 		case "a family write":
 			return statementAt(index, {
@@ -310,12 +319,11 @@ export const originOf = (s: Sketch): FailureOrigin => {
 		case "a member's carrier fill":
 			return statementAt(index, {
 				kind: "carrier",
-				carriers: ["Carrier"],
-				stratum: stratumOf(s.stratum),
-				casts: {
+				carriers: [unitCarrierName(1)],
+				scope: {
 					kind: "member",
-					relations: [relationAt(first.relation)],
-					stratum: stratumOf(s.stratum)
+					stratum: stratumOf(s.stratum),
+					relations: [relationAt(first.relation)]
 				}
 			})
 		case "a borrow":

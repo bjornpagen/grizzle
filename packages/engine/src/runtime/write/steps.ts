@@ -9,8 +9,9 @@ import type { NonEmptyReadonlyArray } from "@bjornpagen/grizzle-text/base/nonemp
 import type { EntryName, StoredRelationName } from "#compiler/core/ids.ts"
 import type { OutputText } from "#compiler/core/wire.ts"
 import { always, type Needs } from "#compiler/ir/needs.ts"
-import type { StratumAt } from "#compiler/ir/stratum.ts"
+import type { ActionAt, StratumAt } from "#compiler/ir/stratum.ts"
 import type { RemovedTag } from "#compiler/runtime/write/net.ts"
+import type { CarrierName } from "#compiler/sql/naming.ts"
 import type { FamilyPart } from "#compiler/write/family/written.ts"
 import type { DeleteResult, InsertResult } from "#compiler/write/insert/statement.ts"
 import type { PutResult } from "#compiler/write/put/statement.ts"
@@ -29,33 +30,51 @@ export const removedTag = (result: DeleteResult): RemovedTag => {
 }
 
 /**
- * What a carrier's statement casts into stored relations' types: its actions' members', each of which it writes into a
- * carrier typed by its action's relation's columns, so the fill casts the facts the actions write, a domain's CHECK
- * among the casts, by the relations, each once; nothing for a statement filling no member's carrier: a shared
- * sub-query's fill alone, a bound input's, a snapshot or a delta.
+ * Where a carrier's statement runs among the strata, and what it casts into stored relations' types: `around`, around
+ * the strata, a staged member slot's fill (write/program/slot-carriers.ts), a snapshot's or a delta's, or a bound
+ * input's evaluated after the last stratum (ir/write.ts BoundInput `stratum`), casting nothing a ChangeSet states;
+ * `stratum`, in its stratum, casting nothing a ChangeSet states: a bound input's fill, an admission's, a shared
+ * sub-query's alone; `member`, in its stratum, a fill of its actions' members, each of which it
+ * writes into a carrier typed by its action's relation's columns, so it casts the facts the actions write, a domain's
+ * CHECK among the casts, into `relations`, each once.
  */
-export type CarrierCasts =
+export type CarrierScope =
+	| { readonly kind: "around" }
+	| { readonly kind: "stratum"; readonly stratum: StratumAt }
 	| {
 			readonly kind: "member"
-			readonly relations: NonEmptyReadonlyArray<StoredRelationName>
 			readonly stratum: StratumAt
+			readonly relations: NonEmptyReadonlyArray<StoredRelationName>
 	  }
-	| { readonly kind: "none" }
+
+/** A write action as a statement writes it: its place among its stratum's actions, the relation it writes, the result
+ * its rows are read by, and what they need of the call's inputs. */
+interface WriteAction {
+	/** The action's index in its stratum (ir.strata[stratum].actions). */
+	readonly action: ActionAt
+	readonly relation: StoredRelationName
+	readonly result: WriteStepResult
+	/** What its rows need of the call's inputs (ir/needs.ts): where they hold no such fact, the runtime sends neither
+	 * the statement nor, in a single statement, its part. The flight's first statement also needs where a parameter it
+	 * admits may hold a refused value, where no statement is sent there else (write/program/admission.ts): its rows are
+	 * none there. */
+	readonly needs: Needs
+}
+
+/** A write action's own statement, at its stratum. */
+interface ActionStep extends WriteAction {
+	readonly kind: "write"
+	readonly stratum: StratumAt
+}
+
+/** One write action of a single statement, at the statement's stratum: its rows are the statement's rows tagged with
+ * the part's index, each the tag and then the action's `width` columns, the rest of the row padding. */
+interface SinglePart extends WriteAction {
+	readonly width: number
+}
 
 export type WriteStep =
-	| {
-			readonly kind: "write"
-			readonly stratum: StratumAt
-			/** The action's index in its stratum (ir.strata[stratum].actions). */
-			readonly action: number
-			readonly relation: StoredRelationName
-			readonly result: WriteStepResult
-			/** What its rows need of the call's inputs (ir/needs.ts): where they hold no such fact, the runtime sends
-			 * neither the statement nor, in a single statement, its part. The flight's first statement also needs where a
-			 * parameter it admits may hold a refused value, where no statement is sent there else
-			 * (write/program/admission.ts): its rows are none there. */
-			readonly needs: Needs
-	  }
+	| ActionStep
 	| {
 			/**
 			 * A fill of carriers (write/carriers/carriers.ts buildFillCarriers), by their names: the transaction-local
@@ -63,11 +82,9 @@ export type WriteStep =
 			 * the transaction's own.
 			 */
 			readonly kind: "carrier"
-			readonly carriers: NonEmptyReadonlyArray<string>
-			/** Its stratum, none for a carrier around the strata. */
-			readonly stratum: StratumAt | undefined
-			/** What its statement casts into a stored relation's types (CarrierCasts). */
-			readonly casts: CarrierCasts
+			readonly carriers: NonEmptyReadonlyArray<CarrierName>
+			/** Where it runs among the strata, and what it casts into stored relations' types (CarrierScope). */
+			readonly scope: CarrierScope
 	  }
 	| { readonly kind: "readBack"; readonly name: string }
 	| {
@@ -81,7 +98,7 @@ export type WriteStep =
 	| {
 			readonly kind: "single"
 			readonly stratum: StratumAt
-			readonly parts: ReadonlyArray<WritePart>
+			readonly parts: NonEmptyReadonlyArray<SinglePart>
 	  }
 	| FamilyWriteStep
 	| BorrowStep
@@ -125,15 +142,8 @@ export interface FamilyWriteStep {
 	readonly parts: NonEmptyReadonlyArray<FamilyPart>
 }
 
-/** One write action of a single statement: its step, whose rows are the statement's rows tagged with the part's index,
- * each the tag and then the step's `width` columns, the rest of the row padding. */
-interface WritePart {
-	readonly step: Extract<WriteStep, { readonly kind: "write" }>
-	readonly width: number
-}
-
 /** What a statement's rows are read as: the relation they are facts of, and their result. */
-export type RowsStep = Pick<Extract<WriteStep, { readonly kind: "write" }>, "relation" | "result">
+export type RowsStep = Pick<WriteAction, "relation" | "result">
 
 /** A part of a statement with its rows of the statement's tagged rows (`partRows`). */
 interface PartRows<P> {
@@ -180,7 +190,7 @@ export const writeRows = (
 			return [{ step, rows, returned: "facts" }]
 		case "single":
 			return partRows(step.parts, rows).map(({ part, rows: own }) => ({
-				step: part.step,
+				step: part,
 				rows: own,
 				returned: "facts"
 			}))
@@ -201,6 +211,17 @@ export const writeRows = (
 /** The step of a statement of the write program's own: every step but a read-back's. */
 export type OwnStep = Exclude<WriteStep, { readonly kind: "readBack" }>
 
+/** The stratum a carrier's statement runs in, none for one around the strata. */
+const scopeStratum = (scope: CarrierScope): StratumAt | undefined => {
+	switch (scope.kind) {
+		case "around":
+			return undefined
+		case "stratum":
+		case "member":
+			return scope.stratum
+	}
+}
+
 /** The stratum a step belongs to, none for a carrier around the strata, a read-back's statement and a borrow. */
 const stratumOf = (step: WriteStep): StratumAt | undefined => {
 	switch (step.kind) {
@@ -208,6 +229,7 @@ const stratumOf = (step: WriteStep): StratumAt | undefined => {
 		case "borrow":
 			return undefined
 		case "carrier":
+			return scopeStratum(step.scope)
 		case "write":
 		case "check":
 		case "single":

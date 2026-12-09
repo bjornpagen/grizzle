@@ -204,7 +204,6 @@ import {
 } from "#compiler/write/insert/statement.ts"
 import { admittedFlight } from "#compiler/write/program/admission.ts"
 import {
-	castsNothing,
 	type SettlingStatement,
 	type FormText,
 	sentFlightOf,
@@ -1246,7 +1245,7 @@ const borrowsLead = (
 		.findIndex(
 			(p) =>
 				p.kind === "readBack" ||
-				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.stratum === undefined))
+				!(p.step.kind === "borrow" || (p.step.kind === "carrier" && p.step.scope.kind === "around"))
 		)
 	if (early >= 0) {
 		defect(
@@ -1518,8 +1517,10 @@ const optimizedPlacement = (
 					() => ({
 						kind: "carrier",
 						carriers: [carrier.name],
-						stratum: input.stratum,
-						casts: castsNothing
+						scope:
+							input.stratum === undefined
+								? { kind: "around" }
+								: { kind: "stratum", stratum: input.stratum }
 					})
 				)
 				break
@@ -1588,10 +1589,9 @@ const optimizedPlacement = (
 					() => ({
 						kind: "carrier",
 						carriers: mapNonEmpty(fills, (f) => f.carrier.name),
-						stratum: step.stratum,
-						casts: isNonEmpty(relations)
-							? { kind: "member", relations, stratum: step.stratum }
-							: castsNothing
+						scope: isNonEmpty(relations)
+							? { kind: "member", stratum: step.stratum, relations }
+							: { kind: "stratum", stratum: step.stratum }
 					})
 				)
 				for (const f of fills) {
@@ -1692,7 +1692,13 @@ const optimizedPlacement = (
 					step: Object.freeze({
 						kind: "single",
 						stratum: step.stratum,
-						parts: mapNonEmpty(parts.writes, (x) => ({ step: x.step, width: x.width }))
+						parts: mapNonEmpty(parts.writes, (x) => ({
+							action: x.step.action,
+							relation: x.step.relation,
+							result: x.step.result,
+							needs: x.step.needs,
+							width: x.width
+						}))
 					}),
 					spec: singleStatementSpec(single),
 					ast: single.ast,
@@ -1736,8 +1742,7 @@ const optimizedPlacement = (
 					() => ({
 						kind: "carrier",
 						carriers: mapNonEmpty(admits, (a) => a.carrier.name),
-						stratum: step.stratum,
-						casts: castsNothing
+						scope: { kind: "stratum", stratum: step.stratum }
 					})
 				)
 				break

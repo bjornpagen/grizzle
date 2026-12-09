@@ -22,7 +22,7 @@ import type { ExprTable, TypedLiteral } from "#compiler/ir/expr.ts"
 import { type ColumnKey, fieldColumnKey } from "#compiler/ir/law.ts"
 import type { HeadingColumn } from "#compiler/ir/rel.ts"
 import { baseOf, type ScalarType } from "#compiler/ir/scalar.ts"
-import type { StratumAt } from "#compiler/ir/stratum.ts"
+import type { ActionAt, StratumAt } from "#compiler/ir/stratum.ts"
 import type { ConstraintLawOf, DomainUse } from "#compiler/laws/model/model.ts"
 import { namedLaw } from "#compiler/runtime/law-entry.ts"
 import {
@@ -282,7 +282,7 @@ export type Refuser =
  * .actions), a write step's one or a single statement's parts', which writes exactly the facts their sources state, an
  * enumerated or streamed member's, which the host holds, or a described one's, which it does not; another write of
  * stored relations, by declared name, at its stratum, a family's statement or the fill of an action's member's carrier,
- * which casts the facts the action writes into the relation's types (artifact.ts CarrierCasts), stating every fact the
+ * which casts the facts the action writes into the relation's types (steps.ts CarrierScope), stating every fact the
  * ChangeSet adds or puts into them there; a query entry's precheck, which casts the entry's own stated facts into its
  * target's types before any statement writes them; or a statement that states no fact the ChangeSet states: another
  * carrier's, a read-back or the COMMIT.
@@ -291,7 +291,7 @@ export type StatementAt =
 	| {
 			readonly kind: "actions"
 			readonly stratum: StratumAt
-			readonly actions: ReadonlyArray<number>
+			readonly actions: ReadonlyArray<ActionAt>
 	  }
 	| {
 			readonly kind: "write"
