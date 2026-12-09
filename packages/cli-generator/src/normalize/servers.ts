@@ -145,7 +145,6 @@ interface Refusal {
 	readonly hint?: string
 	readonly message: string
 	readonly row: RowId
-	readonly scope: Diagnostic["scope"]
 }
 
 /**
@@ -158,88 +157,82 @@ const refusal = (row: RowId, reason: string, fields: Omit<Refusal, "code" | "row
 	...fields
 })
 
-/** The refusals servers normalization raises, by reason. */
-const refusals = {
+/**
+ * The refusals of a Server Object or a servers list that refuse the level holding it, by reason (SRV-01, SRV-11,
+ * SRV-16, SRV-19): each refuses every operation that uses the level, so each is reported once per such operation, at
+ * operation scope naming it (effectiveServers), and a level no operation uses refuses nothing.
+ */
+const levelRefusals = {
 	invalidServer: refusal("SRV-01", "invalid-server", {
 		element: "Server",
 		hint: "Write servers as a list of objects with a url string.",
-		message: "A servers value is not a list of Server Objects.",
-		scope: "operation"
-	}),
-	insecureScheme: refusal("SRV-02", "insecure-scheme", {
-		element: "Accepted server",
-		hint: "Use https, or set allowInsecure in the author config for a local fixture.",
-		message: "An accepted default must use https.",
-		scope: "document"
-	}),
-	notAnOrigin: refusal("SRV-02", "not-an-origin", {
-		element: "Accepted origin",
-		hint: "List the scheme and authority only, such as https://api.example.com.",
-		message: "An accepted origin has a path.",
-		scope: "document"
-	}),
-	unparseable: refusal("SRV-02", "unparseable", {
-		element: "Accepted server",
-		message: "An accepted default does not parse as an absolute URL.",
-		scope: "document"
-	}),
-	unsupportedForm: refusal("SRV-02", "unsupported-form", {
-		element: "Accepted server",
-		hint: "Write a relative server URL with a leading slash.",
-		message: "A relative server URL must start with a slash.",
-		scope: "document"
-	}),
-	unsupportedScheme: refusal("SRV-02", "unsupported-scheme", {
-		element: "Accepted server",
-		message: "An accepted default must use https, or http with allowInsecure.",
-		scope: "document"
-	}),
-	userinfo: refusal("SRV-02", "userinfo", {
-		element: "Accepted server",
-		hint: "Remove the user and password from the server URL.",
-		message: "An accepted default must not carry userinfo.",
-		scope: "document"
-	}),
-	valueLeavesAuthority: refusal("SRV-02", "value-leaves-authority", {
-		element: "Accepted server",
-		hint: "Keep path variable values to path text that stays under the server's origin.",
-		message: "A path variable value moves an accepted server to another origin.",
-		scope: "document"
-	}),
-	variableNeedsEnum: refusal("SRV-05", "variable-needs-enum", {
-		element: "Accepted server",
-		hint: "Give the variable an enum, or list the server's origins in acceptedOrigins.",
-		message: "A scheme or authority variable of an accepted server needs an enum.",
-		scope: "document"
+		message: "A servers value is not a list of Server Objects."
 	}),
 	undeclaredVariable: refusal("SRV-11", "undeclared-variable", {
 		element: "Server",
 		hint: "Declare the variable under variables, or remove it from the url.",
-		message: "A server URL uses a variable that the server does not declare.",
-		scope: "operation"
+		message: "A server URL uses a variable that the server does not declare."
 	}),
 	emptyOverride: refusal("SRV-16", "empty-override", {
 		element: "Servers",
 		hint: "Remove the empty servers list, or list the servers this level uses.",
-		message: "An empty servers list at the path item or operation has no defined meaning.",
-		scope: "operation"
+		message: "An empty servers list at the path item or operation has no defined meaning."
+	}),
+	invalidTemplate: refusal("SRV-19", "invalid-template", {
+		element: "Server",
+		message: "A server url is not a valid server URL template."
+	})
+} as const
+
+/** The refusals of an accepted server or origin of the author config, by reason: each refuses the document. */
+const refusals = {
+	insecureScheme: refusal("SRV-02", "insecure-scheme", {
+		element: "Accepted server",
+		hint: "Use https, or set allowInsecure in the author config for a local fixture.",
+		message: "An accepted default must use https."
+	}),
+	notAnOrigin: refusal("SRV-02", "not-an-origin", {
+		element: "Accepted origin",
+		hint: "List the scheme and authority only, such as https://api.example.com.",
+		message: "An accepted origin has a path."
+	}),
+	unparseable: refusal("SRV-02", "unparseable", {
+		element: "Accepted server",
+		message: "An accepted default does not parse as an absolute URL."
+	}),
+	unsupportedForm: refusal("SRV-02", "unsupported-form", {
+		element: "Accepted server",
+		hint: "Write a relative server URL with a leading slash.",
+		message: "A relative server URL must start with a slash."
+	}),
+	unsupportedScheme: refusal("SRV-02", "unsupported-scheme", {
+		element: "Accepted server",
+		message: "An accepted default must use https, or http with allowInsecure."
+	}),
+	userinfo: refusal("SRV-02", "userinfo", {
+		element: "Accepted server",
+		hint: "Remove the user and password from the server URL.",
+		message: "An accepted default must not carry userinfo."
+	}),
+	valueLeavesAuthority: refusal("SRV-02", "value-leaves-authority", {
+		element: "Accepted server",
+		hint: "Keep path variable values to path text that stays under the server's origin.",
+		message: "A path variable value moves an accepted server to another origin."
+	}),
+	variableNeedsEnum: refusal("SRV-05", "variable-needs-enum", {
+		element: "Accepted server",
+		hint: "Give the variable an enum, or list the server's origins in acceptedOrigins.",
+		message: "A scheme or authority variable of an accepted server needs an enum."
 	}),
 	relativeNeedsRetrievalUri: refusal("SRV-17", "relative-needs-retrieval-uri", {
 		element: "Accepted server",
 		hint: "Set retrievalUri in the author config, or accept an absolute server.",
-		message: "A relative server URL needs retrievalUri to become a default.",
-		scope: "document"
+		message: "A relative server URL needs retrievalUri to become a default."
 	}),
 	queryOrFragment: refusal("SRV-18", "query-or-fragment", {
 		element: "Accepted server",
 		hint: "Remove the query or fragment.",
-		message: "A server URL must not contain a query or a fragment.",
-		scope: "document"
-	}),
-	invalidTemplate: refusal("SRV-19", "invalid-template", {
-		element: "Server",
-		message: "A server url is not a valid server URL template.",
-		scope: "operation"
+		message: "A server URL must not contain a query or a fragment."
 	})
 } as const
 
@@ -248,6 +241,7 @@ interface Site {
 	readonly pointer: JsonPointer
 }
 
+/** A refusal of the author config's servers or origins, which refuses the document. */
 const diagnose = (context: ServersContext, found: Refusal, site: Site): Diagnostic => ({
 	code: found.code,
 	document: site.document,
@@ -257,9 +251,28 @@ const diagnose = (context: ServersContext, found: Refusal, site: Site): Diagnost
 	openapi: context.openapi,
 	pointer: site.pointer,
 	row: found.row,
-	scope: found.scope,
+	scope: "document",
 	severity: "refusal",
 	specSection: specSectionUrl(context.line, "server-url")
+})
+
+/**
+ * A level refusal at its site in the spec: what refuses a servers level, before the operation it refuses is known.
+ */
+interface LevelRefused {
+	readonly reason: keyof typeof levelRefusals
+	readonly site: Site
+}
+
+/** A level refusal as the refusal of one operation that uses the level: operation scope, naming it. */
+const operationRefusal = (
+	context: ServersContext,
+	refused: LevelRefused,
+	operation: DiagnosticOperation
+): Diagnostic => ({
+	...diagnose(context, levelRefusals[refused.reason], refused.site),
+	operation,
+	scope: "operation"
 })
 
 const specSite = (context: ServersContext, pointer: JsonPointer): Site => ({
@@ -489,7 +502,7 @@ const rowsOf = (raw: RawServer, level: ServerLevel, implicit: boolean): readonly
  */
 type Built =
 	| { readonly _tag: "Built"; readonly diagnostics: readonly Diagnostic[]; readonly server: Server }
-	| { readonly _tag: "Refused"; readonly refusal: Diagnostic }
+	| { readonly _tag: "Refused"; readonly refused: LevelRefused }
 
 /**
  * A level as normalized: its servers and their diagnostics, or the refusals that refuse it and the diagnostics its
@@ -499,17 +512,17 @@ type LevelOutcome =
 	| { readonly _tag: "Usable"; readonly result: ServersResult }
 	| { readonly _tag: "Refused"; readonly built: readonly Built[] }
 
-const refusedLevel = (refused: Diagnostic): LevelOutcome => ({
+const refusedLevel = (refused: LevelRefused): LevelOutcome => ({
 	_tag: "Refused",
-	built: [{ _tag: "Refused", refusal: refused }]
+	built: [{ _tag: "Refused", refused }]
 })
 
 /** A level's diagnostics in the order of its servers, each refusal as `refused` gives it. */
 const diagnosticsOf = (
 	built: readonly Built[],
-	refused: (diagnostic: Diagnostic) => readonly Diagnostic[]
+	refused: (level: LevelRefused) => readonly Diagnostic[]
 ): readonly Diagnostic[] =>
-	Arr.flatMap(built, (each) => (each._tag === "Built" ? each.diagnostics : refused(each.refusal)))
+	Arr.flatMap(built, (each) => (each._tag === "Built" ? each.diagnostics : refused(each.refused)))
 
 /**
  * Where an accepted server's entry sits in the author config, and its expansion there.
@@ -533,13 +546,13 @@ const build = (
 	const { url } = raw
 
 	if (!isServerTemplate(url)) {
-		return { _tag: "Refused", refusal: diagnose(context, refusals.invalidTemplate, site) }
+		return { _tag: "Refused", refused: { reason: "invalidTemplate", site } }
 	}
 
 	const { variables } = raw
 
 	if (Arr.some(variableNames(url), (name) => !Record.has(variables, name))) {
-		return { _tag: "Refused", refusal: diagnose(context, refusals.undeclaredVariable, site) }
+		return { _tag: "Refused", refused: { reason: "undeclaredVariable", site } }
 	}
 
 	const line32 = context.line === "3.2"
@@ -623,13 +636,13 @@ const declaredLevel = (
 	const pointer = formatPointer(tokens)
 
 	if (!isArray(value)) {
-		return refusedLevel(diagnose(context, refusals.invalidServer, specSite(context, pointer)))
+		return refusedLevel({ reason: "invalidServer", site: specSite(context, pointer) })
 	}
 
 	if (!Arr.isReadonlyArrayNonEmpty(value)) {
 		return level === "root"
 			? implicitLevel(pointer, level, context)
-			: refusedLevel(diagnose(context, refusals.emptyOverride, specSite(context, pointer)))
+			: refusedLevel({ reason: "emptyOverride", site: specSite(context, pointer) })
 	}
 
 	return levelOf(
@@ -639,7 +652,7 @@ const declaredLevel = (
 			return Option.match(rawServerOf(entry), {
 				onNone: (): Built => ({
 					_tag: "Refused",
-					refusal: diagnose(context, refusals.invalidServer, specSite(context, itemPointer))
+					refused: { reason: "invalidServer", site: specSite(context, itemPointer) }
 				}),
 				onSome: (raw) => build(raw, level, itemPointer, false, context)
 			})
@@ -681,7 +694,9 @@ export const effectiveServers = (
 	return outcome._tag === "Usable"
 		? ServersOutcome.Usable(outcome.result)
 		: ServersOutcome.Refused({
-				diagnostics: diagnosticsOf(outcome.built, (diagnostic) => [{ ...diagnostic, operation }])
+				diagnostics: diagnosticsOf(outcome.built, (refused) => [
+					operationRefusal(context, refused, operation)
+				])
 			})
 }
 
