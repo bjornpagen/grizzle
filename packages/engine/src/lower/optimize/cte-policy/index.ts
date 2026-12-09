@@ -41,9 +41,10 @@ import {
 	type RelNode,
 	unionArms,
 	type ValidDag,
-	type VarDecl
+	type VarDecl,
+	type HeadingColumn
 } from "#compiler/ir/rel.ts"
-import { baseOf, fewValued, type ScalarType } from "#compiler/ir/scalar.ts"
+import { baseOf, fewValued, type ScalarType, textBoundsOf, textOf } from "#compiler/ir/scalar.ts"
 import { closedUnder, coversUnit, unitBound } from "#compiler/ir/unit-bound.ts"
 import { conditionColumns, onlyPairsOf, pairsOf } from "#compiler/logical/join-condition.ts"
 import { conjuncts, equalityOperands } from "#compiler/logical/props.ts"
@@ -1239,6 +1240,122 @@ const keyPrefixLengthOf = (node: RelNode, columns: ReadonlyArray<string>): numbe
 	}
 }
 
+/**
+ * Whether a read of a stored relation can be stated only at each value of its `bound` fields: they hold one of its
+ * declared keys wholly (keyCovered) beside its `constant` fields, which alone hold none, and one of `fixed`, the fields
+ * it holds equal to a value or to another match's field apart from the bound ones, is a text of no byte bound and no
+ * digest (`undigested`). Read at every value of the bound fields at once, it looks that text up beside no key, which
+ * no B-tree entry holds and the index engine refuses (physical/indexes/engine.ts refusedUndigested, docs/limits.md
+ * "grizzle never hashes a key behind your back"); at each, it seeks the key's one row and rechecks the text there. A
+ * read whose texts are bounded or sought by their digests is stated at every value at once all the same.
+ */
+const keyHeldAt = (
+	base: NodeOf<"Base">,
+	bound: ReadonlySet<string>,
+	constant: ReadonlySet<string>,
+	fixed: ReadonlySet<string>
+): boolean =>
+	keyCovered(base, closedUnder(base, bound, constant)) &&
+	!keyCovered(base, closedUnder(base, new Set(), constant)) &&
+	base.heading.some((c) => fixed.has(c.name) && undigested(base, c))
+
+/**
+ * Whether a field of a stored relation is a text of no byte bound (textBoundsOf) of which the relation generates no
+ * SHA-256 (ir/law.ts textDigestsOf), the digest every read that binds the text by equality binds beside it (sql/bind.ts
+ * owedDigests) and an index seeks by. A stored derived relation's digests, which it carries by lineage
+ * (ir/digest-lineage.ts), are none of its node's, so its texts are all undigested here.
+ */
+const undigested = (base: NodeOf<"Base">, field: HeadingColumn): boolean =>
+	textOf(field.type) !== undefined &&
+	textBoundsOf(field.type) === undefined &&
+	!(
+		base.relationKind === "relation" &&
+		base.generated.some(
+			(g) =>
+				g.reads.includes(field.name) &&
+				base.heading.some((d) => d.name === g.field && baseOf(d.type).carrier === "sha256")
+		)
+	)
+
+/**
+ * Whether `node` can be stated only at each value of `columns` because some stored relation its rows read can
+ * (`keyHeldAt`), as ir/unit-bound.ts unitBound holds a key at its unit: some arm of a union's; a projection's, a
+ * filter's, a step's input at the columns it keeps; a fold's input at its grouping keys among them; an existence test's
+ * left side; an attachment's parent; a region's occurrence of a stored relation, bound at its bindings in the classes the
+ * columns bind, fixed at its constants and at each other binding a class shares with another. A stored relation read
+ * alone fixes nothing beside the columns. A read of `node` at one value of them seeks that relation's row by its key and
+ * rechecks the text on it, where a read of every value at once is refused.
+ */
+const keyHeld = (node: RelNode, columns: ReadonlyArray<string>): boolean => {
+	switch (node.kind) {
+		case "Union":
+			return unionArms(node.groups).some((arm) => keyHeld(arm, columns))
+		case "ProjectSet":
+			return keyHeld(
+				node.input,
+				columns.flatMap((c) => {
+					const e = node.out.find((o) => o.name === c)?.expr
+					return e?.kind === "column" && e.column.node === node.input.id ? [e.column.name] : []
+				})
+			)
+		case "Group":
+			return keyHeld(
+				node.input,
+				columns.filter((c) => node.keys.includes(c))
+			)
+		case "Step":
+		case "Filter":
+			return keyHeld(node.input, columns)
+		case "SemiJoin":
+		case "AntiJoin":
+			return keyHeld(node.left, columns)
+		case "Attach":
+			return keyHeld(node.parent, columns)
+		case "MatchRegion": {
+			const classOf = regionVarClasses(node)
+			const held = new Set(
+				columns.flatMap((c) => node.vars.filter((v) => v.name === c).map((v) => classOf(v)))
+			)
+			const bindings = node.occurrences.flatMap((o) => o.bindings)
+			return node.occurrences.some((o) => {
+				const constant = o.constants.map((c) => c.column)
+				const equated = o.bindings.filter(
+					(b) =>
+						!held.has(classOf(b.var)) &&
+						bindings.some((c) => c !== b && classOf(c.var) === classOf(b.var))
+				)
+				return (
+					o.source.kind === "Base" &&
+					keyHeldAt(
+						o.source,
+						new Set(o.bindings.flatMap((b) => (held.has(classOf(b.var)) ? [b.column] : []))),
+						new Set(constant),
+						new Set([...constant, ...equated.map((b) => b.column)])
+					)
+				)
+			})
+		}
+		case "ApproximateNearest":
+		case "Base":
+		case "Call":
+		case "Closed":
+		case "Context":
+		case "Delta":
+		case "Difference":
+		case "Forbid":
+		case "InputSet":
+		case "Intersect":
+		case "OrderedResult":
+		case "OrderedSetAggregate":
+		case "Produce":
+		case "Recursive":
+		case "SelfRef":
+		case "Take":
+		case "Window":
+			return false
+	}
+}
+
 /** Each node's restriction by the statement's own values (restrictedByValues), for as long as the node lives. */
 const restrictions = new WeakMap<RelNode, boolean>()
 
@@ -1483,11 +1600,21 @@ const attachedRows = (child: RelNode): RelNode => {
  *   once for the statement, read every reference and media file stored for each item read. A take is read so where its
  *   partition, the attachment's correlated columns, binds its input (take/partition.ts): its input at the key, ranked
  *   there, below its bound, where read beside its parents it was ranked over every key's rows (metis's results page,
- *   each session's latest credit ranked over the credit of every attempt of the database).
- * - `whole`: no declared-key prefix binds the correlated columns (keyPrefixBound), so a read at one key would read
- *   other keys' rows: the child derived once, whole, and joined to the parent keys at its correlation, a set join its
- *   binding hashes (lower/shapes/attach pipelinedAttachment). A child that reads its parent row's values itself is read
- *   per key, whatever binds it: no derivation of it holds for every parent at once.
+ *   each session's latest credit ranked over the credit of every attempt of the database). So is a child that can be
+ *   stated only at each key (`keyHeld`): its correlated columns hold wholly a declared key of some stored relation it
+ *   reads, which it binds by equality at a text of no byte bound and no declared digest, so a read of every key at once
+ *   looks the text up by no index (docs/limits.md "grizzle never hashes a key behind your back"), where at each key it
+ *   seeks the relation's one row and rechecks the text there. A child matching Rel0x0 at its key `Bool` from its
+ *   parent and at a prose `field2`, then Rel0x0 again at a field the first binds, no key prefix, was derived whole and
+ *   refused for a lookup of `field2` alone (fz14's public read, 2026-12-08). A child whose texts are bounded or sought by
+ *   their digests is derived whole however its correlation holds a key: one pass and a hash, where each key's seek
+ *   descends the key's index again (qti-pie's ledger sessionsOf, a child's item-session controls read at each of its
+ *   1,000 sessions' keys, 12,870 buffers where derived whole they read 8,033).
+ * - `whole`: no declared-key prefix binds the correlated columns (keyPrefixBound), nor can the child be stated only at
+ *   each key, so a read at one key would read other keys' rows: the child derived once, whole, and joined
+ *   to the parent keys at its correlation, a set join its binding hashes (lower/shapes/attach pipelinedAttachment). A
+ *   child that reads its parent row's values itself is read per key, whatever binds it: no derivation of it holds for
+ *   every parent at once.
  * - `take`: a take no declared-key prefix binds at its partition, read as its probe per parent (R20,
  *   lower/shapes/take takeShape), beside.
  */
@@ -1498,13 +1625,11 @@ export type AttachmentRead =
 
 export const attachmentRead = (attach: NodeOf<"Attach">): AttachmentRead => {
 	const rows = attachedRows(attach.child)
-	const keyed = keyPrefixBound(
-		rows,
-		attach.correlation.map((c) => c.child)
-	)
+	const correlated = attach.correlation.map((c) => c.child)
+	const keyed = keyPrefixBound(rows, correlated)
 	return rows.kind === "Take" && !keyed
 		? { kind: "take" }
-		: outerOf(attach.child).length > 0 || keyed
+		: outerOf(attach.child).length > 0 || keyed || keyHeld(rows, correlated)
 			? { kind: "perKey" }
 			: { kind: "whole" }
 }

@@ -1,7 +1,7 @@
 /** What digest-seeks.test.ts reads: its space, each case's schema and program, and its installation. */
 
 import { boolean, constant, element, type Gen, weighted } from "@bjornpagen/testing/gen"
-import { Crypto, Text } from "#compiler/public/compute.ts"
+import { Crypto, Num, Text } from "#compiler/public/compute.ts"
 import { generated, sha256, int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { relation, schema } from "#compiler/public/schema.ts"
@@ -344,4 +344,103 @@ export const installDigestCase = (c: DigestCase) => {
 	}
 	const built = digestSchemaOf(c)
 	return servingWith(built.schema, { read: programOf({ ...c, form: c.form }, built) })
+}
+
+/** The key an attached case's child holds at its parent's field: T's, `k`, or U's, `(k, g)`, `g` a literal beside it. */
+const attachedKeys = ["T's key", "U's key of two fields"] as const
+
+export type AttachedKey = (typeof attachedKeys)[number]
+
+/** What else an attached case's child matches: nothing, or O at a field the held match binds, no key prefix of O. */
+const attachedBesides = ["alone", "beside a match no key prefix binds"] as const
+
+export type AttachedBeside = (typeof attachedBesides)[number]
+
+/**
+ * How an attached case's child binds its relation's text by equality: a literal or a parameter its match binds it to,
+ * or the text of a match of S(s, u), keyed by s and matched at s = 1, one variable its match and S's bind.
+ */
+const attachedTexts = ["a literal", "a parameter", "a keyed match's text"] as const
+
+export type AttachedText = (typeof attachedTexts)[number]
+
+/**
+ * What the held relation's text is: of no byte bound and no digest, which no lookup of every parent's keys at once can
+ * seek; of a byte bound, 64 bytes, which a B-tree entry holds; or of no byte bound with its digest `h` declared, which
+ * such a lookup seeks by.
+ */
+const attachedKinds = ["of no byte bound", "of a byte bound", "with its digest"] as const
+
+export type AttachedKind = (typeof attachedKinds)[number]
+
+/** A case: the key the child holds at its parent's field, what it matches beside, how it binds the text, and the text. */
+export interface AttachedCase {
+	readonly key: AttachedKey
+	readonly beside: AttachedBeside
+	readonly text: AttachedText
+	readonly kind: AttachedKind
+}
+
+export const attachedCaseGen: Gen<AttachedCase> = (source) => ({
+	key: source.draw(element(attachedKeys)),
+	beside: source.draw(element(attachedBesides)),
+	text: source.draw(element(attachedTexts)),
+	kind: source.draw(element(attachedKinds))
+})
+
+/** A text of at most 64 bytes, which a B-tree entry holds. */
+const Bounded = str.bytes(64, Path)
+
+/**
+ * The installation serving every P with its child attached at P's key `p`: T(k, g, t) keyed by k, or U(k, g, m, t) keyed
+ * by (k, g), matched at k = p, its text `t` of the case's kind equal to the case's value, U at g = 0, with `h =
+ * Crypto.sha256(t)` where the case declares the digest; beside it, where the case draws one, O(o, n) keyed by o, matched
+ * at n equal to the held match's `g` (T's) or `m` (U's). The child finds that value as a number and its rows' count, a
+ * computed output and an aggregate, so its query is derived fenced apart from its correlation with the parent, which
+ * reads it at the key's field (fz14's public read).
+ */
+export const installAttachedCase = (c: AttachedCase) => {
+	const text = c.kind === "of a byte bound" ? Bounded : Path
+	const digested = c.kind === "with its digest"
+	const P = relation("P", { p: int4 }, ["p"])
+	const T = digested
+		? relation.generated("T", { k: int4, g: int4, t: text }, ["k"], (row) => ({
+				h: generated(sha256, Crypto.sha256(row.t))
+			}))
+		: relation("T", { k: int4, g: int4, t: text }, ["k"])
+	const U = digested
+		? relation.generated("U", { k: int4, g: int4, m: int4, t: text }, ["k", "g"], (row) => ({
+				h: generated(sha256, Crypto.sha256(row.t))
+			}))
+		: relation("U", { k: int4, g: int4, m: int4, t: text }, ["k", "g"])
+	const O = relation("O", { o: int4, n: int4 }, ["o"])
+	const S = relation("S", { s: int4, u: text }, ["s"])
+	const Keys = schema("AttachedKeys", [P, T, U, O, S], [])
+	const read = query(Keys)
+		.rule((r) => {
+			const { p } = v(P, "p")
+			return r.match(P, { p }).find({ p })
+		})
+		.attach(
+			"child",
+			(head) =>
+				query(Keys).rule((r) => {
+					const { u } = v(S, "s")
+					const value =
+						c.text === "a literal" ? "x" : c.text === "a parameter" ? r.param("t", text) : u
+					const { g } = v(T, "t")
+					const { o } = v(O, "o")
+					const matched =
+						c.key === "T's key"
+							? r.match(T, { k: head.p, g, t: value })
+							: r.match(U, { k: head.p, g: 0, m: g, t: value })
+					const held = c.text === "a keyed match's text" ? matched.match(S, { s: 1, u }) : matched
+					return (c.beside === "alone" ? held : held.match(O, { o, n: g })).find({
+						v: Num.numeric(g),
+						c: r.count()
+					})
+				}),
+			"array"
+		)
+	return servingWith(Keys, { read })
 }

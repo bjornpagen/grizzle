@@ -29,6 +29,19 @@
  *   and no digest, and refused naming u; S whose key the read delivers, which one variable joins, is no existence test
  *   and drives where T's key is free, T probed by t and refused naming t where T declares no digest.
  *
+ * An attachment's child is such a read at each parent: one that holds a stored relation's key at its parent's field,
+ * T's k, or U's (k, g) with g a literal, and binds that relation's text t by equality, to a literal, a parameter or the
+ * text of a match of S at its key, alone or beside a match of O at a field it binds, no key prefix of O, and finds a
+ * computed value and a count, which fence it apart from its correlation. Alone, every relation it reads is bound at a
+ * key prefix, T or U by its parent's field and S at its key by a literal, and it reads the one row by the key at each
+ * parent and rechecks t on it whatever t is (cte-policy attachmentRead `perKey`, keyPrefixBound). Beside O, it is read
+ * so where t is of no byte bound and no digest (keyHeld): it installs, and no index is created on T or U. Fenced beside
+ * O, that child was derived whole, its key's binding a hash join's outside it, and refused for a lookup of the text
+ * alone (fz14's public read, 2026-12-08). Where t has a byte bound, or its digest h is declared, the child beside O is
+ * derived whole, one pass and a hash, and looks T or U up by t or h for every parent at once, an index created for it:
+ * read at each parent, each seek descends the key's index again (qti-pie's ledger sessionsOf, a child's item-session
+ * controls at each of 1,000 sessions' keys, 12,870 buffers where derived whole they read 8,033).
+ *
  * Oracle: the rule restated: no B-tree entry holds a text of no byte bound, a digest of 32 bytes is one any entry holds,
  * and a read by a key reads one row. Kept: the shapes of the consumer reads refused at 710c2d1d3, pantry's law probes
  * of a branch rule's target and the ledger's three reads of a test part's submission mode, and pantry's Head negation.
@@ -42,9 +55,16 @@ import { type Case, property, ReplayToken } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, String as Str } from "effect"
 import { refused, refusedKeys, succeeded } from "#test/support/assert.ts"
 import {
+	type AttachedBeside,
+	type AttachedCase,
+	attachedCaseGen,
+	type AttachedKey,
+	type AttachedKind,
+	type AttachedText,
 	type DigestCase,
 	digestCaseGen,
 	type Form,
+	installAttachedCase,
 	installDigestCase
 } from "#test/unit/physical/digest-seeks.fixtures.ts"
 
@@ -288,6 +308,110 @@ export const aLookupThatBindsATextOfNoByteBoundByEqualitySeeksByItsDeclaredDiges
 					"\t\t\t\t\trefusedUndigested(b, r, stated.label, table.target, stated, keyed(r.relation))",
 				replacement: "\t\t\t\t\tfalse",
 				why: "A read that binds a text of no byte bound by equality and no digest of it is admitted: its index filters the text beside the columns it holds, reading every row they find."
+			}
+		]
+	})
+
+type AttachedFeature = AttachedKey | AttachedBeside | AttachedText | AttachedKind
+
+/**
+ * Whether every relation a case's child reads is bound at a key prefix: alone, T or U by its parent's field, and S,
+ * where the child binds the text to S's, at its key by a literal.
+ */
+const keyBound = (s: AttachedCase): boolean => s.beside === "alone"
+
+/**
+ * An attachment's child that holds a stored relation's key at its parent's field reads that relation's one row by the
+ * key at each parent and rechecks its text there where every relation it reads is bound at a key prefix by the field,
+ * or where it binds the text, of no byte bound and no digest, by equality, however its other matches bind; one beside
+ * another match whose text is bounded or sought by its digest is derived whole, looking the text up for every parent
+ * at once.
+ */
+export const anAttachmentsChildThatHoldsAKeyAtItsParentsFieldReadsThatRowByTheKeyAndRechecksItsTextThere =
+	property.exhaust(finite(attachedCaseGen), {
+		box: "T's key or U's key of two fields held at the parent's field, alone or beside a match no key prefix binds, by a literal, a parameter or a keyed match's text, of no byte bound, of a byte bound or with its digest",
+		needs: {},
+		situations: [
+			"T's key",
+			"U's key of two fields",
+			"alone",
+			"beside a match no key prefix binds",
+			"a literal",
+			"a parameter",
+			"a keyed match's text",
+			"of no byte bound",
+			"of a byte bound",
+			"with its digest"
+		] satisfies ReadonlyArray<Reached<AttachedFeature>>,
+		check: (_, c: Case<AttachedFeature>) => (s: AttachedCase) =>
+			Effect.sync(() => {
+				const installation = succeeded(installAttachedCase(s), "the case's installation")
+				const created = Arr.filter(
+					installation.indexes,
+					(x) => (x.relation === "T" || x.relation === "U") && x.index.kind === "created"
+				)
+				c.noteAll([s.key, s.beside, s.text, s.kind])
+				if (keyBound(s) || s.kind === "of no byte bound") {
+					assert.equal(
+						created.length,
+						0,
+						"the child reads the row its parent's field holds the key of through the key's own index"
+					)
+					return
+				}
+				const sought = s.kind === "of a byte bound" ? "t" : "h"
+				assert.ok(
+					Arr.some(created, (x) =>
+						Arr.some(x.keys, (k) => k.column.kind === "field" && k.column.field === sought)
+					),
+					`the child, derived whole, looks its relation up by ${sought} for every parent at once (${Arr.join(
+						Arr.map(created, (x) => x.index.name),
+						", "
+					)})`
+				)
+			}),
+		oracle: {
+			kind: "specification",
+			name: "README's lookup rule: a lookup whose other equalities, a parent's field among them, bind a key of its relation reads its one row and rechecks the text on it; a bounded text, or one sought by its digest, is looked up as itself"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\t\t: outerOf(attach.child).length > 0 || keyed || keyHeld(rows, correlated)\n",
+				replacement: "\t\t: outerOf(attach.child).length > 0 || keyed\n",
+				why: "A child whose correlation holds a key of a relation it reads beside a match no key prefix binds is derived whole: its key's binding is a hash join's outside it, and the lookup of its text alone is refused."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\t\t\t\t\t\tnew Set(constant),\n",
+				replacement: "\t\t\t\t\t\tnew Set(),\n",
+				why: "A key held by the parent's field beside a literal reads as held by no constant: U's (k, g) at k alone holds none, the child is derived whole beside O, and the lookup of U's text is refused."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original:
+					"\t!keyCovered(base, closedUnder(base, new Set(), constant)) &&\n\tbase.heading.some((c) => fixed.has(c.name) && undigested(base, c))\n",
+				replacement: "\t!keyCovered(base, closedUnder(base, new Set(), constant))\n",
+				why: "A child whose correlation holds a key reads per key whatever its text: a bounded text, or one sought by its digest, which a read of every parent at once looks up, is sought by the key at each parent, one index descent each where derived whole it is one pass and a hash (qti-pie's ledger sessionsOf)."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\ttextBoundsOf(field.type) === undefined &&\n",
+				replacement: "",
+				why: "A text of a byte bound reads as one of none: the child that binds it is read per key, where a B-tree entry holds the text and the child derived whole looks it up for every parent at once."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\t\t\t\tg.reads.includes(field.name) &&\n",
+				replacement: "\t\t\t\tfalse &&\n",
+				why: "A text whose relation declares its digest reads as undigested: the child is read per key, where derived whole it seeks the text's digest for every parent at once, the binding owing it wherever the text is bound by equality."
+			},
+			{
+				file: "packages/engine/src/lower/optimize/cte-policy/index.ts",
+				original: "\t\t\t\t\t\tnew Set([...constant, ...equated.map((b) => b.column)])\n",
+				replacement: "\t\t\t\t\t\tnew Set(constant)\n",
+				why: "A text bound to a keyed match's text reads as bound by no equality: the child is derived whole, its relation joined to S at the text alone, and the lookup of the text is refused."
 			}
 		]
 	})
