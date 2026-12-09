@@ -862,7 +862,12 @@ type ArmKeysIn<X> = X extends AnyArm ? X["keys"] : never
  */
 type UnionEvidenceOf<First, V, F extends string, Arms> = {
 	readonly keys: UnionKeys<
-		KeyOver<Exclude<F, keyof Alike<First, V>>> | KeysBeside<Arms, V, Kept<Arms, V>>,
+		| HeadingKeys<
+				Arms,
+				Exclude<F, keyof Alike<First, V>>,
+				Exclude<SeparatorsOf<V>, keyof Alike<First, V>>
+		  >
+		| KeysBeside<Arms, V, Kept<Arms, V>>,
 		F
 	>
 	readonly card: [Exclude<F, keyof Alike<First, V>>] extends [never]
@@ -1026,6 +1031,34 @@ type KeysBeside<Arms, V, T> = [T] extends [never]
 				: never
 			: never
 		: never
+/**
+ * The union's heading as its keys, the fields its arms do not all fix alike, Rest: each class of separators every arm
+ * fixes to one literal as its others (AlikeTo), Seps, held by any one of its members, the rest beside them, every such
+ * choice (logical/props.ts armEquality, a union's equal columns, each of a class a key's column in its others' place).
+ */
+type HeadingKeys<Arms, Rest, Seps> =
+	CrossOf<
+		SeparatorClasses<Arms, Seps, Descending<Seps & string, "", readonly []>, readonly [], never>,
+		readonly [Exclude<Rest, Seps>]
+	> extends infer C
+		? C extends readonly [infer G]
+			? KeyOver<G & string>
+			: never
+		: never
+/** The classes of the separators Ds walks, each met once, each a choice of one of its members (OneOf). */
+type SeparatorClasses<
+	Arms,
+	Seps,
+	Ds extends ReadonlyArray<string>,
+	Done extends ReadonlyArray<unknown>,
+	Seen
+> = Ds extends readonly [infer S extends string, ...infer Rest extends ReadonlyArray<string>]
+	? [S] extends [Seen]
+		? SeparatorClasses<Arms, Seps, Rest, Done, Seen>
+		: AlikeTo<Arms, Seps, S> extends infer C
+			? SeparatorClasses<Arms, Seps, Rest, readonly [...Done, OneOf<C>], Seen | C>
+			: never
+	: Done
 /** Each of U alone, a choice CrossWith takes one of. */
 type OneOf<U> = U extends string ? readonly [U] : never
 /**

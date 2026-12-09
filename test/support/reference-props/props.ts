@@ -1643,6 +1643,41 @@ const pairedDependencies = (
 	})
 }
 
+/**
+ * The equalities a semi-join carries from its right by its pairs: two left columns the condition pairs with right
+ * columns the right makes equal by equalities alone (equalPath) are equal, each left row agreeing at both with one row
+ * of the right, the same at every pair, where the two right columns hold one value. Each two left columns once, by the
+ * first pairs that equate them.
+ */
+const pairedEqualities = (
+	on: ReadonlyArray<{ readonly left: string; readonly right: string }>,
+	right: Props
+): ReadonlyArray<Equality> => {
+	const out: Array<Equality> = []
+	const seen = new Set<string>()
+	for (const [i, x] of on.entries()) {
+		for (const y of on.slice(i + 1)) {
+			const key = `${x.left}\u0000${y.left}`
+			if (x.left === y.left || seen.has(key)) {
+				continue
+			}
+			const there = equalPath(right, x.right, y.right)
+			const back = equalPath(right, y.right, x.right)
+			if (there !== undefined && back !== undefined) {
+				seen.add(key)
+				out.push({
+					a: x.left,
+					b: y.left,
+					by: "equalities",
+					there: pairedKeeps([x.left], [y.left], there),
+					back: pairedKeeps([y.left], [x.left], back)
+				})
+			}
+		}
+	}
+	return out
+}
+
 /** The name every attribute of an input keeps at a node keeping its rows under the input's own names. */
 const sameName = (attribute: string): string => attribute
 
@@ -2968,7 +3003,11 @@ export const referencePropsOf = (node: RelNode, reading: PropsReading, env: Prop
 				...rest.provenance(c),
 				...pairs.flatMap((pair) => (pair.left === c ? provenanceOf(right, pair.right) : []))
 			]
-			return finish(subject, deps, { ...rest, provenance })
+			const paired = pairedEqualities(pairs, right)
+			for (const e of paired) {
+				deps.push(e.there, e.back)
+			}
+			return finish(subject, deps, { ...rest, provenance, equal: [...rest.equal, ...paired] })
 		}
 		case "Intersect": {
 			const left = reading.left
@@ -3657,24 +3696,40 @@ const everyArm = <A, B>(
 
 /**
  * How the arm `a` makes `c` and `o` equal in every row (ArmEquality): a chain of its equalities from `c` to `o`, or
- * both fixed to one literal, each by a derivation from nothing naming it (fixedNames), the fact a literal separation
- * reads apart read alike (ir/keys.ts LiteralFixes).
+ * both fixed to one literal its head delivers at both (headLiteralOf), each by a derivation from nothing naming it
+ * (fixedNames), the fact a literal separation reads apart read alike (ir/keys.ts LiteralFixes).
  */
 const armEquality = (a: Props, c: string, o: string): ArmEquality | undefined => {
-	const derivation = equalPath(a, c, o)
-	if (derivation !== undefined) {
-		return { kind: "chain", derivation }
+	const chain = equalPath(a, c, o)
+	if (chain !== undefined) {
+		return { kind: "chain", derivation: chain }
 	}
-	for (const x of fixedNames(a, c) ?? []) {
-		const y =
-			x.name.kind === "literal"
-				? fixedNames(a, o)?.find((v) => fixedEqual(v.name, x.name))
-				: undefined
-		if (y !== undefined) {
-			return { kind: "fixedAlike", fixed: [x.derivation, y.derivation] }
-		}
+	const literal = headLiteralOf(a, c)
+	if (literal === undefined || literal !== headLiteralOf(a, o)) {
+		return undefined
 	}
-	return undefined
+	const named = (column: string) =>
+		fixedNames(a, column)?.find((v) => v.name.kind === "literal" && v.name.key === literal)
+	const x = named(c)
+	const y = named(o)
+	return x === undefined || y === undefined
+		? undefined
+		: { kind: "fixedAlike", fixed: [x.derivation, y.derivation] }
+}
+
+/**
+ * The equality key of the literal an arm's head delivers at `column`: its projection's output there a literal; none
+ * where the arm is no projection or the output is no literal, whatever else fixes the column. The arm's head is what
+ * a union's separators read (unionProps, types/evidence/evidence.ts SeparatorsOf), so the arm fixes two columns alike
+ * exactly where its head delivers one literal at both.
+ */
+const headLiteralOf = (a: Props, column: string): EqualityKey | undefined => {
+	const reading = a.view.reading
+	if (reading.kind !== "ProjectSet") {
+		return undefined
+	}
+	const out = reading.out.find((x) => x.name === column)
+	return out?.expr.kind === "literal" ? nativeEqualityKey(out.expr.value) : undefined
 }
 
 /**

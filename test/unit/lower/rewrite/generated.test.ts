@@ -207,6 +207,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kept: [
 			{
 				token: ReplayToken(
+					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:2.0.1.0.0.0.2.4.3.5.6.5.l.0.2.i.q.0.0.1.2.4.1.8.0.1.b.0.0.1.4.5.3.2.3.0.0.b.1.9.2.3.1.c.0.b.1.6.b.0.d.3.0.1.6.2.0.3.e.2.1.3.5.1.2.d.3.a.2.7.2.7.2.4.1.e.0.1.0.a.3.0.5.0.1.3.b.0.0.3.3.0.b.1.3.0.4.3.7.5.1.2.7.1.4.2.a.2.d.0.a.3.8.2.d.0.3.5.3.4.2.d.1.c.3.1.1.9.1.b.2.c.2.6.7.2.3.0.e.1.6.0.e.3.9.1.a.1.8.3.6.0.1.e.0.c.2.a.2.8.0.d.3.2.3.4.1.4.e.2.9.2.6.3.9.1.e.0.0.3.5.3.6.1.4.0.3.d.3.6.1.2.1.1.0.f.2.1.2.e.3.f.2.3.1.2.3.3.a.0.1.2.d.1.1.0.f.3.8.2.7.4.0.d.2.d.1.a.2.b.1.1.1.a.0.4.0.1.0.b.7.2.2.4.3.2.2.1.3.a.3.7.6.4.0.1.6.b.0.9.1.8.1.7.7.1.0.3.1.e.0.2.1.0.2.8.2.9.1.e.2.8.4.c.3.6.4.f.0.9.0.1.0.3.1.b.2.2.0.6.5.2.2.5.0.3.3.9.0.8.1.5.0.2.1.2.3.5.0.4.5.9.3.1.0.6.1.0.5.6.5.a.3.2.1.8.2.0.0.9.2.7.7.0.1.5.1.7.2.0.3.2.1.0.3.1.0.4.0.0.3.5.1.6.1.2.3.3.7.4.0.4.7.3.1.3.3.3.b.3.b.2.0.2.b.3.e.0.7.6.0.b.1.f.3.6.1.4.2.4.1.8.0.6.3.5.2.1.f.3.7.3.2.0.9.3.c.3.c.0.d.3.6.c.0.5.0.3.3.0.1.0.3.5.3.b.2.2.1.6.0.4.9.1.7.5.c.3.6.1.f.3.5.0.0.1.8.3.8.3.1.6.b.3.0.5.1.3.0.2.4.0.5.3.9.7.4.3.5.1.6.3.0.7.7.3.6.3.c.0.1.4.5.0.1.0.1.0.1.3.2.4.5.0.7.0.2.2.0.1.1.2.0.1.1.42k.6wr.1.1.atu.wu8.17yu.bgs.0.2.2.2.3.3.1.3.1.0.0.1.3.1.0.1.3.0.0.1.0.0.3.6.1.0.1.1.3.0.1.1.0.0.1.0.0.0.0.0.0.0.1.0.0.0.0.1"
+				),
+				reason:
+					"an ordered root over a union whose arm projects c_2 and a_2 of an intersection, the order by x1 alone completed over (x0) by the arm's equality of x0 and x1: the right of the intersection copies one column of R1 into both, so the intersection held them equal, and the existence pass made it a semi-join on every column, whose analysis carried no equality of the right's, so once the compile's analysis annotated the DAG the arm's key was its whole heading (logical/props.ts pairedEqualities; N-FX)",
+				since: "2026-12-09"
+			},
+			{
+				token: ReplayToken(
 					"test/unit/lower/rewrite/generated.test.ts#theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSimplificationAndRelationalRewritesInASnapshotReadFiringEveryRuleFamily@small-stack:-:3.0.0.0.f.1.0.1.3.0.0.2.9.1.1.2.1.0.2.3.4.0.5.0.9.1.c.0.2.0.0.0.2.1.7.0.4.f.3.4.0.9.0.a.2.c.1.a.1.2.3.9.2.7.8.1.e.0.1.2.8.0.5.2.a.2.a.1.c.1.1.0.2.6.0.a.3.a.1.9.3.2.0.d.1.c.0.4.0.3.5.2.e.1.c.2.1.2.1.0.a.3.f.2.2.0.0.2.0.1.f.3.2.0.c.2.2.3.6.3.4.0.b.3.4.e.3.7.1.d.3.3.0.c.3.1.0.e.2.9.1.3.0.4.2.1.2.1.3.0.5.1.7.1.0.4.2.d.2.9.0.d.0.7.6.a.3.8.3.0.3.5.7.0.3.2.3.3.5.5.2.1.7.c.0.9.3.c.1.0.1.c.3.1.4.2.2.3.5.7.3.2.2.7.3.7.0.2.3.a.0.0.5.1.2.8.6.5.3.0.6.8.0.1.3.3.3.1.1.2.1.5.1.7.2.2.6.6.1.1.0.0.3.1.1.0.1.2.0.5.0.0.0.5.2.3.1.0.1.5.1.3.1.5.3.f.2.2.7.1.2.2.1.5.2.8.1.0.3.5.1.d.1.1.6.0.0.3.1.6.7.1.1.4.5.3.1.1.1.1.0.1.2.2.1.0.0.2.2.2.b.7.1.1.0.e.0.6.0.0.1.0.3.7.2.5.1.0.0.6.2.1.7.1.0.1.3.5.3.5.3.4.1.1.0.3.0.0.6.b.1.1.2.1.5.2.6.0.1.0.4.1.3.f.2.0.0.1.0.8.1.0.2.4.5.2.2.2.0.0.3.0.4.0.1.1.5.1.3.1.4.4.4.0.1.5.5.4.0.9.6.b.2.4.4.a.1.9.4.d.1.9.7.9.3.0.0.0.3.d.3.4.5.7.0.4.4.9.3.7.2.9.3.5.7.e.1.9.5.7.2.0.0.5.1.d.3.0.3.a.1.0.6.8.3.3.3.6.2.7.2.d.3.9.2.a.2.1.0.5.2.1.2.1.0.1.1.0.0.0.1.1.1.0.1.0.16.r.0.1.4.5.4.2.2.2.4.5.e.1.3.6.3.1.0.3.b.1.4.4.d.2.9.4.2.0.3.0.b.2.2.2.6.6.e.2.7.7.8.3.3.1.b.2.7.5.a.1.4.7.c.2.5.3.6.0.0.1.2.2.6.5.f.1.2.4.2.2.6.2.0.1.2.2.1.0.6.0.7.1.9.5.3.0.1.5.1.0.1.6.2.2.9.1.4.4.1.0.0.1.3.bbr.u4k.11b6.12la.w2p.916.hnn.2c2.k.2.0.3.1.1.1.2.0.3.0.3.2.2.1.0.1.2.1.2.1.1.1.2.1.1.0.2.0.0.1.2.1.1.3.0.0.2.0.0.0.1.1.1.0.1.1.0.1.1.1"
 				),
 				reason:
@@ -277,8 +285,14 @@ export const theComposedRewritePhasesPreserveTheDeliveredResultDemandSemanticSim
 		kills: [
 			{
 				file: "packages/engine/src/logical/props.ts",
-				original: '\t\t\tx.name.kind === "literal"\n',
-				replacement: "\t\t\tfalse\n",
+				original: "\t\t\tconst paired = pairedEqualities(pairs, right)\n",
+				replacement: "\t\t\tconst paired: ReadonlyArray<Equality> = []\n",
+				why: "A semi-join carries no equality of its right's: the kept case's arm, an intersection made a semi-join on every column, holds c_2 and a_2 apart, and the order by x1 covers no key."
+			},
+			{
+				file: "packages/engine/src/logical/props.ts",
+				original: "\tconst literal = headLiteralOf(a, c)\n",
+				replacement: "\tconst literal = undefined\n",
 				why: "A union's arm makes two columns equal by a chain alone, never by fixing both to one literal: the kept case's arm of three literals 0 holds x1 and x2 equal in no form, and the order over (x1, x0) covers no key."
 			},
 			{

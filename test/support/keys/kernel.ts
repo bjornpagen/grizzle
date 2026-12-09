@@ -1376,6 +1376,24 @@ export class KeyKernel {
 					? [`a ${r.rule} step at a node that keeps no such input's rows`]
 					: this.#equalChain(r.input, held, x, y)
 			}
+			case "paired": {
+				if (n.kind !== "SemiJoin") {
+					return ["a paired equality outside a semi-join"]
+				}
+				const pairs = pairsOf(n.on, n.left.id, n.right.id)
+				const [rx] = r.input.from
+				const held =
+					rx !== undefined &&
+					r.input.from.length === 1 &&
+					Arr.some(pairs, (p) => p.left === x && p.right === rx) &&
+					Arr.some(
+						pairs,
+						(p) => p.left === y && this.#equalChain(r.input, n.right, rx, p.right).length === 0
+					)
+				return held
+					? []
+					: ["an equality through pairs of right columns the right makes equal by no chain"]
+			}
 			case "grouped":
 				return (n.kind === "Group" || n.kind === "OrderedSetAggregate") &&
 					n.keys.includes(x) &&
@@ -1394,7 +1412,6 @@ export class KeyKernel {
 			case "produced":
 			case "ranked":
 			case "numbered":
-			case "paired":
 			case "agreed":
 			case "unionKey":
 			case "separated":
