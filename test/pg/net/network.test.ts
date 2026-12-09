@@ -192,7 +192,7 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 								return yield* Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.campus, {
 										token: tokenOf({}),
-										attested: {}
+										attested: { Origin: { address: serverOrigin } }
 									})
 									yield* db.workload.putHosts.once({
 										params: {},
@@ -259,6 +259,12 @@ export const pgInetAndPgCidrOnPostgreSQL19GrizzleReadsEveryTextAsPostgreSQLDoesA
 
 /** The header the test's edge states a request's address in, which the handler's attest alone reads. */
 const edgeHeader = "x-edge-address"
+
+/**
+ * The address the server attests for a Db whose calls read no Origin: a fact every open states, since the role declares
+ * Origin attested, which no read of the case's reaches.
+ */
+const serverOrigin = succeeded(admitInet("192.0.2.1"), "a documentation address is an inet")
 
 /** The origin the client's requests name, which no server answers: the edge hands each to the handler in process. */
 const origin = "http://grizzle.invalid"
@@ -330,7 +336,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 								return yield* Effect.gen(function* () {
 									const setup = yield* Db.open(served.login.roles.campus, {
 										token: tokenOf({}),
-										attested: {}
+										attested: { Origin: { address: serverOrigin } }
 									})
 									yield* setup.workload.putNetworks.once({
 										params: {},
@@ -353,7 +359,22 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									) {
 										k.note("a network of the other family")
 									}
-									const address = succeeded(admitInet(c.address), "the drawn address is an inet")
+									/**
+									 * The address the server attests: the drawn one where Origin is the source, else one of the
+									 * other family, which no claim of the case states, so a claim reaching Origin would show.
+									 */
+									const attestedAddress =
+										c.source === "attested"
+											? c.address
+											: Str.includes(":")(c.address)
+												? "192.0.2.1"
+												: "2001:db8::1"
+									const address = succeeded(
+										admitInet(attestedAddress),
+										"the attested address is an inet"
+									)
+									const attestedRows = yield* owner.values(withinSql(names), [attestedAddress])
+									const attestedExpected = Arr.map(attestedRows, (row) => Number(row[0]))
 									const token =
 										c.source === "token"
 											? tokenOf({ net: { address: c.address } })
@@ -362,7 +383,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 												: tokenOf({ Origin: { address: c.address }, address: c.address })
 									const db = yield* Db.open(served.login.roles.campus, {
 										token,
-										attested: c.source === "attested" ? { Origin: { address } } : {}
+										attested: { Origin: { address } }
 									})
 									const whereRows = yield* listedRows(db.workload.whereIn.once())
 									const originRows = yield* listedRows(db.workload.originIn.once())
@@ -383,7 +404,11 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 												expected,
 												"the token's address's networks, PostgreSQL's <<="
 											)
-											assert.deepEqual(originIds, [], "no attested address, no network")
+											assert.deepEqual(
+												originIds,
+												attestedExpected,
+												"the attested address's networks, never the token's"
+											)
 											k.note(
 												expected.length > 0
 													? "a token's address within a network"
@@ -404,7 +429,11 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 											)
 											break
 										case "token naming Origin":
-											assert.deepEqual(originIds, [], "a token's claims reach no attested context")
+											assert.deepEqual(
+												originIds,
+												attestedExpected,
+												"a token's claims reach no attested context: Origin holds the server's fact alone"
+											)
 											assert.deepEqual(whereIds, [], "and no `net` claim, no Where")
 											k.note("a token's claim of Origin reads no attested fact")
 											break
@@ -428,7 +457,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 										{
 											name: "originIn",
 											plans: yield* db.workload.originIn.explain(),
-											holds: c.source === "attested"
+											holds: true
 										},
 										{
 											name: "holding",
@@ -460,11 +489,14 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									const handler = yield* httpHandler({
 										logins: [served.login],
 										heartbeatMs: 60_000,
-										attest: (request) => {
-											const header = request.headers.get(edgeHeader)
-											const read = header === null ? undefined : admitInet(header)
-											return read?.ok === true ? { Origin: { address: read.value } } : {}
-										}
+										attest: (request) => ({
+											Origin: {
+												address: succeeded(
+													admitInet(request.headers.get(edgeHeader) ?? ""),
+													"the edge states the address a request reached it from"
+												)
+											}
+										})
 									})
 									/**
 									 * The edge in front of the handler: it states an attested address in its own header, and every
@@ -472,9 +504,7 @@ export const netContainmentOfAContextsAddressItsDbReadsTheNetworksPostgreSQLsHol
 									 */
 									const edge = handlerClient((request) => {
 										const headers = new Headers(request.headers)
-										if (c.source === "attested") {
-											headers.set(edgeHeader, c.address)
-										}
+										headers.set(edgeHeader, attestedAddress)
 										headers.set("x-forwarded-for", c.address)
 										return handler(new Request(request, { headers }))
 									})

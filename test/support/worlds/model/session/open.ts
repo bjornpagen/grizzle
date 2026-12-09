@@ -8,7 +8,7 @@ import {
 	tokenVerdict
 } from "#test/support/worlds/model/session/claims.ts"
 
-import { loginHolding, loginVerifies, roleOf } from "#test/support/worlds/model/session/state.ts"
+import { loginHolding, roleContexts, roleOf } from "#test/support/worlds/model/session/state.ts"
 
 import type {
 	Branch,
@@ -95,8 +95,6 @@ const openedOrRefused = (
 	}
 }
 
-const noFactsVerdict: TokenVerdict = { kind: "decoded", facts: {}, refinedRefused: false }
-
 /**
  * Whether a name keeps the declared-name rule a role's name is served by (docs/operations.md "Names come from your code"): ASCII
  * letters, digits and underscores, a letter first, at most 63 bytes, PostgreSQL's identifier bound. Every name the model
@@ -113,8 +111,9 @@ const declaredName = (name: string): boolean => declaredNamePattern.test(name) &
  * file can hold: the served compile of its login refuses it, so no application holds a role token of it to hand Db.open,
  * and the open is compile-refused; the layer compares nothing with the snapshot it is given, but may refuse an older
  * version's or another schema's at `schema`, as the roles and programs compile under its codes (the model keeps no
- * record of the codes each was drafted with); a layer it builds leaves the token, as openedOrRefused orders it. The
- * role, its login's verify and the contexts the token decodes through are the current version's.
+ * record of the codes each was drafted with); a layer it builds leaves the token, as openedOrRefused orders it, matched
+ * to the role first: verify runs only for a role that reads a context, handed a token. The role and the contexts the
+ * token decodes through are the current version's.
  */
 export const openBranches = (
 	state: ModelState,
@@ -128,13 +127,12 @@ export const openBranches = (
 			? [{ observation: { kind: "compile-refused" }, next: state }]
 			: [refusedAt(state, handedMalformed(token) ? "token:malformed" : "role", 0)]
 	}
-	const verifies = loginVerifies(state.install, opened.login)
-	const verifyCalls: VerifyCalls =
-		verifies && token.kind !== "none" && !handedMalformed(token) ? 1 : 0
+	const reads = roleContexts(opened.role).size > 0
+	const verifyCalls: VerifyCalls = reads && token.kind !== "none" && !handedMalformed(token) ? 1 : 0
 	const opening = openedOrRefused(
 		state,
 		opened,
-		tokenVerdict(state.install.base, opened.role, token, verifies),
+		tokenVerdict(state.install.base, opened.role, token, reads),
 		verifyCalls,
 		snapshot === "current" ? "held" : "never"
 	)
@@ -143,11 +141,12 @@ export const openBranches = (
 
 /**
  * Db.open handed a JavaScript value its types refuse. As the role: no role(...) built it, refused at `schema`. As the
- * token, with the current snapshot: `undefined` is no token; a string is parsed as a token68 first
+ * token, with the current snapshot: a string is parsed as a token68 first
  * (packages/grizzle/src/adapter/db/token.ts parseToken), so one holding a NUL or a lone surrogate, which token68 never
- * holds, is refused at `token:malformed` before verify runs; any other value is no string, refused at `schema`; and an
- * arbitrary value may be any of these, or a token68 string that reaches verify, whose JSON decode refuses it or reads a
- * payload that is no object.
+ * holds, is refused at `token:malformed` before verify runs; any other value, `undefined` among them, is no string,
+ * refused at `schema`; and an arbitrary value may be any of these, or a token68 string, refused at `token:unmatched` for
+ * a role that reads no context, else reaching verify, whose JSON decode refuses it or reads a payload that is no
+ * object.
  */
 export const wildOpenBranches = (
 	state: ModelState,
@@ -161,22 +160,17 @@ export const wildOpenBranches = (
 	if (opened === undefined) {
 		return [refusedAt(state, "role", 0)]
 	}
-	const verifies = loginVerifies(state.install, opened.login)
-	const noToken: Arr.NonEmptyReadonlyArray<Branch> = [
-		openedOrRefused(state, opened, noFactsVerdict, 0, "held")
-	]
+	const reads = roleContexts(opened.role).size > 0
 	const asText = (payloads: ReadonlyArray<TokenVerdict>): Arr.NonEmptyReadonlyArray<Branch> =>
-		verifies
+		reads
 			? [
 					refusedAt(state, "token:verify", 1),
 					...Arr.map(payloads, (v) => openedOrRefused(state, opened, v, 1, "held"))
 				]
-			: noToken
+			: [refusedAt(state, "token:unmatched", 0)]
 	/** A string that is JSON of no object: a payload no claim object can be read from. */
 	const notAnObject = payloadFacts(state.install.base, opened.role, null)
 	switch (wild) {
-		case "undefined":
-			return noToken
 		case "nul-character":
 		case "lone-surrogate":
 			return [refusedAt(state, "token:malformed", 0)]
@@ -184,9 +178,9 @@ export const wildOpenBranches = (
 			return [
 				refusedAt(state, "schema", 0),
 				refusedAt(state, "token:malformed", 0),
-				...noToken,
 				...asText([notAnObject])
 			]
+		case "undefined":
 		case "null":
 		case "negative-zero":
 		case "nan":

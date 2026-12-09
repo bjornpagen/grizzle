@@ -642,7 +642,7 @@ export type AttestedRecord<Cs> = unknown extends Cs
 	: {
 			readonly [
 				C in Cs as C extends { readonly name: infer N extends string } ? N : never
-			]?: C extends {
+			]: C extends {
 				readonly fact: RowDecoder<infer F>
 			}
 				? F

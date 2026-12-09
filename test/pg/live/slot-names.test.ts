@@ -20,10 +20,15 @@ import { property } from "@bjornpagen/testing/property"
 import { Array as Arr, Effect, Layer, Option, Stream } from "effect"
 import { Db } from "#adapter/public/db.ts"
 import { admittedIdentifier, identifierOf, identity, liveSlotOf } from "#compiler/core/identity.ts"
+import { admitInet } from "#compiler/scalar/values/net.ts"
+import { succeeded } from "#test/support/assert.ts"
 import { campusAt, campusTemplate } from "#test/support/pg/net/network.fixtures.ts"
 import { servedGenerated } from "#test/support/served-db.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { tokenOf } from "#test/support/worlds.ts"
+
+/** The address the server attests for each Db, which the role declares as Origin's fact and no read of it reaches. */
+const anyOrigin = succeeded(admitInet("192.0.2.1"), "a documentation address is an inet")
 
 /** Each database of one installation holds the slot of its own leader, whichever leader starts first. */
 export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.exhaust(
@@ -49,7 +54,7 @@ export const eachDatabaseOfOneInstallationHoldsTheSlotOfItsOwnLeader = property.
 								Effect.gen(function* () {
 									const db = yield* Db.open(served.login.roles.campus, {
 										token: tokenOf({}),
-										attested: {}
+										attested: { Origin: { address: anyOrigin } }
 									})
 									const first = yield* Stream.runHead(db.workload.networks.watch())
 									assert.ok(Option.isSome(first), "the watch answers its first event")

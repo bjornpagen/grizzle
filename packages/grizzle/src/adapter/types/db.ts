@@ -31,31 +31,43 @@ import type {
 
 /**
  * Db.open's token: what the layer's verify turns into the payload the role's token contexts are decoded from, once per
- * Db. It is required exactly when the role declares a context of a token's claims (ReadsToken), and a role that
- * declares none may still be opened with one, which verify reads.
+ * Db, for a role that declares a context of a token's claims (ReadsToken). A role that declares none takes no token
+ * (OpenOptions), and Db.open refuses one there (TokenUnmatched).
  */
-export type TokenOptions<R> =
-	ReadsToken<R> extends true ? { readonly token: string } : { readonly token?: string }
+export interface TokenOptions {
+	readonly token: string
+}
 
 /**
  * Db.open's attested facts: under each context the role declares that its server attests (attested(...)), its one fact
- * or none (AttestedFactsOf), stated by the server where it opens the Db, never read from a token. It is required exactly
- * when the role declares such a context (ReadsAttested), absent where it declares none, and optional for a role whose
- * type does not say.
+ * (AttestedFactsOf), stated by the server where it opens the Db, never read from a token, for a role that declares
+ * such a context (ReadsAttested) or whose type does not say; Db.open refuses a declared context left out, or a fact of
+ * any other (AttestationRefused). A role that declares none takes no attested facts (OpenOptions).
  */
-export type AttestedOptions<R> =
-	unknown extends ReadsAttested<R>
-		? { readonly attested?: AttestedFactsOf<R> }
-		: ReadsAttested<R> extends true
-			? { readonly attested: AttestedFactsOf<R> }
-			: { readonly attested?: never }
+export interface AttestedOptions<R> {
+	readonly attested: AttestedFactsOf<R>
+}
+
+/** Db.open's options for a role that declares no context: an object holding nothing. */
+export type NoOpenOptions = Readonly<Record<string, never>>
+
+/** Whether Db.open of role R takes attested facts: where it declares an attested context, or its type does not say. */
+type TakesAttested<R> = ReadsAttested<R> extends false ? false : true
 
 /**
- * Db.open's options for role R: its token (TokenOptions) and its attested facts (AttestedOptions), each required exactly
- * when the role declares a context of its source, so `{}` opens a role that declares none. The snapshot is the layer's
- * (DbConfig), since an application has exactly one.
+ * Db.open's options for role R: its token (TokenOptions) exactly when the role declares a context of a token's claims,
+ * its attested facts (AttestedOptions) exactly when it declares an attested one, and nothing beside them, so `{}`
+ * opens a role that declares neither (NoOpenOptions). The snapshot is the layer's (DbConfig), since an application has
+ * exactly one.
  */
-export type OpenOptions<R> = TokenOptions<R> & AttestedOptions<R>
+export type OpenOptions<R> =
+	ReadsToken<R> extends true
+		? TakesAttested<R> extends true
+			? TokenOptions & AttestedOptions<R>
+			: TokenOptions
+		: TakesAttested<R> extends true
+			? AttestedOptions<R>
+			: NoOpenOptions
 
 /**
  * Db.open; packages/grizzle/src/adapter/db/served.ts implements it. It contacts nothing: every transaction of the Db it

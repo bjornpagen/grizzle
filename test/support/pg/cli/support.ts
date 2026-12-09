@@ -55,7 +55,7 @@ import { hardenedNode } from "#test/support/process.ts"
 import { type BudgetedCluster, budgeted, connectionBudget } from "#test/support/substrate/budget.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { scopedTempDir } from "#test/support/temp.ts"
-import { testVerify } from "#test/support/worlds.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 const repo = repoRoot
 /** The module a CLI child process's grizzle.config.ts builds its configuration through (config.child.ts). */
@@ -588,7 +588,7 @@ export const servedAt = <L extends AnyLogin>(
 /**
  * The served file `grizzle generate` wrote for `login` in the workspace `dir`, under the PostgreSQL schema `schema`'s
  * directory (servedAt), and the DbLayer of it on the substrate's database as the login's own PostgreSQL role, with its
- * password, the test pool and testVerify: what a deployment of the workspace runs.
+ * password, the test pool and its verify (servedConfigOf): what a deployment of the workspace runs.
  */
 export const servedFromFile = <L extends AnyLogin>(
 	dir: string,
@@ -607,11 +607,15 @@ export const servedFromFile = <L extends AnyLogin>(
 		const decoderOf = yield* decodersIn(substrate, scope)
 		return {
 			login: file,
-			layer: servedSourcedLayer(decoderOf, {
-				...clusterConnection(substrate.cluster, substrate.database, credentials.password),
-				pool: clusterPool,
-				login: file,
-				verify: testVerify
-			})
+			layer: servedSourcedLayer(
+				decoderOf,
+				servedConfigOf(
+					{
+						...clusterConnection(substrate.cluster, substrate.database, credentials.password),
+						pool: clusterPool
+					},
+					file
+				)
+			)
 		}
 	})

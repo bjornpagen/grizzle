@@ -150,6 +150,7 @@ export { sameBytes } from "#compiler/scalar/values/bytes.ts"
 export { compareFacts, compareValues } from "#compiler/scalar/values/identity.ts"
 export { servedFile } from "#compiler/served/json.ts"
 export { carried } from "#compiler/served/read.ts"
+export { type TokenReading, tokenReadingOf } from "#compiler/ir/token.ts"
 export {
 	decodeKey,
 	decodeRecord,

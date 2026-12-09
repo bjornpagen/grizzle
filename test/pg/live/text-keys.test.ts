@@ -57,7 +57,7 @@ import {
 	worldSession
 } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify, tokenOf } from "#test/support/worlds.ts"
+import { tokenOf, servedConfigOf } from "#test/support/worlds.ts"
 
 /**
  * A stored text's live readers hear the commit that writes it, byte for byte, a leading U+FEFF among its characters, over drawn sets of texts.
@@ -111,16 +111,20 @@ export const aStoredTextsLiveReadersHearTheCommitThatWritesItByteForByteALeading
 						const writer = yield* substrate.session(
 							worldSession(installed.world(book.world.app), claimsOfNoFact)
 						)
-						const layerOf = sourcedDbLayer(installed, {
-							...clusterConnection(
-								installed.cluster,
-								installed.database,
-								installed.as(book.world.server).password
-							),
-							pool: clusterPool,
-							login: file,
-							verify: testVerify
-						})
+						const layerOf = sourcedDbLayer(
+							installed,
+							servedConfigOf(
+								{
+									...clusterConnection(
+										installed.cluster,
+										installed.database,
+										installed.as(book.world.server).password
+									),
+									pool: clusterPool
+								},
+								file
+							)
+						)
 						yield* Effect.gen(function* () {
 							const surfaces = yield* liveSurfaces(file, "app", tokenOf({}))
 							const register = yield* liveRegistrations(file, "app", tokenOf({}))

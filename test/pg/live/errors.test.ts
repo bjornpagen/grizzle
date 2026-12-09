@@ -68,7 +68,7 @@ import {
 	worldSession
 } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify, tokenOf } from "#test/support/worlds.ts"
+import { tokenOf, servedConfigOf } from "#test/support/worlds.ts"
 
 /**
  * A failing live call ends with its class's CallError, whose retry holds when the call is sent again, over drawn failures.
@@ -106,16 +106,20 @@ export const aFailingLiveCallEndsWithItsClasssCallErrorWhoseRetryHoldsWhenTheCal
 						const file = Result.getOrThrow(
 							served(defined(generated.served.get("app"), "app's served file"), "app")
 						)
-						const layerOf = sourcedDbLayer(installed, {
-							...clusterConnection(
-								installed.cluster,
-								installed.database,
-								installed.as(built.app).password
-							),
-							pool: clusterPool,
-							login: file,
-							verify: testVerify
-						})
+						const layerOf = sourcedDbLayer(
+							installed,
+							servedConfigOf(
+								{
+									...clusterConnection(
+										installed.cluster,
+										installed.database,
+										installed.as(built.app).password
+									),
+									pool: clusterPool
+								},
+								file
+							)
+						)
 						const directWriter = yield* substrate.session(
 							worldSession(installed.world(built.direct), claimsOfNoFact)
 						)

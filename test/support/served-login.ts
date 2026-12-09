@@ -383,6 +383,17 @@ export const liveLoginGen =
 		]
 	}
 
+/**
+ * The roles of a login aimed at a route of a role reading no context (unit/http/routes.test.ts): its first role holds
+ * no query entry, so it reads no context; every other role as loginGen draws it.
+ */
+export const tokenlessLoginGen =
+	(drawn: DrawnSchema): Gen<Arr.NonEmptyReadonlyArray<RoleShape>> =>
+	(source) => [
+		source.draw(roleGen(drawn, () => Option.none())),
+		...source.draw(array(roleGen(drawn, entryGen(drawn)), { min: 0, max: 1 }))
+	]
+
 /** A role as drawn, every read it pages read whole: a login whose paged members only its aim gives it. */
 export const unpaged = (role: RoleShape): RoleShape => ({
 	...role,

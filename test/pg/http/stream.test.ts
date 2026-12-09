@@ -28,7 +28,6 @@ import { clusterConnection, clusterPool } from "#test/support/pg.ts"
 import { installed } from "#test/support/pg/reads/support.ts"
 import { Substrate, baseSubstrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify } from "#test/support/worlds.ts"
 
 /**
  * A login whose reads are all answered (workload answered), beside a write, is served over HTTP under a layer given no
@@ -68,8 +67,7 @@ export const anAnsweredLoginIsServedOverHTTPWithNoLiveSourceEachReadAnsweredOnce
 								o.installed.as(o.server).password
 							),
 							pool: clusterPool,
-							login,
-							verify: testVerify
+							login
 						})
 						yield* Effect.gen(function* () {
 							const answers = yield* httpAnswers({ logins: [login], heartbeatMs })

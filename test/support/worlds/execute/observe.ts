@@ -64,20 +64,23 @@ const isOpenStage = (stage: string): stage is ModelOpenStage => openStages.has(s
 
 /**
  * The stage a refused Db.open reports, as the model names it: at stage token, by its reason, its parse's TokenMalformed,
- * verify's TokenRefused, a PayloadRefused or a ClaimRefused; none for a stage the model never predicts (config, capability).
+ * its match's TokenUnmatched, verify's TokenRefused, a PayloadRefused or a ClaimRefused; none for a stage the model
+ * never predicts (config, capability).
  */
 const openStageOf = (error: OpenError): ModelOpenStage | undefined => {
 	if (error.stage === "token") {
 		const tag = error.reason._tag
 		return tag === "TokenMalformed"
 			? "token:malformed"
-			: tag === "TokenRefused"
-				? "token:verify"
-				: tag === "PayloadRefused"
-					? "token:payload"
-					: tag === "ClaimRefused"
-						? "token:claims"
-						: undefined
+			: tag === "TokenUnmatched"
+				? "token:unmatched"
+				: tag === "TokenRefused"
+					? "token:verify"
+					: tag === "PayloadRefused"
+						? "token:payload"
+						: tag === "ClaimRefused"
+							? "token:claims"
+							: undefined
 	}
 	return isOpenStage(error.stage) ? error.stage : undefined
 }

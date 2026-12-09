@@ -46,7 +46,6 @@ import {
 import { rolePrefix } from "#test/support/substrate/names.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { tokenOf } from "#test/support/worlds.ts"
 
 interface Names {
 	readonly login: string
@@ -246,7 +245,7 @@ export const limitCase = (n: Names, c: Case<LimitFeature>) =>
 			)
 			const servedLogin = yield* servedFromFile(dir, allocated, world.login)
 			for (const r of Rec.values(servedLogin.login.roles)) {
-				yield* Effect.scoped(Db.open(r, { token: tokenOf({}) })).pipe(withLayer(servedLogin.layer))
+				yield* Effect.scoped(Db.open(r, {})).pipe(withLayer(servedLogin.layer))
 			}
 		})
 	)

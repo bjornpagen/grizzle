@@ -33,7 +33,6 @@ import { namesOf } from "#test/support/kernel/naming.ts"
 import { servedFixture } from "#test/support/served-db.ts"
 import { ownerSession, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { tokenOf } from "#test/support/worlds.ts"
 
 /** Whether `pairs` holds the pair `p`. */
 const holds = (pairs: ReadonlyArray<Pair>, p: Pair): boolean =>
@@ -107,7 +106,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 								c.note(stored.label)
 								const served = yield* servedFixture(m, at.login)
 								yield* Effect.gen(function* () {
-									const db = yield* Db.open(served.login.roles.reader, { token: tokenOf({}) })
+									const db = yield* Db.open(served.login.roles.reader, {})
 									const sittings = Arr.sort(stored.sittings, Order.Array(Order.Number))
 									const extended = (p: Pair) => holds(stored.extended, p)
 									const noted = (child: number) => holds(stored.notes, [child, 1])
@@ -210,7 +209,7 @@ export const anExistenceIsATotalBoolOfEachRowInAHeadAndItsFilterSemiJoinWhereAPr
 									[]
 								)
 								yield* Effect.gen(function* () {
-									const db = yield* Db.open(served.login.roles.reader, { token: tokenOf({}) })
+									const db = yield* Db.open(served.login.roles.reader, {})
 									const again = yield* listedRows(db.workload.stretched.once())
 									assert.deepEqual(
 										ordered(again, (r) => [r.child, r.number]),

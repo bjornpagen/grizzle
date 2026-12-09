@@ -56,6 +56,7 @@ import {
 	sha256Base32,
 	shareRepeated,
 	slotSchemas,
+	tokenReadingOf,
 	type WireFacts,
 	type WireInput,
 	type WireParam,
@@ -253,11 +254,11 @@ const eventsOf = (
 }
 
 /**
- * Whether a role's calls need a bearer token: it reads a context of a token's claims, whose facts are read from the
- * token. An attested context's facts are the server's, which no call states.
+ * Whether a role's calls need a bearer token: exactly when its Db takes one (plan/openapi.ts tokenReadingOf, the one
+ * reading every door shares), a role reading a context of a token's claims.
  */
 const readsContext = (role: ServedRoleForm): boolean =>
-	role.contexts.some((context) => context.source.kind === "token")
+	tokenReadingOf(role.contexts).kind === "token"
 
 /** Words listed as prose: `a`, `a and b`, `a, b and c`. */
 const listed = (words: ReadonlyArray<string>): string => {

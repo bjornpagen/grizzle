@@ -21,7 +21,9 @@ export {
 	type SettingFault,
 	type SettingRule,
 	TokenMalformed,
+	type TokenMismatch,
 	TokenRefused,
+	TokenUnmatched,
 	VerifierUnavailable
 } from "#adapter/errors/failures.ts"
 

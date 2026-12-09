@@ -369,7 +369,8 @@ export const isAcquireRefusal = (failure: { readonly _tag: string }): failure is
  *   token, never both;
  * - `servedLogin`: a served login, a served module's or compileServed's; `builtLogin`: a login login(...) built; `snapshot`: the committed
  *   snapshot.json, as an import of it yields;
- * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `attester`: a function, since
+ * - `function`; `verifier`: a function, since `role` of `login` declares a token's context; `tokenless`: left out,
+ *   since no role of `login` declares a token's context, so no Db of it reads a token; `attester`: a function, since
  *   `role` of `login` declares a context its server attests;
  * - `rolePrefix`: a role prefix, used verbatim; `installedRole`: a prefix under which `role` fits `limit` bytes;
  *   `declaredPrefix`: a prefix of at most `bound` bytes, the configuration's rolePrefixBytes, not `bytes`.
@@ -404,6 +405,7 @@ export type SettingRule =
 	| { readonly kind: "snapshot" }
 	| { readonly kind: "function" }
 	| { readonly kind: "verifier"; readonly role: string; readonly login: string }
+	| { readonly kind: "tokenless"; readonly login: string }
 	| { readonly kind: "attester"; readonly role: string; readonly login: string }
 	| { readonly kind: "unattested" }
 	| { readonly kind: "rolePrefix"; readonly fault: RolePrefixFault }
@@ -470,6 +472,8 @@ const ruleText = (rule: SettingRule): string => {
 			return "must be a function"
 		case "verifier":
 			return `must be a function: role ${rule.role} of login ${rule.login} declares a token's context`
+		case "tokenless":
+			return `must be left out: no role of login ${rule.login} declares a token's context, so no Db of it reads a token`
 		case "attester":
 			return `must be a function: role ${rule.role} of login ${rule.login} declares a context its server attests`
 		case "unattested":
@@ -627,12 +631,13 @@ export class ClaimRefused extends Data.TaggedError("ClaimRefused")<{
 
 /**
  * Why the facts a server attests for a Db (Db.open's `attested`, an HTTP handler's `attest`) do not decode through its
- * role's attested contexts: a member names no context the role declares as attested (`undeclared`), or names one by a
- * value that is no object; a fact lacks a field of its context, or holds a field its context has not; or a field's
+ * role's attested contexts: a member names no context the role declares as attested (`undeclared`), an attested
+ * context the role declares has no member (`absent`), or a member names one by a value that is no object; a fact lacks a field of its context, or holds a field its context has not; or a field's
  * value is refused by its field's encoder, `fault` the encoder's own word (CodecFault). No value is quoted.
  */
 export type AttestationFault =
 	| { readonly kind: "undeclared" }
+	| { readonly kind: "absent" }
 	| { readonly kind: "notAnObject" }
 	| { readonly kind: "missing"; readonly field: string }
 	| { readonly kind: "unknownField"; readonly field: string }
@@ -651,6 +656,8 @@ export class AttestationRefused extends Data.TaggedError("AttestationRefused")<{
 		switch (fault.kind) {
 			case "undeclared":
 				return `the attested facts name ${this.context}, which the role declares as no attested context`
+			case "absent":
+				return `the attested facts hold no fact of context ${this.context}, which the role declares attested`
 			case "notAnObject":
 				return `the attested fact of context ${this.context} is no object`
 			case "missing":
@@ -659,6 +666,31 @@ export class AttestationRefused extends Data.TaggedError("AttestationRefused")<{
 				return `the attested fact of context ${this.context} holds ${fault.field}, which its context has not`
 			case "refused":
 				return `the attested ${fault.field} of context ${this.context} is no value of its field (${fault.fault})`
+		}
+	}
+}
+
+/**
+ * How a Db's token does not match its role (ir/token.ts TokenReading): `absent`, no token where the role declares a
+ * context of a token's claims, whose facts are read from one; `unread`, a token where it declares none, which no fact
+ * of its Db is read from.
+ */
+export type TokenMismatch = "absent" | "unread"
+
+/**
+ * A Db of `role` was opened with a token where its role reads none, or with none where it reads one (TokenMismatch):
+ * Db.open's options and an HTTP call alike, before any verify runs. It is the reason of an OpenError at stage `token`.
+ */
+export class TokenUnmatched extends Data.TaggedError("TokenUnmatched")<{
+	readonly role: string
+	readonly fault: TokenMismatch
+}> {
+	override get message(): string {
+		switch (this.fault) {
+			case "absent":
+				return `role ${this.role} declares a token's context, and its Db is opened with no token`
+			case "unread":
+				return `role ${this.role} declares no token's context, and its Db is opened with a token, which no fact of it is read from`
 		}
 	}
 }

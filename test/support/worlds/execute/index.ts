@@ -36,6 +36,7 @@ import type { CompileError } from "#compiler/core/errors.ts"
 import { type Identity, identity } from "#compiler/core/identity.ts"
 import type { LawId } from "#compiler/core/ids.ts"
 import { quoteIdent } from "#compiler/core/text.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { codebookOf, writeRuntimeSnapshot } from "#compiler/deploy/snapshot/build.ts"
 import type { DeploySnapshot } from "#compiler/deploy/snapshot/types.ts"
 import { namedRole, roleReadNames, worldNames } from "#compiler/physical/ddl/names.ts"
@@ -1092,7 +1093,8 @@ const worldOver = (
 			Effect.gen(function* () {
 				const target = yield* openTarget(action.role, action.snapshot)
 				const handed = handedOf(action.token)
-				const options = Option.match(handed, {
+				/** The options as the action hands them, whatever its role takes, which the model judges. */
+				const options: unknown = Option.match(handed, {
 					onNone: () => ({}),
 					onSome: (token) => ({ token: token.text })
 				})
@@ -1102,7 +1104,7 @@ const worldOver = (
 						Effect.map(
 							handing(
 								handed,
-								Effect.provideContext(openServed(opening.role, options), opening.context)
+								Effect.provideContext(openServed(opening.role, trusted(options)), opening.context)
 							),
 							(o) => ({ ctx: o.ctx, snapshot: opening.snapshot })
 						)

@@ -1110,8 +1110,8 @@ installations on one cluster):
 | `webSocket` | `url` (`wss:`), `open` | None (far-end origin authenticates the upgrade and splices binary frames to the local socket) |
 
 `gRuntime.DbLayer.make` also takes `login` (the generated `served/<login>.ts` module), `pool` (`{ max }` or
-`{ max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify` (required when
-any served role declares a token context).
+`{ max, attach }` for platforms that freeze idle functions such as Vercel Fluid compute), and `verify`, exactly when
+a served role declares a token context: no setting of a login whose roles declare none.
 
 ### Logins, connecting and RDS IAM
 

@@ -21,7 +21,7 @@ import type { TransactionRolledBack } from "#test/support/substrate/errors.ts"
 import type { RawSession } from "#test/support/substrate/session.ts"
 import { claimsOfNoFact, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
 import { makeTap, type Tap } from "#test/support/wire-tap.ts"
-import { testVerify } from "#test/support/worlds.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 /**
  * A live case installed as an application deploys it: its schema drafted and served as `grizzle generate` drafts it
@@ -90,16 +90,20 @@ export const installLive = (
 		}
 		const tap = makeTap(installed.cluster)
 		const file = Result.getOrThrow(served(json, liveLogin))
-		const layer = sourcedDbLayer(installed, {
-			...clusterConnection(
-				installed.cluster,
-				installed.database,
-				installed.as(world.server).password
-			),
-			transport: tap.transport,
-			pool,
-			login: file,
-			verify: testVerify
-		})
+		const layer = sourcedDbLayer(
+			installed,
+			servedConfigOf(
+				{
+					...clusterConnection(
+						installed.cluster,
+						installed.database,
+						installed.as(world.server).password
+					),
+					transport: tap.transport,
+					pool
+				},
+				file
+			)
+		)
 		return { c, installed, world, json, file, writer, tap, layer }
 	})

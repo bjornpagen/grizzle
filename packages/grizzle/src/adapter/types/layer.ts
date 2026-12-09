@@ -258,9 +258,10 @@ export interface ClosingPool {
  */
 export type Verify = (token: Token) => Effect.Effect<unknown, TokenRefused | VerifierUnavailable>
 
-/** `verify` is required exactly when a role of the login reads a context. */
-type VerifyOf<L> =
-	LoginReadsToken<L> extends true ? { readonly verify: Verify } : { readonly verify?: Verify }
+/** A DbConfig's `verify`, which a login one of whose roles declares a token's context takes (DbConfigShape). */
+interface Verifying {
+	readonly verify: Verify
+}
 
 /**
  * A role of a served login, reached through it by name, `Ledger.roles.member`: what Db.open takes. It names its login's
@@ -338,16 +339,23 @@ export interface ServedLogin<L> extends Phantom<{ readonly login: Invariant<L> }
 	readonly file: ServedFile
 }
 
-/**
- * DbLayer.make's config: a connection for the login L, whose PostgreSQL login role is the one its served file names
- * (roleNameOf), fixed for the connection's lifetime, and the login's served workload, the one thing the layer reads of
- * the login.
- */
-export type DbConfigShape<L> = DbConnection & {
+/** What every DbConfig of the login L states beside its connection: the login's served workload and its pool. */
+interface ServedConfig<L> {
 	readonly login: ServedLogin<L>
 	/** The login's one session pool, which serves every role of the login. */
 	readonly pool: PoolBounds
-} & VerifyOf<L>
+}
+
+/**
+ * DbLayer.make's config: a connection for the login L, whose PostgreSQL login role is the one its served file names
+ * (roleNameOf), fixed for the connection's lifetime, and the login's served workload, the one thing the layer reads of
+ * the login; and its verify (Verifying) exactly when a role of the login declares a token's context (LoginReadsToken),
+ * no setting of a login whose roles declare none, since no Db of it reads a token: the layer refuses one there.
+ */
+export type DbConfigShape<L> =
+	LoginReadsToken<L> extends true
+		? DbConnection & ServedConfig<L> & Verifying
+		: DbConnection & ServedConfig<L>
 
 /**
  * The Effect service of an installation's live source, which every DbLayer of a login of it that serves a read requires

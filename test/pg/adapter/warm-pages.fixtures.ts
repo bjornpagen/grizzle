@@ -18,7 +18,6 @@ import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { awaitBlockedBy, blockedBefore } from "#test/support/substrate/barrier.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
-import { testVerify } from "#test/support/worlds.ts"
 
 const Note = relation("Note", { id: int4, n: int4 }, ["id"])
 
@@ -165,8 +164,7 @@ export const runWarmPages = (
 					o.installed.as(o.server).password
 				),
 				pool: { max: 1 },
-				login: o.served.login,
-				verify: testVerify
+				login: o.served.login
 			})
 		)
 		const read = Effect.provideContext(

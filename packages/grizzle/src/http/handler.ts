@@ -11,8 +11,7 @@ import {
 } from "effect"
 import { faultAt, timerDelay, timerRule } from "#adapter/connection/config.ts"
 import { memberCalls, type ServedCalls } from "#adapter/db/handles.ts"
-import { servedContext } from "#adapter/db/served.ts"
-import type { Credential } from "#adapter/db/token.ts"
+import { roleToken, servedContext } from "#adapter/db/served.ts"
 import { readHost, toResult } from "#adapter/engine.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
 import {
@@ -229,20 +228,19 @@ type RoleAttesting =
 	  }
 
 /**
- * A role the handler serves: its name and members, as its login's layer loaded them, beside its layer, and how its Db
- * opens, fixed when the handler is built: whether it reads a token's claims, so a request without a token is refused,
- * and what the handler attests of a request for it (RoleAttesting).
+ * A role the handler serves: its name and members, as its login's layer loaded them, beside its layer, which holds how
+ * its Db takes a token (pool/served.ts RoleToken), and what the handler attests of a request for it (RoleAttesting),
+ * fixed when the handler is built.
  */
 interface ServedRole {
 	readonly name: string
 	readonly members: ReadonlyArray<ServedMember>
 	readonly held: HeldRole
-	readonly readsToken: boolean
 	readonly attesting: RoleAttesting
 }
 
-/** A role as its login's layer loaded it, before the handler fixes how its Db opens (ServedRole). */
-type LoadedServedRole = Omit<ServedRole, "readsToken" | "attesting">
+/** A role as its login's layer loaded it, before the handler fixes what it attests for it (ServedRole). */
+type LoadedServedRole = Omit<ServedRole, "attesting">
 
 /** A route as the handler serves it: its role, held by its login's layer, and its member, loaded. */
 type ServedRoute = RouteOf<ServedRole>
@@ -275,24 +273,6 @@ const servedRoles = <S>(
 		),
 		(reason) => new HttpConfigRefused({ reason })
 	)
-
-/**
- * The credential a Db of `role` opens with: the one the request presents, and none only where the role reads no
- * token's context, since those are read from a token's claims (a Db.open of it requires one); a role reading one
- * refuses a request without a token.
- */
-const openingCredential = (
-	role: ServedRole,
-	given: Credential
-): Result.Result<Credential, FailureOf<"door">> =>
-	role.readsToken && given.kind === "anonymous"
-		? Result.fail(
-				doorRefusal(
-					"TokenAbsent",
-					`role ${role.name} declares a token's context, and the call gives no bearer token`
-				)
-			)
-		: Result.succeed(given)
 
 /** No key of an attest's answer is left unread: every own property is copied. */
 const noTypedKeys: ReadonlySet<string> = new Set()
@@ -383,14 +363,17 @@ const routeCall = (
 	Effect.gen(function* () {
 		yield* Effect.fromResult(wireNamed(request, route.member.loaded.wire.digest))
 		const given = yield* Effect.fromResult(authorizationCredential(request))
-		const credential = yield* Effect.fromResult(openingCredential(route.role, given))
+		const token = yield* roleToken(route.role.held, given).pipe(
+			Result.mapError(openCallError),
+			Effect.fromResult
+		)
 		const attested = yield* openingAttested(route.role.attesting, request).pipe(
 			Effect.fromResult,
 			Effect.mapError(openCallError)
 		)
 		const body = yield* bodyJson(request)
 		const ctx = yield* Effect.mapError(
-			servedContext(route.role.held, { credential, attested }),
+			servedContext(route.role.held, { token, attested }),
 			openCallError
 		)
 		const member = route.member
@@ -548,8 +531,8 @@ const attestedOf = (role: LoadedRole): ReadonlyArray<string> =>
 	)
 
 /**
- * Each served role with how its Db opens (ServedRole), fixed once, when the handler is built: whether it reads a token's
- * claims, and what the handler attests of a request for it (RoleAttesting), the config's attest beside the role's own
+ * Each served role with what the handler attests of a request for it (RoleAttesting), fixed once, when the handler is
+ * built: the config's attest beside the role's own
  * attested contexts and every served role's. A config that gives no attest beside a served role declaring an attested
  * context is refused, naming the role; one that gives an attest no served role reads is refused too.
  */
@@ -572,12 +555,8 @@ const openingOf = (
 				Result.all(
 					Arr.map(roles, (role): Result.Result<ServedRole, HttpConfigRefused> => {
 						const own = attestedOf(role.held.role)
-						const readsToken = Arr.some(
-							role.held.role.contexts,
-							(context) => context.source.kind === "token"
-						)
 						if (!Arr.isReadonlyArrayNonEmpty(own)) {
-							return Result.succeed({ ...role, readsToken, attesting: { kind: "none" } })
+							return Result.succeed({ ...role, attesting: { kind: "none" } })
 						}
 						switch (read.attesting.kind) {
 							case "unattested":
@@ -589,7 +568,6 @@ const openingOf = (
 							case "attests":
 								return Result.succeed({
 									...role,
-									readsToken,
 									attesting: { kind: "attested", attest: read.attesting.attest, own, names }
 								})
 						}

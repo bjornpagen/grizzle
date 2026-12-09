@@ -141,6 +141,7 @@ const constructors: {
 	TlsRefused: Failures.TlsRefused,
 	TokenMalformed: gRuntime.TokenMalformed,
 	TokenRefused: gRuntime.TokenRefused,
+	TokenUnmatched: gRuntime.TokenUnmatched,
 	TransientFailure: Execution.TransientFailure,
 	TransportFailure: Execution.TransportFailure,
 	UnreadableAnswer: Failures.UnreadableAnswer,

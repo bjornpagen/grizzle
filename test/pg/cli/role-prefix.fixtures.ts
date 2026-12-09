@@ -34,7 +34,6 @@ import { uniqueSchemaName } from "#test/support/substrate/names.ts"
 import { connect, ownerCredentials } from "#test/support/substrate/session.ts"
 import { dropRole, Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify } from "#test/support/worlds.ts"
 
 /** The second installation's role space: a prefix of its own, or none. */
 type Second = "prefixed" | "stems"
@@ -163,8 +162,7 @@ export const spaceCase = (s: Spaces, c: Case<SpaceFeature>) =>
 							onSome: (rolePrefix) => ({ rolePrefix })
 						}),
 						pool: clusterPool,
-						login: served,
-						verify: testVerify
+						login: served
 					})
 				)
 			const idOf = (n: number): IdValue => toId(`00000000-0000-4000-8000-00000000000${n}`)

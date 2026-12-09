@@ -43,7 +43,7 @@ import type {
 	TemplateNeed
 } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify, tokenOf } from "#test/support/worlds.ts"
+import { openingFor, servedConfigOf, tokenOf } from "#test/support/worlds.ts"
 
 /**
  * Served programs for the tests: every program a test runs on PostgreSQL is a member of a login's served workload, compiled
@@ -190,7 +190,7 @@ export interface ServedFixture<L> {
 
 /**
  * The served login `file` over `installed`: the login, and the DbLayer of it on the cluster's connection with the
- * login's password, the test pool and testVerify, in the database the installation was migrated in, given the
+ * login's password, the test pool and its verify (servedConfigOf), in the database the installation was migrated in, given the
  * installation's live source (test/support/live-layer.ts).
  */
 export const servedFixtureOf = <L extends AnyLogin>(
@@ -199,12 +199,16 @@ export const servedFixtureOf = <L extends AnyLogin>(
 	file: ServedLogin<L>
 ): ServedFixture<L> => ({
 	login: file,
-	layer: sourcedDbLayer(installed, {
-		...clusterConnection(installed.cluster, installed.database, installed.as(login).password),
-		pool: clusterPool,
-		login: file,
-		verify: testVerify
-	})
+	layer: sourcedDbLayer(
+		installed,
+		servedConfigOf(
+			{
+				...clusterConnection(installed.cluster, installed.database, installed.as(login).password),
+				pool: clusterPool
+			},
+			file
+		)
+	)
 })
 
 /**
@@ -373,7 +377,10 @@ export const openServedDbOf = (
 	Effect.gen(function* () {
 		const context = yield* Layer.build(fixture.layer)
 		const { ctx } = yield* Effect.provideContext(
-			openServed(servedRoleOf(fixture.login, role), { token: tokenOf(payload) }),
+			openServed(
+				servedRoleOf(fixture.login, role),
+				openingFor(fixture.login, role.role.name, tokenOf(payload))
+			),
 			context
 		)
 		return {
@@ -395,9 +402,10 @@ export const withServedDb = <A, E, R>(
 	Effect.gen(function* () {
 		const fixture = yield* servedFixture(installed, role.login)
 		return yield* Effect.gen(function* () {
-			const { ctx } = yield* openServed(servedRoleOf(fixture.login, role), {
-				token: tokenOf(payload)
-			})
+			const { ctx } = yield* openServed(
+				servedRoleOf(fixture.login, role),
+				openingFor(fixture.login, role.role.name, tokenOf(payload))
+			)
 			return yield* body({
 				ctx,
 				...servedOn(snapshotValue(installed.snapshot, installed.installation), role, ctx)

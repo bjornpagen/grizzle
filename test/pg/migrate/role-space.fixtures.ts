@@ -39,7 +39,6 @@ import {
 } from "#test/support/pg/migrate-env/role-space.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify, tokenOf } from "#test/support/worlds.ts"
 
 /** Each login's own role, by its origin, which no step drops or moves, so every login holds one: a role is in at most
  * one login. */
@@ -378,11 +377,10 @@ export const walkCase = (walk: Walk, c: Case<WalkFeature>) =>
 							...clusterConnection(substrate.cluster, w.database, credentials.password),
 							...placedIn(w),
 							pool: clusterPool,
-							login: file,
-							verify: testVerify
+							login: file
 						})
 						for (const r of Rec.values(file.roles)) {
-							yield* Effect.scoped(Db.open(r, { token: tokenOf({}) })).pipe(withLayer(layer))
+							yield* Effect.scoped(Db.open(r, {})).pipe(withLayer(layer))
 						}
 					}
 				})

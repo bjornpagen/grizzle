@@ -45,8 +45,8 @@ import { defect, jsonText, scalarCodec } from "#compiler/plan/runtime.ts"
  * read once (PayloadRead): its top level before any context decodes, and each claim object when the first context
  * naming it reads it, every context that names it then reading the same members; a claim object's read that throws
  * refuses the context that made it the same way. A Db
- * opened without a token has no facts of its token's contexts, and one whose server attests none no facts of its
- * attested contexts: a Db with neither has the setting `{}`.
+ * opened without a token, its role reading no token's context, has no facts of its token's contexts, and a role that
+ * declares no attested context none of them: a Db with neither has the setting `{}`.
  *
  * Claims are JSON, which has no bigint, and an instant is a bigint domain (a token's `exp` and `iat` among them), so
  * an integer claim is read as JSON states integers. An int8 claim, and a numeric(p, 0) one, whose host value is a
@@ -353,10 +353,11 @@ export const tokenFacts = (
 
 /**
  * The facts a server attests for a Db (Db.open's `attested`, an HTTP handler's `attest`), decoded through the attested
- * contexts among `contexts`: `attested` is a record whose every member names one of them, each a fact of exactly its
- * context's fields, each a host value its field's codec admits; a server that attests nothing gives the empty record. A
- * context it leaves out has no fact. A member naming any other context, a token's among them, or a fact of other
- * fields, is AttestationRefused: a token's context is read from the token alone, so no attested value stands for one.
+ * contexts among `contexts`: `attested` is a record holding one member for each of them, a fact of exactly its
+ * context's fields, each a host value its field's codec admits, and no other. A context it leaves out (`absent`), a
+ * member naming any other context, a token's among them, or a fact of other fields, is AttestationRefused: a token's
+ * context is read from the token alone, so no attested value stands for one, and every attested context a role
+ * declares holds the fact its server states.
  */
 export const attestedFacts = (
 	contexts: ReadonlyArray<TypedContext>,
@@ -369,15 +370,20 @@ export const attestedFacts = (
 		new AttestationRefused({ context, fault })
 	return Result.gen(function* () {
 		const members: Array<readonly [string, ReadonlyArray<ClaimValue>]> = []
-		for (const name of Arr.sort(Rec.keys(attested), Order.String)) {
-			const context = byName.get(name)
-			if (context === undefined) {
-				return yield* Result.fail(refused(name, { kind: "undeclared" }))
-			}
+		const undeclared = Arr.findFirst(Rec.keys(attested), (name) => !byName.has(name))
+		if (Option.isSome(undeclared)) {
+			return yield* Result.fail(refused(undeclared.value, { kind: "undeclared" }))
+		}
+		const declared = Arr.sort(
+			Arr.fromIterable(byName),
+			Order.mapInput(Order.String, ([n]: readonly [string, TypedContext]) => n)
+		)
+		const absent = Arr.findFirst(declared, ([name]) => !Rec.has(attested, name))
+		if (Option.isSome(absent)) {
+			return yield* Result.fail(refused(absent.value[0], { kind: "absent" }))
+		}
+		for (const [name, context] of declared) {
 			const fact = attested[name]
-			if (fact === undefined) {
-				continue
-			}
 			if (!Predicate.isObject(fact)) {
 				return yield* Result.fail(refused(name, { kind: "notAnObject" }))
 			}

@@ -49,7 +49,7 @@ import {
 import { snapshotJson } from "#test/support/snapshot-json.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { upTo } from "#test/support/up-to.ts"
-import { testVerify, tokenOf } from "#test/support/worlds.ts"
+import { openingFor, tokenOf, servedConfigOf } from "#test/support/worlds.ts"
 
 /** One version of a history: a schema or an extension, its value, every level renamed with it, and the logins of its
  * worlds over the version declared under a name (none for a fixture that declares no worlds). */
@@ -345,12 +345,16 @@ export const migrates = (h: History) =>
 				snapshotJson(succeeded(writeRuntimeSnapshot(committed), "snapshot.json")),
 				login.workload
 			)
-			const loginLayer = servedSourcedLayer(decoderOf, {
-				...clusterConnection(substrate.cluster, substrate.database, credentials.password),
-				pool: clusterPool,
-				login: file,
-				verify: testVerify
-			})
+			const loginLayer = servedSourcedLayer(
+				decoderOf,
+				servedConfigOf(
+					{
+						...clusterConnection(substrate.cluster, substrate.database, credentials.password),
+						pool: clusterPool
+					},
+					file
+				)
+			)
 			for (const role of Rec.values(login.roles)) {
 				const reached = defined(
 					file.roles[role.role.name],
@@ -359,7 +363,7 @@ export const migrates = (h: History) =>
 				yield* loginLayer.pipe(
 					Layer.build,
 					Effect.flatMap((context) =>
-						Db.open(reached, { token: tokenOf({}) }).pipe(
+						Db.open(reached, openingFor(file, role.role.name, tokenOf({}))).pipe(
 							Effect.asVoid,
 							Effect.provideContext(context)
 						)

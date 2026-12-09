@@ -39,10 +39,8 @@ export const readme = boxAgreement(statedRefusals, {
 		},
 		{
 			file: "packages/grizzle/src/adapter/types/db.ts",
-			original:
-				"\tReadsToken<R> extends true ? { readonly token: string } : { readonly token?: string }",
-			replacement:
-				"\tReadsToken<R> extends true ? { readonly token?: string } : { readonly token?: string }",
+			original: "\tReadsToken<R> extends true\n\t\t? TakesAttested<R> extends true",
+			replacement: "\tReadsToken<R> extends never\n\t\t? TakesAttested<R> extends true",
 			why: "Db.open takes no token for a role that reads a token's context, so the README's tokenless open of the tracker's teammate compiles: the line under its directive raises nothing."
 		},
 		{

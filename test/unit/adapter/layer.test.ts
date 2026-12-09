@@ -13,13 +13,15 @@ import {
 	DbConfigRefused,
 	TokenMalformed,
 	TokenRefused,
+	TokenUnmatched,
 	VerifierUnavailable
 } from "#adapter/errors/failures.ts"
 import { openCallError } from "#adapter/live/call-error.ts"
 import { Db } from "#adapter/public/db.ts"
 import { DbLayer } from "#adapter/public/layer.ts"
 import type { AttachedPool } from "#adapter/types/driver.ts"
-import type { DbConfigShape } from "#adapter/types/layer.ts"
+import type { DbConfigShape, DbLayerOf } from "#adapter/types/layer.ts"
+import { trusted } from "#compiler/core/trusted.ts"
 import { memoryEndpoint, memoryTransport } from "#test/support/memory-tls.ts"
 import { processEnvironment } from "#test/support/process-env.ts"
 import { withLayer } from "#test/support/with-layer.ts"
@@ -122,6 +124,13 @@ export const dbLayerMakeBuildsEveryValidConfigAndRefusesEveryFaultInjectedIntoOn
 		budget: { floor: 100 },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/pool/served.ts",
+				original:
+					'\t\t\tverify.kind === "verifier" && Arr.every(roles, (r) => r.token.kind === "tokenless")',
+				replacement: "\t\t\tfalse",
+				why: "A verify beside a login none of whose roles reads a token's context builds the layer, a verifier no Db of it calls (neon-r3 pub-served-login#11)."
+			},
 			{
 				file: "packages/grizzle/src/adapter/pool/served.ts",
 				original: "\tconst built = servedLoginRead(login)\n",
@@ -245,8 +254,9 @@ export const dbLayerMakeRefusesAtStageConfigExactlyTheProcessEnvironmentsThatSet
 	})
 
 /**
- * DbLayer.make judges a token at stage token before any connection: no token68 a TokenMalformed, verify's refusal or
- * throw a TokenRefused, a payload that does not decode a ClaimRefused.
+ * DbLayer.make judges a token at stage token before any connection: no token68 a TokenMalformed, a token the role does
+ * not take (one where it reads no context, none where it reads one) a TokenUnmatched before verify runs, verify's
+ * refusal or throw a TokenRefused, a payload that does not decode a ClaimRefused.
  *
  * Budget: its rotating stream runs its suite's 150 independent cases from before the conversion
  * (unit/adapter/layer-token, Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (tokenSpace), so
@@ -295,17 +305,24 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 							return open()
 						})
 					}
+					/** The options as a JavaScript caller hands them, whatever the role takes. */
+					const options = c.opening.handed === "token" ? { token: c.token } : {}
+					const opening: Effect.Effect<unknown, OpenError, DbLayerOf<typeof Claiming>> = c.opening
+						.role === "owner"
+						? Db.open(ClaimingServed.roles.owner, trusted(options))
+						: Db.open(ClaimingServed.roles.browser, trusted(options))
 					const exit = yield* Effect.exit(
-						Db.open(ClaimingServed.roles.owner, { token: c.token }).pipe(
-							withLayer(DbLayer.make(config)),
-							Effect.scoped
-						)
+						opening.pipe(withLayer(DbLayer.make(config)), Effect.scoped)
 					)
 					const verdict = tokenVerdict(c)
+					const reachesVerify =
+						verdict.kind !== "TokenMalformed" &&
+						verdict.kind !== "TokenUnmatched" &&
+						c.opening.role === "owner"
 					assert.equal(
 						verified,
-						verdict.kind === "TokenMalformed" ? 0 : 1,
-						"verify runs once on a token68, and never on any other token"
+						reachesVerify ? 1 : 0,
+						"verify runs once on the token68 of a role reading a context, and never on any other token"
 					)
 					assert.equal(opened, 0, "Db.open opens no socket, whatever the token")
 					if (verdict.kind === "opened") {
@@ -313,7 +330,9 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 							Exit.isSuccess(exit),
 							`decoded claims open a Db, though the endpoint ends every connection: ${Exit.isFailure(exit) ? Cause.pretty(exit.cause) : ""}`
 						)
-						k.note("claims decoded")
+						k.note(
+							c.opening.role === "owner" ? "claims decoded" : "no token for a role reading none"
+						)
 						return
 					}
 					assert.ok(Exit.isFailure(exit), "a refused token opens no Db")
@@ -369,6 +388,19 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 							)
 							k.note(`refused ${verdict.fault.kind}`)
 							break
+						case "TokenUnmatched":
+							assert.equal(error.stage, "token")
+							assert.deepEqual(
+								error.reason,
+								new TokenUnmatched({ role: c.opening.role, fault: verdict.fault })
+							)
+							assert.equal(served._tag, "tokenRefused", "over HTTP, a refused token")
+							k.note(
+								verdict.fault === "absent"
+									? "no token for a role reading a context"
+									: "a token for a role reading none"
+							)
+							break
 					}
 				}),
 		oracle: {
@@ -378,6 +410,19 @@ export const dbLayerMakeJudgesATokenAtStageTokenBeforeAnyConnectionNoToken68ATok
 		budget: { floor: 38, steered: tokenSituations.length },
 		kept: [],
 		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/served.ts",
+				original: '\t\t\t\t: Result.fail("absent")',
+				replacement: '\t\t\t\t: Result.succeed({ kind: "tokenless" })',
+				why: "A role reading a token's context opens with no token, its Db holding no fact of the context: the in-process door drops the requirement the HTTP door keeps (neon-r3 pub-client-http#6b)."
+			},
+			{
+				file: "packages/grizzle/src/adapter/db/served.ts",
+				original:
+					'\t\t\treturn given.kind === "anonymous" ? Result.succeed(tokenless) : Result.fail("unread")',
+				replacement: "\t\t\treturn Result.succeed(tokenless)",
+				why: "A token handed a role reading no context is dropped unseen, the open passing as if none were given (neon-r3 pub-db#8)."
+			},
 			{
 				file: "packages/grizzle/src/adapter/db/claims.ts",
 				original: 'fault: { kind: "refused", field: field.name, fault: text.error }',

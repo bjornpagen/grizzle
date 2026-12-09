@@ -208,22 +208,26 @@ export const handedMalformed = (token: Token): boolean => token.kind === "wild" 
 
 /**
  * What Db.open makes of a token for a role (docs/access.md "Permissions", "Security model"): a token that is no token68
- * (handedMalformed) is refused by its parse, whether or not the login verifies; none, or a login whose layer has no
- * verify (no role of the login reads a context), is no context fact; otherwise verify runs once on it, for a role that
- * reads no context too. The test verify decodes the token's JSON text, so a wild text that holds no JSON, or a verify
- * that throws, refuses the token; a verify that returns no object returns a number whatever the text holds; a payload
- * verify returns is decoded through the role's contexts.
+ * (handedMalformed) is refused by its parse, whatever the role reads; then the token is matched to the role, a role
+ * that reads a context taking one and a role that reads none taking none, refused otherwise (TokenUnmatched) before
+ * verify runs; none for a role that reads none is no context fact; otherwise verify runs once on it. The test verify
+ * decodes the token's JSON text, so a wild text that holds no JSON, or a verify that throws, refuses the token; a verify
+ * that returns no object returns a number whatever the text holds; a payload verify returns is decoded through the
+ * role's contexts.
  */
 export const tokenVerdict = (
 	base: BaseSpec,
 	role: RoleSpec,
 	token: Token,
-	verifies: boolean
+	reads: boolean
 ): TokenVerdict => {
 	if (handedMalformed(token)) {
 		return { kind: "refused", by: "malformed" }
 	}
-	if (token.kind === "none" || !verifies) {
+	if ((token.kind === "none") === reads) {
+		return { kind: "refused", by: "unmatched" }
+	}
+	if (token.kind === "none") {
 		return { kind: "decoded", facts: {}, refinedRefused: false }
 	}
 	switch (token.kind) {

@@ -85,19 +85,23 @@ prefix. `WebServed.decoder` is the installation's decoder login as the file name
 cannot tell; `roleNameOf(WebServed.decoder, roleSpace(connection.rolePrefix))` is the role `LiveSource.layer` logs in as. Read the file
 through `served`, never as JSON, whose encoding is grizzle's own. There is one `roleNameOf`, in `@bjornpagen/grizzle/runtime`: it reads
 the stem a login, a role, a served login or a decoder login carries and loads no schema module. `DbLayer.make({ login: WebServed, ... })` builds the login's pool and loads its workloads, compiling nothing, and
-refuses a file of another login than the name it was served as, at stage `config`. It requires `verify`
-exactly when one of the login's roles declares a context of a token's claims. A layer with `verify` runs it on every
-token it is handed, for a role that declares no such context too.
+refuses a file of another login than the name it was served as, at stage `config`. It takes `verify` exactly when one
+of the login's roles declares a context of a token's claims: the type requires it there and has no `verify` otherwise,
+and the layer refuses a config without it beside such a role, or with it beside a login none of whose roles declares
+one, at stage `config`.
 
 `Db.open(WebServed.roles.member, { token })` is the only way to open a `Db`, and only where the layer of the role's
 login is provided: a role of the login itself (`Web.roles.member`) is a type error, since the app holds the login as a
-type alone. It requires `token` exactly when the role declares a context of a token's claims, and `attested` exactly
-when it declares one its server attests ([Contexts of a role](#contexts-of-a-role)). It runs `verify` once per `Db` and
-decodes the role's token contexts from what it returns, and the `Db` keeps those claims. A `Db` opened without a token,
-or on a layer without `verify`, has no rows of its token contexts. Every verified payload's top-level `exp`, for every
-role, one that declares no token context too, is the `Db`'s expiry, which ends each of its live reads: a NumericDate
-(seconds since the epoch, RFC 7519), or none where the payload states no `exp`; `ExpiryRefused` at stage `token`
-where `exp` is anything else, and `PayloadRefused` where the payload is no object or reading its top level throws.
+type alone. Its options hold `token` exactly when the role declares a context of a token's claims, and `attested`
+exactly when it declares one its server attests ([Contexts of a role](#contexts-of-a-role)), `{}` for a role that
+declares neither: the type requires each there and has no such option otherwise, and `Db.open` refuses options that
+do not match the role, before any `verify` runs: a token as `TokenUnmatched` at stage `token`, an HTTP call's bearer
+token alike, and attested facts that leave out a context the role declares, or name one it does not, as
+`AttestationRefused` at stage `schema`. It runs `verify` once per `Db` and decodes the role's token contexts
+from what it returns, and the `Db` keeps those claims. Every verified payload's top-level `exp` is the `Db`'s expiry,
+which ends each of its live reads: a NumericDate (seconds since the epoch, RFC 7519), or none where the payload states
+no `exp`; `ExpiryRefused` at stage `token` where `exp` is anything else, and `PayloadRefused` where the payload is no
+object or reading its top level throws.
 
 **Queries for a role are written over the role.** `query(MemberBlog)` and `ChangeSet.empty(MemberBlog)` see only what
 `member` does, write only the entries its `writes` take, an entry it writes by `"insert"` by insertion alone, and
@@ -110,8 +114,8 @@ A role states the contexts its `Db`'s facts hold: `contexts: [Session, Org]` on 
 read once where a `Db` opens, each from its context's one source: a `context(...)` from the token's claims, `Db.open`
 decoding exactly those from what `verify` returns, each from its own claim (`Org` from the nested object `o`, so a token
 without `o` has no `Org` row); an `attested(...)` from the facts the server itself attests where it opens the `Db`.
-`Db.open` requires a token exactly when the role declares a context of a token's claims, and `attested` exactly when it
-declares an attested one. Every query entry of the role, and every program on a `Db` of it, matches only the contexts it
+`Db.open` takes a token exactly when the role declares a context of a token's claims, and `attested` exactly when it
+declares an attested one, `{}` where the server attests no fact. Every query entry of the role, and every program on a `Db` of it, matches only the contexts it
 declares, and nothing else makes a context available:
 
 - **A program over the schema matches them on a full role.** `role(Blog, "staff", wholeEntriesOf(Blog), { writes:
@@ -130,9 +134,9 @@ declares, and nothing else makes a context available:
   `httpHandler({ logins, heartbeatMs, attest: (request) => ({ Origin: … }) })` for each request it serves, which the
   handler's config requires exactly when a served role declares one. No token's claim, request body or other client
   input reaches an attested context, so a client-stated address is no fact of one, and a token's claim of the same name
-  is the token's alone. A context the server leaves out has no fact, as a token without a context's claim object has
-  none; a member naming a context no served role attests, a fact of other fields, or a value its field refuses is
-  `AttestationRefused`, at stage `schema`.
+  is the token's alone. The server states the fact of every attested context the role declares: one it leaves out
+  (`absent`), a member naming a context no served role attests, a fact of other fields, or a value its field refuses
+  is `AttestationRefused`, at stage `schema`.
 
 ### The scope of a role
 

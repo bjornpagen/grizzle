@@ -97,7 +97,7 @@ import {
 	runtimeDifference,
 	without
 } from "#test/support/served.ts"
-import { testVerify } from "#test/support/worlds.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 export type Feature =
 	| "a shape shared"
@@ -354,12 +354,16 @@ const hostReads = (dir: ScratchDir, file: ServedFile, text: TextChunks, printed:
 			file.role,
 			`roleNameOf reads the file's role\n${printed()}`
 		)
-		const built = yield* servedSourcedLayer(offlineDecoders, {
-			...offlineConnection,
-			pool: clusterPool,
-			login,
-			verify: testVerify
-		}).pipe(Layer.build, Effect.scoped, Effect.exit)
+		const built = yield* servedSourcedLayer(
+			offlineDecoders,
+			servedConfigOf(
+				{
+					...offlineConnection,
+					pool: clusterPool
+				},
+				login
+			)
+		).pipe(Layer.build, Effect.scoped, Effect.exit)
 		assert.ok(
 			Exit.isSuccess(built),
 			`the layer over the file a host reads builds and loads it: ${Formatter.format(built)}\n${printed()}`

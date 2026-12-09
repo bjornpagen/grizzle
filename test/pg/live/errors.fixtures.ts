@@ -25,6 +25,7 @@ import {
 import { str } from "#compiler/public/text.ts"
 import { errorOf } from "#test/support/live/calls.ts"
 import type { RawEvent } from "#test/support/live/system.ts"
+import { openingFor } from "#test/support/worlds.ts"
 
 /** A call's body with no parameter and no fact, as a request writes it. */
 export const emptyBody = `{"params":{},"facts":{}}`
@@ -194,7 +195,10 @@ export type Feature =
 export const watched = (file: ServedLogin<AnyLogin>, token: string, name: string, input: unknown) =>
 	Effect.gen(function* () {
 		const opened = yield* Effect.orDie(
-			openServed(defined(file.roles["writer"], "the served role writer"), { token })
+			openServed(
+				defined(file.roles["writer"], "the served role writer"),
+				openingFor(file, "writer", token)
+			)
 		)
 		const member = defined(
 			Option.getOrUndefined(Arr.findFirst(opened.role.members, (m) => m.name === name)),

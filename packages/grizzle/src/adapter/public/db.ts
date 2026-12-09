@@ -15,7 +15,12 @@ import { openMoved } from "#adapter/db/moved.ts"
 import { openDb } from "#adapter/db/served.ts"
 import type { DbConstructor } from "#adapter/types/db.ts"
 
-export type { AttestedOptions, OpenOptions, TokenOptions } from "#adapter/types/db.ts"
+export type {
+	AttestedOptions,
+	NoOpenOptions,
+	OpenOptions,
+	TokenOptions
+} from "#adapter/types/db.ts"
 
 export const Db: DbConstructor = { open: openDb, openMoved }
 

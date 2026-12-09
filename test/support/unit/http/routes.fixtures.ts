@@ -17,6 +17,7 @@ import { Array as Arr, Effect, Option, String as Str } from "effect"
 import { isRecord } from "#compiler/core/record.ts"
 import { trustedJson } from "#compiler/core/trusted.ts"
 import { type CallErrorKind, callErrors } from "#compiler/live/index.ts"
+import { tokenReadingOf } from "#compiler/plan/runtime.ts"
 import type { ServedFile } from "#compiler/served/forms.ts"
 import { type HttpHandler } from "#http/index.ts"
 import { readStream, type StreamRead } from "#test/support/event-stream.ts"
@@ -34,6 +35,7 @@ import {
 	loginGen,
 	pagedLoginGen,
 	type RoleShape,
+	tokenlessLoginGen,
 	unpaged
 } from "#test/support/served-login.ts"
 import { upTo } from "#test/support/up-to.ts"
@@ -46,6 +48,7 @@ export type Feature =
 	| "a route named with no wire digest"
 	| "a route named with another wire digest"
 	| "a route called with no bearer token"
+	| "a route of a tokenless role called with a bearer token"
 	| "a route called with a refused Authorization header"
 	| "a route whose body is no JSON"
 	| "a line of another method"
@@ -58,7 +61,7 @@ interface FileRoute {
 	readonly line: string
 	readonly kind: ServedFile["roles"][number]["members"][number]["kind"]
 	readonly digest: string
-	readonly readsContext: boolean
+	readonly readsToken: boolean
 }
 
 /** The routes a served file's members give, the oracle: one per member of each of its roles. */
@@ -68,7 +71,7 @@ export const fileRoutes = (file: ServedFile): ReadonlyArray<FileRoute> =>
 			line: `POST /${file.login}/${role.name}/${member.name}`,
 			kind: member.kind,
 			digest: member.wire.digest,
-			readsContext: role.contexts.length > 0
+			readsToken: tokenReadingOf(role.contexts).kind === "token"
 		}))
 	)
 
@@ -183,12 +186,15 @@ export const pagedRoute: Feature = "a paged member's route"
 
 export const noJson: Feature = "a route whose body is no JSON"
 
+export const tokenlessBearer: Feature = "a route of a tokenless role called with a bearer token"
+
 /**
  * How a case draws its login and its probes: as drawn; aimed at a call with no bearer token; aimed at a paged member,
  * its case's every read ordered (generate.ts orderedCaseSketchGen) and its login's first role reading each paged
- * (served-login.ts pagedLoginGen); or aimed at a call whose body is no JSON (see the header).
+ * (served-login.ts pagedLoginGen); aimed at a call whose body is no JSON (see the header); or aimed at a call with a
+ * bearer token of a route whose role reads no token's context.
  */
-type Probing = "drawn" | "no bearer" | "paged" | "no JSON"
+type Probing = "drawn" | "no bearer" | "paged" | "no JSON" | "tokenless bearer"
 
 /**
  * A case: its schema, extended by its law level, how it draws its login and its probes, its login's roles, its probes
@@ -203,6 +209,14 @@ type RouteCase = Readonly<{
 	heartbeatMs: number
 }>
 
+/** The login of a case under each probing but paged's: a context-reading role's, a tokenless role's, or as drawn. */
+const loginsOf = {
+	drawn: loginGen,
+	"no bearer": liveLoginGen,
+	"no JSON": loginGen,
+	"tokenless bearer": tokenlessLoginGen
+} as const satisfies Readonly<Record<Exclude<Probing, "paged">, typeof loginGen>>
+
 /**
  * A case whose schema, login and probes are drawn as `probing` says: its schema's sketch, its law level, the case the
  * sketch resolves to, its login's roles, its planned probes and its heartbeat, in that order.
@@ -216,7 +230,7 @@ export const routeCaseGen =
 		const shapes =
 			probing === "paged"
 				? source.draw(pagedLoginGen(schema))
-				: Arr.map(source.draw((probing === "no bearer" ? liveLoginGen : loginGen)(schema)), unpaged)
+				: Arr.map(source.draw(loginsOf[probing](schema)), unpaged)
 		return {
 			schema,
 			level,
@@ -251,17 +265,35 @@ const probingProbesGen =
 const aimedOf = (probing: Exclude<Probing, "drawn">, route: FileRoute): boolean => {
 	switch (probing) {
 		case "no bearer":
-			return route.readsContext
+			return route.readsToken
 		case "paged":
 			return route.kind === "paged"
 		case "no JSON":
 			return true
+		case "tokenless bearer":
+			return !route.readsToken
 	}
 }
 
-/** How an aimed call under `probing` authorizes: with no Authorization header for a call with no bearer token. */
-const aimedAuthorization = (probing: Exclude<Probing, "drawn">): Authorization =>
-	probing === "no bearer" ? "none" : "bearer"
+/**
+ * How an aimed call under `probing` of `route` authorizes: with no Authorization header for a call with no bearer
+ * token, with a bearer token for one of a tokenless role, else as its role takes a token, a bearer token exactly where
+ * it reads one.
+ */
+const aimedAuthorization = (
+	probing: Exclude<Probing, "drawn">,
+	route: FileRoute
+): Authorization => {
+	switch (probing) {
+		case "no bearer":
+			return "none"
+		case "tokenless bearer":
+			return "bearer"
+		case "paged":
+		case "no JSON":
+			return route.readsToken ? "bearer" : "none"
+	}
+}
 
 /**
  * The probes of a login of `routes` routes under its case's probing, each pick resolved among them: its drawn ones,
@@ -285,15 +317,18 @@ export const probesOf = (
 		Arr.flatMap(routes, (r, place) => (aimedOf(probing, r) ? [place] : [])),
 		{
 			onEmpty: () => drawn,
-			onNonEmpty: (places): ReadonlyArray<Probe> => [
-				...drawn,
-				{
-					kind: "route",
-					route: pickFrom(places, pick),
-					wire: "named",
-					authorization: aimedAuthorization(probing)
-				}
-			]
+			onNonEmpty: (places): ReadonlyArray<Probe> => {
+				const place = pickFrom(places, pick)
+				return [
+					...drawn,
+					{
+						kind: "route",
+						route: place,
+						wire: "named",
+						authorization: aimedAuthorization(probing, Arr.getUnsafe(routes, place))
+					}
+				]
+			}
 		}
 	)
 }
@@ -357,9 +392,7 @@ export const probeRequest = (
 			expected: lines.has(line) ? "input" : "route"
 		}
 	}
-	note(
-		route.readsContext ? "a route of a role reading a context" : "a route of a role reading none"
-	)
+	note(route.readsToken ? "a route of a role reading a context" : "a route of a role reading none")
 	if (route.kind === "paged") {
 		note("a paged member's route")
 	}
@@ -386,8 +419,12 @@ export const probeRequest = (
 			note("a route called with a refused Authorization header")
 			return "tokenRefused"
 		}
-		if (probe.authorization === "none" && route.readsContext) {
+		if (probe.authorization === "none" && route.readsToken) {
 			note("a route called with no bearer token")
+			return "tokenRefused"
+		}
+		if (probe.authorization === "bearer" && !route.readsToken) {
+			note("a route of a tokenless role called with a bearer token")
 			return "tokenRefused"
 		}
 		note("a route whose body is no JSON")

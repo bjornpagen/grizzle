@@ -28,6 +28,7 @@ import {
 	type StatementTooLarge,
 	type TokenMalformed,
 	type TokenRefused,
+	type TokenUnmatched,
 	type TransientReason,
 	UnreadableAnswer,
 	type VerifierUnavailable
@@ -69,6 +70,7 @@ export type OpenReason =
 	| LiveSourceMissing
 	| RoleOutsideLayers
 	| TokenMalformed
+	| TokenUnmatched
 	| TokenRefused
 	| VerifierUnavailable
 	| PayloadRefused
@@ -95,6 +97,7 @@ const openStage = (reason: OpenReason): OpenStage => {
 		case "RoleOutsideLayers":
 			return "role"
 		case "TokenMalformed":
+		case "TokenUnmatched":
 		case "TokenRefused":
 		case "VerifierUnavailable":
 		case "PayloadRefused":

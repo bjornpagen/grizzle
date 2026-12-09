@@ -67,7 +67,7 @@ import type { BudgetedCluster } from "#test/support/substrate/budget.ts"
 import type { Credentials } from "#test/support/substrate/session.ts"
 import { Substrate } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify } from "#test/support/worlds.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 /** The workloads a workflow configures the shop with: both programs, or ordersOf alone. */
 type Workload = "full" | "withoutByName"
@@ -751,8 +751,7 @@ const runOpen = (r: Workspace, model: Model) =>
 		const substrate = yield* Substrate
 		const connection = {
 			...clusterConnection(substrate.cluster, substrate.database, password),
-			pool: clusterPool,
-			verify: testVerify
+			pool: clusterPool
 		}
 		const servedV2 = yield* servedAt(schemaDir(r), v2.server)
 		const servedV1 = yield* servedAt(schemaDir(r), v1.server)
@@ -767,7 +766,15 @@ const runOpen = (r: Workspace, model: Model) =>
 							),
 							Effect.scoped
 						),
-						servedSourcedLayer(decoderOf, { ...connection, login: servedV2 })
+						servedSourcedLayer(
+							decoderOf,
+							servedConfigOf(
+								{
+									...connection
+								},
+								servedV2
+							)
+						)
 					)
 				: withLayer(
 						Db.open(servedV1.roles.reader, {}).pipe(
@@ -776,7 +783,15 @@ const runOpen = (r: Workspace, model: Model) =>
 							),
 							Effect.scoped
 						),
-						servedSourcedLayer(decoderOf, { ...connection, login: servedV1 })
+						servedSourcedLayer(
+							decoderOf,
+							servedConfigOf(
+								{
+									...connection
+								},
+								servedV1
+							)
+						)
 					)
 		const read: Effect.Effect<unknown, OpenError | CallError> = Effect.scope.pipe(
 			Effect.flatMap((scope) => decodersIn(substrate, scope)),

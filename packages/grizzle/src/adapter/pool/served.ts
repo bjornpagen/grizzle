@@ -3,6 +3,7 @@ import * as Context from "effect/Context"
 import * as Effect from "effect/Effect"
 import * as Layer from "effect/Layer"
 import * as Option from "effect/Option"
+import * as Predicate from "effect/Predicate"
 import * as Result from "effect/Result"
 import type * as Scope from "effect/Scope"
 import {
@@ -39,7 +40,13 @@ import type {
 import { makePool, type SessionPool } from "#adapter/wire/pool.ts"
 import type { LoginConnection } from "#adapter/wire/session.ts"
 import type { AnyLogin, Invariant } from "#compiler/plan/common.ts"
-import { SourceLoc, malformedDescription, nominal, readCaller } from "#compiler/plan/runtime.ts"
+import {
+	SourceLoc,
+	malformedDescription,
+	nominal,
+	readCaller,
+	tokenReadingOf
+} from "#compiler/plan/runtime.ts"
 
 /**
  * The DbLayer service: one served login's workload, loaded, its verify, and its one session pool.
@@ -60,14 +67,31 @@ import { SourceLoc, malformedDescription, nominal, readCaller } from "#compiler/
  * (RoleOutsideLayers). Two layers of one login share a key, and the later one wins, as Effect's context does for any
  * service.
  *
- * The config's verify is required exactly when a role of the login declares a context, which the type states and the
- * layer checks for a JavaScript caller (DbConfigRefused): every Db of such a login can then turn a token into claims.
+ * The config's verify is given exactly when a role of the login declares a token's context, which the type states and
+ * the layer checks for a JavaScript caller (DbConfigRefused): left out beside such a role, or given where no role reads
+ * a token, it is refused. So every role that reads a token holds the layer's verify, and no verify stands unread.
  *
- * How a layer's Dbs turn a token into claims: by its verify, or not at all, for a login whose roles read no context.
+ * A DbConfig's verify as its parse reads it: the verify it gives, or none, for a login that states its roles read no
+ * token (types/layer.ts DbConfigShape).
  */
-export type TokenCheck =
-	| { readonly kind: "none" }
-	| { readonly kind: "verify"; readonly verify: Verify }
+type VerifySetting =
+	| { readonly kind: "verifier"; readonly verify: Verify }
+	| { readonly kind: "tokenless" }
+
+/**
+ * How the Dbs of a role turn their token into claims, fixed when the layer is built from the role's reading
+ * (ir/token.ts TokenReading): by the layer's verify, for a role that reads a token's context; not at all, for a
+ * tokenless role, whose Db opens with no token.
+ */
+export type RoleToken =
+	| { readonly kind: "token"; readonly verify: Verify }
+	| { readonly kind: "tokenless" }
+
+/** A role of the layer's login as the layer serves it: as its served file loaded it, and how its Dbs take a token. */
+export interface SessionRole {
+	readonly role: LoadedRole
+	readonly token: RoleToken
+}
 
 /** The layer's service, provided as DbLayer<R> for each role R of its login: what every Db of the login shares. */
 export interface ServedSessions {
@@ -75,7 +99,8 @@ export interface ServedSessions {
 	readonly login: LoadedLogin
 	/** The one pool of the login's role. */
 	readonly pool: SessionPool
-	readonly token: TokenCheck
+	/** Each role of the login, with how its Dbs take a token, in the served file's order. */
+	readonly roles: ReadonlyArray<SessionRole>
 	/** The layer's live reads' registry, which every watch of its Dbs registers on (live/subscriptions.ts). */
 	readonly subscriptions: Subscriptions
 }
@@ -110,10 +135,9 @@ export interface RoleNames {
 	readonly role: string
 }
 
-/** A role as its login's layer loaded it, beside the layer: what a Db of the role opens on. */
-export interface HeldRole {
+/** A role as its login's layer serves it (SessionRole), beside the layer: what a Db of the role opens on. */
+export interface HeldRole extends SessionRole {
 	readonly sessions: ServedSessions
-	readonly role: LoadedRole
 }
 
 /** The refusal of a value handed Db.open that is no served role's token, at stage schema. */
@@ -167,8 +191,8 @@ export const heldRole = <S>(
 		Context.getOption(sessionsKey<S>(names.base, names.login)),
 		Option.flatMap((sessions) =>
 			Option.map(
-				Arr.findFirst(sessions.login.roles, (r) => r.name === names.role),
-				(loaded) => ({ sessions, role: loaded })
+				Arr.findFirst(sessions.roles, (r) => r.role.name === names.role),
+				(served) => ({ sessions, ...served })
 			)
 		),
 		Result.fromOption(() => new RoleOutsideLayers({ role: names.role, login: names.login }))
@@ -195,7 +219,7 @@ export const servedSessions = <R>(
 interface ParsedDbConfig extends ParsedConnection {
 	readonly login: ServedLoginRead
 	readonly pool: PoolBounds
-	readonly token: TokenCheck
+	readonly verify: VerifySetting
 }
 
 /** A layer config's refusal of `fault`: OpenError{stage: "config"}. */
@@ -261,32 +285,72 @@ export const readServedLogin = <L>(
 	return built === undefined ? Result.fail(refused) : Result.succeed(built)
 }
 
+/** Whether `value` is a verify: a function, which the layer calls with each Db's token, so every function is one. */
+const isVerify = (value: unknown): value is Verify => Predicate.isFunction(value)
+
 /**
  * The config's own settings, read once at the boundary as the connection's are (core/host.ts readCaller): the served
- * login and verify, each read once off the typed config and checked as a JavaScript caller may pass any value, and the
- * login's kind and names read once off its copy; nothing after reads the config or the login again. The pool's bounds,
- * a closing pool's `attach` among them, are read once with the connection (connection/config.ts servedLoginSettings).
+ * login, read once off the typed config (served/served.ts servedLoginRead), and the verify, the config's own data
+ * property alone, so neither a getter nor an inherited value is read: a function, or none where the config holds no
+ * `verify`; any other value is refused. Nothing after reads the config or the login again. Whether the login's roles
+ * read the verify is the layer's to judge once it has loaded them (sessionRoles). The pool's bounds, a closing pool's
+ * `attach` among them, are read once with the connection (connection/config.ts servedLoginSettings).
  */
 const ownSettings = <L extends AnyLogin>(
 	config: DbConfigShape<L>
-): Result.Result<Pick<ParsedDbConfig, "login" | "token">, SettingFault> =>
+): Result.Result<Pick<ParsedDbConfig, "login" | "verify">, SettingFault> =>
 	readHost({ setting: dbConfig, rule: { kind: "data" } }, () => {
-		const login = config.login
-		const verify = config.verify
-		/** The same value as plain JavaScript passes it: a block written in JavaScript is checked all the same. */
-		const passedVerify: unknown = verify
-		const read = readServedLogin(login, loginRefused)
+		const read = readServedLogin(config.login, loginRefused)
 		if (Result.isFailure(read)) {
 			return Result.fail(read.failure)
 		}
-		if (verify !== undefined && typeof passedVerify !== "function") {
-			return Result.fail(faultAt(dbConfig, "verify", { kind: "function" }))
-		}
-		return Result.succeed({
-			login: read.success,
-			token: verify === undefined ? { kind: "none" } : { kind: "verify", verify }
-		})
+		const own = Object.getOwnPropertyDescriptor(config, "verify")
+		const given: unknown = own?.value
+		const verify: Result.Result<VerifySetting, SettingFault> =
+			own === undefined
+				? Result.succeed({ kind: "tokenless" })
+				: isVerify(given)
+					? Result.succeed({ kind: "verifier", verify: given })
+					: Result.fail(faultAt(dbConfig, "verify", { kind: "function" }))
+		return Result.map(verify, (setting) => ({ login: read.success, verify: setting }))
 	})
+
+/**
+ * Each role of `login` with how its Dbs take a token (RoleToken), by its reading (ir/token.ts tokenReadingOf) and
+ * the config's verify: a role that reads a token takes the verify, refused where the config gives none; a verify no
+ * role reads is refused, so the layer holds no verify it never calls.
+ */
+const sessionRoles = (
+	login: LoadedLogin,
+	verify: VerifySetting
+): Result.Result<ReadonlyArray<SessionRole>, SettingFault> =>
+	Result.flatMap(
+		Result.all(
+			Arr.map(login.roles, (role): Result.Result<SessionRole, SettingFault> => {
+				switch (tokenReadingOf(role.contexts).kind) {
+					case "tokenless":
+						return Result.succeed({ role, token: { kind: "tokenless" } })
+					case "token":
+						switch (verify.kind) {
+							case "verifier":
+								return Result.succeed({ role, token: { kind: "token", verify: verify.verify } })
+							case "tokenless":
+								return Result.fail(
+									faultAt(dbConfig, "verify", {
+										kind: "verifier",
+										role: role.name,
+										login: login.login
+									})
+								)
+						}
+				}
+			})
+		),
+		(roles) =>
+			verify.kind === "verifier" && Arr.every(roles, (r) => r.token.kind === "tokenless")
+				? Result.fail(faultAt(dbConfig, "verify", { kind: "tokenless", login: login.login }))
+				: Result.succeed(roles)
+	)
 
 /** The DbConfig given to DbLayer.make, parsed once (parsedConfig); a refusal is OpenError{stage: "config"}. */
 export const parseServedConfig = <L extends AnyLogin>(
@@ -296,7 +360,7 @@ export const parseServedConfig = <L extends AnyLogin>(
 
 /**
  * Builds the service in the current scope (the layer's) from a parsed config: the served login loaded (see the header),
- * a login a role of which declares a token's context refused without a verify, then the login's pool.
+ * each role with how its Dbs take a token (sessionRoles), then the login's pool.
  */
 const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	config: ParsedDbConfig
@@ -304,18 +368,10 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 	const login = yield* Effect.fromResult(
 		loadServed(config.login.file, config.login.name, config.roles)
 	)
-	const reading = Arr.findFirst(login.roles, (role) =>
-		Arr.some(role.contexts, (context) => context.source.kind === "token")
+	const roles = yield* sessionRoles(login, config.verify).pipe(
+		Result.mapError(refusedConfig),
+		Effect.fromResult
 	)
-	if (config.token.kind === "none" && Option.isSome(reading)) {
-		return yield* refusedConfig(
-			faultAt(dbConfig, "verify", {
-				kind: "verifier",
-				role: reading.value.name,
-				login: login.login
-			})
-		)
-	}
 	const pool = yield* makePool({
 		connection: loginConnection(config, login.role),
 		session: login.session,
@@ -323,7 +379,7 @@ const makeServedSessions = Effect.fn("makeServedSessions")(function* <L>(
 		seal: login.prologue.seal
 	})
 	const subscriptions = yield* liveSubscriptions<L>(login)
-	return { login, pool, token: config.token, subscriptions }
+	return { login, pool, roles, subscriptions }
 })
 
 /**

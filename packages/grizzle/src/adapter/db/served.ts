@@ -9,6 +9,7 @@ import {
 	claimsOf,
 	noExpiry,
 	noFacts,
+	type SourceFacts,
 	type TypedContext,
 	tokenFacts
 } from "#adapter/db/claims.ts"
@@ -16,11 +17,19 @@ import type { ServedDbContext } from "#adapter/db/context.ts"
 import { servedHandles } from "#adapter/db/handles.ts"
 import { anonymous, type Credential, parseToken, type Token } from "#adapter/db/token.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
-import { TokenRefused, type VerifierUnavailable } from "#adapter/errors/failures.ts"
+import {
+	type ClaimRefused,
+	type ExpiryRefused,
+	type PayloadRefused,
+	TokenRefused,
+	type TokenMismatch,
+	TokenUnmatched,
+	type VerifierUnavailable
+} from "#adapter/errors/failures.ts"
 import {
 	type HeldRole,
 	readServedRole,
-	type ServedSessions,
+	type RoleToken,
 	servedSessions
 } from "#adapter/pool/served.ts"
 import type { DbConstructor, DbOf, OpenOptions, WorkloadHandles } from "#adapter/types/db.ts"
@@ -64,41 +73,104 @@ const verified = (
 	)
 
 /**
- * The claims of a Db (claims.ts): its token's contexts' facts, none without a token or on a layer whose login reads no
- * token's context, else those of the payload the layer's verify returns for the token; and its attested contexts'
- * facts, those the server attests (`attested`), decoded first, on the host, so a refused attestation calls no verify.
+ * The claims of a Db (claims.ts), from its opening matched to its role (roleOpening): its attested contexts' facts,
+ * those the server attests, decoded first, on the host, so a refused attestation calls no verify; and its token's
+ * contexts' facts, none for a tokenless role, else those of the payload the layer's verify returns for the token.
  */
 const dbClaims = (
-	sessions: ServedSessions,
 	contexts: ReadonlyArray<TypedContext>,
-	opening: Opening
+	opening: RoleOpening
 ): Effect.Effect<Claims, OpenError> =>
 	attestedFacts(contexts, opening.attested).pipe(
 		Effect.fromResult,
-		Effect.flatMap((attested) => {
-			const check = sessions.token
-			if (opening.credential.kind === "anonymous" || check.kind === "none") {
-				return Effect.succeed(claimsOf(noFacts, attested, noExpiry))
-			}
-			return Effect.flatMap(verified(check.verify, opening.credential.token), (payload) =>
+		Effect.flatMap((attested) => tokenClaims(contexts, opening.token, attested)),
+		Effect.mapError((reason) => new OpenError({ reason }))
+	)
+
+/**
+ * A Db's claims from its token's facts beside the attested ones: none for a tokenless role, else those of the payload
+ * the layer's verify returns for the token, decoded through the role's contexts.
+ */
+const tokenClaims = (
+	contexts: ReadonlyArray<TypedContext>,
+	token: RoleOpening["token"],
+	attested: SourceFacts
+): Effect.Effect<
+	Claims,
+	TokenRefused | VerifierUnavailable | PayloadRefused | ClaimRefused | ExpiryRefused
+> => {
+	switch (token.kind) {
+		case "tokenless":
+			return Effect.succeed(claimsOf(noFacts, attested, noExpiry))
+		case "token":
+			return Effect.flatMap(verified(token.verify, token.token), (payload) =>
 				tokenFacts(contexts, payload).pipe(
 					Result.map(({ facts, expiry }) => claimsOf(facts, attested, expiry)),
 					Effect.fromResult
 				)
 			)
-		}),
-		Effect.mapError((reason) => new OpenError({ reason }))
-	)
+	}
+}
 
 /**
  * What a Db opens with beside its role: the credential it presents, a bearer token parsed as every door parses one
  * (db/token.ts parseToken), or none; and the facts its server attests, a record by context name (claims.ts
- * attestedFacts), which holds no member of a context the server attests nothing of, so a server attesting nothing
- * gives the empty record.
+ * attestedFacts), the empty record where it attests none.
  */
 export interface Opening {
 	readonly credential: Credential
 	readonly attested: Readonly<Record<string, unknown>>
+}
+
+/**
+ * A Db's opening matched to its role (roleOpening): the token with the layer's verify for a role that reads one, or
+ * none for a tokenless role; and the facts its server attests, which claims.ts attestedFacts holds to the role's
+ * attested contexts, every one it declares and no other.
+ */
+export interface RoleOpening {
+	readonly token:
+		| { readonly kind: "token"; readonly verify: Verify; readonly token: Token }
+		| { readonly kind: "tokenless" }
+	readonly attested: Readonly<Record<string, unknown>>
+}
+
+/** `opening` matched to the held role, once, before anything is verified, as Db.open opens it (roleToken). */
+const roleOpening = (held: HeldRole, opening: Opening): Result.Result<RoleOpening, OpenError> =>
+	Result.map(roleToken(held, opening.credential), (token) => ({
+		token,
+		attested: opening.attested
+	}))
+
+/**
+ * The token a Db of the held role opens with, matched to the role, Db.open's and an HTTP call's alike, before any
+ * verify runs: a role that reads a token (pool/served.ts RoleToken) takes the bearer token presented with the layer's
+ * verify, refused where none is (TokenUnmatched `absent`); a tokenless role takes none, refused where one is presented
+ * (`unread`), since no fact of its Db is read from it.
+ */
+export const roleToken = (
+	held: HeldRole,
+	given: Credential
+): Result.Result<RoleOpening["token"], OpenError> =>
+	Result.mapError(
+		tokenMatched(held.token, given),
+		(fault) => new OpenError({ reason: new TokenUnmatched({ role: held.role.name, fault }) })
+	)
+
+const tokenless: RoleOpening["token"] = Object.freeze({ kind: "tokenless" })
+
+/** The token a role takes (RoleToken) matched to the credential presented, or how it does not match (TokenMismatch). */
+const tokenMatched = (
+	taken: RoleToken,
+	given: Credential
+): Result.Result<RoleOpening["token"], TokenMismatch> => {
+	switch (taken.kind) {
+		case "token":
+			return given.kind === "bearer"
+				? Result.succeed({ kind: "token", verify: taken.verify, token: given.token })
+				: Result.fail("absent")
+		case "tokenless":
+			return given.kind === "anonymous" ? Result.succeed(tokenless) : Result.fail("unread")
+	}
 }
 
 /** No key of Db.open's options is left unread: every own property is copied. */
@@ -110,15 +182,18 @@ const openKeys: ReadonlySet<string> = new Set(["token", "attested"])
 /**
  * Db.open's options as a JavaScript caller passes them, read once at the boundary (core/host.ts readCaller): the token
  * they give, parsed as every door parses one (db/token.ts parseToken), a bearer credential, else none; and the facts
- * its server attests, a record, the empty one where they give none. The options are an object that is no list, every own property of which, at any depth, reads as
- * data, holding no key but `token` and `attested`, each their own property, read off the copy; no options, null, a
+ * its server attests, a record, the empty one where they hold no `attested`. Whether the role takes a token is
+ * roleOpening's to judge, and whether the facts are its attested contexts' attestedFacts'. The options are an object that is no list, every own property of which, at any depth, reads
+ * as data, holding no key but `token` and `attested`, each their own property, read off the copy; no options, null, a
  * list, a value that is no object, one whose reading throws or that holds a getter or a setter, another key, a token
  * that is no string and attested facts that are no record are each refused at stage schema, and a string that is no
  * token68 at stage token (TokenMalformed), before any verify runs, as an HTTP call's is.
  */
 export const openOptions = (options: unknown): Result.Result<Opening, OpenError> => {
 	if (!Predicate.isObject(options)) {
-		return Result.fail(refusedOption("Db.open's options: an object, { token?, attested? }"))
+		return Result.fail(
+			refusedOption("Db.open's options: an object, { token, attested } as its role reads them")
+		)
 	}
 	const read = readCaller(options, optionKeys)
 	if (!read.ok) {
@@ -134,23 +209,24 @@ export const openOptions = (options: unknown): Result.Result<Opening, OpenError>
 			refusedOption("Db.open's options: their token and attested facts, nothing else")
 		)
 	}
-	const attested: unknown = Rec.has(copy, "attested") ? copy["attested"] : undefined
-	if (attested !== undefined && !Predicate.isObject(attested)) {
+	const facts: unknown = copy["attested"]
+	if (Rec.has(copy, "attested") && !Predicate.isObject(facts)) {
 		return Result.fail(
 			refusedOption(
 				"Db.open's attested facts: a record of each attested context's fact, by its name"
 			)
 		)
 	}
-	const facts: Readonly<Record<string, unknown>> = attested ?? {}
-	const token: unknown = Rec.has(copy, "token") ? copy["token"] : undefined
-	if (token === undefined) {
-		return Result.succeed({ credential: anonymous, attested: facts })
+	const attested: Readonly<Record<string, unknown>> =
+		Rec.has(copy, "attested") && Predicate.isObject(facts) ? facts : {}
+	if (!Rec.has(copy, "token")) {
+		return Result.succeed({ credential: anonymous, attested })
 	}
+	const token: unknown = copy["token"]
 	if (typeof token === "string") {
 		return Result.mapBoth(parseToken(token), {
 			onFailure: (reason) => new OpenError({ reason }),
-			onSuccess: (parsed) => ({ credential: { kind: "bearer", token: parsed }, attested: facts })
+			onSuccess: (parsed) => ({ credential: { kind: "bearer", token: parsed }, attested })
 		})
 	}
 	return Result.fail(refusedOption("Db.open's token: a string, the token the layer's verify reads"))
@@ -166,15 +242,16 @@ export interface OpenedServed<R, P> extends HeldRole {
 }
 
 /**
- * The context every operation of a Db of the held role reads, opened with `token` (step 3 of openServed): the claims the
- * layer's verify and the role's contexts give the token (dbClaims), and the prologue each of its transactions begins
- * with. Db.open and the HTTP handler both open through it, so a token means one thing to either.
+ * The context every operation of a Db of the held role reads, opened with `opening` matched to it (roleOpening, step 3
+ * of openServed): the claims the layer's verify and the role's contexts give the token (dbClaims), and the prologue
+ * each of its transactions begins with. Db.open and the HTTP handler both open through it, so a token means one thing
+ * to either.
  */
 export const servedContext = (
 	held: HeldRole,
-	opening: Opening
+	opening: RoleOpening
 ): Effect.Effect<ServedDbContext, OpenError> =>
-	Effect.map(dbClaims(held.sessions, held.role.contexts, opening), (claims) => {
+	Effect.map(dbClaims(held.role.contexts, opening), (claims) => {
 		const login = held.sessions.login
 		return {
 			prologue: prologueOf(login.prologue, held.role.installed, claims.text, login.fingerprint),
@@ -187,7 +264,7 @@ export const servedContext = (
 	})
 
 /**
- * Db.open(Web.roles.member, { token? }), and the context the Db reads.
+ * Db.open(Web.roles.member, { token }), and the context the Db reads.
  *
  * Opening builds a database handle for a role reached through its served login, on the host alone: it contacts
  * nothing and checks nothing of the database, which is the one its snapshot was migrated to (grizzle migrate and grizzle
@@ -196,19 +273,22 @@ export const servedContext = (
  * database another snapshot leads or a migration holds. It never installs or changes a schema. In order:
  *
  * 1. The role and the options, each read once at the boundary into a copy every later step reads (pool/served.ts
- *    readServedRole, openToken). A value that is no role token of a served login (Web.roles.member) is
+ *    readServedRole, openOptions). A value that is no role token of a served login (Web.roles.member) is
  *    OpenError{stage: "schema"} whose reason is the CompileError, and so are options a JavaScript caller passes that are
  *    no object read as data, or whose token is no string; a token that is no token68 is OpenError{stage: "token"}
  *    whose reason is TokenMalformed (db/token.ts parseToken, the one reading of a token, an HTTP call's too).
  * 2. The layer. The requirement DbLayer<R> names the role only as a type, so the layer of the token's login is resolved
  *    among the layers the context holds, at the address read off the token (pool/served.ts servedSessions): a login
  *    whose layer is not provided, or whose served file holds no role of the token's name, is OpenError{stage: "role"}.
- * 3. The token. A Db opened with a token turns it into claims once: the layer's verify runs on it, and the payload it
- *    returns is decoded through the contexts the role declares (claims.ts). A refusal is OpenError{stage:
- *    "token"} whose reason is verify's TokenRefused, VerifierUnavailable (its retry `safe`), or ClaimRefused for a
- *    payload that does not decode. A Db opened
- *    without one, or on a layer whose login reads no context, has no context facts. PostgreSQL judges a claim of a
- *    refined field where a statement reads it, by its field's domain.
+ * 3. The token. The options are matched to the role first (roleOpening): a role that declares a token's context is
+ *    opened with a token, a tokenless role with none, refused otherwise (TokenUnmatched at stage token); and the
+ *    attested facts hold a fact of exactly each attested context the role declares (claims.ts attestedFacts), refused
+ *    otherwise (AttestationRefused at stage schema). A
+ *    token turns into claims once: the layer's verify runs on it, and the payload it returns is decoded through the
+ *    contexts the role declares (claims.ts). A refusal is OpenError{stage: "token"} whose reason is verify's
+ *    TokenRefused, VerifierUnavailable (its retry `safe`), or ClaimRefused for a payload that does not decode. A
+ *    tokenless role's Db has no facts of a token's context. PostgreSQL judges a claim of a refined field where a
+ *    statement reads it, by its field's domain.
  *
  * The Db's workload handles (`db.workload`) are built here over the programs the layer loaded for the role, each
  * ChangeSet's for the contexts the Db's claims hold a fact of, each explain naming its plans by the login's installed
@@ -238,7 +318,8 @@ export const openedWith = <R extends AnyRole, P>(
 		const address = yield* Effect.fromResult(readServedRole<R>(reached))
 		const opening = yield* Effect.fromResult(openOptions(options))
 		const held = yield* servedSessions(address)
-		const ctx = yield* servedContext(held, opening)
+		const matched = yield* Effect.fromResult(roleOpening(held, opening))
+		const ctx = yield* servedContext(held, matched)
 		const handles = handlesFor(ctx, held)
 		if (
 			!isWorkloadOf<R, P>(

@@ -1,17 +1,29 @@
 import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import { utf8Text } from "@bjornpagen/grizzle-text/utf8"
-import { Array as Arr, Effect, Record as Rec, Redacted, type Scope, String as Str } from "effect"
+import {
+	Array as Arr,
+	Effect,
+	Option,
+	Record as Rec,
+	Redacted,
+	type Scope,
+	String as Str
+} from "effect"
 import { TokenRefused } from "#adapter/errors/failures.ts"
+import type { OpenOptions } from "#adapter/types/db.ts"
+import type { DbConfigShape, DbConnection, PoolBounds, ServedLogin } from "#adapter/types/layer.ts"
 import type { Json } from "#compiler/core/canonical.ts"
 import { jsonText, trusted, trustedJson } from "#compiler/core/trusted.ts"
 import { unclocked, type WriteMode } from "#compiler/ir/desc.ts"
 import type { Installation } from "#compiler/physical/install/compile.ts"
+import { tokenReadingOf } from "#compiler/plan/runtime.ts"
 import { login } from "#compiler/program/workload/login.ts"
 import { workload, parseWorkload } from "#compiler/program/workload/value.ts"
 import {
 	type AnyClosed,
 	type AnyContext,
 	type AnyDerived,
+	type AnyLogin,
 	type AnyRelation,
 	type AnyRoster,
 	type AnySchema,
@@ -19,6 +31,7 @@ import {
 	role,
 	wholeWritesOf
 } from "#compiler/public/schema.ts"
+import type { ServedRoleForm } from "#compiler/served/forms.ts"
 import type { DeclaredContexts, RoleRelations, RoleWrites } from "#compiler/types/schema/world.ts"
 import { soleWorldOf } from "#test/support/kernel/naming.ts"
 import { loginPassword, type SqlError } from "#test/support/pg.ts"
@@ -263,6 +276,52 @@ export const testVerify = (token: string): Effect.Effect<unknown, TokenRefused> 
 				catch: (cause) => new TokenRefused({ cause })
 			})
 }
+
+/** The served role `role` of `login`'s file: a role the file holds no form of is a defect of the test. */
+const roleForm = (login: ServedLogin<AnyLogin>, role: string): ServedRoleForm =>
+	defined(
+		Arr.findFirst(login.file.roles, (r) => r.name === role).pipe(Option.getOrUndefined),
+		`the served role ${role} of login ${login.name}`
+	)
+
+/**
+ * The options a Db of `role` of `login` opens with, as an application opening that role passes them: `token` where the
+ * role reads a token's context, none where it reads none (plan/runtime.ts tokenReadingOf, the reading Db.open matches
+ * them to). The role's own type decides them in an application; a test over any role reads them off its served form,
+ * which DbLayer.make loaded. A role that declares an attested context opens with the facts its server states, which a
+ * test of it states itself, so it is no role of this helper's.
+ */
+export const openingFor = <R>(
+	login: ServedLogin<AnyLogin>,
+	role: string,
+	token: string
+): OpenOptions<R> => {
+	const form = roleForm(login, role)
+	if (Arr.some(form.contexts, (context) => context.source.kind === "attested")) {
+		throw new Error(
+			`role ${role} declares an attested context: its test states the facts its server attests`
+		)
+	}
+	return trusted<OpenOptions<R>>(tokenReadingOf(form.contexts).kind === "token" ? { token } : {})
+}
+
+/**
+ * The DbConfig of `login` over `connection`, as an application serving it states it: the connection, the login and,
+ * where a role of the login reads a token's context (plan/runtime.ts tokenReadingOf), testVerify, which DbLayer.make
+ * holds the config to (types/layer.ts DbConfigShape). The login's own type decides the verify in an application; a
+ * test over any login reads it off the served file.
+ */
+export const servedConfigOf = <L>(
+	connection: DbConnection & { readonly pool: PoolBounds },
+	login: ServedLogin<L>
+): DbConfigShape<L> =>
+	trusted<DbConfigShape<L>>({
+		...connection,
+		login,
+		...(Arr.some(login.file.roles, (role) => tokenReadingOf(role.contexts).kind === "token")
+			? { verify: testVerify }
+			: {})
+	})
 
 /**
  * The one world of an installation compiled with oracleOwnedLogin (oracle/install/real.ts), as a direct SQL writer

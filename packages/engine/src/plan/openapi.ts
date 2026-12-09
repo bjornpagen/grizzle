@@ -46,3 +46,4 @@ export {
 } from "#compiler/live/shape.ts"
 export { type SchemaGap, scalarSchema, type WireSchema, withGaps } from "#compiler/live/wire.ts"
 export type { ServedFile, ServedMember, ServedRoleForm } from "#compiler/served/forms.ts"
+export { tokenReadingOf } from "#compiler/ir/token.ts"

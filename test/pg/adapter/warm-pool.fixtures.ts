@@ -23,7 +23,6 @@ import { clusterConnection } from "#test/support/pg.ts"
 import { fixtureTemplate, openedIn } from "#test/support/pg/reads/support.ts"
 import { openSession } from "#test/support/substrate/session.ts"
 import type { SubstrateCase } from "#test/support/substrate/substrate.ts"
-import { testVerify } from "#test/support/worlds.ts"
 
 const Note = relation("Note", { id: int4, n: int4 }, ["id"])
 
@@ -191,8 +190,7 @@ export const runVisits = (taken: SubstrateCase<Generated>, visits: Visits, c: Ca
 				...connection,
 				transport: countedTransport(connection.transport, sockets),
 				pool: { max: poolMax },
-				login: o.served.login,
-				verify: testVerify
+				login: o.served.login
 			})
 		)
 		const request = (i: number, round: number) =>
@@ -459,8 +457,7 @@ export const runReap = (taken: SubstrateCase<Generated>, program: Program, c: Ca
 			...connection,
 			transport: { ...connection.transport, host: "127.0.0.1", port },
 			pool: { max: 1 },
-			login: o.served.login,
-			verify: testVerify
+			login: o.served.login
 		}).pipe(Layer.build, Effect.provideService(Clock.Clock, clock))
 		const call = (round: number) =>
 			Effect.provideContext(

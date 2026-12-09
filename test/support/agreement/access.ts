@@ -269,7 +269,7 @@ const optionValues: {
 
 /**
  * Why each malformed form is refused: the call's arity, the argument, or the token's property. A text token is well
- * formed, so the boundary refusing one is a defect the agreement reports.
+ * formed, refused only where the role declares no token's context, which takes none.
  */
 const optionRefusals: { readonly [F in Exclude<OptionForm, "a token">]: string } = {
 	omitted: "Db.open needs its options",
@@ -278,12 +278,8 @@ const optionRefusals: { readonly [F in Exclude<OptionForm, "a token">]: string }
 }
 
 /** The directive of options the boundary refuses. */
-const optionDirective = (form: OptionForm): string => {
-	if (form === "a token") {
-		throw new Error("Db.open's boundary refuses a text token")
-	}
-	return `// @ts-expect-error -- refused: ${optionRefusals[form]}`
-}
+const optionDirective = (form: OptionForm): string =>
+	`// @ts-expect-error -- refused: ${form === "a token" ? "Db.open takes no token for a role that declares no token's context" : optionRefusals[form]}`
 
 /** How a workload over a role serves a program: as a query member, or as the read-back of a ChangeSet member. */
 const entries = ["query", "read-back"] as const
@@ -416,7 +412,8 @@ interface AccessSpec {
 type AccessNote =
 	| `a context read: ${Place}`
 	| `open ${"admitted" | "refused"}`
-	| `verify ${"required" | "optional"}`
+	| `token ${"admitted" | "refused"}`
+	| `verify ${"required" | "refused"}`
 	| `${Entry} ${"admitted" | "refused"}`
 	| `closed ${"admitted" | "refused"}`
 	| `${Opener} ${"admitted" | "refused"}`
@@ -709,7 +706,7 @@ interface AccessVerdict {
 	readonly closed: boolean
 	/** Whether Db.open's first argument is a role reached through its login. */
 	readonly opener: boolean
-	/** Whether Db.open's boundary reads the drawn options (db/served.ts openOptions). */
+	/** Whether Db.open's boundary reads the drawn options (db/served.ts openOptions) and the first role takes them. */
 	readonly options: boolean
 	/** Whether the engine compiles the program over the base for the role (OutsideRole for a partial role). */
 	readonly base: boolean
@@ -928,7 +925,9 @@ const verdictOf = (spec: AccessSpec): AccessVerdict => {
 		program: program.ok,
 		closed: closed.ok,
 		opener: EffectResult.isSuccess(readServedRole(opened)),
-		options: EffectResult.isSuccess(openOptions(optionValues[spec.options].value)),
+		options:
+			EffectResult.isSuccess(openOptions(optionValues[spec.options].value)) &&
+			(spec.options !== "a token" || Arr.headNonEmpty(reads)),
 		base: compileTemplate(
 			baseValues[spec.base.program],
 			defined(values[spec.base.role], "the base program's role"),
@@ -965,6 +964,7 @@ const casesOf =
 		for (const [r, reads] of Arr.zip(spec.roles, verdict.reads)) {
 			notes.add(`a context read: ${r.place}`)
 			notes.add(`open ${reads ? "refused" : "admitted"}`)
+			notes.add(`token ${reads ? "admitted" : "refused"}`)
 			if (Arr.some(declaredOf(r), (c) => !Arr.contains(entryReads(r.place), c))) {
 				notes.add("declared beyond its relations")
 			}
@@ -985,7 +985,7 @@ const casesOf =
 				notes.add("law dropped")
 			}
 		}
-		notes.add(`verify ${Arr.some(verdict.reads, (x) => x) ? "required" : "optional"}`)
+		notes.add(`verify ${Arr.some(verdict.reads, (x) => x) ? "required" : "refused"}`)
 		notes.add(`${spec.program.entry} ${verdict.program ? "admitted" : "refused"}`)
 		notes.add(`closed ${verdict.closed ? "admitted" : "refused"}`)
 		notes.add(`${spec.opener} ${verdict.opener ? "admitted" : "refused"}`)
@@ -1021,11 +1021,11 @@ const casesOf =
 	}
 
 /**
- * Logins of drawn roles, the engine's verdict on each probe of each and what it reaches; aimed at "verify optional" by
+ * Logins of drawn roles, the engine's verdict on each probe of each and what it reaches; aimed at "verify refused" by
  * logins whose roles read no context, which roles drawn anywhere reach about once in 27 logins.
  */
 export const accessCases: Steered<AccessCase, AccessNote> = steeredAt(casesOf(specOf(anyRole)), {
-	"verify optional": casesOf(specOf(contextFreeRole))
+	"verify refused": casesOf(specOf(contextFreeRole))
 })
 
 /** The refusal a full role's writes take when they name a relation the role does not write. */
@@ -1246,8 +1246,13 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 				]
 			: []),
 		`export const o${i}_${r.name} = Db.open(S${i}.roles.${r.name}, {})`,
+		...(reads
+			? []
+			: [
+					`// @ts-expect-error -- refused: role ${r.name} declares no token's context, so Db.open takes no token`
+				]),
 		`export const t${i}_${r.name} = Db.open(S${i}.roles.${r.name}, { token: "token" })`,
-		`export type s${i}_${r.name} = [Expect<Equals<Effect.Services<typeof t${i}_${r.name}>, DbLayer<typeof R${i}_${r.name}>>>, Expect<Equals<Effect.Error<typeof t${i}_${r.name}>, OpenError>>, Expect<Equals<Effect.Success<typeof t${i}_${r.name}>, DbOf<typeof R${i}_${r.name}, unknown>>>]`
+		`export type s${i}_${r.name} = [Expect<Equals<Effect.Services<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbLayer<typeof R${i}_${r.name}>>>, Expect<Equals<Effect.Error<typeof ${reads ? "t" : "o"}${i}_${r.name}>, OpenError>>, Expect<Equals<Effect.Success<typeof ${reads ? "t" : "o"}${i}_${r.name}>, DbOf<typeof R${i}_${r.name}, unknown>>>]`
 	])
 	const programRole = defined(roleIds[spec.program.role], "the program's role")
 	const served = (() => {
@@ -1274,10 +1279,15 @@ const blockOf = (c: AccessCase, i: number): ReadonlyArray<string> => {
 				]
 			: []),
 		`export const m${i} = DbLayer.make({ ${connectionSource[spec.transport]}, login: S${i} })`,
+		...(Arr.some(verdict.reads, (x) => x)
+			? []
+			: [
+					"// @ts-expect-error -- refused: no role of the login declares a token's context, so its layer takes no verify"
+				]),
 		`export const n${i} = DbLayer.make({ ${connectionSource[spec.transport]}, login: S${i}, verify })`,
-		`export type y${i} = Expect<Equals<typeof n${i}, Layer.Layer<${services}, OpenError>>>`,
+		`export type y${i} = Expect<Equals<typeof ${Arr.some(verdict.reads, (x) => x) ? "n" : "m"}${i}, Layer.Layer<${services}, OpenError>>>`,
 		...(verdict.opener ? [] : [openerDirective(spec.opener)]),
-		`export const w${i} = Db.open(${openerSource(spec, i)}, { token: "token" })`,
+		`export const w${i} = Db.open(${openerSource(spec, i)}, ${verdict.reads[0] ? '{ token: "token" }' : "{}"})`,
 		...(verdict.options ? [] : [optionDirective(spec.options)]),
 		`export const u${i} = Db.open(S${i}.roles.${spec.roles[0].name}${optionValues[spec.options].source})`,
 		...(verdict.base ? [] : [levelDirective]),
@@ -1299,8 +1309,10 @@ export const accessRequired: Situations<AccessNote> = [
 	...Arr.map(places, (p): AccessNote => `a context read: ${p}`),
 	"open admitted",
 	"open refused",
+	"token admitted",
+	"token refused",
 	"verify required",
-	"verify optional",
+	"verify refused",
 	"query admitted",
 	"query refused",
 	"read-back admitted",

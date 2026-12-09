@@ -12,8 +12,8 @@
  * - The handler dispatches by them: a drawn request line, a route's mutated (another method, a query, a segment
  *   renamed, added or dropped, a trailing slash) or its own, answers `route` exactly when no member names it.
  * - A route's call is refused in its order, before any SQL: a request naming no wire digest is an `input`, one naming
- *   another form `stale`; an Authorization header that is no bearer token, or none where the role reads a context, is
- *   `tokenRefused`; a body that is no JSON is an `input`.
+ *   another form `stale`; an Authorization header that is no bearer token, none where the role reads a token's
+ *   context, or a bearer token where it reads none, is `tokenRefused`; a body that is no JSON is an `input`.
  * - Every answer is 200, text/event-stream, no cache and no proxy buffering, and its stream, read as WHATWG HTML reads
  *   one (test/support/event-stream.ts), is one `error` event whose CallError has its kind's retry, then `end`, with no
  *   `id` and no `retry` field; and its progress (http/handler.ts httpAnswers HttpAnswer) has come as far as any
@@ -31,9 +31,12 @@
  * each of them paged (served-login.ts pagedLoginGen), and after its drawn probes it calls a paged member's route,
  * naming the route's wire, with a bearer token (routes.fixtures.ts probesOf), so a paged route is reached through
  * the aim by construction, never left to the tape. A call whose body is no JSON passes every check before the body's:
- * it names its route's wire, and it holds a bearer token or its role reads no context, which a drawn call of a route
- * does one time in nine, or two where its role reads none; a witness whose turn aims at it calls, after its drawn probes, any route, naming its wire, with
- * a bearer token (aimed, `no JSON`). Each aim takes one steered case.
+ * it names its route's wire, and it holds a bearer token exactly where its role reads a token's context, which a drawn
+ * call of a route does one time in nine; a witness whose turn aims at it calls, after its drawn probes, any route,
+ * naming its wire, with a bearer token exactly where its role reads one (aimed, `no JSON`). A drawn call of a route of
+ * a role reading no token's context with a bearer token, refused, is one in nine of such a route's, and a witness whose
+ * turn aims at it calls such a route, naming its wire, with a bearer token (aimed, `tokenless bearer`), where the login
+ * serves one. Each aim takes one steered case.
  */
 
 import { assert, unorderedEqual } from "@bjornpagen/testing/assert"
@@ -60,10 +63,11 @@ import {
 	probeRequest,
 	probesOf,
 	refusedAs,
-	routeCaseGen
+	routeCaseGen,
+	tokenlessBearer
 } from "#test/support/unit/http/routes.fixtures.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { testVerify } from "#test/support/worlds.ts"
+import { servedConfigOf } from "#test/support/worlds.ts"
 
 /**
  * An HTTP handler's routes are exactly the served members, and every request is answered as one stream of events.
@@ -83,7 +87,8 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 		steeredAtList(routeCaseGen("drawn"), [
 			[noBearer, routeCaseGen("no bearer")],
 			[pagedRoute, routeCaseGen("paged")],
-			[noJson, routeCaseGen("no JSON")]
+			[noJson, routeCaseGen("no JSON")],
+			[tokenlessBearer, routeCaseGen("tokenless bearer")]
 		]),
 		{
 			needs: {},
@@ -95,6 +100,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				"a route named with no wire digest",
 				"a route named with another wire digest",
 				"a route called with no bearer token",
+				"a route of a tokenless role called with a bearer token",
 				"a route called with a refused Authorization header",
 				"a route whose body is no JSON",
 				"a line of another method",
@@ -148,12 +154,16 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 							}
 						}).pipe(
 							withLayer(
-								servedSourcedLayer(offlineDecoders, {
-									...offlineConnection,
-									pool: clusterPool,
-									login,
-									verify: testVerify
-								})
+								servedSourcedLayer(
+									offlineDecoders,
+									servedConfigOf(
+										{
+											...offlineConnection,
+											pool: clusterPool
+										},
+										login
+									)
+								)
 							),
 							Effect.orDie
 						)
@@ -162,7 +172,7 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				kind: "specification",
 				name: "the served file's members, their roles' contexts, and the order of a call's checks"
 			},
-			budget: { floor: 15, steered: 3 },
+			budget: { floor: 15, steered: 4 },
 			kept: [],
 			kills: [
 				{
@@ -187,9 +197,9 @@ export const anHTTPHandlersRoutesAreExactlyTheServedMembersAndEveryRequestIsAnsw
 				{
 					file: "packages/grizzle/src/http/handler.ts",
 					original:
-						"\t\tconst credential = yield* Effect.fromResult(openingCredential(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
+						"\t\tconst token = yield* roleToken(route.role.held, given).pipe(\n\t\t\tResult.mapError(openCallError),\n\t\t\tEffect.fromResult\n\t\t)\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)\n\t\tconst body = yield* bodyJson(request)",
 					replacement:
-						"\t\tconst body = yield* bodyJson(request)\n\t\tconst credential = yield* Effect.fromResult(openingCredential(route.role, given))\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
+						"\t\tconst body = yield* bodyJson(request)\n\t\tconst token = yield* roleToken(route.role.held, given).pipe(\n\t\t\tResult.mapError(openCallError),\n\t\t\tEffect.fromResult\n\t\t)\n\t\tconst attested = yield* openingAttested(route.role.attesting, request).pipe(\n\t\t\tEffect.fromResult,\n\t\t\tEffect.mapError(openCallError)\n\t\t)",
 					why: "A call's missing token is checked after its body's JSON, so a call with no bearer token and no JSON body is an `input`."
 				},
 				{

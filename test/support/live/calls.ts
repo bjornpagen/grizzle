@@ -45,7 +45,7 @@ import {
 	relationName,
 	writeMember
 } from "#test/support/live/world.ts"
-import { tokenOf } from "#test/support/worlds.ts"
+import { openingFor, tokenOf } from "#test/support/worlds.ts"
 
 /** The member a grizzle call of `write` runs, and its facts: an insert's or a delete's row, an update's put of its new one. */
 const callOf = (write: LiveWrite): { readonly member: string; readonly input: CallInput } => {
@@ -149,7 +149,7 @@ const inProcessCalls = (
 	Effect.map(Effect.context<DbLayerOf<AnyLogin>>(), (context) => {
 		const served = defined(file.roles[role], `the served role ${role}`)
 		const callsOf = (name: string): Effect.Effect<ServedCalls, CallError> =>
-			openServed(served, { token }).pipe(
+			openServed(served, openingFor(file, role, token)).pipe(
 				Effect.mapBoth({
 					onFailure: openCallError,
 					onSuccess: (opened) =>
@@ -403,7 +403,7 @@ export const liveRegistrations = (
 		(context) => (name, input) =>
 			Effect.gen(function* () {
 				const served = defined(file.roles[role], `the served role ${role}`)
-				const opened = yield* openServed(served, { token }).pipe(
+				const opened = yield* openServed(served, openingFor(file, role, token)).pipe(
 					Effect.provideContext(context),
 					Effect.mapError(openCallError)
 				)

@@ -186,6 +186,82 @@ export const anAttestedFactItsEncoderRefusesIsRefusedNamingTheEncodersOwnFault =
 	}
 )
 
+/**
+ * Every attested context a role declares holds the fact its server states (adapter/db/claims.ts attestedFacts,
+ * AttestationFault `absent`): over each of the member role's contexts read as attested, and a second one beside it or
+ * none, facts that leave one of them out are refused naming the context left out, never read as no fact of it, and
+ * facts of both decode (census row 14, neon-r3 pub-db#8).
+ */
+export const everyAttestedContextARoleDeclaresHoldsTheFactItsServerStates = property.exhaust(
+	finite((source) => ({
+		context: source.draw(element(nonEmpty(memberContexts, "the member role's contexts"))),
+		beside: source.draw(boolean),
+		leftOut: source.draw(element(["first", "second", "none"] as const))
+	})),
+	{
+		needs: {},
+		box: "each of the member role's contexts read as attested, alone or beside a second, one of them left out or none",
+		situations: ["absent refused", "every fact stated"] satisfies ReadonlyArray<
+			Reached<"absent refused" | "every fact stated">
+		>,
+		check:
+			(_, c: Case<"absent refused" | "every fact stated">) =>
+			({ context, beside, leftOut }) =>
+				Effect.sync(() => {
+					const first: TypedContext = { ...context, source: { kind: "attested" } }
+					const second: TypedContext = { ...first, name: `${first.name}Beside` }
+					const declared = beside ? [first, second] : [first]
+					const factOf = (ctx: TypedContext) =>
+						[
+							ctx.name,
+							Rec.fromEntries(Arr.map(ctx.fields, (f) => [f.name, f.name] as const))
+						] as const
+					const omitted =
+						leftOut === "first"
+							? first.name
+							: leftOut === "second" && beside
+								? second.name
+								: undefined
+					const facts = Rec.fromEntries(
+						Arr.map(
+							Arr.filter(declared, (ctx) => ctx.name !== omitted),
+							factOf
+						)
+					)
+					const read = attestedFacts(declared, facts)
+					if (omitted === undefined) {
+						c.note("every fact stated")
+						assert.ok(
+							Result.isSuccess(read) || read.failure.fault.kind !== "absent",
+							"facts of every declared attested context are no absent one"
+						)
+						return
+					}
+					c.note("absent refused")
+					assert.ok(Result.isFailure(read), "a declared attested context left out is refused")
+					assert.deepEqual(
+						[read.failure.context, read.failure.fault],
+						[omitted, { kind: "absent" }]
+					)
+				}),
+		oracle: {
+			kind: "specification",
+			name: "the role's declared attested contexts, each holding the fact its server states"
+		},
+		kept: [],
+		kills: [
+			{
+				file: "packages/grizzle/src/adapter/db/claims.ts",
+				original:
+					'\t\tif (Option.isSome(absent)) {\n\t\t\treturn yield* Result.fail(refused(absent.value[0], { kind: "absent" }))\n\t\t}',
+				replacement:
+					'\t\tif (Option.isSome(absent) && absent.value[0] === "") {\n\t\t\treturn yield* Result.fail(refused(absent.value[0], { kind: "absent" }))\n\t\t}',
+				why: "A declared attested context the server leaves out is read as no fact of it, so a Db opens with a context its role reads empty (census row 14)."
+			}
+		]
+	}
+)
+
 /** How a verified payload states its top-level `exp`: not at all, as seconds, as a text, as a number that is not
  * finite, through a getter that throws, or not at all, the payload being no object. */
 type ExpStated = "absent" | "seconds" | "text" | "nonFinite" | "throws" | "noObject"

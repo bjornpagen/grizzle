@@ -30,7 +30,7 @@ import {
 import pgDriver from "pg"
 import { type StartupVariable, startupVariableNames } from "#adapter/connection/environment.ts"
 import { OpenError } from "#adapter/errors/execution.ts"
-import { ClaimRefused, type SettingRule } from "#adapter/errors/failures.ts"
+import { ClaimRefused, type SettingRule, type TokenMismatch } from "#adapter/errors/failures.ts"
 import type {
 	DbConfigShape,
 	PasswordConnection,
@@ -52,7 +52,7 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  *
  * Over drawn configs of both transports (over the network: tricky hosts, never a path, servernames, databases and
  * passwords, the password a function of the role, a CA as one PEM text or a list; over a Unix socket: tricky absolute
- * directories and no password; over a WebSocket: wss: URLs and no password; pool bounds across their ranges, their ends included; a verify or none) for a login
+ * directories and no password; over a WebSocket: wss: URLs and no password; pool bounds across their ranges, their ends included; no verify) for a login
  * whose roles read no context, a valid one builds its layer, which opens no session until a Db is opened on it. The
  * same config with one fault injected, each a refusal the typed DbConfig already rules out but a JavaScript caller can
  * pass (a setting of another type, missing, empty or null; a driver that is no node-postgres; a transport of no kind; a
@@ -63,7 +63,7 @@ import { processValue, variableGen, type VariableValue } from "#test/support/pro
  * the bearer token; a credential the block only inherits, which is none of its own; a transport
  * no verify-full connection can use; a login no served(...) built, a copy of a built one and one whose file is no
  * served file among them; a verify that is no function; no verify for a login
- * one of whose roles reads a context), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
+ * one of whose roles reads a context; a verify for a login none of whose roles does), fails the layer with OpenError{stage: "config"} whose DbConfigRefused names the
  * faulty setting by its path (SettingFault), the rule an unknown key, a host that is a path, a socket directory and a
  * password beside a socket break, and never quotes the password. The migration connection's role-specific
  * faults are test/unit/cli/connection.test.ts's: one parser reads both blocks.
@@ -147,7 +147,8 @@ const owned = query(Shelf).rule((r) => {
 })
 
 export const Claiming = login(Shelf, "claiming", [
-	role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} })
+	role(Shelf, "owner", { Owned: owned }, { writes: {}, contexts: [Session], scope: {} }),
+	role(Shelf, "browser", { Item }, { writes: {}, contexts: [], scope: {} })
 ])
 
 /**
@@ -185,10 +186,6 @@ const networkDrawnGen: Gen<Drawn<PasswordConnection & DbConfigShape<typeof Plain
 	const servername = source.draw(textGen)
 	const max = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
-	/**
-	 * A verify, or none: the login's roles read no context, so it needs none, and building the layer never calls it.
-	 */
-	const verify = source.draw(boolean)
 	return {
 		password,
 		closing,
@@ -205,8 +202,7 @@ const networkDrawnGen: Gen<Drawn<PasswordConnection & DbConfigShape<typeof Plain
 			database,
 			pool: { max },
 			login: PlainServed,
-			password: () => Effect.succeed(Redacted.make(password)),
-			...(verify ? { verify: () => Effect.succeed({}) } : {})
+			password: () => Effect.succeed(Redacted.make(password))
 		}
 	}
 }
@@ -223,7 +219,6 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 	const password = `pw-${source.draw(textGen)}`
 	const max = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
-	const verify = source.draw(boolean)
 	return {
 		password,
 		closing,
@@ -232,8 +227,7 @@ const socketDrawnGen: Gen<Drawn> = (source) => {
 			transport: { kind: "unixSocket", directory, port },
 			database,
 			pool: { max },
-			login: PlainServed,
-			...(verify ? { verify: () => Effect.succeed({}) } : {})
+			login: PlainServed
 		}
 	}
 }
@@ -262,7 +256,6 @@ const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Pl
 	const password = `pw-${source.draw(textGen)}`
 	const max = source.draw(int(1, 20))
 	const closing = source.draw(boolean)
-	const verify = source.draw(boolean)
 	return {
 		password,
 		closing,
@@ -271,8 +264,7 @@ const webSocketDrawnGen: Gen<Drawn<WebSocketConnection & DbConfigShape<typeof Pl
 			transport: { kind: "webSocket", url, open: (to: string) => new WebSocket(to) },
 			database,
 			pool: { max },
-			login: PlainServed,
-			...(verify ? { verify: () => Effect.succeed({}) } : {})
+			login: PlainServed
 		}
 	}
 }
@@ -636,7 +628,8 @@ const transportFaults = (kind: DrawnKind): ReadonlyArray<FaultArm> => {
 
 /**
  * Each fault a JavaScript caller can pass to a config over a transport of `kind`, by the feature its refusal reaches.
- * The last: a login one of whose roles reads a context, without a verify, so no Db of it could turn a token into claims.
+ * The last: a login one of whose roles reads a context, without a verify, so no Db of it could turn a token into claims;
+ * and a verify beside a login whose roles read none, which no Db of it would call.
  */
 const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 	[
@@ -762,6 +755,11 @@ const faultArms = (kind: DrawnKind): Arr.NonEmptyReadonlyArray<FaultArm> => [
 	[
 		"refused DbConfig.verify",
 		constant(fault(setting("verify"), "top", { login: ClaimingServed, verify: undefined }))
+	],
+	["refused DbConfig.verify", constant(fault(setting("verify"), "top", { login: ClaimingServed }))],
+	[
+		"refused DbConfig.verify",
+		constant(fault(setting("verify"), "top", { verify: () => Effect.succeed({}) }))
 	]
 ]
 
@@ -929,8 +927,10 @@ export type EnvironmentFeature =
 
 /**
  * Db.open judges the token on the host and contacts nothing (adapter/db/served.ts): a token that is no token68 (RFC
- * 7235 section 2.1) is OpenError{stage: "token"} whose reason is TokenMalformed, and verify never runs on it; with any
- * other token, the layer's verify runs on it once, and its refusal, or anything it throws instead of returning its Effect, is OpenError{stage:
+ * 7235 section 2.1) is OpenError{stage: "token"} whose reason is TokenMalformed, and verify never runs on it; a token
+ * where the role reads no context, or none where it reads Session, is OpenError{stage: "token"} whose reason is
+ * TokenUnmatched, before verify runs, and a role reading none opens with none; with any other token, the layer's
+ * verify runs on it once, and its refusal, or anything it throws instead of returning its Effect, is OpenError{stage:
  * "token"} whose reason is a TokenRefused, the throw its cause; the payload it returns is decoded through the contexts
  * the role reads, Session's one uuid claim `sub` read from the payload's top level: a payload that is no object is
  * PayloadRefused, and one that lacks the claim or holds a value its field refuses is ClaimRefused naming the fault, a
@@ -964,10 +964,23 @@ type VerifyBehaviour =
 	| { readonly kind: "throws"; readonly thrown: Thrown }
 	| { readonly kind: "returns"; readonly payload: Payload }
 
+/**
+ * Which role of Claiming a case opens, and whether it hands a token: `owner` reads Session, so it takes a token, and
+ * `browser` reads no context, so it takes none; a case hands one or not whatever the role takes, as a JavaScript
+ * caller may.
+ */
+type Opening =
+	| { readonly role: "owner"; readonly handed: "token" | "none" }
+	| { readonly role: "browser"; readonly handed: "token" | "none" }
+
 interface TokenCase {
+	readonly opening: Opening
 	readonly token: string
 	readonly verify: VerifyBehaviour
 }
+
+/** The opening most cases make: the owner, handed its token. */
+const ownersToken: Opening = { role: "owner", handed: "token" }
 
 const payloadGen: Gen<Payload> = oneOf<Payload>([
 	(source) => ({
@@ -987,6 +1000,14 @@ const payloadGen: Gen<Payload> = oneOf<Payload>([
 ])
 
 const tokenCaseGen: Gen<TokenCase> = (source) => ({
+	opening: source.draw(
+		weighted<Opening>([
+			[5, constant(ownersToken)],
+			[1, constant({ role: "owner", handed: "none" })],
+			[1, constant({ role: "browser", handed: "token" })],
+			[1, constant({ role: "browser", handed: "none" })]
+		])
+	),
 	token: source.draw(textGen),
 	verify: source.draw(
 		weighted<VerifyBehaviour>([
@@ -1018,16 +1039,28 @@ export const tokenSituations: Arr.NonEmptyReadonlyArray<TokenFeature> = [
 	"refused a payload that is no object",
 	"refused missing",
 	"refused refused",
-	"claims decoded"
+	"claims decoded",
+	"no token for a role reading a context",
+	"a token for a role reading none",
+	"no token for a role reading none"
 ]
 
 /** A token68: letters, digits and the punctuation of plainCharacters, which token68 holds. */
 const token68Gen: Gen<string> = string(element(plainCharacters), { min: 1, max: 6 })
 
-/** A token of `token` and a verify of `verify`. */
+/** The owner handed a token of `token`, and a verify of `verify`. */
 const tokenCaseOf =
 	(token: Gen<string>, verify: Gen<VerifyBehaviour>): Gen<TokenCase> =>
-	(source) => ({ token: source.draw(token), verify: source.draw(verify) })
+	(source) => ({ opening: ownersToken, token: source.draw(token), verify: source.draw(verify) })
+
+/** `opening`, with a token68 where it hands one, and any verify. */
+const openingCase =
+	(opening: Opening): Gen<TokenCase> =>
+	(source) => ({
+		opening,
+		token: source.draw(token68Gen),
+		verify: source.draw(tokenCaseGen).verify
+	})
 
 /** A verify that returns a payload of `kind`, as payloadGen draws one. */
 const returning =
@@ -1094,6 +1127,12 @@ const tokenAt = (feature: TokenFeature): Gen<TokenCase> => {
 			return tokenCaseOf(token68Gen, returning("a sub its field refuses"))
 		case "claims decoded":
 			return tokenCaseOf(token68Gen, returning("a claim of sub"))
+		case "no token for a role reading a context":
+			return openingCase({ role: "owner", handed: "none" })
+		case "a token for a role reading none":
+			return openingCase({ role: "browser", handed: "token" })
+		case "no token for a role reading none":
+			return openingCase({ role: "browser", handed: "none" })
 	}
 }
 
@@ -1168,6 +1207,7 @@ type TokenVerdict =
 			readonly kind: "ClaimRefused"
 			readonly fault: Exclude<ClaimRefused["fault"], { readonly kind: "notAnObject" }>
 	  }
+	| { readonly kind: "TokenUnmatched"; readonly fault: TokenMismatch }
 	| { readonly kind: "opened" }
 
 /** The characters RFC 7235's token68 holds before its `=` padding, as the RFC's ABNF lists them. */
@@ -1194,8 +1234,15 @@ const isToken68 = (text: string): boolean => {
 }
 
 export const tokenVerdict = (c: TokenCase): TokenVerdict => {
-	if (!isToken68(c.token)) {
+	const { role, handed } = c.opening
+	if (handed === "token" && !isToken68(c.token)) {
 		return { kind: "TokenMalformed" }
+	}
+	if (role === "owner" && handed === "none") {
+		return { kind: "TokenUnmatched", fault: "absent" }
+	}
+	if (role === "browser") {
+		return handed === "token" ? { kind: "TokenUnmatched", fault: "unread" } : { kind: "opened" }
 	}
 	const verify = c.verify
 	switch (verify.kind) {
@@ -1235,3 +1282,6 @@ export type TokenFeature =
 	| `refused ${Exclude<ClaimRefused["fault"], { readonly kind: "notAnObject" }>["kind"]}`
 	| "refused a payload that is no object"
 	| "claims decoded"
+	| "no token for a role reading a context"
+	| "a token for a role reading none"
+	| "no token for a role reading none"

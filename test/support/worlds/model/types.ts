@@ -795,16 +795,18 @@ export type SqlState =
 
 /**
  * What refuses a token (docs/errors-and-concurrency.md "Errors and outcomes"): Db.open's own parse, a token that is no token68, a
- * TokenMalformed, before verify runs; verify, its refusal or throw a TokenRefused; the payload verify returns, no
- * object, a PayloadRefused; or the claims, a ClaimRefused.
+ * TokenMalformed, before verify runs; its match to the role, a token where the role reads no context or none where it
+ * reads one, a TokenUnmatched, before verify runs too; verify, its refusal or throw a TokenRefused; the payload verify
+ * returns, no object, a PayloadRefused; or the claims, a ClaimRefused.
  */
-export type TokenRefuser = "malformed" | "verify" | "payload" | "claims"
+export type TokenRefuser = "malformed" | "unmatched" | "verify" | "payload" | "claims"
 
 /**
  * The stage `Db.open` reports, as grizzle names it, in the order it checks them, all on the host: the role value and
  * the snapshot its login layer was given (`schema`), the token's parse, the role, then the token's verify and claims;
  * at stage token, with what refused it: `token:malformed` a TokenMalformed (a token that is no token68, refused before
- * the role's layer is found and before verify runs), `token:verify` a TokenRefused, `token:payload` a PayloadRefused
+ * the role's layer is found and before verify runs), `token:unmatched` a TokenUnmatched (a token the role does not
+ * take, refused before verify runs), `token:verify` a TokenRefused, `token:payload` a PayloadRefused
  * (a payload that is no object, whatever contexts the role reads), `token:claims` a ClaimRefused (a
  * payload that does not decode through the role's contexts). Db.open contacts nothing, so no stage judges the database.
  */

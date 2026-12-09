@@ -33,7 +33,6 @@ import { servedFixture } from "#test/support/served-db.ts"
 import { pgErrorFields } from "#test/support/substrate/errors.ts"
 import { ownerSession, Substrate, worldSession } from "#test/support/substrate/substrate.ts"
 import { withLayer } from "#test/support/with-layer.ts"
-import { tokenOf } from "#test/support/worlds.ts"
 
 /** A role writes only the variant arms its writable entry's filter names, refused at any other by every writer. */
 export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsHeldToThem =
@@ -79,7 +78,7 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 								if (write === "served staff" || write === "served history") {
 									const loading = yield* servedFixture(m, armsOf.login)
 									const answer = yield* Effect.gen(function* () {
-										const db = yield* Db.open(loading.login.roles.loader, { token: tokenOf({}) })
+										const db = yield* Db.open(loading.login.roles.loader, {})
 										return yield* db.workload.load
 											.once({
 												params: {},
@@ -149,7 +148,7 @@ export const aRoleWritesOnlyTheVariantArmsItsWritableEntryNamesAndEveryWriterIsH
 								)
 								const served = yield* servedFixture(m, armsOf.login)
 								const read = yield* Effect.gen(function* () {
-									const db = yield* Db.open(served.login.roles.loader, { token: tokenOf({}) })
+									const db = yield* Db.open(served.login.roles.loader, {})
 									return yield* listedRows(db.workload.assignments.once())
 								}).pipe(withLayer(served.layer))
 								assert.deepEqual(

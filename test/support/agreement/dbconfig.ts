@@ -46,10 +46,12 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  *   function of the role whose Effect yields a Redacted, fails only with CredentialFailure and needs no service; verify fails only
  *   with TokenRefused; and the driver's Client has pipeline mode, which every flight's one round trip needs. Over every
  *   combination of a transport, a password or none, a verify and a driver, the reader admits each config but one
- *   missing the verify a login reading a context needs, a network transport's without a password, and a Unix socket's
- *   or a WebSocket's with one, and the types admit exactly what the reader admits and every domain holds. Each is stated as whether
- *   DbLayer.make's parameter takes the config's type (Takes): a call would raise the Effect language service's
- *   restatement of the checker's refusal beside it.
+ *   missing the verify a login reading a context needs, one giving a verify beside a login whose roles read none, a
+ *   network transport's without a password, and a Unix socket's or a WebSocket's with one, and the types admit exactly
+ *   what the reader admits and every domain holds. Each is stated as whether DbLayer.make's parameter takes the
+ *   config's type (Takes): a call would raise the Effect language service's restatement of the checker's refusal beside
+ *   it. A verify beside a login whose roles read none is no setting of its config, which a config written as its
+ *   literal states (an object literal's key its type has not), so that config is stated as one.
  * - A config is of the login it names: a valid config of one login is taken for its own and never for the other
  *   (Takes).
  *
@@ -358,14 +360,17 @@ const channelConfig = (c: ChannelCase): LoginConfig => {
 }
 
 /**
- * The reader's verdict on a config: its parse admits it (pool/served.ts parseServedConfig), and it gives the verify its
- * login's layer refuses it without (verifyRequired).
+ * The reader's verdict on a config: its parse admits it (pool/served.ts parseServedConfig), and it gives a verify
+ * exactly where its login's layer reads one (verifyRequired): the layer refuses a login reading a token's context
+ * without one, and a verify beside a login whose roles read none.
  */
 const readerAdmits = (c: LoginConfig): boolean => {
 	const parsed =
 		c.login === "PlainLogin" ? parseServedConfig(c.config) : parseServedConfig(c.config)
-	const passed: unknown = c.config.verify
-	return Result.isSuccess(parsed) && (passed !== undefined || !verifyRequired(c.login))
+	return (
+		Result.isSuccess(parsed) &&
+		(Object.getOwnPropertyDescriptor(c.config, "verify") !== undefined) === verifyRequired(c.login)
+	)
 }
 
 /** One statement of the program, under its directive where the types must refuse it. */
@@ -481,14 +486,17 @@ const channelOf = (c: ChannelCase, i: number): Stated => {
 	}[c.verify]
 	const driver = c.driver === "pg" ? "" : ", driver: unpipelined"
 	const refused = !admitted || Arr.isReadonlyArrayNonEmpty(broken)
+	const directive = `// @ts-expect-error -- refused: ${Arr.isReadonlyArrayNonEmpty(broken) ? broken[0][0] : "the reader refuses the config"}`
+	const literal = `{ ...${baseOf[c.kind]}, login: ${c.login}Served${password}${verify}${driver} }`
+	if (c.verify !== "none" && !verifyRequired(c.login)) {
+		return {
+			lines: [directive, `export const k${i}: DbConfigShape<typeof ${c.login}> = ${literal}`]
+		}
+	}
 	return {
 		lines: [
-			`const k${i} = { ...${baseOf[c.kind]}, login: ${c.login}Served${password}${verify}${driver} } as const`,
-			...(refused
-				? [
-						`// @ts-expect-error -- refused: ${Arr.isReadonlyArrayNonEmpty(broken) ? broken[0][0] : "the reader refuses the config"}`
-					]
-				: []),
+			`const k${i} = ${literal} as const`,
+			...(refused ? [directive] : []),
 			`export type c${i} = Expect<Takes<typeof ${c.login}, typeof k${i}>>`
 		]
 	}
@@ -569,7 +577,7 @@ const cellOf = (cell: ConfigCell, index: number): Stated => {
 				lines: [
 					`export type k_${cell.transport}_${cell.block} = Expect<Equals<keyof ${
 						{
-							top: "DbConfigShape<typeof PlainLogin>",
+							top: "DbConfigShape<typeof WebLogin>",
 							transport: {
 								directTls: "DirectTlsTransport",
 								unixSocket: "UnixSocketTransport",
