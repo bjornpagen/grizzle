@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main e6dfd11b: 1 fixed, 0 wrong, 385 open.
+the tables below read the last such line of each finding at main f200671d: 8 fixed, 1 wrong, 377 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -177,9 +177,9 @@ the tables below read the last such line of each finding at main e6dfd11b: 1 fix
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 0 | 1 |
 | [schema.1](schema.1.md) | N-SCHEMA | 4 | 0 | 0 | 4 | 0 | 0 | 4 |
 | [schema.2-r3](schema.2-r3.md) | N-SCHEMA | 8 | 6 | 1 | 1 | 0 | 0 | 8 |
-| [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 0 | 0 | 5 |
+| [seals.1](seals.1.md) | N-DOCS | 5 | 3 | 1 | 1 | 4 | 1 | 0 |
 | [seals.2-r2](seals.2-r2.md) | N-BORROWS | 2 | 0 | 2 | 0 | 0 | 0 | 2 |
-| [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 0 | 0 | 3 |
+| [served.1](served.1.md) | N-DOCS | 3 | 2 | 1 | 0 | 3 | 0 | 0 |
 | [sql.1](sql.1.md) | N-SQL | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
 | [sql.2](sql.2.md) | N-SQL | 9 | 5 | 2 | 2 | 0 | 0 | 9 |
 | [tc-gate1-r3](tc-gate1-r3.md) | N-TC-WORKSPACE | 3 | 1 | 2 | 0 | 0 | 0 | 3 |
@@ -226,7 +226,7 @@ the tables below read the last such line of each finding at main e6dfd11b: 1 fix
 | N-CLIGEN-EMIT | cligen.1, cligen.2 | 16 | 0 | 0 | 16 |
 | N-CLIGEN-NORM | cligen.3, cligen.4 | 12 | 0 | 0 | 12 |
 | N-DIFF | deploy-diff.1, deploy-rest.2 | 15 | 0 | 0 | 15 |
-| N-DOCS | seals.1, served.1 | 8 | 0 | 0 | 8 |
+| N-DOCS | seals.1, served.1 | 8 | 7 | 1 | 0 |
 | N-FIELDS | fields.1 | 5 | 0 | 0 | 5 |
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 0 | 0 | 11 |
 | N-LAWS-REPR | laws.3 | 12 | 0 | 0 | 12 |
@@ -301,10 +301,10 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.2-r2#5](laws.2-r2.md) | subsumes never drops a range unique, leaving redundant GiST probes | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
 | [lower-exist.4#3](lower-exist.4.md) | Non-derived chain items carry no columns; a later keyset step loses them | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
 | [lower-exist.4#4](lower-exist.4.md) | KeySet kept in a parallel map beside StepRead instead of a variant | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
-| [seals.1#2](seals.1.md) | Doc table admits update or delete outside a unit when its key is bound | ACCEPTED | S-ISO | N-DOCS | small | 3 | open |
-| [seals.1#4](seals.1.md) | unavailable list omits verifierUnavailable; preamble misstates the sources | ACCEPTED | S-MODEL | N-DOCS | small | 3 | open |
-| [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | N-DOCS | small | 3 | open |
-| [served.1#1](served.1.md) | access.md privilege matrix treats insert role-wide, contradicting per-entry grants | ACCEPTED | S-PLAN | N-DOCS | small | 3 | open |
+| [seals.1#2](seals.1.md) | Doc table admits update or delete outside a unit when its key is bound | ACCEPTED | S-ISO | N-DOCS | small | 3 | fixed 9a22d871 |
+| [seals.1#4](seals.1.md) | unavailable list omits verifierUnavailable; preamble misstates the sources | ACCEPTED | S-MODEL | N-DOCS | small | 3 | fixed 9a22d871 |
+| [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | N-DOCS | small | 3 | fixed 9a22d871 |
+| [served.1#1](served.1.md) | access.md privilege matrix treats insert role-wide, contradicting per-entry grants | ACCEPTED | S-PLAN | N-DOCS | small | 3 | fixed 9a22d871 |
 | [sql.2#1](sql.2.md) | Transform never rewrites the domain of an arrays/columns check | ACCEPTED | S-LOWER | N-SQL | small | 3 | open |
 | [sql.2#5](sql.2.md) | Visit order rides object key order; insert rebuild reorders keys | ACCEPTED | S-LOWER | N-SQL | small | 3 | open |
 | [tc-gate1-r3#2](tc-gate1-r3.md) | core-lint silent-rule check collapses scopes, mishandles extends, crashes on JSONC | ADAPTED | TOOLCHAIN | N-TC-WORKSPACE | small | 3 | open |
@@ -432,11 +432,11 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [schema.2-r3#6](schema.2-r3.md) | Three copy-pasted admission pipelines without a parsed list-item union | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
 | [schema.2-r3#7](schema.2-r3.md) | levelFunctions doc and set contradict declaresFunction; unused boolean return | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
 | [schema.2-r3#8](schema.2-r3.md) | Built Schema values leave their bases arrays unfrozen | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | open |
-| [seals.1#3](seals.1.md) | Series lock not explained in the write and read sections | ADAPTED | S-ISO | N-DOCS | small | 4 | open |
+| [seals.1#3](seals.1.md) | Series lock not explained in the write and read sections | ADAPTED | S-ISO | N-DOCS | small | 4 | fixed 9a22d871 |
 | [seals.2-r2#1](seals.2-r2.md) | derivedKeys keeps superkeys and keys a map by JSON text | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
 | [seals.2-r2#2](seals.2-r2.md) | isolationInput role sources and input types loosely typed | ADAPTED | S-ISO | N-BORROWS | small | 4 | open |
-| [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | open |
-| [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | open |
+| [served.1#2](served.1.md) | access.md omits insert from writable lists and writeUnwritable rules | ACCEPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
+| [served.1#3](served.1.md) | access.md claims a scoped role holds every table whole | ADAPTED | S-MODEL | N-DOCS | small | 4 | fixed 9a22d871 |
 | [sql.1#1](sql.1.md) | Structural keys built by JSON.stringify reflection and duck-typed alias check | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
 | [sql.1#3](sql.1.md) | amongCondition re-validates the Among rows shape with defects | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
 | [sql.2#2](sql.2.md) | onConflict ignores a constraint-named conflict target | ADAPTED | S-LOWER | N-SQL | small | 4 | open |
@@ -617,7 +617,7 @@ The lanes judge these too; status as above.
 | [schema.1#3](schema.1.md) | Not a finding: schema directory manifest listed as received | N-SCHEMA | open |
 | [schema.1#4](schema.1.md) | Not a finding: docs/limits.md listed as received | N-SCHEMA | open |
 | [schema.2-r3#4](schema.2-r3.md) | heldToRosters order dependence, cross-level roster gap and reflective guards | N-SCHEMA | open |
-| [seals.1#1](seals.1.md) | Reviewer notes missing attachments | N-DOCS | open |
+| [seals.1#1](seals.1.md) | Reviewer notes missing attachments | N-DOCS | wrong |
 | [sql.2#3](sql.2.md) | Rename hooks do not rewrite the target name of a rename | N-SQL | open |
 | [sql.2#4](sql.2.md) | statementParams can exceed the parameter limit through function args | N-SQL | open |
 | [tc-gate2.4#7](tc-gate2.4.md) | toolchain-oxlint silently falls back from tsrs-lint to tsgolint | N-TC-WORKSPACE | open |
