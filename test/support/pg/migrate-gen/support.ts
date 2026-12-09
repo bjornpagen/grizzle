@@ -12,6 +12,7 @@ import {
 	Order,
 	pipe,
 	Record as Rec,
+	Result as EffectResult,
 	String as Str
 } from "effect"
 import type { Named } from "#compiler/core/errors.ts"
@@ -105,7 +106,7 @@ import {
 } from "#test/support/oracle/gen/schema.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import { nonEmptyList } from "#test/support/oracle/pick.ts"
-import { inputText } from "#test/support/oracle/runner.ts"
+import { type CaseValue, caseValue, inputText } from "#test/support/oracle/runner.ts"
 import { pickGen, pickIndex, pickOf } from "#test/support/pick.ts"
 import { upTo } from "#test/support/up-to.ts"
 
@@ -2371,8 +2372,8 @@ const renamedWithRetype: StatedRenamedPath = plantedRename(
 
 /** The value a reviewer supplies for a placeholder of a field of `type`: the first value of its domain, the same on
  * every run (domain.ts: class 0, first spelling). */
-const typedDefault = (type: GenColumn["type"]): TypedLiteral =>
-	resolveValue(type, { cls: 0, sp: 0 }, false)
+const typedDefault = (type: GenColumn["type"]): CaseValue =>
+	EffectResult.getOrThrow(caseValue(resolveValue(type, { cls: 0, sp: 0 }, false)))
 
 /** The type of each physical column of a version's plan, by table and column: each oracle schema field's. */
 const physicalTypes = (

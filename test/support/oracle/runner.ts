@@ -539,7 +539,7 @@ const rosterCodecOf = (type: ScalarType, codes: Codebook): RosterCodec => {
  *
  * The canonical text of the components, [c1,...,cn], which is pgvector's input form.
  */
-export const inputText = (literal: TypedLiteral, type: ScalarType, codes: Codebook): string => {
+export const inputText = (literal: CaseValue, type: ScalarType, codes: Codebook): string => {
 	switch (literal.kind) {
 		case "int":
 			return literal.value.toString()
@@ -575,8 +575,6 @@ export const inputText = (literal: TypedLiteral, type: ScalarType, codes: Codebo
 			return `[${literal.start},${literal.end})`
 		case "vector":
 			return literal.value[canonicalTag]().payload
-		case "pattern":
-			throw new Error("a value has no pattern literal: only a match reads one")
 	}
 }
 
@@ -603,6 +601,27 @@ export class NoParamValue extends Data.TaggedError("NoParamValue")<{
 	}
 }
 
+/** A value a case binds: a literal of any kind but a pattern, which only a match reads (ir/expr.ts TypedLiteral). */
+export type CaseValue = Exclude<TypedLiteral, { readonly kind: "pattern" }>
+
+/** A case holding a pattern where it binds a value: no case value is one, so a case holding one is refused. */
+export class PatternInCase extends Data.TaggedError("PatternInCase")<{
+	readonly pattern: string
+}> {
+	override get message(): string {
+		return `a pattern (${this.pattern}) where a case binds a value: only a match reads a pattern`
+	}
+}
+
+/**
+ * A literal of a case as the value it binds, parsed once where the case's values enter a harness (slotValue, and the
+ * harnesses that bind a case's values themselves): every literal but a pattern, which it refuses.
+ */
+export const caseValue = (literal: TypedLiteral): Result.Result<CaseValue, PatternInCase> =>
+	literal.kind === "pattern"
+		? Result.fail(new PatternInCase({ pattern: literal.value.spelling }))
+		: Result.succeed(literal)
+
 /**
  * What fills one placeholder: a scalar parameter's input text, or one array of a relation parameter: its column's
  * array literal, `{"t1","t2",...}` of the case's rows as given, repeats kept, which the conservative baseline
@@ -612,12 +631,12 @@ export class NoParamValue extends Data.TaggedError("NoParamValue")<{
 export const slotValue = (
 	c: QueryCase,
 	slot: DeclaredParamSlot
-): Result.Result<string, NoParamValue> => {
+): Result.Result<string, NoParamValue | PatternInCase> => {
 	const p = c.query.params[slot.param]
 	switch (slot.kind) {
 		case "scalar":
 			return p?.kind === "scalar"
-				? Result.succeed(inputText(p.value, p.type, schemaCodes(c.schema)))
+				? Result.map(caseValue(p.value), (value) => inputText(value, p.type, schemaCodes(c.schema)))
 				: Result.fail(new NoParamValue({ param: slot.param, wanted: "scalar value" }))
 		case "relation": {
 			if (p?.kind !== "relation") {
@@ -639,11 +658,17 @@ export const slotValue = (
 			}
 			const type = elementAt(p.heading, at.value, "a parameter column").type
 			const codes = schemaCodes(c.schema)
-			const elements = Arr.map(p.rows, (row) => {
-				const text = inputText(elementAt(row, at.value, "a parameter row"), type, codes)
-				return `"${pipe(text, Str.replaceAll("\\", "\\\\"), Str.replaceAll('"', '\\"'))}"`
-			})
-			return Result.succeed(`{${Arr.join(elements, ",")}}`)
+			return Result.map(
+				Result.all(
+					Arr.map(p.rows, (row) =>
+						Result.map(caseValue(elementAt(row, at.value, "a parameter row")), (value) => {
+							const text = inputText(value, type, codes)
+							return `"${pipe(text, Str.replaceAll("\\", "\\\\"), Str.replaceAll('"', '\\"'))}"`
+						})
+					)
+				),
+				(elements) => `{${Arr.join(elements, ",")}}`
+			)
 		}
 	}
 }

@@ -109,6 +109,7 @@ import {
 	plannerStatements
 } from "#test/support/oracle/perturb.ts"
 import {
+	caseValue,
 	factSet,
 	inputText,
 	oracleProperty,
@@ -613,7 +614,7 @@ const callerInput = (
 ): { readonly value: unknown; readonly text: ParamText } => {
 	const codec = scalarCodec(type, codes)
 	const of = (value: unknown) => ({ value, text: codec.text(value) })
-	const text = inputText(literal, type, codes)
+	const text = inputText(Result.getOrThrow(caseValue(literal)), type, codes)
 	const value = strictReader(type, codes)(text)
 	if (Result.isSuccess(value)) {
 		return of(value.success)

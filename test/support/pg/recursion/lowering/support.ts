@@ -1,6 +1,13 @@
 import * as Result from "@bjornpagen/grizzle-text/base/result"
 import { defined } from "@bjornpagen/testing/assert"
-import { Array as Arr, Data, Effect, Formatter, Record as Rec } from "effect"
+import {
+	Array as Arr,
+	Data,
+	Effect,
+	Result as EffectResult,
+	Formatter,
+	Record as Rec
+} from "effect"
 import { planNodeTypes } from "#bench/harness/explain.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import { identity } from "#compiler/core/identity.ts"
@@ -26,10 +33,10 @@ import {
 
 import {
 	factSet,
-	inputText,
 	type Lowering,
 	type LoweringInput,
-	loweringInput
+	loweringInput,
+	slotValue
 } from "#test/support/oracle/runner.ts"
 import { OracleSeat, type Refusal, staged } from "#test/support/oracle/seat.ts"
 
@@ -126,13 +133,11 @@ export const explainMain = (c: QueryCase, lowering: Lowering) =>
 			return yield* Effect.die(new Error(lowered.error.message))
 		}
 		const program = lowered.value
-		const params = Arr.map(program.statement.params, (slot) => {
-			const p = slot.kind === "scalar" ? c.query.params[slot.param] : undefined
-			if (p?.kind !== "scalar") {
-				throw new Error(`explainMain binds scalar parameters only, not ${slot.kind}`)
-			}
-			return inputText(p.value, p.type, codes)
-		})
+		const params = yield* Effect.orDie(
+			Effect.fromResult(
+				EffectResult.all(Arr.map(program.statement.params, (slot) => slotValue(c, slot)))
+			)
+		)
 		const tables = Arr.map(Rec.values(plan.tables), (t) => printObjectName(t.name))
 		const main = printStatement(partStatement(program, program.roots[0].statement.answer))
 		return yield* seat

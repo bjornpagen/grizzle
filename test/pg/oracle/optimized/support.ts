@@ -80,6 +80,7 @@ import {
 	type Lowering,
 	loweringInput,
 	type NoParamValue,
+	type PatternInCase,
 	printOracleCase,
 	PropertyFailed,
 	everyDelivered,
@@ -187,7 +188,7 @@ interface Executed {
 }
 
 /** What fills a declared parameter's placeholder (runner.ts slotValue): its text, or the value its case lacks. */
-type Fill = (slot: DeclaredParamSlot) => Result.Result<string, NoParamValue>
+type Fill = (slot: DeclaredParamSlot) => Result.Result<string, NoParamValue | PatternInCase>
 
 /** The values of a statement's placeholders, each filled by `fill`; a slot with none fails at `at`. */
 const placeholders = (

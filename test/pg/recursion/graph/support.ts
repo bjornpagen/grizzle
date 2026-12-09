@@ -35,6 +35,7 @@ import { oraclePlanUnder } from "#test/support/oracle/install/drafted.ts"
 import { factStatements } from "#test/support/oracle/install/load.ts"
 import type { RealInstallPlan } from "#test/support/oracle/install/real.ts"
 import {
+	caseValue,
 	factSet,
 	inputText,
 	type LabelledCase,
@@ -178,7 +179,11 @@ export const hostNormalized = <C extends QueryCase>(c: C): C => {
 		const codes = schemaCodes(c.schema)
 		const texts = (row: ReadonlyArray<TypedLiteral>) =>
 			Arr.map(row, (v, i) =>
-				inputText(v, defined(p.heading[i], "a column of the parameter").type, codes)
+				inputText(
+					EffectResult.getOrThrow(caseValue(v)),
+					defined(p.heading[i], "a column of the parameter").type,
+					codes
+				)
 			)
 		const rows = Arr.dedupeWith(p.rows, (a, b) => {
 			const x = texts(a)
