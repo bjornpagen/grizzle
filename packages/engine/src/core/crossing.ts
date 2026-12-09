@@ -69,23 +69,10 @@ const everyNode =
 			manifest: trusted<CrossedRecord["manifest"]>(rewritten(record.manifest, rewrite))
 		})
 
-/** A crossing whose record is the same at both formats: the shape moved only in what it never reads (CrossedRecord). */
+/** A crossing whose record is the same at both formats: the shape moved only in what it never reads (CrossedRecord), or
+ * in what no committed record holds. */
 const unchanged = (record: CrossedRecord): Result.Result<CrossedRecord, CompileError> =>
 	Result.ok(record)
-
-/** Each compute of fn "rem" is the compute of fn "mod" over the same arguments: one spelling of the remainder. */
-const remainderIsMod = everyNode((node) =>
-	node["kind"] === "compute" && node["fn"] === "rem" ? { ...node, fn: "mod" } : node
-)
-
-/** Each compute of fn "round" or "trunc" that states no scale states scale 0: round(x) is round(x, 0). */
-const integralRoundingScale = everyNode((node) =>
-	node["kind"] === "compute" &&
-	(node["fn"] === "round" || node["fn"] === "trunc") &&
-	!Object.hasOwn(node, "scale")
-		? { ...node, scale: 0 }
-		: node
-)
 
 /** Each rule capture's trigger, recorded before it named a twin, names none: it runs its own function alone
  * (sql/ast.ts TriggerTwin `alone`), as the installation holds it; the migration generate drafts from the crossed
@@ -132,8 +119,8 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		from: "14:f9e6ff982a0004715a7f40454ea8fa25f1db8d5f29a57c43d4aaa66f93245ffa",
 		to: "14:158171267cd060d3f1ec87fa5cf4dd0f3277d18f190cf0d8d4192f7ddba9e7e2",
 		change:
-			"bd513f8b deleted the compute function rem: a record's compute of fn rem is the compute of fn mod over the same arguments (numeric_mod, the remainder over the integers and numeric alike)",
-		step: remainderIsMod
+			"bd513f8b deleted the compute function rem, which moved the record's type and no record: no committed record holds a compute node, since every position the host evaluates (a generated field, a domain predicate, a row check, a law's selection) refuses rem, and every position read in SQL records the SQL it prints (a call of a builtin) or a digest (a derived relation's meaning, a check's trigger)",
+		step: unchanged
 	},
 	{
 		pin: "bd513f8b9da77e1e109fdde3cbe202e5ccebb99a",
@@ -148,8 +135,8 @@ export const crossings: NonEmptyReadonlyArray<Crossing> = [
 		from: "14:70ae2ca2f836fc5128dce7b4cb9a403eb55c7d35b28a1c4b9ea2c3c92479cc2e",
 		to: "14:0c78185b24b3d631c5851a41ddf7be2d8ae33e8d7c0e9a77ec43f919f9412e88",
 		change:
-			"c7d50788 made a compute's scale required of round and trunc: a compute of fn round or trunc that states no scale states scale 0 (round(x) = round(x, 0))",
-		step: integralRoundingScale
+			"c7d50788 made a compute's scale required of round and trunc, which moved the record's type and no record: no committed record holds a compute node, since every position the host evaluates (a generated field, a domain predicate, a row check, a law's selection) refuses round and trunc, and every position read in SQL records the SQL it prints (a call of the builtin round or trunc) or a digest (a derived relation's meaning, a check's trigger)",
+		step: unchanged
 	},
 	{
 		pin: "c7d50788add0740a31b3b72790764d24161582c1",

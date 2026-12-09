@@ -548,7 +548,8 @@ relative to the repository root; engine paths are under `packages/engine/src/`.
   witness (test/unit/cli/manifest.test.ts "a crossed draft") crosses a relabelled pair whose record no step rewrites.
   The property, the release gate for the second joint pin to metis production: for each crossing, install at its
   `pin` (a worktree of the commit, its CLI run as a child) a drawn walk with qti-pie-shaped and metis-shaped data,
-  drawing the old pin's own spellings (a compute of fn rem, round and trunc of no scale); repin; generate, which
+  reaching each step that rewrites a record (a unit-local stored derived relation's rule capture triggers, a query
+  entry's OFFSET 0 fence); repin; generate, which
   crosses; migrate; then the catalog and every user table's rows equal a fresh install at main holding the same data
   (T-MIGRATE-FUZZ2's freshOf, sameCatalog, storedRowsOf), check and drift pass, the crossed directory replayed from an
   empty database reaches the same catalog, and a follow-up schema migration applies. Its walk is T-MIGRATE-FUZZ2's.
