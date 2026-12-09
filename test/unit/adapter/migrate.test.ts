@@ -308,7 +308,10 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 								partial: underDraft(
 									partial,
 									recordedAt(partial.index, partialFolder, partial.recorded),
-									partialFolder.files.length
+									partialFolder.files.length,
+									partialFolder.files[partial.recorded]?.noTransaction === true
+										? "withinFile"
+										: "betweenFiles"
 								)
 							}
 				/** The edit, resolved: the recorded file it edits, or the complete folder a file is added to. */
@@ -420,7 +423,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 								notes.push("a redraft not recording a completed file refused")
 								return { kind: "refused", reason: "FolderRefused" }
 							} else if (folder.files[partial.recorded]?.noTransaction === true) {
-								notes.push("a redraft resuming at a no-transaction file refused")
+								notes.push("a redraft of a folder stopped within a no-transaction file refused")
 								return { kind: "refused", reason: "FolderRefused" }
 							} else {
 								runs.push({
@@ -428,8 +431,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 									run: {
 										folder: folder.name,
 										kind: "redraft",
-										ordinals: run,
-										record: { meta: folder.metaDigest, target: metaTarget(folder.meta) }
+										ordinals: run
 									}
 								})
 							}
@@ -482,9 +484,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 						kind: "plan" as const,
 						runs: Arr.map(plan.runs, (r): RunVerdict => {
 							const ordinals = Arr.map(runFiles(r), (f) => f.ordinal)
-							return r.kind === "redraft"
-								? { folder: r.folder.name, kind: r.kind, ordinals, record: r.record }
-								: { folder: r.folder.name, kind: r.kind, ordinals }
+							return { folder: r.folder.name, kind: r.kind, ordinals }
 						}),
 						after: plan.after
 					},
@@ -510,7 +510,7 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 				for (const r of plan.runs) {
 					if (r.kind === "redraft") {
 						k.note(
-							state.kind === "partial" && state.partial.target === r.record.target
+							state.kind === "partial" && state.partial.target === metaTarget(r.folder.meta)
 								? "a partial folder resumed under a redraft of its target"
 								: "a partial folder resumed under a redraft of another target"
 						)
@@ -565,9 +565,10 @@ export const thePlanSkipResumeRunOrRefuseBeforeAnyStatementRunsExactlyTheFolders
 			},
 			{
 				file: "packages/engine/src/deploy/ledger/decide.ts",
-				original: "\treturn next?.noTransaction === true",
-				replacement: '\treturn next?.noTransaction === true && next.name === ""',
-				why: "A redraft resumes at a no-transaction file; the plan's property fails."
+				original: '\t\tcase "withinFile":\n\t\t\treturn refused({',
+				replacement:
+					'\t\tcase "withinFile":\n\t\t\treturn { kind: "redraft", run }\n\t\t\treturn refused({',
+				why: "A redraft resumes over a no-transaction file the folder stopped within; the plan's property fails."
 			},
 			{
 				file: "packages/engine/src/deploy/render/sql.ts",

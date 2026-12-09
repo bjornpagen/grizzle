@@ -14,8 +14,8 @@
  *
  * Oracle: the documented domain, restated over the drafts' texts. A completed file the regeneration does not hold
  * byte for byte at its ordinal refuses the apply at `edited`, naming exactly those files; then another source, another
- * file count, or a regeneration whose meta.json is another that would resume at a no-transaction file, which may have
- * partly run under the started draft, refuses it at `order`, the last naming that file; each refusal runs nothing, the
+ * file count, or a regeneration whose meta.json is another of a folder the started draft stopped within a no-transaction file,
+ * some of whose statements may have committed, refuses it at `order`, the last naming the file it would resume at; each refusal runs nothing, the
  * ledger and the catalog read back unchanged. Otherwise the folder resumes at its first file without a row. A next file refused stops it there, and the ledger and
  * the catalog read back unchanged: the re-record of a regeneration rolls back with its file. The rerun completes: every
  * row of the folder records the regeneration's source, target and file count, its folder row the SHA-256 of the
@@ -72,10 +72,10 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: "\t\t\t\t: []",
-			replacement:
-				"\t\t\t\t: []\n\t\tif (redraft.length > 0) {\n\t\t\tyield* Effect.orDie(session.transaction([...fenceOf(statements, ledger), ...redraft]))\n\t\t\tredraft = []\n\t\t}",
-			why: "The re-record runs in a transaction of its own before the next file, so a refused next file leaves the regeneration recorded."
+			original:
+				'\t\t...folderRow(held),\n\t\trecordOf("entry", entryRecord(statements, folder, file)),\n',
+			replacement: "\t\t...folderRow(held),\n",
+			why: "A file's transaction no longer takes its folder's row to the draft that runs it, so a regeneration that completes leaves the ledger naming the started draft's meta.json and target."
 		},
 		{
 			file: "packages/grizzle/src/adapter/migrate/plan.ts",
@@ -86,9 +86,10 @@ export const redraft = property.explore(aimed(caseGen, aims), {
 		},
 		{
 			file: "packages/engine/src/deploy/ledger/decide.ts",
-			original: "\treturn next?.noTransaction === true",
-			replacement: '\treturn next?.noTransaction === true && next.name === ""',
-			why: "A regeneration resumes at a no-transaction file, which may have partly run under the started draft, where it must be refused at `order`."
+			original: '\t\tcase "withinFile":\n\t\t\treturn refused({',
+			replacement:
+				'\t\tcase "withinFile":\n\t\t\treturn { kind: "redraft", run }\n\t\t\treturn refused({',
+			why: "A regeneration resumes over a no-transaction file the started draft stopped within, some of whose statements may have committed, where it must be refused at `order`."
 		},
 		{
 			file: "packages/engine/src/deploy/render/sql.ts",

@@ -258,7 +258,7 @@ export type Feature =
 	| "a completed file the regeneration changes refused"
 	| "a regeneration of another source refused"
 	| "a regeneration of another file count refused"
-	| "a regeneration resuming at a no-transaction file refused"
+	| "a regeneration of a folder stopped within a no-transaction file refused"
 	| "a redraft resumed past a completed statement of several commands"
 
 /**
@@ -272,15 +272,15 @@ const resumingAtNoTransaction = (folder: number, regeneration: number): Gen<Redr
 		const step = defined(folders[folder])
 		const r = defined(step.regenerations[regeneration])
 		const { original, regeneration: drafted } = draftsOf("redraft_aim", folder, r)
-		const files = reviewedSource(drafted.g, kept).files
+		const ran = reviewedSource(original, kept).files
 		assert.equal(
-			files.length,
-			reviewedSource(original, kept).files.length,
+			reviewedSource(drafted.g, kept).files.length,
+			ran.length,
 			`${r.name} of folder ${folder} holds as many files as the folder`
 		)
 		const at = Option.getOrThrowWith(
-			Arr.findFirstIndex(files, (f, i) => i > 0 && isNoTransaction(new ChunkView(f.text))),
-			() => new Error(`${r.name} of folder ${folder} holds a no-transaction file after its first`)
+			Arr.findFirstIndex(ran, (f, i) => i > 0 && isNoTransaction(new ChunkView(f.text))),
+			() => new Error(`folder ${folder} holds a no-transaction file after its first`)
 		)
 		return at - 1
 	})
@@ -365,7 +365,8 @@ export const aims = {
 		failNext: false,
 		trailing: false
 	}),
-	"a regeneration resuming at a no-transaction file refused": resumingAtNoTransaction(1, 8),
+	"a regeneration of a folder stopped within a no-transaction file refused":
+		resumingAtNoTransaction(1, 8),
 	"a redraft resumed past a completed statement of several commands": constant({
 		folder: 0,
 		regeneration: 5,
@@ -490,10 +491,14 @@ const verdictOf = (
 	if (regeneration.files.length !== ran.files.length) {
 		return { kind: "count" }
 	}
+	/** The file the started draft stopped within: its file after the completed ones, which the case refuses, the
+	 * runner entering it before its statements where it runs outside a transaction (ledger.ts enterFile). */
+	const stoppedWithin = ran.files[completed]
 	const next = regeneration.files[completed]
 	return joined(regeneration.metaText) !== joined(ran.metaText) &&
+		stoppedWithin !== undefined &&
 		next !== undefined &&
-		isNoTransaction(new ChunkView(next.text))
+		isNoTransaction(new ChunkView(stoppedWithin.text))
 		? { kind: "unverifiable", file: next.name }
 		: { kind: "resumes" }
 }
@@ -504,7 +509,7 @@ const orderRefusals = {
 	count: { refusal: "resized", feature: "a regeneration of another file count refused" },
 	unverifiable: {
 		refusal: "redraftUnverifiable",
-		feature: "a regeneration resuming at a no-transaction file refused"
+		feature: "a regeneration of a folder stopped within a no-transaction file refused"
 	}
 } as const satisfies Readonly<
 	Record<string, { readonly refusal: string; readonly feature: Feature }>

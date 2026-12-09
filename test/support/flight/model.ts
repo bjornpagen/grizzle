@@ -160,7 +160,8 @@ export const fenceSql = (schema: string, grantee: string): ReadonlyArray<PgState
 				source: digestHexOf("flight-source"),
 				target: flightSnapshot,
 				files: 0,
-				meta: digestHexOf("flight")
+				meta: digestHexOf("flight"),
+				started: 0
 			})
 		},
 		{

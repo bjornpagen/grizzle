@@ -299,16 +299,25 @@ interface LedgerRows {
  * file count, every file of it for a complete one, and each file of it recorded. */
 const ledgerRows = (state: LedgerState): LedgerRows => {
 	const folders = [
-		...Arr.map(state.complete, (f) => ({ f, files: f.completed.length })),
-		...(state.kind === "partial" ? [{ f: state.partial, files: state.partial.files }] : [])
+		...Arr.map(state.complete, (f) => ({ f, files: f.completed.length, entered: 0 })),
+		...(state.kind === "partial"
+			? [
+					{
+						f: state.partial,
+						files: state.partial.files,
+						entered: state.partial.stopped === "withinFile" ? 1 : 0
+					}
+				]
+			: [])
 	]
 	return {
-		folders: Arr.map(folders, ({ f, files }): LedgerFolderRow => ({
+		folders: Arr.map(folders, ({ f, files, entered }): LedgerFolderRow => ({
 			folder: f.folder,
 			source: f.source,
 			target: f.target,
 			files,
-			meta: f.meta
+			meta: f.meta,
+			started: f.completed.length + entered
 		})),
 		files: Arr.flatMap(folders, ({ f }) =>
 			Arr.map(f.completed, (x): LedgerFileRow => ({ folder: f.folder, ...x }))
@@ -357,9 +366,9 @@ const strictLedgerRows = (r: System) =>
 			return { folders: [], files: [] } satisfies LedgerRows
 		}
 		const table = (name: string): string => `${quoteIdent(r.schema)}.${quoteIdent(name)}`
-		const folderColumns = ["folder", "source", "target", "files", "meta"]
+		const folderColumns = ["folder", "source", "target", "files", "meta", "started"]
 		const folderRows = yield* substrate.admin.queryValues(
-			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex') FROM ${table(ledgerTableName)} ORDER BY "folder"`,
+			`SELECT "folder"::text, pg_catalog.encode("source", 'hex'), pg_catalog.encode("target", 'hex'), "files"::text, pg_catalog.encode("meta", 'hex'), "started"::text FROM ${table(ledgerTableName)} ORDER BY "folder"`,
 			[]
 		)
 		const fileColumns = ["folder", "ordinal", "file", "digest"]
@@ -375,7 +384,8 @@ const strictLedgerRows = (r: System) =>
 					source: SchemaFingerprint(text("source")),
 					target: SchemaFingerprint(text("target")),
 					files: integer("files"),
-					meta: text("meta")
+					meta: text("meta"),
+					started: integer("started")
 				}
 			}),
 			files: Arr.map(fileRows, (row, i): LedgerFileRow => {

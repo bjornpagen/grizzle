@@ -4,8 +4,8 @@
  * A step is a list of statements sent together: an apply sends the survey step (the session's role, each schema's
  * owner, apply lock and whether its ledger exists, read off the catalog), the rows of each ledger that exists in a
  * step of their own, one flight per transactional file, one per statement of a no-transaction file and one for its
- * ledger rows, and before them one for its folder row, which the stale-Db fence records before its statements, where
- * the ledger does not hold the folder yet, one per folder recorded
+ * ledger rows, and before them one for its entry, which records the folder stopped within the file under the stale-Db
+ * fence before its statements, one per folder recorded
  * alone, then one drift check per schema, the record of its proofs where the folders changed what they prove, and the
  * release of its apply lock. The drift check alone is three flights: whether the ledger and the proofs exist, read off
  * the catalog, then one REPEATABLE READ transaction over two, the rows of the ledger and the proofs that exist apart in
@@ -117,12 +117,6 @@ export const flights = property.exhaust(finite(historyGen), {
 	box: "the shop's histories of one to three versions, each applied up to every split folder, then whole, then again",
 	kept: [],
 	kills: [
-		{
-			file: "packages/grizzle/src/adapter/migrate/apply.ts",
-			original: '\t\t\t\tledger === "open"\n\t\t\t\t\t? Effect.void\n',
-			replacement: "\t\t\t\tfalse\n\t\t\t\t\t? Effect.void\n",
-			why: "A no-transaction file of a folder the ledger holds already records its folder's row alone again, a transaction that changes nothing: one round trip past its steps."
-		},
 		{
 			file: "packages/grizzle/src/adapter/admission/drift.ts",
 			original: '\taccess: "readWrite",\n\tsnapshot: "transaction",\n',

@@ -114,7 +114,7 @@ export const openingAdvice = (transaction: ReadonlyArray<StagedStatement>): stri
  * its table's own name, so no atom of the advice names one of them.
  */
 export const rowsScope = (
-	ledger: Pick<LedgerStatements, "recordFolder" | "recordFile" | "recordHead" | "redraftFolder">,
+	ledger: Pick<LedgerStatements, "recordFolder" | "recordFile" | "recordHead" | "enterFile">,
 	set: string
 ): LawScope => ({
 	label: "the runner's rows",
@@ -126,7 +126,7 @@ export const rowsScope = (
 	catalog: [],
 	derived: [],
 	statements: Arr.map(
-		[ledger.recordFolder, ledger.recordFile, ledger.recordHead, ledger.redraftFolder] as const,
+		[ledger.recordFolder, ledger.recordFile, ledger.recordHead, ledger.enterFile] as const,
 		(e, at): ScopeStatement => ({
 			label: `row ${at + 1}`,
 			sql: String(e.text),

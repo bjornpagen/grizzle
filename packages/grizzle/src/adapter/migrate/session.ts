@@ -102,8 +102,8 @@ export interface MigrationSession {
  * - `statement`: the file's statement at `index`, which its laws can break;
  * - `laws`: the bracket's statements after the file's, its deferred laws made immediate and its re-checks
  *   (physical/ddl/immutable.ts dataStepBracket), a refusal the file's laws' as its COMMIT's is;
- * - `record`: a row of the ledger, `row` the one it writes: its folder's, its file's, its head, or a redraft's re-record
- *   of its folder (LedgerStatements `recordFolder`, `recordFile`, `recordHead`, `redraftFolder`);
+ * - `record`: a row of the ledger, `row` the one it writes: its folder's, its file's, its head, or its folder's as the
+ *   file enters (LedgerStatements `recordFolder`, `recordFile`, `recordHead`, `enterFile`);
  * - `proofs`: the drift check's proofs, cleared and recorded again (ProofStatements);
  * - `uninstall`: a statement of `grizzle uninstall`'s one transaction.
  */
@@ -112,7 +112,7 @@ export type MigrationStage =
 	| { readonly kind: "statement"; readonly index: number }
 	| { readonly kind: "proofs" }
 	| { readonly kind: "uninstall" }
-	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "redraft" }
+	| { readonly kind: "record"; readonly row: "folder" | "file" | "head" | "entry" }
 
 /** The stage of the drift check's proofs, cleared and recorded again (MigrationStage `proofs`). */
 export const proofsStage: MigrationStage = { kind: "proofs" }

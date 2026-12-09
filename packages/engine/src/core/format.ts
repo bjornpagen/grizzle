@@ -14,9 +14,9 @@
  * init migration `grizzle migrate` installs; a served file and an OpenAPI document are written again by `grizzle
  * generate`.
  *
- * @formatConstant grizzle's artifact format: 13
+ * @formatConstant grizzle's artifact format: 14
  */
-export const artifactFormat = 13
+export const artifactFormat = 14
 
 /**
  * The member that records a file's format (artifactFormat): a snapshot.json's, a meta.json's, a served file's, and the

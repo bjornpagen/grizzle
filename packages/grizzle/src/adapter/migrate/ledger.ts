@@ -26,7 +26,6 @@ import {
 	SchemaFingerprint,
 	textParam
 } from "#compiler/plan/migrate.ts"
-import type { Redraft } from "#compiler/plan/migration.ts"
 import type {
 	BoundSql,
 	LedgerFileRow,
@@ -96,7 +95,8 @@ const folderRowOf = (row: ReadonlyArray<OutputText>): LedgerFolderRow => ({
 	source: SchemaFingerprint(rowText(row, 1)),
 	target: SchemaFingerprint(rowText(row, 2)),
 	files: Number(rowText(row, 3)),
-	meta: rowText(row, 4)
+	meta: rowText(row, 4),
+	started: Number(rowText(row, 5))
 })
 
 /** A row of the files' rows statement (LedgerStatements `files`), converted as a folder's row is (folderRowOf). */
@@ -191,29 +191,33 @@ const bound = <P extends string>(
 ): BatchStatement => oneShotStatement(statement.text, statement.bind(values))
 
 /** The folder's row, if absent (LedgerStatements `recordFolder`): its name, its fingerprints and file count as its
- * meta.json records them, and the digest of its meta.json. */
+ * meta.json records them, the digest of its meta.json, and none of its files started, which the transaction that
+ * enters or records a file of it then counts (entryRecord). */
 export const folderRecord = (statements: LedgerStatements, folder: ParsedFolder): BatchStatement =>
 	bound(statements.recordFolder, {
 		folder: textParam(folder.name),
 		source: textParam(metaSource(folder.meta)),
 		target: textParam(metaTarget(folder.meta)),
 		files: countParam(folder.files.length),
-		meta: textParam(folder.metaDigest)
+		meta: textParam(folder.metaDigest),
+		started: countParam(0)
 	})
 
 /**
- * A folder's row re-recorded under its redraft `record` (decide.ts Redraft, LedgerStatements `redraftFolder`): the
- * redraft's target and the digest of its meta.json.
+ * The folder's row as `file` of it enters (LedgerStatements `enterFile`), in the transaction that records the file, or
+ * that enters a no-transaction file before its statements run alone: the target and the meta.json digest of the draft
+ * that runs it, the folder's own, and the files that have started with it, those before it in their order and it.
  */
-export const redraftRecord = (
+export const entryRecord = (
 	statements: LedgerStatements,
 	folder: ParsedFolder,
-	record: Redraft
+	file: ParsedFile
 ): BatchStatement =>
-	bound(statements.redraftFolder, {
+	bound(statements.enterFile, {
 		folder: textParam(folder.name),
-		target: textParam(record.target),
-		meta: textParam(record.meta)
+		target: textParam(metaTarget(folder.meta)),
+		meta: textParam(folder.metaDigest),
+		started: countParam(filesBefore(folder, file) + 1)
 	})
 
 /**

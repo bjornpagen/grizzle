@@ -234,8 +234,15 @@ const parameterRow = <C extends string>(
 
 /** The ledger's folders' columns (ledgerTable): the rows statement's `folders` columns c1 to c5. */
 const ledgerFolderColumns = {
-	order: ["folder", "source", "target", "files", "meta"],
-	kinds: { folder: "name", source: "digest", target: "digest", files: "integer", meta: "digest" }
+	order: ["folder", "source", "target", "files", "meta", "started"],
+	kinds: {
+		folder: "name",
+		source: "digest",
+		target: "digest",
+		files: "integer",
+		meta: "digest",
+		started: "integer"
+	}
 } as const satisfies BookkeepingColumns<string>
 
 /** The ledger's files' columns (filesTable): the rows statement's `files` columns c1 to c4. */
@@ -312,9 +319,13 @@ export const fileNameDomainDdl = (schema: string): CreateDomain => ({
  * once every one of its files has a row; the latest applied folder's target is the database's snapshot, and a folder
  * whose source is not that fingerprint fails before any statement runs.
  *
- * A row is never deleted, and only one write updates one: a partial folder resumed under a redraft
- * (deploy/ledger/decide.ts) takes the redraft's target and its meta.json's digest, in the transaction of the file it
- * resumes at (redraftFolder), so the ledger records the redraft exactly when that file committed.
+ * A folder's row records too how many of its files have started (`started`): every transaction that records a file
+ * of it, or that enters a no-transaction file before its first statement runs, sets the row's target, its meta.json's
+ * digest and `started` to the draft that runs that file, the file counted (enterFile). So `started` is the count of
+ * recorded files, or one more while a no-transaction file's statements run alone, some of them committed and the file
+ * unrecorded; and a partial folder resumed under a redraft takes the redraft's target and digest in the first
+ * transaction of it that commits, the ledger's meta always the draft whose statements last ran. A row is never
+ * deleted, and no other write updates one.
  *
  * The ledger is created by the first migration of its schema: the drafted Setup file creates the schema and the
  * ledger, so the first file's row can be recorded in the same transaction. Before that the database holds
@@ -335,6 +346,11 @@ export const ledgerTable = (schema: string): CreateTable => ({
 			kind: "check",
 			name: identifierOf(identity.ledgerCheck("files")),
 			predicate: ge(tableCol("files"), lit.int(0n, types.integer))
+		},
+		{
+			kind: "check",
+			name: identifierOf(identity.ledgerCheck("started")),
+			predicate: ge(tableCol("started"), lit.int(0n, types.integer))
 		}
 	]
 })
@@ -618,7 +634,7 @@ export const ledgerPrivilegesObject = (
  * ledgerPublishedTables) among the tables it publishes, whole, after its footprint tables. Each file of a migration
  * inserts its row in its own transaction, and a folder of no file its folder's row in one, so the leader decodes every
  * migration applied and ends every watch as stale. Each table's primary key is its replica identity: migrate deletes
- * no row of either, and updates a folder's row only to resume it under a redraft (redraftFolder), in the transaction of
+ * no row of either, and updates a folder's row only as a file of it starts or is recorded (enterFile), in the transaction of
  * a file whose row it inserts too, a change of the ledger the leader reads as a migration like any other.
  */
 export const ledgerPublished = (
@@ -678,11 +694,13 @@ export interface RunnerStatements<S> {
 	 * the file. */
 	readonly recordFile: S
 	/**
-	 * UPDATE the row of a folder resumed under a redraft (deploy/ledger/decide.ts Redraft), in the transaction of the
-	 * file it resumes at: the folder takes the redraft's target and meta, the digest of the redraft's meta.json
-	 * (redraftParameters).
+	 * UPDATE the folder's row as the draft that runs a file of it leaves it, in every transaction that records a file or
+	 * enters a no-transaction one (ledgerTable): its target, its meta, the digest of that draft's meta.json, and
+	 * `started`, the files before the file and the file (enterParameters). Under the draft that started the folder the
+	 * target and meta are the row's own; under a redraft (deploy/ledger/decide.ts) the first such transaction takes the
+	 * redraft's.
 	 */
-	readonly redraftFolder: S
+	readonly enterFile: S
 	/**
 	 * The ledger's head as the transaction that records a row of the folder leaves it (headTable), its one row inserted
 	 * or replaced: the folder, its target, complete where `recorded`, how many of the folder's files the ledger records
@@ -699,9 +717,10 @@ const folderParameters = parameters(ledgerFolderColumns.order)
 /** The parameters of a file's row's write (LedgerStatements `recordFile`), its columns in table order. */
 const fileParameters = parameters(ledgerFileColumns.order)
 
-/** The parameters of a redraft's re-record of its folder (LedgerStatements `redraftFolder`), each a column of the
- * folder's row: the folder, the redraft's target, and the digest of its meta.json. */
-const redraftParameters = parameters(["folder", "target", "meta"])
+/** The parameters of a file's entry in its folder's row (LedgerStatements `enterFile`), each a column of the folder's
+ * row: the folder, the target and the digest of the meta.json of the draft that runs the file, and how many of the
+ * folder's files have started with it. */
+const enterFileParameters = parameters(["folder", "target", "meta", "started"])
 
 /** The parameters of the ledger's head's write (LedgerStatements `recordHead`): the folder, its target, how many of its
  * files the ledger records once the transaction commits, and how many it holds. */
@@ -715,7 +734,7 @@ const adviceParameters = parameters(["advice"])
 export interface LedgerStatements extends RunnerStatements<EmittedSql> {
 	readonly recordFolder: BoundSql<ParameterName<typeof folderParameters>>
 	readonly recordFile: BoundSql<ParameterName<typeof fileParameters>>
-	readonly redraftFolder: BoundSql<ParameterName<typeof redraftParameters>>
+	readonly enterFile: BoundSql<ParameterName<typeof enterFileParameters>>
 	readonly recordHead: BoundSql<ParameterName<typeof headParameters>>
 	/** Every folder's row as its columns in ledgerFolderColumns order, each as its text, by folder. */
 	readonly folders: EmittedSql
@@ -753,12 +772,12 @@ const ledgerLock = (
 	wait
 })
 
-/** The row of the folder re-recorded under a redraft (LedgerStatements.redraftFolder), each parameter its column's of
- * the folder's row (KindOfColumn `param`), numbered by redraftParameters. */
-const redraftUpdate = (schema: string): Update => {
+/** The folder's row as a file of it enters (LedgerStatements.enterFile), each parameter its column's of the folder's
+ * row (KindOfColumn `param`), numbered by enterFileParameters. */
+const enterUpdate = (schema: string): Update => {
 	const ledger = ledgerTableName
-	const value = (c: ParameterName<typeof redraftParameters>): Expr =>
-		columnKinds[ledgerFolderColumns.kinds[c]].param(redraftParameters.number(c))
+	const value = (c: ParameterName<typeof enterFileParameters>): Expr =>
+		columnKinds[ledgerFolderColumns.kinds[c]].param(enterFileParameters.number(c))
 	return {
 		kind: "update",
 		with: undefined,
@@ -767,7 +786,8 @@ const redraftUpdate = (schema: string): Update => {
 		/** The ledger's folders generate no column (ledgerTable). */
 		set: assignments(ungenerated, ledger, [
 			{ column: "target", value: value("target") },
-			{ column: "meta", value: value("meta") }
+			{ column: "meta", value: value("meta") },
+			{ column: "started", value: value("started") }
 		]),
 		from: [],
 		where: eq(col(ledger, "folder"), value("folder")),
@@ -821,7 +841,7 @@ const recordHead = (schema: string): Insert => {
 }
 
 /** The runner's statements of `schema` (RunnerStatements): the ledger's ACCESS EXCLUSIVE, then the folder's and the
- * file's rows, a redraft's re-record of its folder, and the ledger's head. */
+ * file's rows, the folder's row as the file enters (enterFile), and the ledger's head. */
 const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 	exclusive: ledgerLock(schema, "ACCESS EXCLUSIVE", "wait"),
 	recordFolder: insertRow(ledgerName(schema), ledgerFolderColumns, folderParameters, {
@@ -830,20 +850,20 @@ const runnerAst = (schema: string): RunnerStatements<SqlStatement> => ({
 		action: { kind: "doNothing" }
 	}),
 	recordFile: insertRow(filesName(schema), ledgerFileColumns, fileParameters, undefined),
-	redraftFolder: redraftUpdate(schema),
+	enterFile: enterUpdate(schema),
 	recordHead: recordHead(schema)
 })
 
 /**
  * A row the apply runner records in a file's transaction (adapter/migrate/apply.ts runFile): the folder's, in the
  * transaction of the first file of a folder the ledger holds no row of, or in one of its own before a no-transaction
- * file's statements run alone; a redraft's re-record of its folder, in the transaction of the first file a resume under
- * the redraft runs; the file's; and the ledger's head, in every one that records the file's.
+ * file's statements run alone; the folder's as the file enters it (enterFile), in every one that records the file or
+ * enters it; the file's; and the ledger's head, in every one that records a row.
  */
-export type RunnerRow = "folder" | "file" | "redraft" | "head"
+export type RunnerRow = "folder" | "entry" | "file" | "head"
 
 /** Every row the apply runner may record in a file's transaction (RunnerRow), in the order its locks are counted. */
-export const runnerRows: ReadonlyArray<RunnerRow> = ["folder", "file", "redraft", "head"]
+export const runnerRows: ReadonlyArray<RunnerRow> = ["folder", "entry", "file", "head"]
 
 /** The runner's statements as the transaction's locks count them (deploy/locks/demand.ts): the ledger's ACCESS
  * EXCLUSIVE first, then each row it records, by its row (RunnerRow, runnerAst). */
@@ -858,8 +878,8 @@ export const runnerStatements = (
 		exclusive: runner.exclusive,
 		rows: {
 			folder: runner.recordFolder,
+			entry: runner.enterFile,
 			file: runner.recordFile,
-			redraft: runner.redraftFolder,
 			head: runner.recordHead
 		}
 	}
@@ -882,7 +902,7 @@ const runnerEmitted = (
 	exclusive: emitted(r.exclusive),
 	recordFolder: bound(r.recordFolder, folderParameters),
 	recordFile: bound(r.recordFile, fileParameters),
-	redraftFolder: bound(r.redraftFolder, redraftParameters),
+	enterFile: bound(r.enterFile, enterFileParameters),
 	recordHead: bound(r.recordHead, headParameters)
 })
 
@@ -1085,6 +1105,7 @@ export interface LedgerFolderRow {
 	readonly target: SchemaFingerprint
 	readonly files: number
 	readonly meta: string
+	readonly started: number
 }
 
 /** A file's row of the ledger, as the shell converts the rows statement's `files` row, read back without a check as a
@@ -1120,10 +1141,13 @@ export interface CompleteFolder extends FolderFacts {
 }
 
 /** The folder a failed apply left with fewer of its files completed than it holds, `files` (FolderFacts): the one a
- * rerun resumes. */
+ * rerun resumes, and where it stopped (`stopped`): between two files, every file that started recorded; or within the
+ * file after the last recorded, a no-transaction file whose statements ran alone and some of them may have committed
+ * (ledgerTable `started`), under the draft the ledger's meta names. */
 export interface PartialFolder extends FolderFacts {
 	readonly kind: "partial"
 	readonly files: number
+	readonly stopped: "betweenFiles" | "withinFile"
 }
 
 /** The ledger as an apply reads it: the folders every file of which completed, in name order, and the latest one's
@@ -1190,6 +1214,18 @@ export const ledgerState = (
 					)
 				)
 			}
+			/** How many files started past the recorded ones: none, or the one no-transaction file the runner entered
+			 * before its statements ran alone, which no complete folder holds. */
+			const entered = row.started - completed.length
+			if (entered !== 0 && (entered !== 1 || completed.length === row.files)) {
+				throw new Refusal(
+					malformedArtifact(
+						"ledger",
+						[row.folder],
+						"as many started files as recorded ones, or one more of a partial folder"
+					)
+				)
+			}
 			if (completed.length < row.files) {
 				if (at + 1 < sorted.length) {
 					throw new Refusal(
@@ -1204,7 +1240,12 @@ export const ledgerState = (
 					kind: "partial",
 					latest,
 					complete,
-					partial: { ...facts, kind: "partial", files: row.files }
+					partial: {
+						...facts,
+						kind: "partial",
+						files: row.files,
+						stopped: entered === 0 ? "betweenFiles" : "withinFile"
+					}
 				}
 			}
 			complete.push({ ...facts, kind: "complete" })

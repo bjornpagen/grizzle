@@ -22,13 +22,12 @@ import {
 	metaSource,
 	metaTarget
 } from "#compiler/plan/migrate.ts"
-import type { Redraft } from "#compiler/plan/migration.ts"
 import type { CompleteFolder, LedgerState, PartialFolder } from "#compiler/plan/serve.ts"
 
 /**
  * A folder the apply runs: one no apply started, every file of it, or the partially applied one, resumed at the files it
- * has not completed, in ordinal order, under the draft that started it (`resume`) or under a redraft, whose meta.json
- * digest and target the ledger takes in the transaction of the first file it runs (`redraft`, decide.ts Redraft).
+ * has not completed, in ordinal order, under the draft that started it (`resume`) or under a redraft (`redraft`), whose
+ * meta.json digest and target the folder's row takes in the first transaction of it that commits (ledger.ts enterFile).
  */
 type FolderRun =
 	| { readonly kind: "start"; readonly folder: ParsedFolder }
@@ -41,7 +40,6 @@ type FolderRun =
 			readonly kind: "redraft"
 			readonly folder: ParsedFolder
 			readonly files: ReadonlyArray<ParsedFile>
-			readonly record: Redraft
 	  }
 
 /** The files a run runs, in ordinal order. */
@@ -189,12 +187,7 @@ export const planApply = (
 				runs.push({ kind: "resume", folder, files: filesOf(decision.run) })
 				break
 			case "redraft":
-				runs.push({
-					kind: "redraft",
-					folder,
-					files: filesOf(decision.run),
-					record: decision.record
-				})
+				runs.push({ kind: "redraft", folder, files: filesOf(decision.run) })
 				break
 		}
 		at = advance(at, folder)

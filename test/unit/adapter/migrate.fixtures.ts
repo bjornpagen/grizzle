@@ -1114,7 +1114,7 @@ export const planCases = steeredAt<PlanCase, PlanFeature>(planCaseGen, {
 		noExtra,
 		noEdit
 	),
-	"a redraft resuming at a no-transaction file refused": redraftAt(
+	"a redraft of a folder stopped within a no-transaction file refused": redraftAt(
 		shopStops("a stop at a no-transaction file", (_, next) => !next.transaction)
 	),
 	"a folder started after a resumed one": partialAt(
@@ -1185,7 +1185,7 @@ export const planSituations: Arr.NonEmptyReadonlyArray<PlanFeature> = [
 	"a redraft of another source refused",
 	"a redraft not recording a completed file refused",
 	"a partial folder of another file count refused",
-	"a redraft resuming at a no-transaction file refused",
+	"a redraft of a folder stopped within a no-transaction file refused",
 	"a folder started after a resumed one",
 	"nothing to run",
 	"a partial folder's completed file edited",
@@ -1256,15 +1256,21 @@ export const partialOf = (c: PlanCase): PartialCase | undefined => {
 
 /** The partial folder's rows as its draft records them, from the record `rows` of the draft that started it, a folder
  * of `holds` files. */
-export const underDraft = (p: PartialCase, rows: FolderRecord, holds: number): PartialRecord => {
+export const underDraft = (
+	p: PartialCase,
+	rows: FolderRecord,
+	holds: number,
+	stopped: PartialRecord["stopped"]
+): PartialRecord => {
 	const files = p.files === "one more" ? holds + 1 : holds
 	const draft = p.draft
 	return draft.kind === "its own"
-		? { ...rows, kind: "partial", files }
+		? { ...rows, kind: "partial", files, stopped }
 		: {
 				...rows,
 				kind: "partial",
 				files,
+				stopped,
 				meta: "the digest of another draft's meta.json",
 				source: draft.source === "another" ? strangerFingerprint : rows.source,
 				target: draft.target === "another" ? strangerFingerprint : rows.target
@@ -1286,16 +1292,11 @@ export const lossFiles = (folder: MigrationFolder): ReadonlyArray<string> =>
 		: []
 
 /** A run as the model states it: a redraft's with what its ledger rows take. */
-export type RunVerdict = {
+export interface RunVerdict {
 	readonly folder: string
 	readonly ordinals: ReadonlyArray<number>
-} & (
-	| { readonly kind: "start" | "resume" }
-	| {
-			readonly kind: "redraft"
-			readonly record: { readonly meta: string; readonly target: string }
-	  }
-)
+	readonly kind: "start" | "resume" | "redraft"
+}
 
 /** What the planner decides, as the model states it. */
 export type PlanVerdict =
@@ -1324,7 +1325,7 @@ export type PlanFeature =
 	| "a redraft of another source refused"
 	| "a redraft not recording a completed file refused"
 	| "a partial folder of another file count refused"
-	| "a redraft resuming at a no-transaction file refused"
+	| "a redraft of a folder stopped within a no-transaction file refused"
 	| "a folder started after a resumed one"
 	| "nothing to run"
 	| "a partial folder's completed file edited"

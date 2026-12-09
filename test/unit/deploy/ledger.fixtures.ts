@@ -133,7 +133,8 @@ const rowsOf = (folders: ReadonlyArray<Folder>): Rows => {
 			source,
 			target,
 			files: f.ordinals.length,
-			meta: `${f.name}/${metaFileName}`
+			meta: `${f.name}/${metaFileName}`,
+			started: f.completed
 		})),
 		files: Arr.flatMap(each, ({ f }) =>
 			Arr.map(Arr.take(f.ordinals, f.completed), (o): LedgerFileRow => ({
@@ -359,7 +360,12 @@ export const modelState = (folders: ReadonlyArray<Folder>): LedgerState => {
 		{
 			onNone: (): LedgerState => ({ kind: "complete", latest, complete }),
 			onSome: ({ f, facts }): LedgerState => {
-				const partial: PartialFolder = { ...facts, kind: "partial", files: f.ordinals.length }
+				const partial: PartialFolder = {
+					...facts,
+					kind: "partial",
+					files: f.ordinals.length,
+					stopped: "betweenFiles"
+				}
 				return { kind: "partial", latest, complete, partial }
 			}
 		}

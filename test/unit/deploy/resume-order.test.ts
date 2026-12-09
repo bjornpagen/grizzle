@@ -12,6 +12,11 @@
  * refused `reordered`, naming the completed file and the folder's file at its place.
  *
  * Oracle: a specification, the runner's order. The box, exhausted: every case.
+ *
+ * A redraft resumes exactly where the folder stopped between two files (PartialFolder `stopped`), whatever the
+ * redraft's own file there runs in, and is refused where the started draft stopped within a no-transaction file,
+ * entered by the runner before its statements ran alone (ledger.ts enterFile): the decision read the redraft's file,
+ * refusing a redraft over a clean catalog and resuming one over another draft's committed statements.
  */
 
 import { assert, defined } from "@bjornpagen/testing/assert"
@@ -107,6 +112,7 @@ const stateOf = (c: ResumeCase): LedgerState => ({
 		target: snapshot,
 		meta: metaDigest,
 		files: c.ran.length,
+		stopped: "betweenFiles",
 		completed: Arr.map(Arr.take(c.ran, c.completed), (f) => ({
 			ordinal: f.ordinal,
 			file: f.name,
@@ -119,11 +125,7 @@ const folderOf = (c: ResumeCase): FolderToApply => ({
 	name: "20260101000000_shop",
 	meta,
 	metaDigest,
-	files: Arr.map(c.now, (f) => ({
-		...f,
-		standing: { kind: "unrecorded", advice: "" } as const,
-		noTransaction: false
-	}))
+	files: Arr.map(c.now, (f) => ({ ...f, standing: { kind: "unrecorded", advice: "" } as const }))
 })
 
 /** A partial folder resumes at its first unrecorded file in its order exactly when its completed files are its first files, and is refused reordered otherwise. */
@@ -179,3 +181,88 @@ export const aPartialFolderResumesInItsOrderAndIsRefusedWhereAFileRenamedBeforeA
 			}
 		]
 	})
+
+/** Where a started draft stopped, and whether the redraft's file it would resume at runs outside a transaction. */
+interface RedraftCase {
+	readonly stopped: "betweenFiles" | "withinFile"
+	readonly nextAlone: boolean
+}
+
+/** Where the started draft stopped, between files or within the second, and whether the redraft's second runs alone:
+ * every value the decision branches on and the one it must not. */
+const redraftGen: Gen<RedraftCase> = (source) => ({
+	stopped: source.draw(boolean) ? "withinFile" : "betweenFiles",
+	nextAlone: source.draw(boolean)
+})
+
+type RedraftFeature = "a redraft resumed" | "a redraft of a folder stopped within a file refused"
+
+/**
+ * A redraft resumes exactly where its folder stopped between two files, whatever its own file there runs in, and is
+ * refused where the started draft stopped within a no-transaction file (PartialFolder `stopped`), some of whose
+ * statements may have committed: the hazard is what ran, the ledger's fact, never the redraft's file. Each case's
+ * redraft file states whether it runs alone beside its standing, which the decision must not read.
+ */
+export const aRedraftResumesExactlyWhereItsFolderStoppedBetweenTwoFiles = property.exhaust(
+	finite(redraftGen),
+	{
+		needs: {},
+		situations: [
+			"a redraft resumed",
+			"a redraft of a folder stopped within a file refused"
+		] satisfies ReadonlyArray<Reached<RedraftFeature>>,
+		check: (_, k: Case<RedraftFeature>) => (c) =>
+			Effect.sync(() => {
+				const ran = [file(1, "a"), file(2, "b")]
+				const state = stateOf({ ran, completed: 1, now: ran })
+				if (state.kind !== "partial") {
+					return assert.fail("a partial ledger")
+				}
+				const stopped: LedgerState = { ...state, partial: { ...state.partial, stopped: c.stopped } }
+				const files = Arr.map(ran, (f, i) => ({
+					...f,
+					standing: { kind: "asWritten", advice: "", locks: 1 } as const,
+					noTransaction: i === 1 && c.nextAlone
+				}))
+				const redraft: FolderToApply = {
+					name: "20260101000000_shop",
+					meta,
+					metaDigest: Str.repeat(64)("3"),
+					files
+				}
+				const decision = decideFolder(stopped, redraft)
+				switch (c.stopped) {
+					case "betweenFiles":
+						assert.deepEqual(
+							decision,
+							{ kind: "redraft", run: [2] },
+							"a folder stopped between two files resumes under the redraft"
+						)
+						k.note("a redraft resumed")
+						return
+					case "withinFile":
+						assert.deepEqual(
+							decision,
+							{ kind: "refused", refusal: { kind: "redraftUnverifiable", file: "02-b.sql" } },
+							"a folder stopped within a no-transaction file refuses the redraft, naming the file it would resume at"
+						)
+						k.note("a redraft of a folder stopped within a file refused")
+				}
+			}),
+		oracle: {
+			kind: "specification",
+			name: "the ledger's fact: a redraft resumes over nothing another draft ran in part"
+		},
+		box: "a folder of two files stopped after its first, between files or within the second, under a redraft whose second runs in a transaction or alone",
+		kept: [],
+		kills: [
+			{
+				file: "packages/engine/src/deploy/ledger/decide.ts",
+				original: '\t\tcase "withinFile":\n\t\t\treturn refused({',
+				replacement:
+					'\t\tcase "withinFile":\n\t\t\treturn { kind: "redraft", run }\n\t\t\treturn refused({',
+				why: "A redraft resumes over a no-transaction file the folder stopped within, some of whose statements another draft committed."
+			}
+		]
+	}
+)

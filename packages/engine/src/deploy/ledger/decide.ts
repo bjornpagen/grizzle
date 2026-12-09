@@ -12,8 +12,7 @@ import {
 /**
  * A pending folder as `grizzle migrate` read it, decided before any statement runs: its name, its meta.json as read and
  * the SHA-256 of its text, and its SQL files in ordinal order, each with how it stands against the meta.json, read
- * once of its statements where its text was read (RecordedStanding), and whether it runs statement by statement
- * (`-- grizzle: no-transaction`).
+ * once of its statements where its text was read (RecordedStanding).
  */
 export interface FolderToApply {
 	readonly name: string
@@ -23,7 +22,6 @@ export interface FolderToApply {
 		readonly ordinal: number
 		readonly name: string
 		readonly standing: RecordedStanding
-		readonly noTransaction: boolean
 	}>
 }
 
@@ -32,9 +30,9 @@ export interface FolderToApply {
  * meta.json names (`moved`); it was started with another number of files than it holds now (`resized`); its files that
  * completed are no longer its first files, in its order, by ordinal and name (`reordered`, naming the completed file
  * and the folder's file at its place, or none past its last); it was redrafted
- * after it started, and its meta.json does not record a file that completed as it ran (`redrafted`), or the file it
- * would resume at runs outside a transaction, so it may have partly run under the draft that started it
- * (`redraftUnverifiable`); another folder is partially applied, and resumes first (`partialFirst`); it sorts before the
+ * after it started, and its meta.json does not record a file that completed as it ran (`redrafted`), or the folder
+ * stopped within a no-transaction file, some of whose statements may have committed under the draft that ran them
+ * (`redraftUnverifiable`, naming the file it would resume at); another folder is partially applied, and resumes first (`partialFirst`); it sorts before the
  * latest applied folder (`sortsBefore`); or it starts from another snapshot than the database's latest applied target
  * (`source`).
  */
@@ -57,24 +55,16 @@ export type FolderRefusal =
 	  }
 
 /**
- * What a resume under a redraft records of its folder, in the transaction of the file it resumes at (ledger.ts
- * redraftFolder): the SHA-256 of the redraft's meta.json and the redraft's target, on the folder's row.
- */
-export interface Redraft {
-	readonly meta: string
-	readonly target: SchemaFingerprint
-}
-
-/**
  * How a pending folder continues the ledger's chain: already applied; started, every file; the partial folder resumed
- * at the files `run` it has not completed, under the draft that started it (`resume`) or under a redraft its folder's
- * row takes (`redraft`); or refused.
+ * at the files `run` it has not completed, under the draft that started it (`resume`) or under a redraft (`redraft`),
+ * whose target and meta.json the folder's row takes in the first transaction of it that commits, as every transaction
+ * of a file sets them to the draft that runs it (ledger.ts enterFile); or refused.
  */
 export type FolderDecision =
 	| { readonly kind: "applied" }
 	| { readonly kind: "start" }
 	| { readonly kind: "resume"; readonly run: ReadonlyArray<number> }
-	| { readonly kind: "redraft"; readonly run: ReadonlyArray<number>; readonly record: Redraft }
+	| { readonly kind: "redraft"; readonly run: ReadonlyArray<number> }
 	| { readonly kind: "refused"; readonly refusal: FolderRefusal }
 
 const refused = (refusal: FolderRefusal): FolderDecision => ({ kind: "refused", refusal })
@@ -97,14 +87,15 @@ const moved = (recorded: CompleteFolder | PartialFolder): FolderDecision =>
  *   (ledgerState) read one fact;
  * - one whose meta.json is the one the ledger records resumes under the draft that started it;
  * - one whose meta.json is another, a redraft, resumes under the redraft exactly when its meta.json records every
- *   completed file as it ran (RecordedStanding `asWritten`) and the file it resumes at runs in a transaction, and the
- *   ledger then takes the redraft's meta.json digest and target in that file's transaction (Redraft). A file that
- *   records no such completed file is refused, naming the first one. So is one that resumes at a no-transaction file:
- *   its folder row was recorded before its first statement and each statement commits alone, so the ledger cannot
- *   tell whether the started draft's version of that file partly ran. Under its own draft the file reruns from its
- *   first statement, which its drafted statements make safe; under a redraft the statements that ran may be another
- *   draft's, so the operator decides: finish the folder under the draft that started it, or settle the catalog by
- *   hand.
+ *   completed file as it ran (RecordedStanding `asWritten`) and the folder stopped between two files, and the ledger
+ *   then takes the redraft's meta.json digest and target in the first transaction of it that commits (ledger.ts
+ *   enterFile). A file that records no such completed file is refused, naming the first one. So is a folder that
+ *   stopped within a no-transaction file (PartialFolder `stopped`): the runner entered the file in a transaction of
+ *   its own before its statements ran alone, each committing, so some of the statements the ledger's draft wrote of it
+ *   may have run. Under that draft the file reruns from its first statement, which its drafted statements make safe;
+ *   under a redraft the statements that ran are another draft's, so the operator decides: finish the folder under the
+ *   draft the ledger names, or settle the catalog by hand. What the redraft's own file runs in, a transaction or none,
+ *   decides nothing: what ran is the ledger's fact.
  */
 const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision => {
 	if (partial.source !== metaSource(folder.meta)) {
@@ -136,10 +127,15 @@ const resumed = (partial: PartialFolder, folder: FolderToApply): FolderDecision 
 	if (unrecorded !== undefined) {
 		return refused({ kind: "redrafted", file: unrecorded.name })
 	}
-	const next = rest[0]
-	return next?.noTransaction === true
-		? refused({ kind: "redraftUnverifiable", file: next.name })
-		: { kind: "redraft", run, record: { meta: folder.metaDigest, target: metaTarget(folder.meta) } }
+	switch (partial.stopped) {
+		case "betweenFiles":
+			return { kind: "redraft", run }
+		case "withinFile":
+			return refused({
+				kind: "redraftUnverifiable",
+				file: defined(rest[0], "the file a folder stopped within").name
+			})
+	}
 }
 
 /**

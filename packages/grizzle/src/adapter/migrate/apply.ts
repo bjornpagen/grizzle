@@ -75,6 +75,7 @@ import { toResult } from "#adapter/engine.ts"
 import { AdviceUnloaded } from "#adapter/errors/execution.ts"
 import {
 	adviceSet,
+	entryRecord,
 	fileRecord,
 	filesBefore,
 	folderRecord,
@@ -85,7 +86,6 @@ import {
 	ledgerPresence,
 	ledgerRowsRead,
 	ledgerStateOf,
-	redraftRecord,
 	statementsFor
 } from "#adapter/migrate/ledger.ts"
 import {
@@ -188,11 +188,14 @@ import type { DeploySnapshot, LedgerState, LedgerStatements } from "#compiler/pl
  *
  * - a transactional file: one flight, BEGIN ISOLATION LEVEL READ COMMITTED (migrate/session.ts fileTransaction), the
  *   ledger's ACCESS EXCLUSIVE lock, each statement in order, then the folder's row where the ledger does not hold it yet
- *   (FolderLedger) and the file's row, then COMMIT; any failure rolls the whole file back, its row with it. The first file a resume under a redraft runs re-records its folder first among its
- *   rows (ledger/ledger.ts redraftFolder), so the ledger takes the redraft exactly when that file commits;
+ *   (FolderLedger), the folder's row as the file enters it (ledger/ledger.ts enterFile: the target and meta.json of
+ *   the draft that runs it, a redraft's among them, and the files started with it) and the file's row, then COMMIT;
+ *   any failure rolls the whole file back, its rows with it;
  * - a no-transaction file (`-- grizzle: no-transaction` first): its folder's row, where the ledger does not hold it
- *   yet, under the ledger's lock, in a transaction of its own; then each statement alone, in autocommit, in a step of its own; then the rows, a
- *   redraft's re-record among them, under the lock, in a transaction of their own. Each statement is a step because
+ *   yet, and the folder's row as the file enters it, the file counted started, under the ledger's lock, in a
+ *   transaction of its own, so the ledger records the folder stopped within the file while its statements run and a
+ *   redraft cannot resume over them (deploy/ledger/decide.ts); then each statement alone, in autocommit, in a step of
+ *   its own; then the rows, under the lock, in a transaction of their own. Each statement is a step because
  *   whether it runs depends on the answer of the one before it: a failure stops at the failing statement, so a failed
  *   CREATE INDEX CONCURRENTLY never lets a later statement run, and a rerun runs the file again from its first
  *   statement, which its drafted statements make safe;
@@ -954,8 +957,7 @@ const recordOf = (
 ): FileStatement => ({ stage: { kind: "record", row }, statement })
 
 /**
- * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws), its rows after the ledger
- * statements `redraft` its transaction runs first among them: a redraft's re-record of its folder, or none.
+ * Runs one file and records it, a refusal naming the laws it can break (`broken`, brokenLaws).
  *
  * Each statement alone, in a step of its own: whether it runs depends on the one before it (see the header).
  */
@@ -966,8 +968,7 @@ const runFile = (
 	folder: ParsedFolder,
 	file: ParsedFile,
 	ledger: FolderLedger,
-	broken: (failure: StatementFailure) => ReadonlyArray<LawId>,
-	redraft: ReadonlyArray<FileStatement>
+	broken: (failure: StatementFailure) => ReadonlyArray<LawId>
 ): Effect.Effect<void, MigrateError> => {
 	const at: FilePlace = { kind: "file", folder: folder.name, file: file.name }
 	/**
@@ -1008,10 +1009,14 @@ const runFile = (
 		failure._tag === "CommitRefused"
 			? lawsFailed(failure.failure)
 			: stopped(new FileCommitLost({ schema, at }))
-	/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet. */
+	/** The folder's row where the ledger does not hold it yet, at `held`. */
+	const folderRow = (held: FolderLedger): ReadonlyArray<FileStatement> =>
+		held === "open" ? [] : [recordOf("folder", folderRecord(statements, folder))]
+	/** The file's rows as a transaction at `held` writes them: the folder's first where the ledger does not hold it yet,
+	 * then the folder's as the file enters it. */
 	const record = (held: FolderLedger): ReadonlyArray<FileStatement> => [
-		...redraft,
-		...(held === "open" ? [] : [recordOf("folder", folderRecord(statements, folder))]),
+		...folderRow(held),
+		recordOf("entry", entryRecord(statements, folder, file)),
 		recordOf("file", fileRecord(statements, folder, file)),
 		recordOf("head", headRecord(statements, folder, filesBefore(folder, file) + 1))
 	]
@@ -1128,15 +1133,24 @@ const runFile = (
 					: statementFailed(index)(failure)
 			}
 			/**
-			 * The folder's row alone, under the ledger's lock, before the first statement runs alone, where the ledger
-			 * does not hold it yet (FolderLedger); the file's rows after its statements find it held.
+			 * The file entered, under the ledger's lock, before its first statement runs alone: the folder's row where
+			 * the ledger does not hold it yet (FolderLedger), and the folder's as the file enters it, the file counted
+			 * started and none of it recorded; the file's rows after its statements find the folder held.
 			 */
-			const folderRow =
-				ledger === "open"
-					? Effect.void
-					: recordFolderRow(session, schema, statements, folder, filesBefore(folder, file), ledger)
+			const entered = recordAlone(
+				session,
+				schema,
+				statements,
+				folder,
+				[
+					...folderRow(ledger),
+					recordOf("entry", entryRecord(statements, folder, file)),
+					recordOf("head", headRecord(statements, folder, filesBefore(folder, file)))
+				],
+				ledger === "open" ? "installed" : ledger
+			)
 			return Effect.andThen(
-				folderRow,
+				entered,
 				Effect.andThen(
 					Effect.forEach(
 						file.statements,
@@ -1251,8 +1265,7 @@ type LedgerTable = LedgerRead["kind"]
  * Where the schema's ledger stands before a transaction of the apply, as to the folder that transaction runs a file
  * of: `absent` before the schema's first file committed; `installed`, the folder's row not in it yet; `open`, the
  * folder's row in it, written by a transaction of this apply, or, for a folder resumed or redrafted, by an apply before
- * it. A transaction at `open` writes no folder row, and a no-transaction file there records none alone before its
- * statements: the ledger holds the folder unfinished already.
+ * it. A transaction at `open` writes no folder row.
  */
 type FolderLedger = LedgerTable | "open"
 
@@ -1290,27 +1303,23 @@ const bracketFailed = (schema: string, at: FilePlace, failure: StatementFailure)
 	stopped(new BracketFailed({ schema, folder: at.folder, file: at.file, failure }))
 
 /**
- * The folder's row alone, under the ledger's lock, the ledger recording `recorded` of its files: a folder without files,
- * none, and a no-transaction file's folder before its first statement runs, the files before it, so the ledger holds the
- * folder unfinished while its statements run alone and no Db runs then.
+ * Rows of the ledger, `rows`, in a transaction of their own under the ledger's lock: a folder without files, its row and
+ * its head, none of its files recorded; and a no-transaction file entered before its first statement runs, so the
+ * ledger holds the folder unfinished, stopped within the file, while its statements run alone and no Db runs then.
  */
-const recordFolderRow = (
+const recordAlone = (
 	session: MigrationSession,
 	schema: string,
 	statements: LedgerStatements,
 	folder: ParsedFolder,
-	recorded: number,
+	rows: ReadonlyArray<FileStatement>,
 	ledger: LedgerTable
 ): Effect.Effect<void, MigrateError> => {
 	const at: RecordPlace = { kind: "folder", folder: folder.name }
 	const fence = fenceOf(statements, ledger)
 	const failed = (failure: StatementFailure) => stopped(new RecordFailed({ schema, at, failure }))
 	return Effect.mapError(
-		session.transaction([
-			...fence,
-			recordOf("folder", folderRecord(statements, folder)),
-			recordOf("head", headRecord(statements, folder, recorded))
-		]),
+		session.transaction([...fence, ...rows]),
 		(failure: BatchFailure | InputTooLarge) => {
 			switch (failure._tag) {
 				case "BatchRefused":
@@ -1342,22 +1351,26 @@ const runPlan = Effect.fn("runPlan")(function* (
 	let ledger = planned.ledger
 	for (const r of plan.runs) {
 		if (r.folder.files.length === 0) {
-			yield* recordFolderRow(session, plan.schema, statements, r.folder, 0, ledger)
+			yield* recordAlone(
+				session,
+				plan.schema,
+				statements,
+				r.folder,
+				[
+					recordOf("folder", folderRecord(statements, r.folder)),
+					recordOf("head", headRecord(statements, r.folder, 0))
+				],
+				ledger
+			)
 			ledger = "installed"
 		}
 		/** A resumed or redrafted folder's row is the ledger's already; a started one's once its first file commits. */
 		let held: FolderLedger = r.kind === "start" ? ledger : "open"
 		const broken = brokenLaws(r.folder.meta.laws)
-		/** A redraft's re-record, which the transaction of the first file it runs carries, and no other. */
-		let redraft: ReadonlyArray<FileStatement> =
-			r.kind === "redraft"
-				? [recordOf("redraft", redraftRecord(statements, r.folder, r.record))]
-				: []
 		for (const f of runFiles(r)) {
-			yield* runFile(session, plan.schema, statements, r.folder, f, held, broken, redraft)
+			yield* runFile(session, plan.schema, statements, r.folder, f, held, broken)
 			held = "open"
 			ledger = "installed"
-			redraft = []
 		}
 	}
 	return {
