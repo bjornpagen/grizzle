@@ -54,7 +54,7 @@ export const folderSeparator = "_"
 /**
  * The longest name a migration folder carries after its timestamp, in UTF-8 bytes: given by `--name` or derived from
  * the change, it ends the folder's one file name. No limit of its own: the file system's NAME_MAX (fileNameMaxBytes)
- * less the prefix every folder's name starts with (deploy/render/folder.ts folderPrefix), a timestamp's timestampLength ASCII digits and the
+ * less the prefix every folder's name starts with (deploy/render/folder.ts folderName), a timestamp's timestampLength ASCII digits and the
  * separator, each one byte.
  */
 export const maxMigrationNameLength: number =

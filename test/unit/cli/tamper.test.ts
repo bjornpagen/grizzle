@@ -113,9 +113,9 @@ export const aCommittedMigrationsDirectoryTamperedWithGeneratedGenerateRefusesBy
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\t? timestampParts(timestamp)\n",
+				original: "\t\t? { name: brandFolderName(name), timestamp, migration }\n",
 				replacement: "\t\t? undefined\n",
-				why: "Operator mutant (boolean-return) at packages/engine/src/deploy/render/folder.ts:477 in isFolderName: `{\n\tconst timestamp = folderTimestamp(name)\n\tconst prefix = folderPrefix(timestam` becomes `{ return false }`; the property fails (lane CATCH, grizzle 0baff5d6)."
+				why: "Operator mutant (boolean-return) in deploy/render/folder.ts parseFolderName, once isFolderName's: no directory's name reads as a folder's; the property fails (lane CATCH, grizzle 0baff5d6)."
 			},
 			{
 				file: "packages/engine/src/deploy/render/parts.ts",

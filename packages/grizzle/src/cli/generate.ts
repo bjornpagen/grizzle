@@ -98,6 +98,7 @@ import {
 	type MigrationDraft,
 	type MigrationFolder,
 	planMigration,
+	type FolderTimestamp,
 	type PlannedDraft,
 	type ProgramFootprints,
 	renderMigration,
@@ -938,16 +939,16 @@ interface DraftStaged extends SnapshotFile {
 }
 
 /**
- * A planned draft's folder rendered and named by `naming` and `timestamp` (the pure generator's renderMigration, the
- * `render` phase) and staged (stagedFolder), its texts and its decision record dropped once written; none where the
- * draft changes nothing, whose folder generate writes no file of.
+ * A planned draft's folder rendered and named by `naming` and the next folder's timestamp, `next` (the pure generator's
+ * renderMigration, the `render` phase) and staged (stagedFolder), its texts and its decision record dropped once
+ * written; none where the draft changes nothing, whose folder generate writes no file of, so names no timestamp.
  */
 const renderedFolder = Effect.fn("renderedFolder")(function* (
 	schema: ConfiguredSchema,
 	staging: Staging,
 	planned: PlannedDraft,
 	naming: FolderNaming,
-	timestamp: string,
+	next: NextTimestamp,
 	phases: Phases
 ): Effect.fn.Return<DraftStaged["drafted"], CliError, FileSystem.FileSystem | Path.Path> {
 	if (planned.change === "none") {
@@ -955,9 +956,11 @@ const renderedFolder = Effect.fn("renderedFolder")(function* (
 	}
 	const folder = yield* Effect.flatMap(
 		Effect.mapError(
-			fromEngine(
-				phased(phases, { name: "render", of: [] }, () =>
-					renderMigration(planned, naming, timestamp)
+			Effect.flatMap(Effect.fromResult(next), (timestamp) =>
+				fromEngine(
+					phased(phases, { name: "render", of: [] }, () =>
+						renderMigration(planned, naming, timestamp)
+					)
 				)
 			),
 			draftRefused(schema.declared, "draft")
@@ -985,7 +988,7 @@ const stagedOver =
 		staging: Staging,
 		committed: LoginPaths,
 		naming: FolderNaming,
-		timestamp: string,
+		next: NextTimestamp,
 		phases: Phases
 	) =>
 	(
@@ -994,7 +997,7 @@ const stagedOver =
 		const { planned, served } = schema
 		return Effect.zipWith(
 			stagedServed(configured, compiled, planned, served, staging, committed, phases),
-			renderedFolder(configured, staging, planned, naming, timestamp, phases),
+			renderedFolder(configured, staging, planned, naming, next, phases),
 			(writes, drafted): DraftStaged => ({
 				snapshot: planned.snapshot,
 				derived: planned.derived,
@@ -1305,15 +1308,22 @@ const stagedServed = Effect.fn("stagedServed")(function* (
 })
 
 /**
+ * The timestamp a schema's next folder takes, the second after its chain's last (timestamp.ts nextTimestamp), or its
+ * refusal past year 9999, which only a draft that makes a folder meets: one that changes nothing names no timestamp.
+ */
+type NextTimestamp = Result.Result<FolderTimestamp, CompileError>
+
+/**
  * What a schema's draft reads of its directory: what it commits (committed.ts committedSnapshot), the timestamp its
- * next folder takes, the second after its chain's last (timestamp.ts), and the paths of its login files. The committed
- * folders' texts are read to hold the chain to the snapshot and held no longer than that.
+ * next folder takes (NextTimestamp), and the paths of its login files. The committed folders' texts are read to hold
+ * the chain to the snapshot and held no longer than that.
  */
 const committedState = Effect.fn("committedState")(function* (schema: ConfiguredSchema) {
 	const tree = yield* readSchemaTree(schema.declared, schema.directory)
 	const committed = yield* committedSnapshot(schema, tree)
 	const chain = yield* continuedChain(schema, tree, committed.snapshot)
-	return { committed, timestamp: nextTimestamp(chain.timestamps), logins: tree.logins }
+	const next: NextTimestamp = nextTimestamp(chain.timestamps)
+	return { committed, next, logins: tree.logins }
 })
 
 /**
@@ -1326,14 +1336,16 @@ const draftFor = Effect.fn("draftFor")(function* (
 	schema: ConfiguredSchema,
 	options: GenerateOptions
 ): Effect.fn.Return<StagedDraft, CliError, FileSystem.FileSystem | Path.Path | Scope.Scope> {
-	const { committed, timestamp, logins } = yield* committedState(schema)
+	const { committed, next, logins } = yield* committedState(schema)
 	const staging = yield* stagingArea(schema.declared, schema.directory, config.migrations)
 	const previous = committed.snapshot
 	const mode = options.mode
 	if (mode.kind === "custom") {
 		const folder = yield* Effect.flatMap(
 			Effect.mapError(
-				fromEngine(customMigration({ snapshot: previous, name: mode.name, timestamp })),
+				Effect.flatMap(Effect.fromResult(next), (timestamp) =>
+					fromEngine(customMigration({ snapshot: previous, name: mode.name, timestamp }))
+				),
 				draftRefused(schema.declared, "custom")
 			),
 			(made) => stagedFolder(schema, staging, made)
@@ -1358,7 +1370,7 @@ const draftFor = Effect.fn("draftFor")(function* (
 			options.declared,
 			options.phases
 		),
-		stagedOver(schema, compiled, staging, logins, mode.naming, timestamp, options.phases)
+		stagedOver(schema, compiled, staging, logins, mode.naming, next, options.phases)
 	)
 	const { served } = generated
 	if (generated.drafted.kind === "none") {

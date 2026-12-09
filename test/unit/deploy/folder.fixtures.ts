@@ -154,9 +154,12 @@ export const monthPastRange = (digits: string): boolean =>
 /**
  * The folder names the grammar's property draws: folderNameGen, and while no case has reached it, a folder name whose
  * timestamp's month is one past its range, its other fields a second's (monthPastRange), which a drawn near miss reaches
- * about one name in two hundred.
+ * about one name in two hundred; and a second's digits before a name a byte past maxMigrationNameLength, which the words
+ * grammar admits and the bound refuses.
  */
 export const folderNameSpace = steeredAt(folderNameGen, {
+	"a name past the bound": (source) =>
+		`${source.draw(secondDigitsGen)}_${source.draw(string(codePoint(0x61, 0x7a), { min: nameBound + 1, max: nameBound + 1 }))}`,
 	"a month one past its range": (source) =>
 		`${source.draw(pastRangeGen(["month"]))}_${source.draw(plainWordsGen)}`,
 	"a folder name": (source) => `${source.draw(secondDigitsGen)}_${source.draw(plainWordsGen)}`,
@@ -169,6 +172,7 @@ export const folderNameSpace = steeredAt(folderNameGen, {
 export const folderNameSituations = [
 	"a folder name",
 	"no folder name",
+	"a name past the bound",
 	"fourteen digits naming no second",
 	"a month one past its range"
 ] as const
@@ -198,13 +202,26 @@ export const stampedNameSpace = aimed(stampedNameGen, {
 /** The phases a drafted file is named after. */
 const draftedPhases = ["structure", "setup", "backfill_rows"] as const
 
+/**
+ * Ordinals past the ledger's integer column, each a near miss of its greatest, 2147483647: one more, with leading zeros
+ * besides; past an exact double, two apart that a double reads alike; and past a double's range, which reads as Infinity.
+ */
+export const pastOrdinals = [
+	"2147483648",
+	"0002147483648",
+	"9007199254740993",
+	"9007199254740992",
+	Str.repeat(400)("1")
+] as const
+
 /** A drafted file's name, or a near miss: a one-digit, zero, signed, hexadecimal or non-ASCII ordinal, another
  * separator, a phase that is no words, another extension. */
 const fileNameGen: Gen<string> = (source) => {
 	const ordinal = source.draw(
 		weighted([
 			[4, matching(regex("^[0-9]{2,3}$"))],
-			[2, element(["1", "9", "00", "000", "+12", "0x1", "1e2", " 12", "١٢"])]
+			[2, element(["1", "9", "00", "000", "+12", "0x1", "1e2", " 12", "١٢"])],
+			[1, element(pastOrdinals)]
 		])
 	)
 	const separator = source.draw(
@@ -265,8 +282,8 @@ export const fileOrdinalOracle = (name: string): number | undefined => {
 	if (!isWordsOracle(phase)) {
 		return undefined
 	}
-	const n = Number(digits)
-	return n > 0 ? n : undefined
+	const n = BigInt(digits)
+	return n > 0n && n <= 2147483647n ? Number(n) : undefined
 }
 
 /** The refined payloads a closed relation's rows draw. */
@@ -673,6 +690,7 @@ export type NamesFeature =
 	| "files in order"
 	| "a file's name refused"
 	| "an ordinal twice refused"
+	| "an ordinal past the ledger's integer refused"
 
 /** Drafted files of distinct positive ordinals of `ordinals`, each under a drafted phase, in a drawn order. */
 const filesOfGen =
@@ -712,6 +730,12 @@ export const namesSpace = aimed(namesGen, {
 		const at = source.draw(int(0, files.length))
 		const refused = `${source.draw(int(1, 9))}-${source.draw(element(draftedPhases))}.sql`
 		return [...files.slice(0, at), refused, ...files.slice(at)]
+	}),
+	"an ordinal past the ledger's integer refused": besideMeta((source) => {
+		const files = source.draw(filesOfGen(ordinalsGen({ min: 0, max: 4 })))
+		const at = source.draw(int(0, files.length))
+		const past = `${source.draw(element(pastOrdinals))}-${source.draw(element(draftedPhases))}.sql`
+		return [...files.slice(0, at), past, ...files.slice(at)]
 	}),
 	"an ordinal twice refused": besideMeta((source) => {
 		const [twice, ...others] = source.draw(ordinalsGen({ min: 1, max: 4 }))

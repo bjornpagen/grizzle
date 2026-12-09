@@ -20,12 +20,11 @@ import type { CompileError } from "#compiler/plan/common.ts"
 import {
 	emptyFingerprint,
 	emptySnapshot,
-	folderParts,
 	metaSource,
 	metaTarget,
-	timestampText
+	parseFolderName
 } from "#compiler/plan/migrate.ts"
-import type { ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
+import type { FolderTimestamp, ReadMeta, TimestampParts } from "#compiler/plan/migration.ts"
 import type { DeploySnapshot, SnapshotFiles } from "#compiler/plan/serve.ts"
 
 /**
@@ -132,7 +131,7 @@ type FolderMeta =
 
 /**
  * Where a folder's name places it: by the second its `<YYYYMMDDHHMMSS>_<name>` names (`placed`, deploy/render/folder.ts
- * folderParts); nowhere, as a fork (`forked`), where the folder named before it, `previous`, names that second too; or
+ * parseFolderName); nowhere, as a fork (`forked`), where the folder named before it, `previous`, names that second too; or
  * nowhere (`misnamed`), a name of no folder, a hand-made one whose digits name no second among them.
  *
  * A chain's seconds strictly increase: a new folder's is the second after its chain's last folder's (timestamp.ts
@@ -147,7 +146,7 @@ type FolderPlace =
 /** The last folder before a folder whose name names a second: its name, and its second's timestamp. */
 interface NamedSecond {
 	readonly name: string
-	readonly second: string
+	readonly second: FolderTimestamp
 }
 
 /**
@@ -158,15 +157,15 @@ const placeAfter = (
 	before: Option.Option<NamedSecond>,
 	name: string
 ): readonly [Option.Option<NamedSecond>, FolderPlace] => {
-	const timestamp = folderParts(name)
-	if (timestamp === undefined) {
+	const folder = parseFolderName(name)
+	if (folder === undefined) {
 		return [before, { kind: "misnamed" }]
 	}
-	const second = timestampText(timestamp)
+	const second = folder.timestamp.text
 	const place: FolderPlace =
 		Option.isSome(before) && before.value.second === second
 			? { kind: "forked", previous: before.value.name }
-			: { kind: "placed", timestamp }
+			: { kind: "placed", timestamp: folder.timestamp.parts }
 	return [Option.some({ name, second }), place]
 }
 

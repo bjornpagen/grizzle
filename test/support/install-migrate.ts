@@ -943,9 +943,7 @@ const draftedCompiled = (
 				return { draft: drafted, entries: served }
 			})
 		)
-		const folderAt = yield* fromEngine(
-			folderName(draftedAt(at.step), parsedMigrationName(installName))
-		)
+		const folderAt = folderName(draftedAt(at.step), parsedMigrationName(installName))
 		const generated: GenerateResult = { ...draft, folder: { name: folderAt, ...draft.folder } }
 		const plan = yield* installedPlan(schema, draft.installation, at.installation, codes)
 		return {

@@ -1,6 +1,6 @@
 /**
  * The Gregorian calendar by day arithmetic, the oracle the tests of a migration folder's timestamp read it by, written
- * apart from the engine's (deploy/render/folder.ts timestampParts, ir/date.ts): a UTC second by its fields, drawn with
+ * apart from the engine's (deploy/render/folder.ts parseFolderTimestamp, ir/date.ts): a UTC second by its fields, drawn with
  * its calendar's edges often, its epoch milliseconds and back over the 400-year eras, its fourteen digits YYYYMMDDHHMMSS,
  * and the second fourteen digits name, or none.
  */

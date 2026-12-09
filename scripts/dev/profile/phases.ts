@@ -4,7 +4,7 @@ import { defined } from "@bjornpagen/testing/assert"
 import { Array as Arr, Formatter, Option, Record as Rec } from "effect"
 import { checkedSchema } from "#compiler/analysis/schema.ts"
 import { identity, parseSchemaName } from "#compiler/core/identity.ts"
-import { initMigrationName } from "#compiler/deploy/render/folder.ts"
+import { initMigrationName, timestampOf } from "#compiler/deploy/render/folder.ts"
 import { generateMigration } from "#compiler/deploy/render/generate.ts"
 import { noWorkload } from "#compiler/deploy/snapshot/build.ts"
 import { emptySnapshot } from "#compiler/deploy/snapshot/read.ts"
@@ -247,7 +247,10 @@ export const compilePhases = ({ fixture: f, timed, each }: PhasesInput) => {
 				installation,
 				workload: drafted,
 				naming: { kind: "named", name: initMigrationName },
-				timestamp: "20261012000001",
+				timestamp: ok(
+					timestampOf({ year: 2026, month: 10, day: 12, hour: 0, minute: 0, second: 1 }),
+					"timestampOf"
+				),
 				abandoned: [],
 				declared: { writes: [], renames: [], drops: [] }
 			}),

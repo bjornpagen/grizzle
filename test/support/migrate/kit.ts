@@ -15,7 +15,12 @@ import { rosterRenames } from "#cli/renames.ts"
 import { formatTimestamp } from "#cli/timestamp.ts"
 import type { CompileError } from "#compiler/core/errors.ts"
 import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.ts"
-import { type MigrationName, parseMigrationName } from "#compiler/deploy/render/folder.ts"
+import {
+	type FolderTimestamp,
+	type MigrationName,
+	parseMigrationName,
+	parseFolderTimestamp
+} from "#compiler/deploy/render/folder.ts"
 import {
 	customMigration,
 	type GenerateResult,
@@ -164,8 +169,8 @@ const epoch = 1_791_849_600_000
  * draftVersion), so a fixture that drafts past an installed history's folders, at an ordinal past theirs, sorts after
  * them by construction.
  */
-export const draftedAt = (ordinal: number): string =>
-	formatTimestamp(DateTime.makeUnsafe(epoch + ordinal * 1000))
+export const draftedAt = (ordinal: number): FolderTimestamp =>
+	succeeded(formatTimestamp(DateTime.makeUnsafe(epoch + ordinal * 1000)), "a harness timestamp")
 
 /**
  * A custom migration (`grizzle generate --custom`, deploy/render/generate.ts customMigration) over `snapshot`, drafted at
@@ -271,6 +276,16 @@ export const loginFileFindings = (state: LoginFilesState): ReadonlyArray<LoginFi
 		return kind === undefined ? [] : [{ kind, file }]
 	})
 
+/** A folder timestamp a test gives, read as a folder's name's is (folder.ts parseFolderTimestamp): one naming no second is a
+ * defect of the test. */
+export const parsedTimestamp = (text: string): FolderTimestamp => {
+	const parsed = parseFolderTimestamp(text)
+	if (parsed === undefined) {
+		throw new Error(`the test names a timestamp ${Formatter.format(text)}, naming no second`)
+	}
+	return parsed.text
+}
+
 /** A migration name a test gives, parsed as `--name` is (folder.ts parseMigrationName): one it refuses is a defect of
  * the test. */
 export const parsedMigrationName = (name: string): MigrationName => {
@@ -284,8 +299,8 @@ export const parsedMigrationName = (name: string): MigrationName => {
 }
 
 /** A draft as `grizzle generate` makes it, every input stated: the snapshot it continues, its workload (noWorkload for
- * none), the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name,
- * parsed as `--name` is (parsedMigrationName). */
+ * none), the renames and drops it declares (noDeclarations for none, `--rename` and `--drop`) and its folder name, its
+ * timestamp read as a folder's is (parsedTimestamp) and its name parsed as `--name` is (parsedMigrationName). */
 export interface DraftInput {
 	readonly installation: Installation
 	readonly timestamp: string
@@ -308,7 +323,7 @@ export const generate = (input: DraftInput): Result.Result<GenerateResult, Compi
 		workload: input.workload,
 		declared: input.declared,
 		naming: { kind: "named", name: parsedMigrationName(input.name) },
-		timestamp: input.timestamp,
+		timestamp: parsedTimestamp(input.timestamp),
 		abandoned: input.previous.kind === "empty" ? input.previous.abandoned : []
 	})
 

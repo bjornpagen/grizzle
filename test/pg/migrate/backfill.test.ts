@@ -471,8 +471,10 @@ export const rekeyedOrder = property.explore(aimed(rekeyGen, rekeyAims), {
 		},
 		{
 			file: "test/support/install-migrate.ts",
-			original: "\t\t\tfolderName(draftedAt(at.step), parsedMigrationName(installName))\n",
-			replacement: "\t\t\tfolderName(draftedAt(at.step + 1), parsedMigrationName(installName))\n",
+			original:
+				"\t\tconst folderAt = folderName(draftedAt(at.step), parsedMigrationName(installName))\n",
+			replacement:
+				"\t\tconst folderAt = folderName(draftedAt(at.step + 1), parsedMigrationName(installName))\n",
 			why: "The history names each generated version's folder a second late on the tests' clock (generatedDrafting, the path a version of a schema and its logins takes): the refusal is in the re-key's folder, named at ordinal 2, which the property no longer finds at ordinal 1."
 		},
 		{

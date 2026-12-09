@@ -722,13 +722,13 @@ export const stampingSpace = aimed<Stamping, StampFeature>(stampingOf(secondGen)
 
 /**
  * What a new folder's timestamp is by the oracle: the second after the chain's last folder's, by day arithmetic, or the
- * epoch's for a chain of none.
+ * epoch's for a chain of none; none past year 9999, whose year no four digits write.
  */
-export const nextOf = (s: Stamping, c: Case<StampFeature>): string => {
+export const nextOf = (s: Stamping, c: Case<StampFeature>): Option.Option<string> => {
 	const last = Arr.last(s.chain)
 	if (Option.isNone(last)) {
 		c.note("no folder")
-		return digitsOf(secondAt(0))
+		return Option.some(digitsOf(secondAt(0)))
 	}
 	if (Arr.every(s.chain, (f, i) => millisOf(f) === i * 1000)) {
 		c.note("a chain drafted from nothing")
@@ -744,8 +744,9 @@ export const nextOf = (s: Stamping, c: Case<StampFeature>): string => {
 	}
 	if (next.year > 9999) {
 		c.note("a timestamp past year 9999")
+		return Option.none()
 	}
-	return digitsOf(next)
+	return Option.some(digitsOf(next))
 }
 
 /** The declared schemas a configuration draws from, each the shop fixture under its own name. */

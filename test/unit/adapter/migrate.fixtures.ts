@@ -17,7 +17,7 @@ import {
 	steeredAt
 } from "@bjornpagen/testing/gen"
 import { Array as Arr, Option, pipe, String as Str } from "effect"
-import type { ParsedTarget } from "#adapter/migrate/input.ts"
+import type { FolderTexts, ParsedTarget } from "#adapter/migrate/input.ts"
 import { identifierOf, identity } from "#compiler/core/identity.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import type { RecordedFolder } from "#compiler/deploy/ledger/ledger.ts"
@@ -71,7 +71,7 @@ interface FileText {
 
 export const unedited = (file: FileText): string => file.text
 
-export const source = (folder: MigrationFolder, edit: (file: FileText) => string) => ({
+export const source = (folder: MigrationFolder, edit: (file: FileText) => string): FolderTexts => ({
 	name: folder.name,
 	metaText: folder.metaText,
 	files: Arr.map(folder.files, (f) => ({
@@ -618,9 +618,6 @@ export const inputSpace = steeredAt<InputCase, InputFeature>(inputCaseGen, {
 		() => (source) => source.draw(faultArms(source.draw(int(0, 0xffff)))["transactionControl"])
 	)
 })
-
-/** A folder as the command line hands it over. */
-type FolderTexts = ReturnType<typeof source>
 
 /** The folders of a case as handed over, the fault planted, and the refusal the fault is, at its folder. */
 export const plantedFolders = (

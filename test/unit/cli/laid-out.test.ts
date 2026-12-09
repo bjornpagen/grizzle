@@ -39,7 +39,11 @@ import {
 } from "#cli/files.ts"
 import { SchemaFingerprint } from "#compiler/core/ids.ts"
 import { wellFormed } from "#compiler/core/text.ts"
-import { metaFileName, type MigrationFolder } from "#compiler/deploy/render/folder.ts"
+import {
+	metaFileName,
+	type MigrationFolder,
+	parseFolderName
+} from "#compiler/deploy/render/folder.ts"
 import { laidOut, laidOutFiles } from "#compiler/deploy/render/parts.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/deploy/snapshot/types.ts"
 import { joined } from "#test/support/chunked.ts"
@@ -234,7 +238,7 @@ export const generatesWritersLayEveryFileOutWithinTheBoundAndTheDirectoryReadsBa
 						text: text(t)
 					}))
 					const folder: MigrationFolder = {
-						name: "20261123000000_init",
+						name: defined(parseFolderName("20261123000000_init"), "a folder's name").name,
 						meta: {
 							kind: "custom",
 							schemaName: "s",

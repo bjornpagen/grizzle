@@ -4,7 +4,7 @@ import { readNamed } from "#adapter/boundary/laid-out.ts"
 import { readMeta } from "#adapter/boundary/meta.ts"
 import { readSnapshot } from "#adapter/boundary/snapshot.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
-import { isFolderName, metaFileName, replayLocks } from "#compiler/plan/migration.ts"
+import { metaFileName, parseFolderName, replayLocks } from "#compiler/plan/migration.ts"
 import { manifestFileName, snapshotFileName } from "#compiler/plan/serve.ts"
 
 /** The locks one schema's directory states of its transactions: each drafted file's, and its snapshot's full replay. */
@@ -27,7 +27,7 @@ const schemaLocks = Effect.fn("schemaLocks")(function* (
 		replay.push(replayLocks(read.snapshot))
 	}
 	const files: Array<number> = []
-	for (const entry of Arr.filter(entries, isFolderName)) {
+	for (const entry of Arr.filter(entries, (name) => parseFolderName(name) !== undefined)) {
 		const text = yield* readNamed(path.join(directory, entry), metaFileName, "meta")
 		const meta = yield* Effect.fromResult(readMeta(text))
 		if (meta.kind === "drafted") {

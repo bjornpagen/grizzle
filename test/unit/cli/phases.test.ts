@@ -126,8 +126,8 @@ export const everyPhaseIsReportedAtItsStartAndEndInOrderAndTheFlagChangesNothing
 			{
 				file: "packages/grizzle/src/cli/generate.ts",
 				original:
-					'\t\t\t\tphased(phases, { name: "render", of: [] }, () =>\n\t\t\t\t\trenderMigration(planned, naming, timestamp)\n\t\t\t\t)',
-				replacement: "\t\t\t\trenderMigration(planned, naming, timestamp)",
+					'\t\t\t\t\tphased(phases, { name: "render", of: [] }, () =>\n\t\t\t\t\t\trenderMigration(planned, naming, timestamp)\n\t\t\t\t\t)',
+				replacement: "\t\t\t\t\trenderMigration(planned, naming, timestamp)",
 				why: "generate drops the render phase's report, so a run that dies rendering its folder names the served files instead; the render case fails."
 			},
 			{

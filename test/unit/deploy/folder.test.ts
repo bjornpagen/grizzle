@@ -2,9 +2,10 @@
  * A migration folder's name, its files' names and its meta.json, generated: each reader accepts exactly what its
  * grammar allows, judged by an oracle written apart from it, over valid names and values and their near misses.
  *
- * - A folder is `<YYYYMMDDHHMMSS>_<words>`: fourteen ASCII digits, one `_`, and lowercase ASCII letters and digits in
- *   words joined by single `_` or `-`; parseMigrationName admits the words of at most maxMigrationNameLength bytes,
- *   and folderName builds a folder name from a timestamp and a name it admits.
+ * - A folder is `<YYYYMMDDHHMMSS>_<name>`: fourteen ASCII digits naming a second, one `_`, and a migration name,
+ *   lowercase ASCII letters and digits in words joined by single `_` or `-`, at most maxMigrationNameLength bytes;
+ *   parseMigrationName admits exactly those names, and folderName builds from a timestamp and a name it admits the
+ *   folder name parseFolderName reads back as the two.
  * - A drafted file is `NN-<words>.sql`, NN two or more ASCII digits and positive; a folder holds such files beside
  *   meta.json, one per ordinal, applied in ordinal order.
  * - meta.json holds four nonempty strings, its kind, drafted or custom, and its laws, the level schemas and each table's
@@ -20,7 +21,8 @@
  *   digest, and reads back holding each of its files as written, a placeholder filled.
  * - A drafted folder is named after its change.
  *
- * Features: a folder name accepted and refused; a migration name admitted and refused, a timestamp refused; a folder of
+ * Features: a folder name accepted and refused, a name past the bound refused; a migration name admitted and refused, a
+ * timestamp refused; a folder of
  * no file, files in ordinal order, and a folder refused for a file's name or an ordinal twice; and as the meta and
  * derived-name searches name them.
  */
@@ -37,15 +39,17 @@ import { stemOf } from "#compiler/core/identity.ts"
 import {
 	type DraftedStep,
 	folderName,
-	isFolderName,
 	type MetaStep,
 	metaFileName,
 	orderFolderFiles,
+	parseFolderName,
 	parseMigrationName,
+	parseFolderTimestamp,
 	provedRecord,
 	recordsAsWritten,
 	statedAdvice,
 	statedLocks,
+	timestampOf,
 	writeMeta
 } from "#compiler/deploy/render/folder.ts"
 import { generateMigration } from "#compiler/deploy/render/generate.ts"
@@ -84,6 +88,7 @@ import {
 	nameBound,
 	type NamesFeature,
 	namesSpace,
+	pastOrdinals,
 	type ProofFeature,
 	proofSituations,
 	proofSpace,
@@ -103,28 +108,49 @@ export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUndersco
 		situations: folderNameSituations satisfies ReadonlyArray<Reached<FolderNameNote>>,
 		check: (_, c: Case<FolderNameNote>) => (name) =>
 			Effect.sync(() => {
-				const shaped = regex("^[0-9]{14}_").test(name) && isWordsOracle(Str.slice(15)(name))
-				const expected = shaped && Option.isSome(secondOfDigits(Str.slice(0, 14)(name)))
-				if (shaped && !expected) {
+				const stamp = Str.slice(0, 14)(name)
+				const words = Str.slice(15)(name)
+				const shaped = regex("^[0-9]{14}_").test(name) && isWordsOracle(words)
+				const bounded = shaped && words.length <= nameBound
+				const expected = bounded && Option.isSome(secondOfDigits(stamp))
+				if (shaped && !bounded) {
+					c.note("a name past the bound")
+				}
+				if (bounded && !expected) {
 					c.note("fourteen digits naming no second")
 				}
-				if (shaped && monthPastRange(Str.slice(0, 14)(name))) {
+				if (bounded && monthPastRange(stamp)) {
 					c.note("a month one past its range")
 				}
 				c.note(expected ? "a folder name" : "no folder name")
-				assert.equal(isFolderName(name), expected, Formatter.format(name))
+				const parsed = parseFolderName(name)
+				assert.equal(parsed !== undefined, expected, Formatter.format(name))
+				if (parsed !== undefined) {
+					assert.deepEqual<ReadonlyArray<string>>(
+						[parsed.name, parsed.timestamp.text, parsed.migration],
+						[name, stamp, words]
+					)
+				}
 			}),
 		oracle: {
 			kind: "specification",
-			name: "the folder grammar, written apart (isWordsOracle), its timestamp the second day arithmetic reads (secondOfDigits)"
+			name: "the folder grammar, written apart (isWordsOracle), its name within the bound (nameBound), its timestamp the second day arithmetic reads (secondOfDigits)"
 		},
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\t? timestampParts(timestamp)\n",
-				replacement: "\t\t? { year: 1, month: 1, day: 1, hour: 0, minute: 0, second: 0 }\n",
+				original: "\tconst timestamp = parseFolderTimestamp(name.slice(0, timestampLength))\n",
+				replacement:
+					"\tconst timestamp = { text: folderTimestamp(name.slice(0, timestampLength)), parts: { year: 1, month: 1, day: 1, hour: 0, minute: 0, second: 0 } }\n",
 				why: "A folder name's timestamp is unread, so any fourteen characters before the separator pass."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: "\tconst migration = parseMigrationName(name.slice(nameStart))\n",
+				replacement:
+					"\tconst migration = isWords(name.slice(nameStart)) ? migrationName(name.slice(nameStart)) : undefined\n",
+				why: "A folder's name is read by the words grammar alone, as folderParts read it before 2026-12-08, so a hand-made folder named past maxMigrationNameLength's bytes is a folder, a name no draft writes (review neon-2026-12-08 deploy-rest.4 #4)."
 			},
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
@@ -136,8 +162,8 @@ export const migrationFoldersGeneratedAFolderNameIsFourteenASCIIDigitsAnUndersco
 		]
 	})
 
-/** Migration folders, generated parseMigrationName admits exactly the words of at most maxMigrationNameLength bytes, and folderName builds from each exactly the names isFolderName accepts. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
-export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfAtMostMaxMigrationNameLengthBytesAndFolderNameBuildsFromEachExactlyTheNamesIsFolderNameAccepts =
+/** Migration folders, generated parseMigrationName admits exactly the words of at most maxMigrationNameLength bytes, and folderName builds from each and a timestamp the name parseFolderName reads back as the two. Its rotating stream runs its suite's 400 runs from before it was a property (test/unit/deploy/folder.test.ts at 4ca3036a); its space is aimed at each of its situations, so its steered phase is one case per situation, derived. */
+export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfAtMostMaxMigrationNameLengthBytesAndFolderNameBuildsFromEachAndATimestampTheNameParseFolderNameReadsBackAsTheTwo =
 	property.explore(stampedNameSpace, {
 		needs: {},
 		budget: { floor: 100 },
@@ -155,19 +181,27 @@ export const migrationFoldersGeneratedParseMigrationNameAdmitsExactlyTheWordsOfA
 					if (parsed === undefined) {
 						return
 					}
-					const built = folderName(timestamp, parsed)
+					const stamp = parseFolderTimestamp(timestamp)
 					assert.equal(
-						built.ok,
+						stamp !== undefined,
 						Option.isSome(secondOfDigits(timestamp)),
 						Formatter.format([timestamp, name])
 					)
-					if (built.ok) {
-						assert.equal(built.value, `${timestamp}_${name}`)
-						assert.ok(isFolderName(built.value))
-					} else {
+					if (stamp === undefined) {
 						c.note("a timestamp refused")
-						assert.equal(built.error.reason._tag, "MalformedDescription")
+						return
 					}
+					assert.equal<string>(
+						succeeded(timestampOf(stamp.parts), "its second's timestamp"),
+						timestamp
+					)
+					const built = folderName(stamp.text, parsed)
+					assert.equal<string>(built, `${timestamp}_${name}`)
+					assert.deepEqual(parseFolderName(built), {
+						name: built,
+						timestamp: stamp,
+						migration: parsed
+					})
 				}),
 		oracle: {
 			kind: "specification",
@@ -198,13 +232,15 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 				const named = Arr.every(ordinals, (o) => o !== undefined)
 				const valid = named && new Set(ordinals).size === ordinals.length
 				c.note(
-					!named
-						? "a file's name refused"
-						: !valid
-							? "an ordinal twice refused"
-							: files.length === 0
-								? "no file"
-								: "files in order"
+					Arr.some(files, (f) => Arr.some(pastOrdinals, (o) => Str.startsWith(`${o}-`)(f)))
+						? "an ordinal past the ledger's integer refused"
+						: !named
+							? "a file's name refused"
+							: !valid
+								? "an ordinal twice refused"
+								: files.length === 0
+									? "no file"
+									: "files in order"
 				)
 				const ordered = orderFolderFiles(Arr.map(names, (name) => ({ name })))
 				assert.equal(ordered.ok, valid, Formatter.format(names))
@@ -228,9 +264,15 @@ export const migrationFoldersGeneratedAFoldersFilesAreNNWordsSqlBesideMetaJsonOn
 		kills: [
 			{
 				file: "packages/engine/src/deploy/render/folder.ts",
-				original: "\t\t\tif (out.some((f) => f.ordinal === ordinal)) {",
-				replacement: "\t\t\tif (out.some((f) => f.ordinal === ordinal && f.file.name === name)) {",
+				original: "\t\tif (seen.has(ordinal)) {",
+				replacement: "\t\tif (seen.has(-ordinal)) {",
 				why: "Two files of one ordinal are admitted."
+			},
+			{
+				file: "packages/engine/src/deploy/render/folder.ts",
+				original: "\treturn n >= 1 && n <= int4Max ? n : undefined",
+				replacement: "\treturn n >= 1 ? n : undefined",
+				why: "An ordinal past the ledger's integer column is admitted, to fail at its record."
 			}
 		]
 	})
@@ -270,7 +312,7 @@ export const migrationFoldersGeneratedNamesADraftAfterItsFirstChangeAClosedRelat
 				)
 				assert.equal(g.change, "schema")
 				const name = Str.slice(15)(g.folder.name)
-				assert.ok(isFolderName(g.folder.name), g.folder.name)
+				assert.ok(parseFolderName(g.folder.name) !== undefined, g.folder.name)
 				assert.ok(Str.startsWith(`${draftedAt(2)}_`)(g.folder.name), g.folder.name)
 				assert.ok(
 					name === "update" || regex("^(add|drop|change)_[a-z0-9_-]+$").test(name),

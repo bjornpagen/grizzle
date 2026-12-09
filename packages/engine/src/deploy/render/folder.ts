@@ -4,7 +4,7 @@ import { ChunkView, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { isAsciiDigit, isAsciiDigits } from "@bjornpagen/grizzle-text/text"
 import { utf8Length } from "@bjornpagen/grizzle-text/utf8"
 import { nominal } from "#compiler/core/brand.ts"
-import { catchRefusal, everyProperty, Refusal, unwrap } from "#compiler/core/canonical.ts"
+import { catchRefusal, everyProperty, int4Max, Refusal, unwrap } from "#compiler/core/canonical.ts"
 import {
 	type CompileError,
 	malformedArtifact,
@@ -577,8 +577,7 @@ interface MigrationFile {
  * PostgreSQL's scanner reads them (`writtenAs`, statementDigest). A custom migration drafts nothing, so it has no
  * record: grizzle does not read its hand-written statements. */
 export interface MigrationFolder {
-	/** `<timestamp>_<name>`. */
-	readonly name: string
+	readonly name: FolderName
 	readonly meta: MigrationMeta
 	/** meta.json's text, as its chunks (writeMeta). */
 	readonly metaText: TextChunks
@@ -604,15 +603,31 @@ const leastYear = 1000
  */
 const dayTimeMax = { hour: 23, minute: 59, second: 59 } as const
 
+declare const folderTimestampBrand: unique symbol
+
+/**
+ * A migration folder's timestamp, its name's first timestampLength characters: fourteen ASCII digits YYYYMMDDHHMMSS
+ * naming a UTC second. Minted only here, by parseFolderTimestamp, which reads it off a text, and timestampOf, which writes it
+ * of a second's fields, so every holder of one holds a second (FolderTimestamp `parts`).
+ */
+export type FolderTimestamp = string & { readonly [folderTimestampBrand]: true }
+
+const folderTimestamp = nominal<string, FolderTimestamp>()
+
+/** A timestamp read once: its text, and the UTC second it names, its fields. */
+export interface Timestamp {
+	readonly text: FolderTimestamp
+	readonly parts: TimestampParts
+}
+
 /**
  * The UTC second a timestamp names, its fields read off its digits, or none for a text that names none: fourteen ASCII
  * digits YYYYMMDDHHMMSS, a year from leastYear (four digits, no leading zero), a month, a day of that month in that year
  * of the proleptic Gregorian calendar (ir/date.ts daysInMonth), an hour, a minute and a second of a day. The one grammar
- * of a folder's timestamp: a folder's name is one by it (folderParts), a draft's folder is named by it (folderName), and
- * the CLI reads a folder's instant from the parts it gives and writes the second after its chain's last through
- * timestampText.
+ * of a folder's timestamp: a folder's name holds one by it (parseFolderName), and a second's fields write one by it
+ * (timestampOf).
  */
-export const timestampParts = (text: string): TimestampParts | undefined => {
+export const parseFolderTimestamp = (text: string): Timestamp | undefined => {
 	if (text.length !== timestampLength || !isAsciiDigits(text, 0, text.length)) {
 		return undefined
 	}
@@ -639,7 +654,7 @@ export const timestampParts = (text: string): TimestampParts | undefined => {
 		parts.hour <= dayTimeMax.hour &&
 		parts.minute <= dayTimeMax.minute &&
 		parts.second <= dayTimeMax.second
-		? parts
+		? { text: folderTimestamp(text), parts }
 		: undefined
 }
 
@@ -647,14 +662,24 @@ export const timestampParts = (text: string): TimestampParts | undefined => {
 const padded = (value: number, width: number): string => String(value).padStart(width, "0")
 
 /**
- * A second's timestamp: each field's value in its width's digits, a leading zero padding it. A year past 9999 writes
- * more than four, a text timestampParts reads as no timestamp, which the draft's folder name refuses (folderName).
+ * The timestamp of a second's fields: each field's value in its width's digits, a leading zero padding it, read back by
+ * the one grammar (parseFolderTimestamp); refused for fields naming no second a timestamp writes, a year past 9999 among them,
+ * whose digits are more than four.
  */
-export const timestampText = (parts: TimestampParts): string =>
-	`${padded(parts.year, timestampWidths.year)}${padded(parts.month, timestampWidths.month)}${padded(parts.day, timestampWidths.day)}${padded(parts.hour, timestampWidths.hour)}${padded(parts.minute, timestampWidths.minute)}${padded(parts.second, timestampWidths.second)}`
-
-/** What a migration folder's name starts with: its timestamp, then the separator. */
-const folderPrefix = (timestamp: string): string => `${timestamp}${folderSeparator}`
+export const timestampOf = (
+	parts: TimestampParts
+): Result.Result<FolderTimestamp, CompileError> => {
+	const text = `${padded(parts.year, timestampWidths.year)}${padded(parts.month, timestampWidths.month)}${padded(parts.day, timestampWidths.day)}${padded(parts.hour, timestampWidths.hour)}${padded(parts.minute, timestampWidths.minute)}${padded(parts.second, timestampWidths.second)}`
+	const read = parseFolderTimestamp(text)
+	return read !== undefined
+		? Result.ok(read.text)
+		: Result.err(
+				malformedDescription(
+					SourceLoc("migration folder", []),
+					`a timestamp YYYYMMDDHHMMSS naming a UTC second, not ${JSON.stringify(text)}`
+				)
+			)
+}
 
 /**
  * The migration name `name` is, parsed: lowercase ASCII letters and digits in words joined by `_` or `-`, at most
@@ -709,38 +734,53 @@ export const changeMigrationName = (
 	return migrationName(`${cut.endsWith("_") ? cut.slice(0, -1) : cut}${suffix}`)
 }
 
-/** The folder name of a migration: its timestamp, then `_`, then its name; refused for a timestamp naming no second. */
-export const folderName = (
-	timestamp: string,
-	name: MigrationName
-): Result.Result<string, CompileError> =>
-	timestampParts(timestamp) !== undefined
-		? Result.ok(`${folderPrefix(timestamp)}${name}`)
-		: Result.err(
-				malformedDescription(
-					SourceLoc("migration folder", []),
-					`a timestamp YYYYMMDDHHMMSS naming a UTC second, not ${JSON.stringify(timestamp)}`
-				)
-			)
+declare const folderNameBrand: unique symbol
 
 /**
- * The UTC second a directory name names as a migration folder's, `<YYYYMMDDHHMMSS>_<words>` (timestampParts), or none
- * for a name of no folder: a hand-made folder whose digits name no second is no folder, refused by name where a chain is
- * read (cli/committed.ts, adapter/migrate/input.ts).
+ * A migration folder's name, `<timestamp>_<name>`: a timestamp (FolderTimestamp), the separator, and a migration name
+ * (MigrationName). Minted only here, by folderName, of a timestamp and a name, and parseFolderName, which reads both off
+ * a directory's name.
  */
-export const folderParts = (name: string): TimestampParts | undefined => {
-	const timestamp = name.slice(0, timestampLength)
-	const prefix = folderPrefix(timestamp)
-	return name.startsWith(prefix) && isWords(name.slice(prefix.length))
-		? timestampParts(timestamp)
+export type FolderName = string & { readonly [folderNameBrand]: true }
+
+const brandFolderName = nominal<string, FolderName>()
+
+/** The folder name of a migration: its timestamp, then `_`, then its name. */
+export const folderName = (timestamp: FolderTimestamp, name: MigrationName): FolderName =>
+	brandFolderName(`${timestamp}${folderSeparator}${name}`)
+
+/** A migration folder's name read once: the name, the timestamp it starts with, and the migration name after it. */
+export interface ParsedFolderName {
+	readonly name: FolderName
+	readonly timestamp: Timestamp
+	readonly migration: MigrationName
+}
+
+/**
+ * A directory's name read as a migration folder's, `<YYYYMMDDHHMMSS>_<name>`, its timestamp by the one grammar of one
+ * (parseFolderTimestamp) and its name by the one grammar of a migration's (parseMigrationName), the bound of its bytes
+ * included; or none for a name of no folder: a hand-made folder whose digits name no second, or whose name is no
+ * migration's, is no folder, refused by name where a chain is read (cli/committed.ts, adapter/migrate/input.ts).
+ */
+export const parseFolderName = (name: string): ParsedFolderName | undefined => {
+	const nameStart = timestampLength + folderSeparator.length
+	if (name.slice(timestampLength, nameStart) !== folderSeparator) {
+		return undefined
+	}
+	const timestamp = parseFolderTimestamp(name.slice(0, timestampLength))
+	const migration = parseMigrationName(name.slice(nameStart))
+	return timestamp !== undefined && migration !== undefined
+		? { name: brandFolderName(name), timestamp, migration }
 		: undefined
 }
 
-/** Whether a directory name is a migration folder's (folderParts). */
-export const isFolderName = (name: string): boolean => folderParts(name) !== undefined
-
-/** A drafted SQL file's ordinal: `NN-<phase>.sql`, or any `NN-<words>.sql` a reviewer adds, NN at least two digits and
- * positive. */
+/**
+ * A drafted SQL file's ordinal: `NN-<phase>.sql`, or any `NN-<words>.sql` a reviewer adds, NN at least two digits naming
+ * an integer from 1 to int4Max, the ledger's integer column the ordinal is recorded in (deploy/ledger/ledger.ts
+ * ledgerTable), leading zeros naming the same ordinal. A double reads digits naming at most int4Max exactly, and
+ * any naming more as more than int4Max (Infinity past a double's range), so the bound reads off the double they read
+ * as.
+ */
 const fileOrdinal = (name: string): number | undefined => {
 	if (!name.endsWith(".sql")) {
 		return undefined
@@ -755,7 +795,7 @@ const fileOrdinal = (name: string): number | undefined => {
 		return undefined
 	}
 	const n = Number(digits)
-	return n > 0 ? n : undefined
+	return n >= 1 && n <= int4Max ? n : undefined
 }
 
 /**
@@ -793,34 +833,33 @@ export const readDecodedMeta = (meta: MigrationMeta): Result.Result<ReadMeta, Co
 }
 
 /** The files of a folder in apply order, each with its ordinal; two files with one ordinal, or a file that is not
- * `NN-*.sql`, is refused. */
+ * `NN-*.sql` (fileOrdinal), is refused. */
 export const orderFolderFiles = <F extends { readonly name: string }>(
 	files: ReadonlyArray<F>
-): Result.Result<ReadonlyArray<{ readonly file: F; readonly ordinal: number }>, CompileError> =>
-	catchRefusal(() => {
-		const out: Array<{ readonly file: F; readonly ordinal: number }> = []
-		for (const file of files) {
-			const name = file.name
-			if (name === metaFileName) {
-				continue
-			}
-			const parsed = fileOrdinal(name)
-			if (parsed === undefined) {
-				throw new Refusal(
-					malformedArtifact(
-						"folder",
-						[],
-						`files named NN-<phase>.sql beside meta.json; ${name} is not one`
-					)
-				)
-			}
-			const ordinal = parsed
-			if (out.some((f) => f.ordinal === ordinal)) {
-				throw new Refusal(
-					malformedArtifact("folder", [], `one file per ordinal; ${ordinal} has two`)
-				)
-			}
-			out.push({ file, ordinal })
+): Result.Result<ReadonlyArray<{ readonly file: F; readonly ordinal: number }>, CompileError> => {
+	const out: Array<{ readonly file: F; readonly ordinal: number }> = []
+	const seen = new Set<number>()
+	for (const file of files) {
+		if (file.name === metaFileName) {
+			continue
 		}
-		return out.toSorted(mapInput(compareNumbers, (f: { readonly ordinal: number }) => f.ordinal))
-	})
+		const ordinal = fileOrdinal(file.name)
+		if (ordinal === undefined) {
+			return Result.err(
+				malformedArtifact(
+					"folder",
+					[],
+					`files named NN-<phase>.sql beside meta.json; ${file.name} is not one`
+				)
+			)
+		}
+		if (seen.has(ordinal)) {
+			return Result.err(malformedArtifact("folder", [], `one file per ordinal; ${ordinal} has two`))
+		}
+		seen.add(ordinal)
+		out.push({ file, ordinal })
+	}
+	return Result.ok(
+		out.toSorted(mapInput(compareNumbers, (f: { readonly ordinal: number }) => f.ordinal))
+	)
+}

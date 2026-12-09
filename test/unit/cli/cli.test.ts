@@ -61,7 +61,7 @@ import {
 	type RoleSpace,
 	roleSpaceOf
 } from "#compiler/core/identity.ts"
-import { timestampParts } from "#compiler/plan/migration.ts"
+import { parseFolderTimestamp } from "#compiler/plan/migration.ts"
 import { refusedAt, succeeded } from "#test/support/assert.ts"
 import { digitsOf, millisOf, secondOfDigits } from "#test/support/calendar.ts"
 import {
@@ -218,8 +218,8 @@ export const theCommandLineGeneratedPrintsTheUsageForHelpOrHAnywhereAndForNoArgu
 
 /**
  * Folder timestamps, generated, are the UTC second as fourteen digits, read back as the second they name, and a new
- * folder's is the second after its committed chain's last folder's, the epoch's for a chain of none: a function of the
- * chain alone, which reads no clock.
+ * folder's is the second after its committed chain's last folder's, the epoch's for a chain of none, refused past year
+ * 9999: a function of the chain alone, which reads no clock.
  *
  * Budget: its rotating stream runs its suite's 400 independent cases from before the conversion (unit/cli/timestamps,
  * Vitest at grizzle 4ca3036a); its space is aimed at each of its situations (stampingSpace), so its steered phase is one
@@ -235,8 +235,8 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 					c.note("February 29")
 				}
 				const digits = digitsOf(s.at)
-				assert.equal(
-					formatTimestamp(DateTime.makeUnsafe(millisOf(s.at))),
+				assert.equal<string>(
+					succeeded(formatTimestamp(DateTime.makeUnsafe(millisOf(s.at))), "a second's timestamp"),
 					digits,
 					"the UTC second's digits"
 				)
@@ -251,10 +251,15 @@ export const folderTimestampsGeneratedAreTheUTCSecondAsFourteenDigitsReadBackAsT
 						`${text} reads as the second it names, or none`
 					)
 				}
-				const chain = Arr.map(s.chain, (f) =>
-					defined(timestampParts(digitsOf(f)), "a committed folder's second")
+				const chain = Arr.map(
+					s.chain,
+					(f) => defined(parseFolderTimestamp(digitsOf(f)), "a committed folder's second").parts
 				)
-				assert.equal(nextTimestamp(chain), nextOf(s, c), Formatter.format(s))
+				assert.deepEqual<Option.Option<string>>(
+					Result.getSuccess(nextTimestamp(chain)),
+					nextOf(s, c),
+					Formatter.format(s)
+				)
 			}),
 		oracle: {
 			kind: "second-implementation",

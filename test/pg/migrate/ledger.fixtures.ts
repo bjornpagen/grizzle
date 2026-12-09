@@ -66,7 +66,8 @@ import {
 	fromEmpty,
 	fromEmptyBeside,
 	noDeclarations,
-	parsedMigrationName
+	parsedMigrationName,
+	parsedTimestamp
 } from "#test/support/migrate/kit.ts"
 import type { SqlError } from "#test/support/pg.ts"
 import {
@@ -507,7 +508,7 @@ const unreviewedOf = (g: GenerateResult) => ({
 		}))
 	),
 	losses: Arr.flatMap(g.folder.meta.files, (f) =>
-		Arr.flatMap(f.steps, (s) =>
+		Arr.flatMap(f.steps, (s): ReadonlyArray<Place> =>
 			s.kind === "loss" ? [{ folder: g.folder.name, file: f.name }] : []
 		)
 	)
@@ -847,7 +848,7 @@ const realOf = (
 				const next = model.recorded
 				const early = (f: FolderTexts): FolderTexts => ({
 					...f,
-					name: succeeded(folderName("20000101000000", parsedMigrationName("early")))
+					name: folderName(parsedTimestamp("20000101000000"), parsedMigrationName("early"))
 				})
 				yield* refusedBeforeRunning(
 					r,
@@ -1184,7 +1185,7 @@ const realOf = (
 					customMigration({
 						snapshot: { ...first.snapshot, fingerprint: emptyFingerprint(r.schema) },
 						name: parsedMigrationName("too_early"),
-						timestamp: "20000101000000"
+						timestamp: parsedTimestamp("20000101000000")
 					})
 				)
 				const substrate = yield* Substrate

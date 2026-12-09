@@ -11,16 +11,17 @@ import {
 import type { MigrationText } from "#adapter/wire/batch.ts"
 import type { CompileError } from "#compiler/plan/common.ts"
 import {
-	isFolderName,
 	isNoTransaction,
 	leadingTokens,
 	orderFolderFiles,
+	parseFolderName,
 	recordedStanding,
 	resolveVariables,
 	sha256ChunksHex,
 	splitStatements
 } from "#compiler/plan/migrate.ts"
 import type {
+	FolderName,
 	InstallationNames,
 	ReadMeta,
 	RecordedStanding,
@@ -144,7 +145,7 @@ export interface ParsedFile {
 }
 
 export interface ParsedFolder {
-	readonly name: string
+	readonly name: FolderName
 	readonly meta: ReadMeta
 	readonly metaDigest: string
 	/** In ordinal order. */
@@ -228,10 +229,11 @@ export const parseTarget = (
 	const names = new Set<string>()
 	const folders: Array<ParsedFolder> = []
 	for (const source of target.folders) {
-		const folder = source.name
-		if (!isFolderName(folder)) {
-			return refuse({ kind: "folderName", folder })
+		const parsedName = parseFolderName(source.name)
+		if (parsedName === undefined) {
+			return refuse({ kind: "folderName", folder: source.name })
 		}
+		const folder = parsedName.name
 		if (names.has(folder)) {
 			return refuse({ kind: "repeatedFolder", folder })
 		}

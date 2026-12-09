@@ -74,8 +74,6 @@ export {
 } from "#compiler/deploy/ledger/ledger.ts"
 export { replayLocks } from "#compiler/deploy/locks/demand.ts"
 export {
-	folderParts,
-	isFolderName,
 	lossDecisions,
 	lossText,
 	metaFileName,
@@ -86,8 +84,9 @@ export {
 	parseMigrationName,
 	readDecodedMeta,
 	recordedStanding,
-	timestampParts,
-	timestampText
+	parseFolderName,
+	parseFolderTimestamp,
+	timestampOf
 } from "#compiler/deploy/render/folder.ts"
 export { maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 export {

@@ -52,9 +52,10 @@ import type { AbandonedSchema, Declarations } from "#compiler/deploy/diff/plan.t
 import { fileNameMaxBytes, maxMigrationNameLength } from "#compiler/deploy/ledger/layout.ts"
 import {
 	type FolderNaming,
-	isFolderName,
+	type FolderTimestamp,
 	metaFileName,
-	type MigrationName
+	type MigrationName,
+	parseFolderName
 } from "#compiler/deploy/render/folder.ts"
 import { customMigration, generateMigration } from "#compiler/deploy/render/generate.ts"
 import { findMarkers, placeholderMarker } from "#compiler/deploy/render/markers.ts"
@@ -949,7 +950,8 @@ const configOf = (m: Model) => {
 }
 
 /** The timestamp of a folder `second` seconds after the Unix epoch, as the command line writes it. */
-const stampText = (second: number): string => formatTimestamp(DateTime.makeUnsafe(second * 1000))
+const stampText = (second: number): FolderTimestamp =>
+	succeeded(formatTimestamp(DateTime.makeUnsafe(second * 1000)), "a model folder's timestamp")
 
 const directoryOf = (r: Workspace, s: SchemaState): string =>
 	`${r.dir}/migrations/${identOf(s.current.name)}`
@@ -1032,7 +1034,7 @@ const confirmFolders = (r: Workspace, m: Model) =>
 				`the folders of ${s.current.name}: ${Arr.join(names, ", ")}`
 			)
 			for (const [name, f] of Arr.zip(names, s.folders)) {
-				assert.ok(isFolderName(name), `${name} is a folder's name`)
+				assert.ok(parseFolderName(name) !== undefined, `${name} is a folder's name`)
 				assert.ok(
 					Str.startsWith(`${stampText(f.second)}_`)(name),
 					`${name} is stamped ${stampText(f.second)}`
@@ -1110,7 +1112,7 @@ const oracleDraft = (
 	spec: SchemaSpec,
 	previousText: Option.Option<SnapshotFiles>,
 	naming: FolderNaming,
-	timestamp: string,
+	timestamp: FolderTimestamp,
 	declared: Declarations,
 	abandoned: ReadonlyArray<AbandonedSchema>
 ) => {

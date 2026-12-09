@@ -36,6 +36,7 @@ import {
 	type FolderLaws,
 	type FolderNaming,
 	folderName,
+	type FolderTimestamp,
 	type MigrationFolder,
 	type MigrationName,
 	provedRecord,
@@ -84,8 +85,8 @@ export interface DraftInput {
 /** A draft and how `grizzle generate` names its folder: by `--name` or after its change, and the CLI's timestamp. */
 interface GenerateInput extends DraftInput {
 	readonly naming: FolderNaming
-	/** YYYYMMDDHHMMSS, the second after the committed chain's last folder's (the CLI's cli/timestamp.ts). */
-	readonly timestamp: string
+	/** The second after the committed chain's last folder's (the CLI's cli/timestamp.ts). */
+	readonly timestamp: FolderTimestamp
 }
 
 /** What a draft changes: nothing, so the folder holds no file and the snapshot is the previous one; or the schema or
@@ -404,14 +405,15 @@ const draftName = (
 export const renderMigration = (
 	planned: PlannedDraft,
 	naming: FolderNaming,
-	timestamp: string
+	timestamp: FolderTimestamp
 ): Result.Result<RenderedFolder<DraftedFolder>, CompileError> =>
-	Result.flatMap(renderFolder(planned), (rendered) =>
-		Result.map(
-			folderName(timestamp, draftName(naming, planned.rendering.previous, planned.snapshot)),
-			(name) => ({ folder: { name, ...rendered.folder }, record: rendered.record })
-		)
-	)
+	Result.map(renderFolder(planned), (rendered) => ({
+		folder: {
+			name: folderName(timestamp, draftName(naming, planned.rendering.previous, planned.snapshot)),
+			...rendered.folder
+		},
+		record: rendered.record
+	}))
 
 /** `grizzle generate` as a pure function: the plan (planMigration), its folder rendered and named `<timestamp>_<name>`
  * (renderMigration). It returns the folder and the new snapshot; the CLI writes both. */
@@ -429,10 +431,10 @@ export const generateMigration = (
 export const customMigration = (input: {
 	readonly snapshot: DeploySnapshot
 	readonly name: MigrationName
-	readonly timestamp: string
+	readonly timestamp: FolderTimestamp
 }): Result.Result<MigrationFolder, CompileError> =>
 	catchRefusal(() => {
-		const name = unwrap(folderName(input.timestamp, input.name))
+		const name = folderName(input.timestamp, input.name)
 		const meta: CustomMeta = {
 			kind: "custom",
 			schemaName: input.snapshot.schemaName,

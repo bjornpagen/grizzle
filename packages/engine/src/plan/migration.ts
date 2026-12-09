@@ -54,8 +54,8 @@ export { replayLocks } from "#compiler/deploy/locks/demand.ts"
 export {
 	type FolderLaws,
 	type FolderNaming,
-	folderParts,
-	isFolderName,
+	type FolderName,
+	type FolderTimestamp,
 	lossDecisions,
 	lossText,
 	metaFileName,
@@ -71,8 +71,11 @@ export {
 	type StatedAdvice,
 	statedAdvice,
 	statedLocks,
-	timestampParts,
-	timestampText
+	parseFolderName,
+	type ParsedFolderName,
+	parseFolderTimestamp,
+	type Timestamp,
+	timestampOf
 } from "#compiler/deploy/render/folder.ts"
 export { timestampLength, type TimestampParts } from "#compiler/deploy/ledger/layout.ts"
 export {
