@@ -147,7 +147,7 @@ answered calls, and these scopes stay unreviewed by Neon.
 
 386 findings judged against main 43b1d068: 172 accepted, 157 adapted, 57 rejected.
 Every finding is then fixed or answered by its Neon fix lane (N-*), which writes a `> **Status:**` line under it;
-the tables below read the last such line of each finding at main e02fcb84: 183 fixed, 27 wrong, 176 open.
+the tables below read the last such line of each finding at main 49457c6d: 186 fixed, 27 wrong, 173 open.
 
 | Call | Lane | Findings | Accepted | Adapted | Rejected | Fixed | Wrong | Open |
 |---|---|---|---|---|---|---|---|---|
@@ -173,7 +173,7 @@ the tables below read the last such line of each finding at main e02fcb84: 183 f
 | [laws.2](laws.2.md) | N-LAWS-MODEL | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
 | [laws.3](laws.3.md) | N-LAWS-REPR | 12 | 11 | 1 | 0 | 5 | 0 | 7 |
 | [laws.4](laws.4.md) | N-LAWS-MODEL | 1 | 1 | 0 | 0 | 1 | 0 | 0 |
-| [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 3 | 0 | 4 |
+| [lower-exist.4](lower-exist.4.md) | N-LOWER-EXIST | 7 | 1 | 6 | 0 | 6 | 0 | 1 |
 | [roles.2](roles.2.md) | N-SCHEMA | 1 | 0 | 0 | 1 | 0 | 1 | 0 |
 | [schema.1](schema.1.md) | N-SCHEMA | 4 | 0 | 0 | 4 | 0 | 4 | 0 |
 | [schema.2-r3](schema.2-r3.md) | N-SCHEMA | 8 | 6 | 1 | 1 | 7 | 1 | 0 |
@@ -231,7 +231,7 @@ the tables below read the last such line of each finding at main e02fcb84: 183 f
 | N-LAWS-MODEL | laws.1, laws.2-r2, laws.2, laws.4 | 11 | 3 | 3 | 5 |
 | N-LAWS-REPR | laws.3 | 12 | 5 | 0 | 7 |
 | N-LEDGER | deploy-rest.3, deploy-rest.4 | 14 | 2 | 0 | 12 |
-| N-LOWER-EXIST | lower-exist.4 | 7 | 3 | 0 | 4 |
+| N-LOWER-EXIST | lower-exist.4 | 7 | 6 | 0 | 1 |
 | N-MIGRATE | cli.4, cli.5 | 4 | 4 | 0 | 0 |
 | N-ORACLE-REF | tests-oracle.4, tests-oracle.5, tests-oracle.7, tests-oracle.8 | 33 | 0 | 0 | 33 |
 | N-ORACLE-RUNNER | tests-oracle.1, tests-oracle.2, tests-oracle.3 | 31 | 25 | 4 | 2 |
@@ -299,8 +299,8 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.1#2](laws.1.md) | undischargedLaws counts LawColumn and ReverseIndex natives as discharging | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | fixed 5dde96d2 |
 | [laws.2-r2#3](laws.2-r2.md) | projected downgrades an unguarded law-column UNIQUE to a plain key | ADAPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
 | [laws.2-r2#5](laws.2-r2.md) | subsumes never drops a range unique, leaving redundant GiST probes | ACCEPTED | S-ISO | N-LAWS-MODEL | small | 3 | open |
-| [lower-exist.4#3](lower-exist.4.md) | Non-derived chain items carry no columns; a later keyset step loses them | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
-| [lower-exist.4#4](lower-exist.4.md) | KeySet kept in a parallel map beside StepRead instead of a variant | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | open |
+| [lower-exist.4#3](lower-exist.4.md) | Non-derived chain items carry no columns; a later keyset step loses them | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | fixed 1802469d |
+| [lower-exist.4#4](lower-exist.4.md) | KeySet kept in a parallel map beside StepRead instead of a variant | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 3 | fixed 1802469d |
 | [seals.1#2](seals.1.md) | Doc table admits update or delete outside a unit when its key is bound | ACCEPTED | S-ISO | N-DOCS | small | 3 | fixed 9a22d871 |
 | [seals.1#4](seals.1.md) | unavailable list omits verifierUnavailable; preamble misstates the sources | ACCEPTED | S-MODEL | N-DOCS | small | 3 | fixed 9a22d871 |
 | [seals.1#5](seals.1.md) | lawsOf order and kind table omit variant and sealed laws | ACCEPTED | S-MODEL | N-DOCS | small | 3 | fixed 9a22d871 |
@@ -423,7 +423,7 @@ Priority 1 is a wrong answer, a security hole or a lost guarantee; 4 is a modest
 | [laws.3#9](laws.3.md) | columnKeyOf is an exported minter; KeyColumnSet columns widen to string | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | fixed 030d9a14 |
 | [laws.3#10](laws.3.md) | LawColumnValue empty-guard sentinel; DomainCheck term order unenforced by type | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
 | [laws.3#11](laws.3.md) | Doc contradictions: LawField.position, Domain native name, plainFields on empty | ACCEPTED | S-ISO | N-LAWS-REPR | small | 4 | open |
-| [lower-exist.4#5](lower-exist.4.md) | Renames keyed by joined table.column strings and rebuilt via a dummy SELECT | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
+| [lower-exist.4#5](lower-exist.4.md) | Renames keyed by joined table.column strings and rebuilt via a dummy SELECT | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | fixed 1802469d |
 | [lower-exist.4#6](lower-exist.4.md) | Terms and memberships rescanned per step; stepOf computed twice | ACCEPTED | S-LOWER | N-LOWER-EXIST | small | 4 | fixed bb935056 |
 | [lower-exist.4#7](lower-exist.4.md) | chainSelect re-validates read targets with defined() per step | ADAPTED | S-LOWER | N-LOWER-EXIST | small | 4 | open |
 | [schema.2-r3#2](schema.2-r3.md) | Fragments listed twice are not deduplicated; listedStatements rescans the raw list | ACCEPTED | S-MODEL | N-SCHEMA | small | 4 | fixed 933bb5e3 |
