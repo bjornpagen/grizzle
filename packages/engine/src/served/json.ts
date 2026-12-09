@@ -649,8 +649,11 @@ class ServedReader {
 		if (typeof json !== "object" || json === null || isList(json)) {
 			return json
 		}
-		const record = trusted<Readonly<Record<string, unknown>>>(json)
-		const entries = record[mapKey]
+		if (!isPlainRecord(json)) {
+			return unread(within, "a record of the file's JSON form")
+		}
+		const record = json
+		const entries = ownMember(record, mapKey)
 		if (isList(entries)) {
 			const map = new Map<unknown, unknown>()
 			for (const entry of entries) {
@@ -661,18 +664,24 @@ class ServedReader {
 			}
 			return map
 		}
-		const members = record[setKey]
+		const members = ownMember(record, setKey)
 		if (isList(members)) {
 			return new Set(members.map((member) => this.value(member, within)))
 		}
-		const at = record[revivedKey]
-		if (!isList(at)) {
+		const at = ownMember(record, revivedKey)
+		if (at === undefined) {
 			return json
 		}
-		const items = record[listKey]
+		if (!isList(at)) {
+			return unread(within, "the list of a record's or an array's revived members (~)")
+		}
+		const items = ownMember(record, listKey)
 		if (isList(items)) {
 			const out = [...items]
-			for (const i of trusted<ReadonlyArray<number>>(at)) {
+			for (const i of at) {
+				if (typeof i !== "number" || !Number.isInteger(i) || i < 0 || i >= items.length) {
+					return unread(within, `an index of an array's revived item, one of ${items.length}`)
+				}
 				out[i] = this.value(items[i], within)
 			}
 			return out
@@ -683,7 +692,10 @@ class ServedReader {
 				out[key] = record[key]
 			}
 		}
-		for (const key of trusted<ReadonlyArray<string>>(at)) {
+		for (const key of at) {
+			if (typeof key !== "string" || key === revivedKey || !Object.hasOwn(record, key)) {
+				return unread(within, "the name of a revived member the record holds")
+			}
 			out[key] = this.value(record[key], within)
 		}
 		return out
@@ -754,6 +766,10 @@ class ServedReader {
 		}
 	}
 }
+
+/** A record's own member `key`, none where the record holds it under no own key: a key from the file is read so. */
+const ownMember = (record: Readonly<Record<string, unknown>>, key: string): unknown =>
+	Object.hasOwn(record, key) ? record[key] : undefined
 
 /** The value a served payload's reviver restores, refused, read `within`, where `text` is no value's one text. */
 const revivedOf = <A, E>(result: Result.Result<A, E>, within: Path, text: string): A =>

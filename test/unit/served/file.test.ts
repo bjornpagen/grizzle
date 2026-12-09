@@ -102,6 +102,13 @@ export const aServedFileReadsBackEveryDrawnLoginsFileAsTheRuntimeReadsItAndNoMem
 			},
 			{
 				file: "packages/engine/src/served/json.ts",
+				original:
+					'\t\t\tif (typeof key !== "string" || key === revivedKey || !Object.hasOwn(record, key)) {\n',
+				replacement: '\t\t\tif (typeof key !== "string" || key === revivedKey) {\n',
+				why: "A revived member is read by any key the file lists, an inherited one among them: a file listing toString reads Object.prototype.toString into its members where its frame refuses it."
+			},
+			{
+				file: "packages/engine/src/served/json.ts",
 				original: '\t\tfileRoles(read["roles"])\n',
 				replacement: "",
 				why: "A file of no role, or holding one role twice, is read as a login's: the layer refuses the first as another login's file, and served dies on the second."

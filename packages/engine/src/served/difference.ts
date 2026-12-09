@@ -1,11 +1,8 @@
 import { defect } from "@bjornpagen/grizzle-text/base/invariant"
-import { catchSignal } from "@bjornpagen/grizzle-text/base/result"
 import { readJson, type TextChunks } from "@bjornpagen/grizzle-text/chunks"
 import { collectedEquals } from "#compiler/core/canonical.ts"
 import { compareStrings } from "#compiler/core/order.ts"
-import { isList, isRecord } from "#compiler/core/record.ts"
-import { trusted } from "#compiler/core/trusted.ts"
-import type { ServedFile } from "#compiler/served/forms.ts"
+import type { ServedFile, ServedRoleForm } from "#compiler/served/forms.ts"
 import { servedFile } from "#compiler/served/json.ts"
 
 /**
@@ -46,49 +43,22 @@ export const servedPartingText = (part: ServedParting): string => {
 	}
 }
 
-/** The members of a served file that hold its roles and a role's programs. */
+/** The member of a served file that holds its roles, which are compared role by role (roleParted). */
 const rolesMember = "roles"
-const membersMember = "members"
-
-/** A record, which no list, Map or Set is. */
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-	isRecord(value) && !isList(value) && !(value instanceof Map) && !(value instanceof Set)
 
 /**
  * A served file's text, held as its chunks, read as JSON (grizzle-text readJson) through the one reader of its JSON
- * form (served/json.ts servedFile), every value JSON cannot hold rebuilt; undefined for text that is no JSON, or that the
- * reader refuses. The committed text is anyone's to have edited, so whatever it holds is read as values of any shape.
+ * form (served/json.ts servedFile), every value JSON cannot hold rebuilt and its frame checked; undefined for text that
+ * is no JSON, or that the reader refuses. The committed text is anyone's to have edited: the reader refuses whatever
+ * its frame does not hold, and every form it reads past the frame is the file's own.
  */
-const revived = (text: TextChunks): Readonly<Record<string, unknown>> | undefined => {
+const revived = (text: TextChunks): ServedFile | undefined => {
 	const json = readJson(text)
 	if (!json.ok) {
 		return undefined
 	}
-	const read = catchSignal(Error, (): ServedFile | undefined => {
-		const file = servedFile(json.value)
-		return file.ok ? file.value : undefined
-	})
-	return read.ok ? read.value : undefined
-}
-
-/** The items of a list member of a record; none when it holds no list. */
-const itemsOf = (record: unknown, member: string): ReadonlyArray<unknown> => {
-	const items = isObject(record) ? record[member] : undefined
-	return isList(items) ? items : []
-}
-
-/** A record with its member `skip` left out. */
-const without = (record: unknown, skip: string): unknown => {
-	if (!isObject(record)) {
-		return record
-	}
-	const { [skip]: _skipped, ...rest } = record
-	return rest
-}
-
-/** A role or program of the compile's own file: its name, which the compile always writes. */
-interface Named {
-	readonly name: string
+	const file = servedFile(json.value)
+	return file.ok ? file.value : undefined
 }
 
 /**
@@ -96,22 +66,39 @@ interface Named {
  * position: a record of ours that `parted` finds parted from the committed one at its position, or which the committed
  * list lacks (`missing`); else a record past ours that the committed list holds (`extra`); none where they read alike.
  */
-const firstParted = (
-	ours: ReadonlyArray<unknown>,
-	theirs: ReadonlyArray<unknown>,
-	parted: (ours: unknown, theirs: unknown, named: Named) => ServedParting | undefined,
-	missing: (named: Named) => ServedParting,
+const firstParted = <A extends { readonly name: string }>(
+	ours: ReadonlyArray<A>,
+	theirs: ReadonlyArray<A>,
+	parted: (ours: A, theirs: A) => ServedParting | undefined,
+	missing: (named: A) => ServedParting,
 	extra: ServedParting
 ): ServedParting | undefined => {
 	for (const [i, item] of ours.entries()) {
-		const named = trusted<Named>(item)
 		const committed = theirs[i]
-		const found = committed === undefined ? missing(named) : parted(item, committed, named)
+		const found = committed === undefined ? missing(item) : parted(item, committed)
 		if (found !== undefined) {
 			return found
 		}
 	}
 	return theirs.length > ours.length ? extra : undefined
+}
+
+/** Where a committed role first parts from the compile's: its own fields, then its programs, in its order. */
+const roleParted = (ours: ServedRoleForm, theirs: ServedRoleForm): ServedParting | undefined => {
+	const { members: ourMembers, ...own } = ours
+	const { members: theirMembers, ...their } = theirs
+	return collectedEquals(own, their)
+		? firstParted(
+				ourMembers,
+				theirMembers,
+				(program, theirProgram) =>
+					collectedEquals(program, theirProgram)
+						? undefined
+						: { kind: "program", role: ours.name, program: program.name },
+				(program) => ({ kind: "program", role: ours.name, program: program.name }),
+				{ kind: "extraProgram", role: ours.name }
+			)
+		: { kind: "role", role: ours.name }
 }
 
 /**
@@ -129,36 +116,24 @@ export const servedDifference = (ours: TextChunks, committed: TextChunks): Serve
 	if (own === undefined) {
 		defect("the compile's own served file reads back")
 	}
-	const keys = [...new Set([...Object.keys(own), ...Object.keys(theirs)])].toSorted(compareStrings)
+	const ownRecord: Readonly<Record<string, unknown>> = own
+	const theirRecord: Readonly<Record<string, unknown>> = theirs
+	const keys = [...new Set([...Object.keys(ownRecord), ...Object.keys(theirRecord)])].toSorted(
+		compareStrings
+	)
 	for (const key of keys) {
 		const found =
-			key !== rolesMember
-				? collectedEquals(own[key], theirs[key])
-					? undefined
-					: ({ kind: "member", member: key } satisfies ServedParting)
-				: firstParted(
-						itemsOf(own, rolesMember),
-						itemsOf(theirs, rolesMember),
-						(role, theirRole, named) =>
-							collectedEquals(without(role, membersMember), without(theirRole, membersMember))
-								? firstParted(
-										itemsOf(role, membersMember),
-										itemsOf(theirRole, membersMember),
-										(program, theirProgram, programNamed) =>
-											collectedEquals(program, theirProgram)
-												? undefined
-												: { kind: "program", role: named.name, program: programNamed.name },
-										(programNamed) => ({
-											kind: "program",
-											role: named.name,
-											program: programNamed.name
-										}),
-										{ kind: "extraProgram", role: named.name }
-									)
-								: { kind: "role", role: named.name },
+			key === rolesMember
+				? firstParted(
+						own.roles,
+						theirs.roles,
+						roleParted,
 						(named) => ({ kind: "role", role: named.name }),
 						{ kind: "extraRole" }
 					)
+				: collectedEquals(ownRecord[key], theirRecord[key])
+					? undefined
+					: ({ kind: "member", member: key } satisfies ServedParting)
 		if (found !== undefined) {
 			return found
 		}

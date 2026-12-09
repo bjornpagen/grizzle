@@ -433,6 +433,16 @@ const readsBackWhole = (dir: ScratchDir, file: ServedFile, pick: number, printed
 			["roles"],
 			`the file of no role is refused at its roles\n${printed()}`
 		)
+		const revivedRoot = isRecord(json) && isList(json["~"]) ? json["~"] : []
+		assert.deepEqual(
+			unreadAt(
+				isRecord(json) ? { ...json, "~": [...revivedRoot, "toString"] } : json,
+				"the file listing a member it does not hold among its revived ones",
+				printed
+			),
+			[],
+			`the file listing toString, a member of no record's own, among its revived members is refused at its members\n${printed()}`
+		)
 		const twice = withFirstRoleTwice(json)
 		assert.deepEqual(
 			unreadAt(twice.json, "the file holding its first role twice", printed),
