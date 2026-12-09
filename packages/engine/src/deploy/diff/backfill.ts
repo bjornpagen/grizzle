@@ -90,7 +90,7 @@ import { installed } from "#compiler/deploy/snapshot/objects.ts"
 import type { RecordedObject } from "#compiler/deploy/snapshot/recorded.ts"
 import type { SnapshotTheory } from "#compiler/deploy/snapshot/types.ts"
 import { type OperatorNames, typedEq } from "#compiler/ir/compare.ts"
-import { closedRelationsRead, fieldReads, type TypedLiteral } from "#compiler/ir/expr.ts"
+import { closedRelationsRead, type TypedLiteral } from "#compiler/ir/expr.ts"
 import type { AxisKind, Family, FamilyFold, FoldPlane, TreeShape } from "#compiler/ir/family.ts"
 import {
 	type FillAt,
@@ -597,10 +597,7 @@ const drawnAt = (
  * on the member before; a generated field by the columns its generation reads, which the scan generates it from, as a
  * write's does, so no stored generation an earlier column's draw leaves stale is read.
  */
-const scanReads = (
-	member: RelationInfo,
-	drawn: ReadonlyArray<FillColumn>
-): ReadonlyArray<NativeColumn> => {
+const scanReads = (drawn: ReadonlyArray<FillColumn>): ReadonlyArray<NativeColumn> => {
 	const drawnNames = new Set(drawn.map((c) => columnOf(c.column)))
 	const out = new Map<string, NativeColumn>()
 	const read = (c: NativeColumn): void => {
@@ -609,14 +606,8 @@ const scanReads = (
 			return
 		}
 		if (c.kind === "field" && c.field.writing.kind === "generated") {
-			for (const input of fieldReads([c.field.writing.expr])) {
-				read({
-					kind: "field",
-					field: defined(
-						member.fields.find((f) => f.name === input),
-						`the field ${input} of ${member.name}`
-					)
-				})
+			for (const field of c.field.writing.reads) {
+				read({ kind: "field", field })
 			}
 			return
 		}
@@ -743,7 +734,7 @@ const memberDerivation = (
 	const key = memberKey(input, family, member, added)
 	const group = mapNonEmpty(family.group, (g) => g.member.column)
 	const partition = group.map((g) => col("m", g))
-	const reads = scanReads(member, drawn)
+	const reads = scanReads(drawn)
 	const { rows, scan } = scanOver(
 		installation,
 		new NameSupply(freshNames),
@@ -1058,7 +1049,7 @@ const treeDerivation = (
 	if (!isNonEmpty(assigned) && !counted) {
 		return undefined
 	}
-	const reads = scanReads(member, [...members, ...roots])
+	const reads = scanReads([...members, ...roots])
 	const isRoot = and(
 		mapNonEmpty(family.group, (g) =>
 			typedEq(g.owner.type, col("t", g.member.column), col("t", g.owner.column), installation.names)
@@ -1699,35 +1690,27 @@ const treeChainOf = (
 	const along = copies.filter((c) => c.axis === "owner")
 	const byColumn = new Map(along.map((c) => [columnOf(c.from), c] as const))
 	/** The tree's copies a column of its row reads, through its generated fields. */
-	const copiesRead = (column: string, seen: ReadonlySet<string>): ReadonlyArray<Copy> => {
+	const copiesRead = (column: string): ReadonlyArray<Copy> => {
 		const copy = byColumn.get(column)
 		if (copy !== undefined) {
 			return [copy]
 		}
 		const field = member.fields.find((f) => f.column === column)
-		return field?.writing.kind === "generated" && !seen.has(column)
-			? fieldReads([field.writing.expr]).flatMap((name) =>
-					copiesRead(
-						defined(
-							member.fields.find((f) => f.name === name),
-							`the field ${name} of ${member.name}`
-						).column,
-						new Set([...seen, column])
-					)
-				)
+		return field?.writing.kind === "generated"
+			? field.writing.reads.flatMap((read) => copiesRead(read.column))
 			: []
 	}
 	/** Whether `copy` reads itself back through the copies its target reads. */
 	const chained = (copy: Copy): boolean => {
 		const seen = new Set<Copy>()
-		const pending = [...copiesRead(columnOf(copy.to), new Set())]
+		const pending = [...copiesRead(columnOf(copy.to))]
 		for (let at = pending.pop(); at !== undefined; at = pending.pop()) {
 			if (at === copy) {
 				return true
 			}
 			if (!seen.has(at)) {
 				seen.add(at)
-				for (const next of copiesRead(columnOf(at.to), new Set())) {
+				for (const next of copiesRead(columnOf(at.to))) {
 					pending.push(next)
 				}
 			}
@@ -1764,13 +1747,8 @@ const treeChainDerivation = (
 		}
 		const field = member.fields.find((f) => f.column === column)
 		if (field?.writing.kind === "generated") {
-			for (const name of fieldReads([field.writing.expr])) {
-				gather(
-					defined(
-						member.fields.find((f) => f.name === name),
-						`the field ${name}`
-					).column
-				)
+			for (const read of field.writing.reads) {
+				gather(read.column)
 			}
 			return
 		}

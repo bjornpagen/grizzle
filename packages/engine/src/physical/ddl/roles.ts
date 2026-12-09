@@ -1003,7 +1003,7 @@ const ownerReadColumns = (family: Family): ReadonlyArray<LawField> => {
 			add(pair.to.field)
 		}
 	}
-	return withGenerationInputs(family.owner, out)
+	return withGenerationInputs(out)
 }
 
 /**

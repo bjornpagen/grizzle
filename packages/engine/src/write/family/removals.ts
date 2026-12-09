@@ -257,10 +257,9 @@ export const familyInputs = (family: Family, relation: RelationInfo): ReadonlyAr
 			named.add(pair.to.field.name)
 		}
 	}
-	return withGenerationInputs(
-		relation,
-		relation.fields.filter((f) => named.has(f.name))
-	).filter((f) => f.writing.kind !== "generated")
+	return withGenerationInputs(relation.fields.filter((f) => named.has(f.name))).filter(
+		(f) => f.writing.kind !== "generated"
+	)
 }
 
 /**
@@ -823,7 +822,7 @@ const leftByPut = (
 	const r = supply.relation(internal("put fact"))
 	/** The fields the generated fields read that the put keeps, by key: each one grizzle draws or accumulates. */
 	const kept = new Map(
-		withGenerationInputs(relation, generated).flatMap((f) =>
+		withGenerationInputs(generated).flatMap((f) =>
 			f.writing.kind === "drawn" || f.writing.kind === "accumulated"
 				? [[columnKeyOf(f.name), f] as const]
 				: []
@@ -1483,7 +1482,6 @@ const redraw = (
 		recounted: supply.column(internal("recounted here")),
 		fields: new Map(
 			withGenerationInputs(
-				owner,
 				owner.fields.filter((f) => left.some(([k]) => k === columnKeyOf(f.name)))
 			)
 				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)

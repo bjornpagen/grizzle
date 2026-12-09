@@ -1,5 +1,4 @@
 import { sameOrder } from "@bjornpagen/grizzle-text/base/array"
-import { defined } from "@bjornpagen/grizzle-text/base/invariant"
 import {
 	isNonEmpty,
 	mapNonEmpty,
@@ -28,12 +27,7 @@ import {
 	type PlaceOrderDesc,
 	type TermDesc
 } from "#compiler/ir/desc.ts"
-import {
-	type ExprTable,
-	fieldReads,
-	type ScalarExpr,
-	type TypedLiteral
-} from "#compiler/ir/expr.ts"
+import type { ExprTable, ScalarExpr, TypedLiteral } from "#compiler/ir/expr.ts"
 import type { ContainedDependency, GeneratedRead, ViewRead } from "#compiler/ir/keys.ts"
 import type { DeclaredKey, HeadingColumn } from "#compiler/ir/rel.ts"
 import {
@@ -92,16 +86,24 @@ export interface LawField extends HeadingColumn {
  * every insert, its generation's value (the host's fill, or insert/statement.ts requestedValue in a statement), and
  * PostgreSQL proves by a row CHECK `field = expr`, so a key the relation is known by is a column every native reads
  * as any other. Its key head is its generation's reads (`keyHeads`).
+ *
+ * A generation's `reads` are the handles of the fields its `expr` reads, in first-read order (ir/expr.ts fieldReads),
+ * resolved once where the theory types the relation: every one a field of its relation no generation writes, which the
+ * generated-field rule holds it to, so no later pass looks a read's name up again.
  */
 export type FieldWriting =
 	| { readonly kind: "caller" | "drawn" | "instant" }
-	| {
-			readonly kind: "generated" | "keyGenerated"
-			readonly desc: ExprDesc
-			readonly expr: ScalarExpr
-	  }
+	| GenerationWriting
 	| { readonly kind: "place"; readonly order: PlaceOrderDesc }
 	| { readonly kind: "accumulated"; readonly start: TypedLiteral }
+
+/** A generated or key-generated field's writing (FieldWriting): its generation and the fields it reads. */
+export interface GenerationWriting {
+	readonly kind: "generated" | "keyGenerated"
+	readonly desc: ExprDesc
+	readonly expr: ScalarExpr
+	readonly reads: ReadonlyArray<LawField>
+}
 
 /**
  * A field's generation, the expression of its row its value is: a generated field's, which PostgreSQL computes, and a
@@ -323,10 +325,7 @@ export interface RelationInfo extends StoredRelationOf<"relation">, TableRelatio
  * itself, each key generation filled from its heads, is what a statement compares. The one reading of key heads: a
  * slot's admitted heading (write/frontend/compile.ts headsOf), a tree delete's root (types/schema KeyHeadsOf, its type).
  */
-export const keyHeads = (
-	relation: RelationInfo,
-	key: ReadonlyArray<LawField>
-): ReadonlyArray<LawField> => {
+export const keyHeads = (key: ReadonlyArray<LawField>): ReadonlyArray<LawField> => {
 	const heads: Array<LawField> = []
 	const add = (f: LawField): void => {
 		if (!heads.includes(f)) {
@@ -340,13 +339,8 @@ export const keyHeads = (
 	}
 	for (const f of key) {
 		if (f.writing.kind === "keyGenerated") {
-			for (const name of fieldReads([f.writing.expr])) {
-				add(
-					defined(
-						relation.fields.find((g) => g.name === name),
-						`the field ${name} a key generation reads`
-					)
-				)
+			for (const read of f.writing.reads) {
+				add(read)
 			}
 		}
 	}

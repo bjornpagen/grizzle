@@ -928,10 +928,9 @@ const carriedColumn = (c: MemberColumn): HeadingColumn => ({
  * keyHoldsGeneration), so its members state its slot's heading as it is.
  */
 const keyHeading = (relation: RelationInfo, heading: Heading, facts: Heading): Heading =>
-	keyHeads(
-		relation,
-		heading.flatMap((c) => relation.fields.filter((f) => f.name === c.name))
-	).flatMap((f) => [...heading, ...facts].filter((c) => c.name === f.name).slice(0, 1))
+	keyHeads(heading.flatMap((c) => relation.fields.filter((f) => f.name === c.name))).flatMap((f) =>
+		[...heading, ...facts].filter((c) => c.name === f.name).slice(0, 1)
+	)
 
 /**
  * The heading a member relation's additions carry: each field its caller writes, never one PostgreSQL generates, which
@@ -1071,14 +1070,13 @@ interface OutsideDraft {
 }
 
 /**
- * The columns a row of `relation` holds `column` by, by key: a law column by itself, and a field by itself or, generated,
- * by the written fields its generation reads, transitively, over which a statement evaluates it (write/family/scan.ts
- * scannedValue).
+ * The columns a row holds its `column` by, by key: a law column by itself, and a field by itself or, generated, by the
+ * written fields its generation reads, over which a statement evaluates it (write/family/scan.ts scannedValue).
  */
-const heldBy = (relation: RelationInfo, column: NativeColumn): ReadonlyArray<ColumnKey> =>
+const heldBy = (column: NativeColumn): ReadonlyArray<ColumnKey> =>
 	column.kind === "law"
 		? [columnKey(column)]
-		: withGenerationInputs(relation, [column.field]).flatMap((f) =>
+		: withGenerationInputs([column.field]).flatMap((f) =>
 				f.writing.kind === "generated" ? [] : [columnKeyOf(f.name)]
 			)
 
@@ -2837,7 +2835,7 @@ const compile = (
 					? [
 							{
 								key: columnKey({ kind: "field", field: f }),
-								reads: fieldReads([f.writing.expr]).map(keyOf)
+								reads: f.writing.reads.map((field) => columnKey({ kind: "field", field }))
 							}
 						]
 					: []
@@ -3269,7 +3267,7 @@ const compile = (
 				case "described":
 					return "drawn"
 				case "sources": {
-					const need = [...f.group.map((g) => columnKeyOf(g.owner.name)), ...heldBy(f.owner, to)]
+					const need = [...f.group.map((g) => columnKeyOf(g.owner.name)), ...heldBy(to)]
 					return reading.sources.every((s) => need.every((k) => s.holds.includes(k)))
 						? "held"
 						: "drawn"

@@ -183,7 +183,7 @@ export const aKeyGenerationIsAColumnGrizzleWritesProvedByItsKeysCheckAndEveryWri
 			},
 			{
 				file: "packages/engine/src/write/put/proof.ts",
-				original: "\t\t\t\t? fieldReads([f.writing.expr])\n\t\t\t\t: [f.name]",
+				original: "\t\t\t\t? f.writing.reads.map((read) => read.name)\n\t\t\t\t: [f.name]",
 				replacement: "\t\t\t\t? [f.name]\n\t\t\t\t: [f.name]",
 				why: "R's own facts are no longer proved stored ones through p, so their put is the pair."
 			}

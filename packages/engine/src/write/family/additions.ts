@@ -2041,7 +2041,7 @@ const ownerLeft = (
 		if (c.field.writing.kind !== "generated") {
 			return field(c.field)
 		}
-		return withGenerationInputs(owner, [c.field]).some(
+		return withGenerationInputs([c.field]).some(
 			(f) => f.writing.kind !== "generated" && isNonEmpty(payload(f))
 		)
 			? cast(scannedValue(w, owner, asLeft, c), w.cx.baseTypeRef(type))
@@ -2097,9 +2097,7 @@ const wholeRows = (
 	const inputs = [
 		...new Map(
 			[...settledReads.values()]
-				.flatMap((read) =>
-					read.to.kind === "field" ? withGenerationInputs(owner, [read.to.field]) : []
-				)
+				.flatMap((read) => (read.to.kind === "field" ? withGenerationInputs([read.to.field]) : []))
 				.filter((f) => f.writing.kind !== "generated" && f.name !== family.count.name)
 				.map((f) => [columnKeyOf(f.name), f] as const)
 		).values()

@@ -300,7 +300,7 @@ const reachedBy = (
 				for (const g of at.fields) {
 					if (
 						g.writing.kind === "generated" &&
-						fieldReads([g.writing.expr]).includes(column.field.name)
+						g.writing.reads.some((read) => read.name === column.field.name)
 					) {
 						reach(at, { kind: "field", field: g }, own, copies)
 					}

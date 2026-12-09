@@ -92,7 +92,7 @@ import {
 	type ClosedSlot,
 	type ClosedTheoryRelation,
 	type FieldWriting,
-	generationOf,
+	type GenerationWriting,
 	headingColumns,
 	isRangeField,
 	type KeyName,
@@ -522,6 +522,19 @@ const generatedRefused = (r: OwnedRelation, field: string, rule: GeneratedRule):
 		rule
 	})
 
+/**
+ * A field's writing as its relation's fields are typed, before a generation's reads resolve to their handles
+ * (CheckedSchema #lawFields): a generation by its expression alone.
+ */
+type PendingWriting = Exclude<FieldWriting, GenerationWriting> | PendingGeneration
+
+/** A generation as its relation's fields are typed: its writing but the reads #lawFields resolves. */
+type PendingGeneration = Omit<GenerationWriting, "reads">
+
+/** Whether a pending writing is a generation, whose reads #lawFields resolves to its relation's handles. */
+const isPendingGeneration = (w: PendingWriting): w is PendingGeneration =>
+	w.kind === "generated" || w.kind === "keyGenerated"
+
 /** How a field its caller writes is written: by its caller, never by PostgreSQL. */
 const callerWriting: FieldWriting = Object.freeze({ kind: "caller" })
 
@@ -551,16 +564,12 @@ const byFieldName = mapInput(compareStrings, (f: LawField) => f.name)
  * equalityIsIdentity), a float, two of whose equal values may generate two values, in field order.
  */
 const generatedReadsOf = (fields: ReadonlyArray<LawField>): ReadonlyArray<GeneratedRead> =>
-	fields.flatMap((f): ReadonlyArray<GeneratedRead> => {
-		const generation = generationOf(f)
-		if (generation === undefined) {
-			return []
-		}
-		const reads = fieldReads([generation])
-		return reads.some((r) => fields.some((x) => x.name === r && !equalityIsIdentity(x.type)))
-			? []
-			: [Object.freeze({ field: f.name, reads })]
-	})
+	fields.flatMap((f): ReadonlyArray<GeneratedRead> =>
+		(f.writing.kind === "generated" || f.writing.kind === "keyGenerated") &&
+		f.writing.reads.every((read) => equalityIsIdentity(read.type))
+			? [Object.freeze({ field: f.name, reads: f.writing.reads.map((read) => read.name) })]
+			: []
+	)
 
 /**
  * The handles of a key over the fields `declared` of relation `relation`, in key order, refused when it names a field
@@ -1489,28 +1498,50 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 
 	/**
 	 * A stored relation's fields as LawFields, in declared order: each typed, then written as `writing` says, called in
-	 * field-name order (code units), so the first refusal it makes is of the least field it refuses.
+	 * field-name order (code units), so the first refusal it makes is of the least field it refuses. A generation's reads
+	 * resolve to the handles of the fields no generation writes, which are built first (law.ts GenerationWriting
+	 * `reads`): the generated-field rule holds every read to one of them (#generated's leaf).
 	 */
 	#lawFields(
 		r: OwnedStored,
-		writing: (field: OwnedField, type: ScalarType, loc: SourceLoc) => FieldWriting,
+		writing: (field: OwnedField, type: ScalarType, loc: SourceLoc) => PendingWriting,
 		patterns: PatternAutomata
 	): NonEmptyReadonlyArray<LawField> {
 		const typed = Object.values(r.fields).map((f, position) => {
 			const at = childLoc(r.loc, "fields", f.name)
 			return { f, position, at, type: this.#typeOf(f.desc, at, patterns) }
 		})
-		const fields = typed
+		const written = typed
 			.toSorted(mapInput(compareStrings, (t) => t.f.name))
-			.map(({ f, position, at, type }): LawField => ({
-				name: f.name,
-				type,
-				desc: f.desc,
-				column: f.column,
-				position,
-				writing: writing(f, type, at)
-			}))
-			.toSorted((a, b) => a.position - b.position)
+			.map(({ f, position, at, type }) => ({ f, position, type, writing: writing(f, type, at) }))
+		const lawField = (w: (typeof written)[number], fieldWriting: FieldWriting): LawField => ({
+			name: w.f.name,
+			type: w.type,
+			desc: w.f.desc,
+			column: w.f.column,
+			position: w.position,
+			writing: fieldWriting
+		})
+		const plain = written.flatMap((w) =>
+			isPendingGeneration(w.writing) ? [] : [lawField(w, w.writing)]
+		)
+		const byName = new Map<string, LawField>(plain.map((f) => [f.name, f]))
+		const generated = written.flatMap((w) =>
+			isPendingGeneration(w.writing)
+				? [
+						lawField(w, {
+							...w.writing,
+							reads: fieldReads([w.writing.expr]).map((read) =>
+								defined(
+									byName.get(read),
+									`the written field ${read} ${r.name}.${w.f.name}'s generation reads`
+								)
+							)
+						})
+					]
+				: []
+		)
+		const fields = [...plain, ...generated].toSorted((a, b) => a.position - b.position)
 		if (!isNonEmpty(fields)) {
 			return refuse("MalformedDescription", r.loc, "a relation with at least one field")
 		}
@@ -1638,7 +1669,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		at: SourceLoc,
 		row: GenerationRow,
 		patterns: PatternAutomata
-	): FieldWriting {
+	): PendingWriting {
 		const w = f.writing
 		if (searchedOnly(type) && w.kind !== "generated" && w.kind !== "caller") {
 			return refuse(
@@ -1712,7 +1743,7 @@ export class CheckedSchema<World extends CheckedWorld = CheckedWorld> implements
 		declared: ScalarType,
 		row: GenerationRow,
 		patterns: PatternAutomata
-	): FieldWriting {
+	): PendingWriting {
 		const loc = generatedLoc(r, field)
 		if (storedOnly(declared)) {
 			return refuse(

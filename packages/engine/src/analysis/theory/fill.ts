@@ -89,34 +89,17 @@ import {
 import type { ScalarType } from "#compiler/ir/scalar.ts"
 
 /**
- * `fields` of `relation`, then every field a generated one among them reads, transitively, each once: every field the
- * host needs of a row to evaluate again each generated field it reads of it.
+ * `fields` of a relation, then every field a generated one among them reads (ir/law.ts GenerationWriting `reads`, each a
+ * field no generation writes), each once, the last field's reads first: every field the host needs of a row to evaluate
+ * again each generated field it reads of it.
  */
-export const withGenerationInputs = (
-	relation: LawRelation,
-	fields: ReadonlyArray<LawField>
-): ReadonlyArray<LawField> => {
-	const out = [...fields]
+export const withGenerationInputs = (fields: ReadonlyArray<LawField>): ReadonlyArray<LawField> => {
 	const held = new Set(fields.map((f) => f.name))
-	const pending = [...fields]
-	for (let field = pending.pop(); field !== undefined; field = pending.pop()) {
-		if (field.writing.kind !== "generated") {
-			continue
-		}
-		for (const name of fieldReads([field.writing.expr])) {
-			if (held.has(name)) {
-				continue
-			}
-			const input = relation.fields.find((f) => f.name === name)
-			if (input === undefined) {
-				defect(`the field ${name} of ${relation.name} a generated field reads`)
-			}
-			held.add(name)
-			out.push(input)
-			pending.push(input)
-		}
-	}
-	return out
+	const inputs = fields
+		.toReversed()
+		.flatMap((f) => (f.writing.kind === "generated" ? f.writing.reads : []))
+		.filter((read) => !held.has(read.name))
+	return [...fields, ...new Map(inputs.map((read) => [read.name, read] as const)).values()]
 }
 
 /** A native column's identity within its relation: a field by its name, a law column by its identifier. */

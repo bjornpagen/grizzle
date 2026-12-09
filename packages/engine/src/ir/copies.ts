@@ -9,7 +9,6 @@ import {
 	mapNonEmpty,
 	type NonEmptyReadonlyArray
 } from "@bjornpagen/grizzle-text/base/nonempty"
-import { fieldReads } from "#compiler/ir/expr.ts"
 import { type Family, familyColumnType } from "#compiler/ir/family.ts"
 import type { FillOrder } from "#compiler/ir/fill.ts"
 import { columnKey, type NativeColumn, type RelationInfo } from "#compiler/ir/law.ts"
@@ -88,18 +87,15 @@ export const changesThrough = (
 	const fields = new Set(
 		relation.fields.flatMap((f) => (changed({ kind: "field", field: f }) ? [f.name] : []))
 	)
-	for (let grown = true; grown;) {
-		grown = false
-		for (const f of relation.fields) {
-			if (
-				!fields.has(f.name) &&
-				f.writing.kind === "generated" &&
-				fieldReads([f.writing.expr]).some((r) => fields.has(r))
-			) {
-				fields.add(f.name)
-				grown = true
-			}
-		}
-	}
-	return (column) => (column.kind === "law" ? changed(column) : fields.has(column.field.name))
+	const through = new Set(
+		relation.fields.flatMap((f) =>
+			f.writing.kind === "generated" && f.writing.reads.some((read) => fields.has(read.name))
+				? [f.name]
+				: []
+		)
+	)
+	return (column) =>
+		column.kind === "law"
+			? changed(column)
+			: fields.has(column.field.name) || through.has(column.field.name)
 }

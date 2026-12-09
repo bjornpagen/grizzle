@@ -746,7 +746,7 @@ const chainsOf = (spec: ScanSpec): ReadonlyArray<Chain> => {
 		}
 		const field = spec.member.fields.find((f) => columnKeyOf(f.name) === key)
 		return field?.writing.kind === "generated"
-			? fieldReads([field.writing.expr]).flatMap((name) => drawnReads(columnKeyOf(name)))
+			? field.writing.reads.flatMap((read) => drawnReads(columnKeyOf(read.name)))
 			: []
 	}
 	const readsOfColumn = (c: FillColumn): ReadonlyArray<ScanRead> => {

@@ -3,7 +3,7 @@ import { type PropsUnder, propsUnder, unplaced } from "#compiler/analysis/physic
 import type { FixedFacts } from "#compiler/analysis/physical/props.ts"
 import type { NodeId, VarId } from "#compiler/core/ids.ts"
 import { once } from "#compiler/core/lazy.ts"
-import { fieldReads, type ScalarExpr } from "#compiler/ir/expr.ts"
+import type { ScalarExpr } from "#compiler/ir/expr.ts"
 import { Fold } from "#compiler/ir/fold.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
 import { keptRowsOf, type NodeOf, type RelNode, regionVarClasses } from "#compiler/ir/rel.ts"
@@ -313,7 +313,7 @@ const keyedBy = (node: RelNode, relation: RelationInfo): ReadonlyArray<string> =
 	...new Set(
 		relation.primaryFields.flatMap((f) =>
 			f.writing.kind === "keyGenerated" && !node.heading.some((c) => c.name === f.name)
-				? fieldReads([f.writing.expr])
+				? f.writing.reads.map((read) => read.name)
 				: [f.name]
 		)
 	)
