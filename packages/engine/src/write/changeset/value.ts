@@ -1463,8 +1463,10 @@ type BindEntry =
  * (BoundParam `rows`), every member and read-back that reads it reading it by name, so its rows are one input of the
  * call, evaluated once before this ChangeSet's first stratum, wherever a sequence later places it (ChangeSetDesc
  * `boundRows`, BoundRowsDesc `stratum`); the query's own parameters join the
- * namespace, each private name in their way moved out of it first (release). One the members or read-backs use as a
- * scalar is refused, as a scalar takes one value and rows are any number. */
+ * namespace as free parameters, each private name in their way moved out of it first (release), and a query that reads a
+ * name the same bind binds, its own among them, is refused, so the names one bind closes and the parameters its queries
+ * bring are apart, as the typed bind states (BoundRows). One the members or read-backs use as a scalar is refused, as a
+ * scalar takes one value and rows are any number. */
 const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extends Stratum, A>(
 	state: ChangeSetState,
 	params: Readonly<Record<string, ParamValue | Built>>
@@ -1531,16 +1533,24 @@ const bindParams = <S, P, W extends string, Rd, Done extends Strata, Last extend
 			"a relation parameter binds a query over a level of the schema it is bound in, or over a schema that schema is a level of"
 		)
 	}
-	/** The parameters the bound queries bring join the namespace: one of the name of a private parameter bound to a
-	 * value is that parameter; a private parameter bound to rows moves out of their way, so a parameter a later query
-	 * brings is never an earlier input, and the inputs read one another only forward (`rowsKeys`). */
-	const brought = new Set(
-		[...closed.values()].flatMap((param) =>
-			param.kind === "rows"
-				? [...rowsParamNames(param.rows)].filter((p) => state.bound.get(p)?.kind === "rows")
-				: []
-		)
-	)
+	/** The parameters the bound queries bring are free parameters of the result, whatever this call or an earlier one
+	 * binds: one simultaneous binding, so a bound query reads no name its own call binds, its own included, and every
+	 * private parameter of an earlier call moves out of their way (release). So no binding captures a parameter a query
+	 * brings, and a binding's rows read only free parameters, closed only by a later call (`rowsKeys`). */
+	const brought = new Set<string>()
+	for (const [name, param] of closed) {
+		if (param.kind === "rows") {
+			for (const p of rowsParamNames(param.rows)) {
+				if (closed.has(p)) {
+					throw builderRefusal(
+						`${label} ${name} reads ${p}`,
+						"a bound query reads no parameter its own bind binds"
+					)
+				}
+				brought.add(p)
+			}
+		}
+	}
 	const scope = release(scopeOf(state), brought)
 	return make(
 		label,

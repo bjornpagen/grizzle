@@ -948,18 +948,27 @@ type BindArgOf<P> = [keyof P] extends [never]
 /**
  * What ChangeSet.bind holds of each query or bound query it binds a relation parameter of P to: the parameter's rows,
  * exactly its fields, over a level of S or a schema S is a level of (QueryRows); never a scalar parameter, which takes
- * one value where a query's rows are any number; and the query's own parameters, which join the ChangeSet's, each the
- * ChangeSet's free parameter of its name at its one type (AgreeingParams).
+ * one value where a query's rows are any number; and the query's own parameters, which join the ChangeSet's free ones,
+ * each the ChangeSet's free parameter of its name at its one type (AgreeingParams), none a name the same bind binds, its
+ * own among them (UnboundBySameBind): one simultaneous binding, whose queries' parameters stay free.
  */
 type BoundRows<A, P, S> = {
 	readonly [K in keyof A]: K extends keyof P
 		? A[K] extends Phantom<{ readonly schema: unknown }>
 			? P[K] extends ReadonlyArray<infer Row> | Stream.Stream<infer Row>
-				? QueryRows<A[K], Row, S> & AgreeingParams<Omit<P, keyof A>, ParamsOf<A[K]>>
+				? QueryRows<A[K], Row, S> &
+						AgreeingParams<Omit<P, keyof A>, ParamsOf<A[K]>> &
+						UnboundBySameBind<A, ParamsOf<A[K]>>
 				: Refusal<"a query binds a relation parameter, whose rows are any number; a scalar parameter takes one value">
 			: unknown
 		: unknown
 }
+
+/** Whether a bound query's parameters Q name none of the parameters its bind A binds (write/changeset/value.ts
+ * bindParams refuses one by name). */
+type UnboundBySameBind<A, Q> = [keyof Q & keyof A] extends [never]
+	? unknown
+	: Refusal<"a bound query reads no parameter its own bind binds">
 
 /** Whether every parameter of Q that P names too is P's at one type: one name is one parameter. */
 type AgreeingParams<P, Q> = [
