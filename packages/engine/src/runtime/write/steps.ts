@@ -19,8 +19,14 @@ import type { PutResult } from "#compiler/write/put/statement.ts"
 export type WriteStepResult = InsertResult | DeleteResult | PutResult
 
 /** The tag of each fact a deletion's rows make absent: a delete member's, or the occupants a put displaced. */
-export const removedTag = (result: DeleteResult): RemovedTag =>
-	result.mode === "exact" ? "delete" : "displaced"
+export const removedTag = (result: DeleteResult): RemovedTag => {
+	switch (result.mode) {
+		case "exact":
+			return "delete"
+		case "displacing":
+			return "displaced"
+	}
+}
 
 /**
  * What a carrier's statement casts into stored relations' types: its actions' members', each of which it writes into a
@@ -129,19 +135,36 @@ interface WritePart {
 /** What a statement's rows are read as: the relation they are facts of, and their result. */
 export type RowsStep = Pick<Extract<WriteStep, { readonly kind: "write" }>, "relation" | "result">
 
-/** The rows of `rows`, a statement's tagged rows, behind the tag `tag`, each cut to its `width` columns after it. */
-const taggedRows = (
-	rows: ReadonlyArray<ReadonlyArray<OutputText>>,
-	tag: number,
-	width: number
-): ReadonlyArray<ReadonlyArray<OutputText>> => {
-	const own = String(tag)
-	return rows.flatMap((row) => (row[0] === own ? [row.slice(1, 1 + width)] : []))
+/** A part of a statement with its rows of the statement's tagged rows (`partRows`). */
+interface PartRows<P> {
+	readonly part: P
+	readonly rows: ReadonlyArray<ReadonlyArray<OutputText>>
+}
+
+/** Each of `parts` with its rows of `rows`, a statement's tagged rows, read in one pass: those behind the tag of its
+ * index, each cut to its `width` columns after the tag. A row behind a tag past the parts, a riding read-back's
+ * (write/program/artifact.ts RidingPart), is no part's. */
+const partRows = <P extends { readonly width: number }>(
+	parts: ReadonlyArray<P>,
+	rows: ReadonlyArray<ReadonlyArray<OutputText>>
+): ReadonlyArray<PartRows<P>> => {
+	const read = parts.map((part) => ({ part, rows: new Array<ReadonlyArray<OutputText>>() }))
+	const byTag = new Map<string | undefined, (typeof read)[number]>(
+		read.map((r, tag) => [String(tag), r])
+	)
+	for (const row of rows) {
+		const at = byTag.get(row[0])
+		if (at === undefined) {
+			continue
+		}
+		at.rows.push(row.slice(1, 1 + at.part.width))
+	}
+	return read
 }
 
 /** The write steps a statement's rows are read as, each with its own rows: a write step's are the statement's, a single
- * statement's and a family write's parts' are its rows of their tag, cut to their width; no other step has rows the
- * outcome reads. */
+ * statement's and a family write's parts' are its rows of their tag, cut to their width (`partRows`); no other step has
+ * rows the outcome reads. */
 export const writeRows = (
 	step: WriteStep,
 	rows: ReadonlyArray<ReadonlyArray<OutputText>>
@@ -156,15 +179,15 @@ export const writeRows = (
 		case "write":
 			return [{ step, rows, returned: "facts" }]
 		case "single":
-			return step.parts.map((part, tag) => ({
+			return partRows(step.parts, rows).map(({ part, rows: own }) => ({
 				step: part.step,
-				rows: taggedRows(rows, tag, part.width),
+				rows: own,
 				returned: "facts"
 			}))
 		case "familyWrite":
-			return step.parts.map((part, tag) => ({
+			return partRows(step.parts, rows).map(({ part, rows: own }) => ({
 				step: part,
-				rows: taggedRows(rows, tag, part.width),
+				rows: own,
 				returned: part.rows
 			}))
 		case "carrier":
