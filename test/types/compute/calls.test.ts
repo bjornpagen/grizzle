@@ -1,6 +1,7 @@
 /**
  * A call of a declared function passes a closed id of its argument's own roster alone, a query calls a function of
- * values and rows of values alone, and a declaration states its null input, which its type carries
+ * values and rows of values alone, a declaration states its null input, which its type carries, and a call's rows are
+ * matched only over a schema of which each level its rows arguments are written over is a level
  * (test/types/compute/calls.ts):
  * over every form an argument of a closed id is passed by, a term, a handle, a name, a code or rows of a query, a cell
  * is admitted exactly where the value is of the argument's roster, and refused where it is another roster's, a name
@@ -15,7 +16,7 @@ import { callsProgram } from "#test/types/compute/calls.ts"
 
 /** Over every form an argument of a closed id is passed by, admits exactly its own roster's values. */
 export const calls = boxAgreement(finite(word(callsBox)), {
-	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row, and the value of one taking rows; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; and a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value",
+	box: "every form a call of a declared function passes an argument of a closed id by: a term, a handle, a name, a code and rows of a query, of its own roster and of another; a query's call of a function of one row, of rows that hold rows, and taking one row, and the value of one taking rows; a query's read of a field of a function's one row, of rows of its roster's ids read as its own and as another's, of a value, of one row and of rows that hold rows, and of the fields of a volatile function's row and of a function of rows; a declaration by its null input, strict, called, unstated and of another spelling, and a strict function's value; and a call's rows matched over a level of the rule's schema, above it and beside it",
 	situations: [],
 	notes: () => [],
 	program: callsProgram,
@@ -25,6 +26,26 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 	},
 	kept: [],
 	kills: [
+		{
+			file: "packages/engine/src/types/query/rule.ts",
+			original:
+				'\t: "levels" extends keyof B\n\t\t? [UnheldLevels<S, B["levels" & keyof B]>] extends [never]\n',
+			replacement:
+				'\t: "levels" extends keyof B\n\t\t? [UnheldLevels<S, B["levels" & keyof B]>] extends [unknown]\n',
+			why: "A rule matches a call whatever levels its rows arguments are written over, so a rule over Root or Aside matching a call of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/compute.ts",
+			original: '\t\tCallNumberings["declared"],\n\t\tCallLevels<A>\n',
+			replacement: '\t\tCallNumberings["declared"],\n\t\tnever\n',
+			why: "Fn.rows's rows carry no level of their arguments, so they are matched anywhere: a rule over Root or Aside matching Fn.rows of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
+		},
+		{
+			file: "packages/engine/src/types/compute/call.ts",
+			original: '\t\t\t\tCallNumberings["field"],\n\t\t\t\tCallLevels<A>\n',
+			replacement: '\t\t\t\tCallNumberings["field"],\n\t\t\t\tnever\n',
+			why: "Fn.row's fields carry no level of the call's arguments, so they are matched anywhere: a rule over Root matching a field of Fn.row of rows over Upper, which the builder refuses (ForeignLevel), typechecks and its directive is unused; the program fails."
+		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
 			original:
@@ -53,10 +74,8 @@ export const calls = boxAgreement(finite(word(callsBox)), {
 		},
 		{
 			file: "packages/engine/src/types/compute/call.ts",
-			original:
-				'\t\t? CallSource<FactOfFields<F>, BindMapParams<A>, F, CallReads<A>, CallNumberings["field"]>\n\t\t: never\n}',
-			replacement:
-				'\t\t? CallSource<FactOfFields<F>, BindMapParams<A>, Carriers, CallReads<A>, CallNumberings["field"]>\n\t\t: never\n}',
+			original: "\t\t\t\tBindMapParams<A>,\n\t\t\t\tF,\n\t\t\t\tCallReads<A>,\n",
+			replacement: "\t\t\t\tBindMapParams<A>,\n\t\t\t\tCarriers,\n\t\t\t\tCallReads<A>,\n",
 			why: "A field's rows are carried by no heading of their own, so a variable of them is untyped, passes for another roster's id, and that cell's directive is unused; the program fails."
 		},
 		{

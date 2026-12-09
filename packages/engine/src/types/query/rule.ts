@@ -319,7 +319,8 @@ type RelationsInPhantom<B> = [B] extends [never]
  * matches a read over schema.empty bound by the rule's own parameters, as den's census of a root derived from its key
  * does. Its schema is read off its phantom by key, never bound by `infer`, whose branch would instantiate the schema
  * whole at every match; the empty level is tested only where no level of S is the source's, so a match of a source over
- * a level of S pays nothing for it.
+ * a level of S pays nothing for it. A call names no schema but the levels its rows arguments are written over, each of
+ * which is so held (UnheldLevels).
  */
 type RequireLevel<S, R> = typeof phantom extends keyof R
 	? LevelOfPhantom<S, NonNullable<R[typeof phantom & keyof R]>>
@@ -330,7 +331,23 @@ type LevelOfPhantom<S, B> = "schema" extends keyof B
 		: [B["schema" & keyof B]] extends [Invariant<EmptyLevel>]
 			? unknown
 			: Refusal<"the query is not over a level of this query's schema">
-	: unknown
+	: "levels" extends keyof B
+		? [UnheldLevels<S, B["levels" & keyof B]>] extends [never]
+			? unknown
+			: Refusal<"the query is not over a level of this query's schema">
+		: unknown
+/**
+ * Of the levels a call's rows arguments are written over (types/compute/call.ts CallLevels), each its phantom schema,
+ * those that are neither a level of S nor the empty level: a call is matched over S where none is, every argument over
+ * a level of S, so the highest of them is one, as the builder holds it (query/build/state.ts callSourceValue).
+ */
+type UnheldLevels<S, IX> = IX extends unknown
+	? IsLevelOfInvariant<S, IX> extends true
+		? never
+		: [IX] extends [Invariant<EmptyLevel>]
+			? never
+			: IX
+	: never
 
 /**
  * What a rule checks of a source of kind K it matches or negates: an ordinary relation is one of the schema's, held by

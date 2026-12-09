@@ -7,20 +7,22 @@ import { batchOwned, caseOwned, type Entry, type Program } from "#test/support/t
  * The declared-call program: the box of what a call of a declared function passes at an argument of a closed id, a
  * value argument of Kind's ids and a rows argument whose heading holds one, each argument form once, and the functions
  * a query calls none of, one that returns one row, one whose rows hold rows and one that takes one row, the value of a
- * function taking rows, which Fn.rows calls and Fn.call never, and the fields
- * of a function's one row a query reads, of rows of values alone and of an immutable or stable function, each typed by
- * its heading; and a function's declaration by its null input, strict, called, unstated or of another spelling, read
- * back as the null input its type carries, and a strict function's value as a term; exhausted and printed as one
- * program the type batch checks.
+ * function taking rows, which Fn.rows calls and Fn.call never, and the fields of a function's one row a query reads,
+ * of rows of values alone and of an immutable or stable function, each typed by its heading; a function's declaration
+ * by its null input, strict, called, unstated or of another spelling, read back as the null input its type carries,
+ * and a strict function's value as a term; and a call's rows matched over a level of the rule's schema, over one above
+ * it and over one beside it; exhausted and printed as one program the type batch checks.
  *
  * The oracle is the rule every term meets by: a closed id stands only where a value of its own roster does, as a term
  * of its roster's ids or as a name a handle of the roster has, so an argument of Kind's ids takes Kind's and no other
- * roster's, and a rows argument takes a query whose facts hold Kind's ids at the field; and the rule of what a query
- * calls: a function of values and rows of values alone, since a query's sources and terms hold fields and no field
- * holds a composite or an array of them, its value by Fn.call of a function of values alone, a term being a function of
- * its operands' values (query/build/call.ts callTerm); and the rule of a declaration: it states its null input, `called` or
- * `strict`, neither a default (schema/function.ts fn), which its type carries as it states it, and a strict function's
- * value is a term of its result's type as a called one's is.
+ * roster's, and a rows argument takes a query whose facts hold Kind's ids at the field; the rule of what a query calls:
+ * a function of values and rows of values alone, since a query's sources and terms hold fields and no field holds a
+ * composite or an array of them, its value by Fn.call of a function of values alone, a term being a function of its
+ * operands' values (query/build/call.ts callTerm); the rule of a declaration: it states its null input, `called` or
+ * `strict`, neither a default (schema/function.ts fn), which its type carries as it states it, so a declaration stating
+ * none is refused, and a strict function's value is a term of its result's type as a called one's is; and the rule of
+ * where a call is matched: over a schema of which the highest level its rows arguments are written over is a level
+ * (query/build/state.ts callSourceValue), as a query is imported only over a level of its own.
  */
 
 /** What an argument of Kind's ids is passed: a term, a handle, a name, a code, or rows of a query. */
@@ -49,7 +51,11 @@ const forms = [
 	"a declaration stating it strict",
 	"a declaration stating it called",
 	"a declaration stating no null input",
-	"a declaration stating another null input"
+	"a declaration stating another null input",
+	"rows over a level of the rule's schema",
+	"rows over a level above the rule's schema",
+	"rows over a level beside the rule's schema",
+	"a field of one row over a level above the rule's schema"
 ] as const
 
 type Form = (typeof forms)[number]
@@ -80,7 +86,11 @@ const admitted: { readonly [F in Form]: boolean } = {
 	"a declaration stating it strict": true,
 	"a declaration stating it called": true,
 	"a declaration stating no null input": false,
-	"a declaration stating another null input": false
+	"a declaration stating another null input": false,
+	"rows over a level of the rule's schema": true,
+	"rows over a level above the rule's schema": false,
+	"rows over a level beside the rule's schema": false,
+	"a field of one row over a level above the rule's schema": false
 }
 
 /** The cells of callsBox, minted as a dictionary in its door (test/types/compute/calls.dictionary.ts). */
@@ -101,11 +111,19 @@ const fieldCell = (call: "kindOf" | "otherOf", index: number): string =>
 	`export const c${index} = query(Root).rule((r) => { const read = Fn.row(kindRow, {}).ks; const { k } = v(read, "read"); return r.match(read, { k }).find({ called: Fn.call(${call}, { ${call === "kindOf" ? "k" : "o"}: k }) }) })`
 
 /**
- * A declaration's cell: a function of a Kind declared with the null input `stated`, none where it is undefined, read
- * back as the null input its type carries, which the cell holds to `expected`, the literal it states.
+ * A declaration's cell: a function of a Kind declared with the null input `stated`, read back as the null input its
+ * type carries, which the cell holds to `expected`, the literal it states. A declaration stating none is its own cell,
+ * the declaration alone, which compiles exactly where a declaration may leave its null input unstated.
  */
-const declarationCell = (stated: string | undefined, expected: string, index: number): string =>
-	`export const c${index}: ${expected} = fn("declared${index}", { calls: [], args: { k: closedId(Kind) }, returns: closedId(Kind), volatility: "immutable", ${stated === undefined ? "" : `nullInput: ${stated}, `}language: "sql", body: fn.body\`SELECT k\` }).nullInput`
+const declarationCell = (stated: string, expected: string, index: number): string =>
+	`export const c${index}: ${expected} = fn("declared${index}", { calls: [], args: { k: closedId(Kind) }, returns: closedId(Kind), volatility: "immutable", nullInput: ${stated}, language: "sql", body: fn.body\`SELECT k\` }).nullInput`
+
+/**
+ * A level's cell: a rule over `over` matching `source`, a call whose rows argument is a query over Root, a level of
+ * Upper and of Aside, or over Upper, neither Root's level nor Aside's.
+ */
+const levelCell = (over: "Root" | "Upper" | "Aside", source: string, index: number): string =>
+	`export const c${index} = query(${over}).rule((r) => { const s = ${source}; const { k } = v(s, "s"); return r.match(s, { k }).find({ k }) })`
 
 /** A rows argument's cell: the rows of `kindsOf` at a query of Thing's `field`. */
 const rowsCell = (field: "kind" | "other", index: number): string =>
@@ -160,9 +178,17 @@ const statementOf = (form: Form, index: number): string => {
 		case "a declaration stating it called":
 			return declarationCell('"called"', '"called"', index)
 		case "a declaration stating no null input":
-			return declarationCell(undefined, '"called"', index)
+			return `export const c${index} = fn("declared${index}", { calls: [], args: { k: closedId(Kind) }, returns: closedId(Kind), volatility: "immutable", language: "sql", body: fn.body\`SELECT k\` })`
 		case "a declaration stating another null input":
 			return declarationCell('"returnsNull"', '"called"', index)
+		case "rows over a level of the rule's schema":
+			return levelCell("Upper", "Fn.rows(kindsOf, { ks: kinds })", index)
+		case "rows over a level above the rule's schema":
+			return levelCell("Root", "Fn.rows(kindsOf, { ks: upperKinds })", index)
+		case "rows over a level beside the rule's schema":
+			return levelCell("Aside", "Fn.rows(kindsOf, { ks: upperKinds })", index)
+		case "a field of one row over a level above the rule's schema":
+			return levelCell("Root", "Fn.row(kindsRow, { ks: upperKinds }).ks", index)
 	}
 }
 
@@ -189,6 +215,10 @@ const refusedBecause = (form: Form): string => {
 		case "a declaration stating no null input":
 		case "a declaration stating another null input":
 			return "a declaration states its null input, called or strict, neither a default"
+		case "rows over a level above the rule's schema":
+		case "rows over a level beside the rule's schema":
+		case "a field of one row over a level above the rule's schema":
+			return "the query is not over a level of this query's schema"
 		case "a strict function's value, a term of its result":
 		case "a declaration stating it strict":
 		case "a declaration stating it called":
@@ -203,12 +233,18 @@ const refusedBecause = (form: Form): string => {
 		case "rows of its roster's ids":
 		case "rows of another roster's ids":
 		case "a field of one row's of its roster's ids":
+		case "rows over a level of the rule's schema":
 			return `an argument of Kind's ids takes ${form} of no other roster`
 	}
 }
 
 /** The forms whose refusal is a named one (core/refusals.ts), its message the reason refusedBecause gives. */
-const named: ReadonlySet<Form> = new Set<Form>(["a value of a function taking rows"])
+const named: ReadonlySet<Form> = new Set<Form>([
+	"a value of a function taking rows",
+	"rows over a level above the rule's schema",
+	"rows over a level beside the rule's schema",
+	"a field of one row over a level above the rule's schema"
+])
 
 const caseBlock = (form: Form, index: number): ReadonlyArray<string> => [
 	`// ${form}`,
@@ -228,7 +264,8 @@ const prelude = await Effect.runPromise(preludeAt("test/support/programs/calls.t
  * of one, kindLists of rows that hold rows of one, kindIn taking one row of one, firstKind of the first of rows of one;
  * otherOf of an Other; kindRow of one row
  * whose fields hold rows of Kinds, a Kind, one row of Kinds and rows that hold rows, and kindRowVolatile, the same
- * volatile; and their schema. */
+ * volatile, kindsRow of one row holding rows of Kinds, of rows of them; and their schema, Root, with Upper and Aside
+ * over it, neither a level of the other, and upperKinds, Thing's kinds over Upper. */
 const callsHeader = `export const Kind = closed.ordered("Kind", ["a", "b"])
 export const Other = closed.ordered("Other", ["x", "y"])
 export const Thing = relation("Thing", { id: Id, kind: closedId(Kind), other: closedId(Other) }, ["id"])
@@ -245,9 +282,14 @@ export const otherOf = fn("otherOf", { calls: [], args: { o: closedId(Other) }, 
 const KindOut = rows({ ks: Kinds, k: closedId(Kind), one: row(Kinds), lists: KindLists })
 export const kindRow = fn("kindRow", { calls: [], args: {}, returns: row(KindOut), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT NULL::\${KindOut}\` })
 export const kindRowVolatile = fn("kindRowVolatile", { calls: [], args: {}, returns: row(KindOut), volatility: "volatile", nullInput: "called", language: "sql", body: fn.body\`SELECT NULL::\${KindOut}\` })
-export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, firstKind, otherOf, kindRow, kindRowVolatile], [])
+const KindsHeld = rows({ ks: Kinds })
+export const kindsRow = fn("kindsRow", { calls: [], args: { ks: Kinds }, returns: row(KindsHeld), volatility: "immutable", nullInput: "called", language: "sql", body: fn.body\`SELECT ROW(ks)::\${KindsHeld}\` })
+export const Root = schema("Root", [Kind, Other, Thing, kindOf, strictKindOf, kindsOf, oneKind, kindLists, kindIn, firstKind, otherOf, kindRow, kindRowVolatile, kindsRow], [])
+export const Upper = schema.extend([Root], "Upper", [relation("Mark", { mark: Id }, ["mark"])], [])
+export const Aside = schema.extend([Root], "Aside", [relation("Note", { note: Id }, ["note"])], [])
 const { kind, other } = v(Thing, "thing")
 export const kinds = query(Root).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
+export const upperKinds = query(Upper).rule((r) => r.match(Thing, { kind }).find({ k: kind }))
 export const others = query(Root).rule((r) => r.match(Thing, { other }).find({ k: other }))
 `
 

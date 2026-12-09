@@ -53,6 +53,7 @@ import type {
 	CallArgs,
 	CalledTerm,
 	CallFields,
+	CallLevels,
 	CallNumberings,
 	CallReads,
 	CallSource,
@@ -223,7 +224,8 @@ export const callRows = <
 	BindMapParams<A>,
 	Fields,
 	CallReads<A>,
-	CallNumberings["declared"]
+	CallNumberings["declared"],
+	CallLevels<A>
 > => {
 	const label = spelling.rowsOf
 	const desc = declaredOf(f, label)

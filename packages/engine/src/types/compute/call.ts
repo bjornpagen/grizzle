@@ -76,10 +76,20 @@ export type CallReads<A> = {
  * (types/query/query.ts BoundSource): its facts the heading's, its carriers the heading's descriptors, the parameters
  * its arguments need, the origins they read, on which the rows depend, and how the rows of one evaluation stand among
  * themselves, N, the engine's (ir/rel.ts callNumberings), whose keys a match of it reads as a bound import's, per
- * binding of what its arguments read (CallEvidence). It names no schema: a call reads no relation, and its rows
- * arguments are queries the engine holds to the rule's levels where the rule matches it.
+ * binding of what its arguments read (CallEvidence). It names no schema of its own: Lv, the levels its rows arguments
+ * are written over (CallLevels), each of which is a level of the schema of a rule that matches it (rule.ts
+ * RequireLevel), as the builder matches it only over a schema of which the highest of them is a level
+ * (query/build/state.ts callSourceValue); a call of value arguments alone, Lv never, is matched anywhere. A call reads
+ * no relation.
  */
-export interface CallSource<out Head, out SP, out Hc, out Rd, out N extends CallNumbering>
+export interface CallSource<
+	out Head,
+	out SP,
+	out Hc,
+	out Rd,
+	out N extends CallNumbering,
+	out Lv = never
+>
 	extends Built, Headed<Hc> {
 	readonly [phantom]?:
 		| {
@@ -88,9 +98,20 @@ export interface CallSource<out Head, out SP, out Hc, out Rd, out N extends Call
 				readonly readsContexts: () => never
 				readonly reads: Rd
 				readonly evidence: CallEvidence<N>
+				readonly levels: Lv
 		  }
 		| undefined
 }
+
+/**
+ * The levels a call's rows arguments are written over, each argument's phantom schema as it carries it, Invariant of
+ * its level, read by key: none for a value argument, which names no schema.
+ */
+export type CallLevels<A> = {
+	[K in keyof A]-?: A[K] extends { readonly [phantom]?: { readonly schema: infer IX } | undefined }
+		? IX
+		: never
+}[keyof A]
 
 /** How the rows of one evaluation of each call stand among themselves, the engine's table (ir/rel.ts callNumberings). */
 export type CallNumberings = typeof callNumberings
@@ -162,7 +183,14 @@ export type CallFields<A, Fields> = {
 	readonly [K in ReadFields<Fields>]: Fields[K] extends Rows<
 		infer F extends Readonly<Record<string, FieldBase>> & Carriers
 	>
-		? CallSource<FactOfFields<F>, BindMapParams<A>, F, CallReads<A>, CallNumberings["field"]>
+		? CallSource<
+				FactOfFields<F>,
+				BindMapParams<A>,
+				F,
+				CallReads<A>,
+				CallNumberings["field"],
+				CallLevels<A>
+			>
 		: never
 }
 

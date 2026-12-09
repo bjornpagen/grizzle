@@ -59,6 +59,7 @@ import type {
 	CallArgs,
 	CalledTerm,
 	CallFields,
+	CallLevels,
 	CallNumberings,
 	CallReads,
 	CallSource,
@@ -1891,7 +1892,8 @@ export interface FnApi {
 		BindMapParams<A>,
 		Fields,
 		CallReads<A>,
-		CallNumberings["declared"]
+		CallNumberings["declared"],
+		CallLevels<A>
 	>
 	/**
 	 * The fields of the one row a declared function of one row returns at its arguments, immutable or stable, each

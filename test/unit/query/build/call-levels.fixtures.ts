@@ -13,6 +13,7 @@ import { Fn } from "#compiler/public/compute.ts"
 import { int4 } from "#compiler/public/fields.ts"
 import { query, v } from "#compiler/public/query.ts"
 import { fn, relation, row, rows, schema } from "#compiler/public/schema.ts"
+import type { AnySchema } from "#compiler/types/schema/schema.ts"
 
 /**
  * A call of a declared function (Fn.rows, Fn.row) whose rows arguments are written over levels of one
@@ -205,12 +206,17 @@ export const callSpace: Steered<CallCase, CallFeature> = steeredAtList(
 	)
 )
 
-/** The schemas of a case of `n` rows arguments: Base with its functions, and Upper and Aside over it. */
+/**
+ * The schemas of a case of `n` rows arguments: Base with its functions, and Upper and Aside over it, each typed as any
+ * schema. A case draws the level of each rows argument and of each rule at run time, so whether a rule may match its
+ * call is the builder's to decide (query/build/state.ts callSourceValue), which the property tests; the types' check of
+ * it (types/query/rule.ts RequireLevel) is test/types/compute/calls.ts's.
+ */
 export const levelsFor = (n: number) => {
 	const merged = mergedOf(n)
 	const split = splitOf(n)
 	const base = schema("Base", [Item, merged, split], [])
-	const levels = {
+	const levels: { readonly [L in LevelName]: AnySchema } = {
 		base,
 		upper: schema.extend([base], "Upper", [Mark], []),
 		aside: schema.extend([base], "Aside", [Note], [])
