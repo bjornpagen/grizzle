@@ -1,3 +1,4 @@
+import { canonicalTextOf } from "#compiler/core/canonical.ts"
 import { topoOrder } from "#compiler/ir/dag.ts"
 import { columnReads, type ColumnRef, type ScalarExpr } from "#compiler/ir/expr.ts"
 import type { RelationInfo } from "#compiler/ir/law.ts"
@@ -8,6 +9,7 @@ import {
 	type RelNode,
 	type VarDecl
 } from "#compiler/ir/rel.ts"
+import { sameScalarType } from "#compiler/ir/scalar.ts"
 
 /** The occurrence a delete member is anchored on, with what the deletion reads around it. */
 export interface DeleteAnchor {
@@ -26,9 +28,33 @@ export interface DeleteAnchor {
 
 type Region = NodeOf<"MatchRegion">
 
-/** The column a head's expression reads, when it is a plain column of `input`. */
-const columnOf = (expr: ScalarExpr, input: RelNode): string | undefined =>
-	expr.kind === "column" && expr.column.node === input.id ? expr.column.name : undefined
+/** How the head reads a field of the relation below it: as a column of the node below the head, a variable of the
+ * region; or as a value that reads no row, a parameter or a literal, which the occurrence must fix the field to. */
+type HeadRead =
+	| { readonly kind: "column"; readonly name: string }
+	| { readonly kind: "value"; readonly expr: ScalarExpr }
+
+/** How a head's expression over `input` reads its field (`HeadRead`); none for any other expression. */
+const headRead = (expr: ScalarExpr, input: RelNode): HeadRead | undefined => {
+	switch (expr.kind) {
+		case "column":
+			return expr.column.node === input.id ? { kind: "column", name: expr.column.name } : undefined
+		case "param":
+		case "literal":
+			return { kind: "value", expr }
+		default:
+			return undefined
+	}
+}
+
+/** Whether two values that read no row are one value: the same parameter, whatever its role, or literals of one type
+ * and one identity. */
+const sameValue = (a: ScalarExpr, b: ScalarExpr): boolean =>
+	(a.kind === "param" && b.kind === "param" && a.param === b.param) ||
+	(a.kind === "literal" &&
+		b.kind === "literal" &&
+		sameScalarType(a.type, b.type) &&
+		canonicalTextOf(a.value) === canonicalTextOf(b.value))
 
 /** Every column reference the subtree rooted at `root` makes, its expressions' and its inputs' at any depth. */
 const subtreeReads = (root: RelNode): ReadonlyArray<ColumnRef> =>
@@ -45,7 +71,9 @@ const subtreeReads = (root: RelNode): ReadonlyArray<ColumnRef> =>
  * once to evaluate the member and once to find each fact to delete, two index probes per fact where one does.
  *
  * Such a member is anchored on that occurrence: the member's head returns, as each field of the relation, the variable
- * the occurrence binds that field's column to, and only Filters lie between the head and the region. The deletion
+ * the occurrence binds that field's column to, or the parameter or literal the occurrence fixes that column to
+ * (`match(Wanted, { key: $key, due, attempts }).find({ key: $key, due, attempts })`), and only Filters lie between the
+ * head and the region. The deletion
  * then removes exactly the facts the occurrence matches in some binding of the region, so the DELETE's own target
  * plays the occurrence: the rest of the region is its USING list, each variable the occurrence shares with another
  * occurrence an equality between the target's column and that occurrence's, the occurrence's constants and the
@@ -64,20 +92,20 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	) {
 		return undefined
 	}
-	/** Each field, the column of the node below the head it is read from. */
+	/** Each field, as the head reads it from the node below it. */
 	const below: RelNode = head.kind === "ProjectSet" ? head.input : head
-	const readAs = new Map<string, string>()
+	const readAs = new Map<string, HeadRead>()
 	if (head.kind === "ProjectSet") {
 		for (const out of head.out) {
-			const column = columnOf(out.expr, head.input)
-			if (column === undefined) {
+			const read = headRead(out.expr, head.input)
+			if (read === undefined) {
 				return undefined
 			}
-			readAs.set(out.name, column)
+			readAs.set(out.name, read)
 		}
 	} else {
 		for (const f of fields) {
-			readAs.set(f, f)
+			readAs.set(f, { kind: "column", name: f })
 		}
 	}
 	const filters: Array<NodeOf<"Filter">> = []
@@ -100,12 +128,22 @@ export const deleteAnchor = (head: RelNode, relation: RelationInfo): DeleteAncho
 	if (occurrence === undefined || anchored.length !== 1) {
 		return undefined
 	}
-	/** The head returns, as each field, the variable the occurrence binds that field's column to. */
+	/** The head returns, as each field, the variable the occurrence binds that field's column to, or the value the
+	 * occurrence fixes that column to. */
 	const varOf = new Map(region.vars.map((v) => [v.name, v]))
 	const holds = fields.every((f) => {
-		const name = readAs.get(f)
-		const v = name === undefined ? undefined : varOf.get(name)
-		return v !== undefined && occurrence.bindings.some((b) => b.column === f && b.var === v)
+		const read = readAs.get(f)
+		if (read === undefined) {
+			return false
+		}
+		switch (read.kind) {
+			case "column": {
+				const v = varOf.get(read.name)
+				return v !== undefined && occurrence.bindings.some((b) => b.column === f && b.var === v)
+			}
+			case "value":
+				return occurrence.constants.some((c) => c.column === f && sameValue(c.expr, read.expr))
+		}
 	})
 	if (!holds) {
 		return undefined
