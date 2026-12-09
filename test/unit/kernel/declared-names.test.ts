@@ -16,19 +16,24 @@
  * Features: a conversion under the limit, at it, one byte past and far past, and two names at the limit apart; each
  * builder building a name and refusing one, and a name within the limit whose conversion passes it.
  *
- * A closed-id field is admitted where its schema declares its relation's columns exactly when its conversion fits closedIdFieldBytes,
- * PostgreSQL's identifier less `_name`, so the decoded column `<field>_name` each role view shows beside its code fits;
- * past it, DecodedColumnTooLong where its columns are declared, naming the relation, the field, its conversion, its bytes and
- * the budget, never a refusal of a later stage. Any other field takes the identifier whole. The box: a closed id and a
- * plain field at every conversion from one under the budget to one past the identifier. Oracle: the budget, and the
- * conversion the box spells.
+ * A closed-id field of every heading a view may show, an ordinary relation's, a derived relation's and a role query
+ * entry's, is admitted exactly when its conversion fits closedIdFieldBytes, PostgreSQL's identifier less `_name`, so the
+ * decoded column `<field>_name` each view shows beside its code fits; past it, DecodedColumnTooLong at the field where
+ * its heading is declared (core/identity.ts DeclaredNamespace declareClosedId), naming the relation, the field, its
+ * conversion, its bytes and the budget: an ordinary relation's schema refused where it is owned, a query entry's role
+ * where it is read, and a derived relation kept live, its table refusing it. Any other field takes the identifier
+ * whole. The box: each heading, a closed id and a plain field, at every conversion from one under the budget to the
+ * identifier. Oracle: the budget, and the conversion the box spells. And the decoded column is a column of its heading:
+ * a field beside a closed id that converts to its decoded column is refused in every heading as two columns of one
+ * identifier (IdentifierCollision, naming it). Oracle: the decoded column's spelling, the field's conversion and
+ * `_name`.
  */
 
 import { assert } from "@bjornpagen/testing/assert"
 import { type Reached } from "@bjornpagen/testing/features"
 import { element, finite, int } from "@bjornpagen/testing/gen"
 import { type Case, property } from "@bjornpagen/testing/property"
-import { Array as Arr, Effect, String as Str } from "effect"
+import { Array as Arr, Effect, Option, String as Str } from "effect"
 import {
 	closedIdFieldBytes,
 	maxIdentifierBytes,
@@ -36,11 +41,9 @@ import {
 	identity,
 	parseDeclaredName
 } from "#compiler/core/identity.ts"
-import { lawsOf } from "#compiler/program/laws.ts"
-import { relation as dynamicRelation } from "#compiler/public/dynamic.ts"
-import { closedId, int4 } from "#compiler/public/fields.ts"
-import { closed, relation, schema } from "#compiler/public/schema.ts"
-import { throwsRefused } from "#test/support/assert.ts"
+import { int4 } from "#compiler/public/fields.ts"
+import { relation, schema } from "#compiler/public/schema.ts"
+import { refused, succeeded, throwsRefused } from "#test/support/assert.ts"
 import { ownedInput } from "#test/support/policy.ts"
 import {
 	type BuilderFeature,
@@ -48,6 +51,9 @@ import {
 	builderSpace,
 	builtNamed,
 	fieldNamedSpace,
+	type HeadingKind,
+	headingKinds,
+	judgedHeading,
 	type LimitFeature,
 	limitSpace,
 	pgSystemColumns,
@@ -236,73 +242,132 @@ export const aRelationsFieldIsAdmittedExactlyWhenItsConversionIsNoneOfPostgreSQL
 		]
 	})
 
-/** The roster a box's closed-id field is over. */
-const Shade = closed.unordered("Shade", ["Light", "Dark"])
+/** What a cell of the closed-id box reaches: its heading, its kind of field, and whether its heading is admitted. */
+type DecodedFeature =
+	`${HeadingKind} ${"closed id admitted" | "closed id refused" | "plain field admitted"}`
 
-/** What a cell of the closed-id box reaches: its kind of field, and whether its relation is built. */
-type DecodedFeature = "a closed id built" | "a closed id refused" | "a plain field built"
+const decodedSituations = Arr.flatMap(
+	headingKinds,
+	(h) => [`${h} closed id admitted`, `${h} closed id refused`, `${h} plain field admitted`] as const
+)
 
 /**
- * A closed-id field is admitted where its schema declares its relation's columns exactly when its decoded column fits
- * PostgreSQL's identifier (core/identity.ts DeclaredNamespace declareClosedId); past it, DecodedColumnTooLong there,
- * naming the relation, the field, its conversion and the budget.
+ * A closed-id field of every heading is admitted exactly when its decoded column fits PostgreSQL's identifier; past it,
+ * DecodedColumnTooLong at the field where its heading is declared, naming the relation, the field, its conversion and
+ * the budget.
  */
-export const aClosedIdFieldIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWhereItsColumnsAreDeclared =
+export const aClosedIdFieldOfEveryHeadingIsAdmittedExactlyWhenItsDecodedColumnFitsAndRefusedWhereItsHeadingIsDeclared =
 	property.exhaust(
 		finite((source) => ({
+			heading: source.draw(element(headingKinds)),
 			closedField: source.draw(element([true, false] as const)),
 			bytes: source.draw(int(closedIdFieldBytes - 1, maxIdentifierBytes))
 		})),
 		{
 			needs: {},
-			situations: [
-				"a closed id built",
-				"a closed id refused",
-				"a plain field built"
-			] satisfies ReadonlyArray<Reached<DecodedFeature>>,
+			situations: decodedSituations satisfies ReadonlyArray<Reached<DecodedFeature>>,
 			check:
 				(_, c: Case<DecodedFeature>) =>
-				({ closedField, bytes }) =>
+				({ heading, closedField, bytes }) =>
 					Effect.sync(() => {
 						const field = `f${Str.repeat(bytes - 1)("x")}`
 						assert.equal(Buffer.byteLength(conversionOf(field)), bytes, field)
-						const built = dynamicRelation(
-							"Swatch",
-							{ id: int4, [field]: closedField ? closedId(Shade) : int4 },
-							["id"]
-						)
-						const owned = () => lawsOf(schema("Swatches", [Shade, built], []))
+						const what = `${heading} Swatch.${field}`
+						const judged = judgedHeading(heading, { [field]: closedField ? "closed id" : "plain" })
 						if (closedField && bytes > closedIdFieldBytes) {
-							const { reason } = throwsRefused(owned, "DecodedColumnTooLong", field)
+							const { reason } = refused(judged, "DecodedColumnTooLong", what)
 							assert.deepEqual(
-								[reason.relation, reason.field, reason.conversion, reason.bytes, reason.limit],
-								["Swatch", field, field, bytes, closedIdFieldBytes],
-								field
+								[
+									reason.relation,
+									reason.field,
+									reason.conversion,
+									reason.bytes,
+									reason.limit,
+									Arr.last(reason.at.path)
+								],
+								["Swatch", field, field, bytes, closedIdFieldBytes, Option.some(field)],
+								what
 							)
-							c.note("a closed id refused")
+							c.note(`${heading} closed id refused`)
 							return
 						}
-						owned()
+						succeeded(judged, what)
 						if (closedField) {
 							assert.ok(
 								Buffer.byteLength(identity.decodedColumn(field).identifier) <= maxIdentifierBytes,
-								`${field}'s decoded column fits`
+								`${what}'s decoded column fits`
 							)
 						}
-						c.note(closedField ? "a closed id built" : "a plain field built")
+						c.note(`${heading} ${closedField ? "closed id admitted" : "plain field admitted"}`)
 					}),
 			oracle: {
 				kind: "specification",
 				name: "the budget, PostgreSQL's identifier less _name, and the conversion the box spells"
 			},
-			box: "a closed id and a plain field at every conversion from one byte under the closed id's budget to the identifier's whole",
+			box: "each heading a view may show, a closed id and a plain field, at every conversion from one byte under the closed id's budget to the identifier's whole",
 			kept: [],
 			kills: [
 				{
 					file: "packages/engine/src/core/identity.ts",
-					original: "\t\t\tif (bytes > closedIdFieldBytes) {",
-					replacement: "\t\t\tif (bytes > maxIdentifierBytes) {",
-					why: "A closed-id field is held to the identifier's whole bytes, not its decoded column's: a field of 59 to 63 bytes builds, and its decoded column passes PostgreSQL's identifier."
+					original: "\t\t\tif (bytes > closedIdFieldBytes) {\n",
+					replacement: "\t\t\tif (bytes > maxIdentifierBytes) {\n",
+					why: "A closed-id field is held to the identifier's whole bytes, not its decoded column's: a field of 59 to 63 bytes is admitted in every heading, and its decoded column passes PostgreSQL's identifier."
+				},
+				{
+					file: "packages/engine/src/analysis/derived/analyze.ts",
+					original: '\t\t\t\tbaseOf(c.type).carrier === "code"\n',
+					replacement: "\t\t\t\tfalse\n",
+					why: "A derived relation's and a query entry's heading declare no closed id's decoded column, as before this rule held of them: a closed id of 59 to 63 bytes is stored and shown, its decoded column past PostgreSQL's identifier, which PostgreSQL cuts short."
+				},
+				{
+					file: "packages/engine/src/schema/own.ts",
+					original: "\t\tclosedIdBase(desc) === undefined\n",
+					replacement: "\t\ttrue\n",
+					why: "An ordinary relation's fields declare no closed id's decoded column: a closed id of 59 to 63 bytes is owned, its decoded column past PostgreSQL's identifier."
+				}
+			]
+		}
+	)
+
+/** What a heading of a closed id beside a field converting to its decoded column reaches: each heading refused. */
+type BesideFeature = `${HeadingKind} refused`
+
+/**
+ * A closed id's decoded column is a column of its heading: a field beside it converting to it, `<field>Name` beside
+ * `field`, is refused in every heading, IdentifierCollision naming the decoded column's identifier.
+ */
+export const aClosedIdsDecodedColumnIsAColumnOfEveryHeadingSoAFieldConvertingToItIsRefused =
+	property.exhaust(
+		finite((source) => source.draw(element(headingKinds))),
+		{
+			needs: {},
+			situations: Arr.map(headingKinds, (h) => `${h} refused` as const) satisfies ReadonlyArray<
+				Reached<BesideFeature>
+			>,
+			check: (_, c: Case<BesideFeature>) => (heading) =>
+				Effect.sync(() => {
+					const { reason } = refused(
+						judgedHeading(heading, { shade: "closed id", shadeName: "plain" }),
+						"IdentifierCollision",
+						heading
+					)
+					assert.equal(reason.identifier, "shade_name", heading)
+					c.note(`${heading} refused`)
+				}),
+			oracle: {
+				kind: "specification",
+				name: "the decoded column's spelling, its field's conversion and _name, and a namespace's one name per conversion"
+			},
+			box: "each heading a view may show, a closed id shade beside a field shadeName",
+			kept: [],
+			kills: [
+				{
+					file: "packages/engine/src/core/identity.ts",
+					original:
+						'\t\t\treturn Result.flatMap(this.#take(name, conversion, "field", loc), () =>\n\t\t\t\tResult.map(\n\t\t\t\t\tthis.#take(\n',
+					replacement:
+						'\t\t\treturn Result.flatMap(this.#take(name, conversion, "field", loc), () =>\n\t\t\t\tResult.map(\n\t\t\t\t\t((..._taken) => Result.ok(_taken))(\n',
+					why: "A closed id's decoded column takes no conversion of its heading: a field converting to it is admitted, and each view shows two columns of one identifier, which PostgreSQL refuses (42701)."
 				}
 			]
 		}

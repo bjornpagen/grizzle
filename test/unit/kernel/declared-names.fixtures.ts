@@ -1,6 +1,7 @@
 /** What the properties of declared-names.test.ts read: its spaces, models and helpers. */
 
-import { nonEmpty } from "@bjornpagen/testing/assert"
+import * as Result from "@bjornpagen/grizzle-text/base/result"
+import { assert, defined, nonEmpty } from "@bjornpagen/testing/assert"
 import {
 	aimed,
 	type Aimed,
@@ -15,16 +16,19 @@ import {
 	steeredAtList,
 	type Steered
 } from "@bjornpagen/testing/gen"
-import { Array as Arr, Option, String as Str } from "effect"
+import { Array as Arr, Option, Record as Rec, String as Str } from "effect"
+import type { CompileError } from "#compiler/core/errors.ts"
 import { maxIdentifierBytes } from "#compiler/core/identity.ts"
 import { closed as dynamicClosed, relation as dynamicRelation } from "#compiler/public/dynamic.ts"
 import { closedId, generated, int4 } from "#compiler/public/fields.ts"
-import { closed, relation } from "#compiler/public/schema.ts"
+import { closed, relation, unit } from "#compiler/public/schema.ts"
 import { queryOver, varsOver } from "#compiler/query/build/query.ts"
 import type { RuleValue } from "#compiler/query/build/rule.ts"
 import { domainParts } from "#compiler/scalar/domain.ts"
 import { derivedBuilder } from "#compiler/schema/relation.ts"
 import { schemaBuilder } from "#compiler/schema/schema.ts"
+import { roleBuilder } from "#compiler/schema/world.ts"
+import { checkedIn, ownedInput } from "#test/support/policy.ts"
 
 const lowercase = nonEmpty(Arr.fromIterable("abcdefghijklmnopqrstuvwxyz"), "lowercase letters")
 
@@ -399,5 +403,90 @@ export const builtNamed = (builder: NameBuilder, name: string): unknown => {
 			return schemaBuilder.extend([Level], name, [], [], [])
 		case "domain":
 			return domainParts(name, int4, [])
+	}
+}
+
+/** The headings a view may show, each a kind the decoded-column rule holds of alike. */
+export const headingKinds = ["relation", "derived", "query entry"] as const
+
+export type HeadingKind = (typeof headingKinds)[number]
+
+/** What a field of a heading holds beside its `id`: a closed id of Shade, or an int4. */
+type HeadingField = "closed id" | "plain"
+
+/** The roster a heading's closed id is over. */
+const Shade = closed.unordered("Shade", ["Light", "Dark"])
+
+/** What a derived relation and a query entry read: Paint, in a unit of its id, so a definition over its rows that keeps
+ * the id sits in that unit and a table may store it. */
+const Paint = relation("Paint", { id: int4, n: int4, shade: closedId(Shade) }, ["id"])
+const Paints = schemaBuilder("Paints", [Shade, Paint], [unit("Painting", { id: int4 })], [])
+
+/**
+ * The Paints of n at least 0, a selection of Paint's rows and so no copy of them (analysis/derived/storage.ts
+ * copiedRelation), headed by `id` and each of `fields`, bound to Paint's shade where it is a closed id and to its n
+ * otherwise.
+ */
+const swatches = (fields: Readonly<Record<string, HeadingField>>) =>
+	queryOver(Paints).rule((r: RuleValue) => {
+		const { id, n, shade } = varsOver(Paint, "p")
+		return r
+			.match(Paint, { id, n, shade })
+			.where(r.ge(n, 0))
+			.find({ id, ...Rec.map(fields, (f) => (f === "closed id" ? shade : n)) })
+	})
+
+/**
+ * Swatch, a heading of the kind `kind` of `id` and each of `fields`, compiled: admitted, or its refusal. A relation's
+ * is its schema's ownership; a query entry's, its role's reading over Paints; a derived relation's, over Paints at the
+ * level above, its holding, its table holding its rows: stored, or kept live for its table's refusal (LiveReason
+ * `unrepresentable`).
+ */
+export const judgedHeading = (
+	kind: HeadingKind,
+	fields: Readonly<Record<string, HeadingField>>
+): Result.Result<unknown, CompileError> => {
+	switch (kind) {
+		case "relation":
+			return ownedInput(
+				schemaBuilder(
+					"Swatches",
+					[
+						Shade,
+						dynamicRelation(
+							"Swatch",
+							{ id: int4, ...Rec.map(fields, (f) => (f === "closed id" ? closedId(Shade) : int4)) },
+							["id"]
+						)
+					],
+					[],
+					[]
+				)
+			)
+		case "derived":
+			return Result.flatMap(
+				checkedIn(
+					schemaBuilder.extend(
+						[Paints],
+						"Swatches",
+						[derivedBuilder("Swatch", swatches(fields), [])],
+						[],
+						[]
+					)
+				),
+				(checked) => {
+					const holding = defined(checked.holdings.get("Swatch"), "Swatch's holding")
+					if (holding.kind === "stored") {
+						return Result.ok(holding)
+					}
+					return holding.why.kind === "unrepresentable"
+						? Result.err(holding.why.refusal)
+						: assert.fail(
+								`Swatch stored where its heading is admitted, not live for ${holding.why.kind}`
+							)
+				}
+			)
+		case "query entry":
+			return checkedIn(roleBuilder(Paints, "painter", { Swatch: swatches(fields) }))
 	}
 }
