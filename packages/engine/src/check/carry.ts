@@ -7,7 +7,7 @@ import type {
 	ResolvedSource,
 	ResolvedStage
 } from "#compiler/check/params.ts"
-import { entries } from "#compiler/check/scan.ts"
+import { entries, freeName, numbered } from "#compiler/check/scan.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { deepFreeze } from "#compiler/core/record.ts"
 
@@ -212,10 +212,7 @@ const withCarried = (arm: ResolvedRule, held: ArmDigest, name: string): Resolved
 			return { ...arm, head: { ...arm.head, [name]: { kind: "var", var: held.var } } }
 		case "unbound": {
 			const taken = new Set(arm.vars.map((v) => v.id))
-			let id = name
-			for (let n = 2; taken.has(id); n++) {
-				id = `${name}_${n}`
-			}
+			const id = freeName((v) => taken.has(v), numbered(name))
 			const matches = arm.matches.map((m, i): ResolvedMatch =>
 				i === held.match
 					? {

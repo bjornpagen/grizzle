@@ -183,18 +183,30 @@ export interface ParentUse {
 const rowName = (use: ParentUse, name: string): boolean =>
 	use.headKeys.has(name) || use.attachments.has(name)
 
-/** `stem`, or `stem_n` for the least n from 2 that names no row of the child and that `taken` does not hold. */
-export const freshColumnName = (
-	use: ParentUse,
-	stem: string,
-	taken: ReadonlySet<string>
+/**
+ * The first of `names` that `taken` does not hold, `names` an endless sequence of distinct names, its n-th from 1: the
+ * one way the checker names a column beside the columns already taken, every scheme below one sequence of it.
+ */
+export const freeName = (
+	taken: (name: string) => boolean,
+	names: (n: number) => string
 ): string => {
-	let name = stem
-	for (let n = 2; rowName(use, name) || taken.has(name); n++) {
-		name = `${stem}_${n}`
+	let n = 1
+	while (taken(names(n))) {
+		n++
 	}
-	return name
+	return names(n)
 }
+
+/** `stem`, then `stem_n` for each n from 2. */
+export const numbered =
+	(stem: string) =>
+	(n: number): string =>
+		n === 1 ? stem : `${stem}_${n}`
+
+/** `stem`, or `stem_n` for the least n from 2 that names no row of the child and that `taken` does not hold. */
+export const freshColumnName = (use: ParentUse, stem: string, taken: ReadonlySet<string>): string =>
+	freeName((name) => rowName(use, name) || taken.has(name), numbered(stem))
 
 export const parentUse = <P extends object, T>(
 	child: QueryDesc<Located, ParamsAs<P, T>>

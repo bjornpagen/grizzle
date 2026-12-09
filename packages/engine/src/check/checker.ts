@@ -38,8 +38,10 @@ import { recursion } from "#compiler/check/recursion/index.ts"
 import { guarantees, refinement } from "#compiler/check/refinement/index.ts"
 import {
 	entries,
+	freeName,
 	freshColumnName,
 	type Leaves,
+	numbered,
 	parentUse,
 	type RelationalFilter,
 	ruleLeaves,
@@ -828,22 +830,28 @@ const aggregateColumns = (
 ): NonEmptyReadonlyArray<Placed<AggregateHead>> => {
 	const taken = new Set(keyColumns)
 	return mapNonEmpty(aggregates, ([name, head]) => {
-		let column = name
-		for (let n = 2; taken.has(column); n++) {
-			column = `__agg_${name}_${n}`
-		}
+		const column = freeName(
+			(c) => taken.has(c),
+			(n) => (n === 1 ? name : `__agg_${name}_${n}`)
+		)
 		taken.add(column)
 		return { name, column, head }
 	})
 }
 
-/** The result column of a head's range producer: its own name, or `__produced_<name>` when a group key takes it. */
+/**
+ * The result column of a head's range producer: its own name, else the first of `__produced_<name>`,
+ * `__produced_<name>_2`, ... no group key takes.
+ */
 const producedColumn = (
 	keyColumns: ReadonlyArray<string>,
 	[name, head]: readonly [string, ProducerHead]
 ): Placed<ProducerHead> => ({
 	name,
-	column: keyColumns.includes(name) ? `__produced_${name}` : name,
+	column: freeName(
+		(c) => keyColumns.includes(c),
+		(n) => (n === 1 ? name : numbered(`__produced_${name}`)(n - 1))
+	),
 	head
 })
 
@@ -4185,10 +4193,7 @@ class RuleCheck {
 	}
 
 	fresh(stem: string): string {
-		let name = stem
-		for (let n = 2; this.names.has(name); n++) {
-			name = `${stem}_${n}`
-		}
+		const name = freeName((n) => this.names.has(n), numbered(stem))
 		this.names.add(name)
 		return name
 	}
@@ -6242,10 +6247,7 @@ class RuleCheck {
 		const constants: Array<readonly [string, ResolvedExpr]> = []
 		const internal = new Set(inputHeading.map((c) => c.name))
 		const freshInternal = (stem: string) => {
-			let name = stem
-			for (let n = 2; internal.has(name); n++) {
-				name = `${stem}_${n}`
-			}
+			const name = freeName((n) => internal.has(n), numbered(stem))
 			internal.add(name)
 			return name
 		}

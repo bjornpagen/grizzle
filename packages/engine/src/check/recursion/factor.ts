@@ -12,7 +12,7 @@ import {
 	type ResolvedSource
 } from "#compiler/check/params.ts"
 import type { RecArm } from "#compiler/check/recursion/scan.ts"
-import { entries, ruleLeaves } from "#compiler/check/scan.ts"
+import { entries, freeName, numbered, ruleLeaves } from "#compiler/check/scan.ts"
 import { childLoc, type SourceLoc } from "#compiler/core/loc.ts"
 import { compareStrings } from "#compiler/core/order.ts"
 import { mapBindingTerms, mapBindTerms, mapExprChildren, mapHeadTerms } from "#compiler/ir/desc.ts"
@@ -112,10 +112,7 @@ const scopeNames = (
 
 /** A name built from `stem` that no name in `taken` already is; the chosen name is taken. */
 const freshName = (stem: string, taken: Set<string>): string => {
-	let name = stem
-	for (let n = 2; taken.has(name); n++) {
-		name = `${stem}_${n}`
-	}
+	const name = freeName((n) => taken.has(n), numbered(stem))
 	taken.add(name)
 	return name
 }
