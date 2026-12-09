@@ -244,11 +244,15 @@ const readsLocal = (
 		return local.has(x.column.node)
 	})
 
-/** One occurrence of a lowered region: its derived table, the table's alias, and the source's columns through it. */
+/**
+ * One occurrence of a lowered region: its FROM item, the item's alias and column names (InputSource `columns`), and the
+ * source's columns through it.
+ */
 export interface PlacedOccurrence {
 	readonly occurrence: Occurrence
 	readonly item: FromSource
 	readonly alias: string
+	readonly columns: ReadonlyArray<string>
 	readonly map: ColumnMap
 }
 
@@ -667,7 +671,13 @@ export const regionParts = (
 		if (probe !== undefined) {
 			probes.set(o, probe.probed)
 		}
-		from.push({ occurrence: o, item: source.item, alias: source.alias, map: source.map })
+		from.push({
+			occurrence: o,
+			item: source.item,
+			alias: source.alias,
+			columns: source.columns,
+			map: source.map
+		})
 		placedOf.set(o, source.map)
 		items.push(source.item)
 		if (!shared.has(o.source.id)) {

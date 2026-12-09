@@ -111,7 +111,7 @@ export const aChainStepIsPrintedAfterEveryOccurrenceItsCorrelationReads = proper
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original: "\treturn readableOrder(steps, new Set(steps.map((p) => p.alias)))\n",
+				original: "\treturn readableOrder(steps, new Set(steps.map((p) => p.part.alias)))\n",
 				replacement: "\treturn steps\n",
 				why: "The chain takes its steps in its rank order alone, as before: the suspensions, ranked before the snapshots on their key, read the snapshots' instant through their correlation, which names the snapshots' alias before it is in scope, and the lowering's statement audit refuses the read; the property fails."
 			}

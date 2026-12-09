@@ -3,7 +3,8 @@
  * terms only once a key set's CTE carries a column (`renames`), where it walked every item through an identity rename,
  * each item holding every statement nested below it, so a chain of nested regions walked each nested statement again
  * at every level above it: 5.2 s of metis's suite judge at grizzle 7235ddbb. The work is counted, never timed
- * (test/support/kernel/calls.ts): the calls of transformQuery, through which a rename walks an item.
+ * (test/support/kernel/calls.ts): the calls of the rename's hook (`renamed`), which a rename calls at each expression of an
+ * item it walks.
  *
  * Oracle: the specification, read off the chain: it holds no key set, so it renames nothing, whatever its length.
  *
@@ -52,7 +53,7 @@ const chainOf = (steps: Steps) => {
 	return queryOf(q.build(region).dag, [])
 }
 
-/** The calls of chainedSelect and of transformQuery the optimized lowering makes over a chain of `steps` steps. */
+/** The calls of chainedSelect and of the rename's hook the optimized lowering makes over a chain of `steps` steps. */
 const lowering = (steps: Steps) => {
 	const input = succeeded(
 		annotatedInput(
@@ -75,7 +76,7 @@ const lowering = (steps: Steps) => {
 			),
 			{
 				chains: { file: "packages/engine/src/lower/shapes/region/index.ts", name: "chainedSelect" },
-				renames: { file: "packages/engine/src/sql/transform.ts", name: "transformQuery" }
+				renames: { file: "packages/engine/src/lower/shapes/region/index.ts", name: "renamed" }
 			}
 		),
 		([, counts]) => counts
@@ -105,15 +106,15 @@ export const aRegionsChainRenamesNothingWhereNoKeySetCarriesAColumn = property.e
 			}),
 		oracle: {
 			kind: "specification",
-			name: "no rename without a key set: the calls of transformQuery over k steps are those over two"
+			name: "no rename without a key set: the calls of the rename's hook over k steps are those over two"
 		},
 		box: "every region of two to eight occurrences of Posting, each after the first bound at its key to the account of the one before it",
 		kept: [],
 		kills: [
 			{
 				file: "packages/engine/src/lower/shapes/region/index.ts",
-				original: "\t\tif (renames.size === 0) {\n\t\t\treturn item\n",
-				replacement: "\t\tif (renames.size < 0) {\n\t\t\treturn item\n",
+				original: "\t\trenames.size === 0 ? item : renaming.fromItem(item)\n",
+				replacement: "\t\trenames.size < 0 ? item : renaming.fromItem(item)\n",
 				why: "Every item is walked through the identity rename where no key set carried a column, as before: the renames grow with the steps, and the property fails."
 			}
 		]
