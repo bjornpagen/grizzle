@@ -54,13 +54,13 @@ export type RefillHolds =
 	  }
 
 /**
- * A stratum's refills: the families it draws again, each after every refill whose change reaches it (Closure
- * `refills`), and each member relation a refill rewrites, with its refilled families and the ways the stratum's changes
- * reach their members. No family where the stratum's changes only cascade into a member's copy that a write of the
- * stratum draws.
+ * A stratum's refills: the families it draws again, one at least, each after every refill whose change reaches it
+ * (Closure `refills`), and each member relation a refill rewrites, with its refilled families and the ways the stratum's
+ * changes reach their members. A stratum whose changes reach no family's value, but cascade into a member's copy that a
+ * write of the stratum draws, has none.
  */
 export interface StratumRefill {
-	readonly families: ReadonlyArray<Family>
+	readonly families: NonEmptyReadonlyArray<Family>
 	readonly members: ReadonlyMap<StoredRelationName, NonEmptyReadonlyArray<PlainRefill>>
 }
 
@@ -92,10 +92,24 @@ export interface PlainRefill {
 	readonly ways: NonEmptyReadonlyArray<PlainRefillWay>
 }
 
+/** Whether two starts are one: a put of one relation, or an edit or a recount of one relation by one family. */
+const sameStart = (a: RefillStart, b: RefillStart): boolean => {
+	switch (a.kind) {
+		case "put":
+			return b.kind === "put" && a.relation === b.relation
+		case "edit":
+		case "recount":
+			return (
+				b.kind === a.kind &&
+				a.relation === b.relation &&
+				familyKey(a.family.id) === familyKey(b.family.id)
+			)
+	}
+}
+
 /** Whether two ways start at one change and ride the same families' owner axes in the same order. */
 const sameWay = (a: PlainRefillWay, b: PlainRefillWay): boolean =>
-	a.root.kind === b.root.kind &&
-	a.root.relation === b.root.relation &&
+	sameStart(a.root, b.root) &&
 	a.hops.length === b.hops.length &&
 	a.hops.every((hop, i) => {
 		const other = b.hops[i]
@@ -345,9 +359,6 @@ export const stratumRefill = (
 		)
 	}
 	const reaching = closure.carried.filter(reaches)
-	if (closure.paths.length === 0 && !isNonEmpty(reaching)) {
-		return Result.ok(undefined)
-	}
 	if (holds.kind === "role") {
 		const refusal = (access: RoleAccess, at: SourceLoc): CompileError =>
 			CompileError.make({ _tag: "OutsideRole", at, role: holds.role, access })
@@ -389,6 +400,10 @@ export const stratumRefill = (
 				)
 			)
 		}
+	}
+	const drawnAgain = closure.refills
+	if (!isNonEmpty(drawnAgain)) {
+		return Result.ok(undefined)
 	}
 	/** The member relations the stratum puts or deletes, whose removals statements redraw their rows. */
 	const removed = new Set(
@@ -455,5 +470,5 @@ export const stratumRefill = (
 			)
 		}
 	}
-	return Result.ok({ families: closure.refills, members })
+	return Result.ok({ families: drawnAgain, members })
 }
